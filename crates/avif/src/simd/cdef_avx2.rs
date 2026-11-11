@@ -349,8 +349,8 @@ mod tests {
             shift: 2,
             tap: 4,
         });
-        // SAFETY: AVX2 support was checked above.
         let kernel = Kernel::new(&DIRECTIONS, 0, pri, None);
+        // SAFETY: AVX2 support was checked above.
         let out = unsafe { filter(&tmp, Lanes::Row(base), [100; 8], &kernel) };
         assert_eq!(out, [100; 8]);
     }
