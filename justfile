@@ -25,6 +25,27 @@ test:
 clippy:
     cargo clippy --workspace --all-targets --all-features
 
+## bench
+# Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one
+# JSON line per case, `IMGALIFIER_BENCH_DIR` adds real files, `filter` is a substring of the case name.
+# Compare two runs with `python3 -I scripts/bench_compare.py old.json new.json`.
+
+# pipeline and HEVC benchmarks of imgalifier-heif
+[group('bench')]
+bench-heif *filter:
+    cargo bench -p imgalifier-heif --bench pipeline -- {{filter}}
+
+# AVIF benchmarks of imgalifier-avif
+[group('bench')]
+bench-avif *filter:
+    cargo bench -p imgalifier-avif --bench decode -- {{filter}}
+
+# both benchmark suites, results appended to tmp/bench.json
+[group('bench')]
+bench:
+    mkdir -p tmp
+    BENCH_JSON=tmp/bench.json cargo bench --workspace
+
 ## samples
 # The compare recipes need a sample set that is not part of this repository: `samples` holds <origin>/<file> files,
 # `refs` holds <origin>__<file>/libheif.png reference pictures (layout of the Czkawka zune_heic_test harness).

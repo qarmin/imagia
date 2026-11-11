@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::mini;
 use super::properties::parse_property;
 use super::sequence::parse_moov;
 use super::{ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference};
@@ -53,13 +54,19 @@ pub(super) fn parse_file(data: &[u8], limits: Limits) -> Result<Container<'_>> {
     };
     let mut r = Reader::new(data);
     let (mut saw_ftyp, mut saw_meta) = (false, false);
+    let mut minor_brand = [0; 4];
     while !r.is_empty() {
-        let b = next_box(&mut r)?;
+        let b = match next_box(&mut r) {
+            Ok(b) => b,
+            // A truncated trailing box (usually `mdat`) must not hide the items that are still complete.
+            Err(_) if saw_meta => break,
+            Err(e) => return Err(e),
+        };
         match &b.kind {
             b"ftyp" => {
                 let mut f = Reader::new(b.body);
                 c.major_brand = f.fourcc()?;
-                f.skip(4)?;
+                minor_brand = f.fourcc()?;
                 while f.remaining() >= 4 {
                     c.compatible_brands.push(f.fourcc()?);
                 }
@@ -67,6 +74,10 @@ pub(super) fn parse_file(data: &[u8], limits: Limits) -> Result<Container<'_>> {
             }
             b"meta" if !saw_meta => {
                 parse_meta(&mut c, b.body)?;
+                saw_meta = true;
+            }
+            b"mini" if !saw_meta => {
+                mini::expand(&mut c, b.body, minor_brand)?;
                 saw_meta = true;
             }
             b"moov" if c.sequence.is_none() => c.sequence = parse_moov(b.body).ok().flatten(),

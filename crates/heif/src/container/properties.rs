@@ -1,5 +1,5 @@
 use super::FourCc;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::reader::Reader;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub struct UncComponent {
 pub struct UncC {
     /// 0 = full resolution chroma, 1 = 4:2:2, 2 = 4:2:0, 3 = 4:1:1.
     pub sampling: u8,
-    /// 0 component, 1 mixed, 2 pixel, 3 row, 4 tile-component, 5 multi-Y.
+    /// 0 component, 1 pixel, 2 mixed, 3 row, 4 tile-component, 5 multi-Y.
     pub interleave: u8,
     pub block_size: u8,
     pub components_little_endian: bool,
@@ -66,6 +66,8 @@ pub enum Property {
     CmpC(FourCc),
     /// Compressed unit byte ranges (`icbr`): (offset, size) pairs, offsets are file positions.
     Icbr(Vec<(u64, u64)>),
+    /// Compressed unit byte ranges (`icef`): (offset, size) pairs relative to the start of the item data.
+    Icef(Vec<(u64, u64)>),
     Ispe {
         width: u32,
         height: u32,
@@ -235,10 +237,53 @@ fn parse_known(kind: FourCc, body: &[u8]) -> Result<Option<Property>> {
             }
             Property::Icbr(ranges)
         }
+        b"icef" => {
+            const OFFSET_BYTES: [usize; 5] = [0, 2, 3, 4, 8];
+            const SIZE_BYTES: [usize; 5] = [1, 2, 3, 4, 8];
+            r.skip(4)?;
+            let codes = r.u8()?;
+            let offset_bytes = *OFFSET_BYTES
+                .get(usize::from(codes >> 5))
+                .ok_or(Error::Invalid("icef offset code"))?;
+            let size_bytes = *SIZE_BYTES
+                .get(usize::from((codes >> 2) & 7))
+                .ok_or(Error::Invalid("icef size code"))?;
+            let n = r.u32()? as usize;
+            if n.saturating_mul(offset_bytes + size_bytes) > r.remaining() {
+                return Err(Error::Invalid("icef unit count"));
+            }
+            let (mut ranges, mut implied) = (Vec::with_capacity(n), 0u64);
+            for _ in 0..n {
+                let offset = if offset_bytes == 0 {
+                    implied
+                } else {
+                    r.uint_n(offset_bytes)?
+                };
+                let size = r.uint_n(size_bytes)?;
+                implied = implied.saturating_add(size);
+                ranges.push((offset, size));
+            }
+            Property::Icef(ranges)
+        }
         b"clli" => Property::Clli {
             max_cll: r.u16()?,
             max_fall: r.u16()?,
         },
         _ => return Ok(None),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icef_units_with_implied_and_explicit_offsets() {
+        // offset code 0 (implied), size code 1 (2 bytes), two units
+        let body = [0, 0, 0, 0, 0b0000_0100, 0, 0, 0, 2, 0, 5, 0, 7];
+        assert_eq!(parse_property(*b"icef", &body), Property::Icef(vec![(0, 5), (5, 7)]));
+        // offset code 1 (2 bytes), size code 0 (1 byte), one unit at offset 10 of 3 bytes
+        let body = [0, 0, 0, 0, 0b0010_0000, 0, 0, 0, 1, 0, 10, 3];
+        assert_eq!(parse_property(*b"icef", &body), Property::Icef(vec![(10, 3)]));
+    }
 }

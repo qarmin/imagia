@@ -6,14 +6,14 @@ Ideas and known gaps, roughly by value. Nothing here is required for the current
 
 - HEVC inter prediction (P/B slices): needed for HEIC files that code the primary image with inter frames and for frames after the first one of image sequences. Photos from phones do not use it.
 - Full image sequences (`avis`, HEIC `msf1`): only the first frame is decoded today; expose all frames with durations.
-- `mini` box (brand `mif3`) of newer libavif, `tmap` gain maps (HDR), thumbnails and auxiliary images (depth) as API, EXIF / XMP / ICC accessors.
+- `tmap` gain maps (HDR) and gain maps inside `mini`, thumbnails and auxiliary images (depth) as API, EXIF / XMP / ICC accessors.
 - YCgCo-Ro (matrix 17) and ICtCp (matrix 14) conversion; both need a reference decoder or sample files to verify against.
-- Other codecs inside HEIF: JPEG, AVC, VVC, JPEG 2000 payloads (`jpeg`, `avc1`, `vvc1`, `j2k1`), `lhv1` layers.
+- Other codecs inside HEIF: AVC, VVC, JPEG 2000 payloads (`avc1`, `vvc1`, `j2k1`), `lhv1` layers; `jpeg` items only decode 8-bit YCbCr and grayscale files.
 - Output: bilinear chroma upsampling (nearest neighbour today), 16-bit RGBA, optional ICC based colour management.
 
 ## Quality
 
-- `clap` apertures with half-pixel positions combined with rotation or mirroring decode one row or column off compared with libheif (`kimono.mirror-vertical.rotate270.crop.avif`).
+- `clap` crops are applied after the colour conversion; libheif crops the YUV planes, so odd left/top offsets differ slightly at the edges with 4:2:0 chroma (`kimono.crop.avif`, PSNR about 43 dB).
 - Grids whose `dimg` list mixes colour and alpha tiles (`color_grid_alpha_grid_tile_shared_in_dimg.avif`, `..._shared_tiles.avif`).
 - Alpha item without the primary item's `irot`/`imir` is not treated specially.
 - Fuzzing for longer than an hour per target, with a CI job; rav1d is the main `unsafe` surface (about 590 uses).

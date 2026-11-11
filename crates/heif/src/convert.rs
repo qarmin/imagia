@@ -110,7 +110,14 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
                         (r as f32 * scale, g as f32 * scale, b as f32 * scale)
                     }
                     _ if yuv.color.matrix == 8 => (l - cb + cr, l + cb, l - cb - cr),
-                    None => (cr + 0.5, l, cb + 0.5),
+                    None => {
+                        // GBR: all three planes share the luma range, so scale them alike instead of re-centring chroma.
+                        let plane = |p: usize| {
+                            let v = yuv.planes.get(p).and_then(|pl| pl.get(ci)).copied().unwrap_or(0);
+                            (f32::from(v) - y_off) * y_scale
+                        };
+                        (plane(2), l, plane(1))
+                    }
                     Some(m) => {
                         let kg = 1.0 - m.kr - m.kb;
                         let r = l + 2.0 * (1.0 - m.kr) * cr;
@@ -231,5 +238,53 @@ mod tests {
         let rgba = yuv_to_rgba(&y, None);
         assert_eq!(&rgba.data[..3], &[0, 0, 0]);
         assert_eq!(&rgba.data[4..7], &[255, 255, 255]);
+    }
+
+    #[test]
+    fn identity_matrix_planes_come_out_unchanged_at_8_bit() {
+        // matrix 0 (GBR): plane 0 = G, plane 1 = B, plane 2 = R, all full range; every value must survive exactly
+        let mut y = YuvImage::new(256, 1, 8, ChromaFormat::Yuv444).unwrap();
+        y.color = ColorInfo {
+            matrix: 0,
+            full_range: true,
+            ..ColorInfo::default()
+        };
+        for v in 0..256 {
+            y.planes[0][v] = v as u16;
+            y.planes[1][v] = (255 - v) as u16;
+            y.planes[2][v] = ((v * 7) % 256) as u16;
+        }
+        let rgba = yuv_to_rgba(&y, None);
+        for v in 0..256usize {
+            let px = &rgba.data[v * 4..v * 4 + 4];
+            assert_eq!(px, [((v * 7) % 256) as u8, v as u8, (255 - v) as u8, 255], "sample {v}");
+        }
+    }
+
+    #[test]
+    fn limited_range_luma_expands_to_full_range() {
+        let mut y = YuvImage::new(3, 1, 8, ChromaFormat::Monochrome).unwrap();
+        y.color = ColorInfo {
+            matrix: 6,
+            full_range: false,
+            ..ColorInfo::default()
+        };
+        y.planes[0].copy_from_slice(&[16, 126, 235]);
+        let rgba = yuv_to_rgba(&y, None);
+        assert_eq!(
+            rgba.data.chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>(),
+            vec![0, 128, 255]
+        );
+    }
+
+    #[test]
+    fn alpha_plane_is_scaled_to_eight_bits() {
+        let mut y = YuvImage::new(2, 1, 8, ChromaFormat::Monochrome).unwrap();
+        y.color.full_range = true;
+        let mut a = YuvImage::new(2, 1, 10, ChromaFormat::Monochrome).unwrap();
+        a.color.full_range = true;
+        a.planes[0].copy_from_slice(&[0, 1023]);
+        let rgba = yuv_to_rgba(&y, Some(&a));
+        assert_eq!([rgba.data[3], rgba.data[7]], [0, 255]);
     }
 }

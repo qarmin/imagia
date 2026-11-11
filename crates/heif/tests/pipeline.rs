@@ -1,5 +1,8 @@
 //! End-to-end tests of the container and the shared pipeline using a fake one-byte-per-sample codec.
 
+mod common;
+
+use common::{ItemSpec, build, bx, full, pack_bits};
 use imgalifier_heif::{ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, YuvImage};
 
 struct FakeCodec;
@@ -25,79 +28,6 @@ impl CodecBackend for FakeCodec {
         y.planes[2].fill(128);
         Ok(y)
     }
-}
-
-fn bx(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
-    let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-    v.extend_from_slice(&kind);
-    v.extend_from_slice(body);
-    v
-}
-
-fn full(kind: [u8; 4], version: u8, body: &[u8]) -> Vec<u8> {
-    let mut b = vec![version, 0, 0, 0];
-    b.extend_from_slice(body);
-    bx(kind, &b)
-}
-
-struct ItemSpec {
-    id: u16,
-    kind: &'static [u8; 4],
-    payload: Vec<u8>,
-    props: Vec<u8>,
-}
-
-/// Builds `ftyp + meta + mdat`; `refs` are (type, from, to-list) entries of `iref`.
-fn build(items: &[ItemSpec], properties: &[Vec<u8>], refs: &[(&[u8; 4], u16, Vec<u16>)], primary: u16) -> Vec<u8> {
-    let ftyp = bx(*b"ftyp", b"mif1\0\0\0\0mif1");
-    let meta = |base: u32| {
-        let mut m = Vec::new();
-        m.extend(full(*b"pitm", 0, &primary.to_be_bytes()));
-        let mut iinf = (items.len() as u16).to_be_bytes().to_vec();
-        for it in items {
-            let mut infe = it.id.to_be_bytes().to_vec();
-            infe.extend_from_slice(&[0, 0]);
-            infe.extend_from_slice(it.kind);
-            infe.push(0);
-            iinf.extend(full(*b"infe", 2, &infe));
-        }
-        m.extend(full(*b"iinf", 0, &iinf));
-        let mut iloc = vec![0x44, 0x00];
-        iloc.extend_from_slice(&(items.len() as u16).to_be_bytes());
-        let mut off = base;
-        for it in items {
-            iloc.extend_from_slice(&it.id.to_be_bytes());
-            iloc.extend_from_slice(&[0, 0, 0, 1]);
-            iloc.extend_from_slice(&off.to_be_bytes());
-            iloc.extend_from_slice(&(it.payload.len() as u32).to_be_bytes());
-            off += it.payload.len() as u32;
-        }
-        m.extend(full(*b"iloc", 0, &iloc));
-        if !refs.is_empty() {
-            let mut iref = Vec::new();
-            for (kind, from, to) in refs {
-                let mut r = from.to_be_bytes().to_vec();
-                r.extend_from_slice(&(to.len() as u16).to_be_bytes());
-                for t in to {
-                    r.extend_from_slice(&t.to_be_bytes());
-                }
-                iref.extend(bx(**kind, &r));
-            }
-            m.extend(full(*b"iref", 0, &iref));
-        }
-        let ipco = bx(*b"ipco", &properties.concat());
-        let mut ipma = (items.len() as u32).to_be_bytes().to_vec();
-        for it in items {
-            ipma.extend_from_slice(&it.id.to_be_bytes());
-            ipma.push((it.props.len()) as u8);
-            ipma.extend_from_slice(&it.props);
-        }
-        m.extend(bx(*b"iprp", &[ipco, full(*b"ipma", 0, &ipma)].concat()));
-        full(*b"meta", 0, &m)
-    };
-    let mdat_payload: Vec<u8> = items.iter().flat_map(|i| i.payload.clone()).collect();
-    let base = (ftyp.len() + meta(0).len() + 8) as u32;
-    [ftyp, meta(base), bx(*b"mdat", &mdat_payload)].concat()
 }
 
 fn hvcc_prop() -> Vec<u8> {
@@ -315,4 +245,126 @@ fn info_applies_rotation_without_decoding() {
         (info.width, info.height, info.bit_depth, info.has_alpha),
         (1, 2, Some(10), false)
     );
+}
+
+struct MiniCodec;
+
+impl CodecBackend for MiniCodec {
+    fn handles(&self, item_type: FourCc) -> bool {
+        &item_type == b"av01"
+    }
+
+    /// Payload: a flat luma value; the picture size comes from `ispe`, which the test reads back as the 4x2 size.
+    fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage> {
+        let [luma] = payload else {
+            return Err(Error::Invalid("mini payload"));
+        };
+        assert_eq!(config, [9, 8], "codec configuration of the mini box");
+        let mut y = YuvImage::new(4, 2, 8, ChromaFormat::Yuv444)?;
+        y.color = ColorInfo {
+            matrix: 1,
+            full_range: true,
+            ..ColorInfo::default()
+        };
+        y.planes[0].fill(u16::from(*luma));
+        y.planes[1].fill(128);
+        y.planes[2].fill(128);
+        Ok(y)
+    }
+}
+
+fn mini_file(orientation: u32) -> Vec<u8> {
+    let mut mini = pack_bits(&[
+        (0, 2),
+        (0, 1), // explicit_codec_types
+        (0, 1), // float
+        (1, 1), // full_range
+        (0, 1), // alpha
+        (0, 1), // explicit_cicp
+        (0, 1), // hdr
+        (0, 1), // icc
+        (0, 1), // exif
+        (0, 1), // xmp
+        (0, 2), // 4:4:4
+        (orientation - 1, 3),
+        (0, 1),  // small dimensions
+        (3, 7),  // width 4
+        (1, 7),  // height 2
+        (0, 1),  // 8 bit
+        (0, 1),  // small codec config sizes
+        (0, 1),  // small item data sizes
+        (2, 3),  // two bytes of codec config
+        (0, 15), // one byte of item data
+    ]);
+    mini.extend_from_slice(&[9, 8, 200]);
+    let mut file = bx(*b"ftyp", b"mif3avif");
+    file.extend(bx(*b"mini", &mini));
+    file
+}
+
+#[test]
+fn mini_box_is_expanded_to_an_item() {
+    let file = mini_file(1);
+    let img = Decoder::new(&file, MiniCodec, Limits::default())
+        .unwrap()
+        .decode_primary()
+        .unwrap();
+    assert_eq!((img.width, img.height), (4, 2));
+    assert!(img.data.chunks_exact(4).all(|p| p[0].abs_diff(200) <= 1 && p[3] == 255));
+}
+
+#[test]
+fn mini_box_orientation_becomes_a_rotation() {
+    let file = mini_file(6);
+    let img = Decoder::new(&file, MiniCodec, Limits::default())
+        .unwrap()
+        .decode_primary()
+        .unwrap();
+    assert_eq!((img.width, img.height), (2, 4));
+}
+
+fn flat_file() -> Vec<u8> {
+    let props = vec![hvcc_prop()];
+    let items = [ItemSpec {
+        id: 1,
+        kind: b"fake",
+        payload: vec![1, 1, 90],
+        props: vec![1],
+    }];
+    build(&items, &props, &[], 1)
+}
+
+#[test]
+fn a_truncated_trailing_box_after_meta_is_ignored() {
+    let mut file = flat_file();
+    // a `free` box that claims 1000 bytes but only has 3 left
+    file.extend_from_slice(&1000u32.to_be_bytes());
+    file.extend_from_slice(b"free");
+    file.extend_from_slice(&[0, 0, 0]);
+    let img = decode(&file).unwrap();
+    assert_eq!(img.data[0], 90);
+}
+
+#[test]
+fn a_file_cut_inside_meta_or_before_it_is_an_error() {
+    let file = flat_file();
+    let meta_start = 8 + 20; // ftyp box, then the meta box header
+    for cut in [0, 4, 10, meta_start, meta_start + 10] {
+        decode(&file[..cut]).expect_err(&format!("cut at {cut}"));
+    }
+}
+
+#[test]
+fn a_file_without_ftyp_or_meta_is_rejected() {
+    let file = flat_file();
+    let ftyp_len = u32::from_be_bytes([file[0], file[1], file[2], file[3]]) as usize;
+    decode(&file[ftyp_len..]).expect_err("no ftyp");
+    decode(&file[..ftyp_len]).expect_err("no meta");
+}
+
+#[test]
+fn trailing_junk_after_a_complete_file_is_ignored() {
+    let mut file = flat_file();
+    file.extend_from_slice(&[0xAB; 5]);
+    assert_eq!(decode(&file).unwrap().data[0], 90);
 }

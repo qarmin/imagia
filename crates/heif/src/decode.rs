@@ -186,6 +186,8 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             (self.backend.decode(config, &self.container.item_data(item)?)?, None)
         } else if &item.item_type == b"grid" {
             self.decode_grid(item, depth)?
+        } else if cfg!(feature = "jpeg") && &item.item_type == b"jpeg" {
+            self.decode_jpeg(item)?
         } else if &item.item_type == b"unci" {
             self.decode_uncompressed(item)?
         } else if &item.item_type == b"iden" {
@@ -203,15 +205,21 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         } else {
             return Err(Error::Unsupported("primary item type"));
         };
+        let nclx = if &item.item_type == b"jpeg" {
+            None
+        } else {
+            self.container.find_property(item, |p| match p {
+                Property::Colr(c @ Colr::Nclx { .. }) => Some(c.clone()),
+                _ => None,
+            })
+        };
         if let Some(Colr::Nclx {
             primaries,
             transfer,
             matrix,
             full_range,
-        }) = self.container.find_property(item, |p| match p {
-            Property::Colr(c @ Colr::Nclx { .. }) => Some(c.clone()),
-            _ => None,
-        }) {
+        }) = nclx
+        {
             yuv.color = ColorInfo {
                 primaries,
                 transfer,
@@ -261,6 +269,20 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         })
     }
 
+    #[cfg(feature = "jpeg")]
+    fn decode_jpeg(&self, item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
+        Ok((
+            crate::jpeg::decode(&self.container.item_data(item)?, self.limits.max_pixels)?,
+            None,
+        ))
+    }
+
+    #[cfg(not(feature = "jpeg"))]
+    #[expect(clippy::unused_self, reason = "mirrors the enabled variant")]
+    fn decode_jpeg(&self, _item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
+        Err(Error::Unsupported("JPEG items (feature `jpeg`)"))
+    }
+
     /// Raw samples described by the `cmpd` and `uncC` properties; returns the planes and an optional alpha plane.
     fn decode_uncompressed(&self, item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
         let (w, h) = self.ispe(item).ok_or(Error::Invalid("unci without ispe"))?;
@@ -292,15 +314,19 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         }) {
             None => raw,
             Some(kind) => {
-                let units = self.container.find_property(item, |p| match p {
-                    Property::Icbr(r) => Some(r.as_slice()),
-                    _ => None,
-                });
                 let base = item.extents.first().map_or(0, |e| e.offset);
+                let units: Option<Vec<(u64, u64)>> = self
+                    .container
+                    .find_property(item, |p| match p {
+                        Property::Icbr(r) => Some(r.clone()),
+                        Property::Icef(r) => Some(r.iter().map(|&(o, s)| (o.saturating_add(base), s)).collect()),
+                        _ => None,
+                    })
+                    .filter(|r| !r.is_empty());
                 std::borrow::Cow::Owned(crate::uncompressed::decompress(
                     kind,
                     &raw,
-                    units,
+                    units.as_deref(),
                     base,
                     self.limits.max_item_bytes,
                 )?)

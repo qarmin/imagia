@@ -77,6 +77,14 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Big-endian unsigned integer of 1 to 8 bytes.
+    pub(crate) fn uint_n(&mut self, n: usize) -> Result<u64> {
+        if n > 8 {
+            return Err(Error::Invalid("unsupported integer field size"));
+        }
+        Ok(self.take(n)?.iter().fold(0u64, |a, &b| (a << 8) | u64::from(b)))
+    }
+
     /// Null-terminated UTF-8 string (lossy); stops at the end of data if there is no terminator.
     pub(crate) fn cstring(&mut self) -> String {
         let rest = self.rest();

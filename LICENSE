@@ -19,3 +19,220 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+THIRD-PARTY LICENCES AND NOTICES
+================================================================================
+
+The MIT licence above covers the code written for this repository (everything under `crates/*/src` and `crates/*/tests`, `fuzz/`, `scripts/` and the documentation) except for the parts listed below, which keep their own licences. Nothing in this repository is licensed under a copyleft licence, and no C or C++ source is included. `imgalifier-heif` is MIT (plus the notice in section 1), `imgalifier-avif` is MIT AND BSD-2-Clause (sections 1 to 3).
+
+Summary:
+
+| what | where | licence | section |
+|---|---|---|---|
+| HEVC still-picture decoder (heifer-hevc-dec 0.3.26) | `crates/heif/src/hevc/` | MIT OR Apache-2.0, used under MIT | 1 |
+| rav1d (Rust port of dav1d) | `crates/avif/src/rav1d/` | BSD-2-Clause | 2 |
+| dav1d-rs API wrapper | `crates/avif/src/rav1d/rust_api.rs` | MIT | 3 |
+| Test fixtures derived from other projects | `crates/avif/tests/fixtures/` | BSD-2-Clause and CC-BY-4.0 | 4 |
+| Test fixtures made for this repository | `crates/heif/tests/fixtures/`, `crates/avif/tests/fixtures/encoded/` | MIT | 4 |
+| Cargo dependencies | `Cargo.lock` | see section 5 | 5 |
+| Software used for comparison only (not included, not linked) | `references/`, `tmp/` (both git-ignored) | LGPL-3.0, BSD-2-Clause and others | 6 |
+
+--------------------------------------------------------------------------------
+1. HEVC decoder: heifer-hevc-dec
+--------------------------------------------------------------------------------
+
+Origin: https://github.com/HarpeLm/Heifer (crates.io `heifer-hevc-dec` 0.3.26), licensed "MIT OR Apache-2.0"; this repository uses it under the MIT option.
+Files: `crates/heif/src/hevc/{bitreader,cabac,contexts,decoder,filters,nal,params,recon,scan,sei,slice,syntax,testutil}.rs` (vendored, modified in place). `hevc/mod.rs` and `hevc/hvcc.rs` were written for this repository.
+
+The copyright notice and permission notice of the original, which must stay with the vendored files:
+
+MIT License
+
+Copyright (c) 2026 heifer contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+2. rav1d (BSD-2-Clause)
+--------------------------------------------------------------------------------
+
+Origin: https://github.com/memorysafety/rav1d, commit recorded in `crates/avif/src/rav1d/VENDORED_FROM`. rav1d is a Rust port of dav1d. Only the `.rs` files are vendored (no assembly, no C), by `scripts/vendor_rav1d.sh`; the C ABI exports are removed. The licence text is also kept as `crates/avif/src/rav1d/COPYING`.
+
+Copyright © 2018-2019, VideoLAN and dav1d authors
+Copyright © 2023-2024, VideoLAN, dav1d authors, and Internet Security Research Group
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------------
+3. dav1d-rs (MIT), inside the vendored rav1d
+--------------------------------------------------------------------------------
+
+`crates/avif/src/rav1d/rust_api.rs` was copied by the rav1d project from https://github.com/rust-av/dav1d-rs (commit 94b1deaa1e25bf29c77bb5cc8a08ddaf7663eede, `src/lib.rs`) and modified. It carries its own MIT notice in the file header:
+
+MIT License
+
+Copyright (c) 2018 Luca Barbato
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+4. Test fixtures
+--------------------------------------------------------------------------------
+
+`crates/avif/tests/fixtures/` holds two inputs found by fuzzing. They are mutated copies of public sample files and are NOT covered by the MIT licence of this repository:
+
+| file | derived from | licence of the original |
+|---|---|---|
+| `empty_av1_item.avif` (1875 bytes) | `tests/data/color_nogrid_alpha_nogrid_gainmap_grid.avif` of https://github.com/AOMediaCodec/libavif (differs in 1 byte) | BSD-2-Clause, Copyright 2019 Joe Drago (the libavif `tests/data/README.md` states "same as libavif") |
+| `hang_no_picture.avif` (4200 bytes) | most likely a fuzzer mutation of a `plum-blossom-small.*.avif` file of https://github.com/link-u/avif-sample-images (the closest match, `plum-blossom-small.profile2.10bpc.yuv422.alpha-limited.avif`, has the same length and 46% identical bytes); the seed was not recorded | CC-BY-4.0, author Ryo Hirafuji ([@ledyba-z](https://github.com/ledyba-z)), https://creativecommons.org/licenses/by/4.0/ |
+
+The directory `crates/avif/tests/fixtures/` (these two files and the synthetic `encoded/` set) is excluded from the published crate (`exclude` in `crates/avif/Cargo.toml`), the tests that use them only run in a checkout of the repository. They may be replaced by synthetic inputs at any time.
+
+The remaining committed fixtures are synthetic and MIT like the rest of the tests; they contain no third-party content, only colour blocks, gradients and flat fills:
+
+- `crates/heif/tests/fixtures/*.jpg`: generated by `scripts/make_test_jpegs.py` with Pillow.
+- `crates/heif/tests/fixtures/hevc/*.mp4`: one-frame MP4s generated by `scripts/make_test_hevc.py` with ffmpeg and libx265.
+- `crates/avif/tests/fixtures/encoded/*.avif`: generated by `scripts/make_test_avifs.py` with ffmpeg and libaom.
+
+The encoders (x265 is GPL-2.0, libaom is BSD-2-Clause, ffmpeg is LGPL-2.1 or GPL) are build-time tools of the fixtures only; encoder output of synthetic images is not a derivative of the encoder, and nothing of the encoders is distributed. The files carry the encoder's version string in their metadata. All other test inputs are built in memory by the tests themselves (`crates/heif/tests/common/mod.rs`).
+
+The large sample sets used for comparisons (HEIC/HEIF/AVIF files downloaded from nokiatech/heif_conformance, strukturag/libheif, AOMediaCodec/libavif, AOMediaCodec/av1-avif, link-u/avif-sample-images, KDE/kimageformats, Exiv2, exiftool, Pillow, pillow_heif and others) are NOT part of this repository and are not redistributed; they stay under the licences of their projects (among them LGPL-3.0, BSD-2-Clause, CC-BY-4.0, CC-BY-SA-4.0, GPL-2.0 and public-domain dedications). Tests that read such files (`crates/heif/tests/image_hooks.rs`) skip themselves when the files are missing.
+
+--------------------------------------------------------------------------------
+5. Cargo dependencies
+--------------------------------------------------------------------------------
+
+Dependencies are not vendored; Cargo downloads them. Where a crate offers several licences, any one of them may be chosen, this project relies on the MIT or BSD option. Tables list the full tree with every feature enabled (`python3 -I scripts/dependency_licenses.py` regenerates them):
+
+- `imgalifier-heif`: `unci-compression` (default) pulls miniz_oxide, adler2, brotli-decompressor, alloc-stdlib and alloc-no-stdlib; `jpeg` (default) pulls zune-jpeg and zune-core; `image` (optional) pulls image and its decoders' dependencies (moxcms, pxfm, bytemuck, byteorder-lite, num-traits, ...).
+- `imgalifier-avif`: the vendored rav1d needs atomig, bitflags, cfg-if, libc, parking_lot, paste, static_assertions, strum, to_method and zerocopy 0.7 (plus their proc-macro helpers syn, quote, proc-macro2, heck and unicode-ident, which exist only at build time).
+- Binaries that include `alloc-no-stdlib`, `alloc-stdlib` or `brotli-decompressor` (BSD-3-Clause) must reproduce their copyright notices in the documentation or other materials shipped with the binary, the notices are in those crates' source packages.
+- `to_method` is CC0-1.0 (public domain dedication). `unicode-ident` includes data under the Unicode-3.0 licence, it is used only inside proc macros at build time and is not linked into the result.
+- The `fuzz/` crate (not published, not part of the workspace build) additionally uses `libfuzzer-sys` ((MIT OR Apache-2.0) AND NCSA, it wraps LLVM's libFuzzer) and is development tooling only.
+
+#### imgalifier-heif: dependencies
+
+| crate | licence |
+|---|---|
+| adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| alloc-no-stdlib 2.0.4 | BSD-3-Clause |
+| alloc-stdlib 0.2.4 | BSD-3-Clause |
+| brotli-decompressor 5.0.3 | BSD-3-Clause/MIT |
+| bytemuck 1.25.2 | Zlib OR Apache-2.0 OR MIT |
+| byteorder-lite 0.1.0 | Unlicense OR MIT |
+| image 0.25.9 | MIT OR Apache-2.0 |
+| miniz_oxide 0.8.9 | MIT OR Zlib OR Apache-2.0 |
+| moxcms 0.7.11 | BSD-3-Clause OR Apache-2.0 |
+| num-traits 0.2.19 | MIT OR Apache-2.0 |
+| pxfm 0.1.30 | BSD-3-Clause OR Apache-2.0 |
+| zune-core 0.5.3 | MIT OR Apache-2.0 OR Zlib |
+| zune-jpeg 0.5.15 | MIT OR Apache-2.0 OR Zlib |
+
+#### imgalifier-avif: dependencies
+
+| crate | licence |
+|---|---|
+| atomig 0.4.3 | MIT/Apache-2.0 |
+| atomig-macro 0.4.0 (proc macro) | MIT/Apache-2.0 |
+| bitflags 2.13.2 | MIT OR Apache-2.0 |
+| bytemuck 1.25.2 | Zlib OR Apache-2.0 OR MIT |
+| byteorder 1.5.0 | Unlicense OR MIT |
+| byteorder-lite 0.1.0 | Unlicense OR MIT |
+| cfg-if 1.0.5 | MIT OR Apache-2.0 |
+| heck 0.5.0 | MIT OR Apache-2.0 |
+| image 0.25.9 | MIT OR Apache-2.0 |
+| libc 0.2.191 | MIT OR Apache-2.0 |
+| lock_api 0.4.14 | MIT OR Apache-2.0 |
+| moxcms 0.7.11 | BSD-3-Clause OR Apache-2.0 |
+| num-traits 0.2.19 | MIT OR Apache-2.0 |
+| parking_lot 0.12.5 | MIT OR Apache-2.0 |
+| parking_lot_core 0.9.12 | MIT OR Apache-2.0 |
+| paste 1.0.15 (proc macro) | MIT OR Apache-2.0 |
+| proc-macro2 1.0.107 | MIT OR Apache-2.0 |
+| pxfm 0.1.30 | BSD-3-Clause OR Apache-2.0 |
+| quote 1.0.47 | MIT OR Apache-2.0 |
+| scopeguard 1.2.0 | MIT OR Apache-2.0 |
+| smallvec 1.16.4 | MIT OR Apache-2.0 |
+| static_assertions 1.1.0 | MIT OR Apache-2.0 |
+| strum 0.27.2 | MIT |
+| strum_macros 0.27.2 (proc macro) | MIT |
+| syn 2.0.119 | MIT OR Apache-2.0 |
+| to_method 1.1.0 | CC0-1.0 |
+| unicode-ident 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| zerocopy 0.7.35 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerocopy-derive 0.7.35 (proc macro) | BSD-2-Clause OR Apache-2.0 OR MIT |
+
+#### imgalifier-heif: dev dependencies (tests and examples only)
+
+| crate | licence |
+|---|---|
+| image 0.25.9 | MIT OR Apache-2.0 |
+| png 0.18.1 | MIT OR Apache-2.0 |
+
+#### imgalifier-avif: dev dependencies (tests and examples only)
+
+| crate | licence |
+|---|---|
+| image 0.25.9 | MIT OR Apache-2.0 |
+| png 0.18.1 | MIT OR Apache-2.0 |
+
+--------------------------------------------------------------------------------
+6. Software and specifications consulted, not included
+--------------------------------------------------------------------------------
+
+The decoders were checked against other implementations by comparing their output on sample files. None of these are copied, linked or redistributed here: libheif and libde265 (LGPL-3.0), libavif (BSD-2-Clause), dav1d and aom (BSD-2-Clause), zune-heic, zune-image (MIT OR Apache-2.0 OR Zlib), imazen/heic (AGPL-3.0-only OR commercial), heic-rs and heifer (MIT OR Apache-2.0). Local checkouts live in the git-ignored `references/` directory.
+
+The file formats follow ISO/IEC 14496-12 (ISOBMFF), 23008-12 (HEIF, including the minimized image box), 23001-17 (uncompressed items), 23000-22 (MIAF), ITU-T H.265 and the AV1 specification. Where the written specification leaves behaviour open, this project follows libheif's observable behaviour (for example the `clap` rounding and the fallback to BT.601 for unspecified matrix coefficients); the bit layout of the `mini` box was cross-checked against libheif's `mini.cc` (LGPL-3.0), but no libheif source code is included.

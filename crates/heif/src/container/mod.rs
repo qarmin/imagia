@@ -1,6 +1,7 @@
 //! ISOBMFF/HEIF box parser shared by the HEIC and AVIF decoders.
 
 mod boxes;
+mod mini;
 mod properties;
 mod sequence;
 

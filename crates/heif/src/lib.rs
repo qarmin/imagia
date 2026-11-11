@@ -10,6 +10,8 @@ mod error;
 mod image;
 #[cfg(feature = "image")]
 pub mod image_support;
+#[cfg(feature = "jpeg")]
+mod jpeg;
 mod overlay;
 mod reader;
 mod transform;

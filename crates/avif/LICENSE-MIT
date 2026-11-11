@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+Third-party code in this crate
+--------------------------------------------------------------------------------
+
+`src/rav1d/` is vendored from rav1d (https://github.com/memorysafety/rav1d, BSD-2-Clause); its licence text is `src/rav1d/COPYING`. `src/rav1d/rust_api.rs` is derived from dav1d-rs (https://github.com/rust-av/dav1d-rs, MIT, Copyright (c) 2018 Luca Barbato) and keeps the MIT notice in its header. This crate is therefore "MIT AND BSD-2-Clause".
+
+The complete texts, the test fixture provenance and the dependency licences are in the LICENSE file at the root of the repository (https://github.com/qarmin/imgalifier).

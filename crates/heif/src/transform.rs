@@ -30,9 +30,9 @@ fn crop(img: &RgbaImage, c: &Clap) -> Result<RgbaImage> {
     let ch = ratio(c.height.0, c.height.1)?.round();
     let h_off = f64::from(c.h_off.0) / f64::from(c.h_off.1.max(1));
     let v_off = f64::from(c.v_off.0) / f64::from(c.v_off.1.max(1));
-    // Ties round down to match libheif; the spec leaves half-pixel apertures open.
-    let left = (h_off + f64::from(img.width - 1) / 2.0 - (cw - 1.0) / 2.0).floor();
-    let top = (v_off + f64::from(img.height - 1) / 2.0 - (ch - 1.0) / 2.0).floor();
+    // The spec leaves half-pixel apertures open; libheif truncates the left edge but rounds the top edge half up.
+    let left = (h_off + f64::from(img.width - 1) / 2.0 - (cw - 1.0) / 2.0).trunc();
+    let top = (v_off + f64::from(img.height - 1) / 2.0 - (ch - 1.0) / 2.0 + 0.5).floor();
     if cw < 1.0 || ch < 1.0 || left < 0.0 || top < 0.0 {
         return Err(Error::Invalid("clap outside of the image"));
     }
@@ -135,5 +135,105 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.data, vec![2, 2, 2, 2]);
+    }
+
+    /// 6x6 picture whose red channel is `x + 10 y`.
+    fn grid_6x6() -> RgbaImage {
+        let data = (0..36u32)
+            .flat_map(|i| [(i % 6 + 10 * (i / 6)) as u8, 0, 0, 255])
+            .collect();
+        RgbaImage {
+            width: 6,
+            height: 6,
+            data,
+        }
+    }
+
+    fn clap(width: u32, height: u32, h_off: (i32, u32), v_off: (i32, u32)) -> Clap {
+        Clap {
+            width: (width, 1),
+            height: (height, 1),
+            h_off,
+            v_off,
+        }
+    }
+
+    fn reds(img: &RgbaImage) -> Vec<u8> {
+        img.data.chunks_exact(4).map(|p| p[0]).collect()
+    }
+
+    #[test]
+    fn centred_crop_of_an_even_image_has_a_half_pixel_origin_and_truncates_left_but_rounds_top_up() {
+        // 6 wide, 3 wide aperture: left = 2.5 - 1 = 1.5 -> 1 (truncated); 6 high, 3 high: top = 1.5 -> 2 (rounded up)
+        let r = crop(&grid_6x6(), &clap(3, 3, (0, 1), (0, 1))).unwrap();
+        assert_eq!((r.width, r.height), (3, 3));
+        assert_eq!(reds(&r), vec![21, 22, 23, 31, 32, 33, 41, 42, 43]);
+    }
+
+    #[test]
+    fn crop_offsets_move_the_aperture_in_whole_and_fractional_pixels() {
+        // h_off +1: left = 2.5 + 1 - 1 = 2.5 -> 2; v_off -1.5 (-3/2): top = 2.5 - 1.5 - 1 = 0
+        let r = crop(&grid_6x6(), &clap(3, 3, (1, 1), (-3, 2))).unwrap();
+        assert_eq!(reds(&r), vec![2, 3, 4, 12, 13, 14, 22, 23, 24]);
+    }
+
+    #[test]
+    fn crop_with_the_full_size_is_the_identity() {
+        let img = grid_6x6();
+        assert_eq!(crop(&img, &clap(6, 6, (0, 1), (0, 1))).unwrap().data, img.data);
+    }
+
+    #[test]
+    fn invalid_apertures_are_errors() {
+        let img = grid_6x6();
+        crop(&img, &clap(7, 3, (0, 1), (0, 1))).expect_err("wider than the image");
+        crop(&img, &clap(3, 3, (-5, 1), (0, 1))).expect_err("left of the image");
+        crop(&img, &clap(3, 3, (0, 1), (5, 1))).expect_err("below the image");
+        crop(&img, &clap(0, 3, (0, 1), (0, 1))).expect_err("empty");
+        let zero_den = Clap {
+            width: (3, 0),
+            ..clap(3, 3, (0, 1), (0, 1))
+        };
+        crop(&img, &zero_den).expect_err("zero denominator");
+    }
+
+    #[test]
+    fn rotations_and_mirrors_of_a_3x2_picture() {
+        // rows: 1 2 3 / 4 5 6
+        let img = RgbaImage {
+            width: 3,
+            height: 2,
+            data: (1..=6u8).flat_map(|v| [v, 0, 0, 255]).collect(),
+        };
+        let r = |a: u8| {
+            let o = rotate_ccw(&img, a);
+            (o.width, o.height, reds(&o))
+        };
+        assert_eq!(r(0), (3, 2, vec![1, 2, 3, 4, 5, 6]));
+        assert_eq!(r(1), (2, 3, vec![3, 6, 2, 5, 1, 4]));
+        assert_eq!(r(2), (3, 2, vec![6, 5, 4, 3, 2, 1]));
+        assert_eq!(r(3), (2, 3, vec![4, 1, 5, 2, 6, 3]));
+        assert_eq!(r(4), r(0), "only the two low bits count");
+        assert_eq!(
+            reds(&mirror(&img, 0)),
+            vec![4, 5, 6, 1, 2, 3],
+            "axis 0 flips top-bottom"
+        );
+        assert_eq!(
+            reds(&mirror(&img, 1)),
+            vec![3, 2, 1, 6, 5, 4],
+            "axis 1 flips left-right"
+        );
+    }
+
+    #[test]
+    fn transformative_properties_apply_in_association_order() {
+        let img = grid_6x6();
+        let crop_then_rotate = [Property::Clap(clap(2, 4, (0, 1), (0, 1))), Property::Irot(1)];
+        let a = apply_transformative_properties(img.clone(), crop_then_rotate.iter()).unwrap();
+        assert_eq!((a.width, a.height), (4, 2));
+        let rotate_then_crop = [Property::Irot(1), Property::Clap(clap(2, 4, (0, 1), (0, 1)))];
+        let b = apply_transformative_properties(img, rotate_then_crop.iter()).unwrap();
+        assert_eq!((b.width, b.height), (2, 4));
     }
 }
