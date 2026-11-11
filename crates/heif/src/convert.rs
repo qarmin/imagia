@@ -56,6 +56,54 @@ fn matrix_for(mc: u16, primaries: u16) -> Option<Matrix> {
     }
 }
 
+struct MatrixRow {
+    kr: f32,
+    kb: f32,
+    y_off: f32,
+    y_scale: f32,
+}
+
+fn to8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+}
+
+#[inline(always)]
+fn matrix_row_body(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], row: &mut [u8]) {
+    let kg = 1.0 - k.kr - k.kb;
+    let (cr_k, cb_k) = (2.0 * (1.0 - k.kr), 2.0 * (1.0 - k.kb));
+    let it = row.chunks_exact_mut(4).zip(luma_row).zip(cb_row.iter().zip(cr_row));
+    for ((px, &luma), (&cb, &cr)) in it {
+        let l = (f32::from(luma) - k.y_off) * k.y_scale;
+        let r = l + cr_k * cr;
+        let b = l + cb_k * cb;
+        let g = (l - k.kr * r - k.kb * b) / kg;
+        let [pr, pg, pb, _] = px else { continue };
+        *pr = to8(r);
+        *pg = to8(g);
+        *pb = to8(b);
+    }
+}
+
+/// # Safety
+///
+/// The CPU must support AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn matrix_row_avx2(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], row: &mut [u8]) {
+    matrix_row_body(k, luma_row, cb_row, cr_row, row);
+}
+
+/// Same arithmetic as the scalar code (no fused operations), so the AVX2 build gives identical bytes.
+fn matrix_row(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], row: &mut [u8]) {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 support was just detected.
+        unsafe { matrix_row_avx2(k, luma_row, cb_row, cr_row, row) };
+        return;
+    }
+    matrix_row_body(k, luma_row, cb_row, cr_row, row);
+}
+
 /// Converts to 8-bit RGBA with nearest-neighbour chroma upsampling; `alpha` is an optional monochrome plane.
 pub fn yuv_to_rgba(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
     yuv_to_rgba_threaded(yuv, alpha, 1)
@@ -96,8 +144,6 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             (16.0 * s, 1.0 / (219.0 * s))
         }
     });
-    let mut data = vec![255u8; w * h * 4];
-    let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8)
         .then_some(matrix)
         .flatten();
@@ -119,20 +165,13 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
                     *cb = (f32::from(cb_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
                     *cr = (f32::from(cr_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
                 }
-                let (kr, kb) = (m.kr, m.kb);
-                let kg = 1.0 - kr - kb;
-                let (cr_k, cb_k) = (2.0 * (1.0 - kr), 2.0 * (1.0 - kb));
-                let it = row.chunks_exact_mut(4).zip(luma_row).zip(cb_full.iter().zip(&cr_full));
-                for ((px, &luma), (&cb, &cr)) in it {
-                    let l = (f32::from(luma) - y_off) * y_scale;
-                    let r = l + cr_k * cr;
-                    let b = l + cb_k * cb;
-                    let g = (l - kr * r - kb * b) / kg;
-                    let [pr, pg, pb, _] = px else { continue };
-                    *pr = to8(r);
-                    *pg = to8(g);
-                    *pb = to8(b);
-                }
+                let k = MatrixRow {
+                    kr: m.kr,
+                    kb: m.kb,
+                    y_off,
+                    y_scale,
+                };
+                matrix_row(&k, luma_row, &cb_full, &cr_full, row);
             } else {
                 for (px, &luma) in row.chunks_exact_mut(4).zip(luma_row) {
                     let v = to8((f32::from(luma) - y_off) * y_scale);
@@ -217,6 +256,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
     {
         let threads = threads.clamp(1, h.max(1));
         if threads > 1 && w * h >= (1 << 18) {
+            let mut data = vec![255u8; w * h * 4];
             let rows_per_band = h.div_ceil(threads);
             std::thread::scope(|scope| {
                 for (n, band) in data.chunks_mut(rows_per_band * w * 4).enumerate() {
@@ -233,6 +273,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
     }
     #[cfg(not(feature = "threads"))]
     let _ = threads;
+    let mut data = vec![255u8; w * h * 4];
     convert(0, &mut data);
     RgbaImage {
         width: yuv.width,
