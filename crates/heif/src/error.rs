@@ -33,7 +33,8 @@ pub struct Limits {
     pub max_item_bytes: usize,
     pub max_pixels: u64,
     pub max_grid_tiles: usize,
-    /// Worker threads for decoding grid tiles; 0 uses the available parallelism, 1 disables threading.
+    /// Worker threads for grid tiles and colour conversion; 0 uses the available parallelism, 1 disables threading.
+    /// Ignored (always 1) unless the `threads` feature is enabled.
     pub max_threads: usize,
 }
 

@@ -59,7 +59,8 @@ pub fn yuv_to_rgba(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
     yuv_to_rgba_threaded(yuv, alpha, 1)
 }
 
-/// Like [`yuv_to_rgba`], converting horizontal bands on up to `threads` threads (the result is identical).
+/// Like [`yuv_to_rgba`], converting horizontal bands on up to `threads` threads (the result is identical); `threads` is
+/// ignored without the `threads` feature.
 pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize) -> RgbaImage {
     let (w, h) = (yuv.width as usize, yuv.height as usize);
     let max = f32::from(((1u32 << yuv.bit_depth) - 1) as u16);
@@ -199,18 +200,27 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
             convert_generic(first_row, out);
         }
     };
-    let threads = threads.clamp(1, h.max(1));
-    if threads == 1 || w * h < (1 << 18) {
-        convert(0, &mut data);
-    } else {
-        let rows_per_band = h.div_ceil(threads);
-        std::thread::scope(|scope| {
-            for (n, band) in data.chunks_mut(rows_per_band * w * 4).enumerate() {
-                let convert = &convert;
-                scope.spawn(move || convert(n * rows_per_band, band));
-            }
-        });
+    #[cfg(feature = "threads")]
+    {
+        let threads = threads.clamp(1, h.max(1));
+        if threads > 1 && w * h >= (1 << 18) {
+            let rows_per_band = h.div_ceil(threads);
+            std::thread::scope(|scope| {
+                for (n, band) in data.chunks_mut(rows_per_band * w * 4).enumerate() {
+                    let convert = &convert;
+                    scope.spawn(move || convert(n * rows_per_band, band));
+                }
+            });
+            return RgbaImage {
+                width: yuv.width,
+                height: yuv.height,
+                data,
+            };
+        }
     }
+    #[cfg(not(feature = "threads"))]
+    let _ = threads;
+    convert(0, &mut data);
     RgbaImage {
         width: yuv.width,
         height: yuv.height,

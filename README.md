@@ -22,7 +22,7 @@ Both crates share one pipeline: a codec only implements `CodecBackend` (`handles
 
 ## Using it in Czkawka
 
-Czkawka decodes through the `image` crate hooks, so the swap is one line per format: replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier_heif::register_decoding_hooks()` (feature `image`), and add `imgalifier_avif::register_decoding_hooks()` instead of the native `image/avif-native` feature. Orientation (`irot`/`imir`) is already applied, like with libheif. Run the decoders on as many files in parallel as you like: tile and colour conversion threads default to all cores, set `Limits::max_threads` to 1 when the caller already parallelises over files.
+Czkawka decodes through the `image` crate hooks, so the swap is one line per format: replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier_heif::register_decoding_hooks()` (feature `image`), and add `imgalifier_avif::register_decoding_hooks()` instead of the native `image/avif-native` feature. Orientation (`irot`/`imir`) is already applied, like with libheif. Run the decoders on as many files in parallel as you like: decoding is single-threaded by default; enable the `threads` feature to split grid tiles and the colour conversion over `Limits::max_threads` threads (0 = all cores).
 
 ## Created with AI
 

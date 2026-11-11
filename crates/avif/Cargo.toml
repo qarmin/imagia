@@ -19,6 +19,8 @@ name = "decode"
 harness = false
 
 [features]
+# multi-threaded grid tile decoding and colour conversion, see `Limits::max_threads`
+threads = ["imgalifier-heif/threads"]
 # `register_decoding_hooks()` for the `image` crate (avif extension)
 image = ["imgalifier-heif/image"]
 default = ["bitdepth_8", "bitdepth_16"]

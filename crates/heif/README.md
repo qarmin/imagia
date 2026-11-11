@@ -13,7 +13,7 @@ assert_eq!(rgba.data.len(), rgba.width as usize * rgba.height as usize * 4);
 - Uncompressed HEIF (`unci`, ISO 23001-17): component, pixel, mixed, row and tile-component interleave, tiles, bit packing, 4:2:0/4:2:2 YCbCr, RGB(A), alpha, zlib/deflate/brotli (feature `unci-compression`, on by default). Checked pixel for pixel against libheif 1.21 on 181 of 182 sample files.
 - Container: `meta` items, `iloc` (file and `idat`), `iref`, properties (`ispe`, `pixi`, `colr`, `irot`, `imir`, `clap`, `auxC`, ...), grids, overlays, alpha planes, first frame of image sequences.
 - HEVC: intra pictures (Main, Main 10, Main Still Picture, range extensions 8-12 bit 4:0:0 to 4:4:4); no inter prediction yet.
-- Output: 8-bit RGBA. Grid tiles and the colour conversion run on all cores by default (`Limits::max_threads`).
+- Output: 8-bit RGBA. Decoding runs on the calling thread; the optional `threads` feature splits grid tiles and the colour conversion over `Limits::max_threads` threads.
 - Safety: bounds-checked parsing, configurable limits, codec panics are returned as errors.
 
 The container, grid, alpha, transform and colour-conversion code is codec independent and is reused by `imgalifier-avif` (build with `default-features = false` to leave out HEVC).

@@ -66,7 +66,10 @@ fn bench_fixtures(b: &Bench) {
 }
 
 fn bench_grids(b: &Bench) {
-    for (n, threads) in [(8u16, 1usize), (32, 1), (32, 0)] {
+    for (n, threads) in [(8u16, 1usize), (32, 1), (32, 0)]
+        .into_iter()
+        .filter(|&(_, t)| t == 1 || cfg!(feature = "threads"))
+    {
         let file = grid(n);
         let side = f64::from(n) * 16.0;
         let label = if threads == 1 { "1 thread" } else { "all threads" };
