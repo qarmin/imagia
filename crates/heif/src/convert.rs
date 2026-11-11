@@ -242,6 +242,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
 /// Differential check of the row-wise fast path against the per-pixel reference on a picture derived from `data`.
 #[cfg(any(test, feature = "fuzzing"))]
 #[doc(hidden)]
+#[expect(clippy::indexing_slicing, reason = "indices are reduced modulo the array lengths")]
 pub fn check_fast_path(data: &[u8]) {
     let mut bytes = data.iter().copied().cycle();
     let mut next = move || bytes.next().unwrap_or(0);
