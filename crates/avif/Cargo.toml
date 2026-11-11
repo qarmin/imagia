@@ -19,6 +19,8 @@ name = "decode"
 harness = false
 
 [features]
+# exposes internals to the fuzz targets, not part of the public API
+fuzzing = []
 # multi-threaded grid tile decoding and colour conversion, see `Limits::max_threads`
 threads = ["imgalifier-heif/threads"]
 # `register_decoding_hooks()` for the `image` crate (avif extension)

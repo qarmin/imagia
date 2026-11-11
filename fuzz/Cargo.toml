@@ -10,7 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 imgalifier-heif = { path = "../crates/heif" }
-imgalifier-avif = { path = "../crates/avif" }
+imgalifier-avif = { path = "../crates/avif", features = ["fuzzing"] }
 
 [workspace]
 
@@ -29,6 +29,12 @@ doc = false
 [[bin]]
 name = "container"
 path = "fuzz_targets/container.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "cdef_avx2"
+path = "fuzz_targets/cdef_avx2.rs"
 test = false
 doc = false
 

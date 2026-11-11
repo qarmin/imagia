@@ -12,7 +12,8 @@ Both crates share one pipeline: a codec only implements `CodecBackend` (`handles
 ## Layout
 
 - `crates/heif`, `crates/avif` - the two crates (examples: `inspect`, `compare`, `bench`, `to_png`)
-- `fuzz/` - cargo-fuzz targets `heic`, `avif`, `container`
+- `patches/` - patches applied on top of the vendored rav1d (kept separately so they can go upstream)
+- `fuzz/` - cargo-fuzz targets `heic`, `avif`, `container` and `cdef_avx2` (differential check of the AVX2 CDEF kernel against the scalar reference)
 - `justfile` - `just test`, `just clippy`, `just compare-heic <samples> <refs>`, `just fuzz <target> <corpus>`; the sample sets used for comparisons are not part of the repository
 - `scripts/vendor_rav1d.sh` - regenerates the vendored rav1d sources in `crates/avif/src/rav1d`
 

@@ -124,4 +124,5 @@ c.write_text(s)
 PY
 
 # const-generic block sizes and the call into the AVX2 kernel in crates/avif/src/simd
-git -C "$(dirname "$0")/.." apply scripts/rav1d_cdef.patch
+root="$(cd "$(dirname "$0")/.." && pwd)"
+for patch in "$root"/patches/rav1d/*.patch; do git -C "$root" apply "$patch"; done

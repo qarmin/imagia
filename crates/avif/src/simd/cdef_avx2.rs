@@ -108,3 +108,192 @@ pub(crate) unsafe fn filter_row(
     unsafe { _mm256_storeu_si256(result.as_mut_ptr().cast::<__m256i>(), out) };
     result
 }
+
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) mod reference {
+    #![expect(
+        clippy::indexing_slicing,
+        clippy::precedence,
+        reason = "test reference mirrors the C-style scalar code"
+    )]
+
+    use super::{Primary, Secondary, TMP_LEN};
+
+    pub(crate) const DIRECTIONS: [[i8; 2]; 12] = [
+        [12, 24],
+        [12, 23],
+        [-11, -22],
+        [1, 2],
+        [1, -10],
+        [1, 2],
+        [12, 24],
+        [12, 23],
+        [12, 24],
+        [12, 23],
+        [-11, -22],
+        [1, 2],
+    ];
+
+    fn constrain(diff: i32, threshold: i32, shift: i32) -> i32 {
+        let adiff = diff.abs();
+        let v = adiff.min((threshold - (adiff >> shift)).max(0));
+        if diff < 0 {
+            -v
+        } else {
+            v
+        }
+    }
+
+    /// The scalar loops of `rav1d::cdef::cdef_filter_block_rust`, for one pixel.
+    pub(crate) fn reference(
+        tmp: &[i16; TMP_LEN],
+        base: usize,
+        x: usize,
+        px: i32,
+        dir: usize,
+        pri: Option<Primary>,
+        sec: Option<Secondary>,
+    ) -> i32 {
+        let at = |off: i8| i32::from(tmp[(base + x).wrapping_add_signed(isize::from(off))]);
+        let (mut sum, mut min, mut max) = (0, px, px);
+        let mut track = |v: i32| {
+            min = (v as u32).min(min as u32) as i32;
+            max = max.max(v);
+        };
+        let mut pri_tap = pri.map_or(0, |p| p.tap);
+        for k in 0..2 {
+            if let Some(p) = pri {
+                let off = DIRECTIONS[dir + 2][k];
+                for o in [off, -off] {
+                    let v = at(o);
+                    sum += pri_tap * constrain(v - px, p.strength, p.shift);
+                    track(v);
+                }
+                pri_tap = pri_tap & 3 | 2;
+            }
+            if let Some(s) = sec {
+                for d in [4, 0] {
+                    let off = DIRECTIONS[dir + d][k];
+                    for o in [off, -off] {
+                        let v = at(o);
+                        sum += (2 - k as i32) * constrain(v - px, s.strength, s.shift);
+                        track(v);
+                    }
+                }
+            }
+        }
+        let out = px + (sum - i32::from(sum < 0) + 8 >> 4);
+        if pri.is_some() && sec.is_some() {
+            out.clamp(min, max)
+        } else {
+            out
+        }
+    }
+}
+
+/// Differential check of [`filter_row`] against the scalar reference, driven by arbitrary bytes; panics on a mismatch.
+#[cfg(any(test, feature = "fuzzing"))]
+#[expect(clippy::indexing_slicing, reason = "fixed-size arrays and in-range offsets")]
+pub(crate) fn check_against_reference(data: &[u8]) {
+    use reference::{reference, DIRECTIONS};
+
+    if !std::is_x86_feature_detected!("avx2") {
+        return;
+    }
+    let mut bytes = data.iter().copied().cycle();
+    let mut next = move || bytes.next().unwrap_or(0);
+    let depth = [8, 10, 12][usize::from(next() % 3)];
+    let mut tmp = [0i16; TMP_LEN];
+    for v in &mut tmp {
+        let (hi, lo) = (next(), next());
+        *v = if hi == 0xff {
+            i16::MIN
+        } else {
+            (i16::from(hi) << 8 | i16::from(lo)) & ((1 << depth) - 1)
+        };
+    }
+    let base = (usize::from(next() % 8) + 2) * 12 + 2;
+    let mut px = [0i32; 8];
+    for (x, p) in px.iter_mut().enumerate() {
+        *p = i32::from(tmp[base + x]).max(0);
+    }
+    let scaled = |v: u8| (1 + i32::from(v % 15)) << (depth - 8);
+    let shift_of = |strength: i32, extra: u8| (3 + i32::from(extra % 4) - strength.ilog2() as i32).max(0);
+    let flags = next();
+    let pri = (flags & 3 != 0).then(|| {
+        let strength = scaled(next());
+        Primary {
+            strength,
+            shift: shift_of(strength, next()),
+            tap: 4 - (strength >> (depth - 8) & 1),
+        }
+    });
+    let sec = (pri.is_none() || flags & 4 != 0).then(|| {
+        let strength = [1, 2, 4][usize::from(next() % 3)] << (depth - 8);
+        Secondary {
+            strength,
+            shift: shift_of(strength, next()),
+        }
+    });
+    let dir = usize::from(next() % 8);
+    // SAFETY: AVX2 support was checked above.
+    let got = unsafe { filter_row(&tmp, base, px, &DIRECTIONS, dir, pri, sec) };
+    for x in 0..8 {
+        let want = reference(&tmp, base, x, px[x], dir, pri, sec);
+        assert_eq!(got[x], want, "x {x} dir {dir} depth {depth}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reference::DIRECTIONS;
+    use super::*;
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 16) as u32
+        }
+    }
+
+    #[test]
+    fn avx2_row_matches_the_scalar_reference() {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        for _ in 0..20_000 {
+            let bytes: Vec<u8> = (0..300).map(|_| rng.next() as u8).collect();
+            check_against_reference(&bytes);
+        }
+    }
+
+    #[test]
+    fn extreme_inputs_match_the_scalar_reference() {
+        for fill in [0x00u8, 0xff, 0x7f, 0x80] {
+            for depth_selector in 0..3u8 {
+                let mut bytes = vec![fill; 300];
+                bytes[0] = depth_selector;
+                check_against_reference(&bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn reads_past_the_end_of_the_buffer_are_padding() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        let tmp = [100i16; TMP_LEN];
+        let base = TMP_LEN - 3;
+        let pri = Some(Primary {
+            strength: 8,
+            shift: 2,
+            tap: 4,
+        });
+        // SAFETY: AVX2 support was checked above.
+        let out = unsafe { filter_row(&tmp, base, [100; 8], &DIRECTIONS, 0, pri, None) };
+        assert_eq!(out, [100; 8]);
+    }
+}

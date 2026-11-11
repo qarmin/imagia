@@ -1,4 +1,4 @@
-//! Times decode_avif over the given files and prints an FNV-1a hash of the pixels: bench <files...>
+//! Times (best of 3) decode_avif over the given files and prints an FNV-1a hash of the pixels: bench <files...>
 
 #![expect(clippy::print_stdout, reason = "developer tool")]
 
@@ -7,9 +7,14 @@ use std::time::Instant;
 fn main() {
     for path in std::env::args().skip(1) {
         let Ok(data) = std::fs::read(&path) else { continue };
-        let t = Instant::now();
-        let r = imgalifier_avif::decode_avif(&data);
-        let dt = t.elapsed();
+        let mut best = std::time::Duration::MAX;
+        let mut r = imgalifier_avif::decode_avif(&data);
+        for _ in 0..3 {
+            let t = Instant::now();
+            r = imgalifier_avif::decode_avif(&data);
+            best = best.min(t.elapsed());
+        }
+        let dt = best;
         match r {
             Ok(img) => println!(
                 "{:>8.1} ms {}x{} {:016x} {}",

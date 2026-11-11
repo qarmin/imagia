@@ -6,6 +6,9 @@ mod config;
 
 pub mod rav1d;
 mod simd;
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use simd::fuzz_cdef_avx2;
 
 pub use backend::Av1Backend;
 pub use config::Av1Config;

@@ -2,3 +2,10 @@
 
 #[cfg(target_arch = "x86_64")]
 pub(crate) mod cdef_avx2;
+
+/// Entry point for the differential fuzz target (feature `fuzzing`).
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub fn fuzz_cdef_avx2(data: &[u8]) {
+    cdef_avx2::check_against_reference(data);
+}

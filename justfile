@@ -73,7 +73,7 @@ bench *files:
     cargo run --release -q -p imgalifier-heif --example bench -- {{files}}
 
 ## fuzz
-# cargo-fuzz (nightly): targets heic, avif and container; the corpus directory is yours (not tracked)
+# cargo-fuzz (nightly): targets heic, avif, container and cdef_avx2; the corpus directory is yours (not tracked)
 [group('fuzz')]
 fuzz target corpus seconds="600":
     cd fuzz && cargo +nightly fuzz run {{target}} {{corpus}} -- -max_total_time={{seconds}} -rss_limit_mb=3000 -timeout=20 -max_len=30000
