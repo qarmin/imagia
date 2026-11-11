@@ -24,6 +24,9 @@ pub use container::{
     Clap, Colr, ConstructionMethod, Container, Extent, FourCc, GridInfo, Item, OverlayInfo, Property, SequenceFrame,
     UncC, UncComponent,
 };
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub use convert::{check_fast_path, yuv_to_rgba_reference};
 pub use convert::{yuv_to_rgba, yuv_to_rgba_threaded};
 pub use decode::{CodecBackend, Decoder, ImageInfo};
 pub use error::{Error, Limits, Result};

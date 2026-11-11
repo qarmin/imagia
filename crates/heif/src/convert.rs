@@ -1,4 +1,4 @@
-use crate::image::{ChromaFormat, RgbaImage, YuvImage};
+use crate::image::{ChromaFormat, ColorInfo, RgbaImage, YuvImage};
 
 #[derive(Clone, Copy)]
 struct Matrix {
@@ -62,6 +62,17 @@ pub fn yuv_to_rgba(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
 /// Like [`yuv_to_rgba`], converting horizontal bands on up to `threads` threads (the result is identical); `threads` is
 /// ignored without the `threads` feature.
 pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize) -> RgbaImage {
+    convert_image(yuv, alpha, threads, false)
+}
+
+/// The per-pixel conversion without the row-wise fast path; the reference for differential tests and fuzzing.
+#[cfg(any(test, feature = "fuzzing"))]
+#[doc(hidden)]
+pub fn yuv_to_rgba_reference(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
+    convert_image(yuv, alpha, 1, true)
+}
+
+fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force_generic: bool) -> RgbaImage {
     let (w, h) = (yuv.width as usize, yuv.height as usize);
     let max = f32::from(((1u32 << yuv.bit_depth) - 1) as u16);
     let matrix = matrix_for(yuv.color.matrix, yuv.color.primaries);
@@ -88,7 +99,7 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
     let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8)
         .then_some(matrix)
         .flatten();
-    let fast = yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some();
+    let fast = !force_generic && (yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some());
     let convert_rows = |first_row: usize, out: &mut [u8]| {
         let mut cb_full = vec![0.0f32; w];
         let mut cr_full = vec![0.0f32; w];
@@ -162,7 +173,7 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
                         let g = cg + t;
                         let b = t - (co >> 1);
                         let r = b + co;
-                        let scale = 1.0 / ((1u32 << (d - 2)) - 1) as f32;
+                        let scale = 1.0 / ((1u32 << (d - 2).max(0)) - 1).max(1) as f32;
                         (r as f32 * scale, g as f32 * scale, b as f32 * scale)
                     }
                     _ if yuv.color.matrix == 8 => (l - cb + cr, l + cb, l - cb - cr),
@@ -228,10 +239,84 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
     }
 }
 
+/// Differential check of the row-wise fast path against the per-pixel reference on a picture derived from `data`.
+#[cfg(any(test, feature = "fuzzing"))]
+#[doc(hidden)]
+pub fn check_fast_path(data: &[u8]) {
+    let mut bytes = data.iter().copied().cycle();
+    let mut next = move || bytes.next().unwrap_or(0);
+    let chroma = [
+        ChromaFormat::Monochrome,
+        ChromaFormat::Yuv420,
+        ChromaFormat::Yuv422,
+        ChromaFormat::Yuv444,
+    ][usize::from(next() % 4)];
+    let (w, h) = (u32::from(next() % 24) + 1, u32::from(next() % 24) + 1);
+    let Ok(mut yuv) = YuvImage::new(w, h, next() % 16 + 1, chroma) else {
+        return;
+    };
+    yuv.color = ColorInfo {
+        primaries: u16::from(next() % 24),
+        transfer: 2,
+        matrix: u16::from(next() % 24),
+        full_range: next() & 1 == 0,
+    };
+    let mask = (1u32 << yuv.bit_depth) - 1;
+    for plane in &mut yuv.planes {
+        for v in plane.iter_mut() {
+            *v = ((u32::from(next()) << 8 | u32::from(next())) & mask) as u16;
+        }
+    }
+    let alpha = (next() & 1 == 0)
+        .then(|| {
+            let mut a = YuvImage::new(w, h, next() % 16 + 1, ChromaFormat::Monochrome).ok()?;
+            a.color.full_range = next() & 1 == 0;
+            let amask = (1u32 << a.bit_depth) - 1;
+            for v in &mut a.planes[0] {
+                *v = ((u32::from(next()) << 8 | u32::from(next())) & amask) as u16;
+            }
+            Some(a)
+        })
+        .flatten();
+    let fast = convert_image(&yuv, alpha.as_ref(), 1, false);
+    let reference = convert_image(&yuv, alpha.as_ref(), 1, true);
+    assert_eq!(
+        fast.data, reference.data,
+        "{chroma:?} {w}x{h} depth {} {:?}",
+        yuv.bit_depth, yuv.color
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::image::ColorInfo;
+
+    #[test]
+    fn ycgco_re_at_one_and_two_bits_does_not_overflow() {
+        for depth in [1, 2, 3] {
+            let mut y = YuvImage::new(2, 2, depth, ChromaFormat::Yuv444).unwrap();
+            y.color.matrix = 16;
+            y.color.full_range = true;
+            let rgba = yuv_to_rgba(&y, None);
+            assert_eq!(rgba.data.len(), 16);
+        }
+    }
+
+    #[test]
+    fn fast_path_matches_the_per_pixel_reference() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        for _ in 0..3000 {
+            let bytes: Vec<u8> = (0..4000)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    (state >> 24) as u8
+                })
+                .collect();
+            check_fast_path(&bytes);
+        }
+    }
 
     #[test]
     fn full_range_gray_stays_gray() {
