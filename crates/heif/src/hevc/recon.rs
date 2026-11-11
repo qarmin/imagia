@@ -163,7 +163,7 @@ const DCT16: [[i32; 16]; 16] = dct_matrix();
 ///
 /// Inputs are 16-bit and coefficients at most 90 in magnitude, so the sums fit in `i32`
 /// (`32 * 32768 * 90` is well inside it).
-#[inline]
+#[inline(always)]
 fn mul_1d<const N: usize>(m: &[[i32; N]; N], src: &[i32; N], terms: usize) -> [i32; N] {
     let mut acc = [0i32; N];
     for j in 0..terms.min(N) {
@@ -190,6 +190,42 @@ fn mul_1d<const N: usize>(m: &[[i32; N]; N], src: &[i32; N], terms: usize) -> [i
 /// one-column shapes are handled directly; the DST's first row is not flat, so it only uses
 /// the general path.
 fn inverse_2d<const N: usize, const FLAT_ROW: bool>(
+    m: &[[i32; N]; N],
+    d: &[i32],
+    rows: usize,
+    cols: usize,
+    bd_shift: i32,
+    out: &mut [i32],
+) {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 support was just detected.
+        unsafe { inverse_2d_avx2::<N, FLAT_ROW>(m, d, rows, cols, bd_shift, out) };
+        return;
+    }
+    inverse_2d_body::<N, FLAT_ROW>(m, d, rows, cols, bd_shift, out);
+}
+
+/// The same code compiled with AVX2 enabled so the multiply-accumulate loops use 256-bit registers.
+///
+/// # Safety
+///
+/// The CPU must support AVX2.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn inverse_2d_avx2<const N: usize, const FLAT_ROW: bool>(
+    m: &[[i32; N]; N],
+    d: &[i32],
+    rows: usize,
+    cols: usize,
+    bd_shift: i32,
+    out: &mut [i32],
+) {
+    inverse_2d_body::<N, FLAT_ROW>(m, d, rows, cols, bd_shift, out);
+}
+
+#[inline(always)]
+fn inverse_2d_body<const N: usize, const FLAT_ROW: bool>(
     m: &[[i32; N]; N],
     d: &[i32],
     rows: usize,
