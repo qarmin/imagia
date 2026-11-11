@@ -7,6 +7,7 @@
 - New fuzz targets `mini`, `items`, `transform`, `convert` (row-wise conversion vs per-pixel reference) and `cdef_avx2`.
 - Multi-threading (grid tiles, colour conversion) is behind the new `threads` feature, off by default: everything runs on the calling thread unless it is enabled.
 - Performance: grid tiles are decoded by a fixed pool of workers that stream finished tiles into the canvas instead of spawning a thread per tile and waiting for each batch (small-tile grids 10x faster with all threads); on failure the lowest-numbered tile error is reported.
+- Performance (AVIF): Wiener loop restoration has AVX2 kernels, `selfguided_filter` is built with AVX2 enabled, `inv_txfm_add` no longer zeroes 16 KB of scratch per call (all bit-exact; patches in `patches/rav1d/`, new fuzz target `wiener_avx2`).
 - Performance (AVIF): the CDEF filter has an AVX2 kernel (runtime detected, bit-exact with the scalar code) and const-generic block sizes (large lossy images about 25-35% faster); the change to the vendored file is kept in `patches/rav1d/` and applied by `scripts/vendor_rav1d.sh`.
 - `mini` box (brand `mif3`, AVIF and HEIC) is expanded into items and properties: codec configuration, alpha, ICC, `clli` and orientation are supported, gain maps, Exif and XMP are skipped.
 - `jpeg` items inside HEIF are decoded with zune-jpeg (feature `jpeg`, on by default).
