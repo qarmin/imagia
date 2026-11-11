@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Performance: YUV to RGBA conversion works row by row (about 1.4x faster on one thread, 2x for monochrome) and `Limits::max_threads` now really splits it into bands; rotation by 90 degrees is blocked for the cache (about 1.5x faster); SAO skips the per-pixel slice and tile checks inside a CTB.
+- Performance: YUV to RGBA conversion works row by row with AVX2 kernels for chroma upsampling and the matrix (about 2x faster than before on one thread: 115 ms to 35 ms for 4096x4096 4:2:0; bit-exact, covered by a differential test and fuzz target), with a row-wise path for GBR as well and `Limits::max_threads` now really splits it into bands; rotation by 90 degrees is blocked for the cache (about 1.5x faster); SAO skips the per-pixel slice and tile checks inside a CTB.
 - Fix: YCgCo-Re pictures with a 1 or 2 bit depth overflowed a shift (panic in debug builds, infinite scale in release); found by the new differential test of the colour conversion.
 - New fuzz targets `mini`, `items`, `transform`, `convert` (row-wise conversion vs per-pixel reference) and `cdef_avx2`.
 - Multi-threading (grid tiles, colour conversion) is behind the new `threads` feature, off by default: everything runs on the calling thread unless it is enabled.

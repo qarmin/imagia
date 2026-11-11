@@ -84,13 +84,75 @@ fn matrix_row_body(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f3
     }
 }
 
+/// Eight pixels per step with the same operation order as [`matrix_row_body`] (no fused operations), so the bytes match.
+///
 /// # Safety
 ///
 /// The CPU must support AVX2.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
 unsafe fn matrix_row_avx2(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], row: &mut [u8]) {
-    matrix_row_body(k, luma_row, cb_row, cr_row, row);
+    use core::arch::x86_64::{
+        __m128i, __m256i, _mm_loadu_si128, _mm256_add_epi32, _mm256_add_ps, _mm256_and_si256, _mm256_cvtepi32_ps,
+        _mm256_cvtepu16_epi32, _mm256_cvttps_epi32, _mm256_div_ps, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_max_ps,
+        _mm256_min_ps, _mm256_mul_ps, _mm256_or_si256, _mm256_set1_epi32, _mm256_set1_ps, _mm256_setzero_ps,
+        _mm256_slli_epi32, _mm256_storeu_si256, _mm256_sub_ps,
+    };
+
+    let n = luma_row.len().min(cb_row.len()).min(cr_row.len()).min(row.len() / 4);
+    let full = n / 8 * 8;
+    let kg = 1.0 - k.kr - k.kb;
+    let (y_off, y_scale) = (_mm256_set1_ps(k.y_off), _mm256_set1_ps(k.y_scale));
+    let (cr_k, cb_k) = (_mm256_set1_ps(2.0 * (1.0 - k.kr)), _mm256_set1_ps(2.0 * (1.0 - k.kb)));
+    let (kr, kb, kg) = (_mm256_set1_ps(k.kr), _mm256_set1_ps(k.kb), _mm256_set1_ps(kg));
+    let (zero, one) = (_mm256_setzero_ps(), _mm256_set1_ps(1.0));
+    let (scale, half) = (_mm256_set1_ps(255.0), _mm256_set1_ps(0.5));
+    let to8 = |v: core::arch::x86_64::__m256| {
+        _mm256_cvttps_epi32(_mm256_add_ps(
+            _mm256_mul_ps(_mm256_min_ps(_mm256_max_ps(v, zero), one), scale),
+            half,
+        ))
+    };
+    let colour_mask = _mm256_set1_epi32(0x00ff_ffff);
+    for i in (0..full).step_by(8) {
+        let (Some(luma), Some(cb), Some(cr), Some(out)) = (
+            luma_row.get(i..i + 8),
+            cb_row.get(i..i + 8),
+            cr_row.get(i..i + 8),
+            row.get_mut(i * 4..i * 4 + 32),
+        ) else {
+            break;
+        };
+        // SAFETY: every slice above holds the 8 elements read or written here.
+        unsafe {
+            let luma = _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm_loadu_si128(luma.as_ptr().cast::<__m128i>())));
+            let l = _mm256_mul_ps(_mm256_sub_ps(luma, y_off), y_scale);
+            let cr = _mm256_loadu_ps(cr.as_ptr());
+            let cb = _mm256_loadu_ps(cb.as_ptr());
+            let r = _mm256_add_ps(l, _mm256_mul_ps(cr_k, cr));
+            let b = _mm256_add_ps(l, _mm256_mul_ps(cb_k, cb));
+            let g = _mm256_div_ps(
+                _mm256_sub_ps(_mm256_sub_ps(l, _mm256_mul_ps(kr, r)), _mm256_mul_ps(kb, b)),
+                kg,
+            );
+            let colour = _mm256_or_si256(
+                _mm256_or_si256(to8(r), _mm256_slli_epi32::<8>(to8(g))),
+                _mm256_slli_epi32::<16>(to8(b)),
+            );
+            let existing = _mm256_loadu_si256(out.as_ptr().cast::<__m256i>());
+            let alpha = _mm256_and_si256(existing, _mm256_set1_epi32(!0x00ff_ffff));
+            let merged = _mm256_add_epi32(_mm256_and_si256(colour, colour_mask), alpha);
+            _mm256_storeu_si256(out.as_mut_ptr().cast::<__m256i>(), merged);
+        }
+    }
+    if let (Some(luma), Some(cb), Some(cr), Some(out)) = (
+        luma_row.get(full..n),
+        cb_row.get(full..n),
+        cr_row.get(full..n),
+        row.get_mut(full * 4..n * 4),
+    ) {
+        matrix_row_body(k, luma, cb, cr, out);
+    }
 }
 
 /// Same arithmetic as the scalar code (no fused operations), so the AVX2 build gives identical bytes.
@@ -102,6 +164,65 @@ fn matrix_row(k: &MatrixRow, luma_row: &[u16], cb_row: &[f32], cr_row: &[f32], r
         return;
     }
     matrix_row_body(k, luma_row, cb_row, cr_row, row);
+}
+
+#[inline(always)]
+fn expand_chroma_body(src: &[u16], sx: u32, c_mid: f32, c_scale: f32, first: usize, out: &mut [f32]) {
+    for (x, o) in out.iter_mut().enumerate().skip(first) {
+        *o = (f32::from(src.get(x >> sx).copied().unwrap_or(0)) - c_mid) * c_scale;
+    }
+}
+
+/// Nearest-neighbour horizontal upsampling of one chroma row to centred, scaled `f32` samples.
+fn expand_chroma(src: &[u16], sx: u32, c_mid: f32, c_scale: f32, out: &mut [f32]) {
+    #[cfg(target_arch = "x86_64")]
+    if sx <= 1 && std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 support was just detected.
+        unsafe { expand_chroma_avx2(src, sx, c_mid, c_scale, out) };
+        return;
+    }
+    expand_chroma_body(src, sx, c_mid, c_scale, 0, out);
+}
+
+/// # Safety
+///
+/// The CPU must support AVX2 and `sx` must be 0 or 1.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn expand_chroma_avx2(src: &[u16], sx: u32, c_mid: f32, c_scale: f32, out: &mut [f32]) {
+    use core::arch::x86_64::{
+        __m128i, _mm_cvtepu16_epi32, _mm_loadl_epi64, _mm_loadu_si128, _mm256_cvtepi32_ps, _mm256_cvtepu16_epi32,
+        _mm256_mul_ps, _mm256_permutevar8x32_ps, _mm256_set1_ps, _mm256_setr_epi32, _mm256_storeu_ps, _mm256_sub_ps,
+    };
+
+    let (mid, scale) = (_mm256_set1_ps(c_mid), _mm256_set1_ps(c_scale));
+    let duplicate = _mm256_setr_epi32(0, 0, 1, 1, 2, 2, 3, 3);
+    let mut done = 0;
+    for start in (0..out.len() / 8 * 8).step_by(8) {
+        let Some(dst) = out.get_mut(start..start + 8) else {
+            break;
+        };
+        let samples = if sx == 0 {
+            let Some(s) = src.get(start..start + 8) else { break };
+            // SAFETY: `s` holds exactly 8 samples (16 readable bytes).
+            unsafe { _mm256_cvtepi32_ps(_mm256_cvtepu16_epi32(_mm_loadu_si128(s.as_ptr().cast::<__m128i>()))) }
+        } else {
+            let Some(s) = src.get(start / 2..start / 2 + 4) else {
+                break;
+            };
+            // SAFETY: `s` holds exactly 4 samples (8 readable bytes).
+            let four = unsafe { _mm_cvtepu16_epi32(_mm_loadl_epi64(s.as_ptr().cast::<__m128i>())) };
+            _mm256_permutevar8x32_ps(
+                _mm256_cvtepi32_ps(core::arch::x86_64::_mm256_castsi128_si256(four)),
+                duplicate,
+            )
+        };
+        let v = _mm256_mul_ps(_mm256_sub_ps(samples, mid), scale);
+        // SAFETY: `dst` holds exactly 8 floats (32 writable bytes).
+        unsafe { _mm256_storeu_ps(dst.as_mut_ptr(), v) };
+        done = start + 8;
+    }
+    expand_chroma_body(src, sx, c_mid, c_scale, done, out);
 }
 
 /// Converts to 8-bit RGBA with nearest-neighbour chroma upsampling; `alpha` is an optional monochrome plane.
@@ -147,7 +268,8 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
     let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8)
         .then_some(matrix)
         .flatten();
-    let fast = !force_generic && (yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some());
+    let gbr = yuv.chroma == ChromaFormat::Yuv444 && yuv.color.matrix != 16 && yuv.color.matrix != 8 && matrix.is_none();
+    let fast = !force_generic && (yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some() || gbr);
     let convert_rows = |first_row: usize, out: &mut [u8]| {
         let mut cb_full = vec![0.0f32; w];
         let mut cr_full = vec![0.0f32; w];
@@ -156,15 +278,27 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             let Some(luma_row) = yuv.planes[0].get(y * w..(y + 1) * w) else {
                 continue;
             };
-            if let Some(m) = &fast_matrix {
+            if gbr {
+                let plane_row = |p: usize| {
+                    yuv.planes
+                        .get(p)
+                        .and_then(|pl| pl.get(y * w..(y + 1) * w))
+                        .unwrap_or(&[])
+                };
+                let (b_row, r_row) = (plane_row(1), plane_row(2));
+                for (x, px) in row.chunks_exact_mut(4).enumerate() {
+                    let scaled = |v: Option<&u16>| to8((f32::from(v.copied().unwrap_or(0)) - y_off) * y_scale);
+                    let [pr, pg, pb, _] = px else { continue };
+                    *pr = scaled(r_row.get(x));
+                    *pg = to8((f32::from(luma_row.get(x).copied().unwrap_or(0)) - y_off) * y_scale);
+                    *pb = scaled(b_row.get(x));
+                }
+            } else if let Some(m) = &fast_matrix {
                 let start = (y >> sy) * cw;
                 let cb_row = yuv.planes.get(1).and_then(|p| p.get(start..start + cw)).unwrap_or(&[]);
                 let cr_row = yuv.planes.get(2).and_then(|p| p.get(start..start + cw)).unwrap_or(&[]);
-                for (x, (cb, cr)) in cb_full.iter_mut().zip(&mut cr_full).enumerate() {
-                    let ci = x >> sx;
-                    *cb = (f32::from(cb_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
-                    *cr = (f32::from(cr_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
-                }
+                expand_chroma(cb_row, sx, c_mid, c_scale, &mut cb_full);
+                expand_chroma(cr_row, sx, c_mid, c_scale, &mut cr_full);
                 let k = MatrixRow {
                     kr: m.kr,
                     kb: m.kb,
