@@ -110,9 +110,9 @@ pub(crate) unsafe fn filter(tmp: &[i16; TMP_LEN], lanes: Lanes, px: [i32; 8], ke
     let mut sum = _mm256_setzero_si256();
     let (mut min, mut max) = (pxv, pxv);
     let mut pri_tap = kernel.pri.map_or(0, |p| p.tap);
-    for k in 0..2 {
+    for k in 0..2usize {
         if let Some(p) = kernel.pri {
-            let off = kernel.pri_offsets[k];
+            let off = kernel.pri_offsets.get(k).copied().unwrap_or(0);
             let threshold = _mm256_set1_epi32(p.strength);
             let shift = _mm_cvtsi32_si128(p.shift);
             let tap = _mm256_set1_epi32(pri_tap);
@@ -130,7 +130,7 @@ pub(crate) unsafe fn filter(tmp: &[i16; TMP_LEN], lanes: Lanes, px: [i32; 8], ke
             let shift = _mm_cvtsi32_si128(s.shift);
             let tap = _mm256_set1_epi32(2 - k as i32);
             for offsets in kernel.sec_offsets {
-                let off = offsets[k];
+                let off = offsets.get(k).copied().unwrap_or(0);
                 for sign in [1, -1] {
                     let v = load(tmp, lanes, off * sign);
                     let c = constrain(_mm256_sub_epi32(v, pxv), threshold, shift);
