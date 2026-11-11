@@ -1,5 +1,5 @@
 diff --git a/crates/avif/src/rav1d/looprestoration.rs b/crates/avif/src/rav1d/looprestoration.rs
-index 2791161..c152be7 100644
+index 2791161..b00c114 100644
 --- a/crates/avif/src/rav1d/looprestoration.rs
 +++ b/crates/avif/src/rav1d/looprestoration.rs
 @@ -353,6 +353,43 @@ fn wiener_rust<BD: BitDepth>(
@@ -8,7 +8,7 @@ index 2791161..c152be7 100644
      let bitdepth = bd.bitdepth().as_::<c_int>();
 +    #[cfg(target_arch = "x86_64")]
 +    if std::is_x86_feature_detected!("avx2") {
-+        use crate::simd::wiener_avx2::{Taps, horizontal, vertical};
++        use crate::simd::wiener_avx2::{horizontal, vertical, Taps};
 +        let mut horizontal_taps = Taps { taps: [0; 7] };
 +        let mut vertical_taps = Taps { taps: [0; 7] };
 +        for k in 0..7 {

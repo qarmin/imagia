@@ -1,8 +1,8 @@
 diff --git a/crates/avif/src/rav1d/itx.rs b/crates/avif/src/rav1d/itx.rs
-index ca8bfd1..3729bc8 100644
+index ca8bfd1..a1e7183 100644
 --- a/crates/avif/src/rav1d/itx.rs
 +++ b/crates/avif/src/rav1d/itx.rs
-@@ -43,6 +43,34 @@ fn inv_txfm_add<BD: BitDepth>(
+@@ -43,6 +43,44 @@ fn inv_txfm_add<BD: BitDepth>(
      second_1d_fn: Itx1dFn,
      has_dc_only: bool,
      bd: BD,
@@ -11,7 +11,17 @@ index ca8bfd1..3729bc8 100644
 +    macro_rules! with_scratch {
 +        ($n:literal) => {
 +            inv_txfm_add_with(
-+                &mut [0i32; $n], dst, coeff, eob, w, h, shift, first_1d_fn, second_1d_fn, has_dc_only, bd,
++                &mut [0i32; $n],
++                dst,
++                coeff,
++                eob,
++                w,
++                h,
++                shift,
++                first_1d_fn,
++                second_1d_fn,
++                has_dc_only,
++                bd,
 +            )
 +        };
 +    }
@@ -37,7 +47,7 @@ index ca8bfd1..3729bc8 100644
  ) {
      let bitdepth_max = bd.bitdepth_max().as_::<i32>();
  
-@@ -89,7 +117,6 @@ fn inv_txfm_add<BD: BitDepth>(
+@@ -89,7 +127,6 @@ fn inv_txfm_add<BD: BitDepth>(
      let row_clip_max = !row_clip_min;
      let col_clip_max = !col_clip_min;
  

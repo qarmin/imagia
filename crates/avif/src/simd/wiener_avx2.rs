@@ -2,8 +2,7 @@
 
 use core::arch::x86_64::{
     __m128i, __m256i, _mm256_add_epi32, _mm256_cvtepu16_epi32, _mm256_max_epi32, _mm256_min_epi32, _mm256_mullo_epi32,
-    _mm256_set1_epi32, _mm256_setzero_si256, _mm256_srai_epi32, _mm256_storeu_si256, _mm_cvtsi32_si128,
-    _mm_loadu_si128,
+    _mm256_set1_epi32, _mm256_setzero_si256, _mm256_storeu_si256, _mm_cvtsi32_si128, _mm_loadu_si128,
 };
 
 /// The 7 filter taps of one pass; for the horizontal pass of 8-bit pictures the caller adds 128 to the centre tap.
