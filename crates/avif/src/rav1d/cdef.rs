@@ -295,7 +295,7 @@ fn cdef_filter_block_sized<BD: BitDepth, const W: usize, const H: usize>(
 
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2") {
-        use crate::simd::cdef_avx2::{filter_row, Primary, Secondary};
+        use crate::simd::cdef_avx2::{filter, Kernel, Lanes, Primary, Secondary};
         let bitdepth_min_8 = bd.bitdepth() - 8;
         let pri = (pri_strength != 0).then(|| Primary {
             strength: pri_strength,
@@ -306,26 +306,29 @@ fn cdef_filter_block_sized<BD: BitDepth, const W: usize, const H: usize>(
             strength: sec_strength,
             shift: damping - sec_strength.ilog2() as c_int,
         });
-        for y in 0..h {
-            let dst = &mut *dst(y);
+        let kernel = Kernel::new(&DAV1D_CDEF_DIRECTIONS, dir, pri, sec);
+        let rows_per_call = 8 / w;
+        for y in (0..h).step_by(rows_per_call) {
             let mut px = [0i32; 8];
-            for x in 0..w {
-                px[x] = dst[x].as_::<c_int>();
+            for r in 0..rows_per_call {
+                let dst = &mut *dst(y + r);
+                for x in 0..w {
+                    px[r * w + x] = dst[x].as_::<c_int>();
+                }
             }
-            // SAFETY: AVX2 support was just detected.
-            let out = unsafe {
-                filter_row(
-                    &tmp,
-                    (y + 2) * TMP_STRIDE + 2,
-                    px,
-                    &DAV1D_CDEF_DIRECTIONS,
-                    dir,
-                    pri,
-                    sec,
-                )
+            let base = (y + 2) * TMP_STRIDE + 2;
+            let lanes = if w == 8 {
+                Lanes::Row(base)
+            } else {
+                Lanes::TwoRows(base, base + TMP_STRIDE)
             };
-            for x in 0..w {
-                dst[x] = out[x].as_::<BD::Pixel>();
+            // SAFETY: AVX2 support was just detected.
+            let out = unsafe { filter(&tmp, lanes, px, &kernel) };
+            for r in 0..rows_per_call {
+                let dst = &mut *dst(y + r);
+                for x in 0..w {
+                    dst[x] = out[r * w + x].as_::<BD::Pixel>();
+                }
             }
         }
         return;

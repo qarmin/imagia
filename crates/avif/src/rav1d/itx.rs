@@ -44,6 +44,44 @@ fn inv_txfm_add<BD: BitDepth>(
     has_dc_only: bool,
     bd: BD,
 ) {
+    // Zeroing a full 64x64 scratch buffer per call dominated small transforms.
+    macro_rules! with_scratch {
+        ($n:literal) => {
+            inv_txfm_add_with(
+                &mut [0i32; $n],
+                dst,
+                coeff,
+                eob,
+                w,
+                h,
+                shift,
+                first_1d_fn,
+                second_1d_fn,
+                has_dc_only,
+                bd,
+            )
+        };
+    }
+    match w * h {
+        0..=256 => with_scratch!(256),
+        257..=1024 => with_scratch!(1024),
+        _ => with_scratch!(4096),
+    }
+}
+
+fn inv_txfm_add_with<BD: BitDepth>(
+    tmp: &mut [i32],
+    dst: Rav1dPictureDataComponentOffset,
+    coeff: &mut [BD::Coef],
+    eob: i32,
+    w: usize,
+    h: usize,
+    shift: u8,
+    first_1d_fn: Itx1dFn,
+    second_1d_fn: Itx1dFn,
+    has_dc_only: bool,
+    bd: BD,
+) {
     let bitdepth_max = bd.bitdepth_max().as_::<i32>();
 
     assert!(w >= 4 && w <= 64);
@@ -89,7 +127,6 @@ fn inv_txfm_add<BD: BitDepth>(
     let row_clip_max = !row_clip_min;
     let col_clip_max = !col_clip_min;
 
-    let mut tmp = [0; 64 * 64];
     let mut c = &mut tmp[..];
     for y in 0..sh {
         if is_rect2 {
