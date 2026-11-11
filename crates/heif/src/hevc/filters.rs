@@ -393,9 +393,13 @@ fn sao_plane(
                     if !inside(ax, ay) || !inside(bx, by) {
                         continue;
                     }
-                    if !sao_neighbour_ok(info, sps, pps, layout, xl, yl, ax as u32 * sw, ay as u32 * sh)
-                        || !sao_neighbour_ok(info, sps, pps, layout, xl, yl, bx as u32 * sw, by as u32 * sh)
-                    {
+                    let same_ctb =
+                        |px: i32, py: i32| px >= x0 as i32 && px < x1 as i32 && py >= y0 as i32 && py < y1 as i32;
+                    let blocked = |px: i32, py: i32| {
+                        !same_ctb(px, py)
+                            && !sao_neighbour_ok(info, sps, pps, layout, xl, yl, px as u32 * sw, py as u32 * sh)
+                    };
+                    if blocked(ax, ay) || blocked(bx, by) {
                         continue;
                     }
                     let i = y as usize * stride + x as usize;

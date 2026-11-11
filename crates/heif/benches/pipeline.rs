@@ -43,6 +43,10 @@ fn rgba() -> RgbaImage {
     }
 }
 
+fn available_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from)
+}
+
 fn bench_conversion(b: &Bench) {
     let mp = f64::from(SIDE) * f64::from(SIDE) / 1e6;
     let cases = [
@@ -59,7 +63,7 @@ fn bench_conversion(b: &Bench) {
             continue;
         }
         let image = yuv(chroma, depth, matrix, full_range);
-        for threads in [1, 0] {
+        for threads in [1, available_threads()] {
             let label = if threads == 1 { "1 thread" } else { "all threads" };
             b.run(&format!("yuv_to_rgba {name} {SIDE}x{SIDE} {label}"), mp, || {
                 yuv_to_rgba_threaded(&image, None, threads)

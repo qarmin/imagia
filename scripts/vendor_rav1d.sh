@@ -122,3 +122,6 @@ s = must_sub(s, 'debug_assert_matches!(tx_class, TxClass::TwoD);', 'debug_assert
 s = must_sub(s, 'debug_assert_matches!(tx_class, TxClass::H | TxClass::V);', 'debug_assert!(matches!(tx_class, TxClass::H | TxClass::V));', 'debug_assert_matches 2')
 c.write_text(s)
 PY
+
+# const-generic block sizes and the call into the AVX2 kernel in crates/avif/src/simd
+git -C "$(dirname "$0")/.." apply scripts/rav1d_cdef.patch

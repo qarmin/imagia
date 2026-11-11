@@ -1,0 +1,98 @@
+diff --git a/crates/avif/src/rav1d/cdef.rs b/crates/avif/src/rav1d/cdef.rs
+index a023837..018ca79 100644
+--- a/crates/avif/src/rav1d/cdef.rs
++++ b/crates/avif/src/rav1d/cdef.rs
+@@ -240,9 +240,46 @@ fn cdef_filter_block_rust<BD: BitDepth>(
+     edges: CdefEdgeFlags,
+     bd: BD,
+ ) {
+-    let dir = dir as usize;
++    macro_rules! go {
++        ($w:literal, $h:literal) => {
++            cdef_filter_block_sized::<BD, $w, $h>(
++                dst,
++                left,
++                top,
++                bottom,
++                pri_strength,
++                sec_strength,
++                dir,
++                damping,
++                edges,
++                bd,
++            )
++        };
++    }
++    match (w, h) {
++        (4, 4) => go!(4, 4),
++        (4, 8) => go!(4, 8),
++        (8, 4) => go!(8, 4),
++        (8, 8) => go!(8, 8),
++        _ => panic!("invalid CDEF block size"),
++    }
++}
+ 
+-    assert!((w == 4 || w == 8) && (h == 4 || h == 8));
++#[inline(always)]
++fn cdef_filter_block_sized<BD: BitDepth, const W: usize, const H: usize>(
++    dst: Rav1dPictureDataComponentOffset,
++    left: &[LeftPixelRow2px<BD::Pixel>; 8],
++    top: CdefTop,
++    bottom: CdefBottom,
++    pri_strength: c_int,
++    sec_strength: c_int,
++    dir: c_int,
++    damping: c_int,
++    edges: CdefEdgeFlags,
++    bd: BD,
++) {
++    let dir = dir as usize;
++    let (w, h) = (W, H);
+     let mut tmp = [0; TMP_STRIDE * TMP_STRIDE]; // `12 * 12` is the maximum value of `TMP_STRIDE * (h + 4)`.
+ 
+     padding::<BD>(&mut tmp, dst, left, top, bottom, w, h, edges);
+@@ -256,6 +293,44 @@ fn cdef_filter_block_rust<BD: BitDepth>(
+         dst.slice_mut::<BD>(w)
+     };
+ 
++    #[cfg(target_arch = "x86_64")]
++    if std::is_x86_feature_detected!("avx2") {
++        use crate::simd::cdef_avx2::{filter_row, Primary, Secondary};
++        let bitdepth_min_8 = bd.bitdepth() - 8;
++        let pri = (pri_strength != 0).then(|| Primary {
++            strength: pri_strength,
++            shift: cmp::max(0, damping - pri_strength.ilog2() as c_int),
++            tap: 4 - (pri_strength >> bitdepth_min_8 & 1),
++        });
++        let sec = (sec_strength != 0).then(|| Secondary {
++            strength: sec_strength,
++            shift: damping - sec_strength.ilog2() as c_int,
++        });
++        for y in 0..h {
++            let dst = &mut *dst(y);
++            let mut px = [0i32; 8];
++            for x in 0..w {
++                px[x] = dst[x].as_::<c_int>();
++            }
++            // SAFETY: AVX2 support was just detected.
++            let out = unsafe {
++                filter_row(
++                    &tmp,
++                    (y + 2) * TMP_STRIDE + 2,
++                    px,
++                    &DAV1D_CDEF_DIRECTIONS,
++                    dir,
++                    pri,
++                    sec,
++                )
++            };
++            for x in 0..w {
++                dst[x] = out[x].as_::<BD::Pixel>();
++            }
++        }
++        return;
++    }
++
+     if pri_strength != 0 {
+         let bitdepth_min_8 = bd.bitdepth() - 8;
+         let pri_tap = 4 - (pri_strength >> bitdepth_min_8 & 1);

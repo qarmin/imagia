@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Performance: YUV to RGBA conversion works row by row (about 1.4x faster on one thread, 2x for monochrome) and `Limits::max_threads` now really splits it into bands; rotation by 90 degrees is blocked for the cache (about 1.5x faster); SAO skips the per-pixel slice and tile checks inside a CTB.
+- Performance: grid tiles are decoded by a fixed pool of workers that stream finished tiles into the canvas instead of spawning a thread per tile and waiting for each batch (small-tile grids 10x faster with all threads); on failure the lowest-numbered tile error is reported.
+- Performance (AVIF): the CDEF filter has an AVX2 kernel (runtime detected, bit-exact with the scalar code) and const-generic block sizes (large lossy images about 25-35% faster); the change to the vendored file is kept in `scripts/rav1d_cdef.patch` and applied by `scripts/vendor_rav1d.sh`.
 - `mini` box (brand `mif3`, AVIF and HEIC) is expanded into items and properties: codec configuration, alpha, ICC, `clli` and orientation are supported, gain maps, Exif and XMP are skipped.
 - `jpeg` items inside HEIF are decoded with zune-jpeg (feature `jpeg`, on by default).
 - `icef` compressed unit lists of `unci` items are parsed, an empty `icbr`/`icef` list means the whole item is one compressed unit.

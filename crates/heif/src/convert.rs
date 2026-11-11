@@ -1,5 +1,6 @@
 use crate::image::{ChromaFormat, RgbaImage, YuvImage};
 
+#[derive(Clone, Copy)]
 struct Matrix {
     kr: f32,
     kb: f32,
@@ -83,7 +84,61 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
     });
     let mut data = vec![255u8; w * h * 4];
     let to8 = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
-    let convert = |first_row: usize, out: &mut [u8]| {
+    let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8)
+        .then_some(matrix)
+        .flatten();
+    let fast = yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some();
+    let convert_rows = |first_row: usize, out: &mut [u8]| {
+        let mut cb_full = vec![0.0f32; w];
+        let mut cr_full = vec![0.0f32; w];
+        for (r, row) in out.chunks_exact_mut(w * 4).enumerate() {
+            let y = first_row + r;
+            let Some(luma_row) = yuv.planes[0].get(y * w..(y + 1) * w) else {
+                continue;
+            };
+            if let Some(m) = &fast_matrix {
+                let start = (y >> sy) * cw;
+                let cb_row = yuv.planes.get(1).and_then(|p| p.get(start..start + cw)).unwrap_or(&[]);
+                let cr_row = yuv.planes.get(2).and_then(|p| p.get(start..start + cw)).unwrap_or(&[]);
+                for (x, (cb, cr)) in cb_full.iter_mut().zip(&mut cr_full).enumerate() {
+                    let ci = x >> sx;
+                    *cb = (f32::from(cb_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
+                    *cr = (f32::from(cr_row.get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
+                }
+                let (kr, kb) = (m.kr, m.kb);
+                let kg = 1.0 - kr - kb;
+                let (cr_k, cb_k) = (2.0 * (1.0 - kr), 2.0 * (1.0 - kb));
+                let it = row.chunks_exact_mut(4).zip(luma_row).zip(cb_full.iter().zip(&cr_full));
+                for ((px, &luma), (&cb, &cr)) in it {
+                    let l = (f32::from(luma) - y_off) * y_scale;
+                    let r = l + cr_k * cr;
+                    let b = l + cb_k * cb;
+                    let g = (l - kr * r - kb * b) / kg;
+                    let [pr, pg, pb, _] = px else { continue };
+                    *pr = to8(r);
+                    *pg = to8(g);
+                    *pb = to8(b);
+                }
+            } else {
+                for (px, &luma) in row.chunks_exact_mut(4).zip(luma_row) {
+                    let v = to8((f32::from(luma) - y_off) * y_scale);
+                    let [pr, pg, pb, _] = px else { continue };
+                    (*pr, *pg, *pb) = (v, v, v);
+                }
+            }
+            if let Some(a) = alpha {
+                let aw = a.width as usize;
+                if let Some(ar) = a.planes[0].get(y * aw..y * aw + w) {
+                    for (px, &av) in row.chunks_exact_mut(4).zip(ar) {
+                        if let Some(pa) = px.get_mut(3) {
+                            *pa = to8((f32::from(av) - alpha_off) * alpha_scale);
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let convert_generic = |first_row: usize, out: &mut [u8]| {
         for (j, px) in out.chunks_exact_mut(4).enumerate() {
             let i = first_row * w + j;
             let (x, y) = (i % w, i / w);
@@ -135,6 +190,13 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
                     *pa = to8((f32::from(av) - alpha_off) * alpha_scale);
                 }
             }
+        }
+    };
+    let convert = |first_row: usize, out: &mut [u8]| {
+        if fast {
+            convert_rows(first_row, out);
+        } else {
+            convert_generic(first_row, out);
         }
     };
     let threads = threads.clamp(1, h.max(1));

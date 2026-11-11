@@ -6,6 +6,8 @@ use crate::error::{Error, Limits, Result};
 use crate::image::{ColorInfo, RgbaImage, YuvImage};
 use crate::overlay;
 use crate::transform::apply_transformative_properties;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
 pub trait CodecBackend: Sync {
@@ -241,12 +243,9 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         }
     }
 
-    /// Decodes one batch of grid tiles, in parallel when there is more than one.
-    #[expect(
-        clippy::needless_collect,
-        reason = "every thread must be spawned before the first join"
-    )]
-    fn decode_tiles(&self, ids: &[u32], depth: u8) -> Vec<Result<Planes>> {
+    /// Decodes the grid tiles on a fixed pool of worker threads and hands them to `place` as they finish, in any order.
+    /// When tiles fail, the error of the lowest-numbered one is returned.
+    fn for_each_tile(&self, ids: &[u32], depth: u8, mut place: impl FnMut(usize, Planes) -> Result<()>) -> Result<()> {
         let one = |id: u32| {
             let item = self
                 .container
@@ -254,18 +253,55 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 .ok_or(Error::Invalid("missing grid tile item"))?;
             self.decode_item(item, depth)
         };
-        if let [id] = ids {
-            return vec![one(*id)];
+        let workers = self.worker_threads().min(ids.len());
+        if workers <= 1 {
+            for (n, &id) in ids.iter().enumerate() {
+                place(n, one(id)?)?;
+            }
+            return Ok(());
         }
+        let next = AtomicUsize::new(0);
+        let abort = AtomicBool::new(false);
+        let (sender, receiver) = mpsc::channel();
         std::thread::scope(|scope| {
-            let handles: Vec<_> = ids.iter().map(|&id| scope.spawn(move || one(id))).collect();
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+            let handles: Vec<_> = (0..workers)
+                .map(|_| {
+                    let sender = sender.clone();
+                    let (next, abort, one) = (&next, &abort, &one);
+                    scope.spawn(move || {
+                        while !abort.load(Ordering::Relaxed) {
+                            let n = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(&id) = ids.get(n) else { break };
+                            if sender.send((n, one(id))).is_err() {
+                                break;
+                            }
+                        }
+                    })
                 })
-                .collect()
+                .collect();
+            drop(sender);
+            let mut first_error: Option<(usize, Error)> = None;
+            let mut received = 0;
+            for (n, result) in receiver {
+                received += 1;
+                let outcome = match result {
+                    Ok(tile) if first_error.is_none() => place(n, tile),
+                    Ok(_) => Ok(()),
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = outcome {
+                    abort.store(true, Ordering::Relaxed);
+                    if first_error.as_ref().is_none_or(|(m, _)| n < *m) {
+                        first_error = Some((n, e));
+                    }
+                }
+            }
+            let panicked = handles.into_iter().map(|h| h.join().is_err()).fold(false, |a, b| a | b);
+            match first_error {
+                Some((_, e)) => Err(e),
+                None if panicked || received < ids.len() => Err(Error::Invalid("decoder panicked on this input")),
+                None => Ok(()),
+            }
         })
     }
 
@@ -357,13 +393,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         let mut out: Option<YuvImage> = None;
         let mut alpha_out: Option<YuvImage> = None;
         let mut all_alpha = true;
-        let batch_size = self.worker_threads().min(tiles.len()).max(1);
-        let mut decoded = tiles
-            .chunks(batch_size)
-            .flat_map(|batch| self.decode_tiles(batch, depth + 1))
-            .enumerate();
-        for (n, tile) in &mut decoded {
-            let tile = tile?;
+        self.for_each_tile(&tiles, depth + 1, |n, tile| {
             let dst = match out.as_mut() {
                 Some(d) => d,
                 None => {
@@ -396,7 +426,8 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 }
                 _ => all_alpha = false,
             }
-        }
+            Ok(())
+        })?;
         let image = out.ok_or(Error::Invalid("empty grid"))?;
         Ok((image, if all_alpha { alpha_out } else { None }))
     }

@@ -57,13 +57,21 @@ fn crop(img: &RgbaImage, c: &Clap) -> Result<RgbaImage> {
 }
 
 fn remap(img: &RgbaImage, new_w: u32, new_h: u32, f: impl Fn(u32, u32) -> (u32, u32)) -> RgbaImage {
+    const BLOCK: u32 = 32;
     let mut data = vec![0; img.data.len()];
-    for (i, px) in img.data.chunks_exact(4).enumerate() {
-        let (x, y) = (i as u32 % img.width, i as u32 / img.width);
-        let (nx, ny) = f(x, y);
-        let o = (ny as usize * new_w as usize + nx as usize) * 4;
-        if let Some(dst) = data.get_mut(o..o + 4) {
-            dst.copy_from_slice(px);
+    let (w, h) = (img.width, img.height);
+    for block_y in (0..h).step_by(BLOCK as usize) {
+        for block_x in (0..w).step_by(BLOCK as usize) {
+            for y in block_y..(block_y + BLOCK).min(h) {
+                for x in block_x..(block_x + BLOCK).min(w) {
+                    let (nx, ny) = f(x, y);
+                    let src = (y as usize * w as usize + x as usize) * 4;
+                    let dst = (ny as usize * new_w as usize + nx as usize) * 4;
+                    if let (Some(from), Some(to)) = (img.data.get(src..src + 4), data.get_mut(dst..dst + 4)) {
+                        to.copy_from_slice(from);
+                    }
+                }
+            }
         }
     }
     RgbaImage {

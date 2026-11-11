@@ -5,6 +5,7 @@ mod backend;
 mod config;
 
 pub mod rav1d;
+mod simd;
 
 pub use backend::Av1Backend;
 pub use config::Av1Config;
