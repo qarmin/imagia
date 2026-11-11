@@ -1,4 +1,6 @@
-use crate::image::{ChromaFormat, ColorInfo, RgbaImage, YuvImage};
+#[cfg(any(test, feature = "fuzzing"))]
+use crate::image::ColorInfo;
+use crate::image::{ChromaFormat, RgbaImage, YuvImage};
 
 #[derive(Clone, Copy)]
 struct Matrix {
@@ -66,7 +68,7 @@ pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: u
 }
 
 /// The per-pixel conversion without the row-wise fast path; the reference for differential tests and fuzzing.
-#[cfg(any(test, feature = "fuzzing"))]
+#[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub fn yuv_to_rgba_reference(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
     convert_image(yuv, alpha, 1, true)
