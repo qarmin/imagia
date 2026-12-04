@@ -250,22 +250,34 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let data = bytes.get(info.data.min(bytes.len())..).unwrap_or_default();
     let row_of = |y: usize| if info.top_down { y } else { h - 1 - y };
     if info.bpp <= 8 {
-        decode_indexed(&info, data, row_of)
+        decode_indexed(&info, data, row_of, options.partial)
     } else {
-        decode_direct(&info, data, row_of)
+        decode_direct(&info, data, row_of, options.partial)
     }
 }
 
-fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize) -> Result<Image> {
+/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present.
+fn pixel_rows(data: &[u8], stride: usize, h: usize, partial: bool) -> Result<std::borrow::Cow<'_, [u8]>> {
+    let need = stride * h;
+    if let Some(rows) = data.get(..need) {
+        return Ok(rows.into());
+    }
+    if partial && data.len() >= stride {
+        let mut padded = data.to_vec();
+        padded.resize(need, 0);
+        return Ok(padded.into());
+    }
+    Err(Error::corrupt(CODEC, "truncated pixel data"))
+}
+
+fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, partial: bool) -> Result<Image> {
     let (w, h, bpp) = (info.width, info.height, info.bpp as usize);
 
     let stride = (w * bpp).div_ceil(32) * 4;
     let indices = if info.compression == 1 || info.compression == 2 {
         rle_indices(info, data)?
     } else {
-        let rows = data
-            .get(..stride * h)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+        let rows = pixel_rows(data, stride, h, partial)?;
         let mut v = Vec::with_capacity(w * h);
         for row in rows.chunks_exact(stride) {
             v.extend((0..w).map(|x| match bpp {
@@ -306,13 +318,11 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize) -> 
     }
 }
 
-fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize) -> Result<Image> {
+fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, partial: bool) -> Result<Image> {
     let (w, h) = (info.width, info.height);
     let bytes_per_pixel = info.bpp as usize / 8;
     let stride = (w * info.bpp as usize).div_ceil(32) * 4;
-    let rows = data
-        .get(..stride * h)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+    let rows = pixel_rows(data, stride, h, partial)?;
     let mut out = vec![0u8; w * h * 4];
     for (y, row) in rows.chunks_exact(stride).enumerate() {
         let dst = &mut out[row_of(y) * w * 4..][..w * 4];
