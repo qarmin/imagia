@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- One crate: `imgalifier-heif` and `imgalifier-avif` became the modules `codecs::heif` and `codecs::avif` of the new crate `imgalifier` (features `heif`, `avif`); rav1d lives in `vendor/rav1d` and the crate is edition 2024 (patch `0004`). The public API changed; there is a single `Image` type, `decode`, `decode_scaled`, `thumbnail`, `Limits` and `Error` for all formats.
+- New formats and operations (all behind features, `default = []`): own JPEG decoder and encoder with AVX2 (ports of libjpeg-turbo), lossless JPEG, DICOM RLE, JPEG-LS, JPEG 2000, HTJ2K, JPEG XL, PNG, TIFF, WebP, RAW, resize, DICOM transfer syntaxes and `dicom-rs` adapters, brought over from the internal frey-image project (code only).
+- Test corpus: `scripts/sanitize_corpus.py` strips metadata, `scripts/make_corpus.py` generates small files in every format that can be produced (`tests/corpus`) and benchmark files (`tmp/bench_corpus`); `tests/corpus.rs` decodes them all and found the TIFF and JPEG-LS gaps listed in `tests/corpus_known_failures.tsv`.
+- `FORMATS_MATRIX.md` (`just matrix`) compares imgalifier with zune-jpeg, jpeg-decoder, image, png, tiff, image-webp and jxl-oxide on every corpus variant.
+- `FORMATS.md` lists all formats with their status and responsible file; `bench/` (codec comparison) and the `decode` fuzz target were added.
+
 - Performance: YUV to RGBA conversion works row by row with AVX2 kernels for chroma upsampling and the matrix (about 2x faster than before on one thread: 115 ms to 35 ms for 4096x4096 4:2:0; bit-exact, covered by a differential test and fuzz target), with a row-wise path for GBR as well and `Limits::max_threads` now really splits it into bands; rotation by 90 degrees is blocked for the cache (about 1.5x faster); SAO skips the per-pixel slice and tile checks inside a CTB.
 - Fix: YCgCo-Re pictures with a 1 or 2 bit depth overflowed a shift (panic in debug builds, infinite scale in release); found by the new differential test of the colour conversion.
 - New fuzz targets `mini`, `items`, `transform`, `convert` (row-wise conversion vs per-pixel reference) and `cdef_avx2`.

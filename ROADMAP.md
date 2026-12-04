@@ -2,6 +2,17 @@
 
 Ideas and known gaps, roughly by value. Nothing here is required for the current feature set.
 
+## Single crate (in progress)
+
+Stage 1 is done: one crate with a feature per format, HEIF and AVIF as modules, the JPEG, lossless JPEG and RLE ports, the shared `Image` type, a generated corpus and fuzz targets.
+
+- **Own ports instead of dependencies**, one codec at a time and each with a differential test against the crate it replaces (the old crate stays in `bench/` or as a dev-dependency): PNG, TIFF (the corpus shows the gaps: CMYK, float, 1-bit/CCITT, palette, planar), WebP, JPEG-LS (near-lossless), JPEG 2000, HTJ2K, JPEG XL, then the JPEG fallbacks (arithmetic coding, 12-bit, CMYK, other sampling), which also removes the git dependency on zune. `rawler` and `fast_image_resize` stay dependencies.
+- **New formats** (`FORMATS.md`, section "Not yet"): BMP, GIF, ICO, TGA, PNM, QOI, farbfeld, HDR, EXR, DDS, PCX, SGI, PSD, DPX, FITS and the legacy ones.
+- **Metadata**: EXIF, ICC and XMP as raw bytes next to the pixels for every format that carries them, then parsed EXIF.
+- **SIMD**: one dispatch point exists; add SSE4.1 as the middle level and NEON for aarch64 kernel by kernel (colour conversion, IDCT, upsampling, CDEF, Wiener first).
+- **Corpus**: real HEIC and the `avifenc`, `cjxl`, `cwebp`, `opj_compress`, `cjpeg` variants once the encoders are installed (`scripts/make_corpus.py` skips and reports them today); an HEIF/AVIF grid and ICC variants.
+- **Dependencies**: `jpeg` and `jxl` use a git revision of zune-image, so the crate cannot be published to crates.io until zune releases it or the own ports replace it.
+
 ## Decoding features
 
 - HEVC inter prediction (P/B slices): needed for HEIC files that code the primary image with inter frames and for frames after the first one of image sequences. Photos from phones do not use it.
