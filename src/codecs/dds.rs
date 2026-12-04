@@ -363,6 +363,33 @@ fn scale(v: u32, from: u32, to: u32) -> u16 {
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_levels(image, false)
+}
+
+/// A chain of 2x2 box-filtered levels down to 1x1 after the top level.
+pub(crate) fn encode_mips(image: &Image) -> Result<Vec<u8>> {
+    encode_levels(image, true)
+}
+
+fn box_down(samples: &[u8], w: usize, h: usize, channels: usize) -> (Vec<u8>, usize, usize) {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = Vec::with_capacity(nw * nh * channels);
+    for y in 0..nh {
+        for x in 0..nw {
+            for c in 0..channels {
+                let mut sum = 0u32;
+                for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    let (sx, sy) = ((2 * x + dx).min(w - 1), (2 * y + dy).min(h - 1));
+                    sum += u32::from(samples[(sy * w + sx) * channels + c]);
+                }
+                out.push(((sum + 2) / 4) as u8);
+            }
+        }
+    }
+    (out, nw, nh)
+}
+
+fn encode_levels(image: &Image, mips: bool) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
     };
@@ -380,12 +407,13 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
     put(124);
-    put(0x1 | 0x2 | 0x4 | 0x8 | 0x1000);
+    let levels = if mips { w.max(h).ilog2() + 1 } else { 1 };
+    put(0x1 | 0x2 | 0x4 | 0x8 | 0x1000 | if mips { 0x2_0000 } else { 0 });
     put(h);
     put(w);
     put((w * bits).div_ceil(8));
     put(0);
-    put(1);
+    put(levels);
     (0..11).for_each(|_| put(0));
     put(32);
     put(pf_flags);
@@ -394,18 +422,21 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for m in masks {
         put(m);
     }
-    put(0x1000);
+    put(if mips { 0x1000 | 0x8 | 0x40_0000 } else { 0x1000 });
     (0..4).for_each(|_| put(0));
-    put(0);
     let channels = image.channels();
-    match image.color() {
-        ColorType::Gray | ColorType::GrayAlpha => out.extend_from_slice(samples),
-        ColorType::Rgb | ColorType::Rgba => {
-            for p in samples.chunks_exact(channels) {
-                out.extend([p[2], p[1], p[0]]);
-                out.extend(p.get(3));
+    let mut level = (samples.clone(), w as usize, h as usize);
+    for _ in 0..levels {
+        match image.color() {
+            ColorType::Gray | ColorType::GrayAlpha => out.extend_from_slice(&level.0),
+            ColorType::Rgb | ColorType::Rgba => {
+                for p in level.0.chunks_exact(channels) {
+                    out.extend([p[2], p[1], p[0]]);
+                    out.extend(p.get(3));
+                }
             }
         }
+        level = box_down(&level.0, level.1, level.2, channels);
     }
     Ok(out)
 }

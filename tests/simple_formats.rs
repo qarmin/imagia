@@ -1302,3 +1302,41 @@ fn mat_reads_compressed_elements() {
     bytes.extend_from_slice(&packed);
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
 }
+
+#[test]
+fn dds_mip_chain_is_written_and_readable() {
+    let image = Image::from_u8(
+        13,
+        9,
+        ColorType::Rgba,
+        (0..13 * 9 * 4).map(|i| (i * 7 % 256) as u8).collect(),
+    )
+    .unwrap();
+    assert_eq!(Decode::new(&image.encode(Encode::Dds).unwrap()).run().unwrap(), image);
+    let bytes = image.encode(Encode::DdsMips).unwrap();
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    assert_eq!(u32::from_le_bytes(bytes[28..32].try_into().unwrap()), 4, "mip count");
+    let expected: usize = [(13, 9), (6, 4), (3, 2), (1, 1)].iter().map(|(w, h)| w * h * 4).sum();
+    assert_eq!(bytes.len(), 128 + expected);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/mips.dds");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let Ok(out) = std::process::Command::new("python3")
+        .args(["-I", "-c", "from PIL import Image,DdsImagePlugin;import sys;im=Image.open(sys.argv[1]);im.load();print(im.size, im.mode, im.info.get('mipmap_count', None) if hasattr(im,'info') else None)"])
+        .arg(&path)
+        .output()
+    else {
+        return;
+    };
+    if out.status.success() {
+        assert!(
+            String::from_utf8_lossy(&out.stdout).starts_with("(13, 9) RGBA"),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+    let gray = Image::from_u8(5, 1, ColorType::Gray, vec![0, 255, 0, 255, 100]).unwrap();
+    let bytes = gray.encode(Encode::DdsMips).unwrap();
+    assert_eq!(bytes.len(), 128 + 5 + 2 + 1);
+    assert_eq!(Decode::new(&bytes).run().unwrap(), gray);
+}

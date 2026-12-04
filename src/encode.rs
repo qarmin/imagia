@@ -131,6 +131,8 @@ pub enum Encode {
     /// Kodak Cineon (8, 10 or 16-bit gray or RGB, code values as given).
     Cineon,
     Dds,
+    /// Uncompressed DDS with a full chain of box-filtered mip levels.
+    DdsMips,
     /// DDS with block-compressed pixels (BC1, BC3, BC4 or BC5).
     DdsBlock {
         format: BlockFormat,
@@ -205,7 +207,7 @@ impl Encode {
             Self::Fits => Format::Fits,
             Self::Dpx => Format::Dpx,
             Self::Cineon => Format::Cineon,
-            Self::Dds | Self::DdsBlock { .. } => Format::Dds,
+            Self::Dds | Self::DdsMips | Self::DdsBlock { .. } => Format::Dds,
             Self::Avs => Format::Avs,
             Self::Mtv => Format::Mtv,
             Self::Viff => Format::Viff,
