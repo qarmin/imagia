@@ -1,6 +1,6 @@
 //! Lossless JPEG transformations (`jpegtran` style): the quantised coefficients are decoded, their blocks moved and
 //! their signs or positions changed in the DCT domain, and the result is entropy-coded again with optimal Huffman
-//! tables. Huffman files, sequential or progressive (the output is baseline); the sides that a mirror moves must be multiples of the MCU
+//! tables. Huffman or arithmetic files, 8-bit gray or three components, sequential or progressive (the output is baseline Huffman); the sides that a mirror moves must be multiples of the MCU
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
 use super::dec::{Coefficients, read_coefficients};
@@ -424,9 +424,17 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
     Ok(out)
 }
 
+/// Huffman streams through the fast reader, anything else the slow decoder reads (arithmetic coding).
+fn coefficients_of(bytes: &[u8]) -> Result<Coefficients> {
+    match read_coefficients(bytes, &Limits::default()) {
+        Err(Error::Unsupported { .. }) => super::wide::coefficients(bytes, &Limits::default()),
+        other => other,
+    }
+}
+
 /// Applies `orientation` to the picture itself, without touching the EXIF orientation tag.
 pub fn transform_jpeg(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>> {
-    let coefficients = read_coefficients(bytes, &Limits::default())?;
+    let coefficients = coefficients_of(bytes)?;
     write(bytes, &coefficients, Op::of(orientation), false)
 }
 
@@ -437,6 +445,6 @@ pub fn auto_orient_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
     if orientation == Orientation::Normal {
         return Ok(bytes.to_vec());
     }
-    let coefficients = read_coefficients(bytes, &Limits::default())?;
+    let coefficients = coefficients_of(bytes)?;
     write(bytes, &coefficients, Op::of(orientation), true)
 }

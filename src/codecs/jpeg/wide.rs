@@ -674,6 +674,39 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
     out
 }
 
+/// The quantised coefficients of an 8-bit gray or three-component stream (any entropy coding the decoder knows), for the
+/// lossless transformations.
+pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::Coefficients> {
+    use super::dec::{CoefComp, Coefficients};
+    let (f, quant, _) = parse(data, limits)?;
+    let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
+    if f.precision != 8 || !(gray_ok || f.comps.len() == 3) {
+        return Err(unsupported("coefficients of 12-bit, CMYK or oddly sampled gray streams"));
+    }
+    let comps = f
+        .comps
+        .iter()
+        .map(|c| CoefComp {
+            id: c.id,
+            h: c.h,
+            v: c.v,
+            blocks_w: c.blocks_w,
+            blocks_h: c.blocks_h,
+            quant: quant[c.quant],
+            blocks: c
+                .coefs
+                .chunks_exact(64)
+                .map(|b| std::array::from_fn(|i| b[i] as i16))
+                .collect(),
+        })
+        .collect();
+    Ok(Coefficients {
+        width: f.width,
+        height: f.height,
+        comps,
+    })
+}
+
 /// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).
 pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Image> {
     let (f, quant, adobe_transform) = parse(data, limits)?;

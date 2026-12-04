@@ -196,3 +196,26 @@ fn corpus_files_equal_jpegtran_where_supported() {
     }
     eprintln!("{done} corpus comparisons, {skipped} unsupported");
 }
+
+#[test]
+fn arithmetic_files_are_transformed_into_huffman_files() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg");
+    for name in [
+        "src00-64x48-cjpeg-arithmetic.jpg",
+        "src00-64x48-cjpeg-arithmetic-gray.jpg",
+        "src00-64x48-cjpeg-arithmetic-progressive.jpg",
+        "src00-64x48-cjpeg-arithmetic-420-restart.jpg",
+    ] {
+        let source = std::fs::read(dir.join(name)).unwrap();
+        let original = imgalifier::decode(&source).unwrap();
+        let same = transform_jpeg(&source, Orientation::Normal).unwrap();
+        assert!(!same.windows(2).any(|w| w == [0xFF, 0xC9] || w == [0xFF, 0xCA]), "{name}");
+        let back = imgalifier::decode(&same).unwrap();
+        assert_eq!((back.width(), back.height()), (original.width(), original.height()), "{name}");
+        let (a, b) = (original.samples_u16(), back.samples_u16());
+        let worst = a.iter().zip(&b).map(|(&x, &y)| x.abs_diff(y)).max().unwrap();
+        assert!(worst <= 4, "{name}: {worst}");
+        let flipped = transform_jpeg(&source, Orientation::Rotate180).unwrap();
+        assert_eq!(imgalifier::decode(&flipped).unwrap().width(), original.width(), "{name}");
+    }
+}
