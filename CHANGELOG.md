@@ -1,5 +1,6 @@
 # Changelog
 
+- Test `single_row_and_single_column_images_round_trip_for_every_colour_type` in tests/png_differential.rs round-trips 1x1, 1x37 and 37x1 images of all four colour types through the PNG encoder and decoder (no code change). Not compiled or run.
 ## Unreleased
 - Test `trailing_bytes_after_iend_do_not_change_the_decoded_pixels` in tests/png_differential.rs appends 9 garbage bytes after IEND and expects identical pixels (no code change). Not compiled or run.
 - Test `unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected` in tests/png_differential.rs patches IHDR with 4 illegal method triples and expects a decode error (no code change; if one is accepted, fix IHDR validation in src/codecs/png/mod.rs). Not compiled or run.

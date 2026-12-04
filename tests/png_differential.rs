@@ -905,3 +905,19 @@ fn trailing_bytes_after_iend_do_not_change_the_decoded_pixels() {
     let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
     assert!(got == data.as_slice());
 }
+
+#[test]
+fn single_row_and_single_column_images_round_trip_for_every_colour_type() {
+    for (w, h) in [(1usize, 1usize), (1, 37), (37, 1)] {
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+            let data = pattern(w * h * color.channels(), 77);
+            let bytes = Image::from_u8(w as u32, h as u32, color, data.clone())
+                .unwrap()
+                .encode(imgalifier::Encode::Png)
+                .unwrap();
+            let image = imgalifier::decode(&bytes).unwrap();
+            let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+            assert!(got == data.as_slice(), "{w}x{h} {color:?}");
+        }
+    }
+}
