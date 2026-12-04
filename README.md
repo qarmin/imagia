@@ -13,7 +13,12 @@ let jpeg = image.encode(imgalifier::Encode::Jpeg { quality: 90, subsampling: img
 let png = image.to_png()?;
 let thumbnail = imgalifier::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
 let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::default()).run()?;
+let upright = imgalifier::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
+let frames = imgalifier::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP: composed RGBA frames + delay_ms
+let meta = imgalifier::metadata(&bytes)?;                                       // raw exif, icc, xmp and the orientation
 ```
+
+Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float) are decoded to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping.
 
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (checked from the header before any allocation) and a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
