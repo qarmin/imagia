@@ -85,8 +85,14 @@ heif/src00-64x48-heif-enc-hevc-gray.heic	heif	64	48	1	8
 heif/src00-64x48-heif-enc-hevc-lossless.heic	heif	64	48	3	8
 ico/src00-61x37-rgba.ico	ico	61	37	4	8
 ico/src00-64x48-rgba.ico	ico	64	48	4	8
+jpeg-lossless/src00-61x37-cjpeg-lossless-psv1.jpg	jpeg-lossless	61	37	3	8
+jpeg-lossless/src00-61x37-cjpeg-lossless-psv4-pt1.jpg	jpeg-lossless	61	37	1	8
+jpeg-lossless/src00-61x37-cjpeg-lossless-psv7-16bit.jpg	jpeg-lossless	61	37	1	16
 jpeg-lossless/src00-61x37-dcmtk-sv1.jpg	jpeg-lossless	61	37	3	8
 jpeg-lossless/src00-61x37-ffmpeg-ljpeg-rgb.ljpg	jpeg-lossless	61	37	3	8
+jpeg-lossless/src00-64x48-cjpeg-lossless-psv1.jpg	jpeg-lossless	64	48	3	8
+jpeg-lossless/src00-64x48-cjpeg-lossless-psv4-pt1.jpg	jpeg-lossless	64	48	1	8
+jpeg-lossless/src00-64x48-cjpeg-lossless-psv7-16bit.jpg	jpeg-lossless	64	48	1	16
 jpeg-lossless/src00-64x48-dcmtk-sv1.jpg	jpeg-lossless	64	48	3	8
 jpeg-lossless/src00-64x48-ffmpeg-ljpeg-rgb.ljpg	jpeg-lossless	64	48	3	8
 jpeg-ls/src00-61x37-dcmtk-lossless.jls	jpeg-ls	61	37	3	8
@@ -105,6 +111,7 @@ jpeg/src00-61x37-422-q90.jpg	jpeg	61	37	3	8
 jpeg/src00-61x37-444-q100.jpg	jpeg	61	37	3	8
 jpeg/src00-61x37-444-q90.jpg	jpeg	61	37	3	8
 jpeg/src00-61x37-444-q95-progressive-optimized.jpg	jpeg	61	37	3	8
+jpeg/src00-61x37-cjpeg-12bit.jpg	jpeg	61	37	3	12
 jpeg/src00-61x37-cjpeg-420-dct-float-progressive.jpg	jpeg	61	37	3	8
 jpeg/src00-61x37-cjpeg-arithmetic.jpg	jpeg	61	37	3	8
 jpeg/src00-61x37-cjpeg-restart-blocks-baseline-noopt.jpg	jpeg	61	37	3	8
@@ -123,6 +130,7 @@ jpeg/src00-64x48-422-q90.jpg	jpeg	64	48	3	8
 jpeg/src00-64x48-444-q100.jpg	jpeg	64	48	3	8
 jpeg/src00-64x48-444-q90.jpg	jpeg	64	48	3	8
 jpeg/src00-64x48-444-q95-progressive-optimized.jpg	jpeg	64	48	3	8
+jpeg/src00-64x48-cjpeg-12bit.jpg	jpeg	64	48	3	12
 jpeg/src00-64x48-cjpeg-420-dct-float-progressive.jpg	jpeg	64	48	3	8
 jpeg/src00-64x48-cjpeg-arithmetic.jpg	jpeg	64	48	3	8
 jpeg/src00-64x48-cjpeg-restart-blocks-baseline-noopt.jpg	jpeg	64	48	3	8

@@ -10,6 +10,7 @@ with a box filter, so nothing recognisable remains.
 Usage: python3 -I scripts/make_corpus.py [--bench] [--only FORMAT_SUBSTRING]
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "corpuss"
 TOOLS = {}
+
+LOCAL_TOOLS = ROOT / "tmp" / "ljt" / "bin"
+if LOCAL_TOOLS.is_dir():
+    os.environ["PATH"] = f"{LOCAL_TOOLS}{os.pathsep}{os.environ['PATH']}"
 
 
 def have(tool: str) -> bool:
