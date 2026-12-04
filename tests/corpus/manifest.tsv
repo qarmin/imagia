@@ -43,7 +43,13 @@ bmp/src00-64x48-rgb-bmp3.bmp	bmp	64	48	3	8
 bmp/src00-64x48-rgb-rle8.bmp	bmp	64	48	3	8
 bmp/src00-64x48-rgb24.bmp	bmp	64	48	3	8
 bmp/src00-64x48-rgba32.bmp	bmp	64	48	4	8
+dds/src00-61x37-dxt1.dds	dds	61	37	3	8
+dds/src00-61x37-dxt3.dds	dds	61	37	4	8
+dds/src00-61x37-dxt5.dds	dds	61	37	4	8
 dds/src00-61x37-rgb-uncompressed.dds	dds	61	37	4	8
+dds/src00-64x48-dxt1.dds	dds	64	48	3	8
+dds/src00-64x48-dxt3.dds	dds	64	48	4	8
+dds/src00-64x48-dxt5.dds	dds	64	48	4	8
 dds/src00-64x48-rgb-uncompressed.dds	dds	64	48	4	8
 dpx/src00-61x37-rgb10-ffmpeg.dpx	dpx	61	37	3	10
 dpx/src00-61x37-rgb10.dpx	dpx	61	37	3	10

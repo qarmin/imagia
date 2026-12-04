@@ -48,6 +48,8 @@ pub enum Encode {
     Xbm,
     Fits,
     Dpx,
+    Dds,
+    Avs,
 }
 
 impl Encode {
@@ -91,6 +93,8 @@ impl Encode {
             Self::Xbm => Format::Xbm,
             Self::Fits => Format::Fits,
             Self::Dpx => Format::Dpx,
+            Self::Dds => Format::Dds,
+            Self::Avs => Format::Avs,
         }
     }
 }

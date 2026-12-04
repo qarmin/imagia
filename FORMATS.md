@@ -35,6 +35,9 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | XBM | `xbm` | yes (1-bit) | yes | `src/codecs/xbm.rs` | own | `xbm` | X10 format |
 | FITS | `fits` | yes (BITPIX 8, 16; gray or 3-plane RGB) | yes | `src/codecs/fits.rs` | own | `fits` | float and 32-bit data (needs float images) |
 | DPX | `dpx` | yes (8, 10, 12, 16 bit; RGB, RGBA, luma; both byte orders) | yes (8, 10, 16 bit) | `src/codecs/dpx.rs` | own | `dpx` | RLE, packing 0, several elements |
+| DDS | `dds` | yes (top mip; uncompressed, BC1-BC5, DX10 header) | yes (uncompressed 8-bit gray, RGB, RGBA) | `src/codecs/dds.rs` | own | `dds` | BC6H, BC7, mip chains, volumes |
+| PSD / PSB (merged image) | `psd` | yes (8/16 bit, gray, RGB, indexed, CMYK as RGB; raw and PackBits) | no | `src/codecs/psd.rs` | own | `psd` | layers, ZIP compression, Lab, 32-bit |
+| AVS X image | `avs` | yes (RGBA; no magic number, detected by exact size) | yes | `src/codecs/avs.rs` | own | `avs` | |
 | PNM: PBM, PGM, PPM (P1-P6), PAM (P7) | `pnm` | yes (1-bit PBM, maxval scaled to n bits) | yes | `src/codecs/pnm.rs` | own | `pnm` | PFM (needs float images) |
 | BMP (1, 4, 8, 16, 24, 32 bit, RLE4/8, bitfields, OS/2 core header) | `bmp` | yes | yes (1/8-bit gray, 24-bit RGB, 32-bit RGBA with a V4 header) | `src/codecs/bmp.rs` | own | `bmp` | embedded JPEG/PNG, Huffman 1D |
 | TGA (types 1, 2, 3, RLE 9, 10, 11; 8-32 bit, any origin) | `tga` | yes (no magic number: detected by the v2 footer or a consistent header) | yes (uncompressed, v2 footer) | `src/codecs/tga.rs` | own | `tga` | |
@@ -45,9 +48,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 |---|---|---|---|
 | Radiance HDR | `hdr` | `src/codecs/hdr.rs` | `hdr` |
 | OpenEXR | `exr` | `src/codecs/exr.rs` | `exr` |
-| DDS | `dds` | `src/codecs/dds.rs` | `dds` |
-| PSD | `psd` | `src/codecs/psd.rs` | `psd` |
-| XPM, AVS, XWD, MIFF | `legacy` | `src/codecs/legacy/` | `xpm`, `avs`, `xwd`, `miff` |
+| XPM, XWD, MIFF | `legacy` | `src/codecs/legacy/` | `xpm`, `xwd`, `miff` |
 
 ## Not planned for now
 

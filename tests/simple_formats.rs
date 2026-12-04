@@ -275,6 +275,84 @@ fn dpx_matches_the_source_photo() {
     }
 }
 
+fn four_cc_dds(four_cc: [u8; 4], width: u32, height: u32, blocks: &[u8]) -> Vec<u8> {
+    let mut dds = image(1, 1, 8, ColorType::Gray, 1).encode(Encode::Dds).unwrap();
+    dds.truncate(128);
+    dds[12..16].copy_from_slice(&height.to_le_bytes());
+    dds[16..20].copy_from_slice(&width.to_le_bytes());
+    dds[80..84].copy_from_slice(&4u32.to_le_bytes());
+    dds[84..88].copy_from_slice(&four_cc);
+    dds.extend_from_slice(blocks);
+    dds
+}
+
+#[test]
+fn dds_block_compression() {
+    // BC4 with a0 > a1: index 0 is a0, 1 is a1, 2 is (6 a0 + a1) / 7; indices are 3 bits each, least significant first
+    let mut block = vec![255, 0, 0, 0, 0, 0, 0, 0];
+    let indices: Vec<u64> = (0..16).map(|i| [0, 1, 2, 7][i % 4]).collect();
+    let packed = indices.iter().enumerate().fold(0u64, |a, (i, &v)| a | (v << (3 * i)));
+    block[2..8].copy_from_slice(&packed.to_le_bytes()[..6]);
+    let img = Decode::new(&four_cc_dds(*b"ATI1", 4, 4, &block)).run().unwrap();
+    assert_eq!(&img.as_u8().unwrap()[..4], &[255, 0, 218, 36]);
+    // the six-value palette ends with 0 and 255
+    block[0] = 0;
+    block[1] = 255;
+    let img = Decode::new(&four_cc_dds(*b"ATI1", 4, 4, &block)).run().unwrap();
+    assert_eq!(&img.as_u8().unwrap()[..4], &[0, 255, 51, 255]);
+    let bc5 = [block.clone(), vec![9; 8]].concat();
+    let img = Decode::new(&four_cc_dds(*b"ATI2", 4, 4, &bc5)).run().unwrap();
+    assert_eq!(
+        (img.color(), &img.as_u8().unwrap()[..6]),
+        (ColorType::Rgb, &[0, 9, 0, 255, 9, 0][..])
+    );
+    // BC1 with c0 <= c1 and index 3 is transparent
+    let bc1 = [0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF];
+    let img = Decode::new(&four_cc_dds(*b"DXT1", 4, 4, &bc1)).run().unwrap();
+    assert_eq!((img.color(), img.as_u8().unwrap()[3]), (ColorType::Rgba, 0));
+    Decode::new(&four_cc_dds(*b"DXT5", 8, 8, &[0; 16])).run().unwrap_err();
+}
+
+fn psd(channels: u16, width: u32, height: u32, depth: u16, mode: u16, compression: u16, data: &[u8]) -> Vec<u8> {
+    let mut out = b"8BPS".to_vec();
+    out.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 0]);
+    out.extend_from_slice(&channels.to_be_bytes());
+    out.extend_from_slice(&height.to_be_bytes());
+    out.extend_from_slice(&width.to_be_bytes());
+    out.extend_from_slice(&depth.to_be_bytes());
+    out.extend_from_slice(&mode.to_be_bytes());
+    out.extend_from_slice(&[0; 12]);
+    out.extend_from_slice(&compression.to_be_bytes());
+    out.extend_from_slice(data);
+    out
+}
+
+#[test]
+fn psd_depths_modes_and_compression() {
+    let gray16 = Decode::new(&psd(1, 2, 1, 16, 1, 0, &[0x12, 0x34, 0xFF, 0xFF]))
+        .run()
+        .unwrap();
+    assert_eq!((gray16.bits(), gray16.as_u16().unwrap()), (16, &[0x1234, 0xFFFF][..]));
+    // CMYK is stored inverted: all channels 255 is white, K = 0 is black
+    let cmyk = Decode::new(&psd(4, 2, 1, 8, 4, 0, &[255, 255, 255, 255, 255, 255, 255, 255]))
+        .run()
+        .unwrap();
+    assert_eq!(cmyk.as_u8().unwrap(), [255, 255, 255, 255, 255, 255]);
+    let black = Decode::new(&psd(4, 1, 1, 8, 4, 0, &[255, 255, 255, 0])).run().unwrap();
+    assert_eq!(black.as_u8().unwrap(), [0, 0, 0]);
+    // PackBits: 1x2 RGBA rows, each row one repeat packet; row counts come first
+    let rle = [
+        0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0xFF, 10, 0xFF, 20, 0xFF, 30, 0xFF, 40, 0xFF, 50, 0xFF, 60,
+        0xFF, 70, 0xFF, 80,
+    ];
+    let img = Decode::new(&psd(4, 1, 2, 8, 3, 1, &rle)).run().unwrap();
+    assert_eq!(
+        (img.color(), img.as_u8().unwrap()),
+        (ColorType::Rgba, &[10, 30, 50, 70, 20, 40, 60, 80][..])
+    );
+    Decode::new(&psd(3, 1, 1, 8, 3, 2, &[0; 8])).run().unwrap_err();
+}
+
 #[test]
 fn damaged_input_is_an_error_not_a_panic() {
     let img = image(13, 6, 8, ColorType::Gray, 11);

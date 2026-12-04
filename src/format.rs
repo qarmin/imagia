@@ -40,6 +40,12 @@ pub enum Format {
     /// FITS primary image.
     Fits,
     Dpx,
+    /// Top mip level; BC1-BC5 and uncompressed.
+    Dds,
+    /// Photoshop PSD/PSB, merged image only.
+    Psd,
+    /// ImageMagick's AVS X image; no magic number.
+    Avs,
 }
 
 impl Format {
@@ -72,6 +78,9 @@ impl Format {
             Self::Xbm => "xbm",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
+            Self::Dds => "dds",
+            Self::Psd => "psd",
+            Self::Avs => "avs",
         }
     }
 
@@ -130,6 +139,12 @@ impl Format {
         if bytes.starts_with(b"SIMPLE  =") {
             return Some(Self::Fits);
         }
+        if bytes.starts_with(b"8BPS") {
+            return Some(Self::Psd);
+        }
+        if bytes.starts_with(b"DDS ") {
+            return Some(Self::Dds);
+        }
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
         }
@@ -150,6 +165,9 @@ impl Format {
         }
         if crate::codecs::looks_like_tga(bytes) {
             return Some(Self::Tga);
+        }
+        if avs_header(bytes).is_some() {
+            return Some(Self::Avs);
         }
         None
     }
@@ -211,6 +229,13 @@ pub(crate) fn looks_like_wbmp(bytes: &[u8]) -> bool {
 pub(crate) fn looks_like_xbm(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(512)];
     head.starts_with(b"#define ") && head.windows(7).any(|w| w == b"_width ")
+}
+
+pub(crate) fn avs_header(b: &[u8]) -> Option<(usize, usize)> {
+    let h = b.get(..8)?;
+    let w = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as usize;
+    let ht = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
+    (w > 0 && ht > 0 && w.checked_mul(ht)?.checked_mul(4)?.checked_add(8)? == b.len()).then_some((w, ht))
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {

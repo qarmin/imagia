@@ -2,8 +2,12 @@
 
 #[cfg(feature = "avif")]
 pub mod avif;
+#[cfg(feature = "avs")]
+mod avs;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(feature = "dds")]
+mod dds;
 #[cfg(feature = "dpx")]
 mod dpx;
 #[cfg(feature = "farbfeld")]
@@ -34,6 +38,8 @@ mod pcx;
 mod png;
 #[cfg(feature = "pnm")]
 mod pnm;
+#[cfg(feature = "psd")]
+mod psd;
 #[cfg(feature = "qoi")]
 mod qoi;
 #[cfg(feature = "raw")]
@@ -142,6 +148,12 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Fits => full(fits::decode(bytes, options)),
             #[cfg(feature = "dpx")]
             Format::Dpx => full(dpx::decode(bytes, options)),
+            #[cfg(feature = "dds")]
+            Format::Dds => full(dds::decode(bytes, options)),
+            #[cfg(feature = "psd")]
+            Format::Psd => full(psd::decode(bytes, options)),
+            #[cfg(feature = "avs")]
+            Format::Avs => full(avs::decode(bytes, options)),
             #[cfg(feature = "bmp")]
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
@@ -206,6 +218,10 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]
         Encode::Dpx => dpx::encode(image),
+        #[cfg(feature = "dds")]
+        Encode::Dds => dds::encode(image),
+        #[cfg(feature = "avs")]
+        Encode::Avs => avs::encode(image),
         #[cfg(feature = "bmp")]
         Encode::Bmp => bmp::encode(image),
         #[cfg(feature = "tga")]

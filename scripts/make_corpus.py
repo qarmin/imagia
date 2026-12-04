@@ -195,6 +195,9 @@ def gen_magick(out: Output, m: Master):
             return
         out.record(fmt, p, w, h, channels, bits)
 
+    conv("dds", "dxt1", "dds", m.files["rgb"], 3, 8, "-define", "dds:compression=dxt1", "-define", "dds:mipmaps=0")
+    conv("dds", "dxt3", "dds", m.files["rgba"], 4, 8, "-define", "dds:compression=dxt3", "-define", "dds:mipmaps=0")
+    conv("dds", "dxt5", "dds", m.files["rgba"], 4, 8, "-define", "dds:compression=dxt5", "-define", "dds:mipmaps=0")
     conv("png", "rgb16", "png", m.files["rgb"], 3, 16, "-depth", "16", prefix="PNG48:")
     conv("png", "rgba16", "png", m.files["rgba"], 4, 16, "-depth", "16", prefix="PNG64:")
     conv("png", "rgb-interlaced", "png", m.files["rgb"], 3, 8, "-interlace", "PNG")
