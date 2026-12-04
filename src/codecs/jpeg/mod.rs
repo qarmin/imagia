@@ -6,6 +6,7 @@ pub(crate) mod dec;
 pub(crate) mod enc;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
+mod wide;
 
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::{DecoderOptions, JpegScale};
@@ -22,6 +23,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
         Err(e) => return Err(e),
     }
     let info = jpeg_family_info(Format::Jpeg, bytes)?;
+    if info.bits > 8 {
+        match wide::decode(bytes, &options.limits) {
+            Ok(image) => return Ok((image, false)),
+            Err(Error::Unsupported { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
     options.limits.check(info.width, info.height, info.channels.min(3), 1)?;
     let gray = info.channels == 1;
     let mut zune = DecoderOptions::default()

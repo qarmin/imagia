@@ -168,6 +168,11 @@ path = "tests/corpus_hostile.rs"
 required-features = ["all"]
 
 [[test]]
+name = "jpeg_12bit"
+path = "tests/jpeg_12bit.rs"
+required-features = ["jpeg", "png"]
+
+[[test]]
 name = "codecs"
 path = "tests/codecs.rs"
 required-features = ["all"]

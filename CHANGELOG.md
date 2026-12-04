@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- JPEG: 12-bit (9 to 12 bit) extended sequential streams decode through the new `codecs/jpeg/wide.rs` (DICOM JPEG Extended, libjpeg-turbo 3.x `-precision 12`); pixels are within 3 of 4095 of `djpeg -precision 12`. Fuzzing found and fixed a panic in the ICO decoder.
+
 - New own codecs, each behind a feature (group `simple`): QOI, farbfeld, PNM/PAM, BMP, TGA, GIF (first frame), ICO/CUR, PCX, SGI, Sun raster, WBMP, XBM, FITS, DPX, DDS (BC1-BC5), PSD (merged image) and AVS, with encoders where the format allows (pixels compared with PIL and ImageMagick by `scripts/compare_with_pil.py`), detection, corpus checks and `tests/simple_formats.rs` (round trips, orientation, RLE, damaged input). TIFF: planar files decode correctly (the `tiff` crate returned the first plane only), CMYK is converted to RGB, palettes are expanded and 1/2/4-bit gray (also WhiteIsZero) is decoded at its depth. `tests/corpus.rs` also checks channels and bit depth; 16-bit PNG corpus masters are really 16-bit now.
 
 - One crate: `imgalifier-heif` and `imgalifier-avif` became the modules `codecs::heif` and `codecs::avif` of the new crate `imgalifier` (features `heif`, `avif`); rav1d lives in `vendor/rav1d` and the crate is edition 2024 (patch `0004`). The public API changed; there is a single `Image` type, `decode`, `decode_scaled`, `thumbnail`, `Limits` and `Error` for all formats.

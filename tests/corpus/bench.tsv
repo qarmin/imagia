@@ -117,6 +117,9 @@ jpeg	jpeg/src00-61x37-422-q90.jpg
 jpeg	jpeg/src00-61x37-444-q100.jpg
 jpeg	jpeg/src00-61x37-444-q90.jpg
 jpeg	jpeg/src00-61x37-444-q95-progressive-optimized.jpg
+jpeg	jpeg/src00-61x37-cjpeg-12bit-422.jpg
+jpeg	jpeg/src00-61x37-cjpeg-12bit-gray.jpg
+jpeg	jpeg/src00-61x37-cjpeg-12bit-restart.jpg
 jpeg	jpeg/src00-61x37-cjpeg-12bit.jpg
 jpeg	jpeg/src00-61x37-cjpeg-420-dct-float-progressive.jpg
 jpeg	jpeg/src00-61x37-cjpeg-arithmetic.jpg
@@ -136,6 +139,9 @@ jpeg	jpeg/src00-64x48-422-q90.jpg
 jpeg	jpeg/src00-64x48-444-q100.jpg
 jpeg	jpeg/src00-64x48-444-q90.jpg
 jpeg	jpeg/src00-64x48-444-q95-progressive-optimized.jpg
+jpeg	jpeg/src00-64x48-cjpeg-12bit-422.jpg
+jpeg	jpeg/src00-64x48-cjpeg-12bit-gray.jpg
+jpeg	jpeg/src00-64x48-cjpeg-12bit-restart.jpg
 jpeg	jpeg/src00-64x48-cjpeg-12bit.jpg
 jpeg	jpeg/src00-64x48-cjpeg-420-dct-float-progressive.jpg
 jpeg	jpeg/src00-64x48-cjpeg-arithmetic.jpg
