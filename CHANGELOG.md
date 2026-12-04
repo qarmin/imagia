@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Tests: `damaged_generated_pngs_of_every_filter_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written PNGs of every `PngFilter`. Not compiled yet.
+- Tests: `damaged_animations_never_panic_in_the_lazy_iterator` in tests/animation.rs truncates and damages the committed GIF, APNG and WebP animations and drains `Decode::frame_iter` (up to 64 frames) without `Error::Panic`. Not compiled yet.
 - Tests: `damaged_many_strip_files_never_panic_in_the_parallel_batches` in tests/tiff_damaged_files.rs truncates and damages encoder-written multi-strip TIFFs (4 compressions) so the threaded strip batches never surface `Error::Panic`. Not compiled yet.
 - PNG: test that a 1100x1000 RGBA image takes the banded filter path for every `PngFilter` and decodes identically with our decoder and the `png` crate.
 - Tests: `banded_filtering_matches_a_single_band` in src/codecs/png/mod.rs compares the threaded PNG row filtering (1.1 MB image, adaptive and fixed filters) with a single band. Not compiled yet.

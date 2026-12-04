@@ -91,6 +91,36 @@ fn damaged_animations_never_panic() {
     }
 }
 
+#[test]
+fn damaged_animations_never_panic_in_the_lazy_iterator() {
+    for name in [
+        "keep.gif",
+        "keep.png",
+        "keep.webp",
+        "clear.gif",
+        "clear.png",
+        "clear.webp",
+    ] {
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation").join(name)).unwrap();
+        let drain = |data: &[u8], what: String| {
+            let Ok(iter) = Decode::new(data).frame_iter() else {
+                return;
+            };
+            for item in iter.take(64) {
+                assert!(!matches!(item, Err(imgalifier::Error::Panic { .. })), "{name} {what}");
+            }
+        };
+        for cut in 0..bytes.len() {
+            drain(&bytes[..cut], format!("cut {cut}"));
+        }
+        for at in 0..bytes.len() {
+            let mut damaged = bytes.clone();
+            damaged[at] ^= 0x5A;
+            drain(&damaged, format!("byte {at}"));
+        }
+    }
+}
+
 #[cfg(feature = "gif")]
 mod gif_encoder {
     use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
