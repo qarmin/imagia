@@ -835,3 +835,15 @@ fn truncated_png_never_panics_and_is_rejected_at_every_cut() {
         assert!(imgalifier::decode(&bytes[..cut]).is_err(), "cut at {cut} must be rejected");
     }
 }
+
+#[test]
+fn png_without_any_idat_chunk_is_rejected() {
+    let (w, h) = (24usize, 16usize);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 29))
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    let mut headerless = bytes[..33].to_vec();
+    push_chunk(&mut headerless, b"IEND", &[]);
+    assert!(imgalifier::decode(&headerless).is_err());
+}
