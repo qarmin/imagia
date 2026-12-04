@@ -550,3 +550,15 @@ pub(super) fn half_to_unit_u16(h: u16) -> u16 {
     };
     (value.min(1.0) * 65535.0 + 0.5) as u16
 }
+
+/// A half float (finite, infinite or NaN) as `f32`.
+pub(super) fn half_to_f32(h: u16) -> f32 {
+    let sign = if h >> 15 == 1 { -1.0 } else { 1.0 };
+    let (exp, mant) = (i32::from((h >> 10) & 31), f32::from(h & 0x3FF));
+    match exp {
+        0 => sign * mant * 2f32.powi(-24),
+        31 if mant == 0.0 => sign * f32::INFINITY,
+        31 => f32::NAN,
+        _ => sign * (1.0 + mant / 1024.0) * 2f32.powi(exp - 15),
+    }
+}

@@ -18,7 +18,7 @@ let frames = imgalifier::Decode::new(&bytes).frames()?;                        /
 let meta = imgalifier::metadata(&bytes)?;                                       // raw exif, icc, xmp and the orientation
 ```
 
-Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float) are decoded to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping.
+Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
 
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (checked from the header before any allocation) and a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 

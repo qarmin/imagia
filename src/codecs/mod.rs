@@ -230,6 +230,51 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
     unused_variables,
     reason = "arguments are unused when no encoding feature is enabled"
 )]
+pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<crate::FloatImage> {
+    let codec = format.feature();
+    guard(codec, || match format {
+        #[cfg(feature = "exr")]
+        Format::Exr => exr::decode_float(bytes, options),
+        #[cfg(feature = "hdr")]
+        Format::Hdr => hdr::decode_float(bytes, options),
+        #[cfg(feature = "pnm")]
+        Format::Pnm => pnm::decode_float(bytes, options),
+        #[cfg(feature = "tiff")]
+        Format::Tiff => tiff::decode_float(bytes, options),
+        #[cfg(feature = "dds")]
+        Format::Dds => dds::decode_float(bytes, options),
+        #[cfg(feature = "fits")]
+        Format::Fits => fits::decode_float(bytes, options),
+        _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
+    })
+}
+
+#[allow(unused_variables, reason = "unused when no float encoder is enabled")]
+pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -> Result<Vec<u8>> {
+    use crate::EncodeFloat;
+    let format = match how {
+        EncodeFloat::Exr { .. } => Format::Exr,
+        EncodeFloat::Hdr => Format::Hdr,
+        EncodeFloat::Pfm => Format::Pnm,
+        EncodeFloat::Fits => Format::Fits,
+        EncodeFloat::Tiff => Format::Tiff,
+    };
+    guard(format.feature(), || match how {
+        #[cfg(feature = "exr")]
+        EncodeFloat::Exr { half } => exr::encode_float(image, half),
+        #[cfg(feature = "hdr")]
+        EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
+        #[cfg(feature = "pnm")]
+        EncodeFloat::Pfm => Ok(pnm::encode_pfm_float(image)),
+        #[cfg(feature = "fits")]
+        EncodeFloat::Fits => Ok(fits::encode_float(image)),
+        #[cfg(feature = "tiff")]
+        EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
+        #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
+        _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
+    })
+}
+
 pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
     let format = how.format();
     guard(format.feature(), || match how {
@@ -261,6 +306,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Farbfeld => Ok(farbfeld::encode(image)),
         #[cfg(feature = "pnm")]
         Encode::Pnm => Ok(pnm::encode(image)),
+        #[cfg(feature = "pnm")]
+        Encode::Pfm => Ok(pnm::encode_pfm_float(&crate::FloatImage::from_image(image))),
         #[cfg(feature = "gif")]
         Encode::Gif => gif::encode(image),
         #[cfg(feature = "ico")]

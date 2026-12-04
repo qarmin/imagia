@@ -1,0 +1,111 @@
+//! Floating point images: samples are linear values with 1.0 as nominal white, not clamped (HDR content exceeds 1.0).
+
+use crate::{ColorType, Error, Image, Result};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FloatImage {
+    width: u32,
+    height: u32,
+    color: ColorType,
+    data: Vec<f32>,
+}
+
+impl FloatImage {
+    pub fn new(width: u32, height: u32, color: ColorType, data: Vec<f32>) -> Result<Self> {
+        if width == 0 || height == 0 {
+            return Err(Error::InvalidArgument(format!("empty image {width}x{height}")));
+        }
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|p| p.checked_mul(color.channels()))
+            .ok_or_else(|| Error::InvalidArgument("image size overflows".into()))?;
+        if data.len() != expected {
+            return Err(Error::InvalidArgument(format!(
+                "{} samples, {expected} expected",
+                data.len()
+            )));
+        }
+        Ok(Self {
+            width,
+            height,
+            color,
+            data,
+        })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn color(&self) -> ColorType {
+        self.color
+    }
+
+    pub fn channels(&self) -> usize {
+        self.color.channels()
+    }
+
+    /// Interleaved samples, rows top to bottom.
+    pub fn data(&self) -> &[f32] {
+        &self.data
+    }
+
+    pub fn into_data(self) -> Vec<f32> {
+        self.data
+    }
+
+    /// Integer samples scaled to `bits` (1 to 16): values are clamped to 0..1 and rounded, NaN becomes 0.
+    pub fn to_image(&self, bits: u8) -> Result<Image> {
+        let max = f64::from(crate::max_value(bits));
+        let samples = self
+            .data
+            .iter()
+            .map(|&v| {
+                if v.is_nan() {
+                    0
+                } else {
+                    (f64::from(v).clamp(0.0, 1.0) * max).round() as u16
+                }
+            })
+            .collect();
+        Image::from_samples(self.width, self.height, bits, self.color, samples)
+    }
+
+    /// Samples divided by the maximum of their bit depth.
+    pub fn from_image(image: &Image) -> Self {
+        let max = f32::from(image.max_value());
+        let data = match image.pixels() {
+            crate::Pixels::U8(v) => v.iter().map(|&s| f32::from(s) / max).collect(),
+            crate::Pixels::U16(v) => v.iter().map(|&s| f32::from(s) / max).collect(),
+        };
+        Self {
+            width: image.width(),
+            height: image.height(),
+            color: image.color(),
+            data,
+        }
+    }
+
+    pub fn encode(&self, how: EncodeFloat) -> Result<Vec<u8>> {
+        crate::codecs::encode_float(self, how)
+    }
+}
+
+/// Formats that keep floating point samples.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeFloat {
+    /// OpenEXR with ZIP compression; HALF samples when `half`, else FLOAT.
+    Exr { half: bool },
+    /// Radiance RGBE (alpha is dropped, gray becomes RGB).
+    Hdr,
+    /// Portable float map, little-endian (gray or RGB; alpha is dropped).
+    Pfm,
+    /// FITS with BITPIX -32 (gray or RGB planes).
+    Fits,
+    /// TIFF with 32-bit float samples and Deflate.
+    Tiff,
+}

@@ -56,12 +56,12 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 ### New formats (`FORMATS.md`, "Not yet")
 
-- [ ] Done: BMP, TGA, PNM/PAM, QOI, farbfeld (`src/codecs/`, feature group `simple`, tests in `tests/simple_formats.rs`). Also done: OpenEXR (scanline and tiled, none/RLE/ZIPS/ZIP/PIZ/PXR24/B44/B44A, ZIP encoder; DWAA/DWAB, deep, multi-part left), Radiance HDR, XPM, XWD, GIF (first frame), ICO/CUR, PCX, SGI, Sun raster, WBMP, XBM, FITS (8/16 bit), DPX, DDS (BC1-BC7), PSD (merged image), AVS. Left: a real float image type (PFM, HDR and TIFF float are clamped to 16 bit).
+- [ ] Done: BMP, TGA, PNM/PAM, QOI, farbfeld (`src/codecs/`, feature group `simple`, tests in `tests/simple_formats.rs`). Also done: OpenEXR (scanline and tiled, none/RLE/ZIPS/ZIP/PIZ/PXR24/B44/B44A, ZIP encoder; DWAA/DWAB, deep, multi-part left), Radiance HDR, XPM, XWD, GIF (first frame), ICO/CUR, PCX, SGI, Sun raster, WBMP, XBM, FITS (8/16 bit), DPX, DDS (BC1-BC7), PSD (merged image), AVS. Float images: `FloatImage`, `decode_float`, `EncodeFloat` (EXR, HDR, PFM, FITS BITPIX -32, TIFF float) are done (`tests/float_images.rs`); left: float output for the integer-only paths (JXL, AVIF/HEIF HDR), PNM float for `Decode`, EXR PIZ/PXR24 encoders.
 - [ ] Animation: `Decode::frames()` covers GIF, APNG and animated WebP (composed RGBA frames with delays); still to do: AVIF/HEIF sequences, JXL animation, multi-page TIFF, an iterator instead of a `Vec`, the loop count on decode. Animated encoder: GIF only (`imgalifier::encode_frames`); APNG and animated WebP encoders left.
 - [ ] HEIF/AVIF: HEVC inter prediction (P/B slices), image sequences, `tmap` gain maps, thumbnails and auxiliary images as API, 16-bit output, YCgCo-Ro and ICtCp, other payloads (AVC, VVC, J2K), an AV1 encoder (large; possibly port of rav1e or SVT-AV1 pieces) and an HEVC encoder for HEIC output.
 - [ ] Metadata: `imgalifier::metadata(bytes)` returns raw EXIF, ICC, XMP and the EXIF orientation for JPEG, PNG, WebP, TIFF/DNG, JPEG XL and HEIF/AVIF (`src/metadata.rs`, fixtures in `tests/metadata`); still to do: ICC of JXL codestreams, JP2 boxes, PSD resources, GIF/BMP/TGA extension areas, returning the metadata next to the pixels, writing it in the encoders, parsed EXIF (beyond orientation), ICC-based colour management, CICP.
 - [ ] DICOM: the container itself is out of scope, keep `dicom` (transfer syntaxes) and `dicom_rs` adapters; add the near-lossless JPEG-LS and every other lossless transfer syntax to the matrix.
-- [ ] Higher bit depth output for HEIF/AVIF (10/12-bit decoded as 8-bit RGBA today), float images (EXR, HDR, PFM, TIFF float) need a float `Image` or a documented conversion.
+- [ ] Higher bit depth output for HEIF/AVIF (10/12-bit decoded as 8-bit RGBA today), float images are `FloatImage` now (`decode_float`); `Decode::run` still clamps them to 16 bit.
 
 ### Performance (SIMD, "tricky" optimisations)
 

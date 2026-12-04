@@ -2,7 +2,7 @@
 //! does), 2 axes as gray or 3 axes of 3 as RGB planes. Rows are stored bottom-up. Float and 32-bit data are refused.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result};
 
 const CODEC: &str = "fits";
 const BLOCK: usize = 2880;
@@ -60,11 +60,59 @@ fn parse(bytes: &[u8]) -> Result<Header> {
     Err(Error::corrupt(CODEC, "no END card"))
 }
 
+/// BITPIX -32 and -64 with BSCALE and BZERO applied, values unclamped; integer data is the integer decode divided by
+/// its maximum.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    if !bytes.starts_with(b"SIMPLE  =") {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let h = parse(bytes)?;
+    if !matches!(h.bitpix, -32 | -64) {
+        return decode(bytes, options).map(|image| FloatImage::from_image(&image));
+    }
+    let (w, ht, planes) = match h.axes[..] {
+        [w, ht] => (w, ht, 1),
+        [w, ht, 3] => (w, ht, 3),
+        _ => return Err(Error::unsupported(CODEC, format!("axes {:?}", h.axes))),
+    };
+    if w == 0 || ht == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    options.limits.check(w as u32, ht as u32, planes, 4)?;
+    let size = (-h.bitpix) as usize / 8;
+    let data = bytes
+        .get(h.data..h.data + w * ht * planes * size)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+    let value = |i: usize| -> f32 {
+        let v = if size == 4 {
+            f64::from(f32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]))
+        } else {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&data[i..i + 8]);
+            f64::from_be_bytes(b)
+        };
+        (v * h.bscale + h.bzero) as f32
+    };
+    let mut out = Vec::with_capacity(w * ht * planes);
+    for y in 0..ht {
+        for x in 0..w {
+            for p in 0..planes {
+                out.push(value(((p * ht + (ht - 1 - y)) * w + x) * size));
+            }
+        }
+    }
+    let color = if planes == 3 { ColorType::Rgb } else { ColorType::Gray };
+    FloatImage::new(w as u32, ht as u32, color, out)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !bytes.starts_with(b"SIMPLE  =") {
         return Err(Error::corrupt(CODEC, "missing header"));
     }
     let h = parse(bytes)?;
+    if matches!(h.bitpix, -32 | -64) {
+        return decode_float(bytes, options)?.to_image(16);
+    }
     let (w, ht, planes) = match h.axes[..] {
         [w, ht] => (w, ht, 1),
         [w, ht, 3] => (w, ht, 3),
@@ -161,4 +209,34 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     }
     out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
     Ok(out)
+}
+
+/// BITPIX -32, gray or RGB (alpha is dropped), rows bottom-up as FITS stores them.
+pub(crate) fn encode_float(image: &FloatImage) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let planes = if image.color().is_gray() { 1 } else { 3 };
+    let mut out = Vec::new();
+    card(&mut out, &format!("{:<8}= {:>20}", "SIMPLE", "T"));
+    card(&mut out, &format!("{:<8}= {:>20}", "BITPIX", -32));
+    card(
+        &mut out,
+        &format!("{:<8}= {:>20}", "NAXIS", if planes == 1 { 2 } else { 3 }),
+    );
+    card(&mut out, &format!("{:<8}= {:>20}", "NAXIS1", w));
+    card(&mut out, &format!("{:<8}= {:>20}", "NAXIS2", h));
+    if planes == 3 {
+        card(&mut out, &format!("{:<8}= {:>20}", "NAXIS3", 3));
+    }
+    card(&mut out, "END");
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, b' ');
+    let channels = image.channels();
+    for p in 0..planes {
+        for y in (0..h).rev() {
+            for x in 0..w {
+                out.extend_from_slice(&image.data()[(y * w + x) * channels + p].to_be_bytes());
+            }
+        }
+    }
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+    out
 }

@@ -35,6 +35,12 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
     Decode::new(bytes).run()
 }
 
+/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF, BC6H and FITS floats) unclamped;
+/// every other format is converted to 0..1.
+pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
+    Decode::new(bytes).run_float()
+}
+
 pub fn decode_scaled(bytes: &[u8], scale: Scale) -> Result<Image> {
     Decode::new(bytes).scale(scale).run()
 }
@@ -110,6 +116,18 @@ impl<'a> Decode<'a> {
             limits: self.limits,
         };
         crate::animation::decode_frames(format, self.bytes, &options)
+    }
+
+    pub fn run_float(self) -> Result<crate::FloatImage> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+        };
+        codecs::decode_float(format, self.bytes, &options)
     }
 
     pub fn run(self) -> Result<Image> {

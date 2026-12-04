@@ -199,6 +199,11 @@ path = "tests/jpegls_differential.rs"
 required-features = ["jpeg-ls"]
 
 [[test]]
+name = "float_images"
+path = "tests/float_images.rs"
+required-features = ["exr", "pnm", "fits", "hdr", "tiff", "dds"]
+
+[[test]]
 name = "corpus_alloc"
 path = "tests/corpus_alloc.rs"
 required-features = ["all"]

@@ -10,11 +10,11 @@ mod ifd;
 mod lzw;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
-pub(crate) use encode::encode;
+pub(crate) use encode::{encode, encode_float};
 use ifd::Ifd;
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "tiff";
 
@@ -283,6 +283,77 @@ enum Buf {
     U16(Vec<u16>),
 }
 
+fn raw_sample(g: &Geometry, planes: &[Vec<u8>], stride: usize, x: usize, y: usize, c: usize) -> u64 {
+    let (bits, spp) = (g.bits, g.spp);
+    let (plane, index) = if planes.len() == 1 { (0, x * spp + c) } else { (c, x) };
+    let row = &planes[plane][y * stride..(y + 1) * stride];
+    match bits {
+        16 => {
+            let b = [row[index * 2], row[index * 2 + 1]];
+            u64::from(if g.little {
+                u16::from_le_bytes(b)
+            } else {
+                u16::from_be_bytes(b)
+            })
+        }
+        32 => {
+            let b = [
+                row[index * 4],
+                row[index * 4 + 1],
+                row[index * 4 + 2],
+                row[index * 4 + 3],
+            ];
+            u64::from(if g.little {
+                u32::from_le_bytes(b)
+            } else {
+                u32::from_be_bytes(b)
+            })
+        }
+        64 => {
+            let mut b = [0u8; 8];
+            b.copy_from_slice(&row[index * 8..index * 8 + 8]);
+            if g.little {
+                u64::from_le_bytes(b)
+            } else {
+                u64::from_be_bytes(b)
+            }
+        }
+        n => {
+            let bit = index * n;
+            let mut v = 0u32;
+            for i in 0..3 {
+                v = (v << 8) | u32::from(row.get(bit / 8 + i).copied().unwrap_or(0));
+            }
+            u64::from((v >> (24 - (bit & 7) - n)) & ((1 << n) - 1))
+        }
+    }
+}
+
+fn float_value(bits: usize, raw: u64) -> f64 {
+    match bits {
+        16 => half_to_f64(raw as u16),
+        32 => f64::from(f32::from_bits(raw as u32)),
+        _ => f64::from_bits(raw),
+    }
+}
+
+/// Floating point samples as they are stored (gray, gray+alpha, RGB, RGBA); WhiteIsZero is inverted as 1 - v.
+fn gather_float(g: &Geometry, planes: &[Vec<u8>], invert: bool) -> Vec<f32> {
+    let (w, h, spp) = (g.width, g.height, g.spp);
+    let stride = g.row_bytes(w);
+    let color_channels = if spp == 2 || spp == 4 { spp - 1 } else { spp };
+    let mut out = Vec::with_capacity(w * h * spp);
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..spp {
+                let v = float_value(g.bits, raw_sample(g, planes, stride, x, y, c)) as f32;
+                out.push(if invert && c < color_channels { 1.0 - v } else { v });
+            }
+        }
+    }
+    out
+}
+
 /// Interleaved samples of every pixel; `bits` is the depth of the values (floats and 32-bit integers become 16).
 fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     let (w, h, spp) = (g.width, g.height, g.spp);
@@ -325,54 +396,9 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     for y in 0..h {
         for x in 0..w {
             for c in 0..spp {
-                let (plane, index) = if planes.len() == 1 { (0, x * spp + c) } else { (c, x) };
-                let row = &planes[plane][y * stride..(y + 1) * stride];
-                let raw: u64 = match bits {
-                    16 => {
-                        let b = [row[index * 2], row[index * 2 + 1]];
-                        u64::from(if g.little {
-                            u16::from_le_bytes(b)
-                        } else {
-                            u16::from_be_bytes(b)
-                        })
-                    }
-                    32 => {
-                        let b = [
-                            row[index * 4],
-                            row[index * 4 + 1],
-                            row[index * 4 + 2],
-                            row[index * 4 + 3],
-                        ];
-                        u64::from(if g.little {
-                            u32::from_le_bytes(b)
-                        } else {
-                            u32::from_be_bytes(b)
-                        })
-                    }
-                    64 => {
-                        let mut b = [0u8; 8];
-                        b.copy_from_slice(&row[index * 8..index * 8 + 8]);
-                        if g.little {
-                            u64::from_le_bytes(b)
-                        } else {
-                            u64::from_be_bytes(b)
-                        }
-                    }
-                    n => {
-                        let bit = index * n;
-                        let mut v = 0u32;
-                        for i in 0..3 {
-                            v = (v << 8) | u32::from(row.get(bit / 8 + i).copied().unwrap_or(0));
-                        }
-                        u64::from((v >> (24 - (bit & 7) - n)) & ((1 << n) - 1))
-                    }
-                };
+                let raw = raw_sample(g, planes, stride, x, y, c);
                 out[(y * w + x) * spp + c] = if float {
-                    unit_to_u16(match bits {
-                        16 => half_to_f64(raw as u16),
-                        32 => f64::from(f32::from_bits(raw as u32)),
-                        _ => f64::from_bits(raw),
-                    })
+                    unit_to_u16(float_value(bits, raw))
                 } else if g.format == 2 {
                     ((raw ^ (1 << (bits - 1))) >> (bits.saturating_sub(16))) as u16
                 } else {
@@ -489,7 +515,27 @@ fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
     v.chunks_exact(spp).flat_map(|p| p[..keep].iter().copied()).collect()
 }
 
+enum Decoded {
+    Image(Image),
+    Float(FloatImage),
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    match decode_inner(bytes, options, false)? {
+        Decoded::Image(image) => Ok(image),
+        Decoded::Float(f) => f.to_image(16),
+    }
+}
+
+/// Floating point samples are returned unclamped; every other layout is the integer decode divided by its maximum.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    match decode_inner(bytes, options, true)? {
+        Decoded::Image(image) => Ok(FloatImage::from_image(&image)),
+        Decoded::Float(f) => Ok(f),
+    }
+}
+
+fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
     let ifd = Ifd::parse(bytes)?;
     let dim = |tag| {
         ifd.int(tag)
@@ -576,7 +622,20 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let stride = geometry.row_bytes(width);
     let mut planes = vec![vec![0u8; stride * height]; planes_count];
     read_chunks(&geometry, &chunks, &codec, bytes, &mut planes)?;
+    if want_float && geometry.format == 3 && (0..=2).contains(&photometric) {
+        let color = match (photometric, spp) {
+            (0 | 1, 1) => Some(ColorType::Gray),
+            (0 | 1, 2) => Some(ColorType::GrayAlpha),
+            (2, 3) => Some(ColorType::Rgb),
+            (2, 4) => Some(ColorType::Rgba),
+            _ => None,
+        };
+        if let (Some(color), true) = (color, matches!(bits, 16 | 32 | 64)) {
+            let data = gather_float(&geometry, &planes, photometric == 0);
+            return FloatImage::new(width as u32, height as u32, color, data).map(Decoded::Float);
+        }
+    }
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
-    finish(buf, out_bits, spp, photometric, &ifd, width, height)
+    finish(buf, out_bits, spp, photometric, &ifd, width, height).map(Decoded::Image)
 }

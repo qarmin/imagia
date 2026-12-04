@@ -3,7 +3,7 @@
 //! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
 const HEADER: usize = 128;
@@ -168,6 +168,40 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
         }
     };
     Ok((kind, HEADER))
+}
+
+/// BC6H keeps its full range (signed and above 1.0); every other layout is the integer decode divided by its maximum.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    if bytes.len() >= HEADER
+        && bytes.starts_with(b"DDS ")
+        && let Ok((Kind::Bc6h { signed }, start)) = kind_of(bytes)
+    {
+        let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
+        if w == 0 || h == 0 {
+            return Err(Error::corrupt(CODEC, "empty image"));
+        }
+        options.limits.check(w as u32, h as u32, 3, 4)?;
+        let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+        let blocks = bytes
+            .get(start..)
+            .and_then(|d| d.get(..bw * bh * 16))
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+        let mut rgb = vec![0f32; w * h * 3];
+        for (n, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
+            let px = super::bcn::bc6h_block(block, signed);
+            let (bx, by) = (n % bw, n / bw);
+            for (i, p) in px.iter().enumerate() {
+                let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
+                if x < w && y < h {
+                    for (o, &half) in rgb[(y * w + x) * 3..][..3].iter_mut().zip(p) {
+                        *o = super::bcn::half_to_f32(half);
+                    }
+                }
+            }
+        }
+        return FloatImage::new(w as u32, h as u32, ColorType::Rgb, rgb);
+    }
+    decode(bytes, options).map(|image| FloatImage::from_image(&image))
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {

@@ -41,6 +41,8 @@ pub enum Encode {
     Qoi,
     Farbfeld,
     Pnm,
+    /// Portable float map (32-bit float, samples divided by the maximum of their bit depth).
+    Pfm,
     Bmp,
     Tga,
     Gif,
@@ -92,7 +94,7 @@ impl Encode {
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Farbfeld => Format::Farbfeld,
-            Self::Pnm => Format::Pnm,
+            Self::Pnm | Self::Pfm => Format::Pnm,
             Self::Bmp => Format::Bmp,
             Self::Tga => Format::Tga,
             Self::Gif => Format::Gif,

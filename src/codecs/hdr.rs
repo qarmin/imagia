@@ -4,7 +4,7 @@
 //! Only the `32-bit_rle_rgbe` format; XYZE files are refused.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result};
 
 const CODEC: &str = "hdr";
 
@@ -84,11 +84,11 @@ fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]
     Ok(())
 }
 
-fn to_u16(value: f32) -> u16 {
-    (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    decode_float(bytes, options)?.to_image(16)
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_hdr(bytes) {
         return Err(corrupt("not a Radiance file"));
     }
@@ -127,7 +127,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     for row in pixels.chunks_exact_mut(width) {
         read_scanline(bytes, &mut at, width, row)?;
     }
-    let mut out = vec![0u16; width * height * 3];
+    let mut out = vec![0f32; width * height * 3];
     for y in 0..height {
         for x in 0..width {
             let rgbe = pixels[y * width + x];
@@ -142,11 +142,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             );
             let dest = &mut out[(dy * width + dx) * 3..][..3];
             for c in 0..3 {
-                dest[c] = to_u16(f32::from(rgbe[c]) * scale);
+                dest[c] = f32::from(rgbe[c]) * scale;
             }
         }
     }
-    Image::from_u16(width as u32, height as u32, 16, ColorType::Rgb, out)
+    FloatImage::new(width as u32, height as u32, ColorType::Rgb, out)
 }
 
 fn to_rgbe(rgb: [f32; 3]) -> [u8; 4] {
@@ -186,10 +186,13 @@ fn write_channel(out: &mut Vec<u8>, values: &[u8]) {
 /// RGB radiance from the samples scaled to 0..1 (gray is repeated, alpha dropped); rows are run-length coded when the
 /// width allows it. Precision is the 8-bit mantissa of RGBE.
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    encode_float(&FloatImage::from_image(image))
+}
+
+pub(crate) fn encode_float(image: &FloatImage) -> Vec<u8> {
     let (width, height) = (image.width() as usize, image.height() as usize);
     let channels = image.color().channels();
-    let max = ((1u32 << image.bits()) - 1) as f32;
-    let sample = |i: usize| image.pixels().get(i).map_or(0.0, |s| f32::from(s) / max);
+    let sample = |i: usize| image.data().get(i).copied().unwrap_or(0.0);
     let mut out = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n").into_bytes();
     let use_rle = (8..0x8000).contains(&width);
     let mut row = vec![[0u8; 4]; width];

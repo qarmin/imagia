@@ -7,7 +7,7 @@ mod b44;
 mod piz;
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result};
 
 const CODEC: &str = "exr";
 
@@ -96,14 +96,6 @@ fn half_to_f32(h: u16) -> f32 {
             }
         }
         _ => sign * (1.0 + frac / 1024.0) * f32::from(exp as i8 - 15).exp2(),
-    }
-}
-
-fn to_u16(value: f32) -> u16 {
-    if value.is_nan() {
-        0
-    } else {
-        (value.clamp(0.0, 1.0) * 65535.0).round() as u16
     }
 }
 
@@ -292,6 +284,10 @@ fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    decode_float(bytes, options)?.to_image(16)
+}
+
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_exr(bytes) {
         return Err(corrupt("bad magic"));
     }
@@ -332,7 +328,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         };
     options.limits.check(width as u32, height as u32, color.channels(), 2)?;
     let samples_per_pixel = color.channels();
-    let mut out = vec![0u16; width * height * samples_per_pixel];
+    let mut out = vec![0f32; width * height * samples_per_pixel];
     let (tile_w, tile_h) = tiles.unwrap_or((width, 1));
     let lines_per_block = match compression {
         0..=2 => 1,
@@ -400,12 +396,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let row = (by + line) * width + bx;
             for x in 0..bw {
                 for (slot, &source) in layout.iter().enumerate() {
-                    out[(row + x) * samples_per_pixel + slot] = to_u16(planes[source][x]);
+                    out[(row + x) * samples_per_pixel + slot] = planes[source][x];
                 }
             }
         }
     }
-    Image::from_u16(width as u32, height as u32, 16, color, out)
+    FloatImage::new(width as u32, height as u32, color, out)
 }
 
 fn put_attribute(out: &mut Vec<u8>, name: &str, kind: &str, value: &[u8]) {
@@ -419,9 +415,13 @@ fn put_attribute(out: &mut Vec<u8>, name: &str, kind: &str, value: &[u8]) {
 
 /// FLOAT channels, ZIP compression: 16-bit samples survive exactly (`v / max` is read back as `v`).
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_float(&FloatImage::from_image(image), false)
+}
+
+pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
     let (width, height) = (image.width() as usize, image.height() as usize);
-    if width == 0 || height == 0 || width > i32::MAX as usize || height > i32::MAX as usize {
-        return Err(Error::unsupported(CODEC, "sides must be 1..=2^31-1"));
+    if width > i32::MAX as usize || height > i32::MAX as usize {
+        return Err(Error::unsupported(CODEC, "sides above 2^31-1"));
     }
     let names: &[&str] = match image.color() {
         ColorType::Gray => &["Y"],
@@ -436,14 +436,14 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::Rgba => vec![3, 2, 1, 0],
     };
     let channels = image.channels();
-    let samples = image.samples_u16();
-    let scale = f32::from(image.max_value());
+    let samples = image.data();
+    let sample_size = if half { 2 } else { 4 };
     let mut out = vec![0x76, 0x2F, 0x31, 0x01, 2, 0, 0, 0];
     let mut list = Vec::new();
     for name in names {
         list.extend_from_slice(name.as_bytes());
         list.push(0);
-        list.extend_from_slice(&2i32.to_le_bytes());
+        list.extend_from_slice(&(if half { 1i32 } else { 2 }).to_le_bytes());
         list.extend_from_slice(&[0; 4]);
         list.extend_from_slice(&1i32.to_le_bytes());
         list.extend_from_slice(&1i32.to_le_bytes());
@@ -466,19 +466,23 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let mut chunks = Vec::with_capacity(blocks);
     for block in 0..blocks {
         let (y0, y1) = (block * 16, (block * 16 + 16).min(height));
-        let mut raw = Vec::with_capacity((y1 - y0) * width * names.len() * 4);
+        let mut raw = Vec::with_capacity((y1 - y0) * width * names.len() * sample_size);
         for y in y0..y1 {
             for &slot in &source_slot {
                 for x in 0..width {
-                    let v = f32::from(samples[(y * width + x) * channels + slot]) / scale;
-                    raw.extend_from_slice(&v.to_le_bytes());
+                    let v = samples[(y * width + x) * channels + slot];
+                    if half {
+                        raw.extend_from_slice(&f32_to_half(v).to_le_bytes());
+                    } else {
+                        raw.extend_from_slice(&v.to_le_bytes());
+                    }
                 }
             }
         }
-        let half = raw.len().div_ceil(2);
+        let half_len = raw.len().div_ceil(2);
         let mut split = vec![0u8; raw.len()];
         for (i, &b) in raw.iter().enumerate() {
-            split[if i % 2 == 0 { i / 2 } else { half + i / 2 }] = b;
+            split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
         }
         for i in (1..split.len()).rev() {
             split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);

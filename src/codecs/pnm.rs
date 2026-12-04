@@ -3,7 +3,7 @@
 //! clamped to 0..1 and scaled, as stored (no gamma), NaN becomes 0.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "pnm";
 
@@ -130,7 +130,7 @@ fn bit_length(maxval: u32) -> u8 {
     (32 - maxval.leading_zeros()) as u8
 }
 
-fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let mut t = Tokens { bytes, at: 0 };
     let magic = t.token().ok_or_else(|| Error::corrupt(CODEC, "missing magic"))?;
     let color = if magic == b"PF" {
@@ -155,7 +155,7 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .get(t.binary_start()..)
         .and_then(|b| b.get(..row.checked_mul(h)?.checked_mul(4)?))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
-    let mut out = vec![0u16; row * h];
+    let mut out = vec![0f32; row * h];
     for (y, line) in body.chunks_exact(row * 4).enumerate() {
         let dest = &mut out[(h - 1 - y) * row..][..row];
         for (slot, sample) in dest.iter_mut().zip(line.as_chunks::<4>().0) {
@@ -164,19 +164,41 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             } else {
                 f32::from_be_bytes(*sample)
             };
-            *slot = if value.is_nan() {
-                0
-            } else {
-                (value.clamp(0.0, 1.0) * 65535.0).round() as u16
-            };
+            *slot = value;
         }
     }
-    Image::from_u16(w as u32, h as u32, 16, color, out)
+    FloatImage::new(w as u32, h as u32, color, out)
+}
+
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    if matches!(bytes.get(..2), Some(b"PF" | b"Pf")) {
+        return decode_pfm(bytes, options);
+    }
+    decode(bytes, options).map(|image| FloatImage::from_image(&image))
+}
+
+fn encode_pfm(image: &FloatImage) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let channels = image.channels();
+    let color_channels = if image.color().is_gray() { 1 } else { 3 };
+    let mut out = format!("{}\n{w} {h}\n-1.0\n", if color_channels == 1 { "Pf" } else { "PF" }).into_bytes();
+    for y in (0..h).rev() {
+        for x in 0..w {
+            for c in 0..color_channels {
+                out.extend_from_slice(&image.data()[(y * w + x) * channels + c].to_le_bytes());
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn encode_pfm_float(image: &FloatImage) -> Vec<u8> {
+    encode_pfm(image)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if matches!(bytes.get(..2), Some(b"PF" | b"Pf")) {
-        return decode_pfm(bytes, options);
+        return decode_pfm(bytes, options)?.to_image(16);
     }
     let h = parse_header(bytes)?;
     if h.width == 0 || h.height == 0 {
