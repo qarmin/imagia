@@ -764,6 +764,26 @@ fn loop_counts_are_read_back() {
     assert_eq!(imgalifier::animation_loops(b"garbage"), None);
 }
 
+#[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
+#[test]
+fn lazy_iterator_matches_frames_for_encoded_animations() {
+    let frame = |seed: u32| {
+        let data = (0..12 * 9 * 3).map(|i| (i * 11 + seed * 70) as u8).collect();
+        imgalifier::Frame {
+            image: imgalifier::Image::from_u8(12, 9, ColorType::Rgb, data).unwrap(),
+            delay_ms: 40 + seed * 10,
+        }
+    };
+    let src: Vec<_> = (0..4).map(frame).collect();
+    for how in [imgalifier::Encode::Gif, imgalifier::Encode::Png, imgalifier::Encode::Webp] {
+        let bytes = imgalifier::encode_frames(&src, how, 0).unwrap();
+        let eager = Decode::new(&bytes).frames().unwrap();
+        let lazy = Decode::new(&bytes).frame_iter().unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(eager.len(), src.len(), "{how:?}");
+        assert!(lazy == eager, "{how:?}");
+    }
+}
+
 #[cfg(feature = "jxl")]
 mod jxl_encoder {
     use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
