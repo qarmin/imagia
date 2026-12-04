@@ -240,6 +240,11 @@ path = "tests/tiff_planar_ycbcr.rs"
 required-features = ["tiff"]
 
 [[test]]
+name = "tiff_damaged_files"
+path = "tests/tiff_damaged_files.rs"
+required-features = ["tiff"]
+
+[[test]]
 name = "tiff_differential"
 path = "tests/tiff_differential.rs"
 required-features = ["tiff"]
