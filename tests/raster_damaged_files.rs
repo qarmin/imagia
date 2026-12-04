@@ -96,3 +96,32 @@ fn damaged_generated_pngs_of_every_filter_never_panic() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
+    use imgalifier::{ColorType, Encode, Image};
+
+    let (w, h) = (96u32, 64u32);
+    let pixel = |x: usize, y: usize, c: usize| ((x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4)) as u8;
+    let rgb_data: Vec<u8> = (0..(w * h * 3) as usize)
+        .map(|i| pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3))
+        .collect();
+    let gray_data: Vec<u8> = (0..(w * h) as usize).map(|i| pixel(i % w as usize, i / w as usize, 0)).collect();
+    let rgb = Image::from_u8(w, h, ColorType::Rgb, rgb_data).unwrap();
+    let gray = Image::from_u8(w, h, ColorType::Gray, gray_data).unwrap();
+
+    let mut problems = Vec::new();
+    let files = [
+        ("bmp", rgb.encode(Encode::Bmp).unwrap()),
+        ("bmp rle", gray.encode(Encode::BmpRle).unwrap()),
+        ("bmp palette", gray.encode(Encode::BmpPalette).unwrap()),
+        ("gif", gray.encode(Encode::Gif).unwrap()),
+        ("gif quantized", rgb.encode(Encode::GifQuantized { dither: true }).unwrap()),
+        ("webp lossless", rgb.encode(Encode::Webp).unwrap()),
+        ("webp lossy", rgb.encode(Encode::WebpLossy { quality: 70 }).unwrap()),
+    ];
+    for (name, bytes) in &files {
+        damage_file(&format!("generated {name}"), bytes, &mut problems);
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
