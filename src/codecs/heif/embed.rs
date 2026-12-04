@@ -1,9 +1,9 @@
 //! EXIF and XMP written into finished HEIF and AVIF files: the payloads go into a new `mdat` at the end, `iloc` is
 //! rebuilt (offsets behind `meta` shift by its growth), new items get an `infe` and a `cdsc` reference to the primary
-//! item, and existing `Exif` or XMP items are pointed at the new data. An ICC profile becomes a `colr` property that
-//! replaces the ICC association of the primary item. Files with `moov` or `mini` are refused.
+//! item, and existing `Exif` or XMP items are pointed at the new data. An ICC profile or CICP code points become `colr` properties (`prof`, `nclx`) that
+//! replace the matching association of the primary item. Files with `moov` or `mini` are refused.
 
-use crate::{Error, Metadata, Result};
+use crate::{Cicp, Error, Metadata, Result};
 
 const CODEC: &str = "metadata";
 const XMP_TYPE: &[u8] = b"application/rdf+xml";
@@ -239,21 +239,43 @@ fn new_infe(id: u32, kind: &[u8; 4], content_type: Option<&[u8]>) -> Result<Vec<
     Ok(out)
 }
 
-fn rebuild_iprp(body: &[u8], primary: u32, icc: &[u8]) -> Result<Vec<u8>> {
+fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cicp>) -> Result<Vec<u8>> {
     let kids = read_boxes(body)?;
     let ipco = kids.iter().find(|k| &k.kind == b"ipco").ok_or_else(|| bad("missing ipco"))?;
     let ipma = kids.iter().find(|k| &k.kind == b"ipma").ok_or_else(|| bad("missing ipma"))?;
     let props = read_boxes(ipco.body)?;
-    let is_icc = |index: u16| {
+    let replaces = |index: u16| {
         usize::from(index)
             .checked_sub(1)
             .and_then(|i| props.get(i))
-            .is_some_and(|p| &p.kind == b"colr" && matches!(p.body.get(..4), Some(b"prof" | b"rICC")))
+            .is_some_and(|p| {
+                &p.kind == b"colr"
+                    && match p.body.get(..4) {
+                        Some(b"prof" | b"rICC") => icc.is_some(),
+                        Some(b"nclx") => cicp.is_some(),
+                        _ => false,
+                    }
+            })
     };
-    let new_index = u16::try_from(props.len() + 1)
+    let mut new_colrs: Vec<Vec<u8>> = Vec::new();
+    if let Some(icc) = icc {
+        let mut colr = b"prof".to_vec();
+        colr.extend_from_slice(icc);
+        new_colrs.push(colr);
+    }
+    if let Some(c) = cicp {
+        let mut colr = b"nclx".to_vec();
+        colr.extend_from_slice(&c.primaries.to_be_bytes());
+        colr.extend_from_slice(&c.transfer.to_be_bytes());
+        colr.extend_from_slice(&c.matrix.to_be_bytes());
+        colr.push(if c.full_range { 0x80 } else { 0 });
+        new_colrs.push(colr);
+    }
+    let first_new = u16::try_from(props.len() + 1)
         .ok()
-        .filter(|&i| i <= 0x7FFF)
+        .filter(|&i| usize::from(i) + new_colrs.len() <= 0x8000)
         .ok_or_else(|| unsupported("more than 32767 properties"))?;
+    let last_new = first_new + new_colrs.len() as u16 - 1;
 
     let mut r = Rd::new(ipma.body);
     let head = r.u32()?;
@@ -285,12 +307,12 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: &[u8]) -> Result<Vec<u8>> {
             entries.len() - 1
         }
     };
-    entries[at].1.retain(|&(_, index)| !is_icc(index));
-    entries[at].1.push((false, new_index));
+    entries[at].1.retain(|&(_, index)| !replaces(index));
+    entries[at].1.extend((first_new..=last_new).map(|index| (false, index)));
     if primary > 0xFFFF {
         version = version.max(1);
     }
-    let wide = flags & 1 != 0 || new_index > 0x7F;
+    let wide = flags & 1 != 0 || last_new > 0x7F;
 
     let mut new_ipma = Vec::new();
     new_ipma.extend_from_slice(&(u32::from(version) << 24 | (flags & !1) | u32::from(wide)).to_be_bytes());
@@ -311,10 +333,10 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: &[u8]) -> Result<Vec<u8>> {
         }
     }
 
-    let mut colr = b"prof".to_vec();
-    colr.extend_from_slice(icc);
     let mut new_ipco = ipco.body.to_vec();
-    push_box(&mut new_ipco, b"colr", &colr)?;
+    for colr in &new_colrs {
+        push_box(&mut new_ipco, b"colr", colr)?;
+    }
 
     let mut out = Vec::new();
     for k in &kids {
@@ -506,14 +528,15 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     if let Some(xmp) = &meta.xmp {
         jobs.push((Job::Xmp, xmp.clone()));
     }
-    if jobs.is_empty() && meta.icc.is_none() {
+    let colour = meta.icc.is_some() || meta.cicp.is_some();
+    if jobs.is_empty() && !colour {
         return Ok(bytes.to_vec());
     }
 
     let mut p = plan(bytes)?;
-    let new_iprp = match (&meta.icc, p.iprp) {
-        (Some(icc), Some(body)) => Some(rebuild_iprp(body, p.primary, icc)?),
-        (Some(_), None) => return Err(bad("meta box without iprp")),
+    let new_iprp = match (colour, p.iprp) {
+        (true, Some(body)) => Some(rebuild_iprp(body, p.primary, meta.icc.as_deref(), meta.cicp.as_ref())?),
+        (true, None) => return Err(bad("meta box without iprp")),
         _ => None,
     };
     let mut next_id = p

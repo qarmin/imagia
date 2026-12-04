@@ -2,7 +2,7 @@
 #![cfg(feature = "heif")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
+use imgalifier::{Cicp, ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
 
 fn file() -> Vec<u8> {
     let data: Vec<u8> = (0..32 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect();
@@ -76,4 +76,43 @@ fn icc_profile_is_added_and_replaced() {
     assert_eq!(back.icc, Some(other));
     assert!(back.exif.is_some());
     assert_eq!(decode(&again).unwrap(), decode(&file).unwrap());
+}
+
+#[test]
+fn cicp_is_written_and_replaced_next_to_the_icc_profile() {
+    let file = file();
+    let first = Cicp {
+        primaries: 1,
+        transfer: 13,
+        matrix: 6,
+        full_range: true,
+    };
+    let with = embed_metadata(
+        &file,
+        &Metadata {
+            cicp: Some(first),
+            icc: Some(vec![5u8; 120]),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let back = metadata(&with).unwrap();
+    assert_eq!((back.cicp, back.icc), (Some(first), Some(vec![5u8; 120])));
+
+    let second = Cicp {
+        primaries: 9,
+        transfer: 16,
+        matrix: 9,
+        full_range: false,
+    };
+    let again = embed_metadata(
+        &with,
+        &Metadata {
+            cicp: Some(second),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let back = metadata(&again).unwrap();
+    assert_eq!((back.cicp, back.icc), (Some(second), Some(vec![5u8; 120])));
 }
