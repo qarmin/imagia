@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New codec `miff` (ImageMagick MIFF, decode): uncompressed DirectClass 8 and 16-bit gray, gray-alpha, RGB and RGBA; output is identical to ImageMagick's. Compressed, PseudoClass, CMYK and sequences are refused.
+
 - BMP: a bitfield mask with gaps no longer overflows (found by fuzzing); `tests/corpus_alloc.rs` checks that damaged header fields never make a decoder allocate far beyond `Limits` (JXL is skipped, see TODO.md).
 
 - New codec `exr`: OpenEXR scanline files with no compression, RLE, ZIPS and ZIP (HALF and FLOAT channels), decoded to 16-bit as stored like HDR and PFM; checked against ffmpeg's decoder. PIZ, PXR24, B44, DWA, tiles, deep data and multi-part files are refused.

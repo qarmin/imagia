@@ -36,6 +36,8 @@ pub(crate) mod jpeg_lossless;
 pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
+#[cfg(feature = "miff")]
+mod miff;
 #[cfg(feature = "pcx")]
 mod pcx;
 #[cfg(feature = "png")]
@@ -182,6 +184,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Hdr => full(hdr::decode(bytes, options)),
             #[cfg(feature = "xpm")]
             Format::Xpm => full(xpm::decode(bytes, options)),
+            #[cfg(feature = "miff")]
+            Format::Miff => full(miff::decode(bytes, options)),
             #[cfg(feature = "xwd")]
             Format::Xwd => full(xwd::decode(bytes, options)),
             #[cfg(feature = "fits")]

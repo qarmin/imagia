@@ -36,6 +36,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | XBM | `xbm` | yes (1-bit) | yes | `src/codecs/xbm.rs` | own | `xbm` | X10 format |
 | XPM | `xpm` | yes (XPM3, RGB or RGBA when a colour is `None`; hex colours and a few X11 names) | yes (8-bit, at most 8464 colours, alpha 0 or 255) | `src/codecs/xpm.rs` | own | `xpm` | XPM2, the full X11 colour name table |
 | XWD | `xwd` | yes (version 7 ZPixmap: 1-8 bit through the colormap, 16/24/32 bit through masks) | yes (8-bit gray and RGB as 24-bit TrueColor) | `src/codecs/xwd.rs` | own | `xwd` | XY pixmaps, version 6 |
+| MIFF | `miff` | yes (uncompressed DirectClass 8/16-bit gray, gray-alpha, RGB, RGBA) | no | `src/codecs/miff.rs` | own | `miff` | compression, PseudoClass, CMYK, sequences |
 | FITS | `fits` | yes (BITPIX 8, 16; gray or 3-plane RGB) | yes | `src/codecs/fits.rs` | own | `fits` | float and 32-bit data (needs float images) |
 | DPX | `dpx` | yes (8, 10, 12, 16 bit; RGB, RGBA, luma; both byte orders) | yes (8, 10, 16 bit) | `src/codecs/dpx.rs` | own | `dpx` | RLE, packing 0, several elements |
 | DDS | `dds` | yes (top mip; uncompressed, BC1-BC5, DX10 header) | yes (uncompressed 8-bit gray, RGB, RGBA) | `src/codecs/dds.rs` | own | `dds` | BC6H, BC7, mip chains, volumes |
@@ -53,12 +54,11 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 |---|---|---|---|
 | Radiance HDR | `hdr` | `src/codecs/hdr.rs` | `hdr` |
 | OpenEXR | `exr` | `src/codecs/exr.rs` | `exr` |
-| XPM, XWD, MIFF | `legacy` | `src/codecs/legacy/` | `xpm`, `xwd`, `miff` |
 
 ## Not planned for now
 
 Whole DICOM files (only the pixel codecs of the transfer syntaxes are handled, `src/dicom.rs`; the corpus takes the JPEG, JPEG-LS and lossless JPEG codestreams that DCMTK produces out of their DICOM wrappers and files them under their own format), 
-APNG and animated WebP/GIF as sequences (single frame only for now), JBIG2, JPEG XR, JPEG 2000 Part 2, AVC / VVC inside HEIF, MIFF and other ImageMagick-only containers (only used to produce test files).
+APNG and animated WebP/GIF as sequences (single frame only for now), JBIG2, JPEG XR, JPEG 2000 Part 2, AVC / VVC inside HEIF, other ImageMagick-only containers and compressed or PseudoClass MIFF (only uncompressed DirectClass MIFF is read).
 
 ## Corpus tools
 

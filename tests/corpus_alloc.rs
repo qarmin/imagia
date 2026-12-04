@@ -17,20 +17,24 @@ static LARGEST: AtomicUsize = AtomicUsize::new(0);
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
+        // SAFETY: forwards the caller's arguments unchanged to the system allocator
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        // SAFETY: forwards the caller's arguments unchanged to the system allocator
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         LARGEST.fetch_max(layout.size(), Ordering::Relaxed);
+        // SAFETY: forwards the caller's arguments unchanged to the system allocator
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         LARGEST.fetch_max(new_size, Ordering::Relaxed);
+        // SAFETY: forwards the caller's arguments unchanged to the system allocator
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
@@ -67,7 +71,12 @@ fn huge_header_values_do_not_allocate_beyond_the_limits() {
             continue;
         }
         for at in 0..bytes.len().min(72) {
-            for pattern in [&[0xFFu8][..], &[0xFF, 0xFF], &[0x7F, 0xFF, 0xFF, 0xFF], &[0xFF, 0xFF, 0xFF, 0xFF]] {
+            for pattern in [
+                &[0xFFu8][..],
+                &[0xFF, 0xFF],
+                &[0x7F, 0xFF, 0xFF, 0xFF],
+                &[0xFF, 0xFF, 0xFF, 0xFF],
+            ] {
                 let mut data = bytes.clone();
                 for (k, &b) in pattern.iter().enumerate() {
                     if let Some(slot) = data.get_mut(at + k) {
@@ -79,11 +88,19 @@ fn huge_header_values_do_not_allocate_beyond_the_limits() {
                 let largest = LARGEST.load(Ordering::Relaxed);
                 runs += 1;
                 if largest > allowed {
-                    problems.push(format!("{path} byte {at} pattern {pattern:02x?}: {} MiB", largest >> 20));
+                    problems.push(format!(
+                        "{path} byte {at} pattern {pattern:02x?}: {} MiB",
+                        largest >> 20
+                    ));
                 }
             }
         }
     }
     eprintln!("{runs} decodes");
-    assert!(problems.is_empty(), "{} large allocations:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} large allocations:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }

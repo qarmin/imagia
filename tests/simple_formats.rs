@@ -402,7 +402,7 @@ fn damaged_input_is_an_error_not_a_panic() {
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
     use Format::{
-        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
+        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Ico, Miff, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
     };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -410,8 +410,8 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
             for format in [
-                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Hdr, Fits, Dpx, Dds, Psd,
-                Avs,
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Miff, Hdr, Fits, Dpx, Dds,
+                Psd, Avs,
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
@@ -532,4 +532,27 @@ fn exr_compression_modes_agree() {
         (plain.width(), plain.height(), plain.bits(), plain.channels()),
         (64, 48, 16, 3)
     );
+}
+
+#[test]
+fn miff_reads_uncompressed_direct_class_only() {
+    fn file(extra: &str, data: &[u8]) -> Vec<u8> {
+        let mut out = format!(
+            "id=ImageMagick version=1.0\nclass=DirectClass colors=0 {extra}\nnumber-channels=1\ncolumns=2 rows=1 depth=16\n{{ a comment: with colon }}\n:\x1a"
+        )
+        .into_bytes();
+        out.extend_from_slice(data);
+        out
+    }
+    let image = Decode::new(&file("", &[0x12, 0x34, 0xFF, 0xFF])).run().unwrap();
+    assert_eq!((image.width(), image.bits(), image.channels()), (2, 16, 1));
+    assert_eq!(image.pixels(), &imgalifier::Pixels::U16(vec![0x1234, 0xFFFF]));
+    assert!(matches!(
+        Decode::new(&file("compression=Zip", &[0; 4])).run(),
+        Err(imgalifier::Error::Unsupported { .. })
+    ));
+    assert!(matches!(
+        Decode::new(&file("", &[0; 3])).run(),
+        Err(imgalifier::Error::Corrupt { .. })
+    ));
 }

@@ -45,6 +45,8 @@ pub enum Format {
     Xpm,
     /// X window dump, version 7.
     Xwd,
+    /// ImageMagick MIFF, uncompressed DirectClass.
+    Miff,
     /// FITS primary image.
     Fits,
     Dpx,
@@ -88,6 +90,7 @@ impl Format {
             Self::Hdr => "hdr",
             Self::Xpm => "xpm",
             Self::Xwd => "xwd",
+            Self::Miff => "miff",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
             Self::Dds => "dds",
@@ -165,6 +168,9 @@ impl Format {
         }
         if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
             return Some(Self::Hdr);
+        }
+        if bytes.starts_with(b"id=ImageMagick") {
+            return Some(Self::Miff);
         }
         if bytes.starts_with(b"/* XPM */") {
             return Some(Self::Xpm);
