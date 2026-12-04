@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames` in tests/animation.rs documents that truncated GIF and APNG animations return the frames before the damage with `Decode::partial(true)` in `frames` and `frame_iter` (no decoder change). Not compiled or run.
 - The generic `decode` fuzz target also runs `Decode::partial(true)`, and the `Decode::partial` doc lists the formats it covers (PNG, TIFF, JPEG, GIF, WebP). Not compiled or run.
 - `Decode::partial(true)` also applies to progressive and multi-scan JPEG: a scan that breaks or runs past the end of the data stops the scan loop and the IDCT runs on the coefficients gathered so far (`collect_coefficients` takes `partial`); test `partial_decode_of_a_truncated_progressive_file_keeps_the_scans_before_the_cut` in tests/jpeg_damaged_files.rs. Not compiled or run.
 - `Decode::partial(true)` also applies to lossy WebP (VP8): a truncated or broken macroblock stream keeps the macroblocks decoded so far and fills the rest with mid gray (`Vp8Decoder::decode_frame(r, partial)`, `read_macroblock`, `fill_gray_from` in src/codecs/webp_lossy/mod.rs; a cut inside an earlier partition of a multi-partition file still fails); test `partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream` in tests/webp_lossless.rs. Not compiled yet.

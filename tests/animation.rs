@@ -815,3 +815,24 @@ fn jxl_limits_apply_before_decoding() {
     assert!(Decode::new(&bytes).limits(tight).run().is_err());
     assert!(Decode::new(&bytes).run().is_ok());
 }
+
+#[test]
+fn partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames() {
+    for ext in ["gif", "png"] {
+        let name = format!("keep.{ext}");
+        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation").join(&name)).unwrap();
+        let full = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(full.len(), 5, "{ext}");
+
+        let cut = &bytes[..bytes.len() - 24];
+        let kept = Decode::new(cut).partial(true).frames().unwrap();
+        assert!((4..=5).contains(&kept.len()), "{ext}: {} frames", kept.len());
+        for k in 0..4 {
+            assert!(kept[k].image == full[k].image, "{ext} frame {k}");
+            assert_eq!(kept[k].delay_ms, DELAYS[k], "{ext} frame {k}");
+        }
+
+        let lazy = Decode::new(cut).partial(true).frame_iter().unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        assert_eq!(lazy.len(), kept.len(), "{ext} lazy");
+    }
+}
