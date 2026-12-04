@@ -111,11 +111,7 @@ fn icc_and_xmp_are_written_into_tiff() {
 }
 
 #[cfg(feature = "tiff")]
-#[test]
-fn exif_is_written_into_tiff_with_rebased_offsets() {
-    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
-    let tiff = image.encode(Encode::Tiff).unwrap();
-    assert_eq!(&tiff[..4], b"II*\0");
+fn tiff_exif_block() -> Vec<u8> {
     let mut block = b"II*\0\x08\0\0\0".to_vec();
     block.extend_from_slice(&[2, 0]);
     block.extend_from_slice(&[0x0F, 0x01, 2, 0, 6, 0, 0, 0, 44, 0, 0, 0]);
@@ -128,6 +124,16 @@ fn exif_is_written_into_tiff_with_rebased_offsets() {
     block.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
     block.extend_from_slice(&[0, 0, 0, 0]);
     assert_eq!(block.len(), 68);
+    block
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_is_written_into_tiff_with_rebased_offsets() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    assert_eq!(&tiff[..4], b"II*\0");
+    let block = tiff_exif_block();
     let meta = Metadata {
         exif: Some(block),
         ..Metadata::default()
@@ -178,4 +184,28 @@ fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
     let parsed = metadata(&tiff).unwrap().parsed_exif().unwrap().unwrap();
     assert_eq!(parsed.make(), Some("AB"));
     assert_eq!(parsed.iso(), Some(100));
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_keeps_the_pixels_of_every_tiff_layout() {
+    use imgalifier::TiffCompression;
+
+    let image = Image::from_u8(70, 50, ColorType::Rgb, (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect()).unwrap();
+    let meta = Metadata {
+        exif: Some(tiff_exif_block()),
+        ..Metadata::default()
+    };
+    for compression in [TiffCompression::None, TiffCompression::Lzw, TiffCompression::PackBits, TiffCompression::Deflate] {
+        let files = [
+            image.encode(Encode::TiffWith { compression }).unwrap(),
+            image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),
+        ];
+        for file in files {
+            let with = embed_metadata(&file, &meta).unwrap();
+            let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
+            assert_eq!(parsed.iso(), Some(100));
+            assert_eq!(decode(&with).unwrap(), image);
+        }
+    }
 }
