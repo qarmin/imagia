@@ -1248,3 +1248,57 @@ fn otb_matches_imagemagick_and_round_trips() {
             .unwrap_err();
     }
 }
+
+#[test]
+fn mat_matches_imagemagick_and_round_trips() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for name in ["rgb8", "gray8"] {
+        let bytes = std::fs::read(root.join(format!("tests/data/mat/{name}.mat"))).unwrap();
+        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Mat));
+        let image = Decode::new(&bytes).run().unwrap();
+        let expected = std::fs::read(root.join(format!("tests/data/mat/{name}.ref"))).unwrap();
+        assert_eq!(image.as_u8().unwrap(), expected, "{name}");
+        assert_eq!(Decode::new(&image.encode(Encode::Mat).unwrap()).run().unwrap(), image);
+        Decode::new(&bytes[..bytes.len() - 9]).run().unwrap_err();
+    }
+    for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+        let n = 6 * 5 * color.channels();
+        let narrow = Image::from_u8(6, 5, color, (0..n).map(|v| (v * 7) as u8).collect()).unwrap();
+        let wide = Image::from_u16(6, 5, 16, color, (0..n).map(|v| (v * 997) as u16).collect()).unwrap();
+        for image in [narrow, wide] {
+            let bytes = image.encode(Encode::Mat).unwrap();
+            assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?} {}", image.bits());
+            let path = root.join("tmp/enc.mat");
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            let readable = matches!(color, ColorType::Gray | ColorType::Rgb);
+            let converted = std::process::Command::new("magick")
+                .arg(&path)
+                .args([
+                    "-depth",
+                    &image.bits().to_string(),
+                    if color == ColorType::Gray { "gray:-" } else { "rgb:-" },
+                ])
+                .output();
+            if let (true, Ok(out)) = (readable, converted) {
+                let expected: Vec<u8> = match image.pixels() {
+                    imgalifier::Pixels::U8(v) => v.clone(),
+                    imgalifier::Pixels::U16(v) => v.iter().flat_map(|s| s.to_ne_bytes()).collect(),
+                };
+                assert_eq!(out.stdout, expected, "{color:?} {}", image.bits());
+            }
+        }
+    }
+}
+
+#[test]
+fn mat_reads_compressed_elements() {
+    let image = Image::from_u8(5, 4, ColorType::Rgb, (0..60).map(|v| (v * 3) as u8).collect()).unwrap();
+    let plain = image.encode(Encode::Mat).unwrap();
+    let packed = miniz_oxide::deflate::compress_to_vec_zlib(&plain[128..], 6);
+    let mut bytes = plain[..128].to_vec();
+    bytes.extend_from_slice(&15u32.to_le_bytes());
+    bytes.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&packed);
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+}

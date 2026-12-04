@@ -71,6 +71,8 @@ pub enum Format {
     Palm,
     /// Nokia over-the-air bitmap; no magic number.
     Otb,
+    /// MATLAB level 5 MAT file.
+    Mat,
 }
 
 impl Format {
@@ -119,6 +121,7 @@ impl Format {
             Self::Hrz => "hrz",
             Self::Palm => "palm",
             Self::Otb => "otb",
+            Self::Mat => "mat",
         }
     }
 
@@ -203,6 +206,9 @@ impl Format {
         }
         if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
             return Some(Self::Viff);
+        }
+        if bytes.len() >= 128 && bytes.starts_with(b"MATLAB 5.0 MAT-file") {
+            return Some(Self::Mat);
         }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);

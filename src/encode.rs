@@ -116,6 +116,8 @@ pub enum Encode {
     Palm,
     /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
     Otb,
+    /// MATLAB level 5 array of uint8 or uint16 samples.
+    Mat,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
     Dcx,
 }
@@ -177,6 +179,7 @@ impl Encode {
             Self::Hrz => Format::Hrz,
             Self::Palm => Format::Palm,
             Self::Otb => Format::Otb,
+            Self::Mat => Format::Mat,
             Self::Dcx => Format::Dcx,
         }
     }

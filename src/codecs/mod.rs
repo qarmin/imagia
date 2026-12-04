@@ -48,6 +48,8 @@ pub(crate) mod jpeg_lossless;
 pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
+#[cfg(feature = "mat")]
+mod mat;
 #[cfg(feature = "miff")]
 mod miff;
 #[cfg(feature = "mtv")]
@@ -236,6 +238,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Dcx => full(pcx::decode_dcx(bytes, options)),
             #[cfg(feature = "mtv")]
             Format::Mtv => full(mtv::decode(bytes, options)),
+            #[cfg(feature = "mat")]
+            Format::Mat => full(mat::decode(bytes, options)),
             #[cfg(feature = "otb")]
             Format::Otb => full(otb::decode(bytes, options)),
             #[cfg(feature = "palm")]
@@ -389,6 +393,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Dcx => pcx::encode_dcx(&[image]),
         #[cfg(feature = "mtv")]
         Encode::Mtv => mtv::encode(image),
+        #[cfg(feature = "mat")]
+        Encode::Mat => mat::encode(image),
         #[cfg(feature = "otb")]
         Encode::Otb => otb::encode(image),
         #[cfg(feature = "palm")]
