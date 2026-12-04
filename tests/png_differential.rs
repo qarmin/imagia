@@ -869,3 +869,25 @@ fn invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected() {
         );
     }
 }
+
+#[test]
+fn unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected() {
+    let (w, h) = (24usize, 16usize);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 37))
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    for (compression, filter, interlace) in [(1u8, 0u8, 0u8), (0, 1, 0), (0, 0, 2), (0, 0, 255)] {
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&(w as u32).to_be_bytes());
+        ihdr.extend_from_slice(&(h as u32).to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, compression, filter, interlace]);
+        let mut patched = bytes[..8].to_vec();
+        push_chunk(&mut patched, b"IHDR", &ihdr);
+        patched.extend_from_slice(&bytes[33..]);
+        assert!(
+            imgalifier::decode(&patched).is_err(),
+            "methods {compression}/{filter}/{interlace} must be rejected"
+        );
+    }
+}

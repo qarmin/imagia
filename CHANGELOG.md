@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected` in tests/png_differential.rs patches IHDR with 4 illegal method triples and expects a decode error (no code change; if one is accepted, fix IHDR validation in src/codecs/png/mod.rs). Not compiled or run.
 - Test `invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected` in tests/png_differential.rs patches IHDR with 8 illegal depth and colour type pairs and expects a decode error (no code change). Not compiled or run.
 - Test `png_without_any_idat_chunk_is_rejected` in tests/png_differential.rs keeps only the signature, IHDR and IEND and expects a decode error (no code change). Not compiled or run.
 - Test `truncated_png_never_panics_and_is_rejected_at_every_cut` in tests/png_differential.rs decodes every prefix of a small PNG that ends before IEND and expects an error each time (no code change; if it fails, a cut inside the last IDAT may decode as complete when the zlib stream is already finished). Not compiled or run.
