@@ -847,3 +847,25 @@ fn png_without_any_idat_chunk_is_rejected() {
     push_chunk(&mut headerless, b"IEND", &[]);
     assert!(imgalifier::decode(&headerless).is_err());
 }
+
+#[test]
+fn invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected() {
+    let (w, h) = (24usize, 16usize);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 31))
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    for (depth, colour) in [(4u8, 2u8), (1, 6), (8, 1), (8, 5), (3, 0), (8, 7), (0, 2), (32, 2)] {
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&(w as u32).to_be_bytes());
+        ihdr.extend_from_slice(&(h as u32).to_be_bytes());
+        ihdr.extend_from_slice(&[depth, colour, 0, 0, 0]);
+        let mut patched = bytes[..8].to_vec();
+        push_chunk(&mut patched, b"IHDR", &ihdr);
+        patched.extend_from_slice(&bytes[33..]);
+        assert!(
+            imgalifier::decode(&patched).is_err(),
+            "depth {depth} colour type {colour} must be rejected"
+        );
+    }
+}
