@@ -7,7 +7,7 @@ mod b44;
 mod piz;
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, FloatImage, Image, Result};
+use crate::{ColorType, Error, ExrCompression, FloatImage, Image, Result};
 
 const CODEC: &str = "exr";
 
@@ -419,6 +419,88 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
+    encode_float_with(image, half, ExrCompression::Zip)
+}
+
+fn rle_encode(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + data.len() / 64 + 1);
+    let mut at = 0;
+    while at < data.len() {
+        let mut run = 1;
+        while at + run < data.len() && run < 127 && data[at + run] == data[at] {
+            run += 1;
+        }
+        if run >= 3 {
+            out.push((run - 1) as u8);
+            out.push(data[at]);
+            at += run;
+            continue;
+        }
+        let start = at;
+        while at < data.len() && at - start < 127 {
+            if at + 2 < data.len() && data[at] == data[at + 1] && data[at] == data[at + 2] {
+                break;
+            }
+            at += 1;
+        }
+        out.push((start as i32 - at as i32) as i8 as u8);
+        out.extend_from_slice(&data[start..at]);
+    }
+    out
+}
+
+fn float_to_24(bits: u32) -> u32 {
+    let magnitude = bits & 0x7fff_ffff;
+    let rounded = if magnitude >= 0x7f80_0000 {
+        let mut kept = magnitude >> 8;
+        if magnitude & 0x007f_ffff != 0 && kept & 0x7fff == 0 {
+            kept |= 1;
+        }
+        kept
+    } else {
+        (magnitude + 0x80) >> 8
+    };
+    rounded | (bits >> 31) << 23
+}
+
+/// `lines` scanlines of channel-interleaved samples (little-endian) to the PXR24 layout.
+fn pxr24_encode(raw: &[u8], half: bool, channels: usize, width: usize, lines: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let size = if half { 2 } else { 4 };
+    for line in 0..lines {
+        for channel in 0..channels {
+            let start = (line * channels + channel) * width * size;
+            let row = &raw[start..start + width * size];
+            let values: Vec<u32> = if half {
+                row.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                    .collect()
+            } else {
+                row.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| float_to_24(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+                    .collect()
+            };
+            let mut diffs = Vec::with_capacity(width);
+            let mut previous = 0u32;
+            for &v in &values {
+                diffs.push(v.wrapping_sub(previous));
+                previous = v;
+            }
+            let planes = if half { 2 } else { 3 };
+            for plane in 0..planes {
+                let shift = 8 * (planes - 1 - plane);
+                out.extend(diffs.iter().map(|d| (d >> shift) as u8));
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: ExrCompression) -> Result<Vec<u8>> {
     let (width, height) = (image.width() as usize, image.height() as usize);
     if width > i32::MAX as usize || height > i32::MAX as usize {
         return Err(Error::unsupported(CODEC, "sides above 2^31-1"));
@@ -450,7 +532,18 @@ pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
     }
     list.push(0);
     put_attribute(&mut out, "channels", "chlist", &list);
-    put_attribute(&mut out, "compression", "compression", &[3]);
+    let code = match compression {
+        ExrCompression::None => 0u8,
+        ExrCompression::Rle => 1,
+        ExrCompression::Zips => 2,
+        ExrCompression::Zip => 3,
+        ExrCompression::Pxr24 => 5,
+    };
+    let lines_per_block = match compression {
+        ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
+        ExrCompression::Zip | ExrCompression::Pxr24 => 16,
+    };
+    put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
         .iter()
         .flat_map(|v| v.to_le_bytes())
@@ -462,10 +555,13 @@ pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
     put_attribute(&mut out, "screenWindowCenter", "v2f", &[0; 8]);
     put_attribute(&mut out, "screenWindowWidth", "float", &1f32.to_le_bytes());
     out.push(0);
-    let blocks = height.div_ceil(16);
+    let blocks = height.div_ceil(lines_per_block);
     let mut chunks = Vec::with_capacity(blocks);
     for block in 0..blocks {
-        let (y0, y1) = (block * 16, (block * 16 + 16).min(height));
+        let (y0, y1) = (
+            block * lines_per_block,
+            (block * lines_per_block + lines_per_block).min(height),
+        );
         let mut raw = Vec::with_capacity((y1 - y0) * width * names.len() * sample_size);
         for y in y0..y1 {
             for &slot in &source_slot {
@@ -479,15 +575,30 @@ pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
                 }
             }
         }
-        let half_len = raw.len().div_ceil(2);
-        let mut split = vec![0u8; raw.len()];
-        for (i, &b) in raw.iter().enumerate() {
-            split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
-        }
-        for i in (1..split.len()).rev() {
-            split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
-        }
-        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&split, 6);
+        let packed = match compression {
+            ExrCompression::None => raw,
+            ExrCompression::Pxr24 => {
+                let planes = pxr24_encode(&raw, half, names.len(), width, y1 - y0);
+                let packed = miniz_oxide::deflate::compress_to_vec_zlib(&planes, 6);
+                if packed.len() < raw.len() { packed } else { raw }
+            }
+            _ => {
+                let half_len = raw.len().div_ceil(2);
+                let mut split = vec![0u8; raw.len()];
+                for (i, &b) in raw.iter().enumerate() {
+                    split[if i % 2 == 0 { i / 2 } else { half_len + i / 2 }] = b;
+                }
+                for i in (1..split.len()).rev() {
+                    split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
+                }
+                let packed = if compression == ExrCompression::Rle {
+                    rle_encode(&split)
+                } else {
+                    miniz_oxide::deflate::compress_to_vec_zlib(&split, 6)
+                };
+                if packed.len() < raw.len() { packed } else { raw }
+            }
+        };
         let mut chunk = Vec::with_capacity(packed.len() + 8);
         chunk.extend_from_slice(&(y0 as i32).to_le_bytes());
         chunk.extend_from_slice(&(packed.len() as i32).to_le_bytes());

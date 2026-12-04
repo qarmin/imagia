@@ -100,6 +100,8 @@ impl FloatImage {
 pub enum EncodeFloat {
     /// OpenEXR with ZIP compression; HALF samples when `half`, else FLOAT.
     Exr { half: bool },
+    /// OpenEXR with a chosen compression (PXR24 is lossy for FLOAT samples: 24 bits are kept).
+    ExrWith { half: bool, compression: ExrCompression },
     /// Radiance RGBE (alpha is dropped, gray becomes RGB).
     Hdr,
     /// Portable float map, little-endian (gray or RGB; alpha is dropped).
@@ -108,4 +110,14 @@ pub enum EncodeFloat {
     Fits,
     /// TIFF with 32-bit float samples and Deflate.
     Tiff,
+}
+
+/// OpenEXR compression of the written file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExrCompression {
+    None,
+    Rle,
+    Zips,
+    Zip,
+    Pxr24,
 }

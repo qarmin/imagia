@@ -28,7 +28,7 @@ pub use animation::{Frame, encode_frames};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
 pub use encode::{BlockFormat, Encode, Subsampling, TiffCompression};
 pub use error::{Error, Result};
-pub use float_image::{EncodeFloat, FloatImage};
+pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;

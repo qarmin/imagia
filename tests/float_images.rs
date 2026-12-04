@@ -140,3 +140,43 @@ fn bc6h_keeps_its_range() {
     }
     assert!(seen >= 2);
 }
+
+#[test]
+fn exr_encoder_compressions() {
+    use imgalifier::ExrCompression::{None, Pxr24, Rle, Zip, Zips};
+    let (w, h) = (37usize, 41usize);
+    let samples: Vec<f32> = (0..w * h * 4)
+        .map(|i| match (i / 4) % 11 {
+            0..=4 => 0.5,
+            _ => ((i * 7919) % 1000) as f32 * 0.0137 - 3.0,
+        })
+        .collect();
+    let image = FloatImage::new(w as u32, h as u32, ColorType::Rgba, samples).unwrap();
+    for half in [false, true] {
+        let reference = decode_float(&image.encode(EncodeFloat::Exr { half }).unwrap()).unwrap();
+        for compression in [None, Rle, Zips, Zip, Pxr24] {
+            let bytes = image.encode(EncodeFloat::ExrWith { half, compression }).unwrap();
+            let back = decode_float(&bytes).unwrap();
+            if compression == Pxr24 && !half {
+                for (a, b) in back.data().iter().zip(reference.data()) {
+                    assert!((a - b).abs() <= b.abs() / 32768.0 + 1e-30, "{a} vs {b}");
+                }
+            } else {
+                assert_eq!(back, reference, "{compression:?} half={half}");
+            }
+            let path = format!("tmp/exr_enc_{compression:?}_{half}.exr");
+            let plain = format!("tmp/exr_enc_plain_{half}.exr");
+            if std::process::Command::new("oiiotool").arg("--version").output().is_ok() {
+                std::fs::create_dir_all("tmp").unwrap();
+                std::fs::write(&path, &bytes).unwrap();
+                std::fs::write(&plain, image.encode(EncodeFloat::Exr { half }).unwrap()).unwrap();
+                let tolerance = if compression == Pxr24 && !half { "0.001" } else { "0" };
+                let status = std::process::Command::new("oiiotool")
+                    .args([&path, &plain, "--fail", tolerance, "--diff"])
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "oiiotool reads {path} differently");
+            }
+        }
+    }
+}

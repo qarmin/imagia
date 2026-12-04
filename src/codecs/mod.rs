@@ -302,7 +302,7 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
 pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -> Result<Vec<u8>> {
     use crate::EncodeFloat;
     let format = match how {
-        EncodeFloat::Exr { .. } => Format::Exr,
+        EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } => Format::Exr,
         EncodeFloat::Hdr => Format::Hdr,
         EncodeFloat::Pfm => Format::Pnm,
         EncodeFloat::Fits => Format::Fits,
@@ -311,6 +311,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
         EncodeFloat::Exr { half } => exr::encode_float(image, half),
+        EncodeFloat::ExrWith { half, compression } => exr::encode_float_with(image, half, compression),
         #[cfg(feature = "hdr")]
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
         #[cfg(feature = "pnm")]
