@@ -91,6 +91,28 @@ pub(crate) struct DecodeOptions {
     pub limits: Limits,
 }
 
+#[cfg(feature = "gif")]
+pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("gif", || {
+        gif::decode_frames(bytes, options).map(|frames| {
+            frames
+                .into_iter()
+                .map(|(image, delay_ms)| crate::Frame { image, delay_ms })
+                .collect()
+        })
+    })
+}
+
+#[cfg(feature = "png")]
+pub(crate) fn png_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("png", || png::decode_frames(bytes, options))
+}
+
+#[cfg(feature = "webp")]
+pub(crate) fn webp_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("webp", || webp::decode_frames(bytes, options))
+}
+
 fn disabled<T>(format: Format, what: &'static str) -> Result<T> {
     Err(Error::FeatureDisabled {
         what,

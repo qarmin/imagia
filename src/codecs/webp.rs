@@ -89,3 +89,41 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         .map_err(|e| Error::unsupported(CODEC, e))?;
     Ok(out)
 }
+
+/// All frames of an animated file composed by image-webp onto the canvas; still files give one frame.
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| Error::corrupt(CODEC, e))?;
+    decoder.set_memory_limit(usize::try_from(options.limits.max_bytes).unwrap_or(usize::MAX));
+    if !decoder.is_animated() {
+        let image = decode(bytes, options)?;
+        return Ok(vec![crate::Frame { image, delay_ms: 0 }]);
+    }
+    let (w, h) = decoder.dimensions();
+    options.limits.check(w, h, 4, 1)?;
+    let frame_bytes = u64::from(w) * u64::from(h) * 4;
+    let mut frames = Vec::new();
+    for _ in 0..decoder.num_frames() {
+        crate::animation::check_total(frames.len() + 1, frame_bytes, options)?;
+        let mut buf = vec![
+            0;
+            decoder
+                .output_buffer_size()
+                .ok_or_else(|| Error::corrupt(CODEC, "output size"))?
+        ];
+        let delay_ms = match decoder.read_frame(&mut buf) {
+            Ok(delay) => delay,
+            Err(_) if !frames.is_empty() => break,
+            Err(e) => return Err(Error::corrupt(CODEC, e)),
+        };
+        let color = if buf.len() == (w as usize) * (h as usize) * 4 {
+            ColorType::Rgba
+        } else {
+            ColorType::Rgb
+        };
+        frames.push(crate::Frame {
+            image: Image::from_u8(w, h, color, buf)?,
+            delay_ms,
+        });
+    }
+    Ok(frames)
+}

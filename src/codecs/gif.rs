@@ -1,4 +1,4 @@
-//! GIF, first frame only. Decodes into the logical screen (87a and 89a, global and local palettes, interlacing,
+//! GIF: `decode` returns the first frame, `decode_frames` all of them composed onto the screen. Decodes into the logical screen (87a and 89a, global and local palettes, interlacing,
 //! transparency); the result is RGBA when the frame is transparent or does not cover the screen, gray when
 //! the palette is gray, RGB otherwise. Encodes one frame of at most 256 colours (exactly, no quantisation).
 
@@ -232,6 +232,127 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         _ => ColorType::Rgba,
     };
     Image::from_u8(screen_w as u32, screen_h as u32, color, out)
+}
+
+/// Every frame composed onto an RGBA screen (disposal methods 0-3, transparency keeps the pixels below), with the
+/// delay in milliseconds. A file that breaks after the first frame gives the frames read so far.
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<(Image, u32)>> {
+    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return Err(corrupt("missing header"));
+    }
+    let mut r = Reader { b: bytes, at: 6 };
+    let (screen_w, screen_h) = (r.u16()?, r.u16()?);
+    let packed = r.u8()?;
+    r.take(2)?;
+    let global = if packed & 0x80 != 0 {
+        r.palette(packed)?
+    } else {
+        Vec::new()
+    };
+    if screen_w == 0 || screen_h == 0 {
+        return Err(corrupt("empty screen"));
+    }
+    options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
+    let frame_bytes = (screen_w * screen_h * 4) as u64;
+    let mut canvas = vec![0u8; screen_w * screen_h * 4];
+    let mut frames: Vec<(Image, u32)> = Vec::new();
+    let (mut disposal, mut delay, mut transparent) = (0u8, 0u32, None);
+    loop {
+        let step = (|| -> Result<Option<()>> {
+            match r.u8()? {
+                0x21 => {
+                    let label = r.u8()?;
+                    let data = r.blocks()?;
+                    if label == 0xF9 && data.len() >= 4 {
+                        disposal = (data[0] >> 2) & 7;
+                        transparent = (data[0] & 1 != 0).then_some(data[3]);
+                        delay = u32::from(u16::from_le_bytes([data[1], data[2]])) * 10;
+                    }
+                    Ok(Some(()))
+                }
+                0x2C => Ok(None),
+                0x3B => Err(corrupt("end of file")),
+                _ => Err(corrupt("unknown block")),
+            }
+        })();
+        match step {
+            Ok(Some(())) => continue,
+            Ok(None) => {}
+            Err(e) if frames.is_empty() => return Err(e),
+            Err(_) => break,
+        }
+        let painted = (|| -> Result<()> {
+            let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
+            let local_packed = r.u8()?;
+            let palette = if local_packed & 0x80 != 0 {
+                r.palette(local_packed)?
+            } else {
+                global.clone()
+            };
+            if w == 0 || h == 0 {
+                return Err(corrupt("empty frame"));
+            }
+            options.limits.check(w as u32, h as u32, 1, 1)?;
+            let min_code = r.u8()?;
+            let data = r.blocks()?;
+            let indices = lzw_decode(&data, min_code, w * h)?;
+            let previous = (disposal == 3).then(|| canvas.clone());
+            let rows: Vec<usize> = if local_packed & 0x40 != 0 {
+                [(0, 8), (4, 8), (2, 4), (1, 2)]
+                    .iter()
+                    .flat_map(|&(start, step)| (start..h).step_by(step))
+                    .collect()
+            } else {
+                (0..h).collect()
+            };
+            for (stored, &y) in rows.iter().enumerate() {
+                let dy = y + top;
+                if dy >= screen_h {
+                    continue;
+                }
+                for (x, &i) in indices[stored * w..][..w].iter().enumerate() {
+                    let dx = x + left;
+                    if dx >= screen_w {
+                        break;
+                    }
+                    if transparent == Some(i) {
+                        continue;
+                    }
+                    let c = palette.get(usize::from(i)).copied().unwrap_or([0; 3]);
+                    canvas[(dy * screen_w + dx) * 4..][..4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+                }
+            }
+            frames.push((
+                Image::from_u8(screen_w as u32, screen_h as u32, ColorType::Rgba, canvas.clone())?,
+                delay,
+            ));
+            if let Some(previous) = previous {
+                canvas = previous;
+            } else if disposal == 2 {
+                for y in top..(top + h).min(screen_h) {
+                    let row = &mut canvas
+                        [(y * screen_w + left.min(screen_w)) * 4..(y * screen_w + (left + w).min(screen_w)) * 4];
+                    row.fill(0);
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = painted {
+            if frames.is_empty() {
+                return Err(e);
+            }
+            break;
+        }
+        (disposal, delay, transparent) = (0, 0, None);
+        if (frames.len() as u64).saturating_mul(frame_bytes) > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "animation bytes",
+                value: frames.len() as u64 * frame_bytes,
+                limit: options.limits.max_bytes,
+            });
+        }
+    }
+    Ok(frames)
 }
 
 struct BitWriter {

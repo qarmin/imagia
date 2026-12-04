@@ -18,7 +18,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | JPEG 2000 (J2K codestream, JP2) | `jpeg2000` | yes | lossless | `src/codecs/j2k.rs` | dependency openjp2 | `jpeg2000` | |
 | HTJ2K (JPEG 2000 Part 15) | `htj2k` | yes | yes | `src/codecs/htj2k.rs` | dependency htj2k | `jpeg2000` | |
 | JPEG XL | `jxl` | yes | lossless | `src/codecs/jxl.rs` | dependencies zune-jpegxl (git revision), jxl-oxide | `jxl` | |
-| PNG | `png` | yes | yes | `src/codecs/png.rs` | dependency png | `png` | |
+| PNG | `png` | yes (APNG frames through `Decode::frames`) | yes | `src/codecs/png.rs` | dependency png | `png` | |
 | TIFF | `tiff` | yes (8 and 16 bit, 1/2/4-bit gray, palette, gray, RGB, RGBA, CMYK as RGB, CIELab as sRGB, 32-bit integer reduced to 16 bit, planar, CCITT G4) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float is clamped to 0..1 and scaled to 16 bit, CCITT Group 3 (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB, palettes are expanded, 1/2/4-bit gray stays at its depth |
 | WebP | `webp` | yes (lossless VP8L with the own decoder `src/codecs/vp8l.rs`, bit-exact with dwebp; lossy, animated and VP8X alpha through image-webp) | lossless | `src/codecs/webp.rs`, `vp8l.rs` | own VP8L decoder, dependency image-webp for the rest | `webp` | own VP8 lossy decoder, own encoder |
 | AVIF | `avif` | yes (8-bit RGBA out) | no | `src/codecs/avif/`, AV1 in `vendor/rav1d/`, AVX2 kernels in `src/simd/` | vendored rav1d with patches (`patches/rav1d/`), own container and pipeline in `src/codecs/heif/` | `avif` | no AV1 encoder; 16-bit output, gain maps, sequences |
@@ -27,7 +27,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | DICOM RLE Lossless | `rle` | yes | yes | `src/codecs/rle.rs`, `src/dicom.rs` | own, port of DCMTK | none (has no signature, tested in `tests/codecs.rs`) | |
 | QOI | `qoi` | yes | yes (gray written as RGB) | `src/codecs/qoi.rs` | own | `qoi` | |
 | farbfeld | `farbfeld` | yes (16-bit RGBA) | yes (everything widened to 16-bit RGBA) | `src/codecs/farbfeld.rs` | own | `farbfeld` | |
-| GIF (first frame; 87a/89a, interlaced, transparency) | `gif` | yes (into the logical screen) | yes (one frame, up to 256 colours) | `src/codecs/gif.rs` | own | `gif` | animation (needs the frame API) |
+| GIF (87a/89a, interlaced, transparency, animation) | `gif` | yes (`decode`: first frame into the logical screen; `Decode::frames`: all frames composed) | yes (one frame, up to 256 colours) | `src/codecs/gif.rs` | own | `gif` | animated encoder, background colour |
 | ICO / CUR | `ico` (needs `bmp`) | yes (largest image; PNG payload needs the `png` feature) | yes (one 32-bit image up to 256x256) | `src/codecs/ico.rs` | own | `ico` | |
 | PCX | `pcx` | yes (1-8 bit planes, VGA palette) | yes (8-bit gray, RGB) | `src/codecs/pcx.rs` | own | `pcx` | |
 | SGI | `sgi` | yes (verbatim and RLE, 8/16 bit) | yes (RLE) | `src/codecs/sgi.rs` | own | `sgi` | |

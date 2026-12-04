@@ -156,6 +156,11 @@ path = "tests/webp_lossless.rs"
 required-features = ["webp"]
 
 [[test]]
+name = "animation"
+path = "tests/animation.rs"
+required-features = ["gif", "png", "webp"]
+
+[[test]]
 name = "metadata"
 path = "tests/metadata.rs"
 required-features = ["png"]

@@ -1,6 +1,7 @@
 //! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
 //! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
 
+mod animation;
 pub mod codecs;
 mod decode;
 pub mod dicom;
@@ -22,6 +23,7 @@ mod simd;
 #[rustfmt::skip]
 mod rav1d;
 
+pub use animation::Frame;
 pub use decode::{Decode, Info, Scale, decode, decode_scaled, info};
 pub use encode::{Encode, Subsampling};
 pub use error::{Error, Result};

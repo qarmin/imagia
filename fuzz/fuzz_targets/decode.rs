@@ -8,4 +8,5 @@ const LIMITS: Limits = Limits { max_side: 4096, max_pixels: 1 << 22, max_bytes: 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let _ = Decode::new(data).limits(LIMITS).run();
     let _ = imgalifier::metadata(data);
+    let _ = Decode::new(data).limits(LIMITS).frames();
 });

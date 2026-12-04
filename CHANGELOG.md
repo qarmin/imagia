@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Animation: `Decode::frames()` returns every frame of an animated GIF (own decoder, disposal methods 0-3 and transparency), APNG (all dispose and blend operations) and WebP (through image-webp) composed onto the full RGBA canvas with its delay in milliseconds (`Frame { image, delay_ms }`); still images give one frame. Frames are equal to ffmpeg's for APNG and to Pillow's for GIF; `Limits::max_bytes` bounds the total size. `scripts/compare_frames.py` and `tests/animation` hold the checks.
+
 - New codec `hdr` (Radiance RGBE, decode) and float support without a float `Image`: PFM, Radiance HDR and TIFF float 32/64 are clamped to 0..1 and scaled to 16 bit as stored (no gamma, equal to ImageMagick); values above 1 are clipped. A real float image type is still on the TODO list.
 
 - WebP lossless (VP8L) decodes with the own decoder `codecs/vp8l.rs` (prefix codes, meta prefix images, colour cache, all four transforms); output is bit-identical to `dwebp` on files from `cwebp -lossless` at several effort levels, near-lossless, palettes, noise and alpha (`tests/webp_lossless.rs` also compares with image-webp). Lossy and animated files still use image-webp.

@@ -98,6 +98,20 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// All frames of an animated GIF, APNG or WebP composed onto the canvas (RGBA, `Scale` is ignored); other formats
+    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
+    pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+        };
+        crate::animation::decode_frames(format, self.bytes, &options)
+    }
+
     pub fn run(self) -> Result<Image> {
         let format = match self.format {
             Some(f) => f,
