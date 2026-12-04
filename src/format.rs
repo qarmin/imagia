@@ -79,6 +79,8 @@ pub enum Format {
     Softimage,
     /// Wavefront RLA; no magic number, the 740-byte header and the scanline offsets are checked.
     Rla,
+    /// Microsoft Paint MSP (magic `DanM` or `LinS`); 1-bit.
+    Msp,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -153,6 +155,7 @@ impl Format {
             Self::Xcursor => "xcursor",
             Self::Softimage => "softimage",
             Self::Rla => "rla",
+            Self::Msp => "msp",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -216,6 +219,7 @@ impl Format {
             Self::Xcursor => &["xcursor"],
             Self::Softimage => &["pic"],
             Self::Rla => &["rla"],
+            Self::Msp => &["msp"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -281,6 +285,7 @@ impl Format {
             Format::Xcursor,
             Format::Softimage,
             Format::Rla,
+            Format::Msp,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -354,6 +359,7 @@ impl Format {
             | Self::Xcursor
             | Self::Softimage
             | Self::Rla
+            | Self::Msp
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -446,6 +452,9 @@ impl Format {
         }
         if bytes.len() >= 104 && bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]) && &bytes[88..92] == b"PICT" {
             return Some(Self::Softimage);
+        }
+        if bytes.len() >= 32 && (bytes.starts_with(b"DanM") || bytes.starts_with(b"LinS")) {
+            return Some(Self::Msp);
         }
         if bytes.len() >= 16 && bytes.starts_with(b"Xcur") {
             return Some(Self::Xcursor);

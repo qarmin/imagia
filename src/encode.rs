@@ -255,6 +255,8 @@ pub enum Encode {
     Softimage,
     /// Wavefront RLA: 8-bit gray, RGB, with optional matte, run-length coded planes, width up to 16000 and height up to 32767.
     Rla,
+    /// Microsoft Paint MSP version 2: 1-bit gray with run-length coded rows, up to 65535x65535.
+    Msp,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -356,6 +358,7 @@ impl Encode {
             Self::Xcursor => Format::Xcursor,
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
+            Self::Msp => Format::Msp,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

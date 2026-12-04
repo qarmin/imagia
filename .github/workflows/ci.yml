@@ -102,6 +102,7 @@ jobs:
           - xcursor
           - softimage
           - rla
+          - msp
           - utahrle
           - pix
           - ilbm

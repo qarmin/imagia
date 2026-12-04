@@ -84,6 +84,8 @@ mod cut;
 mod softimage;
 #[cfg(feature = "rla")]
 mod rla;
+#[cfg(feature = "msp")]
+mod msp;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(feature = "utahrle")]
@@ -349,6 +351,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Softimage => full(softimage::decode(bytes, options)),
             #[cfg(feature = "rla")]
             Format::Rla => full(rla::decode(bytes, options)),
+            #[cfg(feature = "msp")]
+            Format::Msp => full(msp::decode(bytes, options)),
             #[cfg(feature = "xcursor")]
             Format::Xcursor => full(xcursor::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
@@ -602,6 +606,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Softimage => softimage::encode(image),
         #[cfg(feature = "rla")]
         Encode::Rla => rla::encode(image),
+        #[cfg(feature = "msp")]
+        Encode::Msp => msp::encode(image),
         #[cfg(feature = "xcursor")]
         Encode::Xcursor => xcursor::encode(image),
         #[cfg(feature = "utahrle")]

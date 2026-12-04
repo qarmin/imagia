@@ -2256,3 +2256,55 @@ fn rla_reads_hand_built_file_bottom_row_first() {
         [40, 7, 8, 50, 7, 8, 60, 7, 8, 10, 5, 6, 20, 5, 6, 30, 5, 6]
     );
 }
+
+#[test]
+fn msp_round_trips() {
+    let (w, h) = (83usize, 6usize);
+    let bits: Vec<u8> = (0..w * h)
+        .map(|i| if i / w < 3 { u8::from(i % 29 < 17) } else { u8::from((i * 7 + i / 5) % 3 == 0) })
+        .collect();
+    let image = Image::new(w as u32, h as u32, 1, ColorType::Gray, Pixels::U8(bits)).unwrap();
+    let bytes = image.encode(Encode::Msp).unwrap();
+    assert_eq!(&bytes[..4], b"LinS");
+    assert_eq!(Format::detect(&bytes), Some(Format::Msp));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+
+    let blank = Image::new(300, 2, 1, ColorType::Gray, Pixels::U8(vec![1; 600])).unwrap();
+    let bytes = blank.encode(Encode::Msp).unwrap();
+    assert!(bytes.len() < 32 + 4 + 2 * 8);
+    assert_eq!(Decode::new(&bytes).run().unwrap(), blank);
+
+    let eight = Image::from_u8(2, 2, ColorType::Gray, vec![0, 1, 2, 3]).unwrap();
+    eight.encode(Encode::Msp).unwrap_err();
+}
+
+#[test]
+fn msp_reads_hand_built_versions() {
+    let header = |magic: &[u8; 4]| {
+        let mut h = vec![0u8; 32];
+        h[..4].copy_from_slice(magic);
+        h[4..6].copy_from_slice(&10u16.to_le_bytes());
+        h[6..8].copy_from_slice(&2u16.to_le_bytes());
+        h
+    };
+    let mut v1 = header(b"DanM");
+    v1.extend_from_slice(&[0b1010_1010, 0b1100_0000, 0b0000_0000, 0b0100_0000]);
+    assert_eq!(Format::detect(&v1), Some(Format::Msp));
+    let image = Decode::new(&v1).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.bits()), (10, 2, 1));
+    assert_eq!(
+        image.as_u8().unwrap(),
+        [1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    );
+
+    let mut v2 = header(b"LinS");
+    v2.extend_from_slice(&[3, 0, 3, 0]);
+    v2.extend_from_slice(&[2, 0xAA, 0xC0]);
+    v2.extend_from_slice(&[0, 2, 0x00]);
+    let image = Decode::new(&v2).run().unwrap();
+    assert_eq!(
+        image.as_u8().unwrap(),
+        [1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
+}
