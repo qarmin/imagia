@@ -110,6 +110,7 @@ jobs:
           - pkm
           - fli
           - nrrd
+          - biorad
           - utahrle
           - pix
           - ilbm

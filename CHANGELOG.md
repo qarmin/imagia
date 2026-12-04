@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `biorad` (Bio-Rad confocal PIC, 76-byte header with file id 12345 at offset 54): decodes the first image of an 8 or 16-bit gray stack and `Encode::Biorad` writes a single image. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built stack). The `pic` extension still maps to Softimage.
 - `nrrd` decodes `encoding: gzip` (own gzip header parser, inflate from `miniz_oxide`, so the feature now depends on it) and `encoding: ascii`. Not compiled yet, test `nrrd_reads_gzip_and_ascii` in `tests/simple_formats.rs`.
 - New codec `nrrd` (NRRD, magic `NRRD000` and a digit): decodes attached-header raw files of 8 and 16 bit samples, 2D gray and 3D with 1 to 4 channels on the first axis, both byte orders; `Encode::Nrrd` writes them. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built files).
 - New codec `fli` (Autodesk Animator FLI/FLC, magic `0xAF11`/`0xAF12` at offset 4): decodes the first frame (COLOR_256, COLOR_64, BLACK, BYTE_RUN, COPY chunks) to RGB and `Encode::Fli` writes one FLC frame from an image with at most 256 colours. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built files).

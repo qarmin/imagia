@@ -271,6 +271,8 @@ pub enum Encode {
     Fli,
     /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis.
     Nrrd,
+    /// Bio-Rad confocal PIC: 8 or 16-bit gray, first image of a stack.
+    Biorad,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -382,6 +384,7 @@ impl Encode {
             Self::Pkm => Format::Pkm,
             Self::Fli => Format::Fli,
             Self::Nrrd => Format::Nrrd,
+            Self::Biorad => Format::Biorad,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

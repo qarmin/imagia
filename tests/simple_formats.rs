@@ -2707,3 +2707,33 @@ fn nrrd_reads_gzip_and_ascii() {
     let short = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 2\nencoding: ascii\n\n1 2 3".to_vec();
     Decode::new(&short[..]).run().unwrap_err();
 }
+
+#[test]
+fn biorad_round_trips_gray() {
+    for bits in [8, 16] {
+        let img = image(11, 7, bits, ColorType::Gray, 31);
+        let bytes = img.encode(Encode::Biorad).unwrap();
+        assert_eq!(Format::detect(&bytes), Some(Format::Biorad), "{bits}");
+        assert_eq!(round_trip(Encode::Biorad, &img), img, "{bits}");
+        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+    }
+    image(4, 4, 8, ColorType::Rgb, 32).encode(Encode::Biorad).unwrap_err();
+}
+
+#[test]
+fn biorad_reads_first_image_of_stack() {
+    let mut file = vec![0u8; 76];
+    file[0..2].copy_from_slice(&3u16.to_le_bytes());
+    file[2..4].copy_from_slice(&2u16.to_le_bytes());
+    file[4..6].copy_from_slice(&2u16.to_le_bytes());
+    file[14..16].copy_from_slice(&1u16.to_le_bytes());
+    file[54..56].copy_from_slice(&12345u16.to_le_bytes());
+    file.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+    file.extend_from_slice(&[9, 9, 9, 9, 9, 9]);
+    assert_eq!(Format::detect(&file), Some(Format::Biorad));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (3, 2, ColorType::Gray));
+    assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
+    file[14] = 2;
+    Decode::new(&file[..]).run().unwrap_err();
+}

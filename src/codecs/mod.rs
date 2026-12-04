@@ -102,6 +102,8 @@ mod pkm;
 mod fli;
 #[cfg(feature = "nrrd")]
 mod nrrd;
+#[cfg(feature = "biorad")]
+mod biorad;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(feature = "utahrle")]
@@ -167,6 +169,17 @@ pub(crate) fn looks_like_macpaint(bytes: &[u8]) -> bool {
     #[cfg(feature = "macpaint")]
     return macpaint::looks_like_macpaint(bytes);
     #[cfg(not(feature = "macpaint"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
+
+/// Bio-Rad PIC is recognised by a file id inside the header, so detection asks the codec when it is compiled in.
+pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
+    #[cfg(feature = "biorad")]
+    return biorad::looks_like_biorad(bytes);
+    #[cfg(not(feature = "biorad"))]
     return {
         let _ = bytes;
         false
@@ -383,6 +396,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Fli => full(fli::decode(bytes, options)),
             #[cfg(feature = "nrrd")]
             Format::Nrrd => full(nrrd::decode(bytes, options)),
+            #[cfg(feature = "biorad")]
+            Format::Biorad => full(biorad::decode(bytes, options)),
             #[cfg(feature = "xcursor")]
             Format::Xcursor => full(xcursor::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
@@ -654,6 +669,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Fli => fli::encode(image),
         #[cfg(feature = "nrrd")]
         Encode::Nrrd => nrrd::encode(image),
+        #[cfg(feature = "biorad")]
+        Encode::Biorad => biorad::encode(image),
         #[cfg(feature = "xcursor")]
         Encode::Xcursor => xcursor::encode(image),
         #[cfg(feature = "utahrle")]

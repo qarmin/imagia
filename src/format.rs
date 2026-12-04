@@ -95,6 +95,8 @@ pub enum Format {
     Fli,
     /// NRRD (magic `NRRD000` and a digit); raw encoding only.
     Nrrd,
+    /// Bio-Rad confocal PIC: file id 12345 at offset 54, checked with the header fields.
+    Biorad,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -179,6 +181,7 @@ impl Format {
             Self::Pkm => "pkm",
             Self::Fli => "fli",
             Self::Nrrd => "nrrd",
+            Self::Biorad => "biorad",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -251,6 +254,7 @@ impl Format {
             Self::Pkm => &["pkm"],
             Self::Fli => &["fli", "flc"],
             Self::Nrrd => &["nrrd", "nhdr"],
+            Self::Biorad => &["pic"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -325,6 +329,7 @@ impl Format {
             Format::Pkm,
             Format::Fli,
             Format::Nrrd,
+            Format::Biorad,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -407,6 +412,7 @@ impl Format {
             | Self::Pkm
             | Self::Fli
             | Self::Nrrd
+            | Self::Biorad
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -515,6 +521,9 @@ impl Format {
         }
         if bytes.len() >= 9 && bytes.starts_with(b"NRRD000") && bytes[7].is_ascii_digit() && bytes[8] == b'\n' {
             return Some(Self::Nrrd);
+        }
+        if crate::codecs::looks_like_biorad(bytes) {
+            return Some(Self::Biorad);
         }
         if fli_header(bytes).is_some() {
             return Some(Self::Fli);
