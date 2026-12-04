@@ -444,3 +444,100 @@ impl Exif {
         Some((degrees(2)? * sign(1, "S")?, degrees(4)? * sign(3, "W")?))
     }
 }
+
+/// The entries of a MakerNote (tag 0x927C of the Exif IFD) as written by the camera maker.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MakerNote {
+    /// "Nikon", "Olympus", "Sony", "Panasonic", "Fujifilm", "Canon" or "unknown" (read as a plain IFD).
+    pub vendor: &'static str,
+    pub entries: Vec<(u16, ExifValue)>,
+}
+
+fn read_ifd(reader: &Reader<'_>, offset: usize) -> Vec<(u16, ExifValue)> {
+    let Some(count) = reader.u16(offset).map(usize::from) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for i in 0..count.min(MAX_ENTRIES) {
+        let at = offset + 2 + 12 * i;
+        let (Some(tag), Some(kind), Some(n)) = (reader.u16(at), reader.u16(at + 2), reader.u32(at + 4)) else {
+            break;
+        };
+        if let Some(value) = reader.value(kind, n as usize, at + 8) {
+            out.push((tag, value));
+        }
+    }
+    out
+}
+
+impl MakerNote {
+    /// Finds and decodes the MakerNote of a raw EXIF block (as `metadata` returns it); `None` without one or when its layout is not recognised.
+    pub fn parse(data: &[u8]) -> Option<Self> {
+        let data = data.strip_prefix(b"Exif\0\0").unwrap_or(data);
+        let little = match data.get(..4)? {
+            b"II*\0" => true,
+            b"MM\0*" => false,
+            _ => return None,
+        };
+        let main = Reader { data, little };
+        let ifd0 = main.u32(4)? as usize;
+        let find = |reader: &Reader<'_>, ifd: usize, wanted: u16| -> Option<usize> {
+            let count = usize::from(reader.u16(ifd)?).min(MAX_ENTRIES);
+            (0..count)
+                .map(|i| ifd + 2 + 12 * i)
+                .find(|&at| reader.u16(at) == Some(wanted))
+        };
+        let exif_ifd = main.u32(find(&main, ifd0, 0x8769)? + 8)? as usize;
+        let entry = find(&main, exif_ifd, 0x927C)?;
+        let length = main.u32(entry + 4)? as usize;
+        let start = if length <= 4 { entry + 8 } else { main.u32(entry + 8)? as usize };
+        let note = data.get(start..start.checked_add(length)?)?;
+        let make = find(&main, ifd0, 0x010F)
+            .and_then(|at| main.value(main.u16(at + 2)?, main.u32(at + 4)? as usize, at + 8))
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+
+        let relative = |base_at: usize, little: bool, ifd: usize, vendor: &'static str| {
+            let reader = Reader {
+                data: data.get(base_at..)?,
+                little,
+            };
+            Some(Self {
+                vendor,
+                entries: read_ifd(&reader, ifd),
+            })
+        };
+        if note.starts_with(b"Nikon\0") && note.get(6) == Some(&2) {
+            let header = data.get(start + 10..)?;
+            let little = match header.get(..4)? {
+                b"II*\0" => true,
+                b"MM\0*" => false,
+                _ => return None,
+            };
+            let embedded = Reader { data: header, little };
+            return Some(Self {
+                vendor: "Nikon",
+                entries: read_ifd(&embedded, embedded.u32(4)? as usize),
+            });
+        }
+        if note.starts_with(b"OLYMPUS\0II\x03\0") {
+            return relative(start, true, 12, "Olympus");
+        }
+        if note.starts_with(b"OLYMP\0") {
+            return relative(0, little, start + 8, "Olympus");
+        }
+        if note.starts_with(b"SONY DSC \0\0\0") {
+            return relative(0, little, start + 12, "Sony");
+        }
+        if note.starts_with(b"Panasonic\0\0\0") {
+            return relative(0, little, start + 12, "Panasonic");
+        }
+        if note.starts_with(b"FUJIFILM") {
+            let ifd = u32::from_le_bytes(note.get(8..12)?.try_into().ok()?) as usize;
+            return relative(start, true, ifd, "Fujifilm");
+        }
+        let vendor = if make.starts_with("Canon") { "Canon" } else { "unknown" };
+        let entries = read_ifd(&main, start);
+        (!entries.is_empty()).then_some(Self { vendor, entries })
+    }
+}

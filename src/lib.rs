@@ -39,7 +39,7 @@ pub use codecs::jpeg::transform::{auto_orient_jpeg, transform_jpeg};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
 pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
-pub use exif::{Exif, ExifEntry, ExifValue, Ifd};
+pub use exif::{Exif, ExifEntry, ExifValue, Ifd, MakerNote};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
 #[cfg(feature = "jpeg")]
