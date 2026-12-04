@@ -98,6 +98,8 @@ mod gimppat;
 mod gimpbrush;
 #[cfg(feature = "pkm")]
 mod pkm;
+#[cfg(feature = "fli")]
+mod fli;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(feature = "utahrle")]
@@ -375,6 +377,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::GimpBrush => full(gimpbrush::decode(bytes, options)),
             #[cfg(feature = "pkm")]
             Format::Pkm => full(pkm::decode(bytes, options)),
+            #[cfg(feature = "fli")]
+            Format::Fli => full(fli::decode(bytes, options)),
             #[cfg(feature = "xcursor")]
             Format::Xcursor => full(xcursor::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
@@ -642,6 +646,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::GimpBrush => gimpbrush::encode(image),
         #[cfg(feature = "pkm")]
         Encode::Pkm => pkm::encode(image),
+        #[cfg(feature = "fli")]
+        Encode::Fli => fli::encode(image),
         #[cfg(feature = "xcursor")]
         Encode::Xcursor => xcursor::encode(image),
         #[cfg(feature = "utahrle")]

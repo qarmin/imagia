@@ -267,6 +267,8 @@ pub enum Encode {
     GimpBrush,
     /// PKM container of an ETC1 texture: 8-bit RGB, lossy, 4x4 blocks of individual mode.
     Pkm,
+    /// Autodesk Animator FLC: one frame, at most 256 colours, COLOR_256 and BYTE_RUN chunks.
+    Fli,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -376,6 +378,7 @@ impl Encode {
             Self::GimpPat => Format::GimpPat,
             Self::GimpBrush => Format::GimpBrush,
             Self::Pkm => Format::Pkm,
+            Self::Fli => Format::Fli,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

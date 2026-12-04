@@ -2584,3 +2584,67 @@ fn pkm_round_trips_flat_image_within_tolerance() {
     image(4, 4, 8, ColorType::Rgba, 5).encode(Encode::Pkm).unwrap_err();
     assert_eq!(Format::from_extension("pkm"), Some(Format::Pkm));
 }
+
+fn fli_file(magic: u16, w: u16, h: u16, chunks: &[(u16, Vec<u8>)]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    for (kind, data) in chunks {
+        frame.extend_from_slice(&(data.len() as u32 + 6).to_le_bytes());
+        frame.extend_from_slice(&kind.to_le_bytes());
+        frame.extend_from_slice(data);
+    }
+    let mut file = vec![0u8; 128];
+    file[4..6].copy_from_slice(&magic.to_le_bytes());
+    file[6..8].copy_from_slice(&1u16.to_le_bytes());
+    file[8..10].copy_from_slice(&w.to_le_bytes());
+    file[10..12].copy_from_slice(&h.to_le_bytes());
+    file[12..14].copy_from_slice(&8u16.to_le_bytes());
+    file.extend_from_slice(&(16 + frame.len() as u32).to_le_bytes());
+    file.extend_from_slice(&0xF1FAu16.to_le_bytes());
+    file.extend_from_slice(&(chunks.len() as u16).to_le_bytes());
+    file.extend_from_slice(&[0; 8]);
+    file.extend_from_slice(&frame);
+    let total = file.len() as u32;
+    file[..4].copy_from_slice(&total.to_le_bytes());
+    file
+}
+
+#[test]
+fn fli_round_trips_palette_images() {
+    let colours = [[0u8, 0, 0], [255, 0, 0], [0, 255, 0], [10, 20, 30], [200, 200, 50]];
+    let rgb: Vec<u8> = (0..13 * 7).flat_map(|i| colours[(i / 5 + i % 3) % colours.len()]).collect();
+    let img = Image::from_u8(13, 7, ColorType::Rgb, rgb).unwrap();
+    let bytes = img.encode(Encode::Fli).unwrap();
+    assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize, bytes.len());
+    assert_eq!(Format::detect(&bytes), Some(Format::Fli));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), img);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+
+    let flat = Image::from_u8(300, 2, ColorType::Gray, (0..600).map(|i| (i / 300) as u8).collect()).unwrap();
+    let back = round_trip(Encode::Fli, &flat);
+    assert_eq!((back.width(), back.height(), back.color()), (300, 2, ColorType::Rgb));
+    assert_eq!(&back.as_u8().unwrap()[..3], &[0, 0, 0]);
+    assert_eq!(&back.as_u8().unwrap()[300 * 3..300 * 3 + 3], &[1, 1, 1]);
+
+    image(32, 32, 8, ColorType::Rgb, 9).encode(Encode::Fli).unwrap_err();
+    assert_eq!(Format::from_extension("flc"), Some(Format::Fli));
+}
+
+#[test]
+fn fli_reads_hand_built_files() {
+    let mut palette = vec![1, 0, 1, 2];
+    palette.extend_from_slice(&[63, 0, 0, 0, 63, 0]);
+    let runs = vec![0, 3, 0, 0, 1, 0, 0xFE, 1, 2];
+    let file = fli_file(0xAF11, 3, 2, &[(11, palette), (15, runs)]);
+    assert_eq!(Format::detect(&file), Some(Format::Fli));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height()), (3, 2));
+    let samples = img.as_u8().unwrap();
+    assert_eq!(&samples[..9], &[0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(&samples[9..], &[0, 0, 0, 255, 0, 0, 0, 255, 0]);
+
+    let mut palette = vec![1, 0, 0, 2];
+    palette.extend_from_slice(&[0, 0, 0, 7, 8, 9]);
+    let file = fli_file(0xAF12, 2, 1, &[(4, palette), (16, vec![1, 0])]);
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), [7, 8, 9, 0, 0, 0]);
+}

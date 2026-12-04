@@ -91,6 +91,8 @@ pub enum Format {
     GimpBrush,
     /// PKM container of an ETC1 texture (magic `PKM 10` or `PKM 20`).
     Pkm,
+    /// Autodesk Animator FLI/FLC (magic `0xAF11` or `0xAF12` at offset 4); first frame only.
+    Fli,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -173,6 +175,7 @@ impl Format {
             Self::GimpPat => "gimppat",
             Self::GimpBrush => "gimpbrush",
             Self::Pkm => "pkm",
+            Self::Fli => "fli",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -243,6 +246,7 @@ impl Format {
             Self::GimpPat => &["pat"],
             Self::GimpBrush => &["gbr"],
             Self::Pkm => &["pkm"],
+            Self::Fli => &["fli", "flc"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -315,6 +319,7 @@ impl Format {
             Format::GimpPat,
             Format::GimpBrush,
             Format::Pkm,
+            Format::Fli,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -395,6 +400,7 @@ impl Format {
             | Self::GimpPat
             | Self::GimpBrush
             | Self::Pkm
+            | Self::Fli
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -500,6 +506,9 @@ impl Format {
         }
         if bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20") {
             return Some(Self::Pkm);
+        }
+        if fli_header(bytes).is_some() {
+            return Some(Self::Fli);
         }
         if bytes.len() >= 64 && bytes.starts_with(b"VTF\0") {
             return Some(Self::Vtf);
@@ -752,6 +761,26 @@ pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
         storage: word(18),
     })
 }
+
+/// Width, height and the offset of the first frame when the data starts like an FLI or FLC animation.
+pub(crate) fn fli_header(b: &[u8]) -> Option<(usize, usize, usize)> {
+    let word = |at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
+    if b.len() < HEADER_FLI + 16 || !matches!(word(4), 0xAF11 | 0xAF12) || word(12) != 8 {
+        return None;
+    }
+    let (w, h) = (word(8), word(10));
+    let offset = if word(4) == 0xAF12 {
+        u32::from_le_bytes([b[80], b[81], b[82], b[83]]) as usize
+    } else {
+        0
+    };
+    let frame_at = if offset == 0 { HEADER_FLI } else { offset };
+    let magic = b.get(frame_at + 4..frame_at + 6)?;
+    let frame_ok = b.len() >= frame_at + 16 && u16::from_le_bytes([magic[0], magic[1]]) == 0xF1FA;
+    (w != 0 && h != 0 && frame_ok).then_some((w, h, frame_at))
+}
+
+const HEADER_FLI: usize = 128;
 
 /// Width, height and depth in bits when the file is exactly an Alias PIX image.
 pub(crate) fn pix_header(b: &[u8]) -> Option<(usize, usize, usize)> {
