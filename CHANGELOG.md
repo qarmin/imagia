@@ -1,5 +1,6 @@
 # Changelog
 
+- Test `interlaced_single_row_and_column_sixteen_bit_images_match_png_crate` in tests/png_differential.rs round-trips interlaced 16-bit one-pixel-wide and one-pixel-tall images and compares them with the png crate (not compiled).
 - Test `interlaced_sixteen_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs round-trips small interlaced 16-bit gray and gray-alpha images and compares them with the `png` crate.
 - Test `interlaced_single_row_and_column_eight_bit_images_match_png_crate` in tests/png_differential.rs round-trips interlaced 8-bit one-pixel-wide and one-pixel-tall images and compares them with the png crate (not compiled).
 - Test `interlaced_sixteen_bit_rgb_images_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs round-trips small interlaced 16-bit RGB images and compares them with the `png` crate.
