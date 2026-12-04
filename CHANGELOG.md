@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- New codec `palm` (Palm OS bitmaps): decode and `Encode::Palm`, fixtures from ImageMagick in `tests/data/palm`.
 - New codec `hrz` (slow-scan television, 256x240): decode and `Encode::Hrz`.
 - New codec `viff` (Khoros VIFF, `.xv`): decode and `Encode::Viff`, corpus from ImageMagick (`tests/corpus/viff`).
 - BMP: BI_JPEG and BI_PNG (embedded payload) decode through the JPEG and PNG codecs (`bmp_with_embedded_png_and_jpeg`).

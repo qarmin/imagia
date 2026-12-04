@@ -1163,3 +1163,64 @@ fn hrz_round_trips_and_matches_imagemagick() {
         .encode(Encode::Hrz)
         .unwrap_err();
 }
+
+#[test]
+fn palm_bitmaps_match_imagemagick() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/palm");
+    let mut count = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "palm") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(
+            imgalifier::Format::detect(&bytes),
+            Some(imgalifier::Format::Palm),
+            "{path:?}"
+        );
+        let image = Decode::new(&bytes).run().unwrap();
+        let expected = std::fs::read(path.with_extension("ref")).unwrap();
+        assert_eq!((image.width(), image.height()), (61, 37));
+        assert_eq!(image.as_u8().unwrap(), expected, "{path:?}");
+        Decode::new(&bytes[..bytes.len() - 5]).run().unwrap_err();
+        count += 1;
+    }
+    assert_eq!(count, 11);
+}
+
+#[test]
+fn palm_encoder_round_trips_and_imagemagick_reads_it() {
+    let few = Image::from_u8(
+        9,
+        7,
+        ColorType::Rgb,
+        (0..189).map(|v| ((v / 3) % 5 * 60) as u8).collect(),
+    )
+    .unwrap();
+    let many = Image::from_u8(
+        33,
+        20,
+        ColorType::Rgb,
+        (0..33 * 20 * 3).map(|v| (v * 7 % 256) as u8).collect(),
+    )
+    .unwrap();
+    for (image, exact) in [(few, true), (many, false)] {
+        let bytes = image.encode(Encode::Palm).unwrap();
+        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Palm));
+        let back = Decode::new(&bytes).run().unwrap();
+        if exact {
+            assert_eq!(back, image);
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/enc_{exact}.palm"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        if let Ok(out) = std::process::Command::new("magick")
+            .arg(&path)
+            .args(["-depth", "8", "rgb:-"])
+            .output()
+        {
+            assert_eq!(out.stdout, back.as_u8().unwrap(), "exact={exact}");
+        }
+    }
+}

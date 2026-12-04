@@ -112,6 +112,8 @@ pub enum Encode {
     Viff,
     /// HRZ slow-scan television; 256x240 only.
     Hrz,
+    /// Palm OS bitmap: 8-bit with a colour table up to 256 colours, else 16-bit 5-6-5 (lossy).
+    Palm,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
     Dcx,
 }
@@ -171,6 +173,7 @@ impl Encode {
             Self::Mtv => Format::Mtv,
             Self::Viff => Format::Viff,
             Self::Hrz => Format::Hrz,
+            Self::Palm => Format::Palm,
             Self::Dcx => Format::Dcx,
         }
     }

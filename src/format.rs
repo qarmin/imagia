@@ -67,6 +67,8 @@ pub enum Format {
     Viff,
     /// HRZ slow-scan television; no magic number.
     Hrz,
+    /// Palm OS bitmap; no magic number, the header is checked for consistency.
+    Palm,
 }
 
 impl Format {
@@ -113,6 +115,7 @@ impl Format {
             Self::Mtv => "mtv",
             Self::Viff => "xv",
             Self::Hrz => "hrz",
+            Self::Palm => "palm",
         }
     }
 
@@ -231,6 +234,9 @@ impl Format {
         if avs_header(bytes).is_some() {
             return Some(Self::Avs);
         }
+        if is_palm(bytes) {
+            return Some(Self::Palm);
+        }
         if bytes.len() == 256 * 240 * 3 {
             return Some(Self::Hrz);
         }
@@ -327,6 +333,24 @@ pub(crate) fn mtv_header(b: &[u8]) -> Option<(usize, usize, usize)> {
         h,
         line_end + 1,
     ))
+}
+
+/// The header is only checked loosely, so detection also requires a plausible pixel size, version and compression.
+pub(crate) fn is_palm(bytes: &[u8]) -> bool {
+    bytes.len() >= 16
+        && matches!(bytes[8], 1 | 2 | 4 | 8 | 16)
+        && bytes[9] <= 2
+        && matches!(bytes[13], 0 | 1 | 2 | 0xff)
+        && bytes[14..16] == [0, 0]
+        && u16::from_be_bytes([bytes[0], bytes[1]]) > 0
+        && u16::from_be_bytes([bytes[2], bytes[3]]) > 0
+        && {
+            let (w, bpp) = (
+                usize::from(u16::from_be_bytes([bytes[0], bytes[1]])),
+                usize::from(bytes[8]),
+            );
+            usize::from(u16::from_be_bytes([bytes[4], bytes[5]])) == (w * bpp).div_ceil(16) * 2
+        }
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {
