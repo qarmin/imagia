@@ -14,12 +14,21 @@ pub struct Metadata {
     pub orientation: Option<Orientation>,
     /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area.
     pub comments: Vec<String>,
+    /// Name of the program that wrote the file when the container says so outside EXIF (the TGA extension area).
+    pub software: Option<String>,
+    /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area; no time zone, as stored.
+    pub created: Option<String>,
 }
 
 impl Metadata {
     /// The EXIF block parsed into typed entries; `None` when the file carries no EXIF.
     pub fn parsed_exif(&self) -> Option<Result<crate::Exif>> {
         self.exif.as_deref().map(crate::Exif::parse)
+    }
+
+    /// The MakerNote of the EXIF block when it has one in a layout of a known vendor (or a plain IFD).
+    pub fn maker_note(&self) -> Option<crate::MakerNote> {
+        crate::MakerNote::parse(self.exif.as_deref()?)
     }
 }
 
@@ -422,6 +431,29 @@ fn tga(bytes: &[u8]) -> Metadata {
                 .filter(|l| !l.is_empty()),
         );
     }
+    if let Some(area) = bytes.get(offset..offset.saturating_add(495)) {
+        let word = |at: usize| u16::from_le_bytes([area[at], area[at + 1]]);
+        let (month, day, year) = (word(367), word(369), word(371));
+        if (1..=12).contains(&month) && (1..=31).contains(&day) && year != 0 {
+            meta.created = Some(format!(
+                "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}",
+                word(373),
+                word(375),
+                word(377)
+            ));
+        }
+        let name = text_of(&area[426..467]);
+        if !name.is_empty() {
+            let version = word(467);
+            let letter = area[469];
+            let suffix = if letter == b' ' || letter == 0 { String::new() } else { char::from(letter).to_string() };
+            meta.software = Some(if version == 0 {
+                name
+            } else {
+                format!("{name} {}.{:02}{suffix}", version / 100, version % 100)
+            });
+        }
+    }
     meta
 }
 
@@ -529,6 +561,8 @@ fn heif_family(bytes: &[u8]) -> Metadata {
         xmp,
         orientation: None,
         comments: Vec::new(),
+        software: None,
+        created: None,
     }
 }
 

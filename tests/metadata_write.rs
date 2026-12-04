@@ -18,8 +18,7 @@ fn metadata_is_written_into_jpeg_png_and_webp() {
         exif: Some(exif()),
         icc: Some((0..150_000u32).map(|i| (i * 7) as u8).collect()),
         xmp: Some(b"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>".to_vec()),
-        orientation: None,
-        comments: Vec::new(),
+        ..Metadata::default()
     };
     let files = [
         image

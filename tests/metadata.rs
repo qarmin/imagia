@@ -205,15 +205,21 @@ fn comments_of_gif_jpeg_png_and_tga() {
     extension[1] = 0x01;
     extension[43..43 + 6].copy_from_slice(b"line 1");
     extension[43 + 81..43 + 81 + 6].copy_from_slice(b"line 2");
+    for (i, v) in [3u16, 14, 2021, 15, 9, 26].iter().enumerate() {
+        extension[367 + 2 * i..][..2].copy_from_slice(&v.to_le_bytes());
+    }
+    extension[426..426 + 6].copy_from_slice(b"Editor");
+    extension[467..469].copy_from_slice(&123u16.to_le_bytes());
+    extension[469] = b'b';
     let footer: Vec<u8> = tga.drain(extension_at..).collect();
     let offset = tga.len() as u32;
     tga.extend_from_slice(&extension);
     tga.extend_from_slice(&offset.to_le_bytes());
     tga.extend_from_slice(&footer[4..]);
-    assert_eq!(
-        imgalifier::metadata(&tga).unwrap().comments,
-        ["id01", "line 1", "line 2"]
-    );
+    let meta = imgalifier::metadata(&tga).unwrap();
+    assert_eq!(meta.comments, ["id01", "line 1", "line 2"]);
+    assert_eq!(meta.created.as_deref(), Some("2021-03-14 15:09:26"));
+    assert_eq!(meta.software.as_deref(), Some("Editor 1.23b"));
 }
 
 #[test]

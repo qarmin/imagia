@@ -6,6 +6,7 @@
 #[cfg(feature = "heif")]
 pub(crate) mod adapter;
 mod container;
+pub(crate) mod embed;
 #[cfg(feature = "heif")]
 pub(crate) mod encode;
 
@@ -29,7 +30,7 @@ pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<
             b"mime"
                 if xmp.is_none()
                     && data
-                        .windows(12)
+                        .windows(11)
                         .take(64)
                         .any(|w| w == b"<x:xmpmeta " || w.starts_with(b"<?xpacket")) =>
             {

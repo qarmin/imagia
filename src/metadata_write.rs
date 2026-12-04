@@ -18,6 +18,8 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Format::Webp => webp(bytes, meta),
         Format::Tiff => tiff(bytes, meta),
         Format::Jxl => jxl(bytes, meta),
+        #[cfg(any(feature = "heif", feature = "avif"))]
+        Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
     }
 }
