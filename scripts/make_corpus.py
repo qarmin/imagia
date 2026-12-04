@@ -251,6 +251,8 @@ def gen_magick(out: Output, m: Master):
     conv("tga", "rgb-rle", "tga", m.files["rgb"], 3, 8, "-compress", "RLE")
     conv("dpx", "rgb10", "dpx", m.files["rgb"], 3, 10, "-depth", "10")
     conv("dpx", "rgb16", "dpx", m.files["rgb"], 3, 16, "-depth", "16")
+    conv("mtv", "rgb", "mtv", m.files["rgb"], 3, 8)
+    conv("dcx", "two-pages", "dcx", m.files["rgb"], 3, 8)
     conv("cineon", "rgb8", "cin", m.files["rgb"], 3, 8, "-depth", "8")
     conv("cineon", "rgb10", "cin", m.files["rgb"], 3, 10, "-depth", "10")
     conv("cineon", "rgb12", "cin", m.files["rgb"], 3, 12, "-depth", "12")

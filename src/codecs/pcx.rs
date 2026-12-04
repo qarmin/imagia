@@ -159,3 +159,68 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+
+pub(crate) const DCX_MAGIC: [u8; 4] = [0xB1, 0x68, 0xDE, 0x3A];
+
+/// DCX (multi-page PCX): the magic, up to 1023 little-endian page offsets ended by 0, then the PCX files.
+pub(crate) fn decode_dcx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    if !bytes.starts_with(&DCX_MAGIC) {
+        return Err(Error::corrupt(CODEC, "missing DCX header"));
+    }
+    let mut pages = Vec::new();
+    let mut total = 0u64;
+    for slot in 0..1023 {
+        let Some(entry) = bytes.get(4 + slot * 4..8 + slot * 4) else {
+            return Err(Error::corrupt(CODEC, "page table runs past the end"));
+        };
+        let offset = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) as usize;
+        if offset == 0 {
+            break;
+        }
+        let page = bytes
+            .get(offset..)
+            .ok_or_else(|| Error::corrupt(CODEC, "page offset past the end"))?;
+        let image = decode(page, options)?;
+        total += image.width() as u64 * image.height() as u64 * image.channels() as u64;
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "DCX page bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        pages.push(image);
+    }
+    if pages.is_empty() {
+        return Err(Error::corrupt(CODEC, "no pages"));
+    }
+    Ok(pages)
+}
+
+pub(crate) fn decode_dcx(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let first = bytes
+        .get(4..8)
+        .map(|e| u32::from_le_bytes([e[0], e[1], e[2], e[3]]) as usize)
+        .filter(|&o| o != 0)
+        .and_then(|o| bytes.get(o..))
+        .ok_or_else(|| Error::corrupt(CODEC, "no pages"))?;
+    decode(first, options)
+}
+
+pub(crate) fn encode_dcx(images: &[&Image]) -> Result<Vec<u8>> {
+    if images.is_empty() || images.len() > 1023 {
+        return Err(Error::unsupported(CODEC, "DCX holds 1 to 1023 pages"));
+    }
+    let pages: Vec<Vec<u8>> = images.iter().map(|image| encode(image)).collect::<Result<_>>()?;
+    let mut out = DCX_MAGIC.to_vec();
+    let mut at = 4 + 4 * (pages.len() + 1);
+    for page in &pages {
+        out.extend_from_slice(&(at as u32).to_le_bytes());
+        at += page.len();
+    }
+    out.extend_from_slice(&[0; 4]);
+    for page in &pages {
+        out.extend_from_slice(page);
+    }
+    Ok(out)
+}

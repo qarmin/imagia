@@ -999,3 +999,65 @@ fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
         assert!(worst <= 1, "{bits} {color:?}: ImageMagick differs by {worst}");
     }
 }
+
+#[test]
+fn mtv_round_trips_and_matches_imagemagick() {
+    let image = Image::from_u8(5, 3, ColorType::Rgb, (0..45).map(|v| v * 5).collect()).unwrap();
+    let bytes = image.encode(Encode::Mtv).unwrap();
+    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Mtv));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    let rgba = Image::from_u8(2, 2, ColorType::Rgba, vec![9; 16]).unwrap();
+    assert_eq!(
+        Decode::new(&rgba.encode(Encode::Mtv).unwrap())
+            .run()
+            .unwrap()
+            .channels(),
+        3
+    );
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/enc.mtv");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    if let Ok(out) = std::process::Command::new("magick").arg(&path).arg("rgb:-").output() {
+        assert_eq!(out.stdout, image.as_u8().unwrap());
+    }
+}
+
+#[test]
+fn dcx_pages_round_trip_and_imagemagick_reads_them() {
+    let pages = [
+        Image::from_u8(7, 5, ColorType::Rgb, (0..105).map(|v| (v * 3) as u8).collect()).unwrap(),
+        Image::from_u8(9, 4, ColorType::Gray, (0..36).map(|v| (v * 7) as u8).collect()).unwrap(),
+        Image::from_u8(3, 3, ColorType::Rgb, vec![200; 27]).unwrap(),
+    ];
+    let frames: Vec<imgalifier::Frame> = pages
+        .iter()
+        .map(|p| imgalifier::Frame {
+            image: p.clone(),
+            delay_ms: 0,
+        })
+        .collect();
+    let bytes = imgalifier::encode_frames(&frames, Encode::Dcx, 0).unwrap();
+    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Dcx));
+    let back = Decode::new(&bytes).frames().unwrap();
+    assert_eq!(back.len(), 3);
+    for (a, b) in pages.iter().zip(&back) {
+        assert_eq!(&a.to_color(ColorType::Rgb), &b.image.to_color(ColorType::Rgb));
+    }
+    assert_eq!(Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgb), pages[0]);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/enc.dcx");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    if let Ok(out) = std::process::Command::new("magick")
+        .args(["identify", "-format", "%wx%h "])
+        .arg(&path)
+        .output()
+    {
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "7x5 9x4 3x3");
+    }
+    let mut damaged = bytes;
+    damaged[4] = 0xFF;
+    let _ = Decode::new(&damaged).frames();
+    let single = pages[0].encode(Encode::Dcx).unwrap();
+    assert_eq!(Decode::new(&single).frames().unwrap().len(), 1);
+}

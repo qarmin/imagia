@@ -102,6 +102,9 @@ pub enum Encode {
         format: BlockFormat,
     },
     Avs,
+    Mtv,
+    /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
+    Dcx,
 }
 
 impl Encode {
@@ -156,6 +159,8 @@ impl Encode {
             Self::Cineon => Format::Cineon,
             Self::Dds | Self::DdsBlock { .. } => Format::Dds,
             Self::Avs => Format::Avs,
+            Self::Mtv => Format::Mtv,
+            Self::Dcx => Format::Dcx,
         }
     }
 }

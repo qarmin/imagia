@@ -46,6 +46,8 @@ pub(crate) mod jpegls;
 mod jxl;
 #[cfg(feature = "miff")]
 mod miff;
+#[cfg(feature = "mtv")]
+mod mtv;
 #[cfg(feature = "pcx")]
 mod pcx;
 #[cfg(feature = "pgx")]
@@ -125,6 +127,16 @@ pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
                 .collect()
         })
     })
+}
+
+#[cfg(feature = "pcx")]
+pub(crate) fn dcx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    guard("pcx", || pcx::decode_dcx_pages(bytes, options))
+}
+
+#[cfg(feature = "pcx")]
+pub(crate) fn dcx_encode_pages(images: &[&Image]) -> Result<Vec<u8>> {
+    guard("pcx", || pcx::encode_dcx(images))
 }
 
 #[cfg(feature = "tiff")]
@@ -210,6 +222,10 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Ico => full(ico::decode(bytes, options)),
             #[cfg(feature = "pcx")]
             Format::Pcx => full(pcx::decode(bytes, options)),
+            #[cfg(feature = "pcx")]
+            Format::Dcx => full(pcx::decode_dcx(bytes, options)),
+            #[cfg(feature = "mtv")]
+            Format::Mtv => full(mtv::decode(bytes, options)),
             #[cfg(feature = "sgi")]
             Format::Sgi => full(sgi::decode(bytes, options)),
             #[cfg(feature = "sun")]
@@ -349,6 +365,10 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Ico => ico::encode(image),
         #[cfg(feature = "pcx")]
         Encode::Pcx => pcx::encode(image),
+        #[cfg(feature = "pcx")]
+        Encode::Dcx => pcx::encode_dcx(&[image]),
+        #[cfg(feature = "mtv")]
+        Encode::Mtv => mtv::encode(image),
         #[cfg(feature = "psd")]
         Encode::Psd => psd::encode(image),
         #[cfg(feature = "sgi")]

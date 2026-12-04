@@ -33,6 +33,11 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Png => crate::codecs::png_frames(bytes, options),
         #[cfg(feature = "webp")]
         Format::Webp => crate::codecs::webp_frames(bytes, options),
+        #[cfg(feature = "pcx")]
+        Format::Dcx => Ok(crate::codecs::dcx_pages(bytes, options)?
+            .into_iter()
+            .map(|image| Frame { image, delay_ms: 0 })
+            .collect()),
         #[cfg(feature = "tiff")]
         Format::Tiff => Ok(crate::codecs::tiff_pages(bytes, options)?
             .into_iter()
@@ -45,7 +50,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped).
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -54,6 +59,8 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         crate::Encode::Png => crate::codecs::png_encode_frames(frames, loops),
         #[cfg(feature = "webp")]
         crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops),
+        #[cfg(feature = "pcx")]
+        crate::Encode::Dcx => crate::codecs::dcx_encode_pages(&frames.iter().map(|f| &f.image).collect::<Vec<_>>()),
         #[cfg(feature = "tiff")]
         crate::Encode::Tiff | crate::Encode::TiffWith { .. } => {
             let compression = match how {

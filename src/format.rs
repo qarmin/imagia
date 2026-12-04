@@ -61,6 +61,8 @@ pub enum Format {
     Psd,
     /// ImageMagick's AVS X image; no magic number.
     Avs,
+    Mtv,
+    Dcx,
 }
 
 impl Format {
@@ -86,7 +88,7 @@ impl Format {
             Self::Tga => "tga",
             Self::Gif => "gif",
             Self::Ico => "ico",
-            Self::Pcx => "pcx",
+            Self::Pcx | Self::Dcx => "pcx",
             Self::Sgi => "sgi",
             Self::Sun => "sun",
             Self::Wbmp => "wbmp",
@@ -104,6 +106,7 @@ impl Format {
             Self::Dds => "dds",
             Self::Psd => "psd",
             Self::Avs => "avs",
+            Self::Mtv => "mtv",
         }
     }
 
@@ -183,6 +186,9 @@ impl Format {
         if bytes.starts_with(b"PG ML ") || bytes.starts_with(b"PG LM ") {
             return Some(Self::Pgx);
         }
+        if bytes.starts_with(&[0xB1, 0x68, 0xDE, 0x3A]) {
+            return Some(Self::Dcx);
+        }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);
         }
@@ -215,6 +221,9 @@ impl Format {
         }
         if avs_header(bytes).is_some() {
             return Some(Self::Avs);
+        }
+        if mtv_header(bytes).is_some() {
+            return Some(Self::Mtv);
         }
         None
     }
@@ -289,6 +298,23 @@ pub(crate) fn avs_header(b: &[u8]) -> Option<(usize, usize)> {
     let w = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as usize;
     let ht = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
     (w > 0 && ht > 0 && w.checked_mul(ht)?.checked_mul(4)?.checked_add(8)? == b.len()).then_some((w, ht))
+}
+
+/// Width, height and the offset of the pixels when the file is exactly an MTV image.
+pub(crate) fn mtv_header(b: &[u8]) -> Option<(usize, usize, usize)> {
+    let line_end = b.iter().take(24).position(|&c| c == b'\n')?;
+    let text = std::str::from_utf8(&b[..line_end]).ok()?;
+    let (w, h) = text.split_once(' ')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    if !digits(w) || !digits(h) {
+        return None;
+    }
+    let (w, h): (usize, usize) = (w.parse().ok()?, h.parse().ok()?);
+    (w > 0 && h > 0 && w.checked_mul(h)?.checked_mul(3)?.checked_add(line_end + 1)? == b.len()).then_some((
+        w,
+        h,
+        line_end + 1,
+    ))
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {
