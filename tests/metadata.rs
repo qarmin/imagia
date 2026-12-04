@@ -139,3 +139,29 @@ fn run_with_metadata_gives_both() {
     }
     imgalifier::Decode::new(b"nonsense").run_with_metadata().unwrap_err();
 }
+
+#[test]
+fn gif_xmp_and_bmp_v5_profile() {
+    let xmp = b"<?xpacket begin=\"x\"?><x:xmpmeta>hi</x:xmpmeta><?xpacket end=\"w\"?>";
+    let mut gif = b"GIF89a".to_vec();
+    gif.extend_from_slice(&[1, 0, 1, 0, 0x00, 0, 0]);
+    gif.extend_from_slice(&[0x21, 0xFF, 11]);
+    gif.extend_from_slice(b"XMP DataXMP");
+    gif.extend_from_slice(xmp);
+    gif.extend_from_slice(&[0x01]);
+    gif.extend_from_slice(&[0xFF, 0xFE]);
+    gif.extend_from_slice(&[0x00, 0x00, 0x3B]);
+    assert_eq!(imgalifier::metadata(&gif).unwrap().xmp.as_deref(), Some(&xmp[..]));
+
+    let profile = b"profile-bytes";
+    let mut bmp = b"BM".to_vec();
+    bmp.extend_from_slice(&[0; 12]);
+    let mut dib = vec![0u8; 124];
+    dib[..4].copy_from_slice(&124u32.to_le_bytes());
+    dib[56..60].copy_from_slice(b"DEBM");
+    dib[112..116].copy_from_slice(&124u32.to_le_bytes());
+    dib[116..120].copy_from_slice(&(profile.len() as u32).to_le_bytes());
+    bmp.extend(dib);
+    bmp.extend_from_slice(profile);
+    assert_eq!(imgalifier::metadata(&bmp).unwrap().icc.as_deref(), Some(&profile[..]));
+}

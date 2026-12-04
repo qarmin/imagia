@@ -77,3 +77,53 @@ fn damaged_corpus_files_never_panic() {
         problems.join("\n")
     );
 }
+
+#[test]
+fn zero_and_extreme_header_fields_never_panic() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let Ok(manifest) = std::fs::read_to_string(dir.join("manifest.tsv")) else {
+        return;
+    };
+    let patterns: [&[u8]; 6] = [
+        &[0],
+        &[0, 0],
+        &[0, 0, 0, 0],
+        &[0x80, 0, 0, 0],
+        &[0, 0, 0, 1],
+        &[1, 0, 0, 0],
+    ];
+    let mut problems = Vec::new();
+    let mut runs = 0;
+    for line in manifest.lines().skip(1) {
+        let path = line.split('\t').next().unwrap();
+        if !path.contains("61x37") {
+            continue;
+        }
+        let bytes = std::fs::read(dir.join(path)).unwrap();
+        let Some(format) = Format::detect(&bytes) else {
+            continue;
+        };
+        for at in 0..bytes.len().min(96) {
+            for pattern in patterns {
+                let mut data = bytes.clone();
+                for (k, &b) in pattern.iter().enumerate() {
+                    if let Some(slot) = data.get_mut(at + k) {
+                        *slot = b;
+                    }
+                }
+                runs += 1;
+                let result = Decode::new(&data).format(format).limits(LIMITS).run();
+                if let Err(Error::Panic { codec, message }) = result {
+                    problems.push(format!("{path} byte {at} pattern {pattern:02x?}: {codec} panicked: {message}"));
+                }
+            }
+        }
+    }
+    eprintln!("{runs} header decodes");
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}

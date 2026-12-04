@@ -11,12 +11,12 @@ use crate::{ColorType, Error, Image, Result, Subsampling};
 
 const CODEC: &str = "jpeg";
 
-const LUMA_QUANT: [u16; 64] = [
+pub(super) const LUMA_QUANT: [u16; 64] = [
     16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51,
     87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101,
     72, 92, 95, 98, 112, 100, 103, 99,
 ];
-const CHROMA_QUANT: [u16; 64] = [
+pub(super) const CHROMA_QUANT: [u16; 64] = [
     17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99,
     99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
     99, 99, 99, 99, 99, 99,
@@ -196,6 +196,37 @@ impl BitWriter {
             *free += 64;
             *acc = value;
         }
+    }
+
+    /// Pads the entropy-coded data to a byte boundary with ones and writes the marker `RSTn`.
+    fn restart(&mut self, n: u8) {
+        self.reserve(1);
+        let used = 64 - self.free as u32;
+        let pad = (8 - used % 8) % 8;
+        let total = used + pad;
+        if total > 0 {
+            let mut word = if pad > 0 {
+                (self.acc << pad) | ((1_u64 << pad) - 1)
+            } else {
+                self.acc
+            };
+            if total < 64 {
+                word <<= 64 - total;
+            }
+            for b in word.to_be_bytes().into_iter().take((total / 8) as usize) {
+                self.out[self.len] = b;
+                self.len += 1;
+                if b == 0xFF {
+                    self.out[self.len] = 0;
+                    self.len += 1;
+                }
+            }
+        }
+        self.out[self.len] = 0xFF;
+        self.out[self.len + 1] = 0xD0 + (n & 7);
+        self.len += 2;
+        self.acc = 0;
+        self.free = 64;
     }
 
     fn finish(mut self) -> Vec<u8> {
@@ -521,30 +552,52 @@ enum Entropy {
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, Entropy::Standard)
+    encode_with(image, quality, subsampling, Entropy::Standard, 0)
 }
 
 /// Sequential arithmetic coding (SOF9, default conditioning): smaller than Huffman, rarely supported by viewers.
 pub(crate) fn encode_arithmetic(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, Entropy::Arithmetic)
+    encode_with(image, quality, subsampling, Entropy::Arithmetic, 0)
 }
 
 /// Progressive arithmetic coding (SOF10): the progressive scan script with arithmetic coded scans.
 pub(crate) fn encode_arithmetic_progressive(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, Entropy::ArithmeticProgressive)
+    encode_with(image, quality, subsampling, Entropy::ArithmeticProgressive, 0)
 }
 
 /// Progressive scans (the libjpeg default script) with optimal Huffman tables per scan.
 pub(crate) fn encode_progressive(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, Entropy::Progressive)
+    encode_with(image, quality, subsampling, Entropy::Progressive, 0)
 }
 
 /// Like `encode` with per-image optimal Huffman tables (libjpeg's `optimize_coding`): two passes, smaller files.
 pub(crate) fn encode_optimized(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, Entropy::Optimized)
+    encode_with(image, quality, subsampling, Entropy::Optimized, 0)
 }
 
-fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, entropy: Entropy) -> Result<Vec<u8>> {
+/// Sequential Huffman JPEG with a restart marker every `interval` MCUs (`optimize` picks per-image tables).
+pub(crate) fn encode_restart(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    interval: u16,
+    optimize: bool,
+) -> Result<Vec<u8>> {
+    let entropy = if optimize {
+        Entropy::Optimized
+    } else {
+        Entropy::Standard
+    };
+    encode_with(image, quality, subsampling, entropy, usize::from(interval))
+}
+
+fn encode_with(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    entropy: Entropy,
+    restart: usize,
+) -> Result<Vec<u8>> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi1")
@@ -553,21 +606,27 @@ fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, entropy: En
     {
         // SAFETY: the CPU supports AVX2, the only requirement of `encode_avx2`.
         #[expect(unsafe_code)]
-        return unsafe { encode_avx2(image, quality, subsampling, entropy) };
+        return unsafe { encode_avx2(image, quality, subsampling, entropy, restart) };
     }
-    encode_impl::<false>(image, quality, subsampling, entropy)
+    encode_impl::<false>(image, quality, subsampling, entropy, restart)
 }
 
 /// The same code as `encode_portable`, compiled with AVX2 so its lane loops become 256-bit vectors.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn encode_avx2(image: &Image, quality: u8, subsampling: Subsampling, entropy: Entropy) -> Result<Vec<u8>> {
-    encode_impl::<true>(image, quality, subsampling, entropy)
+fn encode_avx2(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    entropy: Entropy,
+    restart: usize,
+) -> Result<Vec<u8>> {
+    encode_impl::<true>(image, quality, subsampling, entropy, restart)
 }
 
 #[cfg(test)]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_impl::<false>(image, quality, subsampling, Entropy::Standard)
+    encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0)
 }
 
 /// `AVX2` is true only when called from `encode_avx2`, i.e. after the CPU check.
@@ -577,7 +636,14 @@ fn encode_impl<const AVX2: bool>(
     quality: u8,
     subsampling: Subsampling,
     entropy: Entropy,
+    restart: usize,
 ) -> Result<Vec<u8>> {
+    if restart > 0 && !matches!(entropy, Entropy::Standard | Entropy::Optimized) {
+        return Err(Error::unsupported(
+            CODEC,
+            "restart intervals only with sequential Huffman coding",
+        ));
+    }
     let optimize = entropy != Entropy::Standard;
     let progressive = matches!(entropy, Entropy::Progressive | Entropy::ArithmeticProgressive);
     let arithmetic = matches!(entropy, Entropy::ArithmeticProgressive);
@@ -651,6 +717,9 @@ fn encode_impl<const AVX2: bool>(
         dqt.extend(NATURAL_ORDER.iter().map(|&n| table[n] as u8));
         segment(&mut out, 0xDB, &dqt);
     }
+    if restart > 0 {
+        segment(&mut out, 0xDD, &(restart as u16).to_be_bytes());
+    }
     let mut sof = vec![8];
     sof.extend_from_slice(&height.to_be_bytes());
     sof.extend_from_slice(&width.to_be_bytes());
@@ -718,6 +787,12 @@ fn encode_impl<const AVX2: bool>(
     let mut sizes = [[0_u8; 64]; BATCH];
     let mut nonzero = [0_u64; BATCH];
     let single = comp_count == 1;
+    let total_mcus = if single {
+        comps[0].width_in_blocks * comps[0].height_in_blocks
+    } else {
+        mcus_x * mcus_y
+    };
+    let (mut mcu_done, mut restart_index) = (0_usize, 0_u8);
     if single {
         // A one-component scan is not interleaved: its MCU is one block, over the component's own blocks.
         for by in 0..comps[0].height_in_blocks {
@@ -748,6 +823,12 @@ fn encode_impl<const AVX2: bool>(
                             &dc[0],
                             &ac[0],
                         );
+                        mcu_done += 1;
+                        if restart > 0 && mcu_done % restart == 0 && mcu_done < total_mcus {
+                            writer.restart(restart_index);
+                            restart_index = (restart_index + 1) & 7;
+                            last_dc = [0; 3];
+                        }
                     }
                 }
             }
@@ -847,6 +928,12 @@ fn encode_impl<const AVX2: bool>(
                         );
                     }
                 }
+                mcu_done += 1;
+                if !optimize && restart > 0 && mcu_done % restart == 0 && mcu_done < total_mcus {
+                    writer.restart(restart_index);
+                    restart_index = (restart_index + 1) & 7;
+                    last_dc = [0; 3];
+                }
             }
         }
     }
@@ -887,7 +974,12 @@ fn encode_impl<const AVX2: bool>(
         let mut dc_counts = [[0_i64; 256]; 2];
         let mut ac_counts = [[0_i64; 256]; 2];
         let mut last = [0_i32; 3];
-        for b in &stash {
+        let blocks_per_mcu = if single { 1 } else { ymh * ymv + 2 };
+        let blocks_per_interval = restart * blocks_per_mcu;
+        for (i, b) in stash.iter().enumerate() {
+            if restart > 0 && i % blocks_per_interval == 0 {
+                last = [0; 3];
+            }
             let (t, ci) = (usize::from(b.table), usize::from(b.comp));
             let dc_value = i32::from(b.zz[0]);
             dc_counts[t][nbits(dc_value - last[ci]) as usize] += 1;
@@ -920,7 +1012,13 @@ fn encode_impl<const AVX2: bool>(
         let (dc, ac) = codes_of(&dc_tables, &ac_tables);
         let mut writer = BitWriter::new(out);
         let mut last_dc = [0_i32; 3];
-        for b in &stash {
+        let mut restart_index = 0_u8;
+        for (i, b) in stash.iter().enumerate() {
+            if restart > 0 && i > 0 && i % blocks_per_interval == 0 {
+                writer.restart(restart_index);
+                restart_index = (restart_index + 1) & 7;
+                last_dc = [0; 3];
+            }
             writer.reserve(1);
             let t = usize::from(b.table);
             encode_block(

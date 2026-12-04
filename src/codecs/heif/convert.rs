@@ -1,6 +1,6 @@
 #[cfg(any(test, feature = "fuzzing"))]
 use crate::codecs::heif::image::ColorInfo;
-use crate::codecs::heif::image::{ChromaFormat, RgbaImage, YuvImage};
+use crate::codecs::heif::image::{ChromaFormat, RgbaImage, RgbaImage16, YuvImage};
 
 #[derive(Clone, Copy)]
 struct Matrix {
@@ -239,6 +239,76 @@ pub fn yuv_to_rgba(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
 /// ignored without the `threads` feature.
 pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize) -> RgbaImage {
     convert_image(yuv, alpha, threads, false)
+}
+
+/// Converts to 16-bit RGBA (nearest-neighbour chroma, same colour handling as [`yuv_to_rgba`]); the samples are
+/// scaled from their own depth to the full 16-bit range.
+pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
+    let (w, h) = (yuv.width as usize, yuv.height as usize);
+    let max = ((1u32 << yuv.bit_depth) - 1) as f32;
+    let matrix = matrix_for(yuv.color.matrix, yuv.color.primaries);
+    let (sx, sy) = yuv.chroma.shifts();
+    let (cw, _) = yuv.plane_dims(1);
+    let (y_off, y_scale, c_scale) = if yuv.color.full_range {
+        (0.0, 1.0 / max, 1.0 / max)
+    } else {
+        let s = (1u32 << yuv.bit_depth.saturating_sub(8)) as f32;
+        (16.0 * s, 1.0 / (219.0 * s), 1.0 / (224.0 * s))
+    };
+    let c_mid = (1u32 << (yuv.bit_depth - 1)) as f32;
+    let special = yuv.color.matrix == 16 || yuv.color.matrix == 8;
+    let ycc = yuv.chroma != ChromaFormat::Monochrome && !special && matrix.is_some();
+    let gbr = yuv.chroma == ChromaFormat::Yuv444 && !special && matrix.is_none();
+    let to16 = |v: f32| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+    let mut data = vec![0u16; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let luma = f32::from(yuv.planes[0].get(y * w + x).copied().unwrap_or(0));
+            let l = (luma - y_off) * y_scale;
+            let chroma_at = |plane: usize| {
+                let at = (y >> sy) * cw + (x >> sx);
+                f32::from(yuv.planes.get(plane).and_then(|p| p.get(at)).copied().unwrap_or(0))
+            };
+            let (r, g, b) = if let (true, Some(m)) = (ycc, &matrix) {
+                let cb = (chroma_at(1) - c_mid) * c_scale;
+                let cr = (chroma_at(2) - c_mid) * c_scale;
+                let r = l + 2.0 * (1.0 - m.kr) * cr;
+                let b = l + 2.0 * (1.0 - m.kb) * cb;
+                (r, (l - m.kr * r - m.kb * b) / (1.0 - m.kr - m.kb), b)
+            } else if gbr {
+                ((chroma_at(2) - y_off) * y_scale, l, (chroma_at(1) - y_off) * y_scale)
+            } else {
+                (l, l, l)
+            };
+            let px = &mut data[(y * w + x) * 4..][..4];
+            px[0] = to16(r);
+            px[1] = to16(g);
+            px[2] = to16(b);
+            px[3] = 65535;
+        }
+    }
+    if let Some(a) = alpha {
+        let amax = ((1u32 << a.bit_depth) - 1) as f32;
+        let (a_off, a_scale) = if a.color.full_range {
+            (0.0, 1.0 / amax)
+        } else {
+            let s = (1u32 << a.bit_depth.saturating_sub(8)) as f32;
+            (16.0 * s, 1.0 / (219.0 * s))
+        };
+        let aw = a.width as usize;
+        for y in 0..h {
+            for x in 0..w {
+                if let Some(&v) = a.planes[0].get(y * aw + x) {
+                    data[(y * w + x) * 4 + 3] = to16((f32::from(v) - a_off) * a_scale);
+                }
+            }
+        }
+    }
+    RgbaImage16 {
+        width: yuv.width,
+        height: yuv.height,
+        data,
+    }
 }
 
 /// The per-pixel conversion without the row-wise fast path; the reference for differential tests and fuzzing.

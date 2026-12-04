@@ -57,16 +57,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let image =
         J2kImage::from_bytes_with(bytes, DecodeParameters::new().strict(true)).map_err(|e| Error::corrupt(CODEC, e))?;
     let comps = image.components();
-    let first = comps.first().ok_or_else(|| Error::corrupt(CODEC, "no components"))?;
-    let (w, h, prec) = (first.w, first.h, first.prec);
-    if comps
+    let full = comps
         .iter()
-        .any(|c| c.w != w || c.h != h || c.prec != prec || c.dx != 1 || c.dy != 1)
-    {
-        return Err(Error::unsupported(CODEC, "subsampled or mixed-precision components"));
-    }
-    if comps.iter().any(|c| c.sgnd != 0) || !(1..=16).contains(&prec) {
-        return Err(Error::unsupported(CODEC, format!("signed or {prec}-bit samples")));
+        .find(|c| c.dx == 1 && c.dy == 1)
+        .ok_or_else(|| Error::unsupported(CODEC, "no component at full resolution"))?;
+    let (w, h) = (full.w, full.h);
+    let prec = comps.iter().map(|c| c.prec).max().unwrap_or(0);
+    if !(1..=16).contains(&prec) {
+        return Err(Error::unsupported(CODEC, format!("{prec}-bit samples")));
     }
     let color = match comps.len() {
         1 => ColorType::Gray,
@@ -83,7 +81,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .iter()
         .map(|c| {
             let data = c.data().ok_or_else(|| Error::corrupt(CODEC, "no samples"))?;
-            Ok(data.iter().map(|&v| v.clamp(0, max) as u16).collect())
+            // signed samples are shifted into the unsigned range; subsampled components are repeated
+            let shift = if c.sgnd != 0 { 1i32 << (c.prec - 1) } else { 0 };
+            let (cw, ch) = (c.w as usize, c.h as usize);
+            if data.len() < cw * ch || cw == 0 || ch == 0 {
+                return Err(Error::corrupt(CODEC, "short component"));
+            }
+            let mut plane = Vec::with_capacity(w as usize * h as usize);
+            for y in 0..h as usize {
+                let row = (y / c.dy as usize).min(ch - 1) * cw;
+                for x in 0..w as usize {
+                    let v = data[row + (x / c.dx as usize).min(cw - 1)] + shift;
+                    plane.push(v.clamp(0, max) as u16);
+                }
+            }
+            Ok(plane)
         })
         .collect::<Result<Vec<Vec<u16>>>>()?;
     Image::from_planes(w, h, prec as u8, color, &planes)

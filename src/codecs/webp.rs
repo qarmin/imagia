@@ -275,7 +275,7 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
     Ok(riff(&body))
 }
 
-/// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, no blending, no disposal).
+/// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, no disposal). Lossless frames use blending with the unchanged pixels transparent when that is smaller and no changed pixel is translucent.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u8>) -> Result<Vec<u8>> {
     if lossy.is_some_and(|q| q > 100) {
         return Err(Error::unsupported(CODEC, "quality is 0 to 100"));
@@ -298,6 +298,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
     let mut anim = vec![0u8; 4];
     anim.extend_from_slice(&loops.to_le_bytes());
     push_chunk(&mut body, *b"ANIM", &anim);
+    let mut blended = false;
     for (n, frame) in frames.iter().enumerate() {
         let canvas = &canvases[n];
         let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
@@ -327,13 +328,34 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
             anmf.extend_from_slice(&(v as u32).to_le_bytes()[..3]);
         }
         anmf.extend_from_slice(&frame.delay_ms.min(0xFF_FFFF).to_le_bytes()[..3]);
+        let flags_at = anmf.len();
         anmf.push(0b10);
         match lossy {
-            None => push_chunk(
-                &mut anmf,
-                *b"VP8L",
-                &super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha),
-            ),
+            None => {
+                let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha);
+                if n > 0 {
+                    let previous = &canvases[n - 1];
+                    let mut over = pixels.clone();
+                    let mut valid = true;
+                    for y in 0..fh {
+                        for x in 0..fw {
+                            let i = (y0 + y) * w + x0 + x;
+                            if previous[i] == canvas[i] {
+                                over[y * fw + x] = 0;
+                            } else if canvas[i] >> 24 != 255 {
+                                valid = false;
+                            }
+                        }
+                    }
+                    if valid {
+                        let candidate = super::vp8l_enc::encode(fw, fh, &over, true);
+                        if candidate.len() < best.len() {
+                            (best, anmf[flags_at], blended) = (candidate, 0, true);
+                        }
+                    }
+                }
+                push_chunk(&mut anmf, *b"VP8L", &best);
+            }
             Some(quality) => {
                 if fw > 1 << 14 || fh > 1 << 14 {
                     return Err(Error::unsupported(CODEC, "VP8 is limited to 16384 pixels per side"));
@@ -355,6 +377,9 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
             }
         }
         push_chunk(&mut body, *b"ANMF", &anmf);
+    }
+    if blended {
+        body[8] |= 0x10;
     }
     Ok(riff(&body))
 }

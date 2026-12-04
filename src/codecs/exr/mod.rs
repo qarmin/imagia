@@ -311,7 +311,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         return Err(corrupt("bad data window"));
     }
     let (width, height) = (width as usize, height as usize);
-    let find = |wanted: &[u8]| channels.iter().position(|c| c.name == wanted && c.kind != 0);
+    let find = |wanted: &[u8]| channels.iter().position(|c| c.name == wanted);
     let (layout, color): (Vec<usize>, ColorType) =
         if let (Some(rr), Some(g), Some(b)) = (find(b"R"), find(b"G"), find(b"B")) {
             match find(b"A") {
@@ -389,7 +389,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                     raw.as_chunks::<4>()
                         .0
                         .iter()
-                        .map(|b| u32::from_le_bytes(*b) as f32)
+                        .map(|b| u32::from_le_bytes(*b) as f32 / u32::MAX as f32)
                         .collect()
                 };
             }

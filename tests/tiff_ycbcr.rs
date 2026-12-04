@@ -1,4 +1,4 @@
-//! Uncompressed YCbCr TIFF (photometric 6 without JPEG) is converted to RGB; subsampled data is refused.
+//! Uncompressed YCbCr TIFF (photometric 6 without JPEG) is converted to RGB; subsampled data (2x2, 2x1 units) is upsampled by replication.
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used)]
 
@@ -49,6 +49,16 @@ fn unsubsampled_ycbcr_is_converted() {
 }
 
 #[test]
-fn subsampled_ycbcr_is_refused() {
-    imgalifier::decode(&file([2, 2])).unwrap_err();
+fn subsampled_ycbcr_replicates_the_chroma() {
+    let image = imgalifier::decode(&file([2, 2])).unwrap();
+    let samples = image.as_u8().unwrap();
+    assert_eq!(samples.len(), 6);
+    for (got, want) in samples.iter().zip([201u8, 49, 100, 229, 77, 128]) {
+        assert!(got.abs_diff(want) <= 1, "{samples:?}");
+    }
+}
+
+#[test]
+fn odd_subsampling_factors_are_refused() {
+    imgalifier::decode(&file([3, 1])).unwrap_err();
 }

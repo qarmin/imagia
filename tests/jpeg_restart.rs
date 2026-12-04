@@ -1,0 +1,106 @@
+//! JPEG restart intervals: the same pixels as without them, and libjpeg's djpeg reads the file.
+#![cfg(feature = "jpeg")]
+#![allow(clippy::unwrap_used)]
+
+use std::process::Command;
+
+use imgalifier::{ColorType, Encode, Image, Subsampling};
+
+fn picture(w: u32, h: u32, color: ColorType) -> Image {
+    let n = color.channels();
+    let data = (0..(w * h) as usize * n)
+        .map(|i| ((i / n % w as usize) * 5 + (i / n / w as usize) * 3 + (i % n) * 40) as u8)
+        .collect();
+    Image::from_u8(w, h, color, data).unwrap()
+}
+
+#[test]
+fn restart_intervals_keep_the_pixels() {
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        for subsampling in [Subsampling::S444, Subsampling::S420, Subsampling::S422] {
+            let image = picture(75, 53, color);
+            let plain = imgalifier::decode(
+                &image
+                    .encode(Encode::Jpeg {
+                        quality: 80,
+                        subsampling,
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
+            for (interval, optimize) in [(1u16, false), (3, false), (7, true), (1000, false), (2, true)] {
+                let bytes = image
+                    .encode(Encode::JpegRestart {
+                        quality: 80,
+                        subsampling,
+                        interval,
+                        optimize,
+                    })
+                    .unwrap();
+                assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
+                let back = imgalifier::decode(&bytes).unwrap();
+                assert_eq!(
+                    back, plain,
+                    "{color:?} {subsampling:?} interval {interval} optimize {optimize}"
+                );
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+                std::fs::create_dir_all(&dir).unwrap();
+                let path = dir.join("restart.jpg");
+                std::fs::write(&path, &bytes).unwrap();
+                if let Ok(out) = Command::new("djpeg").args(["-pnm"]).arg(&path).output() {
+                    assert!(
+                        out.status.success(),
+                        "djpeg rejected {interval} {optimize}: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                    assert!(
+                        out.stderr.is_empty(),
+                        "djpeg warned: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn twelve_bit_encoder_round_trips_and_ffmpeg_reads_it() {
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        for subsampling in [Subsampling::S444, Subsampling::S420] {
+            let (w, h) = (45u32, 37u32);
+            let n = color.channels();
+            let data: Vec<u16> = (0..(w * h) as usize * n)
+                .map(|i| (((i / n % w as usize) * 80 + (i / n / w as usize) * 40 + (i % n) * 500) % 4096) as u16)
+                .collect();
+            let image = Image::from_u16(w, h, 12, color, data).unwrap();
+            let bytes = image
+                .encode(Encode::Jpeg12 {
+                    quality: 95,
+                    subsampling,
+                })
+                .unwrap();
+            let back = imgalifier::decode(&bytes).unwrap();
+            assert_eq!((back.width(), back.height(), back.bits()), (w, h, 12));
+            let (a, b) = (image.samples_u16(), back.samples_u16());
+            let mean = a.iter().zip(&b).map(|(&x, &y)| f64::from(x.abs_diff(y))).sum::<f64>() / a.len() as f64;
+            let limit = if subsampling == Subsampling::S444 { 40.0 } else { 400.0 };
+            assert!(mean < limit, "{color:?} {subsampling:?}: mean error {mean}");
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("twelve.jpg"), &bytes).unwrap();
+            if let Ok(out) = Command::new("ffmpeg")
+                .args(["-v", "error", "-i"])
+                .arg(dir.join("twelve.jpg"))
+                .args(["-f", "null", "-"])
+                .output()
+            {
+                assert!(
+                    out.status.success() && out.stderr.is_empty(),
+                    "ffmpeg: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+    }
+}

@@ -13,6 +13,10 @@ use crate::{ColorType, Error, Image, Result};
 const CODEC: &str = "jxl";
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    // zune-jpegxl drops the alpha of 16-bit gray-alpha images (reads back as 0), so those go in as RGBA
+    if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
+        return encode(&image.to_color(ColorType::Rgba));
+    }
     let space = match image.color() {
         ColorType::Gray => ColorSpace::Luma,
         ColorType::GrayAlpha => ColorSpace::LumaA,

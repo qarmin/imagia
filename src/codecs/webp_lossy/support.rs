@@ -9,6 +9,7 @@ pub(crate) enum DecodingError {
     NotEnoughInitData,
     UnsupportedFeature(String),
     Vp8MagicInvalid([u8; 3]),
+    InvalidDimensions,
     ColorSpaceInvalid(u8),
     LumaPredictionModeInvalid(i8),
     IntraPredictionModeInvalid(i8),

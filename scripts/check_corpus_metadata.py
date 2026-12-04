@@ -13,7 +13,7 @@ DENY = re.compile(
     r"^(GPS.*|Make|Model|LensModel|LensMake|LensInfo|SerialNumber|BodySerialNumber|CameraOwnerName|OwnerName|Artist|Author|Creator|Copyright|"
     r"DateTimeOriginal|CreateDate|ModifyDate|DateCreated|DigitalCreationDate|SubSecTime.*|ExposureTime|FNumber|ISO|FocalLength|Flash|"
     r"UserComment|ImageDescription|XPComment|XPAuthor|XPTitle|ThumbnailImage|ThumbnailOffset|MakerNote|Location|City|Country|HostComputer|"
-    r"OffsetTime.*|ImageUniqueID|DocumentID|InstanceID|OriginalDocumentID|Title|Subject|Keywords)$",
+    r"OffsetTime.*|ImageUniqueID|DocumentID|InstanceID|OriginalDocumentID|Title|Subject|Keywords|ImageHistory|capDate)$",
     re.IGNORECASE,
 )
 
@@ -29,7 +29,14 @@ def main() -> int:
             group, _, tag = key.rpartition(":")
             if group in ("System", "ExifTool", "File") or not DENY.match(tag):
                 continue
+            if re.fullmatch(r"[-0: ]+", str(value)):
+                continue
             findings.append(f"{entry['SourceFile']}: {key} = {str(value)[:60]}")
+    for path in sorted(p for p in TARGET.rglob("*") if p.is_file()):
+        data = path.read_bytes()
+        for needle in (b"/home/", b"/tmp/", b"/Users/"):
+            if needle in data:
+                findings.append(f"{path}: contains the path fragment {needle.decode()}")
     for line in findings:
         print(line)
     print(f"{len(findings)} suspicious tags")

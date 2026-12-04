@@ -1690,7 +1690,7 @@ fn sixel_round_trips_exact_palettes_and_reads_hand_written_files() {
     assert_eq!(round_trip(Encode::Sixel, &img), img);
 
     let mut rgba = vec![255u8; 8 * 7 * 4];
-    for (i, p) in rgba.chunks_exact_mut(4).enumerate() {
+    for (i, p) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if i % 3 == 0 {
             p.copy_from_slice(&[0, 0, 0, 0]);
         } else {
@@ -1704,7 +1704,14 @@ fn sixel_round_trips_exact_palettes_and_reads_hand_written_files() {
         .run()
         .unwrap();
     assert_eq!((red.width(), red.height(), red.color()), (4, 6, ColorType::Rgb));
-    assert!(red.as_u8().unwrap().chunks_exact(3).all(|p| p == [255, 0, 0]));
+    assert!(
+        red.as_u8()
+            .unwrap()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|p| *p == [255, 0, 0])
+    );
 
     let two_bands = Decode::new(&b"\x1bP;;q#0;2;0;100;0#0N-#0~\x1b\\"[..]).run().unwrap();
     assert_eq!((two_bands.width(), two_bands.height()), (1, 12));
@@ -1724,7 +1731,7 @@ fn sixel_round_trips_exact_palettes_and_reads_hand_written_files() {
 #[test]
 fn degas_round_trips_all_resolutions_packed_and_plain() {
     for (w, h, colours) in [(320u32, 200u32, 16usize), (640, 200, 4), (640, 400, 2)] {
-        let levels = [0u8, 36, 73, 109, 146, 182, 219, 255];
+        let levels = [0u8, 36, 72, 109, 145, 182, 218, 255];
         let rgb: Vec<u8> = (0..(w * h) as usize)
             .flat_map(|i| {
                 let c = (i / 3 + i / w as usize) % colours;

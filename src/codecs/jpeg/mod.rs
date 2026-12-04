@@ -6,6 +6,7 @@ mod arith;
 mod arith_enc;
 pub(crate) mod dec;
 pub(crate) mod enc;
+pub(crate) mod enc12;
 mod prog;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;

@@ -87,6 +87,14 @@ pub(crate) fn chroma_dims(width: u32, height: u32, chroma: ChromaFormat) -> (usi
     )
 }
 
+/// Final 16-bit RGBA picture (straight alpha) of an image with more than 8 bits per sample.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaImage16 {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u16>,
+}
+
 /// Final 8-bit RGBA picture (straight alpha), row-major, no padding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RgbaImage {

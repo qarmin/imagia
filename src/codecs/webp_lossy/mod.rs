@@ -535,6 +535,9 @@ impl<R: Read> Vp8Decoder<R> {
 
         self.frame.width = w & 0x3FFF;
         self.frame.height = h & 0x3FFF;
+        if self.frame.width == 0 || self.frame.height == 0 {
+            return Err(DecodingError::InvalidDimensions);
+        }
 
         self.mbwidth = self.frame.width.div_ceil(16);
         self.mbheight = self.frame.height.div_ceil(16);

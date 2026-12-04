@@ -63,10 +63,10 @@ pub use container::{
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub use convert::{check_fast_path, yuv_to_rgba_reference};
-pub use convert::{yuv_to_rgba, yuv_to_rgba_threaded};
+pub use convert::{yuv_to_rgba, yuv_to_rgba_threaded, yuv_to_rgba16};
 pub use decode::{CodecBackend, Decoder, ImageInfo};
 pub use error::{Error, Limits, Result};
-pub use image::{ChromaFormat, ColorInfo, RgbaImage, YuvImage};
+pub use image::{ChromaFormat, ColorInfo, RgbaImage, RgbaImage16, YuvImage};
 pub use transform::apply_transformative_properties;
 
 /// Decodes the primary image of a HEIC/HEIF file to 8-bit RGBA.
@@ -108,4 +108,42 @@ pub fn register_decoding_hooks_with(limits: Limits) -> bool {
         info,
         decode,
     })
+}
+
+/// 8-bit RGBA samples as an `Image`: with or without alpha, and as gray when the codec said 4:0:0.
+pub(crate) fn rgba8_to_image(
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+    alpha: bool,
+    mono: bool,
+) -> crate::Result<crate::Image> {
+    use crate::ColorType::{Gray, GrayAlpha, Rgb, Rgba};
+    let pixels = data.as_chunks::<4>().0.iter();
+    let (color, samples): (_, Vec<u8>) = match (mono, alpha) {
+        (false, true) => (Rgba, data),
+        (false, false) => (Rgb, pixels.flat_map(|p| [p[0], p[1], p[2]]).collect()),
+        (true, false) => (Gray, pixels.map(|p| p[0]).collect()),
+        (true, true) => (GrayAlpha, pixels.flat_map(|p| [p[0], p[3]]).collect()),
+    };
+    crate::Image::from_u8(width, height, color, samples)
+}
+
+/// 16-bit RGBA samples as an `Image`, with the same reductions as [`rgba8_to_image`].
+pub(crate) fn rgba16_to_image(
+    width: u32,
+    height: u32,
+    data: Vec<u16>,
+    alpha: bool,
+    mono: bool,
+) -> crate::Result<crate::Image> {
+    use crate::ColorType::{Gray, GrayAlpha, Rgb, Rgba};
+    let pixels = data.as_chunks::<4>().0.iter();
+    let (color, samples): (_, Vec<u16>) = match (mono, alpha) {
+        (false, true) => (Rgba, data),
+        (false, false) => (Rgb, pixels.flat_map(|p| [p[0], p[1], p[2]]).collect()),
+        (true, false) => (Gray, pixels.map(|p| p[0]).collect()),
+        (true, true) => (GrayAlpha, pixels.flat_map(|p| [p[0], p[3]]).collect()),
+    };
+    crate::Image::from_u16(width, height, 16, color, samples)
 }

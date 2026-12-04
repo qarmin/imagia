@@ -150,11 +150,10 @@ fn compress_strip(
         }
     }
     match compression {
-        TiffCompression::None => data,
+        TiffCompression::None | TiffCompression::CcittG4 => data,
         TiffCompression::Lzw => lzw_encode(&data),
         TiffCompression::PackBits => packbits_encode(&data),
         TiffCompression::Deflate => miniz_oxide::deflate::compress_to_vec_zlib(&data, 6),
-        TiffCompression::CcittG4 => data,
     }
 }
 

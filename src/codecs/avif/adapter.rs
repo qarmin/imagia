@@ -1,7 +1,7 @@
 //! AVIF decoding through imgalifier-avif (pure Rust, AV1 by a vendored rav1d). 8-bit RGB(A) output.
 
 use crate::codecs::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{Error, Image, Result};
 
 const CODEC: &str = "avif";
 
@@ -22,23 +22,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
+    if info.bit_depth.is_some_and(|d| d > 8)
+        && let Ok(wide) = decoder.decode_primary_16()
+    {
+        return crate::codecs::heif::rgba16_to_image(
+            wide.width,
+            wide.height,
+            wide.data,
+            info.has_alpha,
+            info.monochrome,
+        );
+    }
     let rgba = decoder.decode_primary().map_err(|e| Error::corrupt(CODEC, e))?;
-    from_rgba(rgba.width, rgba.height, rgba.data, info.has_alpha)
+    from_rgba(rgba.width, rgba.height, rgba.data, info.has_alpha, info.monochrome)
 }
 
-pub(crate) fn from_rgba(width: u32, height: u32, data: Vec<u8>, alpha: bool) -> Result<Image> {
-    if alpha {
-        Image::from_u8(width, height, ColorType::Rgba, data)
-    } else {
-        Image::from_u8(
-            width,
-            height,
-            ColorType::Rgb,
-            data.as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| [p[0], p[1], p[2]])
-                .collect(),
-        )
-    }
+pub(crate) fn from_rgba(width: u32, height: u32, data: Vec<u8>, alpha: bool, mono: bool) -> Result<Image> {
+    crate::codecs::heif::rgba8_to_image(width, height, data, alpha, mono)
 }

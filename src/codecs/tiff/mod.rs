@@ -51,6 +51,8 @@ struct Chunks<'a> {
 
 struct Codec {
     compression: u64,
+    /// Horizontal and vertical chroma subsampling of uncompressed-family YCbCr data, (1, 1) otherwise.
+    subsampling: (usize, usize),
     predictor: u64,
     reverse_bits: bool,
     t4_options: u64,
@@ -176,7 +178,13 @@ fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize,
 
 fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize, rows: usize) -> Result<Vec<u8>> {
     let row_bytes = g.row_bytes(width);
-    let expected = row_bytes * rows;
+    let (sub_h, sub_v) = codec.subsampling;
+    let subsampled = (sub_h, sub_v) != (1, 1) && !matches!(codec.compression, 2..=4 | 7);
+    let expected = if subsampled {
+        width.div_ceil(sub_h) * rows.div_ceil(sub_v) * (sub_h * sub_v + 2)
+    } else {
+        row_bytes * rows
+    };
     let reversed;
     let data = if codec.reverse_bits {
         reversed = data.iter().map(|b| b.reverse_bits()).collect::<Vec<_>>();
@@ -215,10 +223,30 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
         return Err(corrupt("short chunk"));
     }
     raw.truncate(expected);
+    if subsampled {
+        return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling));
+    }
     if !matches!(codec.compression, 2..=4 | 7) {
         undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
     }
     Ok(raw)
+}
+
+/// Units of `h * v` luma samples followed by one Cb and one Cr (TIFF 6.0 section 21) to interleaved full-resolution YCbCr.
+fn upsample_ycbcr(units: &[u8], width: usize, rows: usize, (h, v): (usize, usize)) -> Vec<u8> {
+    let unit_len = h * v + 2;
+    let units_across = width.div_ceil(h);
+    let mut out = vec![0u8; width * rows * 3];
+    for y in 0..rows {
+        for x in 0..width {
+            let unit = &units[((y / v) * units_across + x / h) * unit_len..][..unit_len];
+            let at = (y * width + x) * 3;
+            out[at] = unit[(y % v) * h + x % h];
+            out[at + 1] = unit[h * v];
+            out[at + 2] = unit[h * v + 1];
+        }
+    }
+    out
 }
 
 fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
@@ -612,8 +640,16 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     if compression == 6 {
         return Err(Error::unsupported(CODEC, "old-style JPEG compression"));
     }
-    if photometric == 6 && ifd.ints(530).unwrap_or_else(|| vec![2, 2]) != [1, 1] {
-        return Err(Error::unsupported(CODEC, "subsampled YCbCr without JPEG"));
+    let mut subsampling = (1, 1);
+    if photometric == 6 {
+        let factors = ifd.ints(530).unwrap_or_else(|| vec![2, 2]);
+        if factors != [1, 1] {
+            let ok = |f: u64| matches!(f, 1 | 2 | 4);
+            if factors.len() != 2 || !factors.iter().all(|&f| ok(f)) || bits != 8 || spp != 3 || planar {
+                return Err(Error::unsupported(CODEC, "this subsampled YCbCr layout without JPEG"));
+            }
+            subsampling = (factors[0] as usize, factors[1] as usize);
+        }
     }
     let geometry = Geometry {
         width,
@@ -665,6 +701,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     };
     let codec = Codec {
         compression,
+        subsampling,
         predictor: ifd.int_or(317, 1),
         reverse_bits: ifd.int_or(266, 1) == 2,
         t4_options: ifd.int_or(292, 0),

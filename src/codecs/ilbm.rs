@@ -1,5 +1,5 @@
 //! IFF ILBM and PBM (Amiga, Deluxe Paint): 1-8 bitplanes with a colour map, 24 and 32 planes as RGB and RGBA, an optional
-//! mask plane or transparent colour, ByteRun1 compression, extra-half-brite palettes. HAM is refused. Writes 8 planes
+//! mask plane or transparent colour, ByteRun1 compression, extra-half-brite palettes, HAM6 and HAM8. Writes 8 planes
 //! with a gray map for gray images and 24 or 32 planes for colour.
 
 use super::DecodeOptions;
@@ -106,12 +106,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let camg = find(b"CAMG")
         .filter(|c| c.len() >= 4)
         .map_or(0, |c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]));
-    if camg & CAMG_HAM != 0 && planes <= 8 {
-        return Err(Error::unsupported(CODEC, "HAM"));
+    let ham = camg & CAMG_HAM != 0 && matches!(planes, 6 | 8) && !chunky;
+    if camg & CAMG_HAM != 0 && planes <= 8 && !ham {
+        return Err(Error::unsupported(CODEC, format!("HAM with {planes} planes")));
     }
     let mask_plane = header.masking == 1 && !chunky;
     let truecolor = planes >= 24;
-    let out_channels = if planes == 32 || mask_plane || (header.masking == 2 && !truecolor) {
+    let out_channels = if !ham && (planes == 32 || mask_plane || (header.masking == 2 && !truecolor)) {
         4
     } else {
         3
@@ -158,6 +159,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 )?;
             }
         }
+        let mut held = palette.first().copied().unwrap_or([0; 3]);
         for x in 0..w {
             let plane_bit = |p: usize| bit(&plane_rows[p * row_bytes..(p + 1) * row_bytes], x);
             if truecolor {
@@ -175,6 +177,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             } else {
                 (0..planes).fold(0usize, |acc, p| acc | usize::from(plane_bit(p)) << p)
             };
+            if ham {
+                let value_bits = planes - 2;
+                let value = index & ((1 << value_bits) - 1);
+                let level = if value_bits == 4 {
+                    value << 4 | value
+                } else {
+                    value << 2 | value >> 4
+                } as u8;
+                match index >> value_bits {
+                    0 => held = palette.get(value).copied().unwrap_or([0; 3]),
+                    1 => held[2] = level,
+                    2 => held[0] = level,
+                    _ => held[1] = level,
+                }
+                out.extend_from_slice(&held);
+                continue;
+            }
             let color = palette.get(index).copied().unwrap_or([0; 3]);
             out.extend_from_slice(&color);
             if mask_plane {
@@ -194,7 +213,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         ColorType::Rgb
     };
     let image = Image::new(w as u32, h as u32, 8, color, Pixels::U8(out))?;
-    if !truecolor && image.color() == ColorType::Rgb && palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]) {
+    if !truecolor && !ham && image.color() == ColorType::Rgb && palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]) {
         return Ok(image.to_color(ColorType::Gray));
     }
     Ok(image)

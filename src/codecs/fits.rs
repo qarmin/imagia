@@ -173,7 +173,8 @@ fn decode_wide_integers(
     let (w, ht, planes) = dims;
     let size = h.bitpix as usize / 8;
     let half = 1u128 << (h.bitpix - 1);
-    if h.bzero != 0.0 && (h.bzero - half as f64).abs() >= 1.0 {
+    // ImageMagick writes 2^31 with seven significant digits (2147484000)
+    if h.bzero != 0.0 && (h.bzero - half as f64).abs() > half as f64 * 1e-5 {
         return Err(Error::unsupported(
             CODEC,
             format!("BZERO {} with BITPIX {}", h.bzero, h.bitpix),

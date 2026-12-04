@@ -427,6 +427,15 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "jpeg")]
         Encode::JpegProgressive { quality, subsampling } => jpeg::enc::encode_progressive(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
+        Encode::JpegRestart {
+            quality,
+            subsampling,
+            interval,
+            optimize,
+        } => jpeg::enc::encode_restart(image, quality, subsampling, interval, optimize),
+        #[cfg(feature = "jpeg")]
+        Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
@@ -545,6 +554,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Palm => palm::encode(image),
         #[cfg(feature = "heif")]
         Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
+        #[cfg(feature = "heif")]
+        Encode::HeifUncompressed => Ok(heif::encode::encode_uncompressed(image)),
         #[cfg(feature = "raw")]
         Encode::Dng => dng::encode(image),
         #[cfg(feature = "hrz")]

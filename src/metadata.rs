@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP). Other formats give an empty result.
+//! orientation from IFD0), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP). Other formats give an empty result.
 
 use crate::ops::Orientation;
 use crate::{Error, Format, Result};
@@ -33,6 +33,8 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Psd => psd(bytes),
         Format::Jpeg2000 | Format::Htj2k => jp2(bytes),
         Format::Heif | Format::Avif => heif_family(bytes),
+        Format::Gif => gif(bytes),
+        Format::Bmp => bmp(bytes),
         _ => Metadata::default(),
     };
     if meta.orientation.is_none() {
@@ -325,6 +327,64 @@ fn jp2(bytes: &[u8]) -> Metadata {
     }
     let mut meta = Metadata::default();
     boxes(bytes, &mut meta, 0);
+    meta
+}
+
+fn gif(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let Some(&flags) = bytes.get(10) else { return meta };
+    let mut at = 13 + if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
+    while let Some(&introducer) = bytes.get(at) {
+        match introducer {
+            0x21 => {
+                let label = bytes.get(at + 1).copied();
+                if label == Some(0xFF) && bytes.get(at + 3..at + 14) == Some(&b"XMP DataXMP"[..]) {
+                    let start = at + 14;
+                    let rest = bytes.get(start..).unwrap_or_default();
+                    if let Some(end) = rest.windows(3).position(|w| w == [0x01, 0xFF, 0xFE]) {
+                        meta.xmp = Some(rest[..end].to_vec());
+                    }
+                    return meta;
+                }
+                at += 2;
+                while let Some(&len) = bytes.get(at) {
+                    at += 1 + usize::from(len);
+                    if len == 0 {
+                        break;
+                    }
+                }
+            }
+            0x2C => {
+                let Some(&local) = bytes.get(at + 9) else { return meta };
+                at += 10 + if local & 0x80 != 0 { 3 << ((local & 7) + 1) } else { 0 } + 1;
+                while let Some(&len) = bytes.get(at) {
+                    at += 1 + usize::from(len);
+                    if len == 0 {
+                        break;
+                    }
+                }
+            }
+            _ => return meta,
+        }
+    }
+    meta
+}
+
+fn bmp(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let word = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let dib = 14;
+    if word(dib).is_some_and(|size| size >= 124)
+        && bytes.get(dib + 56..dib + 60) == Some(&b"DEBM"[..])
+        && let (Some(offset), Some(size)) = (word(dib + 112), word(dib + 116))
+    {
+        let start = dib.saturating_add(offset);
+        meta.icc = bytes.get(start..start.saturating_add(size)).map(<[u8]>::to_vec);
+    }
     meta
 }
 

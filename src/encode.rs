@@ -60,6 +60,19 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Sequential Huffman JPEG with a restart marker (DRI) every `interval` MCUs, optionally with per-image tables;
+    /// the same pixels as `Jpeg`.
+    JpegRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+        optimize: bool,
+    },
+    /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
+    Jpeg12 {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Sequential arithmetic-coded JPEG (SOF9, default conditioning, no restart markers); same pixels as `Jpeg`,
     /// smaller file, but many viewers cannot read it.
     JpegArithmetic {
@@ -202,6 +215,8 @@ pub enum Encode {
     Viff,
     /// HRZ slow-scan television; 256x240 only.
     Hrz,
+    /// HEIF with the raw samples as an uncompressed `unci` item (lossless, 8 or 16 bits, no HEVC encoder needed).
+    HeifUncompressed,
     /// DNG with the picture as a 16-bit RGGB mosaic (loses half of the colour samples); needs the `raw` feature.
     Dng,
     /// HEIF with the picture stored as a baseline JPEG item (no HEVC encoder); needs the `heif` feature.
@@ -258,6 +273,8 @@ impl Encode {
         match self {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
+            | Self::JpegRestart { .. }
+            | Self::Jpeg12 { .. }
             | Self::JpegProgressive { .. }
             | Self::JpegArithmetic { .. }
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
@@ -301,7 +318,7 @@ impl Encode {
             Self::Viff => Format::Viff,
             Self::Hrz => Format::Hrz,
             Self::Dng => Format::Raw,
-            Self::HeifJpeg { .. } => Format::Heif,
+            Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
             Self::Palm => Format::Palm,
             Self::Otb => Format::Otb,
             Self::Pix => Format::Pix,

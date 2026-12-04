@@ -619,7 +619,8 @@ fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Set
     miniz_oxide::deflate::compress_to_vec_zlib(&filtered, settings.level)
 }
 
-/// APNG: every frame after the first stores only the bounding box of the pixels that changed (dispose none, blend source).
+/// APNG: every frame after the first stores only the bounding box of the pixels that changed (dispose none); blend over with
+/// the unchanged pixels transparent is used instead of blend source when it is smaller and no changed pixel is translucent.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
@@ -679,7 +680,29 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
             }
         }
         let (fw, fh) = (x1 - x0, y1 - y0);
-        let compressed = compress_rows(&pack(canvas, x0, y0, fw, fh), fh, fw * channels, channels, DEFAULT);
+        let mut compressed = compress_rows(&pack(canvas, x0, y0, fw, fh), fh, fw * channels, channels, DEFAULT);
+        let mut blend_over = false;
+        if n > 0 && channels == 4 {
+            let previous = &canvases[n - 1];
+            let mut over = pack(canvas, x0, y0, fw, fh);
+            let mut valid = true;
+            for y in 0..fh {
+                for x in 0..fw {
+                    let i = ((y0 + y) * w + x0 + x) * 4;
+                    if previous[i..i + 4] == canvas[i..i + 4] {
+                        over[(y * fw + x) * 4..(y * fw + x) * 4 + 4].fill(0);
+                    } else if canvas[i + 3] != 255 {
+                        valid = false;
+                    }
+                }
+            }
+            if valid {
+                let candidate = compress_rows(&over, fh, fw * 4, 4, DEFAULT);
+                if candidate.len() < compressed.len() {
+                    (compressed, blend_over) = (candidate, true);
+                }
+            }
+        }
         if frames.len() > 1 {
             let mut fctl = Vec::with_capacity(26);
             for v in [sequence, fw as u32, fh as u32, x0 as u32, y0 as u32] {
@@ -687,7 +710,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
             }
             fctl.extend_from_slice(&(frame.delay_ms.min(65535) as u16).to_be_bytes());
             fctl.extend_from_slice(&1000u16.to_be_bytes());
-            fctl.extend_from_slice(&[0, 0]);
+            fctl.extend_from_slice(&[0, u8::from(blend_over)]);
             sequence += 1;
             write_chunk(&mut out, *b"fcTL", &fctl);
         }

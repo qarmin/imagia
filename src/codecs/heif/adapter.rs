@@ -15,18 +15,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .map_err(|e| Error::corrupt(CODEC, e))?;
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
-    let rgba = decoder.decode_primary().map_err(|e| Error::corrupt(CODEC, e))?;
-    let alpha = info.has_alpha;
-    if alpha {
-        Image::from_u8(rgba.width, rgba.height, crate::ColorType::Rgba, rgba.data)
-    } else {
-        let rgb = rgba
-            .data
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[1], p[2]])
-            .collect();
-        Image::from_u8(rgba.width, rgba.height, crate::ColorType::Rgb, rgb)
+    if info.bit_depth.is_some_and(|d| d > 8)
+        && let Ok(wide) = decoder.decode_primary_16()
+    {
+        return crate::codecs::heif::rgba16_to_image(
+            wide.width,
+            wide.height,
+            wide.data,
+            info.has_alpha,
+            info.monochrome,
+        );
     }
+    let rgba = decoder.decode_primary().map_err(|e| Error::corrupt(CODEC, e))?;
+    crate::codecs::heif::rgba8_to_image(rgba.width, rgba.height, rgba.data, info.has_alpha, info.monochrome)
 }

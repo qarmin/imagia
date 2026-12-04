@@ -62,7 +62,9 @@ impl Image {
             .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
             .collect();
         let total: f32 = weights.iter().sum();
-        weights.iter_mut().for_each(|v| *v /= total);
+        for v in &mut weights {
+            *v /= total;
+        }
         let (w, h, c, keep) = (
             self.width() as usize,
             self.height() as usize,

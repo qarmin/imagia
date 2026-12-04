@@ -225,6 +225,43 @@ mod apng_encoder {
     }
 
     #[test]
+    fn blend_over_is_chosen_for_split_changes_and_stays_exact() {
+        let make = |seed: u32| {
+            let (w, h) = (41u32, 19u32);
+            let mut data = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let moving = x < 5 || x > 35;
+                    let v = if moving {
+                        x * 7 + y * 13 + seed * 31
+                    } else {
+                        (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 7
+                    };
+                    let a = if (x, y) == (20, 9) { 0 } else { 255 };
+                    data.extend_from_slice(&[v as u8, (v >> 1) as u8 ^ 7, (y * 11) as u8, a]);
+                }
+            }
+            Frame {
+                image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+                delay_ms: 40,
+            }
+        };
+        let src: Vec<_> = (0..4).map(make).collect();
+        let bytes = encode_frames(&src, Encode::Png, 0).unwrap();
+        let blend_ops: Vec<u8> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"fcTL")
+            .map(|(i, _)| bytes[i + 4 + 25])
+            .collect();
+        assert!(blend_ops.contains(&1), "{blend_ops:?}");
+        let back = Decode::new(&bytes).frames().unwrap();
+        for (a, b) in src.iter().zip(&back) {
+            assert_eq!(a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
+        }
+    }
+
+    #[test]
     fn single_and_identical_frames() {
         let f = frame(1, 10, false, false);
         let one = encode_frames(std::slice::from_ref(&f), Encode::Png, 0).unwrap();
@@ -319,6 +356,49 @@ mod webp_encoder {
             }
         }
         encode_frames(&[], Encode::Webp, 0).unwrap_err();
+    }
+
+    #[test]
+    fn blending_is_chosen_for_split_changes_and_stays_exact() {
+        let make = |seed: u32| {
+            let (w, h) = (41u32, 19u32);
+            let mut data = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let v = if x < 6 || x > 34 {
+                        x * 7 + y * 13 + seed * 31
+                    } else {
+                        (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 7
+                    };
+                    let a = if (x, y) == (20, 9) { 0 } else { 255 };
+                    data.extend_from_slice(&[v as u8, (v >> 1) as u8 ^ 7, (y * 11) as u8, a]);
+                }
+            }
+            Frame {
+                image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+                delay_ms: 40,
+            }
+        };
+        let src: Vec<_> = (0..4).map(make).collect();
+        let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
+        let blends: Vec<bool> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"ANMF")
+            .map(|(i, _)| bytes[i + 8 + 15] & 0b10 == 0)
+            .collect();
+        assert!(blends.contains(&true), "{blends:?}");
+        let back = Decode::new(&bytes).frames().unwrap();
+        for (a, b) in src.iter().zip(&back) {
+            assert_eq!(a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
+        }
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/anim_blend.webp");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert!(text.contains("Number of frames: 4"), "{text}");
+        }
     }
 
     #[test]

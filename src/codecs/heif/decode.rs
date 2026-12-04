@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use crate::codecs::heif::container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, SequenceFrame};
-use crate::codecs::heif::convert::yuv_to_rgba_threaded;
+use crate::codecs::heif::convert::{yuv_to_rgba_threaded, yuv_to_rgba16};
 use crate::codecs::heif::error::{Error, Limits, Result};
-use crate::codecs::heif::image::{ColorInfo, RgbaImage, YuvImage};
+use crate::codecs::heif::image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage};
 use crate::codecs::heif::overlay;
 use crate::codecs::heif::transform::apply_transformative_properties;
 
@@ -37,6 +37,8 @@ pub struct ImageInfo {
     pub bit_depth: Option<u8>,
     /// The file is an image sequence without a primary item; only the first frame is decoded.
     pub is_sequence: bool,
+    /// The codec configuration says 4:0:0 (no chroma), so the colour channels are all equal.
+    pub monochrome: bool,
 }
 
 pub struct Decoder<'a, B> {
@@ -65,6 +67,40 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 (None, Some(frame)) => self.decode_sequence_frame(frame),
                 _ => self.decode_rgba(self.container.primary()?, 0),
             }
+        }))
+        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
+    /// The primary image at 16 bits for coded and grid items; `Unsupported` for derived overlays, premultiplied alpha
+    /// and sequences, where the caller falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are
+    /// applied exactly as for the 8-bit picture (to its high and low bytes, which are pure permutations).
+    pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let item = self.container.primary()?;
+            if &item.item_type == b"iovl" || self.container.references_from(item.id, *b"prem").next().is_some() {
+                return Err(Error::Unsupported("16-bit output of this item"));
+            }
+            let planes = self.decode_item(item, 0)?;
+            let wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
+            let split = |shift: u32| RgbaImage {
+                width: wide.width,
+                height: wide.height,
+                data: wide.data.iter().map(|&v| (v >> shift) as u8).collect(),
+            };
+            let props: Vec<&Property> = self.container.item_properties(item).map(|(p, _)| p).collect();
+            let high = apply_transformative_properties(split(8), props.iter().copied())?;
+            let low = apply_transformative_properties(split(0), props.iter().copied())?;
+            let data = high
+                .data
+                .iter()
+                .zip(&low.data)
+                .map(|(&h, &l)| u16::from(h) << 8 | u16::from(l))
+                .collect();
+            Ok(RgbaImage16 {
+                width: high.width,
+                height: high.height,
+                data,
+            })
         }))
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
@@ -132,6 +168,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 has_alpha: false,
                 bit_depth: None,
                 is_sequence: true,
+                monochrome: false,
             });
         };
         let (mut width, mut height) = self.ispe(item).ok_or(Error::Invalid("missing ispe"))?;
@@ -159,10 +196,46 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Ok(ImageInfo {
             width,
             height,
-            has_alpha,
+            has_alpha: has_alpha || self.unci_has_alpha(item),
             bit_depth,
             is_sequence: false,
+            monochrome: self.is_monochrome(item),
         })
+    }
+
+    /// 4:0:0 according to the `av1C` monochrome flag or the `hvcC` chroma format.
+    fn is_monochrome(&self, item: &Item) -> bool {
+        self.container
+            .find_property(item, |p| match p {
+                Property::CodecConfig { kind: [b'a', b'v', b'1', b'C'], data } => {
+                    Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1))
+                }
+                Property::CodecConfig { kind: [b'h', b'v', b'c', b'C'], data } => {
+                    Some(data.get(16).is_some_and(|b| b & 3 == 0))
+                }
+                _ => None,
+            })
+            .unwrap_or(false)
+    }
+
+    /// An `unci` item with an alpha component of its own (component type 7).
+    fn unci_has_alpha(&self, item: &Item) -> bool {
+        if &item.item_type != b"unci" {
+            return false;
+        }
+        let unc = self.container.find_property(item, |p| match p {
+            Property::UncC(u) => Some(u),
+            _ => None,
+        });
+        let cmpd = self.container.find_property(item, |p| match p {
+            Property::Cmpd(t) => Some(t),
+            _ => None,
+        });
+        match (unc, cmpd) {
+            (Some(u), Some(types)) => u.components.iter().any(|c| types.get(usize::from(c.index)) == Some(&7)),
+            (Some(u), None) => matches!(u.profile.as_ref(), Some(p) if p == b"rgba" || p == b"abgr"),
+            _ => false,
+        }
     }
 
     fn check_size(&self, w: u32, h: u32) -> Result<()> {

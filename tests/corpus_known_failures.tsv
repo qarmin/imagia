@@ -1,20 +1,6 @@
 # path<TAB>reason; files the decoders cannot handle yet, or decode to another channel count or bit depth than the manifest says (output is always 8-bit RGB for HEIF/AVIF, CMYK JPEG becomes RGB, 1-bit becomes 8-bit; ffmpeg ljpeg RGB declares 9 bits in SOF3). A file that decodes exactly must be removed from here.
-avif/src00-61x37-avifenc-12bit.avif	8-bit instead of 12-bit
-avif/src00-61x37-avifenc-422-10bit.avif	8-bit instead of 10-bit
-avif/src00-61x37-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit
-avif/src00-61x37-avifenc-gray-yuv400.avif	3 channels instead of 1
-avif/src00-61x37-libaom-420-10bit.avif	8-bit instead of 10-bit
 avif/src00-61x37-libaom-alpha.avif	3 channels instead of 4
-avif/src00-64x48-avifenc-12bit.avif	8-bit instead of 12-bit
-avif/src00-64x48-avifenc-422-10bit.avif	8-bit instead of 10-bit
-avif/src00-64x48-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit
-avif/src00-64x48-avifenc-gray-yuv400.avif	3 channels instead of 1
-avif/src00-64x48-libaom-420-10bit.avif	8-bit instead of 10-bit
 avif/src00-64x48-libaom-alpha.avif	3 channels instead of 4
-heif/src00-61x37-heif-enc-hevc-10bit.heic	8-bit instead of 10-bit
-heif/src00-61x37-heif-enc-hevc-gray.heic	3 channels instead of 1
-heif/src00-64x48-heif-enc-hevc-10bit.heic	8-bit instead of 10-bit
-heif/src00-64x48-heif-enc-hevc-gray.heic	3 channels instead of 1
 jpeg-lossless/src00-61x37-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
 jpeg-lossless/src00-64x48-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
 jpeg/src00-61x37-cmyk.jpg	3 channels instead of 4
@@ -43,3 +29,41 @@ exr/src00-61x37-float-rgb-zip16.exr	16-bit instead of 32-bit
 exr/src00-64x48-float-rgb-zip16.exr	16-bit instead of 32-bit
 exr/src00-61x37-float-rgba-rle.exr	16-bit instead of 32-bit
 exr/src00-64x48-float-rgba-rle.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-none.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-piz.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-pxr24.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-rle.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-zip.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-zips.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-none.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-piz.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-pxr24.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-rle.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-zip.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-zips.exr	16-bit instead of 32-bit
+fits/src00-61x37-float32.fits	16-bit instead of 32-bit
+fits/src00-61x37-float64.fits	16-bit instead of 64-bit
+fits/src00-64x48-float32.fits	16-bit instead of 32-bit
+fits/src00-64x48-float64.fits	16-bit instead of 64-bit
+hdr/src00-61x37-rgb-float.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-rgb-float.hdr	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-gray.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-bigendian.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-gray.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-bigendian.pfm	16-bit instead of 32-bit
+tiff/src00-61x37-gray-float32-predictor3.tif	16-bit instead of 32-bit
+tiff/src00-61x37-rgb-float64.tif	16-bit instead of 64-bit
+tiff/src00-64x48-gray-float32-predictor3.tif	16-bit instead of 32-bit
+tiff/src00-64x48-rgb-float64.tif	16-bit instead of 64-bit
+exr/src00-61x37-oiio-float-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-61x37-oiio-float-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-61x37-oiio-half-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-61x37-oiio-half-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-64x48-oiio-float-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-64x48-oiio-float-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-64x48-oiio-half-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
+exr/src00-64x48-oiio-half-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
+pnm/src00-61x37-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
