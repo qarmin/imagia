@@ -89,6 +89,8 @@ pub enum Format {
     GimpPat,
     /// GIMP brush version 2: the `GIMP` magic sits at offset 20.
     GimpBrush,
+    /// PKM container of an ETC1 texture (magic `PKM 10` or `PKM 20`).
+    Pkm,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -170,6 +172,7 @@ impl Format {
             Self::Vtf => "vtf",
             Self::GimpPat => "gimppat",
             Self::GimpBrush => "gimpbrush",
+            Self::Pkm => "pkm",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -239,6 +242,7 @@ impl Format {
             Self::Vtf => &["vtf"],
             Self::GimpPat => &["pat"],
             Self::GimpBrush => &["gbr"],
+            Self::Pkm => &["pkm"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -310,6 +314,7 @@ impl Format {
             Format::Vtf,
             Format::GimpPat,
             Format::GimpBrush,
+            Format::Pkm,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -389,6 +394,7 @@ impl Format {
             | Self::Vtf
             | Self::GimpPat
             | Self::GimpBrush
+            | Self::Pkm
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -491,6 +497,9 @@ impl Format {
         }
         if bytes.len() >= 28 && bytes[20..24] == *b"GIMP" && bytes[4..8] == [0, 0, 0, 2] {
             return Some(Self::GimpBrush);
+        }
+        if bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20") {
+            return Some(Self::Pkm);
         }
         if bytes.len() >= 64 && bytes.starts_with(b"VTF\0") {
             return Some(Self::Vtf);

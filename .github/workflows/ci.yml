@@ -107,6 +107,7 @@ jobs:
           - vtf
           - gimppat
           - gimpbrush
+          - pkm
           - utahrle
           - pix
           - ilbm

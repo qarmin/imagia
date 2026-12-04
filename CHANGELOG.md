@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `pkm` (ETC1 texture in a PKM container, `PKM 10` and `PKM 20` with texture type 0): decodes individual and differential blocks with both flips and `Encode::Pkm` writes lossy individual-mode blocks from 8-bit RGB. Not compiled yet, tests in `tests/simple_formats.rs` (hand-built blocks, flat-image round trip).
 - New codec `gimpbrush` (GIMP brush `.gbr` version 2, `GIMP` magic at offset 20): decodes 8-bit gray and RGBA brushes and `Encode::GimpBrush` writes them. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `gimppat` (GIMP pattern `.pat` version 1, `GPAT` magic at offset 20): decodes 8-bit gray, gray-alpha, RGB and RGBA patterns and `Encode::GimpPat` writes them. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built file with a long name).
 - `vtf` decodes DXT1, DXT1 with one-bit alpha, DXT3 and DXT5 textures through the block decoders of `dds` (the `vtf` feature now enables `dds`). Not compiled yet; test `vtf_decodes_dxt_formats`.

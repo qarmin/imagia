@@ -2537,3 +2537,50 @@ fn gimpbrush_reads_hand_built_file() {
     assert_eq!(img.as_u8().unwrap(), [10, 20, 30]);
     Decode::new(&file[..file.len() - 1]).run().unwrap_err();
 }
+
+fn pkm_file(ext: (u16, u16), size: (u16, u16), blocks: &[[u8; 8]]) -> Vec<u8> {
+    let mut file = b"PKM 10\0\0".to_vec();
+    for value in [ext.0, ext.1, size.0, size.1] {
+        file.extend_from_slice(&value.to_be_bytes());
+    }
+    for block in blocks {
+        file.extend_from_slice(block);
+    }
+    file
+}
+
+#[test]
+fn pkm_reads_individual_block() {
+    let file = pkm_file((4, 4), (4, 4), &[[0x8F, 0x00, 0x44, 0x00, 0, 0, 0, 0]]);
+    assert_eq!(Format::detect(&file), Some(Format::Pkm));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (4, 4, ColorType::Rgb));
+    let pixels = img.as_u8().unwrap();
+    assert_eq!(pixels[..3], [138, 2, 70]);
+    assert_eq!(pixels[3 * 3..4 * 3], [255, 2, 70]);
+    Decode::new(&file[..file.len() - 1]).run().unwrap_err();
+}
+
+#[test]
+fn pkm_reads_differential_flipped_block_with_cropping() {
+    let file = pkm_file((4, 4), (3, 4), &[[(10 << 3) | 1, (31 << 3) | 4, 0x00, 0x03, 0, 0, 0, 8]]);
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height()), (3, 4));
+    let pixels = img.as_u8().unwrap();
+    assert_eq!(pixels[..3], [84, 255, 2]);
+    let at = 9 * 3;
+    assert_eq!(pixels[at..at + 3], [98, 230, 8]);
+}
+
+#[test]
+fn pkm_round_trips_flat_image_within_tolerance() {
+    let samples: Vec<u16> = (0..6 * 5).flat_map(|_| [100, 150, 200]).collect();
+    let img = Image::from_samples(6, 5, 8, ColorType::Rgb, samples).unwrap();
+    let back = round_trip(Encode::Pkm, &img);
+    assert_eq!((back.width(), back.height(), back.color()), (6, 5, ColorType::Rgb));
+    for (a, b) in img.as_u8().unwrap().iter().zip(back.as_u8().unwrap()) {
+        assert!(a.abs_diff(*b) <= 8, "{a} vs {b}");
+    }
+    image(4, 4, 8, ColorType::Rgba, 5).encode(Encode::Pkm).unwrap_err();
+    assert_eq!(Format::from_extension("pkm"), Some(Format::Pkm));
+}
