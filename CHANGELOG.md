@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `large_interlaced_images_match_png_crate` in tests/png_differential.rs round-trips three large Adam7 images (RGB, RGBA, gray) through our decoder and the `png` crate. Not compiled yet.
 - Tests: `large_sixteen_bit_images_stay_exact_for_every_filter` in tests/png_differential.rs round-trips a 700x800 16-bit RGB image through the banded filter path for every `PngFilter` except None, checked by our decoder and the `png` crate. Not compiled yet.
 - Tests: `damaged_generated_modern_files_never_panic` in tests/modern_damaged_files.rs truncates and damages encoder-written JPEG 2000, HTJ2K (plain and RPCL), JPEG XL and HEIF (uncompressed and JPEG item) files. Not compiled yet.
 - WebP: the animation encoder disposes the previous frame to transparent (ANMF dispose bit) when that shrinks the next frame's rectangle (moving sprites on a transparent background); `plan_rects` in src/codecs/webp.rs, test `moving_sprite_uses_dispose_to_background_and_stays_exact` in tests/animation.rs. Not compiled yet.

@@ -346,3 +346,25 @@ fn large_sixteen_bit_images_stay_exact_for_every_filter() {
         assert_eq!(&pixels, image.pixels(), "{filter:?}");
     }
 }
+
+#[test]
+fn large_interlaced_images_match_png_crate() {
+    for (w, h, color) in [
+        (1031usize, 777usize, ColorType::Rgb),
+        (900, 1100, ColorType::Rgba),
+        (1500, 600, ColorType::Gray),
+    ] {
+        let n = w * h * color.channels();
+        let data: Vec<u8> = (0..n)
+            .map(|i| {
+                let (x, y) = ((i / color.channels()) % w, (i / color.channels()) / w);
+                (x * 7 + y * 13 + (i % color.channels()) * 29) as u8 ^ ((x * y) >> 4) as u8
+            })
+            .collect();
+        let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
+        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+        assert_eq!(bytes[28], 1, "interlace flag");
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
+        assert_same(&bytes, &format!("{w}x{h} {color:?}"));
+    }
+}
