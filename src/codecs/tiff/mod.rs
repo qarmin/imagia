@@ -252,55 +252,120 @@ fn upsample_ycbcr(units: &[u8], width: usize, rows: usize, (h, v): (usize, usize
     out
 }
 
-fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
+struct ChunkJob<'a> {
+    plane: usize,
+    x0: usize,
+    y0: usize,
+    width: usize,
+    rows: usize,
+    sub: (usize, usize),
+    chunk_w: usize,
+    chunk_rows: usize,
+    data: &'a [u8],
+}
+
+fn chunk_job<'a>(
+    g: &Geometry,
+    c: &Chunks,
+    codec: &Codec,
+    bytes: &'a [u8],
+    per_plane: usize,
+    across: usize,
+    index: usize,
+) -> Result<ChunkJob<'a>> {
     let (cw, ch) = c.size;
-    let across = if c.tiled { g.width.div_ceil(cw) } else { 1 };
-    let down = g.height.div_ceil(ch);
-    let per_plane = across * down;
+    let (plane, k) = (index / per_plane, index % per_plane);
+    let (tx, ty) = (k % across, k / across);
+    let (x0, y0) = (tx * cw, ty * ch);
+    let width = if c.tiled { cw } else { g.width };
+    let rows = if c.tiled { ch } else { ch.min(g.height - y0) };
+    let sub = codec.planar_subsampling.filter(|_| plane > 0).unwrap_or((1, 1));
+    let (chunk_w, chunk_rows) = (width.div_ceil(sub.0), rows.div_ceil(sub.1));
+    let offset = *c
+        .offsets
+        .get(index)
+        .ok_or_else(|| corrupt("missing strip or tile offset"))? as usize;
+    let count = match &c.counts {
+        Some(counts) => *counts.get(index).ok_or_else(|| corrupt("missing strip or tile size"))? as usize,
+        None => g.row_bytes(chunk_w) * chunk_rows,
+    };
+    let data = offset
+        .checked_add(count)
+        .and_then(|end| bytes.get(offset..end))
+        .ok_or_else(|| corrupt("strip or tile outside the file"))?;
+    Ok(ChunkJob {
+        plane,
+        x0,
+        y0,
+        width,
+        rows,
+        sub,
+        chunk_w,
+        chunk_rows,
+        data,
+    })
+}
+
+fn place_chunk(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u8]) {
     let stride = g.row_bytes(g.width);
-    for index in 0..planes.len() * per_plane {
-        let (plane, k) = (index / per_plane, index % per_plane);
-        let (tx, ty) = (k % across, k / across);
-        let (x0, y0) = (tx * cw, ty * ch);
-        let width = if c.tiled { cw } else { g.width };
-        let rows = if c.tiled { ch } else { ch.min(g.height - y0) };
-        let (sh, sv) = codec.planar_subsampling.filter(|_| plane > 0).unwrap_or((1, 1));
-        let (chunk_w, chunk_rows) = (width.div_ceil(sh), rows.div_ceil(sv));
-        let chunk_row_bytes = g.row_bytes(chunk_w);
-        let offset = *c
-            .offsets
-            .get(index)
-            .ok_or_else(|| corrupt("missing strip or tile offset"))? as usize;
-        let expected = chunk_row_bytes * chunk_rows;
-        let count = match &c.counts {
-            Some(counts) => *counts.get(index).ok_or_else(|| corrupt("missing strip or tile size"))? as usize,
-            None => expected,
-        };
-        let data = offset
-            .checked_add(count)
-            .and_then(|end| bytes.get(offset..end))
-            .ok_or_else(|| corrupt("strip or tile outside the file"))?;
-        let raw = decompress(codec, c.ifd, g, data, chunk_w, chunk_rows)?;
-        let dst = &mut planes[plane];
-        let keep_width = width.min(g.width - x0);
-        for row in 0..rows {
-            let y = y0 + row;
-            if y >= g.height {
-                break;
-            }
-            let src = &raw[(row / sv) * chunk_row_bytes..][..chunk_row_bytes];
-            if (sh, sv) == (1, 1) {
-                let keep = g.row_bytes(keep_width);
-                let at = y * stride + (x0 * g.per_chunk * g.bits) / 8;
-                dst[at..at + keep].copy_from_slice(&src[..keep]);
-            } else {
-                let bps = g.bits / 8;
-                for x in 0..keep_width {
-                    let at = y * stride + (x0 + x) * bps;
-                    dst[at..at + bps].copy_from_slice(&src[(x / sh) * bps..][..bps]);
-                }
+    let (sh, sv) = job.sub;
+    let chunk_row_bytes = g.row_bytes(job.chunk_w);
+    let keep_width = job.width.min(g.width - job.x0);
+    for row in 0..job.rows {
+        let y = job.y0 + row;
+        if y >= g.height {
+            break;
+        }
+        let src = &raw[(row / sv) * chunk_row_bytes..][..chunk_row_bytes];
+        if (sh, sv) == (1, 1) {
+            let keep = g.row_bytes(keep_width);
+            let at = y * stride + (job.x0 * g.per_chunk * g.bits) / 8;
+            dst[at..at + keep].copy_from_slice(&src[..keep]);
+        } else {
+            let bps = g.bits / 8;
+            for x in 0..keep_width {
+                let at = y * stride + (job.x0 + x) * bps;
+                dst[at..at + bps].copy_from_slice(&src[(x / sh) * bps..][..bps]);
             }
         }
+    }
+}
+
+/// Chunks are decompressed in batches (on several threads with the `threads` feature) and placed in file order.
+fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
+    let across = if c.tiled { g.width.div_ceil(c.size.0) } else { 1 };
+    let down = g.height.div_ceil(c.size.1);
+    let per_plane = across * down;
+    let total = planes.len() * per_plane;
+    #[cfg(feature = "threads")]
+    let batch = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
+    #[cfg(not(feature = "threads"))]
+    let batch = 1;
+    let mut first = 0;
+    while first < total {
+        let last = (first + batch).min(total);
+        let jobs = (first..last)
+            .map(|index| chunk_job(g, c, codec, bytes, per_plane, across, index))
+            .collect::<Result<Vec<_>>>()?;
+        let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
+        #[cfg(feature = "threads")]
+        let raws: Vec<Result<Vec<u8>>> = if jobs.len() > 1 && jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16 {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = jobs.iter().map(|job| scope.spawn(|| decode(job))).collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|_| Err(corrupt("decoder thread panicked"))))
+                    .collect()
+            })
+        } else {
+            jobs.iter().map(decode).collect()
+        };
+        #[cfg(not(feature = "threads"))]
+        let raws: Vec<Result<Vec<u8>>> = jobs.iter().map(decode).collect();
+        for (job, raw) in jobs.iter().zip(raws) {
+            place_chunk(g, job, &raw?, &mut planes[job.plane]);
+        }
+        first = last;
     }
     Ok(())
 }

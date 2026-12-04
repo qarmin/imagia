@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- TIFF: with the `threads` feature the decoder decompresses strips and tiles in batches of up to `available_parallelism` chunks on scoped threads and places them in file order (`chunk_job`/`place_chunk`/`read_chunks` in src/codecs/tiff/mod.rs); output and errors are unchanged. Not compiled yet.
 - PNG: with the `threads` feature the encoder filters rows in parallel bands (images of 1 MiB of samples and more, band count from `available_parallelism`); rows depend only on the source, so the output is byte-identical to the serial path. Not compiled yet.
 - Fuzzing: new `frames` target (`fuzz/fuzz_targets/frames.rs`) drives `Decode::frame_iter` (GIF, APNG, WebP, JXL lazy iterators) for up to 64 frames; `just fuzz-seeds` seeds it from `tests/animation` and `tests/data/webp_anim`. Never run, not compiled.
 - WebP: `Decode::frame_iter` is lazy; `webp::Frames` (src/codecs/webp.rs) composes one frame per `next()` (a still WebP gives one frame, a broken later frame ends the iteration quietly); `frames()` and the still-image first-frame decode share its `next_frame`. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (webp_encoder).

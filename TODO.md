@@ -46,7 +46,7 @@ Corpus files come from `scripts/make_corpus.py` (photos in `corpuss/`, then `jus
 - [ ] DCT-domain operations without full decode: scaling by 1/2, 1/4, 1/8 exists for baseline and progressive; lossless rotation/flip exists for Huffman files (`transform_jpeg`, `auto_orient_jpeg`); still to do: 12-bit (arithmetic 8-bit input is read and written as Huffman, unchecked), CMYK, other sampling, recompression, the EXIF thumbnail that jpegtran also transforms (the EXIF pixel dimensions are updated now).
 - [ ] HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - [ ] AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers; more kernels (inverse transforms, intra prediction, MC are the hot ones for stills).
-- [ ] Multi-threaded decode and encode for all big formats (strips of TIFF/PNG, tiles of J2K, groups of JXL), controlled by `Limits::max_threads` and the `threads` feature.
+- [ ] Multi-threaded decode and encode for all big formats (TIFF strips and tiles decode in parallel batches and the PNG encoder filters in bands with `threads`, both unchecked by a compile; still: PNG decode, deflate,  tiles of J2K, groups of JXL), controlled by `Limits::max_threads` and the `threads` feature.
 - [ ] Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## 2. Comparison tables and benchmarks (`bench/`, `FORMATS_MATRIX.md`)
