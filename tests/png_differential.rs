@@ -588,3 +588,21 @@ fn large_sixteen_bit_interlaced_images_match_png_crate() {
         assert_same(&bytes, &format!("{w}x{h} {color:?} 16-bit"));
     }
 }
+
+#[test]
+fn sixteen_bit_idat_split_into_tiny_chunks_decodes_identically() {
+    for (w, h, color) in [(33usize, 21usize, ColorType::Rgb), (40, 30, ColorType::GrayAlpha)] {
+        let ch = color.channels();
+        let data: Vec<u16> = (0..w * h * ch).map(|i| (i as u32 * 2477 ^ (i as u32 >> 3)) as u16).collect();
+        let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
+        for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
+            let bytes = image.encode(encode).unwrap();
+            for idat_size in [1usize, 3, 64] {
+                let split = rechunk(&bytes, idat_size);
+                let name = format!("{w}x{h} {color:?} 16-bit idat {idat_size}");
+                assert_eq!(imgalifier::Decode::new(&split).run().unwrap(), image, "{name}");
+                assert_same(&split, &name);
+            }
+        }
+    }
+}
