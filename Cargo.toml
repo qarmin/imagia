@@ -200,6 +200,11 @@ path = "tests/animation.rs"
 required-features = ["gif", "png", "webp"]
 
 [[test]]
+name = "gif_local_palettes"
+path = "tests/gif_local_palettes.rs"
+required-features = ["gif"]
+
+[[test]]
 name = "png_differential"
 path = "tests/png_differential.rs"
 required-features = ["png"]
