@@ -275,7 +275,7 @@ fn partial_decode_of_a_truncated_gray_file_keeps_the_strips_before_the_cut() {
 
 #[test]
 fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels};
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (1024usize, 1024usize);
     let mut state = 0x0DEC_0DEDu32;
@@ -286,7 +286,7 @@ fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffTiled { tile: 256 }).unwrap();
+    let bytes = image.encode(Encode::TiffTiled { compression: TiffCompression::None, tile: 256 }).unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
     assert!(Decode::new(cut).run().is_err());
 
