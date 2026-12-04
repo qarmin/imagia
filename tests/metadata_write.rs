@@ -117,3 +117,28 @@ fn icc_and_xmp_are_written_into_tiff() {
     )
     .unwrap_err();
 }
+
+#[cfg(feature = "tiff")]
+#[test]
+fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
+    use imgalifier::TiffCompression;
+
+    let image = Image::from_u8(70, 50, ColorType::Rgb, (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect()).unwrap();
+    let meta = Metadata {
+        icc: Some(vec![5; 77]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        ..Metadata::default()
+    };
+    for compression in [TiffCompression::None, TiffCompression::Lzw, TiffCompression::PackBits, TiffCompression::Deflate] {
+        let files = [
+            image.encode(Encode::TiffWith { compression }).unwrap(),
+            image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),
+        ];
+        for file in files {
+            let with = embed_metadata(&file, &meta).unwrap();
+            let back = metadata(&with).unwrap();
+            assert_eq!((back.icc, back.xmp), (meta.icc.clone(), meta.xmp.clone()), "{compression:?}");
+            assert_eq!(decode(&with).unwrap(), image, "{compression:?}");
+        }
+    }
+}

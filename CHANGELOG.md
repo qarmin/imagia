@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `icc_and_xmp_keep_the_pixels_of_every_tiff_layout` in tests/metadata_write.rs embeds ICC and XMP into strip and tiled TIFFs of all four compressions and checks metadata and pixels (no code change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on an 8-bit RGBA PNG cut at 70% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on a 16-bit RGB PNG cut at 70% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cut` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on an uncompressed 16-bit gray TIFF cut at 60% (no decoder change). Not compiled or run.
