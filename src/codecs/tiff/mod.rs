@@ -181,7 +181,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     let (sub_h, sub_v) = codec.subsampling;
     let subsampled = (sub_h, sub_v) != (1, 1) && !matches!(codec.compression, 2..=4 | 7);
     let expected = if subsampled {
-        width.div_ceil(sub_h) * rows.div_ceil(sub_v) * (sub_h * sub_v + 2)
+        width.div_ceil(sub_h) * rows.div_ceil(sub_v) * (sub_h * sub_v + 2) * (g.bits / 8)
     } else {
         row_bytes * rows
     };
@@ -224,7 +224,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     }
     raw.truncate(expected);
     if subsampled {
-        return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling));
+        return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling, g.bits / 8));
     }
     if !matches!(codec.compression, 2..=4 | 7) {
         undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
@@ -233,17 +233,18 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
 }
 
 /// Units of `h * v` luma samples followed by one Cb and one Cr (TIFF 6.0 section 21) to interleaved full-resolution YCbCr.
-fn upsample_ycbcr(units: &[u8], width: usize, rows: usize, (h, v): (usize, usize)) -> Vec<u8> {
-    let unit_len = h * v + 2;
+fn upsample_ycbcr(units: &[u8], width: usize, rows: usize, (h, v): (usize, usize), bps: usize) -> Vec<u8> {
+    let unit_len = (h * v + 2) * bps;
     let units_across = width.div_ceil(h);
-    let mut out = vec![0u8; width * rows * 3];
+    let mut out = vec![0u8; width * rows * 3 * bps];
     for y in 0..rows {
         for x in 0..width {
             let unit = &units[((y / v) * units_across + x / h) * unit_len..][..unit_len];
-            let at = (y * width + x) * 3;
-            out[at] = unit[(y % v) * h + x % h];
-            out[at + 1] = unit[h * v];
-            out[at + 2] = unit[h * v + 1];
+            let at = (y * width + x) * 3 * bps;
+            let sample = |i: usize| &unit[i * bps..(i + 1) * bps];
+            out[at..at + bps].copy_from_slice(sample((y % v) * h + x % h));
+            out[at + bps..at + 2 * bps].copy_from_slice(sample(h * v));
+            out[at + 2 * bps..at + 3 * bps].copy_from_slice(sample(h * v + 1));
         }
     }
     out
@@ -701,7 +702,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         let factors = ifd.ints(530).unwrap_or_else(|| vec![2, 2]);
         if factors != [1, 1] {
             let ok = |f: u64| matches!(f, 1 | 2 | 4);
-            if factors.len() != 2 || !factors.iter().all(|&f| ok(f)) || bits != 8 || spp != 3 || planar {
+            if factors.len() != 2 || !factors.iter().all(|&f| ok(f)) || !matches!(bits, 8 | 16) || spp != 3 || planar {
                 return Err(Error::unsupported(CODEC, "this subsampled YCbCr layout without JPEG"));
             }
             subsampling = (factors[0] as usize, factors[1] as usize);
