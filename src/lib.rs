@@ -49,7 +49,7 @@ pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 pub use icc::to_srgb;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
-pub use metadata::{Metadata, metadata};
+pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{thumbnail, transcode};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]

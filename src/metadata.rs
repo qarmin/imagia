@@ -6,6 +6,15 @@
 use crate::ops::Orientation;
 use crate::{Error, Format, Result};
 
+/// Coding-independent code points of ISO 23091-2 (PNG `cICP`, the `nclx` colour information of HEIF and AVIF).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cicp {
+    pub primaries: u16,
+    pub transfer: u16,
+    pub matrix: u16,
+    pub full_range: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Metadata {
     pub exif: Option<Vec<u8>>,
@@ -18,6 +27,8 @@ pub struct Metadata {
     pub software: Option<String>,
     /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area; no time zone, as stored.
     pub created: Option<String>,
+    /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`).
+    pub cicp: Option<Cicp>,
 }
 
 impl Metadata {
@@ -206,6 +217,14 @@ fn png(bytes: &[u8]) -> Metadata {
         };
         match &head[4..8] {
             b"eXIf" => meta.exif = Some(body.to_vec()),
+            b"cICP" if body.len() == 4 => {
+                meta.cicp = Some(Cicp {
+                    primaries: u16::from(body[0]),
+                    transfer: u16::from(body[1]),
+                    matrix: u16::from(body[2]),
+                    full_range: body[3] != 0,
+                });
+            }
             b"tEXt" => {
                 if let Some(text) = body.strip_prefix(b"Comment\0") {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
@@ -563,6 +582,7 @@ fn heif_family(bytes: &[u8]) -> Metadata {
         comments: Vec::new(),
         software: None,
         created: None,
+        cicp: crate::codecs::heif::raw_cicp(bytes),
     }
 }
 

@@ -234,3 +234,17 @@ fn comments_of_pnm_headers() {
     let pam = b"P7\n# note\nWIDTH 1\nHEIGHT 1\nDEPTH 1\nMAXVAL 255\nTUPLTYPE GRAYSCALE\nENDHDR\n\x07";
     assert_eq!(imgalifier::metadata(pam).unwrap().comments, ["note"]);
 }
+
+#[test]
+fn cicp_of_png() {
+    let image = imgalifier::Image::from_u8(2, 1, imgalifier::ColorType::Rgb, vec![0; 6]).unwrap();
+    let mut png = image.encode(imgalifier::Encode::Png).unwrap();
+    assert_eq!(imgalifier::metadata(&png).unwrap().cicp, None);
+    let mut chunk = vec![0, 0, 0, 4];
+    chunk.extend_from_slice(b"cICP");
+    chunk.extend_from_slice(&[9, 16, 0, 1]);
+    chunk.extend_from_slice(&[0; 4]);
+    png.splice(33..33, chunk);
+    let cicp = imgalifier::metadata(&png).unwrap().cicp.unwrap();
+    assert_eq!((cicp.primaries, cicp.transfer, cicp.matrix, cicp.full_range), (9, 16, 0, true));
+}

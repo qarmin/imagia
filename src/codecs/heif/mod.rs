@@ -10,6 +10,27 @@ pub(crate) mod embed;
 #[cfg(feature = "heif")]
 pub(crate) mod encode;
 
+/// The `nclx` colour information of the primary item.
+pub(crate) fn raw_cicp(bytes: &[u8]) -> Option<crate::metadata::Cicp> {
+    use container::{Colr, Container, Property};
+    let c = Container::parse(bytes, error::Limits::default()).ok()?;
+    let primary = c.primary().ok()?;
+    c.find_property(primary, |p| match p {
+        Property::Colr(Colr::Nclx {
+            primaries,
+            transfer,
+            matrix,
+            full_range,
+        }) => Some(crate::metadata::Cicp {
+            primaries: *primaries,
+            transfer: *transfer,
+            matrix: *matrix,
+            full_range: *full_range,
+        }),
+        _ => None,
+    })
+}
+
 /// EXIF, ICC and XMP of the primary item of a HEIF or AVIF file, for `crate::metadata`.
 pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>)> {
     use container::{Colr, Container, Property};
