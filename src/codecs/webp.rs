@@ -109,7 +109,7 @@ fn argb_of(image: &Image) -> Result<(Vec<u32>, bool)> {
 }
 
 fn push_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(&(body.len() as u32).to_le_bytes());
     out.extend_from_slice(body);
     if body.len() & 1 == 1 {
