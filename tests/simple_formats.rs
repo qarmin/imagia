@@ -2648,3 +2648,40 @@ fn fli_reads_hand_built_files() {
     let img = Decode::new(&file[..]).run().unwrap();
     assert_eq!(img.as_u8().unwrap(), [7, 8, 9, 0, 0, 0]);
 }
+
+#[test]
+fn nrrd_round_trips() {
+    for (bits, color) in [
+        (8, ColorType::Gray),
+        (8, ColorType::GrayAlpha),
+        (8, ColorType::Rgb),
+        (8, ColorType::Rgba),
+        (16, ColorType::Gray),
+        (16, ColorType::Rgb),
+    ] {
+        let img = image(9, 5, bits, color, 21);
+        let bytes = img.encode(Encode::Nrrd).unwrap();
+        assert_eq!(Format::detect(&bytes), Some(Format::Nrrd));
+        assert_eq!(round_trip(Encode::Nrrd, &img), img);
+        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+    }
+    assert_eq!(Format::from_extension("nrrd"), Some(Format::Nrrd));
+}
+
+#[test]
+fn nrrd_reads_hand_built_files() {
+    let mut file = b"NRRD0005\n# comment\ntype: unsigned short\ndimension: 2\nsizes: 2 1\nendian: big\nencoding: raw\nspace: left-posterior-superior\n\n".to_vec();
+    file.extend_from_slice(&[0x01, 0x02, 0xAB, 0xCD]);
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.bits(), img.color()), (2, 1, 16, ColorType::Gray));
+    assert_eq!(img.as_u16().unwrap(), [0x0102, 0xABCD]);
+
+    let mut file = b"NRRD0004\ntype: uchar\ndimension: 3\nsizes: 3 2 1\nencoding: raw\n\n".to_vec();
+    file.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (2, 1, ColorType::Rgb));
+    assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
+
+    let gzip = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 1\nencoding: gzip\n\nxx".to_vec();
+    Decode::new(&gzip[..]).run().unwrap_err();
+}

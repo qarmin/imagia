@@ -269,6 +269,8 @@ pub enum Encode {
     Pkm,
     /// Autodesk Animator FLC: one frame, at most 256 colours, COLOR_256 and BYTE_RUN chunks.
     Fli,
+    /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis.
+    Nrrd,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -379,6 +381,7 @@ impl Encode {
             Self::GimpBrush => Format::GimpBrush,
             Self::Pkm => Format::Pkm,
             Self::Fli => Format::Fli,
+            Self::Nrrd => Format::Nrrd,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

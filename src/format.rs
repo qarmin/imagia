@@ -93,6 +93,8 @@ pub enum Format {
     Pkm,
     /// Autodesk Animator FLI/FLC (magic `0xAF11` or `0xAF12` at offset 4); first frame only.
     Fli,
+    /// NRRD (magic `NRRD000` and a digit); raw encoding only.
+    Nrrd,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -176,6 +178,7 @@ impl Format {
             Self::GimpBrush => "gimpbrush",
             Self::Pkm => "pkm",
             Self::Fli => "fli",
+            Self::Nrrd => "nrrd",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -247,6 +250,7 @@ impl Format {
             Self::GimpBrush => &["gbr"],
             Self::Pkm => &["pkm"],
             Self::Fli => &["fli", "flc"],
+            Self::Nrrd => &["nrrd", "nhdr"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -320,6 +324,7 @@ impl Format {
             Format::GimpBrush,
             Format::Pkm,
             Format::Fli,
+            Format::Nrrd,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -401,6 +406,7 @@ impl Format {
             | Self::GimpBrush
             | Self::Pkm
             | Self::Fli
+            | Self::Nrrd
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -506,6 +512,9 @@ impl Format {
         }
         if bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20") {
             return Some(Self::Pkm);
+        }
+        if bytes.len() >= 9 && bytes.starts_with(b"NRRD000") && bytes[7].is_ascii_digit() && bytes[8] == b'\n' {
+            return Some(Self::Nrrd);
         }
         if fli_header(bytes).is_some() {
             return Some(Self::Fli);
