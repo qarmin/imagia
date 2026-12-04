@@ -536,3 +536,17 @@ mod jxl_encoder {
         encode_frames(&[a, b], Encode::Jxl, 0).unwrap_err();
     }
 }
+
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_limits_apply_before_decoding() {
+    use imgalifier::{Decode, Encode, Limits};
+    let image = imgalifier::Image::from_u8(300, 200, ColorType::Rgb, vec![7; 300 * 200 * 3]).unwrap();
+    let bytes = image.encode(Encode::Jxl).unwrap();
+    let tight = Limits {
+        max_pixels: 1000,
+        ..Limits::default()
+    };
+    assert!(Decode::new(&bytes).limits(tight).run().is_err());
+    assert!(Decode::new(&bytes).run().is_ok());
+}

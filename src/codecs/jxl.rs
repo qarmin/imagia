@@ -65,6 +65,68 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
     Ok(out)
 }
 
+/// Width and height from the size header, read before jxl-oxide gets to allocate for them.
+fn header_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let codestream = if bytes.starts_with(&[0xFF, 0x0A]) {
+        bytes
+    } else {
+        let mut at = 0usize;
+        loop {
+            let head = bytes.get(at..at + 8)?;
+            let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let body = bytes.get(at + 8..)?;
+            match &head[4..8] {
+                b"jxlc" => break body,
+                b"jxlp" => break body.get(4..)?,
+                _ => {}
+            }
+            if size < 8 {
+                return None;
+            }
+            at = at.checked_add(size)?;
+        }
+    };
+    let data = codestream.strip_prefix(&[0xFF, 0x0A])?;
+    let mut pos = 0usize;
+    let mut read = |n: usize| -> Option<u32> {
+        let mut v = 0u64;
+        for i in 0..n {
+            let byte = *data.get(pos / 8)?;
+            v |= u64::from((byte >> (pos % 8)) & 1) << i;
+            pos += 1;
+        }
+        Some(v as u32)
+    };
+    let side = |read: &mut dyn FnMut(usize) -> Option<u32>, small: bool| -> Option<u32> {
+        if small {
+            return Some((read(5)? + 1) * 8);
+        }
+        Some(match read(2)? {
+            0 => read(9)? + 1,
+            1 => read(13)? + 1,
+            2 => read(18)? + 1,
+            _ => read(30)? + 1,
+        })
+    };
+    let small = read(1)? == 1;
+    let height = side(&mut read, small)?;
+    let ratio = read(3)?;
+    let width = if ratio == 0 {
+        side(&mut read, small)?
+    } else {
+        let (num, den) = [(1u64, 1u64), (12, 10), (4, 3), (3, 2), (16, 9), (5, 4), (2, 1)][(ratio as usize - 1).min(6)];
+        u32::try_from(u64::from(height) * num / den).ok()?
+    };
+    Some((width, height))
+}
+
+fn check_header(bytes: &[u8], options: &DecodeOptions) -> Result<()> {
+    match header_size(bytes) {
+        Some((w, h)) => options.limits.check(w, h, 4, 2),
+        None => Ok(()),
+    }
+}
+
 fn open(bytes: &[u8]) -> Result<jxl_oxide::JxlImage> {
     jxl_oxide::JxlImage::builder()
         .pool(jxl_oxide::JxlThreadPool::none())
@@ -103,6 +165,7 @@ fn frame_image(image: &jxl_oxide::JxlImage, index: usize, options: &DecodeOption
 
 /// Samples as rendered by jxl-oxide: 0 to 1 for SDR images, outside of that range for HDR ones.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<crate::FloatImage> {
+    check_header(bytes, options)?;
     let image = open(bytes)?;
     let (w, h) = (image.width(), image.height());
     let render = image.render_frame(0).map_err(|e| Error::corrupt(CODEC, e))?;
@@ -128,12 +191,14 @@ pub(crate) fn original_icc(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    check_header(bytes, options)?;
     let image = open(bytes)?;
     Ok(frame_image(&image, 0, options)?.0)
 }
 
 /// Every keyframe of the file composed onto the canvas, with its duration in milliseconds (0 for still images).
 pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    check_header(bytes, options)?;
     let image = open(bytes)?;
     let ticks = image
         .image_header()
