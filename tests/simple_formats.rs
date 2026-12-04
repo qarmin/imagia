@@ -1135,3 +1135,31 @@ fn viff_colour_map_matches_imagemagick() {
         assert_eq!(out.stdout, ours.as_u8().unwrap());
     }
 }
+
+#[test]
+fn hrz_round_trips_and_matches_imagemagick() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(root.join("tests/data/rgb-256x240.hrz")).unwrap();
+    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Hrz));
+    let image = Decode::new(&bytes).run().unwrap();
+    assert_eq!(
+        (image.width(), image.height(), image.color()),
+        (256, 240, ColorType::Rgb)
+    );
+    assert_eq!(image.encode(Encode::Hrz).unwrap(), bytes);
+    if let Ok(out) = std::process::Command::new("magick")
+        .arg(root.join("tests/data/rgb-256x240.hrz"))
+        .args(["-depth", "8", "rgb:-"])
+        .output()
+    {
+        assert_eq!(out.stdout, image.as_u8().unwrap());
+    }
+    Decode::new(&bytes[1..])
+        .format(imgalifier::Format::Hrz)
+        .run()
+        .unwrap_err();
+    Image::from_u8(4, 4, ColorType::Rgb, vec![0; 48])
+        .unwrap()
+        .encode(Encode::Hrz)
+        .unwrap_err();
+}

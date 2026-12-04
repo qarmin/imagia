@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- New codec `hrz` (slow-scan television, 256x240): decode and `Encode::Hrz`.
 - New codec `viff` (Khoros VIFF, `.xv`): decode and `Encode::Viff`, corpus from ImageMagick (`tests/corpus/viff`).
 - BMP: BI_JPEG and BI_PNG (embedded payload) decode through the JPEG and PNG codecs (`bmp_with_embedded_png_and_jpeg`).
 - OpenEXR encoder compressions: `EncodeFloat::ExrWith { half, compression: ExrCompression }` writes none, RLE, ZIPS, ZIP, PIZ and PXR24 (lossy to 24 bits for FLOAT). `exr_encoder_compressions` in `tests/float_images.rs` checks our decoder and oiiotool read every variant like the uncompressed file.

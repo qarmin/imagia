@@ -110,6 +110,8 @@ pub enum Encode {
     Mtv,
     /// Khoros VIFF, big-endian, byte bands (gray, RGB, RGBA).
     Viff,
+    /// HRZ slow-scan television; 256x240 only.
+    Hrz,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
     Dcx,
 }
@@ -168,6 +170,7 @@ impl Encode {
             Self::Avs => Format::Avs,
             Self::Mtv => Format::Mtv,
             Self::Viff => Format::Viff,
+            Self::Hrz => Format::Hrz,
             Self::Dcx => Format::Dcx,
         }
     }

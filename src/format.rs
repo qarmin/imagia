@@ -65,6 +65,8 @@ pub enum Format {
     Dcx,
     /// Khoros VIFF (`.xv`).
     Viff,
+    /// HRZ slow-scan television; no magic number.
+    Hrz,
 }
 
 impl Format {
@@ -110,6 +112,7 @@ impl Format {
             Self::Avs => "avs",
             Self::Mtv => "mtv",
             Self::Viff => "xv",
+            Self::Hrz => "hrz",
         }
     }
 
@@ -227,6 +230,9 @@ impl Format {
         }
         if avs_header(bytes).is_some() {
             return Some(Self::Avs);
+        }
+        if bytes.len() == 256 * 240 * 3 {
+            return Some(Self::Hrz);
         }
         if mtv_header(bytes).is_some() {
             return Some(Self::Mtv);

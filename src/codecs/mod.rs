@@ -28,6 +28,8 @@ mod gif;
 mod hdr;
 #[cfg(any(feature = "heif", feature = "avif"))]
 pub mod heif;
+#[cfg(feature = "hrz")]
+mod hrz;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
 #[cfg(feature = "icns")]
@@ -230,6 +232,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Dcx => full(pcx::decode_dcx(bytes, options)),
             #[cfg(feature = "mtv")]
             Format::Mtv => full(mtv::decode(bytes, options)),
+            #[cfg(feature = "hrz")]
+            Format::Hrz => full(hrz::decode(bytes, options)),
             #[cfg(feature = "viff")]
             Format::Viff => full(viff::decode(bytes, options)),
             #[cfg(feature = "sgi")]
@@ -377,6 +381,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Dcx => pcx::encode_dcx(&[image]),
         #[cfg(feature = "mtv")]
         Encode::Mtv => mtv::encode(image),
+        #[cfg(feature = "hrz")]
+        Encode::Hrz => hrz::encode(image),
         #[cfg(feature = "viff")]
         Encode::Viff => viff::encode(image),
         #[cfg(feature = "psd")]
