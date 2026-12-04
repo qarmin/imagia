@@ -356,3 +356,24 @@ fn channel_correlated_images_round_trip_through_the_cross_colour_transform() {
     let bytes = encode_webp(&image);
     assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
 }
+
+#[test]
+fn entropy_image_streams_decode_with_image_webp() {
+    let (w, h) = (300u32, 220u32);
+    let mut state = 12345u32;
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let noisy = (x / 40 + y / 40) % 2 == 0;
+            let v = if noisy { xorshift(&mut state) as u8 } else { (x / 3) as u8 };
+            data.extend_from_slice(&[v, if noisy { (v >> 2) ^ y as u8 } else { 90 }, (y / 2) as u8]);
+        }
+    }
+    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, data.clone()).unwrap();
+    let bytes = encode_webp(&image);
+    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+    let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
+    let mut expected = vec![0; reference.output_buffer_size().unwrap()];
+    reference.read_image(&mut expected).unwrap();
+    assert_eq!(expected, data);
+}

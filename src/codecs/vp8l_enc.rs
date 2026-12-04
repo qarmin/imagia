@@ -1,5 +1,5 @@
 //! WebP lossless (VP8L) encoder: palette with pixel bundling, or subtract-green plus a per-tile predictor transform and an optional cross-colour transform (kept when smaller),
-//! LZ77 with a hash chain, an optional colour cache and length-limited prefix codes. Produces the VP8L chunk payload.
+//! LZ77 with a hash chain, an optional colour cache, an entropy image (8 tile clusters by residual size, kept when smaller) and length-limited prefix codes. Produces the VP8L chunk payload.
 
 use std::collections::HashMap;
 
@@ -519,16 +519,85 @@ fn write_prefix(w: &mut BitWriter, counts: &[u32]) -> Prefix {
     Prefix { lengths, codes }
 }
 
-/// Writes one entropy-coded image (cache flag, optional no-meta flag, the five prefix codes and the data).
-fn write_image(w: &mut BitWriter, pixels: &[u32], width: usize, level0: bool, cache_bits: u32, chain: usize) {
+struct Histograms {
+    green: Vec<u32>,
+    red: [u32; 256],
+    blue: [u32; 256],
+    alpha: [u32; 256],
+    dist: [u32; 40],
+}
+
+impl Histograms {
+    fn new(cache_size: usize) -> Self {
+        Self {
+            green: vec![0; 256 + 24 + cache_size],
+            red: [0; 256],
+            blue: [0; 256],
+            alpha: [0; 256],
+            dist: [0; 40],
+        }
+    }
+}
+
+struct GroupCodes {
+    green: Prefix,
+    red: Prefix,
+    blue: Prefix,
+    alpha: Prefix,
+    dist: Prefix,
+}
+
+/// Tiles of `1 << bits` pixels sorted by their mean residual size and cut into `groups` equally large clusters;
+/// returns the tile size bits, tiles per row, the cluster of every tile and the number of clusters.
+fn plan_groups(pixels: &[u32], width: usize, groups: usize) -> Option<(u32, usize, Vec<usize>, usize)> {
+    let bits = if pixels.len() > 1 << 18 { 5 } else { 4 };
+    let height = pixels.len() / width.max(1);
+    let tiles_w = width.div_ceil(1 << bits);
+    let tiles = tiles_w * height.div_ceil(1 << bits);
+    if tiles < 2 {
+        return None;
+    }
+    let mut sum = vec![0u64; tiles];
+    let mut count = vec![0u64; tiles];
+    for (i, &p) in pixels.iter().enumerate() {
+        let tile = ((i / width) >> bits) * tiles_w + ((i % width) >> bits);
+        sum[tile] += u64::from(residual_cost(p));
+        count[tile] += 1;
+    }
+    let mut order: Vec<usize> = (0..tiles).collect();
+    order.sort_by_key(|&t| sum[t] * 1024 / count[t].max(1));
+    let k = groups.min(tiles);
+    let mut tile_group = vec![0usize; tiles];
+    for (rank, &tile) in order.iter().enumerate() {
+        tile_group[tile] = rank * k / tiles;
+    }
+    Some((bits, tiles_w, tile_group, k))
+}
+
+/// Writes one entropy-coded image (cache flag, optional meta prefix flag or entropy image, the prefix codes and the
+/// data); `groups` above 1 splits the top-level image into that many tile clusters with their own prefix codes.
+fn write_image(w: &mut BitWriter, pixels: &[u32], width: usize, level0: bool, cache_bits: u32, chain: usize, groups: usize) {
     if cache_bits > 0 {
         w.write(1, 1);
         w.write(cache_bits, 4);
     } else {
         w.write(0, 1);
     }
+    let plan = if level0 && groups > 1 {
+        plan_groups(pixels, width, groups)
+    } else {
+        None
+    };
     if level0 {
-        w.write(0, 1);
+        match &plan {
+            Some((bits, tiles_w, tile_group, _)) => {
+                w.write(1, 1);
+                w.write(bits - 2, 3);
+                let entropy: Vec<u32> = tile_group.iter().map(|&g| 0xFF00_0000 | (g as u32) << 8).collect();
+                write_image(w, &entropy, *tiles_w, false, 0, 0, 1);
+            }
+            None => w.write(0, 1),
+        }
     }
     let matches = if chain > 0 {
         lz77(pixels, width, chain)
@@ -537,47 +606,68 @@ fn write_image(w: &mut BitWriter, pixels: &[u32], width: usize, level0: bool, ca
     };
     let tokens = tokenize(pixels, width, cache_bits, &matches);
     let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
-    let mut green = vec![0u32; 256 + 24 + cache_size];
-    let mut red = [0u32; 256];
-    let mut blue = [0u32; 256];
-    let mut alpha = [0u32; 256];
-    let mut dist = [0u32; 40];
+    let k = plan.as_ref().map_or(1, |p| p.3);
+    let group_at = |pos: usize| -> usize {
+        plan.as_ref().map_or(0, |(bits, tiles_w, tile_group, _)| {
+            tile_group[((pos / width) >> bits) * tiles_w + ((pos % width) >> bits)]
+        })
+    };
+    let mut hists: Vec<Histograms> = (0..k).map(|_| Histograms::new(cache_size)).collect();
+    let mut pos = 0usize;
     for t in &tokens {
+        let h = &mut hists[group_at(pos)];
         match *t {
             Token::Literal(p) => {
-                alpha[(p >> 24) as usize] += 1;
-                red[((p >> 16) & 255) as usize] += 1;
-                green[((p >> 8) & 255) as usize] += 1;
-                blue[(p & 255) as usize] += 1;
+                h.alpha[(p >> 24) as usize] += 1;
+                h.red[((p >> 16) & 255) as usize] += 1;
+                h.green[((p >> 8) & 255) as usize] += 1;
+                h.blue[(p & 255) as usize] += 1;
+                pos += 1;
             }
-            Token::Cache(k) => green[280 + k as usize] += 1,
+            Token::Cache(key) => {
+                h.green[280 + key as usize] += 1;
+                pos += 1;
+            }
             Token::Copy { length, code } => {
-                green[256 + prefix_encode(length).0 as usize] += 1;
-                dist[prefix_encode(code).0 as usize] += 1;
+                h.green[256 + prefix_encode(length).0 as usize] += 1;
+                h.dist[prefix_encode(code).0 as usize] += 1;
+                pos += length as usize;
             }
         }
     }
-    let green_code = write_prefix(w, &green);
-    let red_code = write_prefix(w, &red);
-    let blue_code = write_prefix(w, &blue);
-    let alpha_code = write_prefix(w, &alpha);
-    let dist_code = write_prefix(w, &dist);
+    let codes: Vec<GroupCodes> = hists
+        .iter()
+        .map(|h| GroupCodes {
+            green: write_prefix(w, &h.green),
+            red: write_prefix(w, &h.red),
+            blue: write_prefix(w, &h.blue),
+            alpha: write_prefix(w, &h.alpha),
+            dist: write_prefix(w, &h.dist),
+        })
+        .collect();
+    let mut pos = 0usize;
     for t in &tokens {
+        let c = &codes[group_at(pos)];
         match *t {
             Token::Literal(p) => {
-                green_code.emit(w, ((p >> 8) & 255) as usize);
-                red_code.emit(w, ((p >> 16) & 255) as usize);
-                blue_code.emit(w, (p & 255) as usize);
-                alpha_code.emit(w, (p >> 24) as usize);
+                c.green.emit(w, ((p >> 8) & 255) as usize);
+                c.red.emit(w, ((p >> 16) & 255) as usize);
+                c.blue.emit(w, (p & 255) as usize);
+                c.alpha.emit(w, (p >> 24) as usize);
+                pos += 1;
             }
-            Token::Cache(k) => green_code.emit(w, 280 + k as usize),
+            Token::Cache(key) => {
+                c.green.emit(w, 280 + key as usize);
+                pos += 1;
+            }
             Token::Copy { length, code } => {
                 let (symbol, bits, extra) = prefix_encode(length);
-                green_code.emit(w, 256 + symbol as usize);
+                c.green.emit(w, 256 + symbol as usize);
                 w.write(extra, bits);
                 let (symbol, bits, extra) = prefix_encode(code);
-                dist_code.emit(w, symbol as usize);
+                c.dist.emit(w, symbol as usize);
                 w.write(extra, bits);
+                pos += length as usize;
             }
         }
     }
@@ -792,34 +882,41 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
     let cross_bits = 5u32;
     let mut crossed = residuals.clone();
     let cross_params = cross_colour_transform(&mut crossed, width, height, cross_bits);
-    let emit = |pixels: &[u32], cross: Option<&[u32]>| {
-        estimate_best(&[0, 10], |cache_bits| {
-            let mut w = BitWriter::default();
-            write_header(&mut w, width, height, has_alpha, header);
+    let build = |pixels: &[u32], cross: Option<&[u32]>, cache_bits: u32, groups: usize| {
+        let mut w = BitWriter::default();
+        write_header(&mut w, width, height, has_alpha, header);
+        w.write(1, 1);
+        w.write(2, 2);
+        w.write(1, 1);
+        w.write(0, 2);
+        w.write(bits - 2, 3);
+        write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8, 1);
+        if let Some(params) = cross {
             w.write(1, 1);
-            w.write(2, 2);
-            w.write(1, 1);
-            w.write(0, 2);
-            w.write(bits - 2, 3);
-            write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8);
-            if let Some(params) = cross {
-                w.write(1, 1);
-                w.write(1, 2);
-                w.write(cross_bits - 2, 3);
-                write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8);
-            }
-            w.write(0, 1);
-            write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN);
-            finish(w, header)
-        })
+            w.write(1, 2);
+            w.write(cross_bits - 2, 3);
+            write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8, 1);
+        }
+        w.write(0, 1);
+        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups);
+        finish(w, header)
     };
-    let plain = emit(&residuals, None);
-    let with_cross = emit(&crossed, Some(&cross_params[..]));
-    if with_cross.len() < plain.len() {
-        with_cross
+    let pick_cache = |pixels: &[u32], cross: Option<&[u32]>| {
+        let (without, with) = (build(pixels, cross, 0, 1), build(pixels, cross, 10, 1));
+        if with.len() < without.len() { (with, 10) } else { (without, 0) }
+    };
+    let (plain, plain_cache) = pick_cache(&residuals, None);
+    let (with_cross, cross_cache) = pick_cache(&crossed, Some(&cross_params[..]));
+    let (best, pixels, cross, cache_bits) = if with_cross.len() < plain.len() {
+        (with_cross, &crossed[..], Some(&cross_params[..]), cross_cache)
     } else {
-        plain
+        (plain, &residuals[..], None, plain_cache)
+    };
+    if width * height < 64 * 64 {
+        return best;
     }
+    let grouped = build(pixels, cross, cache_bits, 8);
+    if grouped.len() < best.len() { grouped } else { best }
 }
 
 fn encode_palette(
@@ -862,9 +959,9 @@ fn encode_palette(
         w.write(1, 1);
         w.write(3, 2);
         w.write(palette.len() as u32 - 1, 8);
-        write_image(&mut w, &deltas, palette.len(), false, 0, 0);
+        write_image(&mut w, &deltas, palette.len(), false, 0, 0, 1);
         w.write(0, 1);
-        write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN);
+        write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN, 1);
         finish(w, header)
     })
 }

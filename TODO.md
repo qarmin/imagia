@@ -25,7 +25,7 @@ Corpus files come from `scripts/make_corpus.py` (photos in `corpuss/`, then `jus
 ### Per format
 
 - [ ] TIFF: old-style JPEG (compression 6), ReferenceBlackWhite for CMYK, Lab and palette images (gray and RGB are done, unchecked), subsampled YCbCr with planar layout (16-bit samples are read now, unchecked). Corpus: old-style LZW written by libtiff, truncated files.
-- [ ] WebP: own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), entropy image in VP8L, metadata chunks written by the encoder, SIMD. Corpus: odd `ANMF` combinations of lossy animation with alpha.
+- [ ] WebP: own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better entropy image in VP8L (the encoder now clusters tiles by residual size only), metadata chunks written by the encoder, SIMD. Corpus: odd `ANMF` combinations of lossy animation with alpha.
 - [ ] JPEG-LS: restart markers, mapping tables, colour transforms HP1-3. Corpus (tool): near-lossless with several NEAR values, interleave modes, 2-16 bits, restart markers, LSE, HP1-3.
 - [ ] OpenEXR: DWAA/DWAB (decoder and encoder; `oiiotool` writes test files, see the known-failures list), deep tiles and mip-mapped parts (deep scanline files are flattened, written without a reference file). Corpus: deep files from `oiiotool`.
 - [ ] MIFF: BZip corpus files (`magick -compress BZip`, needs bzlib in the container's ImageMagick) to confirm the framing, LZMA compression, CMYK. DDS: BC4, BC6H and BC7 files from an independent encoder (our BC6H mode 10 and BC7 mode 6 writers exist, unchecked by another reader). GIF: odd local palette sizes.
