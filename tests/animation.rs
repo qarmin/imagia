@@ -337,6 +337,41 @@ mod apng_encoder {
     }
 
     #[test]
+    fn blinking_sprites_over_a_background_use_dispose_to_previous_and_stay_exact() {
+        let (w, h) = (64u32, 32u32);
+        let background = |x: u32, y: u32| (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 5;
+        let make = |sprite: Option<u32>| {
+            let mut data = Vec::with_capacity((w * h * 3) as usize);
+            for y in 0..h {
+                for x in 0..w {
+                    let in_sprite = sprite.is_some_and(|s| (8..16).contains(&y) && (s * 12..s * 12 + 8).contains(&x));
+                    let v = if in_sprite { 200 - x } else { background(x, y) };
+                    data.extend_from_slice(&[v as u8, (v >> 3) as u8, (v >> 6) as u8]);
+                }
+            }
+            Frame {
+                image: Image::from_u8(w, h, ColorType::Rgb, data).unwrap(),
+                delay_ms: 40,
+            }
+        };
+        let src: Vec<_> = [None, Some(0), Some(2), Some(4), Some(1)].into_iter().map(make).collect();
+        let bytes = encode_frames(&src, Encode::Png, 0).unwrap();
+        let dispose_ops: Vec<u8> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"fcTL")
+            .map(|(i, _)| bytes[i + 4 + 24])
+            .collect();
+        assert_eq!(dispose_ops.len(), src.len());
+        assert!(dispose_ops.contains(&2), "{dispose_ops:?}");
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back.len(), src.len());
+        for (a, b) in src.iter().zip(&back) {
+            assert_eq!(a.image.to_color(ColorType::Rgb), b.image.to_color(ColorType::Rgb));
+        }
+    }
+
+    #[test]
     fn single_and_identical_frames() {
         let f = frame(1, 10, false, false);
         let one = encode_frames(std::slice::from_ref(&f), Encode::Png, 0).unwrap();

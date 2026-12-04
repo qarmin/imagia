@@ -699,7 +699,8 @@ fn plan_frame(canvas: &[u8], base: Option<&[u8]>, w: usize, h: usize, channels: 
 /// APNG: every frame after the first stores only the bounding box of the pixels that changed; blend over with the
 /// unchanged pixels transparent is used instead of blend source when it is smaller and no changed pixel is translucent.
 /// With an alpha channel the previous frame is also disposed to the background (transparent) when that makes the
-/// rectangle of the next frame smaller.
+/// rectangle of the next frame smaller, or to the previous canvas (dispose op 2) when the frame after it returns to
+/// what was there before.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
@@ -735,6 +736,14 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
                     disposes[n - 1] = 1;
                     plan = alternative;
                 }
+            }
+        }
+        // Restoring the canvas of two frames back is exact only when that frame was left in place.
+        if n >= 2 && disposes[n - 2] == 0 && canvases[n - 2] != canvases[n - 1] {
+            let alternative = plan_frame(canvas, Some(&canvases[n - 2]), w, h, channels);
+            if alternative.compressed.len() < plan.compressed.len() {
+                disposes[n - 1] = 2;
+                plan = alternative;
             }
         }
         plans.push(plan);
