@@ -73,6 +73,8 @@ pub enum Format {
     Otb,
     /// Dr. Halo CUT; no magic number, every row is decoded to check the header.
     Cut,
+    /// X11 cursor (magic `Xcur`); the first image chunk.
+    Xcursor,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -144,6 +146,7 @@ impl Format {
             Self::Palm => "palm",
             Self::Otb => "otb",
             Self::Cut => "cut",
+            Self::Xcursor => "xcursor",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -204,6 +207,7 @@ impl Format {
             Self::Palm => &["palm"],
             Self::Otb => &["otb"],
             Self::Cut => &["cut"],
+            Self::Xcursor => &["xcursor"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -266,6 +270,7 @@ impl Format {
             Format::Palm,
             Format::Otb,
             Format::Cut,
+            Format::Xcursor,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -336,6 +341,7 @@ impl Format {
             | Self::Palm
             | Self::Otb
             | Self::Cut
+            | Self::Xcursor
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -425,6 +431,9 @@ impl Format {
         }
         if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
             return Some(Self::Viff);
+        }
+        if bytes.len() >= 16 && bytes.starts_with(b"Xcur") {
+            return Some(Self::Xcursor);
         }
         if bytes.len() >= 15 && bytes[0] == 0x52 && bytes[1] == 0xCC {
             return Some(Self::UtahRle);

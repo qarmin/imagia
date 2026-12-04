@@ -2091,3 +2091,41 @@ fn dr_halo_cut_reads_hand_built_file() {
     let image = Decode::new(&hand).run().unwrap();
     assert_eq!(image.as_u8().unwrap(), [1, 2, 3, 7, 7, 4, 4, 4, 4, 4]);
 }
+
+#[test]
+fn xcursor_round_trips() {
+    let (w, h) = (9usize, 5usize);
+    let mut data = Vec::new();
+    for i in 0..w * h {
+        let alpha = [0u8, 255, 255, 255][i % 4];
+        let (r, g, b) = if alpha == 0 { (0, 0, 0) } else { (i as u8 * 5, 200, 255 - i as u8) };
+        data.extend_from_slice(&[r, g, b, alpha]);
+    }
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data).unwrap();
+    let bytes = image.encode(Encode::Xcursor).unwrap();
+    assert!(bytes.starts_with(b"Xcur"));
+    assert_eq!(Format::detect(&bytes), Some(Format::Xcursor));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+    let rgb = Image::from_u8(2, 1, ColorType::Rgb, vec![1, 2, 3, 4, 5, 6]).unwrap();
+    let decoded = Decode::new(&rgb.encode(Encode::Xcursor).unwrap()).run().unwrap();
+    assert_eq!(decoded.as_u8().unwrap(), [1, 2, 3, 255, 4, 5, 6, 255]);
+    Image::from_u8(2, 2, ColorType::Gray, vec![0; 4])
+        .unwrap()
+        .encode(Encode::Xcursor)
+        .unwrap_err();
+}
+
+#[test]
+fn xcursor_reads_hand_built_file_and_unpremultiplies() {
+    let mut hand = b"Xcur".to_vec();
+    for value in [16u32, 0x1_0000, 2, 0xFFFD_0001, 0, 100, 0xFFFD_0002, 24, 40] {
+        hand.extend_from_slice(&value.to_le_bytes());
+    }
+    for value in [36u32, 0xFFFD_0002, 24, 1, 2, 1, 1, 1, 50] {
+        hand.extend_from_slice(&value.to_le_bytes());
+    }
+    hand.extend_from_slice(&[50, 100, 25, 128, 0, 0, 0, 0]);
+    let image = Decode::new(&hand).run().unwrap();
+    assert_eq!(image.as_u8().unwrap(), [50, 199, 100, 128, 0, 0, 0, 0]);
+}

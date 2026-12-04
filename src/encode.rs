@@ -249,6 +249,8 @@ pub enum Encode {
     Otb,
     /// Dr. Halo CUT: 8-bit gray indices, run-length coded rows, up to 65535x65535.
     Cut,
+    /// X11 cursor (Xcursor): one 8-bit RGBA or RGB image with premultiplied alpha, hotspot at 0,0, up to 32767x32767.
+    Xcursor,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -347,6 +349,7 @@ impl Encode {
             Self::Palm => Format::Palm,
             Self::Otb => Format::Otb,
             Self::Cut => Format::Cut,
+            Self::Xcursor => Format::Xcursor,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

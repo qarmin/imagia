@@ -99,6 +99,7 @@ jobs:
           - palm
           - otb
           - cut
+          - xcursor
           - utahrle
           - pix
           - ilbm
