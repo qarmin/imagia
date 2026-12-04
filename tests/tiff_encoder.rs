@@ -333,3 +333,22 @@ fn many_strip_files_round_trip_through_the_parallel_batches() {
         }
     }
 }
+
+#[test]
+fn many_tile_files_round_trip_through_the_parallel_batches() {
+    for compression in COMPRESSIONS {
+        for (kind, color, sixteen, (w, h), tile) in [
+            (0, ColorType::Rgb, false, (1100u32, 700u32), 64u16),
+            (3, ColorType::Rgba, false, (900, 800), 128),
+            (0, ColorType::Gray, true, (1300, 600), 32),
+        ] {
+            let image = sample_image(w, h, color, sixteen, kind);
+            let bytes = image.encode(Encode::TiffTiled { compression, tile }).unwrap();
+            let back = imgalifier::decode(&bytes).unwrap();
+            assert_eq!(
+                back, image,
+                "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h} tile {tile}"
+            );
+        }
+    }
+}
