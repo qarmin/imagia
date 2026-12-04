@@ -719,3 +719,23 @@ fn sixteen_bit_idat_split_into_tiny_chunks_decodes_identically() {
         }
     }
 }
+
+#[test]
+fn bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical() {
+    let (w, h) = (24usize, 16usize);
+    let data = pattern(w * h * 3, 9);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    let mut text = Vec::new();
+    push_chunk(&mut text, b"tEXt", b"Comment\0hello");
+    let last = text.len() - 1;
+    text[last] ^= 0xFF;
+    let mut damaged = bytes[..33].to_vec();
+    damaged.extend_from_slice(&text);
+    damaged.extend_from_slice(&bytes[33..]);
+    let image = imgalifier::decode(&damaged).unwrap();
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got == data.as_slice());
+}

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical` in tests/png_differential.rs inserts a tEXt chunk with a wrong CRC after IHDR and expects the pixels unchanged (no code change). Not compiled or run.
 - Test `empty_idat_chunks_between_data_chunks_are_skipped` in tests/png_differential.rs interleaves zero-length IDAT chunks with 50 byte ones (no code change). Not compiled or run.
 - Test `trailing_bytes_after_iend_do_not_change_the_decode` in tests/png_differential.rs appends 1, 21 and 64 junk bytes after IEND of an RGB PNG and expects identical pixels (no code change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_low_depth_gray_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on 1, 2 and 4-bit gray PNGs cut at 70% (no decoder change; assumes the pseudo-random pattern keeps the 1/2/4-bit depth choice). Not compiled or run.
