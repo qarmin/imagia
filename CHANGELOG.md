@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- PNG: own decoder and encoder (`src/codecs/png/`), the `png` crate is now a dev-dependency used only by `tests/png_differential.rs` (corpus, generated files of every colour type and depth, Adam7, `tRNS`, our encoder read back by `png`). The `png` feature now depends on `miniz_oxide` for zlib. APNG frames and the ICC/EXIF/XMP chunks are read by own code too. The encoder picks a filter per row (smallest sum of absolute residuals) and deflates at level 4.
+
 - New codec `pgx` (JPEG 2000 conformance format, decode and encode): unsigned gray components of 1 to 16 bits, both byte orders; signed samples are refused.
 
 - New codec `icns` (Apple icons, decode and encode): the largest PNG icon; legacy RLE and JPEG 2000 icons are refused. Fixtures are written by `scripts/make_icns_fixtures.py`.

@@ -170,25 +170,6 @@ fn jpeg(bytes: &[u8]) -> Metadata {
     meta
 }
 
-#[cfg(feature = "png")]
-fn png(bytes: &[u8]) -> Metadata {
-    let mut meta = Metadata::default();
-    let Ok(reader) = png::Decoder::new(std::io::Cursor::new(bytes)).read_info() else {
-        return meta;
-    };
-    let info = reader.info();
-    meta.icc = info.icc_profile.as_ref().map(|p| p.to_vec());
-    meta.exif = info.exif_metadata.as_ref().map(|p| p.to_vec());
-    meta.xmp = info
-        .utf8_text
-        .iter()
-        .find(|t| t.keyword == "XML:com.adobe.xmp")
-        .and_then(|t| t.get_text().ok())
-        .map(String::into_bytes);
-    meta
-}
-
-#[cfg(not(feature = "png"))]
 fn png(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let mut at = 8;
@@ -200,8 +181,15 @@ fn png(bytes: &[u8]) -> Metadata {
         match &head[4..8] {
             b"eXIf" => meta.exif = Some(body.to_vec()),
             b"iTXt" => {
-                if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0\0\0\0\0") {
-                    meta.xmp = Some(rest.to_vec());
+                if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0") {
+                    meta.xmp = png_itxt_text(rest);
+                }
+            }
+            #[cfg(feature = "png")]
+            b"iCCP" => {
+                if let Some(name_end) = body.iter().position(|&b| b == 0) {
+                    let packed = body.get(name_end + 2..).unwrap_or_default();
+                    meta.icc = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1 << 26).ok();
                 }
             }
             b"IDAT" | b"IEND" => break,
@@ -210,6 +198,22 @@ fn png(bytes: &[u8]) -> Metadata {
         at += 12 + len;
     }
     meta
+}
+
+/// The text of an iTXt chunk after the keyword: compression flag and method, language tag, translated keyword.
+fn png_itxt_text(rest: &[u8]) -> Option<Vec<u8>> {
+    let (&compressed, rest) = rest.split_first()?;
+    let rest = rest.get(1..)?;
+    let lang_end = rest.iter().position(|&b| b == 0)?;
+    let rest = &rest[lang_end + 1..];
+    let key_end = rest.iter().position(|&b| b == 0)?;
+    let text = &rest[key_end + 1..];
+    match compressed {
+        0 => Some(text.to_vec()),
+        #[cfg(feature = "png")]
+        1 => miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(text, 1 << 26).ok(),
+        _ => None,
+    }
 }
 
 fn webp(bytes: &[u8]) -> Metadata {

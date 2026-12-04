@@ -1,0 +1,179 @@
+//! The own PNG codec against the `png` crate: corpus files, generated images of every colour type and bit depth, our
+//! encoder read back by `png`, damaged input.
+#![allow(clippy::unwrap_used)]
+use std::io::Cursor;
+use std::path::Path;
+
+use imgalifier::{ColorType, Image, Pixels};
+
+fn reference(bytes: &[u8]) -> Option<(u32, u32, ColorType, Pixels)> {
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let frame = reader.next_frame(&mut buf).ok()?;
+    let color = match frame.color_type {
+        png::ColorType::Grayscale => ColorType::Gray,
+        png::ColorType::GrayscaleAlpha => ColorType::GrayAlpha,
+        png::ColorType::Rgb => ColorType::Rgb,
+        png::ColorType::Rgba => ColorType::Rgba,
+        png::ColorType::Indexed => return None,
+    };
+    let samples = frame.width as usize * color.channels();
+    let wide = frame.bit_depth == png::BitDepth::Sixteen;
+    let rows = buf.chunks_exact(frame.line_size).take(frame.height as usize);
+    let pixels = if wide {
+        Pixels::U16(
+            rows.flat_map(|r| {
+                r[..samples * 2]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|p| u16::from_be_bytes([p[0], p[1]]))
+            })
+            .collect(),
+        )
+    } else {
+        Pixels::U8(rows.flat_map(|r| r[..samples].iter().copied()).collect())
+    };
+    Some((frame.width, frame.height, color, pixels))
+}
+
+fn assert_same(bytes: &[u8], name: &str) {
+    let ours = imgalifier::decode(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let (w, h, color, pixels) = reference(bytes).unwrap();
+    assert_eq!((ours.width(), ours.height(), ours.color()), (w, h, color), "{name}");
+    assert_eq!(ours.pixels(), &pixels, "{name}");
+}
+
+#[test]
+fn corpus_matches_png_crate() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/png");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        assert_same(&std::fs::read(&path).unwrap(), &path.display().to_string());
+        checked += 1;
+    }
+    assert!(checked >= 40);
+}
+
+fn pattern(len: usize, seed: u32) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
+    (0..len)
+        .map(|i| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            if i % 7 < 4 { (i / 3) as u8 } else { (state >> 24) as u8 }
+        })
+        .collect()
+}
+
+#[test]
+fn generated_files_of_every_type_match_png_crate() {
+    let types = [
+        (png::ColorType::Grayscale, &[1u8, 2, 4, 8, 16][..], 1),
+        (png::ColorType::Rgb, &[8, 16], 3),
+        (png::ColorType::Indexed, &[1, 2, 4, 8], 1),
+        (png::ColorType::GrayscaleAlpha, &[8, 16], 2),
+        (png::ColorType::Rgba, &[8, 16], 4),
+    ];
+    let filters = [
+        png::Filter::NoFilter,
+        png::Filter::Sub,
+        png::Filter::Up,
+        png::Filter::Avg,
+        png::Filter::Paeth,
+        png::Filter::Adaptive,
+    ];
+    let mut n = 0;
+    for (color, depths, channels) in types {
+        for &depth in depths {
+            for (w, h) in [(1u32, 1u32), (7, 5), (33, 17)] {
+                for with_trns in [false, true] {
+                    let bit_depth = png::BitDepth::from_u8(depth).unwrap();
+                    let mut out = Vec::new();
+                    let mut enc = png::Encoder::new(&mut out, w, h);
+                    enc.set_color(color);
+                    enc.set_depth(bit_depth);
+                    enc.set_filter(filters[n % filters.len()]);
+                    if color == png::ColorType::Indexed {
+                        enc.set_palette(pattern(3 * 256, 9));
+                    }
+                    if with_trns {
+                        match color {
+                            png::ColorType::Indexed => enc.set_trns(pattern(1 << depth.min(4), 4)),
+                            png::ColorType::Grayscale => enc.set_trns(vec![0, 1]),
+                            png::ColorType::Rgb => enc.set_trns(vec![0, 1, 0, 2, 0, 3]),
+                            _ => continue,
+                        }
+                    }
+                    let row = (w as usize * channels * depth as usize).div_ceil(8);
+                    let data = pattern(row * h as usize, n as u32);
+                    let mut writer = enc.write_header().unwrap();
+                    writer.write_image_data(&data).unwrap();
+                    writer.finish().unwrap();
+                    if reference(&out).is_some() {
+                        assert_same(&out, &format!("{color:?} {depth} {w}x{h} trns={with_trns}"));
+                    }
+                    n += 1;
+                }
+            }
+        }
+    }
+    assert!(n > 60);
+}
+
+#[test]
+fn own_encoder_is_read_back_by_png_crate() {
+    for (color, ch) in [
+        (ColorType::Gray, 1),
+        (ColorType::GrayAlpha, 2),
+        (ColorType::Rgb, 3),
+        (ColorType::Rgba, 4),
+    ] {
+        for (w, h) in [(1u32, 1u32), (13, 9), (64, 40)] {
+            let len = w as usize * h as usize * ch;
+            let img8 = Image::from_u8(w, h, color, pattern(len, 1)).unwrap();
+            let wide: Vec<u16> = pattern(len * 2, 2)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| u16::from_be_bytes([p[0], p[1]]))
+                .collect();
+            let img16 = Image::from_u16(w, h, 16, color, wide).unwrap();
+            for img in [img8, img16] {
+                let bytes = img.to_png().unwrap();
+                let (rw, rh, rcolor, pixels) = reference(&bytes).unwrap();
+                assert_eq!((rw, rh, rcolor), (w, h, color));
+                assert_eq!(&pixels, img.pixels());
+                assert_eq!(imgalifier::decode(&bytes).unwrap(), img);
+            }
+        }
+    }
+}
+
+#[test]
+fn truncated_and_damaged_files_do_not_panic() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/png");
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        for cut in (0..bytes.len()).step_by(bytes.len() / 40 + 1) {
+            let _ = imgalifier::decode(&bytes[..cut]);
+        }
+        for at in (0..bytes.len()).step_by(bytes.len() / 60 + 1) {
+            let mut damaged = bytes.clone();
+            damaged[at] ^= 0x5A;
+            if let Err(imgalifier::Error::Panic { .. }) = imgalifier::decode(&damaged) {
+                panic!("panic at {at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn bad_crc_in_a_critical_chunk_is_an_error() {
+    let img = Image::from_u8(2, 2, ColorType::Gray, vec![1, 2, 3, 4]).unwrap();
+    let mut bytes = img.to_png().unwrap();
+    bytes[29] ^= 1;
+    imgalifier::decode(&bytes).unwrap_err();
+}

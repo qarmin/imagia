@@ -233,7 +233,7 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLs => jpegls::encode(image),
         #[cfg(feature = "png")]
-        Encode::Png => png::encode(image),
+        Encode::Png => Ok(png::encode(image)),
         #[cfg(feature = "tiff")]
         Encode::Tiff => tiff::encode(image),
         #[cfg(feature = "webp")]

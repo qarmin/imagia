@@ -53,7 +53,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
             ));
         }
     };
-    let png = super::png::encode(image)?;
+    let png = super::png::encode(image);
     let mut out = Vec::with_capacity(png.len() + 16);
     out.extend_from_slice(b"icns");
     out.extend_from_slice(&(png.len() as u32 + 16).to_be_bytes());

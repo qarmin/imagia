@@ -1,0 +1,592 @@
+//! PNG, own code: all colour types and bit depths, Adam7, `tRNS`, APNG frames; zlib comes from `miniz_oxide`.
+//! Palette, low bit depths and `tRNS` are expanded (1/2/4-bit gray is scaled to 8 bits); 16-bit stays 16-bit. Images of
+//! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
+
+mod filter;
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+const CODEC: &str = "png";
+const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+fn corrupt(m: impl std::fmt::Display) -> Error {
+    Error::corrupt(CODEC, m)
+}
+
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut n = 0;
+    while n < 256 {
+        let mut c = n as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            k += 1;
+        }
+        table[n] = c;
+        n += 1;
+    }
+    table
+};
+
+fn crc32(parts: &[&[u8]]) -> u32 {
+    let mut c = !0u32;
+    for part in parts {
+        for &b in *part {
+            c = CRC_TABLE[((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8);
+        }
+    }
+    !c
+}
+
+pub(crate) struct Chunks<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Chunks<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self> {
+        if !bytes.starts_with(SIGNATURE) {
+            return Err(corrupt("bad signature"));
+        }
+        Ok(Self { bytes, at: 8 })
+    }
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = Result<([u8; 4], &'a [u8])>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let head = self.bytes.get(self.at..self.at + 8)?;
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let kind = [head[4], head[5], head[6], head[7]];
+        let body = self.bytes.get(self.at + 8..self.at + 8 + len)?;
+        let crc = self.bytes.get(self.at + 8 + len..self.at + 12 + len)?;
+        self.at += 12 + len;
+        let critical = kind[0] & 0x20 == 0;
+        if critical && u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != crc32(&[&kind, body]) {
+            return Some(Err(corrupt(format!("bad CRC in {}", String::from_utf8_lossy(&kind)))));
+        }
+        Some(Ok((kind, body)))
+    }
+}
+
+struct Info {
+    width: u32,
+    height: u32,
+    depth: u8,
+    kind: u8,
+    interlaced: bool,
+    palette: Vec<[u8; 3]>,
+    trns: Vec<u8>,
+}
+
+impl Info {
+    fn channels(&self) -> usize {
+        match self.kind {
+            0 | 3 => 1,
+            4 => 2,
+            2 => 3,
+            _ => 4,
+        }
+    }
+
+    fn bits_per_pixel(&self) -> usize {
+        self.channels() * usize::from(self.depth)
+    }
+
+    fn out_color(&self) -> ColorType {
+        match self.kind {
+            0 if self.trns.len() >= 2 => ColorType::GrayAlpha,
+            0 => ColorType::Gray,
+            2 if self.trns.len() >= 6 => ColorType::Rgba,
+            3 if !self.trns.is_empty() => ColorType::Rgba,
+            2 | 3 => ColorType::Rgb,
+            4 => ColorType::GrayAlpha,
+            _ => ColorType::Rgba,
+        }
+    }
+}
+
+struct AnimFrame {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    delay_num: u16,
+    delay_den: u16,
+    dispose: u8,
+    blend: u8,
+    uses_idat: bool,
+    data: Vec<u8>,
+}
+
+struct Parsed {
+    info: Info,
+    idat: Vec<u8>,
+    animation_frames: Option<u32>,
+    frames: Vec<AnimFrame>,
+}
+
+fn parse_header(body: &[u8]) -> Result<Info> {
+    if body.len() != 13 {
+        return Err(corrupt("bad IHDR"));
+    }
+    let width = u32::from_be_bytes([body[0], body[1], body[2], body[3]]);
+    let height = u32::from_be_bytes([body[4], body[5], body[6], body[7]]);
+    let (depth, kind) = (body[8], body[9]);
+    let valid = match kind {
+        0 => matches!(depth, 1 | 2 | 4 | 8 | 16),
+        3 => matches!(depth, 1 | 2 | 4 | 8),
+        2 | 4 | 6 => matches!(depth, 8 | 16),
+        _ => false,
+    };
+    if !valid {
+        return Err(corrupt(format!("colour type {kind} with {depth} bits")));
+    }
+    if body[10] != 0 || body[11] != 0 || body[12] > 1 {
+        return Err(corrupt("unknown compression, filter or interlace method"));
+    }
+    if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
+        return Err(corrupt("bad dimensions"));
+    }
+    Ok(Info {
+        width,
+        height,
+        depth,
+        kind,
+        interlaced: body[12] == 1,
+        palette: Vec::new(),
+        trns: Vec::new(),
+    })
+}
+
+fn be32(b: &[u8], at: usize) -> u32 {
+    u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+fn parse(bytes: &[u8], with_frames: bool) -> Result<Parsed> {
+    let mut info: Option<Info> = None;
+    let mut idat = Vec::new();
+    let mut seen_idat = false;
+    let mut animation_frames = None;
+    let mut frames: Vec<AnimFrame> = Vec::new();
+    for chunk in Chunks::new(bytes)? {
+        let (kind, body) = chunk?;
+        if info.is_none() && &kind != b"IHDR" {
+            return Err(corrupt("IHDR is not first"));
+        }
+        match &kind {
+            b"IHDR" => {
+                if info.is_some() {
+                    return Err(corrupt("second IHDR"));
+                }
+                info = Some(parse_header(body)?);
+            }
+            b"PLTE" if !seen_idat => {
+                let info = info.as_mut().expect("checked above");
+                if body.len() % 3 != 0 || body.len() > 768 {
+                    return Err(corrupt("bad PLTE"));
+                }
+                info.palette = body.as_chunks::<3>().0.to_vec();
+            }
+            b"tRNS" if !seen_idat => {
+                let info = info.as_mut().expect("checked above");
+                let wanted = match info.kind {
+                    0 => 2,
+                    2 => 6,
+                    _ => 0,
+                };
+                if info.kind == 3 {
+                    info.trns = body.to_vec();
+                } else if wanted != 0 && body.len() >= wanted {
+                    info.trns = body[..wanted].to_vec();
+                }
+            }
+            b"acTL" if with_frames && !seen_idat && body.len() == 8 => animation_frames = Some(be32(body, 0)),
+            b"fcTL" if with_frames && body.len() == 26 => frames.push(AnimFrame {
+                width: be32(body, 4),
+                height: be32(body, 8),
+                x: be32(body, 12),
+                y: be32(body, 16),
+                delay_num: u16::from_be_bytes([body[20], body[21]]),
+                delay_den: u16::from_be_bytes([body[22], body[23]]),
+                dispose: body[24],
+                blend: body[25],
+                uses_idat: !seen_idat,
+                data: Vec::new(),
+            }),
+            b"IDAT" => {
+                seen_idat = true;
+                idat.extend_from_slice(body);
+            }
+            b"fdAT" if with_frames && body.len() >= 4 => {
+                if let Some(frame) = frames.last_mut() {
+                    frame.data.extend_from_slice(&body[4..]);
+                }
+            }
+            b"IEND" => break,
+            _ => {}
+        }
+    }
+    let info = info.ok_or_else(|| corrupt("no IHDR"))?;
+    if !seen_idat {
+        return Err(corrupt("no image data"));
+    }
+    if info.kind == 3 && info.palette.is_empty() {
+        return Err(corrupt("palette image without PLTE"));
+    }
+    Ok(Parsed {
+        info,
+        idat,
+        animation_frames,
+        frames,
+    })
+}
+
+const ADAM7: [(usize, usize, usize, usize); 7] = [
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+];
+
+struct Pass {
+    x0: usize,
+    y0: usize,
+    dx: usize,
+    dy: usize,
+    width: usize,
+    height: usize,
+}
+
+fn passes(interlaced: bool, w: usize, h: usize) -> Vec<Pass> {
+    if !interlaced {
+        return vec![Pass {
+            x0: 0,
+            y0: 0,
+            dx: 1,
+            dy: 1,
+            width: w,
+            height: h,
+        }];
+    }
+    ADAM7
+        .iter()
+        .map(|&(x0, y0, dx, dy)| Pass {
+            x0,
+            y0,
+            dx,
+            dy,
+            width: (w + dx - 1 - x0.min(w + dx - 1)) / dx,
+            height: (h + dy - 1 - y0.min(h + dy - 1)) / dy,
+        })
+        .filter(|p| p.width > 0 && p.height > 0)
+        .collect()
+}
+
+fn read_samples(row: &[u8], depth: u8, out: &mut Vec<u16>, count: usize) {
+    out.clear();
+    match depth {
+        8 => out.extend(row[..count].iter().map(|&b| u16::from(b))),
+        16 => out.extend(
+            row[..count * 2]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&p| u16::from_be_bytes(p)),
+        ),
+        _ => {
+            let per_byte = 8 / usize::from(depth);
+            let mask = (1u16 << depth) - 1;
+            out.extend((0..count).map(|i| {
+                let shift = 8 - usize::from(depth) * (i % per_byte + 1);
+                u16::from(row[i / per_byte] >> shift) & mask
+            }));
+        }
+    }
+}
+
+fn expand(info: &Info, samples: &[u16], out: &mut Vec<u16>) {
+    out.clear();
+    let opaque = if info.depth == 16 { 65535 } else { 255 };
+    match info.kind {
+        0 => {
+            let scale = if info.depth < 8 {
+                255 / ((1u16 << info.depth) - 1)
+            } else {
+                1
+            };
+            let key = (info.trns.len() >= 2).then(|| u16::from_be_bytes([info.trns[0], info.trns[1]]));
+            for &s in samples {
+                out.push(s * scale);
+                if let Some(key) = key {
+                    out.push(if s == key { 0 } else { opaque });
+                }
+            }
+        }
+        2 => {
+            let key =
+                (info.trns.len() >= 6).then(|| [0, 2, 4].map(|i| u16::from_be_bytes([info.trns[i], info.trns[i + 1]])));
+            for px in samples.as_chunks::<3>().0 {
+                out.extend_from_slice(px);
+                if let Some(key) = key {
+                    out.push(if *px == key { 0 } else { opaque });
+                }
+            }
+        }
+        3 => {
+            let alpha = !info.trns.is_empty();
+            for &s in samples {
+                let i = usize::from(s);
+                let rgb = info.palette.get(i).copied().unwrap_or([0; 3]);
+                out.extend(rgb.map(u16::from));
+                if alpha {
+                    out.push(u16::from(info.trns.get(i).copied().unwrap_or(255)));
+                }
+            }
+        }
+        _ => out.extend_from_slice(samples),
+    }
+}
+
+fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOptions) -> Result<(ColorType, Pixels)> {
+    let (wu, hu) = (w as usize, h as usize);
+    let color = info.out_color();
+    let wide = info.depth == 16;
+    options.limits.check(w, h, color.channels(), if wide { 2 } else { 1 })?;
+    let bits = info.bits_per_pixel();
+    let stride_of = |width: usize| (width * bits).div_ceil(8);
+    let plan = passes(info.interlaced, wu, hu);
+    let expected: usize = plan.iter().map(|p| p.height * (1 + stride_of(p.width))).sum();
+    let mut raw = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(zdata, expected) {
+        Ok(v) => v,
+        Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
+        Err(e) => return Err(corrupt(format!("zlib: {:?}", e.status))),
+    };
+    if raw.len() < expected {
+        return Err(corrupt("image data is truncated"));
+    }
+    raw.truncate(expected);
+
+    let oc = color.channels();
+    let mut out8 = if wide { Vec::new() } else { vec![0u8; wu * hu * oc] };
+    let mut out16 = if wide { vec![0u16; wu * hu * oc] } else { Vec::new() };
+    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let bpp = bits.div_ceil(8);
+    let (mut samples, mut converted) = (Vec::new(), Vec::new());
+    let mut offset = 0;
+    for pass in &plan {
+        let stride = stride_of(pass.width);
+        let zeros = vec![0u8; stride];
+        for j in 0..pass.height {
+            let start = offset + j * (1 + stride);
+            let (head, tail) = raw.split_at_mut(start + 1);
+            let kind = head[start];
+            let prev = if j == 0 {
+                &zeros[..]
+            } else {
+                &head[start - stride..start]
+            };
+            let cur = &mut tail[..stride];
+            if !filter::unfilter(kind, bpp, cur, prev) {
+                return Err(corrupt(format!("unknown filter {kind}")));
+            }
+            let y = pass.y0 + j * pass.dy;
+            let row_base = y * wu;
+            if direct && pass.dx == 1 {
+                let dst = (row_base + pass.x0) * oc;
+                let count = pass.width * oc;
+                if wide {
+                    for (d, p) in out16[dst..dst + count].iter_mut().zip(cur.as_chunks::<2>().0) {
+                        *d = u16::from_be_bytes(*p);
+                    }
+                } else {
+                    out8[dst..dst + count].copy_from_slice(&cur[..count]);
+                }
+                continue;
+            }
+            read_samples(cur, info.depth, &mut samples, pass.width * info.channels());
+            expand(info, &samples, &mut converted);
+            for (i, px) in converted.chunks_exact(oc).enumerate() {
+                let dst = (row_base + pass.x0 + i * pass.dx) * oc;
+                if wide {
+                    out16[dst..dst + oc].copy_from_slice(px);
+                } else {
+                    for (d, &s) in out8[dst..dst + oc].iter_mut().zip(px) {
+                        *d = s as u8;
+                    }
+                }
+            }
+        }
+        offset += pass.height * (1 + stride);
+    }
+    Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }))
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let parsed = parse(bytes, false)?;
+    let info = &parsed.info;
+    let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
+    let bits = if info.depth == 16 { 16 } else { 8 };
+    Image::new(info.width, info.height, bits, color, pixels)
+}
+
+fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {
+    let ch = color.channels();
+    let s = |c: usize| match pixels {
+        Pixels::U8(v) => v[index * ch + c],
+        Pixels::U16(v) => (v[index * ch + c] >> 8) as u8,
+    };
+    match color {
+        ColorType::Gray => [s(0), s(0), s(0), 255],
+        ColorType::GrayAlpha => [s(0), s(0), s(0), s(1)],
+        ColorType::Rgb => [s(0), s(1), s(2), 255],
+        ColorType::Rgba => [s(0), s(1), s(2), s(3)],
+    }
+}
+
+/// All frames of an APNG composed onto the canvas as 8-bit RGBA (the default image is skipped when it is not part of
+/// the animation); a PNG without animation gives its image as the only frame.
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    let mut parsed = parse(bytes, true)?;
+    if parsed.animation_frames.is_none() {
+        let image = decode(bytes, options)?;
+        return Ok(vec![crate::Frame { image, delay_ms: 0 }]);
+    }
+    let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
+    options.limits.check(w as u32, h as u32, 4, 1)?;
+    let frame_bytes = (w * h * 4) as u64;
+    let count = parsed.animation_frames.unwrap_or(0) as usize;
+    let mut canvas = vec![0u8; w * h * 4];
+    let mut frames = Vec::new();
+    for frame in std::mem::take(&mut parsed.frames).into_iter().take(count) {
+        let data = if frame.uses_idat { &parsed.idat } else { &frame.data };
+        let (fx, fy, fw, fh) = (
+            frame.x as usize,
+            frame.y as usize,
+            frame.width as usize,
+            frame.height as usize,
+        );
+        if fw == 0 || fh == 0 || fx.saturating_add(fw) > w || fy.saturating_add(fh) > h {
+            return Err(corrupt("frame outside the canvas"));
+        }
+        crate::animation::check_total(frames.len() + 1, frame_bytes, options)?;
+        let decoded = decode_pixels(&parsed.info, fw as u32, fh as u32, data, options);
+        let (color, pixels) = match decoded {
+            Ok(d) => d,
+            Err(_) if !frames.is_empty() => break,
+            Err(e) => return Err(e),
+        };
+        let before = (frame.dispose == 2).then(|| canvas.clone());
+        for y in 0..fh {
+            for x in 0..fw {
+                let rgba = rgba8(color, &pixels, y * fw + x);
+                let dst = &mut canvas[((fy + y) * w + fx + x) * 4..][..4];
+                if frame.blend == 0 || rgba[3] == 255 {
+                    dst.copy_from_slice(&rgba);
+                } else if rgba[3] != 0 {
+                    let a = u32::from(rgba[3]);
+                    let b = u32::from(dst[3]);
+                    let out_a = a * 255 + b * (255 - a);
+                    for c in 0..3 {
+                        let top = u32::from(rgba[c]) * a * 255;
+                        let bottom = u32::from(dst[c]) * b * (255 - a);
+                        dst[c] = ((top + bottom + out_a / 2) / out_a.max(1)) as u8;
+                    }
+                    dst[3] = ((out_a + 127) / 255) as u8;
+                }
+            }
+        }
+        let den = if frame.delay_den == 0 {
+            100
+        } else {
+            u32::from(frame.delay_den)
+        };
+        frames.push(crate::Frame {
+            image: Image::from_u8(w as u32, h as u32, ColorType::Rgba, canvas.clone())?,
+            delay_ms: u32::from(frame.delay_num) * 1000 / den,
+        });
+        match frame.dispose {
+            1 => {
+                for y in fy..fy + fh {
+                    canvas[(y * w + fx) * 4..(y * w + fx + fw) * 4].fill(0);
+                }
+            }
+            2 => {
+                if let Some(before) = before {
+                    canvas = before;
+                }
+            }
+            _ => {}
+        }
+    }
+    if frames.is_empty() {
+        return Err(corrupt("no animation frames"));
+    }
+    Ok(frames)
+}
+
+fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(body);
+    out.extend_from_slice(&crc32(&[&kind, body]).to_be_bytes());
+}
+
+pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (depth, data): (u8, Vec<u8>) = match image.pixels() {
+        Pixels::U8(v) => (8, v.clone()),
+        Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
+    };
+    let kind = match image.color() {
+        ColorType::Gray => 0,
+        ColorType::GrayAlpha => 4,
+        ColorType::Rgb => 2,
+        ColorType::Rgba => 6,
+    };
+    let bpp = image.color().channels() * usize::from(depth) / 8;
+    let stride = w * bpp;
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&image.width().to_be_bytes());
+    header.extend_from_slice(&image.height().to_be_bytes());
+    header.extend_from_slice(&[depth, kind, 0, 0, 0]);
+
+    let mut filtered = Vec::with_capacity(h * (1 + stride));
+    let zeros = vec![0u8; stride];
+    let (mut best, mut scratch) = (vec![0u8; stride], vec![0u8; stride]);
+    for y in 0..h {
+        let cur = &data[y * stride..(y + 1) * stride];
+        let prev = if y == 0 {
+            &zeros[..]
+        } else {
+            &data[(y - 1) * stride..y * stride]
+        };
+        let chosen = filter::filter_best(bpp, cur, prev, &mut best, &mut scratch);
+        filtered.push(chosen);
+        filtered.extend_from_slice(&best);
+    }
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4);
+
+    let mut out = Vec::with_capacity(compressed.len() + 64);
+    out.extend_from_slice(SIGNATURE);
+    write_chunk(&mut out, *b"IHDR", &header);
+    write_chunk(&mut out, *b"IDAT", &compressed);
+    write_chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crc_of_iend() {
+        assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
+    }
+}

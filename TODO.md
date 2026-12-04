@@ -42,7 +42,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 ### Replace current dependencies
 
-- [ ] PNG decoder and encoder (replaces `png`): all colour types, bit depths, interlace, `tRNS`, filters with AVX2 (Paeth, Sub, Avg), own inflate/deflate (or `miniz_oxide`/`zlib-rs` as the one allowed compression dependency, decide), APNG first frame, metadata chunks as raw bytes.
+- [x] PNG decoder and encoder (replaced `png`, now a dev-dependency for the differential test): done with `miniz_oxide` as the zlib backend. Left: AVX2 filters, palette/low-depth/interlaced encoding, own inflate/deflate, APNG encoder.
 - [ ] TIFF decoder and encoder (replaces `tiff`): close the gaps in `tests/corpus_known_failures.tsv` first (CMYK, float32, 1-bit/CCITT, palette, planar - planar currently returns a wrong sample count, probably a real bug in `src/codecs/tiff.rs`), then LZW, PackBits, Deflate, JPEG-in-TIFF (reuse `codecs::jpeg`), predictors 2 and 3, tiles, BigTIFF.
 - [ ] WebP decoder and encoder (replaces `image-webp`): VP8L lossless decoder is done (`codecs/vp8l.rs`); VP8L encoder, then VP8 lossy decoder (port of libwebp's `dec`), lossy encoder later, alpha plane, animation first frame.
 - [ ] JPEG-LS (replaces `codecsls`): port of CharLS (BSD-3-Clause), near-lossless, all interleave modes, tolerate trailing padding after EOI (DICOM fragments, see `dcmtk-lossless.jls` in the corpus), colour transforms, bytes as CharLS and DCMTK.

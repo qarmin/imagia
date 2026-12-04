@@ -50,7 +50,7 @@ avif = [
 ]
 jpeg = ["dep:zune-jpeg", "dep:zune-core"]
 jpeg-lossless = ["dep:jpeg-decoder"]
-png = ["dep:png"]
+png = ["dep:miniz_oxide"]
 tiff = ["dep:tiff"]
 webp = ["dep:image-webp"]
 jpeg-ls = ["dep:codecsls"]
@@ -99,7 +99,6 @@ bitdepth_16 = []
 [dependencies]
 thiserror = "2"
 jpeg-decoder = { version = "0.3", optional = true, default-features = false }
-png = { version = "0.18", optional = true }
 tiff = { version = "0.11", optional = true }
 image-webp = { version = "0.2", optional = true }
 codecsls = { version = "=0.1.0", optional = true }
@@ -163,6 +162,11 @@ required-features = ["webp"]
 name = "animation"
 path = "tests/animation.rs"
 required-features = ["gif", "png", "webp"]
+
+[[test]]
+name = "png_differential"
+path = "tests/png_differential.rs"
+required-features = ["png"]
 
 [[test]]
 name = "metadata"
