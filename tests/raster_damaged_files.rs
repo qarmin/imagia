@@ -69,3 +69,30 @@ fn damaged_committed_raster_files_never_panic() {
     assert!(files > 0);
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_generated_pngs_of_every_filter_never_panic() {
+    use imgalifier::{ColorType, Encode, Image, PngFilter};
+
+    let (w, h) = (300u32, 200u32);
+    let data: Vec<u8> = (0..(w * h * 4) as usize)
+        .map(|i| {
+            let (x, y) = ((i / 4) % w as usize, (i / 4) / w as usize);
+            ((x * 3 + y * 5 + (i % 4) * 40) as u32 ^ ((x * y) as u32 >> 5)) as u8
+        })
+        .collect();
+    let image = Image::from_u8(w, h, ColorType::Rgba, data).unwrap();
+    let mut problems = Vec::new();
+    for filter in [
+        PngFilter::Adaptive,
+        PngFilter::None,
+        PngFilter::Sub,
+        PngFilter::Up,
+        PngFilter::Average,
+        PngFilter::Paeth,
+    ] {
+        let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
+        damage_file(&format!("generated {filter:?}"), &bytes, &mut problems);
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
