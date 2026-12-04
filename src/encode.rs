@@ -261,6 +261,8 @@ pub enum Encode {
     Ktx,
     /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
     Vtf,
+    /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
+    GimpPat,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -367,6 +369,7 @@ impl Encode {
             Self::Msp => Format::Msp,
             Self::Ktx => Format::Ktx,
             Self::Vtf => Format::Vtf,
+            Self::GimpPat => Format::GimpPat,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

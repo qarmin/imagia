@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `gimppat` (GIMP pattern `.pat` version 1, `GPAT` magic at offset 20): decodes 8-bit gray, gray-alpha, RGB and RGBA patterns and `Encode::GimpPat` writes them. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built file with a long name).
 - `vtf` decodes DXT1, DXT1 with one-bit alpha, DXT3 and DXT5 textures through the block decoders of `dds` (the `vtf` feature now enables `dds`). Not compiled yet; test `vtf_decodes_dxt_formats`.
 - New codec `vtf` (Valve Texture Format 7.0 to 7.5, magic `VTF\0`): decodes the first frame of the largest mip level of uncompressed gray, gray-alpha, RGB, RGBA and 565 textures (thumbnail and smaller mips skipped, 7.3+ resource table read) and `Encode::Vtf` writes version 7.2 with one mip level. Not compiled yet; layout from memory of VTFLib, tests in `tests/simple_formats.rs` (round trips, a hand-built 7.1 file with thumbnail and two mips).
 - New codec `neochrome` (Atari ST NEOchrome `.neo`, exactly 32128 bytes, detected by the zero flag word, resolution word, palette and printable name): decodes all three resolutions with ST and STE palettes and `Encode::Neochrome` writes 320x200, 640x200 and 640x400 images. Not compiled yet, tests in `tests/simple_formats.rs`.

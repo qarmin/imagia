@@ -2476,3 +2476,35 @@ fn vtf_decodes_dxt_formats() {
 
     Decode::new(&dxt5[..dxt5.len() - 1]).run().unwrap_err();
 }
+
+#[test]
+fn gimppat_round_trips_all_colour_types() {
+    for (color, seed) in [
+        (ColorType::Gray, 1),
+        (ColorType::GrayAlpha, 2),
+        (ColorType::Rgb, 3),
+        (ColorType::Rgba, 4),
+    ] {
+        let img = image(13, 7, 8, color, seed);
+        assert_eq!(round_trip(Encode::GimpPat, &img), img, "{color:?}");
+    }
+    image(4, 4, 16, ColorType::Rgb, 5).encode(Encode::GimpPat).unwrap_err();
+    assert_eq!(Format::from_extension("pat"), Some(Format::GimpPat));
+}
+
+#[test]
+fn gimppat_reads_hand_built_file_with_long_name() {
+    let name = b"A long pattern name\0";
+    let mut file = Vec::new();
+    for value in [(24 + name.len()) as u32, 1, 2, 1, 3] {
+        file.extend_from_slice(&value.to_be_bytes());
+    }
+    file.extend_from_slice(b"GPAT");
+    file.extend_from_slice(name);
+    file.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+    assert_eq!(Format::detect(&file), Some(Format::GimpPat));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (2, 1, ColorType::Rgb));
+    assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
+    Decode::new(&file[..file.len() - 1]).run().unwrap_err();
+}

@@ -85,6 +85,8 @@ pub enum Format {
     Ktx,
     /// Valve Texture Format (magic `VTF\0`); uncompressed 8-bit and 565 textures.
     Vtf,
+    /// GIMP pattern version 1: the `GPAT` magic sits at offset 20.
+    GimpPat,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -164,6 +166,7 @@ impl Format {
             Self::Msp => "msp",
             Self::Ktx => "ktx",
             Self::Vtf => "vtf",
+            Self::GimpPat => "gimppat",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -231,6 +234,7 @@ impl Format {
             Self::Msp => &["msp"],
             Self::Ktx => &["ktx"],
             Self::Vtf => &["vtf"],
+            Self::GimpPat => &["pat"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -300,6 +304,7 @@ impl Format {
             Format::Msp,
             Format::Ktx,
             Format::Vtf,
+            Format::GimpPat,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -377,6 +382,7 @@ impl Format {
             | Self::Msp
             | Self::Ktx
             | Self::Vtf
+            | Self::GimpPat
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -473,6 +479,9 @@ impl Format {
         }
         if bytes.len() >= 64 && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
             return Some(Self::Ktx);
+        }
+        if bytes.len() >= 24 && bytes[20..24] == *b"GPAT" && bytes[4..8] == [0, 0, 0, 1] {
+            return Some(Self::GimpPat);
         }
         if bytes.len() >= 64 && bytes.starts_with(b"VTF\0") {
             return Some(Self::Vtf);
