@@ -320,3 +320,27 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cu
     assert!(got[..w] == data[..w], "the first row must survive");
     assert!(got[(h - 1) * w..].iter().all(|&s| s == 0), "the last row lies beyond the cut");
 }
+
+#[test]
+fn partial_decode_of_a_truncated_rgba_file_keeps_the_strips_before_the_cut() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (700usize, 500usize);
+    let mut state = 0x4B6A_0021u32;
+    let data: Vec<u8> = (0..w * h * 4)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
+    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let cut = &bytes[..bytes.len() * 3 / 5];
+    assert!(Decode::new(cut).run().is_err());
+
+    let kept = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
+    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..w * 4] == data[..w * 4], "the first row must survive");
+    assert!(got[(h - 1) * w * 4..].iter().all(|&s| s == 0), "the last row lies beyond the cut");
+}
