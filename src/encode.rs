@@ -70,6 +70,8 @@ pub enum Encode {
         near: u8,
     },
     Png,
+    /// PNG with Adam7 interlacing (no palette reduction).
+    PngInterlaced,
     Tiff,
     /// Classic TIFF with the chosen strip compression (`Tiff` is Deflate with the predictor).
     TiffWith {
@@ -163,7 +165,7 @@ impl Encode {
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
-            Self::Png => Format::Png,
+            Self::Png | Self::PngInterlaced => Format::Png,
             Self::Tiff | Self::TiffWith { .. } => Format::Tiff,
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,

@@ -220,3 +220,38 @@ fn palette_encoding_for_few_colours() {
     .unwrap();
     assert!(!many.to_png().unwrap().windows(4).any(|w| w == b"PLTE"));
 }
+
+#[test]
+fn interlaced_encoder_matches_png_crate() {
+    for (w, h) in [(1usize, 1usize), (2, 3), (7, 5), (8, 8), (13, 29), (61, 37)] {
+        for (color, deep) in [
+            (ColorType::Gray, false),
+            (ColorType::GrayAlpha, true),
+            (ColorType::Rgb, false),
+            (ColorType::Rgba, true),
+        ] {
+            let n = w * h * color.channels();
+            let pixels = pattern(n * 2, (w * h) as u32);
+            let image = if deep {
+                Image::from_u16(
+                    w as u32,
+                    h as u32,
+                    16,
+                    color,
+                    pixels.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect(),
+                )
+            } else {
+                Image::from_u8(w as u32, h as u32, color, pixels[..n].to_vec())
+            }
+            .unwrap();
+            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+            assert_eq!(bytes[28], 1, "interlace flag");
+            assert_eq!(
+                imgalifier::Decode::new(&bytes).run().unwrap(),
+                image,
+                "{w}x{h} {color:?}"
+            );
+            assert_same(&bytes, &format!("{w}x{h} {color:?}"));
+        }
+    }
+}

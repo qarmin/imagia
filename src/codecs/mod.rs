@@ -364,6 +364,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::JpegLsNear { near } => jpegls::encode(image, near),
         #[cfg(feature = "png")]
         Encode::Png => Ok(png::encode(image)),
+        #[cfg(feature = "png")]
+        Encode::PngInterlaced => Ok(png::encode_interlaced(image)),
         #[cfg(feature = "tiff")]
         Encode::Tiff => tiff::encode(image, crate::TiffCompression::Deflate),
         #[cfg(feature = "tiff")]

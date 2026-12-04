@@ -538,8 +538,7 @@ fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
     out.extend_from_slice(&crc32(&[&kind, body]).to_be_bytes());
 }
 
-fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize) -> Vec<u8> {
-    let mut filtered = Vec::with_capacity(h * (1 + stride));
+fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize) {
     let zeros = vec![0u8; stride];
     let (mut best, mut scratch) = (vec![0u8; stride], vec![0u8; stride]);
     for y in 0..h {
@@ -553,6 +552,11 @@ fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize) -> Vec<u8> {
         filtered.push(chosen);
         filtered.extend_from_slice(&best);
     }
+}
+
+fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize) -> Vec<u8> {
+    let mut filtered = Vec::with_capacity(h * (1 + stride));
+    filter_rows(&mut filtered, data, h, stride, bpp);
     miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4)
 }
 
@@ -726,30 +730,62 @@ pub(crate) fn encode(image: &Image) -> Vec<u8> {
     encode_direct(image)
 }
 
-fn encode_direct(image: &Image) -> Vec<u8> {
+/// Adam7 interlaced, 8 or 16-bit, no palette.
+pub(crate) fn encode_interlaced(image: &Image) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
-    let (depth, data): (u8, Vec<u8>) = match image.pixels() {
+    let (depth, data) = pixel_bytes(image);
+    let bpp = image.color().channels() * usize::from(depth) / 8;
+    let mut filtered = Vec::with_capacity(h * (1 + w * bpp) + 64);
+    for pass in passes(true, w, h) {
+        let stride = pass.width * bpp;
+        let mut rows = Vec::with_capacity(stride * pass.height);
+        for r in 0..pass.height {
+            let y = pass.y0 + r * pass.dy;
+            for c in 0..pass.width {
+                let x = pass.x0 + c * pass.dx;
+                rows.extend_from_slice(&data[(y * w + x) * bpp..(y * w + x + 1) * bpp]);
+            }
+        }
+        filter_rows(&mut filtered, &rows, pass.height, stride, bpp);
+    }
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4);
+    let mut out = Vec::with_capacity(compressed.len() + 64);
+    out.extend_from_slice(SIGNATURE);
+    write_chunk(&mut out, *b"IHDR", &header(image, depth, 1));
+    write_chunk(&mut out, *b"IDAT", &compressed);
+    write_chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
+fn pixel_bytes(image: &Image) -> (u8, Vec<u8>) {
+    match image.pixels() {
         Pixels::U8(v) => (8, v.clone()),
         Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
-    };
+    }
+}
+
+fn header(image: &Image, depth: u8, interlace: u8) -> Vec<u8> {
     let kind = match image.color() {
         ColorType::Gray => 0,
         ColorType::GrayAlpha => 4,
         ColorType::Rgb => 2,
         ColorType::Rgba => 6,
     };
-    let bpp = image.color().channels() * usize::from(depth) / 8;
-    let stride = w * bpp;
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&image.width().to_be_bytes());
     header.extend_from_slice(&image.height().to_be_bytes());
-    header.extend_from_slice(&[depth, kind, 0, 0, 0]);
+    header.extend_from_slice(&[depth, kind, 0, 0, interlace]);
+    header
+}
 
-    let compressed = compress_rows(&data, h, stride, bpp);
-
+fn encode_direct(image: &Image) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (depth, data) = pixel_bytes(image);
+    let bpp = image.color().channels() * usize::from(depth) / 8;
+    let compressed = compress_rows(&data, h, w * bpp, bpp);
     let mut out = Vec::with_capacity(compressed.len() + 64);
     out.extend_from_slice(SIGNATURE);
-    write_chunk(&mut out, *b"IHDR", &header);
+    write_chunk(&mut out, *b"IHDR", &header(image, depth, 0));
     write_chunk(&mut out, *b"IDAT", &compressed);
     write_chunk(&mut out, *b"IEND", &[]);
     out
