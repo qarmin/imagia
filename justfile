@@ -120,6 +120,11 @@ sanitize-corpus:
 corpus:
     python3 -I scripts/make_corpus.py
 
+# Fails when a corpus file carries metadata that could come from the source photos (needs exiftool)
+[group('corpus')]
+check-corpus-metadata:
+    python3 -I scripts/check_corpus_metadata.py
+
 # Large benchmark files into tmp/bench_corpus (not committed)
 [group('corpus')]
 corpus-bench:

@@ -60,7 +60,7 @@ fn damaged_corpus_files_never_panic() {
         let bytes = std::fs::read(dir.join(path)).unwrap();
         let format = Format::detect(&bytes);
         for (what, data) in damaged(&bytes) {
-            for forced in format.into_iter().chain(Some(Format::Raw).filter(|_| false)) {
+            for forced in format {
                 runs += 1;
                 let result = Decode::new(&data).format(forced).limits(LIMITS).run();
                 if let Err(Error::Panic { codec, message }) = result {
