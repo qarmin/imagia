@@ -1045,3 +1045,17 @@ fn interlaced_single_row_and_column_sixteen_bit_images_match_png_crate() {
         }
     }
 }
+
+#[test]
+fn non_interlaced_sixteen_bit_wide_and_tall_images_match_png_crate() {
+    for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+        for (w, h) in [(1u32, 33u32), (33, 1), (257, 3), (3, 257)] {
+            let n = (w * h) as usize * color.channels();
+            let data: Vec<u16> = (0..n).map(|i| (i as u16).wrapping_mul(1237).wrapping_add(5)).collect();
+            let image = Image::from_u16(w, h, 16, color, data).unwrap();
+            let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            assert_same(&bytes, &format!("{color:?} {w}x{h}"));
+        }
+    }
+}
