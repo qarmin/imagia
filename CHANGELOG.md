@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `partial_decode_of_a_truncated_deflate_file_keeps_the_strips_before_the_cut` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on a Deflate TIFF cut at 60% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_file_keeps_the_strips_before_the_cut` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on an uncompressed TIFF cut at 60% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_interlaced_file_keeps_the_first_passes` in tests/png_differential.rs covers `Decode::partial(true)` on an Adam7 PNG cut at 70% (no decoder change). Not compiled or run.
 - `Decode::partial(true)` for PNG now also keeps the rows before one with an unknown filter type (the rest stays zero) instead of failing; test `partial_decode_stops_at_a_row_with_an_unknown_filter_type` in tests/png_differential.rs. Not compiled or run.
