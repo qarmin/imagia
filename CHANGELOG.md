@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fuzzing: new `frames` target (`fuzz/fuzz_targets/frames.rs`) drives `Decode::frame_iter` (GIF, APNG, WebP, JXL lazy iterators) for up to 64 frames; `just fuzz-seeds` seeds it from `tests/animation` and `tests/data/webp_anim`. Never run, not compiled.
 - WebP: `Decode::frame_iter` is lazy; `webp::Frames` (src/codecs/webp.rs) composes one frame per `next()` (a still WebP gives one frame, a broken later frame ends the iteration quietly); `frames()` and the still-image first-frame decode share its `next_frame`. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (webp_encoder).
 - APNG: `Decode::frame_iter` is lazy; `png::Frames` composes one frame per `next()` (a plain PNG gives one frame, a broken later frame ends the iteration quietly); `frames()` collects it and keeps the total-bytes limit. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (apng_encoder).
 - GIF: `Decode::frame_iter` is lazy; `gif::Frames` composes one frame per `next()` (same output and same quiet stop at a broken later frame as `frames()`, which now collects it and keeps the total-bytes limit). Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (gif_encoder).

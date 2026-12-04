@@ -81,3 +81,9 @@ name = "decode"
 path = "fuzz_targets/decode.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false

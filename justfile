@@ -145,6 +145,8 @@ bench-codecs *args: corpus-bench
 fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
+    mkdir -p fuzz/corpus/frames
+    find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;
 
 ## checks
 # the library must never pull C/C++ code: no *-sys, cc, cmake, nasm or bindgen in its tree
