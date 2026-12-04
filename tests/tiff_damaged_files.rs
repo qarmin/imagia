@@ -298,6 +298,32 @@ fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
 }
 
 #[test]
+fn partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_row() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (1024usize, 1024usize);
+    let mut state = 0x7117_ED01u32;
+    let data: Vec<u8> = (0..w * h)
+        .map(|i| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((i / w) as u8).wrapping_mul(3).wrapping_add((state >> 29) as u8)
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
+    for compression in [TiffCompression::Deflate, TiffCompression::Lzw, TiffCompression::PackBits] {
+        let bytes = image.encode(Encode::TiffTiled { compression, tile: 256 }).unwrap();
+        let cut = &bytes[..bytes.len() * 3 / 5];
+        assert!(Decode::new(cut).run().is_err());
+
+        let kept = Decode::new(cut).partial(true).run().unwrap();
+        assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
+        let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+        assert!(got[..256] == data[..256], "the first tile must survive");
+        assert!(got[(h - 1) * w..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+    }
+}
+
+#[test]
 fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cut() {
     use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
 

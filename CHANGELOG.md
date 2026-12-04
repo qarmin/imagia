@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_row` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on tiled Deflate, LZW and PackBits TIFFs cut at 60% (no decoder change). Not compiled or run.
 - Test `thread_count_does_not_change_pixels_for_every_compression_and_depth` in tests/tiff_encoder.rs decodes strip, tiled and BigTIFF files of 4 compressions (gray, 16-bit RGB, RGBA) with 1, 2 and 5 threads (no code change). Not compiled or run.
 - Test `sixteen_bit_idat_split_into_tiny_chunks_decodes_identically` in tests/png_differential.rs rechunks 16-bit RGB and gray-alpha PNGs (plain and Adam7) into 1, 3 and 64 byte IDAT chunks (no code change). Not compiled or run.
 - Test `lazy_iterator_matches_frames_for_encoded_animations` in tests/animation.rs encodes 4 frames as GIF, APNG and WebP and checks `Decode::frame_iter` gives the same frames as `frames` (no code change). Not compiled or run.
