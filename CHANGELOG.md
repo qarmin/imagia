@@ -2,6 +2,7 @@
 
 ## Unreleased
 - WebP: the animation encoder disposes the previous frame to transparent (ANMF dispose bit) when that shrinks the next frame's rectangle (moving sprites on a transparent background); `plan_rects` in src/codecs/webp.rs, test `moving_sprite_uses_dispose_to_background_and_stays_exact` in tests/animation.rs. Not compiled yet.
+- Tests: `damaged_generated_jpeg_variants_never_panic` in tests/jpeg_damaged_files.rs truncates and damages encoder-written baseline, optimized, progressive, arithmetic, restart, lossless and JPEG-LS files. Not compiled yet.
 - Tests: `damaged_generated_pngs_of_every_filter_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written PNGs of every `PngFilter`. Not compiled yet.
 - Tests: `damaged_generated_bmp_gif_and_webp_files_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written BMP (plain, RLE, palette), GIF (plain, quantized) and WebP (lossless, lossy) files. Not compiled yet.
 - Tests: `damaged_animations_never_panic_in_the_lazy_iterator` in tests/animation.rs truncates and damages the committed GIF, APNG and WebP animations and drains `Decode::frame_iter` (up to 64 frames) without `Error::Panic`. Not compiled yet.

@@ -61,3 +61,35 @@ fn damaged_committed_jpeg_files_never_panic() {
     assert!(files > 0);
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_generated_jpeg_variants_never_panic() {
+    use imgalifier::{ColorType, Encode, Image, Subsampling};
+
+    let (w, h) = (80u32, 56u32);
+    let pixel = |x: usize, y: usize, c: usize| ((x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4)) as u8;
+    let rgb_data: Vec<u8> = (0..(w * h * 3) as usize)
+        .map(|i| pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3))
+        .collect();
+    let rgb = Image::from_u8(w, h, ColorType::Rgb, rgb_data).unwrap();
+    let (quality, subsampling) = (80, Subsampling::S420);
+
+    let encodings = [
+        ("baseline", Encode::Jpeg { quality, subsampling }),
+        ("optimized", Encode::JpegOptimized { quality, subsampling }),
+        ("progressive", Encode::JpegProgressive { quality, subsampling }),
+        ("arithmetic", Encode::JpegArithmetic { quality, subsampling }),
+        ("arithmetic progressive", Encode::JpegArithmeticProgressive { quality, subsampling }),
+        ("restart", Encode::JpegRestart { quality, subsampling, interval: 3, optimize: false }),
+        ("progressive restart", Encode::JpegProgressiveRestart { quality, subsampling, interval: 3 }),
+        ("lossless", Encode::JpegLossless { predictor: 7 }),
+        ("jpeg-ls", Encode::JpegLs),
+        ("jpeg-ls separate", Encode::JpegLsSeparate { near: 0 }),
+    ];
+    let mut problems = Vec::new();
+    for (name, encode) in encodings {
+        let bytes = rgb.encode(encode).unwrap();
+        damage_file(&format!("generated {name}"), &bytes, &mut problems);
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
