@@ -454,3 +454,21 @@ fn idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically() {
         }
     }
 }
+
+#[test]
+fn large_sixteen_bit_interlaced_images_match_png_crate() {
+    for (w, h, color) in [(613usize, 487usize, ColorType::Rgb), (800, 500, ColorType::Gray)] {
+        let ch = color.channels();
+        let data: Vec<u16> = (0..w * h * ch)
+            .map(|i| {
+                let (x, y) = ((i / ch) % w, (i / ch) / w);
+                ((x * 97 + y * 53 + (i % ch) * 3001) as u32 ^ ((x * y) as u32 >> 2)) as u16
+            })
+            .collect();
+        let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
+        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+        assert_eq!(bytes[28], 1, "interlace flag");
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
+        assert_same(&bytes, &format!("{w}x{h} {color:?} 16-bit"));
+    }
+}
