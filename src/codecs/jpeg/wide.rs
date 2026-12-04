@@ -579,20 +579,23 @@ fn decode_scan(
     Ok(p)
 }
 
-fn idct_table() -> [[f64; 8]; 8] {
+/// Rows are output positions, columns frequencies; only the first `n` of each are used for an `n` x `n` reduced block
+/// (the 1/8 scaling of an orthonormal n-point IDCT cancels its sqrt(2/n), so the factor stays 0.5 for every `n`).
+fn idct_table(n: usize) -> [[f64; 8]; 8] {
     let mut t = [[0.0; 8]; 8];
-    for (x, row) in t.iter_mut().enumerate() {
-        for (u, v) in row.iter_mut().enumerate() {
+    for (x, row) in t.iter_mut().enumerate().take(n) {
+        for (u, v) in row.iter_mut().enumerate().take(n) {
             let cu = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
-            *v = 0.5 * cu * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / 16.0).cos();
+            *v = 0.5 * cu * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / (2 * n) as f64).cos();
         }
     }
     t
 }
 
-fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64]) -> Vec<i32> {
-    let table = idct_table();
-    let (pw, ph) = (c.blocks_w * 8, c.blocks_h * 8);
+/// Samples of one component with `n` x `n` pixels per block (8 is the full size, 4, 2 and 1 drop the high frequencies).
+fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
+    let table = idct_table(n);
+    let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
     let mut out = vec![0i32; pw * ph];
     let (shift, max) = (f64::from(1u32 << (f.precision - 1)), (1i32 << f.precision) - 1);
     for by in 0..c.blocks_h {
@@ -603,15 +606,15 @@ fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64]) -> Vec<i32> {
                 deq[k] = f64::from(block[k]) * f64::from(quant[k]);
             }
             let mut tmp = [0f64; 64];
-            for u in 0..8 {
-                for x in 0..8 {
-                    tmp[u * 8 + x] = (0..8).map(|v| table[x][v] * deq[u * 8 + v]).sum();
+            for u in 0..n {
+                for x in 0..n {
+                    tmp[u * 8 + x] = (0..n).map(|v| table[x][v] * deq[u * 8 + v]).sum();
                 }
             }
-            for y in 0..8 {
-                for x in 0..8 {
-                    let s: f64 = (0..8).map(|u| table[y][u] * tmp[u * 8 + x]).sum();
-                    out[(by * 8 + y) * pw + bx * 8 + x] = ((s + shift).round() as i32).clamp(0, max);
+            for y in 0..n {
+                for x in 0..n {
+                    let s: f64 = (0..n).map(|u| table[y][u] * tmp[u * 8 + x]).sum();
+                    out[(by * n + y) * pw + bx * n + x] = ((s + shift).round() as i32).clamp(0, max);
                 }
             }
         }
@@ -671,9 +674,10 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
     out
 }
 
-pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
+/// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).
+pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Image> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
-    assemble(&f, &quant, adobe_transform)
+    assemble(&f, &quant, adobe_transform, 8 / factor.clamp(1, 8))
 }
 
 /// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.
@@ -682,29 +686,33 @@ pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usiz
     if f.precision != 8 || !matches!(f.comps.len(), 1 | 3) {
         return Err(unsupported("planes of non 8-bit or CMYK streams"));
     }
-    let planes = full_planes(&f, &quant);
+    let planes = full_planes(&f, &quant, 8);
     let bytes = planes.into_iter().map(|p| p.into_iter().map(|v| v as u8).collect()).collect();
     Ok((f.width, f.height, bytes))
 }
 
-fn full_planes(f: &Frame, quant: &[[u16; 64]; 4]) -> Vec<Vec<i32>> {
-    let (w, h) = (f.width, f.height);
+fn full_planes(f: &Frame, quant: &[[u16; 64]; 4], n: usize) -> Vec<Vec<i32>> {
+    let (w, h) = ((f.width * n).div_ceil(8), (f.height * n).div_ceil(8));
     let mut planes: Vec<Vec<i32>> = Vec::new();
     for c in &f.comps {
-        let samples = plane_samples(f, c, &quant[c.quant]);
-        let pw = c.blocks_w * 8;
-        let (cw, ch) = ((w * c.h).div_ceil(f.hmax), (h * c.v).div_ceil(f.vmax));
+        let samples = plane_samples(f, c, &quant[c.quant], n);
+        let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
+        let cw = ((f.width * c.h * n).div_ceil(f.hmax * 8)).min(pw);
+        let ch = ((f.height * c.v * n).div_ceil(f.vmax * 8)).min(ph);
         let (rx, ry) = (f.hmax / c.h, f.vmax / c.v);
         let full: Vec<i32> = match (rx, ry) {
             (1, 1) => (0..h).flat_map(|y| samples[y * pw..y * pw + w].to_vec()).collect(),
             (2, 1 | 2) | (1, 2) if f.comps.len() == 3 => {
                 let up = upsample_fancy(&samples, pw, cw, ch, rx, ry);
                 let uw = cw * rx;
-                (0..h).flat_map(|y| up[y * uw..y * uw + w].to_vec()).collect()
+                (0..h)
+                    .flat_map(|y| (0..w).map(move |x| (x.min(uw - 1), y)))
+                    .map(|(x, y)| up[y.min(ch * ry - 1) * uw + x])
+                    .collect()
             }
             _ => (0..h)
                 .flat_map(|y| (0..w).map(move |x| (x, y)))
-                .map(|(x, y)| samples[(y / ry) * pw + x / rx])
+                .map(|(x, y)| samples[(y / ry).min(ph - 1) * pw + (x / rx).min(pw - 1)])
                 .collect(),
         };
         planes.push(full);
@@ -712,9 +720,9 @@ fn full_planes(f: &Frame, quant: &[[u16; 64]; 4]) -> Vec<Vec<i32>> {
     planes
 }
 
-fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>) -> Result<Image> {
-    let (w, h) = (f.width, f.height);
-    let planes = full_planes(f, quant);
+fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>, n: usize) -> Result<Image> {
+    let (w, h) = ((f.width * n).div_ceil(8), (f.height * n).div_ceil(8));
+    let planes = full_planes(f, quant, n);
     let bits = f.precision as u8;
     let max = (1i32 << f.precision) - 1;
     let half = 1i32 << (f.precision - 1);
