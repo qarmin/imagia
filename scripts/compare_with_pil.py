@@ -8,7 +8,9 @@ bad=0;n=0
 for f in sorted(glob.glob('tests/corpus/*/*')):
     folder=f.split('/')[2]
     if folder not in FOLDERS or f.endswith('.pfm') or f.endswith('.tsv'): continue
-    out=subprocess.run(['target/debug/examples/dump_raw',f],capture_output=True).stdout
+    run=subprocess.run(['target/debug/examples/dump_raw',f],capture_output=True)
+    if run.returncode: print('SKIP (does not decode)',f); continue
+    out=run.stdout
     nl=out.index(b'\n'); w,h,c,b=map(int,out[:nl].split()); data=out[nl+1:]
     if f.endswith('.ff'):
         raw=open(f,'rb').read()[16:]

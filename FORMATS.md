@@ -18,7 +18,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | HTJ2K (JPEG 2000 Part 15) | `htj2k` | yes | yes | `src/codecs/htj2k.rs` | dependency htj2k | `jpeg2000` | |
 | JPEG XL | `jxl` | yes | lossless | `src/codecs/jxl.rs` | dependencies zune-jpegxl (git revision), jxl-oxide | `jxl` | |
 | PNG | `png` | yes | yes | `src/codecs/png.rs` | dependency png | `png` | |
-| TIFF | `tiff` | yes (8 and 16 bit, gray, RGB, RGBA, CMYK as RGB, planar) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float, 1-bit / CCITT, palette (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB |
+| TIFF | `tiff` | yes (8 and 16 bit, 1/2/4-bit gray, palette, gray, RGB, RGBA, CMYK as RGB, planar) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float (needs float images); CMYK is converted to RGB, palettes are expanded, 1/2/4-bit gray stays at its depth |
 | WebP | `webp` | yes | lossless | `src/codecs/webp.rs` | dependency image-webp | `webp` | |
 | AVIF | `avif` | yes (8-bit RGBA out) | no | `src/codecs/avif/`, AV1 in `vendor/rav1d/`, AVX2 kernels in `src/simd/` | vendored rav1d with patches (`patches/rav1d/`), own container and pipeline in `src/codecs/heif/` | `avif` | no AV1 encoder; 16-bit output, gain maps, sequences |
 | HEIF / HEIC | `heif` | yes (8-bit RGBA out) | no | `src/codecs/heif/`, HEVC in `src/codecs/heif/hevc/` | own container, vendored heifer-hevc-dec (HEVC intra) | `heif` (needs `heif-enc`, see below) | HEVC inter prediction, sequences, `tmap` |

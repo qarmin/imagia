@@ -158,6 +158,11 @@ path = "tests/corpus_round_trip.rs"
 required-features = ["all"]
 
 [[test]]
+name = "tiff_variants"
+path = "tests/tiff_variants.rs"
+required-features = ["tiff"]
+
+[[test]]
 name = "codecs"
 path = "tests/codecs.rs"
 required-features = ["all"]
