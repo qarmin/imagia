@@ -2804,3 +2804,44 @@ fn doodle_reads_a_hand_built_cell() {
     file.truncate(9217);
     Decode::new(&file[..]).format(Format::Doodle).run().unwrap_err();
 }
+
+fn msx_file() -> Vec<u8> {
+    let mut file = vec![0u8; 7 + 0x3800];
+    file[..7].copy_from_slice(&[0xFE, 0x00, 0x00, 0xFF, 0x37, 0x00, 0x00]);
+    file
+}
+
+#[test]
+fn msx_round_trips_through_the_tms9918_palette() {
+    let mut file = msx_file();
+    for i in 0..768 {
+        file[7 + 0x1800 + i] = (i % 256) as u8;
+    }
+    for (i, b) in noise(0x1800, 255, 61).into_iter().enumerate() {
+        file[7 + i] = b as u8;
+    }
+    for (i, b) in noise(0x1800, 255, 62).into_iter().enumerate() {
+        file[7 + 0x2000 + i] = b as u8;
+    }
+    assert_eq!(Format::detect(&file), Some(Format::Msx));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (256, 192, ColorType::Rgb));
+    assert_eq!(round_trip(Encode::Msx, &img), img);
+    image(256, 192, 8, ColorType::Rgb, 2).encode(Encode::Msx).unwrap_err();
+    image(320, 192, 8, ColorType::Rgb, 2).encode(Encode::Msx).unwrap_err();
+}
+
+#[test]
+fn msx_reads_a_hand_built_row_and_the_name_table() {
+    let mut file = msx_file();
+    file[7 + 8] = 0b1000_0001;
+    file[7 + 0x2000 + 8] = 0xF4;
+    file[7 + 0x1800] = 1;
+    let img = Decode::new(&file[..]).run().unwrap();
+    let pixels = img.as_u8().unwrap();
+    assert_eq!(pixels[..3], [0xFF, 0xFF, 0xFF]);
+    assert_eq!(pixels[3..6], [0x54, 0x55, 0xED]);
+    assert_eq!(pixels[21..24], [0xFF, 0xFF, 0xFF]);
+    file.truncate(7 + 0x37FF);
+    Decode::new(&file[..]).format(Format::Msx).run().unwrap_err();
+}

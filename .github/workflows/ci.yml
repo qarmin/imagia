@@ -123,6 +123,7 @@ jobs:
           - koala
           - artstudio
           - doodle
+          - msx
           - macpaint
           - mat
           - dds

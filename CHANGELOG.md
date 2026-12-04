@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `msx` (MSX Screen 2 `.sc2` BSAVE dump, exactly 14343 bytes with header FE 00 00 FF 37 00 00): decodes to 256x192 RGB in the TMS9918 palette and `Encode::Msx` writes images whose pixel rows per 8x8 cell use at most two palette colours. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `doodle` (Commodore 64 Doodle hires `.dd`/`.jj`, exactly 9218 bytes with load address 0x5C00): decodes to 320x200 RGB in the Pepto palette and `Encode::Doodle` writes images whose 8x8 cells use at most two palette colours. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `artstudio` (Commodore 64 Art Studio hires `.art`/`.aas`, 9009 or 9002 bytes with load address 0x2000): decodes to 320x200 RGB in the Pepto palette and `Encode::ArtStudio` writes images whose 8x8 cells use at most two palette colours. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `biorad` (Bio-Rad confocal PIC, 76-byte header with file id 12345 at offset 54): decodes the first image of an 8 or 16-bit gray stack and `Encode::Biorad` writes a single image. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built stack). The `pic` extension still maps to Softimage.

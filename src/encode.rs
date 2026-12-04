@@ -291,6 +291,8 @@ pub enum Encode {
     ArtStudio,
     /// Commodore 64 Doodle hires bitmap: 320x200, two colours per 8x8 cell.
     Doodle,
+    /// MSX Screen 2 dump (`.sc2`): 256x192, two colours per pixel row of each 8x8 cell.
+    Msx,
     /// MacPaint: exactly 576x720, 1-bit gray.
     MacPaint,
     /// GEM raster: 1-bit gray as a monochrome image, other images with at most 256 colours as XIMG with a palette.
@@ -400,6 +402,7 @@ impl Encode {
             Self::Koala => Format::Koala,
             Self::ArtStudio => Format::ArtStudio,
             Self::Doodle => Format::Doodle,
+            Self::Msx => Format::Msx,
             Self::MacPaint => Format::MacPaint,
             Self::Degas | Self::DegasPacked => Format::Degas,
             Self::Neochrome => Format::Neochrome,
