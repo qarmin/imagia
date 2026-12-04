@@ -90,7 +90,7 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
     options.limits.check(width, height, 4, 1)?;
     let mut rgba = vec![0; width as usize * height as usize * 4];
     frame.fill_rgba(&mut rgba, UpsamplingMethod::Bilinear);
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0.iter_mut() {
         px[3] = 255;
     }
     if let Some(chunk) = alpha {
