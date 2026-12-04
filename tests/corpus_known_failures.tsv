@@ -4,11 +4,9 @@ jpeg-ls/src00-61x37-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossles
 jpeg-ls/src00-61x37-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
 jpeg-ls/src00-64x48-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossless stream
 jpeg-ls/src00-64x48-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
-tiff/src00-61x37-cmyk-lzw.tif	tiff: unsupported: CMYK(8)
 tiff/src00-61x37-gray-float32.tif	tiff: unsupported: 32-bit samples
 tiff/src00-61x37-gray1bit-ccitt-g4.tif	tiff: unsupported: 1-bit samples
 tiff/src00-61x37-palette.tif	tiff: corrupt or invalid data: unsupported error: Photometric interpretation RGBPalette with bits per sample [8] is unsupported
-tiff/src00-64x48-cmyk-lzw.tif	tiff: unsupported: CMYK(8)
 tiff/src00-64x48-gray-float32.tif	tiff: unsupported: 32-bit samples
 tiff/src00-64x48-gray1bit-ccitt-g4.tif	tiff: unsupported: 1-bit samples
 tiff/src00-64x48-palette.tif	tiff: corrupt or invalid data: unsupported error: Photometric interpretation RGBPalette with bits per sample [8] is unsupported
@@ -38,3 +36,5 @@ jpeg/src00-61x37-cmyk.jpg	3 channels instead of 4
 jpeg/src00-64x48-cmyk.jpg	3 channels instead of 4
 png/src00-61x37-gray1bit.png	8-bit instead of 1-bit
 png/src00-64x48-gray1bit.png	8-bit instead of 1-bit
+tiff/src00-61x37-cmyk-lzw.tif	3 channels instead of 4
+tiff/src00-64x48-cmyk-lzw.tif	3 channels instead of 4

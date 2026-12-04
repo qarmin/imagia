@@ -20,23 +20,38 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (color, bits) = match decoder.colortype().map_err(|e| Error::corrupt(CODEC, e))? {
         tiff::ColorType::Gray(b) => (ColorType::Gray, b),
         tiff::ColorType::GrayA(b) => (ColorType::GrayAlpha, b),
-        tiff::ColorType::RGB(b) => (ColorType::Rgb, b),
+        tiff::ColorType::RGB(b) | tiff::ColorType::CMYK(b @ (8 | 16)) => (ColorType::Rgb, b),
         tiff::ColorType::RGBA(b) => (ColorType::Rgba, b),
         other => return Err(Error::unsupported(CODEC, format!("{other:?}"))),
     };
-    options.limits.check(w, h, color.channels(), 2)?;
+    let cmyk = matches!(decoder.colortype(), Ok(tiff::ColorType::CMYK(_)));
+    options.limits.check(w, h, if cmyk { 4 } else { color.channels() }, 2)?;
     let planar = decoder
         .find_tag_unsigned::<u16>(tiff::tags::Tag::PlanarConfiguration)
         .map_err(|e| Error::corrupt(CODEC, e))?
         == Some(2);
     let mut result = DecodingResult::U8(Vec::new());
     decoder.read_image_to_buffer(&mut result).map_err(|e| Error::corrupt(CODEC, e))?;
-    let channels = color.channels();
+    let channels = if cmyk { 4 } else { color.channels() };
     match result {
+        DecodingResult::U8(v) if cmyk && bits == 8 => Image::from_u8(w, h, color, cmyk_to_rgb(&v, 255)),
+        DecodingResult::U16(v) if cmyk && bits == 16 => Image::from_u16(w, h, 16, color, cmyk_to_rgb(&v, 65535)),
         DecodingResult::U8(v) if bits == 8 => Image::from_u8(w, h, color, interleave(v, planar, channels)),
         DecodingResult::U16(v) if bits == 16 => Image::from_u16(w, h, 16, color, interleave(v, planar, channels)),
         _ => Err(Error::unsupported(CODEC, format!("{bits}-bit samples"))),
     }
+}
+
+fn cmyk_to_rgb<T: Copy + Into<u32> + TryFrom<u32>>(cmyk: &[T], max: u32) -> Vec<T> {
+    let mut out = Vec::with_capacity(cmyk.len() / 4 * 3);
+    for px in cmyk.as_chunks::<4>().0 {
+        let k = max - px[3].into();
+        for &ink in &px[..3] {
+            let v = (max - ink.into()) * k / max;
+            out.push(T::try_from(v).unwrap_or(px[0]));
+        }
+    }
+    out
 }
 
 fn interleave<T: Copy + Default>(planes: Vec<T>, planar: bool, channels: usize) -> Vec<T> {
