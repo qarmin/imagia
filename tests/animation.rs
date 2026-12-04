@@ -529,6 +529,15 @@ mod jxl_encoder {
     }
 
     #[test]
+    fn frame_iterator_gives_the_same_frames() {
+        let src: Vec<_> = [10, 20, 30].iter().enumerate().map(|(i, &d)| frame(i as u32, d, ColorType::Rgb)).collect();
+        let bytes = encode_frames(&src, Encode::Jxl, 0).unwrap();
+        let lazy: Vec<Frame> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
+        assert_eq!(lazy, Decode::new(&bytes).frames().unwrap());
+        assert!(Decode::new(b"not an image").frame_iter().is_err());
+    }
+
+    #[test]
     fn mismatched_frames_are_refused() {
         let a = frame(0, 10, ColorType::Rgb);
         let mut b = frame(1, 10, ColorType::Rgb);

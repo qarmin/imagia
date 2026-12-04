@@ -225,6 +225,14 @@ pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
 }
 
 #[cfg(feature = "jxl")]
+pub(crate) use jxl::Frames as JxlFrames;
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<jxl::Frames> {
+    guard("jxl", || jxl::Frames::open(bytes, options))
+}
+
+#[cfg(feature = "jxl")]
 pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("jxl", || jxl::encode_frames(frames, loops))
 }

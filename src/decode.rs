@@ -118,6 +118,20 @@ impl<'a> Decode<'a> {
         crate::animation::decode_frames(format, self.bytes, &options)
     }
 
+    /// Like [`Decode::frames`] as an iterator; JPEG XL animations are rendered frame by frame, other formats decode
+    /// everything up front.
+    pub fn frame_iter(self) -> Result<crate::FrameIter> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+        };
+        crate::animation::frame_iter(format, self.bytes, &options)
+    }
+
     pub fn run_float(self) -> Result<crate::FloatImage> {
         let format = match self.format {
             Some(f) => f,

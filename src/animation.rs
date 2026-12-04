@@ -25,6 +25,41 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
     Ok(())
 }
 
+/// Frames one after the other; JPEG XL renders each when it is asked for, every other format decodes all frames first.
+pub struct FrameIter {
+    inner: FrameSource,
+}
+
+enum FrameSource {
+    Eager(std::vec::IntoIter<Frame>),
+    #[cfg(feature = "jxl")]
+    Jxl(Box<crate::codecs::JxlFrames>),
+}
+
+impl Iterator for FrameIter {
+    type Item = Result<Frame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match &mut self.inner {
+            FrameSource::Eager(frames) => frames.next().map(Ok),
+            #[cfg(feature = "jxl")]
+            FrameSource::Jxl(frames) => frames.next(),
+        }
+    }
+}
+
+pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<FrameIter> {
+    #[cfg(feature = "jxl")]
+    if format == Format::Jxl {
+        return Ok(FrameIter {
+            inner: FrameSource::Jxl(Box::new(crate::codecs::jxl_frame_iter(bytes, options)?)),
+        });
+    }
+    Ok(FrameIter {
+        inner: FrameSource::Eager(decode_frames(format, bytes, options)?.into_iter()),
+    })
+}
+
 pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Frame>> {
     match format {
         #[cfg(feature = "gif")]

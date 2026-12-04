@@ -228,6 +228,66 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     Ok(frames)
 }
 
+/// Keyframes rendered one at a time, so a long animation never holds more than the frame in flight.
+pub(crate) struct Frames {
+    image: jxl_oxide::JxlImage,
+    ticks: Option<(u64, u64)>,
+    options: DecodeOptions,
+    index: usize,
+    count: usize,
+}
+
+impl Frames {
+    pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
+        check_header(bytes, options)?;
+        let image = open(bytes)?;
+        let ticks = image
+            .image_header()
+            .metadata
+            .animation
+            .as_ref()
+            .map(|a| (u64::from(a.tps_numerator), u64::from(a.tps_denominator)));
+        let count = image.num_loaded_keyframes().max(1);
+        Ok(Self {
+            image,
+            ticks,
+            options: *options,
+            index: 0,
+            count,
+        })
+    }
+}
+
+impl Iterator for Frames {
+    type Item = Result<crate::Frame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.index >= self.count {
+            return None;
+        }
+        let index = self.index;
+        self.index += 1;
+        let result = crate::error::guard(CODEC, || {
+            let (frame, duration) = frame_image(&self.image, index, &self.options)?;
+            if index == 0 {
+                crate::animation::check_total(self.count, frame.native_len() as u64, &self.options)?;
+            }
+            let delay_ms = self.ticks.map_or(0, |(numerator, denominator)| {
+                if numerator == 0 {
+                    0
+                } else {
+                    u32::try_from(u64::from(duration) * 1000 * denominator / numerator).unwrap_or(u32::MAX)
+                }
+            });
+            Ok(crate::Frame { image: frame, delay_ms })
+        });
+        if result.is_err() {
+            self.index = self.count;
+        }
+        Some(result)
+    }
+}
+
 /// The repeat count of an animated file (0 = forever); `None` for still images.
 pub(crate) fn loops(bytes: &[u8]) -> Option<u16> {
     let image = open(bytes).ok()?;
