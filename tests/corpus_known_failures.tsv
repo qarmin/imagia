@@ -6,8 +6,6 @@ jpeg-ls/src00-64x48-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossles
 jpeg-ls/src00-64x48-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
 tiff/src00-61x37-gray-float32.tif	tiff: unsupported: 32-bit samples
 tiff/src00-64x48-gray-float32.tif	tiff: unsupported: 32-bit samples
-jpeg/src00-61x37-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)
-jpeg/src00-64x48-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)
 avif/src00-61x37-avifenc-12bit.avif	8-bit instead of 12-bit
 avif/src00-61x37-avifenc-422-10bit.avif	8-bit instead of 10-bit
 avif/src00-61x37-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit

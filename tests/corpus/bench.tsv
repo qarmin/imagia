@@ -122,6 +122,10 @@ jpeg	jpeg/src00-61x37-cjpeg-12bit-gray.jpg
 jpeg	jpeg/src00-61x37-cjpeg-12bit-restart.jpg
 jpeg	jpeg/src00-61x37-cjpeg-12bit.jpg
 jpeg	jpeg/src00-61x37-cjpeg-420-dct-float-progressive.jpg
+jpeg	jpeg/src00-61x37-cjpeg-arithmetic-12bit-gray.jpg
+jpeg	jpeg/src00-61x37-cjpeg-arithmetic-12bit.jpg
+jpeg	jpeg/src00-61x37-cjpeg-arithmetic-420-restart.jpg
+jpeg	jpeg/src00-61x37-cjpeg-arithmetic-gray.jpg
 jpeg	jpeg/src00-61x37-cjpeg-arithmetic.jpg
 jpeg	jpeg/src00-61x37-cjpeg-restart-blocks-baseline-noopt.jpg
 jpeg	jpeg/src00-61x37-cjpeg-sampling-1x2-440.jpg
@@ -144,6 +148,10 @@ jpeg	jpeg/src00-64x48-cjpeg-12bit-gray.jpg
 jpeg	jpeg/src00-64x48-cjpeg-12bit-restart.jpg
 jpeg	jpeg/src00-64x48-cjpeg-12bit.jpg
 jpeg	jpeg/src00-64x48-cjpeg-420-dct-float-progressive.jpg
+jpeg	jpeg/src00-64x48-cjpeg-arithmetic-12bit-gray.jpg
+jpeg	jpeg/src00-64x48-cjpeg-arithmetic-12bit.jpg
+jpeg	jpeg/src00-64x48-cjpeg-arithmetic-420-restart.jpg
+jpeg	jpeg/src00-64x48-cjpeg-arithmetic-gray.jpg
 jpeg	jpeg/src00-64x48-cjpeg-arithmetic.jpg
 jpeg	jpeg/src00-64x48-cjpeg-restart-blocks-baseline-noopt.jpg
 jpeg	jpeg/src00-64x48-cjpeg-sampling-1x2-440.jpg

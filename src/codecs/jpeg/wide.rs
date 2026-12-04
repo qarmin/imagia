@@ -1,9 +1,10 @@
-//! Extended sequential Huffman JPEG with 9 to 12 bits per sample (SOF0/SOF1, DICOM transfer syntax 1.2.840.10008.1.2.4.51
+//! Extended sequential Huffman or arithmetic JPEG with 9 to 12 bits per sample (SOF0/SOF1, DICOM transfer syntax 1.2.840.10008.1.2.4.51
 //! and libjpeg-turbo's 12-bit mode). Written for clarity, not speed: bit by bit Huffman decoding and a separable
 //! floating point IDCT. Any component count of 1 or 3 and any integer sampling ratios, restart intervals, several
 //! scans. Chroma is upsampled like libjpeg's "fancy" filter for 2x1 and 2x2 and by replication otherwise.
 //! Progressive and arithmetic streams stay `Unsupported`.
 
+use super::arith::{self, Conditioning};
 use super::enc::NATURAL_ORDER;
 use crate::{ColorType, Error, Image, Limits, Result};
 
@@ -162,6 +163,8 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
     let mut ac: [Option<Table>; 4] = Default::default();
     let mut frame: Option<Frame> = None;
     let mut restart_interval = 0usize;
+    let mut conditioning = Conditioning::default();
+    let mut arithmetic = false;
     let mut adobe_transform = None;
     let mut at = 2;
     let mut scans = 0;
@@ -212,7 +215,8 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
                     s = &s[17 + total..];
                 }
             }
-            0xC0 | 0xC1 => {
+            0xC0 | 0xC1 | 0xC9 => {
+                arithmetic = marker == 0xC9;
                 if frame.is_some() || seg.len() < 6 {
                     return Err(corrupt("bad SOF"));
                 }
@@ -267,14 +271,32 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
                 }
                 frame = Some(frame_);
             }
-            0xC2 | 0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+            0xC2 | 0xC3 | 0xC5..=0xC7 | 0xCA | 0xCB | 0xCD..=0xCF => {
                 return Err(unsupported(format!("SOF{}", marker - 0xC0)));
+            }
+            0xCC => {
+                for pair in seg.as_chunks::<2>().0 {
+                    let (index, value) = (usize::from(pair[0]), pair[1]);
+                    if index >= 32 {
+                        return Err(corrupt("bad DAC index"));
+                    }
+                    if index >= 16 {
+                        conditioning.ac_k[index - 16] = value;
+                    } else {
+                        let (l, u) = (value & 15, value >> 4);
+                        if l > u {
+                            return Err(corrupt("bad DAC value"));
+                        }
+                        conditioning.dc_l[index] = l;
+                        conditioning.dc_u[index] = u;
+                    }
+                }
             }
             0xDD => restart_interval = be16(seg, 0)?,
             0xEE if seg.starts_with(b"Adobe") && seg.len() >= 12 => adobe_transform = Some(seg[11]),
             0xDA => {
                 let f = frame.as_mut().ok_or_else(|| corrupt("scan before frame"))?;
-                at = decode_scan(f, seg, data, at, &dc, &ac, restart_interval)?;
+                at = decode_scan(f, seg, data, at, &dc, &ac, restart_interval, arithmetic.then_some(conditioning))?;
                 scans += 1;
             }
             _ => {}
@@ -295,6 +317,7 @@ fn decode_scan(
     dc: &[Option<Table>; 4],
     ac: &[Option<Table>; 4],
     restart_interval: usize,
+    arithmetic: Option<Conditioning>,
 ) -> Result<usize> {
     let n = usize::from(*header.first().ok_or_else(|| corrupt("short SOS"))?);
     if n == 0 || n > f.comps.len() || header.len() < 4 + 2 * n {
@@ -321,6 +344,7 @@ fn decode_scan(
         count: 0,
     };
     let mut pred = vec![0i32; members.len()];
+    let mut arith = arithmetic.map(|cond| arith::Decoder::new(data, start, cond));
     let (mcux, mcuy) = (f.width.div_ceil(8 * f.hmax), f.height.div_ceil(8 * f.vmax));
     let (units_x, units_y) = if n == 1 {
         let c = &f.comps[members[0].0];
@@ -335,19 +359,34 @@ fn decode_scan(
     for uy in 0..units_y {
         for ux in 0..units_x {
             if restart_interval > 0 && done > 0 && done.is_multiple_of(restart_interval) {
-                bits.restart()?;
+                match arith.as_mut() {
+                    Some(a) => a.restart()?,
+                    None => bits.restart()?,
+                }
                 pred.fill(0);
             }
             done += 1;
             for (slot, &(ci, td, ta)) in members.iter().enumerate() {
                 let (h, v) = if n == 1 { (1, 1) } else { (f.comps[ci].h, f.comps[ci].v) };
-                let dc_table = dc[td].as_ref().ok_or_else(|| corrupt("missing DC table"))?;
-                let ac_table = ac[ta].as_ref().ok_or_else(|| corrupt("missing AC table"))?;
+                let tables = if arith.is_some() {
+                    None
+                } else {
+                    Some((
+                        dc[td].as_ref().ok_or_else(|| corrupt("missing DC table"))?,
+                        ac[ta].as_ref().ok_or_else(|| corrupt("missing AC table"))?,
+                    ))
+                };
                 for by in 0..v {
                     for bx in 0..h {
                         let (x, y) = (ux * h + bx, uy * v + by);
                         let c = &mut f.comps[ci];
                         let block = &mut c.coefs[(y * c.blocks_w + x) * 64..][..64];
+                        let Some((dc_table, ac_table)) = tables else {
+                            if let Some(a) = arith.as_mut() {
+                                a.block(block, slot, td, ta)?;
+                            }
+                            continue;
+                        };
                         let s = u32::from(bits.symbol(dc_table)?);
                         if s > 16 {
                             return Err(corrupt("bad DC size"));
@@ -378,7 +417,7 @@ fn decode_scan(
         }
     }
     // continue after the entropy-coded data: the next marker
-    let mut p = bits.pos;
+    let mut p = arith.as_ref().map_or(bits.pos, arith::Decoder::position);
     while p + 1 < data.len() && !(data[p] == 0xFF && data[p + 1] != 0 && !(0xD0..=0xD7).contains(&data[p + 1])) {
         p += 1;
     }

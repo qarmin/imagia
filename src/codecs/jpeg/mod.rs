@@ -7,6 +7,7 @@ pub(crate) mod enc;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
 mod wide;
+mod arith;
 
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::{DecoderOptions, JpegScale};
@@ -44,7 +45,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
     };
     zune = zune.jpeg_set_scale(scale);
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(bytes), zune);
-    let pixels = decoder.decode().map_err(|e| Error::corrupt(CODEC, format!("{e:?}")))?;
+    let pixels = match decoder.decode() {
+        Ok(pixels) => pixels,
+        Err(e) => {
+            return match wide::decode(bytes, &options.limits) {
+                Ok(image) => Ok((image, false)),
+                Err(Error::Unsupported { .. }) => Err(Error::corrupt(CODEC, format!("{e:?}"))),
+                Err(other) => Err(other),
+            };
+        }
+    };
     let (w, h) = decoder
         .output_dimensions()
         .ok_or_else(|| Error::corrupt(CODEC, "no dimensions"))?;
