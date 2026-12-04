@@ -235,6 +235,11 @@ path = "tests/tiff_reference_black_white.rs"
 required-features = ["tiff"]
 
 [[test]]
+name = "tiff_planar_ycbcr"
+path = "tests/tiff_planar_ycbcr.rs"
+required-features = ["tiff"]
+
+[[test]]
 name = "tiff_differential"
 path = "tests/tiff_differential.rs"
 required-features = ["tiff"]

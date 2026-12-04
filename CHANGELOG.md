@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- TIFF: planar (PlanarConfiguration 2) subsampled YCbCr without JPEG is read; the Cb and Cr planes are stored at reduced size and expanded in `read_chunks`. Not compiled yet, tests in `tests/tiff_planar_ycbcr.rs` (hand-built files).
 
 - TIFF: ReferenceBlackWhite (tag 532) is applied to CMYK images before the ink conversion, like gray and RGB. Not compiled yet, tests in `tests/tiff_reference_black_white.rs` (hand-built gray and CMYK files).
 - GIF encoder: animations with transparent pixels no longer write every frame as a full canvas; frames are delta rectangles with disposal 1, and only a frame followed by one that hides visible pixels covers the whole canvas with disposal 2 (a sprite that only grows now costs a few bytes per frame). Not compiled yet, tests `sprite_on_transparent_background_is_exact` and `growing_sprite_needs_no_full_canvas_frames` in `tests/animation.rs`.

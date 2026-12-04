@@ -53,6 +53,8 @@ struct Codec {
     compression: u64,
     /// Horizontal and vertical chroma subsampling of uncompressed-family YCbCr data, (1, 1) otherwise.
     subsampling: (usize, usize),
+    /// Chroma subsampling of planar YCbCr: planes 1 and 2 are stored at reduced size and expanded while reading.
+    planar_subsampling: Option<(usize, usize)>,
     predictor: u64,
     reverse_bits: bool,
     t4_options: u64,
@@ -256,18 +258,20 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
     let down = g.height.div_ceil(ch);
     let per_plane = across * down;
     let stride = g.row_bytes(g.width);
-    let chunk_row_bytes = g.row_bytes(cw);
     for index in 0..planes.len() * per_plane {
         let (plane, k) = (index / per_plane, index % per_plane);
         let (tx, ty) = (k % across, k / across);
         let (x0, y0) = (tx * cw, ty * ch);
         let width = if c.tiled { cw } else { g.width };
         let rows = if c.tiled { ch } else { ch.min(g.height - y0) };
+        let (sh, sv) = codec.planar_subsampling.filter(|_| plane > 0).unwrap_or((1, 1));
+        let (chunk_w, chunk_rows) = (width.div_ceil(sh), rows.div_ceil(sv));
+        let chunk_row_bytes = g.row_bytes(chunk_w);
         let offset = *c
             .offsets
             .get(index)
             .ok_or_else(|| corrupt("missing strip or tile offset"))? as usize;
-        let expected = chunk_row_bytes * rows;
+        let expected = chunk_row_bytes * chunk_rows;
         let count = match &c.counts {
             Some(counts) => *counts.get(index).ok_or_else(|| corrupt("missing strip or tile size"))? as usize,
             None => expected,
@@ -276,16 +280,26 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
             .checked_add(count)
             .and_then(|end| bytes.get(offset..end))
             .ok_or_else(|| corrupt("strip or tile outside the file"))?;
-        let raw = decompress(codec, c.ifd, g, data, width, rows)?;
+        let raw = decompress(codec, c.ifd, g, data, chunk_w, chunk_rows)?;
         let dst = &mut planes[plane];
+        let keep_width = width.min(g.width - x0);
         for row in 0..rows {
             let y = y0 + row;
             if y >= g.height {
                 break;
             }
-            let keep = g.row_bytes(width.min(g.width - x0));
-            let at = y * stride + (x0 * g.per_chunk * g.bits) / 8;
-            dst[at..at + keep].copy_from_slice(&raw[row * chunk_row_bytes..row * chunk_row_bytes + keep]);
+            let src = &raw[(row / sv) * chunk_row_bytes..][..chunk_row_bytes];
+            if (sh, sv) == (1, 1) {
+                let keep = g.row_bytes(keep_width);
+                let at = y * stride + (x0 * g.per_chunk * g.bits) / 8;
+                dst[at..at + keep].copy_from_slice(&src[..keep]);
+            } else {
+                let bps = g.bits / 8;
+                for x in 0..keep_width {
+                    let at = y * stride + (x0 + x) * bps;
+                    dst[at..at + bps].copy_from_slice(&src[(x / sh) * bps..][..bps]);
+                }
+            }
         }
     }
     Ok(())
@@ -743,14 +757,25 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         return old_style_jpeg(ifd, bytes, options, (width, height));
     }
     let mut subsampling = (1, 1);
+    let mut planar_subsampling = None;
     if photometric == 6 {
         let factors = ifd.ints(530).unwrap_or_else(|| vec![2, 2]);
         if factors != [1, 1] {
             let ok = |f: u64| matches!(f, 1 | 2 | 4);
-            if factors.len() != 2 || !factors.iter().all(|&f| ok(f)) || !matches!(bits, 8 | 16) || spp != 3 || planar {
+            let planar_ok = !planar || !matches!(compression, 2..=4 | 7);
+            if factors.len() != 2
+                || !factors.iter().all(|&f| ok(f))
+                || !matches!(bits, 8 | 16)
+                || spp != 3
+                || !planar_ok
+            {
                 return Err(Error::unsupported(CODEC, "this subsampled YCbCr layout without JPEG"));
             }
-            subsampling = (factors[0] as usize, factors[1] as usize);
+            if planar {
+                planar_subsampling = Some((factors[0] as usize, factors[1] as usize));
+            } else {
+                subsampling = (factors[0] as usize, factors[1] as usize);
+            }
         }
     }
     let geometry = Geometry {
@@ -793,6 +818,11 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         }
         (width, rps)
     };
+    if let Some((sh, sv)) = planar_subsampling {
+        if size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height) {
+            return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
+        }
+    }
     let (offsets, counts) = if tiled { (324, 325) } else { (273, 279) };
     let chunks = Chunks {
         offsets: ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?,
@@ -804,6 +834,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     let codec = Codec {
         compression,
         subsampling,
+        planar_subsampling,
         predictor: ifd.int_or(317, 1),
         reverse_bits: ifd.int_or(266, 1) == 2,
         t4_options: ifd.int_or(292, 0),

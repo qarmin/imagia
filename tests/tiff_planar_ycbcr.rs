@@ -1,0 +1,103 @@
+//! Planar YCbCr with chroma subsampling (PlanarConfiguration 2, uncompressed), written by hand.
+#![cfg(feature = "tiff")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use imgalifier::{ColorType, Decode};
+
+fn entry(tag: u16, kind: u16, count: u32, value: u32) -> [u8; 12] {
+    let mut e = [0u8; 12];
+    e[..2].copy_from_slice(&tag.to_le_bytes());
+    e[2..4].copy_from_slice(&kind.to_le_bytes());
+    e[4..8].copy_from_slice(&count.to_le_bytes());
+    e[8..12].copy_from_slice(&value.to_le_bytes());
+    e
+}
+
+fn short(tag: u16, value: u16) -> [u8; 12] {
+    entry(tag, 3, 1, u32::from(value))
+}
+
+fn shorts2(tag: u16, a: u16, b: u16) -> [u8; 12] {
+    entry(tag, 3, 2, u32::from(a) | u32::from(b) << 16)
+}
+
+fn planar_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16), planes: [&[u8]; 3]) -> Vec<u8> {
+    let mut out = b"II*\0\x08\0\0\0".to_vec();
+    let mut starts = Vec::new();
+    for p in planes {
+        starts.push(out.len() as u32);
+        out.extend_from_slice(p);
+    }
+    if out.len() % 2 == 1 {
+        out.push(0);
+    }
+    let ifd_at = out.len();
+    let entry_count = 12u32;
+    let arrays_at = ifd_at as u32 + 2 + entry_count * 12 + 4;
+    let counts: Vec<u32> = planes.iter().map(|p| p.len() as u32).collect();
+    let mut entries = vec![
+        entry(256, 4, 1, width),
+        entry(257, 4, 1, height),
+        entry(258, 3, 3, arrays_at),
+        short(259, 1),
+        short(262, 6),
+        entry(273, 4, 3, arrays_at + 6),
+        short(277, 3),
+        entry(278, 4, 1, rows_per_strip),
+        entry(279, 4, 3, arrays_at + 18),
+        short(284, 2),
+        shorts2(530, sub.0, sub.1),
+        short(296, 1),
+    ];
+    entries.sort_by_key(|e| u16::from_le_bytes([e[0], e[1]]));
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    for e in &entries {
+        out.extend_from_slice(e);
+    }
+    out.extend_from_slice(&[0; 4]);
+    for _ in 0..3 {
+        out.extend_from_slice(&8u16.to_le_bytes());
+    }
+    for s in &starts {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    for c in &counts {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out
+}
+
+#[test]
+fn neutral_chroma_gives_gray() {
+    let luma = [10, 20, 30, 40, 50, 60, 70, 80];
+    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[128, 128]])).run().unwrap();
+    assert_eq!(img.color(), ColorType::Rgb);
+    let expected: Vec<u8> = luma.iter().flat_map(|&y| [y, y, y]).collect();
+    assert_eq!(img.as_u8().unwrap(), &expected[..]);
+}
+
+#[test]
+fn chroma_is_shared_by_each_block() {
+    let luma = [100; 8];
+    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[255, 128]])).run().unwrap();
+    let px = img.as_u8().unwrap();
+    for y in 0..2 {
+        for x in 0..4 {
+            let at = (y * 4 + x) * 3;
+            if x < 2 {
+                assert!(px[at] > 100, "red of a block with Cr 255 at {x},{y}");
+            } else {
+                assert_eq!(&px[at..at + 3], &[100, 100, 100]);
+            }
+        }
+    }
+    assert_eq!(&px[..3], &px[3..6]);
+    assert_eq!(&px[..3], &px[12..15]);
+}
+
+#[test]
+fn horizontal_only_subsampling_is_expanded() {
+    let luma = [10, 20, 30, 40];
+    let img = Decode::new(&planar_file(4, 1, 1, (2, 1), [&luma, &[128, 128], &[128, 128]])).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), &[10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40][..]);
+}
