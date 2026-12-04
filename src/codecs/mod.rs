@@ -52,6 +52,8 @@ mod jxl;
 mod miff;
 #[cfg(feature = "mtv")]
 mod mtv;
+#[cfg(feature = "otb")]
+mod otb;
 #[cfg(feature = "palm")]
 mod palm;
 #[cfg(feature = "pcx")]
@@ -234,6 +236,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Dcx => full(pcx::decode_dcx(bytes, options)),
             #[cfg(feature = "mtv")]
             Format::Mtv => full(mtv::decode(bytes, options)),
+            #[cfg(feature = "otb")]
+            Format::Otb => full(otb::decode(bytes, options)),
             #[cfg(feature = "palm")]
             Format::Palm => full(palm::decode(bytes, options)),
             #[cfg(feature = "hrz")]
@@ -385,6 +389,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Dcx => pcx::encode_dcx(&[image]),
         #[cfg(feature = "mtv")]
         Encode::Mtv => mtv::encode(image),
+        #[cfg(feature = "otb")]
+        Encode::Otb => otb::encode(image),
         #[cfg(feature = "palm")]
         Encode::Palm => palm::encode(image),
         #[cfg(feature = "hrz")]

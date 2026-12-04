@@ -69,6 +69,8 @@ pub enum Format {
     Hrz,
     /// Palm OS bitmap; no magic number, the header is checked for consistency.
     Palm,
+    /// Nokia over-the-air bitmap; no magic number.
+    Otb,
 }
 
 impl Format {
@@ -116,6 +118,7 @@ impl Format {
             Self::Viff => "xv",
             Self::Hrz => "hrz",
             Self::Palm => "palm",
+            Self::Otb => "otb",
         }
     }
 
@@ -234,6 +237,9 @@ impl Format {
         if avs_header(bytes).is_some() {
             return Some(Self::Avs);
         }
+        if otb_header(bytes).is_some() {
+            return Some(Self::Otb);
+        }
         if is_palm(bytes) {
             return Some(Self::Palm);
         }
@@ -351,6 +357,12 @@ pub(crate) fn is_palm(bytes: &[u8]) -> bool {
             );
             usize::from(u16::from_be_bytes([bytes[4], bytes[5]])) == (w * bpp).div_ceil(16) * 2
         }
+}
+
+/// Width and height when the file is exactly an OTB bitmap.
+pub(crate) fn otb_header(b: &[u8]) -> Option<(usize, usize)> {
+    let (w, h) = (usize::from(*b.get(1)?), usize::from(*b.get(2)?));
+    (b[0] == 0 && b.get(3) == Some(&1) && w > 0 && h > 0 && 4 + w.div_ceil(8) * h == b.len()).then_some((w, h))
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {

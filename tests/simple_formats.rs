@@ -1224,3 +1224,27 @@ fn palm_encoder_round_trips_and_imagemagick_reads_it() {
         }
     }
 }
+
+#[test]
+fn otb_matches_imagemagick_and_round_trips() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for name in ["gray-61x37", "rect-200x130"] {
+        let path = root.join(format!("tests/data/otb/{name}.otb"));
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Otb));
+        let image = Decode::new(&bytes).run().unwrap();
+        assert_eq!(image.encode(Encode::Otb).unwrap(), bytes, "{name}");
+        if let Ok(out) = std::process::Command::new("magick")
+            .arg(&path)
+            .args(["-depth", "8", "gray:-"])
+            .output()
+        {
+            let ours: Vec<u8> = image.as_u8().unwrap().iter().map(|&v| v * 255).collect();
+            assert_eq!(out.stdout, ours, "{name}");
+        }
+        Decode::new(&bytes[..bytes.len() - 1])
+            .format(imgalifier::Format::Otb)
+            .run()
+            .unwrap_err();
+    }
+}

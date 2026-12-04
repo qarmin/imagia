@@ -114,6 +114,8 @@ pub enum Encode {
     Hrz,
     /// Palm OS bitmap: 8-bit with a colour table up to 256 colours, else 16-bit 5-6-5 (lossy).
     Palm,
+    /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
+    Otb,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
     Dcx,
 }
@@ -174,6 +176,7 @@ impl Encode {
             Self::Viff => Format::Viff,
             Self::Hrz => Format::Hrz,
             Self::Palm => Format::Palm,
+            Self::Otb => Format::Otb,
             Self::Dcx => Format::Dcx,
         }
     }

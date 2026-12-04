@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- New codec `otb` (Nokia over-the-air bitmap): decode and `Encode::Otb`.
 - PNG encoder: RGB and RGBA 8-bit images with at most 256 colours are written as palette images (1, 2, 4 or 8 bit, with `tRNS`) when that is smaller; they decode to the same pixels.
 - New codec `palm` (Palm OS bitmaps): decode and `Encode::Palm`, fixtures from ImageMagick in `tests/data/palm`.
 - New codec `hrz` (slow-scan television, 256x240): decode and `Encode::Hrz`.
