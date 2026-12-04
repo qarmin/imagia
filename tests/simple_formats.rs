@@ -2737,3 +2737,37 @@ fn biorad_reads_first_image_of_stack() {
     file[14] = 2;
     Decode::new(&file[..]).run().unwrap_err();
 }
+
+#[test]
+fn artstudio_round_trips_through_the_c64_palette() {
+    let mut file = vec![0u8; 9009];
+    file[1] = 0x20;
+    for (i, b) in noise(8000, 255, 41).into_iter().enumerate() {
+        file[2 + i] = b as u8;
+    }
+    for (i, b) in noise(1000, 255, 42).into_iter().enumerate() {
+        file[8002 + i] = b as u8;
+    }
+    assert_eq!(Format::detect(&file), Some(Format::ArtStudio));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (320, 200, ColorType::Rgb));
+    assert_eq!(round_trip(Encode::ArtStudio, &img), img);
+    image(320, 200, 8, ColorType::Rgb, 2).encode(Encode::ArtStudio).unwrap_err();
+    image(160, 200, 8, ColorType::Rgb, 2).encode(Encode::ArtStudio).unwrap_err();
+}
+
+#[test]
+fn artstudio_reads_a_hand_built_cell_and_the_short_size() {
+    let mut file = vec![0u8; 9002];
+    file[1] = 0x20;
+    file[2] = 0b1000_0001;
+    file[8002] = 0x12;
+    assert_eq!(Format::detect(&file), Some(Format::ArtStudio));
+    let img = Decode::new(&file[..]).run().unwrap();
+    let pixels = img.as_u8().unwrap();
+    assert_eq!(pixels[..3], [0xFF, 0xFF, 0xFF]);
+    assert_eq!(pixels[3..6], [0x68, 0x37, 0x2B]);
+    assert_eq!(pixels[21..24], [0xFF, 0xFF, 0xFF]);
+    file.truncate(9001);
+    Decode::new(&file[..]).format(Format::ArtStudio).run().unwrap_err();
+}

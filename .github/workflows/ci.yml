@@ -121,6 +121,7 @@ jobs:
           - scr
           - tim
           - koala
+          - artstudio
           - macpaint
           - mat
           - dds

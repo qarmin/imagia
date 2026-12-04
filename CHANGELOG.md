@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `artstudio` (Commodore 64 Art Studio hires `.art`/`.aas`, 9009 or 9002 bytes with load address 0x2000): decodes to 320x200 RGB in the Pepto palette and `Encode::ArtStudio` writes images whose 8x8 cells use at most two palette colours. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `biorad` (Bio-Rad confocal PIC, 76-byte header with file id 12345 at offset 54): decodes the first image of an 8 or 16-bit gray stack and `Encode::Biorad` writes a single image. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built stack). The `pic` extension still maps to Softimage.
 - `nrrd` decodes `encoding: gzip` (own gzip header parser, inflate from `miniz_oxide`, so the feature now depends on it) and `encoding: ascii`. Not compiled yet, test `nrrd_reads_gzip_and_ascii` in `tests/simple_formats.rs`.
 - New codec `nrrd` (NRRD, magic `NRRD000` and a digit): decodes attached-header raw files of 8 and 16 bit samples, 2D gray and 3D with 1 to 4 channels on the first axis, both byte orders; `Encode::Nrrd` writes them. Not compiled yet, tests in `tests/simple_formats.rs` (round trips, hand-built files).

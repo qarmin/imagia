@@ -68,6 +68,8 @@ mod jxl;
 mod jxl_enc;
 #[cfg(feature = "koala")]
 mod koala;
+#[cfg(feature = "artstudio")]
+mod artstudio;
 #[cfg(feature = "macpaint")]
 mod macpaint;
 #[cfg(feature = "mat")]
@@ -410,6 +412,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Scr => full(scr::decode(bytes, options)),
             #[cfg(feature = "koala")]
             Format::Koala => full(koala::decode(bytes, options)),
+            #[cfg(feature = "artstudio")]
+            Format::ArtStudio => full(artstudio::decode(bytes, options)),
             #[cfg(feature = "macpaint")]
             Format::MacPaint => full(macpaint::decode(bytes, options)),
             #[cfg(feature = "gem")]
@@ -705,6 +709,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Scr => scr::encode(image),
         #[cfg(feature = "koala")]
         Encode::Koala => koala::encode(image),
+        #[cfg(feature = "artstudio")]
+        Encode::ArtStudio => artstudio::encode(image),
         #[cfg(feature = "macpaint")]
         Encode::MacPaint => macpaint::encode(image),
         #[cfg(feature = "gem")]
