@@ -275,7 +275,53 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
     Ok(riff(&body))
 }
 
-/// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, no disposal). Lossless frames use blending with the unchanged pixels transparent when that is smaller and no changed pixel is translucent.
+type Rect4 = (usize, usize, usize, usize);
+
+fn baseline_canvas(previous: &[u32], width: usize, disposed: Option<Rect4>) -> std::borrow::Cow<'_, [u32]> {
+    let Some((x0, y0, x1, y1)) = disposed else {
+        return std::borrow::Cow::Borrowed(previous);
+    };
+    let mut cleared = previous.to_vec();
+    for y in y0..y1 {
+        cleared[y * width + x0..y * width + x1].fill(0);
+    }
+    std::borrow::Cow::Owned(cleared)
+}
+
+fn changed_rect(width: usize, height: usize, before: &[u32], canvas: &[u32]) -> Rect4 {
+    let (mut x0, mut y0, mut x1, mut y1) = (width, height, 0, 0);
+    for y in 0..height {
+        for x in 0..width {
+            if before[y * width + x] != canvas[y * width + x] {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    if x1 == 0 {
+        (x0, y0, x1, y1) = (0, 0, 1, 1);
+    }
+    (x0 & !1, y0 & !1, x1, y1)
+}
+
+fn plan_rects(canvases: &[Vec<u32>], width: usize, height: usize) -> (Vec<Rect4>, Vec<bool>) {
+    let area = |r: Rect4| (r.2 - r.0) * (r.3 - r.1);
+    let mut rects = vec![(0, 0, width, height)];
+    let mut disposes = vec![false; canvases.len()];
+    for n in 1..canvases.len() {
+        let plain = changed_rect(width, height, &canvases[n - 1], &canvases[n]);
+        let cleared = baseline_canvas(&canvases[n - 1], width, Some(rects[n - 1]));
+        let after_dispose = changed_rect(width, height, &cleared, &canvases[n]);
+        if area(after_dispose) < area(plain) {
+            disposes[n - 1] = true;
+            rects.push(after_dispose);
+        } else {
+            rects.push(plain);
+        }
+    }
+    (rects, disposes)
+}
+
+/// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, the previous frame is disposed to transparent when that shrinks the rectangle). Lossless frames use blending with the unchanged pixels transparent when that is smaller and no changed pixel is translucent.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u8>) -> Result<Vec<u8>> {
     if lossy.is_some_and(|q| q > 100) {
         return Err(Error::unsupported(CODEC, "quality is 0 to 100"));
@@ -298,25 +344,13 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
     let mut anim = vec![0u8; 4];
     anim.extend_from_slice(&loops.to_le_bytes());
     push_chunk(&mut body, *b"ANIM", &anim);
+    let (rects, disposes) = plan_rects(&canvases, w, h);
     let mut blended = false;
     for (n, frame) in frames.iter().enumerate() {
         let canvas = &canvases[n];
-        let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
-        if n > 0 {
-            let previous = &canvases[n - 1];
-            (x0, y0, x1, y1) = (w, h, 0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    if previous[y * w + x] != canvas[y * w + x] {
-                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
-                    }
-                }
-            }
-            if x1 == 0 {
-                (x0, y0, x1, y1) = (0, 0, 1, 1);
-            }
-            (x0, y0) = (x0 & !1, y0 & !1);
-        }
+        let (x0, y0, x1, y1) = rects[n];
+        let baseline = (n > 0 && lossy.is_none())
+            .then(|| baseline_canvas(&canvases[n - 1], w, disposes[n - 1].then_some(rects[n - 1])));
         let (fw, fh) = (x1 - x0, y1 - y0);
         let mut pixels = Vec::with_capacity(fw * fh);
         for y in y0..y1 {
@@ -329,12 +363,11 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
         }
         anmf.extend_from_slice(&frame.delay_ms.min(0xFF_FFFF).to_le_bytes()[..3]);
         let flags_at = anmf.len();
-        anmf.push(0b10);
+        anmf.push(0b10 | u8::from(disposes[n]));
         match lossy {
             None => {
                 let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha);
-                if n > 0 {
-                    let previous = &canvases[n - 1];
+                if let Some(previous) = &baseline {
                     let mut over = pixels.clone();
                     let mut valid = true;
                     for y in 0..fh {
@@ -350,7 +383,9 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
                     if valid {
                         let candidate = super::vp8l_enc::encode(fw, fh, &over, true);
                         if candidate.len() < best.len() {
-                            (best, anmf[flags_at], blended) = (candidate, 0, true);
+                            best = candidate;
+                            anmf[flags_at] &= !0b10;
+                            blended = true;
                         }
                     }
                 }

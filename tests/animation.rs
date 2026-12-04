@@ -624,6 +624,40 @@ mod webp_encoder {
     }
 
     #[test]
+    fn moving_sprite_uses_dispose_to_background_and_stays_exact() {
+        let make = |step: u32| {
+            let (w, h) = (64u32, 32u32);
+            let mut data = vec![0u8; (w * h * 4) as usize];
+            for y in 8..16u32 {
+                for x in step * 12..step * 12 + 8 {
+                    let v = (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 5;
+                    let i = ((y * w + x) * 4) as usize;
+                    data[i..i + 4].copy_from_slice(&[v as u8, (v >> 3) as u8, (v >> 6) as u8, 255]);
+                }
+            }
+            Frame {
+                image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+                delay_ms: 40,
+            }
+        };
+        let src: Vec<_> = (0..4).map(make).collect();
+        let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
+        let disposes: Vec<bool> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"ANMF")
+            .map(|(i, _)| bytes[i + 8 + 15] & 1 != 0)
+            .collect();
+        assert_eq!(disposes.len(), 4);
+        assert!(disposes.contains(&true), "{disposes:?}");
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back.len(), src.len());
+        for (a, b) in src.iter().zip(&back) {
+            assert_eq!(a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
+        }
+    }
+
+    #[test]
     fn webpmux_reads_it() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/anim_enc.webp");
         let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
