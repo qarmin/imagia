@@ -252,6 +252,63 @@ fn reset_orientation(body: &mut [u8]) {
     }
 }
 
+/// Writes the new picture size into the PixelXDimension and PixelYDimension tags of the Exif sub-IFD, where present.
+fn update_dimensions(body: &mut [u8], width: usize, height: usize) {
+    if !body.starts_with(b"Exif\0\0") {
+        return;
+    }
+    let tiff = &mut body[6..];
+    let little = match tiff.get(..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => return,
+    };
+    let u16_at = |t: &[u8], at: usize| -> Option<u16> {
+        let b = t.get(at..at + 2)?;
+        Some(if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+    };
+    let u32_at = |t: &[u8], at: usize| -> Option<usize> {
+        let b = t.get(at..at + 4)?;
+        let v = if little { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) };
+        Some(v as usize)
+    };
+    let Some(ifd0) = u32_at(tiff, 4) else { return };
+    let Some(count) = u16_at(tiff, ifd0) else { return };
+    let Some(sub) = (0..usize::from(count))
+        .map(|i| ifd0 + 2 + 12 * i)
+        .find(|&e| u16_at(tiff, e) == Some(0x8769))
+        .and_then(|e| u32_at(tiff, e + 8))
+    else {
+        return;
+    };
+    let Some(count) = u16_at(tiff, sub) else { return };
+    for i in 0..usize::from(count) {
+        let entry = sub + 2 + 12 * i;
+        let value = match u16_at(tiff, entry) {
+            Some(0xA002) => width,
+            Some(0xA003) => height,
+            _ => continue,
+        };
+        let (Some(kind), Some(n)) = (u16_at(tiff, entry + 2), u32_at(tiff, entry + 4)) else {
+            continue;
+        };
+        if n != 1 {
+            continue;
+        }
+        match (kind, tiff.get_mut(entry + 8..entry + 12)) {
+            (3, Some(slot)) => {
+                let v = u16::try_from(value).unwrap_or(u16::MAX);
+                slot[..2].copy_from_slice(&if little { v.to_le_bytes() } else { v.to_be_bytes() });
+            }
+            (4, Some(slot)) => {
+                let v = u32::try_from(value).unwrap_or(u32::MAX);
+                slot.copy_from_slice(&if little { v.to_le_bytes() } else { v.to_be_bytes() });
+            }
+            _ => {}
+        }
+    }
+}
+
 struct Moved {
     id: u8,
     h: usize,
@@ -367,6 +424,9 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
         let mut body = body;
         if orientation_reset && marker == 0xE1 {
             reset_orientation(&mut body);
+        }
+        if marker == 0xE1 {
+            update_dimensions(&mut body, width, height);
         }
         segment(&mut out, marker, &body);
     }
