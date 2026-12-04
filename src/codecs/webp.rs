@@ -87,7 +87,7 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
         u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
     );
     options.limits.check(w, h, 4, 1)?;
-    let frame = Vp8Decoder::decode_frame(vp8).map_err(corrupt)?;
+    let frame = Vp8Decoder::decode_frame(vp8, options.partial).map_err(corrupt)?;
     let (width, height) = (u32::from(frame.width), u32::from(frame.height));
     options.limits.check(width, height, 4, 1)?;
     let mut rgba = vec![0; width as usize * height as usize * 4];

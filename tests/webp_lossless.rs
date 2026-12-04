@@ -406,3 +406,32 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lossless_stream() {
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert!(intact == full);
 }
+
+#[test]
+fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
+    use imgalifier::{ColorType, Decode, Image, Pixels};
+
+    let (w, h) = (64usize, 64usize);
+    let mut state = 4242u32;
+    let data: Vec<u8> = (0..w * h * 3)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::WebpLossy { quality: 90 }).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let cut = &bytes[..bytes.len() * 6 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width(), image.height()), (full.width(), full.height()));
+    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else { panic!("8-bit pixels expected") };
+    let row = got.len() / h;
+    assert!(got[..8 * row] == want[..8 * row]);
+    assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);
+
+    let intact = Decode::new(&bytes).partial(true).run().unwrap();
+    assert!(intact == full);
+}

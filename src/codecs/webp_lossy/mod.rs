@@ -1231,35 +1231,60 @@ impl<R: Read> Vp8Decoder<R> {
         (filter_level, interior_limit, hev_threshold)
     }
 
-    /// Decodes the current frame
-    pub fn decode_frame(r: R) -> Result<Frame, DecodingError> {
+    /// Decodes the current frame; with `partial` a truncated or damaged macroblock stream keeps the
+    /// macroblocks read so far and fills the rest with mid gray
+    pub fn decode_frame(r: R, partial: bool) -> Result<Frame, DecodingError> {
         let decoder = Self::new(r);
-        decoder.decode_frame_()
+        decoder.decode_frame_(partial)
     }
 
-    fn decode_frame_(mut self) -> Result<Frame, DecodingError> {
+    fn read_macroblock(&mut self, mbx: usize, partition: usize) -> Result<(MacroBlock, [i32; 384]), DecodingError> {
+        let mut mb = self.read_macroblock_header(mbx)?;
+        let blocks = if !mb.coeffs_skipped {
+            self.read_residual_data(&mut mb, mbx, partition)?
+        } else {
+            if mb.luma_mode != LumaMode::B {
+                self.left.complexity[0] = 0;
+                self.top[mbx].complexity[0] = 0;
+            }
+
+            for i in 1usize..9 {
+                self.left.complexity[i] = 0;
+                self.top[mbx].complexity[i] = 0;
+            }
+
+            [0i32; 384]
+        };
+        Ok((mb, blocks))
+    }
+
+    fn fill_gray_from(&mut self, first: usize) {
+        let (mw, mh) = (usize::from(self.mbwidth), usize::from(self.mbheight));
+        for index in first..mw * mh {
+            let (mbx, mby) = (index % mw, index / mw);
+            for y in 0..16 {
+                self.frame.ybuf[(mby * 16 + y) * mw * 16 + mbx * 16..][..16].fill(128);
+            }
+            for y in 0..8 {
+                let at = (mby * 8 + y) * mw * 8 + mbx * 8;
+                self.frame.ubuf[at..][..8].fill(128);
+                self.frame.vbuf[at..][..8].fill(128);
+            }
+        }
+    }
+
+    fn decode_frame_(mut self, partial: bool) -> Result<Frame, DecodingError> {
         self.read_frame_header()?;
 
-        for mby in 0..self.mbheight as usize {
+        'rows: for mby in 0..self.mbheight as usize {
             let p = mby % self.num_partitions as usize;
             self.left = PreviousMacroBlock::default();
 
             for mbx in 0..self.mbwidth as usize {
-                let mut mb = self.read_macroblock_header(mbx)?;
-                let blocks = if !mb.coeffs_skipped {
-                    self.read_residual_data(&mut mb, mbx, p)?
-                } else {
-                    if mb.luma_mode != LumaMode::B {
-                        self.left.complexity[0] = 0;
-                        self.top[mbx].complexity[0] = 0;
-                    }
-
-                    for i in 1usize..9 {
-                        self.left.complexity[i] = 0;
-                        self.top[mbx].complexity[i] = 0;
-                    }
-
-                    [0i32; 384]
+                let (mb, blocks) = match self.read_macroblock(mbx, p) {
+                    Ok(read) => read,
+                    Err(_) if partial && !self.macroblocks.is_empty() => break 'rows,
+                    Err(e) => return Err(e),
                 };
 
                 self.intra_predict_luma(mbx, mby, &mb, &blocks);
@@ -1273,10 +1298,15 @@ impl<R: Read> Vp8Decoder<R> {
             self.left_border_v = vec![129u8; 1 + 8];
         }
 
+        let decoded = self.macroblocks.len();
+        self.fill_gray_from(decoded);
+
         //do loop filtering
         for mby in 0..self.mbheight as usize {
             for mbx in 0..self.mbwidth as usize {
-                let mb = self.macroblocks[mby * self.mbwidth as usize + mbx];
+                let Some(&mb) = self.macroblocks.get(mby * self.mbwidth as usize + mbx) else {
+                    break;
+                };
                 self.loop_filter(mbx, mby, &mb);
             }
         }
