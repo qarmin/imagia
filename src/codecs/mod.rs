@@ -331,6 +331,14 @@ pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16, lossy: Opt
 }
 
 #[cfg(feature = "webp")]
+pub(crate) use webp::Frames as WebpFrames;
+
+#[cfg(feature = "webp")]
+pub(crate) fn webp_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<webp::Frames> {
+    guard("webp", || webp::Frames::open(bytes, options))
+}
+
+#[cfg(feature = "webp")]
 pub(crate) fn webp_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     guard("webp", || webp::decode_frames(bytes, options))
 }

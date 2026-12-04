@@ -1,5 +1,7 @@
 //! WebP: own container parser, VP8L codec (`vp8l.rs`, `vp8l_enc.rs`) and the vendored VP8 decoder (`webp_lossy`); stills and animation (composed frames).
 
+use std::sync::Arc;
+
 use super::DecodeOptions;
 use super::webp_lossy::encoder::encode_frame_lossy;
 use super::webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder};
@@ -152,10 +154,8 @@ fn animated(chunks: &Chunks) -> bool {
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let chunks = riff_chunks(bytes)?;
     if animated(&chunks) {
-        let first = decode_frames_limited(&chunks, options, 1)?;
-        return first
-            .into_iter()
-            .next()
+        return Frames::open_animated(bytes, &chunks, options)?
+            .next_frame()?
             .map(|f| f.image)
             .ok_or_else(|| corrupt("no frames"));
     }
@@ -384,13 +384,14 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
     Ok(riff(&body))
 }
 
+/// All frames of a WebP; see [`Frames`].
 pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    let chunks = riff_chunks(bytes)?;
-    if !animated(&chunks) {
-        let image = decode(bytes, options)?;
-        return Ok(vec![crate::Frame { image, delay_ms: 0 }]);
+    let mut frames = Frames::open(bytes, options)?;
+    let mut out = Vec::new();
+    while let Some(frame) = frames.next_frame()? {
+        out.push(frame);
     }
-    decode_frames_limited(&chunks, options, usize::MAX)
+    Ok(out)
 }
 
 struct Rect {
@@ -423,23 +424,94 @@ fn blend_pixel(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
     [channel(0), channel(1), channel(2), blend_a as u8]
 }
 
-fn decode_frames_limited(chunks: &Chunks, options: &DecodeOptions, max_frames: usize) -> Result<Vec<crate::Frame>> {
-    let head = chunks.first().map(|c| c.1).unwrap_or_default();
-    if head.len() < 10 {
-        return Err(corrupt("short VP8X chunk"));
+/// Frames of an animated WebP composed one per call; a non-animated file gives its still picture.
+pub(crate) struct Frames {
+    bytes: Arc<[u8]>,
+    bodies: std::vec::IntoIter<(usize, usize)>,
+    options: DecodeOptions,
+    width: usize,
+    height: usize,
+    has_alpha: bool,
+    canvas: Vec<u8>,
+    previous: Option<Rect>,
+    dispose_previous: bool,
+    still: Option<crate::Frame>,
+    produced: usize,
+    done: bool,
+}
+
+impl Frames {
+    pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
+        let chunks = riff_chunks(bytes)?;
+        if !animated(&chunks) {
+            let image = decode(bytes, options)?;
+            let mut frames = Self::empty(bytes, options, 0, 0, false);
+            frames.still = Some(crate::Frame { image, delay_ms: 0 });
+            return Ok(frames);
+        }
+        Self::open_animated(bytes, &chunks, options)
     }
-    let has_alpha = head[0] & 0x10 != 0;
-    let (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
-    options.limits.check(width as u32, height as u32, 4, 1)?;
-    let frame_bytes = (width * height * 4) as u64;
-    let mut canvas = vec![0u8; width * height * 4];
-    let mut previous: Option<Rect> = None;
-    let mut dispose_previous = false;
-    let mut frames = Vec::new();
-    for (_, body) in chunks.iter().filter(|c| &c.0 == b"ANMF").take(max_frames) {
+
+    fn empty(bytes: &[u8], options: &DecodeOptions, width: usize, height: usize, has_alpha: bool) -> Self {
+        Self {
+            bytes: Arc::from(bytes),
+            bodies: Vec::new().into_iter(),
+            options: *options,
+            width,
+            height,
+            has_alpha,
+            canvas: Vec::new(),
+            previous: None,
+            dispose_previous: false,
+            still: None,
+            produced: 0,
+            done: false,
+        }
+    }
+
+    fn open_animated(bytes: &[u8], chunks: &Chunks, options: &DecodeOptions) -> Result<Self> {
+        let head = chunks.first().map(|c| c.1).unwrap_or_default();
+        if head.len() < 10 {
+            return Err(corrupt("short VP8X chunk"));
+        }
+        let has_alpha = head[0] & 0x10 != 0;
+        let (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
+        options.limits.check(width as u32, height as u32, 4, 1)?;
+        let base = bytes.as_ptr() as usize;
+        let bodies: Vec<(usize, usize)> = chunks
+            .iter()
+            .filter(|c| &c.0 == b"ANMF")
+            .map(|c| {
+                let start = c.1.as_ptr() as usize - base;
+                (start, start + c.1.len())
+            })
+            .collect();
+        if bodies.is_empty() {
+            return Err(corrupt("no frames"));
+        }
+        let mut frames = Self::empty(bytes, options, width, height, has_alpha);
+        frames.canvas = vec![0u8; width * height * 4];
+        frames.bodies = bodies.into_iter();
+        Ok(frames)
+    }
+
+    fn frame_bytes(&self) -> u64 {
+        (self.width * self.height * 4) as u64
+    }
+
+    fn next_frame(&mut self) -> Result<Option<crate::Frame>> {
+        if let Some(frame) = self.still.take() {
+            return Ok(Some(frame));
+        }
+        let Some((start, end)) = self.bodies.next() else {
+            return Ok(None);
+        };
+        let bytes = Arc::clone(&self.bytes);
+        let body = &bytes[start..end];
         if body.len() < 24 {
             return Err(corrupt("short ANMF chunk"));
         }
+        let (width, height) = (self.width, self.height);
         let rect = Rect {
             x: u24(body) as usize * 2,
             y: u24(&body[3..]) as usize * 2,
@@ -455,16 +527,20 @@ fn decode_frames_limited(chunks: &Chunks, options: &DecodeOptions, max_frames: u
         let dispose = flags & 1 != 0;
         let inner = riff_sub_chunks(&body[16..]);
         let find = |kind: &[u8; 4]| inner.iter().find(|c| &c.0 == kind).map(|c| c.1);
+        let options = self.options;
         let frame = match (find(b"VP8L"), find(b"VP8 ")) {
-            (Some(lossless), _) => decode_bitstream(*b"VP8L", lossless, None, options)?,
-            (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options)?,
+            (Some(lossless), _) => decode_bitstream(*b"VP8L", lossless, None, &options)?,
+            (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), &options)?,
             _ => return Err(corrupt("frame without image data")),
         };
         if frame.width as usize != rect.width || frame.height as usize != rect.height {
             return Err(corrupt("frame size differs from its header"));
         }
-        crate::animation::check_total(frames.len() + 1, frame_bytes, options)?;
-        if dispose_previous && let Some(p) = &previous {
+        crate::animation::check_total(self.produced + 1, self.frame_bytes(), &options)?;
+        let canvas = &mut self.canvas;
+        if self.dispose_previous
+            && let Some(p) = &self.previous
+        {
             for y in p.y..p.y + p.height {
                 canvas[(y * width + p.x) * 4..(y * width + p.x + p.width) * 4].fill(0);
             }
@@ -482,17 +558,35 @@ fn decode_frames_limited(chunks: &Chunks, options: &DecodeOptions, max_frames: u
                 canvas[at..at + 4].copy_from_slice(&out);
             }
         }
-        previous = Some(rect);
-        dispose_previous = dispose;
-        frames.push(crate::Frame {
-            image: into_image(width as u32, height as u32, canvas.clone(), has_alpha)?,
+        self.previous = Some(rect);
+        self.dispose_previous = dispose;
+        self.produced += 1;
+        Ok(Some(crate::Frame {
+            image: into_image(width as u32, height as u32, self.canvas.clone(), self.has_alpha)?,
             delay_ms,
-        });
+        }))
     }
-    if frames.is_empty() {
-        return Err(corrupt("no frames"));
+}
+
+impl Iterator for Frames {
+    type Item = Result<crate::Frame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        match crate::error::guard(CODEC, || self.next_frame()) {
+            Ok(Some(frame)) => Some(Ok(frame)),
+            Ok(None) => {
+                self.done = true;
+                None
+            }
+            Err(e) => {
+                self.done = true;
+                (self.produced == 0).then_some(Err(e))
+            }
+        }
     }
-    Ok(frames)
 }
 
 fn riff_sub_chunks(mut bytes: &[u8]) -> Chunks<'_> {

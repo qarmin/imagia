@@ -523,6 +523,34 @@ mod webp_encoder {
     }
 
     #[test]
+    fn frame_iterator_gives_the_same_frames() {
+        let src: Vec<_> = (0..4).map(|i| frame(i, 10 * (i + 1), i % 2 == 0, true)).collect();
+        let bytes = encode_frames(&src, Encode::Webp, 2).unwrap();
+        let lazy: Vec<Frame> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
+        assert_eq!(lazy, Decode::new(&bytes).frames().unwrap());
+        assert_eq!(lazy.len(), 4);
+        assert!(Decode::new(b"RIFF\0\0\0\0WEBP").frame_iter().is_err());
+    }
+
+    #[test]
+    fn frame_iterator_of_a_still_webp_gives_one_frame() {
+        let f = frame(3, 10, true, false);
+        let bytes = f.image.encode(Encode::Webp).unwrap();
+        let lazy: Vec<_> = Decode::new(&bytes).frame_iter().unwrap().collect();
+        assert_eq!(lazy.len(), 1);
+        assert_eq!(lazy[0].as_ref().unwrap().image, f.image);
+    }
+
+    #[test]
+    fn frame_iterator_stops_quietly_at_a_broken_later_frame() {
+        let src: Vec<_> = (0..3).map(|i| frame(i, 10, false, false)).collect();
+        let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
+        let cut = bytes.len() - bytes.len() / 4;
+        let lazy: Vec<_> = Decode::new(&bytes[..cut]).frame_iter().map(|it| it.collect::<Vec<_>>()).unwrap_or_default();
+        assert!(lazy.iter().all(Result::is_ok));
+    }
+
+    #[test]
     fn blending_is_chosen_for_split_changes_and_stays_exact() {
         let make = |seed: u32| {
             let (w, h) = (41u32, 19u32);
