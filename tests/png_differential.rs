@@ -978,3 +978,17 @@ fn interlaced_eight_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_match
         }
     }
 }
+
+#[test]
+fn interlaced_eight_bit_rgb_and_rgba_images_with_empty_adam7_passes_match_png_crate() {
+    for color in [ColorType::Rgb, ColorType::Rgba] {
+        for (w, h) in [(1u32, 1u32), (2, 3), (3, 2), (5, 5), (9, 7), (16, 1), (1, 16)] {
+            let n = (w * h) as usize * color.channels();
+            let data: Vec<u8> = (0..n).map(|i| (i * 53 + 7) as u8).collect();
+            let image = Image::from_u8(w, h, color, data).unwrap();
+            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            assert_same(&bytes, &format!("{color:?} {w}x{h}"));
+        }
+    }
+}

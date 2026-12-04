@@ -1,5 +1,6 @@
 # Changelog
 
+- Test `interlaced_eight_bit_rgb_and_rgba_images_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs round-trips small interlaced 8-bit RGB and RGBA images and compares them with the png crate (not compiled).
 - Test `interlaced_eight_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs round-trips small interlaced 8-bit gray and gray-alpha images and compares with the png crate (not compiled).
 - Test `interlaced_sixteen_bit_rgba_images_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs round-trips small interlaced 16-bit RGBA images and compares them with the png crate (unchecked by a compile).
 - Test `low_depth_gray_images_with_every_row_remainder_round_trip_and_match_png_crate` in tests/png_differential.rs covers widths 1 to 17 at 1, 2 and 4 bits (not compiled; the encoder must pick the low depth for these levels).
