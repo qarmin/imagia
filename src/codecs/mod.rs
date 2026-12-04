@@ -90,6 +90,8 @@ mod rla;
 mod msp;
 #[cfg(feature = "ktx")]
 mod ktx;
+#[cfg(feature = "vtf")]
+mod vtf;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(feature = "utahrle")]
@@ -359,6 +361,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Msp => full(msp::decode(bytes, options)),
             #[cfg(feature = "ktx")]
             Format::Ktx => full(ktx::decode(bytes, options)),
+            #[cfg(feature = "vtf")]
+            Format::Vtf => full(vtf::decode(bytes, options)),
             #[cfg(feature = "xcursor")]
             Format::Xcursor => full(xcursor::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
@@ -618,6 +622,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Msp => msp::encode(image),
         #[cfg(feature = "ktx")]
         Encode::Ktx => ktx::encode(image),
+        #[cfg(feature = "vtf")]
+        Encode::Vtf => vtf::encode(image),
         #[cfg(feature = "xcursor")]
         Encode::Xcursor => xcursor::encode(image),
         #[cfg(feature = "utahrle")]

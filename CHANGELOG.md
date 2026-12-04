@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `vtf` (Valve Texture Format 7.0 to 7.5, magic `VTF\0`): decodes the first frame of the largest mip level of uncompressed gray, gray-alpha, RGB, RGBA and 565 textures (thumbnail and smaller mips skipped, 7.3+ resource table read) and `Encode::Vtf` writes version 7.2 with one mip level. Not compiled yet; layout from memory of VTFLib, tests in `tests/simple_formats.rs` (round trips, a hand-built 7.1 file with thumbnail and two mips).
 - New codec `neochrome` (Atari ST NEOchrome `.neo`, exactly 32128 bytes, detected by the zero flag word, resolution word, palette and printable name): decodes all three resolutions with ST and STE palettes and `Encode::Neochrome` writes 320x200, 640x200 and 640x400 images. Not compiled yet, tests in `tests/simple_formats.rs`.
 - New codec `ktx` (Khronos KTX 1.1, 12-byte magic): decodes the first mip level of uncompressed unsigned byte and short gray, gray-alpha, RGB and RGBA 2D textures in either byte order and `Encode::Ktx` writes 8 and 16-bit images. Not compiled yet; layout from memory of the KTX 1.1 spec, tests in `tests/simple_formats.rs` (round trips, a hand-built big-endian file with row padding).
 - New codec `msp` (Microsoft Paint MSP, magic `DanM` or `LinS`): decodes version 1 (raw rows) and version 2 (run-length coded rows) 1-bit images and `Encode::Msp` writes version 2. Not compiled yet; layout from memory of ImageMagick's reader, tests in `tests/simple_formats.rs` (round trips, hand-built files of both versions).

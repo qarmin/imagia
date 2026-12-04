@@ -83,6 +83,8 @@ pub enum Format {
     Msp,
     /// Khronos KTX 1.1 (magic `AB 4B 54 58 20 31 31 BB 0D 0A 1A 0A`); uncompressed 2D textures.
     Ktx,
+    /// Valve Texture Format (magic `VTF\0`); uncompressed 8-bit and 565 textures.
+    Vtf,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -161,6 +163,7 @@ impl Format {
             Self::Rla => "rla",
             Self::Msp => "msp",
             Self::Ktx => "ktx",
+            Self::Vtf => "vtf",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -227,6 +230,7 @@ impl Format {
             Self::Rla => &["rla"],
             Self::Msp => &["msp"],
             Self::Ktx => &["ktx"],
+            Self::Vtf => &["vtf"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -295,6 +299,7 @@ impl Format {
             Format::Rla,
             Format::Msp,
             Format::Ktx,
+            Format::Vtf,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -371,6 +376,7 @@ impl Format {
             | Self::Rla
             | Self::Msp
             | Self::Ktx
+            | Self::Vtf
             | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
@@ -467,6 +473,9 @@ impl Format {
         }
         if bytes.len() >= 64 && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
             return Some(Self::Ktx);
+        }
+        if bytes.len() >= 64 && bytes.starts_with(b"VTF\0") {
+            return Some(Self::Vtf);
         }
         if bytes.len() >= 32 && (bytes.starts_with(b"DanM") || bytes.starts_with(b"LinS")) {
             return Some(Self::Msp);

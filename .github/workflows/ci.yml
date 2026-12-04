@@ -104,6 +104,7 @@ jobs:
           - rla
           - msp
           - ktx
+          - vtf
           - utahrle
           - pix
           - ilbm

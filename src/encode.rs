@@ -259,6 +259,8 @@ pub enum Encode {
     Msp,
     /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
     Ktx,
+    /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
+    Vtf,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -364,6 +366,7 @@ impl Encode {
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
             Self::Ktx => Format::Ktx,
+            Self::Vtf => Format::Vtf,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

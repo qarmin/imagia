@@ -2384,3 +2384,46 @@ fn neochrome_reads_hand_built_ste_file() {
     assert_eq!(&samples[3..6], &[0, 0, 0]);
     assert_eq!(imgalifier::Format::detect(&file), Some(imgalifier::Format::Neochrome));
 }
+
+#[test]
+fn vtf_round_trips() {
+    for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+        let n = 5 * 3 * color.channels();
+        let image = Image::from_u8(5, 3, color, (0..n).map(|i| (i * 13 + 1) as u8).collect()).unwrap();
+        let bytes = image.encode(Encode::Vtf).unwrap();
+        assert_eq!(Format::detect(&bytes), Some(Format::Vtf));
+        assert_eq!(bytes.len(), 80 + n);
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+    }
+}
+
+#[test]
+fn vtf_reads_hand_built_file_with_mips_and_thumbnail() {
+    let mut file = Vec::new();
+    file.extend_from_slice(b"VTF\0");
+    for value in [7u32, 1, 64] {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    file.extend_from_slice(&2u16.to_le_bytes());
+    file.extend_from_slice(&2u16.to_le_bytes());
+    file.extend_from_slice(&0u32.to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&0u16.to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&[0; 12]);
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&1.0f32.to_le_bytes());
+    file.extend_from_slice(&3i32.to_le_bytes());
+    file.push(2);
+    file.extend_from_slice(&13i32.to_le_bytes());
+    file.extend_from_slice(&[4, 4]);
+    file.resize(64, 0);
+    file.extend_from_slice(&[0xAA; 8]);
+    file.extend_from_slice(&[9, 8, 7]);
+    file.extend_from_slice(&[3, 2, 1, 6, 5, 4, 9, 8, 7, 12, 11, 10]);
+    assert_eq!(Format::detect(&file), Some(Format::Vtf));
+    let image = Decode::new(&file).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.color()), (2, 2, ColorType::Rgb));
+    assert_eq!(image.as_u8().unwrap(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+}
