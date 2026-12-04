@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- JPEG: `Encode::JpegArithmeticProgressive` (SOF10), byte-identical to `cjpeg -arithmetic -progressive -dct int`.
 - JPEG: `Encode::JpegArithmetic { quality, subsampling }` (sequential arithmetic coding, port of `jcarith.c`), byte-identical to `cjpeg -arithmetic -dct int` for every sampling tested (`arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman`).
 - JPEG: `Encode::JpegProgressive { quality, subsampling }` writes progressive JPEG (libjpeg's default scan script, optimal Huffman tables per scan); `progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it` checks djpeg decodes it to the same pixels as the baseline file.
 - New codec `mat` (MATLAB level 5 image arrays): decode and `Encode::Mat`.

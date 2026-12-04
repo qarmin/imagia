@@ -350,6 +350,9 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
     guard(format.feature(), || match how {
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
+        Encode::JpegArithmeticProgressive { quality, subsampling } => {
+            jpeg::enc::encode_arithmetic_progressive(image, quality, subsampling)
+        }
         Encode::JpegArithmetic { quality, subsampling } => jpeg::enc::encode_arithmetic(image, quality, subsampling),
         Encode::JpegProgressive { quality, subsampling } => jpeg::enc::encode_progressive(image, quality, subsampling),
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),

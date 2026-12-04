@@ -517,6 +517,7 @@ enum Entropy {
     Optimized,
     Progressive,
     Arithmetic,
+    ArithmeticProgressive,
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
@@ -526,6 +527,11 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
 /// Sequential arithmetic coding (SOF9, default conditioning): smaller than Huffman, rarely supported by viewers.
 pub(crate) fn encode_arithmetic(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     encode_with(image, quality, subsampling, Entropy::Arithmetic)
+}
+
+/// Progressive arithmetic coding (SOF10): the progressive scan script with arithmetic coded scans.
+pub(crate) fn encode_arithmetic_progressive(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, Entropy::ArithmeticProgressive)
 }
 
 /// Progressive scans (the libjpeg default script) with optimal Huffman tables per scan.
@@ -573,7 +579,8 @@ fn encode_impl<const AVX2: bool>(
     entropy: Entropy,
 ) -> Result<Vec<u8>> {
     let optimize = entropy != Entropy::Standard;
-    let progressive = entropy == Entropy::Progressive;
+    let progressive = matches!(entropy, Entropy::Progressive | Entropy::ArithmeticProgressive);
+    let arithmetic = matches!(entropy, Entropy::ArithmeticProgressive);
     let samples = image.as_u8().filter(|_| image.bits() == 8).ok_or_else(|| {
         Error::unsupported(
             CODEC,
@@ -653,12 +660,11 @@ fn encode_impl<const AVX2: bool>(
     }
     segment(
         &mut out,
-        if progressive {
-            0xC2
-        } else if entropy == Entropy::Arithmetic {
-            0xC9
-        } else {
-            0xC0
+        match entropy {
+            Entropy::Progressive => 0xC2,
+            Entropy::Arithmetic => 0xC9,
+            Entropy::ArithmeticProgressive => 0xCA,
+            _ => 0xC0,
         },
         &sof,
     );
@@ -873,7 +879,7 @@ fn encode_impl<const AVX2: bool>(
                 table: c.table as u8,
             })
             .collect();
-        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single)?;
+        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic)?;
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
     }

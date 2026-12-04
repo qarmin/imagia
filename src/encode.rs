@@ -49,6 +49,11 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Progressive arithmetic-coded JPEG (SOF10); the smallest JPEG we write, support in viewers is rare.
+    JpegArithmeticProgressive {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Progressive JPEG (spectral selection and successive approximation, libjpeg's default scan script) with per-scan
     /// optimal Huffman tables; the same pixels as `Jpeg`.
     JpegProgressive {
@@ -154,7 +159,8 @@ impl Encode {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
             | Self::JpegProgressive { .. }
-            | Self::JpegArithmetic { .. } => Format::Jpeg,
+            | Self::JpegArithmetic { .. }
+            | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,

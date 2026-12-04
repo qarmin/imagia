@@ -182,6 +182,15 @@ impl BitSink {
     }
 }
 
+/// Table selectors of a scan component as libjpeg writes them: unused fields are zero.
+fn selector(scan: &Scan, id: u8) -> u8 {
+    match (scan.ss, scan.ah) {
+        (0, 0) => id << 4,
+        (0, _) => 0,
+        _ => id,
+    }
+}
+
 fn marker(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
     out.extend_from_slice(&[0xFF, id]);
     out.extend_from_slice(&(payload.len() as u16 + 2).to_be_bytes());
@@ -194,6 +203,7 @@ pub(super) fn append_scans(
     comps: &[Geo],
     mcus: (usize, usize),
     single: bool,
+    arithmetic: bool,
 ) -> Result<()> {
     let blocks: Vec<[i16; 64]> = stash.iter().map(coefficients).collect();
     let mut grids: Vec<Vec<usize>> = comps
@@ -259,6 +269,49 @@ pub(super) fn append_scans(
     script.push(ac(0, 1, 63, 1, 0));
 
     for scan in &script {
+        if arithmetic {
+            let scan_blocks: Vec<(u8, u8, [i16; 64])> = if scan.ss == 0 {
+                stash
+                    .iter()
+                    .zip(&blocks)
+                    .filter(|(b, _)| scan.comps.contains(&usize::from(b.comp)))
+                    .map(|(b, block)| (b.comp, b.table, *block))
+                    .collect()
+            } else {
+                grids[scan.comps[0]]
+                    .iter()
+                    .map(|&i| (stash[i].comp, stash[i].table, blocks[i]))
+                    .collect()
+            };
+            let mut dac = Vec::new();
+            for table in 0..2u8 {
+                let used = |f: &dyn Fn(&Scan) -> bool| f(scan) && scan.comps.iter().any(|&c| comps[c].table == table);
+                if used(&|s| s.ss == 0 && s.ah == 0) {
+                    dac.extend_from_slice(&[table, 0x10]);
+                }
+                if used(&|s| s.se > 0) {
+                    dac.extend_from_slice(&[0x10 | table, 0x05]);
+                }
+            }
+            if !dac.is_empty() {
+                marker(out, 0xCC, &dac);
+            }
+            let mut sos = vec![scan.comps.len() as u8];
+            for &c in &scan.comps {
+                let id = comps[c].table;
+                sos.extend_from_slice(&[c as u8 + 1, selector(scan, id)]);
+            }
+            sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
+            marker(out, 0xDA, &sos);
+            out.extend_from_slice(&super::arith_enc::encode_progressive_scan(
+                &scan_blocks,
+                usize::from(scan.ss),
+                usize::from(scan.se),
+                scan.ah,
+                scan.al,
+            ));
+            continue;
+        }
         let mut t = Tokens {
             list: Vec::new(),
             eobrun: 0,
@@ -327,12 +380,7 @@ pub(super) fn append_scans(
         let mut sos = vec![scan.comps.len() as u8];
         for &c in &scan.comps {
             let id = comps[c].table;
-            let selector = match (scan.ss, scan.ah) {
-                (0, 0) => id << 4,
-                (0, _) => 0,
-                _ => id,
-            };
-            sos.extend_from_slice(&[c as u8 + 1, selector]);
+            sos.extend_from_slice(&[c as u8 + 1, selector(scan, id)]);
         }
         sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
         marker(out, 0xDA, &sos);

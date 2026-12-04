@@ -150,131 +150,219 @@ impl Encoder {
     }
 }
 
+fn new_encoder() -> (Encoder, Stats) {
+    (
+        Encoder {
+            out: Vec::new(),
+            c: 0,
+            a: 0x10000,
+            sc: 0,
+            zc: 0,
+            ct: 11,
+            buffer: -1,
+        },
+        Stats {
+            dc: [[0; 64]; 2],
+            ac: [[0; 256]; 2],
+            fixed: 113,
+        },
+    )
+}
+
+struct Dc {
+    last: [i32; 3],
+    context: [usize; 3],
+}
+
+/// Figure F.4 to F.9 with the default conditioning (L = 0, U = 1); `m` is the (point transformed) DC value.
+fn encode_dc(e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, ci: usize, t: usize, m_value: i32) {
+    let mut v = m_value - dc.last[ci];
+    let mut st = dc.context[ci];
+    if v == 0 {
+        e.encode(stats, Bin::Dc(t, st), 0);
+        dc.context[ci] = 0;
+        return;
+    }
+    dc.last[ci] = m_value;
+    e.encode(stats, Bin::Dc(t, st), 1);
+    if v > 0 {
+        e.encode(stats, Bin::Dc(t, st + 1), 0);
+        st += 2;
+        dc.context[ci] = 4;
+    } else {
+        v = -v;
+        e.encode(stats, Bin::Dc(t, st + 1), 1);
+        st += 3;
+        dc.context[ci] = 8;
+    }
+    let mut m = 0;
+    v -= 1;
+    if v != 0 {
+        e.encode(stats, Bin::Dc(t, st), 1);
+        m = 1;
+        let mut v2 = v;
+        st = 20;
+        loop {
+            v2 >>= 1;
+            if v2 == 0 {
+                break;
+            }
+            e.encode(stats, Bin::Dc(t, st), 1);
+            m <<= 1;
+            st += 1;
+        }
+    }
+    e.encode(stats, Bin::Dc(t, st), 0);
+    if m < (1 << 0) >> 1 {
+        dc.context[ci] = 0;
+    } else if m > (1 << 1) >> 1 {
+        dc.context[ci] += 8;
+    }
+    st += 14;
+    loop {
+        m >>= 1;
+        if m == 0 {
+            break;
+        }
+        e.encode(stats, Bin::Dc(t, st), u8::from(m & v != 0));
+    }
+}
+
+/// Magnitude category and bits of an AC value `v` (already decremented), starting at statistics bin `st`.
+fn encode_ac_magnitude(e: &mut Encoder, stats: &mut Stats, t: usize, k: usize, mut st: usize, mut v: i32) {
+    let mut m = 0;
+    v -= 1;
+    if v != 0 {
+        e.encode(stats, Bin::Ac(t, st), 1);
+        m = 1;
+        let mut v2 = v >> 1;
+        if v2 != 0 {
+            e.encode(stats, Bin::Ac(t, st), 1);
+            m <<= 1;
+            st = if k <= 5 { 189 } else { 217 };
+            loop {
+                v2 >>= 1;
+                if v2 == 0 {
+                    break;
+                }
+                e.encode(stats, Bin::Ac(t, st), 1);
+                m <<= 1;
+                st += 1;
+            }
+        }
+    }
+    e.encode(stats, Bin::Ac(t, st), 0);
+    st += 14;
+    loop {
+        m >>= 1;
+        if m == 0 {
+            break;
+        }
+        e.encode(stats, Bin::Ac(t, st), u8::from(m & v != 0));
+    }
+}
+
+/// Coefficients `ss..=se` with the point transform `al` (division towards zero), the same code for the sequential
+/// scan (`al` = 0, 1..=63) and for first progressive passes.
+fn encode_ac_first(e: &mut Encoder, stats: &mut Stats, t: usize, block: &[i16; 64], ss: usize, se: usize, al: u8) {
+    let shifted = |k: usize| i32::from(block[k].unsigned_abs()) >> al;
+    let last = (1..=se).rev().find(|&k| shifted(k) != 0).unwrap_or(0);
+    let mut k = ss;
+    while k <= last {
+        let mut st = 3 * (k - 1);
+        e.encode(stats, Bin::Ac(t, st), 0);
+        while shifted(k) == 0 {
+            e.encode(stats, Bin::Ac(t, st + 1), 0);
+            st += 3;
+            k += 1;
+        }
+        e.encode(stats, Bin::Ac(t, st + 1), 1);
+        e.encode(stats, Bin::Fixed, u8::from(block[k] < 0));
+        encode_ac_magnitude(e, stats, t, k, st + 2, shifted(k));
+        k += 1;
+    }
+    if k <= se {
+        e.encode(stats, Bin::Ac(t, 3 * (k - 1)), 1);
+    }
+}
+
+fn encode_ac_refine(
+    e: &mut Encoder,
+    stats: &mut Stats,
+    t: usize,
+    block: &[i16; 64],
+    ss: usize,
+    se: usize,
+    ah: u8,
+    al: u8,
+) {
+    let at = |k: usize, shift: u8| i32::from(block[k].unsigned_abs()) >> shift;
+    let last = (1..=se).rev().find(|&k| at(k, al) != 0).unwrap_or(0);
+    let previous = (1..=last).rev().find(|&k| at(k, ah) != 0).unwrap_or(0);
+    let mut k = ss;
+    while k <= last {
+        let mut st = 3 * (k - 1);
+        if k > previous {
+            e.encode(stats, Bin::Ac(t, st), 0);
+        }
+        loop {
+            let v = at(k, al);
+            if v != 0 {
+                if v >> 1 != 0 {
+                    e.encode(stats, Bin::Ac(t, st + 2), (v & 1) as u8);
+                } else {
+                    e.encode(stats, Bin::Ac(t, st + 1), 1);
+                    e.encode(stats, Bin::Fixed, u8::from(block[k] < 0));
+                }
+                break;
+            }
+            e.encode(stats, Bin::Ac(t, st + 1), 0);
+            st += 3;
+            k += 1;
+        }
+        k += 1;
+    }
+    if k <= se {
+        e.encode(stats, Bin::Ac(t, 3 * (k - 1)), 1);
+    }
+}
+
 /// One interleaved (or single-component) sequential scan over the stashed blocks in coding order.
 pub(super) fn encode_scan(stash: &[Stored]) -> Vec<u8> {
-    let mut e = Encoder {
-        out: Vec::new(),
-        c: 0,
-        a: 0x10000,
-        sc: 0,
-        zc: 0,
-        ct: 11,
-        buffer: -1,
+    let (mut e, mut stats) = new_encoder();
+    let mut dc = Dc {
+        last: [0; 3],
+        context: [0; 3],
     };
-    let mut stats = Stats {
-        dc: [[0; 64]; 2],
-        ac: [[0; 256]; 2],
-        fixed: 113,
-    };
-    let (mut last_dc, mut dc_context) = ([0i32; 3], [0usize; 3]);
     for b in stash {
         let block = coefficients(b);
         let (ci, t) = (usize::from(b.comp), usize::from(b.table));
-        let mut v = i32::from(block[0]) - last_dc[ci];
-        let mut st = dc_context[ci];
-        if v == 0 {
-            e.encode(&mut stats, Bin::Dc(t, st), 0);
-            dc_context[ci] = 0;
-        } else {
-            last_dc[ci] = i32::from(block[0]);
-            e.encode(&mut stats, Bin::Dc(t, st), 1);
-            if v > 0 {
-                e.encode(&mut stats, Bin::Dc(t, st + 1), 0);
-                st += 2;
-                dc_context[ci] = 4;
-            } else {
-                v = -v;
-                e.encode(&mut stats, Bin::Dc(t, st + 1), 1);
-                st += 3;
-                dc_context[ci] = 8;
-            }
-            let mut m = 0;
-            v -= 1;
-            if v != 0 {
-                e.encode(&mut stats, Bin::Dc(t, st), 1);
-                m = 1;
-                let mut v2 = v;
-                st = 20;
-                loop {
-                    v2 >>= 1;
-                    if v2 == 0 {
-                        break;
-                    }
-                    e.encode(&mut stats, Bin::Dc(t, st), 1);
-                    m <<= 1;
-                    st += 1;
-                }
-            }
-            e.encode(&mut stats, Bin::Dc(t, st), 0);
-            // default conditioning: L = 0, U = 1
-            if m < (1 << 0) >> 1 {
-                dc_context[ci] = 0;
-            } else if m > (1 << 1) >> 1 {
-                dc_context[ci] += 8;
-            }
-            st += 14;
-            loop {
-                m >>= 1;
-                if m == 0 {
-                    break;
-                }
-                e.encode(&mut stats, Bin::Dc(t, st), u8::from(m & v != 0));
-            }
-        }
+        encode_dc(&mut e, &mut stats, &mut dc, ci, t, i32::from(block[0]));
+        encode_ac_first(&mut e, &mut stats, t, &block, 1, 63, 0);
+    }
+    e.finish()
+}
 
-        let last = (1..64).rev().find(|&k| block[k] != 0).unwrap_or(0);
-        let mut k = 1;
-        while k <= last {
-            let mut st = 3 * (k - 1);
-            e.encode(&mut stats, Bin::Ac(t, st), 0);
-            while block[k] == 0 {
-                e.encode(&mut stats, Bin::Ac(t, st + 1), 0);
-                st += 3;
-                k += 1;
-            }
-            e.encode(&mut stats, Bin::Ac(t, st + 1), 1);
-            let mut v = i32::from(block[k]);
-            if v > 0 {
-                e.encode(&mut stats, Bin::Fixed, 0);
+/// A DC scan (`ss` = 0) over every block of the listed components in coding order, or an AC scan over the blocks of
+/// one component in raster order (`blocks` already in that order).
+pub(super) fn encode_progressive_scan(blocks: &[(u8, u8, [i16; 64])], ss: usize, se: usize, ah: u8, al: u8) -> Vec<u8> {
+    let (mut e, mut stats) = new_encoder();
+    let mut dc = Dc {
+        last: [0; 3],
+        context: [0; 3],
+    };
+    for (comp, table, block) in blocks {
+        let (ci, t) = (usize::from(*comp), usize::from(*table));
+        if ss == 0 {
+            if ah == 0 {
+                encode_dc(&mut e, &mut stats, &mut dc, ci, t, i32::from(block[0]) >> al);
             } else {
-                v = -v;
-                e.encode(&mut stats, Bin::Fixed, 1);
+                e.encode(&mut stats, Bin::Fixed, ((i32::from(block[0]) >> al) & 1) as u8);
             }
-            st += 2;
-            let mut m = 0;
-            v -= 1;
-            if v != 0 {
-                e.encode(&mut stats, Bin::Ac(t, st), 1);
-                m = 1;
-                let mut v2 = v >> 1;
-                if v2 != 0 {
-                    e.encode(&mut stats, Bin::Ac(t, st), 1);
-                    m <<= 1;
-                    st = if k <= 5 { 189 } else { 217 };
-                    loop {
-                        v2 >>= 1;
-                        if v2 == 0 {
-                            break;
-                        }
-                        e.encode(&mut stats, Bin::Ac(t, st), 1);
-                        m <<= 1;
-                        st += 1;
-                    }
-                }
-            }
-            e.encode(&mut stats, Bin::Ac(t, st), 0);
-            st += 14;
-            loop {
-                m >>= 1;
-                if m == 0 {
-                    break;
-                }
-                e.encode(&mut stats, Bin::Ac(t, st), u8::from(m & v != 0));
-            }
-            k += 1;
-        }
-        if k <= 63 {
-            e.encode(&mut stats, Bin::Ac(t, 3 * (k - 1)), 1);
+        } else if ah == 0 {
+            encode_ac_first(&mut e, &mut stats, t, block, ss, se, al);
+        } else {
+            encode_ac_refine(&mut e, &mut stats, t, block, ss, se, ah, al);
         }
     }
     e.finish()
