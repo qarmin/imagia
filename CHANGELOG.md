@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- TIFF: ReferenceBlackWhite (tag 532) is applied to CMYK images before the ink conversion, like gray and RGB. Not compiled yet, tests in `tests/tiff_reference_black_white.rs` (hand-built gray and CMYK files).
 - GIF encoder: animations with transparent pixels no longer write every frame as a full canvas; frames are delta rectangles with disposal 1, and only a frame followed by one that hides visible pixels covers the whole canvas with disposal 2 (a sprite that only grows now costs a few bytes per frame). Not compiled yet, tests `sprite_on_transparent_background_is_exact` and `growing_sprite_needs_no_full_canvas_frames` in `tests/animation.rs`.
 - APNG encoder: with an alpha channel a frame is disposed to the background (`APNG_DISPOSE_OP_BACKGROUND`) when the next frame then needs a smaller rectangle (a sprite moving over a transparent canvas); the planning moved into `plan_frame`. Not compiled yet, test `moving_sprite_uses_dispose_to_background_and_stays_exact` in `tests/animation.rs`.
 - New codec `msx` (MSX Screen 2 `.sc2` BSAVE dump, exactly 14343 bytes with header FE 00 00 FF 37 00 00): decodes to 256x192 RGB in the TMS9918 palette and `Encode::Msx` writes images whose pixel rows per 8x8 cell use at most two palette colours. Not compiled yet, tests in `tests/simple_formats.rs`.

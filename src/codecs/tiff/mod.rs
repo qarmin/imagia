@@ -518,17 +518,28 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             return expand_palette(&buf, &map, bits, w, h);
         }
         (5, 4 | 5) => {
+            let references = ifd
+                .rationals(532)
+                .filter(|r| r.len() >= 8 && r.iter().all(|v| v.is_finite()));
             return match buf {
-                Buf::U8(v) if bits == 8 => {
+                Buf::U8(mut v) if bits == 8 => {
+                    if let Some(r) = &references {
+                        apply_reference_black_white(&mut v, spp, 4, r, 255.0, |x| x as u8);
+                    }
                     Image::from_u8(w32, h32, ColorType::Rgb, cmyk_to_rgb(&strip_extra(&v, spp, 4), 255))
                 }
-                Buf::U16(v) if bits == 16 => Image::from_u16(
-                    w32,
-                    h32,
-                    16,
-                    ColorType::Rgb,
-                    cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535),
-                ),
+                Buf::U16(mut v) if bits == 16 => {
+                    if let Some(r) = &references {
+                        apply_reference_black_white(&mut v, spp, 4, r, 65535.0, |x| x as u16);
+                    }
+                    Image::from_u16(
+                        w32,
+                        h32,
+                        16,
+                        ColorType::Rgb,
+                        cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535),
+                    )
+                }
                 _ => Err(Error::unsupported(CODEC, "CMYK other than 8 or 16 bits")),
             };
         }
@@ -582,7 +593,7 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     }
 }
 
-/// ReferenceBlackWhite (tag 532) of gray and RGB images: each colour sample is rescaled so that its black reference
+/// ReferenceBlackWhite (tag 532) of gray, RGB and CMYK images: each colour sample is rescaled so that its black reference
 /// maps to 0 and its white reference to `max`; the default (0 and `max`) changes nothing.
 fn apply_reference_black_white<T: Copy + Into<f64>>(
     samples: &mut [T],
