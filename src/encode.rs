@@ -43,6 +43,11 @@ pub enum Encode {
     Ico,
     Pcx,
     Sgi,
+    Sun,
+    Wbmp,
+    Xbm,
+    Fits,
+    Dpx,
 }
 
 impl Encode {
@@ -81,6 +86,11 @@ impl Encode {
             Self::Ico => Format::Ico,
             Self::Pcx => Format::Pcx,
             Self::Sgi => Format::Sgi,
+            Self::Sun => Format::Sun,
+            Self::Wbmp => Format::Wbmp,
+            Self::Xbm => Format::Xbm,
+            Self::Fits => Format::Fits,
+            Self::Dpx => Format::Dpx,
         }
     }
 }

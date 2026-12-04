@@ -1,0 +1,164 @@
+//! FITS primary images: BITPIX 8 and 16 (16-bit signed data is shifted by 32768 into unsigned samples, as BZERO
+//! does), 2 axes as gray or 3 axes of 3 as RGB planes. Rows are stored bottom-up. Float and 32-bit data are refused.
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Result};
+
+const CODEC: &str = "fits";
+const BLOCK: usize = 2880;
+const CARD: usize = 80;
+
+struct Header {
+    bitpix: i64,
+    axes: Vec<usize>,
+    bzero: f64,
+    bscale: f64,
+    data: usize,
+}
+
+fn parse(bytes: &[u8]) -> Result<Header> {
+    let mut h = Header {
+        bitpix: 0,
+        axes: Vec::new(),
+        bzero: 0.0,
+        bscale: 1.0,
+        data: 0,
+    };
+    let mut naxis = 0;
+    for (n, card) in bytes.as_chunks::<CARD>().0.iter().enumerate() {
+        let key = String::from_utf8_lossy(&card[..8]);
+        let key = key.trim_end();
+        let rest = String::from_utf8_lossy(&card[10..]);
+        let value = rest.split('/').next().unwrap_or("").trim();
+        let number = || {
+            value
+                .parse::<f64>()
+                .map_err(|_| Error::corrupt(CODEC, format!("bad value for {key}")))
+        };
+        match key {
+            "END" => {
+                h.data = ((n + 1) * CARD).div_ceil(BLOCK) * BLOCK;
+                h.axes.truncate(naxis);
+                return Ok(h);
+            }
+            "BITPIX" => h.bitpix = number()? as i64,
+            "NAXIS" => {
+                naxis = number()? as usize;
+                h.axes = vec![0; naxis.min(8)];
+            }
+            "BZERO" => h.bzero = number()?,
+            "BSCALE" => h.bscale = number()?,
+            k => {
+                if let Some(i) = k.strip_prefix("NAXIS").and_then(|i| i.parse::<usize>().ok())
+                    && let Some(slot) = h.axes.get_mut(i.wrapping_sub(1))
+                {
+                    *slot = number()? as usize;
+                }
+            }
+        }
+    }
+    Err(Error::corrupt(CODEC, "no END card"))
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !bytes.starts_with(b"SIMPLE  =") {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let h = parse(bytes)?;
+    let (w, ht, planes) = match h.axes[..] {
+        [w, ht] => (w, ht, 1),
+        [w, ht, 3] => (w, ht, 3),
+        _ => return Err(Error::unsupported(CODEC, format!("axes {:?}", h.axes))),
+    };
+    if w == 0 || ht == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    if (h.bscale - 1.0).abs() > f64::EPSILON || !matches!(h.bitpix, 8 | 16) {
+        return Err(Error::unsupported(
+            CODEC,
+            format!("BITPIX {} with BSCALE {}", h.bitpix, h.bscale),
+        ));
+    }
+    options.limits.check(w as u32, ht as u32, planes, 2)?;
+    let width_bytes = h.bitpix as usize / 8;
+    let data = bytes
+        .get(h.data..h.data + w * ht * planes * width_bytes)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+    let color = if planes == 3 { ColorType::Rgb } else { ColorType::Gray };
+    let at = |p: usize, y: usize, x: usize| ((p * ht + (ht - 1 - y)) * w + x) * width_bytes;
+    let order = || (0..ht).flat_map(move |y| (0..w).flat_map(move |x| (0..planes).map(move |p| (p, y, x))));
+    if h.bitpix == 8 {
+        if h.bzero.abs() > f64::EPSILON {
+            return Err(Error::unsupported(CODEC, "BZERO with 8-bit data"));
+        }
+        return Image::from_u8(
+            w as u32,
+            ht as u32,
+            color,
+            order().map(|(p, y, x)| data[at(p, y, x)]).collect(),
+        );
+    }
+    let shift = match h.bzero as i64 {
+        0 | 32768 => 32768i32,
+        other => return Err(Error::unsupported(CODEC, format!("BZERO {other}"))),
+    };
+    let out = order()
+        .map(|(p, y, x)| {
+            let i = at(p, y, x);
+            (i32::from(i16::from_be_bytes([data[i], data[i + 1]])) + shift) as u16
+        })
+        .collect();
+    Image::from_u16(w as u32, ht as u32, 16, color, out)
+}
+
+fn card(out: &mut Vec<u8>, text: &str) {
+    let mut c = text.as_bytes().to_vec();
+    c.resize(CARD, b' ');
+    out.extend_from_slice(&c);
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let planes = match image.color() {
+        ColorType::Gray => 1,
+        ColorType::Rgb => 3,
+        other => return Err(Error::unsupported(CODEC, format!("{other:?}"))),
+    };
+    let bitpix = match image.bits() {
+        8 => 8,
+        16 => 16,
+        bits => return Err(Error::unsupported(CODEC, format!("{bits}-bit samples"))),
+    };
+    let mut out = Vec::new();
+    card(&mut out, &format!("{:<8}= {:>20}", "SIMPLE", "T"));
+    card(&mut out, &format!("{:<8}= {:>20}", "BITPIX", bitpix));
+    card(
+        &mut out,
+        &format!("{:<8}= {:>20}", "NAXIS", if planes == 1 { 2 } else { 3 }),
+    );
+    card(&mut out, &format!("{:<8}= {:>20}", "NAXIS1", w));
+    card(&mut out, &format!("{:<8}= {:>20}", "NAXIS2", h));
+    if planes == 3 {
+        card(&mut out, &format!("{:<8}= {:>20}", "NAXIS3", 3));
+    }
+    if bitpix == 16 {
+        card(&mut out, &format!("{:<8}= {:>20}", "BZERO", 32768));
+    }
+    card(&mut out, "END");
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, b' ');
+    let samples = image.samples_u16();
+    for p in 0..planes {
+        for y in (0..h).rev() {
+            for x in 0..w {
+                let v = samples[(y * w + x) * planes + p];
+                if bitpix == 8 {
+                    out.push(v as u8);
+                } else {
+                    out.extend_from_slice(&((i32::from(v) - 32768) as i16).to_be_bytes());
+                }
+            }
+        }
+    }
+    out.resize(out.len().div_ceil(BLOCK) * BLOCK, 0);
+    Ok(out)
+}

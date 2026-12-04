@@ -1,0 +1,168 @@
+//! DPX (SMPTE 268M): RGB, RGBA and luma, 8, 10, 12 and 16 bits, both byte orders, uncompressed. 10 and 12-bit
+//! samples must use packing method A or B (3 samples per 32-bit word, or one per 16-bit word).
+//! Encodes 8, 10 (method A) and 16-bit gray, RGB and RGBA.
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Result};
+
+const CODEC: &str = "dpx";
+const HEADER: usize = 2048;
+
+struct Order(bool);
+
+impl Order {
+    fn u16(&self, b: &[u8], at: usize) -> usize {
+        let s = [b[at], b[at + 1]];
+        usize::from(if self.0 {
+            u16::from_be_bytes(s)
+        } else {
+            u16::from_le_bytes(s)
+        })
+    }
+
+    fn u32(&self, b: &[u8], at: usize) -> usize {
+        let s = [b[at], b[at + 1], b[at + 2], b[at + 3]];
+        (if self.0 {
+            u32::from_be_bytes(s)
+        } else {
+            u32::from_le_bytes(s)
+        }) as usize
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if bytes.len() < 812 {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let o = Order(match &bytes[..4] {
+        b"SDPX" => true,
+        b"XPDS" => false,
+        _ => return Err(Error::corrupt(CODEC, "missing header")),
+    });
+    let (offset, elements) = (o.u32(bytes, 4), o.u16(bytes, 770));
+    let (w, h) = (o.u32(bytes, 772), o.u32(bytes, 776));
+    let (descriptor, depth, packing, encoding) = (
+        bytes[800],
+        usize::from(bytes[803]),
+        o.u16(bytes, 804),
+        o.u16(bytes, 806),
+    );
+    let data_offset = o.u32(bytes, 808);
+    let (color, channels) = match descriptor {
+        50 => (ColorType::Rgb, 3),
+        51 => (ColorType::Rgba, 4),
+        6 => (ColorType::Gray, 1),
+        other => return Err(Error::unsupported(CODEC, format!("descriptor {other}"))),
+    };
+    if elements == 0 || w == 0 || h == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    if encoding != 0 {
+        return Err(Error::unsupported(CODEC, "run-length encoding"));
+    }
+    options.limits.check(w as u32, h as u32, channels, 2)?;
+    let start = if data_offset > 0 && data_offset < bytes.len() {
+        data_offset
+    } else {
+        offset
+    };
+    let samples_per_row = w * channels;
+    let (row_bytes, bits) = match (depth, packing) {
+        (8, _) => (samples_per_row, 8u8),
+        (16, _) => (samples_per_row * 2, 16),
+        (10, 1 | 2) => (samples_per_row.div_ceil(3) * 4, 10),
+        (12, 1 | 2) => (samples_per_row * 2, 12),
+        _ => {
+            return Err(Error::unsupported(
+                CODEC,
+                format!("{depth}-bit samples with packing {packing}"),
+            ));
+        }
+    };
+    // writers differ on padding rows to 32-bit words (ImageMagick does for 8-bit, not for 16-bit): take the padded layout when the file is long enough
+    let padded = row_bytes.div_ceil(4) * 4;
+    let row_stride = if bytes.len().saturating_sub(start) >= padded * h {
+        padded
+    } else {
+        row_bytes
+    };
+    let data = bytes
+        .get(start..start + row_stride * h)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+    let mut out: Vec<u16> = Vec::with_capacity(samples_per_row * h);
+    for row in data.chunks_exact(row_stride) {
+        match (depth, packing) {
+            (8, _) => out.extend(row[..samples_per_row].iter().map(|&v| u16::from(v))),
+            (16, _) => out.extend((0..samples_per_row).map(|i| o.u16(row, i * 2) as u16)),
+            (10, p) => {
+                let shift = if p == 1 { 2 } else { 0 };
+                let words = (0..samples_per_row.div_ceil(3)).map(|i| o.u32(row, i * 4));
+                out.extend(
+                    words
+                        .flat_map(|v| (0..3).map(move |k| ((v >> (shift + 20 - 10 * k)) & 0x3FF) as u16))
+                        .take(samples_per_row),
+                );
+            }
+            (_, p) => out.extend((0..samples_per_row).map(|i| {
+                let v = o.u16(row, i * 2);
+                (if p == 1 { v >> 4 } else { v & 0xFFF }) as u16
+            })),
+        }
+    }
+    Image::from_samples(w as u32, h as u32, bits, color, out)
+}
+
+fn put32(out: &mut [u8], at: usize, v: u32) {
+    out[at..at + 4].copy_from_slice(&v.to_be_bytes());
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let bits = image.bits();
+    if !matches!(bits, 8 | 10 | 16) {
+        return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
+    }
+    let (w, h, channels) = (image.width() as usize, image.height() as usize, image.channels());
+    let descriptor = match image.color() {
+        ColorType::Gray => 6,
+        ColorType::Rgb => 50,
+        ColorType::Rgba => 51,
+        ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray with alpha")),
+    };
+    let samples = image.samples_u16();
+    let mut out = vec![0u8; HEADER];
+    out[..4].copy_from_slice(b"SDPX");
+    put32(&mut out, 4, HEADER as u32);
+    out[8..12].copy_from_slice(b"V2.0");
+    put32(&mut out, 24, 1664);
+    put32(&mut out, 28, 384);
+    out[770..772].copy_from_slice(&1u16.to_be_bytes());
+    put32(&mut out, 772, w as u32);
+    put32(&mut out, 776, h as u32);
+    out[800] = descriptor;
+    out[801] = 2;
+    out[802] = 2;
+    out[803] = bits;
+    out[804..806].copy_from_slice(&u16::from(bits == 10).to_be_bytes());
+    put32(&mut out, 808, HEADER as u32);
+    for row in samples.chunks_exact(w * channels) {
+        match bits {
+            8 => {
+                out.extend(row.iter().map(|&v| v as u8));
+                out.resize(out.len().next_multiple_of(4), 0);
+            }
+            16 => out.extend(row.iter().flat_map(|v| v.to_be_bytes())),
+            _ => {
+                for triple in row.chunks(3) {
+                    let word = triple
+                        .iter()
+                        .enumerate()
+                        .fold(0u32, |a, (k, &v)| a | (u32::from(v) << (22 - 10 * k)));
+                    out.extend_from_slice(&word.to_be_bytes());
+                }
+            }
+        }
+    }
+    let size = out.len() as u32;
+    put32(&mut out, 16, size);
+    Ok(out)
+}

@@ -4,8 +4,12 @@
 pub mod avif;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(feature = "dpx")]
+mod dpx;
 #[cfg(feature = "farbfeld")]
 mod farbfeld;
+#[cfg(feature = "fits")]
+mod fits;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(any(feature = "heif", feature = "avif"))]
@@ -38,12 +42,18 @@ mod raw;
 pub(crate) mod rle;
 #[cfg(feature = "sgi")]
 mod sgi;
+#[cfg(feature = "sun")]
+mod sun;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
+#[cfg(feature = "wbmp")]
+mod wbmp;
 #[cfg(feature = "webp")]
 mod webp;
+#[cfg(feature = "xbm")]
+mod xbm;
 
 /// TGA has no signature, so detection asks the codec when it is compiled in.
 pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
@@ -122,6 +132,16 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Pcx => full(pcx::decode(bytes, options)),
             #[cfg(feature = "sgi")]
             Format::Sgi => full(sgi::decode(bytes, options)),
+            #[cfg(feature = "sun")]
+            Format::Sun => full(sun::decode(bytes, options)),
+            #[cfg(feature = "wbmp")]
+            Format::Wbmp => full(wbmp::decode(bytes, options)),
+            #[cfg(feature = "xbm")]
+            Format::Xbm => full(xbm::decode(bytes, options)),
+            #[cfg(feature = "fits")]
+            Format::Fits => full(fits::decode(bytes, options)),
+            #[cfg(feature = "dpx")]
+            Format::Dpx => full(dpx::decode(bytes, options)),
             #[cfg(feature = "bmp")]
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
@@ -176,6 +196,16 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Pcx => pcx::encode(image),
         #[cfg(feature = "sgi")]
         Encode::Sgi => sgi::encode(image),
+        #[cfg(feature = "sun")]
+        Encode::Sun => sun::encode(image),
+        #[cfg(feature = "wbmp")]
+        Encode::Wbmp => wbmp::encode(image),
+        #[cfg(feature = "xbm")]
+        Encode::Xbm => xbm::encode(image),
+        #[cfg(feature = "fits")]
+        Encode::Fits => fits::encode(image),
+        #[cfg(feature = "dpx")]
+        Encode::Dpx => dpx::encode(image),
         #[cfg(feature = "bmp")]
         Encode::Bmp => bmp::encode(image),
         #[cfg(feature = "tga")]

@@ -63,6 +63,23 @@ fn lossless_round_trips() {
             &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8), (Gray, 16), (Rgb, 16)],
         ),
         (Encode::Ico, &[(Rgba, 8)]),
+        (Encode::Sun, &[(Gray, 1), (Gray, 8), (Rgb, 8)]),
+        (Encode::Wbmp, &[(Gray, 1)]),
+        (Encode::Xbm, &[(Gray, 1)]),
+        (Encode::Fits, &[(Gray, 8), (Gray, 16), (Rgb, 8), (Rgb, 16)]),
+        (
+            Encode::Dpx,
+            &[
+                (Gray, 8),
+                (Gray, 10),
+                (Gray, 16),
+                (Rgb, 8),
+                (Rgb, 10),
+                (Rgb, 16),
+                (Rgba, 8),
+                (Rgba, 10),
+            ],
+        ),
     ];
     for &(how, kinds) in cases {
         for &(color, bits) in kinds {
@@ -233,6 +250,29 @@ fn deep_pnm_matches_png() {
     let (pgm, png) = (Decode::new(&pgm).run().unwrap(), Decode::new(&png).run().unwrap());
     assert_eq!((pgm.bits(), pgm.color()), (16, ColorType::Gray));
     assert_eq!(pgm, png);
+}
+
+#[cfg(feature = "png")]
+#[test]
+fn dpx_matches_the_source_photo() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let Ok(png) = std::fs::read(dir.join("png/src00-61x37-rgb.png")) else {
+        return;
+    };
+    let source = Decode::new(&png).run().unwrap();
+    for file in ["dpx/src00-61x37-rgb10.dpx", "dpx/src00-61x37-rgb10-ffmpeg.dpx"] {
+        let dpx = Decode::new(&std::fs::read(dir.join(file)).unwrap()).run().unwrap();
+        assert_eq!((dpx.bits(), dpx.width(), dpx.height()), (10, 61, 37), "{file}");
+        // the writers scale 8 to 10 bits by truncation or by bit replication
+        let worst = source
+            .samples_u16()
+            .iter()
+            .zip(dpx.samples_u16())
+            .map(|(&v, d)| (i32::from(d) - i32::from(v) * 1023 / 255).abs())
+            .max()
+            .unwrap();
+        assert!(worst <= 4, "{file}: off by {worst}");
+    }
 }
 
 #[test]

@@ -33,6 +33,13 @@ pub enum Format {
     Ico,
     Pcx,
     Sgi,
+    /// Sun raster file.
+    Sun,
+    Wbmp,
+    Xbm,
+    /// FITS primary image.
+    Fits,
+    Dpx,
 }
 
 impl Format {
@@ -60,6 +67,11 @@ impl Format {
             Self::Ico => "ico",
             Self::Pcx => "pcx",
             Self::Sgi => "sgi",
+            Self::Sun => "sun",
+            Self::Wbmp => "wbmp",
+            Self::Xbm => "xbm",
+            Self::Fits => "fits",
+            Self::Dpx => "dpx",
         }
     }
 
@@ -112,6 +124,21 @@ impl Format {
         if is_bmp(bytes) {
             return Some(Self::Bmp);
         }
+        if bytes.starts_with(&[0x59, 0xA6, 0x6A, 0x95]) {
+            return Some(Self::Sun);
+        }
+        if bytes.starts_with(b"SIMPLE  =") {
+            return Some(Self::Fits);
+        }
+        if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
+            return Some(Self::Dpx);
+        }
+        if looks_like_xbm(bytes) {
+            return Some(Self::Xbm);
+        }
+        if looks_like_wbmp(bytes) {
+            return Some(Self::Wbmp);
+        }
         if looks_like_sgi(bytes) {
             return Some(Self::Sgi);
         }
@@ -152,6 +179,38 @@ pub(crate) fn looks_like_ico(bytes: &[u8]) -> bool {
             u32::from_le_bytes([o[0], o[1], o[2], o[3]]) as usize
                 >= 6 + 16 * usize::from(u16::from_le_bytes([bytes[4], bytes[5]]))
         })
+}
+
+fn multibyte(b: &[u8], at: &mut usize) -> Option<usize> {
+    let mut v = 0usize;
+    for _ in 0..4 {
+        let byte = *b.get(*at)?;
+        *at += 1;
+        v = (v << 7) | usize::from(byte & 0x7F);
+        if byte & 0x80 == 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+pub(crate) fn wbmp_header(b: &[u8]) -> Option<(usize, usize, usize)> {
+    if b.len() < 4 || b[0] != 0 || b[1] != 0 {
+        return None;
+    }
+    let mut at = 2;
+    let (w, h) = (multibyte(b, &mut at)?, multibyte(b, &mut at)?);
+    (w > 0 && h > 0).then_some((w, h, at))
+}
+
+pub(crate) fn looks_like_wbmp(bytes: &[u8]) -> bool {
+    wbmp_header(bytes)
+        .is_some_and(|(w, h, at)| w.div_ceil(8).checked_mul(h).and_then(|n| n.checked_add(at)) == Some(bytes.len()))
+}
+
+pub(crate) fn looks_like_xbm(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(512)];
+    head.starts_with(b"#define ") && head.windows(7).any(|w| w == b"_width ")
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {
