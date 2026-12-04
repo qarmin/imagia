@@ -47,8 +47,7 @@ fn check_tiff_entries(bytes: &[u8]) -> Result<()> {
                 break;
             };
             let unit = match kind {
-                1 | 2 | 6 | 7 => 1u64,
-                3 | 8 => 2,
+                3 | 8 => 2u64,
                 4 | 9 | 11 | 13 => 4,
                 5 | 10 | 12 | 16..=18 => 8,
                 _ => 1,
