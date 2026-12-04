@@ -2427,3 +2427,52 @@ fn vtf_reads_hand_built_file_with_mips_and_thumbnail() {
     assert_eq!((image.width(), image.height(), image.color()), (2, 2, ColorType::Rgb));
     assert_eq!(image.as_u8().unwrap(), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 }
+
+fn vtf_header_71(w: u16, h: u16, format: i32) -> Vec<u8> {
+    let mut file = Vec::new();
+    file.extend_from_slice(b"VTF\0");
+    for value in [7u32, 1, 64] {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    file.extend_from_slice(&w.to_le_bytes());
+    file.extend_from_slice(&h.to_le_bytes());
+    file.extend_from_slice(&0u32.to_le_bytes());
+    file.extend_from_slice(&1u16.to_le_bytes());
+    file.extend_from_slice(&0u16.to_le_bytes());
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&[0; 12]);
+    file.extend_from_slice(&[0; 4]);
+    file.extend_from_slice(&1.0f32.to_le_bytes());
+    file.extend_from_slice(&format.to_le_bytes());
+    file.push(1);
+    file.extend_from_slice(&(-1i32).to_le_bytes());
+    file.extend_from_slice(&[0, 0]);
+    file.resize(64, 0);
+    file
+}
+
+#[test]
+fn vtf_decodes_dxt_formats() {
+    let red_block = [0x00, 0xF8, 0x00, 0x00, 0, 0, 0, 0];
+
+    let mut dxt1 = vtf_header_71(4, 4, 13);
+    dxt1.extend_from_slice(&red_block);
+    let image = Decode::new(&dxt1).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.color()), (4, 4, ColorType::Rgb));
+    assert!(image.as_u8().unwrap().chunks_exact(3).all(|p| p == [255, 0, 0]));
+
+    let mut dxt5 = vtf_header_71(4, 4, 15);
+    dxt5.extend_from_slice(&[128, 0, 0, 0, 0, 0, 0, 0]);
+    dxt5.extend_from_slice(&red_block);
+    let image = Decode::new(&dxt5).run().unwrap();
+    assert_eq!(image.color(), ColorType::Rgba);
+    assert!(image.as_u8().unwrap().chunks_exact(4).all(|p| p == [255, 0, 0, 128]));
+
+    let mut dxt3 = vtf_header_71(4, 4, 14);
+    dxt3.extend_from_slice(&[0xFF; 8]);
+    dxt3.extend_from_slice(&red_block);
+    let image = Decode::new(&dxt3).run().unwrap();
+    assert!(image.as_u8().unwrap().chunks_exact(4).all(|p| p == [255, 0, 0, 255]));
+
+    Decode::new(&dxt5[..dxt5.len() - 1]).run().unwrap_err();
+}

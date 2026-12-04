@@ -1,7 +1,8 @@
 //! Valve Texture Format (VTF 7.0 to 7.5): a header, an optional low-resolution thumbnail, then the mip levels from the
-//! smallest to the largest. Reads the first frame of the largest mip level of uncompressed formats; writes version 7.2
+//! smallest to the largest. Reads the first frame of the largest mip level (uncompressed formats and DXT1/3/5); writes version 7.2
 //! with a single mip level and no thumbnail.
 
+use super::dds::{bc1_block, bc4_block};
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
 
@@ -58,6 +59,36 @@ fn expand(value: u16, bits: u32) -> u8 {
     (v * 255 / ((1 << bits) - 1)) as u8
 }
 
+fn decode_blocks(format: i32, data: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
+    let block_size = if matches!(format, DXT1 | DXT1_ONE_BIT_ALPHA) { 8 } else { 16 };
+    let blocks_per_row = w.div_ceil(4);
+    let mut rgba = vec![[0u8; 4]; w * h];
+    for (n, block) in data.chunks_exact(block_size).enumerate() {
+        let mut pixels = match format {
+            DXT1 => bc1_block(block, true).0,
+            DXT1_ONE_BIT_ALPHA => bc1_block(block, false).0,
+            _ => bc1_block(&block[8..], true).0,
+        };
+        match format {
+            DXT3 => pixels.iter_mut().enumerate().for_each(|(i, p)| p[3] = ((block[i / 2] >> (4 * (i % 2))) & 15) * 17),
+            DXT5 => pixels.iter_mut().zip(bc4_block(block)).for_each(|(p, a)| p[3] = a),
+            _ => {}
+        }
+        let (bx, by) = (n % blocks_per_row, n / blocks_per_row);
+        for (i, p) in pixels.iter().enumerate() {
+            let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
+            if x < w && y < h {
+                rgba[y * w + x] = *p;
+            }
+        }
+    }
+    if format == DXT1 {
+        out.extend(rgba.iter().flat_map(|p| [p[0], p[1], p[2]]));
+    } else {
+        out.extend(rgba.iter().flatten());
+    }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < MIN_HEADER || bytes[..4] != *b"VTF\0" {
         return Err(Error::corrupt(CODEC, "bad magic or truncated header"));
@@ -84,11 +115,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if depth > 1 {
         return Err(Error::unsupported(CODEC, "volume textures"));
     }
-    let bpp = bytes_per_pixel(format).ok_or_else(|| Error::unsupported(CODEC, "compressed or unknown image format"))?;
+    level_size(format, 1, 1).ok_or_else(|| Error::unsupported(CODEC, "unknown image format"))?;
     let color = match format {
         I8 => ColorType::Gray,
         IA88 => ColorType::GrayAlpha,
-        RGB888 | BGR888 | RGB565 | BGR565 | BGRX8888 => ColorType::Rgb,
+        RGB888 | BGR888 | RGB565 | BGR565 | BGRX8888 | DXT1 => ColorType::Rgb,
         _ => ColorType::Rgba,
     };
     options.limits.check(w as u32, h as u32, color.channels(), 1)?;
@@ -129,7 +160,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .ok_or_else(truncated)?;
     }
     let data = start
-        .checked_add(w * h * bpp)
+        .checked_add(level_size(format, w, h).ok_or_else(truncated)?)
         .and_then(|end| bytes.get(start..end))
         .ok_or_else(truncated)?;
 
@@ -146,7 +177,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let (hi, mid, lo) = (expand(v >> 11, 5), expand((v >> 5) & 0x3F, 6), expand(v & 0x1F, 5));
             if format == RGB565 { [hi, mid, lo] } else { [lo, mid, hi] }
         })),
-        _ => unreachable!("bytes_per_pixel accepted an unlisted format"),
+        _ => decode_blocks(format, data, w, h, &mut out),
     }
     Image::new(w as u32, h as u32, 8, color, Pixels::U8(out))
 }

@@ -40,7 +40,7 @@ fn expand565(v: u16) -> [u8; 3] {
     ]
 }
 
-fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
+pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
     let (c0, c1) = (
         u16::from_le_bytes([block[0], block[1]]),
         u16::from_le_bytes([block[2], block[3]]),
@@ -78,7 +78,7 @@ fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
     (out, punch)
 }
 
-fn bc4_block(block: &[u8]) -> [u8; 16] {
+pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
     let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
     let palette: [u8; 8] = if a0 > a1 {
         std::array::from_fn(|i| match i {
