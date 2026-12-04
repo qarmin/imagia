@@ -58,14 +58,14 @@ fn damaged_corpus_files_never_panic() {
             continue;
         }
         let bytes = std::fs::read(dir.join(path)).unwrap();
-        let format = Format::detect(&bytes);
+        let Some(format) = Format::detect(&bytes) else {
+            continue;
+        };
         for (what, data) in damaged(&bytes) {
-            for forced in format {
-                runs += 1;
-                let result = Decode::new(&data).format(forced).limits(LIMITS).run();
-                if let Err(Error::Panic { codec, message }) = result {
-                    problems.push(format!("{path} ({what}): {codec} panicked: {message}"));
-                }
+            runs += 1;
+            let result = Decode::new(&data).format(format).limits(LIMITS).run();
+            if let Err(Error::Panic { codec, message }) = result {
+                problems.push(format!("{path} ({what}): {codec} panicked: {message}"));
             }
         }
     }
