@@ -374,6 +374,40 @@ fn trailing_bytes_after_iend_do_not_change_the_decode() {
 }
 
 #[test]
+fn empty_idat_chunks_between_data_chunks_are_skipped() {
+    let (w, h) = (48usize, 32usize);
+    let data = pattern(w * h * 3, 9);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    let mut out = bytes[..8].to_vec();
+    let mut idat = Vec::new();
+    let mut pos = 8;
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind: [u8; 4] = bytes[pos + 4..pos + 8].try_into().unwrap();
+        let body = &bytes[pos + 8..pos + 8 + len];
+        pos += 12 + len;
+        match &kind {
+            b"IDAT" => idat.extend_from_slice(body),
+            b"IEND" => {
+                push_chunk(&mut out, b"IDAT", &[]);
+                for part in idat.chunks(50) {
+                    push_chunk(&mut out, b"IDAT", part);
+                    push_chunk(&mut out, b"IDAT", &[]);
+                }
+                push_chunk(&mut out, b"IEND", &[]);
+            }
+            _ => push_chunk(&mut out, &kind, body),
+        }
+    }
+    let image = imgalifier::decode(&out).unwrap();
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got == data.as_slice());
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
