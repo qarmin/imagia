@@ -5,6 +5,7 @@
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- `metadata` returns the embedded ICC profile of JPEG XL files (through jxl-oxide). Not compiled yet.
 - `embed_metadata` writes `Metadata::cicp` into PNG (`cICP`). Not compiled yet.
 - `Metadata::cicp` carries the colour code points of PNG `cICP` and HEIF/AVIF `nclx`. Not compiled yet.
 - `to_srgb(image, icc)` converts pixels with a matrix/TRC or gray ICC profile to sRGB (own code in `src/icc.rs`, no new dependency). Not compiled yet.

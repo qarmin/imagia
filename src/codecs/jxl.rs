@@ -122,6 +122,11 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<crat
     crate::FloatImage::new(w, h, color, buf)
 }
 
+/// The ICC profile embedded in the codestream header (files with an enum colour encoding have none).
+pub(crate) fn original_icc(bytes: &[u8]) -> Option<Vec<u8>> {
+    open(bytes).ok()?.original_icc().map(<[u8]>::to_vec)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let image = open(bytes)?;
     Ok(frame_image(&image, 0, options)?.0)

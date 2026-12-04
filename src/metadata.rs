@@ -568,6 +568,10 @@ fn jxl(bytes: &[u8]) -> Metadata {
         }
         at += total;
     }
+    #[cfg(feature = "jxl")]
+    {
+        meta.icc = crate::codecs::jxl_icc(bytes);
+    }
     meta
 }
 

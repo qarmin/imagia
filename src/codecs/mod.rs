@@ -230,6 +230,11 @@ pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<V
 }
 
 #[cfg(feature = "jxl")]
+pub(crate) fn jxl_icc(bytes: &[u8]) -> Option<Vec<u8>> {
+    guard("jxl", || Ok(jxl::original_icc(bytes))).ok().flatten()
+}
+
+#[cfg(feature = "jxl")]
 pub(crate) fn jxl_loops(bytes: &[u8]) -> Option<u16> {
     jxl::loops(bytes)
 }
