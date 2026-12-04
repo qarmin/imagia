@@ -77,16 +77,44 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         .as_u8()
         .filter(|_| image.bits() == 8)
         .ok_or_else(|| Error::unsupported(CODEC, "WebP takes 8-bit images"))?;
-    let color = match image.color() {
-        ColorType::Gray => image_webp::ColorType::L8,
-        ColorType::GrayAlpha => image_webp::ColorType::La8,
-        ColorType::Rgb => image_webp::ColorType::Rgb8,
-        ColorType::Rgba => image_webp::ColorType::Rgba8,
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    if width > 1 << 14 || height > 1 << 14 {
+        return Err(Error::unsupported(CODEC, "VP8L is limited to 16384 pixels per side"));
+    }
+    let has_alpha = matches!(image.color(), ColorType::GrayAlpha | ColorType::Rgba);
+    let argb: Vec<u32> = match image.color() {
+        ColorType::Gray => data
+            .iter()
+            .map(|&g| 0xFF00_0000 | (u32::from(g) * 0x0001_0101))
+            .collect(),
+        ColorType::GrayAlpha => data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| (u32::from(p[1]) << 24) | (u32::from(p[0]) * 0x0001_0101))
+            .collect(),
+        ColorType::Rgb => data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| 0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+            .collect(),
+        ColorType::Rgba => data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+            .collect(),
     };
-    let mut out = Vec::new();
-    image_webp::WebPEncoder::new(&mut out)
-        .encode(data, image.width(), image.height(), color)
-        .map_err(|e| Error::unsupported(CODEC, e))?;
+    let payload = super::vp8l_enc::encode(width, height, &argb, has_alpha);
+    let padded = payload.len() + (payload.len() & 1);
+    let mut out = Vec::with_capacity(padded + 20);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&((padded + 12) as u32).to_le_bytes());
+    out.extend_from_slice(b"WEBPVP8L");
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(&payload);
+    out.resize(padded + 20, 0);
     Ok(out)
 }
 

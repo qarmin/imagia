@@ -55,3 +55,145 @@ fn damaged_streams_are_errors_not_panics() {
         }
     }
 }
+
+fn encode_webp(image: &imgalifier::Image) -> Vec<u8> {
+    image.encode(imgalifier::Encode::Webp).unwrap()
+}
+
+fn xorshift(state: &mut u32) -> u32 {
+    *state ^= *state << 13;
+    *state ^= *state >> 17;
+    *state ^= *state << 5;
+    *state
+}
+
+fn generated_images() -> Vec<imgalifier::Image> {
+    use imgalifier::{ColorType, Image};
+    let mut state = 12345;
+    let mut images = Vec::new();
+    for (w, h, channels, color) in [
+        (1, 1, 3, ColorType::Rgb),
+        (1, 1, 4, ColorType::Rgba),
+        (37, 29, 4, ColorType::Rgba),
+        (64, 64, 3, ColorType::Rgb),
+        (200, 3, 1, ColorType::Gray),
+        (5, 300, 2, ColorType::GrayAlpha),
+        (130, 70, 3, ColorType::Rgb),
+        (17, 33, 4, ColorType::Rgba),
+    ] {
+        let n = (w * h) as usize * channels;
+        let noise: Vec<u8> = (0..n).map(|_| xorshift(&mut state) as u8).collect();
+        let gradient: Vec<u8> = (0..n)
+            .map(|i| ((i / channels) as u32 % w * 3 + (i / channels) as u32 / w * 2) as u8 ^ (i % channels) as u8)
+            .collect();
+        let flat = vec![77u8; n];
+        let few: Vec<u8> = (0..n)
+            .map(|i| [0u8, 255, 9][(i / channels / 5 + i / (channels * w as usize)) % 3])
+            .collect();
+        let two: Vec<u8> = (0..n).map(|i| if (i / channels) % 7 < 3 { 10 } else { 200 }).collect();
+        let sixteen: Vec<u8> = (0..n).map(|i| ((i / channels) % 13 * 17) as u8).collect();
+        let many: Vec<u8> = (0..n)
+            .map(|i| ((i / channels) % 251) as u8 ^ ((i % channels) as u8 * 31))
+            .collect();
+        for data in [noise, gradient, flat, few, two, sixteen, many] {
+            images.push(Image::from_u8(w, h, color, data).unwrap());
+        }
+    }
+    images
+}
+
+#[test]
+fn encoder_round_trips() {
+    for image in generated_images() {
+        let bytes = encode_webp(&image);
+        let back = imgalifier::decode(&bytes).unwrap();
+        let channels = image.color().channels();
+        let expected = image.as_u8().unwrap();
+        let got = back.as_u8().unwrap();
+        let (w, h) = (image.width() as usize, image.height() as usize);
+        for i in 0..w * h {
+            let (e, g) = (
+                &expected[i * channels..(i + 1) * channels],
+                &got[i * back.color().channels()..],
+            );
+            match image.color() {
+                imgalifier::ColorType::Gray => assert!(g[0] == e[0] && g[1] == e[0] && g[2] == e[0]),
+                imgalifier::ColorType::GrayAlpha => assert!(g[0] == e[0] && g[2] == e[0] && g[3] == e[1]),
+                _ => assert_eq!(&g[..channels], e, "{w}x{h} pixel {i}"),
+            }
+        }
+        let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
+        let mut theirs = vec![0; reference.output_buffer_size().unwrap()];
+        reference.read_image(&mut theirs).unwrap();
+        assert_eq!(theirs, got, "image-webp disagrees");
+    }
+}
+
+#[test]
+fn encoder_output_decodes_with_libwebp() {
+    if std::process::Command::new("dwebp").arg("-version").output().is_err() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/webp_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, image) in generated_images().into_iter().enumerate() {
+        let src = dir.join(format!("{n}.webp"));
+        let out = dir.join(format!("{n}.pam"));
+        std::fs::write(&src, encode_webp(&image)).unwrap();
+        let status = std::process::Command::new("dwebp")
+            .args(["-pam", "-o"])
+            .arg(&out)
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(
+            status.status.success(),
+            "dwebp rejected image {n}: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+        let pam = std::fs::read(&out).unwrap();
+        let header_end = pam.windows(7).position(|w| w == b"ENDHDR\n").unwrap() + 7;
+        let ours = imgalifier::decode(&std::fs::read(&src).unwrap()).unwrap();
+        assert_eq!(
+            &pam[header_end..],
+            ours.as_u8()
+                .unwrap()
+                .chunks(ours.color().channels())
+                .flat_map(|p| {
+                    if ours.color() == imgalifier::ColorType::Rgb {
+                        vec![p[0], p[1], p[2], 255]
+                    } else {
+                        p.to_vec()
+                    }
+                })
+                .collect::<Vec<_>>(),
+            "image {n}"
+        );
+    }
+}
+
+#[test]
+fn encoder_corpus_images_round_trip() {
+    let mut total = (0usize, 0usize);
+    for path in corpus_files() {
+        let bytes = std::fs::read(&path).unwrap();
+        let Ok(image) = imgalifier::decode(&bytes) else {
+            continue;
+        };
+        let encoded = encode_webp(&image);
+        let back = imgalifier::decode(&encoded).unwrap();
+        assert_eq!(back.as_u8(), image.as_u8(), "{path:?}");
+        let mut theirs = Vec::new();
+        let (w, h) = (image.width(), image.height());
+        let color = match image.color() {
+            imgalifier::ColorType::Rgba => image_webp::ColorType::Rgba8,
+            _ => image_webp::ColorType::Rgb8,
+        };
+        image_webp::WebPEncoder::new(&mut theirs)
+            .encode(image.as_u8().unwrap(), w, h, color)
+            .unwrap();
+        total.0 += encoded.len();
+        total.1 += theirs.len();
+    }
+    assert!(total.0 < total.1);
+}

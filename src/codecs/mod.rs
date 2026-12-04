@@ -68,6 +68,8 @@ mod tga;
 mod tiff;
 #[cfg(feature = "webp")]
 mod vp8l;
+#[cfg(feature = "webp")]
+mod vp8l_enc;
 #[cfg(feature = "wbmp")]
 mod wbmp;
 #[cfg(feature = "webp")]
