@@ -1,0 +1,161 @@
+//! ZSoft PCX: RLE, 1/2/4/8 bits per plane, 1 to 4 planes, 256-colour VGA palette. 8-bit palettes decode to gray when
+//! they are gray, else to RGB; 1-bit images are 1-bit gray. Encodes 8-bit gray (gray palette) and RGB.
+
+use super::DecodeOptions;
+use crate::format::looks_like_pcx;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+const CODEC: &str = "pcx";
+const HEADER: usize = 128;
+
+fn u16_at(b: &[u8], at: usize) -> usize {
+    usize::from(u16::from_le_bytes([b[at], b[at + 1]]))
+}
+
+fn rle_decode(bytes: &[u8], wanted: usize) -> Result<Vec<u8>> {
+    let truncated = || Error::corrupt(CODEC, "truncated data");
+    let mut scan = Vec::with_capacity(wanted);
+    let mut at = HEADER;
+    while scan.len() < wanted {
+        let b = *bytes.get(at).ok_or_else(truncated)?;
+        at += 1;
+        if b >= 0xC0 {
+            let v = *bytes.get(at).ok_or_else(truncated)?;
+            at += 1;
+            scan.resize(scan.len() + usize::from(b & 0x3F), v);
+        } else {
+            scan.push(b);
+        }
+    }
+    scan.truncate(wanted);
+    Ok(scan)
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !looks_like_pcx(bytes) {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let bits = usize::from(bytes[3]);
+    let (x0, y0, x1, y1) = (u16_at(bytes, 4), u16_at(bytes, 6), u16_at(bytes, 8), u16_at(bytes, 10));
+    if x1 < x0 || y1 < y0 {
+        return Err(Error::corrupt(CODEC, "negative size"));
+    }
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+    let planes = usize::from(bytes[65]);
+    let line = u16_at(bytes, 66);
+    if planes == 0 || planes > 4 || line * 8 < w * bits {
+        return Err(Error::corrupt(CODEC, "bad plane layout"));
+    }
+    options.limits.check(w as u32, h as u32, 4, 1)?;
+    let row_bytes = planes * line;
+    let scan = rle_decode(bytes, row_bytes * h)?;
+    let sample = |r: usize, p: usize, x: usize| -> u8 {
+        let s = &scan[r * row_bytes + p * line..][..line];
+        match bits {
+            8 => s[x],
+            4 => (s[x / 2] >> (4 * (1 - x % 2))) & 15,
+            2 => (s[x / 4] >> (2 * (3 - x % 4))) & 3,
+            _ => (s[x / 8] >> (7 - x % 8)) & 1,
+        }
+    };
+    let vga = bytes
+        .len()
+        .checked_sub(769)
+        .filter(|&at| at >= HEADER && bytes[at] == 0x0C)
+        .map(|at| &bytes[at + 1..]);
+    let (w32, h32) = (w as u32, h as u32);
+    if bits == 8 && planes >= 3 {
+        let color = if planes == 3 { ColorType::Rgb } else { ColorType::Rgba };
+        let mut out = Vec::with_capacity(w * h * planes);
+        for r in 0..h {
+            for x in 0..w {
+                out.extend((0..planes).map(|p| sample(r, p, x)));
+            }
+        }
+        return Image::from_u8(w32, h32, color, out);
+    }
+    if bits == 1 && planes == 1 {
+        let invert = bytes[16..19].iter().map(|&v| u32::from(v)).sum::<u32>()
+            > bytes[19..22].iter().map(|&v| u32::from(v)).sum();
+        let out = (0..h)
+            .flat_map(|r| (0..w).map(move |x| (r, x)))
+            .map(|(r, x)| sample(r, 0, x) ^ u8::from(invert))
+            .collect();
+        return Image::new(w32, h32, 1, ColorType::Gray, Pixels::U8(out));
+    }
+    let (palette, channels): (Vec<[u8; 3]>, usize) = if bits == 8 && planes == 1 {
+        match vga {
+            Some(p) => (p.as_chunks::<3>().0.to_vec(), 0),
+            None => ((0..=255).map(|v| [v; 3]).collect(), 0),
+        }
+    } else {
+        (bytes[16..64].as_chunks::<3>().0.to_vec(), 3)
+    };
+    let gray = channels == 0 && palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
+    let mut out = Vec::with_capacity(w * h * 3);
+    for r in 0..h {
+        for x in 0..w {
+            let index = (0..planes).fold(0usize, |acc, p| acc | (usize::from(sample(r, p, x)) << (bits * p)));
+            let c = palette.get(index).copied().unwrap_or([0; 3]);
+            if gray {
+                out.push(c[0]);
+            } else {
+                out.extend_from_slice(&c);
+            }
+        }
+    }
+    Image::from_u8(w32, h32, if gray { ColorType::Gray } else { ColorType::Rgb }, out)
+}
+
+fn rle_encode_row(row: &[u8], out: &mut Vec<u8>) {
+    let mut i = 0;
+    while i < row.len() {
+        let v = row[i];
+        let run = row[i..].iter().take(63).take_while(|&&b| b == v).count();
+        if run == 1 && v < 0xC0 {
+            out.push(v);
+        } else {
+            out.extend_from_slice(&[0xC0 | run as u8, v]);
+        }
+        i += run;
+    }
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
+    };
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let planes = match (image.color(), image.bits()) {
+        (ColorType::Gray, 8) => 1,
+        (ColorType::Rgb, 8) => 3,
+        (color, bits) => return Err(Error::unsupported(CODEC, format!("{color:?} with {bits} bits"))),
+    };
+    let line = w + w % 2;
+    if w > 65535 || h > 65535 || line > 65535 {
+        return Err(Error::unsupported(CODEC, "side above 65534"));
+    }
+    let mut out = vec![0u8; HEADER];
+    out[..4].copy_from_slice(&[0x0A, 5, 1, 8]);
+    out[8..10].copy_from_slice(&((w - 1) as u16).to_le_bytes());
+    out[10..12].copy_from_slice(&((h - 1) as u16).to_le_bytes());
+    out[12..16].copy_from_slice(&[72, 0, 72, 0]);
+    out[65] = planes as u8;
+    out[66..68].copy_from_slice(&(line as u16).to_le_bytes());
+    out[68] = if planes == 1 { 2 } else { 1 };
+    let mut row = vec![0u8; line];
+    for r in 0..h {
+        for p in 0..planes {
+            row.fill(0);
+            for x in 0..w {
+                row[x] = samples[(r * w + x) * planes + p];
+            }
+            rle_encode_row(&row, &mut out);
+        }
+    }
+    if planes == 1 {
+        out.push(0x0C);
+        out.extend((0..=255u8).flat_map(|v| [v; 3]));
+    }
+    Ok(out)
+}

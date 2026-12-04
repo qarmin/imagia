@@ -57,6 +57,12 @@ fn lossless_round_trips() {
         (Encode::Tga, &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8)]),
         (Encode::Farbfeld, &[(Rgba, 16)]),
         (Encode::Gif, &[(Gray, 8)]),
+        (Encode::Pcx, &[(Gray, 8), (Rgb, 8)]),
+        (
+            Encode::Sgi,
+            &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8), (Gray, 16), (Rgb, 16)],
+        ),
+        (Encode::Ico, &[(Rgba, 8)]),
     ];
     for &(how, kinds) in cases {
         for &(color, bits) in kinds {
@@ -88,6 +94,39 @@ fn gif_tables_palettes_and_transparency() {
     let img = Image::from_u8(4, 4, ColorType::Rgba, rgba).unwrap();
     assert_eq!(round_trip(Encode::Gif, &img).as_u8().unwrap(), expected);
     image(40, 40, 8, ColorType::Rgb, 2).encode(Encode::Gif).unwrap_err();
+}
+
+#[test]
+fn flat_images_use_sgi_and_pcx_runs() {
+    let flat = Image::from_u8(300, 4, ColorType::Gray, vec![7; 1200]).unwrap();
+    for how in [Encode::Sgi, Encode::Pcx] {
+        assert_eq!(round_trip(how, &flat), flat, "{how:?}");
+    }
+}
+
+#[test]
+fn ico_picks_the_largest_image_and_applies_the_mask() {
+    let big = image(256, 256, 8, ColorType::Rgba, 4);
+    assert_eq!(round_trip(Encode::Ico, &big), big);
+    image(257, 2, 8, ColorType::Rgb, 1).encode(Encode::Ico).unwrap_err();
+    // a 1x1 24-bit DIB with its AND mask set is transparent
+    let mut dib = Vec::new();
+    for v in [40u32, 1, 2] {
+        dib.extend_from_slice(&v.to_le_bytes());
+    }
+    dib.extend_from_slice(&[1, 0, 24, 0]);
+    dib.extend_from_slice(&[0; 24]);
+    dib.extend_from_slice(&[10, 20, 30, 0]);
+    dib.extend_from_slice(&[0x80, 0, 0, 0]);
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 24, 0];
+    ico.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&dib);
+    let img = Decode::new(&ico).run().unwrap();
+    assert_eq!(
+        (img.color(), img.as_u8().unwrap()),
+        (ColorType::Rgba, &[30, 20, 10, 0][..])
+    );
 }
 
 #[test]

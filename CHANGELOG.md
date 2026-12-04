@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New own codecs, each behind a feature (group `simple`): QOI, farbfeld, PNM/PAM, BMP and TGA, with encoders, detection, corpus checks and `tests/simple_formats.rs` (round trips, orientation, RLE, damaged input). TIFF: planar files decode correctly (the `tiff` crate returned the first plane only), CMYK is converted to RGB. `tests/corpus.rs` also checks channels and bit depth; 16-bit PNG corpus masters are really 16-bit now.
+- New own codecs, each behind a feature (group `simple`): QOI, farbfeld, PNM/PAM, BMP, TGA, GIF (first frame), ICO/CUR, PCX and SGI, with encoders (pixels compared with PIL and ImageMagick by `scripts/compare_with_pil.py`), detection, corpus checks and `tests/simple_formats.rs` (round trips, orientation, RLE, damaged input). TIFF: planar files decode correctly (the `tiff` crate returned the first plane only), CMYK is converted to RGB. `tests/corpus.rs` also checks channels and bit depth; 16-bit PNG corpus masters are really 16-bit now.
 
 - One crate: `imgalifier-heif` and `imgalifier-avif` became the modules `codecs::heif` and `codecs::avif` of the new crate `imgalifier` (features `heif`, `avif`); rav1d lives in `vendor/rav1d` and the crate is edition 2024 (patch `0004`). The public API changed; there is a single `Image` type, `decode`, `decode_scaled`, `thumbnail`, `Limits` and `Error` for all formats.
 - New formats and operations (all behind features, `default = []`): own JPEG decoder and encoder with AVX2 (ports of libjpeg-turbo), lossless JPEG, DICOM RLE, JPEG-LS, JPEG 2000, HTJ2K, JPEG XL, PNG, TIFF, WebP, RAW, resize, DICOM transfer syntaxes and `dicom-rs` adapters, brought over from the internal frey-image project (code only).

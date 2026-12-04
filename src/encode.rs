@@ -40,6 +40,9 @@ pub enum Encode {
     Bmp,
     Tga,
     Gif,
+    Ico,
+    Pcx,
+    Sgi,
 }
 
 impl Encode {
@@ -75,6 +78,9 @@ impl Encode {
             Self::Bmp => Format::Bmp,
             Self::Tga => Format::Tga,
             Self::Gif => Format::Gif,
+            Self::Ico => Format::Ico,
+            Self::Pcx => Format::Pcx,
+            Self::Sgi => Format::Sgi,
         }
     }
 }

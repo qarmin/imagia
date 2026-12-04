@@ -164,7 +164,7 @@ def gen_pillow(out: Output, m: Master):
     save("bmp", "mono-1bit", "bmp", m.gray.convert("1"), 1, 1)
     save("tga", "rgb-rle", "tga", m.rgb, 3, compression="tga_rle")
     save("tga", "gray", "tga", m.gray, 1)
-    save("ico", "rgba", "ico", m.rgba.resize((min(w, 256), min(h, 256))), 4)
+    save("ico", "rgba", "ico", m.rgba.resize((min(w, 256), min(h, 256))), 4, sizes=[(min(w, 256), min(h, 256))])
     save("pcx", "rgb", "pcx", m.rgb, 3)
     save("pcx", "gray", "pcx", m.gray, 1)
     save("pnm", "ppm-binary", "ppm", m.rgb, 3)

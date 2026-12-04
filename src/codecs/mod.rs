@@ -12,6 +12,8 @@ mod gif;
 pub mod heif;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
+#[cfg(feature = "ico")]
+mod ico;
 #[cfg(feature = "jpeg2000")]
 pub(crate) mod j2k;
 #[cfg(feature = "jpeg")]
@@ -22,6 +24,8 @@ pub(crate) mod jpeg_lossless;
 pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
+#[cfg(feature = "pcx")]
+mod pcx;
 #[cfg(feature = "png")]
 mod png;
 #[cfg(feature = "pnm")]
@@ -32,6 +36,8 @@ mod qoi;
 mod raw;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
+#[cfg(feature = "sgi")]
+mod sgi;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
@@ -110,6 +116,12 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Pnm => full(pnm::decode(bytes, options)),
             #[cfg(feature = "gif")]
             Format::Gif => full(gif::decode(bytes, options)),
+            #[cfg(feature = "ico")]
+            Format::Ico => full(ico::decode(bytes, options)),
+            #[cfg(feature = "pcx")]
+            Format::Pcx => full(pcx::decode(bytes, options)),
+            #[cfg(feature = "sgi")]
+            Format::Sgi => full(sgi::decode(bytes, options)),
             #[cfg(feature = "bmp")]
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
@@ -158,6 +170,12 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Pnm => Ok(pnm::encode(image)),
         #[cfg(feature = "gif")]
         Encode::Gif => gif::encode(image),
+        #[cfg(feature = "ico")]
+        Encode::Ico => ico::encode(image),
+        #[cfg(feature = "pcx")]
+        Encode::Pcx => pcx::encode(image),
+        #[cfg(feature = "sgi")]
+        Encode::Sgi => sgi::encode(image),
         #[cfg(feature = "bmp")]
         Encode::Bmp => bmp::encode(image),
         #[cfg(feature = "tga")]

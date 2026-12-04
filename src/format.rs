@@ -29,6 +29,10 @@ pub enum Format {
     Tga,
     /// First frame only.
     Gif,
+    /// ICO and CUR: the largest image of the directory.
+    Ico,
+    Pcx,
+    Sgi,
 }
 
 impl Format {
@@ -53,6 +57,9 @@ impl Format {
             Self::Bmp => "bmp",
             Self::Tga => "tga",
             Self::Gif => "gif",
+            Self::Ico => "ico",
+            Self::Pcx => "pcx",
+            Self::Sgi => "sgi",
         }
     }
 
@@ -105,11 +112,46 @@ impl Format {
         if is_bmp(bytes) {
             return Some(Self::Bmp);
         }
+        if looks_like_sgi(bytes) {
+            return Some(Self::Sgi);
+        }
+        if looks_like_ico(bytes) {
+            return Some(Self::Ico);
+        }
+        if looks_like_pcx(bytes) {
+            return Some(Self::Pcx);
+        }
         if crate::codecs::looks_like_tga(bytes) {
             return Some(Self::Tga);
         }
         None
     }
+}
+
+pub(crate) fn looks_like_sgi(bytes: &[u8]) -> bool {
+    bytes.len() >= 512 && bytes[..2] == [0x01, 0xDA] && bytes[2] <= 1 && matches!(bytes[3], 1 | 2)
+}
+
+pub(crate) fn looks_like_pcx(bytes: &[u8]) -> bool {
+    bytes.len() > 128
+        && bytes[0] == 0x0A
+        && matches!(bytes[1], 0 | 2 | 3 | 4 | 5)
+        && bytes[2] == 1
+        && matches!(bytes[3], 1 | 2 | 4 | 8)
+}
+
+pub(crate) fn looks_like_ico(bytes: &[u8]) -> bool {
+    bytes.len() >= 22
+        && bytes[0] == 0
+        && bytes[1] == 0
+        && matches!(bytes[2], 1 | 2)
+        && bytes[3] == 0
+        && u16::from_le_bytes([bytes[4], bytes[5]]) > 0
+        && bytes[9] == 0
+        && bytes.get(18..22).is_some_and(|o| {
+            u32::from_le_bytes([o[0], o[1], o[2], o[3]]) as usize
+                >= 6 + 16 * usize::from(u16::from_le_bytes([bytes[4], bytes[5]]))
+        })
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {
