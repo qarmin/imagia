@@ -50,6 +50,8 @@ fn matrix_for(mc: u16, primaries: u16) -> Option<Matrix> {
     match mc {
         0 => None,
         1 => Some(Matrix { kr: 0.2126, kb: 0.0722 }),
+        4 => Some(Matrix { kr: 0.30, kb: 0.11 }),
+        7 => Some(Matrix { kr: 0.212, kb: 0.087 }),
         9 | 10 => Some(Matrix { kr: 0.2627, kb: 0.0593 }),
         12 => Some(derived_coefficients(primaries).unwrap_or(Matrix { kr: 0.299, kb: 0.114 })),
         _ => Some(Matrix { kr: 0.299, kb: 0.114 }),
