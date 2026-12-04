@@ -44,7 +44,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let mut samples = unpack_bits(v, bits, w as usize);
         if original == Some(WHITE_IS_ZERO) {
             let max = (1u8 << bits) - 1;
-            samples.iter_mut().for_each(|v| *v = max - *v);
+            for v in &mut samples {
+                *v = max - *v;
+            }
         }
         return Image::new(w, h, bits, ColorType::Gray, Pixels::U8(samples));
     }

@@ -396,3 +396,24 @@ fn damaged_input_is_an_error_not_a_panic() {
         }
     }
 }
+
+#[test]
+fn fuzz_regressions_never_panic_in_the_simple_codecs() {
+    use Format::{Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm};
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let data = std::fs::read(&path).unwrap();
+        for bytes in [&data[..], &data[data.len().min(1)..]] {
+            for format in [
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Fits, Dpx, Dds, Psd, Avs,
+            ] {
+                let result = Decode::new(bytes).format(format).run();
+                assert!(
+                    !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                    "{path:?} as {format:?}"
+                );
+            }
+        }
+    }
+}

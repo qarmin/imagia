@@ -47,10 +47,10 @@ fn decode_dib(dib: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     let width = le32(dib, 4)?;
     let height = (le32(dib, 8)? as i32).unsigned_abs() as usize / 2;
-    let bpp = usize::from(u16::from_le_bytes([
-        *dib.get(14).ok_or_else(|| Error::corrupt(CODEC, "truncated DIB"))?,
-        dib[15],
-    ]));
+    let bpp = dib
+        .get(14..16)
+        .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated DIB"))?;
     let (compression, used) = (le32(dib, 16)?, le32(dib, 32)?);
     if width == 0 || height == 0 || width > 4096 {
         return Err(Error::corrupt(CODEC, "bad image size"));
