@@ -32,6 +32,7 @@
 
 - New codec `hdr` (Radiance RGBE, decode) and float support without a float `Image`: PFM, Radiance HDR and TIFF float 32/64 are clamped to 0..1 and scaled to 16 bit as stored (no gamma, equal to ImageMagick); values above 1 are clipped. A real float image type is still on the TODO list.
 
+- `encode_frames` also writes APNG (`Encode::Png`) and animated WebP (`Encode::Webp`, lossless frames): every frame after the first stores only the changed rectangle (no blending, no disposal). Round trips are exact (`tests/animation.rs`), `ffprobe`, `webpmux` and Pillow read the files.
 - WebP lossless encoder of our own (`codecs/vp8l_enc.rs`, replaces image-webp's encoder): palette transform with pixel bundling or subtract-green plus a per-tile predictor transform, LZ77 hash chain, colour cache and length-limited prefix codes. Output decodes bit-exactly with `dwebp`, image-webp and the own decoder (`tests/webp_lossless.rs`) and is 8-19% larger than `cwebp -lossless -z 6` on photos and screenshots.
 - WebP lossless (VP8L) decodes with the own decoder `codecs/vp8l.rs` (prefix codes, meta prefix images, colour cache, all four transforms); output is bit-identical to `dwebp` on files from `cwebp -lossless` at several effort levels, near-lossless, palettes, noise and alpha (`tests/webp_lossless.rs` also compares with image-webp). Lossy and animated files still use image-webp.
 

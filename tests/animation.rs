@@ -172,6 +172,169 @@ mod gif_encoder {
         assert_eq!(back.len(), 3);
         assert_eq!(visible(&back[2].image), visible(&f.image));
         encode_frames(&[], Encode::Gif, 0).unwrap_err();
-        encode_frames(&[f, frame(0, 10, false, false)], Encode::Png, 0).unwrap_err();
+    }
+}
+
+#[cfg(feature = "png")]
+mod apng_encoder {
+    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+
+    fn frame(seed: u32, delay_ms: u32, alpha: bool, still_left: bool) -> Frame {
+        let (w, h) = (41u32, 19u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let moving = !still_left || x > 20;
+                let v = if moving { x * 7 + y * 13 + seed * 31 } else { x * 3 + y };
+                let a = if alpha && (x + y + seed).is_multiple_of(4) {
+                    100
+                } else {
+                    255
+                };
+                data.extend_from_slice(&[v as u8, (v >> 1) as u8 ^ 7, (y * 11) as u8, a]);
+            }
+        }
+        Frame {
+            image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+            delay_ms,
+        }
+    }
+
+    #[test]
+    fn round_trip_is_exact() {
+        for alpha in [false, true] {
+            for still_left in [false, true] {
+                let src: Vec<_> = (0..5).map(|i| frame(i, 30 * (i + 1), alpha, still_left)).collect();
+                let bytes = encode_frames(&src, Encode::Png, 3).unwrap();
+                let back = Decode::new(&bytes).frames().unwrap();
+                assert_eq!(back.len(), src.len());
+                for (a, b) in src.iter().zip(&back) {
+                    assert_eq!(a.delay_ms, b.delay_ms);
+                    assert_eq!(
+                        a.image.to_color(ColorType::Rgba),
+                        b.image.to_color(ColorType::Rgba),
+                        "alpha={alpha}"
+                    );
+                }
+                assert_eq!(
+                    Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgba),
+                    src[0].image.to_color(ColorType::Rgba)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn single_and_identical_frames() {
+        let f = frame(1, 10, false, false);
+        let one = encode_frames(std::slice::from_ref(&f), Encode::Png, 0).unwrap();
+        assert_eq!(Decode::new(&one).run().unwrap(), f.image.to_color(ColorType::Rgb));
+        let same = encode_frames(&[f.clone(), f.clone(), f.clone()], Encode::Png, 0).unwrap();
+        let back = Decode::new(&same).frames().unwrap();
+        assert_eq!(back.len(), 3);
+        assert_eq!(
+            back[2].image.to_color(ColorType::Rgba),
+            f.image.to_color(ColorType::Rgba)
+        );
+        encode_frames(&[], Encode::Png, 0).unwrap_err();
+    }
+
+    #[test]
+    fn ffmpeg_reads_it() {
+        let Ok(dir) = std::env::current_dir() else { return };
+        let path = dir.join("tmp/apng_enc.png");
+        let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, encode_frames(&src, Encode::Png, 0).unwrap()).unwrap();
+        let Ok(out) = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-count_frames",
+                "-select_streams",
+                "v",
+                "-show_entries",
+                "stream=nb_read_frames",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(&path)
+            .output()
+        else {
+            return;
+        };
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "4",
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[cfg(feature = "webp")]
+mod webp_encoder {
+    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+
+    fn frame(seed: u32, delay_ms: u32, alpha: bool, still_left: bool) -> Frame {
+        let (w, h) = (41u32, 19u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = if !still_left || x > 21 {
+                    x * 7 + y * 13 + seed * 31
+                } else {
+                    x * 3 + y
+                };
+                let a = if alpha && (x + y + seed).is_multiple_of(4) {
+                    100
+                } else {
+                    255
+                };
+                data.extend_from_slice(&[v as u8, (v >> 1) as u8 ^ 7, (y * 11) as u8, a]);
+            }
+        }
+        Frame {
+            image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+            delay_ms,
+        }
+    }
+
+    #[test]
+    fn round_trip_is_exact() {
+        for alpha in [false, true] {
+            for still_left in [false, true] {
+                let src: Vec<_> = (0..5).map(|i| frame(i, 30 * (i + 1), alpha, still_left)).collect();
+                let bytes = encode_frames(&src, Encode::Webp, 2).unwrap();
+                let back = Decode::new(&bytes).frames().unwrap();
+                assert_eq!(back.len(), src.len());
+                for (a, b) in src.iter().zip(&back) {
+                    assert_eq!(a.delay_ms, b.delay_ms);
+                    assert_eq!(
+                        a.image.to_color(ColorType::Rgba),
+                        b.image.to_color(ColorType::Rgba),
+                        "alpha={alpha}"
+                    );
+                }
+            }
+        }
+        encode_frames(&[], Encode::Webp, 0).unwrap_err();
+    }
+
+    #[test]
+    fn webpmux_reads_it() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/anim_enc.webp");
+        let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, encode_frames(&src, Encode::Webp, 0).unwrap()).unwrap();
+        let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains("Number of frames: 4"),
+            "{text} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

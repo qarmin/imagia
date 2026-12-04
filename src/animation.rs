@@ -39,11 +39,15 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). Only GIF has an animated encoder so far.
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders.
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
         crate::Encode::Gif => crate::codecs::gif_encode_frames(frames, loops),
+        #[cfg(feature = "png")]
+        crate::Encode::Png => crate::codecs::png_encode_frames(frames, loops),
+        #[cfg(feature = "webp")]
+        crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops),
         _ => {
             let _ = (frames, loops);
             Err(crate::Error::unsupported(

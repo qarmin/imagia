@@ -121,8 +121,18 @@ pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
 }
 
 #[cfg(feature = "png")]
+pub(crate) fn png_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    guard("png", || png::encode_frames(frames, loops))
+}
+
+#[cfg(feature = "png")]
 pub(crate) fn png_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     guard("png", || png::decode_frames(bytes, options))
+}
+
+#[cfg(feature = "webp")]
+pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    guard("webp", || webp::encode_frames(frames, loops))
 }
 
 #[cfg(feature = "webp")]

@@ -538,6 +538,109 @@ fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
     out.extend_from_slice(&crc32(&[&kind, body]).to_be_bytes());
 }
 
+fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize) -> Vec<u8> {
+    let mut filtered = Vec::with_capacity(h * (1 + stride));
+    let zeros = vec![0u8; stride];
+    let (mut best, mut scratch) = (vec![0u8; stride], vec![0u8; stride]);
+    for y in 0..h {
+        let cur = &data[y * stride..(y + 1) * stride];
+        let prev = if y == 0 {
+            &zeros[..]
+        } else {
+            &data[(y - 1) * stride..y * stride]
+        };
+        let chosen = filter::filter_best(bpp, cur, prev, &mut best, &mut scratch);
+        filtered.push(chosen);
+        filtered.extend_from_slice(&best);
+    }
+    miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4)
+}
+
+/// APNG: every frame after the first stores only the bounding box of the pixels that changed (dispose none, blend source).
+pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
+    let (w, h) = (first.image.width() as usize, first.image.height() as usize);
+    let mut canvases: Vec<Vec<u8>> = Vec::with_capacity(frames.len());
+    for f in frames {
+        if (f.image.width() as usize, f.image.height() as usize) != (w, h) {
+            return Err(Error::unsupported(CODEC, "all frames need the same size"));
+        }
+        if f.image.bits() != 8 {
+            return Err(Error::unsupported(CODEC, "animated PNG takes 8-bit frames"));
+        }
+        let rgba = f.image.to_color(ColorType::Rgba);
+        canvases.push(rgba.as_u8().map(<[u8]>::to_vec).unwrap_or_default());
+    }
+    let opaque = canvases
+        .iter()
+        .all(|c| c.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+    let channels = if opaque { 3 } else { 4 };
+    let pack = |canvas: &[u8], x0: usize, y0: usize, fw: usize, fh: usize| -> Vec<u8> {
+        let mut out = Vec::with_capacity(fw * fh * channels);
+        for y in y0..y0 + fh {
+            for p in canvas[(y * w + x0) * 4..(y * w + x0 + fw) * 4].as_chunks::<4>().0 {
+                out.extend_from_slice(&p[..channels]);
+            }
+        }
+        out
+    };
+    let mut out = Vec::new();
+    out.extend_from_slice(SIGNATURE);
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&(w as u32).to_be_bytes());
+    header.extend_from_slice(&(h as u32).to_be_bytes());
+    header.extend_from_slice(&[8, if opaque { 2 } else { 6 }, 0, 0, 0]);
+    write_chunk(&mut out, *b"IHDR", &header);
+    if frames.len() > 1 {
+        let mut actl = (frames.len() as u32).to_be_bytes().to_vec();
+        actl.extend_from_slice(&u32::from(loops).to_be_bytes());
+        write_chunk(&mut out, *b"acTL", &actl);
+    }
+    let mut sequence = 0u32;
+    for (n, frame) in frames.iter().enumerate() {
+        let canvas = &canvases[n];
+        let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
+        if n > 0 {
+            let previous = &canvases[n - 1];
+            (x0, y0, x1, y1) = (w, h, 0, 0);
+            for y in 0..h {
+                for x in 0..w {
+                    let i = (y * w + x) * 4;
+                    if previous[i..i + 4] != canvas[i..i + 4] {
+                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                    }
+                }
+            }
+            if x1 == 0 {
+                (x0, y0, x1, y1) = (0, 0, 1, 1);
+            }
+        }
+        let (fw, fh) = (x1 - x0, y1 - y0);
+        let compressed = compress_rows(&pack(canvas, x0, y0, fw, fh), fh, fw * channels, channels);
+        if frames.len() > 1 {
+            let mut fctl = Vec::with_capacity(26);
+            for v in [sequence, fw as u32, fh as u32, x0 as u32, y0 as u32] {
+                fctl.extend_from_slice(&v.to_be_bytes());
+            }
+            fctl.extend_from_slice(&(frame.delay_ms.min(65535) as u16).to_be_bytes());
+            fctl.extend_from_slice(&1000u16.to_be_bytes());
+            fctl.extend_from_slice(&[0, 0]);
+            sequence += 1;
+            write_chunk(&mut out, *b"fcTL", &fctl);
+        }
+        if n == 0 {
+            write_chunk(&mut out, *b"IDAT", &compressed);
+        } else {
+            let mut body = sequence.to_be_bytes().to_vec();
+            body.extend_from_slice(&compressed);
+            sequence += 1;
+            write_chunk(&mut out, *b"fdAT", &body);
+        }
+    }
+    write_chunk(&mut out, *b"IEND", &[]);
+    Ok(out)
+}
+
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let (depth, data): (u8, Vec<u8>) = match image.pixels() {
@@ -557,21 +660,7 @@ pub(crate) fn encode(image: &Image) -> Vec<u8> {
     header.extend_from_slice(&image.height().to_be_bytes());
     header.extend_from_slice(&[depth, kind, 0, 0, 0]);
 
-    let mut filtered = Vec::with_capacity(h * (1 + stride));
-    let zeros = vec![0u8; stride];
-    let (mut best, mut scratch) = (vec![0u8; stride], vec![0u8; stride]);
-    for y in 0..h {
-        let cur = &data[y * stride..(y + 1) * stride];
-        let prev = if y == 0 {
-            &zeros[..]
-        } else {
-            &data[(y - 1) * stride..y * stride]
-        };
-        let chosen = filter::filter_best(bpp, cur, prev, &mut best, &mut scratch);
-        filtered.push(chosen);
-        filtered.extend_from_slice(&best);
-    }
-    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4);
+    let compressed = compress_rows(&data, h, stride, bpp);
 
     let mut out = Vec::with_capacity(compressed.len() + 64);
     out.extend_from_slice(SIGNATURE);
