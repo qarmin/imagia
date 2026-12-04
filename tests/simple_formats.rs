@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::{ColorType, Decode, Encode, Format, Image, Pixels};
+use imgalifier::{ColorType, Decode, Encode, Format, Frame, Image, Pixels};
 
 fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
     let mut state = seed | 1;
@@ -2128,4 +2128,27 @@ fn xcursor_reads_hand_built_file_and_unpremultiplies() {
     hand.extend_from_slice(&[50, 100, 25, 128, 0, 0, 0, 0]);
     let image = Decode::new(&hand).run().unwrap();
     assert_eq!(image.as_u8().unwrap(), [50, 199, 100, 128, 0, 0, 0, 0]);
+}
+
+#[test]
+fn xcursor_animation_frames_round_trip() {
+    let a = Image::from_u8(2, 1, ColorType::Rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
+    let b = Image::from_u8(1, 3, ColorType::Rgb, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]).unwrap();
+    let frames = vec![
+        Frame { image: a.clone(), delay_ms: 50 },
+        Frame { image: b, delay_ms: 120 },
+    ];
+    let bytes = imgalifier::encode_frames(&frames, Encode::Xcursor, 0).unwrap();
+    assert_eq!(Format::detect(&bytes), Some(Format::Xcursor));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), a);
+    let decoded = Decode::new(&bytes).frames().unwrap();
+    assert_eq!(decoded.len(), 2);
+    assert_eq!(decoded[0], frames[0]);
+    assert_eq!(decoded[1].delay_ms, 120);
+    assert_eq!((decoded[1].image.width(), decoded[1].image.height()), (1, 3));
+    assert_eq!(
+        decoded[1].image.as_u8().unwrap(),
+        [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255]
+    );
+    imgalifier::encode_frames(&[], Encode::Xcursor, 0).unwrap_err();
 }

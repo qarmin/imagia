@@ -3,6 +3,7 @@
 ## Unreleased
 
 - New codec `xcursor` (X11 cursors, magic `Xcur`): decodes the first image chunk to RGBA (alpha un-premultiplied) and `Encode::Xcursor` writes one image. Not compiled yet; layout from memory of `libXcursor`, tests in `tests/simple_formats.rs` (round trip, hand-built file).
+- Xcursor animations: `Decode::frames` returns every image chunk with its delay and `encode_frames` with `Encode::Xcursor` writes one chunk per frame (any sizes). Not compiled yet.
 - New codec `cut` (Dr. Halo CUT, no magic number, detected by decoding every row): 8-bit index decode as gray and `Encode::Cut`. Not compiled yet; layout from memory of ImageMagick's reader, tests in `tests/simple_formats.rs` (round trip, hand-built file).
 - New codec `utahrle` (Utah Raster Toolkit RLE, magic `52 CC`): decode of 8-bit gray, RGB, alpha, colour maps, background and comments, and `Encode::UtahRle`. Not compiled yet; the opcode layout is taken from memory of the Utah Raster Toolkit and ImageMagick's reader, tests in `tests/simple_formats.rs` (round trips, a hand-built file, an optional `magick` comparison).
 - Housekeeping: `.github/workflows/ci.yml`, `scripts/README.md`, a `metadata` fuzz target and README examples for the new API; none of it has been run.

@@ -190,6 +190,16 @@ pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     })
 }
 
+#[cfg(feature = "xcursor")]
+pub(crate) fn xcursor_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("xcursor", || xcursor::decode_frames(bytes, options))
+}
+
+#[cfg(feature = "xcursor")]
+pub(crate) fn xcursor_encode_frames(frames: &[crate::Frame]) -> Result<Vec<u8>> {
+    guard("xcursor", || xcursor::encode_frames(frames))
+}
+
 #[cfg(feature = "pcx")]
 pub(crate) fn dcx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     guard("pcx", || pcx::decode_dcx_pages(bytes, options))
