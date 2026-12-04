@@ -9,11 +9,7 @@ use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "jxl";
 
-pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
-    // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
-    if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
-        return encode(&image.to_color(ColorType::Rgba));
-    }
+fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     let space = match image.color() {
         ColorType::Gray => ColorSpace::Luma,
         ColorType::GrayAlpha => ColorSpace::LumaA,
@@ -25,10 +21,46 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         crate::Pixels::U8(v) => (BitDepth::Eight, v.clone()),
         crate::Pixels::U16(v) => (BitDepth::Sixteen, v.iter().flat_map(|s| s.to_ne_bytes()).collect()),
     };
+    (space, depth, data)
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
+    if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
+        return encode(&image.to_color(ColorType::Rgba));
+    }
+    let (space, depth, data) = raw_samples(image);
     let options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth);
     let mut out = Vec::new();
     JxlSimpleEncoder::new(&data, options)
         .encode(&mut out)
+        .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
+    Ok(out)
+}
+
+/// Lossless animation; every frame is converted to the colour type of the first and must share its size and depth.
+pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
+    let color = match first.image.color() {
+        ColorType::GrayAlpha if first.image.bits() > 8 => ColorType::Rgba,
+        c => c,
+    };
+    let (w, h, bits) = (first.image.width(), first.image.height(), first.image.bits());
+    let mut raw = Vec::with_capacity(frames.len());
+    let mut shape = None;
+    for f in frames {
+        if (f.image.width(), f.image.height(), f.image.bits()) != (w, h, bits) {
+            return Err(Error::unsupported(CODEC, "all frames need the same size and bit depth"));
+        }
+        let (space, depth, data) = raw_samples(&f.image.to_color(color));
+        shape = Some((space, depth));
+        raw.push((data, f.delay_ms));
+    }
+    let (space, depth) = shape.ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
+    let options = EncoderOptions::new(w as usize, h as usize, space, depth);
+    let refs: Vec<(&[u8], u32)> = raw.iter().map(|(d, ms)| (d.as_slice(), *ms)).collect();
+    let mut out = Vec::new();
+    JxlSimpleEncoder::encode_animation(options, &refs, u32::from(loops), &mut out)
         .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
     Ok(out)
 }
@@ -67,6 +99,27 @@ fn frame_image(image: &jxl_oxide::JxlImage, index: usize, options: &DecodeOption
         .map(|v| ((u32::from(v) * max + 32767) / 65535) as u16)
         .collect();
     Ok((Image::from_samples(w, h, bits, color, samples)?, duration))
+}
+
+/// Samples as rendered by jxl-oxide: 0 to 1 for SDR images, outside of that range for HDR ones.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<crate::FloatImage> {
+    let image = open(bytes)?;
+    let (w, h) = (image.width(), image.height());
+    let render = image.render_frame(0).map_err(|e| Error::corrupt(CODEC, e))?;
+    let mut stream = render.stream();
+    let color = match stream.channels() {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        _ => ColorType::Rgba,
+    };
+    options.limits.check(w, h, color.channels(), 4)?;
+    let mut buf = vec![0_f32; w as usize * h as usize * color.channels()];
+    let written = stream.write_to_buffer(&mut buf);
+    if written != buf.len() {
+        return Err(Error::corrupt(CODEC, format!("{written} of {} samples", buf.len())));
+    }
+    crate::FloatImage::new(w, h, color, buf)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {

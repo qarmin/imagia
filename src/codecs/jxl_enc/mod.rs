@@ -1141,7 +1141,7 @@ impl<'a> JxlSimpleEncoder<'a> {
             BitDepth::Sixteen => self.encode_inner(MoreThan14Bits())?,
             _ => return Err(EncodeError::UnsupportedDepth(depth)),
         };
-        prepare_header(&mut frame_state, true, true);
+        prepare_header(&mut frame_state, true, true, None);
         // TODO: Make this an encode_inner function
         let size = fast_lossless_max_required_output(&frame_state);
 
@@ -1151,6 +1151,39 @@ impl<'a> JxlSimpleEncoder<'a> {
         let written = writer.bytes_written();
         sink.extend_from_slice(&writer.out);
         Ok(written)
+    }
+
+    /// Encodes the same-sized frames as one animation with a timebase of a millisecond; `data` of this encoder is ignored.
+    pub(crate) fn encode_animation(
+        options: EncoderOptions, frames: &[(&[u8], u32)], loops: u32, sink: &mut Vec<u8>,
+    ) -> Result<usize, EncodeError> {
+        if options.width() <= 1 {
+            return Err(EncodeError::ZeroDimension("width"));
+        }
+        if options.height() <= 1 {
+            return Err(EncodeError::ZeroDimension("height"));
+        }
+        if frames.is_empty() {
+            return Err(EncodeError::Generic("no frames"));
+        }
+        let depth = options.depth();
+        let mut total = 0;
+        for (i, &(data, duration_ms)) in frames.iter().enumerate() {
+            let encoder = JxlSimpleEncoder::new(data, options);
+            let mut frame_state = match depth {
+                BitDepth::Eight => encoder.encode_inner(UpTo8Bits())?,
+                BitDepth::Sixteen => encoder.encode_inner(MoreThan14Bits())?,
+                _ => return Err(EncodeError::UnsupportedDepth(depth)),
+            };
+            let timing = Timing { loops, duration_ms };
+            prepare_header(&mut frame_state, i == 0, i + 1 == frames.len(), Some(timing));
+            let mut writer = ByteSink::default();
+            writer.reserve(fast_lossless_max_required_output(&frame_state));
+            fast_lossless_write_output(&mut frame_state, &mut writer)?;
+            total += writer.bytes_written();
+            sink.extend_from_slice(&writer.out);
+        }
+        Ok(total)
     }
 
     pub(crate) fn encode_inner<B: JxlBitEncoder + Send + Sync>(
@@ -1401,7 +1434,13 @@ fn fast_lossless_max_required_output(frame_state: &FrameState) -> usize {
 }
 
 #[allow(clippy::needless_range_loop)]
-fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool) {
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Timing {
+    pub loops: u32,
+    pub duration_ms: u32,
+}
+
+fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool, timing: Option<Timing>) {
     let colorspace = frame.option.colorspace();
     let depth = frame.option.depth();
 
@@ -1454,7 +1493,34 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool)
         write_header(frame.option.width(), false);
         // hand crafted image metadata
         output.put_bits(1, 0); // defaults
-        output.put_bits(1, 0); // extra fields
+        if timing.is_some() {
+            output.put_bits(1, 1); // extra fields
+            output.put_bits(3, 0); // orientation: identity
+            output.put_bits(1, 0); // no intrinsic size
+            output.put_bits(1, 0); // no preview
+            output.put_bits(1, 1); // animation
+            output.put_bits(2, 1); // tps_numerator 1000
+            output.put_bits(2, 0); // tps_denominator 1
+            let loops = timing.map_or(0, |t| t.loops);
+            match loops {
+                0 => output.put_bits(2, 0),
+                1..=7 => {
+                    output.put_bits(2, 1);
+                    output.put_bits(3, u64::from(loops));
+                }
+                8..=65535 => {
+                    output.put_bits(2, 2);
+                    output.put_bits(16, u64::from(loops));
+                }
+                _ => {
+                    output.put_bits(2, 3);
+                    output.put_bits(32, u64::from(loops));
+                }
+            }
+            output.put_bits(1, 0); // no timecodes
+        } else {
+            output.put_bits(1, 0); // extra fields
+        }
         output.put_bits(1, 0); // bit depth floating point sample
 
         match depth {
@@ -1531,7 +1597,23 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool)
     if have_alpha {
         output.put_bits(2, 0b00); // kReplace blending mode for alpha channel
     }
+    if let Some(t) = timing {
+        match t.duration_ms.max(1) {
+            1 => output.put_bits(2, 1),
+            d @ 2..=255 => {
+                output.put_bits(2, 2);
+                output.put_bits(8, u64::from(d));
+            }
+            d => {
+                output.put_bits(2, 3);
+                output.put_bits(32, u64::from(d));
+            }
+        }
+    }
     output.put_bits(1, u64::from(is_last)); // is_last
+    if !is_last {
+        output.put_bits(2, 0); // save_as_reference: none
+    }
     output.put_bits(2, 0b00); // a frame has no name
     output.put_bits(1, 0); // loop filter is not all_default
     output.put_bits(1, 0); // no gaborish

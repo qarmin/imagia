@@ -349,3 +349,17 @@ fn bc6h_encoder_round_trips_hdr_gradients() {
         .fold(0.0f32, f32::max);
     assert!(worst < 0.3, "worst absolute error {worst}");
 }
+
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_decodes_to_float_close_to_the_integer_samples() {
+    use imgalifier::{ColorType, Decode, Encode, Image};
+    let data: Vec<u8> = (0..16 * 9 * 3).map(|i| (i * 5) as u8).collect();
+    let image = Image::from_u8(16, 9, ColorType::Rgb, data.clone()).unwrap();
+    let bytes = image.encode(Encode::Jxl).unwrap();
+    let float = Decode::new(&bytes).run_float().unwrap();
+    assert_eq!((float.width(), float.height(), float.color()), (16, 9, ColorType::Rgb));
+    for (f, &v) in float.data().iter().zip(&data) {
+        assert!((f - f32::from(v) / 255.0).abs() < 1.0 / 255.0, "{f} vs {v}");
+    }
+}

@@ -494,3 +494,45 @@ fn loop_counts_are_read_back() {
     assert_eq!(imgalifier::animation_loops(&still), Some(1));
     assert_eq!(imgalifier::animation_loops(b"garbage"), None);
 }
+
+#[cfg(feature = "jxl")]
+mod jxl_encoder {
+    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+
+    fn frame(seed: u32, delay_ms: u32, color: ColorType) -> Frame {
+        let (w, h) = (37u32, 21u32);
+        let data = (0..w * h * color.channels() as u32)
+            .map(|i| (i * 7 + seed * 53 + (i / 5) * 3) as u8)
+            .collect();
+        Frame {
+            image: Image::from_u8(w, h, color, data).unwrap(),
+            delay_ms,
+        }
+    }
+
+    #[test]
+    fn round_trip_is_exact_with_delays_and_loops() {
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+            for loops in [0u16, 3, 70] {
+                let src: Vec<_> = [1, 40, 300, 5000].iter().enumerate().map(|(i, &d)| frame(i as u32, d, color)).collect();
+                let bytes = encode_frames(&src, Encode::Jxl, loops).unwrap();
+                let back = Decode::new(&bytes).frames().unwrap();
+                assert_eq!(back.len(), src.len(), "{color:?}");
+                for (a, b) in src.iter().zip(&back) {
+                    assert_eq!(a.delay_ms, b.delay_ms, "{color:?}");
+                    assert_eq!(a.image, b.image, "{color:?}");
+                }
+                assert_eq!(imgalifier::animation_loops(&bytes), Some(loops), "{color:?} {loops}");
+            }
+        }
+        encode_frames(&[], Encode::Jxl, 0).unwrap_err();
+    }
+
+    #[test]
+    fn mismatched_frames_are_refused() {
+        let a = frame(0, 10, ColorType::Rgb);
+        let mut b = frame(1, 10, ColorType::Rgb);
+        b.image = Image::from_u8(36, 21, ColorType::Rgb, vec![0; 36 * 21 * 3]).unwrap();
+        encode_frames(&[a, b], Encode::Jxl, 0).unwrap_err();
+    }
+}

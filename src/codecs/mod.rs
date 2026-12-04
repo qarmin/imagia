@@ -225,6 +225,11 @@ pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
 }
 
 #[cfg(feature = "jxl")]
+pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    guard("jxl", || jxl::encode_frames(frames, loops))
+}
+
+#[cfg(feature = "jxl")]
 pub(crate) fn jxl_loops(bytes: &[u8]) -> Option<u16> {
     jxl::loops(bytes)
 }
@@ -395,6 +400,8 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
         Format::Dds => dds::decode_float(bytes, options),
         #[cfg(feature = "fits")]
         Format::Fits => fits::decode_float(bytes, options),
+        #[cfg(feature = "jxl")]
+        Format::Jxl => jxl::decode_float(bytes, options),
         _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
     })
 }

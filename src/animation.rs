@@ -52,7 +52,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP and JPEG XL have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -63,6 +63,8 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops, None),
         #[cfg(feature = "webp")]
         crate::Encode::WebpLossy { quality } => crate::codecs::webp_encode_frames(frames, loops, Some(quality)),
+        #[cfg(feature = "jxl")]
+        crate::Encode::Jxl => crate::codecs::jxl_encode_frames(frames, loops),
         #[cfg(feature = "ico")]
         crate::Encode::Ico | crate::Encode::IcoPng => crate::codecs::ico_encode_images(
             &frames.iter().map(|f| &f.image).collect::<Vec<_>>(),
