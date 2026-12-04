@@ -250,6 +250,11 @@ path = "tests/raster_damaged_files.rs"
 required-features = ["png", "gif", "webp", "bmp"]
 
 [[test]]
+name = "modern_damaged_files"
+path = "tests/modern_damaged_files.rs"
+required-features = ["avif", "heif", "jpeg2000", "htj2k", "jxl"]
+
+[[test]]
 name = "jpeg_damaged_files"
 path = "tests/jpeg_damaged_files.rs"
 required-features = ["jpeg", "jpeg-lossless", "jpeg-ls"]
