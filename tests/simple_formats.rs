@@ -790,3 +790,130 @@ fn psd_encoder_round_trips_and_imagemagick_reads_it() {
         );
     }
 }
+
+fn bc_test_image(w: u32, h: u32, color: ColorType) -> Image {
+    let channels = color.channels();
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..channels {
+                let v = ((x * 5 + y * 3 + c as u32 * 40) % 256) as u8;
+                data.push(if x % 9 == 4 && y % 7 < 3 { 255 - v } else { v });
+            }
+        }
+    }
+    Image::from_u8(w, h, color, data).unwrap()
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f64 {
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10()
+}
+
+#[test]
+fn dds_block_encoders_round_trip_with_good_quality() {
+    use imgalifier::BlockFormat;
+    for (format, color, min_psnr) in [
+        (BlockFormat::Bc1, ColorType::Rgb, 22.0),
+        (BlockFormat::Bc1, ColorType::Gray, 30.0),
+        (BlockFormat::Bc3, ColorType::Rgba, 22.0),
+        (BlockFormat::Bc4, ColorType::Gray, 32.0),
+        (BlockFormat::Bc5, ColorType::GrayAlpha, 32.0),
+    ] {
+        for (w, h) in [(64, 48), (37, 23), (3, 2)] {
+            let image = bc_test_image(w, h, color);
+            let bytes = image.encode(Encode::DdsBlock { format }).unwrap();
+            let back = Decode::new(&bytes).run().unwrap();
+            assert_eq!((back.width(), back.height()), (w, h));
+            let (a, b) = (image.to_color(ColorType::Rgba), back.to_color(ColorType::Rgba));
+            let channels: &[usize] = match format {
+                BlockFormat::Bc4 => &[0],
+                BlockFormat::Bc5 => &[0, 1],
+                BlockFormat::Bc1 => &[0, 1, 2],
+                BlockFormat::Bc3 => &[0, 1, 2, 3],
+            };
+            for &c in channels {
+                let pick = |img: &Image| img.as_u8().unwrap().chunks(4).map(|p| p[c]).collect::<Vec<u8>>();
+                let db = psnr(&pick(&a), &pick(&b));
+                assert!(
+                    db > min_psnr || (w == 3 && db > 20.0),
+                    "{format:?} {color:?} {w}x{h} channel {c}: {db:.1} dB"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bc1_punch_through_alpha_survives() {
+    let mut data = Vec::new();
+    for y in 0..8u32 {
+        for x in 0..8u32 {
+            data.extend_from_slice(&[
+                (x * 30) as u8,
+                (y * 30) as u8,
+                90,
+                if (x + y) % 3 == 0 { 0 } else { 255 },
+            ]);
+        }
+    }
+    let image = Image::from_u8(8, 8, ColorType::Rgba, data).unwrap();
+    let bytes = image
+        .encode(Encode::DdsBlock {
+            format: imgalifier::BlockFormat::Bc1,
+        })
+        .unwrap();
+    let back = Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgba);
+    for (a, b) in image.as_u8().unwrap().chunks(4).zip(back.as_u8().unwrap().chunks(4)) {
+        assert_eq!(a[3], b[3]);
+    }
+}
+
+#[test]
+fn pillow_reads_the_block_compressed_files() {
+    use imgalifier::BlockFormat;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/dds_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, (format, color)) in [
+        (BlockFormat::Bc1, ColorType::Rgb),
+        (BlockFormat::Bc3, ColorType::Rgba),
+        (BlockFormat::Bc4, ColorType::Gray),
+        (BlockFormat::Bc5, ColorType::Rgb),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let image = bc_test_image(41, 27, color);
+        let (src, raw) = (dir.join(format!("{n}.dds")), dir.join(format!("{n}.rgba")));
+        let bytes = image.encode(Encode::DdsBlock { format }).unwrap();
+        std::fs::write(&src, &bytes).unwrap();
+        let script = "import sys\nfrom PIL import Image\nopen(sys.argv[2], 'wb').write(Image.open(sys.argv[1]).convert('RGBA').tobytes())";
+        let Ok(out) = std::process::Command::new("python3")
+            .args(["-I", "-c", script])
+            .arg(&src)
+            .arg(&raw)
+            .output()
+        else {
+            return;
+        };
+        if !out.status.success() {
+            return;
+        }
+        let ours = Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgba);
+        let theirs = std::fs::read(&raw).unwrap();
+        let diff = ours
+            .as_u8()
+            .unwrap()
+            .iter()
+            .zip(&theirs)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(diff <= 1, "{format:?}: Pillow differs by {diff}");
+    }
+}

@@ -6,6 +6,8 @@ pub mod avif;
 mod avs;
 #[cfg(feature = "dds")]
 mod bcn;
+#[cfg(feature = "dds")]
+mod bcn_enc;
 #[cfg(feature = "bmp")]
 mod bmp;
 #[cfg(feature = "dds")]
@@ -373,6 +375,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Dpx => dpx::encode(image),
         #[cfg(feature = "dds")]
         Encode::Dds => dds::encode(image),
+        #[cfg(feature = "dds")]
+        Encode::DdsBlock { format } => bcn_enc::encode(image, format),
         #[cfg(feature = "avs")]
         Encode::Avs => avs::encode(image),
         #[cfg(feature = "bmp")]

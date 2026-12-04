@@ -18,6 +18,19 @@ pub enum TiffCompression {
     Deflate,
 }
 
+/// Block compression of a DDS file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockFormat {
+    /// BC1 / DXT1: RGB, or RGB with one-bit alpha.
+    Bc1,
+    /// BC3 / DXT5: RGB with an interpolated alpha block.
+    Bc3,
+    /// BC4: one channel (the first).
+    Bc4,
+    /// BC5: two channels (the first two).
+    Bc5,
+}
+
 /// What to encode to; every variant names its format, never the library behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encode {
@@ -82,6 +95,10 @@ pub enum Encode {
     Fits,
     Dpx,
     Dds,
+    /// DDS with block-compressed pixels (BC1, BC3, BC4 or BC5).
+    DdsBlock {
+        format: BlockFormat,
+    },
     Avs,
 }
 
@@ -134,7 +151,7 @@ impl Encode {
             Self::Exr => Format::Exr,
             Self::Fits => Format::Fits,
             Self::Dpx => Format::Dpx,
-            Self::Dds => Format::Dds,
+            Self::Dds | Self::DdsBlock { .. } => Format::Dds,
             Self::Avs => Format::Avs,
         }
     }
