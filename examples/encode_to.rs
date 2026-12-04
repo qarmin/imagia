@@ -13,6 +13,7 @@ fn main() {
         "exr" => Encode::Exr,
         "gif" => Encode::Gif,
         "webp" => Encode::Webp,
+        "webpl" => Encode::WebpLossy { quality: 75 },
         "jls" => Encode::JpegLs,
         "jls3" => Encode::JpegLsNear { near: 3 },
         other => panic!("unknown format {other}"),

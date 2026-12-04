@@ -52,7 +52,7 @@ jpeg = ["dep:zune-jpeg", "dep:zune-core"]
 jpeg-lossless = ["dep:jpeg-decoder"]
 png = ["dep:miniz_oxide"]
 tiff = ["dep:miniz_oxide"]
-webp = ["dep:image-webp"]
+webp = []
 jpeg-ls = []
 jpeg2000 = ["dep:openjp2"]
 htj2k = ["dep:htj2k"]
@@ -99,7 +99,6 @@ bitdepth_16 = []
 [dependencies]
 thiserror = "2"
 jpeg-decoder = { version = "0.3", optional = true, default-features = false }
-image-webp = { version = "0.2", optional = true }
 openjp2 = { version = "=0.7.2", optional = true, default-features = false }
 htj2k = { version = "0.1", optional = true }
 zune-jpegxl = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
@@ -127,6 +126,7 @@ zerocopy = { version = "0.7.32", features = ["derive"], optional = true }
 
 [dev-dependencies]
 png = "0.18"
+image-webp = "0.2"
 codecsls = "=0.1.0"
 tiff = "0.11"
 jpeg-encoder = "0.7"

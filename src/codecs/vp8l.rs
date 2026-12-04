@@ -606,6 +606,62 @@ fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usi
     }
 }
 
+fn decode_body(bits: &mut Bits, width: usize, height: usize, limits: &Limits) -> Result<Vec<u32>> {
+    let mut transforms: Vec<(Transform, usize)> = Vec::new();
+    let mut coded_width = width;
+    let mut seen = [false; 4];
+    while bits.read(1) == 1 {
+        let kind = bits.read(2);
+        if std::mem::replace(&mut seen[kind as usize], true) {
+            return Err(corrupt("transform used twice"));
+        }
+        let transform = match kind {
+            0 | 1 => {
+                let size_bits = bits.read(3) + 2;
+                let data = decode_image(
+                    bits,
+                    coded_width.div_ceil(1 << size_bits),
+                    height.div_ceil(1 << size_bits),
+                    false,
+                    limits,
+                )?;
+                if kind == 0 {
+                    Transform::Predictor { bits: size_bits, data }
+                } else {
+                    Transform::CrossColor { bits: size_bits, data }
+                }
+            }
+            2 => Transform::SubtractGreen,
+            _ => {
+                let size = bits.read(8) as usize + 1;
+                let mut table = decode_image(bits, size, 1, false, limits)?;
+                for i in 1..table.len() {
+                    table[i] = add_pixels(table[i], table[i - 1]);
+                }
+                let pack_bits = match size {
+                    0..=2 => 3,
+                    3..=4 => 2,
+                    5..=16 => 1,
+                    _ => 0,
+                };
+                let before = coded_width;
+                coded_width = coded_width.div_ceil(1 << pack_bits);
+                transforms.push((Transform::ColorIndexing { table, bits: pack_bits }, before));
+                continue;
+            }
+        };
+        transforms.push((transform, coded_width));
+        bits.check()?;
+    }
+    let mut pixels = decode_image(bits, coded_width, height, true, limits)?;
+    let mut current = coded_width;
+    for (transform, out_width) in transforms.iter().rev() {
+        pixels = inverse(transform, pixels, current, *out_width);
+        current = *out_width;
+    }
+    Ok(pixels)
+}
+
 pub(crate) struct Decoded {
     pub width: u32,
     pub height: u32,
@@ -625,58 +681,7 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
         return Err(Error::unsupported(CODEC, "VP8L version"));
     }
     limits.check(width as u32, height as u32, 4, 1)?;
-    let mut transforms: Vec<(Transform, usize)> = Vec::new();
-    let mut coded_width = width;
-    let mut seen = [false; 4];
-    while bits.read(1) == 1 {
-        let kind = bits.read(2);
-        if std::mem::replace(&mut seen[kind as usize], true) {
-            return Err(corrupt("transform used twice"));
-        }
-        let transform = match kind {
-            0 | 1 => {
-                let size_bits = bits.read(3) + 2;
-                let data = decode_image(
-                    &mut bits,
-                    coded_width.div_ceil(1 << size_bits),
-                    height.div_ceil(1 << size_bits),
-                    false,
-                    limits,
-                )?;
-                if kind == 0 {
-                    Transform::Predictor { bits: size_bits, data }
-                } else {
-                    Transform::CrossColor { bits: size_bits, data }
-                }
-            }
-            2 => Transform::SubtractGreen,
-            _ => {
-                let size = bits.read(8) as usize + 1;
-                let mut table = decode_image(&mut bits, size, 1, false, limits)?;
-                for i in 1..table.len() {
-                    table[i] = add_pixels(table[i], table[i - 1]);
-                }
-                let pack_bits = match size {
-                    0..=2 => 3,
-                    3..=4 => 2,
-                    5..=16 => 1,
-                    _ => 0,
-                };
-                let before = coded_width;
-                coded_width = coded_width.div_ceil(1 << pack_bits);
-                transforms.push((Transform::ColorIndexing { table, bits: pack_bits }, before));
-                continue;
-            }
-        };
-        transforms.push((transform, coded_width));
-        bits.check()?;
-    }
-    let mut pixels = decode_image(&mut bits, coded_width, height, true, limits)?;
-    let mut current = coded_width;
-    for (transform, out_width) in transforms.iter().rev() {
-        pixels = inverse(transform, pixels, current, *out_width);
-        current = *out_width;
-    }
+    let pixels = decode_body(&mut bits, width, height, limits)?;
     let mut rgba = Vec::with_capacity(pixels.len() * 4);
     for p in pixels {
         let alpha = if has_alpha { (p >> 24) as u8 } else { 255 };
@@ -688,4 +693,11 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
         has_alpha,
         rgba,
     })
+}
+
+/// The green channel of a headerless VP8L stream (the compressed form of the WebP `ALPH` chunk).
+pub(crate) fn decode_alpha_plane(data: &[u8], width: usize, height: usize, limits: &Limits) -> Result<Vec<u8>> {
+    let mut bits = Bits::new(data);
+    let pixels = decode_body(&mut bits, width, height, limits)?;
+    Ok(pixels.into_iter().map(|p| (p >> 8) as u8).collect())
 }

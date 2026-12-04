@@ -74,6 +74,9 @@ mod vp8l_enc;
 mod wbmp;
 #[cfg(feature = "webp")]
 mod webp;
+#[cfg(feature = "webp")]
+#[rustfmt::skip]
+mod webp_lossy;
 #[cfg(feature = "xbm")]
 mod xbm;
 #[cfg(feature = "xpm")]
@@ -304,6 +307,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Tiff => tiff::encode(image),
         #[cfg(feature = "webp")]
         Encode::Webp => webp::encode(image),
+        #[cfg(feature = "webp")]
+        Encode::WebpLossy { quality } => webp::encode_lossy(image, quality),
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock),
         #[cfg(feature = "htj2k")]

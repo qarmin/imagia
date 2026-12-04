@@ -6,6 +6,8 @@ use std::path::Path;
 fn corpus_files() -> Vec<std::path::PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/webp_anim");
+    files.extend(std::fs::read_dir(extra).unwrap().map(|e| e.unwrap().path()));
     files.sort();
     files
 }
@@ -196,4 +198,143 @@ fn encoder_corpus_images_round_trip() {
         total.1 += theirs.len();
     }
     assert!(total.0 < total.1);
+}
+
+#[test]
+fn every_corpus_file_matches_image_webp() {
+    let mut lossy = 0;
+    let mut animated = 0;
+    for path in corpus_files() {
+        let bytes = std::fs::read(&path).unwrap();
+        let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
+        let mut expected = vec![0; reference.output_buffer_size().unwrap()];
+        let ours = imgalifier::Decode::new(&bytes).run().unwrap();
+        reference.read_image(&mut expected).unwrap();
+        assert_eq!(ours.as_u8().unwrap(), &expected[..], "{path:?}");
+        lossy += usize::from(!is_lossless(&bytes));
+        if reference.is_animated() {
+            animated += 1;
+            let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
+            let frames = imgalifier::Decode::new(&bytes).frames().unwrap();
+            assert_eq!(frames.len() as u32, reference.num_frames());
+            for (n, frame) in frames.iter().enumerate() {
+                let mut buf = vec![0; reference.output_buffer_size().unwrap()];
+                let delay = reference.read_frame(&mut buf).unwrap();
+                assert_eq!(frame.delay_ms, delay, "{path:?} frame {n}");
+                assert_eq!(frame.image.as_u8().unwrap(), &buf[..], "{path:?} frame {n}");
+            }
+        }
+    }
+    assert!(lossy >= 10, "{lossy} lossy files");
+    assert!(animated >= 8, "{animated} animated files");
+}
+
+fn smooth_image(w: u32, h: u32, color: imgalifier::ColorType) -> imgalifier::Image {
+    let channels = color.channels();
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..channels {
+                let v = 128.0 + 90.0 * ((x as f32 / 9.0 + c as f32).sin() * (y as f32 / 13.0).cos());
+                data.push(if channels == 4 && c == 3 || channels == 2 && c == 1 {
+                    ((x * 4) % 256) as u8
+                } else {
+                    v as u8
+                });
+            }
+        }
+    }
+    imgalifier::Image::from_u8(w, h, color, data).unwrap()
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f64 {
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10()
+}
+
+#[test]
+fn lossy_encoder_round_trips_with_quality_and_exact_alpha() {
+    use imgalifier::ColorType;
+    for (w, h, color) in [
+        (64, 48, ColorType::Rgb),
+        (37, 29, ColorType::Rgb),
+        (50, 50, ColorType::Gray),
+        (45, 33, ColorType::Rgba),
+        (16, 16, ColorType::GrayAlpha),
+    ] {
+        let image = smooth_image(w, h, color);
+        let mut last = 0;
+        for quality in [20u8, 60, 95] {
+            let bytes = image.encode(imgalifier::Encode::WebpLossy { quality }).unwrap();
+            assert!(bytes.len() >= last, "{color:?} q{quality} smaller than a lower quality");
+            last = bytes.len();
+            let back = imgalifier::decode(&bytes).unwrap();
+            assert_eq!((back.width(), back.height()), (w, h));
+            let (a, b) = (image.to_color(ColorType::Rgba), back.to_color(ColorType::Rgba));
+            let (a, b) = (a.as_u8().unwrap(), b.as_u8().unwrap());
+            let rgb = |v: &[u8]| {
+                v.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[0], p[1], p[2]])
+                    .collect::<Vec<u8>>()
+            };
+            let quality_db = psnr(&rgb(a), &rgb(b));
+            assert!(
+                quality_db > if quality == 20 { 22.0 } else { 28.0 },
+                "{color:?} q{quality}: {quality_db:.1} dB"
+            );
+            if matches!(color, ColorType::Rgba | ColorType::GrayAlpha) {
+                assert!(a.chunks(4).zip(b.chunks(4)).all(|(p, q)| p[3] == q[3]), "alpha differs");
+            }
+            let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
+            let mut theirs = vec![0; reference.output_buffer_size().unwrap()];
+            reference.read_image(&mut theirs).unwrap();
+            assert_eq!(theirs, back.as_u8().unwrap());
+        }
+    }
+}
+
+#[test]
+fn lossy_output_decodes_with_libwebp() {
+    use imgalifier::ColorType;
+    if std::process::Command::new("dwebp").arg("-version").output().is_err() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/webp_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, color) in [ColorType::Rgb, ColorType::Rgba].into_iter().enumerate() {
+        let image = smooth_image(70, 41, color);
+        let src = dir.join(format!("lossy{n}.webp"));
+        let out = dir.join(format!("lossy{n}.pam"));
+        std::fs::write(
+            &src,
+            image.encode(imgalifier::Encode::WebpLossy { quality: 80 }).unwrap(),
+        )
+        .unwrap();
+        let status = std::process::Command::new("dwebp")
+            .args(["-pam", "-o"])
+            .arg(&out)
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
+        let pam = std::fs::read(&out).unwrap();
+        let header_end = pam.windows(7).position(|w| w == b"ENDHDR\n").unwrap() + 7;
+        let ours = imgalifier::decode(&std::fs::read(&src).unwrap())
+            .unwrap()
+            .to_color(ColorType::Rgba);
+        let diff = pam[header_end..]
+            .iter()
+            .zip(ours.as_u8().unwrap())
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(diff <= 3, "libwebp and own decoder differ by {diff}");
+    }
 }

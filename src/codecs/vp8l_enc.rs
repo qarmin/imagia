@@ -710,20 +710,23 @@ fn predictor_transform(pixels: &[u32], width: usize, height: usize, bits: u32) -
     (modes, residuals)
 }
 
-fn write_header(w: &mut BitWriter, width: usize, height: usize, has_alpha: bool) {
+fn write_header(w: &mut BitWriter, width: usize, height: usize, has_alpha: bool, header: bool) {
+    if !header {
+        return;
+    }
     w.write(width as u32 - 1, 14);
     w.write(height as u32 - 1, 14);
     w.write(u32::from(has_alpha), 1);
     w.write(0, 3);
 }
 
-fn finish(w: BitWriter) -> Vec<u8> {
-    let mut out = vec![0x2F];
+fn finish(w: BitWriter, header: bool) -> Vec<u8> {
+    let mut out = if header { vec![0x2F] } else { Vec::new() };
     out.extend(w.finish());
     out
 }
 
-fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool) -> Vec<u8> {
+fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool) -> Vec<u8> {
     let mut green_sub: Vec<u32> = argb
         .iter()
         .map(|&p| {
@@ -737,7 +740,7 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
     let tile = 1usize << bits;
     estimate_best(&[0, 10], |cache_bits| {
         let mut w = BitWriter::default();
-        write_header(&mut w, width, height, has_alpha);
+        write_header(&mut w, width, height, has_alpha, header);
         w.write(1, 1);
         w.write(2, 2);
         w.write(1, 1);
@@ -746,11 +749,18 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
         write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8);
         w.write(0, 1);
         write_image(&mut w, &residuals, width, true, cache_bits, MAX_CHAIN);
-        finish(w)
+        finish(w, header)
     })
 }
 
-fn encode_palette(width: usize, height: usize, argb: &[u32], has_alpha: bool, palette: &[u32]) -> Vec<u8> {
+fn encode_palette(
+    width: usize,
+    height: usize,
+    argb: &[u32],
+    has_alpha: bool,
+    palette: &[u32],
+    header: bool,
+) -> Vec<u8> {
     let index: HashMap<u32, u32> = palette.iter().enumerate().map(|(i, &c)| (c, i as u32)).collect();
     let pack_bits = match palette.len() {
         0..=2 => 3,
@@ -779,31 +789,41 @@ fn encode_palette(width: usize, height: usize, argb: &[u32], has_alpha: bool, pa
         .collect();
     estimate_best(&[0, 10], |cache_bits| {
         let mut w = BitWriter::default();
-        write_header(&mut w, width, height, has_alpha);
+        write_header(&mut w, width, height, has_alpha, header);
         w.write(1, 1);
         w.write(3, 2);
         w.write(palette.len() as u32 - 1, 8);
         write_image(&mut w, &deltas, palette.len(), false, 0, 0);
         w.write(0, 1);
         write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN);
-        finish(w)
+        finish(w, header)
     })
 }
 
 /// `argb` holds one `0xAARRGGBB` pixel per entry; returns the VP8L chunk payload.
 pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool) -> Vec<u8> {
+    encode_stream(width, height, argb, has_alpha, true)
+}
+
+/// The compressed `ALPH` payload data: a VP8L stream without signature and header whose green channel holds the alpha plane.
+pub(crate) fn encode_alpha_plane(width: usize, height: usize, alpha: &[u8]) -> Vec<u8> {
+    let argb: Vec<u32> = alpha.iter().map(|&a| 0xFF00_0000 | u32::from(a) << 8).collect();
+    encode_stream(width, height, &argb, false, false)
+}
+
+fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool) -> Vec<u8> {
     let mut seen = std::collections::HashSet::new();
     for &p in argb {
         if seen.insert(p) && seen.len() > 256 {
             break;
         }
     }
-    let direct = encode_transformed(width, height, argb, has_alpha);
+    let direct = encode_transformed(width, height, argb, has_alpha, header);
     if seen.len() > 256 {
         return direct;
     }
     let mut palette: Vec<u32> = seen.into_iter().collect();
     palette.sort_unstable();
-    let indexed = encode_palette(width, height, argb, has_alpha, &palette);
+    let indexed = encode_palette(width, height, argb, has_alpha, &palette, header);
     if indexed.len() <= direct.len() { indexed } else { direct }
 }

@@ -28,6 +28,10 @@ pub enum Encode {
     Tiff,
     /// WebP lossless (VP8L).
     Webp,
+    /// WebP lossy (VP8 key frame, alpha as a lossless plane); `quality` is 0 to 100.
+    WebpLossy {
+        quality: u8,
+    },
     Jpeg2000 {
         resolutions: u8,
         codeblock: u8,
@@ -87,7 +91,7 @@ impl Encode {
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,
             Self::Tiff => Format::Tiff,
-            Self::Webp => Format::Webp,
+            Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,
             Self::Jxl => Format::Jxl,

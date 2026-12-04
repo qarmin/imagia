@@ -36,3 +36,8 @@ Cargo downloads them, see `LICENSE` section 5. `zune-jpeg`, `zune-core` and `zun
 ## Test corpus
 
 `corpuss/` holds photographs added by the maintainer, with all metadata removed (`scripts/sanitize_corpus.py`). `tests/corpus/` is generated from them, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg and DCMTK (`scripts/make_corpus.py`), with invented alpha channels and widened bit depths. The encoders are tools only and nothing of them is distributed.
+
+## image-webp 0.2.5 (MIT OR Apache-2.0)
+
+- Origin: https://github.com/image-rs/image-webp (crates.io `image-webp` 0.2.5); texts in `licenses/image-webp-LICENSE-MIT` and `licenses/image-webp-LICENSE-APACHE`. Used here under the MIT license.
+- Where: `src/codecs/webp_lossy/` is the `lossy` module of the crate (VP8 key frame decoder and encoder). `support.rs` is ours (error types and byte readers that image-webp has elsewhere); the benchmark modules were removed, the import paths adapted, and `yuv.rs` `convert_image_yuv`/`convert_image_y` rewritten (upstream dropped odd trailing rows and columns, padded partial macroblocks with zeros and treated grey as full-range luma). The WebP container, alpha plane, animation compositing, VP8L decoder and encoder are our own (`src/codecs/webp.rs`, `vp8l.rs`, `vp8l_enc.rs`). `image-webp` is a dev-dependency for the differential tests only.

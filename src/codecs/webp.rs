@@ -1,75 +1,168 @@
-//! WebP through image-webp: decodes lossy and lossless (first frame), encodes lossless (VP8L).
-
-use std::io::Cursor;
+//! WebP: own container parser, VP8L codec (`vp8l.rs`, `vp8l_enc.rs`) and the vendored VP8 decoder (`webp_lossy`); stills and animation (composed frames).
 
 use super::DecodeOptions;
+use super::webp_lossy::encoder::encode_frame_lossy;
+use super::webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder};
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "webp";
 
-/// The payload of the VP8L chunk of a file without animation.
-fn lossless_chunk(bytes: &[u8]) -> Option<&[u8]> {
-    if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WEBP" {
-        return None;
+type Chunks<'a> = Vec<([u8; 4], &'a [u8])>;
+
+fn corrupt(message: impl std::fmt::Display) -> Error {
+    Error::corrupt(CODEC, message)
+}
+
+/// Chunks of a RIFF/WEBP file; the last one may be cut short, the image decoders then report the damage.
+fn riff_chunks(bytes: &[u8]) -> Result<Chunks<'_>> {
+    if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
+        return Err(corrupt("not a RIFF/WEBP file"));
     }
+    let mut chunks = Vec::new();
     let mut at = 12;
-    let mut lossless = None;
     while let Some(head) = bytes.get(at..at + 8) {
         let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let body = bytes.get(at + 8..(at + 8).checked_add(size)?.min(bytes.len()))?;
-        match &head[..4] {
-            b"VP8L" => lossless = Some(body),
-            b"VP8 " | b"ANIM" | b"ANMF" | b"ALPH" => return None,
-            _ => {}
-        }
-        at = (at + 8).checked_add(size)?.checked_add(size & 1)?;
+        let end = (at + 8).saturating_add(size).min(bytes.len());
+        chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
+        at = (at + 8).saturating_add(size).saturating_add(size & 1);
     }
-    lossless
+    Ok(chunks)
+}
+
+fn u24(b: &[u8]) -> u32 {
+    u32::from_le_bytes([b[0], b[1], b[2], 0])
+}
+
+/// An RGBA picture decoded from one VP8 or VP8L bitstream.
+struct Bitstream {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    has_alpha: bool,
+}
+
+fn unfilter_alpha(rgba: &mut [u8], plane: &[u8], width: usize, filter: u8) {
+    for (i, &residual) in plane.iter().enumerate() {
+        let (x, y) = (i % width, i / width);
+        let at = |rgba: &[u8], j: usize| rgba[j * 4 + 3];
+        let predictor = if filter == 0 || i == 0 {
+            0
+        } else if filter == 1 {
+            at(rgba, if x == 0 { i - width } else { i - 1 })
+        } else if filter == 2 {
+            at(rgba, if y == 0 { i - 1 } else { i - width })
+        } else if x == 0 {
+            at(rgba, i - width)
+        } else if y == 0 {
+            at(rgba, i - 1)
+        } else {
+            let (l, t, tl) = (at(rgba, i - 1), at(rgba, i - width), at(rgba, i - width - 1));
+            (i16::from(l) + i16::from(t) - i16::from(tl)).clamp(0, 255) as u8
+        };
+        rgba[i * 4 + 3] = predictor.wrapping_add(residual);
+    }
+}
+
+fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOptions) -> Result<(Vec<u8>, u8)> {
+    let (&info, data) = chunk.split_first().ok_or_else(|| corrupt("empty ALPH chunk"))?;
+    let filter = (info >> 2) & 3;
+    let plane = match info & 3 {
+        0 => data
+            .get(..width * height)
+            .ok_or_else(|| corrupt("ALPH chunk too short"))?
+            .to_vec(),
+        1 => super::vp8l::decode_alpha_plane(data, width, height, &options.limits)?,
+        _ => return Err(corrupt("unknown ALPH compression")),
+    };
+    Ok((plane, filter))
+}
+
+fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Result<Bitstream> {
+    // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
+    let head = vp8.get(6..10).ok_or_else(|| corrupt("short VP8 chunk"))?;
+    let (w, h) = (
+        u32::from(u16::from_le_bytes([head[0], head[1]]) & 0x3FFF),
+        u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
+    );
+    options.limits.check(w, h, 4, 1)?;
+    let frame = Vp8Decoder::decode_frame(vp8).map_err(corrupt)?;
+    let (width, height) = (u32::from(frame.width), u32::from(frame.height));
+    options.limits.check(width, height, 4, 1)?;
+    let mut rgba = vec![0; width as usize * height as usize * 4];
+    frame.fill_rgba(&mut rgba, UpsamplingMethod::Bilinear);
+    if let Some(chunk) = alpha {
+        let (plane, filter) = alpha_plane(chunk, width as usize, height as usize, options)?;
+        unfilter_alpha(&mut rgba, &plane, width as usize, filter);
+    }
+    Ok(Bitstream {
+        width,
+        height,
+        rgba,
+        has_alpha: alpha.is_some(),
+    })
+}
+
+fn decode_bitstream(kind: [u8; 4], chunk: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Result<Bitstream> {
+    if &kind == b"VP8L" {
+        let image = super::vp8l::decode(chunk, &options.limits)?;
+        Ok(Bitstream {
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba,
+            has_alpha: image.has_alpha,
+        })
+    } else {
+        decode_lossy(chunk, alpha, options)
+    }
+}
+
+fn into_image(width: u32, height: u32, rgba: Vec<u8>, has_alpha: bool) -> Result<Image> {
+    if has_alpha {
+        Image::from_u8(width, height, ColorType::Rgba, rgba)
+    } else {
+        let rgb = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        Image::from_u8(width, height, ColorType::Rgb, rgb)
+    }
+}
+
+/// The still image of a non-animated file: a VP8L chunk, or a VP8 chunk with its ALPH chunk.
+fn still_bitstream(chunks: &Chunks, options: &DecodeOptions) -> Result<Bitstream> {
+    let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
+    if let Some(lossless) = find(b"VP8L") {
+        return decode_bitstream(*b"VP8L", lossless, None, options);
+    }
+    let lossy = find(b"VP8 ").ok_or_else(|| corrupt("no image data"))?;
+    decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options)
+}
+
+fn animated(chunks: &Chunks) -> bool {
+    chunks
+        .first()
+        .is_some_and(|(kind, body)| kind == b"VP8X" && body.first().is_some_and(|f| f & 2 != 0))
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    if let Some(chunk) = lossless_chunk(bytes) {
-        match super::vp8l::decode(chunk, &options.limits) {
-            Ok(image) => {
-                let color = if image.has_alpha {
-                    ColorType::Rgba
-                } else {
-                    ColorType::Rgb
-                };
-                let data = if image.has_alpha {
-                    image.rgba
-                } else {
-                    image
-                        .rgba
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .flat_map(|p| [p[0], p[1], p[2]])
-                        .collect()
-                };
-                return Image::from_u8(image.width, image.height, color, data);
-            }
-            Err(Error::Unsupported { .. }) => {}
-            Err(e) => return Err(e),
-        }
+    let chunks = riff_chunks(bytes)?;
+    if animated(&chunks) {
+        let first = decode_frames_limited(&chunks, options, 1)?;
+        return first
+            .into_iter()
+            .next()
+            .map(|f| f.image)
+            .ok_or_else(|| corrupt("no frames"));
     }
-    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| Error::corrupt(CODEC, e))?;
-    decoder.set_memory_limit(usize::try_from(options.limits.max_bytes).unwrap_or(usize::MAX));
-    let (w, h) = decoder.dimensions();
-    options.limits.check(w, h, 4, 1)?;
-    let color = if decoder.has_alpha() {
-        ColorType::Rgba
-    } else {
-        ColorType::Rgb
+    let image = still_bitstream(&chunks, options)?;
+    let extended_alpha = match chunks.first() {
+        Some((kind, body)) if kind == b"VP8X" && body.len() >= 10 => Some(body[0] & 0x10 != 0),
+        _ => None,
     };
-    let mut buf = vec![
-        0;
-        decoder
-            .output_buffer_size()
-            .ok_or_else(|| Error::corrupt(CODEC, "output size"))?
-    ];
-    decoder.read_image(&mut buf).map_err(|e| Error::corrupt(CODEC, e))?;
-    Image::from_u8(w, h, color, buf)
+    let has_alpha = extended_alpha.unwrap_or(image.has_alpha);
+    into_image(image.width, image.height, image.rgba, has_alpha)
 }
 
 fn argb_of(image: &Image) -> Result<(Vec<u32>, bool)> {
@@ -134,6 +227,51 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     Ok(riff(&body))
 }
 
+pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
+    let data = image
+        .as_u8()
+        .filter(|_| image.bits() == 8)
+        .ok_or_else(|| Error::unsupported(CODEC, "WebP takes 8-bit images"))?;
+    let (width, height) = (image.width(), image.height());
+    if width > 1 << 14 || height > 1 << 14 {
+        return Err(Error::unsupported(CODEC, "VP8 is limited to 16384 pixels per side"));
+    }
+    if quality > 100 {
+        return Err(Error::unsupported(CODEC, "quality is 0 to 100"));
+    }
+    let (color, alpha) = match image.color() {
+        ColorType::Gray => (EncoderColor::L8, None),
+        ColorType::GrayAlpha => (
+            EncoderColor::La8,
+            Some(data.iter().skip(1).step_by(2).copied().collect::<Vec<_>>()),
+        ),
+        ColorType::Rgb => (EncoderColor::Rgb8, None),
+        ColorType::Rgba => (
+            EncoderColor::Rgba8,
+            Some(data.iter().skip(3).step_by(4).copied().collect()),
+        ),
+    };
+    let mut frame = Vec::new();
+    encode_frame_lossy(&mut frame, data, width, height, color, quality)
+        .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
+    let mut body = Vec::new();
+    match alpha.filter(|a| a.iter().any(|&v| v != 255)) {
+        None => push_chunk(&mut body, *b"VP8 ", &frame),
+        Some(alpha) => {
+            let mut vp8x = vec![0x10, 0, 0, 0];
+            vp8x.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
+            vp8x.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
+            push_chunk(&mut body, *b"VP8X", &vp8x);
+            let compressed = super::vp8l_enc::encode_alpha_plane(width as usize, height as usize, &alpha);
+            let mut alph = vec![1u8];
+            alph.extend_from_slice(&compressed);
+            push_chunk(&mut body, *b"ALPH", &alph);
+            push_chunk(&mut body, *b"VP8 ", &frame);
+        }
+    }
+    Ok(riff(&body))
+}
+
 /// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, no blending, no disposal).
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
@@ -191,40 +329,124 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
     Ok(riff(&body))
 }
 
-/// All frames of an animated file composed by image-webp onto the canvas; still files give one frame.
 pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes)).map_err(|e| Error::corrupt(CODEC, e))?;
-    decoder.set_memory_limit(usize::try_from(options.limits.max_bytes).unwrap_or(usize::MAX));
-    if !decoder.is_animated() {
+    let chunks = riff_chunks(bytes)?;
+    if !animated(&chunks) {
         let image = decode(bytes, options)?;
         return Ok(vec![crate::Frame { image, delay_ms: 0 }]);
     }
-    let (w, h) = decoder.dimensions();
-    options.limits.check(w, h, 4, 1)?;
-    let frame_bytes = u64::from(w) * u64::from(h) * 4;
+    decode_frames_limited(&chunks, options, usize::MAX)
+}
+
+struct Rect {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+fn blend_channel(src: u32, src_a: u32, dst: u32, dst_a: u32, scale: u32) -> u8 {
+    ((src * src_a + dst * dst_a).wrapping_mul(scale) >> 24) as u8
+}
+
+fn div_by_255(v: u32) -> u32 {
+    (((v + 0x80) >> 8) + v + 0x80) >> 8
+}
+
+fn blend_pixel(src: [u8; 4], dst: [u8; 4]) -> [u8; 4] {
+    let src_a = u32::from(src[3]);
+    if src_a == 255 {
+        return src;
+    }
+    if src_a == 0 {
+        return dst;
+    }
+    let dst_factor = div_by_255(u32::from(dst[3]) * (255 - src_a));
+    let blend_a = src_a + dst_factor;
+    let scale = (1u32 << 24) / blend_a + 1;
+    let channel = |i: usize| blend_channel(u32::from(src[i]), src_a, u32::from(dst[i]), dst_factor, scale);
+    [channel(0), channel(1), channel(2), blend_a as u8]
+}
+
+fn decode_frames_limited(chunks: &Chunks, options: &DecodeOptions, max_frames: usize) -> Result<Vec<crate::Frame>> {
+    let head = chunks.first().map(|c| c.1).unwrap_or_default();
+    if head.len() < 10 {
+        return Err(corrupt("short VP8X chunk"));
+    }
+    let has_alpha = head[0] & 0x10 != 0;
+    let (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
+    options.limits.check(width as u32, height as u32, 4, 1)?;
+    let frame_bytes = (width * height * 4) as u64;
+    let mut canvas = vec![0u8; width * height * 4];
+    let mut previous: Option<Rect> = None;
+    let mut dispose_previous = false;
     let mut frames = Vec::new();
-    for _ in 0..decoder.num_frames() {
+    for (_, body) in chunks.iter().filter(|c| &c.0 == b"ANMF").take(max_frames) {
+        if body.len() < 24 {
+            return Err(corrupt("short ANMF chunk"));
+        }
+        let rect = Rect {
+            x: u24(body) as usize * 2,
+            y: u24(&body[3..]) as usize * 2,
+            width: u24(&body[6..]) as usize + 1,
+            height: u24(&body[9..]) as usize + 1,
+        };
+        if rect.x + rect.width > width || rect.y + rect.height > height {
+            return Err(corrupt("frame outside the canvas"));
+        }
+        let delay_ms = u24(&body[12..]);
+        let flags = body[15];
+        let blend = flags & 2 == 0;
+        let dispose = flags & 1 != 0;
+        let inner = riff_sub_chunks(&body[16..]);
+        let find = |kind: &[u8; 4]| inner.iter().find(|c| &c.0 == kind).map(|c| c.1);
+        let frame = match (find(b"VP8L"), find(b"VP8 ")) {
+            (Some(lossless), _) => decode_bitstream(*b"VP8L", lossless, None, options)?,
+            (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options)?,
+            _ => return Err(corrupt("frame without image data")),
+        };
+        if frame.width as usize != rect.width || frame.height as usize != rect.height {
+            return Err(corrupt("frame size differs from its header"));
+        }
         crate::animation::check_total(frames.len() + 1, frame_bytes, options)?;
-        let mut buf = vec![
-            0;
-            decoder
-                .output_buffer_size()
-                .ok_or_else(|| Error::corrupt(CODEC, "output size"))?
-        ];
-        let delay_ms = match decoder.read_frame(&mut buf) {
-            Ok(delay) => delay,
-            Err(_) if !frames.is_empty() => break,
-            Err(e) => return Err(Error::corrupt(CODEC, e)),
-        };
-        let color = if buf.len() == (w as usize) * (h as usize) * 4 {
-            ColorType::Rgba
-        } else {
-            ColorType::Rgb
-        };
+        if dispose_previous && let Some(p) = &previous {
+            for y in p.y..p.y + p.height {
+                canvas[(y * width + p.x) * 4..(y * width + p.x + p.width) * 4].fill(0);
+            }
+        }
+        for y in 0..rect.height {
+            for x in 0..rect.width {
+                let src = &frame.rgba[(y * rect.width + x) * 4..][..4];
+                let at = ((rect.y + y) * width + rect.x + x) * 4;
+                let src = [src[0], src[1], src[2], src[3]];
+                let out = if blend && frame.has_alpha {
+                    blend_pixel(src, [canvas[at], canvas[at + 1], canvas[at + 2], canvas[at + 3]])
+                } else {
+                    src
+                };
+                canvas[at..at + 4].copy_from_slice(&out);
+            }
+        }
+        previous = Some(rect);
+        dispose_previous = dispose;
         frames.push(crate::Frame {
-            image: Image::from_u8(w, h, color, buf)?,
+            image: into_image(width as u32, height as u32, canvas.clone(), has_alpha)?,
             delay_ms,
         });
     }
+    if frames.is_empty() {
+        return Err(corrupt("no frames"));
+    }
     Ok(frames)
+}
+
+fn riff_sub_chunks(mut bytes: &[u8]) -> Chunks<'_> {
+    let mut chunks = Vec::new();
+    while let Some(head) = bytes.get(..8) {
+        let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let end = (8 + size).min(bytes.len());
+        chunks.push(([head[0], head[1], head[2], head[3]], &bytes[8..end]));
+        bytes = bytes.get(8 + size + (size & 1)..).unwrap_or_default();
+    }
+    chunks
 }
