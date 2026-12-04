@@ -752,3 +752,17 @@ fn bad_crc_in_a_critical_chunk_is_rejected() {
     bytes[iend_crc_end - 1] ^= 0xFF;
     assert!(imgalifier::decode(&bytes).is_err());
 }
+
+#[test]
+fn missing_iend_chunk_still_decodes() {
+    let (w, h) = (24usize, 16usize);
+    let data = pattern(w * h * 3, 13);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    let cut = &bytes[..bytes.len() - 12];
+    let image = imgalifier::decode(cut).unwrap();
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got == data.as_slice());
+}
