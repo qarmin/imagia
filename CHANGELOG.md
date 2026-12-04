@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `many_strip_files_round_trip_through_the_parallel_batches` in tests/tiff_encoder.rs round-trips 40-60 strip files in every compression (8/16-bit, gray/RGB/RGBA) so the threaded strip batches are exercised.
 - TIFF: with the `threads` feature the decoder decompresses strips and tiles in batches of up to `available_parallelism` chunks on scoped threads and places them in file order (`chunk_job`/`place_chunk`/`read_chunks` in src/codecs/tiff/mod.rs); output and errors are unchanged. Not compiled yet.
 - PNG: with the `threads` feature the encoder filters rows in parallel bands (images of 1 MiB of samples and more, band count from `available_parallelism`); rows depend only on the source, so the output is byte-identical to the serial path. Not compiled yet.
 - Fuzzing: new `frames` target (`fuzz/fuzz_targets/frames.rs`) drives `Decode::frame_iter` (GIF, APNG, WebP, JXL lazy iterators) for up to 64 frames; `just fuzz-seeds` seeds it from `tests/animation` and `tests/data/webp_anim`. Never run, not compiled.

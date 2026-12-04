@@ -316,3 +316,20 @@ fn ccitt_g4_round_trips_and_libtiff_reads_it() {
         assert_eq!(raw.as_u8(), image.as_u8());
     }
 }
+
+#[test]
+fn many_strip_files_round_trip_through_the_parallel_batches() {
+    for compression in COMPRESSIONS {
+        for (kind, color, sixteen, (w, h)) in [
+            (0, ColorType::Rgb, false, (1100, 700)),
+            (3, ColorType::Rgba, false, (900, 800)),
+            (0, ColorType::Gray, true, (1300, 600)),
+            (1, ColorType::Rgb, true, (700, 900)),
+        ] {
+            let image = sample_image(w, h, color, sixteen, kind);
+            let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+            let back = imgalifier::decode(&bytes).unwrap();
+            assert_eq!(back, image, "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h}");
+        }
+    }
+}
