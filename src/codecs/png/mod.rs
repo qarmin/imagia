@@ -450,22 +450,60 @@ fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {
     }
 }
 
-/// All frames of an APNG composed onto the canvas as 8-bit RGBA (the default image is skipped when it is not part of
-/// the animation); a PNG without animation gives its image as the only frame.
-pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    let mut parsed = parse(bytes, true)?;
-    if parsed.animation_frames.is_none() {
-        let image = decode(bytes, options)?;
-        return Ok(vec![crate::Frame { image, delay_ms: 0 }]);
+/// APNG frames composed onto the canvas as 8-bit RGBA, one per call (the default image is skipped when it is not part
+/// of the animation); a PNG without animation gives its image as the only frame. A file that breaks after the first
+/// frame ends the iteration without an error.
+pub(crate) struct Frames {
+    info: Info,
+    idat: Vec<u8>,
+    options: DecodeOptions,
+    pending: std::vec::IntoIter<AnimFrame>,
+    canvas: Vec<u8>,
+    still: Option<crate::Frame>,
+    produced: usize,
+    done: bool,
+}
+
+impl Frames {
+    pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
+        let mut parsed = parse(bytes, true)?;
+        let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
+        let mut still = None;
+        let mut pending = Vec::new();
+        if parsed.animation_frames.is_none() {
+            let (color, pixels) = decode_pixels(&parsed.info, parsed.info.width, parsed.info.height, &parsed.idat, options)?;
+            let bits = if parsed.info.depth == 16 { 16 } else { 8 };
+            let image = Image::new(parsed.info.width, parsed.info.height, bits, color, pixels)?;
+            still = Some(crate::Frame { image, delay_ms: 0 });
+        } else {
+            options.limits.check(w as u32, h as u32, 4, 1)?;
+            let count = parsed.animation_frames.unwrap_or(0) as usize;
+            pending = std::mem::take(&mut parsed.frames);
+            pending.truncate(count);
+            if pending.is_empty() {
+                return Err(corrupt("no animation frames"));
+            }
+        }
+        let canvas = if still.is_some() { Vec::new() } else { vec![0u8; w * h * 4] };
+        Ok(Self {
+            info: parsed.info,
+            idat: parsed.idat,
+            options: *options,
+            pending: pending.into_iter(),
+            canvas,
+            still,
+            produced: 0,
+            done: false,
+        })
     }
-    let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
-    options.limits.check(w as u32, h as u32, 4, 1)?;
-    let frame_bytes = (w * h * 4) as u64;
-    let count = parsed.animation_frames.unwrap_or(0) as usize;
-    let mut canvas = vec![0u8; w * h * 4];
-    let mut frames = Vec::new();
-    for frame in std::mem::take(&mut parsed.frames).into_iter().take(count) {
-        let data = if frame.uses_idat { &parsed.idat } else { &frame.data };
+
+    pub(crate) fn frame_bytes(&self) -> u64 {
+        u64::from(self.info.width) * u64::from(self.info.height) * 4
+    }
+
+    fn compose(&mut self, frame: AnimFrame) -> Result<crate::Frame> {
+        let (w, h) = (self.info.width as usize, self.info.height as usize);
+        let data = if frame.uses_idat { &self.idat } else { &frame.data };
         let (fx, fy, fw, fh) = (
             frame.x as usize,
             frame.y as usize,
@@ -475,18 +513,12 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
         if fw == 0 || fh == 0 || fx.saturating_add(fw) > w || fy.saturating_add(fh) > h {
             return Err(corrupt("frame outside the canvas"));
         }
-        crate::animation::check_total(frames.len() + 1, frame_bytes, options)?;
-        let decoded = decode_pixels(&parsed.info, fw as u32, fh as u32, data, options);
-        let (color, pixels) = match decoded {
-            Ok(d) => d,
-            Err(_) if !frames.is_empty() => break,
-            Err(e) => return Err(e),
-        };
-        let before = (frame.dispose == 2).then(|| canvas.clone());
+        let (color, pixels) = decode_pixels(&self.info, fw as u32, fh as u32, data, &self.options)?;
+        let before = (frame.dispose == 2).then(|| self.canvas.clone());
         for y in 0..fh {
             for x in 0..fw {
                 let rgba = rgba8(color, &pixels, y * fw + x);
-                let dst = &mut canvas[((fy + y) * w + fx + x) * 4..][..4];
+                let dst = &mut self.canvas[((fy + y) * w + fx + x) * 4..][..4];
                 if frame.blend == 0 || rgba[3] == 255 {
                     dst.copy_from_slice(&rgba);
                 } else if rgba[3] != 0 {
@@ -507,28 +539,65 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
         } else {
             u32::from(frame.delay_den)
         };
-        frames.push(crate::Frame {
-            image: Image::from_u8(w as u32, h as u32, ColorType::Rgba, canvas.clone())?,
+        let composed = crate::Frame {
+            image: Image::from_u8(w as u32, h as u32, ColorType::Rgba, self.canvas.clone())?,
             delay_ms: u32::from(frame.delay_num) * 1000 / den,
-        });
+        };
         match frame.dispose {
             1 => {
                 for y in fy..fy + fh {
-                    canvas[(y * w + fx) * 4..(y * w + fx + fw) * 4].fill(0);
+                    self.canvas[(y * w + fx) * 4..(y * w + fx + fw) * 4].fill(0);
                 }
             }
             2 => {
                 if let Some(before) = before {
-                    canvas = before;
+                    self.canvas = before;
                 }
             }
             _ => {}
         }
+        Ok(composed)
     }
-    if frames.is_empty() {
-        return Err(corrupt("no animation frames"));
+}
+
+impl Iterator for Frames {
+    type Item = Result<crate::Frame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        if let Some(frame) = self.still.take() {
+            self.done = true;
+            return Some(Ok(frame));
+        }
+        let Some(frame) = self.pending.next() else {
+            self.done = true;
+            return None;
+        };
+        match crate::error::guard("png", || self.compose(frame)) {
+            Ok(frame) => {
+                self.produced += 1;
+                Some(Ok(frame))
+            }
+            Err(e) => {
+                self.done = true;
+                (self.produced == 0).then_some(Err(e))
+            }
+        }
     }
-    Ok(frames)
+}
+
+/// All frames of an APNG; see [`Frames`].
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    let frames = Frames::open(bytes, options)?;
+    let frame_bytes = frames.frame_bytes();
+    let mut out = Vec::new();
+    for frame in frames {
+        out.push(frame?);
+        crate::animation::check_total(out.len(), frame_bytes, options)?;
+    }
+    Ok(out)
 }
 
 fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {

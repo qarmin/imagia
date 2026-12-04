@@ -317,6 +317,14 @@ pub(crate) fn png_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     guard("png", || png::decode_frames(bytes, options))
 }
 
+#[cfg(feature = "png")]
+pub(crate) use png::Frames as PngFrames;
+
+#[cfg(feature = "png")]
+pub(crate) fn png_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<png::Frames> {
+    guard("png", || png::Frames::open(bytes, options))
+}
+
 #[cfg(feature = "webp")]
 pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u8>) -> Result<Vec<u8>> {
     guard("webp", || webp::encode_frames(frames, loops, lossy))

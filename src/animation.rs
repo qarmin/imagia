@@ -25,7 +25,7 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
     Ok(())
 }
 
-/// Frames one after the other; JPEG XL and GIF render each frame when it is asked for, every other format decodes all frames first.
+/// Frames one after the other; JPEG XL, GIF and PNG (APNG) render each frame when it is asked for, every other format decodes all frames first.
 pub struct FrameIter {
     inner: FrameSource,
 }
@@ -34,6 +34,8 @@ enum FrameSource {
     Eager(std::vec::IntoIter<Frame>),
     #[cfg(feature = "gif")]
     Gif(Box<crate::codecs::GifFrames>),
+    #[cfg(feature = "png")]
+    Png(Box<crate::codecs::PngFrames>),
     #[cfg(feature = "jxl")]
     Jxl(Box<crate::codecs::JxlFrames>),
 }
@@ -48,6 +50,8 @@ impl Iterator for FrameIter {
             FrameSource::Gif(frames) => frames
                 .next()
                 .map(|frame| frame.map(|(image, delay_ms)| Frame { image, delay_ms })),
+            #[cfg(feature = "png")]
+            FrameSource::Png(frames) => frames.next(),
             #[cfg(feature = "jxl")]
             FrameSource::Jxl(frames) => frames.next(),
         }
@@ -65,6 +69,12 @@ pub(crate) fn frame_iter(format: Format, bytes: &[u8], options: &DecodeOptions) 
     if format == Format::Gif {
         return Ok(FrameIter {
             inner: FrameSource::Gif(Box::new(crate::codecs::gif_frame_iter(bytes, options)?)),
+        });
+    }
+    #[cfg(feature = "png")]
+    if format == Format::Png {
+        return Ok(FrameIter {
+            inner: FrameSource::Png(Box::new(crate::codecs::png_frame_iter(bytes, options)?)),
         });
     }
     Ok(FrameIter {

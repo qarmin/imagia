@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- APNG: `Decode::frame_iter` is lazy; `png::Frames` composes one frame per `next()` (a plain PNG gives one frame, a broken later frame ends the iteration quietly); `frames()` collects it and keeps the total-bytes limit. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (apng_encoder).
 - GIF: `Decode::frame_iter` is lazy; `gif::Frames` composes one frame per `next()` (same output and same quiet stop at a broken later frame as `frames()`, which now collects it and keeps the total-bytes limit). Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (gif_encoder).
 - PNG: scanline filters rewritten as equal-length slice loops with the first `bpp` bytes split off (no per-byte branch), so forward filters and inverse Up/Average/Paeth heads auto-vectorise; new test compares every filter against the plain definition for short rows. Not compiled yet, no benchmark run.
 - Tests: `tests/tiff_damaged_files.rs` truncates and damages single bytes of every file in `tests/data/tiff`; no panic allowed. Not compiled yet.

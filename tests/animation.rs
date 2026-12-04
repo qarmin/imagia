@@ -394,6 +394,38 @@ mod apng_encoder {
     }
 
     #[test]
+    fn frame_iterator_gives_the_same_frames() {
+        let src: Vec<_> = (0..4).map(|i| frame(i, 10 * (i + 1), i % 2 == 0, true)).collect();
+        let bytes = encode_frames(&src, Encode::Png, 2).unwrap();
+        let lazy: Vec<Frame> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
+        assert_eq!(lazy, Decode::new(&bytes).frames().unwrap());
+        assert_eq!(lazy.len(), 4);
+        assert!(Decode::new(b"\x89PNG\r\n\x1a\n").frame_iter().is_err());
+    }
+
+    #[test]
+    fn frame_iterator_of_a_plain_png_gives_one_frame() {
+        let f = frame(3, 10, true, false);
+        let bytes = f.image.encode(Encode::Png).unwrap();
+        let lazy: Vec<_> = Decode::new(&bytes).frame_iter().unwrap().collect();
+        assert_eq!(lazy.len(), 1);
+        assert_eq!(lazy[0].as_ref().unwrap().image, f.image);
+    }
+
+    #[test]
+    fn frame_iterator_stops_quietly_at_a_broken_later_frame() {
+        let src: Vec<_> = (0..3).map(|i| frame(i, 10, false, false)).collect();
+        let bytes = encode_frames(&src, Encode::Png, 0).unwrap();
+        let cut = bytes.len() - bytes.len() / 4;
+        let eager = Decode::new(&bytes[..cut]).frames();
+        let lazy: Vec<_> = Decode::new(&bytes[..cut]).frame_iter().unwrap().collect();
+        if let Ok(eager) = eager {
+            assert_eq!(lazy.len(), eager.len());
+        }
+        assert!(lazy.iter().all(Result::is_ok));
+    }
+
+    #[test]
     fn single_and_identical_frames() {
         let f = frame(1, 10, false, false);
         let one = encode_frames(std::slice::from_ref(&f), Encode::Png, 0).unwrap();
