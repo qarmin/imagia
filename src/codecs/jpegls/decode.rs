@@ -1,0 +1,352 @@
+use super::coder::{BitReader, J, Params, Preset, Stats};
+use super::{CODEC, corrupt};
+use crate::codecs::DecodeOptions;
+use crate::{ColorType, Error, Image, Result};
+
+struct Frame {
+    bits: u8,
+    width: usize,
+    height: usize,
+    ids: Vec<u8>,
+}
+
+struct Decoder<'a> {
+    params: Params,
+    stats: Stats,
+    r: BitReader<'a>,
+    run_index: Vec<usize>,
+}
+
+impl Decoder<'_> {
+    fn run_length(&mut self, comp: usize, remaining: usize) -> Result<usize> {
+        let mut index = 0;
+        while self.r.bit() {
+            let block = 1usize << J[self.run_index[comp]];
+            let count = block.min(remaining - index);
+            index += count;
+            if count == block {
+                self.run_index[comp] = (self.run_index[comp] + 1).min(31);
+            }
+            if index == remaining {
+                break;
+            }
+            if self.r.overrun() > 64 {
+                return Err(corrupt("truncated scan"));
+            }
+        }
+        if index != remaining {
+            index += self.r.read(J[self.run_index[comp]]) as usize;
+            if index > remaining {
+                return Err(corrupt("run longer than the line"));
+            }
+        }
+        Ok(index)
+    }
+
+    fn interruption_error(&mut self, comp: usize, ri: usize) -> Result<i32> {
+        let p = &self.params;
+        let k = self.stats.run_k(ri);
+        let limit = p.limit - J[self.run_index[comp]] - 1;
+        let mapped = self.r.golomb(k, limit, p.qbpp)? as i32;
+        let temp = mapped + ri as i32;
+        let map = temp & 1 == 1;
+        let abs = (temp + 1) >> 1;
+        let half_ok = 2 * self.stats.nn[ri] >= self.stats.n[365 + ri];
+        let err = if (k != 0 || half_ok) == map { -abs } else { abs };
+        self.stats.update_run(ri, err, mapped, &self.params);
+        Ok(err)
+    }
+
+    fn interruption(&mut self, comp: usize, ra: i32, rb: i32) -> Result<i32> {
+        let ri = usize::from(self.params.is_near(ra, rb));
+        let err = self.interruption_error(comp, ri)?;
+        let rx = if ri == 0 {
+            self.params.reconstruct(rb, err * if rb < ra { -1 } else { 1 })
+        } else {
+            self.params.reconstruct(ra, err)
+        };
+        if self.run_index[comp] > 0 {
+            self.run_index[comp] -= 1;
+        }
+        Ok(rx)
+    }
+
+    fn regular(&mut self, ctx: usize, sign: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
+        let p = &self.params;
+        let px = (Params::med(ra, rb, rc) + sign * self.stats.c[ctx]).clamp(0, p.maxval);
+        let k = self.stats.golomb_k(ctx);
+        let mapped = self.r.golomb(k, p.limit, p.qbpp)? as i32;
+        let special = p.near == 0 && k == 0 && 2 * self.stats.b[ctx] <= -self.stats.n[ctx];
+        let err = match (special, mapped & 1 == 1) {
+            (true, true) => (mapped - 1) / 2,
+            (true, false) => -(mapped / 2) - 1,
+            (false, false) => mapped / 2,
+            (false, true) => -(mapped + 1) / 2,
+        };
+        self.stats.update(ctx, err, &self.params);
+        Ok(self.params.reconstruct(px, sign * err))
+    }
+
+    fn line(&mut self, comp: usize, prev: &[i32], cur: &mut [i32]) -> Result<()> {
+        let width = cur.len() - 2;
+        cur[0] = prev[1];
+        let mut x = 0;
+        while x < width {
+            let (ra, rb, rc, rd) = (cur[x], prev[x + 1], prev[x], prev[x + 2]);
+            let (ctx, sign) = self.params.context(ra, rb, rc, rd);
+            if ctx != 0 {
+                cur[x + 1] = self.regular(ctx, sign, ra, rb, rc)?;
+                x += 1;
+                continue;
+            }
+            let run = self.run_length(comp, width - x)?;
+            cur[x + 1..x + 1 + run].fill(ra);
+            x += run;
+            if x < width {
+                cur[x + 1] = self.interruption(comp, ra, prev[x + 1])?;
+                x += 1;
+            }
+            if self.r.overrun() > 64 {
+                return Err(corrupt("truncated scan"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Sample-interleaved scan of three components sharing run mode.
+    fn triplet_line(&mut self, prev: &[Vec<i32>], cur: &mut [Vec<i32>]) -> Result<()> {
+        let width = cur[0].len() - 2;
+        for c in 0..3 {
+            cur[c][0] = prev[c][1];
+        }
+        let mut x = 0;
+        while x < width {
+            let mut ctxs = [(0usize, 1i32); 3];
+            for c in 0..3 {
+                ctxs[c] = self
+                    .params
+                    .context(cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+            }
+            if ctxs.iter().any(|&(ctx, _)| ctx != 0) {
+                for c in 0..3 {
+                    let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
+                    cur[c][x + 1] = self.regular(ctxs[c].0, ctxs[c].1, ra, rb, rc)?;
+                }
+                x += 1;
+                continue;
+            }
+            let ra = [cur[0][x], cur[1][x], cur[2][x]];
+            let run = self.run_length(0, width - x)?;
+            for c in 0..3 {
+                cur[c][x + 1..x + 1 + run].fill(ra[c]);
+            }
+            x += run;
+            if x < width {
+                for c in 0..3 {
+                    let rb = prev[c][x + 1];
+                    let err = self.interruption_error(0, 0)?;
+                    cur[c][x + 1] = self.params.reconstruct(rb, err * if rb < ra[c] { -1 } else { 1 });
+                }
+                if self.run_index[0] > 0 {
+                    self.run_index[0] -= 1;
+                }
+                x += 1;
+            }
+            if self.r.overrun() > 64 {
+                return Err(corrupt("truncated scan"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn be16(b: &[u8], at: usize) -> Result<usize> {
+    b.get(at..at + 2)
+        .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
+        .ok_or_else(|| corrupt("truncated header"))
+}
+
+fn next_marker(bytes: &[u8], from: usize) -> usize {
+    let mut at = from;
+    while at + 1 < bytes.len() {
+        if bytes[at] == 0xFF && bytes[at + 1] >= 0x80 {
+            return at;
+        }
+        at += 1;
+    }
+    bytes.len()
+}
+
+fn decode_scan(
+    bytes: &[u8],
+    start: usize,
+    frame: &Frame,
+    scan: &[usize],
+    near: i32,
+    ilv: u8,
+    preset: Option<Preset>,
+    planes: &mut [Vec<u16>],
+) -> Result<()> {
+    let maxval = (1i32 << frame.bits) - 1;
+    let preset = preset.unwrap_or_else(|| Preset::default_for(maxval, near));
+    let params = Params::new(preset, near)?;
+    let (w, h) = (frame.width, frame.height);
+    let mut dec = Decoder {
+        stats: Stats::new(params.range),
+        params,
+        r: BitReader::new(&bytes[start..]),
+        run_index: vec![0; scan.len()],
+    };
+    let mut prev = vec![vec![0i32; w + 2]; scan.len()];
+    let mut cur = vec![vec![0i32; w + 2]; scan.len()];
+    for y in 0..h {
+        if ilv == 2 {
+            for p in &mut prev {
+                p[w + 1] = p[w];
+            }
+            dec.triplet_line(&prev, &mut cur)?;
+        } else {
+            for (i, p) in prev.iter_mut().enumerate() {
+                p[w + 1] = p[w];
+                dec.line(i, p, &mut cur[i])?;
+            }
+        }
+        for (i, &comp) in scan.iter().enumerate() {
+            for (dst, &v) in planes[comp][y * w..(y + 1) * w].iter_mut().zip(&cur[i][1..=w]) {
+                *dst = v as u16;
+            }
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    if dec.r.overrun() > 0 {
+        return Err(corrupt("scan ended early"));
+    }
+    Ok(())
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return Err(corrupt("no SOI marker"));
+    }
+    let (mut at, mut frame, mut preset) = (2, None::<Frame>, None::<Preset>);
+    let mut planes: Vec<Vec<u16>> = Vec::new();
+    let mut done: Vec<bool> = Vec::new();
+    loop {
+        while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
+            at += 1;
+        }
+        if bytes.get(at) != Some(&0xFF) {
+            break;
+        }
+        let Some(&code) = bytes.get(at + 1) else { break };
+        at += 2;
+        if code == 0xD9 {
+            break;
+        }
+        let len = be16(bytes, at)?;
+        let body = bytes
+            .get(at + 2..at + len.max(2))
+            .ok_or_else(|| corrupt("truncated segment"))?;
+        let segment_end = at + len;
+        match code {
+            0xF7 => {
+                if body.len() < 6 || frame.is_some() {
+                    return Err(corrupt("bad frame header"));
+                }
+                let (bits, height, width, nc) = (body[0], be16(body, 1)?, be16(body, 3)?, usize::from(body[5]));
+                if !(2..=16).contains(&bits)
+                    || width == 0
+                    || height == 0
+                    || !(1..=4).contains(&nc)
+                    || body.len() < 6 + 3 * nc
+                {
+                    return Err(Error::unsupported(CODEC, "frame parameters"));
+                }
+                let mut ids = Vec::new();
+                for c in 0..nc {
+                    let comp = &body[6 + 3 * c..9 + 3 * c];
+                    if comp[1] != 0x11 {
+                        return Err(Error::unsupported(CODEC, "subsampled components"));
+                    }
+                    ids.push(comp[0]);
+                }
+                options.limits.check(width as u32, height as u32, nc, 2)?;
+                planes = vec![vec![0u16; width * height]; nc];
+                done = vec![false; nc];
+                frame = Some(Frame {
+                    bits,
+                    width,
+                    height,
+                    ids,
+                });
+            }
+            0xF8 => match body.first() {
+                Some(1) if body.len() >= 11 => {
+                    preset = Some(Preset {
+                        maxval: be16(body, 1)? as i32,
+                        t1: be16(body, 3)? as i32,
+                        t2: be16(body, 5)? as i32,
+                        t3: be16(body, 7)? as i32,
+                        reset: be16(body, 9)? as i32,
+                    });
+                }
+                Some(1) => return Err(corrupt("short preset segment")),
+                _ => return Err(Error::unsupported(CODEC, "mapping tables")),
+            },
+            0xDD if be16(body, 0)? != 0 => return Err(Error::unsupported(CODEC, "restart intervals")),
+            0xDA => {
+                let f = frame.as_ref().ok_or_else(|| corrupt("scan before the frame header"))?;
+                let ns = usize::from(*body.first().ok_or_else(|| corrupt("short scan header"))?);
+                if ns == 0 || ns > f.ids.len() || body.len() < 1 + 2 * ns + 3 {
+                    return Err(corrupt("bad scan header"));
+                }
+                let mut scan = Vec::new();
+                for i in 0..ns {
+                    if body[2 + 2 * i] != 0 {
+                        return Err(Error::unsupported(CODEC, "mapping tables"));
+                    }
+                    let id = body[1 + 2 * i];
+                    let comp = f
+                        .ids
+                        .iter()
+                        .position(|&c| c == id)
+                        .ok_or_else(|| corrupt("unknown component in scan"))?;
+                    if done[comp] {
+                        return Err(corrupt("component coded twice"));
+                    }
+                    scan.push(comp);
+                }
+                let (near, ilv, shift) = (i32::from(body[1 + 2 * ns]), body[2 + 2 * ns], body[3 + 2 * ns]);
+                if shift != 0 || ilv > 2 || (ilv == 2 && ns != 3) || (ilv == 0 && ns != 1) {
+                    return Err(Error::unsupported(CODEC, "scan parameters"));
+                }
+                decode_scan(bytes, segment_end, f, &scan, near, ilv, preset, &mut planes)?;
+                for &c in &scan {
+                    done[c] = true;
+                }
+                at = next_marker(bytes, segment_end);
+                continue;
+            }
+            _ => {}
+        }
+        at = segment_end;
+    }
+    let frame = frame.ok_or_else(|| corrupt("no frame header"))?;
+    if done.is_empty() || done.iter().any(|d| !d) {
+        return Err(corrupt("missing scan"));
+    }
+    let nc = planes.len();
+    let color = match nc {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        _ => ColorType::Rgba,
+    };
+    let mut samples = vec![0u16; frame.width * frame.height * nc];
+    for (c, plane) in planes.iter().enumerate() {
+        for (dst, &v) in samples.iter_mut().skip(c).step_by(nc).zip(plane) {
+            *dst = v;
+        }
+    }
+    Image::from_samples(frame.width as u32, frame.height as u32, frame.bits, color, samples)
+}

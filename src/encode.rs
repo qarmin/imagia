@@ -20,6 +20,10 @@ pub enum Encode {
         predictor: u8,
     },
     JpegLs,
+    /// Near-lossless JPEG-LS: every sample differs from the original by at most `near` (1 to 255, below half the range).
+    JpegLsNear {
+        near: u8,
+    },
     Png,
     Tiff,
     /// WebP lossless (VP8L).
@@ -78,7 +82,7 @@ impl Encode {
         match self {
             Self::Jpeg { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
-            Self::JpegLs => Format::JpegLs,
+            Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,
             Self::Tiff => Format::Tiff,
             Self::Webp => Format::Webp,

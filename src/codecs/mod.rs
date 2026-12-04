@@ -238,7 +238,9 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
         #[cfg(feature = "jpeg-ls")]
-        Encode::JpegLs => jpegls::encode(image),
+        Encode::JpegLs => jpegls::encode(image, 0),
+        #[cfg(feature = "jpeg-ls")]
+        Encode::JpegLsNear { near } => jpegls::encode(image, near),
         #[cfg(feature = "png")]
         Encode::Png => Ok(png::encode(image)),
         #[cfg(feature = "tiff")]

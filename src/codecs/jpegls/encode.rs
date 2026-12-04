@@ -1,0 +1,165 @@
+use super::coder::{BitWriter, J, Params, Preset, Stats};
+use super::{CODEC, corrupt};
+use crate::{Error, Image, Result};
+
+struct Encoder {
+    params: Params,
+    stats: Stats,
+    w: BitWriter,
+    run_index: Vec<usize>,
+}
+
+impl Encoder {
+    fn run_pixels(&mut self, run: usize, end_of_line: bool, comp: usize) {
+        let mut run = run;
+        while run >= 1 << J[self.run_index[comp]] {
+            self.w.put(1, 1);
+            run -= 1 << J[self.run_index[comp]];
+            self.run_index[comp] = (self.run_index[comp] + 1).min(31);
+        }
+        if end_of_line {
+            if run > 0 {
+                self.w.put(1, 1);
+            }
+        } else {
+            self.w.put(run as u32, J[self.run_index[comp]] + 1);
+        }
+    }
+
+    fn interruption(&mut self, comp: usize, x: i32, ra: i32, rb: i32) -> i32 {
+        let p = &self.params;
+        let ri = usize::from(p.is_near(ra, rb));
+        let (px, sign) = if ri == 0 {
+            (rb, if ra > rb { -1 } else { 1 })
+        } else {
+            (ra, 1)
+        };
+        let err = p.modulo_range(p.quantize_error(sign * (x - px)));
+        let rx = p.reconstruct(px, sign * err);
+        let k = self.stats.run_k(ri);
+        let map = self.stats.run_map(ri, err, k);
+        let mapped = 2 * err.abs() - ri as i32 - i32::from(map);
+        let limit = p.limit - J[self.run_index[comp]] - 1;
+        self.w.golomb(mapped as u32, k, limit, p.qbpp);
+        self.stats.update_run(ri, err, mapped, &self.params);
+        if self.run_index[comp] > 0 {
+            self.run_index[comp] -= 1;
+        }
+        rx
+    }
+
+    fn regular(&mut self, ctx: usize, sign: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
+        let p = &self.params;
+        let px = (Params::med(ra, rb, rc) + sign * self.stats.c[ctx]).clamp(0, p.maxval);
+        let err = p.modulo_range(p.quantize_error(sign * (x - px)));
+        let rx = p.reconstruct(px, sign * err);
+        let k = self.stats.golomb_k(ctx);
+        let special = p.near == 0 && k == 0 && 2 * self.stats.b[ctx] <= -self.stats.n[ctx];
+        let mapped = match (special, err >= 0) {
+            (true, true) => 2 * err + 1,
+            (true, false) => -2 * (err + 1),
+            (false, true) => 2 * err,
+            (false, false) => -2 * err - 1,
+        };
+        self.w.golomb(mapped as u32, k, p.limit, p.qbpp);
+        self.stats.update(ctx, err, &self.params);
+        rx
+    }
+
+    /// `cur` and `prev` have one extra sample on each side.
+    fn line(&mut self, comp: usize, src: &[i32], prev: &[i32], cur: &mut [i32]) {
+        let width = src.len();
+        cur[0] = prev[1];
+        let mut x = 0;
+        while x < width {
+            let (ra, rb, rc, rd) = (cur[x], prev[x + 1], prev[x], prev[x + 2]);
+            let (ctx, sign) = self.params.context(ra, rb, rc, rd);
+            if ctx != 0 {
+                cur[x + 1] = self.regular(ctx, sign, src[x], ra, rb, rc);
+                x += 1;
+                continue;
+            }
+            let mut run = 0;
+            while x + run < width && self.params.is_near(src[x + run], ra) {
+                cur[x + run + 1] = ra;
+                run += 1;
+            }
+            self.run_pixels(run, x + run == width, comp);
+            x += run;
+            if x < width {
+                cur[x + 1] = self.interruption(comp, src[x], ra, prev[x + 1]);
+                x += 1;
+            }
+        }
+    }
+}
+
+fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
+    out.extend_from_slice(&[0xFF, code]);
+    out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(body);
+}
+
+pub(super) fn encode(image: &Image, near: i32) -> Result<Vec<u8>> {
+    let (w, h, bits, nc) = (
+        image.width() as usize,
+        image.height() as usize,
+        image.bits(),
+        image.channels(),
+    );
+    if !(2..=16).contains(&bits) {
+        return Err(Error::unsupported(CODEC, "precision outside 2 to 16 bits"));
+    }
+    if w == 0 || h == 0 || w > 65535 || h > 65535 {
+        return Err(Error::unsupported(CODEC, "sides must be 1..=65535"));
+    }
+    let maxval = (1i32 << bits) - 1;
+    let params = Params::new(Preset::default_for(maxval, near), near)
+        .map_err(|_| Error::unsupported(CODEC, "near value out of range"))?;
+    let samples = image.samples_u16();
+    let planes: Vec<Vec<i32>> = (0..nc)
+        .map(|c| samples.iter().skip(c).step_by(nc).map(|&v| i32::from(v)).collect())
+        .collect();
+    let mut out = vec![0xFF, 0xD8];
+    let mut sof = vec![bits, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, nc as u8];
+    for c in 0..nc {
+        sof.extend_from_slice(&[c as u8 + 1, 0x11, 0]);
+    }
+    marker(&mut out, 0xF7, &sof);
+    if bits > 12 {
+        let p = Preset::default_for(maxval, near);
+        let mut lse = vec![1];
+        for v in [p.maxval, p.t1, p.t2, p.t3, p.reset] {
+            lse.extend_from_slice(&(v as u16).to_be_bytes());
+        }
+        marker(&mut out, 0xF8, &lse);
+    }
+    let mut sos = vec![nc as u8];
+    for c in 0..nc {
+        sos.extend_from_slice(&[c as u8 + 1, 0]);
+    }
+    sos.extend_from_slice(&[near as u8, u8::from(nc > 1), 0]);
+    marker(&mut out, 0xDA, &sos);
+    let mut enc = Encoder {
+        stats: Stats::new(params.range),
+        params,
+        w: BitWriter::new(),
+        run_index: vec![0; nc],
+    };
+    let mut prev = vec![vec![0i32; w + 2]; nc];
+    let mut cur = vec![vec![0i32; w + 2]; nc];
+    for y in 0..h {
+        for c in 0..nc {
+            prev[c][w + 1] = prev[c][w];
+            let src = &planes[c][y * w..(y + 1) * w];
+            enc.line(c, src, &prev[c], &mut cur[c]);
+            std::mem::swap(&mut prev[c], &mut cur[c]);
+        }
+    }
+    if enc.w.out.len() > u32::MAX as usize {
+        return Err(corrupt("output too large"));
+    }
+    out.extend_from_slice(&enc.w.finish());
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    Ok(out)
+}

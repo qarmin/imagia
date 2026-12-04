@@ -45,7 +45,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 - [x] PNG decoder and encoder (replaced `png`, now a dev-dependency for the differential test): done with `miniz_oxide` as the zlib backend. Left: AVX2 filters, palette/low-depth/interlaced encoding, own inflate/deflate, APNG encoder.
 - [x] TIFF decoder and encoder (replaces `tiff`): done, `src/codecs/tiff/`, differential test `tests/tiff_differential.rs` (corpus, files written by the crate's encoder, our encoder read back by the crate), `tests/tiff_variants.rs` + `tests/data/tiff` (tiffcp variants: tiles, predictors, G3 variants, big endian, fill order). Left: YCbCr without JPEG, old-style JPEG (6), multi-page, LZW old-style, a TIFF LZW/PackBits encoder, tiles in the encoder.
 - [ ] WebP decoder and encoder (replaces `image-webp`): VP8L lossless decoder is done (`codecs/vp8l.rs`); VP8L encoder, then VP8 lossy decoder (port of libwebp's `dec`), lossy encoder later, alpha plane, animation first frame.
-- [ ] JPEG-LS (replaces `codecsls`): port of CharLS (BSD-3-Clause), near-lossless, all interleave modes, tolerate trailing padding after EOI (DICOM fragments, see `dcmtk-lossless.jls` in the corpus), colour transforms, bytes as CharLS and DCMTK.
+- [x] JPEG-LS (replaces `codecsls`): done, `src/codecs/jpegls/`, `tests/jpegls_differential.rs` (our encoder byte-identical to codecsls for 3-16 bits, 1-4 components; ILV none/line/sample streams from codecsls decode; near-lossless within the bound and identical to ffmpeg's decoder on the corpus). Left: restart markers, mapping tables, colour transforms HP1-3.
 - [ ] JPEG 2000 (replaces `openjp2`): port of OpenJPEG (BSD-2-Clause), decoder first (all progression orders, tiles, layers, ROI), then the encoder with the options in `Encode::Jpeg2000`.
 - [ ] HTJ2K (replaces `htj2k`): port of OpenJPH (BSD-2-Clause); share the codestream parts with JPEG 2000.
 - [ ] JPEG XL (replaces `zune-jpegxl`, `jxl-oxide`): lossless modular encoder and decoder first, then VarDCT decoder; large, consider vendoring `jxl-oxide` (MIT/Apache) with patches as the pragmatic path.
@@ -89,7 +89,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 - [ ] Differential tests for each AVX2 kernel exist for CDEF, Wiener and the colour conversion; add the same for the JPEG kernels in `codecs/jpeg/simd_x86.rs` (dedicated fuzz targets `fdct`, `idct`, `ycc`).
 - [ ] Fuzz targets per codec (JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported) beyond the generic `decode`; seed with `just fuzz-seeds`; run longer than an hour per target in CI.
 - [ ] Miri or sanitizer runs for the `unsafe` blocks outside `vendor/` (each has a `SAFETY` comment, `undocumented_unsafe_blocks` is on).
-- [ ] The known failures in `tests/corpus_known_failures.tsv` are the first bug list (planar, CMYK, palette and 1/2/4-bit TIFF fixed): JPEG-LS near-lossless, JPEG-LS stream with padding after EOI, TIFF float.
+- [ ] The known failures in `tests/corpus_known_failures.tsv` are the first bug list (planar, CMYK, palette and 1/2/4-bit TIFF fixed): TIFF float (32-bit samples are reduced to 16 bit, by design).
 - [ ] CI: GitHub Actions for `just test`, `just clippy`, `just check-no-c`, each feature alone, MSRV (1.92), `cargo +nightly fmt --check`, a short fuzz run, and a matrix refresh job that needs the encoders image.
 - [ ] `cargo package` check once the zune git dependency is gone (crates.io is a late concern).
 

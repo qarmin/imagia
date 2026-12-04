@@ -1,8 +1,4 @@
 # path<TAB>reason; files the decoders cannot handle yet, or decode to another channel count or bit depth than the manifest says (output is always 8-bit RGB for HEIF/AVIF, CMYK JPEG becomes RGB, 1-bit becomes 8-bit; ffmpeg ljpeg RGB declares 9 bits in SOF3). A file that decodes exactly must be removed from here.
-jpeg-ls/src00-61x37-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossless stream
-jpeg-ls/src00-61x37-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
-jpeg-ls/src00-64x48-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossless stream
-jpeg-ls/src00-64x48-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
 avif/src00-61x37-avifenc-12bit.avif	8-bit instead of 12-bit
 avif/src00-61x37-avifenc-422-10bit.avif	8-bit instead of 10-bit
 avif/src00-61x37-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit

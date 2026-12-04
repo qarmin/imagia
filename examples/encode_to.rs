@@ -12,6 +12,8 @@ fn main() {
         "hdr" => Encode::Hdr,
         "exr" => Encode::Exr,
         "gif" => Encode::Gif,
+        "jls" => Encode::JpegLs,
+        "jls3" => Encode::JpegLsNear { near: 3 },
         other => panic!("unknown format {other}"),
     };
     std::fs::write(&args[3], image.encode(how).unwrap()).unwrap();
