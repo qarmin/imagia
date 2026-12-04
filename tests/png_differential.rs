@@ -992,3 +992,17 @@ fn interlaced_eight_bit_rgb_and_rgba_images_with_empty_adam7_passes_match_png_cr
         }
     }
 }
+
+#[test]
+fn interlaced_sixteen_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_match_png_crate() {
+    for color in [ColorType::Gray, ColorType::GrayAlpha] {
+        for (w, h) in [(1u32, 1u32), (2, 3), (3, 2), (5, 5), (9, 7), (16, 1), (1, 16)] {
+            let n = (w * h) as usize * color.channels();
+            let data: Vec<u16> = (0..n).map(|i| (i as u32 * 2713 + 41) as u16).collect();
+            let image = Image::from_u16(w, h, 16, color, data).unwrap();
+            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            assert_same(&bytes, &format!("{color:?} {w}x{h}"));
+        }
+    }
+}
