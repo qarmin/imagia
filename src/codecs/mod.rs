@@ -38,6 +38,8 @@ mod ico;
 pub(crate) mod j2k;
 #[cfg(feature = "jpeg")]
 pub mod jpeg;
+#[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
+mod jpeg_huffman;
 #[cfg(feature = "jpeg-lossless")]
 pub(crate) mod jpeg_lossless;
 #[cfg(feature = "jpeg-ls")]
@@ -327,6 +329,7 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
     guard(format.feature(), || match how {
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
+        Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
         #[cfg(feature = "jpeg-ls")]

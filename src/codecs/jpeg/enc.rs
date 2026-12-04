@@ -512,6 +512,15 @@ fn rgb_to_ycc<const C: usize>(rgb: &[u8], y: &mut [u8], cb: &mut [u8], cr: &mut 
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, false)
+}
+
+/// Like `encode` with per-image optimal Huffman tables (libjpeg's `optimize_coding`): two passes, smaller files.
+pub(crate) fn encode_optimized(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, true)
+}
+
+fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, optimize: bool) -> Result<Vec<u8>> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi1")
@@ -520,25 +529,31 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
     {
         // SAFETY: the CPU supports AVX2, the only requirement of `encode_avx2`.
         #[expect(unsafe_code)]
-        return unsafe { encode_avx2(image, quality, subsampling) };
+        return unsafe { encode_avx2(image, quality, subsampling, optimize) };
     }
-    encode_portable(image, quality, subsampling)
+    encode_impl::<false>(image, quality, subsampling, optimize)
 }
 
 /// The same code as `encode_portable`, compiled with AVX2 so its lane loops become 256-bit vectors.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn encode_avx2(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_impl::<true>(image, quality, subsampling)
+fn encode_avx2(image: &Image, quality: u8, subsampling: Subsampling, optimize: bool) -> Result<Vec<u8>> {
+    encode_impl::<true>(image, quality, subsampling, optimize)
 }
 
+#[cfg(test)]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_impl::<false>(image, quality, subsampling)
+    encode_impl::<false>(image, quality, subsampling, false)
 }
 
 /// `AVX2` is true only when called from `encode_avx2`, i.e. after the CPU check.
 #[inline(always)]
-fn encode_impl<const AVX2: bool>(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+fn encode_impl<const AVX2: bool>(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    optimize: bool,
+) -> Result<Vec<u8>> {
     let samples = image.as_u8().filter(|_| image.bits() == 8).ok_or_else(|| {
         Error::unsupported(
             CODEC,
@@ -617,33 +632,48 @@ fn encode_impl<const AVX2: bool>(image: &Image, quality: u8, subsampling: Subsam
         sof.extend_from_slice(&[ci as u8 + 1, ((c.h << 4) | c.v) as u8, c.table as u8]);
     }
     segment(&mut out, 0xC0, &sof);
-    let dht = |out: &mut Vec<u8>, class_id: u8, bits: &[u8; 16], values: &[u8]| {
-        let mut p = vec![class_id];
-        p.extend_from_slice(bits);
-        p.extend_from_slice(values);
-        segment(out, 0xC4, &p);
+    let write_tables = |out: &mut Vec<u8>, dc: &[([u8; 16], Vec<u8>); 2], ac: &[([u8; 16], Vec<u8>); 2]| {
+        let dht = |out: &mut Vec<u8>, class_id: u8, bits: &[u8; 16], values: &[u8]| {
+            let mut p = vec![class_id];
+            p.extend_from_slice(bits);
+            p.extend_from_slice(values);
+            segment(out, 0xC4, &p);
+        };
+        dht(out, 0x00, &dc[0].0, &dc[0].1);
+        dht(out, 0x10, &ac[0].0, &ac[0].1);
+        if !gray {
+            dht(out, 0x01, &dc[1].0, &dc[1].1);
+            dht(out, 0x11, &ac[1].0, &ac[1].1);
+        }
+        let mut sos = vec![comp_count as u8];
+        for ci in 0..comp_count {
+            sos.extend_from_slice(&[ci as u8 + 1, if ci == 0 { 0x00 } else { 0x11 }]);
+        }
+        sos.extend_from_slice(&[0, 63, 0]);
+        segment(out, 0xDA, &sos);
     };
-    dht(&mut out, 0x00, &DC_LUMA_BITS, &DC_VALUES);
-    dht(&mut out, 0x10, &AC_LUMA_BITS, &AC_LUMA_VALUES);
-    if !gray {
-        dht(&mut out, 0x01, &DC_CHROMA_BITS, &DC_VALUES);
-        dht(&mut out, 0x11, &AC_CHROMA_BITS, &AC_CHROMA_VALUES);
-    }
-    let mut sos = vec![comp_count as u8];
-    for ci in 0..comp_count {
-        sos.extend_from_slice(&[ci as u8 + 1, if ci == 0 { 0x00 } else { 0x11 }]);
-    }
-    sos.extend_from_slice(&[0, 63, 0]);
-    segment(&mut out, 0xDA, &sos);
-
-    let dc = [
-        HuffmanCodes::new(&DC_LUMA_BITS, &DC_VALUES),
-        HuffmanCodes::new(&DC_CHROMA_BITS, &DC_VALUES),
+    let standard_dc = [(DC_LUMA_BITS, DC_VALUES.to_vec()), (DC_CHROMA_BITS, DC_VALUES.to_vec())];
+    let standard_ac = [
+        (AC_LUMA_BITS, AC_LUMA_VALUES.to_vec()),
+        (AC_CHROMA_BITS, AC_CHROMA_VALUES.to_vec()),
     ];
-    let ac = [
-        HuffmanCodes::new(&AC_LUMA_BITS, &AC_LUMA_VALUES),
-        HuffmanCodes::new(&AC_CHROMA_BITS, &AC_CHROMA_VALUES),
-    ];
+    if !optimize {
+        write_tables(&mut out, &standard_dc, &standard_ac);
+    }
+    let codes_of = |dc: &[([u8; 16], Vec<u8>); 2], ac: &[([u8; 16], Vec<u8>); 2]| {
+        (
+            [
+                HuffmanCodes::new(&dc[0].0, &dc[0].1),
+                HuffmanCodes::new(&dc[1].0, &dc[1].1),
+            ],
+            [
+                HuffmanCodes::new(&ac[0].0, &ac[0].1),
+                HuffmanCodes::new(&ac[1].0, &ac[1].1),
+            ],
+        )
+    };
+    let (dc, ac) = codes_of(&standard_dc, &standard_ac);
+    let mut stash: Vec<Stored> = Vec::new();
     let mut writer = BitWriter::new(out);
     let mut last_dc = [0_i32; 3];
     // All DCTs of a batch (an MCU, or a run of blocks of a gray image) come before their Huffman coding, so the
@@ -664,15 +694,25 @@ fn encode_impl<const AVX2: bool>(image: &Image, quality: u8, subsampling: Subsam
                     nonzero[k] = fdct_quantize::<AVX2>(c, first + k, 0, &divs[0], &mut blocks[k], &mut sizes[k]);
                 }
                 for k in 0..n {
-                    encode_block(
-                        &mut writer,
-                        &blocks[k],
-                        &sizes[k],
-                        nonzero[k],
-                        &mut last_dc[0],
-                        &dc[0],
-                        &ac[0],
-                    );
+                    if optimize {
+                        stash.push(Stored {
+                            comp: 0,
+                            table: 0,
+                            zz: blocks[k],
+                            sizes: sizes[k],
+                            nonzero: nonzero[k],
+                        });
+                    } else {
+                        encode_block(
+                            &mut writer,
+                            &blocks[k],
+                            &sizes[k],
+                            nonzero[k],
+                            &mut last_dc[0],
+                            &dc[0],
+                            &ac[0],
+                        );
+                    }
                 }
             }
         }
@@ -751,22 +791,94 @@ fn encode_impl<const AVX2: bool>(image: &Image, quality: u8, subsampling: Subsam
                 }
                 for k in 0..n {
                     let (ci, t) = (owner[k], comps[owner[k]].table);
-                    encode_block(
-                        &mut writer,
-                        &blocks[k],
-                        &sizes[k],
-                        nonzero[k],
-                        &mut last_dc[ci],
-                        &dc[t],
-                        &ac[t],
-                    );
+                    if optimize {
+                        stash.push(Stored {
+                            comp: ci as u8,
+                            table: t as u8,
+                            zz: blocks[k],
+                            sizes: sizes[k],
+                            nonzero: nonzero[k],
+                        });
+                    } else {
+                        encode_block(
+                            &mut writer,
+                            &blocks[k],
+                            &sizes[k],
+                            nonzero[k],
+                            &mut last_dc[ci],
+                            &dc[t],
+                            &ac[t],
+                        );
+                    }
                 }
             }
         }
     }
+    if optimize {
+        let mut dc_counts = [[0_i64; 256]; 2];
+        let mut ac_counts = [[0_i64; 256]; 2];
+        let mut last = [0_i32; 3];
+        for b in &stash {
+            let (t, ci) = (usize::from(b.table), usize::from(b.comp));
+            let dc_value = i32::from(b.zz[0]);
+            dc_counts[t][nbits(dc_value - last[ci]) as usize] += 1;
+            last[ci] = dc_value;
+            let mut rest = b.nonzero >> 1;
+            let mut at = 0_u32;
+            while rest != 0 {
+                let mut run = rest.trailing_zeros();
+                rest >>= run + 1;
+                at += run + 1;
+                while run > 15 {
+                    ac_counts[t][0xF0] += 1;
+                    run -= 16;
+                }
+                ac_counts[t][((run << 4) | u32::from(b.sizes[(at & 63) as usize])) as usize] += 1;
+            }
+            if at != 63 {
+                ac_counts[t][0] += 1;
+            }
+        }
+        let tables_used = if gray { 1 } else { 2 };
+        let mut dc_tables = standard_dc;
+        let mut ac_tables = standard_ac;
+        for t in 0..tables_used {
+            dc_tables[t] = super::super::jpeg_huffman::optimal_table(&dc_counts[t])?;
+            ac_tables[t] = super::super::jpeg_huffman::optimal_table(&ac_counts[t])?;
+        }
+        let mut out = writer.finish();
+        write_tables(&mut out, &dc_tables, &ac_tables);
+        let (dc, ac) = codes_of(&dc_tables, &ac_tables);
+        let mut writer = BitWriter::new(out);
+        let mut last_dc = [0_i32; 3];
+        for b in &stash {
+            writer.reserve(1);
+            let t = usize::from(b.table);
+            encode_block(
+                &mut writer,
+                &b.zz,
+                &b.sizes,
+                b.nonzero,
+                &mut last_dc[usize::from(b.comp)],
+                &dc[t],
+                &ac[t],
+            );
+        }
+        let mut out = writer.finish();
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        return Ok(out);
+    }
     let mut out = writer.finish();
     out.extend_from_slice(&[0xFF, 0xD9]);
     Ok(out)
+}
+
+struct Stored {
+    comp: u8,
+    table: u8,
+    zz: [i16; 64],
+    sizes: [u8; 64],
+    nonzero: u64,
 }
 
 struct Geometry {

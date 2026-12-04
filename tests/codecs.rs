@@ -126,6 +126,36 @@ fn rle_round_trips_through_dicom_frames() {
 }
 
 #[test]
+fn optimized_huffman_jpeg_is_smaller_with_identical_pixels() {
+    use imgalifier::Subsampling;
+    for (color, subsampling) in [
+        (ColorType::Rgb, Subsampling::S420),
+        (ColorType::Rgb, Subsampling::S444),
+        (ColorType::Gray, Subsampling::S420),
+    ] {
+        let image = photo(67, 43, 8, color, 5);
+        let plain = image
+            .encode(Encode::Jpeg {
+                quality: 80,
+                subsampling,
+            })
+            .unwrap();
+        let optimized = image
+            .encode(Encode::JpegOptimized {
+                quality: 80,
+                subsampling,
+            })
+            .unwrap();
+        assert!(optimized.len() < plain.len());
+        let (a, b) = (
+            Decode::new(&plain).run().unwrap(),
+            Decode::new(&optimized).run().unwrap(),
+        );
+        assert_eq!(a.samples_u16(), b.samples_u16());
+    }
+}
+
+#[test]
 fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
     let image = photo(1003, 517, 8, ColorType::Rgb, 9);
     let jpeg = image.to_jpeg(95).unwrap();

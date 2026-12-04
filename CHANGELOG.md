@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
+
 - Float images: `FloatImage` (unclamped `f32` samples), `decode_float` / `Decode::run_float` for OpenEXR, Radiance HDR, PFM, TIFF (16/32/64-bit float), FITS (BITPIX -32 and -64, new for `decode` too) and BC6H (full range, signed); other formats come back divided by their maximum. `FloatImage::encode(EncodeFloat::{Exr { half }, Hdr, Pfm, Fits, Tiff})`; `Encode::Pfm` for integer images. `Decode::run` is unchanged apart from rounding in the last bit for float TIFF. `tests/float_images.rs` checks that OpenEXR, PFM, FITS and TIFF files written by other tools (`scripts/make_float_fixtures.sh`) give the same floats.
 
 - JPEG-LS: own codec (`src/codecs/jpegls/`) replaces `codecsls`, which is now a dev-dependency of `tests/jpegls_differential.rs`. New: near-lossless decoding (identical to ffmpeg's decoder on the corpus) and encoding (`Encode::JpegLsNear { near }`), sample-interleaved scans, preset parameters (LSE). Encoder output stays byte-identical to CharLS/codecsls for lossless.

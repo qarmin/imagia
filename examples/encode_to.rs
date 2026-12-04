@@ -13,6 +13,14 @@ fn main() {
         "exr" => Encode::Exr,
         "gif" => Encode::Gif,
         "webp" => Encode::Webp,
+        "jpegn" => Encode::Jpeg {
+            quality: 80,
+            subsampling: imgalifier::Subsampling::S420,
+        },
+        "jpego" => Encode::JpegOptimized {
+            quality: 80,
+            subsampling: imgalifier::Subsampling::S420,
+        },
         "webpl" => Encode::WebpLossy { quality: 75 },
         "jls" => Encode::JpegLs,
         "jls3" => Encode::JpegLsNear { near: 3 },
