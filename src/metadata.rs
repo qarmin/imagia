@@ -27,7 +27,7 @@ pub struct Metadata {
     pub software: Option<String>,
     /// Creation time as `YYYY-MM-DD hh:mm:ss` from the TGA extension area; no time zone, as stored.
     pub created: Option<String>,
-    /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`).
+    /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`, the JXL enum colour encoding).
     pub cicp: Option<Cicp>,
 }
 
@@ -571,6 +571,7 @@ fn jxl(bytes: &[u8]) -> Metadata {
     #[cfg(feature = "jxl")]
     {
         meta.icc = crate::codecs::jxl_icc(bytes);
+        meta.cicp = crate::codecs::jxl_cicp(bytes);
     }
     meta
 }

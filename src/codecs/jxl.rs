@@ -190,6 +190,18 @@ pub(crate) fn original_icc(bytes: &[u8]) -> Option<Vec<u8>> {
     open(bytes).ok()?.original_icc().map(<[u8]>::to_vec)
 }
 
+/// The CICP code points of an enum colour encoding of the header (none for ICC profiles and custom primaries or curves).
+pub(crate) fn original_cicp(bytes: &[u8]) -> Option<crate::Cicp> {
+    let image = open(bytes).ok()?;
+    let [primaries, transfer, matrix, range] = image.image_header().metadata.colour_encoding.cicp()?;
+    Some(crate::Cicp {
+        primaries: u16::from(primaries),
+        transfer: u16::from(transfer),
+        matrix: u16::from(matrix),
+        full_range: range != 0,
+    })
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     check_header(bytes, options)?;
     let image = open(bytes)?;

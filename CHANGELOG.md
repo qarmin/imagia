@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `metadata` reads `Metadata::cicp` from the JXL enum colour encoding (`jxl_cicp`, via `ColourEncoding::cicp`; none for ICC profiles and custom primaries or curves); test `cicp_of_jxl_enum_colour_encoding_is_srgb_or_absent` in tests/metadata.rs. Not compiled yet.
 - `embed_metadata` writes `Metadata::cicp` into HEIF and AVIF as an `nclx` `colr` property (replacing an existing `nclx` association of the primary item, ICC kept); test `cicp_is_written_and_replaced_next_to_the_icc_profile` in tests/metadata_write_heif.rs. Not compiled yet.
 - TIFF encoder: strips and tiles of images of 1 MiB or more are compressed in parallel with the `threads` feature (`map_parallel` in src/codecs/tiff/encode.rs, output order and bytes unchanged; covered by the existing many-strip and many-tile round-trip tests). Not compiled yet.
 - Added `Decode::threads(n)` (0 = number of CPUs, 1 = calling thread) which bounds the worker threads of the TIFF strip and tile decoder (`DecodeOptions::threads` internally); test `thread_count_does_not_change_the_decoded_pixels` in tests/tiff_encoder.rs. Not compiled yet.

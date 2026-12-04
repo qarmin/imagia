@@ -309,6 +309,11 @@ pub(crate) fn jxl_icc(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(feature = "jxl")]
+pub(crate) fn jxl_cicp(bytes: &[u8]) -> Option<crate::Cicp> {
+    guard("jxl", || Ok(jxl::original_cicp(bytes))).ok().flatten()
+}
+
+#[cfg(feature = "jxl")]
 pub(crate) fn jxl_loops(bytes: &[u8]) -> Option<u16> {
     jxl::loops(bytes)
 }

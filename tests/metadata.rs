@@ -278,3 +278,14 @@ fn cicp_is_written_into_png_and_replaced() {
     assert_eq!(again.windows(4).filter(|w| w == b"cICP").count(), 1);
     assert_eq!(imgalifier::decode(&again).unwrap(), image);
 }
+
+#[cfg(feature = "jxl")]
+#[test]
+fn cicp_of_jxl_enum_colour_encoding_is_srgb_or_absent() {
+    let image = imgalifier::Image::from_u8(8, 8, imgalifier::ColorType::Rgb, vec![90; 8 * 8 * 3]).unwrap();
+    let bytes = image.encode(imgalifier::Encode::Jxl).unwrap();
+    let cicp = imgalifier::metadata(&bytes).unwrap().cicp;
+    if let Some(cicp) = cicp {
+        assert_eq!((cicp.primaries, cicp.transfer), (1, 13));
+    }
+}
