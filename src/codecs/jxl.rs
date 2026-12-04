@@ -221,7 +221,11 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     let count = image.num_loaded_keyframes().max(1);
     let mut frames = Vec::new();
     for index in 0..count {
-        let (frame, duration) = frame_image(&image, index, options)?;
+        let (frame, duration) = match frame_image(&image, index, options) {
+            Ok(rendered) => rendered,
+            Err(_) if options.partial && !frames.is_empty() => break,
+            Err(e) => return Err(e),
+        };
         if index == 0 {
             crate::animation::check_total(count, frame.native_len() as u64, options)?;
         }

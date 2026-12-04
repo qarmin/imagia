@@ -807,6 +807,18 @@ mod jxl_encoder {
     }
 
     #[test]
+    fn partial_decode_keeps_the_frames_before_a_truncated_one() {
+        let src: Vec<_> = (0..4).map(|i| frame(i, 10, ColorType::Rgb)).collect();
+        let bytes = encode_frames(&src, Encode::Jxl, 0).unwrap();
+        let cut = &bytes[..bytes.len() - 24];
+        let kept = Decode::new(cut).partial(true).frames().unwrap();
+        assert!(!kept.is_empty() && kept.len() < src.len());
+        for (a, b) in src.iter().zip(&kept) {
+            assert_eq!(a.image, b.image);
+        }
+    }
+
+    #[test]
     fn mismatched_frames_are_refused() {
         let a = frame(0, 10, ColorType::Rgb);
         let mut b = frame(1, 10, ColorType::Rgb);
