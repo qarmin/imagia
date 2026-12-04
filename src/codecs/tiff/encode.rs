@@ -125,6 +125,30 @@ fn packbits_encode(data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Maps `items` in order; with the `threads` feature a large job (`total_bytes`) is split over the available CPUs.
+fn map_parallel<T: Sync, R: Send>(items: &[T], total_bytes: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    #[cfg(feature = "threads")]
+    {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(items.len());
+        if threads > 1 && total_bytes >= (1 << 20) {
+            let per_thread = items.len().div_ceil(threads);
+            let f = &f;
+            return std::thread::scope(|scope| {
+                let handles: Vec<_> = items
+                    .chunks(per_thread)
+                    .map(|part| scope.spawn(move || part.iter().map(f).collect::<Vec<R>>()))
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                    .collect()
+            });
+        }
+    }
+    let _ = total_bytes;
+    items.iter().map(f).collect()
+}
+
 fn compress_strip(
     rows: &[u8],
     row_bytes: usize,
@@ -210,26 +234,18 @@ fn write_page(
     let strips: Vec<Vec<u8>> = if let Some(t) = tile {
         let tile_row = t * spp * bytes_per_sample;
         let pixel = spp * bytes_per_sample;
-        let mut tiles = Vec::new();
-        for ty in 0..h.div_ceil(t) {
-            for tx in 0..w.div_ceil(t) {
-                let mut data = vec![0u8; tile_row * t];
-                for row in 0..t.min(h - ty * t) {
-                    let copy = t.min(w - tx * t) * pixel;
-                    let from = (ty * t + row) * row_bytes + tx * t * pixel;
-                    data[row * tile_row..row * tile_row + copy].copy_from_slice(&raw[from..from + copy]);
-                }
-                tiles.push(compress_strip(
-                    &data,
-                    tile_row,
-                    spp,
-                    bytes_per_sample,
-                    compression,
-                    predictor,
-                ));
+        let positions: Vec<(usize, usize)> = (0..h.div_ceil(t))
+            .flat_map(|ty| (0..w.div_ceil(t)).map(move |tx| (ty, tx)))
+            .collect();
+        map_parallel(&positions, raw.len(), |&(ty, tx)| {
+            let mut data = vec![0u8; tile_row * t];
+            for row in 0..t.min(h - ty * t) {
+                let copy = t.min(w - tx * t) * pixel;
+                let from = (ty * t + row) * row_bytes + tx * t * pixel;
+                data[row * tile_row..row * tile_row + copy].copy_from_slice(&raw[from..from + copy]);
             }
-        }
-        tiles
+            compress_strip(&data, tile_row, spp, bytes_per_sample, compression, predictor)
+        })
     } else if ccitt {
         raw.chunks(row_bytes * rows_per_strip)
             .map(|rows| {
@@ -238,9 +254,10 @@ fn write_page(
             })
             .collect()
     } else {
-        raw.chunks(row_bytes * rows_per_strip)
-            .map(|rows| compress_strip(rows, row_bytes, spp, bytes_per_sample, compression, predictor))
-            .collect()
+        let bands: Vec<&[u8]> = raw.chunks(row_bytes * rows_per_strip).collect();
+        map_parallel(&bands, raw.len(), |rows| {
+            compress_strip(rows, row_bytes, spp, bytes_per_sample, compression, predictor)
+        })
     };
     let strip_count = strips.len();
     let has_alpha = image.color().has_alpha();
