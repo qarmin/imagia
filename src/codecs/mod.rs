@@ -274,6 +274,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Miff => miff::encode(image),
         #[cfg(feature = "pgx")]
         Encode::Pgx => pgx::encode(image),
+        #[cfg(feature = "hdr")]
+        Encode::Hdr => Ok(hdr::encode(image)),
         #[cfg(feature = "icns")]
         Encode::Icns => icns::encode(image),
         #[cfg(feature = "fits")]

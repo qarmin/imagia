@@ -148,3 +148,73 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     Image::from_u16(width as u32, height as u32, 16, ColorType::Rgb, out)
 }
+
+fn to_rgbe(rgb: [f32; 3]) -> [u8; 4] {
+    let max = rgb[0].max(rgb[1]).max(rgb[2]);
+    if max < 1e-32 {
+        return [0; 4];
+    }
+    let exponent = max.log2().floor() as i32 + 1;
+    let scale = 256.0 / f32::from_bits(((exponent + 127) as u32) << 23);
+    let byte = |v: f32| (v * scale).clamp(0.0, 255.0) as u8;
+    [byte(rgb[0]), byte(rgb[1]), byte(rgb[2]), (exponent + 128) as u8]
+}
+
+fn write_channel(out: &mut Vec<u8>, values: &[u8]) {
+    let mut x = 0;
+    while x < values.len() {
+        let run = values[x..].iter().take(127).take_while(|&&v| v == values[x]).count();
+        if run >= 4 {
+            out.extend_from_slice(&[128 + run as u8, values[x]]);
+            x += run;
+            continue;
+        }
+        let mut end = x + 1;
+        while end < values.len() && end - x < 128 {
+            let ahead = values[end..].iter().take(4).take_while(|&&v| v == values[end]).count();
+            if ahead >= 4 {
+                break;
+            }
+            end += 1;
+        }
+        out.push((end - x) as u8);
+        out.extend_from_slice(&values[x..end]);
+        x = end;
+    }
+}
+
+/// RGB radiance from the samples scaled to 0..1 (gray is repeated, alpha dropped); rows are run-length coded when the
+/// width allows it. Precision is the 8-bit mantissa of RGBE.
+pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let channels = image.color().channels();
+    let max = ((1u32 << image.bits()) - 1) as f32;
+    let sample = |i: usize| image.pixels().get(i).map_or(0.0, |s| f32::from(s) / max);
+    let mut out = format!("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y {height} +X {width}\n").into_bytes();
+    let use_rle = (8..0x8000).contains(&width);
+    let mut row = vec![[0u8; 4]; width];
+    let mut plane = vec![0u8; width];
+    for y in 0..height {
+        for (x, px) in row.iter_mut().enumerate() {
+            let at = (y * width + x) * channels;
+            let rgb = if image.color().is_gray() {
+                [sample(at); 3]
+            } else {
+                [sample(at), sample(at + 1), sample(at + 2)]
+            };
+            *px = to_rgbe(rgb);
+        }
+        if use_rle {
+            out.extend_from_slice(&[2, 2, (width >> 8) as u8, (width & 0xFF) as u8]);
+            for c in 0..4 {
+                for (p, px) in plane.iter_mut().zip(&row) {
+                    *p = px[c];
+                }
+                write_channel(&mut out, &plane);
+            }
+        } else {
+            out.extend(row.iter().flatten());
+        }
+    }
+    out
+}

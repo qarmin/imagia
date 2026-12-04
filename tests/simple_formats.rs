@@ -620,3 +620,34 @@ fn pgx_reads_both_byte_orders_and_refuses_signed_samples() {
         Err(imgalifier::Error::Corrupt { .. })
     ));
 }
+
+#[test]
+fn radiance_hdr_encoder_round_trips_within_rgbe_precision() {
+    for width in [3u32, 8, 40, 300] {
+        let height = 5;
+        let samples: Vec<u16> = (0..width * height * 3)
+            .map(|i| match (i / 3) % 50 {
+                0..=20 => 40000,
+                _ => ((i * 977) % 65536) as u16,
+            })
+            .collect();
+        let image = Image::from_u16(width, height, 16, ColorType::Rgb, samples.clone()).unwrap();
+        let bytes = image.encode(Encode::Hdr).unwrap();
+        assert!(bytes.starts_with(b"#?RADIANCE"));
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!((back.width(), back.height()), (width, height));
+        for (a, b) in samples.iter().zip(back.as_u16().unwrap()) {
+            // the mantissa is shared by the three channels, so small ones lose more than 1/256 of themselves
+            assert!(a.abs_diff(*b) <= 65535 / 128 + 1, "{a} vs {b} at width {width}");
+        }
+    }
+}
+
+#[test]
+fn radiance_hdr_encoder_handles_black_and_gray() {
+    let image = Image::from_u8(9, 1, ColorType::Gray, vec![0, 0, 0, 0, 0, 255, 255, 255, 255]).unwrap();
+    let back = Decode::new(&image.encode(Encode::Hdr).unwrap()).run().unwrap();
+    let samples = back.as_u16().unwrap();
+    assert_eq!(&samples[..3], &[0, 0, 0]);
+    assert!(samples[15..18].iter().all(|&s| s >= 65535 - 300));
+}

@@ -9,6 +9,7 @@ fn main() {
         "miff" => Encode::Miff,
         "icns" => Encode::Icns,
         "pgx" => Encode::Pgx,
+        "hdr" => Encode::Hdr,
         other => panic!("unknown format {other}"),
     };
     std::fs::write(&args[3], image.encode(how).unwrap()).unwrap();
