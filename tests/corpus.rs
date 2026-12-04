@@ -37,7 +37,7 @@ fn corpus_decodes() {
     let mut decoded = 0;
     for line in manifest.lines().skip(1) {
         let cols: Vec<&str> = line.split('\t').collect();
-        let [path, _folder, width, height, _channels, _bits] = cols[..] else {
+        let [path, _folder, width, height, channels, bits] = cols[..] else {
             panic!("bad manifest line: {line}");
         };
         let bytes = std::fs::read(corpus_dir().join(path)).unwrap();
@@ -45,15 +45,17 @@ fn corpus_decodes() {
             None => Err("not recognised".to_owned()),
             Some(_) => match Decode::new(&bytes).run() {
                 Ok(image)
-                    if (image.width().to_string(), image.height().to_string()) == (width.into(), height.into()) =>
+                    if (image.width().to_string(), image.height().to_string()) != (width.into(), height.into()) =>
                 {
-                    Ok(())
+                    Err(format!("size {}x{} instead of {width}x{height}", image.width(), image.height()))
                 }
-                Ok(image) => Err(format!(
-                    "size {}x{} instead of {width}x{height}",
-                    image.width(),
-                    image.height()
-                )),
+                Ok(image) if image.channels().to_string() != channels => {
+                    Err(format!("{} channels instead of {channels}", image.channels()))
+                }
+                Ok(image) if image.bits().to_string() != bits => {
+                    Err(format!("{}-bit instead of {bits}-bit", image.bits()))
+                }
+                Ok(_) => Ok(()),
                 Err(Error::FeatureDisabled { .. }) => Err("feature off".to_owned()),
                 Err(e) => Err(e.to_string()),
             },

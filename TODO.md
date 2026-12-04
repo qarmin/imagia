@@ -85,7 +85,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 ## 4. Tests, fuzzing, quality
 
-- [ ] `tests/corpus.rs`: also check channel count and bit depth against `manifest.tsv` (only size today), pixel-exact against the source for lossless formats (needs the source master saved or regenerated deterministically), and round trip: decode, encode, decode for every encoder.
+- [ ] `tests/corpus.rs`: channel count and bit depth are checked against `manifest.tsv` now (deliberate deviations listed in the known-failures file; 16-bit HEIF/AVIF output will remove most); still to do: pixel-exact against the source for lossless formats (needs the source master saved or regenerated deterministically), and round trip: decode, encode, decode for every encoder.
 - [ ] Differential tests for each AVX2 kernel exist for CDEF, Wiener and the colour conversion; add the same for the JPEG kernels in `codecs/jpeg/simd_x86.rs` (dedicated fuzz targets `fdct`, `idct`, `ycc`).
 - [ ] Fuzz targets per codec (JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported) beyond the generic `decode`; seed with `just fuzz-seeds`; run longer than an hour per target in CI.
 - [ ] Miri or sanitizer runs for the `unsafe` blocks outside `vendor/` (each has a `SAFETY` comment, `undocumented_unsafe_blocks` is on).

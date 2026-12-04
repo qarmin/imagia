@@ -81,7 +81,7 @@ class Master:
         prefixes = {"gray": "", "graya": "PNG64:", "rgb": "PNG48:", "rgba": "PNG64:"}
         for key, prefix in prefixes.items():
             path = workdir / f"{self.name}_{key}_16.png"
-            run("magick", str(self.files[key]), "-depth", "16", f"{prefix}{path}")
+            run("magick", str(self.files[key]), "-depth", "16", "-define", "png:bit-depth=16", f"{prefix}{path}")
             self.png16[key] = path
 
     def tag(self) -> str:

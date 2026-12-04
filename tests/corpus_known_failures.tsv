@@ -1,4 +1,4 @@
-# path<TAB>reason; files the decoders cannot handle yet (stage 2 ports fix them). A file that decodes must be removed from here.
+# path<TAB>reason; files the decoders cannot handle yet, or decode to another channel count or bit depth than the manifest says (output is always 8-bit RGB for HEIF/AVIF, CMYK JPEG becomes RGB, 1-bit becomes 8-bit; ffmpeg ljpeg RGB declares 9 bits in SOF3). A file that decodes exactly must be removed from here.
 jpeg-ls/src00-61x37-dcmtk-lossless.jls	jpeg-ls: corrupt or invalid data: invalid JPEG-LS stream: no end of image after the scan
 jpeg-ls/src00-61x37-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossless stream
 jpeg-ls/src00-61x37-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
@@ -16,3 +16,25 @@ jpeg/src00-61x37-cjpeg-12bit.jpg	jpeg: 12-bit JPEG pixel decoding is not support
 jpeg/src00-61x37-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)
 jpeg/src00-64x48-cjpeg-12bit.jpg	jpeg: 12-bit JPEG pixel decoding is not supported
 jpeg/src00-64x48-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)
+avif/src00-61x37-avifenc-12bit.avif	8-bit instead of 12-bit
+avif/src00-61x37-avifenc-422-10bit.avif	8-bit instead of 10-bit
+avif/src00-61x37-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit
+avif/src00-61x37-avifenc-gray-yuv400.avif	3 channels instead of 1
+avif/src00-61x37-libaom-420-10bit.avif	8-bit instead of 10-bit
+avif/src00-61x37-libaom-alpha.avif	3 channels instead of 4
+avif/src00-64x48-avifenc-12bit.avif	8-bit instead of 12-bit
+avif/src00-64x48-avifenc-422-10bit.avif	8-bit instead of 10-bit
+avif/src00-64x48-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit
+avif/src00-64x48-avifenc-gray-yuv400.avif	3 channels instead of 1
+avif/src00-64x48-libaom-420-10bit.avif	8-bit instead of 10-bit
+avif/src00-64x48-libaom-alpha.avif	3 channels instead of 4
+heif/src00-61x37-heif-enc-hevc-10bit.heic	8-bit instead of 10-bit
+heif/src00-61x37-heif-enc-hevc-gray.heic	3 channels instead of 1
+heif/src00-64x48-heif-enc-hevc-10bit.heic	8-bit instead of 10-bit
+heif/src00-64x48-heif-enc-hevc-gray.heic	3 channels instead of 1
+jpeg-lossless/src00-61x37-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
+jpeg-lossless/src00-64x48-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
+jpeg/src00-61x37-cmyk.jpg	3 channels instead of 4
+jpeg/src00-64x48-cmyk.jpg	3 channels instead of 4
+png/src00-61x37-gray1bit.png	8-bit instead of 1-bit
+png/src00-64x48-gray1bit.png	8-bit instead of 1-bit
