@@ -44,7 +44,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 - [ ] PNG decoder and encoder (replaces `png`): all colour types, bit depths, interlace, `tRNS`, filters with AVX2 (Paeth, Sub, Avg), own inflate/deflate (or `miniz_oxide`/`zlib-rs` as the one allowed compression dependency, decide), APNG first frame, metadata chunks as raw bytes.
 - [ ] TIFF decoder and encoder (replaces `tiff`): close the gaps in `tests/corpus_known_failures.tsv` first (CMYK, float32, 1-bit/CCITT, palette, planar - planar currently returns a wrong sample count, probably a real bug in `src/codecs/tiff.rs`), then LZW, PackBits, Deflate, JPEG-in-TIFF (reuse `codecs::jpeg`), predictors 2 and 3, tiles, BigTIFF.
-- [ ] WebP decoder and encoder (replaces `image-webp`): VP8L lossless first (decoder and encoder), then VP8 lossy decoder (port of libwebp's `dec`), lossy encoder later, alpha plane, animation first frame.
+- [ ] WebP decoder and encoder (replaces `image-webp`): VP8L lossless decoder is done (`codecs/vp8l.rs`); VP8L encoder, then VP8 lossy decoder (port of libwebp's `dec`), lossy encoder later, alpha plane, animation first frame.
 - [ ] JPEG-LS (replaces `codecsls`): port of CharLS (BSD-3-Clause), near-lossless, all interleave modes, tolerate trailing padding after EOI (DICOM fragments, see `dcmtk-lossless.jls` in the corpus), colour transforms, bytes as CharLS and DCMTK.
 - [ ] JPEG 2000 (replaces `openjp2`): port of OpenJPEG (BSD-2-Clause), decoder first (all progression orders, tiles, layers, ROI), then the encoder with the options in `Encode::Jpeg2000`.
 - [ ] HTJ2K (replaces `htj2k`): port of OpenJPH (BSD-2-Clause); share the codestream parts with JPEG 2000.

@@ -54,6 +54,8 @@ mod sun;
 mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
+#[cfg(feature = "webp")]
+mod vp8l;
 #[cfg(feature = "wbmp")]
 mod wbmp;
 #[cfg(feature = "webp")]

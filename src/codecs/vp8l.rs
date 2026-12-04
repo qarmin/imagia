@@ -1,0 +1,691 @@
+//! WebP lossless (VP8L, RFC 9649): prefix codes with meta prefix images, the colour cache, LZ77 backward references
+//! and the four transforms. Returns RGBA; `webp.rs` uses it for simple lossless files and VP8X files with a VP8L chunk.
+
+use crate::{Error, Limits, Result};
+
+const CODEC: &str = "webp";
+
+fn corrupt(m: &str) -> Error {
+    Error::corrupt(CODEC, format!("VP8L: {m}"))
+}
+
+struct Bits<'a> {
+    data: &'a [u8],
+    pos: usize,
+    acc: u64,
+    count: u32,
+    overrun: bool,
+}
+
+impl<'a> Bits<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            pos: 0,
+            acc: 0,
+            count: 0,
+            overrun: false,
+        }
+    }
+
+    fn fill(&mut self) {
+        while self.count <= 56 {
+            let Some(&b) = self.data.get(self.pos) else { break };
+            self.acc |= u64::from(b) << self.count;
+            self.count += 8;
+            self.pos += 1;
+        }
+    }
+
+    fn peek(&mut self, n: u32) -> u32 {
+        self.fill();
+        (self.acc & ((1u64 << n) - 1)) as u32
+    }
+
+    fn skip(&mut self, n: u32) {
+        if n > self.count {
+            self.overrun = true;
+            self.acc = 0;
+            self.count = 0;
+        } else {
+            self.acc >>= n;
+            self.count -= n;
+        }
+    }
+
+    fn read(&mut self, n: u32) -> u32 {
+        let v = self.peek(n);
+        self.skip(n);
+        v
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.overrun {
+            Err(corrupt("truncated data"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+const FAST_BITS: u32 = 10;
+
+struct Code {
+    fast: Vec<(u16, u8)>,
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+    single: Option<u16>,
+}
+
+impl Code {
+    fn new(lengths: &[u8]) -> Result<Self> {
+        let used: Vec<usize> = (0..lengths.len()).filter(|&i| lengths[i] != 0).collect();
+        if used.is_empty() {
+            return Err(corrupt("empty prefix code"));
+        }
+        if used.len() == 1 {
+            return Ok(Self {
+                fast: Vec::new(),
+                counts: [0; 16],
+                symbols: Vec::new(),
+                single: Some(used[0] as u16),
+            });
+        }
+        let mut counts = [0u16; 16];
+        for &i in &used {
+            counts[usize::from(lengths[i])] += 1;
+        }
+        let mut left = 1i32;
+        for &c in &counts[1..] {
+            left = (left << 1) - i32::from(c);
+            if left < 0 {
+                return Err(corrupt("oversubscribed prefix code"));
+            }
+        }
+        if left != 0 {
+            return Err(corrupt("incomplete prefix code"));
+        }
+        let mut offsets = [0u16; 17];
+        for len in 1..16 {
+            offsets[len + 1] = offsets[len] + counts[len];
+        }
+        let mut symbols = vec![0u16; used.len()];
+        let mut next = offsets;
+        for &i in &used {
+            let len = usize::from(lengths[i]);
+            symbols[usize::from(next[len])] = i as u16;
+            next[len] += 1;
+        }
+        let mut fast = vec![(0u16, 0u8); 1 << FAST_BITS];
+        let mut code = 0u32;
+        let mut index = 0usize;
+        for len in 1..=15u32 {
+            for _ in 0..counts[len as usize] {
+                if len <= FAST_BITS {
+                    let reversed = code.reverse_bits() >> (32 - len);
+                    for fill in 0..1u32 << (FAST_BITS - len) {
+                        fast[(reversed | fill << len) as usize] = (symbols[index], len as u8);
+                    }
+                }
+                code += 1;
+                index += 1;
+            }
+            code <<= 1;
+        }
+        Ok(Self {
+            fast,
+            counts,
+            symbols,
+            single: None,
+        })
+    }
+
+    fn read(&self, bits: &mut Bits) -> u16 {
+        if let Some(s) = self.single {
+            return s;
+        }
+        let window = bits.peek(15);
+        let (symbol, len) = self.fast[(window & ((1 << FAST_BITS) - 1)) as usize];
+        if len != 0 {
+            bits.skip(u32::from(len));
+            return symbol;
+        }
+        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
+        for len in 1..16usize {
+            code |= ((window >> (len - 1)) & 1) as i32;
+            let count = i32::from(self.counts[len]);
+            if code - count < first {
+                bits.skip(len as u32);
+                return self.symbols[(index + (code - first)) as usize];
+            }
+            index += count;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        bits.skip(15);
+        self.symbols.first().copied().unwrap_or(0)
+    }
+}
+
+const CODE_LENGTH_ORDER: [usize; 19] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+fn read_lengths(bits: &mut Bits, alphabet: usize) -> Result<Vec<u8>> {
+    let mut lengths = vec![0u8; alphabet];
+    if bits.read(1) == 1 {
+        let two = bits.read(1) == 1;
+        let first_wide = bits.read(1) == 1;
+        let s0 = bits.read(if first_wide { 8 } else { 1 }) as usize;
+        *lengths.get_mut(s0).ok_or_else(|| corrupt("symbol out of range"))? = 1;
+        if two {
+            let s1 = bits.read(8) as usize;
+            *lengths.get_mut(s1).ok_or_else(|| corrupt("symbol out of range"))? = 1;
+        }
+        bits.check()?;
+        return Ok(lengths);
+    }
+    let count = 4 + bits.read(4) as usize;
+    let mut meta = [0u8; 19];
+    for &slot in CODE_LENGTH_ORDER.iter().take(count) {
+        meta[slot] = bits.read(3) as u8;
+    }
+    bits.check()?;
+    let length_code = Code::new(&meta)?;
+    let mut max_symbol = if bits.read(1) == 1 {
+        let nbits = 2 + 2 * bits.read(3);
+        2 + bits.read(nbits) as usize
+    } else {
+        alphabet
+    };
+    let (mut symbol, mut previous) = (0usize, 8u8);
+    while symbol < alphabet && max_symbol > 0 {
+        max_symbol -= 1;
+        let value = length_code.read(bits);
+        bits.check()?;
+        if value < 16 {
+            lengths[symbol] = value as u8;
+            symbol += 1;
+            if value != 0 {
+                previous = value as u8;
+            }
+        } else {
+            let (repeat, fill) = match value {
+                16 => (3 + bits.read(2) as usize, previous),
+                17 => (3 + bits.read(3) as usize, 0),
+                _ => (11 + bits.read(7) as usize, 0),
+            };
+            if symbol + repeat > alphabet {
+                return Err(corrupt("code length run past the alphabet"));
+            }
+            lengths[symbol..symbol + repeat].fill(fill);
+            symbol += repeat;
+        }
+    }
+    bits.check()?;
+    Ok(lengths)
+}
+
+struct Group {
+    green: Code,
+    red: Code,
+    blue: Code,
+    alpha: Code,
+    distance: Code,
+}
+
+const DISTANCE_MAP: [(i8, i8); 120] = [
+    (0, 1),
+    (1, 0),
+    (1, 1),
+    (-1, 1),
+    (0, 2),
+    (2, 0),
+    (1, 2),
+    (-1, 2),
+    (2, 1),
+    (-2, 1),
+    (2, 2),
+    (-2, 2),
+    (0, 3),
+    (3, 0),
+    (1, 3),
+    (-1, 3),
+    (3, 1),
+    (-3, 1),
+    (2, 3),
+    (-2, 3),
+    (3, 2),
+    (-3, 2),
+    (0, 4),
+    (4, 0),
+    (1, 4),
+    (-1, 4),
+    (4, 1),
+    (-4, 1),
+    (3, 3),
+    (-3, 3),
+    (2, 4),
+    (-2, 4),
+    (4, 2),
+    (-4, 2),
+    (0, 5),
+    (3, 4),
+    (-3, 4),
+    (4, 3),
+    (-4, 3),
+    (5, 0),
+    (1, 5),
+    (-1, 5),
+    (5, 1),
+    (-5, 1),
+    (2, 5),
+    (-2, 5),
+    (5, 2),
+    (-5, 2),
+    (4, 4),
+    (-4, 4),
+    (3, 5),
+    (-3, 5),
+    (5, 3),
+    (-5, 3),
+    (0, 6),
+    (6, 0),
+    (1, 6),
+    (-1, 6),
+    (6, 1),
+    (-6, 1),
+    (2, 6),
+    (-2, 6),
+    (6, 2),
+    (-6, 2),
+    (4, 5),
+    (-4, 5),
+    (5, 4),
+    (-5, 4),
+    (3, 6),
+    (-3, 6),
+    (6, 3),
+    (-6, 3),
+    (0, 7),
+    (7, 0),
+    (1, 7),
+    (-1, 7),
+    (5, 5),
+    (-5, 5),
+    (7, 1),
+    (-7, 1),
+    (4, 6),
+    (-4, 6),
+    (6, 4),
+    (-6, 4),
+    (2, 7),
+    (-2, 7),
+    (7, 2),
+    (-7, 2),
+    (3, 7),
+    (-3, 7),
+    (7, 3),
+    (-7, 3),
+    (5, 6),
+    (-5, 6),
+    (6, 5),
+    (-6, 5),
+    (8, 0),
+    (4, 7),
+    (-4, 7),
+    (7, 4),
+    (-7, 4),
+    (8, 1),
+    (8, 2),
+    (6, 6),
+    (-6, 6),
+    (8, 3),
+    (5, 7),
+    (-5, 7),
+    (7, 5),
+    (-7, 5),
+    (8, 4),
+    (6, 7),
+    (-6, 7),
+    (7, 6),
+    (-7, 6),
+    (8, 5),
+    (7, 7),
+    (-7, 7),
+    (8, 6),
+    (8, 7),
+];
+
+fn prefix_value(prefix: u32, bits: &mut Bits) -> u32 {
+    if prefix < 4 {
+        return prefix + 1;
+    }
+    let extra = (prefix - 2) >> 1;
+    let offset = (2 + (prefix & 1)) << extra;
+    offset + bits.read(extra) + 1
+}
+
+fn cache_key(argb: u32, cache_bits: u32) -> usize {
+    (argb.wrapping_mul(0x1e35_a7bd) >> (32 - cache_bits)) as usize
+}
+
+fn decode_image(bits: &mut Bits, width: usize, height: usize, level0: bool, limits: &Limits) -> Result<Vec<u32>> {
+    let total = width.checked_mul(height).ok_or_else(|| corrupt("image too large"))?;
+    limits.check(width as u32, height as u32, 4, 1)?;
+    let cache_bits = if bits.read(1) == 1 {
+        let n = bits.read(4);
+        if !(1..=11).contains(&n) {
+            return Err(corrupt("bad colour cache size"));
+        }
+        n
+    } else {
+        0
+    };
+    let mut prefix_bits = 0u32;
+    let mut meta: Vec<u32> = Vec::new();
+    let mut groups_count = 1usize;
+    if level0 && bits.read(1) == 1 {
+        prefix_bits = bits.read(3) + 2;
+        let (mw, mh) = (width.div_ceil(1 << prefix_bits), height.div_ceil(1 << prefix_bits));
+        meta = decode_image(bits, mw, mh, false, limits)?;
+        groups_count = meta.iter().map(|&p| ((p >> 8) & 0xFFFF) as usize).max().unwrap_or(0) + 1;
+        if groups_count > 1 << 16 {
+            return Err(corrupt("too many prefix groups"));
+        }
+    }
+    let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
+    let mut referenced = vec![meta.is_empty(); groups_count];
+    for &p in &meta {
+        referenced[((p >> 8) & 0xFFFF) as usize] = true;
+    }
+    let tables = referenced.iter().filter(|&&r| r).count() as u64 * 5 * (1 << FAST_BITS) * 4;
+    if tables > limits.max_bytes {
+        return Err(Error::LimitExceeded {
+            what: "prefix tables",
+            value: tables,
+            limit: limits.max_bytes,
+        });
+    }
+    let mut groups: Vec<Option<Group>> = Vec::with_capacity(groups_count);
+    for &used in &referenced {
+        let lengths = [256 + 24 + cache_size, 256, 256, 256, 40]
+            .into_iter()
+            .map(|alphabet| read_lengths(bits, alphabet))
+            .collect::<Result<Vec<_>>>()?;
+        groups.push(if used {
+            Some(Group {
+                green: Code::new(&lengths[0])?,
+                red: Code::new(&lengths[1])?,
+                blue: Code::new(&lengths[2])?,
+                alpha: Code::new(&lengths[3])?,
+                distance: Code::new(&lengths[4])?,
+            })
+        } else {
+            None
+        });
+    }
+    let mut cache = vec![0u32; cache_size];
+    let mut out: Vec<u32> = Vec::with_capacity(total);
+    let mut cached_until = 0usize;
+    while out.len() < total {
+        let (x, y) = (out.len() % width, out.len() / width);
+        let index = if meta.is_empty() {
+            0
+        } else {
+            let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
+            ((tile >> 8) & 0xFFFF) as usize
+        };
+        let group = groups[index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
+        let s = usize::from(group.green.read(bits));
+        if s < 256 {
+            let red = u32::from(group.red.read(bits));
+            let blue = u32::from(group.blue.read(bits));
+            let alpha = u32::from(group.alpha.read(bits));
+            out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
+        } else if s < 280 {
+            let length = prefix_value(s as u32 - 256, bits) as usize;
+            let distance_symbol = u32::from(group.distance.read(bits));
+            let code = prefix_value(distance_symbol, bits) as usize;
+            let distance = if code > 120 {
+                code - 120
+            } else {
+                let (dx, dy) = DISTANCE_MAP[code - 1];
+                let d = i64::from(dx) + i64::from(dy) * width as i64;
+                usize::try_from(d.max(1)).unwrap_or(1)
+            };
+            if distance > out.len() || out.len() + length > total {
+                return Err(corrupt("backward reference out of range"));
+            }
+            for _ in 0..length {
+                out.push(out[out.len() - distance]);
+            }
+        } else {
+            let index = s - 280;
+            if index >= cache_size {
+                return Err(corrupt("colour cache index out of range"));
+            }
+            for pixel in &out[cached_until..] {
+                cache[cache_key(*pixel, cache_bits)] = *pixel;
+            }
+            cached_until = out.len();
+            out.push(cache[index]);
+        }
+        bits.check()?;
+    }
+    Ok(out)
+}
+
+enum Transform {
+    Predictor { bits: u32, data: Vec<u32> },
+    CrossColor { bits: u32, data: Vec<u32> },
+    SubtractGreen,
+    ColorIndexing { table: Vec<u32>, bits: u32 },
+}
+
+fn average2(a: u32, b: u32) -> u32 {
+    (((a ^ b) & 0xFEFE_FEFE) >> 1) + (a & b)
+}
+
+fn channels(p: u32) -> [i32; 4] {
+    [
+        (p >> 24) as i32,
+        ((p >> 16) & 255) as i32,
+        ((p >> 8) & 255) as i32,
+        (p & 255) as i32,
+    ]
+}
+
+fn pack(c: [i32; 4]) -> u32 {
+    c.iter().fold(0u32, |a, &v| a << 8 | v.clamp(0, 255) as u32)
+}
+
+fn add_pixels(a: u32, b: u32) -> u32 {
+    let alpha_green = (a & 0xFF00_FF00).wrapping_add(b & 0xFF00_FF00) & 0xFF00_FF00;
+    let red_blue = (a & 0x00FF_00FF).wrapping_add(b & 0x00FF_00FF) & 0x00FF_00FF;
+    alpha_green | red_blue
+}
+
+fn select(l: u32, t: u32, tl: u32) -> u32 {
+    let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
+    let (mut pl, mut pt) = (0, 0);
+    for i in 0..4 {
+        let p = lc[i] + tc[i] - tlc[i];
+        pl += (p - lc[i]).abs();
+        pt += (p - tc[i]).abs();
+    }
+    if pl < pt { l } else { t }
+}
+
+fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
+    match mode {
+        1 => l,
+        2 => t,
+        3 => tr,
+        4 => tl,
+        5 => average2(average2(l, tr), t),
+        6 => average2(l, tl),
+        7 => average2(l, t),
+        8 => average2(tl, t),
+        9 => average2(t, tr),
+        10 => average2(average2(l, tl), average2(t, tr)),
+        11 => select(l, t, tl),
+        12 => {
+            let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
+            pack([0, 1, 2, 3].map(|i| lc[i] + tc[i] - tlc[i]))
+        }
+        13 => {
+            let (a, b) = (channels(average2(l, t)), channels(tl));
+            pack([0, 1, 2, 3].map(|i| a[i] + (a[i] - b[i]) / 2))
+        }
+        _ => 0xFF00_0000,
+    }
+}
+
+fn delta(t: u32, c: u32) -> i32 {
+    (i32::from(t as u8 as i8) * i32::from(c as u8 as i8)) >> 5
+}
+
+fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usize) -> Vec<u32> {
+    match transform {
+        Transform::SubtractGreen => pixels
+            .into_iter()
+            .map(|p| {
+                let g = (p >> 8) & 255;
+                let red_blue = ((p & 0x00FF_00FF).wrapping_add(g << 16 | g)) & 0x00FF_00FF;
+                p & 0xFF00_FF00 | red_blue
+            })
+            .collect(),
+        Transform::ColorIndexing { table, bits } => {
+            let height = pixels.len() / width;
+            let mut out = Vec::with_capacity(out_width * height);
+            let per = 1usize << bits;
+            let index_bits = 8 >> bits;
+            for y in 0..height {
+                for x in 0..out_width {
+                    let packed = (pixels[y * width + x / per] >> 8) & 255;
+                    let index = (packed >> (index_bits * (x % per))) & ((1 << index_bits) - 1);
+                    out.push(table.get(index as usize).copied().unwrap_or(0));
+                }
+            }
+            out
+        }
+        Transform::CrossColor { bits, data } => {
+            let tiles = width.div_ceil(1 << bits);
+            let mut pixels = pixels;
+            for (i, p) in pixels.iter_mut().enumerate() {
+                let (x, y) = (i % width, i / width);
+                let t = data[(y >> bits) * tiles + (x >> bits)];
+                let (green_to_red, green_to_blue, red_to_blue) = (t & 255, (t >> 8) & 255, (t >> 16) & 255);
+                let green = (*p >> 8) & 255;
+                let mut red = ((*p >> 16) & 255) as i32;
+                let mut blue = (*p & 255) as i32;
+                red = (red + delta(green_to_red, green)) & 255;
+                blue = (blue + delta(green_to_blue, green) + delta(red_to_blue, red as u32)) & 255;
+                *p = *p & 0xFF00_FF00 | (red as u32) << 16 | blue as u32;
+            }
+            pixels
+        }
+        Transform::Predictor { bits, data } => {
+            let tiles = width.div_ceil(1 << bits);
+            let mut out = pixels;
+            for i in 0..out.len() {
+                let (x, y) = (i % width, i / width);
+                let predicted = match (x, y) {
+                    (0, 0) => 0xFF00_0000,
+                    (_, 0) => out[i - 1],
+                    (0, _) => out[i - width],
+                    _ => {
+                        let mode = (data[(y >> bits) * tiles + (x >> bits)] >> 8) & 15;
+                        let tr = out[i - width + 1];
+                        predict(mode, out[i - 1], out[i - width], tr, out[i - width - 1])
+                    }
+                };
+                out[i] = add_pixels(out[i], predicted);
+            }
+            out
+        }
+    }
+}
+
+pub(crate) struct Decoded {
+    pub width: u32,
+    pub height: u32,
+    pub has_alpha: bool,
+    pub rgba: Vec<u8>,
+}
+
+pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
+    if chunk.first() != Some(&0x2F) {
+        return Err(corrupt("bad signature"));
+    }
+    let mut bits = Bits::new(&chunk[1..]);
+    let width = bits.read(14) as usize + 1;
+    let height = bits.read(14) as usize + 1;
+    let has_alpha = bits.read(1) == 1;
+    if bits.read(3) != 0 {
+        return Err(Error::unsupported(CODEC, "VP8L version"));
+    }
+    limits.check(width as u32, height as u32, 4, 1)?;
+    let mut transforms: Vec<(Transform, usize)> = Vec::new();
+    let mut coded_width = width;
+    let mut seen = [false; 4];
+    while bits.read(1) == 1 {
+        let kind = bits.read(2);
+        if std::mem::replace(&mut seen[kind as usize], true) {
+            return Err(corrupt("transform used twice"));
+        }
+        let transform = match kind {
+            0 | 1 => {
+                let size_bits = bits.read(3) + 2;
+                let data = decode_image(
+                    &mut bits,
+                    coded_width.div_ceil(1 << size_bits),
+                    height.div_ceil(1 << size_bits),
+                    false,
+                    limits,
+                )?;
+                if kind == 0 {
+                    Transform::Predictor { bits: size_bits, data }
+                } else {
+                    Transform::CrossColor { bits: size_bits, data }
+                }
+            }
+            2 => Transform::SubtractGreen,
+            _ => {
+                let size = bits.read(8) as usize + 1;
+                let mut table = decode_image(&mut bits, size, 1, false, limits)?;
+                for i in 1..table.len() {
+                    table[i] = add_pixels(table[i], table[i - 1]);
+                }
+                let pack_bits = match size {
+                    0..=2 => 3,
+                    3..=4 => 2,
+                    5..=16 => 1,
+                    _ => 0,
+                };
+                let before = coded_width;
+                coded_width = coded_width.div_ceil(1 << pack_bits);
+                transforms.push((Transform::ColorIndexing { table, bits: pack_bits }, before));
+                continue;
+            }
+        };
+        transforms.push((transform, coded_width));
+        bits.check()?;
+    }
+    let mut pixels = decode_image(&mut bits, coded_width, height, true, limits)?;
+    let mut current = coded_width;
+    for (transform, out_width) in transforms.iter().rev() {
+        pixels = inverse(transform, pixels, current, *out_width);
+        current = *out_width;
+    }
+    let mut rgba = Vec::with_capacity(pixels.len() * 4);
+    for p in pixels {
+        let alpha = if has_alpha { (p >> 24) as u8 } else { 255 };
+        rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, alpha]);
+    }
+    Ok(Decoded {
+        width: width as u32,
+        height: height as u32,
+        has_alpha,
+        rgba,
+    })
+}

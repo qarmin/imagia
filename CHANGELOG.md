@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- WebP lossless (VP8L) decodes with the own decoder `codecs/vp8l.rs` (prefix codes, meta prefix images, colour cache, all four transforms); output is bit-identical to `dwebp` on files from `cwebp -lossless` at several effort levels, near-lossless, palettes, noise and alpha (`tests/webp_lossless.rs` also compares with image-webp). Lossy and animated files still use image-webp.
+
 - TIFF: CIELab (8 and 16 bit) is converted to sRGB and 32-bit integer samples are reduced to their top 16 bits; more corpus variants (CCITT G3/G4, PackBits, predictors, 1/4/32-bit, Lab, YCbCr JPEG, one-row strips).
 
 - `Decode::orient(true)` applies the EXIF orientation of JPEG, PNG, WebP and TIFF files.

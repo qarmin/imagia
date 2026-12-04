@@ -433,6 +433,10 @@ tiff	tiff/src00-64x48-rgba-assoc-alpha.tif
 tiff	tiff/src00-64x48-rgba-lzw.tif
 wbmp	wbmp/src00-61x37-mono.wbmp
 wbmp	wbmp/src00-64x48-mono.wbmp
+webp	webp/src00-61x37-cwebp-lossless-exact-alpha.webp
+webp	webp/src00-61x37-cwebp-lossless-palette.webp
+webp	webp/src00-61x37-cwebp-lossless-z0.webp
+webp	webp/src00-61x37-cwebp-lossless-z9-m6.webp
 webp	webp/src00-61x37-cwebp-lossy-alpha-q.webp
 webp	webp/src00-61x37-cwebp-lossy-q50.webp
 webp	webp/src00-61x37-cwebp-near-lossless.webp
@@ -444,6 +448,10 @@ webp	webp/src00-61x37-lossless.webp
 webp	webp/src00-61x37-lossy-alpha.webp
 webp	webp/src00-61x37-lossy-gray-as-rgb.webp
 webp	webp/src00-61x37-lossy-q80.webp
+webp	webp/src00-64x48-cwebp-lossless-exact-alpha.webp
+webp	webp/src00-64x48-cwebp-lossless-palette.webp
+webp	webp/src00-64x48-cwebp-lossless-z0.webp
+webp	webp/src00-64x48-cwebp-lossless-z9-m6.webp
 webp	webp/src00-64x48-cwebp-lossy-alpha-q.webp
 webp	webp/src00-64x48-cwebp-lossy-q50.webp
 webp	webp/src00-64x48-cwebp-near-lossless.webp

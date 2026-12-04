@@ -20,7 +20,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | JPEG XL | `jxl` | yes | lossless | `src/codecs/jxl.rs` | dependencies zune-jpegxl (git revision), jxl-oxide | `jxl` | |
 | PNG | `png` | yes | yes | `src/codecs/png.rs` | dependency png | `png` | |
 | TIFF | `tiff` | yes (8 and 16 bit, 1/2/4-bit gray, palette, gray, RGB, RGBA, CMYK as RGB, CIELab as sRGB, 32-bit integer reduced to 16 bit, planar, CCITT G4) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float (needs float images), CCITT Group 3 (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB, palettes are expanded, 1/2/4-bit gray stays at its depth |
-| WebP | `webp` | yes | lossless | `src/codecs/webp.rs` | dependency image-webp | `webp` | |
+| WebP | `webp` | yes (lossless VP8L with the own decoder `src/codecs/vp8l.rs`, bit-exact with dwebp; lossy, animated and VP8X alpha through image-webp) | lossless | `src/codecs/webp.rs`, `vp8l.rs` | own VP8L decoder, dependency image-webp for the rest | `webp` | own VP8 lossy decoder, own encoder |
 | AVIF | `avif` | yes (8-bit RGBA out) | no | `src/codecs/avif/`, AV1 in `vendor/rav1d/`, AVX2 kernels in `src/simd/` | vendored rav1d with patches (`patches/rav1d/`), own container and pipeline in `src/codecs/heif/` | `avif` | no AV1 encoder; 16-bit output, gain maps, sequences |
 | HEIF / HEIC | `heif` | yes (8-bit RGBA out) | no | `src/codecs/heif/`, HEVC in `src/codecs/heif/hevc/` | own container, vendored heifer-hevc-dec (HEVC intra) | `heif` (needs `heif-enc`, see below) | HEVC inter prediction, sequences, `tmap` |
 | Camera RAW (DNG, CR2, NEF, ...) | `raw` | yes (16-bit RGB) | no | `src/codecs/raw.rs` | dependency rawler | none | |

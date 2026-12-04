@@ -150,6 +150,11 @@ path = "tests/corpus.rs"
 required-features = ["all"]
 
 [[test]]
+name = "webp_lossless"
+path = "tests/webp_lossless.rs"
+required-features = ["webp"]
+
+[[test]]
 name = "metadata"
 path = "tests/metadata.rs"
 required-features = ["png"]
