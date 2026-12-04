@@ -923,3 +923,19 @@ fn single_row_and_single_column_sixteen_bit_images_round_trip_and_match_png_crat
         }
     }
 }
+
+#[test]
+fn low_depth_gray_images_with_every_row_remainder_round_trip_and_match_png_crate() {
+    for (step, depth) in [(255u32, 1u8), (85, 2), (17, 4)] {
+        let levels = 255 / step + 1;
+        for w in 1usize..=17 {
+            let h = 5usize;
+            let data: Vec<u8> = (0..w * h).map(|i| ((i as u32 * 7 + 3) % levels * step) as u8).collect();
+            let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
+            let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+            assert_eq!(bytes[24], depth, "step {step} width {w}");
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "step {step} width {w}");
+            assert_same(&bytes, &format!("step {step} width {w}"));
+        }
+    }
+}
