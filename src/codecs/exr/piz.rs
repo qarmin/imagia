@@ -282,3 +282,279 @@ pub(super) fn decode(packed: &[u8], sizes: &[usize], w: usize, h: usize) -> Resu
     }
     Ok(out)
 }
+
+fn encode14(a: u16, b: u16) -> (u16, u16) {
+    let (a, b) = (i32::from(a as i16), i32::from(b as i16));
+    (((a + b) >> 1) as i16 as u16, (a - b) as i16 as u16)
+}
+
+fn encode16(a: u16, b: u16) -> (u16, u16) {
+    let ao = (i32::from(a) + 0x8000) & 0xFFFF;
+    let b = i32::from(b);
+    let mut m = (ao + b) >> 1;
+    let d = ao - b;
+    if d < 0 {
+        m = (m + 0x8000) & 0xFFFF;
+    }
+    (m as u16, (d & 0xFFFF) as u16)
+}
+
+fn wavelet_encode(data: &mut [u16], base: usize, nx: usize, ox: usize, ny: usize, oy: usize, max_value: usize) {
+    let transform = if max_value < 1 << 14 { encode14 } else { encode16 };
+    let n = nx.min(ny);
+    let (mut p, mut p2) = (1, 2);
+    while p2 <= n {
+        let (ox1, ox2, oy1, oy2) = (ox * p, ox * p2, oy * p, oy * p2);
+        let mut py = 0;
+        let ey = oy * (ny - p2);
+        while py <= ey {
+            let mut px = py;
+            let ex = py + ox * (nx - p2);
+            while px <= ex {
+                let (i00, i01, i10, i11) = (base + px, base + px + ox1, base + px + oy1, base + px + oy1 + ox1);
+                let (a00, a01) = transform(data[i00], data[i01]);
+                let (a10, a11) = transform(data[i10], data[i11]);
+                (data[i00], data[i10]) = transform(a00, a10);
+                (data[i01], data[i11]) = transform(a01, a11);
+                px += ox2;
+            }
+            if nx & p != 0 {
+                let (i00, i10) = (base + px, base + px + oy1);
+                (data[i00], data[i10]) = transform(data[i00], data[i10]);
+            }
+            py += oy2;
+        }
+        if ny & p != 0 {
+            let mut px = py;
+            let ex = py + ox * (nx - p2);
+            while px <= ex {
+                let (i00, i01) = (base + px, base + px + ox1);
+                (data[i00], data[i01]) = transform(data[i00], data[i01]);
+                px += ox2;
+            }
+        }
+        p = p2;
+        p2 <<= 1;
+    }
+}
+
+/// Huffman code lengths (at most `MAX_CODE_LEN`) for symbols with non-zero counts.
+fn code_lengths(counts: &[u64]) -> Vec<u8> {
+    let mut nodes: Vec<(u64, Option<usize>)> = Vec::new();
+    let mut parent: Vec<usize> = Vec::new();
+    let mut heap = std::collections::BinaryHeap::new();
+    for (symbol, &count) in counts.iter().enumerate() {
+        if count > 0 {
+            heap.push(std::cmp::Reverse((count, nodes.len(), symbol)));
+            nodes.push((count, Some(symbol)));
+            parent.push(usize::MAX);
+        }
+    }
+    while heap.len() > 1 {
+        let (Some(std::cmp::Reverse((c1, n1, _))), Some(std::cmp::Reverse((c2, n2, _)))) = (heap.pop(), heap.pop())
+        else {
+            break;
+        };
+        let id = nodes.len();
+        nodes.push((c1 + c2, None));
+        parent.push(usize::MAX);
+        parent[n1] = id;
+        parent[n2] = id;
+        heap.push(std::cmp::Reverse((c1 + c2, id, usize::MAX)));
+    }
+    let mut lengths = vec![0u8; counts.len()];
+    for (id, &(_, symbol)) in nodes.iter().enumerate() {
+        if let Some(symbol) = symbol {
+            let (mut depth, mut at) = (0u8, id);
+            while parent[at] != usize::MAX {
+                depth += 1;
+                at = parent[at];
+            }
+            lengths[symbol] = depth.max(1);
+        }
+    }
+    lengths
+}
+
+struct BitWriter {
+    out: Vec<u8>,
+    buffer: u64,
+    count: u32,
+    total: usize,
+}
+
+impl BitWriter {
+    fn put(&mut self, value: u64, n: u32) {
+        self.buffer = (self.buffer << n) | value;
+        self.count += n;
+        self.total += n as usize;
+        while self.count >= 8 {
+            self.count -= 8;
+            self.out.push((self.buffer >> self.count) as u8);
+        }
+        self.buffer &= (1u64 << self.count) - 1;
+    }
+
+    fn finish(mut self) -> (Vec<u8>, usize) {
+        if self.count > 0 {
+            let pad = 8 - self.count;
+            self.put(0, pad);
+            self.total -= pad as usize;
+        }
+        (self.out, self.total)
+    }
+}
+
+fn huffman_encode(data: &[u16]) -> Vec<u8> {
+    let mut counts = vec![0u64; 65537];
+    for &v in data {
+        counts[usize::from(v)] += 1;
+    }
+    let min = counts.iter().position(|&c| c > 0).unwrap_or(0);
+    let max_symbol = counts.iter().rposition(|&c| c > 0).unwrap_or(0);
+    let run_symbol = max_symbol + 1;
+    counts[run_symbol] = 1;
+    let lengths = code_lengths(&counts);
+    let mut count = [0u64; MAX_CODE_LEN + 1];
+    for &l in &lengths {
+        count[usize::from(l)] += 1;
+    }
+    let mut first = [0u64; MAX_CODE_LEN + 1];
+    let mut c = 0u64;
+    for l in (1..=MAX_CODE_LEN).rev() {
+        first[l] = c;
+        c = u64::midpoint(c, count[l]);
+    }
+    let mut codes = vec![0u64; lengths.len()];
+    for (symbol, &l) in lengths.iter().enumerate() {
+        if l > 0 {
+            codes[symbol] = first[usize::from(l)];
+            first[usize::from(l)] += 1;
+        }
+    }
+    let mut table = BitWriter {
+        out: Vec::new(),
+        buffer: 0,
+        count: 0,
+        total: 0,
+    };
+    let mut i = min;
+    while i <= run_symbol {
+        if lengths[i] == 0 {
+            let mut run = 1;
+            while i + run <= run_symbol && lengths[i + run] == 0 && run < 255 + SHORTEST_LONG_RUN as usize {
+                run += 1;
+            }
+            if run >= 2 {
+                if run >= SHORTEST_LONG_RUN as usize {
+                    table.put(LONG_ZEROCODE_RUN, 6);
+                    table.put((run - SHORTEST_LONG_RUN as usize) as u64, 8);
+                } else {
+                    table.put(run as u64 - 2 + SHORT_ZEROCODE_RUN, 6);
+                }
+                i += run;
+                continue;
+            }
+        }
+        table.put(u64::from(lengths[i]), 6);
+        i += 1;
+    }
+    let (table, _) = table.finish();
+    let mut body = BitWriter {
+        out: Vec::new(),
+        buffer: 0,
+        count: 0,
+        total: 0,
+    };
+    let mut at = 0;
+    while at < data.len() {
+        let symbol = usize::from(data[at]);
+        let mut repeat = 0;
+        while at + 1 + repeat < data.len() && usize::from(data[at + 1 + repeat]) == symbol && repeat < 255 {
+            repeat += 1;
+        }
+        let plain = u32::from(lengths[symbol]) * (repeat as u32 + 1);
+        let with_run = u32::from(lengths[symbol]) + u32::from(lengths[run_symbol]) + 8;
+        body.put(codes[symbol], u32::from(lengths[symbol]));
+        if repeat > 0 && with_run < plain {
+            body.put(codes[run_symbol], u32::from(lengths[run_symbol]));
+            body.put(repeat as u64, 8);
+        } else {
+            for _ in 0..repeat {
+                body.put(codes[symbol], u32::from(lengths[symbol]));
+            }
+        }
+        at += 1 + repeat;
+    }
+    let (body, n_bits) = body.finish();
+    let mut out = Vec::with_capacity(20 + table.len() + body.len());
+    for word in [min, run_symbol, table.len(), n_bits, 0] {
+        out.extend_from_slice(&(word as u32).to_le_bytes());
+    }
+    out.extend_from_slice(&table);
+    out.extend_from_slice(&body);
+    out
+}
+
+/// Inverse of `decode`: `raw` is in scanline order, channel by channel (`sizes` as in `decode`).
+pub(super) fn encode(raw: &[u8], sizes: &[usize], w: usize, h: usize) -> Vec<u8> {
+    let total: usize = sizes.iter().map(|s| s * w * h).sum();
+    let mut tmp = vec![0u16; total];
+    let mut starts = Vec::with_capacity(sizes.len());
+    let mut acc = 0;
+    for &size in sizes {
+        starts.push(acc);
+        acc += size * w * h;
+    }
+    let mut at = 0;
+    for y in 0..h {
+        for (c, &size) in sizes.iter().enumerate() {
+            let row = starts[c] + y * w * size;
+            for slot in &mut tmp[row..row + w * size] {
+                *slot = u16::from_le_bytes([raw[at], raw[at + 1]]);
+                at += 2;
+            }
+        }
+    }
+    let mut bitmap = vec![0u8; BITMAP_SIZE];
+    for &v in &tmp {
+        bitmap[usize::from(v) >> 3] |= 1 << (v & 7);
+    }
+    bitmap[0] &= !1;
+    let mut forward = vec![0u16; 65536];
+    let mut max_value = 0usize;
+    for i in 1..65536usize {
+        if bitmap[i >> 3] & (1 << (i & 7)) != 0 {
+            max_value += 1;
+            forward[i] = max_value as u16;
+        }
+    }
+    for v in &mut tmp {
+        *v = forward[usize::from(*v)];
+    }
+    let mut base = 0;
+    for &size in sizes {
+        for j in 0..size {
+            wavelet_encode(&mut tmp, base + j, w, size, h, w * size, max_value);
+        }
+        base += size * w * h;
+    }
+    let huffman = huffman_encode(&tmp);
+    let first = bitmap.iter().position(|&b| b != 0);
+    let last = bitmap.iter().rposition(|&b| b != 0);
+    let mut out = Vec::new();
+    match (first, last) {
+        (Some(first), Some(last)) => {
+            out.extend_from_slice(&(first as u16).to_le_bytes());
+            out.extend_from_slice(&(last as u16).to_le_bytes());
+            out.extend_from_slice(&bitmap[first..=last]);
+        }
+        _ => {
+            out.extend_from_slice(&((BITMAP_SIZE - 1) as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(huffman.len() as u32).to_le_bytes());
+    out.extend_from_slice(&huffman);
+    out
+}

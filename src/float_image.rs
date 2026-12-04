@@ -119,5 +119,6 @@ pub enum ExrCompression {
     Rle,
     Zips,
     Zip,
+    Piz,
     Pxr24,
 }

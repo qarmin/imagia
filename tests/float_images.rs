@@ -143,7 +143,7 @@ fn bc6h_keeps_its_range() {
 
 #[test]
 fn exr_encoder_compressions() {
-    use imgalifier::ExrCompression::{None, Pxr24, Rle, Zip, Zips};
+    use imgalifier::ExrCompression::{None, Piz, Pxr24, Rle, Zip, Zips};
     let (w, h) = (37usize, 41usize);
     let samples: Vec<f32> = (0..w * h * 4)
         .map(|i| match (i / 4) % 11 {
@@ -154,7 +154,7 @@ fn exr_encoder_compressions() {
     let image = FloatImage::new(w as u32, h as u32, ColorType::Rgba, samples).unwrap();
     for half in [false, true] {
         let reference = decode_float(&image.encode(EncodeFloat::Exr { half }).unwrap()).unwrap();
-        for compression in [None, Rle, Zips, Zip, Pxr24] {
+        for compression in [None, Rle, Zips, Zip, Piz, Pxr24] {
             let bytes = image.encode(EncodeFloat::ExrWith { half, compression }).unwrap();
             let back = decode_float(&bytes).unwrap();
             if compression == Pxr24 && !half {
@@ -176,6 +176,42 @@ fn exr_encoder_compressions() {
                     .status()
                     .unwrap();
                 assert!(status.success(), "oiiotool reads {path} differently");
+            }
+        }
+    }
+}
+
+#[test]
+fn exr_piz_encoder_shapes() {
+    use imgalifier::ExrCompression::{None, Piz};
+    for (w, h) in [(1usize, 1usize), (1, 40), (40, 1), (2, 3), (63, 70), (130, 65)] {
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb] {
+            let n = w * h * color.channels();
+            let samples: Vec<f32> = (0..n)
+                .map(|i| ((i / color.channels()) as f32 * 0.01).sin() * 4.0 + (i % color.channels()) as f32)
+                .collect();
+            let image = FloatImage::new(w as u32, h as u32, color, samples).unwrap();
+            for half in [false, true] {
+                let plain = image
+                    .encode(EncodeFloat::ExrWith {
+                        half,
+                        compression: None,
+                    })
+                    .unwrap();
+                let piz = image.encode(EncodeFloat::ExrWith { half, compression: Piz }).unwrap();
+                assert_eq!(
+                    decode_float(&piz).unwrap(),
+                    decode_float(&plain).unwrap(),
+                    "{w}x{h} {color:?} {half}"
+                );
+                if w * h > 1000 {
+                    assert!(
+                        piz.len() < plain.len(),
+                        "{w}x{h} {color:?} {half}: {} vs {}",
+                        piz.len(),
+                        plain.len()
+                    );
+                }
             }
         }
     }

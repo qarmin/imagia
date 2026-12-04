@@ -537,11 +537,13 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
         ExrCompression::Rle => 1,
         ExrCompression::Zips => 2,
         ExrCompression::Zip => 3,
+        ExrCompression::Piz => 4,
         ExrCompression::Pxr24 => 5,
     };
     let lines_per_block = match compression {
         ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
         ExrCompression::Zip | ExrCompression::Pxr24 => 16,
+        ExrCompression::Piz => 32,
     };
     put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
@@ -577,6 +579,10 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
         }
         let packed = match compression {
             ExrCompression::None => raw,
+            ExrCompression::Piz => {
+                let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], width, y1 - y0);
+                if packed.len() < raw.len() { packed } else { raw }
+            }
             ExrCompression::Pxr24 => {
                 let planes = pxr24_encode(&raw, half, names.len(), width, y1 - y0);
                 let packed = miniz_oxide::deflate::compress_to_vec_zlib(&planes, 6);
