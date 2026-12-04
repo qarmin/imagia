@@ -81,3 +81,41 @@ fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_tiled_and_bigtiff_files_never_panic() {
+    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+
+    let (w, h) = (300u32, 200u32);
+    let data: Vec<u8> = (0..(w * h * 3) as usize).map(|i| ((i * 7) ^ (i / 300)) as u8).collect();
+    let image = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
+    let mut problems = Vec::new();
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
+        let variants = [
+            ("tiled", Encode::TiffTiled { compression, tile: 64 }),
+            ("bigtiff strips", Encode::BigTiff { compression, tile: None }),
+            ("bigtiff tiles", Encode::BigTiff { compression, tile: Some(32) }),
+        ];
+        for (label, encode) in variants {
+            let bytes = image.encode(encode).unwrap();
+            let name = format!("{label} {compression:?}");
+            let step = (bytes.len() / 150).max(1);
+            for len in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(200)) {
+                check(&name, &format!("truncated to {len}"), &bytes[..len], &mut problems);
+            }
+            for at in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(200)) {
+                for value in [0x00, 0xFF, bytes[at] ^ 0x55] {
+                    let mut copy = bytes.clone();
+                    copy[at] = value;
+                    check(&name, &format!("byte {at} set to {value:#x}"), &copy, &mut problems);
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
