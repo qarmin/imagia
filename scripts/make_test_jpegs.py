@@ -1,6 +1,6 @@
 """Generates the JPEG fixtures of tests/heif_jpeg_items.rs (synthetic images, no third-party content).
 
-Usage: python3 -I scripts/make_test_jpegs.py crates/heif/tests/fixtures
+Usage: python3 -I scripts/make_test_jpegs.py tests/heif_fixtures
 """
 import sys
 from pathlib import Path
