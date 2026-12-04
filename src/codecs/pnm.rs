@@ -179,6 +179,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return decode_pfm(bytes, options);
     }
     let h = parse_header(bytes)?;
+    if h.width == 0 || h.height == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
     if h.maxval == 0 || h.maxval > 65535 {
         return Err(Error::corrupt(CODEC, format!("maximum value {}", h.maxval)));
     }
