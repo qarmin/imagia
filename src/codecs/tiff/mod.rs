@@ -666,6 +666,40 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
     Ok(images)
 }
 
+/// Old-style JPEG (compression 6) whose `JPEGInterchangeFormat` points at one complete JPEG stream of the whole image;
+/// files that scatter tables and strips over separate tags are refused.
+fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize, usize)) -> Result<Decoded> {
+    let refused = || Error::unsupported(CODEC, "old-style JPEG without an interchange stream");
+    let start = ifd.int(513).and_then(|v| usize::try_from(v).ok()).ok_or_else(refused)?;
+    let end = match ifd.int(514).and_then(|v| usize::try_from(v).ok()) {
+        Some(len) => start.checked_add(len).ok_or_else(|| corrupt("bad JPEG length"))?,
+        None => bytes.len(),
+    };
+    let stream = bytes
+        .get(start..end.min(bytes.len()))
+        .filter(|s| s.starts_with(&[0xFF, 0xD8]))
+        .ok_or_else(refused)?;
+    #[cfg(feature = "jpeg")]
+    {
+        let (image, _) = crate::codecs::jpeg::decode(
+            stream,
+            &DecodeOptions {
+                scale: crate::Scale::Full,
+                limits: options.limits,
+            },
+        )?;
+        if (image.width() as usize, image.height() as usize) != size {
+            return Err(corrupt("JPEG stream does not match the TIFF size"));
+        }
+        Ok(Decoded::Image(image))
+    }
+    #[cfg(not(feature = "jpeg"))]
+    {
+        let _ = (stream, options, size);
+        Err(Error::unsupported(CODEC, "old-style JPEG needs the jpeg feature"))
+    }
+}
+
 fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
     decode_ifd(&Ifd::parse(bytes)?, bytes, options, want_float)
 }
@@ -695,7 +729,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         photometric = 2;
     }
     if compression == 6 {
-        return Err(Error::unsupported(CODEC, "old-style JPEG compression"));
+        return old_style_jpeg(ifd, bytes, options, (width, height));
     }
     let mut subsampling = (1, 1);
     if photometric == 6 {

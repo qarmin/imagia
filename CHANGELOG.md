@@ -9,6 +9,7 @@
 - `embed_metadata` writes `Metadata::cicp` into PNG (`cICP`). Not compiled yet.
 - JPEG: the lossless transforms and `crop_jpeg` write the new size into the EXIF PixelXDimension and PixelYDimension tags. Not compiled yet.
 - JPEG: `transform_jpeg_trimmed` drops partial edge MCUs so mirrors and rotations work on any size (`jpegtran -trim`). Not compiled yet.
+- TIFF: old-style JPEG (compression 6) is decoded when `JPEGInterchangeFormat` points at one complete JPEG stream. Not compiled yet.
 - JPEG: `crop_jpeg` crops in the DCT domain on MCU boundaries. Not compiled yet.
 - JPEG: `transform_jpeg` and `auto_orient_jpeg` accept arithmetic-coded 8-bit gray and three-component input (the output is baseline Huffman). Not compiled yet.
 - `Metadata::cicp` carries the colour code points of PNG `cICP` and HEIF/AVIF `nclx`. Not compiled yet.
