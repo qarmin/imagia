@@ -119,7 +119,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .ok_or_else(|| corrupt("truncated colour table"))?;
         at += count * 4;
         table = vec![[0u8; 3]; 256];
-        for e in entries.as_chunks::<4>().0.iter() {
+        for e in entries.as_chunks::<4>().0 {
             table[usize::from(e[0])] = [e[1], e[2], e[3]];
         }
     }
@@ -183,7 +183,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let mut colours: Vec<[u8; 3]> = Vec::new();
     let mut indices = Vec::with_capacity(w * h);
-    for px in samples.as_chunks::<3>().0.iter() {
+    for px in samples.as_chunks::<3>().0 {
         let px = [px[0], px[1], px[2]];
         let index = colours.iter().position(|&c| c == px).or_else(|| {
             (colours.len() < 256).then(|| {
