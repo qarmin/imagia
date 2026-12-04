@@ -3,6 +3,7 @@
 - Test `low_depth_gray_images_with_every_row_remainder_round_trip_and_match_png_crate` in tests/png_differential.rs covers widths 1 to 17 at 1, 2 and 4 bits (not compiled; the encoder must pick the low depth for these levels).
 - Test `single_row_and_single_column_images_round_trip_for_every_colour_type` in tests/png_differential.rs round-trips 1x1, 1x37 and 37x1 images of all four colour types through the PNG encoder and decoder (no code change). Not compiled or run.
 - Test `single_row_and_single_column_sixteen_bit_images_round_trip_and_match_png_crate` in tests/png_differential.rs covers 1x1, 1x37 and 37x1 16-bit images of all four colour types, against our decoder and the png crate (no code change). Not compiled or run.
+- Test `interlaced_images_up_to_nine_by_nine_with_empty_adam7_passes_match_png_crate` in tests/png_differential.rs covers every RGB size from 1x1 to 9x9 (several Adam7 passes are empty), against our decoder and the png crate (no code change). Not compiled or run.
 ## Unreleased
 - Test `unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected` in tests/png_differential.rs patches IHDR with 4 illegal method triples and expects a decode error (no code change; if one is accepted, fix IHDR validation in src/codecs/png/mod.rs). Not compiled or run.
 - Test `invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected` in tests/png_differential.rs patches IHDR with 8 illegal depth and colour type pairs and expects a decode error (no code change). Not compiled or run.

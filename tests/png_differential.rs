@@ -939,3 +939,16 @@ fn low_depth_gray_images_with_every_row_remainder_round_trip_and_match_png_crate
         }
     }
 }
+
+#[test]
+fn interlaced_images_up_to_nine_by_nine_with_empty_adam7_passes_match_png_crate() {
+    for w in 1usize..=9 {
+        for h in 1usize..=9 {
+            let n = w * h * 3;
+            let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(n, (w * 31 + h) as u32)).unwrap();
+            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{w}x{h}");
+            assert_same(&bytes, &format!("{w}x{h}"));
+        }
+    }
+}
