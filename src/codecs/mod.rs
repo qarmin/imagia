@@ -331,6 +331,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
         EncodeFloat::Exr { half } => exr::encode_float(image, half),
+        #[cfg(feature = "exr")]
         EncodeFloat::ExrWith { half, compression } => exr::encode_float_with(image, half, compression),
         #[cfg(feature = "hdr")]
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
@@ -350,11 +351,15 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
     guard(format.feature(), || match how {
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegArithmeticProgressive { quality, subsampling } => {
             jpeg::enc::encode_arithmetic_progressive(image, quality, subsampling)
         }
+        #[cfg(feature = "jpeg")]
         Encode::JpegArithmetic { quality, subsampling } => jpeg::enc::encode_arithmetic(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegProgressive { quality, subsampling } => jpeg::enc::encode_progressive(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
