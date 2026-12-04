@@ -4,6 +4,11 @@
 
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
+- `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- `MakerNote::parse` and `Metadata::maker_note` decode MakerNotes (Nikon type 3, Olympus, Sony, Panasonic, Fujifilm, plain IFDs such as Canon). Not compiled yet.
+- `Metadata` has `software` and `created` filled from the TGA extension area (software id with version, date stamp). Not compiled yet.
+- JPEG XL: `encode_frames` writes lossless animations (animation header with a millisecond timebase, one frame per image, durations and loop count; frames share size, depth and colour type of the first). Not compiled yet.
+- JPEG XL: `decode_float` returns the samples as jxl-oxide renders them in f32 (HDR values outside 0 to 1 survive). Not compiled yet.
 - JPEG XL: `Decode::frames` returns every keyframe of animated files (durations from the animation ticks) and `animation_loops` reports their loop count. Not compiled yet.
 - HEIC and AVIF: `decode_thumbnails` and `decode_auxiliary_images` (non-alpha `auxl` items with their `auxC` URN) return the extra pictures of a file. Not compiled yet.
 - `encode_ultra_hdr(&FloatImage, quality)` writes an Ultra HDR JPEG (sRGB base clipped to SDR, per-channel gain map, `hdrgm` XMP, MPF index). Not compiled yet; the round trip test in `src/gain_map.rs` is the only check, no libultrahdr comparison.
