@@ -119,3 +119,40 @@ fn damaged_tiled_and_bigtiff_files_never_panic() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
+    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+
+    let (w, h) = (120u32, 90u32);
+    let gray16: Vec<u16> = (0..(w * h) as usize).map(|i| ((i * 37) ^ (i / 120 * 301)) as u16).collect();
+    let rgba8: Vec<u8> = (0..(w * h * 4) as usize).map(|i| ((i * 5) ^ (i / 480)) as u8).collect();
+    let images = [
+        ("gray16", Image::from_u16(w, h, 16, ColorType::Gray, gray16).unwrap()),
+        ("rgba8", Image::from_u8(w, h, ColorType::Rgba, rgba8).unwrap()),
+    ];
+    let mut problems = Vec::new();
+    for (label, image) in &images {
+        for compression in [
+            TiffCompression::None,
+            TiffCompression::Lzw,
+            TiffCompression::PackBits,
+            TiffCompression::Deflate,
+        ] {
+            let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+            let name = format!("{label} {compression:?}");
+            let step = (bytes.len() / 150).max(1);
+            for len in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(200)) {
+                check(&name, &format!("truncated to {len}"), &bytes[..len], &mut problems);
+            }
+            for at in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(200)) {
+                for value in [0x00, 0xFF, bytes[at] ^ 0x55] {
+                    let mut copy = bytes.clone();
+                    copy[at] = value;
+                    check(&name, &format!("byte {at} set to {value:#x}"), &copy, &mut problems);
+                }
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}

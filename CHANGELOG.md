@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic` in tests/tiff_damaged_files.rs truncates and damages encoder-written 16-bit gray and 8-bit RGBA TIFFs (4 compressions each); no panic allowed. Not compiled yet.
 - Tests: `tiff_crate_reads_tiled_and_bigtiff_files` in tests/tiff_encoder.rs checks that the `tiff` crate decodes our tiled TIFF and BigTIFF (strips and tiles) output pixel for pixel in every compression. Not compiled yet.
 - Tests: `large_sixteen_bit_interlaced_images_match_png_crate` in tests/png_differential.rs round-trips 16-bit Adam7 RGB and gray images through our decoder and the `png` crate. Not compiled yet.
 - Tests: `idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically` in tests/png_differential.rs rewrites encoder-written PNGs (plain and Adam7) with IDAT split into 1, 2, 7 and 100 byte chunks plus unknown ancillary chunks before and after the image data, and compares our decoder with the `png` crate. Not compiled yet.
