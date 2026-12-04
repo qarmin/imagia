@@ -150,6 +150,11 @@ path = "tests/corpus.rs"
 required-features = ["all"]
 
 [[test]]
+name = "metadata"
+path = "tests/metadata.rs"
+required-features = ["png"]
+
+[[test]]
 name = "simple_formats"
 path = "tests/simple_formats.rs"
 required-features = ["simple"]

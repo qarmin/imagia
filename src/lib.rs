@@ -11,6 +11,7 @@ mod error;
 mod format;
 mod image;
 mod limits;
+mod metadata;
 pub mod ops;
 mod recipes;
 #[cfg(feature = "avif")]
@@ -27,6 +28,7 @@ pub use error::{Error, Result};
 pub use format::Format;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
+pub use metadata::{Metadata, metadata};
 pub use recipes::{thumbnail, transcode};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]

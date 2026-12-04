@@ -1,0 +1,281 @@
+//! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
+//! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
+//! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
+//! orientation from IFD0), JPEG XL containers (EXIF and XMP boxes). Other formats give an empty result.
+
+use crate::ops::Orientation;
+use crate::{Error, Format, Result};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Metadata {
+    pub exif: Option<Vec<u8>>,
+    pub icc: Option<Vec<u8>>,
+    pub xmp: Option<Vec<u8>>,
+    pub orientation: Option<Orientation>,
+}
+
+/// Reads the metadata of a file whose format is recognised from its first bytes.
+pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
+    let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
+    let mut meta = match format {
+        Format::Jpeg | Format::JpegLossless => jpeg(bytes),
+        Format::Png => png(bytes),
+        Format::Webp => webp(bytes),
+        Format::Tiff | Format::Raw => tiff(bytes),
+        Format::Jxl => jxl(bytes),
+        Format::Heif | Format::Avif => heif_family(bytes),
+        _ => Metadata::default(),
+    };
+    if meta.orientation.is_none() {
+        meta.orientation = meta.exif.as_deref().and_then(exif_orientation);
+    }
+    Ok(meta)
+}
+
+struct Reader<'a> {
+    data: &'a [u8],
+    little: bool,
+}
+
+impl Reader<'_> {
+    fn u16(&self, at: usize) -> Option<u16> {
+        let b = self.data.get(at..at.checked_add(2)?)?;
+        Some(if self.little {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
+    }
+
+    fn u32(&self, at: usize) -> Option<u32> {
+        let b = self.data.get(at..at.checked_add(4)?)?;
+        let b = [b[0], b[1], b[2], b[3]];
+        Some(if self.little {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        })
+    }
+}
+
+fn tiff_reader(data: &[u8]) -> Option<Reader<'_>> {
+    let little = match data.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    Some(Reader { data, little })
+}
+
+/// The values of IFD0 entries: (tag, type, count, value offset field position).
+fn ifd0_entries(r: &Reader) -> Vec<(u16, u16, u32, usize)> {
+    let mut out = Vec::new();
+    let Some(ifd) = r.u32(4).map(|o| o as usize) else {
+        return out;
+    };
+    let Some(count) = r.u16(ifd) else { return out };
+    for i in 0..usize::from(count) {
+        let at = ifd + 2 + 12 * i;
+        if let (Some(tag), Some(kind), Some(n)) = (r.u16(at), r.u16(at + 2), r.u32(at + 4)) {
+            out.push((tag, kind, n, at + 8));
+        }
+    }
+    out
+}
+
+fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
+    let r = tiff_reader(exif)?;
+    let entry = ifd0_entries(&r)
+        .into_iter()
+        .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)?;
+    Orientation::from_exif(r.u16(entry.3)?)
+}
+
+fn tiff(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let Some(r) = tiff_reader(bytes) else { return meta };
+    for (tag, kind, count, field) in ifd0_entries(&r) {
+        let size = match kind {
+            1 | 2 | 7 => count as usize,
+            _ => continue,
+        };
+        let data = if size <= 4 {
+            bytes.get(field..field + size)
+        } else {
+            r.u32(field)
+                .and_then(|o| bytes.get(o as usize..(o as usize).checked_add(size)?))
+        };
+        match (tag, data) {
+            (34675, Some(d)) => meta.icc = Some(d.to_vec()),
+            (700, Some(d)) => meta.xmp = Some(d.to_vec()),
+            _ => {}
+        }
+    }
+    meta.orientation = ifd0_entries(&r)
+        .into_iter()
+        .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)
+        .and_then(|e| r.u16(e.3))
+        .and_then(Orientation::from_exif);
+    meta
+}
+
+const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+
+fn jpeg(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let mut icc_chunks: Vec<(u8, u8, &[u8])> = Vec::new();
+    let mut at = 2;
+    while let (Some(&0xFF), Some(&marker)) = (bytes.get(at), bytes.get(at + 1)) {
+        at += 2;
+        match marker {
+            0xFF => at -= 1,
+            0xD9 | 0xDA => break,
+            0x01 | 0xD0..=0xD8 => {}
+            _ => {
+                let Some(len) = bytes
+                    .get(at..at + 2)
+                    .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))
+                else {
+                    break;
+                };
+                let Some(segment) = bytes.get(at + 2..at + len.max(2)) else {
+                    break;
+                };
+                at += len.max(2);
+                if marker == 0xE1 {
+                    if let Some(exif) = segment.strip_prefix(b"Exif\0\0") {
+                        meta.exif.get_or_insert_with(|| exif.to_vec());
+                    } else if let Some(xmp) = segment.strip_prefix(XMP_JPEG) {
+                        meta.xmp.get_or_insert_with(|| xmp.to_vec());
+                    }
+                } else if marker == 0xE2
+                    && let Some([seq, count, rest @ ..]) = segment.strip_prefix(b"ICC_PROFILE\0")
+                {
+                    icc_chunks.push((*seq, *count, rest));
+                }
+            }
+        }
+    }
+    if let Some(&(_, count, _)) = icc_chunks.first() {
+        icc_chunks.sort_by_key(|c| c.0);
+        let complete = icc_chunks.len() == usize::from(count)
+            && icc_chunks
+                .iter()
+                .enumerate()
+                .all(|(i, c)| usize::from(c.0) == i + 1 && c.1 == count);
+        if complete {
+            meta.icc = Some(icc_chunks.iter().flat_map(|c| c.2.iter().copied()).collect());
+        }
+    }
+    meta
+}
+
+#[cfg(feature = "png")]
+fn png(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let Ok(reader) = png::Decoder::new(std::io::Cursor::new(bytes)).read_info() else {
+        return meta;
+    };
+    let info = reader.info();
+    meta.icc = info.icc_profile.as_ref().map(|p| p.to_vec());
+    meta.exif = info.exif_metadata.as_ref().map(|p| p.to_vec());
+    meta.xmp = info
+        .utf8_text
+        .iter()
+        .find(|t| t.keyword == "XML:com.adobe.xmp")
+        .and_then(|t| t.get_text().ok())
+        .map(String::into_bytes);
+    meta
+}
+
+#[cfg(not(feature = "png"))]
+fn png(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let mut at = 8;
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+            break;
+        };
+        match &head[4..8] {
+            b"eXIf" => meta.exif = Some(body.to_vec()),
+            b"iTXt" => {
+                if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0\0\0\0\0") {
+                    meta.xmp = Some(rest.to_vec());
+                }
+            }
+            b"IDAT" | b"IEND" => break,
+            _ => {}
+        }
+        at += 12 + len;
+    }
+    meta
+}
+
+fn webp(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let mut at = 12;
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let Some(body) = bytes.get(at + 8..at + 8 + len) else {
+            break;
+        };
+        match &head[..4] {
+            b"EXIF" => meta.exif = Some(body.strip_prefix(b"Exif\0\0").unwrap_or(body).to_vec()),
+            b"XMP " => meta.xmp = Some(body.to_vec()),
+            b"ICCP" => meta.icc = Some(body.to_vec()),
+            _ => {}
+        }
+        at += 8 + len + (len & 1);
+    }
+    meta
+}
+
+fn jxl(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let mut at = 0;
+    while let Some(head) = bytes.get(at..at + 8) {
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let (header, total) = match size {
+            0 => (8, bytes.len() - at),
+            1 => {
+                let Some(ext) = bytes.get(at + 8..at + 16) else { break };
+                let big = u64::from_be_bytes([ext[0], ext[1], ext[2], ext[3], ext[4], ext[5], ext[6], ext[7]]);
+                (16, usize::try_from(big).unwrap_or(usize::MAX))
+            }
+            n => (8, n),
+        };
+        let Some(body) = bytes.get(at + header..at.saturating_add(total)) else {
+            break;
+        };
+        match &head[4..8] {
+            b"Exif" if body.len() > 4 => {
+                let offset = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
+                meta.exif = body.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
+            }
+            b"xml " => meta.xmp = Some(body.to_vec()),
+            _ => {}
+        }
+        if total < header {
+            break;
+        }
+        at += total;
+    }
+    meta
+}
+
+#[cfg(any(feature = "heif", feature = "avif"))]
+fn heif_family(bytes: &[u8]) -> Metadata {
+    let (exif, icc, xmp) = crate::codecs::heif::raw_metadata(bytes).unwrap_or_default();
+    Metadata {
+        exif,
+        icc,
+        xmp,
+        orientation: None,
+    }
+}
+
+#[cfg(not(any(feature = "heif", feature = "avif")))]
+fn heif_family(_bytes: &[u8]) -> Metadata {
+    Metadata::default()
+}

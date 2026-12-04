@@ -6,6 +6,38 @@
 #[cfg(feature = "heif")]
 pub(crate) mod adapter;
 mod container;
+
+/// EXIF, ICC and XMP of the primary item of a HEIF or AVIF file, for `crate::metadata`.
+pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>)> {
+    use container::{Colr, Container, Property};
+    let c = Container::parse(bytes, error::Limits::default()).ok()?;
+    let primary = c.primary().ok()?;
+    let icc = c.find_property(primary, |p| match p {
+        Property::Colr(Colr::Icc(d)) => Some(d.clone()),
+        _ => None,
+    });
+    let (mut exif, mut xmp) = (None, None);
+    for item in &c.items {
+        let Ok(data) = c.item_data(item) else { continue };
+        match &item.item_type {
+            b"Exif" if exif.is_none() && data.len() > 4 => {
+                let offset = u32::from_be_bytes([data[0], data[1], data[2], data[3]]) as usize;
+                exif = data.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
+            }
+            b"mime"
+                if xmp.is_none()
+                    && data
+                        .windows(12)
+                        .take(64)
+                        .any(|w| w == b"<x:xmpmeta " || w.starts_with(b"<?xpacket")) =>
+            {
+                xmp = Some(data.to_vec());
+            }
+            _ => {}
+        }
+    }
+    Some((exif, icc, xmp))
+}
 mod convert;
 mod decode;
 mod error;

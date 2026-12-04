@@ -436,10 +436,13 @@ fn xpm_transparency_names_and_wide_colors() {
     let many = image(90, 80, 8, ColorType::Rgb, 5);
     assert_eq!(round_trip(Encode::Xpm, &many), many, "two characters per pixel");
     image(4, 4, 8, ColorType::Rgba, 3).encode(Encode::Xpm).unwrap_err();
-    let text = b"/* XPM */\nstatic char *x[] = {\n\"2 1 2 1\",\n\"a c black\",\n\"b c #FFFF00000000 s sym\",\n\"ab\"\n};\n";
+    let text =
+        b"/* XPM */\nstatic char *x[] = {\n\"2 1 2 1\",\n\"a c black\",\n\"b c #FFFF00000000 s sym\",\n\"ab\"\n};\n";
     let decoded = Decode::new(text).run().unwrap();
     assert_eq!(decoded.as_u8().unwrap(), [0, 0, 0, 255, 0, 0]);
-    Decode::new(b"/* XPM */\n\"2 1 1 1\",\n\"a c nosuchcolour\",\n\"aa\"").run().unwrap_err();
+    Decode::new(b"/* XPM */\n\"2 1 1 1\",\n\"a c nosuchcolour\",\n\"aa\"")
+        .run()
+        .unwrap_err();
 }
 
 #[test]
@@ -447,8 +450,31 @@ fn xwd_masks_and_colormaps() {
     fn dump(w: u32, bpp: u32, class: u32, masks: [u32; 3], colors: &[[u16; 3]], data: &[u8]) -> Vec<u8> {
         let stride = (w * bpp).div_ceil(32) * 4;
         let fields: [u32; 25] = [
-            100, 7, 2, bpp, w, 1, 0, 0, 8, 0, 32, bpp, stride, class, masks[0], masks[1], masks[2], 8,
-            colors.len() as u32, colors.len() as u32, w, 1, 0, 0, 0,
+            100,
+            7,
+            2,
+            bpp,
+            w,
+            1,
+            0,
+            0,
+            8,
+            0,
+            32,
+            bpp,
+            stride,
+            class,
+            masks[0],
+            masks[1],
+            masks[2],
+            8,
+            colors.len() as u32,
+            colors.len() as u32,
+            w,
+            1,
+            0,
+            0,
+            0,
         ];
         let mut out: Vec<u8> = fields.iter().flat_map(|f| f.to_be_bytes()).collect();
         for (i, c) in colors.iter().enumerate() {
@@ -464,7 +490,10 @@ fn xwd_masks_and_colormaps() {
         out
     }
     let rgb565 = dump(2, 16, 4, [0xF800, 0x07E0, 0x001F], &[], &[0x1F, 0x00, 0xE0, 0x07]);
-    assert_eq!(Decode::new(&rgb565).run().unwrap().as_u8().unwrap(), [0, 0, 255, 0, 255, 0]);
+    assert_eq!(
+        Decode::new(&rgb565).run().unwrap().as_u8().unwrap(),
+        [0, 0, 255, 0, 255, 0]
+    );
     let palette = dump(3, 8, 3, [0; 3], &[[0, 0, 0], [65535, 0, 0], [0, 0, 65535]], &[2, 1, 0]);
     assert_eq!(
         Decode::new(&palette).run().unwrap().as_u8().unwrap(),
