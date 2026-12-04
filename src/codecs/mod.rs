@@ -343,6 +343,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Ico => ico::encode(image),
         #[cfg(feature = "pcx")]
         Encode::Pcx => pcx::encode(image),
+        #[cfg(feature = "psd")]
+        Encode::Psd => psd::encode(image),
         #[cfg(feature = "sgi")]
         Encode::Sgi => sgi::encode(image),
         #[cfg(feature = "sun")]

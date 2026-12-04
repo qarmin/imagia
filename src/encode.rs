@@ -66,6 +66,8 @@ pub enum Encode {
     Gif,
     Ico,
     Pcx,
+    /// Photoshop PSD (merged image, PackBits).
+    Psd,
     Sgi,
     Sun,
     Wbmp,
@@ -118,6 +120,7 @@ impl Encode {
             Self::Gif => Format::Gif,
             Self::Ico => Format::Ico,
             Self::Pcx => Format::Pcx,
+            Self::Psd => Format::Psd,
             Self::Sgi => Format::Sgi,
             Self::Sun => Format::Sun,
             Self::Wbmp => Format::Wbmp,

@@ -735,3 +735,58 @@ fn exr_encoder_round_trips() {
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
     }
 }
+
+#[test]
+fn psd_zip_matches_raw() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    for name in ["gray8", "gray16", "rgb8", "rgb16"] {
+        let read = |tag: &str| std::fs::read(dir.join(format!("psd_{name}_{tag}.psd"))).unwrap();
+        let raw = Decode::new(&read("raw")).run().unwrap();
+        assert_eq!(Decode::new(&read("zip")).run().unwrap(), raw, "{name} zip");
+        assert_eq!(
+            Decode::new(&read("zippred")).run().unwrap(),
+            raw,
+            "{name} zip with prediction"
+        );
+    }
+}
+
+#[test]
+fn psd_encoder_round_trips_and_imagemagick_reads_it() {
+    let mut images = Vec::new();
+    for (color, channels) in [
+        (ColorType::Gray, 1usize),
+        (ColorType::GrayAlpha, 2),
+        (ColorType::Rgb, 3),
+        (ColorType::Rgba, 4),
+    ] {
+        let (w, h) = (45u32, 31u32);
+        let data: Vec<u8> = (0..w as usize * h as usize * channels)
+            .map(|i| if i % 17 < 6 { 9 } else { (i * 7 % 251) as u8 })
+            .collect();
+        images.push(Image::from_u8(w, h, color, data).unwrap());
+        let wide: Vec<u16> = (0..w as usize * h as usize * channels)
+            .map(|i| (i * 977 % 65521) as u16)
+            .collect();
+        images.push(Image::from_u16(w, h, 16, color, wide).unwrap());
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/psd_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (n, image) in images.iter().enumerate() {
+        let bytes = image.encode(Encode::Psd).unwrap();
+        assert_eq!(&Decode::new(&bytes).run().unwrap(), image, "image {n}");
+        if image.color() == ColorType::Rgba || image.color() == ColorType::GrayAlpha {
+            continue;
+        }
+        let (src, png) = (dir.join(format!("{n}.psd")), dir.join(format!("{n}.pnm")));
+        std::fs::write(&src, &bytes).unwrap();
+        let Ok(out) = std::process::Command::new("convert").arg(&src).arg(&png).output() else {
+            continue;
+        };
+        assert!(
+            out.status.success(),
+            "image {n}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
