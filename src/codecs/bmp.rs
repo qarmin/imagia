@@ -50,7 +50,11 @@ impl Mask {
         }
         let v = (value & self.mask) >> self.shift;
         match self.bits {
-            1..=7 => (v * 255 / ((1 << self.bits) - 1)) as u8,
+            1..=7 => {
+                let max = (1 << self.bits) - 1;
+                // non-contiguous masks leave bits above the run
+                ((v & max) * 255 / max) as u8
+            }
             b => (v >> (b - 8)) as u8,
         }
     }
