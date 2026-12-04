@@ -4,8 +4,9 @@ Work list for the next iterations, concrete enough to pick an item and implement
 
 ## 0. Environment (blocks part of the corpus)
 
-- [ ] Rebuild the container image: the Dockerfile in `~/.claude/skills/NOT_SKILL` has a new layer with `avifenc`, `heif-enc` (+ x265, aom, j2k, jpeg plugins), `cjxl`/`djxl`, `cwebp`, `opj_compress`, `cjpeg`/`djpeg`/`jpegtran`, `tiffcp` and friends, `exiftool`, `netpbm`, `jbigkit`. Then run `just corpus && just matrix` and commit the new files.
+- [x] Rebuild the container image (done 2026-12-04, `just corpus && just matrix` run): the Dockerfile in `~/.claude/skills/NOT_SKILL` has a new layer with `avifenc`, `heif-enc` (+ x265, aom, j2k, jpeg plugins), `cjxl`/`djxl`, `cwebp`, `opj_compress`, `cjpeg`/`djpeg`/`jpegtran`, `tiffcp` and friends, `exiftool`, `netpbm`, `jbigkit`. Then run `just corpus && just matrix` and commit the new files.
 - [ ] Missing encoders nobody has yet, to add to the Dockerfile when needed: OpenJPH (`ojph_compress`, build from source, needed for HTJ2K files), `charls` CLI or a small tool for JPEG-LS near-lossless with other settings, `MP4Box` (gpac) for HEIF grids/sequences/`mini`, `libultrahdr` for gain maps, `oiiotool` or `exrstdattr` for more OpenEXR variants (deep, tiled, multipart), `pngcrush`/`zopflipng` for odd PNG streams, `giflib` tools for animated GIF, `ImageMagick` delegates for JBIG/PCD if wanted.
+- [ ] Still skipped after the rebuild: `jpeg/cjpeg-12bit` and `jpeg-lossless/*` (Ubuntu's libjpeg-turbo is 2.1.5, 12-bit and lossless need 3.x built from source), `avif/libaom-gray` and `avif/svtav1-420` (ffmpeg encode fails, check the encoders in this ffmpeg build or use `avifenc`/`SvtAv1EncApp` directly). Also still missing: OpenJPH, MP4Box, oiiotool, zopflipng, jbig2.
 - [ ] Corpus variants that need those tools are already listed in `scripts/make_corpus.py` and are skipped with a message until the tools exist; check the "skipped" lines of its output and make sure none remain.
 
 ## 1. Test files (corpus)

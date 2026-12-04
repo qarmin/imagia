@@ -6,8 +6,16 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## avif
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
+| avifenc-12bit.avif | yes |
+| avifenc-420-q60.avif | yes |
+| avifenc-422-10bit.avif | yes |
+| avifenc-444-lossless.avif | yes |
+| avifenc-alpha.avif | yes |
+| avifenc-bt2020-pq-10bit.avif | yes |
+| avifenc-gray-yuv400.avif | yes |
+| avifenc-matrix-identity.avif | yes |
 | libaom-420-10bit.avif | yes |
 | libaom-420-8bit.avif | yes |
 | libaom-444-8bit.avif | yes |
@@ -16,13 +24,13 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## avs
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgba.avs | no |
 
 ## bmp
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (bmp) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (bmp) 0.25.9 |
 |---|---|---|
 | gray8-palette.bmp | no | yes |
 | mono-1bit.bmp | no | yes |
@@ -35,13 +43,13 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## dds
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (dds) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (dds) 0.25.9 |
 |---|---|---|
 | rgb-uncompressed.dds | no | no |
 
 ## dpx
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb10-ffmpeg.dpx | no |
 | rgb10.dpx | no |
@@ -49,7 +57,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## exr
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (exr) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (exr) 0.25.9 |
 |---|---|---|
 | float-rgb-zip16.exr | no | yes |
 | half-rgb.exr | no | yes |
@@ -57,20 +65,20 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## farbfeld
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (farbfeld) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (farbfeld) 0.25.9 |
 |---|---|---|
 | rgba16.ff | no | yes |
 
 ## fits
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | gray-ffmpeg.fits | no |
 | gray16.fits | no |
 
 ## gif
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (gif) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (gif) 0.25.9 |
 |---|---|---|
 | gray.gif | no | yes |
 | palette.gif | no | yes |
@@ -78,20 +86,30 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## hdr
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (hdr) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (hdr) 0.25.9 |
 |---|---|---|
 | radiance-ffmpeg.hdr | no | yes |
 | rgb-radiance.hdr | no | yes |
 
+## heif
+
+| variant | imgalifier (repo 7a61569-dirty) |
+|---|---|
+| heif-enc-hevc-10bit.heic | yes |
+| heif-enc-hevc-420.heic | yes |
+| heif-enc-hevc-alpha.heic | yes |
+| heif-enc-hevc-gray.heic | yes |
+| heif-enc-hevc-lossless.heic | yes |
+
 ## ico
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (ico) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (ico) 0.25.9 |
 |---|---|---|
 | rgba.ico | no | yes |
 
 ## jpeg
 
-| variant | imgalifier (repo 8937f7d-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | image (jpeg) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | image (jpeg) 0.25.9 |
 |---|---|---|---|---|
 | 420-q10-qtables-standard.jpg | yes | yes | yes (diff1) | yes (diff1) |
 | 420-q50-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) |
@@ -101,6 +119,11 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | 444-q100.jpg | yes | yes | yes (diff3) / yes (diff2) | yes (diff2) / yes (diff3) |
 | 444-q90.jpg | yes | yes | yes (diff3) | yes (diff2) |
 | 444-q95-progressive-optimized.jpg | yes | yes | yes (diff3) / yes (diff2) | yes (diff2) |
+| cjpeg-420-dct-float-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) |
+| cjpeg-arithmetic.jpg | no | no | no | no |
+| cjpeg-restart-blocks-baseline-noopt.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
+| cjpeg-sampling-1x2-440.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
+| cjpeg-sampling-4x1-411.jpg | yes | yes | yes (diff2) / yes (diff3) | yes (diff2) / yes (diff1) |
 | cmyk.jpg | yes | yes | yes (layout 61x37x4) / yes (layout 64x48x4) | yes (diff1) |
 | dcmtk-baseline.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
 | dcmtk-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
@@ -109,14 +132,14 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jpeg-lossless
 
-| variant | imgalifier (repo 8937f7d-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 |
+| variant | imgalifier (repo 7a61569-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 |
 |---|---|---|---|
 | dcmtk-sv1.jpg | yes | yes (diff125) / yes (diff126) | yes |
 | ffmpeg-ljpeg-rgb.ljpg | yes | no | yes (layout 61x37x6) / yes (layout 64x48x6) |
 
 ## jpeg-ls
 
-| variant | imgalifier (repo 8937f7d-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | codecsls 0.1.0 | dcmnorm-jpegls 0.22.5 |
+| variant | imgalifier (repo 7a61569-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | codecsls 0.1.0 | dcmnorm-jpegls 0.22.5 |
 |---|---|---|---|---|---|
 | dcmtk-lossless.jls | no / yes | no | no | no / yes | yes |
 | dcmtk-near-lossless-2.jls | no | no | no | yes | yes |
@@ -125,10 +148,15 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jpeg2000
 
-| variant | imgalifier (repo 8937f7d-dirty) | openjp2 0.7.2 | hayro-jpeg2000 0.5.0 |
+| variant | imgalifier (repo 7a61569-dirty) | openjp2 0.7.2 | hayro-jpeg2000 0.5.0 |
 |---|---|---|---|
 | ffmpeg-jpeg2000-lossless.jp2 | yes | yes | yes |
 | gray-lossless.j2k | yes | yes | yes |
+| opj-gray-16bit-lossless.j2k | yes | yes | yes (diff239) / yes (diff240) |
+| opj-gray-precincts.j2k | yes | yes | yes |
+| opj-rgb-lossless-rpcl.j2k | yes | yes | yes |
+| opj-rgb-lossy-r30-mct.jp2 | yes | yes | yes (diff1) |
+| opj-tiles-eph-sop.j2k | yes | yes | yes |
 | rgb-lossless.jp2 | yes | yes | yes |
 | rgb-lossy.jp2 | yes | yes | yes |
 | rgb-tiles-layers.jp2 | yes | yes | yes |
@@ -136,8 +164,15 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jxl
 
-| variant | imgalifier (repo 8937f7d-dirty) | jxl-oxide 0.12.6 |
+| variant | imgalifier (repo 7a61569-dirty) | jxl-oxide 0.12.6 |
 |---|---|---|
+| cjxl-16bit-lossless.jxl | yes | yes |
+| cjxl-d1-e9.jxl | yes | yes |
+| cjxl-gray.jxl | yes | yes |
+| cjxl-lossless-jpeg-recompress.jxl | yes | yes |
+| cjxl-lossless.jxl | yes | yes |
+| cjxl-modular-alpha.jxl | yes | yes |
+| cjxl-vardct-d2-progressive.jxl | yes | yes |
 | gray-lossless.jxl | yes | yes |
 | lossless-16bit.jxl | yes | yes |
 | lossless-alpha.jxl | yes | yes |
@@ -147,20 +182,20 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## miff
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb16.miff | no |
 
 ## pcx
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | gray.pcx | no |
 | rgb.pcx | no |
 
 ## png
 
-| variant | imgalifier (repo 8937f7d-dirty) | png 0.18.1 | image (png) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | png 0.18.1 | image (png) 0.25.9 |
 |---|---|---|---|
 | gray.png | yes | yes | yes |
 | gray16.png | yes | yes | yes |
@@ -179,7 +214,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## pnm
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (pnm) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (pnm) 0.25.9 |
 |---|---|---|
 | pam-rgba.pam | no | yes |
 | pbm-binary.pbm | no | yes |
@@ -193,14 +228,14 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## psd
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb.psd | no |
 | rgba.psd | no |
 
 ## qoi
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (qoi) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (qoi) 0.25.9 |
 |---|---|---|
 | ffmpeg-rgba.qoi | no | yes |
 | rgb.qoi | no | yes |
@@ -208,20 +243,20 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## sgi
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb-ffmpeg.sgi | no |
 | rgb-rle.sgi | no |
 
 ## sun
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb-rasterfile.ras | no |
 
 ## tga
 
-| variant | imgalifier (repo 8937f7d-dirty) | image (tga) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image (tga) 0.25.9 |
 |---|---|---|
 | gray.tga | no | no |
 | rgb-rle.tga | no | no |
@@ -229,7 +264,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## tiff
 
-| variant | imgalifier (repo 8937f7d-dirty) | tiff 0.11.3 | image (tiff) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | tiff 0.11.3 | image (tiff) 0.25.9 |
 |---|---|---|---|
 | cmyk-lzw.tif | no | yes | yes |
 | gray-float32.tif | no | no | no |
@@ -254,14 +289,18 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## wbmp
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | mono.wbmp | no |
 
 ## webp
 
-| variant | imgalifier (repo 8937f7d-dirty) | image-webp 0.2.5 | image (webp) 0.25.9 |
+| variant | imgalifier (repo 7a61569-dirty) | image-webp 0.2.5 | image (webp) 0.25.9 |
 |---|---|---|---|
+| cwebp-lossy-alpha-q.webp | yes | yes | yes |
+| cwebp-lossy-q50.webp | yes | yes | yes |
+| cwebp-near-lossless.webp | yes | yes | yes |
+| cwebp-sharp-yuv.webp | yes | yes | yes |
 | ffmpeg-lossless-alpha.webp | yes | yes | yes |
 | ffmpeg-lossy.webp | yes | yes | yes |
 | lossless-alpha.webp | yes | yes | yes |
@@ -272,18 +311,18 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## xbm
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | mono.xbm | no |
 
 ## xpm
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | palette.xpm | no |
 
 ## xwd
 
-| variant | imgalifier (repo 8937f7d-dirty) |
+| variant | imgalifier (repo 7a61569-dirty) |
 |---|---|
 | rgb.xwd | no |
