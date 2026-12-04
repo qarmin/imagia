@@ -22,6 +22,8 @@ mod cineon;
 mod dds;
 #[cfg(feature = "degas")]
 mod degas;
+#[cfg(feature = "neochrome")]
+mod neochrome;
 #[cfg(feature = "raw")]
 mod dng;
 #[cfg(feature = "dpx")]
@@ -375,6 +377,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Gem => full(gem::decode(bytes, options)),
             #[cfg(feature = "degas")]
             Format::Degas => full(degas::decode(bytes, options)),
+            #[cfg(feature = "neochrome")]
+            Format::Neochrome => full(neochrome::decode(bytes, options)),
             #[cfg(feature = "sixel")]
             Format::Sixel => full(sixel::decode(bytes, options)),
             #[cfg(feature = "pix")]
@@ -654,6 +658,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Gem => gem::encode(image),
         #[cfg(feature = "degas")]
         Encode::Degas => degas::encode(image, false),
+        #[cfg(feature = "neochrome")]
+        Encode::Neochrome => neochrome::encode(image),
         #[cfg(feature = "degas")]
         Encode::DegasPacked => degas::encode(image, true),
         #[cfg(feature = "sixel")]

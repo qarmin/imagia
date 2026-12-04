@@ -281,6 +281,8 @@ pub enum Encode {
     Degas,
     /// Degas Elite packed (PC1-PC3), same sizes and colour limits.
     DegasPacked,
+    /// Atari ST NEOchrome (`.neo`): images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
+    Neochrome,
     /// MATLAB level 5 array of uint8 or uint16 samples.
     Mat,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
@@ -373,6 +375,7 @@ impl Encode {
             Self::Koala => Format::Koala,
             Self::MacPaint => Format::MacPaint,
             Self::Degas | Self::DegasPacked => Format::Degas,
+            Self::Neochrome => Format::Neochrome,
             Self::Dcx => Format::Dcx,
         }
     }

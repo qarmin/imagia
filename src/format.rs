@@ -105,6 +105,8 @@ pub enum Format {
     Gem,
     /// Atari ST Degas and Degas Elite; no magic number, resolution, palette and size are checked.
     Degas,
+    /// Atari ST NEOchrome; no magic number, exactly 32128 bytes with a zero flag word, a resolution word and a palette.
+    Neochrome,
 }
 
 impl Format {
@@ -165,6 +167,7 @@ impl Format {
             Self::Mat => "mat",
             Self::Sixel => "sixel",
             Self::Degas => "degas",
+            Self::Neochrome => "neochrome",
             Self::Gem => "gem",
             Self::Scr => "scr",
             Self::Tim => "tim",
@@ -235,6 +238,7 @@ impl Format {
             Self::Koala => &["koa", "kla"],
             Self::MacPaint => &["mac", "pntg", "macpaint"],
             Self::Degas => &["pi1", "pi2", "pi3", "pc1", "pc2", "pc3"],
+            Self::Neochrome => &["neo"],
             Self::Exr => &["exr"],
             Self::Hdr => &["hdr", "rgbe", "xyze"],
         }
@@ -297,6 +301,7 @@ impl Format {
             Format::Mat,
             Format::Sixel,
             Format::Degas,
+            Format::Neochrome,
             Format::Gem,
             Format::Scr,
             Format::Tim,
@@ -366,6 +371,7 @@ impl Format {
             | Self::Rla
             | Self::Msp
             | Self::Ktx
+            | Self::Neochrome
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -536,6 +542,9 @@ impl Format {
         }
         if gem_header(bytes) {
             return Some(Self::Gem);
+        }
+        if neochrome_header(bytes) {
+            return Some(Self::Neochrome);
         }
         if degas_header(bytes).is_some() {
             return Some(Self::Degas);
@@ -766,6 +775,16 @@ pub(crate) fn degas_header(b: &[u8]) -> Option<(u16, bool)> {
         return (b.len() > 34 + 200 * planes && b.len() < 34 + 32000 + 1024).then_some((resolution, true));
     }
     matches!(b.len(), 32034 | 32066 | 32128).then_some((resolution, false))
+}
+
+/// Whether the data looks like a NEOchrome picture: 32128 bytes, zero flag, resolution 0 to 2, ST/STE palette, printable name.
+pub(crate) fn neochrome_header(b: &[u8]) -> bool {
+    b.len() == 32128
+        && b[..2] == [0, 0]
+        && b[2] == 0
+        && b[3] <= 2
+        && b[4..36].as_chunks::<2>().0.iter().all(|c| c[0] <= 0x0F)
+        && b[36..48].iter().all(|&v| v == 0 || (0x20..0x7F).contains(&v))
 }
 
 /// Whether the data starts with a plausible GEM raster header (version 1, XIMG when longer than eight words).

@@ -2346,3 +2346,41 @@ fn ktx_reads_hand_built_big_endian_file() {
     assert_eq!((image.width(), image.height(), image.bits()), (2, 2, 8));
     assert_eq!(image.as_u8().unwrap(), [10, 11, 12, 20, 21, 22, 30, 31, 32, 40, 41, 42]);
 }
+
+#[test]
+fn neochrome_round_trips_all_resolutions() {
+    for (w, h, colours) in [(320u32, 200u32, 16usize), (640, 200, 4), (640, 400, 2)] {
+        let levels = [0u8, 36, 72, 109, 145, 182, 218, 255];
+        let rgb: Vec<u8> = (0..(w * h) as usize)
+            .flat_map(|i| {
+                let c = (i / 3 + i / w as usize) % colours;
+                [levels[c % 8], levels[(c * 3) % 8], levels[(c * 5) % 8]]
+            })
+            .collect();
+        let img = Image::from_u8(w, h, ColorType::Rgb, rgb).unwrap();
+        assert_eq!(round_trip(Encode::Neochrome, &img), img, "{w}x{h}");
+        assert_eq!(img.encode(Encode::Neochrome).unwrap().len(), 32128);
+    }
+    image(320, 200, 8, ColorType::Rgb, 3).encode(Encode::Neochrome).unwrap_err();
+    image(100, 100, 8, ColorType::Rgb, 3).encode(Encode::Neochrome).unwrap_err();
+    assert_eq!(
+        imgalifier::Format::from_extension("neo"),
+        Some(imgalifier::Format::Neochrome)
+    );
+}
+
+#[test]
+fn neochrome_reads_hand_built_ste_file() {
+    let mut file = vec![0u8; 32128];
+    file[3] = 2;
+    file[4..6].copy_from_slice(&0x0000u16.to_be_bytes());
+    file[6..8].copy_from_slice(&0x0F00u16.to_be_bytes());
+    file[36..40].copy_from_slice(b"TEST");
+    file[128] = 0x80;
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height()), (640, 400));
+    let samples = img.as_u8().unwrap();
+    assert_eq!(&samples[..3], &[255, 0, 0]);
+    assert_eq!(&samples[3..6], &[0, 0, 0]);
+    assert_eq!(imgalifier::Format::detect(&file), Some(imgalifier::Format::Neochrome));
+}
