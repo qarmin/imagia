@@ -163,6 +163,11 @@ path = "tests/tiff_variants.rs"
 required-features = ["tiff"]
 
 [[test]]
+name = "corpus_hostile"
+path = "tests/corpus_hostile.rs"
+required-features = ["all"]
+
+[[test]]
 name = "codecs"
 path = "tests/codecs.rs"
 required-features = ["all"]
