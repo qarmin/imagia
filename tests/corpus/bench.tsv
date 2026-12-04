@@ -76,9 +76,15 @@ dpx	dpx/src00-64x48-rgb10.dpx
 dpx	dpx/src00-64x48-rgb16.dpx
 dpx	dpx/src00-64x48-rgba8.dpx
 exr	exr/src00-61x37-float-rgb-zip16.exr
+exr	exr/src00-61x37-float-rgba-rle.exr
+exr	exr/src00-61x37-half-rgb-none.exr
+exr	exr/src00-61x37-half-rgb-zip1.exr
 exr	exr/src00-61x37-half-rgb.exr
 exr	exr/src00-61x37-half-rgba-rle.exr
 exr	exr/src00-64x48-float-rgb-zip16.exr
+exr	exr/src00-64x48-float-rgba-rle.exr
+exr	exr/src00-64x48-half-rgb-none.exr
+exr	exr/src00-64x48-half-rgb-zip1.exr
 exr	exr/src00-64x48-half-rgb.exr
 exr	exr/src00-64x48-half-rgba-rle.exr
 farbfeld	farbfeld/src00-61x37-rgba16.ff

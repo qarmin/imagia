@@ -10,6 +10,8 @@ mod bmp;
 mod dds;
 #[cfg(feature = "dpx")]
 mod dpx;
+#[cfg(feature = "exr")]
+mod exr;
 #[cfg(feature = "farbfeld")]
 mod farbfeld;
 #[cfg(feature = "fits")]
@@ -174,6 +176,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Wbmp => full(wbmp::decode(bytes, options)),
             #[cfg(feature = "xbm")]
             Format::Xbm => full(xbm::decode(bytes, options)),
+            #[cfg(feature = "exr")]
+            Format::Exr => full(exr::decode(bytes, options)),
             #[cfg(feature = "hdr")]
             Format::Hdr => full(hdr::decode(bytes, options)),
             #[cfg(feature = "xpm")]

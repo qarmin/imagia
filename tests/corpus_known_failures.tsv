@@ -46,3 +46,7 @@ hdr/src00-61x37-radiance-ffmpeg.hdr	16-bit instead of 32-bit
 hdr/src00-61x37-rgb-radiance.hdr	16-bit instead of 32-bit
 hdr/src00-64x48-radiance-ffmpeg.hdr	16-bit instead of 32-bit
 hdr/src00-64x48-rgb-radiance.hdr	16-bit instead of 32-bit
+exr/src00-61x37-float-rgb-zip16.exr	16-bit instead of 32-bit
+exr/src00-64x48-float-rgb-zip16.exr	16-bit instead of 32-bit
+exr/src00-61x37-float-rgba-rle.exr	16-bit instead of 32-bit
+exr/src00-64x48-float-rgba-rle.exr	16-bit instead of 32-bit

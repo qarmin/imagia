@@ -37,7 +37,9 @@ pub enum Format {
     Sun,
     Wbmp,
     Xbm,
-    /// Radiance RGBE, decoded to 16-bit sRGB.
+    /// OpenEXR scanline files, decoded to 16-bit as stored.
+    Exr,
+    /// Radiance RGBE, decoded to 16-bit as stored.
     Hdr,
     /// X pixmap, version 3.
     Xpm,
@@ -82,6 +84,7 @@ impl Format {
             Self::Sun => "sun",
             Self::Wbmp => "wbmp",
             Self::Xbm => "xbm",
+            Self::Exr => "exr",
             Self::Hdr => "hdr",
             Self::Xpm => "xpm",
             Self::Xwd => "xwd",
@@ -156,6 +159,9 @@ impl Format {
         }
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
+        }
+        if bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) {
+            return Some(Self::Exr);
         }
         if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
             return Some(Self::Hdr);

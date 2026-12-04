@@ -1,7 +1,7 @@
 //! Animated images: every frame composed onto the full canvas, with its display time.
 
 use crate::codecs::DecodeOptions;
-use crate::{Error, Format, Image, Result};
+use crate::{Format, Image, Result};
 
 /// One frame of an animation, already composed onto the full canvas (so all frames have the size of the image).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,10 +11,11 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
+#[cfg(any(feature = "png", feature = "webp"))]
 pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptions) -> Result<()> {
     let total = frames as u64 * frame_bytes;
     if total > options.limits.max_bytes {
-        return Err(Error::LimitExceeded {
+        return Err(crate::Error::LimitExceeded {
             what: "animation bytes",
             value: total,
             limit: options.limits.max_bytes,

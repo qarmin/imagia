@@ -520,3 +520,16 @@ fn radiance_hdr_orientation_runs_and_exponents() {
     assert_eq!(&samples[9..12], &[32768, 0, 16384]);
     assert_eq!(&samples[12..18], &[32768, 0, 16384, 32768, 0, 16384]);
 }
+
+#[test]
+fn exr_compression_modes_agree() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/exr");
+    let load = |name: &str| Decode::new(&std::fs::read(dir.join(name)).unwrap()).run().unwrap();
+    let plain = load("src00-64x48-half-rgb-none.exr");
+    assert_eq!(plain, load("src00-64x48-half-rgb-zip1.exr"));
+    assert_eq!(plain, load("src00-64x48-half-rgb.exr"));
+    assert_eq!(
+        (plain.width(), plain.height(), plain.bits(), plain.channels()),
+        (64, 48, 16, 3)
+    );
+}
