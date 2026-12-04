@@ -81,3 +81,14 @@ fn plain_files_and_garbage() {
         }
     }
 }
+
+#[test]
+fn decode_can_apply_the_orientation() {
+    for name in ["tagged.jpg", "tagged.png", "tagged.webp", "tagged.tif"] {
+        let bytes = fixture(name);
+        let plain = imgalifier::Decode::new(&bytes).run().unwrap();
+        let upright = imgalifier::Decode::new(&bytes).orient(true).run().unwrap();
+        assert_eq!((plain.width(), plain.height()), (8, 4), "{name}");
+        assert_eq!((upright.width(), upright.height()), (4, 8), "{name}");
+    }
+}

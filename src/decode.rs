@@ -61,6 +61,7 @@ pub struct Decode<'a> {
     format: Option<Format>,
     scale: Scale,
     limits: Limits,
+    orient: bool,
 }
 
 impl<'a> Decode<'a> {
@@ -70,6 +71,7 @@ impl<'a> Decode<'a> {
             format: None,
             scale: Scale::Full,
             limits: Limits::default(),
+            orient: false,
         }
     }
 
@@ -89,6 +91,13 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// Applies the EXIF orientation of JPEG, PNG, WebP and TIFF files, so the pixels come out upright. HEIF, AVIF and
+    /// JPEG XL decoders always apply the orientation of the file; other formats have none.
+    pub fn orient(mut self, orient: bool) -> Self {
+        self.orient = orient;
+        self
+    }
+
     pub fn run(self) -> Result<Image> {
         let format = match self.format {
             Some(f) => f,
@@ -99,10 +108,17 @@ impl<'a> Decode<'a> {
             limits: self.limits,
         };
         let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
-        if scaled || self.scale == Scale::Full {
-            Ok(image)
+        let image = if scaled || self.scale == Scale::Full {
+            image
         } else {
-            Ok(crate::ops::downscale_box(&image, self.scale.factor()))
-        }
+            crate::ops::downscale_box(&image, self.scale.factor())
+        };
+        let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
+            .flatten();
+        Ok(match orientation {
+            Some(o) => image.apply_orientation(o),
+            None => image,
+        })
     }
 }

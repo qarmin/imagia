@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Decode::orient(true)` applies the EXIF orientation of JPEG, PNG, WebP and TIFF files.
 - `imgalifier::metadata(bytes)` and `Metadata { exif, icc, xmp, orientation }`: raw EXIF (from the TIFF header), ICC profile and XMP packet plus the EXIF orientation, read from the headers of JPEG, PNG, WebP, TIFF/DNG, JPEG XL containers and HEIF/AVIF without decoding pixels. The `decode` fuzz target calls it too.
 
 - New own codecs `xpm` (X pixmap, decode and encode) and `xwd` (X window dump, decode and encode) in the `simple` group; many more corpus variants for the simple formats (BMP RLE4/555/565/ARGB4444/V5/OS-2, GIF 87a and transparency, TGA palette and RLE, PCX, SGI, Sun RLE, PNM ASCII and odd maxval, DPX, PSD, FITS, MIFF, AVS).
