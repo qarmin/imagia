@@ -590,3 +590,13 @@ fn icns_reads_the_largest_png_and_refuses_legacy_icons() {
         Err(imgalifier::Error::Unsupported { .. })
     ));
 }
+
+#[test]
+fn icns_encoder_writes_one_square_icon() {
+    let image = Image::from_u8(16, 16, ColorType::Rgba, vec![7; 16 * 16 * 4]).unwrap();
+    let bytes = image.encode(Encode::Icns).unwrap();
+    assert_eq!(&bytes[8..12], b"icp4");
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    let wide = Image::from_u8(16, 8, ColorType::Gray, vec![0; 16 * 8]).unwrap();
+    wide.encode(Encode::Icns).unwrap_err();
+}

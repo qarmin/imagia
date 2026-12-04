@@ -1,5 +1,5 @@
 //! Apple ICNS: decodes the largest icon stored as a PNG (the `ic07`-`ic14` and `icp4`-`icp6` types written since Mac OS X 10.7).
-//! Legacy RLE icons and JPEG 2000 payloads are refused.
+//! Legacy RLE icons and JPEG 2000 payloads are refused. Encodes one PNG icon of 16 to 1024 pixels square.
 
 use super::DecodeOptions;
 use crate::{Decode, Error, Format, Image, Result};
@@ -35,4 +35,30 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         None if refused => Err(Error::unsupported(CODEC, "only PNG icons are read")),
         None => Err(Error::corrupt(CODEC, "no icons")),
     }
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let kind: &[u8; 4] = match (image.width(), image.height()) {
+        (16, 16) => b"icp4",
+        (32, 32) => b"icp5",
+        (64, 64) => b"icp6",
+        (128, 128) => b"ic07",
+        (256, 256) => b"ic08",
+        (512, 512) => b"ic09",
+        (1024, 1024) => b"ic10",
+        _ => {
+            return Err(Error::unsupported(
+                CODEC,
+                "icons are 16, 32, 64, 128, 256, 512 or 1024 pixels square",
+            ));
+        }
+    };
+    let png = super::png::encode(image)?;
+    let mut out = Vec::with_capacity(png.len() + 16);
+    out.extend_from_slice(b"icns");
+    out.extend_from_slice(&(png.len() as u32 + 16).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(&(png.len() as u32 + 8).to_be_bytes());
+    out.extend_from_slice(&png);
+    Ok(out)
 }
