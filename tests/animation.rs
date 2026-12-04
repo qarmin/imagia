@@ -90,3 +90,88 @@ fn damaged_animations_never_panic() {
         }
     }
 }
+
+#[cfg(feature = "gif")]
+mod gif_encoder {
+    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+
+    fn frame(seed: u32, delay_ms: u32, transparent: bool, many_colors: bool) -> Frame {
+        let (w, h) = (37u32, 23u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = (x * 7 + y * 13 + seed * 31) as u8;
+                let a = if transparent && (x + y + seed).is_multiple_of(5) {
+                    0
+                } else {
+                    255
+                };
+                let (r, g, b) = if many_colors {
+                    (v, (x * 6) as u8 ^ seed as u8, (y * 11) as u8)
+                } else {
+                    (v & 0xC0, v << 6, 0)
+                };
+                data.extend_from_slice(&[r, g, b, a]);
+            }
+        }
+        Frame {
+            image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+            delay_ms,
+        }
+    }
+
+    fn visible(image: &Image) -> Vec<u8> {
+        let rgba = image.to_color(ColorType::Rgba);
+        rgba.as_u8()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| if p[3] == 0 { [0; 4] } else { [p[0], p[1], p[2], p[3]] })
+            .collect()
+    }
+
+    fn round_trip(frames: &[Frame]) -> Vec<Frame> {
+        let bytes = encode_frames(frames, Encode::Gif, 0).unwrap();
+        if let Ok(path) = std::env::var("GIF_DUMP") {
+            std::fs::write(path, &bytes).unwrap();
+        }
+        Decode::new(&bytes).frames().unwrap()
+    }
+
+    #[test]
+    fn exact_when_palette_fits() {
+        for transparent in [false, true] {
+            let src: Vec<_> = (0..4).map(|i| frame(i, 40 * (i + 1), transparent, false)).collect();
+            let back = round_trip(&src);
+            assert_eq!(back.len(), 4);
+            for (a, b) in src.iter().zip(&back) {
+                assert_eq!(a.delay_ms, b.delay_ms);
+                assert_eq!(visible(&a.image), visible(&b.image), "transparent={transparent}");
+            }
+        }
+    }
+
+    #[test]
+    fn quantised_when_too_many_colours() {
+        let src: Vec<_> = (0..3).map(|i| frame(i, 100, false, true)).collect();
+        let back = round_trip(&src);
+        assert_eq!(back.len(), 3);
+        for (a, b) in src.iter().zip(&back) {
+            let (a, b) = (visible(&a.image), visible(&b.image));
+            let err: u64 = a.iter().zip(&b).map(|(&x, &y)| u64::from(x.abs_diff(y))).sum();
+            let mean = err / a.len() as u64;
+            assert!(mean < 40, "mean error {mean}");
+        }
+    }
+
+    #[test]
+    fn identical_frames_and_errors() {
+        let f = frame(1, 10, false, false);
+        let back = round_trip(&[f.clone(), f.clone(), f.clone()]);
+        assert_eq!(back.len(), 3);
+        assert_eq!(visible(&back[2].image), visible(&f.image));
+        encode_frames(&[], Encode::Gif, 0).unwrap_err();
+        encode_frames(&[f, frame(0, 10, false, false)], Encode::Png, 0).unwrap_err();
+    }
+}

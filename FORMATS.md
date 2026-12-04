@@ -27,7 +27,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | DICOM RLE Lossless | `rle` | yes | yes | `src/codecs/rle.rs`, `src/dicom.rs` | own, port of DCMTK | none (has no signature, tested in `tests/codecs.rs`) | |
 | QOI | `qoi` | yes | yes (gray written as RGB) | `src/codecs/qoi.rs` | own | `qoi` | |
 | farbfeld | `farbfeld` | yes (16-bit RGBA) | yes (everything widened to 16-bit RGBA) | `src/codecs/farbfeld.rs` | own | `farbfeld` | |
-| GIF (87a/89a, interlaced, transparency, animation) | `gif` | yes (`decode`: first frame into the logical screen; `Decode::frames`: all frames composed) | yes (one frame, up to 256 colours) | `src/codecs/gif.rs` | own | `gif` | animated encoder, background colour |
+| GIF (87a/89a, interlaced, transparency, animation) | `gif` | yes (`decode`: first frame into the logical screen; `Decode::frames`: all frames composed) | yes (`encode`: one frame, up to 256 colours; `encode_frames`: animation with delta rectangles, local palettes, median-cut quantisation, loop count) | `src/codecs/gif.rs` | own | `gif` | background colour |
 | ICO / CUR | `ico` (needs `bmp`) | yes (largest image; PNG payload needs the `png` feature) | yes (one 32-bit image up to 256x256) | `src/codecs/ico.rs` | own | `ico` | |
 | PCX | `pcx` | yes (1-8 bit planes, VGA palette) | yes (8-bit gray, RGB) | `src/codecs/pcx.rs` | own | `pcx` | |
 | SGI | `sgi` | yes (verbatim and RLE, 8/16 bit) | yes (RLE) | `src/codecs/sgi.rs` | own | `sgi` | |

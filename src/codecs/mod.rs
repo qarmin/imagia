@@ -102,6 +102,11 @@ pub(crate) struct DecodeOptions {
 }
 
 #[cfg(feature = "gif")]
+pub(crate) fn gif_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    guard("gif", || gif::encode_frames(frames, loops))
+}
+
+#[cfg(feature = "gif")]
 pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     guard("gif", || {
         gif::decode_frames(bytes, options).map(|frames| {

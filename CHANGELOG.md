@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+
+- Animated GIF encoder `imgalifier::encode_frames(frames, Encode::Gif, loops)`: delta rectangles with transparent unchanged pixels, local palettes (exact up to 256 colours, median cut above), NETSCAPE loop count, restore-to-background when the animation has transparency. Read back by own decoder and gifsicle.
 - DDS: BC7 and BC6H (unsigned and signed) decoding (`src/codecs/bcn.rs`); BC6H is clamped to 0..1 and returned as 16-bit RGB until there is a float image type. Bit-exact against Pillow's decoder (bcdec) on random blocks of every mode (`scripts/make_bc_fixtures.py`, `tests/data/bc7.*`, `bc6h*.*`).
 
 - Radiance HDR encoder (`Encode::Hdr`): RGB from samples scaled to 0..1, RLE scanlines; round trip within RGBE precision.

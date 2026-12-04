@@ -476,3 +476,194 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out.extend_from_slice(&[0, 0x3B]);
     Ok(out)
 }
+
+fn rgba_of(image: &Image) -> Result<Vec<[u8; 4]>> {
+    if image.bits() != 8 {
+        return Err(Error::unsupported(CODEC, "needs 8-bit samples"));
+    }
+    let rgba = image.to_color(ColorType::Rgba);
+    let samples = rgba
+        .as_u8()
+        .ok_or_else(|| Error::unsupported(CODEC, "needs 8-bit samples"))?;
+    Ok(samples
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| [p[0], p[1], p[2], if p[3] < 128 { 0 } else { 255 }])
+        .collect())
+}
+
+/// Median cut over the distinct colours, weighted by pixel count.
+fn median_cut(colors: &HashMap<[u8; 3], u32>, max: usize) -> Vec<[u8; 3]> {
+    let mut boxes: Vec<Vec<([u8; 3], u32)>> = vec![colors.iter().map(|(&c, &n)| (c, n)).collect()];
+    while boxes.len() < max {
+        let split = boxes
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.len() > 1)
+            .max_by_key(|(_, b)| {
+                (0..3).map(|ch| channel_range(b, ch)).max().unwrap_or(0) as u64
+                    * b.iter().map(|x| u64::from(x.1)).sum::<u64>()
+            });
+        let Some((i, _)) = split else { break };
+        let mut b = boxes.swap_remove(i);
+        let ch = (0..3).max_by_key(|&ch| channel_range(&b, ch)).unwrap_or(0);
+        b.sort_unstable_by_key(|x| (x.0[ch], x.0));
+        let half = b.iter().map(|x| u64::from(x.1)).sum::<u64>() / 2;
+        let mut acc = 0;
+        let mut cut = 1;
+        for (k, x) in b.iter().enumerate() {
+            acc += u64::from(x.1);
+            if acc >= half {
+                cut = (k + 1).min(b.len() - 1);
+                break;
+            }
+        }
+        let upper = b.split_off(cut);
+        boxes.push(b);
+        boxes.push(upper);
+    }
+    boxes
+        .iter()
+        .map(|b| {
+            let total: u64 = b.iter().map(|x| u64::from(x.1)).sum::<u64>().max(1);
+            let avg =
+                |ch: usize| (b.iter().map(|x| u64::from(x.0[ch]) * u64::from(x.1)).sum::<u64>() + total / 2) / total;
+            [avg(0) as u8, avg(1) as u8, avg(2) as u8]
+        })
+        .collect()
+}
+
+fn channel_range(b: &[([u8; 3], u32)], ch: usize) -> u8 {
+    let lo = b.iter().map(|x| x.0[ch]).min().unwrap_or(0);
+    let hi = b.iter().map(|x| x.0[ch]).max().unwrap_or(0);
+    hi - lo
+}
+
+fn nearest(palette: &[[u8; 3]], c: [u8; 3]) -> u8 {
+    let dist = |p: &[u8; 3]| (0..3).map(|i| (i32::from(p[i]) - i32::from(c[i])).pow(2)).sum::<i32>();
+    palette
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, p)| dist(p))
+        .map_or(0, |(i, _)| i as u8)
+}
+
+fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
+    for block in data.chunks(255) {
+        out.push(block.len() as u8);
+        out.extend_from_slice(block);
+    }
+}
+
+/// Animated GIF: every frame is a rectangle covering what changed (unchanged pixels transparent), or the whole canvas
+/// with "restore to background" when the animation itself has transparent pixels. Frames over 256 colours are quantised.
+pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
+    let (w, h) = (first.image.width() as usize, first.image.height() as usize);
+    if w == 0 || h == 0 || w > 65535 || h > 65535 {
+        return Err(Error::unsupported(CODEC, "sides must be 1..=65535"));
+    }
+    let mut canvases = Vec::with_capacity(frames.len());
+    for f in frames {
+        if (f.image.width() as usize, f.image.height() as usize) != (w, h) {
+            return Err(Error::unsupported(CODEC, "all frames need the same size"));
+        }
+        canvases.push(rgba_of(&f.image)?);
+    }
+    let has_alpha = canvases.iter().flatten().any(|p| p[3] == 0);
+    let mut out = b"GIF89a".to_vec();
+    out.extend_from_slice(&(w as u16).to_le_bytes());
+    out.extend_from_slice(&(h as u16).to_le_bytes());
+    out.extend_from_slice(&[0, 0, 0]);
+    if frames.len() > 1 {
+        out.extend_from_slice(&[0x21, 0xFF, 11]);
+        out.extend_from_slice(b"NETSCAPE2.0");
+        out.extend_from_slice(&[3, 1]);
+        out.extend_from_slice(&loops.to_le_bytes());
+        out.push(0);
+    }
+    for (n, frame) in frames.iter().enumerate() {
+        let canvas = &canvases[n];
+        let previous = (n > 0 && !has_alpha).then(|| &canvases[n - 1]);
+        let changed = |i: usize| previous.is_none_or(|p| p[i] != canvas[i]);
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for y in 0..h {
+            for x in 0..w {
+                if changed(y * w + x) {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                }
+            }
+        }
+        if x1 == 0 {
+            (x0, y0, x1, y1) = (0, 0, 1, 1);
+        }
+        let (fw, fh) = (x1 - x0, y1 - y0);
+        let rect = |f: &mut dyn FnMut(usize)| {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    f(y * w + x);
+                }
+            }
+        };
+        let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
+        let mut needs_transparent = false;
+        rect(&mut |i| {
+            let p = canvas[i];
+            if p[3] == 0 || !changed(i) {
+                needs_transparent = true;
+            } else {
+                *counts.entry([p[0], p[1], p[2]]).or_default() += 1;
+            }
+        });
+        let reserved = usize::from(needs_transparent);
+        let mut palette: Vec<[u8; 3]> = if counts.len() + reserved <= 256 {
+            let mut v: Vec<_> = counts.keys().copied().collect();
+            v.sort_unstable();
+            v
+        } else {
+            median_cut(&counts, 256 - reserved)
+        };
+        let exact: HashMap<[u8; 3], u8> = palette.iter().enumerate().map(|(i, &c)| (c, i as u8)).collect();
+        let transparent = needs_transparent.then(|| {
+            palette.push([0; 3]);
+            (palette.len() - 1) as u8
+        });
+        let mut cache: HashMap<[u8; 3], u8> = HashMap::new();
+        let mut indices = Vec::with_capacity(fw * fh);
+        rect(&mut |i| {
+            let p = canvas[i];
+            let index = if p[3] == 0 || !changed(i) {
+                transparent.unwrap_or(0)
+            } else {
+                let c = [p[0], p[1], p[2]];
+                *cache.entry(c).or_insert_with(|| {
+                    exact
+                        .get(&c)
+                        .copied()
+                        .unwrap_or_else(|| nearest(&palette[..palette.len() - reserved], c))
+                })
+            };
+            indices.push(index);
+        });
+        let size_bits = (palette.len().max(2) - 1).ilog2() as u8 + 1;
+        palette.resize(1 << size_bits, [0; 3]);
+        let min_code = size_bits.max(2);
+        let disposal = if has_alpha { 2 } else { 1 };
+        let delay = (frame.delay_ms.saturating_add(5) / 10).min(65535) as u16;
+        out.extend_from_slice(&[0x21, 0xF9, 4, (disposal << 2) | u8::from(transparent.is_some())]);
+        out.extend_from_slice(&delay.to_le_bytes());
+        out.extend_from_slice(&[transparent.unwrap_or(0), 0]);
+        out.push(0x2C);
+        for v in [x0, y0, fw, fh] {
+            out.extend_from_slice(&(v as u16).to_le_bytes());
+        }
+        out.push(0x80 | (size_bits - 1));
+        out.extend(palette.iter().flatten());
+        out.push(min_code);
+        write_ext_blocks(&mut out, &lzw_encode(&indices, min_code));
+        out.push(0);
+    }
+    out.push(0x3B);
+    Ok(out)
+}

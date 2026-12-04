@@ -23,7 +23,7 @@ mod simd;
 #[rustfmt::skip]
 mod rav1d;
 
-pub use animation::Frame;
+pub use animation::{Frame, encode_frames};
 pub use decode::{Decode, Info, Scale, decode, decode_scaled, info};
 pub use encode::{Encode, Subsampling};
 pub use error::{Error, Result};
