@@ -86,3 +86,38 @@ fn packed_low_bit_depths_keep_their_depth() {
     let img = Decode::new(&file).run().unwrap();
     assert_eq!((img.bits(), img.as_u8().unwrap()), (1, &[0, 1, 0, 1, 1, 1, 1, 1][..]));
 }
+
+#[test]
+fn tiffcp_variants_decode_like_their_source() {
+    let corpus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/tiff");
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/tiff");
+    let decode = |path: std::path::PathBuf| {
+        Decode::new(&std::fs::read(&path).unwrap())
+            .run()
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let variants = [
+        ("tiled-lzw-predictor", "rgb-raw"),
+        ("tiled-zip-predictor-16bit", "rgb16-lzw"),
+        ("float-predictor", "gray-float32"),
+        ("g3-1d", "gray1bit-ccitt-g4"),
+        ("g3-2d", "gray1bit-ccitt-g4"),
+        ("g3-2d-fill", "gray1bit-ccitt-g4"),
+        ("g3-1d-fill", "gray1bit-ccitt-g4"),
+        ("g4-rows-per-strip-5", "gray1bit-ccitt-g4"),
+        ("planar-lzw-strips", "rgb-raw"),
+        ("big-endian-16bit-packbits", "rgb16-lzw"),
+        ("big-endian-16bit-predictor", "rgb16-lzw"),
+        ("fill-order-lsb", "gray-lzw"),
+    ];
+    for (variant, base) in variants {
+        let expected = decode(corpus.join(format!("src00-64x48-{base}.tif")));
+        assert_eq!(decode(data.join(format!("{variant}.tif"))), expected, "{variant}");
+    }
+    let jpeg = decode(data.join("jpeg-tiled.tif"));
+    let raw = decode(corpus.join("src00-64x48-rgb-raw.tif"));
+    assert_eq!(
+        (jpeg.width(), jpeg.height(), jpeg.channels()),
+        (raw.width(), raw.height(), 3)
+    );
+}

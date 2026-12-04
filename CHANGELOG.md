@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- TIFF: own decoder and encoder (`src/codecs/tiff/`) replace the `tiff` crate, which is now a dev-dependency of `tests/tiff_differential.rs` (corpus, files from its encoder, our encoder read back by it). New: CCITT Group 3 (1D, 2D, fill bits, byte-aligned) and Group 4, JPEG in TIFF (RGB photometric is not colour-converted, like libtiff), 12-bit and other odd depths, 16/64-bit float, signed samples, the floating point predictor, GrayAlpha encoding. The `tiff` feature now depends on `miniz_oxide`; the `jpeg` feature enables JPEG-in-TIFF. `scripts/make_tiff_variants.sh` writes the tiffcp fixtures in `tests/data/tiff`.
+
 - OpenEXR: PIZ, PXR24, B44 and B44A decoding, tiled files (full-resolution level), UINT channels skipped instead of refused, and an encoder (`Encode::Exr`: FLOAT channels, ZIP, exact for 16-bit samples). `src/codecs/exr.rs` became `src/codecs/exr/` (`piz.rs`, `b44.rs`). Every compression decodes identically to oiiotool (`scripts/make_exr_fixtures.sh`, `tests/data/exr`). DWAA/DWAB are still refused.
 
 

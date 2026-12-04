@@ -1,0 +1,582 @@
+//! TIFF and BigTIFF, own code: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and CIELab (converted to
+//! sRGB); strips and tiles; none, LZW, PackBits, Deflate, JPEG and CCITT G3/G4 compression with the horizontal and
+//! floating point predictors. 32-bit integer samples are reduced to their top 16 bits, floating point samples are
+//! clamped to 0..1 and scaled to 16 bits. Only the first image is read. Encodes with Deflate.
+
+mod ccitt;
+mod colour;
+mod encode;
+mod ifd;
+mod lzw;
+
+use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
+pub(crate) use encode::encode;
+use ifd::Ifd;
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+const CODEC: &str = "tiff";
+
+fn corrupt(m: impl std::fmt::Display) -> Error {
+    Error::corrupt(CODEC, m)
+}
+
+struct Geometry {
+    width: usize,
+    height: usize,
+    /// Samples per pixel in the file.
+    spp: usize,
+    /// Samples per pixel inside one chunk: `spp`, or 1 when every channel has its own planes.
+    per_chunk: usize,
+    bits: usize,
+    format: u64,
+    little: bool,
+}
+
+impl Geometry {
+    fn row_bytes(&self, width: usize) -> usize {
+        (width * self.per_chunk * self.bits).div_ceil(8)
+    }
+}
+
+struct Chunks<'a> {
+    offsets: Vec<u64>,
+    counts: Option<Vec<u64>>,
+    /// Chunk size in pixels: tiles, or the full width by rows per strip.
+    size: (usize, usize),
+    tiled: bool,
+    ifd: &'a Ifd<'a>,
+}
+
+struct Codec {
+    compression: u64,
+    predictor: u64,
+    reverse_bits: bool,
+    t4_options: u64,
+    #[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
+    /// RGB photometric with JPEG data: the components are stored as RGB, libjpeg must not convert them.
+    jpeg_rgb: bool,
+    #[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
+    options: DecodeOptions,
+}
+
+fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize, predictor: u64) -> Result<()> {
+    let spc = g.per_chunk;
+    match (predictor, g.bits) {
+        (1, _) => {}
+        (2, 8) => {
+            for row in data.chunks_exact_mut(row_bytes) {
+                for i in spc..(width * spc).min(row.len()) {
+                    row[i] = row[i].wrapping_add(row[i - spc]);
+                }
+            }
+        }
+        (2, 16 | 32 | 64) => {
+            let size = g.bits / 8;
+            for row in data.chunks_exact_mut(row_bytes) {
+                let mut prev = vec![0u64; spc];
+                for (n, sample) in row.chunks_exact_mut(size).take(width * spc).enumerate() {
+                    let mut buf = [0u8; 8];
+                    buf[..size].copy_from_slice(sample);
+                    let v = if g.little {
+                        u64::from_le_bytes(buf)
+                    } else {
+                        u64::from_be_bytes(buf) >> (64 - 8 * size)
+                    };
+                    let sum = v.wrapping_add(prev[n % spc]);
+                    prev[n % spc] = sum;
+                    let bytes = if g.little {
+                        sum.to_le_bytes()
+                    } else {
+                        (sum << (64 - 8 * size)).to_be_bytes()
+                    };
+                    sample.copy_from_slice(&bytes[..size]);
+                }
+            }
+        }
+        (3, 16 | 32 | 64) => {
+            let size = g.bits / 8;
+            let n = width * spc;
+            for row in data.chunks_exact_mut(row_bytes) {
+                let row = &mut row[..n * size];
+                for i in spc..row.len() {
+                    row[i] = row[i].wrapping_add(row[i - spc]);
+                }
+                let planes = row.to_vec();
+                for j in 0..n {
+                    for k in 0..size {
+                        let dst = if g.little { size - 1 - k } else { k };
+                        row[j * size + dst] = planes[k * n + j];
+                    }
+                }
+            }
+        }
+        _ => {
+            return Err(Error::unsupported(
+                CODEC,
+                format!("predictor {predictor} with {}-bit samples", g.bits),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn packbits(data: &[u8], expected: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(expected);
+    let mut at = 0;
+    while at < data.len() && out.len() < expected {
+        let n = data[at] as i8;
+        at += 1;
+        match n {
+            0..=127 => {
+                let n = n as usize + 1;
+                out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated PackBits data"))?);
+                at += n;
+            }
+            -127..=-1 => {
+                let b = *data.get(at).ok_or_else(|| corrupt("truncated PackBits data"))?;
+                at += 1;
+                out.resize(out.len() + (1 - i16::from(n)) as usize, b);
+            }
+            -128 => {}
+        }
+    }
+    out.truncate(expected);
+    Ok(out)
+}
+
+#[cfg(feature = "jpeg")]
+fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize, rows: usize) -> Result<Vec<u8>> {
+    let mut joined = Vec::new();
+    match ifd.bytes(347) {
+        Some(tables) if tables.len() > 4 => {
+            joined.extend_from_slice(tables.strip_suffix(&[0xFF, 0xD9]).unwrap_or(tables));
+            joined.extend_from_slice(data.strip_prefix(&[0xFF, 0xD8]).unwrap_or(data));
+        }
+        _ => joined.extend_from_slice(data),
+    }
+    if codec.jpeg_rgb && joined.starts_with(&[0xFF, 0xD8]) {
+        const ADOBE_RGB: [u8; 16] = [0xFF, 0xEE, 0, 14, b'A', b'd', b'o', b'b', b'e', 0, 100, 0, 0, 0, 0, 0];
+        joined.splice(2..2, ADOBE_RGB);
+    }
+    let options = DecodeOptions {
+        scale: crate::Scale::Full,
+        ..codec.options
+    };
+    let (image, _) = super::jpeg::decode(&joined, &options)?;
+    if (image.width() as usize, image.height() as usize) != (width, rows) || image.channels() != g.per_chunk {
+        return Err(corrupt("JPEG chunk does not match the tile or strip size"));
+    }
+    image
+        .as_u8()
+        .map(<[u8]>::to_vec)
+        .ok_or_else(|| Error::unsupported(CODEC, "12-bit JPEG"))
+}
+
+fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize, rows: usize) -> Result<Vec<u8>> {
+    let row_bytes = g.row_bytes(width);
+    let expected = row_bytes * rows;
+    let reversed;
+    let data = if codec.reverse_bits {
+        reversed = data.iter().map(|b| b.reverse_bits()).collect::<Vec<_>>();
+        &reversed[..]
+    } else {
+        data
+    };
+    let mut raw = match codec.compression {
+        1 => data.to_vec(),
+        5 => lzw::decode(data, expected)?,
+        8 | 32946 => match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected) {
+            Ok(v) => v,
+            Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
+            Err(_) => return Err(corrupt("bad zlib data")),
+        },
+        32773 => packbits(data, expected)?,
+        2..=4 => {
+            if g.bits != 1 || g.per_chunk != 1 {
+                return Err(corrupt("CCITT needs 1-bit samples"));
+            }
+            let mode = match codec.compression {
+                2 => ccitt::Mode::ModifiedHuffman,
+                4 => ccitt::Mode::Group4,
+                _ if codec.t4_options & 1 != 0 => ccitt::Mode::Group3TwoD,
+                _ => ccitt::Mode::Group3OneD,
+            };
+            // libtiff stores black as 1 whatever the photometric says
+            ccitt::decode(data, width, rows, mode)?
+        }
+        #[cfg(feature = "jpeg")]
+        7 => return jpeg_chunk(codec, ifd, data, g, width, rows),
+        other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
+    };
+    let _ = ifd;
+    if raw.len() < expected {
+        return Err(corrupt("short chunk"));
+    }
+    raw.truncate(expected);
+    if !matches!(codec.compression, 2..=4 | 7) {
+        undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
+    }
+    Ok(raw)
+}
+
+fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
+    let (cw, ch) = c.size;
+    let across = if c.tiled { g.width.div_ceil(cw) } else { 1 };
+    let down = g.height.div_ceil(ch);
+    let per_plane = across * down;
+    let stride = g.row_bytes(g.width);
+    let chunk_row_bytes = g.row_bytes(cw);
+    for index in 0..planes.len() * per_plane {
+        let (plane, k) = (index / per_plane, index % per_plane);
+        let (tx, ty) = (k % across, k / across);
+        let (x0, y0) = (tx * cw, ty * ch);
+        let width = if c.tiled { cw } else { g.width };
+        let rows = if c.tiled { ch } else { ch.min(g.height - y0) };
+        let offset = *c
+            .offsets
+            .get(index)
+            .ok_or_else(|| corrupt("missing strip or tile offset"))? as usize;
+        let expected = chunk_row_bytes * rows;
+        let count = match &c.counts {
+            Some(counts) => *counts.get(index).ok_or_else(|| corrupt("missing strip or tile size"))? as usize,
+            None => expected,
+        };
+        let data = offset
+            .checked_add(count)
+            .and_then(|end| bytes.get(offset..end))
+            .ok_or_else(|| corrupt("strip or tile outside the file"))?;
+        let raw = decompress(codec, c.ifd, g, data, width, rows)?;
+        let dst = &mut planes[plane];
+        for row in 0..rows {
+            let y = y0 + row;
+            if y >= g.height {
+                break;
+            }
+            let keep = g.row_bytes(width.min(g.width - x0));
+            let at = y * stride + (x0 * g.per_chunk * g.bits) / 8;
+            dst[at..at + keep].copy_from_slice(&raw[row * chunk_row_bytes..row * chunk_row_bytes + keep]);
+        }
+    }
+    Ok(())
+}
+
+fn half_to_f64(h: u16) -> f64 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let (exp, frac) = ((h >> 10) & 31, f64::from(h & 0x3FF));
+    match exp {
+        0 => sign * frac * (-24f64).exp2(),
+        31 => {
+            if frac == 0.0 {
+                sign * f64::INFINITY
+            } else {
+                f64::NAN
+            }
+        }
+        _ => sign * (1.0 + frac / 1024.0) * f64::from(i32::from(exp) - 15).exp2(),
+    }
+}
+
+enum Buf {
+    U8(Vec<u8>),
+    U16(Vec<u16>),
+}
+
+/// Interleaved samples of every pixel; `bits` is the depth of the values (floats and 32-bit integers become 16).
+fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
+    let (w, h, spp) = (g.width, g.height, g.spp);
+    let stride = g.row_bytes(w);
+    if g.bits == 8 && g.format != 3 {
+        let signed = g.format == 2;
+        let mut out = vec![0u8; w * h * spp];
+        if planes.len() == 1 {
+            for y in 0..h {
+                out[y * w * spp..(y + 1) * w * spp].copy_from_slice(&planes[0][y * stride..y * stride + w * spp]);
+            }
+        } else {
+            for (c, plane) in planes.iter().enumerate() {
+                for y in 0..h {
+                    for x in 0..w {
+                        out[(y * w + x) * spp + c] = plane[y * stride + x];
+                    }
+                }
+            }
+        }
+        if signed {
+            for v in &mut out {
+                *v ^= 0x80;
+            }
+        }
+        return Ok((Buf::U8(out), 8));
+    }
+    let (float, bits) = (g.format == 3, g.bits);
+    if float && !matches!(bits, 16 | 32 | 64) {
+        return Err(Error::unsupported(CODEC, format!("{bits}-bit floating point")));
+    }
+    if g.format > 3 || (g.format == 0) {
+        return Err(Error::unsupported(CODEC, "sample format"));
+    }
+    if !float && bits > 16 && !matches!(bits, 32 | 64) {
+        return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
+    }
+    let out_bits = if float || bits > 16 { 16 } else { bits as u8 };
+    let mut out = vec![0u16; w * h * spp];
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..spp {
+                let (plane, index) = if planes.len() == 1 { (0, x * spp + c) } else { (c, x) };
+                let row = &planes[plane][y * stride..(y + 1) * stride];
+                let raw: u64 = match bits {
+                    16 => {
+                        let b = [row[index * 2], row[index * 2 + 1]];
+                        u64::from(if g.little {
+                            u16::from_le_bytes(b)
+                        } else {
+                            u16::from_be_bytes(b)
+                        })
+                    }
+                    32 => {
+                        let b = [
+                            row[index * 4],
+                            row[index * 4 + 1],
+                            row[index * 4 + 2],
+                            row[index * 4 + 3],
+                        ];
+                        u64::from(if g.little {
+                            u32::from_le_bytes(b)
+                        } else {
+                            u32::from_be_bytes(b)
+                        })
+                    }
+                    64 => {
+                        let mut b = [0u8; 8];
+                        b.copy_from_slice(&row[index * 8..index * 8 + 8]);
+                        if g.little {
+                            u64::from_le_bytes(b)
+                        } else {
+                            u64::from_be_bytes(b)
+                        }
+                    }
+                    n => {
+                        let bit = index * n;
+                        let mut v = 0u32;
+                        for i in 0..3 {
+                            v = (v << 8) | u32::from(row.get(bit / 8 + i).copied().unwrap_or(0));
+                        }
+                        u64::from((v >> (24 - (bit & 7) - n)) & ((1 << n) - 1))
+                    }
+                };
+                out[(y * w + x) * spp + c] = if float {
+                    unit_to_u16(match bits {
+                        16 => half_to_f64(raw as u16),
+                        32 => f64::from(f32::from_bits(raw as u32)),
+                        _ => f64::from_bits(raw),
+                    })
+                } else if g.format == 2 {
+                    ((raw ^ (1 << (bits - 1))) >> (bits.saturating_sub(16))) as u16
+                } else {
+                    (raw >> bits.saturating_sub(16)) as u16
+                };
+            }
+        }
+    }
+    if out_bits <= 8 {
+        return Ok((Buf::U8(out.into_iter().map(|v| v as u8).collect()), out_bits));
+    }
+    Ok((Buf::U16(out), out_bits))
+}
+
+fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Result<Image> {
+    let Buf::U8(indices) = buf else {
+        return Err(Error::unsupported(CODEC, "16-bit palette"));
+    };
+    let n = map.len() / 3;
+    if n == 0 || bits > 8 {
+        return Err(corrupt("bad colour map"));
+    }
+    let color = |i: u8| {
+        let i = usize::from(i).min(n - 1);
+        [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> 8) as u8)
+    };
+    if (0..n).all(|i| map[i] == map[n + i] && map[i] == map[2 * n + i]) {
+        return Image::from_u8(
+            w as u32,
+            h as u32,
+            ColorType::Gray,
+            indices.iter().map(|&i| color(i)[0]).collect(),
+        );
+    }
+    Image::from_u8(
+        w as u32,
+        h as u32,
+        ColorType::Rgb,
+        indices.iter().flat_map(|&i| color(i)).collect(),
+    )
+}
+
+fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize, h: usize) -> Result<Image> {
+    let (w32, h32) = (w as u32, h as u32);
+    let color = match (photometric, spp) {
+        (0 | 1, 1) => ColorType::Gray,
+        (0 | 1, 2) => ColorType::GrayAlpha,
+        (2 | 6, 3) => ColorType::Rgb,
+        (2 | 6, 4) => ColorType::Rgba,
+        (3, 1) => {
+            let map = ifd.ints(320).ok_or_else(|| corrupt("palette without a colour map"))?;
+            return expand_palette(&buf, &map, bits, w, h);
+        }
+        (5, 4 | 5) => {
+            return match buf {
+                Buf::U8(v) if bits == 8 => {
+                    Image::from_u8(w32, h32, ColorType::Rgb, cmyk_to_rgb(&strip_extra(&v, spp, 4), 255))
+                }
+                Buf::U16(v) if bits == 16 => Image::from_u16(
+                    w32,
+                    h32,
+                    16,
+                    ColorType::Rgb,
+                    cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535),
+                ),
+                _ => Err(Error::unsupported(CODEC, "CMYK other than 8 or 16 bits")),
+            };
+        }
+        (8, 3) => {
+            return match buf {
+                Buf::U8(v) if bits == 8 => Image::from_u8(w32, h32, ColorType::Rgb, lab_to_srgb(&v)),
+                Buf::U16(v) if bits == 16 => Image::from_u16(w32, h32, 16, ColorType::Rgb, lab_to_srgb(&v)),
+                _ => Err(Error::unsupported(CODEC, format!("{bits}-bit CIELab"))),
+            };
+        }
+        _ => {
+            return Err(Error::unsupported(
+                CODEC,
+                format!("photometric {photometric} with {spp} samples"),
+            ));
+        }
+    };
+    let invert = photometric == 0;
+    let max = (1u32 << bits) - 1;
+    let color_channels = color.channels() - usize::from(color.has_alpha());
+    match buf {
+        Buf::U8(mut v) => {
+            if invert {
+                for px in v.chunks_exact_mut(spp) {
+                    for s in &mut px[..color_channels] {
+                        *s = (max as u8) - *s;
+                    }
+                }
+            }
+            Image::new(w32, h32, bits, color, Pixels::U8(v))
+        }
+        Buf::U16(mut v) => {
+            if invert {
+                for px in v.chunks_exact_mut(spp) {
+                    for s in &mut px[..color_channels] {
+                        *s = (max as u16) - *s;
+                    }
+                }
+            }
+            Image::new(w32, h32, bits, color, Pixels::U16(v))
+        }
+    }
+}
+
+fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
+    if spp == keep {
+        return v.to_vec();
+    }
+    v.chunks_exact(spp).flat_map(|p| p[..keep].iter().copied()).collect()
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let ifd = Ifd::parse(bytes)?;
+    let dim = |tag| {
+        ifd.int(tag)
+            .and_then(|v| usize::try_from(v).ok())
+            .filter(|&v| v > 0)
+            .ok_or_else(|| corrupt("missing image size"))
+    };
+    let (width, height) = (dim(256)?, dim(257)?);
+    let spp = usize::try_from(ifd.int_or(277, 1)).map_err(|_| corrupt("bad samples per pixel"))?;
+    if spp == 0 || spp > 16 {
+        return Err(Error::unsupported(CODEC, format!("{spp} samples per pixel")));
+    }
+    let bits_list = ifd.ints(258).unwrap_or_else(|| vec![1]);
+    let bits = *bits_list.first().ok_or_else(|| corrupt("no bits per sample"))? as usize;
+    if bits_list.iter().any(|&b| b as usize != bits) || bits == 0 || bits > 64 {
+        return Err(Error::unsupported(CODEC, "samples of different sizes"));
+    }
+    let planar = ifd.int_or(284, 1) == 2;
+    let compression = ifd.int_or(259, 1);
+    let mut photometric = ifd.int_or(262, 1);
+    let jpeg_rgb = compression == 7 && photometric == 2;
+    if compression == 7 && photometric == 6 {
+        photometric = 2;
+    }
+    if compression == 6 {
+        return Err(Error::unsupported(CODEC, "old-style JPEG compression"));
+    }
+    let geometry = Geometry {
+        width,
+        height,
+        spp,
+        per_chunk: if planar { 1 } else { spp },
+        bits,
+        format: ifd.int_or(339, 1),
+        little: ifd.little,
+    };
+    let out_channels = if photometric == 5 { 3 } else { spp.min(4) };
+    options
+        .limits
+        .check(width as u32, height as u32, out_channels, 2)
+        .and_then(|()| options.limits.check(width as u32, height as u32, spp, bits.div_ceil(8)))?;
+    let planes_count = if planar { spp } else { 1 };
+    let tiled = ifd.has(322);
+    let size = if tiled {
+        let (tw, th) = (ifd.int_or(322, 0) as usize, ifd.int_or(323, 0) as usize);
+        if tw == 0 || th == 0 || tw % 16 != 0 && !matches!(bits, 8 | 16 | 32 | 64) {
+            return Err(corrupt("bad tile size"));
+        }
+        if (tw as u64)
+            .saturating_mul(th as u64)
+            .saturating_mul((spp * bits.div_ceil(8)) as u64)
+            > options.limits.max_bytes
+        {
+            return Err(Error::LimitExceeded {
+                what: "tile bytes",
+                value: (tw * th) as u64,
+                limit: options.limits.max_bytes,
+            });
+        }
+        (tw, th)
+    } else {
+        let rps = ifd.int_or(278, height as u64).min(height as u64) as usize;
+        if rps == 0 {
+            return Err(corrupt("zero rows per strip"));
+        }
+        (width, rps)
+    };
+    let (offsets, counts) = if tiled { (324, 325) } else { (273, 279) };
+    let chunks = Chunks {
+        offsets: ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?,
+        counts: ifd.ints(counts),
+        size,
+        tiled,
+        ifd: &ifd,
+    };
+    let codec = Codec {
+        compression,
+        predictor: ifd.int_or(317, 1),
+        reverse_bits: ifd.int_or(266, 1) == 2,
+        t4_options: ifd.int_or(292, 0),
+        jpeg_rgb,
+        options: *options,
+    };
+    let stride = geometry.row_bytes(width);
+    let mut planes = vec![vec![0u8; stride * height]; planes_count];
+    read_chunks(&geometry, &chunks, &codec, bytes, &mut planes)?;
+    let (buf, out_bits) = gather(&geometry, &planes)?;
+    drop(planes);
+    finish(buf, out_bits, spp, photometric, &ifd, width, height)
+}

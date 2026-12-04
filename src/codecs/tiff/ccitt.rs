@@ -1,0 +1,426 @@
+//! CCITT Group 3 (1D and 2D), Group 4 and the byte-aligned Modified Huffman variant, as used by TIFF.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use crate::{Error, Result};
+
+fn bad(m: &str) -> Error {
+    Error::corrupt("tiff", format!("CCITT: {m}"))
+}
+
+const WHITE: &[(u16, &str)] = &[
+    (0, "00110101"),
+    (1, "000111"),
+    (2, "0111"),
+    (3, "1000"),
+    (4, "1011"),
+    (5, "1100"),
+    (6, "1110"),
+    (7, "1111"),
+    (8, "10011"),
+    (9, "10100"),
+    (10, "00111"),
+    (11, "01000"),
+    (12, "001000"),
+    (13, "000011"),
+    (14, "110100"),
+    (15, "110101"),
+    (16, "101010"),
+    (17, "101011"),
+    (18, "0100111"),
+    (19, "0001100"),
+    (20, "0001000"),
+    (21, "0010111"),
+    (22, "0000011"),
+    (23, "0000100"),
+    (24, "0101000"),
+    (25, "0101011"),
+    (26, "0010011"),
+    (27, "0100100"),
+    (28, "0011000"),
+    (29, "00000010"),
+    (30, "00000011"),
+    (31, "00011010"),
+    (32, "00011011"),
+    (33, "00010010"),
+    (34, "00010011"),
+    (35, "00010100"),
+    (36, "00010101"),
+    (37, "00010110"),
+    (38, "00010111"),
+    (39, "00101000"),
+    (40, "00101001"),
+    (41, "00101010"),
+    (42, "00101011"),
+    (43, "00101100"),
+    (44, "00101101"),
+    (45, "00000100"),
+    (46, "00000101"),
+    (47, "00001010"),
+    (48, "00001011"),
+    (49, "01010010"),
+    (50, "01010011"),
+    (51, "01010100"),
+    (52, "01010101"),
+    (53, "00100100"),
+    (54, "00100101"),
+    (55, "01011000"),
+    (56, "01011001"),
+    (57, "01011010"),
+    (58, "01011011"),
+    (59, "01001010"),
+    (60, "01001011"),
+    (61, "00110010"),
+    (62, "00110011"),
+    (63, "00110100"),
+    (64, "11011"),
+    (128, "10010"),
+    (192, "010111"),
+    (256, "0110111"),
+    (320, "00110110"),
+    (384, "00110111"),
+    (448, "01100100"),
+    (512, "01100101"),
+    (576, "01101000"),
+    (640, "01100111"),
+    (704, "011001100"),
+    (768, "011001101"),
+    (832, "011010010"),
+    (896, "011010011"),
+    (960, "011010100"),
+    (1024, "011010101"),
+    (1088, "011010110"),
+    (1152, "011010111"),
+    (1216, "011011000"),
+    (1280, "011011001"),
+    (1344, "011011010"),
+    (1408, "011011011"),
+    (1472, "010011000"),
+    (1536, "010011001"),
+    (1600, "010011010"),
+    (1664, "011000"),
+    (1728, "010011011"),
+];
+const BLACK: &[(u16, &str)] = &[
+    (0, "0000110111"),
+    (1, "010"),
+    (2, "11"),
+    (3, "10"),
+    (4, "011"),
+    (5, "0011"),
+    (6, "0010"),
+    (7, "00011"),
+    (8, "000101"),
+    (9, "000100"),
+    (10, "0000100"),
+    (11, "0000101"),
+    (12, "0000111"),
+    (13, "00000100"),
+    (14, "00000111"),
+    (15, "000011000"),
+    (16, "0000010111"),
+    (17, "0000011000"),
+    (18, "0000001000"),
+    (19, "00001100111"),
+    (20, "00001101000"),
+    (21, "00001101100"),
+    (22, "00000110111"),
+    (23, "00000101000"),
+    (24, "00000010111"),
+    (25, "00000011000"),
+    (26, "000011001010"),
+    (27, "000011001011"),
+    (28, "000011001100"),
+    (29, "000011001101"),
+    (30, "000001101000"),
+    (31, "000001101001"),
+    (32, "000001101010"),
+    (33, "000001101011"),
+    (34, "000011010010"),
+    (35, "000011010011"),
+    (36, "000011010100"),
+    (37, "000011010101"),
+    (38, "000011010110"),
+    (39, "000011010111"),
+    (40, "000001101100"),
+    (41, "000001101101"),
+    (42, "000011011010"),
+    (43, "000011011011"),
+    (44, "000001010100"),
+    (45, "000001010101"),
+    (46, "000001010110"),
+    (47, "000001010111"),
+    (48, "000001100100"),
+    (49, "000001100101"),
+    (50, "000001010010"),
+    (51, "000001010011"),
+    (52, "000000100100"),
+    (53, "000000110111"),
+    (54, "000000111000"),
+    (55, "000000100111"),
+    (56, "000000101000"),
+    (57, "000001011000"),
+    (58, "000001011001"),
+    (59, "000000101011"),
+    (60, "000000101100"),
+    (61, "000001011010"),
+    (62, "000001100110"),
+    (63, "000001100111"),
+    (64, "0000001111"),
+    (128, "000011001000"),
+    (192, "000011001001"),
+    (256, "000001011011"),
+    (320, "000000110011"),
+    (384, "000000110100"),
+    (448, "000000110101"),
+    (512, "0000001101100"),
+    (576, "0000001101101"),
+    (640, "0000001001010"),
+    (704, "0000001001011"),
+    (768, "0000001001100"),
+    (832, "0000001001101"),
+    (896, "0000001110010"),
+    (960, "0000001110011"),
+    (1024, "0000001110100"),
+    (1088, "0000001110101"),
+    (1152, "0000001110110"),
+    (1216, "0000001110111"),
+    (1280, "0000001010010"),
+    (1344, "0000001010011"),
+    (1408, "0000001010100"),
+    (1472, "0000001010101"),
+    (1536, "0000001011010"),
+    (1600, "0000001011011"),
+    (1664, "0000001100100"),
+    (1728, "0000001100101"),
+];
+const EXTENDED: &[(u16, &str)] = &[
+    (1792, "00000001000"),
+    (1856, "00000001100"),
+    (1920, "00000001101"),
+    (1984, "000000010010"),
+    (2048, "000000010011"),
+    (2112, "000000010100"),
+    (2176, "000000010101"),
+    (2240, "000000010110"),
+    (2304, "000000010111"),
+    (2368, "000000011100"),
+    (2432, "000000011101"),
+    (2496, "000000011110"),
+    (2560, "000000011111"),
+];
+
+type CodeTable = HashMap<(u8, u16), u16>;
+
+fn build(tables: &[&[(u16, &str)]]) -> CodeTable {
+    let mut map = HashMap::new();
+    for table in tables {
+        for &(run, bits) in *table {
+            map.insert((bits.len() as u8, u16::from_str_radix(bits, 2).unwrap_or(0)), run);
+        }
+    }
+    map
+}
+
+fn codes() -> &'static [CodeTable; 2] {
+    static CODES: OnceLock<[CodeTable; 2]> = OnceLock::new();
+    CODES.get_or_init(|| [build(&[WHITE, EXTENDED]), build(&[BLACK, EXTENDED])])
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    /// Compression 2: 1D runs, every row starts on a byte.
+    ModifiedHuffman,
+    /// Compression 3 with T4Options bit 0 clear.
+    Group3OneD,
+    /// Compression 3 with T4Options bit 0 set: a tag bit after every EOL picks 1D or 2D.
+    Group3TwoD,
+    Group4,
+}
+
+struct Bits<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl Bits<'_> {
+    fn bit(&mut self) -> Option<u16> {
+        let byte = *self.data.get(self.pos >> 3)?;
+        let b = (byte >> (7 - (self.pos & 7))) & 1;
+        self.pos += 1;
+        Some(u16::from(b))
+    }
+
+    fn at_end(&self) -> bool {
+        self.pos >= self.data.len() * 8
+    }
+
+    fn align(&mut self) {
+        self.pos = self.pos.next_multiple_of(8);
+    }
+
+    /// Consumes fill zeros and an EOL (000000000001) when one comes next.
+    fn eol(&mut self) -> bool {
+        let start = self.pos;
+        let mut zeros = 0;
+        while let Some(b) = self.bit() {
+            if b == 1 {
+                if zeros >= 11 {
+                    return true;
+                }
+                break;
+            }
+            zeros += 1;
+        }
+        self.pos = start;
+        false
+    }
+
+    fn run(&mut self, black: bool) -> Result<usize> {
+        let table = &codes()[usize::from(black)];
+        let mut total = 0usize;
+        loop {
+            let (mut code, mut len) = (0u16, 0u8);
+            let run = loop {
+                code = (code << 1) | self.bit().ok_or_else(|| bad("truncated data"))?;
+                len += 1;
+                if let Some(&run) = table.get(&(len, code)) {
+                    break run;
+                }
+                if len >= 13 {
+                    return Err(bad("invalid code"));
+                }
+            };
+            total += usize::from(run);
+            if run < 64 {
+                return Ok(total);
+            }
+        }
+    }
+}
+
+enum TwoD {
+    Pass,
+    Horizontal,
+    Vertical(i64),
+}
+
+fn two_d_mode(bits: &mut Bits) -> Result<TwoD> {
+    let mut code = 0u32;
+    for len in 1..=7 {
+        code = (code << 1) | u32::from(bits.bit().ok_or_else(|| bad("truncated data"))?);
+        match (len, code) {
+            (1, 1) => return Ok(TwoD::Vertical(0)),
+            (3, 0b011) => return Ok(TwoD::Vertical(1)),
+            (3, 0b010) => return Ok(TwoD::Vertical(-1)),
+            (3, 0b001) => return Ok(TwoD::Horizontal),
+            (4, 0b0001) => return Ok(TwoD::Pass),
+            (6, 0b000011) => return Ok(TwoD::Vertical(2)),
+            (6, 0b000010) => return Ok(TwoD::Vertical(-2)),
+            (7, 0b0000011) => return Ok(TwoD::Vertical(3)),
+            (7, 0b0000010) => return Ok(TwoD::Vertical(-3)),
+            _ => {}
+        }
+    }
+    Err(bad("invalid 2D mode"))
+}
+
+/// Positions where the colour changes along a row, starting with white; a final entry at `width` is implied.
+fn row_1d(bits: &mut Bits, width: usize) -> Result<Vec<usize>> {
+    let mut changes = Vec::new();
+    let (mut x, mut black) = (0usize, false);
+    while x < width {
+        x = (x + bits.run(black)?).min(width);
+        changes.push(x);
+        black = !black;
+    }
+    Ok(changes)
+}
+
+fn row_2d(bits: &mut Bits, width: usize, reference: &[usize]) -> Result<Vec<usize>> {
+    let mut changes: Vec<usize> = Vec::new();
+    let mut a0: i64 = -1;
+    let mut black = false;
+    let w = width as i64;
+    while a0 < w {
+        let mut i = usize::from(black);
+        while i < reference.len() && (reference[i] as i64) <= a0 {
+            i += 2;
+        }
+        let b1 = reference.get(i).map_or(w, |&v| v as i64);
+        let b2 = reference.get(i + 1).map_or(w, |&v| v as i64);
+        match two_d_mode(bits)? {
+            TwoD::Pass => a0 = b2,
+            TwoD::Horizontal => {
+                let start = a0.max(0) as usize;
+                let first = bits.run(black)?;
+                let second = bits.run(!black)?;
+                let a1 = (start + first).min(width);
+                let a2 = (a1 + second).min(width);
+                changes.push(a1);
+                changes.push(a2);
+                a0 = a2 as i64;
+            }
+            TwoD::Vertical(d) => {
+                let a1 = (b1 + d).clamp(a0.max(0), w);
+                changes.push(a1 as usize);
+                a0 = a1;
+                black = !black;
+            }
+        }
+    }
+    Ok(changes)
+}
+
+fn paint(changes: &[usize], width: usize, out: &mut [u8]) {
+    let mut black = false;
+    let mut x = 0;
+    for &c in changes.iter().chain(std::iter::once(&width)) {
+        let c = c.min(width);
+        if black {
+            for p in x..c {
+                out[p >> 3] |= 0x80 >> (p & 7);
+            }
+        }
+        x = x.max(c);
+        black = !black;
+    }
+}
+
+/// Packed rows of `width` bits, 1 = black, each row starting on a byte.
+pub(super) fn decode(data: &[u8], width: usize, rows: usize, mode: Mode) -> Result<Vec<u8>> {
+    let stride = width.div_ceil(8);
+    let mut out = vec![0u8; stride * rows];
+    let mut bits = Bits { data, pos: 0 };
+    let mut reference: Vec<usize> = Vec::new();
+    for row in 0..rows {
+        let target = &mut out[row * stride..(row + 1) * stride];
+        if bits.at_end() {
+            break;
+        }
+        let changes = match mode {
+            Mode::Group4 => row_2d(&mut bits, width, &reference),
+            Mode::ModifiedHuffman => {
+                bits.align();
+                row_1d(&mut bits, width)
+            }
+            Mode::Group3OneD | Mode::Group3TwoD => {
+                while bits.eol() {
+                    if mode == Mode::Group3TwoD {
+                        break;
+                    }
+                }
+                let one_d = mode == Mode::Group3OneD || bits.bit() == Some(1);
+                if one_d {
+                    row_1d(&mut bits, width)
+                } else {
+                    row_2d(&mut bits, width, &reference)
+                }
+            }
+        }?;
+        paint(&changes, width, target);
+        reference = changes;
+    }
+    Ok(out)
+}
