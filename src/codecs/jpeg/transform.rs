@@ -449,14 +449,19 @@ pub fn auto_orient_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
     write(bytes, &coefficients, Op::of(orientation), true)
 }
 
-/// Crops the picture in the DCT domain: `x` and `y` must be multiples of the MCU size, the size may end inside the
-/// last MCU. The EXIF block is copied as it is (its stored dimensions are not updated).
-pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) -> Result<Vec<u8>> {
-    let source = coefficients_of(bytes)?;
+fn mcu_size(source: &Coefficients) -> (usize, usize) {
+    if source.comps.len() == 1 {
+        return (8, 8);
+    }
+    (
+        8 * source.comps.iter().map(|c| c.h).max().unwrap_or(1),
+        8 * source.comps.iter().map(|c| c.v).max().unwrap_or(1),
+    )
+}
+
+fn crop_coefficients(source: &Coefficients, x: usize, y: usize, width: usize, height: usize) -> Result<Coefficients> {
     let gray = source.comps.len() == 1;
-    let max_h = if gray { 1 } else { source.comps.iter().map(|c| c.h).max().unwrap_or(1) };
-    let max_v = if gray { 1 } else { source.comps.iter().map(|c| c.v).max().unwrap_or(1) };
-    let (mcu_w, mcu_h) = (8 * max_h, 8 * max_v);
+    let (mcu_w, mcu_h) = mcu_size(source);
     let inside = x.checked_add(width).is_some_and(|e| e <= source.width)
         && y.checked_add(height).is_some_and(|e| e <= source.height);
     if width == 0 || height == 0 || !inside || x % mcu_w != 0 || y % mcu_h != 0 {
@@ -489,6 +494,26 @@ pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) 
             }
         })
         .collect();
-    let cropped = Coefficients { width, height, comps };
+    Ok(Coefficients { width, height, comps })
+}
+
+/// Crops the picture in the DCT domain: `x` and `y` must be multiples of the MCU size, the size may end inside the
+/// last MCU. The EXIF block is copied as it is (its stored dimensions are not updated).
+pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) -> Result<Vec<u8>> {
+    let source = coefficients_of(bytes)?;
+    let cropped = crop_coefficients(&source, x, y, width, height)?;
     write(bytes, &cropped, Op::of(Orientation::Normal), false)
+}
+
+/// Like [`transform_jpeg`], but a side that a mirror would move and that is not a multiple of the MCU size loses its
+/// partial MCU at the far edge first (`jpegtran -trim`), so every orientation works.
+pub fn transform_jpeg_trimmed(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>> {
+    let source = coefficients_of(bytes)?;
+    let op = Op::of(orientation);
+    let (mirror_x, mirror_y) = op.mirrored_source_axes();
+    let (mcu_w, mcu_h) = mcu_size(&source);
+    let width = if mirror_x { source.width / mcu_w * mcu_w } else { source.width };
+    let height = if mirror_y { source.height / mcu_h * mcu_h } else { source.height };
+    let trimmed = crop_coefficients(&source, 0, 0, width, height)?;
+    write(bytes, &trimmed, op, false)
 }

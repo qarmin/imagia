@@ -240,3 +240,22 @@ fn crop_on_mcu_boundaries_matches_cropping_the_pixels() {
     imgalifier::crop_jpeg(&jpeg, 8, 8, 100, 8).unwrap_err();
     imgalifier::crop_jpeg(&jpeg, 8, 8, 0, 8).unwrap_err();
 }
+
+#[test]
+fn trimmed_transforms_work_on_any_size() {
+    let data: Vec<u8> = (0..61 * 37 * 3).map(|i| ((i * 5) ^ (i / 11)) as u8).collect();
+    let image = Image::from_u8(61, 37, ColorType::Rgb, data).unwrap();
+    let jpeg = image
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    transform_jpeg(&jpeg, Orientation::FlipHorizontal).unwrap_err();
+    let flipped = imgalifier::transform_jpeg_trimmed(&jpeg, Orientation::FlipHorizontal).unwrap();
+    let out = imgalifier::decode(&flipped).unwrap();
+    assert_eq!((out.width(), out.height()), (56, 37));
+    let rotated = imgalifier::transform_jpeg_trimmed(&jpeg, Orientation::Rotate90).unwrap();
+    let out = imgalifier::decode(&rotated).unwrap();
+    assert_eq!((out.width(), out.height()), (37, 56));
+}

@@ -7,6 +7,7 @@
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
 - `metadata` returns the embedded ICC profile of JPEG XL files (through jxl-oxide). Not compiled yet.
 - `embed_metadata` writes `Metadata::cicp` into PNG (`cICP`). Not compiled yet.
+- JPEG: `transform_jpeg_trimmed` drops partial edge MCUs so mirrors and rotations work on any size (`jpegtran -trim`). Not compiled yet.
 - JPEG: `crop_jpeg` crops in the DCT domain on MCU boundaries. Not compiled yet.
 - JPEG: `transform_jpeg` and `auto_orient_jpeg` accept arithmetic-coded 8-bit gray and three-component input (the output is baseline Huffman). Not compiled yet.
 - `Metadata::cicp` carries the colour code points of PNG `cICP` and HEIF/AVIF `nclx`. Not compiled yet.

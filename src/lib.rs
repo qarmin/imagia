@@ -36,7 +36,7 @@ mod rav1d;
 pub use animation::{Frame, animation_loops, encode_frames};
 pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
 #[cfg(feature = "jpeg")]
-pub use codecs::jpeg::transform::{auto_orient_jpeg, crop_jpeg, transform_jpeg};
+pub use codecs::jpeg::transform::{auto_orient_jpeg, crop_jpeg, transform_jpeg, transform_jpeg_trimmed};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
 pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
