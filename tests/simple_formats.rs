@@ -2201,3 +2201,58 @@ fn softimage_reads_hand_built_packets() {
         [1, 2, 3, 9, 4, 5, 6, 9, 7, 8, 9, 9, 1, 2, 3, 8, 4, 5, 6, 8, 7, 8, 9, 8]
     );
 }
+
+#[test]
+fn rla_round_trips() {
+    let (w, h) = (300usize, 5usize);
+    let mut data = Vec::new();
+    for i in 0..w * h {
+        let flat = (i / 9) % 2 == 0;
+        let v = if flat { 90 } else { (i * 7) as u8 };
+        data.extend_from_slice(&[v, v ^ 0x33, 17, if flat { 255 } else { v }]);
+    }
+    let rgba = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
+    let bytes = rgba.encode(Encode::Rla).unwrap();
+    assert_eq!(Format::detect(&bytes), Some(Format::Rla));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), rgba);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+
+    let rgb_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| p[..3].to_vec()).collect();
+    let rgb = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb_data).unwrap();
+    assert_eq!(Decode::new(&rgb.encode(Encode::Rla).unwrap()).run().unwrap(), rgb);
+
+    let gray_data: Vec<u8> = data.chunks_exact(4).map(|p| p[0]).collect();
+    let gray = Image::from_u8(w as u32, h as u32, ColorType::Gray, gray_data).unwrap();
+    assert_eq!(Decode::new(&gray.encode(Encode::Rla).unwrap()).run().unwrap(), gray);
+
+    let gray_alpha_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| [p[0], p[3]]).collect();
+    let gray_alpha = Image::from_u8(w as u32, h as u32, ColorType::GrayAlpha, gray_alpha_data).unwrap();
+    assert_eq!(Decode::new(&gray_alpha.encode(Encode::Rla).unwrap()).run().unwrap(), gray_alpha);
+}
+
+#[test]
+fn rla_reads_hand_built_file_bottom_row_first() {
+    let mut header = vec![0u8; 740];
+    for (at, v) in [(2, 2u16), (6, 1), (10, 2), (14, 1), (20, 3), (26, 0xFFFE), (658, 8)] {
+        header[at..at + 2].copy_from_slice(&v.to_be_bytes());
+    }
+    let table = 740 + 8;
+    let mut body = Vec::new();
+    let mut offsets = Vec::new();
+    for (red, green, blue) in [([10u8, 20, 30], 5u8, 6u8), ([40, 50, 60], 7, 8)] {
+        offsets.extend_from_slice(&((table + body.len()) as i32).to_be_bytes());
+        body.extend_from_slice(&[0, 4, 0xFD, red[0], red[1], red[2]]);
+        body.extend_from_slice(&[0, 2, 2, green]);
+        body.extend_from_slice(&[0, 2, 2, blue]);
+    }
+    let mut file = header;
+    file.extend_from_slice(&offsets);
+    file.extend_from_slice(&body);
+    assert_eq!(Format::detect(&file), Some(Format::Rla));
+    let image = Decode::new(&file).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.color()), (3, 2, ColorType::Rgb));
+    assert_eq!(
+        image.as_u8().unwrap(),
+        [40, 7, 8, 50, 7, 8, 60, 7, 8, 10, 5, 6, 20, 5, 6, 30, 5, 6]
+    );
+}

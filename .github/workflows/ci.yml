@@ -101,6 +101,7 @@ jobs:
           - cut
           - xcursor
           - softimage
+          - rla
           - utahrle
           - pix
           - ilbm

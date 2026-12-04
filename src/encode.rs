@@ -253,6 +253,8 @@ pub enum Encode {
     Xcursor,
     /// Softimage PIC: 8-bit RGB or RGBA, mixed RLE, up to 65535x65535.
     Softimage,
+    /// Wavefront RLA: 8-bit gray, RGB, with optional matte, run-length coded planes, width up to 16000 and height up to 32767.
+    Rla,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -353,6 +355,7 @@ impl Encode {
             Self::Cut => Format::Cut,
             Self::Xcursor => Format::Xcursor,
             Self::Softimage => Format::Softimage,
+            Self::Rla => Format::Rla,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

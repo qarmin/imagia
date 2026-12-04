@@ -77,6 +77,8 @@ pub enum Format {
     Xcursor,
     /// Softimage PIC (magic `53 80 F6 34`); 8-bit RGB with optional alpha.
     Softimage,
+    /// Wavefront RLA; no magic number, the 740-byte header and the scanline offsets are checked.
+    Rla,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -150,6 +152,7 @@ impl Format {
             Self::Cut => "cut",
             Self::Xcursor => "xcursor",
             Self::Softimage => "softimage",
+            Self::Rla => "rla",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -212,6 +215,7 @@ impl Format {
             Self::Cut => &["cut"],
             Self::Xcursor => &["xcursor"],
             Self::Softimage => &["pic"],
+            Self::Rla => &["rla"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -276,6 +280,7 @@ impl Format {
             Format::Cut,
             Format::Xcursor,
             Format::Softimage,
+            Format::Rla,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -348,6 +353,7 @@ impl Format {
             | Self::Cut
             | Self::Xcursor
             | Self::Softimage
+            | Self::Rla
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -516,6 +522,9 @@ impl Format {
         if degas_header(bytes).is_some() {
             return Some(Self::Degas);
         }
+        if rla_header(bytes).is_some() {
+            return Some(Self::Rla);
+        }
         if pix_header(bytes).is_some() {
             return Some(Self::Pix);
         }
@@ -633,6 +642,52 @@ pub(crate) fn is_palm(bytes: &[u8]) -> bool {
             );
             usize::from(u16::from_be_bytes([bytes[4], bytes[5]])) == (w * bpp).div_ceil(16) * 2
         }
+}
+
+pub(crate) const RLA_HEADER: usize = 740;
+
+pub(crate) struct RlaHeader {
+    pub width: usize,
+    pub height: usize,
+    pub colors: usize,
+    pub mattes: usize,
+    pub bits: usize,
+    pub matte_bits: usize,
+    pub storage: usize,
+}
+
+/// The active window and channel layout when the data starts with a consistent Wavefront RLA header and offset table.
+pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
+    if b.len() < RLA_HEADER + 4 {
+        return None;
+    }
+    let word = |at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
+    let signed = |at: usize| i32::from(i16::from_be_bytes([b[at], b[at + 1]]));
+    let (width, height) = (signed(10) - signed(8) + 1, signed(14) - signed(12) + 1);
+    if !(1..=32767).contains(&width) || !(1..=32767).contains(&height) {
+        return None;
+    }
+    let (width, height) = (width as usize, height as usize);
+    let (colors, mattes, auxiliaries) = (word(20), word(22), word(24));
+    if !matches!(word(26), 0xFFFE | 0xFFFD) || !matches!(colors, 1 | 3) || mattes > 1 || auxiliaries > 8 || word(18) > 3 {
+        return None;
+    }
+    let table = RLA_HEADER + height * 4;
+    if b.len() <= table {
+        return None;
+    }
+    let all_inside = b[RLA_HEADER..table].chunks_exact(4).all(|c| {
+        usize::try_from(i32::from_be_bytes([c[0], c[1], c[2], c[3]])).is_ok_and(|o| o >= table && o < b.len())
+    });
+    all_inside.then_some(RlaHeader {
+        width,
+        height,
+        colors,
+        mattes,
+        bits: word(658),
+        matte_bits: word(662),
+        storage: word(18),
+    })
 }
 
 /// Width, height and depth in bits when the file is exactly an Alias PIX image.
