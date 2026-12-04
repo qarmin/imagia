@@ -2685,3 +2685,25 @@ fn nrrd_reads_hand_built_files() {
     let gzip = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 1\nencoding: gzip\n\nxx".to_vec();
     Decode::new(&gzip[..]).run().unwrap_err();
 }
+
+#[test]
+fn nrrd_reads_gzip_and_ascii() {
+    let samples = [1u8, 2, 3, 4, 5, 6];
+    let mut deflated = vec![1, 6, 0, 0xF9, 0xFF];
+    deflated.extend_from_slice(&samples);
+    let mut file = b"NRRD0004\ntype: uchar\ndimension: 3\nsizes: 3 2 1\nencoding: gzip\n\n".to_vec();
+    file.extend_from_slice(&[0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3]);
+    file.extend_from_slice(&deflated);
+    file.extend_from_slice(&[0; 8]);
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (2, 1, ColorType::Rgb));
+    assert_eq!(img.as_u8().unwrap(), samples);
+
+    let file = b"NRRD0004\ntype: ushort\ndimension: 2\nsizes: 2 2\nencoding: ascii\n\n1 65535\n300 0\n".to_vec();
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.bits()), (2, 2, 16));
+    assert_eq!(img.as_u16().unwrap(), [1, 65535, 300, 0]);
+
+    let short = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 2\nencoding: ascii\n\n1 2 3".to_vec();
+    Decode::new(&short[..]).run().unwrap_err();
+}

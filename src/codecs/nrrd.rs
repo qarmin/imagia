@@ -1,13 +1,21 @@
 //! NRRD (nearly raw raster data): text header lines `key: value` ending with an empty line, then the raw samples.
 //! Reads 2D gray images and 3D images whose first (fastest) axis holds 1 to 4 channels, 8 or 16 bit unsigned, raw
-//! encoding, in either byte order. Attached headers only, no `data file`.
+//! raw, gzip or ascii encoding, in either byte order. Attached headers only, no `data file`.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "nrrd";
 
+#[derive(Clone, Copy, PartialEq)]
+enum Encoding {
+    Raw,
+    Gzip,
+    Ascii,
+}
+
 struct Header {
+    encoding: Encoding,
     wide: bool,
     little: bool,
     sizes: Vec<usize>,
@@ -34,7 +42,7 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
         return Err(Error::corrupt(CODEC, "bad magic"));
     }
     let (mut wide, mut little, mut dimension, mut sizes) = (None, None, None, Vec::new());
-    let mut raw = false;
+    let mut encoding = None;
     for line in lines {
         if line.starts_with('#') {
             continue;
@@ -53,10 +61,12 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
                     .collect::<Result<Vec<_>>>()?;
             }
             "encoding" => {
-                if value != "raw" {
-                    return Err(Error::unsupported(CODEC, "encodings other than raw"));
-                }
-                raw = true;
+                encoding = Some(match value {
+                    "raw" => Encoding::Raw,
+                    "gzip" | "gz" => Encoding::Gzip,
+                    "ascii" | "txt" | "text" => Encoding::Ascii,
+                    _ => return Err(Error::unsupported(CODEC, "encodings other than raw, gzip and ascii")),
+                });
             }
             "endian" => little = Some(value == "little"),
             "data file" | "datafile" => return Err(Error::unsupported(CODEC, "detached data files")),
@@ -64,9 +74,7 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
         }
     }
     let wide = wide.ok_or_else(|| Error::corrupt(CODEC, "missing type"))?;
-    if !raw {
-        return Err(Error::corrupt(CODEC, "missing encoding"));
-    }
+    let encoding = encoding.ok_or_else(|| Error::corrupt(CODEC, "missing encoding"))?;
     if dimension != Some(sizes.len()) || !(2..=3).contains(&sizes.len()) {
         return Err(Error::unsupported(CODEC, "dimension other than 2 or 3"));
     }
@@ -74,15 +82,65 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
         return Err(Error::corrupt(CODEC, "empty axis"));
     }
     let little = match (wide, little) {
-        (true, None) => return Err(Error::corrupt(CODEC, "missing endian for 16-bit samples")),
+        (true, None) if encoding != Encoding::Ascii => {
+            return Err(Error::corrupt(CODEC, "missing endian for 16-bit samples"));
+        }
         (_, value) => value.unwrap_or(true),
     };
     Ok(Header {
+        encoding,
         wide,
         little,
         sizes,
         data_at: end + 2,
     })
+}
+
+fn gunzip(bytes: &[u8], expected: usize) -> Result<Vec<u8>> {
+    let corrupt = |why| Error::corrupt(CODEC, why);
+    if bytes.len() < 18 || bytes[..3] != [0x1F, 0x8B, 8] {
+        return Err(corrupt("bad gzip header"));
+    }
+    let flags = bytes[3];
+    let mut at = 10;
+    if flags & 4 != 0 {
+        let len = bytes.get(at..at + 2).ok_or_else(|| corrupt("truncated gzip header"))?;
+        at += 2 + usize::from(u16::from_le_bytes([len[0], len[1]]));
+    }
+    for flag in [8, 16] {
+        if flags & flag != 0 {
+            let rest = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
+            at += rest.iter().position(|&b| b == 0).ok_or_else(|| corrupt("truncated gzip header"))? + 1;
+        }
+    }
+    if flags & 2 != 0 {
+        at += 2;
+    }
+    let stream = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
+    let data = miniz_oxide::inflate::decompress_to_vec_with_limit(stream, expected)
+        .map_err(|_| corrupt("bad gzip data"))?;
+    if data.len() != expected {
+        return Err(corrupt("truncated pixel data"));
+    }
+    Ok(data)
+}
+
+fn parse_ascii(body: &[u8], count: usize, wide: bool) -> Result<Vec<u8>> {
+    let text = std::str::from_utf8(body).map_err(|_| Error::corrupt(CODEC, "ascii data is not text"))?;
+    let mut out = Vec::with_capacity(count * if wide { 2 } else { 1 });
+    let mut values = text.split_ascii_whitespace();
+    for _ in 0..count {
+        let value = values
+            .next()
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+        if wide {
+            let value = value.parse::<u16>().map_err(|_| Error::corrupt(CODEC, "bad sample"))?;
+            out.extend_from_slice(&value.to_le_bytes());
+        } else {
+            out.push(value.parse::<u8>().map_err(|_| Error::corrupt(CODEC, "bad sample"))?);
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -108,14 +166,25 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .checked_mul(h)
         .and_then(|n| n.checked_mul(channels))
         .ok_or_else(|| Error::corrupt(CODEC, "size overflow"))?;
-    let data = bytes
-        .get(header.data_at..header.data_at + count * sample_bytes)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+    let expected = count
+        .checked_mul(sample_bytes)
+        .ok_or_else(|| Error::corrupt(CODEC, "size overflow"))?;
+    let body = bytes.get(header.data_at..).unwrap_or_default();
+    let (data, little) = match header.encoding {
+        Encoding::Raw => (
+            body.get(..expected)
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?
+                .to_vec(),
+            header.little,
+        ),
+        Encoding::Gzip => (gunzip(body, expected)?, header.little),
+        Encoding::Ascii => (parse_ascii(body, count, header.wide)?, true),
+    };
     if header.wide {
         let samples = data
             .chunks_exact(2)
             .map(|c| {
-                if header.little {
+                if little {
                     u16::from_le_bytes([c[0], c[1]])
                 } else {
                     u16::from_be_bytes([c[0], c[1]])
@@ -124,7 +193,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .collect();
         Image::new(w32, h32, 16, color, Pixels::U16(samples))
     } else {
-        Image::new(w32, h32, 8, color, Pixels::U8(data.to_vec()))
+        Image::new(w32, h32, 8, color, Pixels::U8(data))
     }
 }
 
