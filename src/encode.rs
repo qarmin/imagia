@@ -247,6 +247,8 @@ pub enum Encode {
     Palm,
     /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
     Otb,
+    /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
+    UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
     Pix,
     /// IFF ILBM: 8 planes with a gray map for gray, 24 planes for RGB, 32 for RGBA, ByteRun1.
@@ -342,6 +344,7 @@ impl Encode {
             Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
             Self::Palm => Format::Palm,
             Self::Otb => Format::Otb,
+            Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,
             Self::Mat => Format::Mat,

@@ -71,6 +71,8 @@ pub enum Format {
     Palm,
     /// Nokia over-the-air bitmap; no magic number.
     Otb,
+    /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
+    UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
     Pix,
     /// IFF ILBM and PBM (Amiga); HAM is refused.
@@ -139,6 +141,7 @@ impl Format {
             Self::Hrz => "hrz",
             Self::Palm => "palm",
             Self::Otb => "otb",
+            Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
             Self::Mat => "mat",
@@ -197,6 +200,7 @@ impl Format {
             Self::Hrz => &["hrz"],
             Self::Palm => &["palm"],
             Self::Otb => &["otb"],
+            Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
             Self::Mat => &["mat"],
@@ -257,6 +261,7 @@ impl Format {
             Format::Hrz,
             Format::Palm,
             Format::Otb,
+            Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
             Format::Mat,
@@ -325,6 +330,7 @@ impl Format {
             | Self::Hrz
             | Self::Palm
             | Self::Otb
+            | Self::UtahRle
             | Self::Pix
             | Self::Scr
             | Self::Koala
@@ -413,6 +419,9 @@ impl Format {
         }
         if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
             return Some(Self::Viff);
+        }
+        if bytes.len() >= 15 && bytes[0] == 0x52 && bytes[1] == 0xCC {
+            return Some(Self::UtahRle);
         }
         if bytes.len() >= 128 && bytes.starts_with(b"MATLAB 5.0 MAT-file") {
             return Some(Self::Mat);

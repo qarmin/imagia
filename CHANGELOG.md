@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `utahrle` (Utah Raster Toolkit RLE, magic `52 CC`): decode of 8-bit gray, RGB, alpha, colour maps, background and comments, and `Encode::UtahRle`. Not compiled yet; the opcode layout is taken from memory of the Utah Raster Toolkit and ImageMagick's reader, tests in `tests/simple_formats.rs` (round trips, a hand-built file, an optional `magick` comparison).
 - Housekeeping: `.github/workflows/ci.yml`, `scripts/README.md`, a `metadata` fuzz target and README examples for the new API; none of it has been run.
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.

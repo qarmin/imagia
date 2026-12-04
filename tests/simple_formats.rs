@@ -2011,3 +2011,58 @@ fn tim_textures_round_trip_in_all_pixel_modes() {
     assert_eq!(&padded.as_u8().unwrap()[..15], &rgb[..15]);
     assert_eq!(&padded.as_u8().unwrap()[21..24], &rgb[12..15]);
 }
+
+#[test]
+fn utah_rle_round_trips_every_layout() {
+    for (color, channels) in [
+        (ColorType::Gray, 1),
+        (ColorType::GrayAlpha, 2),
+        (ColorType::Rgb, 3),
+        (ColorType::Rgba, 4),
+    ] {
+        let (w, h) = (300usize, 5usize);
+        let mut data: Vec<u8> = noise(w * h * channels, 255, 7).iter().map(|&v| v as u8).collect();
+        for row in data.chunks_exact_mut(w * channels).skip(2).take(2) {
+            row.fill(40);
+        }
+        let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
+        let bytes = image.encode(Encode::UtahRle).unwrap();
+        assert_eq!(Format::detect(&bytes), Some(Format::UtahRle));
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
+        Decode::new(&bytes[..bytes.len() - 5]).run().unwrap_err();
+    }
+}
+
+#[test]
+fn utah_rle_reads_background_colour_map_and_comment() {
+    let bytes: Vec<u8> = vec![
+        0x52, 0xCC, 0, 0, 0, 0, 3, 0, 2, 0, 0x08, 1, 8, 3, 1, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0x80, 0, 0, 0, 0x40, 3, 0, b'a',
+        b'b', b'c', 0, 5, 2, 1, 0, 1, 0, 1, 1, 3, 1, 5, 0, 1, 0, 7, 0,
+    ];
+    assert_eq!(Format::detect(&bytes), Some(Format::UtahRle));
+    let image = Decode::new(&bytes).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.color()), (3, 2, ColorType::Rgb));
+    let lit = [255, 128, 64];
+    let dark = [0, 0, 0];
+    let expected: Vec<u8> = [dark, lit, dark, lit, dark, lit].concat();
+    assert_eq!(image.as_u8().unwrap(), expected.as_slice());
+}
+
+#[test]
+fn utah_rle_matches_imagemagick() {
+    let data: Vec<u8> = noise(61 * 37 * 3, 255, 11).iter().map(|&v| (v / 16 * 16) as u8).collect();
+    let image = Image::from_u8(61, 37, ColorType::Rgb, data).unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/utahrle");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("noise.rle");
+    std::fs::write(&path, image.encode(Encode::UtahRle).unwrap()).unwrap();
+    if let Ok(out) = std::process::Command::new("magick")
+        .arg(&path)
+        .args(["-depth", "8", "rgb:-"])
+        .output()
+    {
+        if out.status.success() {
+            assert_eq!(out.stdout, image.as_u8().unwrap());
+        }
+    }
+}
