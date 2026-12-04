@@ -257,6 +257,8 @@ pub enum Encode {
     Rla,
     /// Microsoft Paint MSP version 2: 1-bit gray with run-length coded rows, up to 65535x65535.
     Msp,
+    /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
+    Ktx,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -359,6 +361,7 @@ impl Encode {
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
+            Self::Ktx => Format::Ktx,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

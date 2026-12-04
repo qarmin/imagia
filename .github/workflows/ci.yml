@@ -103,6 +103,7 @@ jobs:
           - softimage
           - rla
           - msp
+          - ktx
           - utahrle
           - pix
           - ilbm

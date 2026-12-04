@@ -2308,3 +2308,41 @@ fn msp_reads_hand_built_versions() {
         [1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     );
 }
+
+#[test]
+fn ktx_round_trips() {
+    let rgb: Vec<u8> = (0..5 * 3 * 3).map(|i| (i * 11 % 256) as u8).collect();
+    let image = Image::from_u8(5, 3, ColorType::Rgb, rgb).unwrap();
+    let bytes = image.encode(Encode::Ktx).unwrap();
+    assert_eq!(Format::detect(&bytes), Some(Format::Ktx));
+    assert_eq!(bytes.len(), 64 + 4 + 16 * 3);
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+
+    for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgba] {
+        let n = 7 * 2 * color.channels();
+        let narrow = Image::from_u8(7, 2, color, (0..n).map(|i| (i * 5) as u8).collect()).unwrap();
+        let bytes = narrow.encode(Encode::Ktx).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap(), narrow);
+        let wide = Image::from_u16(7, 2, 16, color, (0..n).map(|i| (i * 2001) as u16).collect()).unwrap();
+        let bytes = wide.encode(Encode::Ktx).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap(), wide);
+    }
+}
+
+#[test]
+fn ktx_reads_hand_built_big_endian_file() {
+    let mut file = vec![0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+    let fields: [u32; 13] = [0x0403_0201, 0x1401, 1, 0x1907, 0x8051, 0x1907, 2, 2, 0, 0, 1, 1, 4];
+    for value in fields {
+        file.extend_from_slice(&value.to_be_bytes());
+    }
+    file.extend_from_slice(&[1, 2, 3, 4]);
+    file.extend_from_slice(&16u32.to_be_bytes());
+    file.extend_from_slice(&[10, 11, 12, 20, 21, 22, 0, 0]);
+    file.extend_from_slice(&[30, 31, 32, 40, 41, 42, 0, 0]);
+    assert_eq!(Format::detect(&file), Some(Format::Ktx));
+    let image = Decode::new(&file).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.bits()), (2, 2, 8));
+    assert_eq!(image.as_u8().unwrap(), [10, 11, 12, 20, 21, 22, 30, 31, 32, 40, 41, 42]);
+}

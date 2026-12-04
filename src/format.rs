@@ -81,6 +81,8 @@ pub enum Format {
     Rla,
     /// Microsoft Paint MSP (magic `DanM` or `LinS`); 1-bit.
     Msp,
+    /// Khronos KTX 1.1 (magic `AB 4B 54 58 20 31 31 BB 0D 0A 1A 0A`); uncompressed 2D textures.
+    Ktx,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -156,6 +158,7 @@ impl Format {
             Self::Softimage => "softimage",
             Self::Rla => "rla",
             Self::Msp => "msp",
+            Self::Ktx => "ktx",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -220,6 +223,7 @@ impl Format {
             Self::Softimage => &["pic"],
             Self::Rla => &["rla"],
             Self::Msp => &["msp"],
+            Self::Ktx => &["ktx"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -286,6 +290,7 @@ impl Format {
             Format::Softimage,
             Format::Rla,
             Format::Msp,
+            Format::Ktx,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -360,6 +365,7 @@ impl Format {
             | Self::Softimage
             | Self::Rla
             | Self::Msp
+            | Self::Ktx
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -452,6 +458,9 @@ impl Format {
         }
         if bytes.len() >= 104 && bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]) && &bytes[88..92] == b"PICT" {
             return Some(Self::Softimage);
+        }
+        if bytes.len() >= 64 && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
+            return Some(Self::Ktx);
         }
         if bytes.len() >= 32 && (bytes.starts_with(b"DanM") || bytes.starts_with(b"LinS")) {
             return Some(Self::Msp);

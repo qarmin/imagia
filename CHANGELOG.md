@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `ktx` (Khronos KTX 1.1, 12-byte magic): decodes the first mip level of uncompressed unsigned byte and short gray, gray-alpha, RGB and RGBA 2D textures in either byte order and `Encode::Ktx` writes 8 and 16-bit images. Not compiled yet; layout from memory of the KTX 1.1 spec, tests in `tests/simple_formats.rs` (round trips, a hand-built big-endian file with row padding).
 - New codec `msp` (Microsoft Paint MSP, magic `DanM` or `LinS`): decodes version 1 (raw rows) and version 2 (run-length coded rows) 1-bit images and `Encode::Msp` writes version 2. Not compiled yet; layout from memory of ImageMagick's reader, tests in `tests/simple_formats.rs` (round trips, hand-built files of both versions).
 - New codec `rla` (Wavefront RLA, no magic number, detected by the 740-byte header and the offset table): 8-bit gray/RGB with optional matte decode and `Encode::Rla`. Not compiled yet; layout from memory of ImageMagick's reader, tests in `tests/simple_formats.rs` (round trips, hand-built file with bottom-first scanlines).
 - New codec `softimage` (Softimage PIC, magic `53 80 F6 34` + `PICT`): decode of 8-bit RGB/RGBA with uncompressed, pure RLE and mixed RLE packets, and `Encode::Softimage` (mixed RLE). Not compiled yet; layout from memory of the stb_image reader, tests in `tests/simple_formats.rs` (round trips, a hand-built file with two packets).
