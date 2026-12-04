@@ -18,6 +18,7 @@ pub fn decode(payload: &[u8], max_pixels: u64, identity: bool) -> Result<(YuvIma
             scale: Scale::Full,
             limits,
             threads: 1,
+            partial: false,
         },
     )
     .map_err(|_| Error::Invalid("JPEG 2000 item data"))?;

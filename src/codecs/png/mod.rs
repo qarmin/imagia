@@ -43,6 +43,7 @@ fn crc32(parts: &[&[u8]]) -> u32 {
 pub(crate) struct Chunks<'a> {
     bytes: &'a [u8],
     at: usize,
+    lenient: bool,
 }
 
 impl<'a> Chunks<'a> {
@@ -50,7 +51,16 @@ impl<'a> Chunks<'a> {
         if !bytes.starts_with(SIGNATURE) {
             return Err(corrupt("bad signature"));
         }
-        Ok(Self { bytes, at: 8 })
+        Ok(Self {
+            bytes,
+            at: 8,
+            lenient: false,
+        })
+    }
+
+    pub(crate) fn lenient(mut self, lenient: bool) -> Self {
+        self.lenient = lenient;
+        self
     }
 }
 
@@ -61,11 +71,24 @@ impl<'a> Iterator for Chunks<'a> {
         let head = self.bytes.get(self.at..self.at + 8)?;
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = [head[4], head[5], head[6], head[7]];
-        let body = self.bytes.get(self.at + 8..self.at + 8 + len)?;
-        let crc = self.bytes.get(self.at + 8 + len..self.at + 12 + len)?;
+        let Some(body) = self.bytes.get(self.at + 8..self.at + 8 + len) else {
+            if !self.lenient {
+                return None;
+            }
+            let rest = &self.bytes[self.at + 8..];
+            self.at = self.bytes.len();
+            return Some(Ok((kind, rest)));
+        };
+        let Some(crc) = self.bytes.get(self.at + 8 + len..self.at + 12 + len) else {
+            if !self.lenient {
+                return None;
+            }
+            self.at = self.bytes.len();
+            return Some(Ok((kind, body)));
+        };
         self.at += 12 + len;
         let critical = kind[0] & 0x20 == 0;
-        if critical && u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != crc32(&[&kind, body]) {
+        if critical && !self.lenient && u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != crc32(&[&kind, body]) {
             return Some(Err(corrupt(format!("bad CRC in {}", String::from_utf8_lossy(&kind)))));
         }
         Some(Ok((kind, body)))
@@ -166,13 +189,13 @@ fn be32(b: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
-fn parse(bytes: &[u8], with_frames: bool) -> Result<Parsed> {
+fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     let mut info: Option<Info> = None;
     let mut idat = Vec::new();
     let mut seen_idat = false;
     let mut animation_frames = None;
     let mut frames: Vec<AnimFrame> = Vec::new();
-    for chunk in Chunks::new(bytes)? {
+    for chunk in Chunks::new(bytes)?.lenient(lenient) {
         let (kind, body) = chunk?;
         if info.is_none() && &kind != b"IHDR" {
             return Err(corrupt("IHDR is not first"));
@@ -366,10 +389,14 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let mut raw = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(zdata, expected) {
         Ok(v) => v,
         Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
+        Err(e) if options.partial && !e.output.is_empty() => e.output,
         Err(e) => return Err(corrupt(format!("zlib: {:?}", e.status))),
     };
     if raw.len() < expected {
-        return Err(corrupt("image data is truncated"));
+        if !options.partial {
+            return Err(corrupt("image data is truncated"));
+        }
+        raw.resize(expected, 0);
     }
     raw.truncate(expected);
 
@@ -429,7 +456,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let parsed = parse(bytes, false)?;
+    let parsed = parse(bytes, false, options.partial)?;
     let info = &parsed.info;
     let (color, pixels) = decode_pixels(info, info.width, info.height, &parsed.idat, options)?;
     let bits = if info.depth == 16 { 16 } else { 8 };
@@ -466,7 +493,7 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
-        let mut parsed = parse(bytes, true)?;
+        let mut parsed = parse(bytes, true, options.partial)?;
         let (w, h) = (parsed.info.width as usize, parsed.info.height as usize);
         let mut still = None;
         let mut pending = Vec::new();

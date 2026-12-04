@@ -781,6 +781,7 @@ fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize
                 scale: crate::Scale::Full,
                 limits: options.limits,
                 threads: options.threads,
+                partial: false,
             },
         )?;
         if (image.width() as usize, image.height() as usize) != size {

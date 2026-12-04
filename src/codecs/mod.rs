@@ -213,6 +213,7 @@ pub(crate) struct DecodeOptions {
     pub scale: Scale,
     pub limits: Limits,
     pub threads: usize,
+    pub partial: bool,
 }
 
 #[cfg(feature = "gif")]
@@ -834,6 +835,7 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
         scale: Scale::Full,
         limits: Limits::default(),
         threads: 0,
+        partial: false,
     };
     let (image, _) = decode(format, bytes, &options)?;
     Ok(Info {

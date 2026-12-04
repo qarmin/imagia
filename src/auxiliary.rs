@@ -15,6 +15,7 @@ fn extras(bytes: &[u8]) -> Result<(Vec<Image>, Vec<AuxiliaryImage>)> {
         scale: crate::Scale::Full,
         limits: crate::Limits::default(),
         threads: 0,
+        partial: false,
     };
     match crate::Format::detect(bytes).ok_or(Error::UnknownFormat)? {
         #[cfg(feature = "heif")]

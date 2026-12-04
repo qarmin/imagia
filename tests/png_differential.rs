@@ -4,7 +4,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use imgalifier::{ColorType, Image, Pixels};
+use imgalifier::{ColorType, Decode, Image, Pixels};
 
 fn reference(bytes: &[u8]) -> Option<(u32, u32, ColorType, Pixels)> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
@@ -176,6 +176,30 @@ fn bad_crc_in_a_critical_chunk_is_an_error() {
     let mut bytes = img.to_png().unwrap();
     bytes[29] ^= 1;
     imgalifier::decode(&bytes).unwrap_err();
+}
+
+#[test]
+fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
+    let (w, h) = (64usize, 64usize);
+    let data = pattern(w * h * 3, 9);
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    let bytes = original.to_png().unwrap();
+
+    let cut = &bytes[..bytes.len() * 7 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width() as usize, image.height() as usize), (w, h));
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..8 * w * 3] == data[..8 * w * 3]);
+
+    let mut crc_damaged = bytes.clone();
+    crc_damaged[29] ^= 1;
+    imgalifier::decode(&crc_damaged).unwrap_err();
+    let image = Decode::new(&crc_damaged).partial(true).run().unwrap();
+    assert!(image == original);
+
+    let intact = Decode::new(&bytes).partial(true).run().unwrap();
+    assert!(intact == original);
 }
 
 #[test]

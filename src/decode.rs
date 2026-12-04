@@ -68,6 +68,7 @@ pub struct Decode<'a> {
     scale: Scale,
     limits: Limits,
     threads: usize,
+    partial: bool,
     orient: bool,
     srgb: bool,
 }
@@ -80,6 +81,7 @@ impl<'a> Decode<'a> {
             scale: Scale::Full,
             limits: Limits::default(),
             threads: 0,
+            partial: false,
             orient: false,
             srgb: false,
         }
@@ -104,6 +106,12 @@ impl<'a> Decode<'a> {
     /// Upper bound on worker threads for decoders that split the work (TIFF strips and tiles with the `threads` feature); 0 picks the number of CPUs, 1 decodes on the calling thread.
     pub fn threads(mut self, threads: usize) -> Self {
         self.threads = threads;
+        self
+    }
+
+    /// Returns what could be decoded of a damaged file instead of an error: PNG with truncated or corrupt image data (missing rows come out as zeros) and bad chunk checksums.
+    pub fn partial(mut self, partial: bool) -> Self {
+        self.partial = partial;
         self
     }
 
@@ -133,6 +141,7 @@ impl<'a> Decode<'a> {
             scale: Scale::Full,
             limits: self.limits,
             threads: self.threads,
+            partial: self.partial,
         };
         crate::animation::decode_frames(format, self.bytes, &options)
     }
@@ -148,6 +157,7 @@ impl<'a> Decode<'a> {
             scale: Scale::Full,
             limits: self.limits,
             threads: self.threads,
+            partial: self.partial,
         };
         crate::animation::frame_iter(format, self.bytes, &options)
     }
@@ -161,6 +171,7 @@ impl<'a> Decode<'a> {
             scale: Scale::Full,
             limits: self.limits,
             threads: self.threads,
+            partial: self.partial,
         };
         codecs::decode_float(format, self.bytes, &options)
     }
@@ -180,6 +191,7 @@ impl<'a> Decode<'a> {
             scale: self.scale,
             limits: self.limits,
             threads: self.threads,
+            partial: self.partial,
         };
         let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
         let image = if scaled || self.scale == Scale::Full {

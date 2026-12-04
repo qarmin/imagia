@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added `Decode::partial(true)`: PNG files with truncated or corrupt image data decode to the rows that could be read (the rest is zeros) and chunk checksums are not verified, instead of an error (`DecodeOptions::partial` internally, other formats ignore it); test `partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file` in tests/png_differential.rs. Not compiled yet.
 - `metadata` reads `Metadata::cicp` from the JXL enum colour encoding (`jxl_cicp`, via `ColourEncoding::cicp`; none for ICC profiles and custom primaries or curves); test `cicp_of_jxl_enum_colour_encoding_is_srgb_or_absent` in tests/metadata.rs. Not compiled yet.
 - `embed_metadata` writes `Metadata::cicp` into HEIF and AVIF as an `nclx` `colr` property (replacing an existing `nclx` association of the primary item, ICC kept); test `cicp_is_written_and_replaced_next_to_the_icc_profile` in tests/metadata_write_heif.rs. Not compiled yet.
 - TIFF encoder: strips and tiles of images of 1 MiB or more are compressed in parallel with the `threads` feature (`map_parallel` in src/codecs/tiff/encode.rs, output order and bytes unchanged; covered by the existing many-strip and many-tile round-trip tests). Not compiled yet.
