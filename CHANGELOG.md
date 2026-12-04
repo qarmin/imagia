@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `thread_count_does_not_change_pixels_for_every_compression_and_depth` in tests/tiff_encoder.rs decodes strip, tiled and BigTIFF files of 4 compressions (gray, 16-bit RGB, RGBA) with 1, 2 and 5 threads (no code change). Not compiled or run.
 - Test `lazy_iterator_matches_frames_for_encoded_animations` in tests/animation.rs encodes 4 frames as GIF, APNG and WebP and checks `Decode::frame_iter` gives the same frames as `frames` (no code change). Not compiled or run.
 - Test `exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff` in tests/metadata_write.rs checks that `embed_metadata` returns an error for a big-endian EXIF block in a little-endian TIFF and for a block without a TIFF header (no code change). Not compiled or run.
 - Test `icc_xmp_and_exif_together_survive_in_a_tiff` in tests/metadata_write.rs embeds ICC, XMP and EXIF in one `embed_metadata` call into a TIFF and reads all three back with unchanged pixels (no code change). Not compiled or run.

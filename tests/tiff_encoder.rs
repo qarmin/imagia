@@ -369,6 +369,26 @@ fn thread_count_does_not_change_the_decoded_pixels() {
 }
 
 #[test]
+fn thread_count_does_not_change_pixels_for_every_compression_and_depth() {
+    for compression in COMPRESSIONS {
+        for (color, sixteen) in [(ColorType::Gray, false), (ColorType::Rgb, true), (ColorType::Rgba, false)] {
+            let image = sample_image(517, 301, color, sixteen, 1);
+            let files = [
+                image.encode(Encode::TiffWith { compression }).unwrap(),
+                image.encode(Encode::TiffTiled { compression, tile: 64 }).unwrap(),
+                image.encode(Encode::BigTiff { compression, tile: Some(32) }).unwrap(),
+            ];
+            for bytes in files {
+                for threads in [1, 2, 5] {
+                    let back = Decode::new(&bytes).threads(threads).run().unwrap();
+                    assert_eq!(back, image, "{compression:?} {color:?} 16={sixteen} threads {threads}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn tiff_crate_reads_tiled_and_bigtiff_files() {
     for compression in COMPRESSIONS {
         for (kind, color, (w, h)) in [(0, ColorType::Rgb, (333u32, 211u32)), (1, ColorType::Gray, (130, 97))] {
