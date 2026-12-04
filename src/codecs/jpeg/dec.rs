@@ -116,6 +116,8 @@ struct Bits<'a> {
     acc: u64,
     count: u32,
     marker: Option<u8>,
+    /// Zero bits supplied after the data ended; more than `count` means some of them were consumed.
+    padded: usize,
 }
 
 impl Bits<'_> {
@@ -154,9 +156,16 @@ impl Bits<'_> {
                     None => self.marker = Some(0xD9),
                 }
             }
+            if self.marker.is_some() {
+                self.padded = self.padded.saturating_add(8);
+            }
             self.acc |= u64::from(byte) << (56 - self.count);
             self.count += 8;
         }
+    }
+
+    fn overrun(&self) -> bool {
+        self.padded > self.count as usize
     }
 
     #[inline(always)]
@@ -224,6 +233,7 @@ impl Bits<'_> {
     fn restart(&mut self, expected: u8) -> Result<()> {
         self.acc = 0;
         self.count = 0;
+        self.padded = 0;
         let marker = match self.marker.take() {
             Some(m) => m,
             None => loop {
@@ -621,6 +631,11 @@ fn check_layout(frame: &Frame, stream: &Stream) -> Result<()> {
 }
 
 pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
+    decode_with(data, scale, limits, false)
+}
+
+/// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray.
+pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")
@@ -628,20 +643,20 @@ pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image
     {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { decode_avx2(data, scale, limits) };
+        return unsafe { decode_avx2(data, scale, limits, partial) };
     }
-    decode_impl::<false>(data, scale, limits)
+    decode_impl::<false>(data, scale, limits, partial)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn decode_avx2(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<true>(data, scale, limits)
+fn decode_avx2(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
+    decode_impl::<true>(data, scale, limits, partial)
 }
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn decode_portable(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<false>(data, scale, limits)
+    decode_impl::<false>(data, scale, limits, false)
 }
 
 /// The MCU grid and per-component geometry shared by the sequential and the buffered paths.
@@ -661,7 +676,7 @@ impl Geometry {
 }
 
 #[inline(always)]
-fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
+fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
     let (mut frame, mut parser, first) = read_header(data)?;
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
@@ -724,7 +739,7 @@ fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits) -> 
     };
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
-        decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out)?;
+        decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
     } else {
         decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out)?;
     }
@@ -854,6 +869,7 @@ fn decode_sequential<const AVX2: bool>(
     stream: &Stream,
     scan: &Scan,
     out: &mut Output,
+    partial: bool,
 ) -> Result<()> {
     let n = frame.comps.len();
     let dcs: Vec<Huffman> = (0..n)
@@ -869,31 +885,39 @@ fn decode_sequential<const AVX2: bool>(
         acc: 0,
         count: 0,
         marker: None,
+        padded: 0,
     };
     let mut preds = [0_i32; MAX_COMPS_IN_SCAN];
-    let mut block;
     let restart = scan.restart_interval;
     let mut mcu_count = 0_usize;
     let mut next_rst = 0_u8;
+    let mut failed = false;
     for my in 0..geo.mcus_y {
         for mx in 0..geo.mcus_x {
-            if restart != 0 && mcu_count != 0 && mcu_count.is_multiple_of(restart) {
-                bits.restart(next_rst)?;
-                next_rst = (next_rst + 1) & 7;
-                preds = [0; MAX_COMPS_IN_SCAN];
-            }
-            mcu_count += 1;
-            for (ci, c) in frame.comps.iter_mut().enumerate() {
-                let (bh, bv) = geo.mcu_blocks(c);
-                for yy in 0..bv {
-                    for xx in 0..bh {
-                        block = [0; 64];
-                        let (dc, dc_only) = decode_block(&mut bits, &dcs[ci], &acs[ci], preds[ci], &mut block)?;
-                        preds[ci] = dc;
-                        let at = yy * c.ssize * c.stride + (mx * bh + xx) * c.ssize;
-                        put_block::<AVX2>(c, &quants[ci], &block, dc_only, (my, at));
-                    }
+            if !failed {
+                let mut step = Ok(());
+                if restart != 0 && mcu_count != 0 && mcu_count.is_multiple_of(restart) {
+                    step = bits.restart(next_rst);
+                    next_rst = (next_rst + 1) & 7;
+                    preds = [0; MAX_COMPS_IN_SCAN];
                 }
+                if step.is_ok() {
+                    let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
+                    step = decode_mcu::<AVX2>(&mut bits, frame, geo, tables, &mut preds, (mx, my));
+                }
+                if step.is_ok() && partial && bits.overrun() {
+                    step = Err(corrupt("truncated scan"));
+                }
+                mcu_count += 1;
+                if let Err(e) = step {
+                    if !partial || mcu_count == 1 {
+                        return Err(e);
+                    }
+                    failed = true;
+                }
+            }
+            if failed {
+                gray_mcu(frame, geo, (mx, my));
             }
         }
         if my > 0 {
@@ -902,6 +926,42 @@ fn decode_sequential<const AVX2: bool>(
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
     Ok(())
+}
+
+#[inline(always)]
+fn decode_mcu<const AVX2: bool>(
+    bits: &mut Bits<'_>,
+    frame: &mut Frame,
+    geo: &Geometry,
+    tables: (&[Huffman], &[Huffman], &[Quant]),
+    preds: &mut [i32; MAX_COMPS_IN_SCAN],
+    (mx, my): (usize, usize),
+) -> Result<()> {
+    let (dcs, acs, quants) = tables;
+    for (ci, c) in frame.comps.iter_mut().enumerate() {
+        let (bh, bv) = geo.mcu_blocks(c);
+        for yy in 0..bv {
+            for xx in 0..bh {
+                let mut block = [0; 64];
+                let (dc, dc_only) = decode_block(bits, &dcs[ci], &acs[ci], preds[ci], &mut block)?;
+                preds[ci] = dc;
+                let at = yy * c.ssize * c.stride + (mx * bh + xx) * c.ssize;
+                put_block::<AVX2>(c, &quants[ci], &block, dc_only, (my, at));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn gray_mcu(frame: &mut Frame, geo: &Geometry, (mx, my): (usize, usize)) {
+    for c in &mut frame.comps {
+        let (bh, _) = geo.mcu_blocks(c);
+        let width = bh * c.ssize;
+        for row in 0..c.strip_rows {
+            let at = ((my % RING) * c.strip_rows + row) * c.stride + mx * width;
+            c.plane[at..at + width].fill(128);
+        }
+    }
 }
 
 /// Runs every scan into whole-image coefficient planes (progressive ones in zigzag order); also returns the
@@ -957,6 +1017,7 @@ fn collect_coefficients(
             acc: 0,
             count: 0,
             marker: None,
+            padded: 0,
         };
         decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits)?;
         parser.skip_entropy(bits.at);

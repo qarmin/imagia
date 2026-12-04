@@ -93,3 +93,30 @@ fn damaged_generated_jpeg_variants_never_panic() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest() {
+    use imgalifier::{ColorType, Image, Pixels};
+
+    let (w, h) = (64usize, 64usize);
+    let mut seed = 12345_u32;
+    let data: Vec<u8> = (0..w * h * 3)
+        .map(|i| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((i / 3 % w) * 3 + (seed >> 28) as usize) as u8
+        })
+        .collect();
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap().to_jpeg(90).unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let Pixels::U8(whole_pixels) = whole.pixels() else { panic!("8-bit pixels expected") };
+
+    let cut = &bytes[..bytes.len() * 8 / 10];
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width() as usize, image.height() as usize), (w, h));
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..16 * w * 3] == whole_pixels[..16 * w * 3]);
+    assert!(got[(h - 4) * w * 3..] != whole_pixels[(h - 4) * w * 3..]);
+
+    let intact = Decode::new(&bytes).partial(true).run().unwrap();
+    assert!(intact == whole);
+}

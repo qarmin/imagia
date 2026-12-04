@@ -17,7 +17,7 @@ use super::DecodeOptions;
 use crate::{Error, Image, Result};
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
-    match dec::decode(bytes, options.scale, &options.limits) {
+    match dec::decode_with(bytes, options.scale, &options.limits, options.partial) {
         Ok(image) => return Ok((image, true)),
         Err(Error::Unsupported { .. }) => {}
         Err(e) => return Err(e),
