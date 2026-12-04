@@ -43,6 +43,30 @@ impl<'a> Reader<'a> {
         Ok(self.take(n * 3)?.as_chunks::<3>().0.to_vec())
     }
 
+    /// Image data sub-blocks; with `partial` a missing terminator or a cut block ends the data instead of failing.
+    fn image_blocks(&mut self, partial: bool) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        loop {
+            let n = match self.u8() {
+                Ok(n) => usize::from(n),
+                Err(_) if partial => return Ok(out),
+                Err(e) => return Err(e),
+            };
+            if n == 0 {
+                return Ok(out);
+            }
+            match self.take(n) {
+                Ok(block) => out.extend_from_slice(block),
+                Err(_) if partial => {
+                    out.extend_from_slice(&self.b[self.at.min(self.b.len())..]);
+                    self.at = self.b.len();
+                    return Ok(out);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
     /// Concatenated data sub-blocks up to the zero-length terminator.
     fn blocks(&mut self) -> Result<Vec<u8>> {
         let mut out = Vec::new();
@@ -56,7 +80,20 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn lzw_decode(data: &[u8], min_code: u8, pixels: usize) -> Result<Vec<u8>> {
+/// With `partial`, damaged or truncated data keeps the pixels decoded so far and fills the rest with index 0.
+fn lzw_decode(data: &[u8], min_code: u8, pixels: usize, partial: bool) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(pixels);
+    match lzw_fill(data, min_code, pixels, &mut out) {
+        Ok(()) => Ok(out),
+        Err(_) if partial && !out.is_empty() => {
+            out.resize(pixels, 0);
+            Ok(out)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Result<()> {
     if !(1..=11).contains(&min_code) {
         return Err(corrupt("bad LZW code size"));
     }
@@ -69,7 +106,6 @@ fn lzw_decode(data: &[u8], min_code: u8, pixels: usize) -> Result<Vec<u8>> {
         suffix[usize::from(i)] = i as u8;
         length[usize::from(i)] = 1;
     }
-    let mut out = Vec::with_capacity(pixels);
     let (mut width, mut next, mut previous) = (u32::from(min_code) + 1, end + 1, None::<u16>);
     let (mut bits, mut nbits) = (0u32, 0u32);
     let mut bytes = data.iter();
@@ -140,7 +176,7 @@ fn lzw_decode(data: &[u8], min_code: u8, pixels: usize) -> Result<Vec<u8>> {
     if out.len() < pixels {
         return Err(corrupt("LZW data ends early"));
     }
-    Ok(out)
+    Ok(())
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -189,8 +225,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
     options.limits.check(w as u32, h as u32, 1, 1)?;
     let min_code = r.u8()?;
-    let data = r.blocks()?;
-    let indices = lzw_decode(&data, min_code, w * h)?;
+    let data = r.image_blocks(options.partial)?;
+    let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
     let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
     let gray = palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
     let alpha = transparent.is_some() || !covers;
@@ -320,8 +356,8 @@ impl Frames {
         }
         self.options.limits.check(w as u32, h as u32, 1, 1)?;
         let min_code = r.u8()?;
-        let data = r.blocks()?;
-        let indices = lzw_decode(&data, min_code, w * h)?;
+        let data = r.image_blocks(self.options.partial)?;
+        let indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
         let previous = (self.disposal == 3).then(|| self.canvas.clone());
         let rows: Vec<usize> = if local_packed & 0x40 != 0 {
             [(0, 8), (4, 8), (2, 4), (1, 2)]

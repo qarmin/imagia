@@ -78,3 +78,32 @@ fn an_index_past_the_palette_end_is_black() {
     expected.extend_from_slice(&colour(1));
     assert_eq!(image.as_u8().unwrap(), expected.as_slice());
 }
+
+#[test]
+fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
+    use imgalifier::{ColorType, Image, Pixels};
+
+    let (w, h) = (64usize, 64usize);
+    let mut state = 12345u32;
+    let data: Vec<u8> = (0..w * h)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8 % 100
+        })
+        .collect();
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let cut = &bytes[..bytes.len() * 6 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width(), image.height()), (full.width(), full.height()));
+    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else { panic!("8-bit pixels expected") };
+    let row = got.len() / h;
+    assert!(got[..8 * row] == want[..8 * row]);
+    assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);
+
+    let intact = Decode::new(&bytes).partial(true).run().unwrap();
+    assert!(intact == full);
+}
