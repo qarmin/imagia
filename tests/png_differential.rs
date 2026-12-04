@@ -804,3 +804,22 @@ fn unknown_ancillary_chunk_between_idat_and_iend_is_skipped() {
     let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
     assert!(got == data.as_slice());
 }
+
+#[test]
+fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
+    let (w, h) = (24usize, 16usize);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 19))
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    for (bad_w, bad_h) in [(0u32, 16u32), (24, 0), (0x8000_0000, 16), (24, u32::MAX)] {
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&bad_w.to_be_bytes());
+        ihdr.extend_from_slice(&bad_h.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut patched = bytes[..8].to_vec();
+        push_chunk(&mut patched, b"IHDR", &ihdr);
+        patched.extend_from_slice(&bytes[33..]);
+        assert!(imgalifier::decode(&patched).is_err(), "{bad_w}x{bad_h} must be rejected");
+    }
+}

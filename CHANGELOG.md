@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `zero_or_oversized_dimensions_in_ihdr_are_rejected` in tests/png_differential.rs rewrites IHDR (valid CRC) with zero or above-i32::MAX dimensions and expects a decode error (no code change; see src/codecs/png/mod.rs line 174). Not compiled or run.
 - Test `unknown_ancillary_chunk_between_idat_and_iend_is_skipped` in tests/png_differential.rs inserts an unknown ancillary chunk right before IEND and expects identical pixels (no code change). Not compiled or run.
 - Test `unknown_ancillary_chunks_before_idat_are_skipped` in tests/png_differential.rs inserts two unknown ancillary chunks (one empty) after IHDR and expects identical pixels (no code change). Not compiled or run.
 - Test `missing_iend_chunk_still_decodes` in tests/png_differential.rs drops the 12-byte IEND chunk and expects identical pixels (no code change; if it fails, the decoder requires IEND). Not compiled or run.
