@@ -48,7 +48,11 @@ fn reduced_idct_is_close_to_box_averaging_of_the_full_decode() {
         for (scale, factor) in [(Scale::Half, 2), (Scale::Quarter, 4), (Scale::Eighth, 8)] {
             let small = decode_scaled(&bytes, scale).unwrap();
             let reference = box_average(&full, factor);
-            assert_eq!((small.width(), small.height()), (reference.width(), reference.height()), "{name}");
+            assert_eq!(
+                (small.width(), small.height()),
+                (reference.width(), reference.height()),
+                "{name}"
+            );
             let diff = mean_abs_diff(&small, &reference) / max;
             assert!(diff < 0.05, "{name} {scale:?}: mean difference {diff}");
             checked += 1;

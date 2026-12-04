@@ -189,7 +189,9 @@ fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..8 * w * 3] == data[..8 * w * 3]);
 
     let mut crc_damaged = bytes.clone();
@@ -239,7 +241,9 @@ fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
 
     imgalifier::decode(&damaged).unwrap_err();
     let got = Decode::new(&damaged).partial(true).run().unwrap();
-    let Pixels::U8(got) = got.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = got.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..8 * w] == data[..8 * w]);
     assert!(got[8 * w..].iter().all(|&v| v == 0));
 }
@@ -255,7 +259,9 @@ fn partial_decode_of_a_truncated_interlaced_file_keeps_the_first_passes() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     for y in (0..h).step_by(8) {
         for x in (0..w).step_by(8) {
             let at = (y * w + x) * 3;
@@ -267,7 +273,12 @@ fn partial_decode_of_a_truncated_interlaced_file_keeps_the_first_passes() {
 #[test]
 fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows() {
     let (w, h) = (64usize, 64usize);
-    let data: Vec<u16> = pattern(w * h * 3 * 2, 11).chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    let data: Vec<u16> = pattern(w * h * 3 * 2, 11)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+        .collect();
     let original = Image::from_u16(w as u32, h as u32, 16, ColorType::Rgb, data.clone()).unwrap();
     let bytes = original.to_png().unwrap();
 
@@ -275,7 +286,9 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
-    let Pixels::U16(got) = image.pixels() else { panic!("16-bit pixels expected") };
+    let Pixels::U16(got) = image.pixels() else {
+        panic!("16-bit pixels expected")
+    };
     assert!(got[..4 * w * 3] == data[..4 * w * 3]);
 }
 
@@ -290,7 +303,9 @@ fn partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..4 * w * 4] == data[..4 * w * 4]);
 }
 
@@ -307,7 +322,9 @@ fn partial_decode_of_a_truncated_gray_and_gray_alpha_file_keeps_the_leading_rows
         imgalifier::decode(cut).unwrap_err();
         let image = Decode::new(cut).partial(true).run().unwrap();
         assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{color:?}");
-        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        let Pixels::U8(got) = image.pixels() else {
+            panic!("8-bit pixels expected")
+        };
         assert!(got[..4 * w * channels] == data[..4 * w * channels], "{color:?}");
     }
 }
@@ -331,7 +348,9 @@ fn partial_decode_of_a_truncated_palette_file_keeps_the_leading_rows() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..4 * w * 3] == data[..4 * w * 3]);
 }
 
@@ -351,7 +370,9 @@ fn partial_decode_of_a_truncated_low_depth_gray_file_keeps_the_leading_rows() {
         imgalifier::decode(cut).unwrap_err();
         let image = Decode::new(cut).partial(true).run().unwrap();
         assert_eq!((image.width() as usize, image.height() as usize), (w, h), "step {step}");
-        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        let Pixels::U8(got) = image.pixels() else {
+            panic!("8-bit pixels expected")
+        };
         assert!(got[..4 * w] == data[..4 * w], "step {step}");
     }
 }
@@ -368,7 +389,9 @@ fn trailing_bytes_after_iend_do_not_change_the_decode() {
         let mut padded = bytes.clone();
         padded.extend_from_slice(tail);
         let image = imgalifier::decode(&padded).unwrap();
-        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        let Pixels::U8(got) = image.pixels() else {
+            panic!("8-bit pixels expected")
+        };
         assert!(got == data.as_slice(), "tail of {} bytes", tail.len());
     }
 }
@@ -403,7 +426,9 @@ fn empty_idat_chunks_between_data_chunks_are_skipped() {
         }
     }
     let image = imgalifier::decode(&out).unwrap();
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got == data.as_slice());
 }
 
@@ -593,7 +618,11 @@ fn large_interlaced_images_match_png_crate() {
         let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
         let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
+        assert_eq!(
+            imgalifier::Decode::new(&bytes).run().unwrap(),
+            image,
+            "{w}x{h} {color:?}"
+        );
         assert_same(&bytes, &format!("{w}x{h} {color:?}"));
     }
 }
@@ -622,7 +651,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         crc ^= u32::from(b);
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -669,7 +702,11 @@ fn rechunk(bytes: &[u8], idat_size: usize) -> Vec<u8> {
 
 #[test]
 fn idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically() {
-    for (w, h, color) in [(37usize, 29usize, ColorType::Rgb), (64, 48, ColorType::Rgba), (50, 50, ColorType::Gray)] {
+    for (w, h, color) in [
+        (37usize, 29usize, ColorType::Rgb),
+        (64, 48, ColorType::Rgba),
+        (50, 50, ColorType::Gray),
+    ] {
         let data = pattern(w * h * color.channels(), 11);
         let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
         for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
@@ -697,7 +734,11 @@ fn large_sixteen_bit_interlaced_images_match_png_crate() {
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
         let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
+        assert_eq!(
+            imgalifier::Decode::new(&bytes).run().unwrap(),
+            image,
+            "{w}x{h} {color:?}"
+        );
         assert_same(&bytes, &format!("{w}x{h} {color:?} 16-bit"));
     }
 }
@@ -706,7 +747,9 @@ fn large_sixteen_bit_interlaced_images_match_png_crate() {
 fn sixteen_bit_idat_split_into_tiny_chunks_decodes_identically() {
     for (w, h, color) in [(33usize, 21usize, ColorType::Rgb), (40, 30, ColorType::GrayAlpha)] {
         let ch = color.channels();
-        let data: Vec<u16> = (0..w * h * ch).map(|i| (i as u32 * 2477 ^ (i as u32 >> 3)) as u16).collect();
+        let data: Vec<u16> = (0..w * h * ch)
+            .map(|i| ((i as u32 * 2477) ^ (i as u32 >> 3)) as u16)
+            .collect();
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
         for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
             let bytes = image.encode(encode).unwrap();
@@ -736,7 +779,9 @@ fn bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical() {
     damaged.extend_from_slice(&text);
     damaged.extend_from_slice(&bytes[33..]);
     let image = imgalifier::decode(&damaged).unwrap();
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got == data.as_slice());
 }
 
@@ -750,7 +795,7 @@ fn bad_crc_in_a_critical_chunk_is_rejected() {
         .unwrap();
     let iend_crc_end = bytes.len() - 12;
     bytes[iend_crc_end - 1] ^= 0xFF;
-    assert!(imgalifier::decode(&bytes).is_err());
+    imgalifier::decode(&bytes).unwrap_err();
 }
 
 #[test]
@@ -763,7 +808,9 @@ fn missing_iend_chunk_still_decodes() {
         .unwrap();
     let cut = &bytes[..bytes.len() - 12];
     let image = imgalifier::decode(cut).unwrap();
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got == data.as_slice());
 }
 
@@ -782,7 +829,9 @@ fn unknown_ancillary_chunks_before_idat_are_skipped() {
     padded.extend_from_slice(&extra);
     padded.extend_from_slice(&bytes[33..]);
     let image = imgalifier::decode(&padded).unwrap();
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got == data.as_slice());
 }
 
@@ -801,7 +850,9 @@ fn unknown_ancillary_chunk_between_idat_and_iend_is_skipped() {
     padded.extend_from_slice(&extra);
     padded.extend_from_slice(&bytes[split..]);
     let image = imgalifier::decode(&padded).unwrap();
-    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = image.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got == data.as_slice());
 }
 
@@ -820,7 +871,10 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
         let mut patched = bytes[..8].to_vec();
         push_chunk(&mut patched, b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
-        assert!(imgalifier::decode(&patched).is_err(), "{bad_w}x{bad_h} must be rejected");
+        assert!(
+            imgalifier::decode(&patched).is_err(),
+            "{bad_w}x{bad_h} must be rejected"
+        );
     }
 }
 
@@ -832,7 +886,10 @@ fn truncated_png_never_panics_and_is_rejected_at_every_cut() {
         .encode(imgalifier::Encode::Png)
         .unwrap();
     for cut in 0..bytes.len() - 12 {
-        assert!(imgalifier::decode(&bytes[..cut]).is_err(), "cut at {cut} must be rejected");
+        assert!(
+            imgalifier::decode(&bytes[..cut]).is_err(),
+            "cut at {cut} must be rejected"
+        );
     }
 }
 
@@ -845,7 +902,7 @@ fn png_without_any_idat_chunk_is_rejected() {
         .unwrap();
     let mut headerless = bytes[..33].to_vec();
     push_chunk(&mut headerless, b"IEND", &[]);
-    assert!(imgalifier::decode(&headerless).is_err());
+    imgalifier::decode(&headerless).unwrap_err();
 }
 
 #[test]
@@ -902,7 +959,9 @@ fn single_row_and_single_column_images_round_trip_for_every_colour_type() {
                 .encode(imgalifier::Encode::Png)
                 .unwrap();
             let image = imgalifier::decode(&bytes).unwrap();
-            let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+            let Pixels::U8(got) = image.pixels() else {
+                panic!("8-bit pixels expected")
+            };
             assert!(got == data.as_slice(), "{w}x{h} {color:?}");
         }
     }

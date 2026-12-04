@@ -360,17 +360,18 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
         }
         let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
         #[cfg(feature = "threads")]
-        let raws: Vec<Result<Vec<u8>>> = if jobs.len() > 1 && jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16 {
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = jobs.iter().map(|job| scope.spawn(|| decode(job))).collect();
-                handles
-                    .into_iter()
-                    .map(|h| h.join().unwrap_or_else(|_| Err(corrupt("decoder thread panicked"))))
-                    .collect()
-            })
-        } else {
-            jobs.iter().map(decode).collect()
-        };
+        let raws: Vec<Result<Vec<u8>>> =
+            if jobs.len() > 1 && jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16 {
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = jobs.iter().map(|job| scope.spawn(|| decode(job))).collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().unwrap_or_else(|_| Err(corrupt("decoder thread panicked"))))
+                        .collect()
+                })
+            } else {
+                jobs.iter().map(decode).collect()
+            };
         #[cfg(not(feature = "threads"))]
         let raws: Vec<Result<Vec<u8>>> = jobs.iter().map(decode).collect();
         for (job, raw) in jobs.iter().zip(raws) {
@@ -700,7 +701,9 @@ fn apply_reference_black_white<T: Copy + Into<f64>>(
     max: f64,
     back: impl Fn(f64) -> T,
 ) {
-    let pairs: Vec<(f64, f64)> = (0..color_channels).map(|c| (references[2 * c], references[2 * c + 1])).collect();
+    let pairs: Vec<(f64, f64)> = (0..color_channels)
+        .map(|c| (references[2 * c], references[2 * c + 1]))
+        .collect();
     if pairs.iter().all(|&(black, white)| black == 0.0 && white == max) || pairs.iter().any(|&(b, w)| w <= b) {
         return;
     }

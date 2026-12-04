@@ -110,10 +110,16 @@ impl GainMapMetadata {
     }
 
     fn validate(&self) -> Result<()> {
-        let finite = [self.min_log2, self.max_log2, self.gamma, self.offset_sdr, self.offset_hdr]
-            .iter()
-            .flatten()
-            .all(|v| v.is_finite());
+        let finite = [
+            self.min_log2,
+            self.max_log2,
+            self.gamma,
+            self.offset_sdr,
+            self.offset_hdr,
+        ]
+        .iter()
+        .flatten()
+        .all(|v| v.is_finite());
         if !finite || self.gamma.iter().any(|&g| g <= 0.0) {
             return Err(Error::corrupt(CODEC, "gain map parameters out of range"));
         }
@@ -155,7 +161,11 @@ impl<'a> Cursor<'a> {
     fn fraction(&mut self, signed: bool) -> Result<f32> {
         let n = self.bytes(4)?;
         let n = [n[0], n[1], n[2], n[3]];
-        let numerator = if signed { i32::from_be_bytes(n) as f32 } else { u32::from_be_bytes(n) as f32 };
+        let numerator = if signed {
+            i32::from_be_bytes(n) as f32
+        } else {
+            u32::from_be_bytes(n) as f32
+        };
         let d = self.bytes(4)?;
         let denominator = u32::from_be_bytes([d[0], d[1], d[2], d[3]]);
         if denominator == 0 {
@@ -293,12 +303,20 @@ mod ultra_hdr {
                 };
                 let u16_at = |p: usize| -> Option<usize> {
                     let b = [*tiff.get(p)?, *tiff.get(p + 1)?];
-                    let v = if big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) };
+                    let v = if big {
+                        u16::from_be_bytes(b)
+                    } else {
+                        u16::from_le_bytes(b)
+                    };
                     Some(usize::from(v))
                 };
                 let u32_at = |p: usize| -> Option<usize> {
                     let b = [*tiff.get(p)?, *tiff.get(p + 1)?, *tiff.get(p + 2)?, *tiff.get(p + 3)?];
-                    let v = if big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) };
+                    let v = if big {
+                        u32::from_be_bytes(b)
+                    } else {
+                        u32::from_le_bytes(b)
+                    };
                     Some(v as usize)
                 };
                 let ifd = u32_at(4)?;
@@ -355,7 +373,6 @@ mod ultra_hdr {
     }
 }
 
-
 #[cfg(feature = "jpeg")]
 mod ultra_hdr_encode {
     use super::{ColorType, Error, FloatImage, Image, Result};
@@ -367,7 +384,11 @@ mod ultra_hdr_encode {
 
     fn linear_to_srgb(v: f32) -> f32 {
         let v = v.clamp(0.0, 1.0);
-        if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+        if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        }
     }
 
     fn rgb_of(image: &FloatImage) -> Vec<f32> {
@@ -526,10 +547,9 @@ mod ultra_hdr_encode {
 }
 
 #[cfg(feature = "jpeg")]
-pub use ultra_hdr_encode::{encode_ultra_hdr, encode_ultra_hdr_with};
-
-#[cfg(feature = "jpeg")]
 pub use ultra_hdr::decode_gain_map_jpeg;
+#[cfg(feature = "jpeg")]
+pub use ultra_hdr_encode::{encode_ultra_hdr, encode_ultra_hdr_with};
 
 /// Reads the base picture, gain map and parameters of an Ultra HDR JPEG or of a HEIC or AVIF file with a `tmap` item.
 pub fn decode_gain_map(bytes: &[u8]) -> Result<GainMapImage> {
@@ -583,7 +603,13 @@ mod tests {
             offset_hdr: [0.0; 3],
             ..GainMapMetadata::default()
         };
-        let hdr = GainMapImage { base, gain_map: gain, metadata }.to_hdr(1.0).unwrap();
+        let hdr = GainMapImage {
+            base,
+            gain_map: gain,
+            metadata,
+        }
+        .to_hdr(1.0)
+        .unwrap();
         assert!(hdr.data().iter().all(|&v| (v - 2.0).abs() < 1e-4), "{:?}", hdr.data());
     }
 

@@ -501,7 +501,13 @@ impl Frames {
         let mut still = None;
         let mut pending = Vec::new();
         if parsed.animation_frames.is_none() {
-            let (color, pixels) = decode_pixels(&parsed.info, parsed.info.width, parsed.info.height, &parsed.idat, options)?;
+            let (color, pixels) = decode_pixels(
+                &parsed.info,
+                parsed.info.width,
+                parsed.info.height,
+                &parsed.idat,
+                options,
+            )?;
             let bits = if parsed.info.depth == 16 { 16 } else { 8 };
             let image = Image::new(parsed.info.width, parsed.info.height, bits, color, pixels)?;
             still = Some(crate::Frame { image, delay_ms: 0 });
@@ -514,7 +520,11 @@ impl Frames {
                 return Err(corrupt("no animation frames"));
             }
         }
-        let canvas = if still.is_some() { Vec::new() } else { vec![0u8; w * h * 4] };
+        let canvas = if still.is_some() {
+            Vec::new()
+        } else {
+            vec![0u8; w * h * 4]
+        };
         Ok(Self {
             info: parsed.info,
             idat: parsed.idat,
@@ -668,7 +678,12 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
             }
             if let Some(c) = &meta.cicp {
                 let narrow = |v: u16| u8::try_from(v).unwrap_or(2);
-                let body = [narrow(c.primaries), narrow(c.transfer), narrow(c.matrix), u8::from(c.full_range)];
+                let body = [
+                    narrow(c.primaries),
+                    narrow(c.transfer),
+                    narrow(c.matrix),
+                    u8::from(c.full_range),
+                ];
                 write_chunk(&mut out, *b"cICP", &body);
             }
             if let Some(exif) = &meta.exif {
@@ -724,7 +739,9 @@ fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp
     let out = &mut filtered[start..];
     #[cfg(feature = "threads")]
     {
-        let threads = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, h.max(1));
+        let threads = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .clamp(1, h.max(1));
         if threads > 1 && h * stride >= (1 << 20) {
             let rows_per_band = h.div_ceil(threads);
             std::thread::scope(|scope| {
@@ -783,7 +800,13 @@ fn plan_frame(canvas: &[u8], base: Option<&[u8]>, w: usize, h: usize, channels: 
     }
     let (fw, fh) = (x1 - x0, y1 - y0);
     let rect = (x0, y0, fw, fh);
-    let mut compressed = compress_rows(&pack_rect(canvas, w, channels, rect), fh, fw * channels, channels, DEFAULT);
+    let mut compressed = compress_rows(
+        &pack_rect(canvas, w, channels, rect),
+        fh,
+        fw * channels,
+        channels,
+        DEFAULT,
+    );
     let mut blend_over = false;
     if let (Some(base), 4) = (base, channels) {
         let mut over = pack_rect(canvas, w, channels, rect);
@@ -1102,7 +1125,11 @@ mod tests {
         let data: Vec<u8> = (0..h * stride)
             .map(|i| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                if i % 7 < 3 { (state >> 24) as u8 } else { (i / stride) as u8 }
+                if i % 7 < 3 {
+                    (state >> 24) as u8
+                } else {
+                    (i / stride) as u8
+                }
             })
             .collect();
         for filter in [None, Some(0), Some(4)] {

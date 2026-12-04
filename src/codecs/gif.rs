@@ -676,7 +676,13 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
         canvases.push(rgba_of(&f.image)?);
     }
     let clear_before: Vec<bool> = (0..canvases.len())
-        .map(|n| n > 0 && canvases[n - 1].iter().zip(&canvases[n]).any(|(a, b)| a[3] != 0 && b[3] == 0))
+        .map(|n| {
+            n > 0
+                && canvases[n - 1]
+                    .iter()
+                    .zip(&canvases[n])
+                    .any(|(a, b)| a[3] != 0 && b[3] == 0)
+        })
         .collect();
     let mut out = b"GIF89a".to_vec();
     out.extend_from_slice(&(w as u16).to_le_bytes());

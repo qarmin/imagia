@@ -153,8 +153,22 @@ fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
     let first = tiff_exif_block();
     let mut second = first.clone();
     second[60] = 200;
-    let once = embed_metadata(&tiff, &Metadata { exif: Some(first), ..Metadata::default() }).unwrap();
-    let twice = embed_metadata(&once, &Metadata { exif: Some(second), ..Metadata::default() }).unwrap();
+    let once = embed_metadata(
+        &tiff,
+        &Metadata {
+            exif: Some(first),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let twice = embed_metadata(
+        &once,
+        &Metadata {
+            exif: Some(second),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
     let parsed = metadata(&twice).unwrap().parsed_exif().unwrap().unwrap();
     assert_eq!(parsed.iso(), Some(200));
     assert_eq!(decode(&twice).unwrap(), image);
@@ -165,13 +179,24 @@ fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
 fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
     use imgalifier::TiffCompression;
 
-    let image = Image::from_u8(70, 50, ColorType::Rgb, (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect()).unwrap();
+    let image = Image::from_u8(
+        70,
+        50,
+        ColorType::Rgb,
+        (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect(),
+    )
+    .unwrap();
     let meta = Metadata {
         icc: Some(vec![5; 77]),
         xmp: Some(b"<xmp/>".to_vec()),
         ..Metadata::default()
     };
-    for compression in [TiffCompression::None, TiffCompression::Lzw, TiffCompression::PackBits, TiffCompression::Deflate] {
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
         let files = [
             image.encode(Encode::TiffWith { compression }).unwrap(),
             image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),
@@ -179,7 +204,11 @@ fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
         for file in files {
             let with = embed_metadata(&file, &meta).unwrap();
             let back = metadata(&with).unwrap();
-            assert_eq!((back.icc, back.xmp), (meta.icc.clone(), meta.xmp.clone()), "{compression:?}");
+            assert_eq!(
+                (back.icc, back.xmp),
+                (meta.icc.clone(), meta.xmp.clone()),
+                "{compression:?}"
+            );
             assert_eq!(decode(&with).unwrap(), image, "{compression:?}");
         }
     }
@@ -209,10 +238,16 @@ fn exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff() {
     assert_eq!(&tiff[..4], b"II*\0");
     let mut big_endian = tiff_exif_block();
     big_endian[..4].copy_from_slice(b"MM\0*");
-    let meta = Metadata { exif: Some(big_endian), ..Metadata::default() };
-    assert!(embed_metadata(&tiff, &meta).is_err());
-    let meta = Metadata { exif: Some(b"not a tiff header".to_vec()), ..Metadata::default() };
-    assert!(embed_metadata(&tiff, &meta).is_err());
+    let meta = Metadata {
+        exif: Some(big_endian),
+        ..Metadata::default()
+    };
+    embed_metadata(&tiff, &meta).unwrap_err();
+    let meta = Metadata {
+        exif: Some(b"not a tiff header".to_vec()),
+        ..Metadata::default()
+    };
+    embed_metadata(&tiff, &meta).unwrap_err();
     assert_eq!(decode(&tiff).unwrap(), image);
 }
 
@@ -221,12 +256,23 @@ fn exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff() {
 fn exif_keeps_the_pixels_of_every_tiff_layout() {
     use imgalifier::TiffCompression;
 
-    let image = Image::from_u8(70, 50, ColorType::Rgb, (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect()).unwrap();
+    let image = Image::from_u8(
+        70,
+        50,
+        ColorType::Rgb,
+        (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect(),
+    )
+    .unwrap();
     let meta = Metadata {
         exif: Some(tiff_exif_block()),
         ..Metadata::default()
     };
-    for compression in [TiffCompression::None, TiffCompression::Lzw, TiffCompression::PackBits, TiffCompression::Deflate] {
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
         let files = [
             image.encode(Encode::TiffWith { compression }).unwrap(),
             image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),

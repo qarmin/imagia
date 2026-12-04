@@ -970,7 +970,11 @@ fn encode_impl<const AVX2: bool>(
         }
         sos.extend_from_slice(&[0, 63, 0]);
         segment(&mut out, 0xDA, &sos);
-        let blocks_per_mcu = if single { 1 } else { comps.iter().map(|c| c.h * c.v).sum::<usize>() };
+        let blocks_per_mcu = if single {
+            1
+        } else {
+            comps.iter().map(|c| c.h * c.v).sum::<usize>()
+        };
         out.extend_from_slice(&super::arith_enc::encode_scan(
             &stash,
             super::arith_enc::Restarts {

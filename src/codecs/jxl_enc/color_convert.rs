@@ -1,4 +1,3 @@
-
 //! Color conversion routines
 //!
 //! This module provides two functions
@@ -15,7 +14,7 @@ use core::ops::{Add, Shr, Sub};
 
 fn convert_rgb_to_ycocg<T>(r: T, g: T, b: T, y: &mut T, co: &mut T, cg: &mut T)
 where
-    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy
+    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy,
 {
     *co = r - b;
     let tmp = b + (*co >> 1);
@@ -25,7 +24,7 @@ where
 
 pub fn fill_row_g8<T>(pixels: &[u8], oxs: usize, luma: &mut [T])
 where
-    T: From<u8>
+    T: From<u8>,
 {
     for (rg, lm) in pixels.iter().zip(luma).take(oxs) {
         *lm = T::from(*rg);
@@ -34,25 +33,24 @@ where
 
 pub fn fill_row_g16<T>(pixels: &[u8], oxs: usize, luma: &mut [T])
 where
-    T: TryFrom<u16>
-
+    T: TryFrom<u16>,
 {
     for (rg, lm) in pixels.chunks_exact(2).zip(luma).take(oxs) {
         let value = u16::from_ne_bytes([rg[0], rg[1]]);
-        if let Ok(c) =T::try_from(value) {
+        if let Ok(c) = T::try_from(value) {
             // ps, this should always be true,
             // since this is called using i32 Pixel
             // But traits are hard...
             *lm = c;
-        } else{
-            debug_assert!(false,"Conversion failed")
+        } else {
+            debug_assert!(false, "Conversion failed")
         }
     }
 }
 
 pub fn fill_row_ga8<T>(pixels: &[u8], oxs: usize, luma: &mut [T], alpha: &mut [T])
 where
-    T: From<u8>
+    T: From<u8>,
 {
     for ((rg, lm), am) in pixels.chunks_exact(2).zip(luma).zip(alpha).take(oxs) {
         *lm = T::from(rg[0]);
@@ -62,7 +60,7 @@ where
 
 pub fn fill_row_ga16<T>(pixels: &[u8], oxs: usize, luma: &mut [T], alpha: &mut [T])
 where
-    T: From<i16>
+    T: From<i16>,
 {
     for ((rg, lm), am) in pixels.chunks_exact(4).zip(luma).zip(alpha).take(oxs) {
         let luma_bits = i16::from_ne_bytes([rg[0], rg[1]]);
@@ -75,7 +73,7 @@ where
 
 pub fn fill_row_rgb8<T>(pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T])
 where
-    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + From<u8>
+    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + From<u8>,
 {
     for (((rgb, y), co), cg) in pixels.chunks_exact(3).take(oxs).zip(y).zip(co).zip(cg) {
         let r = rgb[0].into();
@@ -88,13 +86,7 @@ where
 
 pub fn fill_row_rgb16<T>(pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T])
 where
-    T: Add<Output = T>
-        + Sub<Output = T>
-        + Shr<u8, Output = T>
-        + Copy
-        + Into<i32>
-        + TryFrom<i32>
-        + Default
+    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + Into<i32> + TryFrom<i32> + Default,
 {
     for (((rgb, y), co), cg) in pixels.chunks_exact(6).take(oxs).zip(y).zip(co).zip(cg) {
         let r = u16::from_ne_bytes([rgb[0], rgb[1]]).into();
@@ -113,19 +105,11 @@ where
     }
 }
 
-pub fn fill_row_rgba8<T>(
-    pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T], alpha: &mut [T]
-) where
-    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + From<u8>
+pub fn fill_row_rgba8<T>(pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T], alpha: &mut [T])
+where
+    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + From<u8>,
 {
-    for ((((rgb, y), co), cg), a) in pixels
-        .chunks_exact(4)
-        .take(oxs)
-        .zip(y)
-        .zip(co)
-        .zip(cg)
-        .zip(alpha)
-    {
+    for ((((rgb, y), co), cg), a) in pixels.chunks_exact(4).take(oxs).zip(y).zip(co).zip(cg).zip(alpha) {
         let r = rgb[0].into();
         let g = rgb[1].into();
         let b = rgb[2].into();
@@ -135,25 +119,11 @@ pub fn fill_row_rgba8<T>(
     }
 }
 
-pub fn fill_row_rgba16<T>(
-    pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T], alpha: &mut [T]
-) where
-    T: Add<Output = T>
-        + Sub<Output = T>
-        + Shr<u8, Output = T>
-        + Copy
-        + Into<i32>
-        + TryFrom<i32>
-        + Default
+pub fn fill_row_rgba16<T>(pixels: &[u8], oxs: usize, y: &mut [T], co: &mut [T], cg: &mut [T], alpha: &mut [T])
+where
+    T: Add<Output = T> + Sub<Output = T> + Shr<u8, Output = T> + Copy + Into<i32> + TryFrom<i32> + Default,
 {
-    for ((((rgb, y), co), cg), ca) in pixels
-        .chunks_exact(8)
-        .take(oxs)
-        .zip(y)
-        .zip(co)
-        .zip(cg)
-        .zip(alpha)
-    {
+    for ((((rgb, y), co), cg), ca) in pixels.chunks_exact(8).take(oxs).zip(y).zip(co).zip(cg).zip(alpha) {
         let r = u16::from_ne_bytes([rgb[0], rgb[1]]).into();
         let g = u16::from_ne_bytes([rgb[2], rgb[3]]).into();
         let b = u16::from_ne_bytes([rgb[4], rgb[5]]).into();

@@ -482,7 +482,11 @@ fn tga(bytes: &[u8]) -> Metadata {
         if !name.is_empty() {
             let version = word(467);
             let letter = area[469];
-            let suffix = if letter == b' ' || letter == 0 { String::new() } else { char::from(letter).to_string() };
+            let suffix = if letter == b' ' || letter == 0 {
+                String::new()
+            } else {
+                char::from(letter).to_string()
+            };
             meta.software = Some(if version == 0 {
                 name
             } else {
@@ -508,7 +512,10 @@ fn pnm(bytes: &[u8]) -> Metadata {
         }
         match b {
             b'#' => {
-                let end = bytes[at..].iter().position(|&c| c == b'\n').map_or(bytes.len(), |n| at + n);
+                let end = bytes[at..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map_or(bytes.len(), |n| at + n);
                 let line = text_of(&bytes[at + 1..end]);
                 let line = line.trim_start().to_owned();
                 if !line.is_empty() {

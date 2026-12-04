@@ -365,7 +365,11 @@ fn entropy_image_streams_decode_with_image_webp() {
     for y in 0..h {
         for x in 0..w {
             let noisy = (x / 40 + y / 40) % 2 == 0;
-            let v = if noisy { xorshift(&mut state) as u8 } else { (x / 3) as u8 };
+            let v = if noisy {
+                xorshift(&mut state) as u8
+            } else {
+                (x / 3) as u8
+            };
             data.extend_from_slice(&[v, if noisy { (v >> 2) ^ y as u8 } else { 90 }, (y / 2) as u8]);
         }
     }
@@ -398,7 +402,9 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lossless_stream() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
-    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else { panic!("8-bit pixels expected") };
+    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
+        panic!("8-bit pixels expected")
+    };
     let row = got.len() / h;
     assert!(got[..8 * row] == want[..8 * row]);
     assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);
@@ -427,7 +433,9 @@ fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
-    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else { panic!("8-bit pixels expected") };
+    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
+        panic!("8-bit pixels expected")
+    };
     let row = got.len() / h;
     assert!(got[..8 * row] == want[..8 * row]);
     assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);

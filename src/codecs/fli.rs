@@ -30,7 +30,9 @@ fn read_palette(data: &[u8], six_bit: bool, palette: &mut [[u8; 3]; 256]) -> Res
     let mut at = 2;
     let mut index = 0usize;
     for _ in 0..u16::from_le_bytes([count[0], count[1]]) {
-        let pair = data.get(at..at + 2).ok_or_else(|| corrupt("truncated palette packet"))?;
+        let pair = data
+            .get(at..at + 2)
+            .ok_or_else(|| corrupt("truncated palette packet"))?;
         at += 2;
         index += usize::from(pair[0]);
         let colours = if pair[1] == 0 { 256 } else { usize::from(pair[1]) };
@@ -39,8 +41,16 @@ fn read_palette(data: &[u8], six_bit: bool, palette: &mut [[u8; 3]; 256]) -> Res
             .ok_or_else(|| corrupt("truncated palette colours"))?;
         at += colours * 3;
         for colour in rgb.as_chunks::<3>().0 {
-            let slot = palette.get_mut(index).ok_or_else(|| corrupt("palette index above 255"))?;
-            *slot = colour.map(|v| if six_bit { (u32::from(v & 63) * 255 / 63) as u8 } else { v });
+            let slot = palette
+                .get_mut(index)
+                .ok_or_else(|| corrupt("palette index above 255"))?;
+            *slot = colour.map(|v| {
+                if six_bit {
+                    (u32::from(v & 63) * 255 / 63) as u8
+                } else {
+                    v
+                }
+            });
             index += 1;
         }
     }
@@ -154,7 +164,9 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         return Err(Error::unsupported(CODEC, "sides above 65535"));
     }
     let flat = image.to_color(ColorType::Rgb);
-    let samples = flat.as_u8().ok_or_else(|| Error::unsupported(CODEC, "only 8-bit images"))?;
+    let samples = flat
+        .as_u8()
+        .ok_or_else(|| Error::unsupported(CODEC, "only 8-bit images"))?;
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut lookup: HashMap<[u8; 3], u8> = HashMap::new();
     let mut indices = Vec::with_capacity(w * h);
@@ -162,7 +174,8 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         let index = match lookup.get(&colour) {
             Some(&index) => index,
             None => {
-                let index = u8::try_from(palette.len()).map_err(|_| Error::unsupported(CODEC, "more than 256 colours"))?;
+                let index =
+                    u8::try_from(palette.len()).map_err(|_| Error::unsupported(CODEC, "more than 256 colours"))?;
                 palette.push(colour);
                 lookup.insert(colour, index);
                 index

@@ -103,7 +103,10 @@ fn parse_xv332(t: &mut Tokens) -> Result<Header> {
     let height = t.number()?;
     let maxval = t.number()?;
     if maxval != 255 {
-        return Err(Error::corrupt(CODEC, "XV thumbnail with a maximum value other than 255"));
+        return Err(Error::corrupt(
+            CODEC,
+            "XV thumbnail with a maximum value other than 255",
+        ));
     }
     Ok(Header {
         width,

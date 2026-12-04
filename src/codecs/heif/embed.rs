@@ -100,7 +100,10 @@ impl<'a> Rd<'a> {
 
     fn cstring(&mut self) -> Result<&'a [u8]> {
         let rest = self.d.get(self.at..).ok_or_else(|| bad("truncated box"))?;
-        let n = rest.iter().position(|&b| b == 0).ok_or_else(|| bad("unterminated string"))?;
+        let n = rest
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| bad("unterminated string"))?;
         self.at += n + 1;
         Ok(&rest[..n])
     }
@@ -171,7 +174,11 @@ fn write_iloc(locs: &[Loc]) -> Result<Vec<u8>> {
         }
         out.extend_from_slice(&l.method.to_be_bytes());
         out.extend_from_slice(&0u16.to_be_bytes());
-        out.extend_from_slice(&u16::try_from(l.extents.len()).map_err(|_| bad("too many extents"))?.to_be_bytes());
+        out.extend_from_slice(
+            &u16::try_from(l.extents.len())
+                .map_err(|_| bad("too many extents"))?
+                .to_be_bytes(),
+        );
         for &(offset, length) in &l.extents {
             out.extend_from_slice(&fit(offset)?.to_be_bytes());
             out.extend_from_slice(&fit(length)?.to_be_bytes());
@@ -241,8 +248,14 @@ fn new_infe(id: u32, kind: &[u8; 4], content_type: Option<&[u8]>) -> Result<Vec<
 
 fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cicp>) -> Result<Vec<u8>> {
     let kids = read_boxes(body)?;
-    let ipco = kids.iter().find(|k| &k.kind == b"ipco").ok_or_else(|| bad("missing ipco"))?;
-    let ipma = kids.iter().find(|k| &k.kind == b"ipma").ok_or_else(|| bad("missing ipma"))?;
+    let ipco = kids
+        .iter()
+        .find(|k| &k.kind == b"ipco")
+        .ok_or_else(|| bad("missing ipco"))?;
+    let ipma = kids
+        .iter()
+        .find(|k| &k.kind == b"ipma")
+        .ok_or_else(|| bad("missing ipma"))?;
     let props = read_boxes(ipco.body)?;
     let replaces = |index: u16| {
         usize::from(index)
@@ -451,7 +464,11 @@ fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
 }
 
 fn build_meta(
-    p: &Plan<'_>, new_infes: &[Vec<u8>], locs: &[Loc], new_refs: &[u32], iprp: Option<&[u8]>,
+    p: &Plan<'_>,
+    new_infes: &[Vec<u8>],
+    locs: &[Loc],
+    new_refs: &[u32],
+    iprp: Option<&[u8]>,
 ) -> Result<Rebuilt> {
     let wide_ids = new_refs.iter().chain([&p.primary]).any(|&id| id > 0xFFFF);
     let iref_version = match p.iref_version {
@@ -616,7 +633,13 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         offsets.push(at);
         at += payload.len() as u64;
     }
-    let rebuilt = build_meta(&p, &new_infes, &placeholder(&p, &|n| offsets[n]), &new_refs, new_iprp.as_deref())?;
+    let rebuilt = build_meta(
+        &p,
+        &new_infes,
+        &placeholder(&p, &|n| offsets[n]),
+        &new_refs,
+        new_iprp.as_deref(),
+    )?;
 
     let mut out = Vec::with_capacity(bytes.len() + (at - data_start) as usize + 64);
     out.extend_from_slice(&bytes[..p.meta_start]);

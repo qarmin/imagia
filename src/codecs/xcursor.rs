@@ -131,7 +131,10 @@ fn premultiplied_pixels(image: &Image, out: &mut Vec<u8>) -> Result<()> {
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
-    encode_frames(&[Frame { image: image.clone(), delay_ms: 0 }])
+    encode_frames(&[Frame {
+        image: image.clone(),
+        delay_ms: 0,
+    }])
 }
 
 pub(crate) fn encode_frames(frames: &[Frame]) -> Result<Vec<u8>> {

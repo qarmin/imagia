@@ -236,10 +236,7 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
                 u32::try_from(u64::from(duration) * 1000 * denominator / numerator).unwrap_or(u32::MAX)
             }
         });
-        frames.push(crate::Frame {
-            image: frame,
-            delay_ms,
-        });
+        frames.push(crate::Frame { image: frame, delay_ms });
     }
     Ok(frames)
 }

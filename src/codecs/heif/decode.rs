@@ -82,7 +82,11 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             let [base, gain, ..] = refs[..] else {
                 return Err(Error::Invalid("tmap item without a base and a gain map reference"));
             };
-            let item = |id: u32| self.container.item(id).ok_or(Error::Invalid("tmap references a missing item"));
+            let item = |id: u32| {
+                self.container
+                    .item(id)
+                    .ok_or(Error::Invalid("tmap references a missing item"))
+            };
             let metadata = self.container.item_data(tmap)?.into_owned();
             Ok(Some((
                 self.decode_rgba(item(base)?, 0)?,

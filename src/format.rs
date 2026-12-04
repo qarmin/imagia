@@ -525,7 +525,9 @@ impl Format {
         if bytes.len() >= 104 && bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]) && &bytes[88..92] == b"PICT" {
             return Some(Self::Softimage);
         }
-        if bytes.len() >= 64 && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        if bytes.len() >= 64
+            && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A])
+        {
             return Some(Self::Ktx);
         }
         if bytes.len() >= 24 && bytes[20..24] == *b"GPAT" && bytes[4..8] == [0, 0, 0, 1] {
@@ -786,7 +788,8 @@ pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
     }
     let (width, height) = (width as usize, height as usize);
     let (colors, mattes, auxiliaries) = (word(20), word(22), word(24));
-    if !matches!(word(26), 0xFFFE | 0xFFFD) || !matches!(colors, 1 | 3) || mattes > 1 || auxiliaries > 8 || word(18) > 3 {
+    if !matches!(word(26), 0xFFFE | 0xFFFD) || !matches!(colors, 1 | 3) || mattes > 1 || auxiliaries > 8 || word(18) > 3
+    {
         return None;
     }
     let table = RLA_HEADER + height * 4;

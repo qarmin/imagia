@@ -62,12 +62,21 @@ fn damaged_committed_raster_files_never_panic() {
                 continue;
             }
             files += 1;
-            damage_file(&format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()), &bytes, &mut problems);
+            damage_file(
+                &format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()),
+                &bytes,
+                &mut problems,
+            );
         }
     }
     eprintln!("{files} raster files");
     assert!(files > 0);
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -94,7 +103,12 @@ fn damaged_generated_pngs_of_every_filter_never_panic() {
         let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
         damage_file(&format!("generated {filter:?}"), &bytes, &mut problems);
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -106,7 +120,9 @@ fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
     let rgb_data: Vec<u8> = (0..(w * h * 3) as usize)
         .map(|i| pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3))
         .collect();
-    let gray_data: Vec<u8> = (0..(w * h) as usize).map(|i| pixel(i % w as usize, i / w as usize, 0)).collect();
+    let gray_data: Vec<u8> = (0..(w * h) as usize)
+        .map(|i| pixel(i % w as usize, i / w as usize, 0))
+        .collect();
     let rgb = Image::from_u8(w, h, ColorType::Rgb, rgb_data).unwrap();
     let gray = Image::from_u8(w, h, ColorType::Gray, gray_data).unwrap();
 
@@ -116,14 +132,22 @@ fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
         ("bmp rle", gray.encode(Encode::BmpRle).unwrap()),
         ("bmp palette", gray.encode(Encode::BmpPalette).unwrap()),
         ("gif", gray.encode(Encode::Gif).unwrap()),
-        ("gif quantized", rgb.encode(Encode::GifQuantized { dither: true }).unwrap()),
+        (
+            "gif quantized",
+            rgb.encode(Encode::GifQuantized { dither: true }).unwrap(),
+        ),
         ("webp lossless", rgb.encode(Encode::Webp).unwrap()),
         ("webp lossy", rgb.encode(Encode::WebpLossy { quality: 70 }).unwrap()),
     ];
     for (name, bytes) in &files {
         damage_file(&format!("generated {name}"), bytes, &mut problems);
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -158,5 +182,10 @@ fn damaged_generated_interlaced_sixteen_bit_and_palette_pngs_never_panic() {
     for (name, bytes) in &files {
         damage_file(&format!("generated {name}"), bytes, &mut problems);
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }

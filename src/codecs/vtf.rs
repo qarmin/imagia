@@ -2,8 +2,8 @@
 //! smallest to the largest. Reads the first frame of the largest mip level (uncompressed formats and DXT1/3/5); writes version 7.2
 //! with a single mip level and no thumbnail.
 
-use super::dds::{bc1_block, bc4_block};
 use super::DecodeOptions;
+use super::dds::{bc1_block, bc4_block};
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "vtf";
@@ -60,7 +60,11 @@ fn expand(value: u16, bits: u32) -> u8 {
 }
 
 fn decode_blocks(format: i32, data: &[u8], w: usize, h: usize, out: &mut Vec<u8>) {
-    let block_size = if matches!(format, DXT1 | DXT1_ONE_BIT_ALPHA) { 8 } else { 16 };
+    let block_size = if matches!(format, DXT1 | DXT1_ONE_BIT_ALPHA) {
+        8
+    } else {
+        16
+    };
     let blocks_per_row = w.div_ceil(4);
     let mut rgba = vec![[0u8; 4]; w * h];
     for (n, block) in data.chunks_exact(block_size).enumerate() {
@@ -70,7 +74,10 @@ fn decode_blocks(format: i32, data: &[u8], w: usize, h: usize, out: &mut Vec<u8>
             _ => bc1_block(&block[8..], true).0,
         };
         match format {
-            DXT3 => pixels.iter_mut().enumerate().for_each(|(i, p)| p[3] = ((block[i / 2] >> (4 * (i % 2))) & 15) * 17),
+            DXT3 => pixels
+                .iter_mut()
+                .enumerate()
+                .for_each(|(i, p)| p[3] = ((block[i / 2] >> (4 * (i % 2))) & 15) * 17),
             DXT5 => pixels.iter_mut().zip(bc4_block(block)).for_each(|(p, a)| p[3] = a),
             _ => {}
         }
@@ -111,7 +118,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if flags & ENVMAP_FLAG != 0 {
         return Err(Error::unsupported(CODEC, "cube maps"));
     }
-    let depth = if minor >= 2 && header_size > 64 { u16_at(bytes, 63).max(1) } else { 1 };
+    let depth = if minor >= 2 && header_size > 64 {
+        u16_at(bytes, 63).max(1)
+    } else {
+        1
+    };
     if depth > 1 {
         return Err(Error::unsupported(CODEC, "volume textures"));
     }
@@ -127,7 +138,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let truncated = || Error::corrupt(CODEC, "truncated image data");
     let mut start = None;
     if minor >= 3 {
-        let count = bytes.get(68..72).map(|_| u32_at(bytes, 68) as usize).ok_or_else(truncated)?;
+        let count = bytes
+            .get(68..72)
+            .map(|_| u32_at(bytes, 68) as usize)
+            .ok_or_else(truncated)?;
         for index in 0..count.min(64) {
             let at = header_size
                 .max(80)
@@ -196,8 +210,14 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let (format, data): (i32, Vec<u8>) = match image.color() {
         ColorType::Gray => (I8, samples.clone()),
         ColorType::GrayAlpha => (IA88, samples.clone()),
-        ColorType::Rgb => (BGR888, samples.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]).collect()),
-        ColorType::Rgba => (BGRA8888, samples.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()),
+        ColorType::Rgb => (
+            BGR888,
+            samples.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]).collect(),
+        ),
+        ColorType::Rgba => (
+            BGRA8888,
+            samples.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
+        ),
     };
     let mut out = Vec::with_capacity(80 + data.len());
     out.extend_from_slice(b"VTF\0");

@@ -1,4 +1,3 @@
-
 //! Bit I/O functionalities
 
 use super::{ByteSink, IoError};
@@ -9,9 +8,9 @@ use super::{ByteSink, IoError};
 #[derive(Clone, Debug)]
 pub struct BitWriter {
     pub bits_in_buffer: u8,
-    pub buffer:         u64,
-    pub position:       usize,
-    pub dest:           Vec<u8>
+    pub buffer: u64,
+    pub position: usize,
+    pub dest: Vec<u8>,
 }
 
 impl BitWriter {
@@ -37,9 +36,9 @@ impl BitWriter {
     pub fn new() -> BitWriter {
         BitWriter {
             bits_in_buffer: 0,
-            buffer:         0,
-            position:       0,
-            dest:           vec![]
+            buffer: 0,
+            position: 0,
+            dest: vec![],
         }
     }
 
@@ -93,9 +92,9 @@ impl BitWriter {
 /// array to write bits into
 pub struct BorrowingBitWriter<'a> {
     pub bits_in_buffer: u8,
-    pub buffer:         u64,
-    pub position:       usize,
-    pub dest:           &'a mut ByteSink
+    pub buffer: u64,
+    pub position: usize,
+    pub dest: &'a mut ByteSink,
 }
 
 impl<'a> BorrowingBitWriter<'a> {
@@ -123,9 +122,9 @@ impl<'a> BorrowingBitWriter<'a> {
     pub fn new(data: &'a mut ByteSink) -> BorrowingBitWriter<'a> {
         BorrowingBitWriter {
             bits_in_buffer: 0,
-            buffer:         0,
-            position:       0,
-            dest:           data
+            buffer: 0,
+            position: 0,
+            dest: data,
         }
     }
 

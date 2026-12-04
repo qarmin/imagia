@@ -37,8 +37,14 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(n).ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
-        let slice = self.bytes.get(self.at..end).ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
+        let end = self
+            .at
+            .checked_add(n)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
+        let slice = self
+            .bytes
+            .get(self.at..end)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
         self.at = end;
         Ok(slice)
     }
@@ -54,7 +60,11 @@ impl<'a> Reader<'a> {
 }
 
 fn store(row: &mut [u8], channels: usize, x: usize, mask: u8, value: &[u8]) {
-    let slots = CHANNEL_MASKS.iter().enumerate().filter(|&(_, &m)| mask & m != 0).map(|(i, _)| i);
+    let slots = CHANNEL_MASKS
+        .iter()
+        .enumerate()
+        .filter(|&(_, &m)| mask & m != 0)
+        .map(|(i, _)| i);
     for (slot, &v) in slots.zip(value) {
         row[x * channels + slot] = v;
     }
@@ -128,7 +138,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if union & 0xE0 != 0xE0 {
         return Err(Error::unsupported(CODEC, "images without red, green and blue channels"));
     }
-    let (color, channels) = if union & 0x10 != 0 { (ColorType::Rgba, 4) } else { (ColorType::Rgb, 3) };
+    let (color, channels) = if union & 0x10 != 0 {
+        (ColorType::Rgba, 4)
+    } else {
+        (ColorType::Rgb, 3)
+    };
     options.limits.check(w as u32, h as u32, channels, 1)?;
     let mut out = vec![0u8; w * h * channels];
     for row in out.chunks_exact_mut(w * channels) {

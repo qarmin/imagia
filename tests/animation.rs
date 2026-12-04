@@ -406,7 +406,10 @@ mod apng_encoder {
                 delay_ms: 40,
             }
         };
-        let src: Vec<_> = [None, Some(0), Some(2), Some(4), Some(1)].into_iter().map(make).collect();
+        let src: Vec<_> = [None, Some(0), Some(2), Some(4), Some(1)]
+            .into_iter()
+            .map(make)
+            .collect();
         let bytes = encode_frames(&src, Encode::Png, 0).unwrap();
         let dispose_ops: Vec<u8> = bytes
             .windows(4)
@@ -589,7 +592,10 @@ mod webp_encoder {
         let src: Vec<_> = (0..3).map(|i| frame(i, 10, false, false)).collect();
         let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
         let cut = bytes.len() - bytes.len() / 4;
-        let lazy: Vec<_> = Decode::new(&bytes[..cut]).frame_iter().map(|it| it.collect::<Vec<_>>()).unwrap_or_default();
+        let lazy: Vec<_> = Decode::new(&bytes[..cut])
+            .frame_iter()
+            .map(|it| it.collect::<Vec<_>>())
+            .unwrap_or_default();
         assert!(lazy.iter().all(Result::is_ok));
     }
 
@@ -775,10 +781,18 @@ fn lazy_iterator_matches_frames_for_encoded_animations() {
         }
     };
     let src: Vec<_> = (0..4).map(frame).collect();
-    for how in [imgalifier::Encode::Gif, imgalifier::Encode::Png, imgalifier::Encode::Webp] {
+    for how in [
+        imgalifier::Encode::Gif,
+        imgalifier::Encode::Png,
+        imgalifier::Encode::Webp,
+    ] {
         let bytes = imgalifier::encode_frames(&src, how, 0).unwrap();
         let eager = Decode::new(&bytes).frames().unwrap();
-        let lazy = Decode::new(&bytes).frame_iter().unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        let lazy = Decode::new(&bytes)
+            .frame_iter()
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
         assert_eq!(eager.len(), src.len(), "{how:?}");
         assert!(lazy == eager, "{how:?}");
     }
@@ -803,7 +817,11 @@ mod jxl_encoder {
     fn round_trip_is_exact_with_delays_and_loops() {
         for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
             for loops in [0u16, 3, 70] {
-                let src: Vec<_> = [1, 40, 300, 5000].iter().enumerate().map(|(i, &d)| frame(i as u32, d, color)).collect();
+                let src: Vec<_> = [1, 40, 300, 5000]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &d)| frame(i as u32, d, color))
+                    .collect();
                 let bytes = encode_frames(&src, Encode::Jxl, loops).unwrap();
                 let back = Decode::new(&bytes).frames().unwrap();
                 assert_eq!(back.len(), src.len(), "{color:?}");
@@ -819,7 +837,11 @@ mod jxl_encoder {
 
     #[test]
     fn frame_iterator_gives_the_same_frames() {
-        let src: Vec<_> = [10, 20, 30].iter().enumerate().map(|(i, &d)| frame(i as u32, d, ColorType::Rgb)).collect();
+        let src: Vec<_> = [10, 20, 30]
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| frame(i as u32, d, ColorType::Rgb))
+            .collect();
         let bytes = encode_frames(&src, Encode::Jxl, 0).unwrap();
         let lazy: Vec<Frame> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
         assert_eq!(lazy, Decode::new(&bytes).frames().unwrap());
@@ -857,15 +879,20 @@ fn jxl_limits_apply_before_decoding() {
         max_pixels: 1000,
         ..Limits::default()
     };
-    assert!(Decode::new(&bytes).limits(tight).run().is_err());
-    assert!(Decode::new(&bytes).run().is_ok());
+    Decode::new(&bytes).limits(tight).run().unwrap_err();
+    Decode::new(&bytes).run().unwrap();
 }
 
 #[test]
 fn partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames() {
     for ext in ["gif", "png"] {
         let name = format!("keep.{ext}");
-        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation").join(&name)).unwrap();
+        let bytes = std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/animation")
+                .join(&name),
+        )
+        .unwrap();
         let full = Decode::new(&bytes).frames().unwrap();
         assert_eq!(full.len(), 5, "{ext}");
 
@@ -877,7 +904,12 @@ fn partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames() {
             assert_eq!(kept[k].delay_ms, DELAYS[k], "{ext} frame {k}");
         }
 
-        let lazy = Decode::new(cut).partial(true).frame_iter().unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+        let lazy = Decode::new(cut)
+            .partial(true)
+            .frame_iter()
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
         assert_eq!(lazy.len(), kept.len(), "{ext} lazy");
     }
 }

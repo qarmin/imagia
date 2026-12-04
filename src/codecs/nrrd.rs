@@ -110,15 +110,19 @@ fn gunzip(bytes: &[u8], expected: usize) -> Result<Vec<u8>> {
     for flag in [8, 16] {
         if flags & flag != 0 {
             let rest = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
-            at += rest.iter().position(|&b| b == 0).ok_or_else(|| corrupt("truncated gzip header"))? + 1;
+            at += rest
+                .iter()
+                .position(|&b| b == 0)
+                .ok_or_else(|| corrupt("truncated gzip header"))?
+                + 1;
         }
     }
     if flags & 2 != 0 {
         at += 2;
     }
     let stream = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
-    let data = miniz_oxide::inflate::decompress_to_vec_with_limit(stream, expected)
-        .map_err(|_| corrupt("bad gzip data"))?;
+    let data =
+        miniz_oxide::inflate::decompress_to_vec_with_limit(stream, expected).map_err(|_| corrupt("bad gzip data"))?;
     if data.len() != expected {
         return Err(corrupt("truncated pixel data"));
     }

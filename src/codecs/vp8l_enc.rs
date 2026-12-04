@@ -576,7 +576,15 @@ fn plan_groups(pixels: &[u32], width: usize, groups: usize) -> Option<(u32, usiz
 
 /// Writes one entropy-coded image (cache flag, optional meta prefix flag or entropy image, the prefix codes and the
 /// data); `groups` above 1 splits the top-level image into that many tile clusters with their own prefix codes.
-fn write_image(w: &mut BitWriter, pixels: &[u32], width: usize, level0: bool, cache_bits: u32, chain: usize, groups: usize) {
+fn write_image(
+    w: &mut BitWriter,
+    pixels: &[u32],
+    width: usize,
+    level0: bool,
+    cache_bits: u32,
+    chain: usize,
+    groups: usize,
+) {
     if cache_bits > 0 {
         w.write(1, 1);
         w.write(cache_bits, 4);
@@ -903,7 +911,11 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
     };
     let pick_cache = |pixels: &[u32], cross: Option<&[u32]>| {
         let (without, with) = (build(pixels, cross, 0, 1), build(pixels, cross, 10, 1));
-        if with.len() < without.len() { (with, 10) } else { (without, 0) }
+        if with.len() < without.len() {
+            (with, 10)
+        } else {
+            (without, 0)
+        }
     };
     let (plain, plain_cache) = pick_cache(&residuals, None);
     let (with_cross, cross_cache) = pick_cache(&crossed, Some(&cross_params[..]));

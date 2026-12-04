@@ -1,9 +1,8 @@
 //! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 only).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
-use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
-
 use super::bcn;
+use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
 
@@ -164,7 +163,8 @@ const BC7_WEIGHTS: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51,
 fn bc7_quantise(v: [f32; 4]) -> ([u8; 4], u8) {
     let mut best = ([0u8; 4], 0u8, f32::MAX);
     for p in 0..2u8 {
-        let e: [u8; 4] = std::array::from_fn(|c| ((v[c].clamp(0.0, 255.0) - f32::from(p)) / 2.0 + 0.5).clamp(0.0, 127.0) as u8);
+        let e: [u8; 4] =
+            std::array::from_fn(|c| ((v[c].clamp(0.0, 255.0) - f32::from(p)) / 2.0 + 0.5).clamp(0.0, 127.0) as u8);
         let error: f32 = (0..4).map(|c| (v[c] - f32::from(e[c] << 1 | p)).powi(2)).sum();
         if error < best.2 {
             best = (e, p, error);

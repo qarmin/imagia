@@ -246,7 +246,10 @@ fn cicp_of_png() {
     chunk.extend_from_slice(&[0; 4]);
     png.splice(33..33, chunk);
     let cicp = imgalifier::metadata(&png).unwrap().cicp.unwrap();
-    assert_eq!((cicp.primaries, cicp.transfer, cicp.matrix, cicp.full_range), (9, 16, 0, true));
+    assert_eq!(
+        (cicp.primaries, cicp.transfer, cicp.matrix, cicp.full_range),
+        (9, 16, 0, true)
+    );
 }
 
 #[test]

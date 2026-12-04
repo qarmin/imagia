@@ -51,7 +51,7 @@ fn interchange_stream_is_decoded_like_the_jpeg() {
     assert_eq!(imgalifier::decode(&tiff).unwrap(), imgalifier::decode(&jpeg).unwrap());
     let wrong_size = tiff_with(&jpeg, 20, 16);
     imgalifier::decode(&wrong_size).unwrap_err();
-    let mut without = tiff.clone();
+    let mut without = tiff;
     without[8 + 2 + 12 * 7..][..2].copy_from_slice(&999u16.to_le_bytes());
     imgalifier::decode(&without).unwrap_err();
 }

@@ -12,11 +12,21 @@ struct Entry {
 }
 
 fn short(tag: u16, value: u16) -> Entry {
-    Entry { tag, kind: 3, count: 1, data: value.to_le_bytes().to_vec() }
+    Entry {
+        tag,
+        kind: 3,
+        count: 1,
+        data: value.to_le_bytes().to_vec(),
+    }
 }
 
 fn long(tag: u16, value: u32) -> Entry {
-    Entry { tag, kind: 4, count: 1, data: value.to_le_bytes().to_vec() }
+    Entry {
+        tag,
+        kind: 4,
+        count: 1,
+        data: value.to_le_bytes().to_vec(),
+    }
 }
 
 fn shorts(tag: u16, values: &[u16]) -> Entry {
@@ -107,7 +117,9 @@ fn cmyk_entries(refs: Option<&[u32]>) -> Vec<Entry> {
 #[test]
 fn gray_reference_range_is_stretched() {
     let strip = [0, 16, 125, 235, 255];
-    let img = Decode::new(&file(gray_entries(5, Some(&[16, 1, 235, 1])), &strip)).run().unwrap();
+    let img = Decode::new(&file(gray_entries(5, Some(&[16, 1, 235, 1])), &strip))
+        .run()
+        .unwrap();
     assert_eq!(img.color(), ColorType::Gray);
     assert_eq!(img.as_u8().unwrap(), &[0, 0, 127, 255, 255][..]);
 }
@@ -115,7 +127,9 @@ fn gray_reference_range_is_stretched() {
 #[test]
 fn default_reference_changes_nothing() {
     let strip = [0, 16, 125, 235, 255];
-    let img = Decode::new(&file(gray_entries(5, Some(&[0, 1, 255, 1])), &strip)).run().unwrap();
+    let img = Decode::new(&file(gray_entries(5, Some(&[0, 1, 255, 1])), &strip))
+        .run()
+        .unwrap();
     assert_eq!(img.as_u8().unwrap(), &strip[..]);
     let img = Decode::new(&file(gray_entries(5, None), &strip)).run().unwrap();
     assert_eq!(img.as_u8().unwrap(), &strip[..]);
@@ -127,12 +141,18 @@ fn cmyk_reference_range_is_stretched() {
     assert_eq!(plain.as_u8().unwrap(), &[255, 255, 255][..]);
     // Cyan 128 with range 0..255 stays, with a 0..128 range it becomes full ink
     let strip = [128, 0, 0, 0];
-    let neutral = Decode::new(&file(cmyk_entries(Some(&[0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])), &strip))
-        .run()
-        .unwrap();
+    let neutral = Decode::new(&file(
+        cmyk_entries(Some(&[0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])),
+        &strip,
+    ))
+    .run()
+    .unwrap();
     assert_eq!(neutral.as_u8().unwrap(), &[127, 255, 255][..]);
-    let stretched = Decode::new(&file(cmyk_entries(Some(&[0, 1, 128, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])), &strip))
-        .run()
-        .unwrap();
+    let stretched = Decode::new(&file(
+        cmyk_entries(Some(&[0, 1, 128, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])),
+        &strip,
+    ))
+    .run()
+    .unwrap();
     assert_eq!(stretched.as_u8().unwrap(), &[0, 255, 255][..]);
 }

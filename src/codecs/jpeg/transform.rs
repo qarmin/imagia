@@ -265,11 +265,19 @@ fn update_dimensions(body: &mut [u8], width: usize, height: usize) {
     };
     let u16_at = |t: &[u8], at: usize| -> Option<u16> {
         let b = t.get(at..at + 2)?;
-        Some(if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) })
+        Some(if little {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
     };
     let u32_at = |t: &[u8], at: usize| -> Option<usize> {
         let b = t.get(at..at + 4)?;
-        let v = if little { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) };
+        let v = if little {
+            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        } else {
+            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+        };
         Some(v as usize)
     };
     let Some(ifd0) = u32_at(tiff, 4) else { return };
@@ -572,8 +580,16 @@ pub fn transform_jpeg_trimmed(bytes: &[u8], orientation: Orientation) -> Result<
     let op = Op::of(orientation);
     let (mirror_x, mirror_y) = op.mirrored_source_axes();
     let (mcu_w, mcu_h) = mcu_size(&source);
-    let width = if mirror_x { source.width / mcu_w * mcu_w } else { source.width };
-    let height = if mirror_y { source.height / mcu_h * mcu_h } else { source.height };
+    let width = if mirror_x {
+        source.width / mcu_w * mcu_w
+    } else {
+        source.width
+    };
+    let height = if mirror_y {
+        source.height / mcu_h * mcu_h
+    } else {
+        source.height
+    };
     let trimmed = crop_coefficients(&source, 0, 0, width, height)?;
     write(bytes, &trimmed, op, false)
 }

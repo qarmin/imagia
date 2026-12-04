@@ -62,7 +62,8 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for row in samples.chunks_exact(w) {
         row_data.clear();
         encode_row(row, &mut row_data);
-        let len = u16::try_from(row_data.len()).map_err(|_| Error::unsupported(CODEC, "row longer than 65535 bytes"))?;
+        let len =
+            u16::try_from(row_data.len()).map_err(|_| Error::unsupported(CODEC, "row longer than 65535 bytes"))?;
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(&row_data);
     }

@@ -9,7 +9,9 @@ const CODEC: &str = "rla";
 const MAX_WIDTH: usize = 16000;
 
 fn word(bytes: &[u8], at: usize) -> Result<usize> {
-    let b = bytes.get(at..at + 2).ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
+    let b = bytes
+        .get(at..at + 2)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
     Ok(usize::from(u16::from_be_bytes([b[0], b[1]])))
 }
 
@@ -23,11 +25,16 @@ fn decode_plane(src: &[u8], plane: &mut [u8]) -> Result<()> {
             let count = code + 1;
             let value = *src.get(at).ok_or_else(|| Error::corrupt(CODEC, "truncated run"))?;
             at += 1;
-            plane.get_mut(x..x + count).ok_or_else(|| Error::corrupt(CODEC, "run past the end of the row"))?.fill(value);
+            plane
+                .get_mut(x..x + count)
+                .ok_or_else(|| Error::corrupt(CODEC, "run past the end of the row"))?
+                .fill(value);
             x += count;
         } else {
             let count = 256 - code;
-            let literal = src.get(at..at + count).ok_or_else(|| Error::corrupt(CODEC, "truncated literal"))?;
+            let literal = src
+                .get(at..at + count)
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated literal"))?;
             plane
                 .get_mut(x..x + count)
                 .ok_or_else(|| Error::corrupt(CODEC, "literal past the end of the row"))?
@@ -40,7 +47,15 @@ fn decode_plane(src: &[u8], plane: &mut [u8]) -> Result<()> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let Some(RlaHeader { width, height, colors, mattes, bits, matte_bits, storage }) = rla_header(bytes)
+    let Some(RlaHeader {
+        width,
+        height,
+        colors,
+        mattes,
+        bits,
+        matte_bits,
+        storage,
+    }) = rla_header(bytes)
     else {
         return Err(Error::corrupt(CODEC, "not a Wavefront RLA header"));
     };
@@ -59,14 +74,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut plane = vec![0u8; width];
     for scanline in 0..height {
         let offset = usize::try_from(i32::from_be_bytes(
-            bytes[RLA_HEADER + scanline * 4..RLA_HEADER + scanline * 4 + 4].try_into().unwrap_or_default(),
+            bytes[RLA_HEADER + scanline * 4..RLA_HEADER + scanline * 4 + 4]
+                .try_into()
+                .unwrap_or_default(),
         ))
         .map_err(|_| Error::corrupt(CODEC, "negative scanline offset"))?;
         let row_at = (height - 1 - scanline) * width * channels;
         let mut at = offset;
         for channel in 0..colors + mattes {
             let len = word(bytes, at)?;
-            let data = bytes.get(at + 2..at + 2 + len).ok_or_else(|| Error::corrupt(CODEC, "truncated channel"))?;
+            let data = bytes
+                .get(at + 2..at + 2 + len)
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated channel"))?;
             at += 2 + len;
             decode_plane(data, &mut plane)?;
             for (x, &v) in plane.iter().enumerate() {

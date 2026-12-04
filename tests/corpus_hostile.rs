@@ -149,5 +149,10 @@ fn committed_truncated_and_damaged_files_never_panic() {
         let _ = Decode::new(&bytes).limits(LIMITS).frames();
     }
     eprintln!("{files} broken files");
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }

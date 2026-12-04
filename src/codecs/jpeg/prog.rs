@@ -339,7 +339,11 @@ pub(super) fn append_scans(
         };
         if scan.ss == 0 {
             let mut last = [0i32; 3];
-            let blocks_per_mcu = if single { 1 } else { comps.iter().map(|c| c.h * c.v).sum::<usize>() };
+            let blocks_per_mcu = if single {
+                1
+            } else {
+                comps.iter().map(|c| c.h * c.v).sum::<usize>()
+            };
             let mut seen = 0usize;
             for (b, block) in stash.iter().zip(&blocks) {
                 if !scan.comps.contains(&usize::from(b.comp)) {

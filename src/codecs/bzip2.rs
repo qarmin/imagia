@@ -92,7 +92,13 @@ impl Table {
 
 fn crc_table() -> [u32; 256] {
     std::array::from_fn(|i| {
-        (0..8).fold((i as u32) << 24, |c, _| if c & 0x8000_0000 != 0 { (c << 1) ^ 0x04C1_1DB7 } else { c << 1 })
+        (0..8).fold((i as u32) << 24, |c, _| {
+            if c & 0x8000_0000 != 0 {
+                (c << 1) ^ 0x04C1_1DB7
+            } else {
+                c << 1
+            }
+        })
     })
 }
 

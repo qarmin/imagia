@@ -80,8 +80,20 @@ fn deep_samples_are_composited_front_to_back() {
     assert_eq!((image.width(), image.height()), (2, 2));
     let data = image.data();
     let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
-    assert!(data[0..4].iter().zip([0.5, 0.5, 0.0, 1.0]).all(|(&a, b)| close(a, b)), "{:?}", &data[0..4]);
+    assert!(
+        data[0..4].iter().zip([0.5, 0.5, 0.0, 1.0]).all(|(&a, b)| close(a, b)),
+        "{:?}",
+        &data[0..4]
+    );
     assert!(data[4..8].iter().all(|&v| v == 0.0));
-    assert!(data[8..12].iter().zip([0.5, 0.0, 0.0, 0.5]).all(|(&a, b)| close(a, b)), "{:?}", &data[8..12]);
-    assert!(data[12..16].iter().zip([0.0, 1.0, 0.0, 1.0]).all(|(&a, b)| close(a, b)), "{:?}", &data[12..16]);
+    assert!(
+        data[8..12].iter().zip([0.5, 0.0, 0.0, 0.5]).all(|(&a, b)| close(a, b)),
+        "{:?}",
+        &data[8..12]
+    );
+    assert!(
+        data[12..16].iter().zip([0.0, 1.0, 0.0, 1.0]).all(|(&a, b)| close(a, b)),
+        "{:?}",
+        &data[12..16]
+    );
 }

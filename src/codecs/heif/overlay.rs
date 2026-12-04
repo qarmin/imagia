@@ -78,7 +78,8 @@ fn blend16(src: &[u16], dst: &mut [u16]) {
         (*dr, *dg, *db, *da) = (0, 0, 0, 0);
         return;
     }
-    let mix = |s: u16, d: u16| ((u64::from(s) * sa * 65535 + u64::from(d) * a * (65535 - sa) + out_a / 2) / out_a) as u16;
+    let mix =
+        |s: u16, d: u16| ((u64::from(s) * sa * 65535 + u64::from(d) * a * (65535 - sa) + out_a / 2) / out_a) as u16;
     (*dr, *dg, *db) = (mix(sr, *dr), mix(sg, *dg), mix(sb, *db));
     *da = out_a.div_ceil(65535).min(65535) as u16;
 }

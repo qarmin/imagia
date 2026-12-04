@@ -34,7 +34,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let field = |index: usize| {
         let at = 12 + 4 * index;
         let raw = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
-        if little { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) }
+        if little {
+            u32::from_le_bytes(raw)
+        } else {
+            u32::from_be_bytes(raw)
+        }
     };
     let (gl_type, gl_format) = (field(1), field(3));
     let (w, h, depth) = (field(6), field(7), field(8));
@@ -64,7 +68,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .get(start..start + 4)
         .ok_or_else(|| Error::corrupt(CODEC, "missing image size"))?;
     let size_raw = [size_field[0], size_field[1], size_field[2], size_field[3]];
-    let image_size = if little { u32::from_le_bytes(size_raw) } else { u32::from_be_bytes(size_raw) } as usize;
+    let image_size = if little {
+        u32::from_le_bytes(size_raw)
+    } else {
+        u32::from_be_bytes(size_raw)
+    } as usize;
     if image_size < stride * (h - 1) + row {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
@@ -81,7 +89,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let mut out = Vec::with_capacity(row / 2 * h);
         for y in 0..h {
             out.extend(data[y * stride..y * stride + row].chunks_exact(2).map(|c| {
-                if little { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }
+                if little {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
             }));
         }
         Image::new(w as u32, h as u32, 16, color, Pixels::U16(out))

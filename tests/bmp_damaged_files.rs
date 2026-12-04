@@ -13,7 +13,7 @@ fn partial_decode_of_a_truncated_file_keeps_the_rows_before_the_cut() {
     let original = gradient(20, 20);
     let bytes = original.encode(Encode::Bmp).unwrap();
     let cut = &bytes[..bytes.len() - 20 * 3 * 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (20, 20));
     let (kept, full) = (image.as_u8().unwrap(), original.as_u8().unwrap());

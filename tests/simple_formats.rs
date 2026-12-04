@@ -211,7 +211,9 @@ fn pnm_variants() {
         (pam.color(), pam.as_u8().unwrap()),
         (ColorType::GrayAlpha, &[0x10, 0x20][..])
     );
-    let xv = Decode::new(b"P7 332\n#XVVERSION:Version 3.10a\n#IMGINFO:2x1 Color\n#END_OF_COMMENTS\n2 1 255\n\xE0\x03").run().unwrap();
+    let xv = Decode::new(b"P7 332\n#XVVERSION:Version 3.10a\n#IMGINFO:2x1 Color\n#END_OF_COMMENTS\n2 1 255\n\xE0\x03")
+        .run()
+        .unwrap();
     assert_eq!(xv.as_u8().unwrap(), [255, 0, 0, 0, 0, 255]);
     Decode::new(b"P7 332\n2 1 255\n\xE0").run().unwrap_err();
     Decode::new(b"P2\n1 1\n10\n11\n").run().unwrap_err();
@@ -2036,8 +2038,8 @@ fn utah_rle_round_trips_every_layout() {
 #[test]
 fn utah_rle_reads_background_colour_map_and_comment() {
     let bytes: Vec<u8> = vec![
-        0x52, 0xCC, 0, 0, 0, 0, 3, 0, 2, 0, 0x08, 1, 8, 3, 1, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0x80, 0, 0, 0, 0x40, 3, 0, b'a',
-        b'b', b'c', 0, 5, 2, 1, 0, 1, 0, 1, 1, 3, 1, 5, 0, 1, 0, 7, 0,
+        0x52, 0xCC, 0, 0, 0, 0, 3, 0, 2, 0, 0x08, 1, 8, 3, 1, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0x80, 0, 0, 0, 0x40, 3, 0,
+        b'a', b'b', b'c', 0, 5, 2, 1, 0, 1, 0, 1, 1, 3, 1, 5, 0, 1, 0, 7, 0,
     ];
     assert_eq!(Format::detect(&bytes), Some(Format::UtahRle));
     let image = Decode::new(&bytes).run().unwrap();
@@ -2050,7 +2052,10 @@ fn utah_rle_reads_background_colour_map_and_comment() {
 
 #[test]
 fn utah_rle_matches_imagemagick() {
-    let data: Vec<u8> = noise(61 * 37 * 3, 255, 11).iter().map(|&v| (v / 16 * 16) as u8).collect();
+    let data: Vec<u8> = noise(61 * 37 * 3, 255, 11)
+        .iter()
+        .map(|&v| (v / 16 * 16) as u8)
+        .collect();
     let image = Image::from_u8(61, 37, ColorType::Rgb, data).unwrap();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/utahrle");
     std::fs::create_dir_all(&dir).unwrap();
@@ -2098,7 +2103,11 @@ fn xcursor_round_trips() {
     let mut data = Vec::new();
     for i in 0..w * h {
         let alpha = [0u8, 255, 255, 255][i % 4];
-        let (r, g, b) = if alpha == 0 { (0, 0, 0) } else { (i as u8 * 5, 200, 255 - i as u8) };
+        let (r, g, b) = if alpha == 0 {
+            (0, 0, 0)
+        } else {
+            (i as u8 * 5, 200, 255 - i as u8)
+        };
         data.extend_from_slice(&[r, g, b, alpha]);
     }
     let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data).unwrap();
@@ -2135,8 +2144,14 @@ fn xcursor_animation_frames_round_trip() {
     let a = Image::from_u8(2, 1, ColorType::Rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]).unwrap();
     let b = Image::from_u8(1, 3, ColorType::Rgb, vec![1, 2, 3, 4, 5, 6, 7, 8, 9]).unwrap();
     let frames = vec![
-        Frame { image: a.clone(), delay_ms: 50 },
-        Frame { image: b, delay_ms: 120 },
+        Frame {
+            image: a.clone(),
+            delay_ms: 50,
+        },
+        Frame {
+            image: b,
+            delay_ms: 120,
+        },
     ];
     let bytes = imgalifier::encode_frames(&frames, Encode::Xcursor, 0).unwrap();
     assert_eq!(Format::detect(&bytes), Some(Format::Xcursor));
@@ -2227,7 +2242,10 @@ fn rla_round_trips() {
 
     let gray_alpha_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| [p[0], p[3]]).collect();
     let gray_alpha = Image::from_u8(w as u32, h as u32, ColorType::GrayAlpha, gray_alpha_data).unwrap();
-    assert_eq!(Decode::new(&gray_alpha.encode(Encode::Rla).unwrap()).run().unwrap(), gray_alpha);
+    assert_eq!(
+        Decode::new(&gray_alpha.encode(Encode::Rla).unwrap()).run().unwrap(),
+        gray_alpha
+    );
 }
 
 #[test]
@@ -2261,7 +2279,13 @@ fn rla_reads_hand_built_file_bottom_row_first() {
 fn msp_round_trips() {
     let (w, h) = (83usize, 6usize);
     let bits: Vec<u8> = (0..w * h)
-        .map(|i| if i / w < 3 { u8::from(i % 29 < 17) } else { u8::from((i * 7 + i / 5) % 3 == 0) })
+        .map(|i| {
+            if i / w < 3 {
+                u8::from(i % 29 < 17)
+            } else {
+                u8::from((i * 7 + i / 5) % 3 == 0)
+            }
+        })
         .collect();
     let image = Image::new(w as u32, h as u32, 1, ColorType::Gray, Pixels::U8(bits)).unwrap();
     let bytes = image.encode(Encode::Msp).unwrap();
@@ -2361,8 +2385,12 @@ fn neochrome_round_trips_all_resolutions() {
         assert_eq!(round_trip(Encode::Neochrome, &img), img, "{w}x{h}");
         assert_eq!(img.encode(Encode::Neochrome).unwrap().len(), 32128);
     }
-    image(320, 200, 8, ColorType::Rgb, 3).encode(Encode::Neochrome).unwrap_err();
-    image(100, 100, 8, ColorType::Rgb, 3).encode(Encode::Neochrome).unwrap_err();
+    image(320, 200, 8, ColorType::Rgb, 3)
+        .encode(Encode::Neochrome)
+        .unwrap_err();
+    image(100, 100, 8, ColorType::Rgb, 3)
+        .encode(Encode::Neochrome)
+        .unwrap_err();
     assert_eq!(
         imgalifier::Format::from_extension("neo"),
         Some(imgalifier::Format::Neochrome)
@@ -2516,7 +2544,9 @@ fn gimpbrush_round_trips_gray_and_rgba() {
         assert_eq!(round_trip(Encode::GimpBrush, &img), img, "{color:?}");
     }
     image(4, 4, 8, ColorType::Rgb, 3).encode(Encode::GimpBrush).unwrap_err();
-    image(4, 4, 16, ColorType::Gray, 4).encode(Encode::GimpBrush).unwrap_err();
+    image(4, 4, 16, ColorType::Gray, 4)
+        .encode(Encode::GimpBrush)
+        .unwrap_err();
     assert_eq!(Format::from_extension("gbr"), Some(Format::GimpBrush));
 }
 
@@ -2563,7 +2593,11 @@ fn pkm_reads_individual_block() {
 
 #[test]
 fn pkm_reads_differential_flipped_block_with_cropping() {
-    let file = pkm_file((4, 4), (3, 4), &[[(10 << 3) | 1, (31 << 3) | 4, 0x00, 0x03, 0, 0, 0, 8]]);
+    let file = pkm_file(
+        (4, 4),
+        (3, 4),
+        &[[(10 << 3) | 1, (31 << 3) | 4, 0x00, 0x03, 0, 0, 0, 8]],
+    );
     let img = Decode::new(&file[..]).run().unwrap();
     assert_eq!((img.width(), img.height()), (3, 4));
     let pixels = img.as_u8().unwrap();
@@ -2611,7 +2645,9 @@ fn fli_file(magic: u16, w: u16, h: u16, chunks: &[(u16, Vec<u8>)]) -> Vec<u8> {
 #[test]
 fn fli_round_trips_palette_images() {
     let colours = [[0u8, 0, 0], [255, 0, 0], [0, 255, 0], [10, 20, 30], [200, 200, 50]];
-    let rgb: Vec<u8> = (0..13 * 7).flat_map(|i| colours[(i / 5 + i % 3) % colours.len()]).collect();
+    let rgb: Vec<u8> = (0..13 * 7)
+        .flat_map(|i| colours[(i / 5 + i % 3) % colours.len()])
+        .collect();
     let img = Image::from_u8(13, 7, ColorType::Rgb, rgb).unwrap();
     let bytes = img.encode(Encode::Fli).unwrap();
     assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize, bytes.len());
@@ -2673,7 +2709,10 @@ fn nrrd_reads_hand_built_files() {
     let mut file = b"NRRD0005\n# comment\ntype: unsigned short\ndimension: 2\nsizes: 2 1\nendian: big\nencoding: raw\nspace: left-posterior-superior\n\n".to_vec();
     file.extend_from_slice(&[0x01, 0x02, 0xAB, 0xCD]);
     let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!((img.width(), img.height(), img.bits(), img.color()), (2, 1, 16, ColorType::Gray));
+    assert_eq!(
+        (img.width(), img.height(), img.bits(), img.color()),
+        (2, 1, 16, ColorType::Gray)
+    );
     assert_eq!(img.as_u16().unwrap(), [0x0102, 0xABCD]);
 
     let mut file = b"NRRD0004\ntype: uchar\ndimension: 3\nsizes: 3 2 1\nencoding: raw\n\n".to_vec();
@@ -2752,8 +2791,12 @@ fn artstudio_round_trips_through_the_c64_palette() {
     let img = Decode::new(&file[..]).run().unwrap();
     assert_eq!((img.width(), img.height(), img.color()), (320, 200, ColorType::Rgb));
     assert_eq!(round_trip(Encode::ArtStudio, &img), img);
-    image(320, 200, 8, ColorType::Rgb, 2).encode(Encode::ArtStudio).unwrap_err();
-    image(160, 200, 8, ColorType::Rgb, 2).encode(Encode::ArtStudio).unwrap_err();
+    image(320, 200, 8, ColorType::Rgb, 2)
+        .encode(Encode::ArtStudio)
+        .unwrap_err();
+    image(160, 200, 8, ColorType::Rgb, 2)
+        .encode(Encode::ArtStudio)
+        .unwrap_err();
 }
 
 #[test]
@@ -2786,8 +2829,12 @@ fn doodle_round_trips_through_the_c64_palette() {
     let img = Decode::new(&file[..]).run().unwrap();
     assert_eq!((img.width(), img.height(), img.color()), (320, 200, ColorType::Rgb));
     assert_eq!(round_trip(Encode::Doodle, &img), img);
-    image(320, 200, 8, ColorType::Rgb, 2).encode(Encode::Doodle).unwrap_err();
-    image(160, 200, 8, ColorType::Rgb, 2).encode(Encode::Doodle).unwrap_err();
+    image(320, 200, 8, ColorType::Rgb, 2)
+        .encode(Encode::Doodle)
+        .unwrap_err();
+    image(160, 200, 8, ColorType::Rgb, 2)
+        .encode(Encode::Doodle)
+        .unwrap_err();
 }
 
 #[test]

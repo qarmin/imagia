@@ -45,7 +45,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let cell = y / 8 * 40 + x / 8;
             let byte = bytes[2 + cell * 8 + y % 8];
             let screen = bytes[SCREEN + cell];
-            let index = if byte >> (7 - x % 8) & 1 == 1 { screen >> 4 } else { screen & 15 };
+            let index = if byte >> (7 - x % 8) & 1 == 1 {
+                screen >> 4
+            } else {
+                screen & 15
+            };
             out.extend_from_slice(&PALETTE[usize::from(index)]);
         }
     }

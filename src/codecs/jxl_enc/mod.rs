@@ -1,6 +1,16 @@
 // Port of zune-jpegxl (a port of libjxl's fast_lossless), (c) Caleb Etemesi, MIT OR Apache-2.0 OR Zlib, see `licenses/`.
 //! Fast lossless modular JPEG XL encoder: 8 or 16 bit gray, gray+alpha, RGB and RGBA, sRGB colour encoding.
-#![allow(clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, dead_code, unreachable_patterns, unused_mut, unused_variables, unused_imports)]
+#![allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery,
+    clippy::restriction,
+    dead_code,
+    unreachable_patterns,
+    unused_mut,
+    unused_variables,
+    unused_imports
+)]
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BitDepth {
@@ -109,7 +119,6 @@ pub(crate) struct ByteSink {
 }
 
 impl ByteSink {
-
     pub(crate) fn reserve(&mut self, bytes: usize) {
         self.out.reserve(bytes);
     }
@@ -133,12 +142,10 @@ use core::cmp::{max, min};
 use core::marker::PhantomData;
 
 use self::bit_depth::{JxlBitEncoder, MoreThan14Bits, UpTo8Bits};
-use self::bit_writer::{
-    encode_hybrid_uint_lz77, encode_hybrid_unit_000, BitWriter, BorrowingBitWriter,
-};
+use self::bit_writer::{BitWriter, BorrowingBitWriter, encode_hybrid_uint_lz77, encode_hybrid_unit_000};
 use self::color_convert::{
-    fill_row_g16, fill_row_g8, fill_row_ga16, fill_row_ga8, fill_row_rgb16, fill_row_rgb8,
-    fill_row_rgba16, fill_row_rgba8,
+    fill_row_g8, fill_row_g16, fill_row_ga8, fill_row_ga16, fill_row_rgb8, fill_row_rgb16, fill_row_rgba8,
+    fill_row_rgba16,
 };
 
 const K_NUM_RAW_SYMBOLS: usize = 19;
@@ -175,7 +182,8 @@ pub(crate) struct ChunkSampleCollector<'a, T: JxlBitEncoder> {
 
 impl<'a, T: JxlBitEncoder> ChunkSampleCollector<'a, T> {
     pub fn new(
-        raw_counts: &'a mut [u64; K_NUM_RAW_SYMBOLS], lz77_counts: &'a mut [u64; K_NUM_LZ77],
+        raw_counts: &'a mut [u64; K_NUM_RAW_SYMBOLS],
+        lz77_counts: &'a mut [u64; K_NUM_LZ77],
     ) -> ChunkSampleCollector<'a, T> {
         ChunkSampleCollector {
             raw_counts,
@@ -227,9 +235,7 @@ pub(crate) struct PrefixCode {
 
 impl PrefixCode {
     #[allow(clippy::needless_range_loop)]
-    pub fn new<T: JxlBitEncoder>(
-        raw_counts: &[u64; K_NUM_RAW_SYMBOLS], lz77_counts: &[u64; K_NUM_LZ77],
-    ) -> PrefixCode {
+    pub fn new<T: JxlBitEncoder>(raw_counts: &[u64; K_NUM_RAW_SYMBOLS], lz77_counts: &[u64; K_NUM_LZ77]) -> PrefixCode {
         let mut raw_nbits = [0; K_NUM_RAW_SYMBOLS];
         let mut raw_bits = [0; K_NUM_RAW_SYMBOLS];
         let mut lz77_nbits = [0; K_NUM_LZ77];
@@ -272,19 +278,16 @@ impl PrefixCode {
         while num_lz77 > 0 && lz77_counts[num_lz77 - 1] == 0 {
             num_lz77 -= 1;
         }
-        compute_code_lengths(
-            lz77_counts,
-            num_lz77,
-            &min_lengths,
-            &max_lengths,
-            &mut level2_nbits,
-        );
+        compute_code_lengths(lz77_counts, num_lz77, &min_lengths, &max_lengths, &mut level2_nbits);
 
         raw_nbits[..num_raw].copy_from_slice(&level1_nbits[..num_raw]);
 
         for i in 0..num_lz77 {
-            lz77_nbits[i] =
-                if level2_nbits[i] != 0 { level1_nbits[num_raw] + level2_nbits[i] } else { 0 };
+            lz77_nbits[i] = if level2_nbits[i] != 0 {
+                level1_nbits[num_raw] + level2_nbits[i]
+            } else {
+                0
+            };
         }
 
         compute_canonical_code(
@@ -303,8 +306,7 @@ impl PrefixCode {
             lz77_cache_nbits[i] = lz77_nbits[token_x] + (nbits as u8) + raw_nbits[0];
 
             let bits = bits as u64;
-            lz77_cache_bits[i] = (((bits << lz77_nbits[token_x]) | u64::from(lz77_bits[token_x]))
-                << raw_nbits[0])
+            lz77_cache_bits[i] = (((bits << lz77_nbits[token_x]) | u64::from(lz77_bits[token_x])) << raw_nbits[0])
                 | u64::from(raw_bits[0]);
         }
 
@@ -331,8 +333,7 @@ impl PrefixCode {
 
         let mut code_length_nbits: [u8; 18] = [0; 18];
         let code_length_nbits_min: [u8; 18] = [0; 18];
-        let code_length_nbits_max: [u8; 18] =
-            [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+        let code_length_nbits_max: [u8; 18] = [5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
 
         compute_code_lengths(
             &code_length_counts,
@@ -345,8 +346,7 @@ impl PrefixCode {
         writer.put_bits(2, 0); // HSKIP = 0, i.e. don't skip code lengths.
 
         // As per Brotli RFC.
-        let code_length_order: [u8; 18] =
-            [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        let code_length_order: [u8; 18] = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
         let code_length_length_nbits = [2, 4, 3, 2, 2, 4];
         let code_length_length_bits = [0, 7, 3, 2, 1, 15];
@@ -423,7 +423,9 @@ fn bit_reverse(nbits: usize, bits: u16) -> u16
 /// Create prefix codes given code lengths.
 /// Supports code lengths being split into two halves
 fn compute_canonical_code(
-    first_chunk_nbits: &[u8], first_chunk_bits: &mut [u8], second_chunk_nbits: &[u8],
+    first_chunk_nbits: &[u8],
+    first_chunk_bits: &mut [u8],
+    second_chunk_nbits: &[u8],
     second_chunk_bits: &mut [u16],
 ) {
     const K_MAX_CODE_LENGTH: usize = 15;
@@ -456,8 +458,7 @@ fn compute_canonical_code(
             usize::from(first_chunk_nbits[i]),
             next_code[usize::from(first_chunk_nbits[i])],
         ) as u8;
-        next_code[usize::from(first_chunk_nbits[i])] =
-            next_code[usize::from(first_chunk_nbits[i])].wrapping_add(1);
+        next_code[usize::from(first_chunk_nbits[i])] = next_code[usize::from(first_chunk_nbits[i])].wrapping_add(1);
     }
 
     for i in 0..second_chunk_bits.len() {
@@ -465,17 +466,14 @@ fn compute_canonical_code(
             usize::from(second_chunk_nbits[i]),
             next_code[usize::from(second_chunk_nbits[i])],
         );
-        next_code[usize::from(second_chunk_nbits[i])] =
-            next_code[usize::from(second_chunk_nbits[i])].wrapping_add(1);
+        next_code[usize::from(second_chunk_nbits[i])] = next_code[usize::from(second_chunk_nbits[i])].wrapping_add(1);
     }
 }
 
 /// Computes nbits[i] for i <= n, subject to min_limit[i] <= nbits[i] <=
 /// max_limit[i] and sum 2**-nbits[i] == 1, so to minimize sum(nbits[i] *
 /// freqs[i]).
-fn compute_code_lengths_non_zero(
-    freqs: &[u64], n: usize, min_limit: &mut [u8], max_limit: &[u8], nbits: &mut [u8],
-) {
+fn compute_code_lengths_non_zero(freqs: &[u64], n: usize, min_limit: &mut [u8], max_limit: &[u8], nbits: &mut [u8]) {
     let mut precision: u64 = 0;
     let mut shortest_length = 255;
     let mut freq_sum = 0;
@@ -505,16 +503,19 @@ fn compute_code_lengths_non_zero(
 }
 
 fn compute_code_lengths_non_zero_impl(
-    freqs: &[u64], n: usize, precision: usize, infty: u64, min_limit: &[u8], max_limit: &[u8],
+    freqs: &[u64],
+    n: usize,
+    precision: usize,
+    infty: u64,
+    min_limit: &[u8],
+    max_limit: &[u8],
     nbits: &mut [u8],
 ) {
     let len = ((1 << precision) + 1) * (n + 1);
 
     let mut dynp = vec![infty; len];
 
-    let off_calc = |sym: usize, off: usize| -> usize {
-        (sym * ((1_usize << precision) + 1)).wrapping_add(off)
-    };
+    let off_calc = |sym: usize, off: usize| -> usize { (sym * ((1_usize << precision) + 1)).wrapping_add(off) };
 
     dynp[off_calc(0, 0)] = 0;
 
@@ -558,9 +559,7 @@ fn compute_code_lengths_non_zero_impl(
     }
 }
 
-fn compute_code_lengths(
-    freqs: &[u64], n: usize, min_limit_in: &[u8], max_limit_in: &[u8], nbits: &mut [u8],
-) {
+fn compute_code_lengths(freqs: &[u64], n: usize, min_limit_in: &[u8], max_limit_in: &[u8], nbits: &mut [u8]) {
     assert!(n <= K_MAX_NUM_SYMBOLS);
 
     let mut compact_freqs = [0; K_MAX_NUM_SYMBOLS];
@@ -579,13 +578,7 @@ fn compute_code_lengths(
     }
     let mut num_bits: [u8; K_MAX_NUM_SYMBOLS] = [0; K_MAX_NUM_SYMBOLS];
 
-    compute_code_lengths_non_zero(
-        &compact_freqs,
-        ni,
-        &mut min_limit,
-        &max_limit,
-        &mut num_bits,
-    );
+    compute_code_lengths_non_zero(&compact_freqs, ni, &mut min_limit, &max_limit, &mut num_bits);
 
     ni = 0;
     for i in 0..n {
@@ -613,9 +606,7 @@ impl<'a, T> ChunkEncoder<'a, T>
 where
     T: JxlBitEncoder,
 {
-    pub fn new(
-        prefix_code: &'a PrefixCode, encoder: &'a T, output: &'a mut BitWriter,
-    ) -> ChunkEncoder<'a, T> {
+    pub fn new(prefix_code: &'a PrefixCode, encoder: &'a T, output: &'a mut BitWriter) -> ChunkEncoder<'a, T> {
         ChunkEncoder {
             prefix_code,
             encoder,
@@ -701,8 +692,12 @@ where
 
     #[allow(clippy::explicit_counter_loop, clippy::too_many_arguments)]
     fn process_chunk(
-        &mut self, row: &[U::Pixel], row_left: &[U::Pixel], row_top: &[U::Pixel],
-        row_topleft: &[U::Pixel], n: usize,
+        &mut self,
+        row: &[U::Pixel],
+        row_left: &[U::Pixel],
+        row_top: &[U::Pixel],
+        row_topleft: &[U::Pixel],
+        n: usize,
     ) {
         let mut residuals: [U::Upixel; K_CHUNK_SIZE] = [U::upixel_default(); K_CHUNK_SIZE];
 
@@ -757,8 +752,12 @@ where
 
     #[allow(clippy::too_many_arguments)]
     pub fn process_row(
-        &mut self, row: &[U::Pixel], row_left: &[U::Pixel], row_top: &[U::Pixel],
-        row_topleft: &[U::Pixel], xs: usize,
+        &mut self,
+        row: &[U::Pixel],
+        row_left: &[U::Pixel],
+        row_top: &[U::Pixel],
+        row_topleft: &[U::Pixel],
+        xs: usize,
     ) {
         for x in (0..xs).step_by(K_CHUNK_SIZE) {
             self.process_chunk(
@@ -777,8 +776,14 @@ where
 
 #[allow(clippy::too_many_arguments)]
 fn collect_samples<B>(
-    pixels: &[u8], x0: usize, y0: usize, xs: usize, row_stride: usize, row_count: usize,
-    raw_counts: &mut [[u64; K_NUM_RAW_SYMBOLS]; 4], lz77_counts: &mut [[u64; K_NUM_LZ77]; 4],
+    pixels: &[u8],
+    x0: usize,
+    y0: usize,
+    xs: usize,
+    row_stride: usize,
+    row_count: usize,
+    raw_counts: &mut [[u64; K_NUM_RAW_SYMBOLS]; 4],
+    lz77_counts: &mut [[u64; K_NUM_LZ77]; 4],
     channels: usize,
 ) where
     B: JxlBitEncoder,
@@ -814,8 +819,15 @@ fn collect_samples<B>(
 
 #[allow(clippy::too_many_arguments)]
 fn process_image_area<A, BitDepth>(
-    pixels: &[u8], x0: usize, y0: usize, xs: usize, yskip: usize, ys: usize, row_stride: usize,
-    channels: usize, mut processors: [Option<ChannelRowProcessor<A, BitDepth>>; 4],
+    pixels: &[u8],
+    x0: usize,
+    y0: usize,
+    xs: usize,
+    yskip: usize,
+    ys: usize,
+    row_stride: usize,
+    channels: usize,
+    mut processors: [Option<ChannelRowProcessor<A, BitDepth>>; 4],
 ) where
     BitDepth: JxlBitEncoder,
     A: Enc<BitDepth>,
@@ -823,8 +835,7 @@ fn process_image_area<A, BitDepth>(
     const K_PADDING: usize = 32;
     const K_ALIGN: usize = 64;
     let k_align_pixels: usize = K_ALIGN / core::mem::size_of::<BitDepth::Pixel>();
-    let k_num_px: usize =
-        (256 + K_PADDING * 2 + k_align_pixels).div_ceil(k_align_pixels) * k_align_pixels;
+    let k_num_px: usize = (256 + K_PADDING * 2 + k_align_pixels).div_ceil(k_align_pixels) * k_align_pixels;
 
     let g1 = vec![BitDepth::pixel_zero(); k_num_px];
     let g = [g1.clone(), g1];
@@ -866,19 +877,9 @@ fn process_image_area<A, BitDepth>(
             let (l, a) = crow.split_at_mut(1);
 
             if BitDepth::K_INPUT_BYTES == 1 {
-                fill_row_ga8::<BitDepth::Pixel>(
-                    rgba_row,
-                    xs,
-                    &mut l[0][K_PADDING..],
-                    &mut a[0][K_PADDING..],
-                );
+                fill_row_ga8::<BitDepth::Pixel>(rgba_row, xs, &mut l[0][K_PADDING..], &mut a[0][K_PADDING..]);
             } else {
-                fill_row_ga16::<BitDepth::Pixel>(
-                    rgba_row,
-                    xs,
-                    &mut l[0][K_PADDING..],
-                    &mut a[0][K_PADDING..],
-                );
+                fill_row_ga16::<BitDepth::Pixel>(rgba_row, xs, &mut l[0][K_PADDING..], &mut a[0][K_PADDING..]);
             }
         } else if channels == 3 {
             let (yo, rest) = crow.split_at_mut(1);
@@ -930,9 +931,17 @@ fn process_image_area<A, BitDepth>(
         }
 
         for i in 0..channels {
-            crow[i][K_OFFSET] = if y > 0 { prow[i][K_PADDING] } else { BitDepth::pixel_zero() };
+            crow[i][K_OFFSET] = if y > 0 {
+                prow[i][K_PADDING]
+            } else {
+                BitDepth::pixel_zero()
+            };
 
-            prow[i][K_OFFSET] = if y > 0 { prow[i][K_PADDING] } else { BitDepth::pixel_zero() };
+            prow[i][K_OFFSET] = if y > 0 {
+                prow[i][K_PADDING]
+            } else {
+                BitDepth::pixel_zero()
+            };
         }
 
         if y < yskip {
@@ -960,8 +969,12 @@ fn process_image_area<A, BitDepth>(
 }
 
 fn prepare_dc_global_common(
-    is_single_group: bool, width: usize, height: usize, max_bits_per_sample: usize,
-    codes: &[PrefixCode], output: &mut BitWriter,
+    is_single_group: bool,
+    width: usize,
+    height: usize,
+    max_bits_per_sample: usize,
+    codes: &[PrefixCode],
+    output: &mut BitWriter,
 ) {
     // A single group's first channel is written after this header, into
     // the same writer, so it needs room for every sample at its widest.
@@ -1004,7 +1017,7 @@ fn prepare_dc_global_common(
     output.put_bits(1, 1); // Enable lz77 for the main bitstream
     output.put_bits(2, 0b00); // lz77 offset 224
     output.put_bits(4, 0b1010); // lz77 min length 7
-                                // 400 hybrid uint config for lz77
+    // 400 hybrid uint config for lz77
     output.put_bits(4, 4);
     output.put_bits(3, 0);
     output.put_bits(3, 0);
@@ -1023,7 +1036,7 @@ fn prepare_dc_global_common(
         output.put_bits(4, 0); // 000 hybrid uint config for symbols (only <= 10)
     }
     output.put_bits(5, 1); // 2: just need 1 for RLE (i.e. distance 1)
-                           // symbol+lz77 alphabet size;
+    // symbol+lz77 alphabet size;
     for _ in 0..4 {
         output.put_bits(1, 1); // >1
         output.put_bits(4, 8); // <= 512
@@ -1033,7 +1046,7 @@ fn prepare_dc_global_common(
     output.put_bits(2, 1); // simple prefix code
     output.put_bits(2, 0); // with one symbol
     output.put_bits(1, 1); // 1
-                           // symbol+lz77 histogram
+    // symbol+lz77 histogram
     for code in codes {
         code.write_to(output);
     }
@@ -1044,8 +1057,16 @@ fn prepare_dc_global_common(
 
 #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 fn write_a_c_section<B: JxlBitEncoder>(
-    pixels: &[u8], x0: usize, y0: usize, xs: usize, ys: usize, row_stride: usize,
-    is_single_group: bool, depth: &B, channels: usize, prefix_code: &[PrefixCode],
+    pixels: &[u8],
+    x0: usize,
+    y0: usize,
+    xs: usize,
+    ys: usize,
+    row_stride: usize,
+    is_single_group: bool,
+    depth: &B,
+    channels: usize,
+    prefix_code: &[PrefixCode],
     output: &mut [BitWriter; 4],
 ) {
     for i in 0..channels {
@@ -1061,15 +1082,9 @@ fn write_a_c_section<B: JxlBitEncoder>(
         output[0].put_bits(2, 0);
     }
 
-    let mut channel_row_processors: [Option<ChannelRowProcessor<ChunkEncoder<B>, B>>; 4] =
-        [None, None, None, None];
+    let mut channel_row_processors: [Option<ChannelRowProcessor<ChunkEncoder<B>, B>>; 4] = [None, None, None, None];
 
-    for (c, (pref_c, lz7_c)) in prefix_code
-        .iter()
-        .zip(output.iter_mut())
-        .take(channels)
-        .enumerate()
-    {
+    for (c, (pref_c, lz7_c)) in prefix_code.iter().zip(output.iter_mut()).take(channels).enumerate() {
         let chunk_collector = ChunkEncoder::<B>::new(pref_c, depth, lz7_c);
 
         let channel = ChannelRowProcessor::new(chunk_collector);
@@ -1077,22 +1092,17 @@ fn write_a_c_section<B: JxlBitEncoder>(
         channel_row_processors[c] = Some(channel);
     }
 
-    process_image_area(
-        pixels,
-        x0,
-        y0,
-        xs,
-        0,
-        ys,
-        row_stride,
-        channels,
-        channel_row_processors,
-    );
+    process_image_area(pixels, x0, y0, xs, 0, ys, row_stride, channels, channel_row_processors);
 }
 
 fn prepare_dc_global(
-    is_single_group: bool, width: usize, height: usize, max_bits_per_sample: usize,
-    channels: usize, code: &[PrefixCode], output: &mut BitWriter,
+    is_single_group: bool,
+    width: usize,
+    height: usize,
+    max_bits_per_sample: usize,
+    channels: usize,
+    code: &[PrefixCode],
+    output: &mut BitWriter,
 ) {
     prepare_dc_global_common(is_single_group, width, height, max_bits_per_sample, code, output);
 
@@ -1155,7 +1165,10 @@ impl<'a> JxlSimpleEncoder<'a> {
 
     /// Encodes the same-sized frames as one animation with a timebase of a millisecond; `data` of this encoder is ignored.
     pub(crate) fn encode_animation(
-        options: EncoderOptions, frames: &[(&[u8], u32)], loops: u32, sink: &mut Vec<u8>,
+        options: EncoderOptions,
+        frames: &[(&[u8], u32)],
+        loops: u32,
+        sink: &mut Vec<u8>,
     ) -> Result<usize, EncodeError> {
         if options.width() <= 1 {
             return Err(EncodeError::ZeroDimension("width"));
@@ -1186,9 +1199,7 @@ impl<'a> JxlSimpleEncoder<'a> {
         Ok(total)
     }
 
-    pub(crate) fn encode_inner<B: JxlBitEncoder + Send + Sync>(
-        &self, encoder: B,
-    ) -> Result<FrameState, EncodeError> {
+    pub(crate) fn encode_inner<B: JxlBitEncoder + Send + Sync>(&self, encoder: B) -> Result<FrameState, EncodeError> {
         let depth = self.options.depth();
         let width = self.options.width();
         let height = self.options.height();
@@ -1204,8 +1215,8 @@ impl<'a> JxlSimpleEncoder<'a> {
             return Err(EncodeError::ZeroDimension("height"));
         }
 
-        let expected = calculate_expected_input(&self.options)
-            .ok_or(EncodeError::Generic("Input dimensions overflowed"))?;
+        let expected =
+            calculate_expected_input(&self.options).ok_or(EncodeError::Generic("Input dimensions overflowed"))?;
         let found = self.data.len();
 
         if expected != found {
@@ -1259,8 +1270,8 @@ impl<'a> JxlSimpleEncoder<'a> {
         }
 
         let base_lz77_counts: [u64; K_NUM_LZ77] = [
-            29, 27, 25, 23, 21, 21, 19, 18, 21, 17, 16, 15, 15, 14, 13, 13, 137, 98, 61, 34, 1, 1,
-            1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+            29, 27, 25, 23, 21, 21, 19, 18, 21, 17, 16, 15, 15, 14, 13, 13, 137, 98, 61, 34, 1, 1, 1, 1, 1, 1, 1, 1, 0,
+            0, 0, 0, 0,
         ];
 
         for lz77_count in lz77_counts.iter_mut() {
@@ -1281,12 +1292,7 @@ impl<'a> JxlSimpleEncoder<'a> {
             2 + num_dc_groups_x * num_dc_groups_y + num_groups_x * num_groups_y
         };
 
-        let bit_writers = [
-            BitWriter::new(),
-            BitWriter::new(),
-            BitWriter::new(),
-            BitWriter::new(),
-        ];
+        let bit_writers = [BitWriter::new(), BitWriter::new(), BitWriter::new(), BitWriter::new()];
 
         // The to #cfg's share a lot of code, but that is actually needed because otherwise
         // something will break
@@ -1306,7 +1312,7 @@ impl<'a> JxlSimpleEncoder<'a> {
                     encoder.max_encoded_bits_per_sample(),
                     num_components,
                     &codes,
-                    writer
+                    writer,
                 );
             }
             let pixels = self.data;
@@ -1316,8 +1322,11 @@ impl<'a> JxlSimpleEncoder<'a> {
             let mut runner = |g: usize| {
                 let xg = g % num_groups_x;
                 let yg = g / num_groups_x;
-                let group_id =
-                    if one_group { 0 } else { 2 + num_dc_groups_x * num_dc_groups_y + g };
+                let group_id = if one_group {
+                    0
+                } else {
+                    2 + num_dc_groups_x * num_dc_groups_y + g
+                };
                 let xs = min(width - xg * 256, 256);
                 let ys = min(height - yg * 256, 256);
                 let x0 = xg * 256;
@@ -1359,9 +1368,7 @@ impl<'a> JxlSimpleEncoder<'a> {
 
 /// Write output from the frame to `output`
 #[allow(clippy::never_loop)]
-fn fast_lossless_write_output(
-    frame: &mut FrameState, output: &mut ByteSink,
-) -> Result<(), EncodeError> {
+fn fast_lossless_write_output(frame: &mut FrameState, output: &mut ByteSink) -> Result<(), EncodeError> {
     let components = frame.option.colorspace().num_components();
 
     let mut out_writer = BorrowingBitWriter::new(output);
@@ -1651,4 +1658,3 @@ fn calculate_expected_input(options: &EncoderOptions) -> Option<usize> {
         .and_then(|x| x.checked_mul(options.height()))
         .and_then(|x| x.checked_mul(options.colorspace().num_components()))
 }
-

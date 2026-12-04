@@ -40,7 +40,12 @@ fn damaged_committed_tiff_files_never_panic() {
     }
     eprintln!("{files} TIFF files");
     assert!(files > 0);
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -54,7 +59,11 @@ fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
             state ^= state << 13;
             state ^= state >> 17;
             state ^= state << 5;
-            if i % 3 == 0 { (state & 0xFF) as u8 } else { (i / 900 % 251) as u8 }
+            if i % 3 == 0 {
+                (state & 0xFF) as u8
+            } else {
+                (i / 900 % 251) as u8
+            }
         })
         .collect();
     let image = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
@@ -79,7 +88,12 @@ fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
             }
         }
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -98,8 +112,20 @@ fn damaged_tiled_and_bigtiff_files_never_panic() {
     ] {
         let variants = [
             ("tiled", Encode::TiffTiled { compression, tile: 64 }),
-            ("bigtiff strips", Encode::BigTiff { compression, tile: None }),
-            ("bigtiff tiles", Encode::BigTiff { compression, tile: Some(32) }),
+            (
+                "bigtiff strips",
+                Encode::BigTiff {
+                    compression,
+                    tile: None,
+                },
+            ),
+            (
+                "bigtiff tiles",
+                Encode::BigTiff {
+                    compression,
+                    tile: Some(32),
+                },
+            ),
         ];
         for (label, encode) in variants {
             let bytes = image.encode(encode).unwrap();
@@ -117,7 +143,12 @@ fn damaged_tiled_and_bigtiff_files_never_panic() {
             }
         }
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -125,7 +156,9 @@ fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
     use imgalifier::{ColorType, Encode, Image, TiffCompression};
 
     let (w, h) = (120u32, 90u32);
-    let gray16: Vec<u16> = (0..(w * h) as usize).map(|i| ((i * 37) ^ (i / 120 * 301)) as u16).collect();
+    let gray16: Vec<u16> = (0..(w * h) as usize)
+        .map(|i| ((i * 37) ^ (i / 120 * 301)) as u16)
+        .collect();
     let rgba8: Vec<u8> = (0..(w * h * 4) as usize).map(|i| ((i * 5) ^ (i / 480)) as u8).collect();
     let images = [
         ("gray16", Image::from_u16(w, h, 16, ColorType::Gray, gray16).unwrap()),
@@ -154,7 +187,12 @@ fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
             }
         }
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -170,9 +208,18 @@ fn partial_decode_skips_damaged_strips_and_keeps_the_rest() {
         let at = bytes.len() * 3 / 4;
         damaged[at..at + 64].fill(0xA5);
         let image = Decode::new(&damaged).partial(true).run().unwrap();
-        assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{compression:?}");
-        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
-        assert!(got[..w * 3] == data[..w * 3], "{compression:?}: the first row must survive");
+        assert_eq!(
+            (image.width() as usize, image.height() as usize),
+            (w, h),
+            "{compression:?}"
+        );
+        let Pixels::U8(got) = image.pixels() else {
+            panic!("8-bit pixels expected")
+        };
+        assert!(
+            got[..w * 3] == data[..w * 3],
+            "{compression:?}: the first row must survive"
+        );
 
         let intact = Decode::new(&bytes).partial(true).run().unwrap();
         assert!(intact == Decode::new(&bytes).run().unwrap(), "{compression:?}");
@@ -186,15 +233,24 @@ fn partial_decode_of_a_truncated_file_keeps_the_strips_before_the_cut() {
     let (w, h) = (900usize, 700usize);
     let data: Vec<u8> = (0..w * h * 3).map(|i| ((i / (w * 3)) * 7 + i % 3) as u8).collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let bytes = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::None,
+        })
+        .unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
 
     let kept = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = kept.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..w * 3] == data[..w * 3], "the first row must survive");
-    assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+    assert!(
+        got[(h - 1) * w * 3..].iter().all(|&b| b == 0),
+        "the last row lies beyond the cut"
+    );
 }
 
 #[test]
@@ -210,15 +266,24 @@ fn partial_decode_of_a_truncated_deflate_file_keeps_the_strips_before_the_cut() 
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::Deflate }).unwrap();
+    let bytes = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::Deflate,
+        })
+        .unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
 
     let kept = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = kept.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..w * 3] == data[..w * 3], "the first row must survive");
-    assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+    assert!(
+        got[(h - 1) * w * 3..].iter().all(|&b| b == 0),
+        "the last row lies beyond the cut"
+    );
 }
 
 #[test]
@@ -240,10 +305,22 @@ fn partial_decode_of_a_truncated_lzw_or_packbits_file_keeps_the_strips_before_th
         assert!(Decode::new(cut).run().is_err(), "{compression:?}");
 
         let kept = Decode::new(cut).partial(true).run().unwrap();
-        assert_eq!((kept.width() as usize, kept.height() as usize), (w, h), "{compression:?}");
-        let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
-        assert!(got[..w * 3] == data[..w * 3], "{compression:?}: the first row must survive");
-        assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "{compression:?}: the last row lies beyond the cut");
+        assert_eq!(
+            (kept.width() as usize, kept.height() as usize),
+            (w, h),
+            "{compression:?}"
+        );
+        let Pixels::U8(got) = kept.pixels() else {
+            panic!("8-bit pixels expected")
+        };
+        assert!(
+            got[..w * 3] == data[..w * 3],
+            "{compression:?}: the first row must survive"
+        );
+        assert!(
+            got[(h - 1) * w * 3..].iter().all(|&b| b == 0),
+            "{compression:?}: the last row lies beyond the cut"
+        );
     }
 }
 
@@ -266,10 +343,19 @@ fn partial_decode_of_a_truncated_gray_file_keeps_the_strips_before_the_cut() {
         assert!(Decode::new(cut).run().is_err(), "{compression:?}");
 
         let kept = Decode::new(cut).partial(true).run().unwrap();
-        assert_eq!((kept.width() as usize, kept.height() as usize), (w, h), "{compression:?}");
-        let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+        assert_eq!(
+            (kept.width() as usize, kept.height() as usize),
+            (w, h),
+            "{compression:?}"
+        );
+        let Pixels::U8(got) = kept.pixels() else {
+            panic!("8-bit pixels expected")
+        };
         assert!(got[..w] == data[..w], "{compression:?}: the first row must survive");
-        assert!(got[(h - 1) * w..].iter().all(|&b| b == 0), "{compression:?}: the last row lies beyond the cut");
+        assert!(
+            got[(h - 1) * w..].iter().all(|&b| b == 0),
+            "{compression:?}: the last row lies beyond the cut"
+        );
     }
 }
 
@@ -286,15 +372,25 @@ fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffTiled { compression: TiffCompression::None, tile: 256 }).unwrap();
+    let bytes = image
+        .encode(Encode::TiffTiled {
+            compression: TiffCompression::None,
+            tile: 256,
+        })
+        .unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
 
     let kept = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = kept.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..256] == data[..256], "the first tile row must survive");
-    assert!(got[(h - 1) * w..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+    assert!(
+        got[(h - 1) * w..].iter().all(|&b| b == 0),
+        "the last row lies beyond the cut"
+    );
 }
 
 #[test]
@@ -310,16 +406,25 @@ fn partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_ro
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
-    for compression in [TiffCompression::Deflate, TiffCompression::Lzw, TiffCompression::PackBits] {
+    for compression in [
+        TiffCompression::Deflate,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+    ] {
         let bytes = image.encode(Encode::TiffTiled { compression, tile: 256 }).unwrap();
         let cut = &bytes[..bytes.len() * 3 / 5];
-        assert!(Decode::new(cut).run().is_err());
+        Decode::new(cut).run().unwrap_err();
 
         let kept = Decode::new(cut).partial(true).run().unwrap();
         assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-        let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+        let Pixels::U8(got) = kept.pixels() else {
+            panic!("8-bit pixels expected")
+        };
         assert!(got[..256] == data[..256], "the first tile must survive");
-        assert!(got[(h - 1) * w..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+        assert!(
+            got[(h - 1) * w..].iter().all(|&b| b == 0),
+            "the last row lies beyond the cut"
+        );
     }
 }
 
@@ -336,15 +441,24 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cu
         })
         .collect();
     let image = Image::from_u16(w as u32, h as u32, 16, ColorType::Gray, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let bytes = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::None,
+        })
+        .unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
 
     let kept = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-    let Pixels::U16(got) = kept.pixels() else { panic!("16-bit pixels expected") };
+    let Pixels::U16(got) = kept.pixels() else {
+        panic!("16-bit pixels expected")
+    };
     assert!(got[..w] == data[..w], "the first row must survive");
-    assert!(got[(h - 1) * w..].iter().all(|&s| s == 0), "the last row lies beyond the cut");
+    assert!(
+        got[(h - 1) * w..].iter().all(|&s| s == 0),
+        "the last row lies beyond the cut"
+    );
 }
 
 #[test]
@@ -360,13 +474,22 @@ fn partial_decode_of_a_truncated_rgba_file_keeps_the_strips_before_the_cut() {
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
-    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let bytes = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::None,
+        })
+        .unwrap();
     let cut = &bytes[..bytes.len() * 3 / 5];
-    assert!(Decode::new(cut).run().is_err());
+    Decode::new(cut).run().unwrap_err();
 
     let kept = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
-    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    let Pixels::U8(got) = kept.pixels() else {
+        panic!("8-bit pixels expected")
+    };
     assert!(got[..w * 4] == data[..w * 4], "the first row must survive");
-    assert!(got[(h - 1) * w * 4..].iter().all(|&s| s == 0), "the last row lies beyond the cut");
+    assert!(
+        got[(h - 1) * w * 4..].iter().all(|&s| s == 0),
+        "the last row lies beyond the cut"
+    );
 }

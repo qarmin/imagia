@@ -1,5 +1,11 @@
 //! Committed AVIF, HEIF, JPEG 2000, HTJ2K and JPEG XL corpus files, truncated and with single bytes damaged, must decode to an error or an image, never to `Error::Panic`.
-#![cfg(all(feature = "avif", feature = "heif", feature = "jpeg2000", feature = "htj2k", feature = "jxl"))]
+#![cfg(all(
+    feature = "avif",
+    feature = "heif",
+    feature = "jpeg2000",
+    feature = "htj2k",
+    feature = "jxl"
+))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::Path;
@@ -12,7 +18,13 @@ const LIMITS: Limits = Limits {
     max_bytes: 1 << 26,
 };
 
-const DIRS: [&str; 5] = ["tests/corpus/avif", "tests/corpus/heif", "tests/corpus/jpeg2000", "tests/corpus/htj2k", "tests/corpus/jxl"];
+const DIRS: [&str; 5] = [
+    "tests/corpus/avif",
+    "tests/corpus/heif",
+    "tests/corpus/jpeg2000",
+    "tests/corpus/htj2k",
+    "tests/corpus/jxl",
+];
 
 const EXTENSIONS: [&str; 7] = ["avif", "heic", "j2k", "jp2", "j2c", "jxl", "heif"];
 
@@ -54,12 +66,21 @@ fn damaged_committed_modern_files_never_panic() {
                 continue;
             }
             files += 1;
-            damage_file(&format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()), &bytes, &mut problems);
+            damage_file(
+                &format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()),
+                &bytes,
+                &mut problems,
+            );
         }
     }
     eprintln!("{files} files");
     assert!(files > 0);
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -74,17 +95,46 @@ fn damaged_generated_modern_files_never_panic() {
     let rgb = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
 
     let encodings = [
-        ("jpeg 2000", Encode::Jpeg2000 { resolutions: 3, codeblock: 32 }),
-        ("htj2k", Encode::Htj2k { decompositions: 3, rpcl: false }),
-        ("htj2k rpcl", Encode::Htj2k { decompositions: 2, rpcl: true }),
+        (
+            "jpeg 2000",
+            Encode::Jpeg2000 {
+                resolutions: 3,
+                codeblock: 32,
+            },
+        ),
+        (
+            "htj2k",
+            Encode::Htj2k {
+                decompositions: 3,
+                rpcl: false,
+            },
+        ),
+        (
+            "htj2k rpcl",
+            Encode::Htj2k {
+                decompositions: 2,
+                rpcl: true,
+            },
+        ),
         ("jxl", Encode::Jxl),
         ("heif uncompressed", Encode::HeifUncompressed),
-        ("heif jpeg", Encode::HeifJpeg { quality: 80, subsampling: Subsampling::S420 }),
+        (
+            "heif jpeg",
+            Encode::HeifJpeg {
+                quality: 80,
+                subsampling: Subsampling::S420,
+            },
+        ),
     ];
     let mut problems = Vec::new();
     for (name, encode) in encodings {
         let bytes = rgb.encode(encode).unwrap();
         damage_file(&format!("generated {name}"), &bytes, &mut problems);
     }
-    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} panics:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }

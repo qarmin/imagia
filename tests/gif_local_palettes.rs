@@ -99,7 +99,9 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
     imgalifier::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
-    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else { panic!("8-bit pixels expected") };
+    let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
+        panic!("8-bit pixels expected")
+    };
     let row = got.len() / h;
     assert!(got[..8 * row] == want[..8 * row]);
     assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);

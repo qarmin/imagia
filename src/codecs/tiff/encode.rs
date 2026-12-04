@@ -129,7 +129,9 @@ fn packbits_encode(data: &[u8]) -> Vec<u8> {
 fn map_parallel<T: Sync, R: Send>(items: &[T], total_bytes: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     #[cfg(feature = "threads")]
     {
-        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(items.len());
+        let threads = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(items.len());
         if threads > 1 && total_bytes >= (1 << 20) {
             let per_thread = items.len().div_ceil(threads);
             let f = &f;

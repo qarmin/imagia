@@ -131,7 +131,11 @@ mod tests {
                 for kind in 0..5 {
                     let mut out = vec![0; len];
                     filter(kind, bpp, &cur, &prev, &mut out);
-                    assert_eq!(out, reference_filter(kind, bpp, &cur, &prev), "kind {kind} bpp {bpp} len {len}");
+                    assert_eq!(
+                        out,
+                        reference_filter(kind, bpp, &cur, &prev),
+                        "kind {kind} bpp {bpp} len {len}"
+                    );
                     assert!(unfilter(kind, bpp, &mut out, &prev));
                     assert_eq!(out, cur, "round trip kind {kind} bpp {bpp} len {len}");
                 }

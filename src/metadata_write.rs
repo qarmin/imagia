@@ -270,18 +270,36 @@ fn tiff_type_size(kind: u16) -> usize {
 }
 
 fn exif_u16(block: &[u8], little: bool, at: usize) -> Result<u16> {
-    let b: [u8; 2] = block.get(at..at + 2).and_then(|s| s.try_into().ok()).ok_or_else(|| corrupt("truncated EXIF"))?;
-    Ok(if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
+    let b: [u8; 2] = block
+        .get(at..at + 2)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little {
+        u16::from_le_bytes(b)
+    } else {
+        u16::from_be_bytes(b)
+    })
 }
 
 fn exif_u32(block: &[u8], little: bool, at: usize) -> Result<u32> {
-    let b: [u8; 4] = block.get(at..at + 4).and_then(|s| s.try_into().ok()).ok_or_else(|| corrupt("truncated EXIF"))?;
-    Ok(if little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
+    let b: [u8; 4] = block
+        .get(at..at + 4)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little {
+        u32::from_le_bytes(b)
+    } else {
+        u32::from_be_bytes(b)
+    })
 }
 
 fn exif_put_u32(block: &mut [u8], little: bool, at: usize, value: u32) -> Result<()> {
     let slot = block.get_mut(at..at + 4).ok_or_else(|| corrupt("truncated EXIF"))?;
-    slot.copy_from_slice(&if little { value.to_le_bytes() } else { value.to_be_bytes() });
+    slot.copy_from_slice(&if little {
+        value.to_le_bytes()
+    } else {
+        value.to_be_bytes()
+    });
     Ok(())
 }
 
@@ -300,10 +318,22 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
         if matches!(tag, 34665 | 34853 | 40965) && kind == 4 {
             let sub = exif_u32(block, little, value)?;
             rebase_exif_ifd(block, little, sub as usize, base, depth + 1)?;
-            exif_put_u32(block, little, value, sub.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?)?;
+            exif_put_u32(
+                block,
+                little,
+                value,
+                sub.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?,
+            )?;
         } else if tiff_type_size(kind).saturating_mul(n) > 4 {
             let offset = exif_u32(block, little, value)?;
-            exif_put_u32(block, little, value, offset.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?)?;
+            exif_put_u32(
+                block,
+                little,
+                value,
+                offset
+                    .checked_add(base)
+                    .ok_or_else(|| corrupt("EXIF offset overflow"))?,
+            )?;
         }
     }
     exif_put_u32(block, little, ifd + 2 + count * 12, 0)
@@ -317,7 +347,10 @@ fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16,
         _ => return Err(corrupt("EXIF block without a TIFF header")),
     };
     if exif_little != little {
-        return Err(Error::unsupported(CODEC, "EXIF in a different byte order than the TIFF file"));
+        return Err(Error::unsupported(
+            CODEC,
+            "EXIF in a different byte order than the TIFF file",
+        ));
     }
     out.resize(out.len().next_multiple_of(2), 0);
     let base = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;

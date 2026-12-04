@@ -209,14 +209,25 @@ fn arithmetic_files_are_transformed_into_huffman_files() {
         let source = std::fs::read(dir.join(name)).unwrap();
         let original = imgalifier::decode(&source).unwrap();
         let same = transform_jpeg(&source, Orientation::Normal).unwrap();
-        assert!(!same.windows(2).any(|w| w == [0xFF, 0xC9] || w == [0xFF, 0xCA]), "{name}");
+        assert!(
+            !same.windows(2).any(|w| w == [0xFF, 0xC9] || w == [0xFF, 0xCA]),
+            "{name}"
+        );
         let back = imgalifier::decode(&same).unwrap();
-        assert_eq!((back.width(), back.height()), (original.width(), original.height()), "{name}");
+        assert_eq!(
+            (back.width(), back.height()),
+            (original.width(), original.height()),
+            "{name}"
+        );
         let (a, b) = (original.samples_u16(), back.samples_u16());
         let worst = a.iter().zip(&b).map(|(&x, &y)| x.abs_diff(y)).max().unwrap();
         assert!(worst <= 4, "{name}: {worst}");
         let flipped = transform_jpeg(&source, Orientation::Rotate180).unwrap();
-        assert_eq!(imgalifier::decode(&flipped).unwrap().width(), original.width(), "{name}");
+        assert_eq!(
+            imgalifier::decode(&flipped).unwrap().width(),
+            original.width(),
+            "{name}"
+        );
     }
 }
 
@@ -234,7 +245,11 @@ fn crop_on_mcu_boundaries_matches_cropping_the_pixels() {
     for (x, y, w, h) in [(8, 8, 32, 16), (0, 0, 64, 48), (16, 24, 41, 19), (56, 40, 8, 8)] {
         let cropped = imgalifier::crop_jpeg(&jpeg, x, y, w, h).unwrap();
         let decoded = imgalifier::decode(&cropped).unwrap();
-        assert_eq!(decoded, full.crop(x as u32, y as u32, w as u32, h as u32).unwrap(), "{x},{y} {w}x{h}");
+        assert_eq!(
+            decoded,
+            full.crop(x as u32, y as u32, w as u32, h as u32).unwrap(),
+            "{x},{y} {w}x{h}"
+        );
     }
     imgalifier::crop_jpeg(&jpeg, 3, 0, 8, 8).unwrap_err();
     imgalifier::crop_jpeg(&jpeg, 8, 8, 100, 8).unwrap_err();
@@ -257,5 +272,10 @@ fn trimmed_transforms_work_on_any_size() {
     assert_eq!((out.width(), out.height()), (56, 37));
     let rotated = imgalifier::transform_jpeg_trimmed(&jpeg, Orientation::Rotate90).unwrap();
     let out = imgalifier::decode(&rotated).unwrap();
-    assert!(matches!((out.width(), out.height()), (37, 56) | (32, 61)), "{}x{}", out.width(), out.height());
+    assert!(
+        matches!((out.width(), out.height()), (37, 56) | (32, 61)),
+        "{}x{}",
+        out.width(),
+        out.height()
+    );
 }

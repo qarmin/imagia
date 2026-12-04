@@ -17,7 +17,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < FIXED_HEADER || bytes[20..24] != MAGIC {
         return Err(Error::corrupt(CODEC, "bad magic or truncated header"));
     }
-    let (header_size, version, w, h, depth) = (field(bytes, 0), field(bytes, 1), field(bytes, 2), field(bytes, 3), field(bytes, 4));
+    let (header_size, version, w, h, depth) = (
+        field(bytes, 0),
+        field(bytes, 1),
+        field(bytes, 2),
+        field(bytes, 3),
+        field(bytes, 4),
+    );
     if version != 1 {
         return Err(Error::unsupported(CODEC, "pattern versions other than 1"));
     }

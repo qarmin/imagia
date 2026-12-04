@@ -287,7 +287,10 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
     };
     let compression = compression.ok_or_else(|| corrupt("no compression attribute"))?;
     if deep && compression > 3 {
-        return Err(Error::unsupported(CODEC, "deep compression other than none, RLE, ZIPS and ZIP"));
+        return Err(Error::unsupported(
+            CODEC,
+            "deep compression other than none, RLE, ZIPS and ZIP",
+        ));
     }
     if compression > 7 {
         return Err(Error::unsupported(CODEC, "DWAA and DWAB compression"));
@@ -352,14 +355,15 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
         let mut skipped = 0usize;
         for part in &parts[..index.min(parts.len())] {
-            let count = part.chunk_count.ok_or_else(|| corrupt("multi-part header without chunkCount"))?;
+            let count = part
+                .chunk_count
+                .ok_or_else(|| corrupt("multi-part header without chunkCount"))?;
             skipped = skipped.checked_add(count).ok_or_else(|| corrupt("bad chunk count"))?;
         }
         let chosen = parts.into_iter().nth(index);
-        r.at = r
-            .at
-            .checked_add(skipped.checked_mul(8).ok_or_else(|| corrupt("bad chunk count"))?)
-            .ok_or_else(|| corrupt("bad chunk count"))?;
+        r.at =
+            r.at.checked_add(skipped.checked_mul(8).ok_or_else(|| corrupt("bad chunk count"))?)
+                .ok_or_else(|| corrupt("bad chunk count"))?;
         chosen.ok_or_else(|| corrupt("no parts"))?
     } else {
         parse_header(&mut r, version & 0x200 != 0, false)?
@@ -380,7 +384,22 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     let (layout, color) = layout_of(&channels)?;
     options.limits.check(width as u32, height as u32, color.channels(), 2)?;
     if deep {
-        return deep::decode(bytes, r.at, multipart, &deep::Part { channels: &channels, compression, tiled: tiles.is_some(), width, height, y0, layout: &layout, color }, options);
+        return deep::decode(
+            bytes,
+            r.at,
+            multipart,
+            &deep::Part {
+                channels: &channels,
+                compression,
+                tiled: tiles.is_some(),
+                width,
+                height,
+                y0,
+                layout: &layout,
+                color,
+            },
+            options,
+        );
     }
     let samples_per_pixel = color.channels();
     let mut out = vec![0f32; width * height * samples_per_pixel];

@@ -41,7 +41,10 @@ fn extras(bytes: &[u8]) -> Result<(Vec<Image>, Vec<AuxiliaryImage>)> {
                 crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt("avif", e))?;
             crate::codecs::heif::extras_of(&decoder, &options)
         }
-        other => Err(Error::unsupported("auxiliary", format!("thumbnails and auxiliary images in {other:?} files"))),
+        other => Err(Error::unsupported(
+            "auxiliary",
+            format!("thumbnails and auxiliary images in {other:?} files"),
+        )),
     }
 }
 

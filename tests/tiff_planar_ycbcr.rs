@@ -70,7 +70,9 @@ fn planar_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16), pl
 #[test]
 fn neutral_chroma_gives_gray() {
     let luma = [10, 20, 30, 40, 50, 60, 70, 80];
-    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[128, 128]])).run().unwrap();
+    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[128, 128]]))
+        .run()
+        .unwrap();
     assert_eq!(img.color(), ColorType::Rgb);
     let expected: Vec<u8> = luma.iter().flat_map(|&y| [y, y, y]).collect();
     assert_eq!(img.as_u8().unwrap(), &expected[..]);
@@ -79,7 +81,9 @@ fn neutral_chroma_gives_gray() {
 #[test]
 fn chroma_is_shared_by_each_block() {
     let luma = [100; 8];
-    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[255, 128]])).run().unwrap();
+    let img = Decode::new(&planar_file(4, 2, 2, (2, 2), [&luma, &[128, 128], &[255, 128]]))
+        .run()
+        .unwrap();
     let px = img.as_u8().unwrap();
     for y in 0..2 {
         for x in 0..4 {
@@ -98,8 +102,13 @@ fn chroma_is_shared_by_each_block() {
 #[test]
 fn horizontal_only_subsampling_is_expanded() {
     let luma = [10, 20, 30, 40];
-    let img = Decode::new(&planar_file(4, 1, 1, (2, 1), [&luma, &[128, 128], &[128, 128]])).run().unwrap();
-    assert_eq!(img.as_u8().unwrap(), &[10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40][..]);
+    let img = Decode::new(&planar_file(4, 1, 1, (2, 1), [&luma, &[128, 128], &[128, 128]]))
+        .run()
+        .unwrap();
+    assert_eq!(
+        img.as_u8().unwrap(),
+        &[10, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40][..]
+    );
 }
 
 fn multi_strip_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16), strips: [&[&[u8]]; 3]) -> Vec<u8> {
@@ -151,7 +160,10 @@ fn multi_strip_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16
 
 #[test]
 fn several_strips_per_plane_are_placed_by_row() {
-    let luma: [&[u8]; 2] = [&[10, 20, 30, 40, 50, 60, 70, 80], &[90, 100, 110, 120, 130, 140, 150, 160]];
+    let luma: [&[u8]; 2] = [
+        &[10, 20, 30, 40, 50, 60, 70, 80],
+        &[90, 100, 110, 120, 130, 140, 150, 160],
+    ];
     let neutral: [&[u8]; 2] = [&[128, 128], &[128, 128]];
     let file = multi_strip_file(4, 4, 2, (2, 2), [&luma, &neutral, &neutral]);
     let img = Decode::new(&file).run().unwrap();
@@ -181,11 +193,14 @@ fn chroma_strips_follow_their_own_rows() {
 
 #[test]
 fn damaged_planar_files_never_panic() {
-    let luma: [&[u8]; 2] = [&[10, 20, 30, 40, 50, 60, 70, 80], &[90, 100, 110, 120, 130, 140, 150, 160]];
+    let luma: [&[u8]; 2] = [
+        &[10, 20, 30, 40, 50, 60, 70, 80],
+        &[90, 100, 110, 120, 130, 140, 150, 160],
+    ];
     let neutral: [&[u8]; 2] = [&[128, 128], &[128, 128]];
     let files = [
         multi_strip_file(4, 4, 2, (2, 2), [&luma, &neutral, &neutral]),
-        planar_file(4, 2, 2, (2, 2), [&luma[0], &neutral[0], &neutral[0]]),
+        planar_file(4, 2, 2, (2, 2), [luma[0], neutral[0], neutral[0]]),
     ];
     for file in &files {
         for len in 0..file.len() {

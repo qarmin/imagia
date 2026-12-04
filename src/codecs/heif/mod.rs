@@ -68,10 +68,10 @@ mod error;
 mod image;
 #[cfg(feature = "image")]
 pub mod image_support;
-#[cfg(feature = "jpeg")]
-mod jpeg;
 #[cfg(feature = "jpeg2000")]
 mod j2k;
+#[cfg(feature = "jpeg")]
+mod jpeg;
 mod overlay;
 mod reader;
 mod transform;
@@ -154,7 +154,12 @@ pub(crate) fn extras_of<B: CodecBackend>(
         .decode_auxiliary_images()
         .map_err(map)?
         .into_iter()
-        .map(|(kind, p)| Ok(crate::AuxiliaryImage { kind, image: convert(p)? }))
+        .map(|(kind, p)| {
+            Ok(crate::AuxiliaryImage {
+                kind,
+                image: convert(p)?,
+            })
+        })
         .collect::<crate::Result<Vec<_>>>()?;
     Ok((thumbnails, auxiliary))
 }

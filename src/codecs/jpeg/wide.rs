@@ -681,7 +681,9 @@ pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::C
     let (f, quant, _) = parse(data, limits)?;
     let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
     if f.precision != 8 || !(gray_ok || f.comps.len() == 3) {
-        return Err(unsupported("coefficients of 12-bit, CMYK or oddly sampled gray streams"));
+        return Err(unsupported(
+            "coefficients of 12-bit, CMYK or oddly sampled gray streams",
+        ));
     }
     let comps = f
         .comps
@@ -720,7 +722,10 @@ pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usiz
         return Err(unsupported("planes of non 8-bit or CMYK streams"));
     }
     let planes = full_planes(&f, &quant, 8);
-    let bytes = planes.into_iter().map(|p| p.into_iter().map(|v| v as u8).collect()).collect();
+    let bytes = planes
+        .into_iter()
+        .map(|p| p.into_iter().map(|v| v as u8).collect())
+        .collect();
     Ok((f.width, f.height, bytes))
 }
 

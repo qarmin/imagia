@@ -1,4 +1,3 @@
-
 //! Bit depth operations
 //!
 //! Apparently jpeg xl has to handle  different bit
@@ -13,8 +12,8 @@
 use core::fmt::Debug;
 use core::ops::{Add, BitXor, Shr, Sub};
 
-use super::bit_writer::{encode_hybrid_unit_000, BitWriter};
 use super::PrefixCode;
+use super::bit_writer::{BitWriter, encode_hybrid_unit_000};
 
 /// This trait encapsulates shared functions for the
 /// encoder which are generically initialized depending
@@ -78,9 +77,9 @@ pub(crate) trait JxlBitEncoder {
 
     /// Encode a chunk writing it to output
     ///
-    /// # Arguments 
+    /// # Arguments
     ///
-    /// * `residual`:  
+    /// * `residual`:
     /// * `n`:  Maximum position for which we encode no more residuals
     /// * `skip`:  Initial position
     /// * `code`:  Prefix code to use for encoding residuals
@@ -129,7 +128,7 @@ impl JxlBitEncoder for UpTo8Bits {
 
     const KMIN_RAW_LENGTH: [u8; 20] = [0; 20];
     const KMAX_RAW_LENGTH: [u8; 20] = [
-        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 10, 255, 255, 255, 255, 255, 255, 255, 255
+        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 10, 255, 255, 255, 255, 255, 255, 255, 255,
     ];
 
     type Pixel = i16;
@@ -156,11 +155,7 @@ impl JxlBitEncoder for UpTo8Bits {
     }
 
     fn num_symbols(&self, doing_ycocg: bool) -> usize {
-        if doing_ycocg {
-            8 + 3
-        } else {
-            8 + 2
-        }
+        if doing_ycocg { 8 + 3 } else { 8 + 2 }
     }
 }
 

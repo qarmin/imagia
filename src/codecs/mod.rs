@@ -6,6 +6,8 @@
 //! `heif::container` and `heif::hevc` are implementation detail that happens to be reachable and may change in any
 //! release. Everything else in this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
+#[cfg(feature = "artstudio")]
+mod artstudio;
 #[cfg(feature = "avif")]
 pub mod avif;
 #[cfg(feature = "avs")]
@@ -14,18 +16,24 @@ mod avs;
 mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
+#[cfg(feature = "biorad")]
+mod biorad;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(feature = "miff")]
+mod bzip2;
 #[cfg(feature = "cineon")]
 mod cineon;
+#[cfg(feature = "cut")]
+mod cut;
 #[cfg(feature = "dds")]
 mod dds;
 #[cfg(feature = "degas")]
 mod degas;
-#[cfg(feature = "neochrome")]
-mod neochrome;
 #[cfg(feature = "raw")]
 mod dng;
+#[cfg(feature = "doodle")]
+mod doodle;
 #[cfg(feature = "dpx")]
 mod dpx;
 #[cfg(feature = "exr")]
@@ -34,10 +42,16 @@ mod exr;
 mod farbfeld;
 #[cfg(feature = "fits")]
 mod fits;
+#[cfg(feature = "fli")]
+mod fli;
 #[cfg(feature = "gem")]
 mod gem;
 #[cfg(feature = "gif")]
 mod gif;
+#[cfg(feature = "gimpbrush")]
+mod gimpbrush;
+#[cfg(feature = "gimppat")]
+mod gimppat;
 #[cfg(feature = "hdr")]
 mod hdr;
 #[cfg(any(feature = "heif", feature = "avif"))]
@@ -68,52 +82,26 @@ mod jxl;
 mod jxl_enc;
 #[cfg(feature = "koala")]
 mod koala;
-#[cfg(feature = "artstudio")]
-mod artstudio;
-#[cfg(feature = "doodle")]
-mod doodle;
-#[cfg(feature = "msx")]
-mod msx;
+#[cfg(feature = "ktx")]
+mod ktx;
 #[cfg(feature = "macpaint")]
 mod macpaint;
 #[cfg(feature = "mat")]
 mod mat;
 #[cfg(feature = "miff")]
-mod bzip2;
-#[cfg(feature = "miff")]
 mod miff;
-#[cfg(feature = "mtv")]
-mod mtv;
-#[cfg(feature = "otb")]
-mod otb;
-#[cfg(feature = "cut")]
-mod cut;
-#[cfg(feature = "softimage")]
-mod softimage;
-#[cfg(feature = "rla")]
-mod rla;
 #[cfg(feature = "msp")]
 mod msp;
-#[cfg(feature = "ktx")]
-mod ktx;
-#[cfg(feature = "vtf")]
-mod vtf;
-#[cfg(feature = "gimppat")]
-mod gimppat;
-#[cfg(feature = "gimpbrush")]
-mod gimpbrush;
-#[cfg(feature = "pkm")]
-mod pkm;
-#[cfg(feature = "fli")]
-mod fli;
+#[cfg(feature = "msx")]
+mod msx;
+#[cfg(feature = "mtv")]
+mod mtv;
+#[cfg(feature = "neochrome")]
+mod neochrome;
 #[cfg(feature = "nrrd")]
 mod nrrd;
-#[cfg(feature = "biorad")]
-mod biorad;
-#[cfg(feature = "xcursor")]
-mod xcursor;
-#[cfg(feature = "utahrle")]
-mod utahrle;
+#[cfg(feature = "otb")]
+mod otb;
 #[cfg(any(feature = "bmp", feature = "tga", feature = "gem", feature = "pcx", feature = "tim"))]
 mod palette;
 #[cfg(feature = "palm")]
@@ -124,6 +112,8 @@ mod pcx;
 mod pgx;
 #[cfg(feature = "pix")]
 mod pix;
+#[cfg(feature = "pkm")]
+mod pkm;
 #[cfg(feature = "png")]
 mod png;
 #[cfg(feature = "pnm")]
@@ -134,6 +124,8 @@ mod psd;
 mod qoi;
 #[cfg(feature = "raw")]
 mod raw;
+#[cfg(feature = "rla")]
+mod rla;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
 #[cfg(feature = "scr")]
@@ -142,6 +134,8 @@ mod scr;
 mod sgi;
 #[cfg(feature = "sixel")]
 mod sixel;
+#[cfg(feature = "softimage")]
+mod softimage;
 #[cfg(feature = "sun")]
 mod sun;
 #[cfg(feature = "tga")]
@@ -150,16 +144,22 @@ mod tga;
 mod tiff;
 #[cfg(feature = "tim")]
 mod tim;
+#[cfg(feature = "utahrle")]
+mod utahrle;
 #[cfg(feature = "viff")]
 mod viff;
 #[cfg(feature = "webp")]
 mod vp8l;
 #[cfg(feature = "webp")]
 mod vp8l_enc;
+#[cfg(feature = "vtf")]
+mod vtf;
 #[cfg(feature = "wbmp")]
 mod wbmp;
 #[cfg(feature = "webp")]
 mod webp;
+#[cfg(feature = "xcursor")]
+mod xcursor;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;

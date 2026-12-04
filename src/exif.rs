@@ -490,7 +490,11 @@ impl MakerNote {
         let exif_ifd = main.u32(find(&main, ifd0, 0x8769)? + 8)? as usize;
         let entry = find(&main, exif_ifd, 0x927C)?;
         let length = main.u32(entry + 4)? as usize;
-        let start = if length <= 4 { entry + 8 } else { main.u32(entry + 8)? as usize };
+        let start = if length <= 4 {
+            entry + 8
+        } else {
+            main.u32(entry + 8)? as usize
+        };
         let note = data.get(start..start.checked_add(length)?)?;
         let make = find(&main, ifd0, 0x010F)
             .and_then(|at| main.value(main.u16(at + 2)?, main.u32(at + 4)? as usize, at + 8))

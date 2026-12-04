@@ -108,7 +108,11 @@ fn hlg_inverse_oetf(e: f32) -> f32 {
     const B: f32 = 0.284_668_92;
     const C: f32 = 0.559_910_7;
     let e = e.clamp(0.0, 1.0);
-    if e <= 0.5 { e * e / 3.0 } else { (((e - C) / A).exp() + B) / 12.0 }
+    if e <= 0.5 {
+        e * e / 3.0
+    } else {
+        (((e - C) / A).exp() + B) / 12.0
+    }
 }
 
 fn hlg_oetf(y: f32) -> f32 {
@@ -116,7 +120,11 @@ fn hlg_oetf(y: f32) -> f32 {
     const B: f32 = 0.284_668_92;
     const C: f32 = 0.559_910_7;
     let y = y.clamp(0.0, 1.0);
-    if y <= 1.0 / 12.0 { (3.0 * y).sqrt() } else { A * (12.0 * y - B).ln() + C }
+    if y <= 1.0 / 12.0 {
+        (3.0 * y).sqrt()
+    } else {
+        A * (12.0 * y - B).ln() + C
+    }
 }
 
 /// ICtCp with the HLG transfer (BT.2100) to HLG encoded BT.2020 RGB, without any OOTF.
@@ -442,9 +450,10 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
         }
     });
     let ictcp = is_ictcp(&yuv.color);
-    let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8 && !ictcp)
-        .then_some(matrix)
-        .flatten();
+    let fast_matrix =
+        (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8 && !ictcp)
+            .then_some(matrix)
+            .flatten();
     let gbr = yuv.chroma == ChromaFormat::Yuv444 && yuv.color.matrix != 16 && yuv.color.matrix != 8 && matrix.is_none();
     let fast = !force_generic && (yuv.chroma == ChromaFormat::Monochrome || fast_matrix.is_some() || gbr);
     let convert_rows = |first_row: usize, out: &mut [u8]| {

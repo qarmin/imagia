@@ -38,16 +38,32 @@ impl Curve {
                 match kind {
                     0 => x.powf(g),
                     1 => {
-                        if a != 0.0 && x >= -b / a { power(a * x + b) } else { 0.0 }
+                        if a != 0.0 && x >= -b / a {
+                            power(a * x + b)
+                        } else {
+                            0.0
+                        }
                     }
                     2 => {
-                        if a != 0.0 && x >= -b / a { power(a * x + b) + c } else { c }
+                        if a != 0.0 && x >= -b / a {
+                            power(a * x + b) + c
+                        } else {
+                            c
+                        }
                     }
                     3 => {
-                        if x >= d { power(a * x + b) } else { c * x }
+                        if x >= d {
+                            power(a * x + b)
+                        } else {
+                            c * x
+                        }
                     }
                     _ => {
-                        if x >= d { power(a * x + b) + e } else { c * x + f }
+                        if x >= d {
+                            power(a * x + b) + e
+                        } else {
+                            c * x + f
+                        }
                     }
                 }
             }
@@ -82,7 +98,12 @@ fn tag<'a>(icc: &'a [u8], sig: &[u8; 4]) -> Result<Option<&'a [u8]>> {
             let offset = be32(icc, at + 4)? as usize;
             let size = be32(icc, at + 8)? as usize;
             return icc
-                .get(offset..offset.checked_add(size).ok_or_else(|| Error::corrupt(CODEC, "tag size"))?)
+                .get(
+                    offset
+                        ..offset
+                            .checked_add(size)
+                            .ok_or_else(|| Error::corrupt(CODEC, "tag size"))?,
+                )
                 .map(Some)
                 .ok_or_else(|| Error::corrupt(CODEC, "tag outside the profile"));
         }
@@ -191,7 +212,11 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let tables: Vec<Vec<f32>> = profile
         .curves
         .iter()
-        .map(|c| (0..steps).map(|v| c.eval(v as f64 / max).clamp(0.0, 1.0) as f32).collect())
+        .map(|c| {
+            (0..steps)
+                .map(|v| c.eval(v as f64 / max).clamp(0.0, 1.0) as f32)
+                .collect()
+        })
         .collect();
     let m = {
         let mut out = [[0.0f64; 3]; 3];

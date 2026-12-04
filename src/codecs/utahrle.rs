@@ -30,8 +30,14 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(n).ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
-        let slice = self.bytes.get(self.at..end).ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
+        let end = self
+            .at
+            .checked_add(n)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
+        let slice = self
+            .bytes
+            .get(self.at..end)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated"))?;
         self.at = end;
         Ok(slice)
     }
@@ -203,7 +209,11 @@ fn encode_plane(out: &mut Vec<u8>, samples: impl Iterator<Item = u8>) {
         }
         let mut end = i;
         while end < samples.len() && end - i < 256 {
-            let ahead = samples[end..].iter().take(4).take_while(|&&v| v == samples[end]).count();
+            let ahead = samples[end..]
+                .iter()
+                .take(4)
+                .take_while(|&&v| v == samples[end])
+                .count();
             if ahead >= 4 {
                 break;
             }
@@ -250,7 +260,11 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         let row = &samples[y * w * channels..(y + 1) * w * channels];
         for slot in 0..stored {
             if slot > 0 {
-                let channel = if has_alpha && slot == planes { ALPHA_CHANNEL } else { slot };
+                let channel = if has_alpha && slot == planes {
+                    ALPHA_CHANNEL
+                } else {
+                    slot
+                };
                 push_op(&mut out, OP_SET_COLOR, channel);
             }
             encode_plane(&mut out, row.chunks_exact(channels).map(|p| p[slot]));
