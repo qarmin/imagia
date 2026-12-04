@@ -51,8 +51,8 @@ fn reshapes(how: Encode, original: &Image, decoded: &Image) -> bool {
 /// Same sample values (never rescaled: images of 1-15 bits are written with their values unchanged and read back
 /// as 8 or 16-bit), allowing gray to come back as RGB and an opaque alpha channel to be added.
 fn same_values(original: &Image, decoded: &Image) -> bool {
-    if (original.width(), original.height()) != (decoded.width(), decoded.height()) || decoded.bits() < original.bits()
-    {
+    let same_size = original.width() == decoded.width() && original.height() == decoded.height();
+    if !same_size || decoded.bits() < original.bits() {
         return false;
     }
     let (a, b) = (original.samples_u16(), decoded.samples_u16());
