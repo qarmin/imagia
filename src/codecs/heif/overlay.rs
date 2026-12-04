@@ -1,5 +1,5 @@
 use crate::codecs::heif::container::OverlayInfo;
-use crate::codecs::heif::image::RgbaImage;
+use crate::codecs::heif::image::{RgbaImage, RgbaImage16};
 
 /// Paints `layers` (with their offsets) over a canvas filled with the overlay colour, using straight-alpha "over".
 pub fn compose(info: &OverlayInfo, layers: &[RgbaImage]) -> RgbaImage {
@@ -33,6 +33,56 @@ pub fn compose(info: &OverlayInfo, layers: &[RgbaImage]) -> RgbaImage {
     }
 }
 
+/// [`compose`] at 16 bits per sample.
+pub fn compose16(info: &OverlayInfo, layers: &[RgbaImage16]) -> RgbaImage16 {
+    let (cw, ch) = (info.width as usize, info.height as usize);
+    let mut data: Vec<u16> = info.canvas_fill.iter().copied().cycle().take(cw * ch * 4).collect();
+    for (layer, &(ox, oy)) in layers.iter().zip(&info.offsets) {
+        for ly in 0..layer.height as usize {
+            let Some(y) = usize::try_from(i64::from(oy) + ly as i64).ok().filter(|&y| y < ch) else {
+                continue;
+            };
+            for lx in 0..layer.width as usize {
+                let Some(x) = usize::try_from(i64::from(ox) + lx as i64).ok().filter(|&x| x < cw) else {
+                    continue;
+                };
+                let src = layer
+                    .data
+                    .get((ly * layer.width as usize + lx) * 4..)
+                    .and_then(|s| s.get(..4));
+                let dst = data.get_mut((y * cw + x) * 4..).and_then(|d| d.get_mut(..4));
+                if let (Some(s), Some(d)) = (src, dst) {
+                    blend16(s, d);
+                }
+            }
+        }
+    }
+    RgbaImage16 {
+        width: info.width,
+        height: info.height,
+        data,
+    }
+}
+
+fn blend16(src: &[u16], dst: &mut [u16]) {
+    let (Some(&[sr, sg, sb, sa]), Some([dr, dg, db, da])) = (src.first_chunk::<4>(), dst.first_chunk_mut::<4>()) else {
+        return;
+    };
+    if sa == 65535 {
+        (*dr, *dg, *db, *da) = (sr, sg, sb, sa);
+        return;
+    }
+    let (sa, a) = (u64::from(sa), u64::from(*da));
+    let out_a = sa * 65535 + a * (65535 - sa);
+    if out_a == 0 {
+        (*dr, *dg, *db, *da) = (0, 0, 0, 0);
+        return;
+    }
+    let mix = |s: u16, d: u16| ((u64::from(s) * sa * 65535 + u64::from(d) * a * (65535 - sa) + out_a / 2) / out_a) as u16;
+    (*dr, *dg, *db) = (mix(sr, *dr), mix(sg, *dg), mix(sb, *db));
+    *da = out_a.div_ceil(65535).min(65535) as u16;
+}
+
 fn blend(src: &[u8], dst: &mut [u8]) {
     let (Some(&[sr, sg, sb, sa]), Some([dr, dg, db, da])) = (src.first_chunk::<4>(), dst.first_chunk_mut::<4>()) else {
         return;
@@ -55,6 +105,23 @@ fn blend(src: &[u8], dst: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opaque_layer_replaces_canvas_at_16_bits() {
+        let info = OverlayInfo {
+            canvas_fill: [1, 2, 3, 0xFFFF],
+            width: 2,
+            height: 1,
+            offsets: vec![(1, 0)],
+        };
+        let layer = RgbaImage16 {
+            width: 2,
+            height: 1,
+            data: vec![9, 9, 9, 65535, 7, 7, 7, 65535],
+        };
+        let out = compose16(&info, &[layer]);
+        assert_eq!(out.data, vec![1, 2, 3, 65535, 9, 9, 9, 65535]);
+    }
 
     #[test]
     fn opaque_layer_replaces_canvas_and_clips() {

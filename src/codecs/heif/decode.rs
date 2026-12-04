@@ -132,41 +132,68 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
-    /// The primary image at 16 bits for coded and grid items; `Unsupported` for derived overlays
-    /// and sequences, where the caller falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are
-    /// applied exactly as for the 8-bit picture (to its high and low bytes, which are pure permutations).
+    /// The primary image at 16 bits for coded, grid and overlay items; `Unsupported` for sequences, where the caller
+    /// falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are applied exactly as for the
+    /// 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let item = self.container.primary()?;
-            if &item.item_type == b"iovl" {
-                return Err(Error::Unsupported("16-bit output of this item"));
-            }
-            let planes = self.decode_item(item, 0)?;
+            self.decode_rgba16(item, 0)
+        }))
+        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
+    fn decode_rgba16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
+        let wide = if &item.item_type == b"iovl" {
+            self.decode_overlay16(item, depth)?
+        } else {
+            let planes = self.decode_item(item, depth)?;
             let mut wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
             if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
                 unpremultiply16(&mut wide.data);
             }
-            let split = |shift: u32| RgbaImage {
-                width: wide.width,
-                height: wide.height,
-                data: wide.data.iter().map(|&v| (v >> shift) as u8).collect(),
-            };
-            let props: Vec<&Property> = self.container.item_properties(item).map(|(p, _)| p).collect();
-            let high = apply_transformative_properties(split(8), props.iter().copied())?;
-            let low = apply_transformative_properties(split(0), props.iter().copied())?;
-            let data = high
-                .data
-                .iter()
-                .zip(&low.data)
-                .map(|(&h, &l)| u16::from(h) << 8 | u16::from(l))
-                .collect();
-            Ok(RgbaImage16 {
-                width: high.width,
-                height: high.height,
-                data,
-            })
-        }))
-        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+            wide
+        };
+        let split = |shift: u32| RgbaImage {
+            width: wide.width,
+            height: wide.height,
+            data: wide.data.iter().map(|&v| (v >> shift) as u8).collect(),
+        };
+        let props: Vec<&Property> = self.container.item_properties(item).map(|(p, _)| p).collect();
+        let high = apply_transformative_properties(split(8), props.iter().copied())?;
+        let low = apply_transformative_properties(split(0), props.iter().copied())?;
+        let data = high
+            .data
+            .iter()
+            .zip(&low.data)
+            .map(|(&h, &l)| u16::from(h) << 8 | u16::from(l))
+            .collect();
+        Ok(RgbaImage16 {
+            width: high.width,
+            height: high.height,
+            data,
+        })
+    }
+
+    fn decode_overlay16(&self, item: &Item, depth: u8) -> Result<RgbaImage16> {
+        if depth > 0 {
+            return Err(Error::Invalid("nested derived images"));
+        }
+        let ids: Vec<u32> = self.container.references_from(item.id, *b"dimg").collect();
+        if ids.len() > self.limits.max_grid_tiles {
+            return Err(Error::LimitExceeded("overlay layers"));
+        }
+        let info = OverlayInfo::parse(&self.container.item_data(item)?, ids.len())?;
+        self.check_size(info.width, info.height)?;
+        let mut layers = Vec::with_capacity(ids.len());
+        for id in ids {
+            let layer = self
+                .container
+                .item(id)
+                .ok_or(Error::Invalid("missing overlay layer item"))?;
+            layers.push(self.decode_rgba16(layer, depth + 1)?);
+        }
+        Ok(overlay::compose16(&info, &layers))
     }
 
     /// First frame of an image sequence (files without a primary item), converted without alpha.
