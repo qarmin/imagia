@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Housekeeping: `.github/workflows/ci.yml`, `scripts/README.md`, a `metadata` fuzz target and README examples for the new API; none of it has been run.
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- JPEG XL: `Limits` are checked from the size header before jxl-oxide reads the file. Not compiled yet.
 - `metadata` returns the embedded ICC profile of JPEG XL files (through jxl-oxide). Not compiled yet.
 - `embed_metadata` writes `Metadata::cicp` into PNG (`cICP`). Not compiled yet.
 - JPEG: the lossless transforms and `crop_jpeg` write the new size into the EXIF PixelXDimension and PixelYDimension tags. Not compiled yet.
