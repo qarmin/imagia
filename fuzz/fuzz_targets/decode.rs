@@ -11,6 +11,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         return;
     }
     let _ = Decode::new(data).limits(LIMITS).run();
+    let _ = Decode::new(data).limits(LIMITS).partial(true).run();
     let _ = imgalifier::metadata(data);
     let _ = Decode::new(data).limits(LIMITS).frames();
 });
