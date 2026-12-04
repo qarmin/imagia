@@ -91,7 +91,7 @@ impl LabSample for u8 {
         }
     }
     fn from_level(level: f64) -> Self {
-        (level * 255.0).round() as u8
+        (level * 255.0).round() as Self
     }
 }
 
@@ -104,7 +104,7 @@ impl LabSample for u16 {
         }
     }
     fn from_level(level: f64) -> Self {
-        (level * 65535.0).round() as u16
+        (level * 65535.0).round() as Self
     }
 }
 
@@ -126,7 +126,7 @@ fn lab_to_srgb<T: LabSample>(lab: &[T]) -> Vec<T> {
         }
     }
     let mut out = Vec::with_capacity(lab.len());
-    for px in lab.chunks_exact(3) {
+    for px in lab.as_chunks::<3>().0 {
         let (l, a, b) = (px[0].lab(0), px[1].lab(1), px[2].lab(2));
         let fy = (l + 16.0) / 116.0;
         let (x, y, z) = (
