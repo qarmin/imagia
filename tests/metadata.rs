@@ -248,3 +248,33 @@ fn cicp_of_png() {
     let cicp = imgalifier::metadata(&png).unwrap().cicp.unwrap();
     assert_eq!((cicp.primaries, cicp.transfer, cicp.matrix, cicp.full_range), (9, 16, 0, true));
 }
+
+#[test]
+fn cicp_is_written_into_png_and_replaced() {
+    let image = imgalifier::Image::from_u8(2, 1, imgalifier::ColorType::Rgb, vec![0; 6]).unwrap();
+    let png = image.encode(imgalifier::Encode::Png).unwrap();
+    let meta = imgalifier::Metadata {
+        cicp: Some(imgalifier::Cicp {
+            primaries: 12,
+            transfer: 13,
+            matrix: 6,
+            full_range: false,
+        }),
+        ..imgalifier::Metadata::default()
+    };
+    let with = imgalifier::embed_metadata(&png, &meta).unwrap();
+    assert_eq!(imgalifier::metadata(&with).unwrap().cicp, meta.cicp);
+    let other = imgalifier::Metadata {
+        cicp: Some(imgalifier::Cicp {
+            primaries: 9,
+            transfer: 16,
+            matrix: 0,
+            full_range: true,
+        }),
+        ..imgalifier::Metadata::default()
+    };
+    let again = imgalifier::embed_metadata(&with, &other).unwrap();
+    assert_eq!(imgalifier::metadata(&again).unwrap().cicp, other.cicp);
+    assert_eq!(again.windows(4).filter(|w| w == b"cICP").count(), 1);
+    assert_eq!(imgalifier::decode(&again).unwrap(), image);
+}

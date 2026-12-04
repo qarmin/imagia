@@ -554,6 +554,7 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
         let body = &chunk[8..8 + len];
         let replaced = (meta.icc.is_some() && &kind == b"iCCP")
             || (meta.exif.is_some() && &kind == b"eXIf")
+            || (meta.cicp.is_some() && &kind == b"cICP")
             || (meta.xmp.is_some() && &kind == b"iTXt" && body.starts_with(b"XML:com.adobe.xmp\0"));
         if !replaced {
             out.extend_from_slice(chunk);
@@ -565,6 +566,11 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
                 let mut body = b"ICC\0\0".to_vec();
                 body.extend_from_slice(&miniz_oxide::deflate::compress_to_vec_zlib(icc, 6));
                 write_chunk(&mut out, *b"iCCP", &body);
+            }
+            if let Some(c) = &meta.cicp {
+                let narrow = |v: u16| u8::try_from(v).unwrap_or(2);
+                let body = [narrow(c.primaries), narrow(c.transfer), narrow(c.matrix), u8::from(c.full_range)];
+                write_chunk(&mut out, *b"cICP", &body);
             }
             if let Some(exif) = &meta.exif {
                 write_chunk(&mut out, *b"eXIf", exif);
