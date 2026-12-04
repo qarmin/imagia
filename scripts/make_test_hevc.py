@@ -1,9 +1,9 @@
-"""Generates the HEVC fixtures of crates/heif/tests/encoded_hevc.rs with ffmpeg (libx265). Synthetic content only.
+"""Generates the HEVC fixtures of tests/heif_encoded_hevc.rs with ffmpeg (libx265). Synthetic content only.
 
 Each fixture is a one-frame MP4; the tests lift the `hvcC` box and the sample out of it and wrap them in HEIF
 containers (the sample of an MP4 and the data of a HEIF `hvc1` item are the same length-prefixed NAL units).
 
-Usage: python3 -I scripts/make_test_hevc.py crates/heif/tests/fixtures/hevc
+Usage: python3 -I scripts/make_test_hevc.py tests/heif_fixtures/hevc
 Needs ffmpeg with libx265 and Pillow. The fixtures are committed, rerun only to change them.
 """
 import subprocess

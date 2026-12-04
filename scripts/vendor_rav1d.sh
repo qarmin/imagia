@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Vendors the Rust sources of rav1d (BSD-2-Clause, https://github.com/memorysafety/rav1d) into crates/avif/src/rav1d.
+# Vendors the Rust sources of rav1d (BSD-2-Clause, https://github.com/memorysafety/rav1d) into vendor/rav1d.
 # Usage: scripts/vendor_rav1d.sh <path to a rav1d checkout>
 # Only .rs files are copied (no asm, C or build script), crate-root paths are rewritten to live under this crate,
 # and the C ABI exports (#[no_mangle]) are removed so no dav1d_* symbols leak into binaries that link us.
 set -euo pipefail
 src="${1:?path to rav1d checkout}"
-dst="$(cd "$(dirname "$0")/.." && pwd)/crates/avif/src/rav1d"
+dst="$(cd "$(dirname "$0")/.." && pwd)/vendor/rav1d"
 rm -rf "$dst"
 mkdir -p "$dst"
 (cd "$src/src" && find . -name '*.rs' -print0 | xargs -0 -I{} cp --parents {} "$dst")
@@ -123,6 +123,6 @@ s = must_sub(s, 'debug_assert_matches!(tx_class, TxClass::H | TxClass::V);', 'de
 c.write_text(s)
 PY
 
-# const-generic block sizes and the call into the AVX2 kernel in crates/avif/src/simd
+# const-generic block sizes and the call into the AVX2 kernel in src/simd
 root="$(cd "$(dirname "$0")/.." && pwd)"
 for patch in "$root"/patches/rav1d/*.patch; do git -C "$root" apply "$patch"; done

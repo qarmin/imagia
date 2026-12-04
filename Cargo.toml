@@ -1,6 +1,233 @@
+[package]
+name = "imgalifier"
+description = "Pure-Rust image decoding and encoding in one crate: every format behind its own feature, SIMD where it pays off, no C/C++ dependencies"
+readme = "README.md"
+keywords = ["image", "heic", "avif", "jpeg", "decoder"]
+categories = ["multimedia::images", "multimedia::encoding"]
+version = "0.1.0"
+edition = "2024"
+license = "MIT AND BSD-2-Clause"
+authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
+repository = "https://github.com/qarmin/imgalifier"
+rust-version = "1.92"
+exclude = [
+    "/references",
+    "/corpuss",
+    "/tmp",
+    "/scripts",
+    "/fuzz",
+    "/bench",
+    "/justfile",
+    "/tests/corpus",
+    "/tests/avif_fixtures/empty_av1_item.avif",
+    "/tests/avif_fixtures/hang_no_picture.avif",
+]
+
+[features]
+default = []
+# exposes internals to the fuzz targets, not part of the public API
+fuzzing = []
+# multi-threaded grid tile decoding and colour conversion, see `Limits::max_threads`
+threads = []
+# `register_decoding_hooks()` and conversions for the `image` crate
+image = ["dep:image"]
+# HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
+heif = ["pipeline", "hevc", "unci-compression", "jpeg"]
+# AVIF: the shared pipeline with the vendored rav1d as AV1 backend
+avif = [
+    "pipeline",
+    "bitdepth_8",
+    "bitdepth_16",
+    "dep:atomig",
+    "dep:bitflags",
+    "dep:cfg-if",
+    "dep:parking_lot",
+    "dep:paste",
+    "dep:static_assertions",
+    "dep:strum",
+    "dep:to_method",
+    "dep:zerocopy",
+]
+jpeg = ["dep:zune-jpeg", "dep:zune-core"]
+jpeg-lossless = ["dep:jpeg-decoder"]
+png = ["dep:png"]
+tiff = ["dep:tiff"]
+webp = ["dep:image-webp"]
+jpeg-ls = ["dep:codecsls"]
+jpeg2000 = ["dep:openjp2"]
+htj2k = ["dep:htj2k"]
+jxl = ["dep:zune-jpegxl", "dep:zune-core", "dep:jxl-oxide"]
+rle = []
+raw = ["dep:rawler", "dep:image"]
+resize = ["dep:fast_image_resize"]
+dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dicom"]
+dicom = ["jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
+photo = ["jpeg", "png", "tiff", "webp"]
+all = ["dicom", "photo", "avif", "heif", "raw", "resize", "image", "dicom-rs"]
+# internal switches
+pipeline = []
+hevc = []
+unci-compression = ["dep:miniz_oxide", "dep:brotli-decompressor"]
+bitdepth_8 = []
+bitdepth_16 = []
+
+[dependencies]
+thiserror = "2"
+jpeg-decoder = { version = "0.3", optional = true, default-features = false }
+png = { version = "0.18", optional = true }
+tiff = { version = "0.11", optional = true }
+image-webp = { version = "0.2", optional = true }
+codecsls = { version = "=0.1.0", optional = true }
+openjp2 = { version = "=0.7.2", optional = true, default-features = false }
+htj2k = { version = "0.1", optional = true }
+zune-jpegxl = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
+jxl-oxide = { version = "0.12", optional = true, default-features = false }
+rawler = { version = "0.8", optional = true }
+fast_image_resize = { version = "6", optional = true }
+dicom-encoding = { version = "0.10", optional = true }
+dicom-core = { version = "0.10", optional = true }
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
+brotli-decompressor = { version = "5", default-features = false, features = ["std"], optional = true }
+image = { version = "0.25", default-features = false, optional = true }
+# git revision: reduced-size IDCT (`JpegScale`, `output_dimensions`) is not in a crates.io release yet; replaced by own ports
+zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
+zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
+# dependencies of the vendored rav1d (all pure Rust)
+atomig = { version = "0.4.0", features = ["derive"], optional = true }
+bitflags = { version = "2.4.0", optional = true }
+cfg-if = { version = "1.0.0", optional = true }
+parking_lot = { version = "0.12.2", optional = true }
+paste = { version = "1.0.14", optional = true }
+static_assertions = { version = "1.1.0", optional = true }
+strum = { version = "0.27", features = ["derive"], optional = true }
+to_method = { version = "1.1.0", optional = true }
+zerocopy = { version = "0.7.32", features = ["derive"], optional = true }
+
+[dev-dependencies]
+png = "0.18"
+jpeg-encoder = "0.7"
+proptest = "1"
+image = { version = "0.25", default-features = false, features = ["bmp"] }
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "heif_pipeline"
+path = "benches/heif_pipeline.rs"
+harness = false
+required-features = ["heif"]
+
+[[bench]]
+name = "avif_decode"
+path = "benches/avif_decode.rs"
+harness = false
+required-features = ["avif"]
+
+[[test]]
+name = "corpus"
+path = "tests/corpus.rs"
+required-features = ["all"]
+
+[[test]]
+name = "codecs"
+path = "tests/codecs.rs"
+required-features = ["all"]
+
+[[test]]
+name = "heif_encoded_hevc"
+path = "tests/heif_encoded_hevc.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "heif_image_hooks"
+path = "tests/heif_image_hooks.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "heif_jpeg_items"
+path = "tests/heif_jpeg_items.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "heif_mini"
+path = "tests/heif_mini.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "heif_pipeline"
+path = "tests/heif_pipeline.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "heif_unci_compression"
+path = "tests/heif_unci_compression.rs"
+required-features = ["heif"]
+
+[[test]]
+name = "avif_encoded"
+path = "tests/avif_encoded.rs"
+required-features = ["avif"]
+
+[[test]]
+name = "avif_image_hooks"
+path = "tests/avif_image_hooks.rs"
+required-features = ["avif"]
+
+[[test]]
+name = "avif_regressions"
+path = "tests/avif_regressions.rs"
+required-features = ["avif"]
+
+[[example]]
+name = "heif_bench"
+path = "examples/heif_bench.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "heif_compare"
+path = "examples/heif_compare.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "heif_hevc_debug"
+path = "examples/heif_hevc_debug.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "heif_inspect"
+path = "examples/heif_inspect.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "heif_to_png"
+path = "examples/heif_to_png.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "heif_unci_debug"
+path = "examples/heif_unci_debug.rs"
+required-features = ["heif"]
+
+[[example]]
+name = "avif_bench"
+path = "examples/avif_bench.rs"
+required-features = ["avif"]
+
+[[example]]
+name = "avif_compare_avif"
+path = "examples/avif_compare_avif.rs"
+required-features = ["avif"]
+
+[[example]]
+name = "avif_to_png_avif"
+path = "examples/avif_to_png_avif.rs"
+required-features = ["avif"]
+
 [workspace]
 resolver = "3"
-members = ["crates/heif", "crates/avif"]
+members = ["bench"]
+exclude = ["fuzz"]
 
 # Build profiles
 
@@ -51,13 +278,15 @@ doc_broken_link = "warn"
 ip_constant = "warn"
 unnecessary_semicolon = "warn"
 trivially_copy_pass_by_ref = "warn"
-indexing_slicing = "warn"
+# codec code indexes by design; out-of-bounds panics are caught by `error::guard` and reported as `Error::Panic`
+indexing_slicing = "allow"
 non_std_lazy_statics = "warn"
 undocumented_unsafe_blocks = "warn"
 manual_midpoint = "warn"
 ignore_without_reason = "warn"
 elidable_lifetime_names = "warn"
-allow_attributes = "warn"
+# `#[expect]` is unfulfilled for some feature sets (dead code and unused arguments depend on the enabled codecs)
+allow_attributes = "allow"
 assertions_on_result_states = "warn"
 bool_to_int_with_if = "warn"
 branches_sharing_code = "warn"

@@ -1,7 +1,7 @@
-diff --git a/crates/avif/src/rav1d/looprestoration.rs b/crates/avif/src/rav1d/looprestoration.rs
+diff --git a/vendor/rav1d/looprestoration.rs b/vendor/rav1d/looprestoration.rs
 index 2791161..b00c114 100644
---- a/crates/avif/src/rav1d/looprestoration.rs
-+++ b/crates/avif/src/rav1d/looprestoration.rs
+--- a/vendor/rav1d/looprestoration.rs
++++ b/vendor/rav1d/looprestoration.rs
 @@ -353,6 +353,43 @@ fn wiener_rust<BD: BitDepth>(
  
      let filter = &params.filter;

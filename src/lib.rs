@@ -1,0 +1,40 @@
+//! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
+//! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
+
+pub mod codecs;
+mod decode;
+pub mod dicom;
+#[cfg(feature = "dicom-rs")]
+pub mod dicom_rs;
+mod encode;
+mod error;
+mod format;
+mod image;
+mod limits;
+pub mod ops;
+mod recipes;
+#[cfg(feature = "avif")]
+mod simd;
+
+#[cfg(feature = "avif")]
+#[path = "../vendor/rav1d/mod.rs"]
+#[rustfmt::skip]
+mod rav1d;
+
+pub use decode::{Decode, Info, Scale, decode, decode_scaled, info};
+pub use encode::{Encode, Subsampling};
+pub use error::{Error, Result};
+pub use format::Format;
+pub use image::{ColorType, Image, Pixels, max_value};
+pub use limits::Limits;
+pub use recipes::{thumbnail, transcode};
+#[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
+
+/// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
+#[cfg(feature = "jpeg")]
+#[doc(hidden)]
+pub fn decode_jpeg_without_fallback(bytes: &[u8], scale: Scale) -> Result<Image> {
+    codecs::jpeg::dec::decode(bytes, scale, &Limits::default())
+}

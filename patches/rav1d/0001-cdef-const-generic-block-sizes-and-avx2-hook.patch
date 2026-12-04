@@ -1,7 +1,7 @@
-diff --git a/crates/avif/src/rav1d/cdef.rs b/crates/avif/src/rav1d/cdef.rs
+diff --git a/vendor/rav1d/cdef.rs b/vendor/rav1d/cdef.rs
 index a023837..5bf3b50 100644
---- a/crates/avif/src/rav1d/cdef.rs
-+++ b/crates/avif/src/rav1d/cdef.rs
+--- a/vendor/rav1d/cdef.rs
++++ b/vendor/rav1d/cdef.rs
 @@ -240,9 +240,46 @@ fn cdef_filter_block_rust<BD: BitDepth>(
      edges: CdefEdgeFlags,
      bd: BD,

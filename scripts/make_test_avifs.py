@@ -1,6 +1,6 @@
-"""Generates the AVIF fixtures of crates/avif/tests/encoded.rs with ffmpeg (libaom). Synthetic content only.
+"""Generates the AVIF fixtures of tests/avif_encoded.rs with ffmpeg (libaom). Synthetic content only.
 
-Usage: python3 -I scripts/make_test_avifs.py crates/avif/tests/fixtures/encoded
+Usage: python3 -I scripts/make_test_avifs.py tests/avif_fixtures/encoded
 Needs ffmpeg with libaom-av1 and Pillow. The fixtures are committed, rerun only to change them.
 """
 import subprocess

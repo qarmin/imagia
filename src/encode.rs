@@ -1,0 +1,85 @@
+use crate::{Format, Image, Result, codecs};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subsampling {
+    S444,
+    S422,
+    #[default]
+    S420,
+}
+
+/// What to encode to; every variant names its format, never the library behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encode {
+    Jpeg {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// T.81 process 14; predictor 1 is DICOM's SV1 (1.2.840.10008.1.2.4.70), 2-7 need 1.2.840.10008.1.2.4.57.
+    JpegLossless {
+        predictor: u8,
+    },
+    JpegLs,
+    Png,
+    Tiff,
+    /// WebP lossless (VP8L).
+    Webp,
+    Jpeg2000 {
+        resolutions: u8,
+        codeblock: u8,
+    },
+    Htj2k {
+        decompositions: u8,
+        rpcl: bool,
+    },
+    Jxl,
+    Rle,
+}
+
+impl Encode {
+    pub const JPEG_DEFAULT: Self = Self::Jpeg {
+        quality: 90,
+        subsampling: Subsampling::S420,
+    };
+    pub const JPEG_LOSSLESS_SV1: Self = Self::JpegLossless { predictor: 1 };
+    pub const JPEG2000_DEFAULT: Self = Self::Jpeg2000 {
+        resolutions: 6,
+        codeblock: 64,
+    };
+    pub const HTJ2K_DEFAULT: Self = Self::Htj2k {
+        decompositions: 5,
+        rpcl: true,
+    };
+
+    pub const fn format(self) -> Format {
+        match self {
+            Self::Jpeg { .. } => Format::Jpeg,
+            Self::JpegLossless { .. } => Format::JpegLossless,
+            Self::JpegLs => Format::JpegLs,
+            Self::Png => Format::Png,
+            Self::Tiff => Format::Tiff,
+            Self::Webp => Format::Webp,
+            Self::Jpeg2000 { .. } => Format::Jpeg2000,
+            Self::Htj2k { .. } => Format::Htj2k,
+            Self::Jxl => Format::Jxl,
+            Self::Rle => Format::Rle,
+        }
+    }
+}
+
+impl Image {
+    pub fn encode(&self, how: Encode) -> Result<Vec<u8>> {
+        codecs::encode(self, how)
+    }
+
+    pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>> {
+        self.encode(Encode::Jpeg {
+            quality,
+            subsampling: Subsampling::S420,
+        })
+    }
+
+    pub fn to_png(&self) -> Result<Vec<u8>> {
+        self.encode(Encode::Png)
+    }
+}

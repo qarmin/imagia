@@ -1,7 +1,7 @@
-diff --git a/crates/avif/src/rav1d/itx.rs b/crates/avif/src/rav1d/itx.rs
+diff --git a/vendor/rav1d/itx.rs b/vendor/rav1d/itx.rs
 index ca8bfd1..a1e7183 100644
---- a/crates/avif/src/rav1d/itx.rs
-+++ b/crates/avif/src/rav1d/itx.rs
+--- a/vendor/rav1d/itx.rs
++++ b/vendor/rav1d/itx.rs
 @@ -43,6 +43,44 @@ fn inv_txfm_add<BD: BitDepth>(
      second_1d_fn: Itx1dFn,
      has_dc_only: bool,

@@ -1,7 +1,7 @@
 #![no_main]
 
-use imgalifier_heif::hevc::HevcBackend;
-use imgalifier_heif::{Decoder, Limits};
+use imgalifier::codecs::heif::hevc::HevcBackend;
+use imgalifier::codecs::heif::{Decoder, Limits};
 
 const LIMITS: Limits = Limits { max_items: 64, max_item_bytes: 4 << 20, max_pixels: 1 << 16, max_grid_tiles: 16, max_threads: 1 };
 

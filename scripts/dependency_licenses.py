@@ -6,7 +6,7 @@ matter for building the tests.
 """
 import subprocess
 
-CRATES = ["imgalifier-heif", "imgalifier-avif"]
+CRATES = ["imgalifier"]
 
 
 def tree(crate: str, kind: str) -> list[tuple[str, str]]:

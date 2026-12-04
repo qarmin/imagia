@@ -1,10 +1,10 @@
 #![no_main]
 #![allow(dead_code, clippy::all)]
 
-use imgalifier_heif::hevc::HevcBackend;
-use imgalifier_heif::{Decoder, Limits};
+use imgalifier::codecs::heif::hevc::HevcBackend;
+use imgalifier::codecs::heif::{Decoder, Limits};
 
-#[path = "../../crates/heif/tests/common/mod.rs"]
+#[path = "../../tests/heif_common/mod.rs"]
 mod common;
 use common::{bx, build, clap, full, grid_payload, ispe, nclx, ItemSpec};
 

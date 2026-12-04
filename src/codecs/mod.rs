@@ -1,0 +1,170 @@
+//! One module per format family, each behind its own feature.
+
+#[cfg(feature = "avif")]
+pub mod avif;
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub mod heif;
+#[cfg(feature = "htj2k")]
+pub(crate) mod htj2k;
+#[cfg(feature = "jpeg2000")]
+pub(crate) mod j2k;
+#[cfg(feature = "jpeg")]
+pub mod jpeg;
+#[cfg(feature = "jpeg-lossless")]
+pub(crate) mod jpeg_lossless;
+#[cfg(feature = "jpeg-ls")]
+pub(crate) mod jpegls;
+#[cfg(feature = "jxl")]
+mod jxl;
+#[cfg(feature = "png")]
+mod png;
+#[cfg(feature = "raw")]
+mod raw;
+#[cfg(feature = "rle")]
+pub(crate) mod rle;
+#[cfg(feature = "tiff")]
+mod tiff;
+#[cfg(feature = "webp")]
+mod webp;
+
+use crate::error::guard;
+use crate::{Encode, Error, Format, Image, Info, Limits, Result, Scale};
+
+// Which codecs read which fields depends on the enabled features.
+#[allow(dead_code, reason = "which fields a codec reads depends on the enabled features")]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DecodeOptions {
+    pub scale: Scale,
+    pub limits: Limits,
+}
+
+fn disabled<T>(format: Format, what: &'static str) -> Result<T> {
+    Err(Error::FeatureDisabled {
+        what,
+        feature: format.feature(),
+    })
+}
+
+/// Decoded image and whether `options.scale` is already applied (JPEG scales in the DCT).
+#[allow(
+    unused_variables,
+    reason = "arguments are unused when no decoding feature is enabled"
+)]
+pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
+    let codec = format.feature();
+    guard(codec, || {
+        let full = |image: Result<Image>| image.map(|i| (i, false));
+        match format {
+            #[cfg(feature = "jpeg")]
+            Format::Jpeg => jpeg::decode(bytes, options),
+            #[cfg(feature = "jpeg-lossless")]
+            Format::JpegLossless => full(jpeg_lossless::decode(bytes, options)),
+            #[cfg(feature = "jpeg-ls")]
+            Format::JpegLs => full(jpegls::decode(bytes, options)),
+            #[cfg(feature = "png")]
+            Format::Png => full(png::decode(bytes, options)),
+            #[cfg(feature = "tiff")]
+            Format::Tiff => full(tiff::decode(bytes, options)),
+            #[cfg(feature = "webp")]
+            Format::Webp => full(webp::decode(bytes, options)),
+            #[cfg(feature = "jpeg2000")]
+            Format::Jpeg2000 => full(j2k::decode(bytes, options)),
+            #[cfg(feature = "htj2k")]
+            Format::Htj2k => full(htj2k::decode(bytes, options)),
+            #[cfg(feature = "jxl")]
+            Format::Jxl => full(jxl::decode(bytes, options)),
+            #[cfg(feature = "avif")]
+            Format::Avif => full(avif::adapter::decode(bytes, options)),
+            #[cfg(feature = "heif")]
+            Format::Heif => full(heif::adapter::decode(bytes, options)),
+            #[cfg(feature = "raw")]
+            Format::Raw => full(raw::decode(bytes, options)),
+            Format::Rle => Err(Error::InvalidArgument(
+                "RLE has no header: use imgalifier::dicom::decode_frame".into(),
+            )),
+            #[allow(unreachable_patterns)]
+            other => disabled(other, "decoding"),
+        }
+    })
+}
+
+#[allow(
+    unused_variables,
+    reason = "arguments are unused when no encoding feature is enabled"
+)]
+pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
+    let format = how.format();
+    guard(format.feature(), || match how {
+        #[cfg(feature = "jpeg")]
+        Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
+        #[cfg(feature = "jpeg-lossless")]
+        Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
+        #[cfg(feature = "jpeg-ls")]
+        Encode::JpegLs => jpegls::encode(image),
+        #[cfg(feature = "png")]
+        Encode::Png => png::encode(image),
+        #[cfg(feature = "tiff")]
+        Encode::Tiff => tiff::encode(image),
+        #[cfg(feature = "webp")]
+        Encode::Webp => webp::encode(image),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
+        #[cfg(feature = "jxl")]
+        Encode::Jxl => jxl::encode(image),
+        #[cfg(feature = "rle")]
+        Encode::Rle => Ok(rle::encode(image)),
+        #[allow(unreachable_patterns)]
+        _ => disabled(format, "encoding"),
+    })
+}
+
+pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
+    if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
+        return jpeg_family_info(format, bytes);
+    }
+    let options = DecodeOptions {
+        scale: Scale::Full,
+        limits: Limits::default(),
+    };
+    let (image, _) = decode(format, bytes, &options)?;
+    Ok(Info {
+        format,
+        width: image.width(),
+        height: image.height(),
+        bits: image.bits(),
+        channels: image.channels(),
+    })
+}
+
+/// The SOFn segment of any JPEG family stream: precision, height, width, components.
+pub(crate) fn jpeg_family_info(format: Format, bytes: &[u8]) -> Result<Info> {
+    let mut at = 2;
+    while at + 4 <= bytes.len() {
+        if bytes[at] != 0xFF {
+            break;
+        }
+        let marker = bytes[at + 1];
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        let is_sof = matches!(marker, 0xC0..=0xCF | 0xF7) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+        if is_sof {
+            let s = bytes
+                .get(at + 4..at + 10)
+                .ok_or_else(|| Error::corrupt("jpeg", "short SOF"))?;
+            return Ok(Info {
+                format,
+                bits: s[0],
+                height: u32::from(u16::from_be_bytes([s[1], s[2]])),
+                width: u32::from(u16::from_be_bytes([s[3], s[4]])),
+                channels: usize::from(s[5]),
+            });
+        }
+        at += 2 + len;
+    }
+    Err(Error::corrupt("jpeg", "no SOF segment"))
+}

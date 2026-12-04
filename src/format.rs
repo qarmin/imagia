@@ -1,0 +1,213 @@
+/// Every format imgalifier knows, whether or not its feature is enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// Lossy JPEG (baseline, extended, progressive).
+    Jpeg,
+    /// Lossless JPEG, T.81 process 14 (SOF3).
+    JpegLossless,
+    JpegLs,
+    Png,
+    Tiff,
+    Webp,
+    /// JPEG 2000 codestream or JP2 file.
+    Jpeg2000,
+    /// High-Throughput JPEG 2000 codestream.
+    Htj2k,
+    Jxl,
+    Avif,
+    Heif,
+    /// Camera raw (DNG, CR2, NEF, ...). Not detected from the bytes: many are TIFF underneath.
+    Raw,
+    /// DICOM RLE Lossless (PS3.5 Annex G). Has no signature; the shape comes from the DICOM header.
+    Rle,
+}
+
+impl Format {
+    pub const fn feature(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::JpegLossless => "jpeg-lossless",
+            Self::JpegLs => "jpeg-ls",
+            Self::Png => "png",
+            Self::Tiff => "tiff",
+            Self::Webp => "webp",
+            Self::Jpeg2000 => "jpeg2000",
+            Self::Htj2k => "htj2k",
+            Self::Jxl => "jxl",
+            Self::Avif => "avif",
+            Self::Heif => "heif",
+            Self::Raw => "raw",
+            Self::Rle => "rle",
+        }
+    }
+
+    /// Recognises a format from the first bytes; `None` for unknown data, raw files and RLE.
+    pub fn detect(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(&[0xFF, 0xD8]) {
+            return Some(jpeg_family(bytes));
+        }
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Some(Self::Png);
+        }
+        if bytes.starts_with(b"II*\0")
+            || bytes.starts_with(b"MM\0*")
+            || bytes.starts_with(b"II+\0")
+            || bytes.starts_with(b"MM\0+")
+        {
+            return Some(if is_camera_raw(bytes) { Self::Raw } else { Self::Tiff });
+        }
+        if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            return Some(Self::Webp);
+        }
+        if bytes.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
+            return Some(if is_high_throughput(bytes) {
+                Self::Htj2k
+            } else {
+                Self::Jpeg2000
+            });
+        }
+        if bytes.starts_with(b"\0\0\0\x0CjP  \r\n\x87\n") {
+            return Some(Self::Jpeg2000);
+        }
+        if bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(b"\0\0\0\x0CJXL \r\n\x87\n") {
+            return Some(Self::Jxl);
+        }
+        if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
+            return iso_brand(bytes);
+        }
+        None
+    }
+}
+
+/// DNG (DNGVersion tag 0xC612 in IFD0) and Canon CR2 ("CR" after the TIFF header) are TIFF containers.
+fn is_camera_raw(bytes: &[u8]) -> bool {
+    if bytes.get(8..10) == Some(b"CR") {
+        return true;
+    }
+    let le = bytes.starts_with(b"II");
+    let u16_at = |at: usize| {
+        bytes.get(at..at + 2).map(|b| {
+            if le {
+                u16::from_le_bytes([b[0], b[1]])
+            } else {
+                u16::from_be_bytes([b[0], b[1]])
+            }
+        })
+    };
+    let u32_at = |at: usize| {
+        bytes.get(at..at + 4).map(|b| {
+            if le {
+                u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+            } else {
+                u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+            }
+        })
+    };
+    let Some(ifd) = u32_at(4).map(|o| o as usize) else {
+        return false;
+    };
+    let Some(count) = u16_at(ifd) else {
+        return false;
+    };
+    (0..usize::from(count)).any(|k| u16_at(ifd + 2 + 12 * k) == Some(0xC612))
+}
+
+/// First SOFn decides: SOF3 lossless, SOF55 (0xF7) JPEG-LS, anything else lossy JPEG.
+fn jpeg_family(bytes: &[u8]) -> Format {
+    let mut at = 2;
+    while at + 4 <= bytes.len() {
+        if bytes[at] != 0xFF {
+            break;
+        }
+        let marker = bytes[at + 1];
+        match marker {
+            0xC3 | 0xC7 | 0xCB | 0xCF => return Format::JpegLossless,
+            0xF7 => return Format::JpegLs,
+            0xC0..=0xCF if marker != 0xC4 && marker != 0xC8 && marker != 0xCC => {
+                return Format::Jpeg;
+            }
+            0xFF => {
+                at += 1;
+                continue;
+            }
+            _ => {}
+        }
+        let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        at += 2 + len;
+    }
+    Format::Jpeg
+}
+
+/// CAP marker (0xFF50) in the main header with Pcap bit 15 set means Part 15 (HT) code blocks.
+fn is_high_throughput(bytes: &[u8]) -> bool {
+    let mut at = 2;
+    while at + 4 <= bytes.len() {
+        let marker = [bytes[at], bytes[at + 1]];
+        if marker == [0xFF, 0x90] {
+            return false;
+        }
+        if marker == [0xFF, 0x50] {
+            // Pcap bit n (1 = most significant) announces Part n; Part 15 is HTJ2K.
+            return bytes
+                .get(at + 4..at + 8)
+                .is_some_and(|p| u32::from_be_bytes([p[0], p[1], p[2], p[3]]) & (1 << (32 - 15)) != 0);
+        }
+        let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        at += 2 + len;
+    }
+    false
+}
+
+fn iso_brand(bytes: &[u8]) -> Option<Format> {
+    let size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let end = size.min(bytes.len());
+    let brands = bytes.get(8..end)?;
+    let brands: Vec<&[u8; 4]> = brands
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 1)
+        .map(|(_, b)| b)
+        .collect();
+    if brands.iter().any(|b| matches!(*b, b"avif" | b"avis")) {
+        return Some(Format::Avif);
+    }
+    if brands.iter().any(|b| {
+        matches!(
+            *b,
+            b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1"
+        )
+    }) {
+        return Some(Format::Heif);
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_signatures() {
+        assert_eq!(Format::detect(b"\x89PNG\r\n\x1a\n...."), Some(Format::Png));
+        assert_eq!(
+            Format::detect(&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11]),
+            Some(Format::JpegLossless)
+        );
+        assert_eq!(Format::detect(&[0xFF, 0xD8, 0xFF, 0xF7, 0, 11]), Some(Format::JpegLs));
+        assert_eq!(
+            Format::detect(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 2, 0xFF, 0xC0, 0, 11]),
+            Some(Format::Jpeg)
+        );
+        assert_eq!(
+            Format::detect(b"\0\0\0\x18ftypavif\0\0\0\0mif1avif"),
+            Some(Format::Avif)
+        );
+        assert_eq!(
+            Format::detect(b"\0\0\0\x18ftypheic\0\0\0\0mif1heic"),
+            Some(Format::Heif)
+        );
+        assert_eq!(Format::detect(b"nothing"), None);
+    }
+}
