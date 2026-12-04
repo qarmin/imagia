@@ -65,7 +65,7 @@ Corpus files come from `scripts/make_corpus.py` (photos in `corpuss/`, then `jus
 - [ ] Fuzz targets per codec (JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported) beyond the generic `decode`; seed with `just fuzz-seeds`; run longer than an hour per target in CI.
 - [ ] Miri or sanitizer runs for the `unsafe` blocks outside `vendor/` (each has a `SAFETY` comment, `undocumented_unsafe_blocks` is on).
 - [ ] The known failures in `tests/corpus_known_failures.tsv` are the first bug list (planar, CMYK, palette and 1/2/4-bit TIFF fixed): TIFF float (32-bit samples are reduced to 16 bit, by design).
-- [ ] CI: GitHub Actions for `just test`, `just clippy`, `just check-no-c`, each feature alone, MSRV (1.92), `cargo +nightly fmt --check`, a short fuzz run, and a matrix refresh job that needs the encoders image.
+- [ ] CI: `.github/workflows/ci.yml` runs fmt, clippy, tests, `check-no-c`, MSRV and each feature alone (never run yet; the corpus files must be in the repository for the tests); still to do: a short fuzz run and a matrix refresh job that needs the encoders image.
 - [ ] `cargo package` check (the zune git dev-dependencies are stripped from the package, but verify).
 
 ## 4. Docs and housekeeping

@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+      - run: cargo +nightly fmt --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-features
+
+  no-c-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: extractions/setup-just@v2
+      - run: just check-no-c
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.92
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --all-features
+
+  each-feature:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        feature:
+          - threads
+          - image
+          - heif
+          - avif
+          - jpeg
+          - jpeg-lossless
+          - png
+          - tiff
+          - webp
+          - jpeg-ls
+          - jpeg2000
+          - htj2k
+          - jxl
+          - rle
+          - qoi
+          - farbfeld
+          - pnm
+          - bmp
+          - tga
+          - gif
+          - ico
+          - pcx
+          - sgi
+          - sun
+          - wbmp
+          - xbm
+          - xpm
+          - hdr
+          - exr
+          - xwd
+          - miff
+          - pgx
+          - icns
+          - fits
+          - dpx
+          - cineon
+          - mtv
+          - viff
+          - hrz
+          - palm
+          - otb
+          - pix
+          - ilbm
+          - sixel
+          - degas
+          - gem
+          - scr
+          - tim
+          - koala
+          - macpaint
+          - mat
+          - dds
+          - psd
+          - avs
+          - raw
+          - resize
+          - dicom-rs
+          - dicom
+          - photo
+          - simple
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --no-default-features --features ${{ matrix.feature }}
