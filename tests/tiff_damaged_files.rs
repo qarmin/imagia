@@ -178,3 +178,21 @@ fn partial_decode_skips_damaged_strips_and_keeps_the_rest() {
         assert!(intact == Decode::new(&bytes).run().unwrap(), "{compression:?}");
     }
 }
+
+#[test]
+fn partial_decode_of_a_truncated_file_keeps_the_strips_before_the_cut() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (900usize, 700usize);
+    let data: Vec<u8> = (0..w * h * 3).map(|i| ((i / (w * 3)) * 7 + i % 3) as u8).collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let cut = &bytes[..bytes.len() * 3 / 5];
+    assert!(Decode::new(cut).run().is_err());
+
+    let kept = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
+    let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..w * 3] == data[..w * 3], "the first row must survive");
+    assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
+}
