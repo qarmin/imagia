@@ -5,6 +5,7 @@
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- `to_srgb(image, icc)` converts pixels with a matrix/TRC or gray ICC profile to sRGB (own code in `src/icc.rs`, no new dependency). Not compiled yet.
 - HEIF/AVIF: ICtCp with the PQ transfer is converted to PQ encoded BT.2020 RGB; the 16-bit conversion handles YCgCo (matrix 8 and 16), which came out gray before. Not compiled yet.
 - JPEG: the `wide` fallback decoder scales with a reduced `n` x `n` IDCT (1/2, 1/4, 1/8, libjpeg's output size) instead of box averaging; the pixels differ from before for arithmetic, 12-bit and CMYK files. Not compiled yet.
 - `encode_ultra_hdr_with` writes the gain map at 1/N of the base size. Not compiled yet.
