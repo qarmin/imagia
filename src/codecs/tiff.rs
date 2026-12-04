@@ -25,11 +25,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         other => return Err(Error::unsupported(CODEC, format!("{other:?}"))),
     };
     options.limits.check(w, h, color.channels(), 2)?;
-    match decoder.read_image().map_err(|e| Error::corrupt(CODEC, e))? {
-        DecodingResult::U8(v) if bits == 8 => Image::from_u8(w, h, color, v),
-        DecodingResult::U16(v) if bits == 16 => Image::from_u16(w, h, 16, color, v),
+    let planar = decoder
+        .find_tag_unsigned::<u16>(tiff::tags::Tag::PlanarConfiguration)
+        .map_err(|e| Error::corrupt(CODEC, e))?
+        == Some(2);
+    let mut result = DecodingResult::U8(Vec::new());
+    decoder.read_image_to_buffer(&mut result).map_err(|e| Error::corrupt(CODEC, e))?;
+    let channels = color.channels();
+    match result {
+        DecodingResult::U8(v) if bits == 8 => Image::from_u8(w, h, color, interleave(v, planar, channels)),
+        DecodingResult::U16(v) if bits == 16 => Image::from_u16(w, h, 16, color, interleave(v, planar, channels)),
         _ => Err(Error::unsupported(CODEC, format!("{bits}-bit samples"))),
     }
+}
+
+fn interleave<T: Copy + Default>(planes: Vec<T>, planar: bool, channels: usize) -> Vec<T> {
+    if !planar || channels == 1 || planes.len() % channels != 0 {
+        return planes;
+    }
+    let plane_len = planes.len() / channels;
+    let mut out = vec![T::default(); planes.len()];
+    for (c, plane) in planes.chunks_exact(plane_len).enumerate() {
+        for (dst, &v) in out[c..].iter_mut().step_by(channels).zip(plane) {
+            *dst = v;
+        }
+    }
+    out
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {

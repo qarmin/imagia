@@ -8,9 +8,11 @@ tiff/src00-61x37-cmyk-lzw.tif	tiff: unsupported: CMYK(8)
 tiff/src00-61x37-gray-float32.tif	tiff: unsupported: 32-bit samples
 tiff/src00-61x37-gray1bit-ccitt-g4.tif	tiff: unsupported: 1-bit samples
 tiff/src00-61x37-palette.tif	tiff: corrupt or invalid data: unsupported error: Photometric interpretation RGBPalette with bits per sample [8] is unsupported
-tiff/src00-61x37-rgb-planar.tif	invalid argument: 2257 samples, 6771 expected
 tiff/src00-64x48-cmyk-lzw.tif	tiff: unsupported: CMYK(8)
 tiff/src00-64x48-gray-float32.tif	tiff: unsupported: 32-bit samples
 tiff/src00-64x48-gray1bit-ccitt-g4.tif	tiff: unsupported: 1-bit samples
 tiff/src00-64x48-palette.tif	tiff: corrupt or invalid data: unsupported error: Photometric interpretation RGBPalette with bits per sample [8] is unsupported
-tiff/src00-64x48-rgb-planar.tif	invalid argument: 3072 samples, 9216 expected
+jpeg/src00-61x37-cjpeg-12bit.jpg	jpeg: 12-bit JPEG pixel decoding is not supported
+jpeg/src00-61x37-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)
+jpeg/src00-64x48-cjpeg-12bit.jpg	jpeg: 12-bit JPEG pixel decoding is not supported
+jpeg/src00-64x48-cjpeg-arithmetic.jpg	jpeg: unsupported: arithmetic coding (SOF9)

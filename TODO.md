@@ -89,7 +89,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 - [ ] Differential tests for each AVX2 kernel exist for CDEF, Wiener and the colour conversion; add the same for the JPEG kernels in `codecs/jpeg/simd_x86.rs` (dedicated fuzz targets `fdct`, `idct`, `ycc`).
 - [ ] Fuzz targets per codec (JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported) beyond the generic `decode`; seed with `just fuzz-seeds`; run longer than an hour per target in CI.
 - [ ] Miri or sanitizer runs for the `unsafe` blocks outside `vendor/` (each has a `SAFETY` comment, `undocumented_unsafe_blocks` is on).
-- [ ] The known failures in `tests/corpus_known_failures.tsv` (16 lines) are the first bug list: the planar TIFF wrong sample count, JPEG-LS near-lossless, JPEG-LS stream with padding after EOI, TIFF CMYK/float/1-bit/palette.
+- [ ] The known failures in `tests/corpus_known_failures.tsv` are the first bug list (planar TIFF fixed): 12-bit and arithmetic JPEG, JPEG-LS near-lossless, JPEG-LS stream with padding after EOI, TIFF CMYK/float/1-bit/palette.
 - [ ] CI: GitHub Actions for `just test`, `just clippy`, `just check-no-c`, each feature alone, MSRV (1.92), `cargo +nightly fmt --check`, a short fuzz run, and a matrix refresh job that needs the encoders image.
 - [ ] `cargo package` check once the zune git dependency is gone (crates.io is a late concern).
 
