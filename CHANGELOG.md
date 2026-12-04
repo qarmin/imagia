@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `damaged_generated_modern_files_never_panic` in tests/modern_damaged_files.rs truncates and damages encoder-written JPEG 2000, HTJ2K (plain and RPCL), JPEG XL and HEIF (uncompressed and JPEG item) files. Not compiled yet.
 - WebP: the animation encoder disposes the previous frame to transparent (ANMF dispose bit) when that shrinks the next frame's rectangle (moving sprites on a transparent background); `plan_rects` in src/codecs/webp.rs, test `moving_sprite_uses_dispose_to_background_and_stays_exact` in tests/animation.rs. Not compiled yet.
 - Tests: `damaged_generated_jpeg_variants_never_panic` in tests/jpeg_damaged_files.rs truncates and damages encoder-written baseline, optimized, progressive, arithmetic, restart, lossless and JPEG-LS files. Not compiled yet.
 - Tests: `damaged_generated_pngs_of_every_filter_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written PNGs of every `PngFilter`. Not compiled yet.

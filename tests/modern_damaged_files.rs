@@ -61,3 +61,30 @@ fn damaged_committed_modern_files_never_panic() {
     assert!(files > 0);
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_generated_modern_files_never_panic() {
+    use imgalifier::{ColorType, Encode, Image, Subsampling};
+
+    let (w, h) = (40u32, 24u32);
+    let pixel = |x: usize, y: usize, c: usize| ((x * 5 + y * 3 + c * 50) as u32 ^ ((x * y) as u32 >> 3)) as u8;
+    let data: Vec<u8> = (0..(w * h * 3) as usize)
+        .map(|i| pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3))
+        .collect();
+    let rgb = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
+
+    let encodings = [
+        ("jpeg 2000", Encode::Jpeg2000 { resolutions: 3, codeblock: 32 }),
+        ("htj2k", Encode::Htj2k { decompositions: 3, rpcl: false }),
+        ("htj2k rpcl", Encode::Htj2k { decompositions: 2, rpcl: true }),
+        ("jxl", Encode::Jxl),
+        ("heif uncompressed", Encode::HeifUncompressed),
+        ("heif jpeg", Encode::HeifJpeg { quality: 80, subsampling: Subsampling::S420 }),
+    ];
+    let mut problems = Vec::new();
+    for (name, encode) in encodings {
+        let bytes = rgb.encode(encode).unwrap();
+        damage_file(&format!("generated {name}"), &bytes, &mut problems);
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
