@@ -125,3 +125,38 @@ fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_generated_interlaced_sixteen_bit_and_palette_pngs_never_panic() {
+    use imgalifier::{ColorType, Encode, Image};
+
+    let (w, h) = (96u32, 64u32);
+    let pixel = |x: usize, y: usize, c: usize| (x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4);
+    let rgb_data: Vec<u8> = (0..(w * h * 3) as usize)
+        .map(|i| pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3) as u8)
+        .collect();
+    let wide_data: Vec<u16> = (0..(w * h * 3) as usize)
+        .map(|i| (pixel((i / 3) % w as usize, (i / 3) / w as usize, i % 3) * 257) as u16)
+        .collect();
+    let few_colors: Vec<u8> = (0..(w * h) as usize)
+        .flat_map(|i| {
+            let v = ((i % w as usize) / 24 * 60) as u8;
+            [v, 255 - v, 90]
+        })
+        .collect();
+    let rgb = Image::from_u8(w, h, ColorType::Rgb, rgb_data).unwrap();
+    let wide = Image::from_u16(w, h, 16, ColorType::Rgb, wide_data).unwrap();
+    let palette = Image::from_u8(w, h, ColorType::Rgb, few_colors).unwrap();
+
+    let mut problems = Vec::new();
+    let files = [
+        ("interlaced rgb", rgb.encode(Encode::PngInterlaced).unwrap()),
+        ("sixteen bit", wide.encode(Encode::Png).unwrap()),
+        ("sixteen bit interlaced", wide.encode(Encode::PngInterlaced).unwrap()),
+        ("palette", palette.encode(Encode::Png).unwrap()),
+    ];
+    for (name, bytes) in &files {
+        damage_file(&format!("generated {name}"), bytes, &mut problems);
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
