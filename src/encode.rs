@@ -43,6 +43,12 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Progressive JPEG (spectral selection and successive approximation, libjpeg's default scan script) with per-scan
+    /// optimal Huffman tables; the same pixels as `Jpeg`.
+    JpegProgressive {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// T.81 process 14; predictor 1 is DICOM's SV1 (1.2.840.10008.1.2.4.70), 2-7 need 1.2.840.10008.1.2.4.57.
     JpegLossless {
         predictor: u8,
@@ -139,7 +145,7 @@ impl Encode {
 
     pub const fn format(self) -> Format {
         match self {
-            Self::Jpeg { .. } | Self::JpegOptimized { .. } => Format::Jpeg,
+            Self::Jpeg { .. } | Self::JpegOptimized { .. } | Self::JpegProgressive { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,

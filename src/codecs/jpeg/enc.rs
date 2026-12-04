@@ -511,16 +511,28 @@ fn rgb_to_ycc<const C: usize>(rgb: &[u8], y: &mut [u8], cb: &mut [u8], cr: &mut 
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Entropy {
+    Standard,
+    Optimized,
+    Progressive,
+}
+
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, false)
+    encode_with(image, quality, subsampling, Entropy::Standard)
+}
+
+/// Progressive scans (the libjpeg default script) with optimal Huffman tables per scan.
+pub(crate) fn encode_progressive(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, Entropy::Progressive)
 }
 
 /// Like `encode` with per-image optimal Huffman tables (libjpeg's `optimize_coding`): two passes, smaller files.
 pub(crate) fn encode_optimized(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_with(image, quality, subsampling, true)
+    encode_with(image, quality, subsampling, Entropy::Optimized)
 }
 
-fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, optimize: bool) -> Result<Vec<u8>> {
+fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, entropy: Entropy) -> Result<Vec<u8>> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi1")
@@ -529,21 +541,21 @@ fn encode_with(image: &Image, quality: u8, subsampling: Subsampling, optimize: b
     {
         // SAFETY: the CPU supports AVX2, the only requirement of `encode_avx2`.
         #[expect(unsafe_code)]
-        return unsafe { encode_avx2(image, quality, subsampling, optimize) };
+        return unsafe { encode_avx2(image, quality, subsampling, entropy) };
     }
-    encode_impl::<false>(image, quality, subsampling, optimize)
+    encode_impl::<false>(image, quality, subsampling, entropy)
 }
 
 /// The same code as `encode_portable`, compiled with AVX2 so its lane loops become 256-bit vectors.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn encode_avx2(image: &Image, quality: u8, subsampling: Subsampling, optimize: bool) -> Result<Vec<u8>> {
-    encode_impl::<true>(image, quality, subsampling, optimize)
+fn encode_avx2(image: &Image, quality: u8, subsampling: Subsampling, entropy: Entropy) -> Result<Vec<u8>> {
+    encode_impl::<true>(image, quality, subsampling, entropy)
 }
 
 #[cfg(test)]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_impl::<false>(image, quality, subsampling, false)
+    encode_impl::<false>(image, quality, subsampling, Entropy::Standard)
 }
 
 /// `AVX2` is true only when called from `encode_avx2`, i.e. after the CPU check.
@@ -552,8 +564,10 @@ fn encode_impl<const AVX2: bool>(
     image: &Image,
     quality: u8,
     subsampling: Subsampling,
-    optimize: bool,
+    entropy: Entropy,
 ) -> Result<Vec<u8>> {
+    let optimize = entropy != Entropy::Standard;
+    let progressive = entropy == Entropy::Progressive;
     let samples = image.as_u8().filter(|_| image.bits() == 8).ok_or_else(|| {
         Error::unsupported(
             CODEC,
@@ -631,7 +645,7 @@ fn encode_impl<const AVX2: bool>(
     for (ci, c) in comps.iter().enumerate() {
         sof.extend_from_slice(&[ci as u8 + 1, ((c.h << 4) | c.v) as u8, c.table as u8]);
     }
-    segment(&mut out, 0xC0, &sof);
+    segment(&mut out, if progressive { 0xC2 } else { 0xC0 }, &sof);
     let write_tables = |out: &mut Vec<u8>, dc: &[([u8; 16], Vec<u8>); 2], ac: &[([u8; 16], Vec<u8>); 2]| {
         let dht = |out: &mut Vec<u8>, class_id: u8, bits: &[u8; 16], values: &[u8]| {
             let mut p = vec![class_id];
@@ -814,6 +828,22 @@ fn encode_impl<const AVX2: bool>(
             }
         }
     }
+    if progressive {
+        let mut out = writer.finish();
+        let geo: Vec<super::prog::Geo> = comps
+            .iter()
+            .map(|c| super::prog::Geo {
+                h: c.h,
+                v: c.v,
+                width_in_blocks: c.width_in_blocks,
+                height_in_blocks: c.height_in_blocks,
+                table: c.table as u8,
+            })
+            .collect();
+        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single)?;
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        return Ok(out);
+    }
     if optimize {
         let mut dc_counts = [[0_i64; 256]; 2];
         let mut ac_counts = [[0_i64; 256]; 2];
@@ -873,12 +903,12 @@ fn encode_impl<const AVX2: bool>(
     Ok(out)
 }
 
-struct Stored {
-    comp: u8,
-    table: u8,
-    zz: [i16; 64],
+pub(super) struct Stored {
+    pub(super) comp: u8,
+    pub(super) table: u8,
+    pub(super) zz: [i16; 64],
     sizes: [u8; 64],
-    nonzero: u64,
+    pub(super) nonzero: u64,
 }
 
 struct Geometry {

@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- JPEG: `Encode::JpegProgressive { quality, subsampling }` writes progressive JPEG (libjpeg's default scan script, optimal Huffman tables per scan); `progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it` checks djpeg decodes it to the same pixels as the baseline file.
 - New codec `mat` (MATLAB level 5 image arrays): decode and `Encode::Mat`.
 - New codec `otb` (Nokia over-the-air bitmap): decode and `Encode::Otb`.
 - PNG encoder: RGB and RGBA 8-bit images with at most 256 colours are written as palette images (1, 2, 4 or 8 bit, with `tRNS`) when that is smaller; they decode to the same pixels.

@@ -156,6 +156,41 @@ fn optimized_huffman_jpeg_is_smaller_with_identical_pixels() {
 }
 
 #[test]
+fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
+    use imgalifier::Subsampling;
+    for (w, h, color, subsampling) in [
+        (67, 43, ColorType::Rgb, Subsampling::S420),
+        (64, 64, ColorType::Rgb, Subsampling::S444),
+        (35, 90, ColorType::Rgb, Subsampling::S422),
+        (50, 31, ColorType::Gray, Subsampling::S420),
+        (1, 1, ColorType::Gray, Subsampling::S420),
+        (300, 200, ColorType::Rgb, Subsampling::S420),
+    ] {
+        let image = photo(w, h, 8, color, 7);
+        let quality = 85;
+        let plain = image.encode(Encode::Jpeg { quality, subsampling }).unwrap();
+        let progressive = image.encode(Encode::JpegProgressive { quality, subsampling }).unwrap();
+        assert!(progressive.windows(2).any(|m| m == [0xFF, 0xC2]));
+        assert!(w * h < 10_000 || progressive.len() < plain.len());
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (pa, pb) = (dir.join("prog_a.jpg"), dir.join("prog_b.jpg"));
+        std::fs::write(&pa, &plain).unwrap();
+        std::fs::write(&pb, &progressive).unwrap();
+        let djpeg = |path: &std::path::Path| std::process::Command::new("djpeg").arg(path).output();
+        if let (Ok(x), Ok(y)) = (djpeg(&pa), djpeg(&pb)) {
+            assert!(x.status.success() && y.status.success(), "djpeg failed on {w}x{h}");
+            assert_eq!(x.stdout, y.stdout, "libjpeg decodes {w}x{h} differently");
+        }
+        let (a, b) = (
+            Decode::new(&plain).run().unwrap(),
+            Decode::new(&progressive).run().unwrap(),
+        );
+        assert_eq!(a.samples_u16(), b.samples_u16(), "{w}x{h} {color:?} {subsampling:?}");
+    }
+}
+
+#[test]
 fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
     let image = photo(1003, 517, 8, ColorType::Rgb, 9);
     let jpeg = image.to_jpeg(95).unwrap();
