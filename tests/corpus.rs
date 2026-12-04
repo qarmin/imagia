@@ -47,7 +47,11 @@ fn corpus_decodes() {
                 Ok(image)
                     if (image.width().to_string(), image.height().to_string()) != (width.into(), height.into()) =>
                 {
-                    Err(format!("size {}x{} instead of {width}x{height}", image.width(), image.height()))
+                    Err(format!(
+                        "size {}x{} instead of {width}x{height}",
+                        image.width(),
+                        image.height()
+                    ))
                 }
                 Ok(image) if image.channels().to_string() != channels => {
                     Err(format!("{} channels instead of {channels}", image.channels()))

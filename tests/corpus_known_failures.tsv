@@ -38,3 +38,7 @@ png/src00-61x37-gray1bit.png	8-bit instead of 1-bit
 png/src00-64x48-gray1bit.png	8-bit instead of 1-bit
 tiff/src00-61x37-cmyk-lzw.tif	3 channels instead of 4
 tiff/src00-64x48-cmyk-lzw.tif	3 channels instead of 4
+pnm/src00-61x37-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
+pnm/src00-61x37-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)
+pnm/src00-64x48-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
+pnm/src00-64x48-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)

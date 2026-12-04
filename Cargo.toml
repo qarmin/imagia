@@ -58,12 +58,18 @@ jpeg2000 = ["dep:openjp2"]
 htj2k = ["dep:htj2k"]
 jxl = ["dep:zune-jpegxl", "dep:zune-core", "dep:jxl-oxide"]
 rle = []
+qoi = []
+farbfeld = []
+pnm = []
+bmp = []
+tga = []
 raw = ["dep:rawler", "dep:image"]
 resize = ["dep:fast_image_resize"]
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dicom"]
 dicom = ["jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
 photo = ["jpeg", "png", "tiff", "webp"]
-all = ["dicom", "photo", "avif", "heif", "raw", "resize", "image", "dicom-rs"]
+simple = ["qoi", "farbfeld", "pnm", "bmp", "tga"]
+all = ["dicom", "photo", "simple", "avif", "heif", "raw", "resize", "image", "dicom-rs"]
 # internal switches
 pipeline = []
 hevc = []
@@ -128,6 +134,11 @@ required-features = ["avif"]
 name = "corpus"
 path = "tests/corpus.rs"
 required-features = ["all"]
+
+[[test]]
+name = "simple_formats"
+path = "tests/simple_formats.rs"
+required-features = ["simple"]
 
 [[test]]
 name = "codecs"

@@ -56,7 +56,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 ### New formats (`FORMATS.md`, "Not yet")
 
-- [ ] BMP (decode, encode), GIF (decode, encode, animation as frames), ICO/CUR, TGA, PNM/PAM/PFM, QOI, farbfeld, Radiance HDR, OpenEXR (decode and encode; the big one, decide between port and vendoring `exr`), DDS (BC1-BC7 decode), PCX, SGI, PSD (flattened composite), DPX, FITS, XBM/XPM/WBMP/Sun raster.
+- [ ] Done: BMP, TGA, PNM/PAM, QOI, farbfeld (`src/codecs/`, feature group `simple`, tests in `tests/simple_formats.rs`). Left: PFM (needs float images), GIF (decode, encode, animation as frames), ICO/CUR, Radiance HDR, OpenEXR (decode and encode; the big one, decide between port and vendoring `exr`), DDS (BC1-BC7 decode), PCX, SGI, PSD (flattened composite), DPX, FITS, XBM/XPM/WBMP/Sun raster.
 - [ ] Animation/sequence API (`Image` is single frame today): GIF, APNG, animated WebP, AVIF/HEIF sequences, JXL animation, multi-page TIFF. Needs a design decision first (iterator of frames with durations).
 - [ ] HEIF/AVIF: HEVC inter prediction (P/B slices), image sequences, `tmap` gain maps, thumbnails and auxiliary images as API, 16-bit output, YCgCo-Ro and ICtCp, other payloads (AVC, VVC, J2K), an AV1 encoder (large; possibly port of rav1e or SVT-AV1 pieces) and an HEVC encoder for HEIC output.
 - [ ] Metadata: `Metadata { exif, icc, xmp }` as raw bytes from every format that carries them, returned next to the pixels (planned for stage 1, not done); then parsed EXIF (orientation applied optionally), ICC-based colour management, CICP.

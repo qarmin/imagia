@@ -31,7 +31,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .map_err(|e| Error::corrupt(CODEC, e))?
         == Some(2);
     let mut result = DecodingResult::U8(Vec::new());
-    decoder.read_image_to_buffer(&mut result).map_err(|e| Error::corrupt(CODEC, e))?;
+    decoder
+        .read_image_to_buffer(&mut result)
+        .map_err(|e| Error::corrupt(CODEC, e))?;
     let channels = if cmyk { 4 } else { color.channels() };
     match result {
         DecodingResult::U8(v) if cmyk && bits == 8 => Image::from_u8(w, h, color, cmyk_to_rgb(&v, 255)),

@@ -34,6 +34,11 @@ pub enum Encode {
     },
     Jxl,
     Rle,
+    Qoi,
+    Farbfeld,
+    Pnm,
+    Bmp,
+    Tga,
 }
 
 impl Encode {
@@ -63,6 +68,11 @@ impl Encode {
             Self::Htj2k { .. } => Format::Htj2k,
             Self::Jxl => Format::Jxl,
             Self::Rle => Format::Rle,
+            Self::Qoi => Format::Qoi,
+            Self::Farbfeld => Format::Farbfeld,
+            Self::Pnm => Format::Pnm,
+            Self::Bmp => Format::Bmp,
+            Self::Tga => Format::Tga,
         }
     }
 }

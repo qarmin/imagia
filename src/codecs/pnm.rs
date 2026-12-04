@@ -1,0 +1,233 @@
+//! The Netpbm family: PBM, PGM, PPM (P1-P6, ASCII and binary) and PAM (P7). Samples with a maximum value other than
+//! 2^n-1 are scaled to n bits, PBM is returned as 1-bit gray with 1 = white. PFM (float) is refused.
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+const CODEC: &str = "pnm";
+
+struct Tokens<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Tokens<'a> {
+    fn skip_blanks(&mut self) {
+        while let Some(&b) = self.bytes.get(self.at) {
+            if b == b'#' {
+                while self.bytes.get(self.at).is_some_and(|&c| c != b'\n') {
+                    self.at += 1;
+                }
+            } else if b.is_ascii_whitespace() {
+                self.at += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn token(&mut self) -> Option<&'a [u8]> {
+        self.skip_blanks();
+        let start = self.at;
+        while self.bytes.get(self.at).is_some_and(|b| !b.is_ascii_whitespace()) {
+            self.at += 1;
+        }
+        (self.at > start).then(|| &self.bytes[start..self.at])
+    }
+
+    fn number(&mut self) -> Result<u32> {
+        let token = self.token().ok_or_else(|| Error::corrupt(CODEC, "truncated header"))?;
+        std::str::from_utf8(token)
+            .ok()
+            .and_then(|t| t.parse().ok())
+            .ok_or_else(|| Error::corrupt(CODEC, "bad number in header"))
+    }
+
+    fn binary_start(&self) -> usize {
+        self.at + 1
+    }
+}
+
+struct Header {
+    width: u32,
+    height: u32,
+    maxval: u32,
+    color: ColorType,
+    ascii: bool,
+    bitmap: bool,
+    data: usize,
+}
+
+fn parse_pam(t: &mut Tokens) -> Result<Header> {
+    let (mut width, mut height, mut depth, mut maxval) = (0, 0, 0, 0);
+    loop {
+        let key = t.token().ok_or_else(|| Error::corrupt(CODEC, "truncated PAM header"))?;
+        match key {
+            b"ENDHDR" => break,
+            b"WIDTH" => width = t.number()?,
+            b"HEIGHT" => height = t.number()?,
+            b"DEPTH" => depth = t.number()?,
+            b"MAXVAL" => maxval = t.number()?,
+            b"TUPLTYPE" => {
+                // the value is the rest of the line
+                while t.bytes.get(t.at).is_some_and(|&c| c != b'\n') {
+                    t.at += 1;
+                }
+            }
+            _ => return Err(Error::corrupt(CODEC, "unknown PAM header field")),
+        }
+    }
+    let color = match depth {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        4 => ColorType::Rgba,
+        other => return Err(Error::unsupported(CODEC, format!("PAM depth {other}"))),
+    };
+    Ok(Header {
+        width,
+        height,
+        maxval,
+        color,
+        ascii: false,
+        bitmap: false,
+        data: t.binary_start(),
+    })
+}
+
+fn parse_header(bytes: &[u8]) -> Result<Header> {
+    let mut t = Tokens { bytes, at: 0 };
+    let magic = t.token().ok_or_else(|| Error::corrupt(CODEC, "missing magic"))?;
+    let kind = match magic {
+        [b'P', k @ b'1'..=b'7'] => *k,
+        [b'P', b'F' | b'f'] => return Err(Error::unsupported(CODEC, "float samples (PFM)")),
+        _ => return Err(Error::corrupt(CODEC, "bad magic")),
+    };
+    if kind == b'7' {
+        return parse_pam(&mut t);
+    }
+    let width = t.number()?;
+    let height = t.number()?;
+    let bitmap = matches!(kind, b'1' | b'4');
+    let maxval = if bitmap { 1 } else { t.number()? };
+    Ok(Header {
+        width,
+        height,
+        maxval,
+        color: if matches!(kind, b'3' | b'6') {
+            ColorType::Rgb
+        } else {
+            ColorType::Gray
+        },
+        ascii: matches!(kind, b'1' | b'2' | b'3'),
+        bitmap,
+        data: t.binary_start(),
+    })
+}
+
+fn bit_length(maxval: u32) -> u8 {
+    (32 - maxval.leading_zeros()) as u8
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let h = parse_header(bytes)?;
+    if h.maxval == 0 || h.maxval > 65535 {
+        return Err(Error::corrupt(CODEC, format!("maximum value {}", h.maxval)));
+    }
+    options.limits.check(
+        h.width,
+        h.height,
+        h.color.channels(),
+        if h.maxval > 255 { 2 } else { 1 },
+    )?;
+    let count = (h.width as usize)
+        .checked_mul(h.height as usize)
+        .and_then(|p| p.checked_mul(h.color.channels()))
+        .ok_or_else(|| Error::corrupt(CODEC, "size overflows"))?;
+    let data = bytes.get(h.data.min(bytes.len())..).unwrap_or_default();
+    let truncated = || Error::corrupt(CODEC, "truncated data");
+    let mut samples: Vec<u16> = Vec::new();
+    if h.bitmap && !h.ascii {
+        let row = (h.width as usize).div_ceil(8);
+        let rows = data.get(..row * h.height as usize).ok_or_else(truncated)?;
+        samples.reserve(count);
+        for r in rows.chunks_exact(row) {
+            samples.extend((0..h.width as usize).map(|x| u16::from(r[x / 8] >> (7 - x % 8) & 1 == 0)));
+        }
+    } else if h.bitmap {
+        let mut digits = data.iter().filter(|b| !b.is_ascii_whitespace());
+        samples.reserve(count);
+        for _ in 0..count {
+            match digits.next() {
+                Some(b'0') => samples.push(1),
+                Some(b'1') => samples.push(0),
+                Some(_) => return Err(Error::corrupt(CODEC, "bad bitmap digit")),
+                None => return Err(truncated()),
+            }
+        }
+    } else if h.ascii {
+        let mut t = Tokens { bytes: data, at: 0 };
+        samples.reserve(count);
+        for _ in 0..count {
+            let v = t.number().map_err(|_| truncated())?;
+            samples.push(
+                u16::try_from(v)
+                    .ok()
+                    .filter(|&v| u32::from(v) <= h.maxval)
+                    .ok_or_else(|| Error::corrupt(CODEC, "sample above the maximum value"))?,
+            );
+        }
+    } else if h.maxval < 256 {
+        if h.maxval == 255 {
+            let v = data.get(..count).ok_or_else(truncated)?.to_vec();
+            return Image::from_u8(h.width, h.height, h.color, v);
+        }
+        samples.extend(data.get(..count).ok_or_else(truncated)?.iter().map(|&b| u16::from(b)));
+    } else {
+        let raw = data.get(..count * 2).ok_or_else(truncated)?;
+        samples.extend(raw.as_chunks::<2>().0.iter().map(|&b| u16::from_be_bytes(b)));
+    }
+    let bits = bit_length(h.maxval);
+    let full = (1u32 << bits) - 1;
+    for v in &mut samples {
+        if u32::from(*v) > h.maxval {
+            return Err(Error::corrupt(CODEC, "sample above the maximum value"));
+        }
+        if h.maxval != full {
+            *v = ((u32::from(*v) * full + h.maxval / 2) / h.maxval) as u16;
+        }
+    }
+    Image::from_samples(h.width, h.height, bits, h.color, samples)
+}
+
+pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    let (w, h) = (image.width(), image.height());
+    let maxval = image.max_value();
+    if image.color() == ColorType::Gray && image.bits() == 1 {
+        let mut out = format!("P4\n{w} {h}\n").into_bytes();
+        for row in image.samples_u16().chunks_exact(w as usize) {
+            for byte in row.chunks(8) {
+                out.push(
+                    byte.iter()
+                        .enumerate()
+                        .fold(0u8, |acc, (i, &v)| acc | (u8::from(v == 0) << (7 - i))),
+                );
+            }
+        }
+        return out;
+    }
+    let pam =
+        |depth, tuple| format!("P7\nWIDTH {w}\nHEIGHT {h}\nDEPTH {depth}\nMAXVAL {maxval}\nTUPLTYPE {tuple}\nENDHDR\n");
+    let header = match image.color() {
+        ColorType::Gray => format!("P5\n{w} {h}\n{maxval}\n"),
+        ColorType::Rgb => format!("P6\n{w} {h}\n{maxval}\n"),
+        ColorType::GrayAlpha => pam(2, "GRAYSCALE_ALPHA"),
+        ColorType::Rgba => pam(4, "RGB_ALPHA"),
+    };
+    let mut out = header.into_bytes();
+    match image.pixels() {
+        Pixels::U8(v) => out.extend_from_slice(v),
+        Pixels::U16(v) => out.extend(v.iter().flat_map(|s| s.to_be_bytes())),
+    }
+    out
+}

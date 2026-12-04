@@ -18,24 +18,24 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | HTJ2K (JPEG 2000 Part 15) | `htj2k` | yes | yes | `src/codecs/htj2k.rs` | dependency htj2k | `jpeg2000` | |
 | JPEG XL | `jxl` | yes | lossless | `src/codecs/jxl.rs` | dependencies zune-jpegxl (git revision), jxl-oxide | `jxl` | |
 | PNG | `png` | yes | yes | `src/codecs/png.rs` | dependency png | `png` | |
-| TIFF | `tiff` | yes (8 and 16 bit, gray, RGB, RGBA) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | CMYK, float, 1-bit / CCITT, palette, planar (`tests/corpus_known_failures.tsv`) |
+| TIFF | `tiff` | yes (8 and 16 bit, gray, RGB, RGBA, CMYK as RGB, planar) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float, 1-bit / CCITT, palette (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB |
 | WebP | `webp` | yes | lossless | `src/codecs/webp.rs` | dependency image-webp | `webp` | |
 | AVIF | `avif` | yes (8-bit RGBA out) | no | `src/codecs/avif/`, AV1 in `vendor/rav1d/`, AVX2 kernels in `src/simd/` | vendored rav1d with patches (`patches/rav1d/`), own container and pipeline in `src/codecs/heif/` | `avif` | no AV1 encoder; 16-bit output, gain maps, sequences |
 | HEIF / HEIC | `heif` | yes (8-bit RGBA out) | no | `src/codecs/heif/`, HEVC in `src/codecs/heif/hevc/` | own container, vendored heifer-hevc-dec (HEVC intra) | `heif` (needs `heif-enc`, see below) | HEVC inter prediction, sequences, `tmap` |
 | Camera RAW (DNG, CR2, NEF, ...) | `raw` | yes (16-bit RGB) | no | `src/codecs/raw.rs` | dependency rawler | none | |
 | DICOM RLE Lossless | `rle` | yes | yes | `src/codecs/rle.rs`, `src/dicom.rs` | own, port of DCMTK | none (has no signature, tested in `tests/codecs.rs`) | |
+| QOI | `qoi` | yes | yes (gray written as RGB) | `src/codecs/qoi.rs` | own | `qoi` | |
+| farbfeld | `farbfeld` | yes (16-bit RGBA) | yes (everything widened to 16-bit RGBA) | `src/codecs/farbfeld.rs` | own | `farbfeld` | |
+| PNM: PBM, PGM, PPM (P1-P6), PAM (P7) | `pnm` | yes (1-bit PBM, maxval scaled to n bits) | yes | `src/codecs/pnm.rs` | own | `pnm` | PFM (needs float images) |
+| BMP (1, 4, 8, 16, 24, 32 bit, RLE4/8, bitfields, OS/2 core header) | `bmp` | yes | yes (1/8-bit gray, 24-bit RGB, 32-bit RGBA with a V4 header) | `src/codecs/bmp.rs` | own | `bmp` | embedded JPEG/PNG, Huffman 1D |
+| TGA (types 1, 2, 3, RLE 9, 10, 11; 8-32 bit, any origin) | `tga` | yes (no magic number: detected by the v2 footer or a consistent header) | yes (uncompressed, v2 footer) | `src/codecs/tga.rs` | own | `tga` | |
 
 ## Not yet (corpus files exist, nothing decodes them)
 
 | format | planned feature | responsible file (planned) | corpus folder |
 |---|---|---|---|
-| BMP (1, 4, 8, 24, 32 bit, RLE, bitfields) | `bmp` | `src/codecs/bmp.rs` | `bmp` |
 | GIF (also animated, interlaced) | `gif` | `src/codecs/gif.rs` | `gif` |
 | ICO / CUR | `ico` | `src/codecs/ico.rs` | `ico` |
-| TGA | `tga` | `src/codecs/tga.rs` | `tga` |
-| PNM family (PBM, PGM, PPM, PAM, PFM) | `pnm` | `src/codecs/pnm.rs` | `pnm` |
-| QOI | `qoi` | `src/codecs/qoi.rs` | `qoi` |
-| farbfeld | `farbfeld` | `src/codecs/farbfeld.rs` | `farbfeld` |
 | Radiance HDR | `hdr` | `src/codecs/hdr.rs` | `hdr` |
 | OpenEXR | `exr` | `src/codecs/exr.rs` | `exr` |
 | DDS | `dds` | `src/codecs/dds.rs` | `dds` |

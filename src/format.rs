@@ -20,6 +20,13 @@ pub enum Format {
     Raw,
     /// DICOM RLE Lossless (PS3.5 Annex G). Has no signature; the shape comes from the DICOM header.
     Rle,
+    Qoi,
+    Farbfeld,
+    /// PBM, PGM, PPM, PAM and PFM.
+    Pnm,
+    Bmp,
+    /// Has no magic number, see `codecs::tga::looks_like_tga`.
+    Tga,
 }
 
 impl Format {
@@ -38,6 +45,11 @@ impl Format {
             Self::Heif => "heif",
             Self::Raw => "raw",
             Self::Rle => "rle",
+            Self::Qoi => "qoi",
+            Self::Farbfeld => "farbfeld",
+            Self::Pnm => "pnm",
+            Self::Bmp => "bmp",
+            Self::Tga => "tga",
         }
     }
 
@@ -75,8 +87,40 @@ impl Format {
         if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
             return iso_brand(bytes);
         }
+        if bytes.starts_with(b"qoif") {
+            return Some(Self::Qoi);
+        }
+        if bytes.starts_with(b"farbfeld") {
+            return Some(Self::Farbfeld);
+        }
+        if is_pnm(bytes) {
+            return Some(Self::Pnm);
+        }
+        if is_bmp(bytes) {
+            return Some(Self::Bmp);
+        }
+        if crate::codecs::looks_like_tga(bytes) {
+            return Some(Self::Tga);
+        }
         None
     }
+}
+
+fn is_pnm(bytes: &[u8]) -> bool {
+    matches!(
+        bytes,
+        [b'P', b'1'..=b'7' | b'F' | b'f', b' ' | b'\t' | b'\r' | b'\n' | b'#', ..]
+    )
+}
+
+fn is_bmp(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"BM")
+        && bytes.get(14..18).is_some_and(|h| {
+            matches!(
+                u32::from_le_bytes([h[0], h[1], h[2], h[3]]),
+                12 | 40 | 52 | 56 | 64 | 108 | 124
+            )
+        })
 }
 
 /// DNG (DNGVersion tag 0xC612 in IFD0) and Canon CR2 ("CR" after the TIFF header) are TIFF containers.

@@ -2,6 +2,10 @@
 
 #[cfg(feature = "avif")]
 pub mod avif;
+#[cfg(feature = "bmp")]
+mod bmp;
+#[cfg(feature = "farbfeld")]
+mod farbfeld;
 #[cfg(any(feature = "heif", feature = "avif"))]
 pub mod heif;
 #[cfg(feature = "htj2k")]
@@ -18,14 +22,31 @@ pub(crate) mod jpegls;
 mod jxl;
 #[cfg(feature = "png")]
 mod png;
+#[cfg(feature = "pnm")]
+mod pnm;
+#[cfg(feature = "qoi")]
+mod qoi;
 #[cfg(feature = "raw")]
 mod raw;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
+#[cfg(feature = "tga")]
+mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
 #[cfg(feature = "webp")]
 mod webp;
+
+/// TGA has no signature, so detection asks the codec when it is compiled in.
+pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
+    #[cfg(feature = "tga")]
+    return tga::looks_like_tga(bytes);
+    #[cfg(not(feature = "tga"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
 
 use crate::error::guard;
 use crate::{Encode, Error, Format, Image, Info, Limits, Result, Scale};
@@ -79,6 +100,16 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Heif => full(heif::adapter::decode(bytes, options)),
             #[cfg(feature = "raw")]
             Format::Raw => full(raw::decode(bytes, options)),
+            #[cfg(feature = "qoi")]
+            Format::Qoi => full(qoi::decode(bytes, options)),
+            #[cfg(feature = "farbfeld")]
+            Format::Farbfeld => full(farbfeld::decode(bytes, options)),
+            #[cfg(feature = "pnm")]
+            Format::Pnm => full(pnm::decode(bytes, options)),
+            #[cfg(feature = "bmp")]
+            Format::Bmp => full(bmp::decode(bytes, options)),
+            #[cfg(feature = "tga")]
+            Format::Tga => full(tga::decode(bytes, options)),
             Format::Rle => Err(Error::InvalidArgument(
                 "RLE has no header: use imgalifier::dicom::decode_frame".into(),
             )),
@@ -115,6 +146,16 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Jxl => jxl::encode(image),
         #[cfg(feature = "rle")]
         Encode::Rle => Ok(rle::encode(image)),
+        #[cfg(feature = "qoi")]
+        Encode::Qoi => qoi::encode(image),
+        #[cfg(feature = "farbfeld")]
+        Encode::Farbfeld => Ok(farbfeld::encode(image)),
+        #[cfg(feature = "pnm")]
+        Encode::Pnm => Ok(pnm::encode(image)),
+        #[cfg(feature = "bmp")]
+        Encode::Bmp => bmp::encode(image),
+        #[cfg(feature = "tga")]
+        Encode::Tga => tga::encode(image),
         #[allow(unreachable_patterns)]
         _ => disabled(format, "encoding"),
     })

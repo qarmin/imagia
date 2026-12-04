@@ -1,0 +1,211 @@
+//! QOI, farbfeld, PNM, BMP and TGA: encode/decode round trips, the corpus against each other, damaged input.
+#![cfg(feature = "simple")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::Path;
+
+use imgalifier::{ColorType, Decode, Encode, Format, Image};
+
+fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
+    let mut state = seed | 1;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state % (u32::from(max) + 1)) as u16
+        })
+        .collect()
+}
+
+fn image(width: u32, height: u32, bits: u8, color: ColorType, seed: u32) -> Image {
+    let max = imgalifier::max_value(bits);
+    let samples = noise(width as usize * height as usize * color.channels(), max, seed);
+    Image::from_samples(width, height, bits, color, samples).unwrap()
+}
+
+fn round_trip(how: Encode, img: &Image) -> Image {
+    let bytes = img.encode(how).unwrap();
+    assert_eq!(
+        Format::detect(&bytes),
+        Some(how.format()),
+        "{how:?} output is not recognised"
+    );
+    Decode::new(&bytes).run().unwrap()
+}
+
+#[test]
+fn lossless_round_trips() {
+    use ColorType::{Gray, GrayAlpha, Rgb, Rgba};
+    let cases: &[(Encode, &[(ColorType, u8)])] = &[
+        (Encode::Qoi, &[(Rgb, 8), (Rgba, 8)]),
+        (
+            Encode::Pnm,
+            &[
+                (Gray, 1),
+                (Gray, 8),
+                (Gray, 12),
+                (Gray, 16),
+                (Rgb, 8),
+                (Rgb, 16),
+                (GrayAlpha, 8),
+                (Rgba, 8),
+                (Rgba, 16),
+            ],
+        ),
+        (Encode::Bmp, &[(Gray, 1), (Gray, 8), (Rgb, 8), (Rgba, 8)]),
+        (Encode::Tga, &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8)]),
+        (Encode::Farbfeld, &[(Rgba, 16)]),
+    ];
+    for &(how, kinds) in cases {
+        for &(color, bits) in kinds {
+            for (w, h) in [(1, 1), (7, 5), (33, 9), (64, 3)] {
+                let img = image(w, h, bits, color, w * 31 + h);
+                assert_eq!(round_trip(how, &img), img, "{how:?} {color:?} {bits}-bit {w}x{h}");
+            }
+        }
+    }
+}
+
+#[test]
+fn qoi_runs_and_every_chunk_type() {
+    let flat = Image::from_u8(200, 3, ColorType::Rgb, vec![9; 200 * 3 * 3]).unwrap();
+    assert_eq!(round_trip(Encode::Qoi, &flat), flat);
+    let smooth: Vec<u8> = (0..4000u32)
+        .flat_map(|i| [(i / 7) as u8, (i / 5) as u8, (i / 11) as u8, (i % 3) as u8 * 90])
+        .collect();
+    let img = Image::from_u8(100, 40, ColorType::Rgba, smooth).unwrap();
+    assert_eq!(round_trip(Encode::Qoi, &img), img);
+}
+
+#[test]
+fn encoders_widen_what_the_format_cannot_hold() {
+    let gray = image(9, 4, 8, ColorType::Gray, 5);
+    let qoi = round_trip(Encode::Qoi, &gray);
+    assert_eq!(qoi.color(), ColorType::Rgb);
+    let ff = round_trip(Encode::Farbfeld, &gray);
+    assert_eq!((ff.color(), ff.bits()), (ColorType::Rgba, 16));
+    assert_eq!(ff.pixels().get(0), Some(u16::from(gray.as_u8().unwrap()[0]) * 257));
+    image(2, 2, 16, ColorType::Gray, 1).encode(Encode::Bmp).unwrap_err();
+    image(2, 2, 16, ColorType::Rgb, 1).encode(Encode::Qoi).unwrap_err();
+}
+
+#[test]
+fn pnm_variants() {
+    let ascii = b"P3\n# comment\n2 1\n255\n255 0 0  0 0 255\n";
+    let img = Decode::new(ascii).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), [255, 0, 0, 0, 0, 255]);
+    let bitmap = Decode::new(b"P1\n3 2\n010\n111\n").run().unwrap();
+    assert_eq!((bitmap.bits(), bitmap.as_u8().unwrap()), (1, &[1, 0, 1, 0, 0, 0][..]));
+    let packed = Decode::new(b"P4\n3 1\n\xA0").run().unwrap();
+    assert_eq!(packed.as_u8().unwrap(), [0, 1, 0]);
+    let scaled = Decode::new(b"P2\n2 1\n100\n0 100\n").run().unwrap();
+    assert_eq!((scaled.bits(), scaled.as_u8().unwrap()), (7, &[0, 127][..]));
+    let pam = b"P7\nWIDTH 1\nHEIGHT 1\nDEPTH 2\nMAXVAL 255\nTUPLTYPE GRAYSCALE_ALPHA\nENDHDR\n\x10\x20";
+    let pam = Decode::new(pam).run().unwrap();
+    assert_eq!(
+        (pam.color(), pam.as_u8().unwrap()),
+        (ColorType::GrayAlpha, &[0x10, 0x20][..])
+    );
+    Decode::new(b"P2\n1 1\n10\n11\n").run().unwrap_err();
+    Decode::new(b"PF\n1 1\n-1\n\0\0\0\0").run().unwrap_err();
+}
+
+#[test]
+fn bmp_orientation_and_rle() {
+    let img = image(5, 4, 8, ColorType::Rgb, 3);
+    let mut bytes = img.encode(Encode::Bmp).unwrap();
+    // flip to a top-down file: negative height, rows reversed
+    let stride = (5 * 24usize).div_ceil(32) * 4;
+    let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let rows: Vec<Vec<u8>> = bytes[offset..].chunks(stride).map(<[u8]>::to_vec).collect();
+    for (i, row) in rows.iter().rev().enumerate() {
+        bytes[offset + i * stride..][..stride].copy_from_slice(row);
+    }
+    bytes[22..26].copy_from_slice(&(-4i32).to_le_bytes());
+    assert_eq!(Decode::new(&bytes).run().unwrap(), img);
+
+    // 4x2 RLE8 with a palette of four grays: encoded run, absolute run, end of line, end of bitmap
+    let mut rle = b"BM".to_vec();
+    let palette: Vec<u8> = (0..256u32).flat_map(|i| [i as u8, i as u8, i as u8, 0]).collect();
+    let data = [4, 10, 0, 0, 0, 3, 20, 21, 22, 0, 0, 1];
+    let offset = 14 + 40 + palette.len();
+    rle.extend_from_slice(&((offset + data.len()) as u32).to_le_bytes());
+    rle.extend_from_slice(&[0; 4]);
+    rle.extend_from_slice(&(offset as u32).to_le_bytes());
+    rle.extend_from_slice(&40u32.to_le_bytes());
+    rle.extend_from_slice(&4i32.to_le_bytes());
+    rle.extend_from_slice(&2i32.to_le_bytes());
+    rle.extend_from_slice(&[1, 0, 8, 0, 1, 0, 0, 0]);
+    rle.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    rle.extend_from_slice(&[0; 8]);
+    rle.extend_from_slice(&256u32.to_le_bytes());
+    rle.extend_from_slice(&[0; 4]);
+    rle.extend_from_slice(&palette);
+    rle.extend_from_slice(&data);
+    let img = Decode::new(&rle).run().unwrap();
+    // the first stored row is the bottom one
+    assert_eq!(img.as_u8().unwrap(), [20, 21, 22, 0, 10, 10, 10, 10]);
+}
+
+#[test]
+fn tga_origins_and_rle() {
+    let mut tga = vec![0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0x20];
+    tga.extend_from_slice(&[0x81, 1, 2, 3]);
+    let img = Decode::new(&tga).format(Format::Tga).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), [3, 2, 1, 3, 2, 1]);
+    let mut right_to_left = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0x30];
+    right_to_left.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
+    let img = Decode::new(&right_to_left).format(Format::Tga).run().unwrap();
+    assert_eq!(img.as_u8().unwrap(), [6, 5, 4, 3, 2, 1]);
+}
+
+#[cfg(feature = "png")]
+#[test]
+fn deep_pnm_matches_png() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let Ok(pgm) = std::fs::read(dir.join("pnm/src00-64x48-pgm-16bit.pgm")) else {
+        return;
+    };
+    let png = std::fs::read(dir.join("png/src00-64x48-gray16.png")).unwrap();
+    let (pgm, png) = (Decode::new(&pgm).run().unwrap(), Decode::new(&png).run().unwrap());
+    assert_eq!((pgm.bits(), pgm.color()), (16, ColorType::Gray));
+    assert_eq!(pgm, png);
+}
+
+#[test]
+fn damaged_input_is_an_error_not_a_panic() {
+    let img = image(13, 6, 8, ColorType::Rgba, 11);
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let mut samples: Vec<(Format, Vec<u8>)> = [Encode::Qoi, Encode::Farbfeld, Encode::Pnm, Encode::Bmp, Encode::Tga]
+        .into_iter()
+        .map(|how| (how.format(), img.encode(how).unwrap()))
+        .collect();
+    for file in [
+        "bmp/src00-64x48-rgb-rle8.bmp",
+        "tga/src00-64x48-rgb-rle.tga",
+        "pnm/src00-64x48-ppm-ascii.ppm",
+    ] {
+        if let Ok(bytes) = std::fs::read(dir.join(file)) {
+            samples.push((Format::detect(&bytes).unwrap(), bytes));
+        }
+    }
+    for (format, bytes) in samples {
+        for cut in 0..bytes.len().min(400) {
+            let result = Decode::new(&bytes[..cut]).format(format).run();
+            assert!(
+                !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                "{format:?} cut at {cut}"
+            );
+        }
+        for at in 0..bytes.len().min(300) {
+            let mut damaged = bytes.clone();
+            damaged[at] ^= 0xFF;
+            let result = Decode::new(&damaged).format(format).run();
+            assert!(
+                !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                "{format:?} flip at {at}"
+            );
+        }
+    }
+}
