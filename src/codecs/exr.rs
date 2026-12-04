@@ -174,7 +174,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     let (width, height) = (width as usize, height as usize);
     let lines_per_block = match compression.ok_or_else(|| corrupt("no compression attribute"))? {
-        0 | 1 | 2 => 1,
+        0..=2 => 1,
         3 => 16,
         _ => {
             return Err(Error::unsupported(
