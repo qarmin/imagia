@@ -178,3 +178,25 @@ fn chroma_strips_follow_their_own_rows() {
         }
     }
 }
+
+#[test]
+fn damaged_planar_files_never_panic() {
+    let luma: [&[u8]; 2] = [&[10, 20, 30, 40, 50, 60, 70, 80], &[90, 100, 110, 120, 130, 140, 150, 160]];
+    let neutral: [&[u8]; 2] = [&[128, 128], &[128, 128]];
+    let files = [
+        multi_strip_file(4, 4, 2, (2, 2), [&luma, &neutral, &neutral]),
+        planar_file(4, 2, 2, (2, 2), [&luma[0], &neutral[0], &neutral[0]]),
+    ];
+    for file in &files {
+        for len in 0..file.len() {
+            let _ = Decode::new(&file[..len]).run();
+        }
+        for at in 0..file.len() {
+            for value in [0u8, 0xFF] {
+                let mut damaged = file.clone();
+                damaged[at] = value;
+                let _ = Decode::new(&damaged).run();
+            }
+        }
+    }
+}
