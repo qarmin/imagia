@@ -423,10 +423,14 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
 pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     let mut frames = Frames::open(bytes, options)?;
     let mut out = Vec::new();
-    while let Some(frame) = frames.next_frame()? {
-        out.push(frame);
+    loop {
+        match frames.next_frame() {
+            Ok(Some(frame)) => out.push(frame),
+            Ok(None) => return Ok(out),
+            Err(_) if options.partial && !out.is_empty() => return Ok(out),
+            Err(e) => return Err(e),
+        }
     }
-    Ok(out)
 }
 
 struct Rect {

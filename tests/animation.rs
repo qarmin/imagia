@@ -572,6 +572,19 @@ mod webp_encoder {
     }
 
     #[test]
+    fn partial_decode_keeps_the_frames_before_a_truncated_one() {
+        let src: Vec<_> = (0..4).map(|i| frame(i, 10 * (i + 1), false, false)).collect();
+        let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
+        let full = Decode::new(&bytes).frames().unwrap();
+        let cut = &bytes[..bytes.len() - 24];
+        let kept = Decode::new(cut).partial(true).frames().unwrap();
+        assert!((3..=4).contains(&kept.len()), "{} frames", kept.len());
+        for k in 0..3 {
+            assert_eq!(kept[k], full[k], "frame {k}");
+        }
+    }
+
+    #[test]
     fn frame_iterator_stops_quietly_at_a_broken_later_frame() {
         let src: Vec<_> = (0..3).map(|i| frame(i, 10, false, false)).collect();
         let bytes = encode_frames(&src, Encode::Webp, 0).unwrap();
