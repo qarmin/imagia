@@ -1024,7 +1024,7 @@ fn interlaced_single_row_and_column_eight_bit_images_match_png_crate() {
     for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
         for (w, h) in [(1u32, 33u32), (33, 1), (1, 2), (2, 1)] {
             let n = (w * h) as usize * color.channels();
-            let image = Image::from_u8(w, h, 8, color, pattern(n, 7)[..n].to_vec()).unwrap();
+            let image = Image::from_u8(w, h, color, pattern(n, 7)[..n].to_vec()).unwrap();
             let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
             assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
