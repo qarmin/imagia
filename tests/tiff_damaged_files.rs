@@ -42,3 +42,42 @@ fn damaged_committed_tiff_files_never_panic() {
     assert!(files > 0);
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
+    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+
+    let (w, h) = (900u32, 700u32);
+    let mut state = 0x9E37_79B9u32;
+    let data: Vec<u8> = (0..(w * h * 3) as usize)
+        .map(|i| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            if i % 3 == 0 { (state & 0xFF) as u8 } else { (i / 900 % 251) as u8 }
+        })
+        .collect();
+    let image = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
+    let mut problems = Vec::new();
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
+        let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+        let name = format!("{compression:?}");
+        let step = (bytes.len() / 60).max(1);
+        for len in (0..bytes.len()).step_by(step) {
+            check(&name, &format!("truncated to {len}"), &bytes[..len], &mut problems);
+        }
+        for at in (0..bytes.len()).step_by(step) {
+            for value in [0x00, 0xFF, bytes[at] ^ 0x55] {
+                let mut copy = bytes.clone();
+                copy[at] = value;
+                check(&name, &format!("byte {at} set to {value:#x}"), &copy, &mut problems);
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
+}
