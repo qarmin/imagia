@@ -13,7 +13,7 @@
 - JPEG: `transform_jpeg` and `auto_orient_jpeg` accept arithmetic-coded 8-bit gray and three-component input (the output is baseline Huffman). Not compiled yet.
 - `Metadata::cicp` carries the colour code points of PNG `cICP` and HEIF/AVIF `nclx`. Not compiled yet.
 - `to_srgb(image, icc)` converts pixels with a matrix/TRC or gray ICC profile to sRGB (own code in `src/icc.rs`, no new dependency). Not compiled yet.
-- HEIF/AVIF: ICtCp with the PQ transfer is converted to PQ encoded BT.2020 RGB; the 16-bit conversion handles YCgCo (matrix 8 and 16), which came out gray before. Not compiled yet.
+- HEIF/AVIF: ICtCp with the PQ or HLG transfer is converted to encoded BT.2020 RGB; the 16-bit conversion handles YCgCo (matrix 8 and 16), which came out gray before. Not compiled yet.
 - JPEG: the `wide` fallback decoder scales with a reduced `n` x `n` IDCT (1/2, 1/4, 1/8, libjpeg's output size) instead of box averaging; the pixels differ from before for arithmetic, 12-bit and CMYK files. Not compiled yet.
 - `encode_ultra_hdr_with` writes the gain map at 1/N of the base size. Not compiled yet.
 - WebP lossless: the encoder writes an entropy image (meta prefix codes for 8 tile clusters ordered by residual size) when it makes the file smaller. Not compiled yet.

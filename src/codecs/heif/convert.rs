@@ -103,8 +103,44 @@ fn ictcp_pq_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     (pq_oetf(r), pq_oetf(g), pq_oetf(b))
 }
 
-fn is_ictcp_pq(color: &crate::codecs::heif::image::ColorInfo) -> bool {
-    color.matrix == 14 && color.transfer == 16
+fn hlg_inverse_oetf(e: f32) -> f32 {
+    const A: f32 = 0.178_832_77;
+    const B: f32 = 0.284_668_92;
+    const C: f32 = 0.559_910_7;
+    let e = e.clamp(0.0, 1.0);
+    if e <= 0.5 { e * e / 3.0 } else { (((e - C) / A).exp() + B) / 12.0 }
+}
+
+fn hlg_oetf(y: f32) -> f32 {
+    const A: f32 = 0.178_832_77;
+    const B: f32 = 0.284_668_92;
+    const C: f32 = 0.559_910_7;
+    let y = y.clamp(0.0, 1.0);
+    if y <= 1.0 / 12.0 { (3.0 * y).sqrt() } else { A * (12.0 * y - B).ln() + C }
+}
+
+/// ICtCp with the HLG transfer (BT.2100) to HLG encoded BT.2020 RGB, without any OOTF.
+fn ictcp_hlg_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
+    let lp = i + 0.015_718_58 * ct + 0.209_581_07 * cp;
+    let mp = i - 0.015_718_58 * ct - 0.209_581_07 * cp;
+    let sp = i + 1.021_271_1 * ct - 0.605_274_5 * cp;
+    let (l, m, s) = (hlg_inverse_oetf(lp), hlg_inverse_oetf(mp), hlg_inverse_oetf(sp));
+    let r = 3.436_606_7 * l - 2.506_452_1 * m + 0.069_845_42 * s;
+    let g = -0.791_329_56 * l + 1.983_600_5 * m - 0.192_270_9 * s;
+    let b = -0.025_949_9 * l - 0.098_913_71 * m + 1.124_863_6 * s;
+    (hlg_oetf(r), hlg_oetf(g), hlg_oetf(b))
+}
+
+fn ictcp_to_rgb(transfer: u16, i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
+    if transfer == 18 {
+        ictcp_hlg_to_rgb(i, ct, cp)
+    } else {
+        ictcp_pq_to_rgb(i, ct, cp)
+    }
+}
+
+fn is_ictcp(color: &crate::codecs::heif::image::ColorInfo) -> bool {
+    color.matrix == 14 && matches!(color.transfer, 16 | 18)
 }
 
 struct MatrixRow {
@@ -307,7 +343,7 @@ pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
         (16.0 * s, 1.0 / (219.0 * s), 1.0 / (224.0 * s))
     };
     let c_mid = (1u32 << (yuv.bit_depth - 1)) as f32;
-    let ictcp = is_ictcp_pq(&yuv.color);
+    let ictcp = is_ictcp(&yuv.color);
     let special = yuv.color.matrix == 16 || yuv.color.matrix == 8 || ictcp;
     let ycc = yuv.chroma != ChromaFormat::Monochrome && !special && matrix.is_some();
     let gbr = yuv.chroma == ChromaFormat::Yuv444 && !special && matrix.is_none();
@@ -333,7 +369,7 @@ pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
             } else if ictcp {
                 let ct = (chroma_at(1) - c_mid) * c_scale;
                 let cp = (chroma_at(2) - c_mid) * c_scale;
-                ictcp_pq_to_rgb(l, ct, cp)
+                ictcp_to_rgb(yuv.color.transfer, l, ct, cp)
             } else if let (true, Some(m)) = (ycc, &matrix) {
                 let cb = (chroma_at(1) - c_mid) * c_scale;
                 let cr = (chroma_at(2) - c_mid) * c_scale;
@@ -405,7 +441,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             (16.0 * s, 1.0 / (219.0 * s))
         }
     });
-    let ictcp = is_ictcp_pq(&yuv.color);
+    let ictcp = is_ictcp(&yuv.color);
     let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8 && !ictcp)
         .then_some(matrix)
         .flatten();
@@ -483,7 +519,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
                         let raw = |plane: usize| yuv.planes[plane].get(ci).copied().unwrap_or(0);
                         ycgco_ro(yuv.bit_depth, luma, raw(1), raw(2))
                     }
-                    _ if ictcp => ictcp_pq_to_rgb(l, cb, cr),
+                    _ if ictcp => ictcp_to_rgb(yuv.color.transfer, l, cb, cr),
                     _ if yuv.color.matrix == 8 => (l - cb + cr, l + cb, l - cb - cr),
                     None => {
                         // GBR: all three planes share the luma range, so scale them alike instead of re-centring chroma.
@@ -610,7 +646,10 @@ mod tests {
         }
         for e in [0.05f32, 0.4, 0.9] {
             assert!((super::pq_oetf(super::pq_eotf(e)) - e).abs() < 1e-4);
+            assert!((super::hlg_oetf(super::hlg_inverse_oetf(e)) - e).abs() < 1e-4);
         }
+        let (r, g, b) = super::ictcp_hlg_to_rgb(0.6, 0.0, 0.0);
+        assert!((r - 0.6).abs() < 2e-3 && (g - 0.6).abs() < 2e-3 && (b - 0.6).abs() < 2e-3);
     }
 
     use super::*;
