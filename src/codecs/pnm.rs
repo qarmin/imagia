@@ -273,6 +273,53 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     Image::from_samples(h.width, h.height, bits, h.color, samples)
 }
 
+/// Plain-text P1, P2 and P3 files (gray and RGB; alpha is dropped), lines of at most 70 characters.
+pub(crate) fn encode_ascii(image: &Image) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (bitmap, color) = if image.color() == ColorType::Gray && image.bits() == 1 {
+        (true, ColorType::Gray)
+    } else if matches!(image.color(), ColorType::Gray | ColorType::GrayAlpha) {
+        (false, ColorType::Gray)
+    } else {
+        (false, ColorType::Rgb)
+    };
+    let flat = if bitmap { image.clone() } else { image.to_color(color) };
+    let channels = color.channels();
+    let samples = flat.samples_u16();
+    let mut out = if bitmap {
+        format!("P1\n{w} {h}\n")
+    } else {
+        format!(
+            "P{}\n{w} {h}\n{}\n",
+            if channels == 1 { 2 } else { 3 },
+            flat.max_value()
+        )
+    }
+    .into_bytes();
+    let mut line = 0;
+    for (i, &v) in samples.iter().enumerate() {
+        let text = if bitmap {
+            u16::from(v == 0).to_string()
+        } else {
+            v.to_string()
+        };
+        let row_end = (i + 1) % (w * channels) == 0;
+        if line + text.len() + 1 > 70 {
+            out.push(b'\n');
+            line = 0;
+        }
+        out.extend_from_slice(text.as_bytes());
+        line += text.len() + 1;
+        if row_end {
+            out.push(b'\n');
+            line = 0;
+        } else {
+            out.push(b' ');
+        }
+    }
+    out
+}
+
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
     let (w, h) = (image.width(), image.height());
     let maxval = image.max_value();

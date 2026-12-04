@@ -102,6 +102,12 @@ pub enum EncodeFloat {
     Exr { half: bool },
     /// OpenEXR with a chosen compression (PXR24 is lossy for FLOAT samples: 24 bits are kept).
     ExrWith { half: bool, compression: ExrCompression },
+    /// OpenEXR with square tiles of `tile` pixels (one level) instead of scanline blocks.
+    ExrTiled {
+        half: bool,
+        compression: ExrCompression,
+        tile: u16,
+    },
     /// Radiance RGBE (alpha is dropped, gray becomes RGB).
     Hdr,
     /// Portable float map, little-endian (gray or RGB; alpha is dropped).
@@ -122,5 +128,7 @@ pub enum ExrCompression {
     Piz,
     /// HALF channels in lossy 4x4 blocks (about 2.3:1); FLOAT channels are stored as they are.
     B44,
+    /// Like `B44`, but flat 4x4 blocks take 3 bytes instead of 14.
+    B44A,
     Pxr24,
 }

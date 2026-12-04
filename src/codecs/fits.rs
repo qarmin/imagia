@@ -1,5 +1,5 @@
 //! FITS primary images: BITPIX 8 and 16 (16-bit signed data is shifted by 32768 into unsigned samples, as BZERO
-//! does), 2 axes as gray or 3 axes of 3 as RGB planes. Rows are stored bottom-up. Float and 32-bit data are refused.
+//! does), 2 axes as gray or 3 axes of 3 as RGB planes. Rows are stored bottom-up. 32 and 64-bit integers keep their 16 most significant bits.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Result};
@@ -121,6 +121,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if w == 0 || ht == 0 {
         return Err(Error::corrupt(CODEC, "empty image"));
     }
+    if matches!(h.bitpix, 32 | 64) && (h.bscale - 1.0).abs() <= f64::EPSILON {
+        return decode_wide_integers(&h, bytes, (w, ht, planes), options);
+    }
     if (h.bscale - 1.0).abs() > f64::EPSILON || !matches!(h.bitpix, 8 | 16) {
         return Err(Error::unsupported(
             CODEC,
@@ -156,6 +159,43 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             (i32::from(i16::from_be_bytes([data[i], data[i + 1]])) + shift) as u16
         })
         .collect();
+    Image::from_u16(w as u32, ht as u32, 16, color, out)
+}
+
+/// BITPIX 32 and 64: signed data is shifted into unsigned range (BZERO 0), unsigned data stored with BZERO 2^31 or 2^63
+/// is taken as it is; the 16 most significant bits are kept.
+fn decode_wide_integers(
+    h: &Header,
+    bytes: &[u8],
+    dims: (usize, usize, usize),
+    options: &DecodeOptions,
+) -> Result<Image> {
+    let (w, ht, planes) = dims;
+    let size = h.bitpix as usize / 8;
+    let half = 1u128 << (h.bitpix - 1);
+    if h.bzero != 0.0 && (h.bzero - half as f64).abs() >= 1.0 {
+        return Err(Error::unsupported(
+            CODEC,
+            format!("BZERO {} with BITPIX {}", h.bzero, h.bitpix),
+        ));
+    }
+    options.limits.check(w as u32, ht as u32, planes, 2)?;
+    let data = bytes
+        .get(h.data..h.data + w * ht * planes * size)
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+    let color = if planes == 3 { ColorType::Rgb } else { ColorType::Gray };
+    let mut out = Vec::with_capacity(w * ht * planes);
+    for y in 0..ht {
+        for x in 0..w {
+            for p in 0..planes {
+                let i = ((p * ht + (ht - 1 - y)) * w + x) * size;
+                let mut raw = [0u8; 8];
+                raw[..size].copy_from_slice(&data[i..i + size]);
+                let signed = i128::from(i64::from_be_bytes(raw) >> (64 - 8 * size as u32));
+                out.push(((signed + half as i128) >> (h.bitpix - 16)) as u16);
+            }
+        }
+    }
     Image::from_u16(w as u32, ht as u32, 16, color, out)
 }
 

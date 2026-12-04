@@ -24,6 +24,7 @@ fn tag_value(compression: TiffCompression) -> u32 {
         TiffCompression::Lzw => 5,
         TiffCompression::Deflate => 8,
         TiffCompression::PackBits => 32773,
+        TiffCompression::CcittG4 => 4,
     }
 }
 
@@ -130,9 +131,10 @@ fn compress_strip(
     spp: usize,
     bytes_per_sample: usize,
     compression: TiffCompression,
+    predictor: bool,
 ) -> Vec<u8> {
     let mut data = rows.to_vec();
-    if uses_predictor(compression) {
+    if predictor {
         for row in data.chunks_exact_mut(row_bytes).rev() {
             if bytes_per_sample == 1 {
                 for i in (spp..row.len()).rev() {
@@ -152,6 +154,7 @@ fn compress_strip(
         TiffCompression::Lzw => lzw_encode(&data),
         TiffCompression::PackBits => packbits_encode(&data),
         TiffCompression::Deflate => miniz_oxide::deflate::compress_to_vec_zlib(&data, 6),
+        TiffCompression::CcittG4 => data,
     }
 }
 
@@ -166,14 +169,45 @@ fn write_page(
 ) -> Result<()> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let spp = image.channels();
+    let packed_bits =
+        (image.color() == crate::ColorType::Gray && matches!(image.bits(), 1 | 2 | 4)).then_some(image.bits());
+    let ccitt = compression == TiffCompression::CcittG4;
+    if ccitt && (packed_bits != Some(1) || tile.is_some()) {
+        return Err(Error::unsupported("tiff", "CCITT needs a 1-bit gray image and strips"));
+    }
+    if packed_bits.is_some() && tile.is_some() {
+        return Err(Error::unsupported("tiff", "tiles with 1, 2 or 4-bit samples"));
+    }
+    let predictor = uses_predictor(compression) && packed_bits.is_none();
     let bytes_per_sample = match image.pixels() {
+        Pixels::U8(_) if packed_bits.is_some() => 1,
         Pixels::U8(_) if image.bits() == 8 => 1,
         Pixels::U16(_) if image.bits() == 16 => 2,
         _ => return Err(Error::unsupported("tiff", "only 8 and 16-bit samples")),
     };
-    let row_bytes = w * spp * bytes_per_sample;
+    let row_bytes = match packed_bits {
+        Some(bits) => (w * usize::from(bits)).div_ceil(8),
+        None => w * spp * bytes_per_sample,
+    };
     let rows_per_strip = (STRIP_TARGET / row_bytes.max(1)).clamp(1, h);
-    let raw = image.to_le_bytes();
+    let raw = match (packed_bits, image.pixels()) {
+        (Some(bits), Pixels::U8(samples)) => {
+            let per_byte = 8 / usize::from(bits);
+            let mut packed = Vec::with_capacity(row_bytes * h);
+            for row in samples.chunks_exact(w) {
+                for group in row.chunks(per_byte) {
+                    packed.push(
+                        group
+                            .iter()
+                            .enumerate()
+                            .fold(0u8, |acc, (i, &v)| acc | (v << (8 - usize::from(bits) * (i + 1)))),
+                    );
+                }
+            }
+            packed
+        }
+        _ => image.to_le_bytes(),
+    };
     let strips: Vec<Vec<u8>> = if let Some(t) = tile {
         let tile_row = t * spp * bytes_per_sample;
         let pixel = spp * bytes_per_sample;
@@ -186,26 +220,45 @@ fn write_page(
                     let from = (ty * t + row) * row_bytes + tx * t * pixel;
                     data[row * tile_row..row * tile_row + copy].copy_from_slice(&raw[from..from + copy]);
                 }
-                tiles.push(compress_strip(&data, tile_row, spp, bytes_per_sample, compression));
+                tiles.push(compress_strip(
+                    &data,
+                    tile_row,
+                    spp,
+                    bytes_per_sample,
+                    compression,
+                    predictor,
+                ));
             }
         }
         tiles
+    } else if ccitt {
+        raw.chunks(row_bytes * rows_per_strip)
+            .map(|rows| {
+                let black: Vec<u8> = rows.iter().map(|b| !b).collect();
+                super::ccitt::encode_g4(&black, w, rows.len() / row_bytes)
+            })
+            .collect()
     } else {
         raw.chunks(row_bytes * rows_per_strip)
-            .map(|rows| compress_strip(rows, row_bytes, spp, bytes_per_sample, compression))
+            .map(|rows| compress_strip(rows, row_bytes, spp, bytes_per_sample, compression, predictor))
             .collect()
     };
     let strip_count = strips.len();
     let has_alpha = image.color().has_alpha();
-    let photometric = if image.color().is_gray() { 1 } else { 2 };
-    let entry_count: u16 =
-        10 + u16::from(tile.is_some()) + u16::from(uses_predictor(compression)) + u16::from(has_alpha);
+    let photometric = if ccitt {
+        0
+    } else if image.color().is_gray() {
+        1
+    } else {
+        2
+    };
+    let entry_count: u16 = 10 + u16::from(tile.is_some()) + u16::from(predictor) + u16::from(has_alpha);
     let word = if big { 8 } else { 4 };
     let ifd_len = if big { 8 } else { 2 } + usize::from(entry_count) * if big { 20 } else { 12 } + word;
     let base = out.len();
     let mut extra = Vec::new();
     let extra_at = base + ifd_len;
-    let sample_bits = 8 * bytes_per_sample as u64;
+    let sample_bits = packed_bits.map_or(8 * bytes_per_sample as u64, u64::from);
     let bits_value = if spp <= 2 || (big && spp <= 4) {
         (0..spp).fold(0, |acc, i| acc | sample_bits << (16 * i))
     } else {
@@ -255,7 +308,7 @@ fn write_page(
             (279, table_kind, strip_count as u64, counts_value),
         ]);
     }
-    if uses_predictor(compression) {
+    if predictor {
         entries.push((317, 3, 1, 2));
     }
     if has_alpha {

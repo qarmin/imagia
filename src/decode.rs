@@ -130,6 +130,12 @@ impl<'a> Decode<'a> {
         codecs::decode_float(format, self.bytes, &options)
     }
 
+    /// The image together with the EXIF, ICC and XMP bytes of the file (empty for formats that carry none).
+    pub fn run_with_metadata(self) -> Result<(Image, crate::Metadata)> {
+        let metadata = crate::metadata(self.bytes).unwrap_or_default();
+        Ok((self.run()?, metadata))
+    }
+
     pub fn run(self) -> Result<Image> {
         let format = match self.format {
             Some(f) => f,

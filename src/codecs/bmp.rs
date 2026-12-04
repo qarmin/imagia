@@ -344,7 +344,48 @@ fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+fn rle8_row(row: &[u8], out: &mut Vec<u8>) {
+    let mut i = 0;
+    while i < row.len() {
+        let mut run = 1;
+        while i + run < row.len() && run < 255 && row[i + run] == row[i] {
+            run += 1;
+        }
+        if run >= 2 {
+            out.extend_from_slice(&[run as u8, row[i]]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < row.len() && i - start < 255 && !(i + 2 < row.len() && row[i] == row[i + 1] && row[i] == row[i + 2]) {
+            i += 1;
+        }
+        let literal = &row[start..i];
+        if literal.len() < 3 {
+            for &v in literal {
+                out.extend_from_slice(&[1, v]);
+            }
+        } else {
+            out.extend_from_slice(&[0, literal.len() as u8]);
+            out.extend_from_slice(literal);
+            if literal.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+    }
+    out.extend_from_slice(&[0, 0]);
+}
+
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, false)
+}
+
+pub(crate) fn encode_rle8(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, true)
+}
+
+fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
     let crate::Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
     };
@@ -356,11 +397,25 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         (ColorType::Rgba, 8) => (32, Vec::new()),
         (color, bits) => return Err(Error::unsupported(CODEC, format!("{color:?} with {bits} bits"))),
     };
+    if rle && bpp != 8 {
+        return Err(Error::unsupported(CODEC, "RLE8 needs 8-bit gray"));
+    }
     let stride = (w * bpp as usize).div_ceil(32) * 4;
+    let rows_rle: Vec<u8> = if rle {
+        let mut data = Vec::new();
+        for row in samples.chunks_exact(w).rev() {
+            rle8_row(row, &mut data);
+        }
+        data.extend_from_slice(&[0, 1]);
+        data
+    } else {
+        Vec::new()
+    };
+    let data_size = if rle { rows_rle.len() } else { stride * h };
     let v4 = bpp == 32;
     let header = if v4 { 108 } else { 40 };
     let data_offset = FILE_HEADER + header + palette.len() * 4;
-    let file_size = data_offset + stride * h;
+    let file_size = data_offset + data_size;
     let (Ok(file_size), Ok(width), Ok(height)) = (u32::try_from(file_size), i32::try_from(w), i32::try_from(h)) else {
         return Err(Error::unsupported(CODEC, "image too large for a BMP"));
     };
@@ -374,8 +429,8 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     put_u32(&mut out, height as u32);
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&(bpp as u16).to_le_bytes());
-    put_u32(&mut out, if v4 { 3 } else { 0 });
-    put_u32(&mut out, (stride * h) as u32);
+    put_u32(&mut out, if v4 { 3 } else { u32::from(rle) });
+    put_u32(&mut out, data_size as u32);
     put_u32(&mut out, 2835);
     put_u32(&mut out, 2835);
     put_u32(&mut out, palette.len() as u32);
@@ -390,6 +445,10 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for entry in &palette {
         out.extend_from_slice(&[entry[2], entry[1], entry[0], 0]);
     }
+    if rle {
+        out.extend_from_slice(&rows_rle);
+        return Ok(out);
+    }
     let channels = image.channels();
     for row in samples.chunks_exact(w * channels).rev() {
         let start = out.len();
@@ -402,6 +461,60 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
             8 => out.extend_from_slice(row),
             24 => out.extend(row.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0]])),
             _ => out.extend(row.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]])),
+        }
+        out.resize(start + stride, 0);
+    }
+    Ok(out)
+}
+
+/// 1, 4 or 8 bits per pixel with a colour table, chosen by the number of colours (gray and RGB images only).
+pub(crate) fn encode_palette(image: &Image) -> Result<Vec<u8>> {
+    if image.bits() != 8 || image.color().has_alpha() {
+        return Err(Error::unsupported(CODEC, "palette BMP needs 8-bit gray or RGB"));
+    }
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (indices, palette) =
+        super::palette::exact(image, 256).ok_or_else(|| Error::unsupported(CODEC, "more than 256 colours"))?;
+    let bpp: usize = match palette.len() {
+        0..=2 => 1,
+        3..=16 => 4,
+        _ => 8,
+    };
+    let stride = (w * bpp).div_ceil(32) * 4;
+    let data_offset = FILE_HEADER + 40 + palette.len() * 4;
+    let file_size = data_offset + stride * h;
+    let (Ok(file_size), Ok(width), Ok(height)) = (u32::try_from(file_size), i32::try_from(w), i32::try_from(h)) else {
+        return Err(Error::unsupported(CODEC, "image too large for a BMP"));
+    };
+    let mut out = Vec::with_capacity(file_size as usize);
+    out.extend_from_slice(b"BM");
+    put_u32(&mut out, file_size);
+    put_u32(&mut out, 0);
+    put_u32(&mut out, data_offset as u32);
+    put_u32(&mut out, 40);
+    put_u32(&mut out, width as u32);
+    put_u32(&mut out, height as u32);
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&(bpp as u16).to_le_bytes());
+    put_u32(&mut out, 0);
+    put_u32(&mut out, (stride * h) as u32);
+    put_u32(&mut out, 2835);
+    put_u32(&mut out, 2835);
+    put_u32(&mut out, palette.len() as u32);
+    put_u32(&mut out, 0);
+    for c in &palette {
+        out.extend_from_slice(&[c[2], c[1], c[0], 0]);
+    }
+    let per_byte = 8 / bpp;
+    for row in indices.chunks_exact(w).rev() {
+        let start = out.len();
+        for group in row.chunks(per_byte) {
+            out.push(
+                group
+                    .iter()
+                    .enumerate()
+                    .fold(0u8, |acc, (i, &v)| acc | v << (8 - bpp * (i + 1))),
+            );
         }
         out.resize(start + stride, 0);
     }

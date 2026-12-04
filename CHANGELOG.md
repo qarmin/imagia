@@ -2,10 +2,61 @@
 
 ## Unreleased
 
+- New codec `tim` (Sony PlayStation TIM textures, decode and `Encode::Tim`) in the `simple` group. Not compiled yet.
+- MIFF: PseudoClass images (colour map plus indices, optional matte, optional RLE) are decoded. Not compiled yet; the layout is from memory of ImageMagick's coder (check against `magick -type Palette`).
+- Image operations `resize_nearest`, `rotate` (any angle, bilinear), `composite_over`, `levels` and `saturate` (`src/ops/compose.rs`, `src/ops/adjust.rs`). Not compiled yet.
+- ICNS: legacy RLE icons (`is32`, `il32`, `ih32`, `it32`) are decoded, with the 8-bit mask as alpha, when the file holds no PNG icon. Not compiled yet.
+- `Exif::to_bytes` writes entries back as a little-endian TIFF structure for `embed_metadata`. `Exif::parse` (and `Metadata::parsed_exif`) returns typed EXIF entries of IFD0, the thumbnail, Exif, GPS and interoperability directories, with helpers for make, model, capture time, exposure, ISO, focal length and GPS position (`src/exif.rs`). Not compiled yet.
+- XPM: the plain-text XPM2 variant is decoded and detected. Not compiled yet.
+- TGA: `Encode::TgaPalette { rle }` (colour-mapped, types 1 and 9); PCX: `Encode::PcxPalette` (VGA palette); both for gray and RGB images with at most 256 colours. The shared palette extraction is `src/codecs/palette.rs`, also used by BMP and GEM. Not compiled yet.
+- BMP: `Encode::BmpPalette` writes 1, 4 or 8-bit files with a colour table for gray and RGB images with at most 256 colours. Not compiled yet.
+- XPM: about 100 more X11 colour names (`SteelBlue`, `DarkSlateGray`, ...). Not compiled yet.
+- New codecs `scr` (ZX Spectrum screens), `koala` (C64 Koala multicolour bitmaps) and `macpaint`, each with a decoder and an encoder (`Encode::Scr`, `Encode::Koala`, `Encode::MacPaint`), in the `simple` group. Not compiled yet.
+- Image operations `convolve`, `box_blur`, `gaussian_blur`, `sharpen`, `equalize`, `trim`, `extract_channel`, `threshold`, `dither_bilevel`, `median_filter` and `sobel` (`src/ops/filter.rs`). Not compiled yet.
+- New codec `gem` (GEM raster with XIMG palettes, decode and `Encode::Gem`) in the `simple` group. Not compiled yet.
+- New codec `degas` (Atari ST Degas and Degas Elite, decode and `Encode::Degas` / `Encode::DegasPacked`) in the `simple` group. Not compiled yet.
+- New codec `sixel` (DEC Sixel, decode and `Encode::Sixel`) in the `simple` group. Not compiled yet.
+- PCX: the encoder also writes 1-bit gray (one 1-bit plane, black and white header palette) and RGBA (four planes).
+- ICO: `Encode::Cur { x, y }` writes a Windows cursor with a hotspot.
+- `embed_metadata` also writes ICC and XMP into classic TIFF files (EXIF is refused there).
+- JPEG-LS: `Encode::JpegLsSample { near }` writes sample-interleaved scans (three components, interleave mode 2).
+- JPEG-LS: `Encode::JpegLsSeparate { near }` writes one scan per component (interleave none).; no byte-for-byte check against codecsls yet (the LSE segment placement may differ).
+- XBM: the X10 variant (`short` words) is decoded.
+- `Decode::run_with_metadata` returns the image and its `Metadata`.
+- ICO: `encode_frames(.., Encode::Ico | Encode::IcoPng, ..)` writes one directory entry per frame; `Encode::IcoPng` no longer needs the `png` feature at compile time (it errors at run time without it).
+- MIFF: `compression=RLE` is decoded and `Encode::MiffRle` writes it.; the packet layout is from memory of ImageMagick's coder, check against `magick -compress RLE`.
+- `Format::extensions`, `Format::from_extension` and `Format::mime_type`.
+- DPX: the encoder writes 12-bit images (packing method A).
+- Radiance HDR: `32-bit_rle_xyze` files are decoded (Radiance primaries; `tests/hdr_xyze.rs`).
+- Image operations (`src/ops/adjust.rs`, `tests/ops_adjust.rs`): `invert`, `gamma`, `brightness_contrast`, `flatten`, `premultiply_alpha`, `unpremultiply_alpha`, `pad`, `histogram`, `resize_bilinear`, `convert_bits`.
+- TIFF: old-style (LSB-first) LZW streams are decoded; unit test `old_style_streams_are_decoded`.
+- WebP lossless encoder: cross-colour transform per 32x32 tile (multipliers picked per tile, kept only when the stream gets smaller).
+- PGX: signed samples are decoded (shifted by 2^(bits-1)).
+- OpenEXR: `EncodeFloat::ExrTiled { half, compression, tile }` writes tiled files (one level).
+- New codec `ilbm` (IFF ILBM and PBM): decode and `Encode::Ilbm`.
+- `animation_loops(bytes)` reads the repeat count of GIF, APNG and animated WebP files.
+- `metadata`: PSD image resources (ICC, EXIF, XMP) and JP2 boxes (ICC from `colr`, XMP `uuid`).; JP2 has no test yet.
+- FITS: BITPIX 32 and 64 integers decode to 16 bits (`tests/fits_wide.rs`).
+- DDS: `BlockFormat::Bc2` (DXT3) in `Encode::DdsBlock`.
+- PNG encoder: 8-bit gray images whose levels are all multiples of 255, 85 or 17 are stored at 1, 2 or 4 bits (same pixels after decoding).
+- TIFF encoder: 1, 2 and 4-bit gray images (packed, no predictor, strips only; `low_depth_gray_round_trips_in_every_compression`).
+- TIFF: uncompressed YCbCr (photometric 6) is converted to RGB (before it was returned as if it were RGB); subsampled YCbCr without JPEG is refused instead of decoded wrongly (`tests/tiff_ycbcr.rs`).
+- `Image::encode_with_metadata` and `embed_metadata(bytes, &Metadata)` write EXIF, ICC and XMP into finished JPEG, PNG and WebP files (`tests/metadata_write.rs`).
+- PNM: `Encode::PnmAscii` (P1, P2, P3).
+- GIF: `Encode::GifQuantized { dither }` writes images with more than 256 colours (median cut, optional Floyd-Steinberg).
+- PNG encoder: 8-bit gray with only 2, 4 or 16 evenly spaced levels is stored at 1, 2 or 4 bits (the decoder scales it back, `gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically`).
+- PNG: `Encode::PngWith { level, filter }` (deflate level 0-10, fixed row filter or adaptive; `PngFilter`).
+- ICO: `Encode::IcoPng` (PNG payload, needs `png`).
+- TGA: `Encode::TgaRle` (types 10 and 11, packets never cross rows). Sun raster: `Encode::SunRle` (byte-encoded, type 2). BMP: `Encode::BmpRle` (8-bit gray, BI_RLE8).
+- New codec `pix` (Alias/Wavefront PIX): decode and `Encode::Pix`, detection by the run lengths.
+- OpenEXR: `ExrCompression::B44A` (flat 4x4 blocks in 3 bytes; B44 now always writes 14-byte blocks as OpenEXR does).
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
 - DDS: `Encode::DdsMips` (uncompressed with a full box-filtered mip chain). Fixed: the uncompressed DDS encoder wrote a 132-byte header (one dword too many), so its files decoded shifted by one dword; `dds_mip_chain_is_written_and_readable` now checks the round trip.
 - WebP: `encode_frames(.., Encode::WebpLossy { quality }, ..)` writes animated lossy WebP (delta rectangles, ALPH when needed; libwebp `anim_dump` and `webpmux` read it). Fixed: lossy ANMF frames without an ALPH chunk decoded with alpha 0 inside files that have the alpha flag.
+- RAW: `Encode::Dng` writes an uncompressed 16-bit RGGB Bayer DNG (`src/codecs/dng.rs`, test `tests/raw_encode.rs`). Not compiled yet.
+- HEIF: `Encode::HeifJpeg { quality, subsampling }` writes a HEIF file whose primary item is a baseline JPEG (`src/codecs/heif/encode.rs`, test `tests/heif_encode.rs`). Not compiled yet.
+- TIFF: `TiffCompression::CcittG4` writes 1-bit gray images as Group 4 strips (`ccitt::encode_g4`). Not compiled yet.
 - TIFF: `Encode::BigTiff { compression, tile }` writes BigTIFF; libtiff `tiffcp` reads it back (`bigtiff_round_trips_and_libtiff_reads_it`).
 - TIFF: `Encode::TiffTiled { compression, tile }` writes tiled files (libtiff `tiffcp` reads them back, `tiled_files_round_trip_and_libtiff_reads_them`).
 - PNG: `Encode::PngInterlaced` (Adam7), checked against the `png` crate for every colour type and several sizes.

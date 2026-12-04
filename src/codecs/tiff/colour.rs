@@ -86,3 +86,33 @@ pub(super) fn cmyk_to_rgb<T: Copy + Into<u32> + TryFrom<u32>>(cmyk: &[T], max: u
     }
     out
 }
+
+/// Full-range YCbCr (default ReferenceBlackWhite, BT.601 luma coefficients) to RGB; `half` is the chroma centre and
+/// `max` the largest sample value.
+pub(super) fn ycbcr_to_rgb<T: Copy + Into<f64> + FromClamped>(ycc: &[T], half: f64, max: f64) -> Vec<T> {
+    let mut out = Vec::with_capacity(ycc.len());
+    for px in ycc.as_chunks::<3>().0 {
+        let (y, cb, cr): (f64, f64, f64) = (px[0].into(), px[1].into() - half, px[2].into() - half);
+        let r = y + 1.402 * cr;
+        let g = y - 0.344_136 * cb - 0.714_136 * cr;
+        let b = y + 1.772 * cb;
+        out.extend([r, g, b].map(|v| T::from_clamped(v.round().clamp(0.0, max))));
+    }
+    out
+}
+
+pub(super) trait FromClamped {
+    fn from_clamped(v: f64) -> Self;
+}
+
+impl FromClamped for u8 {
+    fn from_clamped(v: f64) -> Self {
+        v as Self
+    }
+}
+
+impl FromClamped for u16 {
+    fn from_clamped(v: f64) -> Self {
+        v as Self
+    }
+}

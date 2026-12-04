@@ -272,3 +272,56 @@ fn exr_b44_encoder_is_read_like_oiiotool() {
         }
     }
 }
+
+#[test]
+fn exr_b44a_stores_flat_blocks_in_three_bytes() {
+    use imgalifier::ExrCompression::{B44, B44A};
+    let (w, h) = (32usize, 32usize);
+    let mut samples = vec![0.5f32; w * h];
+    for (i, v) in samples.iter_mut().enumerate().filter(|(i, _)| i % w >= 24) {
+        *v = 1.0 + (i % 7) as f32 * 0.25;
+    }
+    let image = FloatImage::new(w as u32, h as u32, ColorType::Gray, samples.clone()).unwrap();
+    let encode = |compression| {
+        image
+            .encode(EncodeFloat::ExrWith {
+                half: true,
+                compression,
+            })
+            .unwrap()
+    };
+    let (plain, flat) = (encode(B44), encode(B44A));
+    assert!(flat.len() < plain.len(), "{} vs {}", flat.len(), plain.len());
+    assert_eq!(decode_float(&flat).unwrap(), decode_float(&plain).unwrap());
+}
+
+#[test]
+fn exr_tiled_encoder_matches_the_scanline_encoder() {
+    use imgalifier::ExrCompression::{None, Piz, Rle, Zip, Zips};
+    for (w, h) in [(1usize, 1usize), (37, 41), (64, 64), (130, 17)] {
+        let samples: Vec<f32> = (0..w * h * 3)
+            .map(|i| ((i * 7919) % 1000) as f32 * 0.0137 - 3.0)
+            .collect();
+        let image = FloatImage::new(w as u32, h as u32, ColorType::Rgb, samples).unwrap();
+        for half in [false, true] {
+            let reference = decode_float(&image.encode(EncodeFloat::Exr { half }).unwrap()).unwrap();
+            for compression in [None, Rle, Zips, Zip, Piz] {
+                for tile in [16u16, 32] {
+                    let bytes = image
+                        .encode(EncodeFloat::ExrTiled {
+                            half,
+                            compression,
+                            tile,
+                        })
+                        .unwrap();
+                    assert_eq!(bytes[5] & 2, 2, "tiled flag");
+                    assert_eq!(
+                        decode_float(&bytes).unwrap(),
+                        reference,
+                        "{w}x{h} {compression:?} half={half} tile={tile}"
+                    );
+                }
+            }
+        }
+    }
+}

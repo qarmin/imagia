@@ -1,4 +1,4 @@
-//! WebP lossless (VP8L) encoder: palette with pixel bundling, or subtract-green plus a per-tile predictor transform,
+//! WebP lossless (VP8L) encoder: palette with pixel bundling, or subtract-green plus a per-tile predictor transform and an optional cross-colour transform (kept when smaller),
 //! LZ77 with a hash chain, an optional colour cache and length-limited prefix codes. Produces the VP8L chunk payload.
 
 use std::collections::HashMap;
@@ -726,6 +726,57 @@ fn finish(w: BitWriter, header: bool) -> Vec<u8> {
     out
 }
 
+fn colour_delta(multiplier: i32, value: i32) -> i32 {
+    (i32::from(multiplier as i8) * i32::from(value as i8)) >> 5
+}
+
+const CROSS_CANDIDATES: [i32; 9] = [-64, -48, -32, -16, 0, 16, 32, 48, 64];
+
+/// Cross-colour transform: per tile the multipliers that make red and blue the smallest, applied in place.
+/// Returns the sub-image (`red_to_blue << 16 | green_to_blue << 8 | green_to_red`).
+fn cross_colour_transform(pixels: &mut [u32], width: usize, height: usize, bits: u32) -> Vec<u32> {
+    let tile = 1usize << bits;
+    let (tiles_x, tiles_y) = (width.div_ceil(tile), height.div_ceil(tile));
+    let mut params = vec![0xFF00_0000u32; tiles_x * tiles_y];
+    let abs = |v: i32| i32::from((v as i8).unsigned_abs());
+    for ty in 0..tiles_y {
+        for tx in 0..tiles_x {
+            let mut tile_pixels = Vec::with_capacity(tile * tile);
+            for y in ty * tile..((ty + 1) * tile).min(height) {
+                for x in tx * tile..((tx + 1) * tile).min(width) {
+                    let c = channels(pixels[y * width + x]);
+                    tile_pixels.push((c[1], c[2], c[3]));
+                }
+            }
+            let cost = |f: &dyn Fn(i32, i32, i32) -> i32| -> i64 {
+                tile_pixels.iter().map(|&(r, g, b)| i64::from(abs(f(r, g, b)))).sum()
+            };
+            let best = |f: &dyn Fn(i32) -> i64| -> i32 {
+                CROSS_CANDIDATES
+                    .iter()
+                    .copied()
+                    .min_by_key(|&m| (f(m), m != 0))
+                    .unwrap_or(0)
+            };
+            let g2r = best(&|m| cost(&|r, g, _| r - colour_delta(m, g)));
+            let g2b = best(&|m| cost(&|_, g, b| b - colour_delta(m, g)));
+            let r2b = best(&|m| cost(&|r, g, b| b - colour_delta(g2b, g) - colour_delta(m, r)));
+            let (g2r, g2b, r2b) = (g2r & 255, g2b & 255, r2b & 255);
+            params[ty * tiles_x + tx] = 0xFF00_0000 | (r2b as u32) << 16 | (g2b as u32) << 8 | g2r as u32;
+            for y in ty * tile..((ty + 1) * tile).min(height) {
+                for x in tx * tile..((tx + 1) * tile).min(width) {
+                    let c = channels(pixels[y * width + x]);
+                    let (r, g, b) = (c[1], c[2], c[3]);
+                    let new_r = (r - colour_delta(g2r, g)) & 255;
+                    let new_b = (b - colour_delta(g2b, g) - colour_delta(r2b, r)) & 255;
+                    pixels[y * width + x] = pack([c[0], new_r, g, new_b]);
+                }
+            }
+        }
+    }
+    params
+}
+
 fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool) -> Vec<u8> {
     let mut green_sub: Vec<u32> = argb
         .iter()
@@ -738,19 +789,37 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
     let (modes, residuals) = predictor_transform(&green_sub, width, height, bits);
     green_sub.clear();
     let tile = 1usize << bits;
-    estimate_best(&[0, 10], |cache_bits| {
-        let mut w = BitWriter::default();
-        write_header(&mut w, width, height, has_alpha, header);
-        w.write(1, 1);
-        w.write(2, 2);
-        w.write(1, 1);
-        w.write(0, 2);
-        w.write(bits - 2, 3);
-        write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8);
-        w.write(0, 1);
-        write_image(&mut w, &residuals, width, true, cache_bits, MAX_CHAIN);
-        finish(w, header)
-    })
+    let cross_bits = 5u32;
+    let mut crossed = residuals.clone();
+    let cross_params = cross_colour_transform(&mut crossed, width, height, cross_bits);
+    let emit = |pixels: &[u32], cross: Option<&[u32]>| {
+        estimate_best(&[0, 10], |cache_bits| {
+            let mut w = BitWriter::default();
+            write_header(&mut w, width, height, has_alpha, header);
+            w.write(1, 1);
+            w.write(2, 2);
+            w.write(1, 1);
+            w.write(0, 2);
+            w.write(bits - 2, 3);
+            write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8);
+            if let Some(params) = cross {
+                w.write(1, 1);
+                w.write(1, 2);
+                w.write(cross_bits - 2, 3);
+                write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8);
+            }
+            w.write(0, 1);
+            write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN);
+            finish(w, header)
+        })
+    };
+    let plain = emit(&residuals, None);
+    let with_cross = emit(&crossed, Some(&cross_params[..]));
+    if with_cross.len() < plain.len() {
+        with_cross
+    } else {
+        plain
+    }
 }
 
 fn encode_palette(

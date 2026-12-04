@@ -424,3 +424,126 @@ pub(super) fn decode(data: &[u8], width: usize, rows: usize, mode: Mode) -> Resu
     }
     Ok(out)
 }
+
+struct BitWriter {
+    out: Vec<u8>,
+    used: u8,
+}
+
+impl BitWriter {
+    fn bit(&mut self, one: bool) {
+        if self.used == 0 {
+            self.out.push(0);
+        }
+        if one && let Some(last) = self.out.last_mut() {
+            *last |= 0x80 >> self.used;
+        }
+        self.used = (self.used + 1) % 8;
+    }
+
+    fn code(&mut self, bits: &str) {
+        for c in bits.bytes() {
+            self.bit(c == b'1');
+        }
+    }
+
+    /// A run of `length` pixels: make-up codes for the multiples of 64, then the terminating code.
+    fn run(&mut self, black: bool, mut length: usize) {
+        let table = if black { BLACK } else { WHITE };
+        let find = |n: usize| {
+            table
+                .iter()
+                .chain(EXTENDED)
+                .find(|(run, _)| usize::from(*run) == n)
+                .map(|(_, bits)| *bits)
+        };
+        while length >= 2560 {
+            if let Some(bits) = find(2560) {
+                self.code(bits);
+            }
+            length -= 2560;
+        }
+        if length >= 64 {
+            let makeup = length / 64 * 64;
+            if let Some(bits) = find(makeup) {
+                self.code(bits);
+            }
+            length -= makeup;
+        }
+        if let Some(bits) = find(length) {
+            self.code(bits);
+        }
+    }
+}
+
+/// Positions where the colour changes along a packed row (1 = black), starting from white.
+fn row_changes(row: &[u8], width: usize) -> Vec<usize> {
+    let mut changes = Vec::new();
+    let mut black = false;
+    for x in 0..width {
+        let pixel = row[x >> 3] >> (7 - (x & 7)) & 1 == 1;
+        if pixel != black {
+            changes.push(x);
+            black = pixel;
+        }
+    }
+    changes
+}
+
+fn encode_row_2d(w: &mut BitWriter, coding: &[usize], reference: &[usize], width: usize) {
+    let at = |changes: &[usize], i: usize| changes.get(i).copied().unwrap_or(width);
+    let mut a0: isize = -1;
+    let mut ci = 0usize;
+    while a0 < width as isize {
+        let a1 = at(coding, ci);
+        let mut j = ci % 2;
+        while j < reference.len() && (reference[j] as isize) <= a0 {
+            j += 2;
+        }
+        let (b1, b2) = (at(reference, j), at(reference, j + 1));
+        if b2 < a1 {
+            w.code("0001");
+            a0 = b2 as isize;
+            continue;
+        }
+        let diff = a1 as isize - b1 as isize;
+        if diff.abs() <= 3 {
+            w.code(match diff {
+                0 => "1",
+                1 => "011",
+                2 => "000011",
+                3 => "0000011",
+                -1 => "010",
+                -2 => "000010",
+                _ => "0000010",
+            });
+            a0 = a1 as isize;
+            ci += 1;
+        } else {
+            let a2 = at(coding, ci + 1);
+            w.code("001");
+            w.run(ci % 2 == 1, a1 - a0.max(0) as usize);
+            w.run(ci % 2 == 0, a2 - a1);
+            a0 = a2 as isize;
+            ci += 2;
+        }
+    }
+}
+
+/// Group 4 data for packed rows of `width` bits (1 = black, each row on a byte), ended by EOFB; the first row is coded
+/// against an all-white reference line.
+pub(super) fn encode_g4(data: &[u8], width: usize, rows: usize) -> Vec<u8> {
+    let stride = width.div_ceil(8);
+    let mut w = BitWriter {
+        out: Vec::new(),
+        used: 0,
+    };
+    let mut reference: Vec<usize> = Vec::new();
+    for row in data.chunks_exact(stride).take(rows) {
+        let coding = row_changes(row, width);
+        encode_row_2d(&mut w, &coding, &reference, width);
+        reference = coding;
+    }
+    w.code("000000000001000000000001");
+    w.out
+}

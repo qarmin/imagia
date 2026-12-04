@@ -1,5 +1,6 @@
-//! PGX (the JPEG 2000 conformance format): `PG ML + 8 64 48` header line, then one unsigned gray component of 1 to 16 bits,
-//! one byte per sample up to 8 bits and two bytes (big-endian `ML` or little-endian `LM`) above. Signed samples are refused.
+//! PGX (the JPEG 2000 conformance format): `PG ML + 8 64 48` header line, then one gray component of 1 to 16 bits,
+//! one byte per sample up to 8 bits and two bytes (big-endian `ML` or little-endian `LM`) above. Signed samples are
+//! shifted by 2^(bits-1) into unsigned ones.
 //! Encodes gray images of 1 to 16 bits.
 
 use super::DecodeOptions;
@@ -35,9 +36,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     let mut number = |what: &str| -> Result<u32> { next(what)?.parse().map_err(|_| corrupt(&format!("bad {what}"))) };
     let (bits, width, height) = (number("depth")?, number("width")?, number("height")?);
-    if signed {
-        return Err(Error::unsupported(CODEC, "signed samples"));
-    }
     if !(1..=16).contains(&bits) {
         return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
     }
@@ -52,6 +50,38 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .and_then(|d| d.get(..count * (1 + usize::from(wide))))
         .ok_or_else(|| corrupt("truncated samples"))?;
     let limit = u16::MAX >> (16 - bits);
+    let offset = 1i32 << (bits - 1);
+    let to_unsigned = |v: i32| -> Result<u16> {
+        u16::try_from(v + offset)
+            .ok()
+            .filter(|&s| s <= limit)
+            .ok_or_else(|| corrupt("sample outside the declared depth"))
+    };
+    if signed {
+        let samples: Vec<u16> = if wide {
+            data.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| {
+                    to_unsigned(i32::from(if big_endian {
+                        i16::from_be_bytes(*b)
+                    } else {
+                        i16::from_le_bytes(*b)
+                    }))
+                })
+                .collect::<Result<_>>()?
+        } else {
+            data.iter()
+                .map(|&b| to_unsigned(i32::from(b as i8)))
+                .collect::<Result<_>>()?
+        };
+        return if wide {
+            Image::from_samples(width, height, bits as u8, ColorType::Gray, samples)
+        } else {
+            let bytes = samples.iter().map(|&v| v as u8).collect();
+            Image::new(width, height, bits as u8, ColorType::Gray, Pixels::U8(bytes))
+        };
+    }
     if wide {
         let samples: Vec<u16> = data
             .as_chunks::<2>()

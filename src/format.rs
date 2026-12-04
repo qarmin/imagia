@@ -71,8 +71,26 @@ pub enum Format {
     Palm,
     /// Nokia over-the-air bitmap; no magic number.
     Otb,
+    /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
+    Pix,
+    /// IFF ILBM and PBM (Amiga); HAM is refused.
+    Ilbm,
     /// MATLAB level 5 MAT file.
     Mat,
+    /// DEC Sixel graphics.
+    Sixel,
+    /// Sony PlayStation TIM texture.
+    Tim,
+    /// ZX Spectrum screen dump; no magic number, exactly 6912 bytes.
+    Scr,
+    /// Commodore 64 Koala Painter multicolour bitmap; exactly 10003 bytes starting with the load address 0x6000.
+    Koala,
+    /// MacPaint; no magic number, the header padding and the PackBits rows are checked.
+    MacPaint,
+    /// GEM raster (`.img`); no magic number, the header is checked.
+    Gem,
+    /// Atari ST Degas and Degas Elite; no magic number, resolution, palette and size are checked.
+    Degas,
 }
 
 impl Format {
@@ -121,7 +139,196 @@ impl Format {
             Self::Hrz => "hrz",
             Self::Palm => "palm",
             Self::Otb => "otb",
+            Self::Pix => "pix",
+            Self::Ilbm => "ilbm",
             Self::Mat => "mat",
+            Self::Sixel => "sixel",
+            Self::Degas => "degas",
+            Self::Gem => "gem",
+            Self::Scr => "scr",
+            Self::Tim => "tim",
+            Self::Koala => "koala",
+            Self::MacPaint => "macpaint",
+        }
+    }
+
+    /// Lower-case file name extensions, the usual one first.
+    pub const fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Jpeg => &["jpg", "jpeg", "jpe", "jfif"],
+            Self::JpegLossless => &["ljpg", "jpg"],
+            Self::JpegLs => &["jls"],
+            Self::Png => &["png", "apng"],
+            Self::Tiff => &["tif", "tiff"],
+            Self::Webp => &["webp"],
+            Self::Jpeg2000 => &["jp2", "j2k", "j2c", "jpc", "jpx"],
+            Self::Htj2k => &["jph", "jhc"],
+            Self::Jxl => &["jxl"],
+            Self::Avif => &["avif", "avifs"],
+            Self::Heif => &["heic", "heif", "hif"],
+            Self::Raw => &["dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw"],
+            Self::Rle => &["rle"],
+            Self::Qoi => &["qoi"],
+            Self::Farbfeld => &["ff"],
+            Self::Pnm => &["ppm", "pgm", "pbm", "pnm", "pam", "pfm"],
+            Self::Bmp => &["bmp", "dib"],
+            Self::Tga => &["tga", "icb", "vda", "vst"],
+            Self::Gif => &["gif"],
+            Self::Ico => &["ico", "cur"],
+            Self::Pcx => &["pcx"],
+            Self::Dcx => &["dcx"],
+            Self::Sgi => &["sgi", "rgb", "rgba", "bw"],
+            Self::Sun => &["ras", "sun"],
+            Self::Wbmp => &["wbmp"],
+            Self::Xbm => &["xbm"],
+            Self::Xpm => &["xpm"],
+            Self::Xwd => &["xwd"],
+            Self::Miff => &["miff"],
+            Self::Icns => &["icns"],
+            Self::Pgx => &["pgx"],
+            Self::Fits => &["fits", "fit", "fts"],
+            Self::Dpx => &["dpx"],
+            Self::Cineon => &["cin"],
+            Self::Dds => &["dds"],
+            Self::Psd => &["psd", "psb"],
+            Self::Avs => &["avs"],
+            Self::Mtv => &["mtv"],
+            Self::Viff => &["xv", "viff"],
+            Self::Hrz => &["hrz"],
+            Self::Palm => &["palm"],
+            Self::Otb => &["otb"],
+            Self::Pix => &["pix", "als"],
+            Self::Ilbm => &["iff", "ilbm", "lbm"],
+            Self::Mat => &["mat"],
+            Self::Sixel => &["six", "sixel"],
+            Self::Gem => &["img"],
+            Self::Scr => &["scr"],
+            Self::Tim => &["tim"],
+            Self::Koala => &["koa", "kla"],
+            Self::MacPaint => &["mac", "pntg", "macpaint"],
+            Self::Degas => &["pi1", "pi2", "pi3", "pc1", "pc2", "pc3"],
+            Self::Exr => &["exr"],
+            Self::Hdr => &["hdr", "rgbe", "xyze"],
+        }
+    }
+
+    /// The format a file name extension (with or without the dot, any case) stands for.
+    pub fn from_extension(extension: &str) -> Option<Self> {
+        const ALL: [Format; 54] = [
+            Format::Jpeg,
+            Format::JpegLossless,
+            Format::JpegLs,
+            Format::Png,
+            Format::Tiff,
+            Format::Webp,
+            Format::Jpeg2000,
+            Format::Htj2k,
+            Format::Jxl,
+            Format::Avif,
+            Format::Heif,
+            Format::Raw,
+            Format::Rle,
+            Format::Qoi,
+            Format::Farbfeld,
+            Format::Pnm,
+            Format::Bmp,
+            Format::Tga,
+            Format::Gif,
+            Format::Ico,
+            Format::Pcx,
+            Format::Dcx,
+            Format::Sgi,
+            Format::Sun,
+            Format::Wbmp,
+            Format::Xbm,
+            Format::Xpm,
+            Format::Xwd,
+            Format::Miff,
+            Format::Icns,
+            Format::Pgx,
+            Format::Fits,
+            Format::Dpx,
+            Format::Cineon,
+            Format::Dds,
+            Format::Psd,
+            Format::Avs,
+            Format::Mtv,
+            Format::Viff,
+            Format::Hrz,
+            Format::Palm,
+            Format::Otb,
+            Format::Pix,
+            Format::Ilbm,
+            Format::Mat,
+            Format::Sixel,
+            Format::Degas,
+            Format::Gem,
+            Format::Scr,
+            Format::Tim,
+            Format::Koala,
+            Format::MacPaint,
+            Format::Exr,
+            Format::Hdr,
+        ];
+        let wanted = extension.trim_start_matches('.').to_ascii_lowercase();
+        ALL.into_iter().find(|f| f.extensions().contains(&wanted.as_str()))
+    }
+
+    /// The registered or conventional media type.
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Jpeg | Self::JpegLossless => "image/jpeg",
+            Self::JpegLs => "image/jls",
+            Self::Png => "image/png",
+            Self::Tiff => "image/tiff",
+            Self::Webp => "image/webp",
+            Self::Jpeg2000 => "image/jp2",
+            Self::Htj2k => "image/jph",
+            Self::Jxl => "image/jxl",
+            Self::Avif => "image/avif",
+            Self::Heif => "image/heic",
+            Self::Raw => "image/x-adobe-dng",
+            Self::Qoi => "image/qoi",
+            Self::Pnm => "image/x-portable-anymap",
+            Self::Bmp => "image/bmp",
+            Self::Tga => "image/x-tga",
+            Self::Gif => "image/gif",
+            Self::Ico => "image/vnd.microsoft.icon",
+            Self::Pcx | Self::Dcx => "image/x-pcx",
+            Self::Sgi => "image/x-sgi",
+            Self::Sun => "image/x-sun-raster",
+            Self::Wbmp => "image/vnd.wap.wbmp",
+            Self::Xbm => "image/x-xbitmap",
+            Self::Xpm => "image/x-xpixmap",
+            Self::Xwd => "image/x-xwindowdump",
+            Self::Icns => "image/x-icns",
+            Self::Fits => "image/fits",
+            Self::Dds => "image/vnd.ms-dds",
+            Self::Psd => "image/vnd.adobe.photoshop",
+            Self::Exr => "image/aces",
+            Self::Hdr => "image/vnd.radiance",
+            Self::Ilbm => "image/x-ilbm",
+            Self::Sixel => "image/x-sixel",
+            Self::Degas => "image/x-degas",
+            Self::Gem => "image/x-gem",
+            Self::MacPaint => "image/x-macpaint",
+            Self::Tim => "image/x-tim",
+            Self::Rle
+            | Self::Farbfeld
+            | Self::Miff
+            | Self::Pgx
+            | Self::Dpx
+            | Self::Cineon
+            | Self::Avs
+            | Self::Mtv
+            | Self::Viff
+            | Self::Hrz
+            | Self::Palm
+            | Self::Otb
+            | Self::Pix
+            | Self::Scr
+            | Self::Koala
+            | Self::Mat => "application/octet-stream",
         }
     }
 
@@ -210,13 +417,16 @@ impl Format {
         if bytes.len() >= 128 && bytes.starts_with(b"MATLAB 5.0 MAT-file") {
             return Some(Self::Mat);
         }
+        if bytes.len() >= 12 && bytes.starts_with(b"FORM") && matches!(&bytes[8..12], b"ILBM" | b"PBM ") {
+            return Some(Self::Ilbm);
+        }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);
         }
         if bytes.starts_with(b"id=ImageMagick") {
             return Some(Self::Miff);
         }
-        if bytes.starts_with(b"/* XPM */") {
+        if bytes.starts_with(b"/* XPM */") || bytes.starts_with(b"! XPM2") {
             return Some(Self::Xpm);
         }
         if looks_like_xwd(bytes) {
@@ -254,6 +464,30 @@ impl Format {
         }
         if mtv_header(bytes).is_some() {
             return Some(Self::Mtv);
+        }
+        if sixel_introducer(bytes).is_some() {
+            return Some(Self::Sixel);
+        }
+        if looks_like_tim(bytes) {
+            return Some(Self::Tim);
+        }
+        if bytes.len() == 10003 && bytes.starts_with(&[0x00, 0x60]) {
+            return Some(Self::Koala);
+        }
+        if gem_header(bytes) {
+            return Some(Self::Gem);
+        }
+        if degas_header(bytes).is_some() {
+            return Some(Self::Degas);
+        }
+        if pix_header(bytes).is_some() {
+            return Some(Self::Pix);
+        }
+        if crate::codecs::looks_like_macpaint(bytes) {
+            return Some(Self::MacPaint);
+        }
+        if bytes.len() == 6912 {
+            return Some(Self::Scr);
         }
         None
     }
@@ -363,6 +597,88 @@ pub(crate) fn is_palm(bytes: &[u8]) -> bool {
             );
             usize::from(u16::from_be_bytes([bytes[4], bytes[5]])) == (w * bpp).div_ceil(16) * 2
         }
+}
+
+/// Width, height and depth in bits when the file is exactly an Alias PIX image.
+pub(crate) fn pix_header(b: &[u8]) -> Option<(usize, usize, usize)> {
+    let word = |at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
+    if b.len() < 12 {
+        return None;
+    }
+    let (w, h, depth) = (word(0), word(2), word(8));
+    if w == 0 || h == 0 || !matches!(depth, 8 | 24) {
+        return None;
+    }
+    let step = 1 + depth / 8;
+    let mut covered = 0usize;
+    let mut rest = &b[10..];
+    while let Some((run, tail)) = rest.split_at_checked(step) {
+        if run[0] == 0 {
+            return None;
+        }
+        covered += usize::from(run[0]);
+        if covered > w * h {
+            return None;
+        }
+        rest = tail;
+    }
+    (rest.is_empty() && covered == w * h).then_some((w, h, depth))
+}
+
+/// Offset of the first byte after the `q` of the introducer, if the data starts with one.
+pub(crate) fn sixel_introducer(bytes: &[u8]) -> Option<usize> {
+    let rest = if bytes.starts_with(&[0x1B, b'P']) {
+        &bytes[2..]
+    } else {
+        bytes.strip_prefix(&[0x90])?
+    };
+    let skip = bytes.len() - rest.len();
+    let end = rest.iter().take(32).position(|b| !(b.is_ascii_digit() || *b == b';'))?;
+    (rest[end] == b'q').then_some(skip + end + 1)
+}
+
+/// Resolution (0 to 2) and the packed flag when the data looks like a Degas picture.
+pub(crate) fn degas_header(b: &[u8]) -> Option<(u16, bool)> {
+    if b.len() < 36 {
+        return None;
+    }
+    let word = u16::from_be_bytes([b[0], b[1]]);
+    let (resolution, packed) = (word & 0x7FFF, word & 0x8000 != 0);
+    let planes = match resolution {
+        0 => 4,
+        1 => 2,
+        2 => 1,
+        _ => return None,
+    };
+    if b[2..34].chunks_exact(2).any(|c| c[0] > 0x0F) {
+        return None;
+    }
+    if packed {
+        return (b.len() > 34 + 200 * planes && b.len() < 34 + 32000 + 1024).then_some((resolution, true));
+    }
+    matches!(b.len(), 32034 | 32066 | 32128).then_some((resolution, false))
+}
+
+/// Whether the data starts with a plausible GEM raster header (version 1, XIMG when longer than eight words).
+pub(crate) fn gem_header(b: &[u8]) -> bool {
+    if b.len() < 16 {
+        return false;
+    }
+    let word = |i: usize| usize::from(u16::from_be_bytes([b[2 * i], b[2 * i + 1]]));
+    let (header_words, planes, pattern, w, h) = (word(1), word(2), word(3), word(6), word(7));
+    word(0) == 1
+        && (1..=8).contains(&planes)
+        && (1..=8).contains(&pattern)
+        && w > 0
+        && h > 0
+        && header_words >= 8
+        && header_words * 2 <= b.len()
+        && (header_words == 8 || (header_words >= 11 && &b[16..20] == b"XIMG"))
+}
+
+/// Whether the data starts like a PlayStation TIM texture (magic 0x10, a flags word with only the known bits).
+pub(crate) fn looks_like_tim(b: &[u8]) -> bool {
+    b.len() >= 20 && b[..4] == [0x10, 0, 0, 0] && u32::from_le_bytes([b[4], b[5], b[6], b[7]]) & !0x0B == 0
 }
 
 /// Width and height when the file is exactly an OTB bitmap.

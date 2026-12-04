@@ -14,6 +14,10 @@ mod bmp;
 mod cineon;
 #[cfg(feature = "dds")]
 mod dds;
+#[cfg(feature = "degas")]
+mod degas;
+#[cfg(feature = "raw")]
+mod dng;
 #[cfg(feature = "dpx")]
 mod dpx;
 #[cfg(feature = "exr")]
@@ -22,6 +26,8 @@ mod exr;
 mod farbfeld;
 #[cfg(feature = "fits")]
 mod fits;
+#[cfg(feature = "gem")]
+mod gem;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "hdr")]
@@ -36,6 +42,8 @@ pub(crate) mod htj2k;
 mod icns;
 #[cfg(feature = "ico")]
 mod ico;
+#[cfg(feature = "ilbm")]
+mod ilbm;
 #[cfg(feature = "jpeg2000")]
 pub(crate) mod j2k;
 #[cfg(feature = "jpeg")]
@@ -48,6 +56,10 @@ pub(crate) mod jpeg_lossless;
 pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
+#[cfg(feature = "koala")]
+mod koala;
+#[cfg(feature = "macpaint")]
+mod macpaint;
 #[cfg(feature = "mat")]
 mod mat;
 #[cfg(feature = "miff")]
@@ -56,12 +68,16 @@ mod miff;
 mod mtv;
 #[cfg(feature = "otb")]
 mod otb;
+#[cfg(any(feature = "bmp", feature = "tga", feature = "gem", feature = "pcx", feature = "tim"))]
+mod palette;
 #[cfg(feature = "palm")]
 mod palm;
 #[cfg(feature = "pcx")]
 mod pcx;
 #[cfg(feature = "pgx")]
 mod pgx;
+#[cfg(feature = "pix")]
+mod pix;
 #[cfg(feature = "png")]
 mod png;
 #[cfg(feature = "pnm")]
@@ -74,14 +90,20 @@ mod qoi;
 mod raw;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
+#[cfg(feature = "scr")]
+mod scr;
 #[cfg(feature = "sgi")]
 mod sgi;
+#[cfg(feature = "sixel")]
+mod sixel;
 #[cfg(feature = "sun")]
 mod sun;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
+#[cfg(feature = "tim")]
+mod tim;
 #[cfg(feature = "viff")]
 mod viff;
 #[cfg(feature = "webp")]
@@ -101,6 +123,17 @@ mod xbm;
 mod xpm;
 #[cfg(feature = "xwd")]
 mod xwd;
+
+/// MacPaint has no signature either; without the codec nothing is recognised.
+pub(crate) fn looks_like_macpaint(bytes: &[u8]) -> bool {
+    #[cfg(feature = "macpaint")]
+    return macpaint::looks_like_macpaint(bytes);
+    #[cfg(not(feature = "macpaint"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
 
 /// TGA has no signature, so detection asks the codec when it is compiled in.
 pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
@@ -146,6 +179,11 @@ pub(crate) fn dcx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Ima
     guard("pcx", || pcx::decode_dcx_pages(bytes, options))
 }
 
+#[cfg(feature = "ico")]
+pub(crate) fn ico_encode_images(images: &[&Image], png: bool) -> Result<Vec<u8>> {
+    guard("ico", || ico::encode_images(images, png))
+}
+
 #[cfg(feature = "pcx")]
 pub(crate) fn dcx_encode_pages(images: &[&Image]) -> Result<Vec<u8>> {
     guard("pcx", || pcx::encode_dcx(images))
@@ -159,6 +197,11 @@ pub(crate) fn tiff_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Im
 #[cfg(feature = "tiff")]
 pub(crate) fn tiff_encode_pages(images: &[&Image], compression: crate::TiffCompression) -> Result<Vec<u8>> {
     guard("tiff", || tiff::encode_pages(images, compression))
+}
+
+#[cfg(feature = "png")]
+pub(crate) fn png_embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec<u8>> {
+    guard("png", || png::embed_metadata(bytes, meta))
 }
 
 #[cfg(feature = "png")]
@@ -242,6 +285,24 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Mat => full(mat::decode(bytes, options)),
             #[cfg(feature = "otb")]
             Format::Otb => full(otb::decode(bytes, options)),
+            #[cfg(feature = "ilbm")]
+            Format::Ilbm => full(ilbm::decode(bytes, options)),
+            #[cfg(feature = "tim")]
+            Format::Tim => full(tim::decode(bytes, options)),
+            #[cfg(feature = "scr")]
+            Format::Scr => full(scr::decode(bytes, options)),
+            #[cfg(feature = "koala")]
+            Format::Koala => full(koala::decode(bytes, options)),
+            #[cfg(feature = "macpaint")]
+            Format::MacPaint => full(macpaint::decode(bytes, options)),
+            #[cfg(feature = "gem")]
+            Format::Gem => full(gem::decode(bytes, options)),
+            #[cfg(feature = "degas")]
+            Format::Degas => full(degas::decode(bytes, options)),
+            #[cfg(feature = "sixel")]
+            Format::Sixel => full(sixel::decode(bytes, options)),
+            #[cfg(feature = "pix")]
+            Format::Pix => full(pix::decode(bytes, options)),
             #[cfg(feature = "palm")]
             Format::Palm => full(palm::decode(bytes, options)),
             #[cfg(feature = "hrz")]
@@ -322,7 +383,7 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
 pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -> Result<Vec<u8>> {
     use crate::EncodeFloat;
     let format = match how {
-        EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } => Format::Exr,
+        EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } | EncodeFloat::ExrTiled { .. } => Format::Exr,
         EncodeFloat::Hdr => Format::Hdr,
         EncodeFloat::Pfm => Format::Pnm,
         EncodeFloat::Fits => Format::Fits,
@@ -333,6 +394,12 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
         EncodeFloat::Exr { half } => exr::encode_float(image, half),
         #[cfg(feature = "exr")]
         EncodeFloat::ExrWith { half, compression } => exr::encode_float_with(image, half, compression),
+        #[cfg(feature = "exr")]
+        EncodeFloat::ExrTiled {
+            half,
+            compression,
+            tile,
+        } => exr::encode_float_tiled(image, half, compression, Some(usize::from(tile))),
         #[cfg(feature = "hdr")]
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
         #[cfg(feature = "pnm")]
@@ -367,8 +434,27 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::JpegLs => jpegls::encode(image, 0),
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLsNear { near } => jpegls::encode(image, near),
+        #[cfg(feature = "jpeg-ls")]
+        Encode::JpegLsSample { near } => jpegls::encode_sample_interleaved(image, near),
+        #[cfg(feature = "jpeg-ls")]
+        Encode::JpegLsSeparate { near } => jpegls::encode_separate_scans(image, near),
         #[cfg(feature = "png")]
         Encode::Png => Ok(png::encode(image)),
+        #[cfg(feature = "png")]
+        Encode::PngWith { level, filter } => Ok(png::encode_with(
+            image,
+            png::Settings {
+                level: level.min(10),
+                filter: match filter {
+                    crate::PngFilter::Adaptive => None,
+                    crate::PngFilter::None => Some(0),
+                    crate::PngFilter::Sub => Some(1),
+                    crate::PngFilter::Up => Some(2),
+                    crate::PngFilter::Average => Some(3),
+                    crate::PngFilter::Paeth => Some(4),
+                },
+            },
+        )),
         #[cfg(feature = "png")]
         Encode::PngInterlaced => Ok(png::encode_interlaced(image)),
         #[cfg(feature = "tiff")]
@@ -398,6 +484,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "pnm")]
         Encode::Pnm => Ok(pnm::encode(image)),
         #[cfg(feature = "pnm")]
+        Encode::PnmAscii => Ok(pnm::encode_ascii(image)),
+        #[cfg(feature = "pnm")]
         Encode::Pfm => Ok(pnm::encode_pfm_float(&crate::FloatImage::from_image(image))),
         #[cfg(feature = "gif")]
         Encode::Gif => gif::encode(image),
@@ -413,8 +501,52 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Mat => mat::encode(image),
         #[cfg(feature = "otb")]
         Encode::Otb => otb::encode(image),
+        #[cfg(feature = "sun")]
+        Encode::SunRle => sun::encode_rle(image),
+        #[cfg(feature = "ico")]
+        Encode::Cur { x, y } => ico::encode_cursor(image, (x, y)),
+        #[cfg(feature = "ico")]
+        Encode::IcoPng => ico::encode_png(image),
+        #[cfg(feature = "gif")]
+        Encode::GifQuantized { dither } => gif::encode_quantized(image, dither),
+        #[cfg(feature = "bmp")]
+        Encode::BmpRle => bmp::encode_rle8(image),
+        #[cfg(feature = "bmp")]
+        Encode::BmpPalette => bmp::encode_palette(image),
+        #[cfg(feature = "tga")]
+        Encode::TgaRle => tga::encode_rle(image),
+        #[cfg(feature = "tga")]
+        Encode::TgaPalette { rle } => tga::encode_palette(image, rle),
+        #[cfg(feature = "pcx")]
+        Encode::PcxPalette => pcx::encode_palette(image),
+        #[cfg(feature = "miff")]
+        Encode::MiffRle => miff::encode_rle(image),
+        #[cfg(feature = "ilbm")]
+        Encode::Ilbm => ilbm::encode(image),
+        #[cfg(feature = "tim")]
+        Encode::Tim => tim::encode(image),
+        #[cfg(feature = "scr")]
+        Encode::Scr => scr::encode(image),
+        #[cfg(feature = "koala")]
+        Encode::Koala => koala::encode(image),
+        #[cfg(feature = "macpaint")]
+        Encode::MacPaint => macpaint::encode(image),
+        #[cfg(feature = "gem")]
+        Encode::Gem => gem::encode(image),
+        #[cfg(feature = "degas")]
+        Encode::Degas => degas::encode(image, false),
+        #[cfg(feature = "degas")]
+        Encode::DegasPacked => degas::encode(image, true),
+        #[cfg(feature = "sixel")]
+        Encode::Sixel => sixel::encode(image),
+        #[cfg(feature = "pix")]
+        Encode::Pix => pix::encode(image),
         #[cfg(feature = "palm")]
         Encode::Palm => palm::encode(image),
+        #[cfg(feature = "heif")]
+        Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
+        #[cfg(feature = "raw")]
+        Encode::Dng => dng::encode(image),
         #[cfg(feature = "hrz")]
         Encode::Hrz => hrz::encode(image),
         #[cfg(feature = "viff")]

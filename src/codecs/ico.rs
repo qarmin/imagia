@@ -104,7 +104,7 @@ fn decode_dib(dib: &[u8], options: &DecodeOptions) -> Result<Image> {
     Image::from_u8(width as u32, height as u32, ColorType::Rgba, out)
 }
 
-pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+fn dib_payload(image: &Image) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
@@ -127,24 +127,75 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let mut dib = bmp[14..].to_vec();
     dib[8..12].copy_from_slice(&((h * 2) as u32).to_le_bytes());
     dib.resize(dib.len() + w.div_ceil(32) * 4 * h, 0);
-    let mut out = vec![
-        0,
-        0,
-        1,
-        0,
-        1,
-        0,
-        if w == 256 { 0 } else { w as u8 },
-        if h == 256 { 0 } else { h as u8 },
-        0,
-        0,
-        1,
-        0,
-        32,
-        0,
-    ];
-    out.extend_from_slice(&(dib.len() as u32).to_le_bytes());
-    out.extend_from_slice(&22u32.to_le_bytes());
-    out.extend_from_slice(&dib);
-    Ok(out)
+    Ok(dib)
+}
+
+#[cfg(feature = "png")]
+fn png_payload(image: &Image) -> Result<Vec<u8>> {
+    if image.width() > 256 || image.height() > 256 {
+        return Err(Error::unsupported(CODEC, "sides up to 256"));
+    }
+    Ok(super::png::encode(image))
+}
+
+#[cfg(not(feature = "png"))]
+fn png_payload(_image: &Image) -> Result<Vec<u8>> {
+    Err(Error::unsupported(CODEC, "PNG payloads need the png feature"))
+}
+
+/// One directory entry per image, 32 bits per pixel; sides of 256 are stored as 0.
+fn directory(images: &[(&Image, Vec<u8>)], hotspot: Option<(u16, u16)>) -> Vec<u8> {
+    let mut out = vec![0, 0, if hotspot.is_some() { 2 } else { 1 }, 0];
+    out.extend_from_slice(&(images.len() as u16).to_le_bytes());
+    let mut offset = 6 + 16 * images.len();
+    for (image, payload) in images {
+        out.extend_from_slice(&[image.width() as u8, image.height() as u8, 0, 0]);
+        match hotspot {
+            Some((x, y)) => {
+                out.extend_from_slice(&x.to_le_bytes());
+                out.extend_from_slice(&y.to_le_bytes());
+            }
+            None => out.extend_from_slice(&[1, 0, 32, 0]),
+        }
+        out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(offset as u32).to_le_bytes());
+        offset += payload.len();
+    }
+    for (_, payload) in images {
+        out.extend_from_slice(payload);
+    }
+    out
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_images(&[image], false)
+}
+
+/// Like `encode`, but the payload is a PNG file (what Windows uses for 256x256 icons).
+pub(crate) fn encode_png(image: &Image) -> Result<Vec<u8>> {
+    encode_images(&[image], true)
+}
+
+/// An icon with one entry per image (sizes up to 256x256, at most 65535 entries), DIB or PNG payloads.
+pub(crate) fn encode_images(images: &[&Image], png: bool) -> Result<Vec<u8>> {
+    encode_entries(images, png, None)
+}
+
+/// A cursor: the same directory with type 2 and the hotspot in the place of planes and bit count.
+pub(crate) fn encode_cursor(image: &Image, hotspot: (u16, u16)) -> Result<Vec<u8>> {
+    if hotspot.0 >= image.width() as u16 || hotspot.1 >= image.height() as u16 {
+        return Err(Error::unsupported(CODEC, "hotspot outside the image"));
+    }
+    encode_entries(&[image], false, Some(hotspot))
+}
+
+fn encode_entries(images: &[&Image], png: bool, hotspot: Option<(u16, u16)>) -> Result<Vec<u8>> {
+    if images.is_empty() || images.len() > usize::from(u16::MAX) {
+        return Err(Error::unsupported(CODEC, "between 1 and 65535 images"));
+    }
+    let entries = images
+        .iter()
+        .map(|&image| Ok((image, if png { png_payload(image)? } else { dib_payload(image)? })))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(directory(&entries, hotspot))
 }

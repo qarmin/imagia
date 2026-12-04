@@ -1,6 +1,9 @@
 //! Operations on decoded images. Everything here works for every bit depth and colour type.
 
+mod adjust;
+mod compose;
 mod convert;
+mod filter;
 #[cfg(feature = "image")]
 mod image_rs;
 #[cfg(feature = "resize")]

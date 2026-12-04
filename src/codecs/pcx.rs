@@ -1,5 +1,5 @@
 //! ZSoft PCX: RLE, 1/2/4/8 bits per plane, 1 to 4 planes, 256-colour VGA palette. 8-bit palettes decode to gray when
-//! they are gray, else to RGB; 1-bit images are 1-bit gray. Encodes 8-bit gray (gray palette) and RGB.
+//! they are gray, else to RGB; 1-bit images are 1-bit gray. Encodes 1-bit and 8-bit gray (gray palette), RGB and RGBA.
 
 use super::DecodeOptions;
 use crate::format::looks_like_pcx;
@@ -126,36 +126,78 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
     };
     let (w, h) = (image.width() as usize, image.height() as usize);
-    let planes = match (image.color(), image.bits()) {
-        (ColorType::Gray, 8) => 1,
-        (ColorType::Rgb, 8) => 3,
+    let (planes, bits) = match (image.color(), image.bits()) {
+        (ColorType::Gray, 1) => (1, 1),
+        (ColorType::Gray, 8) => (1, 8),
+        (ColorType::Rgb, 8) => (3, 8),
+        (ColorType::Rgba, 8) => (4, 8),
         (color, bits) => return Err(Error::unsupported(CODEC, format!("{color:?} with {bits} bits"))),
     };
-    let line = w + w % 2;
+    let line = if bits == 1 { w.div_ceil(16) * 2 } else { w + w % 2 };
     if w > 65535 || h > 65535 || line > 65535 {
         return Err(Error::unsupported(CODEC, "side above 65534"));
     }
     let mut out = vec![0u8; HEADER];
-    out[..4].copy_from_slice(&[0x0A, 5, 1, 8]);
+    out[..4].copy_from_slice(&[0x0A, 5, 1, bits]);
     out[8..10].copy_from_slice(&((w - 1) as u16).to_le_bytes());
     out[10..12].copy_from_slice(&((h - 1) as u16).to_le_bytes());
     out[12..16].copy_from_slice(&[72, 0, 72, 0]);
     out[65] = planes as u8;
     out[66..68].copy_from_slice(&(line as u16).to_le_bytes());
     out[68] = if planes == 1 { 2 } else { 1 };
+    if bits == 1 {
+        out[19..22].copy_from_slice(&[255; 3]);
+    }
     let mut row = vec![0u8; line];
     for r in 0..h {
         for p in 0..planes {
             row.fill(0);
             for x in 0..w {
-                row[x] = samples[(r * w + x) * planes + p];
+                let v = samples[(r * w + x) * planes + p];
+                if bits == 1 {
+                    row[x / 8] |= (v & 1) << (7 - x % 8);
+                } else {
+                    row[x] = v;
+                }
             }
             rle_encode_row(&row, &mut out);
         }
     }
-    if planes == 1 {
+    if planes == 1 && bits == 8 {
         out.push(0x0C);
         out.extend((0..=255u8).flat_map(|v| [v; 3]));
+    }
+    Ok(out)
+}
+
+/// 8-bit indices with a 256-entry VGA palette, for gray and RGB images with at most 256 colours.
+pub(crate) fn encode_palette(image: &Image) -> Result<Vec<u8>> {
+    if image.bits() != 8 || image.color().has_alpha() {
+        return Err(Error::unsupported(CODEC, "palette PCX needs 8-bit gray or RGB"));
+    }
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let line = w + w % 2;
+    if line > 65535 || h > 65535 {
+        return Err(Error::unsupported(CODEC, "side above 65534"));
+    }
+    let (indices, palette) =
+        super::palette::exact(image, 256).ok_or_else(|| Error::unsupported(CODEC, "more than 256 colours"))?;
+    let mut out = vec![0u8; HEADER];
+    out[..4].copy_from_slice(&[0x0A, 5, 1, 8]);
+    out[8..10].copy_from_slice(&((w - 1) as u16).to_le_bytes());
+    out[10..12].copy_from_slice(&((h - 1) as u16).to_le_bytes());
+    out[12..16].copy_from_slice(&[72, 0, 72, 0]);
+    out[65] = 1;
+    out[66..68].copy_from_slice(&(line as u16).to_le_bytes());
+    out[68] = 1;
+    let mut row = vec![0u8; line];
+    for r in indices.chunks_exact(w) {
+        row[..w].copy_from_slice(r);
+        rle_encode_row(&row, &mut out);
+    }
+    out.push(0x0C);
+    for i in 0..256 {
+        out.extend_from_slice(&palette.get(i).copied().unwrap_or([0; 3]));
     }
     Ok(out)
 }

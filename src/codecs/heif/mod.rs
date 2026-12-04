@@ -6,6 +6,8 @@
 #[cfg(feature = "heif")]
 pub(crate) mod adapter;
 mod container;
+#[cfg(feature = "heif")]
+pub(crate) mod encode;
 
 /// EXIF, ICC and XMP of the primary item of a HEIF or AVIF file, for `crate::metadata`.
 pub(crate) fn raw_metadata(bytes: &[u8]) -> Option<(Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>)> {

@@ -118,7 +118,39 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
 }
 
+fn rle_encode(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        let v = data[i];
+        let mut run = 1;
+        while i + run < data.len() && run < 256 && data[i + run] == v {
+            run += 1;
+        }
+        if run >= 3 || (v == 0x80 && run >= 2) {
+            out.extend_from_slice(&[0x80, (run - 1) as u8, v]);
+        } else {
+            for _ in 0..run {
+                out.push(v);
+                if v == 0x80 {
+                    out.push(0);
+                }
+            }
+        }
+        i += run;
+    }
+    out
+}
+
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, false)
+}
+
+pub(crate) fn encode_rle(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, true)
+}
+
+fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
     };
@@ -146,13 +178,16 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         (color, bits) => return Err(Error::unsupported(CODEC, format!("{color:?} with {bits} bits"))),
     };
     let stride = (w * depth).div_ceil(16) * 2;
-    let mut out = MAGIC.to_vec();
-    for v in [w, h, depth, stride * h, 1, 0, 0] {
-        out.extend_from_slice(&(v as u32).to_be_bytes());
-    }
+    let mut data = Vec::with_capacity(stride * h);
     for mut row in rows {
         row.resize(stride, 0);
-        out.extend_from_slice(&row);
+        data.extend_from_slice(&row);
     }
+    let (kind, data) = if rle { (2, rle_encode(&data)) } else { (1, data) };
+    let mut out = MAGIC.to_vec();
+    for v in [w, h, depth, data.len(), kind, 0, 0] {
+        out.extend_from_slice(&(v as u32).to_be_bytes());
+    }
+    out.extend_from_slice(&data);
     Ok(out)
 }

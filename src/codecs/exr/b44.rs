@@ -104,7 +104,7 @@ fn shift_and_round(x: i32, shift: u32) -> i32 {
     (x + a + b) >> shift
 }
 
-fn pack(samples: &[u16; 16]) -> Vec<u8> {
+fn pack(samples: &[u16; 16], flat_blocks: bool) -> Vec<u8> {
     let t = samples.map(to_ordered);
     let t_max = i32::from(*t.iter().max().unwrap_or(&0));
     let mut shift = 0;
@@ -134,7 +134,7 @@ fn pack(samples: &[u16; 16]) -> Vec<u8> {
         shift += 1;
     };
     let mut b = vec![(t[0] >> 8) as u8, t[0] as u8];
-    if r.iter().all(|&v| v == 0x20) {
+    if flat_blocks && r.iter().all(|&v| v == 0x20) {
         b.push(0xFC);
         return b;
     }
@@ -154,8 +154,8 @@ fn pack(samples: &[u16; 16]) -> Vec<u8> {
     b
 }
 
-/// Inverse of `decode` for channels of one sample type (`half` or 32-bit); `raw` is in scanline order.
-pub(super) fn encode(raw: &[u8], half: bool, channels: usize, w: usize, h: usize) -> Vec<u8> {
+/// Inverse of `decode` for channels of one sample type (`half` or 32-bit); `raw` is in scanline order. `flat_blocks` is B44A.
+pub(super) fn encode(raw: &[u8], half: bool, flat_blocks: bool, channels: usize, w: usize, h: usize) -> Vec<u8> {
     let size = if half { 2 } else { 4 };
     let line_bytes = channels * w * size;
     let mut out = Vec::with_capacity(raw.len());
@@ -179,7 +179,7 @@ pub(super) fn encode(raw: &[u8], half: bool, channels: usize, w: usize, h: usize
                         block[dy * 4 + dx] = sample((bx + dx).min(w - 1), (by + dy).min(h - 1));
                     }
                 }
-                out.extend_from_slice(&pack(&block));
+                out.extend_from_slice(&pack(&block, flat_blocks));
             }
         }
     }

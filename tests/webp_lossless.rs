@@ -338,3 +338,21 @@ fn lossy_output_decodes_with_libwebp() {
         assert!(diff <= 3, "libwebp and own decoder differ by {diff}");
     }
 }
+
+#[test]
+fn channel_correlated_images_round_trip_through_the_cross_colour_transform() {
+    let (w, h) = (97u32, 61u32);
+    let mut state = 12345u32;
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let g = ((x * 3 + y * 5) % 251) as i32 + (xorshift(&mut state) % 7) as i32;
+            let r = (g * 3 / 2 + 20).clamp(0, 255);
+            let b = (255 - g + r / 4).clamp(0, 255);
+            data.extend_from_slice(&[r as u8, g.clamp(0, 255) as u8, b as u8]);
+        }
+    }
+    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, data).unwrap();
+    let bytes = encode_webp(&image);
+    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+}

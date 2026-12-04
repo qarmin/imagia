@@ -178,7 +178,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
     let block_size = match format {
         BlockFormat::Bc1 | BlockFormat::Bc4 => 8,
-        BlockFormat::Bc3 | BlockFormat::Bc5 => 16,
+        BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc5 => 16,
     };
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -194,6 +194,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
     put(4);
     out.extend_from_slice(match format {
         BlockFormat::Bc1 => b"DXT1",
+        BlockFormat::Bc2 => b"DXT3",
         BlockFormat::Bc3 => b"DXT5",
         BlockFormat::Bc4 => b"ATI1",
         BlockFormat::Bc5 => b"ATI2",
@@ -208,6 +209,16 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
             let channel = |c: usize| -> [u8; 16] { std::array::from_fn(|i| block[i][c]) };
             match format {
                 BlockFormat::Bc1 => out.extend_from_slice(&bc1_block(&block)),
+                BlockFormat::Bc2 => {
+                    for row in 0..4 {
+                        let nibble = |x: usize| (u16::from(block[row * 4 + x][3]) * 15 + 127) / 255;
+                        let bits = (0..4).fold(0u16, |acc, x| acc | nibble(x) << (4 * x));
+                        out.extend_from_slice(&bits.to_le_bytes());
+                    }
+                    out.extend_from_slice(&bc1_block(&std::array::from_fn(|i| {
+                        [block[i][0], block[i][1], block[i][2], 255]
+                    })));
+                }
                 BlockFormat::Bc3 => {
                     out.extend_from_slice(&bc4_block(&channel(3)));
                     out.extend_from_slice(&bc1_block(&std::array::from_fn(|i| {

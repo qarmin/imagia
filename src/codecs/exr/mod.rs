@@ -501,6 +501,19 @@ fn pxr24_encode(raw: &[u8], half: bool, channels: usize, width: usize, lines: us
 }
 
 pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: ExrCompression) -> Result<Vec<u8>> {
+    encode_float_tiled(image, half, compression, None)
+}
+
+/// Scanline blocks, or square tiles of `tile` pixels (one level) when set.
+pub(crate) fn encode_float_tiled(
+    image: &FloatImage,
+    half: bool,
+    compression: ExrCompression,
+    tile: Option<usize>,
+) -> Result<Vec<u8>> {
+    if tile.is_some_and(|t| t == 0 || t > 1 << 16) {
+        return Err(Error::unsupported(CODEC, "tile size outside 1 to 65536"));
+    }
     let (width, height) = (image.width() as usize, image.height() as usize);
     if width > i32::MAX as usize || height > i32::MAX as usize {
         return Err(Error::unsupported(CODEC, "sides above 2^31-1"));
@@ -520,7 +533,7 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
     let channels = image.channels();
     let samples = image.data();
     let sample_size = if half { 2 } else { 4 };
-    let mut out = vec![0x76, 0x2F, 0x31, 0x01, 2, 0, 0, 0];
+    let mut out = vec![0x76, 0x2F, 0x31, 0x01, 2, if tile.is_some() { 2 } else { 0 }, 0, 0];
     let mut list = Vec::new();
     for name in names {
         list.extend_from_slice(name.as_bytes());
@@ -540,11 +553,12 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
         ExrCompression::Piz => 4,
         ExrCompression::Pxr24 => 5,
         ExrCompression::B44 => 6,
+        ExrCompression::B44A => 7,
     };
     let lines_per_block = match compression {
         ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
         ExrCompression::Zip | ExrCompression::Pxr24 => 16,
-        ExrCompression::Piz | ExrCompression::B44 => 32,
+        ExrCompression::Piz | ExrCompression::B44 | ExrCompression::B44A => 32,
     };
     put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
@@ -554,21 +568,43 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
     put_attribute(&mut out, "dataWindow", "box2i", &window);
     put_attribute(&mut out, "displayWindow", "box2i", &window);
     put_attribute(&mut out, "lineOrder", "lineOrder", &[0]);
+    if let Some(t) = tile {
+        let mut desc = Vec::with_capacity(9);
+        desc.extend_from_slice(&(t as u32).to_le_bytes());
+        desc.extend_from_slice(&(t as u32).to_le_bytes());
+        desc.push(0);
+        put_attribute(&mut out, "tiles", "tiledesc", &desc);
+    }
     put_attribute(&mut out, "pixelAspectRatio", "float", &1f32.to_le_bytes());
     put_attribute(&mut out, "screenWindowCenter", "v2f", &[0; 8]);
     put_attribute(&mut out, "screenWindowWidth", "float", &1f32.to_le_bytes());
     out.push(0);
-    let blocks = height.div_ceil(lines_per_block);
+    let regions: Vec<(usize, usize, usize, usize)> = match tile {
+        Some(t) => (0..height.div_ceil(t))
+            .flat_map(|ty| {
+                (0..width.div_ceil(t))
+                    .map(move |tx| (tx * t, ((tx + 1) * t).min(width), ty * t, ((ty + 1) * t).min(height)))
+            })
+            .collect(),
+        None => (0..height.div_ceil(lines_per_block))
+            .map(|block| {
+                (
+                    0,
+                    width,
+                    block * lines_per_block,
+                    (block * lines_per_block + lines_per_block).min(height),
+                )
+            })
+            .collect(),
+    };
+    let blocks = regions.len();
     let mut chunks = Vec::with_capacity(blocks);
-    for block in 0..blocks {
-        let (y0, y1) = (
-            block * lines_per_block,
-            (block * lines_per_block + lines_per_block).min(height),
-        );
-        let mut raw = Vec::with_capacity((y1 - y0) * width * names.len() * sample_size);
+    for &(x0, x1, y0, y1) in &regions {
+        let block_width = x1 - x0;
+        let mut raw = Vec::with_capacity((y1 - y0) * block_width * names.len() * sample_size);
         for y in y0..y1 {
             for &slot in &source_slot {
-                for x in 0..width {
+                for x in x0..x1 {
                     let v = samples[(y * width + x) * channels + slot];
                     if half {
                         raw.extend_from_slice(&f32_to_half(v).to_le_bytes());
@@ -578,18 +614,20 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
                 }
             }
         }
+        let rows = y1 - y0;
         let packed = match compression {
             ExrCompression::None => raw,
-            ExrCompression::B44 => {
-                let packed = b44::encode(&raw, half, names.len(), width, y1 - y0);
+            ExrCompression::B44 | ExrCompression::B44A => {
+                let flat_blocks = compression == ExrCompression::B44A;
+                let packed = b44::encode(&raw, half, flat_blocks, names.len(), block_width, rows);
                 if packed.len() < raw.len() { packed } else { raw }
             }
             ExrCompression::Piz => {
-                let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], width, y1 - y0);
+                let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], block_width, rows);
                 if packed.len() < raw.len() { packed } else { raw }
             }
             ExrCompression::Pxr24 => {
-                let planes = pxr24_encode(&raw, half, names.len(), width, y1 - y0);
+                let planes = pxr24_encode(&raw, half, names.len(), block_width, rows);
                 let packed = miniz_oxide::deflate::compress_to_vec_zlib(&planes, 6);
                 if packed.len() < raw.len() { packed } else { raw }
             }
@@ -610,8 +648,15 @@ pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: Exr
                 if packed.len() < raw.len() { packed } else { raw }
             }
         };
-        let mut chunk = Vec::with_capacity(packed.len() + 8);
-        chunk.extend_from_slice(&(y0 as i32).to_le_bytes());
+        let mut chunk = Vec::with_capacity(packed.len() + 20);
+        match tile {
+            Some(t) => {
+                for v in [(x0 / t) as i32, (y0 / t) as i32, 0, 0] {
+                    chunk.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            None => chunk.extend_from_slice(&(y0 as i32).to_le_bytes()),
+        }
         chunk.extend_from_slice(&(packed.len() as i32).to_le_bytes());
         chunk.extend_from_slice(&packed);
         chunks.push(chunk);

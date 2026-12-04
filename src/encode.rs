@@ -16,6 +16,21 @@ pub enum TiffCompression {
     PackBits,
     #[default]
     Deflate,
+    /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
+    CcittG4,
+}
+
+/// Row filter of the PNG encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PngFilter {
+    /// The filter with the smallest sum of absolute residuals, chosen per row.
+    #[default]
+    Adaptive,
+    None,
+    Sub,
+    Up,
+    Average,
+    Paeth,
 }
 
 /// Block compression of a DDS file.
@@ -23,6 +38,8 @@ pub enum TiffCompression {
 pub enum BlockFormat {
     /// BC1 / DXT1: RGB, or RGB with one-bit alpha.
     Bc1,
+    /// BC2 / DXT3: RGB with 4-bit explicit alpha.
+    Bc2,
     /// BC3 / DXT5: RGB with an interpolated alpha block.
     Bc3,
     /// BC4: one channel (the first).
@@ -66,10 +83,23 @@ pub enum Encode {
     },
     JpegLs,
     /// Near-lossless JPEG-LS: every sample differs from the original by at most `near` (1 to 255, below half the range).
+    /// JPEG-LS with one scan per component (interleave mode none); `near` 0 is lossless.
+    /// JPEG-LS with the three components of an RGB image interleaved sample by sample (interleave mode 2).
+    JpegLsSample {
+        near: u8,
+    },
+    JpegLsSeparate {
+        near: u8,
+    },
     JpegLsNear {
         near: u8,
     },
     Png,
+    /// PNG with the deflate level (0 to 10, `Png` uses 4) and a row filter strategy; palette reduction as in `Png`.
+    PngWith {
+        level: u8,
+        filter: PngFilter,
+    },
     /// PNG with Adam7 interlacing (no palette reduction).
     PngInterlaced,
     Tiff,
@@ -106,22 +136,51 @@ pub enum Encode {
     Qoi,
     Farbfeld,
     Pnm,
+    /// Plain-text P1, P2 or P3 (gray and RGB; alpha is dropped).
+    PnmAscii,
     /// Portable float map (32-bit float, samples divided by the maximum of their bit depth).
     Pfm,
     Bmp,
+    /// 8-bit gray BMP with BI_RLE8 compression.
+    BmpRle,
+    /// TGA with a colour map (type 1, or 9 with run-length packets) for gray and RGB images with at most 256 colours.
+    TgaPalette {
+        rle: bool,
+    },
+    /// PCX with a 256-entry VGA palette for gray and RGB images with at most 256 colours.
+    PcxPalette,
+    /// BMP with a colour table: 1, 4 or 8 bits per pixel for gray and RGB images with at most 256 colours.
+    BmpPalette,
     Tga,
+    /// TGA with run-length packets per row (types 10 and 11).
+    TgaRle,
     Gif,
+    /// GIF of any image: over 256 colours are reduced by median cut, with Floyd-Steinberg dithering when `dither`; alpha below 128 is transparent.
+    GifQuantized {
+        dither: bool,
+    },
     Ico,
+    /// ICO whose single image is a PNG file (needs the `png` feature too), sides up to 256.
+    IcoPng,
+    /// Windows cursor (DIB payload) with the hotspot at pixel (`x`, `y`).
+    Cur {
+        x: u16,
+        y: u16,
+    },
     Pcx,
     /// Photoshop PSD (merged image, PackBits).
     Psd,
     Sgi,
     Sun,
+    /// Sun raster with byte-encoded RLE (type 2); gray and RGB 8-bit, 1-bit gray.
+    SunRle,
     Wbmp,
     Xbm,
     Xpm,
     Xwd,
     Miff,
+    /// MIFF with run-length packets (`compression=RLE`).
+    MiffRle,
     Icns,
     Pgx,
     Hdr,
@@ -143,10 +202,37 @@ pub enum Encode {
     Viff,
     /// HRZ slow-scan television; 256x240 only.
     Hrz,
+    /// DNG with the picture as a 16-bit RGGB mosaic (loses half of the colour samples); needs the `raw` feature.
+    Dng,
+    /// HEIF with the picture stored as a baseline JPEG item (no HEVC encoder); needs the `heif` feature.
+    HeifJpeg {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Palm OS bitmap: 8-bit with a colour table up to 256 colours, else 16-bit 5-6-5 (lossy).
     Palm,
     /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
     Otb,
+    /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
+    Pix,
+    /// IFF ILBM: 8 planes with a gray map for gray, 24 planes for RGB, 32 for RGBA, ByteRun1.
+    Ilbm,
+    /// DEC Sixel: the exact palette up to 256 colours, else a 6x6x6 colour cube; alpha 0 stays undrawn.
+    Sixel,
+    /// Sony PlayStation TIM: 24-bit, or a 4/8-bit CLUT texture when every colour has a 5-bit level; width padded to whole words.
+    Tim,
+    /// ZX Spectrum screen dump: 256x192, at most two colours of one brightness per 8x8 cell.
+    Scr,
+    /// Commodore 64 Koala multicolour bitmap: 320x200 of pixel pairs, background plus three colours per 4x8 cell.
+    Koala,
+    /// MacPaint: exactly 576x720, 1-bit gray.
+    MacPaint,
+    /// GEM raster: 1-bit gray as a monochrome image, other images with at most 256 colours as XIMG with a palette.
+    Gem,
+    /// Atari ST Degas (PI1-PI3), uncompressed: images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
+    Degas,
+    /// Degas Elite packed (PC1-PC3), same sizes and colour limits.
+    DegasPacked,
     /// MATLAB level 5 array of uint8 or uint16 samples.
     Mat,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
@@ -176,8 +262,10 @@ impl Encode {
             | Self::JpegArithmetic { .. }
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
-            Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
-            Self::Png | Self::PngInterlaced => Format::Png,
+            Self::JpegLs | Self::JpegLsNear { .. } | Self::JpegLsSeparate { .. } | Self::JpegLsSample { .. } => {
+                Format::JpegLs
+            }
+            Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,
@@ -186,20 +274,20 @@ impl Encode {
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Farbfeld => Format::Farbfeld,
-            Self::Pnm | Self::Pfm => Format::Pnm,
-            Self::Bmp => Format::Bmp,
-            Self::Tga => Format::Tga,
-            Self::Gif => Format::Gif,
-            Self::Ico => Format::Ico,
-            Self::Pcx => Format::Pcx,
+            Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,
+            Self::Bmp | Self::BmpRle | Self::BmpPalette => Format::Bmp,
+            Self::Tga | Self::TgaRle | Self::TgaPalette { .. } => Format::Tga,
+            Self::Gif | Self::GifQuantized { .. } => Format::Gif,
+            Self::Ico | Self::IcoPng | Self::Cur { .. } => Format::Ico,
+            Self::Pcx | Self::PcxPalette => Format::Pcx,
             Self::Psd => Format::Psd,
             Self::Sgi => Format::Sgi,
-            Self::Sun => Format::Sun,
+            Self::Sun | Self::SunRle => Format::Sun,
             Self::Wbmp => Format::Wbmp,
             Self::Xbm => Format::Xbm,
             Self::Xpm => Format::Xpm,
             Self::Xwd => Format::Xwd,
-            Self::Miff => Format::Miff,
+            Self::Miff | Self::MiffRle => Format::Miff,
             Self::Icns => Format::Icns,
             Self::Pgx => Format::Pgx,
             Self::Hdr => Format::Hdr,
@@ -212,9 +300,20 @@ impl Encode {
             Self::Mtv => Format::Mtv,
             Self::Viff => Format::Viff,
             Self::Hrz => Format::Hrz,
+            Self::Dng => Format::Raw,
+            Self::HeifJpeg { .. } => Format::Heif,
             Self::Palm => Format::Palm,
             Self::Otb => Format::Otb,
+            Self::Pix => Format::Pix,
+            Self::Ilbm => Format::Ilbm,
             Self::Mat => Format::Mat,
+            Self::Sixel => Format::Sixel,
+            Self::Gem => Format::Gem,
+            Self::Scr => Format::Scr,
+            Self::Tim => Format::Tim,
+            Self::Koala => Format::Koala,
+            Self::MacPaint => Format::MacPaint,
+            Self::Degas | Self::DegasPacked => Format::Degas,
             Self::Dcx => Format::Dcx,
         }
     }
@@ -223,6 +322,11 @@ impl Encode {
 impl Image {
     pub fn encode(&self, how: Encode) -> Result<Vec<u8>> {
         codecs::encode(self, how)
+    }
+
+    /// `encode` followed by `embed_metadata`: JPEG, PNG and WebP output can carry EXIF, ICC and XMP.
+    pub fn encode_with_metadata(&self, how: Encode, metadata: &crate::Metadata) -> Result<Vec<u8>> {
+        crate::embed_metadata(&self.encode(how)?, metadata)
     }
 
     pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>> {

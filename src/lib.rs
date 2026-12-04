@@ -9,11 +9,13 @@ pub mod dicom;
 pub mod dicom_rs;
 mod encode;
 mod error;
+mod exif;
 mod float_image;
 mod format;
 mod image;
 mod limits;
 mod metadata;
+mod metadata_write;
 pub mod ops;
 mod recipes;
 #[cfg(feature = "avif")]
@@ -24,15 +26,17 @@ mod simd;
 #[rustfmt::skip]
 mod rav1d;
 
-pub use animation::{Frame, encode_frames};
+pub use animation::{Frame, animation_loops, encode_frames};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
-pub use encode::{BlockFormat, Encode, Subsampling, TiffCompression};
+pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
+pub use exif::{Exif, ExifEntry, ExifValue, Ifd};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 pub use metadata::{Metadata, metadata};
+pub use metadata_write::embed_metadata;
 pub use recipes::{thumbnail, transcode};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]

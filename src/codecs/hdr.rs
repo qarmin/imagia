@@ -1,7 +1,7 @@
 //! Radiance HDR (RGBE, `#?RADIANCE`): flat, old and new run-length scanlines in any of the eight orientations. The
 //! radiance is converted to 16-bit RGB as stored: clamped to 0..1 and scaled, without gamma or tone mapping (as
 //! ImageMagick does).
-//! Only the `32-bit_rle_rgbe` format; XYZE files are refused.
+//! `32-bit_rle_rgbe` and `32-bit_rle_xyze` (converted to RGB with Radiance's primaries).
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Result};
@@ -84,6 +84,13 @@ fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]
     Ok(())
 }
 
+/// Radiance's standard primaries with an equal-energy white point.
+const XYZ_TO_RGB: [[f32; 3]; 3] = [
+    [2.5654, -1.1668, -0.3986],
+    [-1.0217, 1.9777, 0.0439],
+    [0.0753, -0.2543, 1.1892],
+];
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     decode_float(bytes, options)?.to_image(16)
 }
@@ -94,15 +101,18 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     }
     let mut at = 0;
     line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
+    let mut xyze = false;
     loop {
         let l = line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
         if l.is_empty() {
             break;
         }
-        if let Some(format) = l.strip_prefix(b"FORMAT=")
-            && format != b"32-bit_rle_rgbe"
-        {
-            return Err(Error::unsupported(CODEC, "only the 32-bit_rle_rgbe format"));
+        if let Some(format) = l.strip_prefix(b"FORMAT=") {
+            match format {
+                b"32-bit_rle_rgbe" => {}
+                b"32-bit_rle_xyze" => xyze = true,
+                _ => return Err(Error::unsupported(CODEC, "only the 32-bit_rle_rgbe and _xyze formats")),
+            }
         }
     }
     let resolution = line(bytes, &mut at).ok_or_else(|| corrupt("missing resolution"))?;
@@ -143,6 +153,12 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             let dest = &mut out[(dy * width + dx) * 3..][..3];
             for c in 0..3 {
                 dest[c] = f32::from(rgbe[c]) * scale;
+            }
+            if xyze {
+                let [x, y, z] = [dest[0], dest[1], dest[2]];
+                for (c, row) in XYZ_TO_RGB.iter().enumerate() {
+                    dest[c] = row[0] * x + row[1] * y + row[2] * z;
+                }
             }
         }
     }

@@ -255,3 +255,39 @@ fn interlaced_encoder_matches_png_crate() {
         }
     }
 }
+
+#[test]
+fn fixed_filters_and_levels_are_read_back_by_png_crate() {
+    use imgalifier::PngFilter::{Adaptive, Average, None, Paeth, Sub, Up};
+    let (w, h) = (53usize, 29usize);
+    for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+        let n = w * h * color.channels();
+        let image = Image::from_u8(w as u32, h as u32, color, pattern(n, 7)[..n].to_vec()).unwrap();
+        for filter in [Adaptive, None, Sub, Up, Average, Paeth] {
+            for level in [0u8, 1, 6, 10] {
+                let bytes = image.encode(imgalifier::Encode::PngWith { level, filter }).unwrap();
+                assert_eq!(
+                    imgalifier::Decode::new(&bytes).run().unwrap(),
+                    image,
+                    "{color:?} {filter:?} {level}"
+                );
+                assert_same(&bytes, &format!("{color:?} {filter:?} {level}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically() {
+    let (w, h) = (37usize, 11usize);
+    for (step, depth) in [(255u32, 1u8), (85, 2), (17, 4), (3, 8)] {
+        let data: Vec<u8> = (0..w * h)
+            .map(|i| ((i as u32 * 7 % (255 / step + 1)) * step) as u8)
+            .collect();
+        let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
+        let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+        assert_eq!(bytes[24], depth, "step {step}");
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "step {step}");
+        assert_same(&bytes, &format!("step {step}"));
+    }
+}

@@ -92,3 +92,50 @@ fn decode_can_apply_the_orientation() {
         assert_eq!((upright.width(), upright.height()), (4, 8), "{name}");
     }
 }
+
+#[cfg(feature = "psd")]
+#[test]
+fn psd_image_resources() {
+    let image = imgalifier::Image::from_u8(4, 4, imgalifier::ColorType::Gray, vec![9; 16]).unwrap();
+    let plain = image.encode(imgalifier::Encode::Psd).unwrap();
+    assert_eq!(&plain[26..34], &[0; 8], "no colour mode data and no resources expected");
+    let resource = |id: u16, name: &[u8], data: &[u8]| {
+        let mut r = b"8BIM".to_vec();
+        r.extend_from_slice(&id.to_be_bytes());
+        r.push(name.len() as u8);
+        r.extend_from_slice(name);
+        if (1 + name.len()) % 2 == 1 {
+            r.push(0);
+        }
+        r.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        r.extend_from_slice(data);
+        if data.len() % 2 == 1 {
+            r.push(0);
+        }
+        r
+    };
+    let mut resources = resource(0x03ED, b"", &[0; 16]);
+    resources.extend(resource(0x040F, b"icc", b"PROFILE"));
+    resources.extend(resource(0x0422, b"", b"Exif\0\0II*\0"));
+    resources.extend(resource(0x0424, b"", b"<xmp/>"));
+    let mut bytes = plain[..30].to_vec();
+    bytes.extend_from_slice(&(resources.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&resources);
+    bytes.extend_from_slice(&plain[34..]);
+    let meta = imgalifier::metadata(&bytes).unwrap();
+    assert_eq!(meta.icc.as_deref(), Some(&b"PROFILE"[..]));
+    assert_eq!(meta.exif.as_deref(), Some(&b"II*\0"[..]));
+    assert_eq!(meta.xmp.as_deref(), Some(&b"<xmp/>"[..]));
+    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+}
+
+#[test]
+fn run_with_metadata_gives_both() {
+    for name in ["tagged.jpg", "tagged.png", "tagged.webp", "tagged.tif"] {
+        let bytes = fixture(name);
+        let (image, meta) = imgalifier::Decode::new(&bytes).run_with_metadata().unwrap();
+        assert_eq!(image, imgalifier::Decode::new(&bytes).run().unwrap(), "{name}");
+        assert_eq!(meta, imgalifier::metadata(&bytes).unwrap(), "{name}");
+    }
+    imgalifier::Decode::new(b"nonsense").run_with_metadata().unwrap_err();
+}

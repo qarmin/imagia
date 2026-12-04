@@ -50,7 +50,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped).
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -61,6 +61,11 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops, None),
         #[cfg(feature = "webp")]
         crate::Encode::WebpLossy { quality } => crate::codecs::webp_encode_frames(frames, loops, Some(quality)),
+        #[cfg(feature = "ico")]
+        crate::Encode::Ico | crate::Encode::IcoPng => crate::codecs::ico_encode_images(
+            &frames.iter().map(|f| &f.image).collect::<Vec<_>>(),
+            matches!(how, crate::Encode::IcoPng),
+        ),
         #[cfg(feature = "pcx")]
         crate::Encode::Dcx => crate::codecs::dcx_encode_pages(&frames.iter().map(|f| &f.image).collect::<Vec<_>>()),
         #[cfg(feature = "tiff")]
@@ -80,4 +85,74 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
             ))
         }
     }
+}
+
+/// The repeat count stored in an animated file (0 = forever): the NETSCAPE extension of a GIF (1 when absent), `acTL`
+/// of an APNG, `ANIM` of an animated WebP. `None` when the file has no such field or is not one of those formats.
+pub fn animation_loops(bytes: &[u8]) -> Option<u16> {
+    match Format::detect(bytes)? {
+        Format::Gif => gif_loops(bytes),
+        Format::Png => png_loops(bytes),
+        Format::Webp => webp_loops(bytes),
+        _ => None,
+    }
+}
+
+fn gif_loops(b: &[u8]) -> Option<u16> {
+    let packed = *b.get(10)?;
+    let mut at = 13 + if packed & 0x80 != 0 { 3 << ((packed & 7) + 1) } else { 0 };
+    while let Some(&introducer) = b.get(at) {
+        match introducer {
+            0x21 => {
+                let label = *b.get(at + 1)?;
+                at += 2;
+                let first = usize::from(*b.get(at)?);
+                if label == 0xFF && first == 11 && b.get(at + 1..at + 12)? == b"NETSCAPE2.0" {
+                    let sub = b.get(at + 12..at + 17)?;
+                    if sub[0] == 3 && sub[1] == 1 {
+                        return Some(u16::from_le_bytes([sub[2], sub[3]]));
+                    }
+                }
+                while let Some(&len) = b.get(at) {
+                    at += 1 + usize::from(len);
+                    if len == 0 {
+                        break;
+                    }
+                }
+            }
+            _ => return Some(1),
+        }
+    }
+    Some(1)
+}
+
+fn png_loops(b: &[u8]) -> Option<u16> {
+    let mut at = 8;
+    while let Some(head) = b.get(at..at + 8) {
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        match &head[4..8] {
+            b"acTL" => {
+                let body = b.get(at + 8..at + 16)?;
+                let plays = u32::from_be_bytes([body[4], body[5], body[6], body[7]]);
+                return Some(plays.min(u32::from(u16::MAX)) as u16);
+            }
+            b"IDAT" | b"IEND" => return None,
+            _ => {}
+        }
+        at = at.checked_add(12)?.checked_add(len)?;
+    }
+    None
+}
+
+fn webp_loops(b: &[u8]) -> Option<u16> {
+    let mut at = 12;
+    while let Some(head) = b.get(at..at + 8) {
+        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        if &head[..4] == b"ANIM" {
+            let body = b.get(at + 8..at + 14)?;
+            return Some(u16::from_le_bytes([body[4], body[5]]));
+        }
+        at = at.checked_add(8)?.checked_add(len + (len & 1))?;
+    }
+    None
 }

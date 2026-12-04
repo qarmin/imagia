@@ -446,8 +446,19 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     let color = match (photometric, spp) {
         (0 | 1, 1) => ColorType::Gray,
         (0 | 1, 2) => ColorType::GrayAlpha,
-        (2 | 6, 3) => ColorType::Rgb,
-        (2 | 6, 4) => ColorType::Rgba,
+        (6, 3) => {
+            return match buf {
+                Buf::U8(v) if bits == 8 => {
+                    Image::from_u8(w32, h32, ColorType::Rgb, colour::ycbcr_to_rgb(&v, 128.0, 255.0))
+                }
+                Buf::U16(v) if bits == 16 => {
+                    Image::from_u16(w32, h32, 16, ColorType::Rgb, colour::ycbcr_to_rgb(&v, 32768.0, 65535.0))
+                }
+                _ => Err(Error::unsupported(CODEC, format!("{bits}-bit YCbCr"))),
+            };
+        }
+        (2, 3) => ColorType::Rgb,
+        (2, 4) => ColorType::Rgba,
         (3, 1) => {
             let map = ifd.ints(320).ok_or_else(|| corrupt("palette without a colour map"))?;
             return expand_palette(&buf, &map, bits, w, h);
@@ -600,6 +611,9 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     }
     if compression == 6 {
         return Err(Error::unsupported(CODEC, "old-style JPEG compression"));
+    }
+    if photometric == 6 && ifd.ints(530).unwrap_or_else(|| vec![2, 2]) != [1, 1] {
+        return Err(Error::unsupported(CODEC, "subsampled YCbCr without JPEG"));
     }
     let geometry = Geometry {
         width,

@@ -1,5 +1,5 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
-//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA). Compressed, PseudoClass, CMYK
+//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE, and PseudoClass colour-mapped images. Other compressions, CMYK
 //! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
@@ -66,6 +66,89 @@ fn pairs(header: &str) -> Vec<(String, String)> {
     }
 }
 
+/// Packets of one pixel and a run length minus one, until `pixels` pixels are filled.
+fn expand_runs(data: &[u8], pixels: usize, pixel_bytes: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(pixels * pixel_bytes);
+    let mut at = 0;
+    while out.len() < pixels * pixel_bytes {
+        let packet = data
+            .get(at..at + pixel_bytes + 1)
+            .ok_or_else(|| corrupt("truncated run-length data"))?;
+        at += pixel_bytes + 1;
+        let run = usize::from(packet[pixel_bytes]) + 1;
+        let run = run.min(pixels - out.len() / pixel_bytes);
+        for _ in 0..run {
+            out.extend_from_slice(&packet[..pixel_bytes]);
+        }
+    }
+    Ok(out)
+}
+
+struct Pseudo {
+    width: u32,
+    height: u32,
+    depth: u32,
+    colors: u32,
+    matte: bool,
+    rle: bool,
+}
+
+/// PseudoClass: a colour map of `colors` RGB entries, then one index per pixel (one byte up to 256 colours, else
+/// two) followed by an alpha sample when there is a matte channel.
+fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Image> {
+    let sample_bytes = match p.depth {
+        8 => 1,
+        16 => 2,
+        _ => return Err(Error::unsupported(CODEC, format!("{}-bit samples", p.depth))),
+    };
+    if p.colors == 0 || p.colors > 65536 {
+        return Err(corrupt("bad number of colours"));
+    }
+    let channels = 3 + usize::from(p.matte);
+    options.limits.check(p.width, p.height, channels, sample_bytes)?;
+    let colors = p.colors as usize;
+    let index_bytes = if colors <= 256 { 1 } else { 2 };
+    let map_bytes = colors * 3 * sample_bytes;
+    let map = data.get(..map_bytes).ok_or_else(|| corrupt("truncated colour map"))?;
+    let pixels = p.width as usize * p.height as usize;
+    let pixel_bytes = index_bytes + if p.matte { sample_bytes } else { 0 };
+    let expanded;
+    let packed = if p.rle {
+        expanded = expand_runs(&data[map_bytes..], pixels, pixel_bytes)?;
+        &expanded[..]
+    } else {
+        data[map_bytes..]
+            .get(..pixels * pixel_bytes)
+            .ok_or_else(|| corrupt("truncated pixel data"))?
+    };
+    let sample = |bytes: &[u8]| -> u16 {
+        if sample_bytes == 1 {
+            u16::from(bytes[0])
+        } else {
+            u16::from_be_bytes([bytes[0], bytes[1]])
+        }
+    };
+    let mut out: Vec<u16> = Vec::with_capacity(pixels * channels);
+    for pixel in packed.chunks_exact(pixel_bytes) {
+        let index = if index_bytes == 1 {
+            usize::from(pixel[0])
+        } else {
+            usize::from(u16::from_be_bytes([pixel[0], pixel[1]]))
+        };
+        if index >= colors {
+            return Err(corrupt("colour index outside the map"));
+        }
+        for c in 0..3 {
+            out.push(sample(&map[(index * 3 + c) * sample_bytes..]));
+        }
+        if p.matte {
+            out.push(sample(&pixel[index_bytes..]));
+        }
+    }
+    let color = if p.matte { ColorType::Rgba } else { ColorType::Rgb };
+    Image::from_samples(p.width, p.height, p.depth as u8, color, out)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let end = header_end(bytes).ok_or_else(|| corrupt("no end of header"))?;
     let header = String::from_utf8_lossy(&bytes[..end - 2]);
@@ -80,11 +163,25 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if width == 0 || height == 0 {
         return Err(corrupt("empty image"));
     }
-    if get("class").is_some_and(|c| c != "DirectClass") {
-        return Err(Error::unsupported(CODEC, "PseudoClass images"));
+    let rle = get("compression").is_some_and(|c| c == "RLE" || c == "RunlengthEncoded");
+    if !rle && get("compression").is_some_and(|c| c != "None") {
+        return Err(Error::unsupported(CODEC, "compression other than RLE"));
     }
-    if get("compression").is_some_and(|c| c != "None") {
-        return Err(Error::unsupported(CODEC, "compressed pixel data"));
+    if get("class").is_some_and(|c| c == "PseudoClass") {
+        let matte = get("matte").is_some_and(|m| m == "True")
+            || get("alpha-trait").is_some_and(|a| a == "Blend" || a == "True");
+        let layout = Pseudo {
+            width,
+            height,
+            depth,
+            colors: number("colors")?,
+            matte,
+            rle,
+        };
+        return decode_pseudo(&bytes[end..], &layout, options);
+    }
+    if get("class").is_some_and(|c| c != "DirectClass") {
+        return Err(Error::unsupported(CODEC, "colour class"));
     }
     if get("colorspace").is_some_and(|c| c.eq_ignore_ascii_case("CMYK")) {
         return Err(Error::unsupported(CODEC, "CMYK"));
@@ -109,10 +206,20 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .check(width, height, color.channels(), 1 + usize::from(wide))?;
     let count = width as usize * height as usize * color.channels();
     let size = count * (1 + usize::from(wide));
-    let data = bytes
-        .get(end..)
-        .and_then(|d| d.get(..size))
-        .ok_or_else(|| corrupt("truncated pixel data"))?;
+    let expanded;
+    let data = if rle {
+        expanded = expand_runs(
+            &bytes[end..],
+            count / color.channels(),
+            color.channels() * (1 + usize::from(wide)),
+        )?;
+        &expanded[..]
+    } else {
+        bytes
+            .get(end..)
+            .and_then(|d| d.get(..size))
+            .ok_or_else(|| corrupt("truncated pixel data"))?
+    };
     if wide {
         let samples = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
         Image::from_samples(width, height, 16, color, samples)
@@ -122,6 +229,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, false)
+}
+
+pub(crate) fn encode_rle(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, true)
+}
+
+fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
     if image.bits() != 8 && image.bits() != 16 {
         return Err(Error::unsupported(CODEC, "only 8 and 16-bit images"));
     }
@@ -132,16 +247,31 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::Rgba => ("TrueColorAlpha", "sRGB", "Blend"),
     };
     let header = format!(
-        "id=ImageMagick version=1.0\nclass=DirectClass colors=0 alpha-trait={alpha}\nnumber-channels={} number-meta-channels=0\ncolumns={} rows={} depth={}\ntype={kind}\ncolorspace={space}\n:\x1a",
+        "id=ImageMagick version=1.0\nclass=DirectClass colors=0 alpha-trait={alpha}{compression}\nnumber-channels={} number-meta-channels=0\ncolumns={} rows={} depth={}\ntype={kind}\ncolorspace={space}\n:\x1a",
         image.channels(),
         image.width(),
         image.height(),
         image.bits(),
+        compression = if rle { " compression=RLE" } else { "" },
     );
     let mut out = header.into_bytes();
-    match image.pixels() {
-        Pixels::U8(v) => out.extend_from_slice(v),
-        Pixels::U16(v) => out.extend(v.iter().flat_map(|s| s.to_be_bytes())),
+    let raw: Vec<u8> = match image.pixels() {
+        Pixels::U8(v) => v.clone(),
+        Pixels::U16(v) => v.iter().flat_map(|s| s.to_be_bytes()).collect(),
+    };
+    if !rle {
+        out.extend_from_slice(&raw);
+        return Ok(out);
+    }
+    let pixel_bytes = image.channels() * (image.bits() / 8) as usize;
+    let mut pixels = raw.chunks_exact(pixel_bytes).peekable();
+    while let Some(pixel) = pixels.next() {
+        let mut run = 1u8;
+        while run < u8::MAX && pixels.next_if_eq(&pixel).is_some() {
+            run += 1;
+        }
+        out.extend_from_slice(pixel);
+        out.push(run - 1);
     }
     Ok(out)
 }

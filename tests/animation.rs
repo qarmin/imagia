@@ -391,3 +391,26 @@ mod webp_encoder {
         }
     }
 }
+
+#[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
+#[test]
+fn loop_counts_are_read_back() {
+    let frame = |v: u8| imgalifier::Frame {
+        image: imgalifier::Image::from_u8(6, 6, ColorType::Rgb, vec![v; 6 * 6 * 3]).unwrap(),
+        delay_ms: 100,
+    };
+    let frames = [frame(10), frame(200)];
+    for loops in [0u16, 3] {
+        for how in [
+            imgalifier::Encode::Gif,
+            imgalifier::Encode::Png,
+            imgalifier::Encode::Webp,
+        ] {
+            let bytes = imgalifier::encode_frames(&frames, how, loops).unwrap();
+            assert_eq!(imgalifier::animation_loops(&bytes), Some(loops), "{how:?} {loops}");
+        }
+    }
+    let still = frame(1).image.encode(imgalifier::Encode::Gif).unwrap();
+    assert_eq!(imgalifier::animation_loops(&still), Some(1));
+    assert_eq!(imgalifier::animation_loops(b"garbage"), None);
+}

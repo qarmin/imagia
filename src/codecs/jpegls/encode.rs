@@ -2,6 +2,13 @@ use super::coder::{BitWriter, J, Params, Preset, Stats};
 use super::{CODEC, corrupt};
 use crate::{Error, Image, Result};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ilv {
+    Line,
+    Separate,
+    Sample,
+}
+
 struct Encoder {
     params: Params,
     stats: Stats,
@@ -66,6 +73,66 @@ impl Encoder {
         rx
     }
 
+    /// Run interruption sample of sample-interleaved scans: always the first run context, the run index is lowered
+    /// once per triplet by the caller.
+    fn interruption_sample(&mut self, x: i32, ra: i32, rb: i32) -> i32 {
+        let p = &self.params;
+        let sign = if ra > rb { -1 } else { 1 };
+        let err = p.modulo_range(p.quantize_error(sign * (x - rb)));
+        let rx = p.reconstruct(rb, sign * err);
+        let k = self.stats.run_k(0);
+        let map = self.stats.run_map(0, err, k);
+        let mapped = 2 * err.abs() - i32::from(map);
+        let limit = p.limit - J[self.run_index[0]] - 1;
+        self.w.golomb(mapped as u32, k, limit, p.qbpp);
+        self.stats.update_run(0, err, mapped, &self.params);
+        rx
+    }
+
+    /// Three components coded together; `cur` and `prev` have one extra sample on each side.
+    fn triplet_line(&mut self, src: [&[i32]; 3], prev: &[Vec<i32>], cur: &mut [Vec<i32>]) {
+        let width = src[0].len();
+        for c in 0..3 {
+            cur[c][0] = prev[c][1];
+        }
+        let mut x = 0;
+        while x < width {
+            let mut ctxs = [(0usize, 1i32); 3];
+            for c in 0..3 {
+                ctxs[c] = self
+                    .params
+                    .context(cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+            }
+            if ctxs.iter().any(|&(ctx, _)| ctx != 0) {
+                for c in 0..3 {
+                    let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
+                    cur[c][x + 1] = self.regular(ctxs[c].0, ctxs[c].1, src[c][x], ra, rb, rc);
+                }
+                x += 1;
+                continue;
+            }
+            let ra = [cur[0][x], cur[1][x], cur[2][x]];
+            let mut run = 0;
+            while x + run < width && (0..3).all(|c| self.params.is_near(src[c][x + run], ra[c])) {
+                for c in 0..3 {
+                    cur[c][x + run + 1] = ra[c];
+                }
+                run += 1;
+            }
+            self.run_pixels(run, x + run == width, 0);
+            x += run;
+            if x < width {
+                for c in 0..3 {
+                    cur[c][x + 1] = self.interruption_sample(src[c][x], ra[c], prev[c][x + 1]);
+                }
+                if self.run_index[0] > 0 {
+                    self.run_index[0] -= 1;
+                }
+                x += 1;
+            }
+        }
+    }
+
     /// `cur` and `prev` have one extra sample on each side.
     fn line(&mut self, comp: usize, src: &[i32], prev: &[i32], cur: &mut [i32]) {
         let width = src.len();
@@ -100,7 +167,7 @@ fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
     out.extend_from_slice(body);
 }
 
-pub(super) fn encode(image: &Image, near: i32) -> Result<Vec<u8>> {
+pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
     let (w, h, bits, nc) = (
         image.width() as usize,
         image.height() as usize,
@@ -134,11 +201,41 @@ pub(super) fn encode(image: &Image, near: i32) -> Result<Vec<u8>> {
         }
         marker(&mut out, 0xF8, &lse);
     }
+    if ilv == Ilv::Sample && nc != 3 {
+        return Err(Error::unsupported(
+            CODEC,
+            "sample interleaving needs exactly three components",
+        ));
+    }
+    if ilv == Ilv::Separate && nc > 1 {
+        for (c, plane) in planes.iter().enumerate() {
+            marker(&mut out, 0xDA, &[1, c as u8 + 1, 0, near as u8, 0, 0]);
+            let mut enc = Encoder {
+                stats: Stats::new(params.range),
+                params: Params::new(Preset::default_for(maxval, near), near)?,
+                w: BitWriter::new(),
+                run_index: vec![0],
+            };
+            let mut prev = vec![0i32; w + 2];
+            let mut cur = vec![0i32; w + 2];
+            for y in 0..h {
+                prev[w + 1] = prev[w];
+                enc.line(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
+                std::mem::swap(&mut prev, &mut cur);
+            }
+            if enc.w.out.len() > u32::MAX as usize {
+                return Err(corrupt("output too large"));
+            }
+            out.extend_from_slice(&enc.w.finish());
+        }
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        return Ok(out);
+    }
     let mut sos = vec![nc as u8];
     for c in 0..nc {
         sos.extend_from_slice(&[c as u8 + 1, 0]);
     }
-    sos.extend_from_slice(&[near as u8, u8::from(nc > 1), 0]);
+    sos.extend_from_slice(&[near as u8, if ilv == Ilv::Sample { 2 } else { u8::from(nc > 1) }, 0]);
     marker(&mut out, 0xDA, &sos);
     let mut enc = Encoder {
         stats: Stats::new(params.range),
@@ -149,6 +246,15 @@ pub(super) fn encode(image: &Image, near: i32) -> Result<Vec<u8>> {
     let mut prev = vec![vec![0i32; w + 2]; nc];
     let mut cur = vec![vec![0i32; w + 2]; nc];
     for y in 0..h {
+        if ilv == Ilv::Sample {
+            for c in 0..3 {
+                prev[c][w + 1] = prev[c][w];
+            }
+            let src = [0, 1, 2].map(|c| &planes[c][y * w..(y + 1) * w]);
+            enc.triplet_line(src, &prev, &mut cur);
+            std::mem::swap(&mut prev, &mut cur);
+            continue;
+        }
         for c in 0..nc {
             prev[c][w + 1] = prev[c][w];
             let src = &planes[c][y * w..(y + 1) * w];

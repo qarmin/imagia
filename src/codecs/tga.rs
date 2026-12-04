@@ -180,7 +180,41 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     Image::from_u8(w as u32, ht as u32, color, out)
 }
 
+fn rle_encode_row(row: &[u8], bytes_per_pixel: usize, out: &mut Vec<u8>) {
+    let pixels: Vec<&[u8]> = row.chunks_exact(bytes_per_pixel).collect();
+    let mut i = 0;
+    while i < pixels.len() {
+        let mut run = 1;
+        while i + run < pixels.len() && run < 128 && pixels[i + run] == pixels[i] {
+            run += 1;
+        }
+        if run > 1 {
+            out.push(0x80 | (run - 1) as u8);
+            out.extend_from_slice(pixels[i]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < pixels.len() && i - start < 128 && !(i + 1 < pixels.len() && pixels[i] == pixels[i + 1]) {
+            i += 1;
+        }
+        out.push((i - start - 1) as u8);
+        for p in &pixels[start..i] {
+            out.extend_from_slice(p);
+        }
+    }
+}
+
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, false)
+}
+
+pub(crate) fn encode_rle(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, true)
+}
+
+fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
     let crate::Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
     };
@@ -197,14 +231,63 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::Rgb => (2, 24, 0),
         ColorType::Rgba => (2, 32, 8),
     };
-    let mut out = vec![0, 0, kind, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut out = vec![0, 0, if rle { kind + 8 } else { kind }, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     out.extend_from_slice(&(w as u16).to_le_bytes());
     out.extend_from_slice(&(h as u16).to_le_bytes());
     out.extend_from_slice(&[depth, 0x20 | alpha_bits]);
-    match image.color() {
-        ColorType::Gray | ColorType::GrayAlpha => out.extend_from_slice(samples),
-        ColorType::Rgb => out.extend(samples.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0]])),
-        ColorType::Rgba => out.extend(samples.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]])),
+    let pixels: Vec<u8> = match image.color() {
+        ColorType::Gray | ColorType::GrayAlpha => samples.clone(),
+        ColorType::Rgb => samples
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[2], p[1], p[0]])
+            .collect(),
+        ColorType::Rgba => samples
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect(),
+    };
+    if rle {
+        let bytes_per_pixel = usize::from(depth / 8);
+        for row in pixels.chunks_exact(w as usize * bytes_per_pixel) {
+            rle_encode_row(row, bytes_per_pixel, &mut out);
+        }
+    } else {
+        out.extend_from_slice(&pixels);
+    }
+    out.extend_from_slice(FOOTER);
+    Ok(out)
+}
+
+/// Colour-mapped (type 1, or 9 when `rle`) with a 24-bit colour map, for gray and RGB images with at most 256 colours.
+pub(crate) fn encode_palette(image: &Image, rle: bool) -> Result<Vec<u8>> {
+    if image.bits() != 8 || image.color().has_alpha() {
+        return Err(Error::unsupported(CODEC, "palette TGA needs 8-bit gray or RGB"));
+    }
+    let (w, h) = (image.width(), image.height());
+    if w > 65535 || h > 65535 {
+        return Err(Error::unsupported(CODEC, "side above 65535"));
+    }
+    let (indices, palette) =
+        super::palette::exact(image, 256).ok_or_else(|| Error::unsupported(CODEC, "more than 256 colours"))?;
+    let mut out = vec![0, 1, if rle { 9 } else { 1 }, 0, 0];
+    out.extend_from_slice(&(palette.len() as u16).to_le_bytes());
+    out.extend_from_slice(&[24, 0, 0, 0, 0]);
+    out.extend_from_slice(&(w as u16).to_le_bytes());
+    out.extend_from_slice(&(h as u16).to_le_bytes());
+    out.extend_from_slice(&[8, 0x20]);
+    for c in &palette {
+        out.extend_from_slice(&[c[2], c[1], c[0]]);
+    }
+    if rle {
+        for row in indices.chunks_exact(w as usize) {
+            rle_encode_row(row, 1, &mut out);
+        }
+    } else {
+        out.extend_from_slice(&indices);
     }
     out.extend_from_slice(FOOTER);
     Ok(out)

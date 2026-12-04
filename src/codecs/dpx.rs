@@ -118,7 +118,7 @@ fn put32(out: &mut [u8], at: usize, v: u32) {
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let bits = image.bits();
-    if !matches!(bits, 8 | 10 | 16) {
+    if !matches!(bits, 8 | 10 | 12 | 16) {
         return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
     }
     let (w, h, channels) = (image.width() as usize, image.height() as usize, image.channels());
@@ -142,7 +142,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out[801] = 2;
     out[802] = 2;
     out[803] = bits;
-    out[804..806].copy_from_slice(&u16::from(bits == 10).to_be_bytes());
+    out[804..806].copy_from_slice(&u16::from(matches!(bits, 10 | 12)).to_be_bytes());
     put32(&mut out, 808, HEADER as u32);
     for row in samples.chunks_exact(w * channels) {
         match bits {
@@ -151,6 +151,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
                 out.resize(out.len().next_multiple_of(4), 0);
             }
             16 => out.extend(row.iter().flat_map(|v| v.to_be_bytes())),
+            12 => out.extend(row.iter().flat_map(|v| (v << 4).to_be_bytes())),
             _ => {
                 for triple in row.chunks(3) {
                     let word = triple

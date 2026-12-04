@@ -559,6 +559,20 @@ fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
 /// Animated GIF: every frame is a rectangle covering what changed (unchanged pixels transparent), or the whole canvas
 /// with "restore to background" when the animation itself has transparent pixels. Frames over 256 colours are quantised.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+    encode_frames_with(frames, loops, false)
+}
+
+/// Any image as a one-frame GIF: more than 256 colours are quantised (median cut), optionally with Floyd-Steinberg
+/// error diffusion; alpha below 128 becomes transparent.
+pub(crate) fn encode_quantized(image: &Image, dither: bool) -> Result<Vec<u8>> {
+    let frame = crate::Frame {
+        image: image.clone(),
+        delay_ms: 0,
+    };
+    encode_frames_with(&[frame], 0, dither)
+}
+
+pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bool) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
     if w == 0 || h == 0 || w > 65535 || h > 65535 {
@@ -631,21 +645,49 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
         });
         let mut cache: HashMap<[u8; 3], u8> = HashMap::new();
         let mut indices = Vec::with_capacity(fw * fh);
-        rect(&mut |i| {
-            let p = canvas[i];
-            let index = if p[3] == 0 || !changed(i) {
-                transparent.unwrap_or(0)
-            } else {
-                let c = [p[0], p[1], p[2]];
-                *cache.entry(c).or_insert_with(|| {
-                    exact
-                        .get(&c)
-                        .copied()
-                        .unwrap_or_else(|| nearest(&palette[..palette.len() - reserved], c))
-                })
-            };
-            indices.push(index);
-        });
+        if dither && counts.len() + reserved > 256 {
+            let colours = &palette[..palette.len() - reserved];
+            let (mut row, mut next) = (vec![[0i32; 3]; fw + 2], vec![[0i32; 3]; fw + 2]);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let (i, k) = (y * w + x, x - x0 + 1);
+                    let p = canvas[i];
+                    if p[3] == 0 || !changed(i) {
+                        indices.push(transparent.unwrap_or(0));
+                        continue;
+                    }
+                    let want: [u8; 3] = std::array::from_fn(|c| (i32::from(p[c]) + row[k][c] / 16).clamp(0, 255) as u8);
+                    let index = nearest(colours, want);
+                    let got = colours[usize::from(index)];
+                    for c in 0..3 {
+                        let diff = i32::from(want[c]) - i32::from(got[c]);
+                        row[k + 1][c] += diff * 7;
+                        next[k - 1][c] += diff * 3;
+                        next[k][c] += diff * 5;
+                        next[k + 1][c] += diff;
+                    }
+                    indices.push(index);
+                }
+                std::mem::swap(&mut row, &mut next);
+                next.fill([0; 3]);
+            }
+        } else {
+            rect(&mut |i| {
+                let p = canvas[i];
+                let index = if p[3] == 0 || !changed(i) {
+                    transparent.unwrap_or(0)
+                } else {
+                    let c = [p[0], p[1], p[2]];
+                    *cache.entry(c).or_insert_with(|| {
+                        exact
+                            .get(&c)
+                            .copied()
+                            .unwrap_or_else(|| nearest(&palette[..palette.len() - reserved], c))
+                    })
+                };
+                indices.push(index);
+            });
+        }
         let size_bits = (palette.len().max(2) - 1).ilog2() as u8 + 1;
         palette.resize(1 << size_bits, [0; 3]);
         let min_code = size_bits.max(2);

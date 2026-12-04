@@ -148,3 +148,72 @@ fn near_lossless_is_within_the_bound_and_smaller() {
         smooth.encode(Encode::JpegLsNear { near: 3 }).unwrap().len() < smooth.encode(Encode::JpegLs).unwrap().len()
     );
 }
+
+#[test]
+fn separate_scans_round_trip_and_near_lossless_stays_in_bound() {
+    for bits in [2u8, 8, 12, 16] {
+        for channels in [2usize, 3, 4] {
+            for (w, h) in [(1u32, 1u32), (9, 4), (40, 17)] {
+                for kind in 0..5 {
+                    let samples = picture(w, h, bits, channels, kind, u64::from(w) + u64::from(kind));
+                    let color = match channels {
+                        2 => ColorType::GrayAlpha,
+                        3 => ColorType::Rgb,
+                        _ => ColorType::Rgba,
+                    };
+                    let image = Image::from_samples(w, h, bits, color, samples.clone()).unwrap();
+                    let bytes = image.encode(Encode::JpegLsSeparate { near: 0 }).unwrap();
+                    assert_eq!(
+                        bytes.windows(2).filter(|p| *p == [0xFF, 0xDA]).count(),
+                        channels,
+                        "one scan per component"
+                    );
+                    assert_eq!(
+                        Decode::new(&bytes).run().unwrap(),
+                        image,
+                        "bits {bits} channels {channels} {w}x{h} kind {kind}"
+                    );
+                    if bits >= 8 {
+                        let near = 2;
+                        let bytes = image.encode(Encode::JpegLsSeparate { near: near as u8 }).unwrap();
+                        let back = Decode::new(&bytes).run().unwrap().samples_u16();
+                        assert!(
+                            back.iter()
+                                .zip(&samples)
+                                .all(|(&a, &b)| (i32::from(a) - i32::from(b)).abs() <= near),
+                            "near bound, bits {bits} channels {channels} {w}x{h} kind {kind}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sample_interleaved_encoder_matches_codecsls_byte_for_byte() {
+    for bits in [2u8, 5, 8, 12, 16] {
+        for (w, h) in [(1u32, 1u32), (2, 3), (17, 9), (64, 5)] {
+            for kind in 0..5 {
+                let samples = picture(w, h, bits, 3, kind, u64::from(w * 7 + h) + u64::from(kind));
+                let image = Image::from_samples(w, h, bits, ColorType::Rgb, samples).unwrap();
+                let ours = image.encode(Encode::JpegLsSample { near: 0 }).unwrap();
+                let frame = FrameInfo {
+                    width: w,
+                    height: h,
+                    bits_per_sample: bits,
+                    components: 3,
+                };
+                let theirs = jpegls::encode_interleaved(frame, Interleave::Sample, &image.to_le_bytes()).unwrap();
+                assert_eq!(
+                    Decode::new(&ours).run().unwrap(),
+                    image,
+                    "bits {bits} {w}x{h} kind {kind}"
+                );
+                assert_eq!(ours, theirs, "bits {bits} {w}x{h} kind {kind}");
+            }
+        }
+    }
+    let gray = Image::from_u8(4, 4, ColorType::Gray, vec![1; 16]).unwrap();
+    gray.encode(Encode::JpegLsSample { near: 0 }).unwrap_err();
+}

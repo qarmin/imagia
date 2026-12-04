@@ -475,3 +475,16 @@ fn raw_rejects_tiff_entries_larger_than_the_file() {
     let error = Decode::new(&data).format(Format::Raw).run().unwrap_err();
     assert!(error.to_string().contains("larger than the file"), "{error}");
 }
+
+#[test]
+fn extensions_and_media_types() {
+    use imgalifier::Format;
+    assert_eq!(Format::from_extension(".JPG"), Some(Format::Jpeg));
+    assert_eq!(Format::from_extension("tiff"), Some(Format::Tiff));
+    assert_eq!(Format::from_extension("lbm"), Some(Format::Ilbm));
+    assert_eq!(Format::from_extension("nope"), None);
+    assert_eq!(Format::Png.mime_type(), "image/png");
+    for format in [Format::Jpeg, Format::Pnm, Format::Hdr, Format::Raw, Format::Dcx] {
+        assert_eq!(Format::from_extension(format.extensions()[0]), Some(format));
+    }
+}

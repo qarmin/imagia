@@ -2,6 +2,60 @@
 
 Work list for the next iterations, concrete enough to pick an item and implement it. Status of formats is in `FORMATS.md`, how our decoders compare with other libraries in `FORMATS_MATRIX.md` (`just matrix`), the longer plan in `ROADMAP.md`. Conventions: every new codec is behind its own feature (`default = []`), gets a corpus folder, a row in `FORMATS.md`, differential tests against the crate or C tool it replaces, fuzz coverage through the `decode` target, and keeps `just check-no-c` green. Port with the original licence notice in the file header, `licenses/` and `THIRD_PARTY.md`.
 
+## Unverified changes (2026-12-04)
+
+Written without cargo, then compiled, clippy-clean and `cargo test --all-features` green (not yet checked: `cargo fmt`, differential checks against ImageMagick/libtiff that the tests skip when the tool is missing, the corpus files from `scripts/make_corpus.py`). The guesses listed below still deserve a look.
+
+- `scr`, `koala`, `macpaint` codecs (tests `spectrum_screens_*`, `koala_bitmaps_*`, `macpaint_round_trips_*` in `tests/simple_formats.rs`; the Koala palette and cell layout and the Spectrum attribute layout are from memory, check against real files; `Format::detect` now also recognises exact sizes 6912 and 10003).
+- `Encode::Dng` (test `tests/raw_encode.rs`; whether rawler accepts the minimal tag set - Make/Model, ColorMatrix1, AsShotNeutral, CFA tags - is a guess, check with `dng_validate`).
+- `Encode::HeifJpeg` (test `tests/heif_encode.rs`; the container is the same layout as the test helper `heif_common::build`, check it with libheif `heif-convert`).
+- `TiffCompression::CcittG4` (`ccitt::encode_g4`, test `ccitt_g4_round_trips_and_libtiff_reads_it`; the 2D mode selection after a pass code and extended make-up codes for runs above 1728 are the likely spots for bugs).
+- `Encode::BmpPalette` (test `palette_bmp_picks_the_depth_from_the_colour_count`).
+- `Encode::TgaPalette`, `Encode::PcxPalette` (test `tga_and_pcx_palette_encoders_round_trip`).
+- `src/exif.rs` (tests in `tests/exif.rs`, hand-built TIFF structures; run it against real photos' `metadata(..).exif` too).
+- `resize_nearest`, `rotate`, `composite_over`, `levels`, `saturate` (tests in `tests/ops_compose.rs`; the 90/180 degree equality with the exact rotations relies on float rounding to the nearest integer).
+- MIFF PseudoClass decoding (test `miff_pseudo_class_images_*` uses hand-built files; compare with a real `magick -type Palette x.miff`).
+- `tim` codec (test `tim_textures_round_trip_in_all_pixel_modes`; layout from memory of the PSX TIM spec, check with a real texture).
+- Filters in `src/ops/filter.rs` (tests in `tests/ops_filter.rs`; the dither count range 7..=9 and the Gaussian symmetry checks are hand-reasoned).
+- GEM raster codec (`src/codecs/gem.rs`, test `gem_round_trips_mono_and_palette_images_with_repeated_lines`; run structure from memory of the GEM IMG spec, check with a real `.img`).
+- Degas codec (`src/codecs/degas.rs`, test `degas_round_trips_all_resolutions_packed_and_plain`; the STE palette scaling and the packed layout are from memory, check against a real file or ImageMagick).
+- Sixel codec (`src/codecs/sixel.rs`, test `sixel_round_trips_exact_palettes_and_reads_hand_written_files`; check files against `img2sixel`/`magick` when available).
+- PCX encoder: 1-bit gray and RGBA (`src/codecs/pcx.rs`, test `pcx_writes_bilevel_and_rgba`).
+- EXR `ExrCompression::B44A` (`src/codecs/exr/b44.rs`, `mod.rs`, test `exr_b44a_stores_flat_blocks_in_three_bytes`).
+- New codec `pix` (Alias PIX, `src/codecs/pix.rs`, `format.rs::pix_header`, test `pix_round_trips_and_is_detected`); no fixture from ImageMagick yet (`magick x.pix`), add a differential test.
+- `Encode::TgaRle`, `Encode::SunRle`, `Encode::BmpRle` (test `rle_variants_of_tga_sun_and_bmp_round_trip`).
+- `Encode::IcoPng` (test `ico_with_png_payload_round_trips`).
+- `Encode::PngWith { level, filter }` and `PngFilter` (test `fixed_filters_and_levels_are_read_back_by_png_crate`).
+- PNG encoder stores 8-bit gray with few levels at 1, 2 or 4 bits (`encode_low_depth_gray`, test `gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically`).
+- `Encode::GifQuantized { dither }` (test `quantized_gif_keeps_the_picture_close`; the error thresholds in it are guesses).
+- `Encode::PnmAscii` (test `ascii_pnm_round_trips`).
+- `embed_metadata` (`src/metadata_write.rs`, `png::embed_metadata`, `tests/metadata_write.rs`). Left: TIFF, JXL, HEIF/AVIF; the first-WebP-chunk case for animated files is only lightly considered.
+- TIFF YCbCr without JPEG, 1x1 sampling (`colour::ycbcr_to_rgb`, `tests/tiff_ycbcr.rs`; the sample 3 of the test, 151/0/50, is hand-computed). Left: subsampled data and non-default ReferenceBlackWhite.
+- TIFF encoder for 1/2/4-bit gray (`packed_bits` in `src/codecs/tiff/encode.rs`, test `low_depth_gray_round_trips_in_every_compression`; check that the decoder returns the same bit depth).
+- PNG gray at low depth when the levels allow (`gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically`; the step 3 case relies on 86 levels staying 8-bit).
+- `BlockFormat::Bc2` (added to the two DDS block tests in `tests/simple_formats.rs`).
+- FITS BITPIX 32/64 decode (`decode_wide_integers`, `tests/fits_wide.rs`).
+- `metadata` for PSD (`psd_image_resources`) and JP2 (`jp2`, untested: needs a file from `opj_compress` with an ICC profile, `exiftool` can add XMP).
+- `animation_loops` (`src/animation.rs`, test `loop_counts_are_read_back`; assumes our APNG and WebP encoders write `loops` as given).
+- New codec `ilbm` (`src/codecs/ilbm.rs`, test `ilbm_round_trips_and_reads_palette_files`); add ImageMagick-written fixtures (`magick x.png ilbm:x.iff` does not exist, use `convert` with `IFF`? else netpbm `ppmtoilbm`) for a differential test.
+- `EncodeFloat::ExrTiled` (`exr_tiled_encoder_matches_the_scanline_encoder`; also run `oiiotool` on a tiled output to confirm other readers accept it, B44/PXR24 with tiles untested).
+- PGX signed samples (test `pgx_reads_both_byte_orders_and_shifts_signed_samples`).
+- VP8L cross-colour transform (`cross_colour_transform` in `src/codecs/vp8l_enc.rs`; `tests/webp_lossless.rs` must stay green, also `encoder_output_decodes_with_libwebp`; compare sizes with `cwebp -lossless` afterwards).
+- TIFF old-style LZW (`src/codecs/tiff/lzw.rs`; the unit test uses a literal-only encoder, add a real libtiff-compat file to `tests/data/tiff`).
+- Image operations in `src/ops/adjust.rs` (test `tests/ops_adjust.rs`; the half-alpha flatten expectations are hand-computed: (255*128 + 0*127 + 127)/255 = 128, blue (255*127+127)/255 = 127).
+- HDR XYZE decode (`XYZ_TO_RGB` matrix is from memory of Radiance's color.h; compare with `ra_xyze`/`pfsin` output).
+- DPX 12-bit encode (test `dpx_writes_12_bit_samples`; verify with `magick` that the 12-bit method A files read back).
+- `Format::extensions`/`from_extension`/`mime_type` (`src/format.rs`; the `ALL` array length 47 must match the enum, add new formats to it and to `extensions`; test `extensions_and_media_types` in `tests/codecs.rs`, check its feature gate).
+- MIFF RLE (`expand_runs`, test `miff_rle_round_trips_and_reads_hand_made_packets`; verify against `magick x.png -compress RLE x.miff`).
+- Multi-size ICO through `encode_frames` (`src/codecs/ico.rs` was restructured, test `ico_with_several_sizes_opens_with_the_largest`).
+- `Decode::run_with_metadata` (test `run_with_metadata_gives_both`).
+- XBM X10 decode (test `xbm_x10_short_words`).
+- `scripts/make_corpus.py` has new ImageMagick variants (Sun RLE, PIX, MIFF RLE, DPX 12-bit, BMP RLE8): run `just corpus`, check the "skipped" lines and the manifest sizes, commit the files; `ilbm` needs `ppmtoilbm` from netpbm (not in the script yet).
+- `Encode::JpegLsSeparate` (`tests/jpegls_differential.rs::separate_scans_round_trip_and_near_lossless_stays_in_bound`; try comparing with `encode_interleaved(.., Interleave::None, ..)` byte for byte).
+- `Encode::JpegLsSample` (`encode.rs::triplet_line`; test `sample_interleaved_encoder_matches_codecsls_byte_for_byte` compares bytes with codecsls, if only the bytes differ the stream is probably still valid: check the decode assertion first).
+- `embed_metadata` for TIFF (ICC, XMP; test `icc_and_xmp_are_written_into_tiff`).
+- `Encode::Cur` (test `cursor_files_carry_the_hotspot`; the ICO decoder must accept type 2 with the hotspot in the planes field).
+
 ## 0. Environment (blocks part of the corpus)
 
 - [x] Rebuild the container image (done 2026-12-04, `just corpus && just matrix` run): the Dockerfile in `~/.claude/skills/NOT_SKILL` has a new layer with `avifenc`, `heif-enc` (+ x265, aom, j2k, jpeg plugins), `cjxl`/`djxl`, `cwebp`, `opj_compress`, `cjpeg`/`djpeg`/`jpegtran`, `tiffcp` and friends, `exiftool`, `netpbm`, `jbigkit`. Then run `just corpus && just matrix` and commit the new files.
@@ -43,7 +97,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 ### Replace current dependencies
 
 - [x] PNG decoder and encoder (replaced `png`, now a dev-dependency for the differential test): done with `miniz_oxide` as the zlib backend. The encoder writes a palette (1-8 bit, `tRNS` for RGBA) when the image has at most 256 colours and it is smaller. `Encode::PngInterlaced` writes Adam7. Left: AVX2 filters, low-depth gray, own inflate/deflate.
-- [x] TIFF decoder and encoder (replaces `tiff`): done, `src/codecs/tiff/`, differential test `tests/tiff_differential.rs` (corpus, files written by the crate's encoder, our encoder read back by the crate), `tests/tiff_variants.rs` + `tests/data/tiff` (tiffcp variants: tiles, predictors, G3 variants, big endian, fill order). Multi-page decode (`Decode::frames`) and encode (`encode_frames`), LZW/PackBits/Deflate encoder (`Encode::TiffWith`) are done (`tests/tiff_encoder.rs`, libtiff `tiffcp` reads the output). `Encode::TiffTiled` writes square tiles and `Encode::BigTiff` writes BigTIFF (strips or tiles). Left: YCbCr without JPEG, old-style JPEG (6), LZW old-style.
+- [x] TIFF decoder and encoder (replaces `tiff`): done, `src/codecs/tiff/`, differential test `tests/tiff_differential.rs` (corpus, files written by the crate's encoder, our encoder read back by the crate), `tests/tiff_variants.rs` + `tests/data/tiff` (tiffcp variants: tiles, predictors, G3 variants, big endian, fill order). Multi-page decode (`Decode::frames`) and encode (`encode_frames`), LZW/PackBits/Deflate encoder (`Encode::TiffWith`) are done (`tests/tiff_encoder.rs`, libtiff `tiffcp` reads the output). `Encode::TiffTiled` writes square tiles and `Encode::BigTiff` writes BigTIFF (strips or tiles). Left: subsampled YCbCr without JPEG, old-style JPEG (6).
 - [x] WebP (replaced `image-webp`, now a dev-dependency): own container/alpha/animation code, VP8L decoder and encoder (palette, predictor, LZ77, cache), VP8 lossy decoder and encoder vendored from image-webp under `src/codecs/webp_lossy/` (THIRD_PARTY.md). Left: own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), cross-colour transform and entropy image in VP8L, metadata chunks in the encoder, SIMD.
 - [x] JPEG-LS (replaces `codecsls`): done, `src/codecs/jpegls/`, `tests/jpegls_differential.rs` (our encoder byte-identical to codecsls for 3-16 bits, 1-4 components; ILV none/line/sample streams from codecsls decode; near-lossless within the bound and identical to ffmpeg's decoder on the corpus). Left: restart markers, mapping tables, colour transforms HP1-3.
 - [ ] JPEG 2000 (replaces `openjp2`): port of OpenJPEG (BSD-2-Clause), decoder first (all progression orders, tiles, layers, ROI), then the encoder with the options in `Encode::Jpeg2000`.
@@ -56,10 +110,10 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 
 ### New formats (`FORMATS.md`, "Not yet")
 
-- [ ] Done: BMP, TGA, PNM/PAM, QOI, farbfeld (`src/codecs/`, feature group `simple`, tests in `tests/simple_formats.rs`). Also done: OpenEXR (scanline and tiled, none/RLE/ZIPS/ZIP/PIZ/PXR24/B44/B44A, ZIP encoder; DWAA/DWAB, deep, multi-part left), Radiance HDR, XPM, XWD, GIF (first frame), ICO/CUR, PCX, SGI, Sun raster, WBMP, XBM, FITS (8/16 bit), DPX, DDS (BC1-BC7), PSD (merged image), AVS. Float images: `FloatImage`, `decode_float`, `EncodeFloat` (EXR, HDR, PFM, FITS BITPIX -32, TIFF float) are done (`tests/float_images.rs`); left: float output for the integer-only paths (JXL, AVIF/HEIF HDR), PNM float for `Decode`, EXR B44A encoder (RLE/ZIPS/ZIP/PIZ/PXR24/B44/none are done, `EncodeFloat::ExrWith`).
-- [ ] Animation: `Decode::frames()` covers GIF, APNG and animated WebP (composed RGBA frames with delays); still to do: AVIF/HEIF sequences, JXL animation, multi-page TIFF, an iterator instead of a `Vec`, the loop count on decode. Animated encoders: GIF, APNG and animated WebP (`imgalifier::encode_frames`, delta rectangles); left: dispose/blend selection (animated lossy WebP is done: `encode_frames` with `Encode::WebpLossy`).
+- [ ] Done: BMP, TGA, PNM/PAM, QOI, farbfeld (`src/codecs/`, feature group `simple`, tests in `tests/simple_formats.rs`). Also done: OpenEXR (scanline and tiled, none/RLE/ZIPS/ZIP/PIZ/PXR24/B44/B44A, ZIP encoder; DWAA/DWAB, deep, multi-part left), Radiance HDR, XPM, XWD, GIF (first frame), ICO/CUR, PCX, SGI, Sun raster, WBMP, XBM, FITS (8/16 bit), DPX, DDS (BC1-BC7), PSD (merged image), AVS. Float images: `FloatImage`, `decode_float`, `EncodeFloat` (EXR, HDR, PFM, FITS BITPIX -32, TIFF float) are done (`tests/float_images.rs`); left: float output for the integer-only paths (JXL, AVIF/HEIF HDR), PNM float for `Decode`, EXR DWAA/DWAB encoder (RLE/ZIPS/ZIP/PIZ/PXR24/B44/B44A/none are done, `EncodeFloat::ExrWith`).
+- [ ] Animation: `Decode::frames()` covers GIF, APNG and animated WebP (composed RGBA frames with delays); still to do: AVIF/HEIF sequences, JXL animation, multi-page TIFF, an iterator instead of a `Vec`, the loop count on decode (`animation_loops` reads it from the bytes). Animated encoders: GIF, APNG and animated WebP (`imgalifier::encode_frames`, delta rectangles); left: dispose/blend selection (animated lossy WebP is done: `encode_frames` with `Encode::WebpLossy`).
 - [ ] HEIF/AVIF: HEVC inter prediction (P/B slices), image sequences, `tmap` gain maps, thumbnails and auxiliary images as API, 16-bit output, YCgCo-Ro and ICtCp, other payloads (AVC, VVC, J2K), an AV1 encoder (large; possibly port of rav1e or SVT-AV1 pieces) and an HEVC encoder for HEIC output.
-- [ ] Metadata: `imgalifier::metadata(bytes)` returns raw EXIF, ICC, XMP and the EXIF orientation for JPEG, PNG, WebP, TIFF/DNG, JPEG XL and HEIF/AVIF (`src/metadata.rs`, fixtures in `tests/metadata`); still to do: ICC of JXL codestreams, JP2 boxes, PSD resources, GIF/BMP/TGA extension areas, returning the metadata next to the pixels, writing it in the encoders, parsed EXIF (beyond orientation), ICC-based colour management, CICP.
+- [ ] Metadata: `imgalifier::metadata(bytes)` returns raw EXIF, ICC, XMP and the EXIF orientation for JPEG, PNG, WebP, TIFF/DNG, JPEG XL and HEIF/AVIF (`src/metadata.rs`, fixtures in `tests/metadata`); still to do: ICC of JXL codestreams, JP2 boxes, PSD resources, GIF/BMP/TGA extension areas, returning the metadata next to the pixels, writing it in the encoders (`embed_metadata` does JPEG, PNG and WebP as a post-processing step), parsed EXIF (done: `Exif::parse`; still to do: MakerNotes and writing it back), ICC-based colour management, CICP.
 - [ ] DICOM: the container itself is out of scope, keep `dicom` (transfer syntaxes) and `dicom_rs` adapters; add the near-lossless JPEG-LS and every other lossless transfer syntax to the matrix.
 - [ ] Higher bit depth output for HEIF/AVIF (10/12-bit decoded as 8-bit RGBA today), float images are `FloatImage` now (`decode_float`); `Decode::run` still clamps them to 16 bit.
 

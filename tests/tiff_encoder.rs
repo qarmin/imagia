@@ -261,3 +261,58 @@ fn bigtiff_round_trips_and_libtiff_reads_it() {
         }
     }
 }
+
+#[test]
+fn low_depth_gray_round_trips_in_every_compression() {
+    for bits in [1u8, 2, 4] {
+        for (w, h) in [(1u32, 1u32), (13, 7), (64, 40)] {
+            let max = (1u16 << bits) - 1;
+            let data: Vec<u8> = (0..w * h).map(|i| ((i * 5 + i / w) as u16 % (max + 1)) as u8).collect();
+            let image = Image::new(w, h, bits, ColorType::Gray, imgalifier::Pixels::U8(data)).unwrap();
+            for compression in COMPRESSIONS {
+                let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+                assert_eq!(
+                    Decode::new(&bytes).run().unwrap(),
+                    image,
+                    "{bits}-bit {w}x{h} {compression:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ccitt_g4_round_trips_and_libtiff_reads_it() {
+    let (w, h) = (203u32, 77u32);
+    let mut state = 7u32;
+    let mut bits = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let block = (x / 17 + y / 5) % 2 == 0;
+            let noisy = state >> 28 == 0;
+            bits.push(u16::from(block != noisy));
+        }
+    }
+    let image = Image::from_samples(w, h, 1, ColorType::Gray, bits).unwrap();
+    let bytes = image
+        .encode(Encode::TiffWith {
+            compression: TiffCompression::CcittG4,
+        })
+        .unwrap();
+    let back = imgalifier::decode(&bytes).unwrap();
+    assert_eq!(back.as_u8(), image.as_u8());
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_g4");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("in.tif"), &bytes).unwrap();
+    if let Ok(status) = Command::new("tiffcp")
+        .args(["-c", "none"])
+        .arg(dir.join("in.tif"))
+        .arg(dir.join("out.tif"))
+        .status()
+    {
+        assert!(status.success());
+        let raw = imgalifier::decode(&std::fs::read(dir.join("out.tif")).unwrap()).unwrap();
+        assert_eq!(raw.as_u8(), image.as_u8());
+    }
+}

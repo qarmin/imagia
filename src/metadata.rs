@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), JPEG XL containers (EXIF and XMP boxes). Other formats give an empty result.
+//! orientation from IFD0), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP). Other formats give an empty result.
 
 use crate::ops::Orientation;
 use crate::{Error, Format, Result};
@@ -14,6 +14,13 @@ pub struct Metadata {
     pub orientation: Option<Orientation>,
 }
 
+impl Metadata {
+    /// The EXIF block parsed into typed entries; `None` when the file carries no EXIF.
+    pub fn parsed_exif(&self) -> Option<Result<crate::Exif>> {
+        self.exif.as_deref().map(crate::Exif::parse)
+    }
+}
+
 /// Reads the metadata of a file whose format is recognised from its first bytes.
 pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
     let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
@@ -23,6 +30,8 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Webp => webp(bytes),
         Format::Tiff | Format::Raw => tiff(bytes),
         Format::Jxl => jxl(bytes),
+        Format::Psd => psd(bytes),
+        Format::Jpeg2000 | Format::Htj2k => jp2(bytes),
         Format::Heif | Format::Avif => heif_family(bytes),
         _ => Metadata::default(),
     };
@@ -232,6 +241,90 @@ fn webp(bytes: &[u8]) -> Metadata {
         }
         at += 8 + len + (len & 1);
     }
+    meta
+}
+
+/// Image resources of a PSD file: 0x040F ICC profile, 0x0422 EXIF, 0x0424 XMP.
+fn psd(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let be32 = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let Some(mode_len) = be32(26) else { return meta };
+    let resources_at = 30usize.saturating_add(mode_len);
+    let Some(resources_len) = be32(resources_at) else {
+        return meta;
+    };
+    let start = resources_at + 4;
+    let Some(resources) = bytes.get(start..start.saturating_add(resources_len)) else {
+        return meta;
+    };
+    let mut at = 0;
+    while resources.get(at..at + 4) == Some(b"8BIM") {
+        let Some(id) = resources.get(at + 4..at + 6).map(|b| u16::from_be_bytes([b[0], b[1]])) else {
+            break;
+        };
+        let Some(&name_len) = resources.get(at + 6) else { break };
+        let size_at = at + 6 + (1 + usize::from(name_len)).next_multiple_of(2);
+        let Some(size) = resources
+            .get(size_at..size_at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        else {
+            break;
+        };
+        let Some(data) = resources.get(size_at + 4..(size_at + 4).saturating_add(size)) else {
+            break;
+        };
+        match id {
+            0x040F => meta.icc = Some(data.to_vec()),
+            0x0422 => meta.exif = Some(data.strip_prefix(b"Exif\0\0").unwrap_or(data).to_vec()),
+            0x0424 => meta.xmp = Some(data.to_vec()),
+            _ => {}
+        }
+        at = size_at + 4 + size.next_multiple_of(2);
+    }
+    meta
+}
+
+const JP2_XMP_UUID: [u8; 16] = [
+    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
+];
+
+/// JP2 boxes: the ICC profile of `colr` (method 2) inside `jp2h`, and the XMP `uuid` box.
+fn jp2(bytes: &[u8]) -> Metadata {
+    fn boxes(data: &[u8], meta: &mut Metadata, depth: u32) {
+        let mut at = 0;
+        while let Some(head) = data.get(at..at + 8) {
+            let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let (header, total) = match size {
+                0 => (8, data.len() - at),
+                1 => {
+                    let Some(ext) = data.get(at + 8..at + 16) else { return };
+                    let big = u64::from_be_bytes([ext[0], ext[1], ext[2], ext[3], ext[4], ext[5], ext[6], ext[7]]);
+                    (16, usize::try_from(big).unwrap_or(usize::MAX))
+                }
+                n => (8, n),
+            };
+            if total < header {
+                return;
+            }
+            let Some(body) = data.get(at + header..at.saturating_add(total)) else {
+                return;
+            };
+            match &head[4..8] {
+                b"jp2h" if depth == 0 => boxes(body, meta, depth + 1),
+                b"colr" if body.first() == Some(&2) && body.len() > 3 => meta.icc = Some(body[3..].to_vec()),
+                b"uuid" if body.starts_with(&JP2_XMP_UUID) => meta.xmp = Some(body[16..].to_vec()),
+                b"jp2c" => return,
+                _ => {}
+            }
+            at += total;
+        }
+    }
+    let mut meta = Metadata::default();
+    boxes(bytes, &mut meta, 0);
     meta
 }
 
