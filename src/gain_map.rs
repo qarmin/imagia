@@ -415,6 +415,15 @@ mod ultra_hdr_encode {
     /// 0..1 and sRGB encoded, the second image a per-channel gain map (log2 gains scaled between their extremes, gamma 1,
     /// offsets 1/64) described by `hdrgm` XMP, both linked by an MPF index.
     pub fn encode_ultra_hdr(hdr: &FloatImage, quality: u8) -> Result<Vec<u8>> {
+        encode_ultra_hdr_with(hdr, quality, 1)
+    }
+
+    /// [`encode_ultra_hdr`] with a gain map `gain_downscale` times smaller than the base in each direction (box
+    /// averaged log gains; 1 keeps the full size, 4 is what phones usually write).
+    pub fn encode_ultra_hdr_with(hdr: &FloatImage, quality: u8, gain_downscale: u32) -> Result<Vec<u8>> {
+        if gain_downscale == 0 {
+            return Err(Error::InvalidArgument("gain map downscale of 0".into()));
+        }
         let (w, h) = (hdr.width(), hdr.height());
         let linear = rgb_of(hdr);
         if linear.iter().any(|v| !v.is_finite()) {
@@ -427,6 +436,29 @@ mod ultra_hdr_encode {
             .zip(&sdr)
             .map(|(&hv, &sv)| ((hv.max(0.0) + OFFSET) / (sv + OFFSET)).log2())
             .collect();
+        let n = gain_downscale as usize;
+        let (gw, gh) = (w.div_ceil(gain_downscale), h.div_ceil(gain_downscale));
+        let gains = if n == 1 {
+            gains
+        } else {
+            let (fw, fh) = (w as usize, h as usize);
+            let mut small = Vec::with_capacity(gw as usize * gh as usize * 3);
+            for by in 0..gh as usize {
+                for bx in 0..gw as usize {
+                    let (x1, y1) = ((bx * n + n).min(fw), (by * n + n).min(fh));
+                    for c in 0..3 {
+                        let mut sum = 0.0f32;
+                        for y in by * n..y1 {
+                            for x in bx * n..x1 {
+                                sum += gains[(y * fw + x) * 3 + c];
+                            }
+                        }
+                        small.push(sum / ((x1 - bx * n) * (y1 - by * n)) as f32);
+                    }
+                }
+            }
+            small
+        };
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
         for (i, &g) in gains.iter().enumerate() {
             min[i % 3] = min[i % 3].min(g);
@@ -444,8 +476,8 @@ mod ultra_hdr_encode {
             .collect();
         let capacity = max.iter().copied().fold(0.0f32, f32::max);
 
-        let jpeg = |pixels: Vec<u8>| -> Result<Vec<u8>> {
-            Image::from_u8(w, h, ColorType::Rgb, pixels)?.encode(Encode::Jpeg {
+        let jpeg = |width: u32, height: u32, pixels: Vec<u8>| -> Result<Vec<u8>> {
+            Image::from_u8(width, height, ColorType::Rgb, pixels)?.encode(Encode::Jpeg {
                 quality,
                 subsampling: Subsampling::S444,
             })
@@ -462,7 +494,7 @@ mod ultra_hdr_encode {
             seq("GainMapMax", max)
         );
         let secondary = crate::embed_metadata(
-            &jpeg(gain_pixels)?,
+            &jpeg(gw, gh, gain_pixels)?,
             &Metadata {
                 xmp: Some(gain_xmp.into_bytes()),
                 ..Metadata::default()
@@ -473,7 +505,7 @@ mod ultra_hdr_encode {
             secondary.len()
         );
         let primary = crate::embed_metadata(
-            &jpeg(base_pixels)?,
+            &jpeg(w, h, base_pixels)?,
             &Metadata {
                 xmp: Some(primary_xmp.into_bytes()),
                 ..Metadata::default()
@@ -494,7 +526,7 @@ mod ultra_hdr_encode {
 }
 
 #[cfg(feature = "jpeg")]
-pub use ultra_hdr_encode::encode_ultra_hdr;
+pub use ultra_hdr_encode::{encode_ultra_hdr, encode_ultra_hdr_with};
 
 #[cfg(feature = "jpeg")]
 pub use ultra_hdr::decode_gain_map_jpeg;
@@ -576,6 +608,32 @@ mod tests {
             .fold(0.0f32, f32::max);
         assert!(worst < 0.2, "worst relative error {worst}");
         assert!(crate::decode(&file).is_ok());
+    }
+
+    #[cfg(feature = "jpeg")]
+    #[test]
+    fn smaller_gain_map_round_trips() {
+        let (w, h) = (50u32, 34u32);
+        let data: Vec<f32> = (0..(w * h) as usize)
+            .flat_map(|i| {
+                let x = (i as u32 % w) as f32 / w as f32;
+                [0.1 + 2.0 * x, 0.3, 0.2 + x]
+            })
+            .collect();
+        let hdr = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
+        let file = encode_ultra_hdr_with(&hdr, 95, 4).unwrap();
+        let pair = decode_gain_map_jpeg(&file).unwrap();
+        assert_eq!((pair.gain_map.width(), pair.gain_map.height()), (13, 9));
+        let back = pair.to_hdr(1.0).unwrap();
+        assert_eq!((back.width(), back.height()), (w, h));
+        let worst = back
+            .data()
+            .iter()
+            .zip(&data)
+            .map(|(a, b)| (a - b).abs() / b.max(0.25))
+            .fold(0.0f32, f32::max);
+        assert!(worst < 0.3, "worst relative error {worst}");
+        encode_ultra_hdr_with(&hdr, 95, 0).unwrap_err();
     }
 
     #[test]

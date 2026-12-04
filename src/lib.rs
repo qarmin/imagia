@@ -43,7 +43,7 @@ pub use exif::{Exif, ExifEntry, ExifValue, Ifd, MakerNote};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
 #[cfg(feature = "jpeg")]
-pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr};
+pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;

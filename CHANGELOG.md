@@ -5,6 +5,7 @@
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- `encode_ultra_hdr_with` writes the gain map at 1/N of the base size. Not compiled yet.
 - WebP lossless: the encoder writes an entropy image (meta prefix codes for 8 tile clusters ordered by residual size) when it makes the file smaller. Not compiled yet.
 - HEIF/AVIF: `iovl` overlays are composed at 16 bits (`decode_primary_16`). Not compiled yet.
 - HEIF/AVIF: premultiplied alpha (`prem`) is undone in the 16-bit output path too. Not compiled yet.
