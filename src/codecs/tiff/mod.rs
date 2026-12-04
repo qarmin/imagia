@@ -338,7 +338,11 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
     let per_plane = across * down;
     let total = planes.len() * per_plane;
     #[cfg(feature = "threads")]
-    let batch = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, 16);
+    let batch = match codec.options.threads {
+        0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
+        n => n,
+    }
+    .clamp(1, 16);
     #[cfg(not(feature = "threads"))]
     let batch = 1;
     let mut first = 0;
@@ -776,6 +780,7 @@ fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize
             &DecodeOptions {
                 scale: crate::Scale::Full,
                 limits: options.limits,
+                threads: options.threads,
             },
         )?;
         if (image.width() as usize, image.height() as usize) != size {

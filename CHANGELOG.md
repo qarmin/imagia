@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Added `Decode::threads(n)` (0 = number of CPUs, 1 = calling thread) which bounds the worker threads of the TIFF strip and tile decoder (`DecodeOptions::threads` internally); test `thread_count_does_not_change_the_decoded_pixels` in tests/tiff_encoder.rs. Not compiled yet.
 - Tests: `damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic` in tests/tiff_damaged_files.rs truncates and damages encoder-written 16-bit gray and 8-bit RGBA TIFFs (4 compressions each); no panic allowed. Not compiled yet.
 - Tests: `tiff_crate_reads_tiled_and_bigtiff_files` in tests/tiff_encoder.rs checks that the `tiff` crate decodes our tiled TIFF and BigTIFF (strips and tiles) output pixel for pixel in every compression. Not compiled yet.
 - Tests: `large_sixteen_bit_interlaced_images_match_png_crate` in tests/png_differential.rs round-trips 16-bit Adam7 RGB and gray images through our decoder and the `png` crate. Not compiled yet.

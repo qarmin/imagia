@@ -212,6 +212,7 @@ use crate::{Encode, Error, Format, Image, Info, Limits, Result, Scale};
 pub(crate) struct DecodeOptions {
     pub scale: Scale,
     pub limits: Limits,
+    pub threads: usize,
 }
 
 #[cfg(feature = "gif")]
@@ -827,6 +828,7 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     let options = DecodeOptions {
         scale: Scale::Full,
         limits: Limits::default(),
+        threads: 0,
     };
     let (image, _) = decode(format, bytes, &options)?;
     Ok(Info {

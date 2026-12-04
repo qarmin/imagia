@@ -354,6 +354,21 @@ fn many_tile_files_round_trip_through_the_parallel_batches() {
 }
 
 #[test]
+fn thread_count_does_not_change_the_decoded_pixels() {
+    let image = sample_image(1100, 700, ColorType::Rgb, false, 0);
+    let strips = image.encode(Encode::TiffWith { compression: TiffCompression::Deflate }).unwrap();
+    let tiles = image
+        .encode(Encode::TiffTiled { compression: TiffCompression::Deflate, tile: 64 })
+        .unwrap();
+    for bytes in [strips, tiles] {
+        for threads in [0, 1, 2, 3, 64] {
+            let back = Decode::new(&bytes).threads(threads).run().unwrap();
+            assert_eq!(back, image, "threads {threads}");
+        }
+    }
+}
+
+#[test]
 fn tiff_crate_reads_tiled_and_bigtiff_files() {
     for compression in COMPRESSIONS {
         for (kind, color, (w, h)) in [(0, ColorType::Rgb, (333u32, 211u32)), (1, ColorType::Gray, (130, 97))] {

@@ -67,6 +67,7 @@ pub struct Decode<'a> {
     format: Option<Format>,
     scale: Scale,
     limits: Limits,
+    threads: usize,
     orient: bool,
     srgb: bool,
 }
@@ -78,6 +79,7 @@ impl<'a> Decode<'a> {
             format: None,
             scale: Scale::Full,
             limits: Limits::default(),
+            threads: 0,
             orient: false,
             srgb: false,
         }
@@ -96,6 +98,12 @@ impl<'a> Decode<'a> {
 
     pub fn limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// Upper bound on worker threads for decoders that split the work (TIFF strips and tiles with the `threads` feature); 0 picks the number of CPUs, 1 decodes on the calling thread.
+    pub fn threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
         self
     }
 
@@ -124,6 +132,7 @@ impl<'a> Decode<'a> {
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
             limits: self.limits,
+            threads: self.threads,
         };
         crate::animation::decode_frames(format, self.bytes, &options)
     }
@@ -138,6 +147,7 @@ impl<'a> Decode<'a> {
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
             limits: self.limits,
+            threads: self.threads,
         };
         crate::animation::frame_iter(format, self.bytes, &options)
     }
@@ -150,6 +160,7 @@ impl<'a> Decode<'a> {
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
             limits: self.limits,
+            threads: self.threads,
         };
         codecs::decode_float(format, self.bytes, &options)
     }
@@ -168,6 +179,7 @@ impl<'a> Decode<'a> {
         let options = codecs::DecodeOptions {
             scale: self.scale,
             limits: self.limits,
+            threads: self.threads,
         };
         let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
         let image = if scaled || self.scale == Scale::Full {
