@@ -165,6 +165,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
     let mut restart_interval = 0usize;
     let mut conditioning = Conditioning::default();
     let mut arithmetic = false;
+    let mut progressive = false;
     let mut adobe_transform = None;
     let mut at = 2;
     let mut scans = 0;
@@ -215,8 +216,9 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
                     s = &s[17 + total..];
                 }
             }
-            0xC0 | 0xC1 | 0xC9 => {
-                arithmetic = marker == 0xC9;
+            0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA => {
+                arithmetic = marker >= 0xC9;
+                progressive = matches!(marker, 0xC2 | 0xCA);
                 if frame.is_some() || seg.len() < 6 {
                     return Err(corrupt("bad SOF"));
                 }
@@ -271,7 +273,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
                 }
                 frame = Some(frame_);
             }
-            0xC2 | 0xC3 | 0xC5..=0xC7 | 0xCA | 0xCB | 0xCD..=0xCF => {
+            0xC3 | 0xC5..=0xC7 | 0xCB | 0xCD..=0xCF => {
                 return Err(unsupported(format!("SOF{}", marker - 0xC0)));
             }
             0xCC => {
@@ -296,7 +298,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
             0xEE if seg.starts_with(b"Adobe") && seg.len() >= 12 => adobe_transform = Some(seg[11]),
             0xDA => {
                 let f = frame.as_mut().ok_or_else(|| corrupt("scan before frame"))?;
-                at = decode_scan(f, seg, data, at, &dc, &ac, restart_interval, arithmetic.then_some(conditioning))?;
+                at = decode_scan(f, seg, data, at, &dc, &ac, restart_interval, arithmetic.then_some(conditioning), progressive)?;
                 scans += 1;
             }
             _ => {}
@@ -309,6 +311,154 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
     assemble(&f, &quant, adobe_transform)
 }
 
+#[derive(Clone, Copy)]
+struct Pass {
+    ss: usize,
+    se: usize,
+    ah: u32,
+    al: u32,
+    progressive: bool,
+}
+
+impl Pass {
+    fn dc(self) -> bool {
+        self.progressive && self.ss == 0
+    }
+}
+
+struct Huffman<'a> {
+    bits: Bits<'a>,
+    eob_run: u32,
+}
+
+impl Huffman<'_> {
+    fn block(
+        &mut self,
+        pass: Pass,
+        block: &mut [i32],
+        pred: &mut i32,
+        tables: (Option<&Table>, Option<&Table>),
+    ) -> Result<()> {
+        let missing = |what| corrupt(what);
+        if !pass.progressive {
+            let (dc_table, ac_table) = (tables.0.ok_or_else(|| missing("missing DC table"))?, tables.1.ok_or_else(|| missing("missing AC table"))?);
+            let s = u32::from(self.bits.symbol(dc_table)?);
+            if s > 16 {
+                return Err(corrupt("bad DC size"));
+            }
+            *pred += extend(self.bits.receive(s)?, s);
+            block[0] = *pred;
+            return self.ac_first(block, ac_table, 1, 63, 0);
+        }
+        if pass.dc() {
+            if pass.ah == 0 {
+                let dc_table = tables.0.ok_or_else(|| missing("missing DC table"))?;
+                let s = u32::from(self.bits.symbol(dc_table)?);
+                if s > 16 {
+                    return Err(corrupt("bad DC size"));
+                }
+                *pred += extend(self.bits.receive(s)?, s);
+                block[0] = *pred << pass.al;
+            } else if self.bits.bit()? != 0 {
+                block[0] |= 1 << pass.al;
+            }
+            return Ok(());
+        }
+        let ac_table = tables.1.ok_or_else(|| missing("missing AC table"))?;
+        if pass.ah == 0 {
+            self.ac_first(block, ac_table, pass.ss, pass.se, pass.al)
+        } else {
+            self.ac_refine(block, ac_table, pass)
+        }
+    }
+
+    fn eob_run_length(&mut self, r: u32) -> Result<u32> {
+        let extra = if r > 0 { self.bits.receive(r)? as u32 } else { 0 };
+        Ok((1 << r) + extra)
+    }
+
+    fn ac_first(&mut self, block: &mut [i32], table: &Table, ss: usize, se: usize, al: u32) -> Result<()> {
+        if self.eob_run > 0 {
+            self.eob_run -= 1;
+            return Ok(());
+        }
+        let mut k = ss;
+        while k <= se {
+            let rs = self.bits.symbol(table)?;
+            let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
+            if size != 0 {
+                k += run;
+                if k > se {
+                    return Err(corrupt("AC index past the block"));
+                }
+                block[NATURAL_ORDER[k]] = extend(self.bits.receive(size)?, size) << al;
+            } else if run == 15 {
+                k += 15;
+            } else {
+                self.eob_run = self.eob_run_length(run as u32)? - 1;
+                break;
+            }
+            k += 1;
+        }
+        Ok(())
+    }
+
+    fn ac_refine(&mut self, block: &mut [i32], table: &Table, pass: Pass) -> Result<()> {
+        let (p1, m1) = (1i32 << pass.al, -1i32 << pass.al);
+        let mut k = pass.ss;
+        if self.eob_run == 0 {
+            while k <= pass.se {
+                let rs = self.bits.symbol(table)?;
+                let (mut run, size) = (i32::from(rs >> 4), rs & 15);
+                let mut value = 0;
+                if size != 0 {
+                    if size != 1 {
+                        return Err(corrupt("bad refinement size"));
+                    }
+                    value = if self.bits.bit()? != 0 { p1 } else { m1 };
+                } else if run != 15 {
+                    self.eob_run = self.eob_run_length(run as u32)?;
+                    break;
+                }
+                while k <= pass.se {
+                    let at = NATURAL_ORDER[k];
+                    if block[at] != 0 {
+                        self.refine_bit(&mut block[at], p1, m1)?;
+                    } else {
+                        run -= 1;
+                        if run < 0 {
+                            break;
+                        }
+                    }
+                    k += 1;
+                }
+                if value != 0 {
+                    block[*NATURAL_ORDER.get(k).ok_or_else(|| corrupt("AC index past the block"))?] = value;
+                }
+                k += 1;
+            }
+        }
+        if self.eob_run > 0 {
+            while k <= pass.se {
+                let at = NATURAL_ORDER[k];
+                if block[at] != 0 {
+                    self.refine_bit(&mut block[at], p1, m1)?;
+                }
+                k += 1;
+            }
+            self.eob_run -= 1;
+        }
+        Ok(())
+    }
+
+    fn refine_bit(&mut self, coef: &mut i32, p1: i32, m1: i32) -> Result<()> {
+        if self.bits.bit()? != 0 && *coef & p1 == 0 {
+            *coef += if *coef >= 0 { p1 } else { m1 };
+        }
+        Ok(())
+    }
+}
+
 fn decode_scan(
     f: &mut Frame,
     header: &[u8],
@@ -318,6 +468,7 @@ fn decode_scan(
     ac: &[Option<Table>; 4],
     restart_interval: usize,
     arithmetic: Option<Conditioning>,
+    progressive: bool,
 ) -> Result<usize> {
     let n = usize::from(*header.first().ok_or_else(|| corrupt("short SOS"))?);
     if n == 0 || n > f.comps.len() || header.len() < 4 + 2 * n {
@@ -334,17 +485,37 @@ fn decode_scan(
         members.push((index, usize::from(tables >> 4) & 3, usize::from(tables & 15) & 3));
     }
     let (ss, se, a) = (header[1 + 2 * n], header[2 + 2 * n], header[3 + 2 * n]);
-    if ss != 0 || se != 63 || a != 0 {
-        return Err(unsupported("spectral selection or successive approximation"));
-    }
-    let mut bits = Bits {
-        data,
-        pos: start,
-        acc: 0,
-        count: 0,
+    let pass = Pass {
+        ss: usize::from(ss),
+        se: usize::from(se),
+        ah: u32::from(a >> 4),
+        al: u32::from(a & 15),
+        progressive,
     };
-    let mut pred = vec![0i32; members.len()];
+    if progressive {
+        let valid = pass.se <= 63
+            && pass.ss <= pass.se
+            && (pass.ss > 0 || pass.se == 0)
+            && (pass.ss == 0 || n == 1)
+            && pass.al <= 13
+            && (pass.ah == 0 || pass.ah == pass.al + 1);
+        if !valid {
+            return Err(corrupt("bad progressive scan parameters"));
+        }
+    } else if ss != 0 || se != 63 || a != 0 {
+        return Err(unsupported("spectral selection in a sequential frame"));
+    }
+    let mut huffman = Huffman {
+        bits: Bits {
+            data,
+            pos: start,
+            acc: 0,
+            count: 0,
+        },
+        eob_run: 0,
+    };
     let mut arith = arithmetic.map(|cond| arith::Decoder::new(data, start, cond));
+    let mut pred = vec![0i32; members.len()];
     let (mcux, mcuy) = (f.width.div_ceil(8 * f.hmax), f.height.div_ceil(8 * f.vmax));
     let (units_x, units_y) = if n == 1 {
         let c = &f.comps[members[0].0];
@@ -361,63 +532,34 @@ fn decode_scan(
             if restart_interval > 0 && done > 0 && done.is_multiple_of(restart_interval) {
                 match arith.as_mut() {
                     Some(a) => a.restart()?,
-                    None => bits.restart()?,
+                    None => huffman.bits.restart()?,
                 }
+                huffman.eob_run = 0;
                 pred.fill(0);
             }
             done += 1;
             for (slot, &(ci, td, ta)) in members.iter().enumerate() {
                 let (h, v) = if n == 1 { (1, 1) } else { (f.comps[ci].h, f.comps[ci].v) };
-                let tables = if arith.is_some() {
-                    None
-                } else {
-                    Some((
-                        dc[td].as_ref().ok_or_else(|| corrupt("missing DC table"))?,
-                        ac[ta].as_ref().ok_or_else(|| corrupt("missing AC table"))?,
-                    ))
-                };
+                let tables = (dc[td].as_ref(), ac[ta].as_ref());
                 for by in 0..v {
                     for bx in 0..h {
                         let (x, y) = (ux * h + bx, uy * v + by);
                         let c = &mut f.comps[ci];
                         let block = &mut c.coefs[(y * c.blocks_w + x) * 64..][..64];
-                        let Some((dc_table, ac_table)) = tables else {
-                            if let Some(a) = arith.as_mut() {
-                                a.block(block, slot, td, ta)?;
-                            }
-                            continue;
-                        };
-                        let s = u32::from(bits.symbol(dc_table)?);
-                        if s > 16 {
-                            return Err(corrupt("bad DC size"));
-                        }
-                        pred[slot] += extend(bits.receive(s)?, s);
-                        block[0] = pred[slot];
-                        let mut k = 1;
-                        while k < 64 {
-                            let rs = bits.symbol(ac_table)?;
-                            let (run, size) = (usize::from(rs >> 4), u32::from(rs & 15));
-                            if size == 0 {
-                                if run == 15 {
-                                    k += 16;
-                                    continue;
-                                }
-                                break;
-                            }
-                            k += run;
-                            if k > 63 {
-                                return Err(corrupt("AC index past the block"));
-                            }
-                            block[NATURAL_ORDER[k]] = extend(bits.receive(size)?, size);
-                            k += 1;
+                        match arith.as_mut() {
+                            None => huffman.block(pass, block, &mut pred[slot], tables)?,
+                            Some(a) if !progressive => a.block(block, slot, td, ta)?,
+                            Some(a) if pass.dc() && pass.ah == 0 => a.dc_first(block, slot, td, pass.al)?,
+                            Some(a) if pass.dc() => a.dc_refine(block, pass.al),
+                            Some(a) if pass.ah == 0 => a.ac_first(block, ta, pass.ss, pass.se, pass.al)?,
+                            Some(a) => a.ac_refine(block, ta, pass.ss, pass.se, pass.al)?,
                         }
                     }
                 }
             }
         }
     }
-    // continue after the entropy-coded data: the next marker
-    let mut p = arith.as_ref().map_or(bits.pos, arith::Decoder::position);
+    let mut p = arith.as_ref().map_or(huffman.bits.pos, arith::Decoder::position);
     while p + 1 < data.len() && !(data[p] == 0xFF && data[p + 1] != 0 && !(0xD0..=0xD7).contains(&data[p + 1])) {
         p += 1;
     }

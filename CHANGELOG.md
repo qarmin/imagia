@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- JPEG: sequential arithmetic coding (SOF9, 8 to 12 bit, DAC marker, restarts) in `codecs/jpeg/arith.rs`, a Rust port of libjpeg-turbo's `jdarith.c` and `jaricom.c`; pixels are within 2 of 255 (3 of 4095) of `djpeg`. zune-jpeg failures now fall back to the own wide decoder.
+- JPEG: arithmetic coding (SOF9 and progressive SOF10, 8 to 12 bit, DAC marker, restarts) and 12-bit progressive Huffman in `codecs/jpeg/arith.rs` and `wide.rs` (spectral selection and successive approximation), a Rust port of libjpeg-turbo's `jdarith.c` and `jaricom.c`; pixels are within 2 of 255 (3 of 4095) of `djpeg`. zune-jpeg failures now fall back to the own wide decoder.
 
 - JPEG: 12-bit (9 to 12 bit) extended sequential streams decode through the new `codecs/jpeg/wide.rs` (DICOM JPEG Extended, libjpeg-turbo 3.x `-precision 12`); pixels are within 3 of 4095 of `djpeg -precision 12`. Fuzzing found and fixed a panic in the ICO decoder.
 

@@ -288,17 +288,17 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    pub fn block(&mut self, block: &mut [i32], member: usize, dc_table: usize, ac_table: usize) -> Result<()> {
+    pub fn dc_first(&mut self, block: &mut [i32], member: usize, table: usize, al: u32) -> Result<()> {
         let st = self.dc_context[member];
-        if self.decode_bit(Stat::Dc(dc_table, st)) == 0 {
+        if self.decode_bit(Stat::Dc(table, st)) == 0 {
             self.dc_context[member] = 0;
         } else {
-            let sign = usize::from(self.decode_bit(Stat::Dc(dc_table, st + 1)));
+            let sign = usize::from(self.decode_bit(Stat::Dc(table, st + 1)));
             let mut bin = st + 2 + sign;
-            let mut m: i32 = i32::from(self.decode_bit(Stat::Dc(dc_table, bin)));
+            let mut m: i32 = i32::from(self.decode_bit(Stat::Dc(table, bin)));
             if m != 0 {
                 bin = 20;
-                while self.decode_bit(Stat::Dc(dc_table, bin)) != 0 {
+                while self.decode_bit(Stat::Dc(table, bin)) != 0 {
                     m <<= 1;
                     if m == 0x8000 {
                         return Err(corrupt("arithmetic DC magnitude overflow"));
@@ -306,8 +306,8 @@ impl<'a> Decoder<'a> {
                     bin += 1;
                 }
             }
-            let l = i32::from(self.cond.dc_l[dc_table]);
-            let u = i32::from(self.cond.dc_u[dc_table]);
+            let l = i32::from(self.cond.dc_l[table]);
+            let u = i32::from(self.cond.dc_u[table]);
             self.dc_context[member] = if m < (1 << l) >> 1 {
                 0
             } else if m > (1 << u) >> 1 {
@@ -322,7 +322,7 @@ impl<'a> Decoder<'a> {
                 if m == 0 {
                     break;
                 }
-                if self.decode_bit(Stat::Dc(dc_table, bin)) != 0 {
+                if self.decode_bit(Stat::Dc(table, bin)) != 0 {
                     v |= m;
                 }
             }
@@ -332,29 +332,38 @@ impl<'a> Decoder<'a> {
             }
             self.last_dc[member] = (self.last_dc[member] + v) & 0xFFFF;
         }
-        block[0] = i32::from(self.last_dc[member] as u16 as i16);
+        block[0] = i32::from((self.last_dc[member] << al) as u16 as i16);
+        Ok(())
+    }
 
-        let kx = usize::from(self.cond.ac_k[ac_table]);
-        let mut k = 1usize;
-        while k < 64 {
+    pub fn dc_refine(&mut self, block: &mut [i32], al: u32) {
+        if self.decode_bit(Stat::Fixed) != 0 {
+            block[0] |= 1 << al;
+        }
+    }
+
+    pub fn ac_first(&mut self, block: &mut [i32], table: usize, ss: usize, se: usize, al: u32) -> Result<()> {
+        let kx = usize::from(self.cond.ac_k[table]);
+        let mut k = ss;
+        while k <= se {
             let mut st = 3 * (k - 1);
-            if self.decode_bit(Stat::Ac(ac_table, st)) != 0 {
+            if self.decode_bit(Stat::Ac(table, st)) != 0 {
                 break;
             }
-            while self.decode_bit(Stat::Ac(ac_table, st + 1)) == 0 {
+            while self.decode_bit(Stat::Ac(table, st + 1)) == 0 {
                 st += 3;
                 k += 1;
-                if k > 63 {
+                if k > se {
                     return Err(corrupt("arithmetic spectral overflow"));
                 }
             }
             let sign = self.decode_bit(Stat::Fixed);
             st += 2;
-            let mut m: i32 = i32::from(self.decode_bit(Stat::Ac(ac_table, st)));
-            if m != 0 && self.decode_bit(Stat::Ac(ac_table, st)) != 0 {
+            let mut m: i32 = i32::from(self.decode_bit(Stat::Ac(table, st)));
+            if m != 0 && self.decode_bit(Stat::Ac(table, st)) != 0 {
                 m <<= 1;
                 st = if k <= kx { 189 } else { 217 };
-                while self.decode_bit(Stat::Ac(ac_table, st)) != 0 {
+                while self.decode_bit(Stat::Ac(table, st)) != 0 {
                     m <<= 1;
                     if m == 0x8000 {
                         return Err(corrupt("arithmetic AC magnitude overflow"));
@@ -369,7 +378,7 @@ impl<'a> Decoder<'a> {
                 if m == 0 {
                     break;
                 }
-                if self.decode_bit(Stat::Ac(ac_table, st)) != 0 {
+                if self.decode_bit(Stat::Ac(table, st)) != 0 {
                     v |= m;
                 }
             }
@@ -377,10 +386,47 @@ impl<'a> Decoder<'a> {
             if sign != 0 {
                 v = -v;
             }
-            block[NATURAL_ORDER[k]] = i32::from(v as i16);
+            block[NATURAL_ORDER[k]] = i32::from((v << al) as i16);
             k += 1;
         }
         Ok(())
+    }
+
+    pub fn ac_refine(&mut self, block: &mut [i32], table: usize, ss: usize, se: usize, al: u32) -> Result<()> {
+        let (p1, m1) = (1i32 << al, -1i32 << al);
+        let kex = (1..=se).rev().find(|&k| block[NATURAL_ORDER[k]] != 0).unwrap_or(0);
+        let mut k = ss;
+        while k <= se {
+            let mut st = 3 * (k - 1);
+            if k > kex && self.decode_bit(Stat::Ac(table, st)) != 0 {
+                break;
+            }
+            loop {
+                let at = NATURAL_ORDER[k];
+                if block[at] != 0 {
+                    if self.decode_bit(Stat::Ac(table, st + 2)) != 0 {
+                        block[at] += if block[at] < 0 { m1 } else { p1 };
+                    }
+                    break;
+                }
+                if self.decode_bit(Stat::Ac(table, st + 1)) != 0 {
+                    block[at] = if self.decode_bit(Stat::Fixed) != 0 { m1 } else { p1 };
+                    break;
+                }
+                st += 3;
+                k += 1;
+                if k > se {
+                    return Err(corrupt("arithmetic spectral overflow"));
+                }
+            }
+            k += 1;
+        }
+        Ok(())
+    }
+
+    pub fn block(&mut self, block: &mut [i32], member: usize, dc_table: usize, ac_table: usize) -> Result<()> {
+        self.dc_first(block, member, dc_table, 0)?;
+        self.ac_first(block, ac_table, 1, 63, 0)
     }
 }
 
