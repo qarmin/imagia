@@ -74,6 +74,8 @@ mod sun;
 mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
+#[cfg(feature = "viff")]
+mod viff;
 #[cfg(feature = "webp")]
 mod vp8l;
 #[cfg(feature = "webp")]
@@ -228,6 +230,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Dcx => full(pcx::decode_dcx(bytes, options)),
             #[cfg(feature = "mtv")]
             Format::Mtv => full(mtv::decode(bytes, options)),
+            #[cfg(feature = "viff")]
+            Format::Viff => full(viff::decode(bytes, options)),
             #[cfg(feature = "sgi")]
             Format::Sgi => full(sgi::decode(bytes, options)),
             #[cfg(feature = "sun")]
@@ -373,6 +377,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Dcx => pcx::encode_dcx(&[image]),
         #[cfg(feature = "mtv")]
         Encode::Mtv => mtv::encode(image),
+        #[cfg(feature = "viff")]
+        Encode::Viff => viff::encode(image),
         #[cfg(feature = "psd")]
         Encode::Psd => psd::encode(image),
         #[cfg(feature = "sgi")]

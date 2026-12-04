@@ -108,6 +108,8 @@ pub enum Encode {
     },
     Avs,
     Mtv,
+    /// Khoros VIFF, big-endian, byte bands (gray, RGB, RGBA).
+    Viff,
     /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
     Dcx,
 }
@@ -165,6 +167,7 @@ impl Encode {
             Self::Dds | Self::DdsBlock { .. } => Format::Dds,
             Self::Avs => Format::Avs,
             Self::Mtv => Format::Mtv,
+            Self::Viff => Format::Viff,
             Self::Dcx => Format::Dcx,
         }
     }

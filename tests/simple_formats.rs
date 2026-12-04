@@ -1087,3 +1087,51 @@ fn bmp_with_embedded_png_and_jpeg() {
         Decode::new(&bmp).run().unwrap_err();
     }
 }
+
+#[test]
+fn viff_round_trips_and_matches_imagemagick() {
+    for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+        let n = 7 * 5 * color.channels();
+        let image = Image::from_u8(7, 5, color, (0..n).map(|v| (v * 11) as u8).collect()).unwrap();
+        let bytes = image.encode(Encode::Viff).unwrap();
+        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Viff));
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
+        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/enc_{color:?}.xv"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
+        let wanted = match color {
+            ColorType::Gray => "gray:-",
+            ColorType::Rgb => "rgb:-",
+            _ => "rgba:-",
+        };
+        if let Ok(out) = std::process::Command::new("magick")
+            .arg(&path)
+            .args(["-depth", "8", wanted])
+            .output()
+        {
+            assert_eq!(out.stdout, image.as_u8().unwrap(), "{color:?}");
+        }
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let source = Decode::new(&std::fs::read(dir.join("png/src00-61x37-rgb.png")).unwrap())
+        .run()
+        .unwrap();
+    let rgb = Decode::new(&std::fs::read(dir.join("viff/src00-61x37-rgb.xv")).unwrap())
+        .run()
+        .unwrap();
+    assert_eq!(rgb, source);
+}
+
+#[test]
+fn viff_colour_map_matches_imagemagick() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/viff/src00-61x37-palette.xv");
+    let ours = Decode::new(&std::fs::read(&path).unwrap()).run().unwrap();
+    if let Ok(out) = std::process::Command::new("magick")
+        .arg(&path)
+        .args(["-depth", "8", "rgb:-"])
+        .output()
+    {
+        assert_eq!(out.stdout, ours.as_u8().unwrap());
+    }
+}

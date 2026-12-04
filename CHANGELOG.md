@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- New codec `viff` (Khoros VIFF, `.xv`): decode and `Encode::Viff`, corpus from ImageMagick (`tests/corpus/viff`).
 - BMP: BI_JPEG and BI_PNG (embedded payload) decode through the JPEG and PNG codecs (`bmp_with_embedded_png_and_jpeg`).
 - OpenEXR encoder compressions: `EncodeFloat::ExrWith { half, compression: ExrCompression }` writes none, RLE, ZIPS, ZIP, PIZ and PXR24 (lossy to 24 bits for FLOAT). `exr_encoder_compressions` in `tests/float_images.rs` checks our decoder and oiiotool read every variant like the uncompressed file.
 - Float images: `FloatImage` (unclamped `f32` samples), `decode_float` / `Decode::run_float` for OpenEXR, Radiance HDR, PFM, TIFF (16/32/64-bit float), FITS (BITPIX -32 and -64, new for `decode` too) and BC6H (full range, signed); other formats come back divided by their maximum. `FloatImage::encode(EncodeFloat::{Exr { half }, Hdr, Pfm, Fits, Tiff})`; `Encode::Pfm` for integer images. `Decode::run` is unchanged apart from rounding in the last bit for float TIFF. `tests/float_images.rs` checks that OpenEXR, PFM, FITS and TIFF files written by other tools (`scripts/make_float_fixtures.sh`) give the same floats.

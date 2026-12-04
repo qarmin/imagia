@@ -494,3 +494,9 @@ mtv/src00-61x37-rgb.mtv	mtv	61	37	3	8
 dcx/src00-61x37-two-pages.dcx	dcx	61	37	3	8
 mtv/src00-64x48-rgb.mtv	mtv	64	48	3	8
 dcx/src00-64x48-two-pages.dcx	dcx	64	48	3	8
+viff/src00-61x37-palette.xv	viff	61	37	3	8
+viff/src00-61x37-rgb.xv	viff	61	37	3	8
+viff/src00-61x37-rgba.xv	viff	61	37	4	8
+viff/src00-64x48-palette.xv	viff	64	48	3	8
+viff/src00-64x48-rgb.xv	viff	64	48	3	8
+viff/src00-64x48-rgba.xv	viff	64	48	4	8

@@ -63,6 +63,8 @@ pub enum Format {
     Avs,
     Mtv,
     Dcx,
+    /// Khoros VIFF (`.xv`).
+    Viff,
 }
 
 impl Format {
@@ -107,6 +109,7 @@ impl Format {
             Self::Psd => "psd",
             Self::Avs => "avs",
             Self::Mtv => "mtv",
+            Self::Viff => "xv",
         }
     }
 
@@ -188,6 +191,9 @@ impl Format {
         }
         if bytes.starts_with(&[0xB1, 0x68, 0xDE, 0x3A]) {
             return Some(Self::Dcx);
+        }
+        if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
+            return Some(Self::Viff);
         }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);
