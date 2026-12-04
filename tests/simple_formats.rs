@@ -211,6 +211,9 @@ fn pnm_variants() {
         (pam.color(), pam.as_u8().unwrap()),
         (ColorType::GrayAlpha, &[0x10, 0x20][..])
     );
+    let xv = Decode::new(b"P7 332\n#XVVERSION:Version 3.10a\n#IMGINFO:2x1 Color\n#END_OF_COMMENTS\n2 1 255\n\xE0\x03").run().unwrap();
+    assert_eq!(xv.as_u8().unwrap(), [255, 0, 0, 0, 0, 255]);
+    Decode::new(b"P7 332\n2 1 255\n\xE0").run().unwrap_err();
     Decode::new(b"P2\n1 1\n10\n11\n").run().unwrap_err();
     Decode::new(b"PF\n1 1\n-1\n\0\0\0\0").run().unwrap_err();
 }

@@ -1,4 +1,4 @@
-//! The Netpbm family: PBM, PGM, PPM (P1-P6, ASCII and binary) and PAM (P7). Samples with a maximum value other than
+//! The Netpbm family: PBM, PGM, PPM (P1-P6, ASCII and binary) and PAM (P7), plus decoding of XV 3-3-2 thumbnails (`P7 332`). Samples with a maximum value other than
 //! 2^n-1 are scaled to n bits, PBM is returned as 1-bit gray with 1 = white. PFM (float) is decoded to 16-bit gray or RGB: values are
 //! clamped to 0..1 and scaled, as stored (no gamma), NaN becomes 0.
 
@@ -56,6 +56,7 @@ struct Header {
     color: ColorType,
     ascii: bool,
     bitmap: bool,
+    xv332: bool,
     data: usize,
 }
 
@@ -92,8 +93,33 @@ fn parse_pam(t: &mut Tokens) -> Result<Header> {
         color,
         ascii: false,
         bitmap: false,
+        xv332: false,
         data: t.binary_start(),
     })
+}
+
+fn parse_xv332(t: &mut Tokens) -> Result<Header> {
+    let width = t.number()?;
+    let height = t.number()?;
+    let maxval = t.number()?;
+    if maxval != 255 {
+        return Err(Error::corrupt(CODEC, "XV thumbnail with a maximum value other than 255"));
+    }
+    Ok(Header {
+        width,
+        height,
+        maxval,
+        color: ColorType::Rgb,
+        ascii: false,
+        bitmap: false,
+        xv332: true,
+        data: t.binary_start(),
+    })
+}
+
+fn expand_xv332(index: u8) -> [u8; 3] {
+    let scale = |v: u8, max: u16| ((u16::from(v) * 255 + max / 2) / max) as u8;
+    [scale(index >> 5, 7), scale((index >> 2) & 7, 7), scale(index & 3, 3)]
 }
 
 fn parse_header(bytes: &[u8]) -> Result<Header> {
@@ -105,6 +131,11 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
         _ => return Err(Error::corrupt(CODEC, "bad magic")),
     };
     if kind == b'7' {
+        let after_magic = t.at;
+        if matches!(t.token(), Some(b"332")) {
+            return parse_xv332(&mut t);
+        }
+        t.at = after_magic;
         return parse_pam(&mut t);
     }
     let width = t.number()?;
@@ -122,6 +153,7 @@ fn parse_header(bytes: &[u8]) -> Result<Header> {
         },
         ascii: matches!(kind, b'1' | b'2' | b'3'),
         bitmap,
+        xv332: false,
         data: t.binary_start(),
     })
 }
@@ -219,6 +251,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .ok_or_else(|| Error::corrupt(CODEC, "size overflows"))?;
     let data = bytes.get(h.data.min(bytes.len())..).unwrap_or_default();
     let truncated = || Error::corrupt(CODEC, "truncated data");
+    if h.xv332 {
+        let indices = data.get(..count / 3).ok_or_else(truncated)?;
+        let rgb = indices.iter().flat_map(|&i| expand_xv332(i)).collect();
+        return Image::from_u8(h.width, h.height, ColorType::Rgb, rgb);
+    }
     let mut samples: Vec<u16> = Vec::new();
     if h.bitmap && !h.ascii {
         let row = (h.width as usize).div_ceil(8);

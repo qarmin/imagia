@@ -136,6 +136,7 @@
 - JPEG: `Encode::JpegArithmeticProgressive` (SOF10), byte-identical to `cjpeg -arithmetic -progressive -dct int`.
 - JPEG: `Encode::JpegArithmetic { quality, subsampling }` (sequential arithmetic coding, port of `jcarith.c`), byte-identical to `cjpeg -arithmetic -dct int` for every sampling tested (`arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman`).
 - JPEG: `Encode::JpegProgressive { quality, subsampling }` writes progressive JPEG (libjpeg's default scan script, optimal Huffman tables per scan); `progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it` checks djpeg decodes it to the same pixels as the baseline file.
+- PNM: XV 3-3-2 thumbnails (`P7 332`) decode to RGB (channels scaled to 8 bits).
 - New codec `mat` (MATLAB level 5 image arrays): decode and `Encode::Mat`.
 - New codec `otb` (Nokia over-the-air bitmap): decode and `Encode::Otb`.
 - PNG encoder: RGB and RGBA 8-bit images with at most 256 colours are written as palette images (1, 2, 4 or 8 bit, with `tRNS`) when that is smaller; they decode to the same pixels.
