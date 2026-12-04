@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- PNG: scanline filters rewritten as equal-length slice loops with the first `bpp` bytes split off (no per-byte branch), so forward filters and inverse Up/Average/Paeth heads auto-vectorise; new test compares every filter against the plain definition for short rows. Not compiled yet, no benchmark run.
 - Tests: `tests/tiff_damaged_files.rs` truncates and damages single bytes of every file in `tests/data/tiff`; no panic allowed. Not compiled yet.
 - Tests: `tests/raster_damaged_files.rs` truncates and damages single bytes of every committed PNG, GIF, WebP and BMP file (corpus, animations, metadata); no panic allowed. Not compiled yet.
 - Tests: `tests/jpeg_damaged_files.rs` truncates and damages single bytes of every committed JPEG, lossless JPEG and JPEG-LS corpus file; no panic allowed. Not compiled yet.

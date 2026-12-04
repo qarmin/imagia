@@ -19,7 +19,7 @@ Corpus files come from `scripts/make_corpus.py` (photos in `corpuss/`, then `jus
 - [ ] JPEG 2000 (replaces `openjp2`): port of OpenJPEG (BSD-2-Clause), decoder first (all progression orders, tiles, layers, ROI), then the encoder with the options of `Encode::Jpeg2000`. Corpus: JPX features, truncated codestreams.
 - [ ] HTJ2K (replaces `htj2k`): port of OpenJPH (BSD-2-Clause), share the codestream parts with JPEG 2000.
 - [ ] JPEG XL: `zune-jpegxl` is replaced by the own encoder port (`src/codecs/jxl_enc/`, written without compiling, unverified); `jxl-oxide` stays as the decoder (vendor with patches only if we change it). Still to do: lossy VarDCT and effort levels in the encoder, float and extra-channel encoding, colour encodings other than sRGB, a decoder of our own. Corpus: float lossy, layered animation with blending, extra channels, CICP.
-- [ ] PNG: AVX2 filters. `miniz_oxide` and `brotli-decompressor` stay as dependencies (well tested, not worth porting).
+- [ ] PNG: explicit AVX2 filters (the filter loops are now branch-free slice loops meant for auto-vectorisation, unmeasured; Sub/Average/Paeth inverse are serial and need intrinsics). `miniz_oxide` and `brotli-decompressor` stay as dependencies (well tested, not worth porting).
 - [ ] Base libraries that probably stay (decide per case): `pic-scale`, `fast_image_resize` (add a `resize` comparison in `bench/`), `rawler`, `moxcms`, `yuvutils-rs` (compare with our AVX2 path), `thiserror`, `dicom-*` adapters, `image` interop, `brotli-decompressor`. Vendor with patches only when we change them, as with rav1d.
 
 ### Per format
