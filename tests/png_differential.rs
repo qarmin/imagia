@@ -766,3 +766,22 @@ fn missing_iend_chunk_still_decodes() {
     let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
     assert!(got == data.as_slice());
 }
+
+#[test]
+fn unknown_ancillary_chunks_before_idat_are_skipped() {
+    let (w, h) = (24usize, 16usize);
+    let data = pattern(w * h * 3, 15);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    let mut extra = Vec::new();
+    push_chunk(&mut extra, b"teSt", b"private data");
+    push_chunk(&mut extra, b"zzZz", &[]);
+    let mut padded = bytes[..33].to_vec();
+    padded.extend_from_slice(&extra);
+    padded.extend_from_slice(&bytes[33..]);
+    let image = imgalifier::decode(&padded).unwrap();
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got == data.as_slice());
+}

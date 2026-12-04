@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `unknown_ancillary_chunks_before_idat_are_skipped` in tests/png_differential.rs inserts two unknown ancillary chunks (one empty) after IHDR and expects identical pixels (no code change). Not compiled or run.
 - Test `missing_iend_chunk_still_decodes` in tests/png_differential.rs drops the 12-byte IEND chunk and expects identical pixels (no code change; if it fails, the decoder requires IEND). Not compiled or run.
 - Test `bad_crc_in_a_critical_chunk_is_rejected` in tests/png_differential.rs flips the last CRC byte of the final IDAT chunk and expects a decode error (no code change; assumes a single trailing IDAT before IEND). Not compiled or run.
 - Test `bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical` in tests/png_differential.rs inserts a tEXt chunk with a wrong CRC after IHDR and expects the pixels unchanged (no code change). Not compiled or run.
