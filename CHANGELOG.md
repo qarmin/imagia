@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically` in tests/png_differential.rs rewrites encoder-written PNGs (plain and Adam7) with IDAT split into 1, 2, 7 and 100 byte chunks plus unknown ancillary chunks before and after the image data, and compares our decoder with the `png` crate. Not compiled yet.
 - Tests: `large_low_depth_gray_images_decode_identically` in tests/png_differential.rs round-trips 4000x2200 gray images stored at 1, 2 and 4 bits (large enough for the banded filter path) through our decoder and the `png` crate. Not compiled yet.
 - Tests: `damaged_generated_interlaced_sixteen_bit_and_palette_pngs_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written Adam7, 16-bit (plain and interlaced) and palette PNGs. Not compiled yet.
 - Tests: `damaged_tiled_and_bigtiff_files_never_panic` in tests/tiff_damaged_files.rs truncates and damages encoder-written tiled TIFF, BigTIFF strips and BigTIFF tiles (4 compressions each); no panic allowed. Not compiled yet.

@@ -387,3 +387,70 @@ fn large_low_depth_gray_images_decode_identically() {
         assert_same(&bytes, &format!("step {step}"));
     }
 }
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+    let mut checked = kind.to_vec();
+    checked.extend_from_slice(body);
+    out.extend_from_slice(&checked);
+    out.extend_from_slice(&crc32(&checked).to_be_bytes());
+}
+
+fn rechunk(bytes: &[u8], idat_size: usize) -> Vec<u8> {
+    let mut out = bytes[..8].to_vec();
+    let mut idat = Vec::new();
+    let mut pos = 8;
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind: [u8; 4] = bytes[pos + 4..pos + 8].try_into().unwrap();
+        let body = &bytes[pos + 8..pos + 8 + len];
+        pos += 12 + len;
+        match &kind {
+            b"IDAT" => idat.extend_from_slice(body),
+            b"IEND" => {
+                for part in idat.chunks(idat_size) {
+                    push_chunk(&mut out, b"IDAT", part);
+                }
+                idat.clear();
+                push_chunk(&mut out, b"teSt", b"after the image data");
+                push_chunk(&mut out, b"tEXt", b"Comment\0chunked");
+                push_chunk(&mut out, b"IEND", &[]);
+            }
+            _ => {
+                push_chunk(&mut out, &kind, body);
+                if &kind == b"IHDR" {
+                    push_chunk(&mut out, b"teSt", b"before the image data");
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically() {
+    for (w, h, color) in [(37usize, 29usize, ColorType::Rgb), (64, 48, ColorType::Rgba), (50, 50, ColorType::Gray)] {
+        let data = pattern(w * h * color.channels(), 11);
+        let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
+        for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
+            let bytes = image.encode(encode).unwrap();
+            for idat_size in [1usize, 2, 7, 100] {
+                let split = rechunk(&bytes, idat_size);
+                let name = format!("{w}x{h} {color:?} idat {idat_size}");
+                assert_eq!(imgalifier::Decode::new(&split).run().unwrap(), image, "{name}");
+                assert_same(&split, &name);
+            }
+        }
+    }
+}
