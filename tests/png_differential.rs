@@ -291,3 +291,31 @@ fn gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically() {
         assert_same(&bytes, &format!("step {step}"));
     }
 }
+
+#[test]
+fn large_images_take_the_banded_filter_path_and_stay_exact_for_every_filter() {
+    use imgalifier::{Encode, PngFilter};
+    let (w, h) = (1100u32, 1000u32);
+    let n = (w * h) as usize * 4;
+    let data: Vec<u8> = (0..n)
+        .map(|i| {
+            let (x, y) = ((i / 4) % w as usize, (i / 4) / w as usize);
+            ((x * 3 + y * 5 + (i % 4) * 40) as u32 ^ ((x * y) as u32 >> 6)) as u8
+        })
+        .collect();
+    let image = Image::from_u8(w, h, ColorType::Rgba, data).unwrap();
+    for filter in [
+        PngFilter::Adaptive,
+        PngFilter::None,
+        PngFilter::Sub,
+        PngFilter::Up,
+        PngFilter::Average,
+        PngFilter::Paeth,
+    ] {
+        let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
+        let (rw, rh, color, pixels) = reference(&bytes).unwrap();
+        assert_eq!((rw, rh, color), (w, h, ColorType::Rgba), "{filter:?}");
+        assert_eq!(&pixels, image.pixels(), "{filter:?}");
+    }
+}
