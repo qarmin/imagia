@@ -891,3 +891,17 @@ fn unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected() {
         );
     }
 }
+
+#[test]
+fn trailing_bytes_after_iend_do_not_change_the_decoded_pixels() {
+    let (w, h) = (24usize, 16usize);
+    let data = pattern(w * h * 3, 41);
+    let mut bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    bytes.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef, 0, 1, 2, 3, 4]);
+    let image = imgalifier::decode(&bytes).unwrap();
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got == data.as_slice());
+}

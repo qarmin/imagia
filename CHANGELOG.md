@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `trailing_bytes_after_iend_do_not_change_the_decoded_pixels` in tests/png_differential.rs appends 9 garbage bytes after IEND and expects identical pixels (no code change). Not compiled or run.
 - Test `unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected` in tests/png_differential.rs patches IHDR with 4 illegal method triples and expects a decode error (no code change; if one is accepted, fix IHDR validation in src/codecs/png/mod.rs). Not compiled or run.
 - Test `invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected` in tests/png_differential.rs patches IHDR with 8 illegal depth and colour type pairs and expects a decode error (no code change). Not compiled or run.
 - Test `png_without_any_idat_chunk_is_rejected` in tests/png_differential.rs keeps only the signature, IHDR and IEND and expects a decode error (no code change). Not compiled or run.
