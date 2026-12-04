@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- TIFF: `Encode::TiffTiled { compression, tile }` writes tiled files (libtiff `tiffcp` reads them back, `tiled_files_round_trip_and_libtiff_reads_them`).
 - PNG: `Encode::PngInterlaced` (Adam7), checked against the `png` crate for every colour type and several sizes.
 - JPEG: `Encode::JpegArithmeticProgressive` (SOF10), byte-identical to `cjpeg -arithmetic -progressive -dct int`.
 - JPEG: `Encode::JpegArithmetic { quality, subsampling }` (sequential arithmetic coding, port of `jcarith.c`), byte-identical to `cjpeg -arithmetic -dct int` for every sampling tested (`arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman`).

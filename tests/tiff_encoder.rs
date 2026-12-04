@@ -178,3 +178,47 @@ fn damaged_page_chains_do_not_panic_or_loop() {
     bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].copy_from_slice(&8u32.to_le_bytes());
     assert_eq!(Decode::new(&bytes).frames().unwrap().len(), 1);
 }
+
+#[test]
+fn tiled_files_round_trip_and_libtiff_reads_them() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_tiles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let have_tiffcp = Command::new("tiffcp").output().is_ok();
+    for compression in COMPRESSIONS {
+        for (color, sixteen, kind, (w, h), tile) in [
+            (ColorType::Rgb, false, 0, (100u32, 70u32), 16u16),
+            (ColorType::Gray, true, 1, (33, 33), 32),
+            (ColorType::Rgba, false, 3, (64, 64), 64),
+            (ColorType::GrayAlpha, false, 1, (17, 5), 16),
+            (ColorType::Rgb, false, 2, (200, 130), 48),
+        ] {
+            let image = sample_image(w, h, color, sixteen, kind);
+            let bytes = image.encode(Encode::TiffTiled { compression, tile }).unwrap();
+            let label = format!("{compression:?} {color:?} 16={sixteen} {w}x{h} tile {tile}");
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{label}");
+            if have_tiffcp {
+                let (src, dst) = (dir.join("in.tif"), dir.join("out.tif"));
+                std::fs::write(&src, &bytes).unwrap();
+                let status = Command::new("tiffcp")
+                    .args(["-c", "none", "-s"])
+                    .arg(&src)
+                    .arg(&dst)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "tiffcp rejects {label}");
+                assert_eq!(
+                    imgalifier::decode(&std::fs::read(&dst).unwrap()).unwrap(),
+                    image,
+                    "{label}"
+                );
+            }
+        }
+    }
+    let image = sample_image(20, 20, ColorType::Rgb, false, 0);
+    image
+        .encode(Encode::TiffTiled {
+            compression: TiffCompression::None,
+            tile: 20,
+        })
+        .unwrap_err();
+}
