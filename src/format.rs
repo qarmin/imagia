@@ -37,6 +37,10 @@ pub enum Format {
     Sun,
     Wbmp,
     Xbm,
+    /// X pixmap, version 3.
+    Xpm,
+    /// X window dump, version 7.
+    Xwd,
     /// FITS primary image.
     Fits,
     Dpx,
@@ -76,6 +80,8 @@ impl Format {
             Self::Sun => "sun",
             Self::Wbmp => "wbmp",
             Self::Xbm => "xbm",
+            Self::Xpm => "xpm",
+            Self::Xwd => "xwd",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
             Self::Dds => "dds",
@@ -147,6 +153,12 @@ impl Format {
         }
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
+        }
+        if bytes.starts_with(b"/* XPM */") {
+            return Some(Self::Xpm);
+        }
+        if looks_like_xwd(bytes) {
+            return Some(Self::Xwd);
         }
         if looks_like_xbm(bytes) {
             return Some(Self::Xbm);
@@ -224,6 +236,12 @@ pub(crate) fn wbmp_header(b: &[u8]) -> Option<(usize, usize, usize)> {
 pub(crate) fn looks_like_wbmp(bytes: &[u8]) -> bool {
     wbmp_header(bytes)
         .is_some_and(|(w, h, at)| w.div_ceil(8).checked_mul(h).and_then(|n| n.checked_add(at)) == Some(bytes.len()))
+}
+
+pub(crate) fn looks_like_xwd(bytes: &[u8]) -> bool {
+    bytes.len() >= 100
+        && bytes[4..8] == [0, 0, 0, 7]
+        && u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) >= 100
 }
 
 pub(crate) fn looks_like_xbm(bytes: &[u8]) -> bool {

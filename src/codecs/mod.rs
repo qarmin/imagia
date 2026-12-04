@@ -60,6 +60,10 @@ mod wbmp;
 mod webp;
 #[cfg(feature = "xbm")]
 mod xbm;
+#[cfg(feature = "xpm")]
+mod xpm;
+#[cfg(feature = "xwd")]
+mod xwd;
 
 /// TGA has no signature, so detection asks the codec when it is compiled in.
 pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
@@ -144,6 +148,10 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Wbmp => full(wbmp::decode(bytes, options)),
             #[cfg(feature = "xbm")]
             Format::Xbm => full(xbm::decode(bytes, options)),
+            #[cfg(feature = "xpm")]
+            Format::Xpm => full(xpm::decode(bytes, options)),
+            #[cfg(feature = "xwd")]
+            Format::Xwd => full(xwd::decode(bytes, options)),
             #[cfg(feature = "fits")]
             Format::Fits => full(fits::decode(bytes, options)),
             #[cfg(feature = "dpx")]
@@ -214,6 +222,10 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Wbmp => wbmp::encode(image),
         #[cfg(feature = "xbm")]
         Encode::Xbm => xbm::encode(image),
+        #[cfg(feature = "xpm")]
+        Encode::Xpm => xpm::encode(image),
+        #[cfg(feature = "xwd")]
+        Encode::Xwd => xwd::encode(image),
         #[cfg(feature = "fits")]
         Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]

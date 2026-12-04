@@ -66,6 +66,8 @@ fn lossless_round_trips() {
         (Encode::Sun, &[(Gray, 1), (Gray, 8), (Rgb, 8)]),
         (Encode::Wbmp, &[(Gray, 1)]),
         (Encode::Xbm, &[(Gray, 1)]),
+        (Encode::Xpm, &[(Rgb, 8)]),
+        (Encode::Xwd, &[(Rgb, 8)]),
         (Encode::Fits, &[(Gray, 8), (Gray, 16), (Rgb, 8), (Rgb, 16)]),
         (
             Encode::Dpx,
@@ -399,14 +401,16 @@ fn damaged_input_is_an_error_not_a_panic() {
 
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
-    use Format::{Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm};
+    use Format::{
+        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
+    };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
             for format in [
-                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Fits, Dpx, Dds, Psd, Avs,
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Fits, Dpx, Dds, Psd, Avs,
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
@@ -416,4 +420,57 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
             }
         }
     }
+}
+
+#[test]
+fn xpm_transparency_names_and_wide_colors() {
+    let rgba: Vec<u8> = (0..16u32)
+        .flat_map(|i| [i as u8 * 10, 5, 9, if i % 4 == 0 { 0 } else { 255 }])
+        .collect();
+    let mut expected = rgba.clone();
+    for p in expected.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] == 0) {
+        p[..3].fill(0);
+    }
+    let img = Image::from_u8(4, 4, ColorType::Rgba, rgba).unwrap();
+    assert_eq!(round_trip(Encode::Xpm, &img).as_u8().unwrap(), expected);
+    let many = image(90, 80, 8, ColorType::Rgb, 5);
+    assert_eq!(round_trip(Encode::Xpm, &many), many, "two characters per pixel");
+    image(4, 4, 8, ColorType::Rgba, 3).encode(Encode::Xpm).unwrap_err();
+    let text = b"/* XPM */\nstatic char *x[] = {\n\"2 1 2 1\",\n\"a c black\",\n\"b c #FFFF00000000 s sym\",\n\"ab\"\n};\n";
+    let decoded = Decode::new(text).run().unwrap();
+    assert_eq!(decoded.as_u8().unwrap(), [0, 0, 0, 255, 0, 0]);
+    Decode::new(b"/* XPM */\n\"2 1 1 1\",\n\"a c nosuchcolour\",\n\"aa\"").run().unwrap_err();
+}
+
+#[test]
+fn xwd_masks_and_colormaps() {
+    fn dump(w: u32, bpp: u32, class: u32, masks: [u32; 3], colors: &[[u16; 3]], data: &[u8]) -> Vec<u8> {
+        let stride = (w * bpp).div_ceil(32) * 4;
+        let fields: [u32; 25] = [
+            100, 7, 2, bpp, w, 1, 0, 0, 8, 0, 32, bpp, stride, class, masks[0], masks[1], masks[2], 8,
+            colors.len() as u32, colors.len() as u32, w, 1, 0, 0, 0,
+        ];
+        let mut out: Vec<u8> = fields.iter().flat_map(|f| f.to_be_bytes()).collect();
+        for (i, c) in colors.iter().enumerate() {
+            out.extend_from_slice(&(i as u32).to_be_bytes());
+            for v in c {
+                out.extend_from_slice(&v.to_be_bytes());
+            }
+            out.extend_from_slice(&[7, 0]);
+        }
+        let mut row = data.to_vec();
+        row.resize(stride as usize, 0);
+        out.extend(row);
+        out
+    }
+    let rgb565 = dump(2, 16, 4, [0xF800, 0x07E0, 0x001F], &[], &[0x1F, 0x00, 0xE0, 0x07]);
+    assert_eq!(Decode::new(&rgb565).run().unwrap().as_u8().unwrap(), [0, 0, 255, 0, 255, 0]);
+    let palette = dump(3, 8, 3, [0; 3], &[[0, 0, 0], [65535, 0, 0], [0, 0, 65535]], &[2, 1, 0]);
+    assert_eq!(
+        Decode::new(&palette).run().unwrap().as_u8().unwrap(),
+        [0, 0, 255, 255, 0, 0, 0, 0, 0]
+    );
+    let gray = dump(2, 8, 3, [0; 3], &[[0, 0, 0], [65535, 65535, 65535]], &[1, 0]);
+    let decoded = Decode::new(&gray).run().unwrap();
+    assert_eq!((decoded.channels(), decoded.as_u8().unwrap()), (1, &[255u8, 0][..]));
 }

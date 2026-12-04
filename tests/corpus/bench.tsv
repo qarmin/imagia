@@ -417,7 +417,17 @@ webp	webp/src00-64x48-lossy-gray-as-rgb.webp
 webp	webp/src00-64x48-lossy-q80.webp
 xbm	xbm/src00-61x37-mono.xbm
 xbm	xbm/src00-64x48-mono.xbm
+xpm	xpm/src00-61x37-colors256.xpm
 xpm	xpm/src00-61x37-palette.xpm
+xpm	xpm/src00-61x37-rgba-transparent.xpm
+xpm	xpm/src00-64x48-colors256.xpm
 xpm	xpm/src00-64x48-palette.xpm
+xpm	xpm/src00-64x48-rgba-transparent.xpm
+xwd	xwd/src00-61x37-gray-magick.xwd
+xwd	xwd/src00-61x37-palette-magick.xwd
+xwd	xwd/src00-61x37-rgb-magick.xwd
 xwd	xwd/src00-61x37-rgb.xwd
+xwd	xwd/src00-64x48-gray-magick.xwd
+xwd	xwd/src00-64x48-palette-magick.xwd
+xwd	xwd/src00-64x48-rgb-magick.xwd
 xwd	xwd/src00-64x48-rgb.xwd

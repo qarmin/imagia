@@ -298,7 +298,17 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
             0xEE if seg.starts_with(b"Adobe") && seg.len() >= 12 => adobe_transform = Some(seg[11]),
             0xDA => {
                 let f = frame.as_mut().ok_or_else(|| corrupt("scan before frame"))?;
-                at = decode_scan(f, seg, data, at, &dc, &ac, restart_interval, arithmetic.then_some(conditioning), progressive)?;
+                at = decode_scan(
+                    f,
+                    seg,
+                    data,
+                    at,
+                    &dc,
+                    &ac,
+                    restart_interval,
+                    arithmetic.then_some(conditioning),
+                    progressive,
+                )?;
                 scans += 1;
             }
             _ => {}
@@ -341,7 +351,10 @@ impl Huffman<'_> {
     ) -> Result<()> {
         let missing = |what| corrupt(what);
         if !pass.progressive {
-            let (dc_table, ac_table) = (tables.0.ok_or_else(|| missing("missing DC table"))?, tables.1.ok_or_else(|| missing("missing AC table"))?);
+            let (dc_table, ac_table) = (
+                tables.0.ok_or_else(|| missing("missing DC table"))?,
+                tables.1.ok_or_else(|| missing("missing AC table"))?,
+            );
             let s = u32::from(self.bits.symbol(dc_table)?);
             if s > 16 {
                 return Err(corrupt("bad DC size"));

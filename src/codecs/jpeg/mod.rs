@@ -2,12 +2,12 @@
 //! streams, zune-jpeg (also libjpeg-turbo-compatible, with reduced-size IDCT) for arithmetic, 12-bit, CMYK and
 //! unusual sampling. Encoding is `jpeg_enc`.
 
+mod arith;
 pub(crate) mod dec;
 pub(crate) mod enc;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
 mod wide;
-mod arith;
 
 use zune_core::colorspace::ColorSpace;
 use zune_core::options::{DecoderOptions, JpegScale};
