@@ -58,6 +58,55 @@ fn matrix_for(mc: u16, primaries: u16) -> Option<Matrix> {
     }
 }
 
+/// YCgCo-Ro (matrix 16) from the integer lifting steps; `y`, `cg` and `co` are raw samples of `bit_depth` bits.
+fn ycgco_ro(bit_depth: u8, y: u16, cg: u16, co: u16) -> (f32, f32, f32) {
+    let d = i32::from(bit_depth);
+    let mid = 1i32 << (d - 1);
+    let (y, cg, co) = (i32::from(y), i32::from(cg) - mid, i32::from(co) - mid);
+    let t = y - (cg >> 1);
+    let g = cg + t;
+    let b = t - (co >> 1);
+    let r = b + co;
+    let scale = 1.0 / ((1u32 << (d - 2).max(0)) - 1).max(1) as f32;
+    (r as f32 * scale, g as f32 * scale, b as f32 * scale)
+}
+
+fn pq_eotf(e: f32) -> f32 {
+    const M1: f32 = 0.159_301_76;
+    const M2: f32 = 78.84375;
+    const C1: f32 = 0.835_937_5;
+    const C2: f32 = 18.851_562;
+    const C3: f32 = 18.6875;
+    let p = e.clamp(0.0, 1.0).powf(1.0 / M2);
+    ((p - C1).max(0.0) / (C2 - C3 * p)).powf(1.0 / M1)
+}
+
+fn pq_oetf(y: f32) -> f32 {
+    const M1: f32 = 0.159_301_76;
+    const M2: f32 = 78.84375;
+    const C1: f32 = 0.835_937_5;
+    const C2: f32 = 18.851_562;
+    const C3: f32 = 18.6875;
+    let p = y.clamp(0.0, 1.0).powf(M1);
+    ((C1 + C2 * p) / (1.0 + C3 * p)).powf(M2)
+}
+
+/// ICtCp with the PQ transfer (BT.2100) to PQ encoded RGB in BT.2020 primaries; `i` is 0..1, `ct` and `cp` centred.
+fn ictcp_pq_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
+    let lp = i + 0.008_609_037 * ct + 0.111_029_625 * cp;
+    let mp = i - 0.008_609_037 * ct - 0.111_029_625 * cp;
+    let sp = i + 0.560_031_3 * ct - 0.320_627_17 * cp;
+    let (l, m, s) = (pq_eotf(lp), pq_eotf(mp), pq_eotf(sp));
+    let r = 3.436_606_7 * l - 2.506_452_1 * m + 0.069_845_42 * s;
+    let g = -0.791_329_56 * l + 1.983_600_5 * m - 0.192_270_9 * s;
+    let b = -0.025_949_9 * l - 0.098_913_71 * m + 1.124_863_6 * s;
+    (pq_oetf(r), pq_oetf(g), pq_oetf(b))
+}
+
+fn is_ictcp_pq(color: &crate::codecs::heif::image::ColorInfo) -> bool {
+    color.matrix == 14 && color.transfer == 16
+}
+
 struct MatrixRow {
     kr: f32,
     kb: f32,
@@ -258,7 +307,8 @@ pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
         (16.0 * s, 1.0 / (219.0 * s), 1.0 / (224.0 * s))
     };
     let c_mid = (1u32 << (yuv.bit_depth - 1)) as f32;
-    let special = yuv.color.matrix == 16 || yuv.color.matrix == 8;
+    let ictcp = is_ictcp_pq(&yuv.color);
+    let special = yuv.color.matrix == 16 || yuv.color.matrix == 8 || ictcp;
     let ycc = yuv.chroma != ChromaFormat::Monochrome && !special && matrix.is_some();
     let gbr = yuv.chroma == ChromaFormat::Yuv444 && !special && matrix.is_none();
     let to16 = |v: f32| (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
@@ -271,7 +321,20 @@ pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
                 let at = (y >> sy) * cw + (x >> sx);
                 f32::from(yuv.planes.get(plane).and_then(|p| p.get(at)).copied().unwrap_or(0))
             };
-            let (r, g, b) = if let (true, Some(m)) = (ycc, &matrix) {
+            let (r, g, b) = if yuv.chroma == ChromaFormat::Monochrome {
+                (l, l, l)
+            } else if yuv.color.matrix == 16 {
+                let raw = |plane: usize| chroma_at(plane) as u16;
+                ycgco_ro(yuv.bit_depth, luma as u16, raw(1), raw(2))
+            } else if yuv.color.matrix == 8 {
+                let cb = (chroma_at(1) - c_mid) * c_scale;
+                let cr = (chroma_at(2) - c_mid) * c_scale;
+                (l - cb + cr, l + cb, l - cb - cr)
+            } else if ictcp {
+                let ct = (chroma_at(1) - c_mid) * c_scale;
+                let cp = (chroma_at(2) - c_mid) * c_scale;
+                ictcp_pq_to_rgb(l, ct, cp)
+            } else if let (true, Some(m)) = (ycc, &matrix) {
                 let cb = (chroma_at(1) - c_mid) * c_scale;
                 let cr = (chroma_at(2) - c_mid) * c_scale;
                 let r = l + 2.0 * (1.0 - m.kr) * cr;
@@ -342,7 +405,8 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             (16.0 * s, 1.0 / (219.0 * s))
         }
     });
-    let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8)
+    let ictcp = is_ictcp_pq(&yuv.color);
+    let fast_matrix = (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8 && !ictcp)
         .then_some(matrix)
         .flatten();
     let gbr = yuv.chroma == ChromaFormat::Yuv444 && yuv.color.matrix != 16 && yuv.color.matrix != 8 && matrix.is_none();
@@ -416,18 +480,10 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
                 let cr = (f32::from(yuv.planes[2].get(ci).copied().unwrap_or(0)) - c_mid) * c_scale;
                 match &matrix {
                     _ if yuv.color.matrix == 16 => {
-                        let d = i32::from(yuv.bit_depth);
-                        let mid = 1i32 << (d - 1);
-                        let y = i32::from(luma);
-                        let cg = i32::from(yuv.planes[1].get(ci).copied().unwrap_or(0)) - mid;
-                        let co = i32::from(yuv.planes[2].get(ci).copied().unwrap_or(0)) - mid;
-                        let t = y - (cg >> 1);
-                        let g = cg + t;
-                        let b = t - (co >> 1);
-                        let r = b + co;
-                        let scale = 1.0 / ((1u32 << (d - 2).max(0)) - 1).max(1) as f32;
-                        (r as f32 * scale, g as f32 * scale, b as f32 * scale)
+                        let raw = |plane: usize| yuv.planes[plane].get(ci).copied().unwrap_or(0);
+                        ycgco_ro(yuv.bit_depth, luma, raw(1), raw(2))
                     }
+                    _ if ictcp => ictcp_pq_to_rgb(l, cb, cr),
                     _ if yuv.color.matrix == 8 => (l - cb + cr, l + cb, l - cb - cr),
                     None => {
                         // GBR: all three planes share the luma range, so scale them alike instead of re-centring chroma.
@@ -544,6 +600,19 @@ pub fn check_fast_path(data: &[u8]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ictcp_gray_axis_stays_gray_and_pq_round_trips() {
+        for i in [0.1f32, 0.5, 0.75] {
+            let (r, g, b) = super::ictcp_pq_to_rgb(i, 0.0, 0.0);
+            for v in [r, g, b] {
+                assert!((v - i).abs() < 2e-3, "{v} vs {i}");
+            }
+        }
+        for e in [0.05f32, 0.4, 0.9] {
+            assert!((super::pq_oetf(super::pq_eotf(e)) - e).abs() < 1e-4);
+        }
+    }
+
     use super::*;
 
     #[test]
