@@ -3,7 +3,7 @@
 //! 32-bit RGBA (V4 header), 8-bit gray and 1-bit gray.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Decode, Error, Format, Image, Result};
 
 const CODEC: &str = "bmp";
 const FILE_HEADER: usize = 14;
@@ -216,7 +216,34 @@ fn rle_indices(info: &Info, data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image>> {
+    let format = match le32(bytes, 30).ok()? {
+        4 => Format::Jpeg,
+        5 => Format::Png,
+        _ => return None,
+    };
+    if !matches!(le32(bytes, 14).ok()?, 40 | 52 | 56 | 64 | 108 | 124) {
+        return None;
+    }
+    let start = (le32(bytes, 10).ok()? as usize).min(bytes.len());
+    let size = le32(bytes, 34).ok()? as usize;
+    let end = if size == 0 {
+        bytes.len()
+    } else {
+        start.saturating_add(size).min(bytes.len())
+    };
+    Some(
+        Decode::new(&bytes[start..end])
+            .limits(options.limits)
+            .format(format)
+            .run(),
+    )
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if let Some(embedded) = decode_embedded(bytes, options) {
+        return embedded;
+    }
     let info = read_info(bytes)?;
     let (w, h) = (info.width, info.height);
     options.limits.check(w as u32, h as u32, 4, 1)?;

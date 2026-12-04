@@ -1061,3 +1061,29 @@ fn dcx_pages_round_trip_and_imagemagick_reads_them() {
     let single = pages[0].encode(Encode::Dcx).unwrap();
     assert_eq!(Decode::new(&single).frames().unwrap().len(), 1);
 }
+
+#[cfg(all(feature = "png", feature = "jpeg"))]
+#[test]
+fn bmp_with_embedded_png_and_jpeg() {
+    let img = image(13, 9, 8, ColorType::Rgb, 5);
+    for (code, format) in [(5u32, Encode::Png), (4, Encode::JPEG_DEFAULT)] {
+        let payload = img.encode(format).unwrap();
+        let mut bmp = b"BM".to_vec();
+        bmp.extend_from_slice(&(54 + payload.len() as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 4]);
+        bmp.extend_from_slice(&54u32.to_le_bytes());
+        bmp.extend_from_slice(&40u32.to_le_bytes());
+        bmp.extend_from_slice(&13i32.to_le_bytes());
+        bmp.extend_from_slice(&9i32.to_le_bytes());
+        bmp.extend_from_slice(&1u16.to_le_bytes());
+        bmp.extend_from_slice(&0u16.to_le_bytes());
+        bmp.extend_from_slice(&code.to_le_bytes());
+        bmp.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        bmp.extend_from_slice(&[0; 16]);
+        bmp.extend_from_slice(&payload);
+        let direct = Decode::new(&payload).run().unwrap();
+        assert_eq!(Decode::new(&bmp).run().unwrap(), direct, "compression {code}");
+        bmp.truncate(60);
+        assert!(Decode::new(&bmp).run().is_err());
+    }
+}
