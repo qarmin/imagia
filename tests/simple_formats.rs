@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::{ColorType, Decode, Encode, Format, Image};
+use imgalifier::{ColorType, Decode, Encode, Format, Image, Pixels};
 
 fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
     let mut state = seed | 1;
@@ -650,4 +650,51 @@ fn radiance_hdr_encoder_handles_black_and_gray() {
     let samples = back.as_u16().unwrap();
     assert_eq!(&samples[..3], &[0, 0, 0]);
     assert!(samples[15..18].iter().all(|&s| s >= 65535 - 300));
+}
+
+#[test]
+fn dds_bc7_matches_pillow() {
+    let img = Decode::new(include_bytes!("data/bc7.dds")).run().unwrap();
+    let expected = include_bytes!("data/bc7.rgba");
+    assert_eq!((img.width(), img.height(), img.color()), (64, 128, ColorType::Rgba));
+    let got = img.as_u8().unwrap();
+    for (i, (g, e)) in got.chunks(4).zip(expected.chunks(4)).enumerate() {
+        let block = (i / 64 / 4) * 16 + (i % 64) / 4;
+        assert_eq!(g, e, "pixel {i} in block {block} (mode {})", block / 64);
+    }
+}
+
+fn bc6h_mismatches(dds: &[u8], expected: &[u8]) -> Vec<usize> {
+    let img = Decode::new(dds).run().unwrap();
+    assert_eq!(
+        (img.width(), img.height(), img.color(), img.bits()),
+        (64, 224, ColorType::Rgb, 16)
+    );
+    let Pixels::U16(got) = img.pixels() else {
+        panic!("not 16-bit")
+    };
+    let mut bad = vec![0; 14];
+    for (i, (g, e)) in got.chunks(3).zip(expected.chunks(3)).enumerate() {
+        let block = (i / 64 / 4) * 16 + (i % 64) / 4;
+        let ours = [0, 1, 2].map(|c| (u32::from(g[c]) * 255 / 65535) as i32);
+        if (0..3).any(|c| (ours[c] - i32::from(e[c])).abs() > 1) {
+            bad[block / 64] += 1;
+        }
+    }
+    bad
+}
+
+#[test]
+fn dds_bc6h_matches_pillow() {
+    let bad = bc6h_mismatches(include_bytes!("data/bc6h.dds"), include_bytes!("data/bc6h.rgb"));
+    assert_eq!(bad, vec![0; 14], "mismatching pixels per mode");
+}
+
+#[test]
+fn dds_bc6h_signed_matches_pillow() {
+    let bad = bc6h_mismatches(
+        include_bytes!("data/bc6h_signed.dds"),
+        include_bytes!("data/bc6h_signed.rgb"),
+    );
+    assert_eq!(bad, vec![0; 14], "mismatching pixels per mode");
 }

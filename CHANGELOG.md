@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- DDS: BC7 and BC6H (unsigned and signed) decoding (`src/codecs/bcn.rs`); BC6H is clamped to 0..1 and returned as 16-bit RGB until there is a float image type. Bit-exact against Pillow's decoder (bcdec) on random blocks of every mode (`scripts/make_bc_fixtures.py`, `tests/data/bc7.*`, `bc6h*.*`).
+
 - Radiance HDR encoder (`Encode::Hdr`): RGB from samples scaled to 0..1, RLE scanlines; round trip within RGBE precision.
 
 - PNG: own decoder and encoder (`src/codecs/png/`), the `png` crate is now a dev-dependency used only by `tests/png_differential.rs` (corpus, generated files of every colour type and depth, Adam7, `tRNS`, our encoder read back by `png`). The `png` feature now depends on `miniz_oxide` for zlib. APNG frames and the ICC/EXIF/XMP chunks are read by own code too. The encoder picks a filter per row (smallest sum of absolute residuals) and deflates at level 4.

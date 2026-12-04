@@ -4,6 +4,8 @@
 pub mod avif;
 #[cfg(feature = "avs")]
 mod avs;
+#[cfg(feature = "dds")]
+mod bcn;
 #[cfg(feature = "bmp")]
 mod bmp;
 #[cfg(feature = "dds")]

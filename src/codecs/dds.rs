@@ -1,6 +1,6 @@
 //! DirectDraw Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
 //! with channel masks, DXT1-5 (BC1-BC3), BC4 and BC5 (as gray and as RGB with a zero blue channel), and the same through
-//! the DX10 header. BC6H and BC7 are refused. Encodes uncompressed gray, RGB and RGBA.
+//! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -19,6 +19,10 @@ enum Kind {
     Bc3,
     Bc4,
     Bc5,
+    Bc6h {
+        signed: bool,
+    },
+    Bc7,
     Masks {
         bits: u32,
         masks: [u32; 4],
@@ -134,6 +138,9 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
                 77 | 78 => Kind::Bc3,
                 80 => Kind::Bc4,
                 83 => Kind::Bc5,
+                94 | 95 => Kind::Bc6h { signed: false },
+                96 => Kind::Bc6h { signed: true },
+                97 | 98 => Kind::Bc7,
                 28 | 29 => bgra(32, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
                 87 | 91 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
                 88 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0]),
@@ -177,7 +184,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let truncated = || Error::corrupt(CODEC, "truncated data");
     let (w32, h32) = (w as u32, h as u32);
     match kind {
-        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Bc4 | Kind::Bc5 => {
+        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Bc4 | Kind::Bc5 | Kind::Bc7 => {
             let block_size = if matches!(kind, Kind::Bc1 | Kind::Bc4) { 8 } else { 16 };
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * block_size).ok_or_else(truncated)?;
@@ -204,6 +211,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         px
                     }
                     Kind::Bc4 => bc4_block(block).map(|v| [v, v, v, 255]),
+                    Kind::Bc7 => super::bcn::bc7_block(block),
                     _ => {
                         let (r, g) = (bc4_block(block), bc4_block(&block[8..]));
                         std::array::from_fn(|i| [r[i], g[i], 0, 255])
@@ -233,6 +241,25 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 ),
                 _ => Image::from_u8(w32, h32, ColorType::Rgba, rgba.concat()),
             }
+        }
+        Kind::Bc6h { signed } => {
+            let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+            let blocks = data.get(..bw * bh * 16).ok_or_else(truncated)?;
+            let mut rgb = vec![0u16; w * h * 3];
+            for (n, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
+                let px = super::bcn::bc6h_block(block, signed);
+                let (bx, by) = (n % bw, n / bw);
+                for (i, p) in px.iter().enumerate() {
+                    let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
+                    if x < w && y < h {
+                        let out = &mut rgb[(y * w + x) * 3..][..3];
+                        out.iter_mut()
+                            .zip(p)
+                            .for_each(|(o, &half)| *o = super::bcn::half_to_unit_u16(half));
+                    }
+                }
+            }
+            Image::from_u16(w32, h32, 16, ColorType::Rgb, rgb)
         }
         Kind::Rgba16 => {
             let raw = data.get(..w * h * 8).ok_or_else(truncated)?;

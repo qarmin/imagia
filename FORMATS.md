@@ -41,7 +41,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | MIFF | `miff` | yes (uncompressed DirectClass 8/16-bit gray, gray-alpha, RGB, RGBA) | yes (the same layouts, read back by ImageMagick) | `src/codecs/miff.rs` | own | `miff` | compression, PseudoClass, CMYK, sequences |
 | FITS | `fits` | yes (BITPIX 8, 16; gray or 3-plane RGB) | yes | `src/codecs/fits.rs` | own | `fits` | float and 32-bit data (needs float images) |
 | DPX | `dpx` | yes (8, 10, 12, 16 bit; RGB, RGBA, luma; both byte orders) | yes (8, 10, 16 bit) | `src/codecs/dpx.rs` | own | `dpx` | RLE, packing 0, several elements |
-| DDS | `dds` | yes (top mip; uncompressed, BC1-BC5, DX10 header) | yes (uncompressed 8-bit gray, RGB, RGBA) | `src/codecs/dds.rs` | own | `dds` | BC6H, BC7, mip chains, volumes |
+| DDS | `dds` | yes (top mip; uncompressed, BC1-BC7, DX10 header; BC6H clamped to 0..1) | yes (uncompressed 8-bit gray, RGB, RGBA) | `src/codecs/dds.rs` | own | `dds` | mip chains, volumes, float output for BC6H |
 | PSD / PSB (merged image) | `psd` | yes (8/16 bit, gray, RGB, indexed, CMYK as RGB; raw and PackBits) | no | `src/codecs/psd.rs` | own | `psd` | layers, ZIP compression, Lab, 32-bit |
 | AVS X image | `avs` | yes (RGBA; no magic number, detected by exact size) | yes | `src/codecs/avs.rs` | own | `avs` | |
 | PNM: PBM, PGM, PPM (P1-P6), PAM (P7), PFM | `pnm` | yes (1-bit PBM, maxval scaled to n bits; PFM clamped to 0..1 and scaled to 16 bit, no gamma) | yes (not PFM) | `src/codecs/pnm.rs` | own | `pnm` | float images (values above 1 are clipped) |
