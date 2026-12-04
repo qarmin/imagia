@@ -296,3 +296,27 @@ fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
     assert!(got[..256] == data[..256], "the first tile row must survive");
     assert!(got[(h - 1) * w..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
 }
+
+#[test]
+fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cut() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (900usize, 700usize);
+    let mut state = 0x16B1_7D0Cu32;
+    let data: Vec<u16> = (0..w * h)
+        .map(|i| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((i / w) as u16).wrapping_mul(7).wrapping_add((state >> 20) as u16)
+        })
+        .collect();
+    let image = Image::from_u16(w as u32, h as u32, 16, ColorType::Gray, data.clone()).unwrap();
+    let bytes = image.encode(Encode::TiffWith { compression: TiffCompression::None }).unwrap();
+    let cut = &bytes[..bytes.len() * 3 / 5];
+    assert!(Decode::new(cut).run().is_err());
+
+    let kept = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((kept.width() as usize, kept.height() as usize), (w, h));
+    let Pixels::U16(got) = kept.pixels() else { panic!("16-bit pixels expected") };
+    assert!(got[..w] == data[..w], "the first row must survive");
+    assert!(got[(h - 1) * w..].iter().all(|&s| s == 0), "the last row lies beyond the cut");
+}
