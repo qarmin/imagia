@@ -153,9 +153,16 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
     })
 }
 
-fn rle_indices(info: &Info, data: &[u8]) -> Result<Vec<u8>> {
+fn rle_indices(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
+    let mut out = vec![0u8; info.width * info.height];
+    match rle_fill(info, data, &mut out) {
+        Err(_) if partial => Ok(out),
+        result => result.map(|()| out),
+    }
+}
+
+fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
     let (w, h) = (info.width, info.height);
-    let mut out = vec![0u8; w * h];
     let (mut x, mut y, mut pos) = (0usize, 0usize, 0usize);
     let four = info.compression == 2;
     let mut put = |x: usize, y: usize, v: u8| {
@@ -213,7 +220,7 @@ fn rle_indices(info: &Info, data: &[u8]) -> Result<Vec<u8>> {
             break;
         }
     }
-    Ok(out)
+    Ok(())
 }
 
 fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image>> {
@@ -275,7 +282,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
 
     let stride = (w * bpp).div_ceil(32) * 4;
     let indices = if info.compression == 1 || info.compression == 2 {
-        rle_indices(info, data)?
+        rle_indices(info, data, partial)?
     } else {
         let rows = pixel_rows(data, stride, h, partial)?;
         let mut v = Vec::with_capacity(w * h);

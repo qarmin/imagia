@@ -27,3 +27,15 @@ fn partial_decode_of_an_intact_file_matches_the_plain_decode() {
     let bytes = gradient(9, 7).encode(Encode::Bmp).unwrap();
     assert!(Decode::new(&bytes).partial(true).run().unwrap() == Decode::new(&bytes).run().unwrap());
 }
+
+#[test]
+fn partial_decode_of_a_truncated_rle_file_keeps_the_rows_before_the_cut() {
+    let data = (0..32 * 32).map(|i| (i * 37 % 251) as u8).collect();
+    let original = Image::from_u8(32, 32, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(Encode::BmpRle).unwrap();
+    let cut = &bytes[..bytes.len() - 20];
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width(), image.height()), (32, 32));
+    let (kept, full) = (image.as_u8().unwrap(), original.as_u8().unwrap());
+    assert_eq!(&kept[32 * 24..], &full[32 * 24..]);
+}
