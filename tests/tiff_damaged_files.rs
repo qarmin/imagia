@@ -220,3 +220,29 @@ fn partial_decode_of_a_truncated_deflate_file_keeps_the_strips_before_the_cut() 
     assert!(got[..w * 3] == data[..w * 3], "the first row must survive");
     assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "the last row lies beyond the cut");
 }
+
+#[test]
+fn partial_decode_of_a_truncated_lzw_or_packbits_file_keeps_the_strips_before_the_cut() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (900usize, 700usize);
+    let mut state = 0x1357_9BDFu32;
+    let data: Vec<u8> = (0..w * h * 3)
+        .map(|i| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((i / (w * 3)) as u8).wrapping_mul(3).wrapping_add((state >> 29) as u8)
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    for compression in [TiffCompression::Lzw, TiffCompression::PackBits] {
+        let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+        let cut = &bytes[..bytes.len() * 3 / 5];
+        assert!(Decode::new(cut).run().is_err(), "{compression:?}");
+
+        let kept = Decode::new(cut).partial(true).run().unwrap();
+        assert_eq!((kept.width() as usize, kept.height() as usize), (w, h), "{compression:?}");
+        let Pixels::U8(got) = kept.pixels() else { panic!("8-bit pixels expected") };
+        assert!(got[..w * 3] == data[..w * 3], "{compression:?}: the first row must survive");
+        assert!(got[(h - 1) * w * 3..].iter().all(|&b| b == 0), "{compression:?}: the last row lies beyond the cut");
+    }
+}

@@ -1,5 +1,6 @@
 # Changelog
 
+- Test `partial_decode_of_a_truncated_lzw_or_packbits_file_keeps_the_strips_before_the_cut` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on LZW and PackBits TIFFs cut at 60% (no decoder change). Not compiled or run.
 ## Unreleased
 - `Decode::partial(true)` for RLE4/RLE8 BMP keeps the pixels decoded before a truncated run (`rle_indices` in src/codecs/bmp.rs); test in tests/bmp_damaged_files.rs. Not compiled or run.
 - `Decode::partial(true)` for uncompressed BMP (indexed and direct colour) pads a truncated pixel array with zero rows when at least one row is present instead of failing (`pixel_rows` in src/codecs/bmp.rs); tests in tests/bmp_damaged_files.rs. Not compiled or run.
