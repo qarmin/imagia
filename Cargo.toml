@@ -19,9 +19,14 @@ exclude = [
     "/bench",
     "/justfile",
     "/tests/corpus",
+    "/tests/corpus_broken",
     "/tests/avif_fixtures/empty_av1_item.avif",
     "/tests/avif_fixtures/hang_no_picture.avif",
 ]
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
@@ -48,7 +53,7 @@ avif = [
     "dep:to_method",
     "dep:zerocopy",
 ]
-jpeg = ["dep:zune-jpeg", "dep:zune-core"]
+jpeg = []
 jpeg-lossless = []
 png = ["dep:miniz_oxide"]
 tiff = ["dep:miniz_oxide"]
@@ -56,7 +61,7 @@ webp = []
 jpeg-ls = []
 jpeg2000 = ["dep:openjp2"]
 htj2k = ["dep:htj2k"]
-jxl = ["dep:zune-jpegxl", "dep:zune-core", "dep:jxl-oxide"]
+jxl = ["dep:jxl-oxide"]
 rle = []
 qoi = []
 farbfeld = []
@@ -116,7 +121,6 @@ bitdepth_16 = []
 thiserror = "2"
 openjp2 = { version = "=0.7.2", optional = true, default-features = false }
 htj2k = { version = "0.1", optional = true }
-zune-jpegxl = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
 jxl-oxide = { version = "0.12", optional = true, default-features = false }
 rawler = { version = "0.8", optional = true }
 fast_image_resize = { version = "6", optional = true }
@@ -125,9 +129,6 @@ dicom-core = { version = "0.10", optional = true }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
 brotli-decompressor = { version = "5", default-features = false, features = ["std"], optional = true }
 image = { version = "0.25", default-features = false, optional = true }
-# git revision: reduced-size IDCT (`JpegScale`, `output_dimensions`) is not in a crates.io release yet; replaced by own ports
-zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
-zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
 # dependencies of the vendored rav1d (all pure Rust)
 atomig = { version = "0.4.0", features = ["derive"], optional = true }
 bitflags = { version = "2.4.0", optional = true }
@@ -147,6 +148,8 @@ tiff = "0.11"
 jpeg-encoder = "0.7"
 proptest = "1"
 image = { version = "0.25", default-features = false, features = ["bmp"] }
+zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
+zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
 
 [lints]
 workspace = true

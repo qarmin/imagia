@@ -1,7 +1,7 @@
 //! HEVC (H.265) still-picture decoder.
 //!
 //! The picture decoding modules (`bitreader`, `cabac`, `contexts`, `decoder`, `filters`, `nal`, `params`, `recon`,
-//! `scan`, `sei`, `slice`, `syntax`) are vendored from heifer-hevc-dec 0.3.26 (https://github.com/HarpeLm/Heifer,
+//! `scan`, `sei`, `slice`, `syntax`) are vendored from heifer-hevc-dec 0.3.26 (<https://github.com/HarpeLm/Heifer>,
 //! MIT OR Apache-2.0, see THIRD_PARTY.md) and are being improved in place; `mod.rs` and `hvcc.rs` are ours.
 
 #![allow(missing_docs, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]

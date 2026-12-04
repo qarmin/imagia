@@ -591,6 +591,32 @@ pub(crate) fn encode_restart(
     encode_with(image, quality, subsampling, entropy, usize::from(interval))
 }
 
+/// Arithmetic-coded JPEG (sequential, or progressive with `progressive`) with a restart marker every `interval` MCUs.
+pub(crate) fn encode_arithmetic_restart(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    interval: u16,
+    progressive: bool,
+) -> Result<Vec<u8>> {
+    let entropy = if progressive {
+        Entropy::ArithmeticProgressive
+    } else {
+        Entropy::Arithmetic
+    };
+    encode_with(image, quality, subsampling, entropy, usize::from(interval))
+}
+
+/// Progressive Huffman JPEG with a restart marker every `interval` MCUs (blocks in the single-component AC scans).
+pub(crate) fn encode_progressive_restart(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    interval: u16,
+) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, Entropy::Progressive, usize::from(interval))
+}
+
 fn encode_with(
     image: &Image,
     quality: u8,
@@ -638,12 +664,6 @@ fn encode_impl<const AVX2: bool>(
     entropy: Entropy,
     restart: usize,
 ) -> Result<Vec<u8>> {
-    if restart > 0 && !matches!(entropy, Entropy::Standard | Entropy::Optimized) {
-        return Err(Error::unsupported(
-            CODEC,
-            "restart intervals only with sequential Huffman coding",
-        ));
-    }
     let optimize = entropy != Entropy::Standard;
     let progressive = matches!(entropy, Entropy::Progressive | Entropy::ArithmeticProgressive);
     let arithmetic = matches!(entropy, Entropy::ArithmeticProgressive);
@@ -950,7 +970,14 @@ fn encode_impl<const AVX2: bool>(
         }
         sos.extend_from_slice(&[0, 63, 0]);
         segment(&mut out, 0xDA, &sos);
-        out.extend_from_slice(&super::arith_enc::encode_scan(&stash));
+        let blocks_per_mcu = if single { 1 } else { comps.iter().map(|c| c.h * c.v).sum::<usize>() };
+        out.extend_from_slice(&super::arith_enc::encode_scan(
+            &stash,
+            super::arith_enc::Restarts {
+                interval: restart,
+                blocks_per_mcu,
+            },
+        ));
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
     }
@@ -966,7 +993,7 @@ fn encode_impl<const AVX2: bool>(
                 table: c.table as u8,
             })
             .collect();
-        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic)?;
+        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic, restart)?;
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
     }

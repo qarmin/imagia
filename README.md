@@ -14,6 +14,7 @@ let png = image.to_png()?;
 let thumbnail = imgalifier::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
 let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::default()).run()?;
 let upright = imgalifier::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
+let lossless = imgalifier::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
 let frames = imgalifier::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP: composed RGBA frames + delay_ms
 let meta = imgalifier::metadata(&bytes)?;                                       // raw exif, icc, xmp and the orientation
 ```
@@ -54,7 +55,7 @@ Without any feature you still get `Image`, colour conversions, windowing from 16
 
 ## Published crate
 
-The published package leaves out `bench/`, `fuzz/`, `references/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). One dependency set is not on crates.io releases yet: zune-jpeg, zune-core and zune-jpegxl are taken from a git revision (reduced-size IDCT); the own JPEG and JPEG XL ports remove that, see `ROADMAP.md`.
+The published package leaves out `bench/`, `fuzz/`, `references/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). No runtime dependency comes from a git revision any more; `zune-jpeg` and `zune-core` are git dev-dependencies used as test oracles.
 
 ## Using it in Czkawka
 

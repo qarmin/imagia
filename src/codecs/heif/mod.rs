@@ -48,6 +48,8 @@ mod image;
 pub mod image_support;
 #[cfg(feature = "jpeg")]
 mod jpeg;
+#[cfg(feature = "jpeg2000")]
+mod j2k;
 mod overlay;
 mod reader;
 mod transform;
@@ -108,6 +110,31 @@ pub fn register_decoding_hooks_with(limits: Limits) -> bool {
         info,
         decode,
     })
+}
+
+/// Thumbnails and auxiliary pictures of a decoder's file as RGB `Image`s.
+pub(crate) fn extras_of<B: CodecBackend>(
+    decoder: &Decoder<'_, B>,
+    options: &crate::codecs::DecodeOptions,
+) -> crate::Result<(Vec<crate::Image>, Vec<crate::AuxiliaryImage>)> {
+    let map = |e: Error| crate::Error::corrupt("heif", e);
+    let convert = |p: RgbaImage| -> crate::Result<crate::Image> {
+        options.limits.check(p.width, p.height, 4, 1)?;
+        rgba8_to_image(p.width, p.height, p.data, false, false)
+    };
+    let thumbnails = decoder
+        .decode_thumbnails()
+        .map_err(map)?
+        .into_iter()
+        .map(convert)
+        .collect::<crate::Result<Vec<_>>>()?;
+    let auxiliary = decoder
+        .decode_auxiliary_images()
+        .map_err(map)?
+        .into_iter()
+        .map(|(kind, p)| Ok(crate::AuxiliaryImage { kind, image: convert(p)? }))
+        .collect::<crate::Result<Vec<_>>>()?;
+    Ok((thumbnails, auxiliary))
 }
 
 /// 8-bit RGBA samples as an `Image`: with or without alpha, and as gray when the codec said 4:0:0.

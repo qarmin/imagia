@@ -327,31 +327,74 @@ fn encode_ac_refine(
     }
 }
 
+/// Restart bookkeeping of a scan: a marker every `interval` MCUs of `blocks_per_mcu` blocks (0 = none). After the
+/// marker the coder and its statistics start afresh.
+#[derive(Clone, Copy)]
+pub(super) struct Restarts {
+    pub interval: usize,
+    pub blocks_per_mcu: usize,
+}
+
+impl Restarts {
+    pub(super) const NONE: Self = Self {
+        interval: 0,
+        blocks_per_mcu: 1,
+    };
+
+    /// Flushes the coder and starts a new one when block `n` begins an MCU that follows a full interval.
+    fn apply(self, n: usize, e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, done: &mut Vec<u8>, index: &mut u8) {
+        if self.interval == 0 || n == 0 || n % self.blocks_per_mcu != 0 || (n / self.blocks_per_mcu) % self.interval != 0 {
+            return;
+        }
+        let (fresh, fresh_stats) = new_encoder();
+        done.extend_from_slice(&std::mem::replace(e, fresh).finish());
+        done.extend_from_slice(&[0xFF, 0xD0 + *index]);
+        *index = (*index + 1) & 7;
+        *stats = fresh_stats;
+        *dc = Dc {
+            last: [0; 3],
+            context: [0; 3],
+        };
+    }
+}
+
 /// One interleaved (or single-component) sequential scan over the stashed blocks in coding order.
-pub(super) fn encode_scan(stash: &[Stored]) -> Vec<u8> {
+pub(super) fn encode_scan(stash: &[Stored], restarts: Restarts) -> Vec<u8> {
     let (mut e, mut stats) = new_encoder();
     let mut dc = Dc {
         last: [0; 3],
         context: [0; 3],
     };
-    for b in stash {
+    let (mut done, mut index) = (Vec::new(), 0u8);
+    for (n, b) in stash.iter().enumerate() {
+        restarts.apply(n, &mut e, &mut stats, &mut dc, &mut done, &mut index);
         let block = coefficients(b);
         let (ci, t) = (usize::from(b.comp), usize::from(b.table));
         encode_dc(&mut e, &mut stats, &mut dc, ci, t, i32::from(block[0]));
         encode_ac_first(&mut e, &mut stats, t, &block, 1, 63, 0);
     }
-    e.finish()
+    done.extend_from_slice(&e.finish());
+    done
 }
 
 /// A DC scan (`ss` = 0) over every block of the listed components in coding order, or an AC scan over the blocks of
 /// one component in raster order (`blocks` already in that order).
-pub(super) fn encode_progressive_scan(blocks: &[(u8, u8, [i16; 64])], ss: usize, se: usize, ah: u8, al: u8) -> Vec<u8> {
+pub(super) fn encode_progressive_scan(
+    blocks: &[(u8, u8, [i16; 64])],
+    ss: usize,
+    se: usize,
+    ah: u8,
+    al: u8,
+    restarts: Restarts,
+) -> Vec<u8> {
     let (mut e, mut stats) = new_encoder();
     let mut dc = Dc {
         last: [0; 3],
         context: [0; 3],
     };
-    for (comp, table, block) in blocks {
+    let (mut done, mut index) = (Vec::new(), 0u8);
+    for (n, (comp, table, block)) in blocks.iter().enumerate() {
+        restarts.apply(n, &mut e, &mut stats, &mut dc, &mut done, &mut index);
         let (ci, t) = (usize::from(*comp), usize::from(*table));
         if ss == 0 {
             if ah == 0 {
@@ -365,5 +408,6 @@ pub(super) fn encode_progressive_scan(blocks: &[(u8, u8, [i16; 64])], ss: usize,
             encode_ac_refine(&mut e, &mut stats, t, block, ss, se, ah, al);
         }
     }
-    e.finish()
+    done.extend_from_slice(&e.finish());
+    done
 }

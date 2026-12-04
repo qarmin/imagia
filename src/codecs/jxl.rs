@@ -1,19 +1,16 @@
-//! JPEG XL lossless: zune-jpegxl encodes (fast modular, size close to libjxl effort 1), jxl-oxide decodes
+//! JPEG XL lossless: the own fast modular encoder in `jxl_enc` (a port of zune-jpegxl, size close to libjxl effort 1), jxl-oxide decodes
 //! (lossy files too). jxl-encoder is not used: jxl-oxide cannot read its effort 3+ output.
 
 use std::io::Cursor;
 
-use zune_core::bit_depth::BitDepth;
-use zune_core::colorspace::ColorSpace;
-use zune_core::options::EncoderOptions;
-
 use super::DecodeOptions;
+use super::jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder};
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "jxl";
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
-    // zune-jpegxl drops the alpha of 16-bit gray-alpha images (reads back as 0), so those go in as RGBA
+    // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
     if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
         return encode(&image.to_color(ColorType::Rgba));
     }
@@ -28,22 +25,27 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         crate::Pixels::U8(v) => (BitDepth::Eight, v.clone()),
         crate::Pixels::U16(v) => (BitDepth::Sixteen, v.iter().flat_map(|s| s.to_ne_bytes()).collect()),
     };
-    let options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth).set_num_threads(1);
+    let options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth);
     let mut out = Vec::new();
-    zune_jpegxl::JxlSimpleEncoder::new(&data, options)
+    JxlSimpleEncoder::new(&data, options)
         .encode(&mut out)
         .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
     Ok(out)
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let image = jxl_oxide::JxlImage::builder()
+fn open(bytes: &[u8]) -> Result<jxl_oxide::JxlImage> {
+    jxl_oxide::JxlImage::builder()
         .pool(jxl_oxide::JxlThreadPool::none())
         .read(Cursor::new(bytes))
-        .map_err(|e| Error::corrupt(CODEC, e))?;
+        .map_err(|e| Error::corrupt(CODEC, e))
+}
+
+/// The samples of one rendered frame, mapped back to the stream's bit depth.
+fn frame_image(image: &jxl_oxide::JxlImage, index: usize, options: &DecodeOptions) -> Result<(Image, u32)> {
     let (w, h) = (image.width(), image.height());
     let bits = image.image_header().metadata.bit_depth.bits_per_sample();
-    let render = image.render_frame(0).map_err(|e| Error::corrupt(CODEC, e))?;
+    let render = image.render_frame(index).map_err(|e| Error::corrupt(CODEC, e))?;
+    let duration = render.duration();
     let mut stream = render.stream();
     let color = match stream.channels() {
         1 => ColorType::Gray,
@@ -64,5 +66,48 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .into_iter()
         .map(|v| ((u32::from(v) * max + 32767) / 65535) as u16)
         .collect();
-    Image::from_samples(w, h, bits, color, samples)
+    Ok((Image::from_samples(w, h, bits, color, samples)?, duration))
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let image = open(bytes)?;
+    Ok(frame_image(&image, 0, options)?.0)
+}
+
+/// Every keyframe of the file composed onto the canvas, with its duration in milliseconds (0 for still images).
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    let image = open(bytes)?;
+    let ticks = image
+        .image_header()
+        .metadata
+        .animation
+        .as_ref()
+        .map(|a| (u64::from(a.tps_numerator), u64::from(a.tps_denominator)));
+    let count = image.num_loaded_keyframes().max(1);
+    let mut frames = Vec::new();
+    for index in 0..count {
+        let (frame, duration) = frame_image(&image, index, options)?;
+        if index == 0 {
+            crate::animation::check_total(count, frame.native_len() as u64, options)?;
+        }
+        let delay_ms = ticks.map_or(0, |(numerator, denominator)| {
+            if numerator == 0 {
+                0
+            } else {
+                u32::try_from(u64::from(duration) * 1000 * denominator / numerator).unwrap_or(u32::MAX)
+            }
+        });
+        frames.push(crate::Frame {
+            image: frame,
+            delay_ms,
+        });
+    }
+    Ok(frames)
+}
+
+/// The repeat count of an animated file (0 = forever); `None` for still images.
+pub(crate) fn loops(bytes: &[u8]) -> Option<u16> {
+    let image = open(bytes).ok()?;
+    let header = image.image_header().metadata.animation.as_ref()?;
+    Some(u16::try_from(header.num_loops).unwrap_or(u16::MAX))
 }

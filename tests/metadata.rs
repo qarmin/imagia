@@ -165,3 +165,66 @@ fn gif_xmp_and_bmp_v5_profile() {
     bmp.extend_from_slice(profile);
     assert_eq!(imgalifier::metadata(&bmp).unwrap().icc.as_deref(), Some(&profile[..]));
 }
+
+#[test]
+fn comments_of_gif_jpeg_png_and_tga() {
+    use imgalifier::{ColorType, Encode, Image};
+    let image = Image::from_u8(8, 8, ColorType::Rgb, (0..192u32).map(|i| i as u8).collect()).unwrap();
+
+    let mut gif = image.encode(Encode::Gif).unwrap();
+    let at = 13 + (3 << ((gif[10] & 7) + 1));
+    gif.splice(
+        at..at,
+        [0x21, 0xFE, 5, b'h', b'e', b'l', b'l', b'o', 3, b'!', b'!', b'!', 0],
+    );
+    assert_eq!(imgalifier::metadata(&gif).unwrap().comments, ["hello!!!"]);
+
+    let mut jpeg = image
+        .encode(Encode::Jpeg {
+            quality: 80,
+            subsampling: imgalifier::Subsampling::S444,
+        })
+        .unwrap();
+    jpeg.splice(2..2, [0xFF, 0xFE, 0, 8, b'a', b' ', b'n', b'o', b't', b'e']);
+    assert_eq!(imgalifier::metadata(&jpeg).unwrap().comments, ["a note"]);
+
+    let mut png = image.encode(Encode::Png).unwrap();
+    let mut chunk = vec![0, 0, 0, 12];
+    let body = b"tEXtComment\0hi!!";
+    chunk.extend_from_slice(body);
+    chunk.extend_from_slice(&[0; 4]);
+    png.splice(33..33, chunk);
+    assert_eq!(imgalifier::metadata(&png).unwrap().comments, ["hi!!"]);
+
+    let mut tga = image.encode(Encode::Tga).unwrap();
+    tga[0] = 4;
+    tga.splice(18..18, *b"id01");
+    let extension_at = tga.len() - 26;
+    let mut extension = vec![0u8; 495];
+    extension[0] = 0xEF;
+    extension[1] = 0x01;
+    extension[43..43 + 6].copy_from_slice(b"line 1");
+    extension[43 + 81..43 + 81 + 6].copy_from_slice(b"line 2");
+    let footer: Vec<u8> = tga.drain(extension_at..).collect();
+    let offset = tga.len() as u32;
+    tga.extend_from_slice(&extension);
+    tga.extend_from_slice(&offset.to_le_bytes());
+    tga.extend_from_slice(&footer[4..]);
+    assert_eq!(
+        imgalifier::metadata(&tga).unwrap().comments,
+        ["id01", "line 1", "line 2"]
+    );
+}
+
+#[test]
+fn comments_of_pnm_headers() {
+    let ppm = b"P6\n# first\n#second\n2 1\n# before maxval\n255\n\x00\x00\x00\xff\xff\xff";
+    assert_eq!(
+        imgalifier::metadata(ppm).unwrap().comments,
+        ["first", "second", "before maxval"]
+    );
+    let pbm = b"P1\n# bits\n2 1\n10\n";
+    assert_eq!(imgalifier::metadata(pbm).unwrap().comments, ["bits"]);
+    let pam = b"P7\n# note\nWIDTH 1\nHEIGHT 1\nDEPTH 1\nMAXVAL 255\nTUPLTYPE GRAYSCALE\nENDHDR\n\x07";
+    assert_eq!(imgalifier::metadata(pam).unwrap().comments, ["note"]);
+}

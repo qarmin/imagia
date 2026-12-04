@@ -1,9 +1,11 @@
-//! OpenEXR (single-part, scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! OpenEXR (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
 //! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
 //! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
-//! Deep and multi-part files and DWAA/DWAB are refused. The encoder writes FLOAT channels with ZIP compression.
+//! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel
+//! front to back (`deep.rs`). Deep tiles and DWAA/DWAB are refused. The encoder writes FLOAT channels with ZIP compression.
 
 mod b44;
+mod deep;
 mod piz;
 
 use super::DecodeOptions;
@@ -218,10 +220,15 @@ struct Header {
     compression: u8,
     window: (i32, i32, i32, i32),
     tiles: Option<(usize, usize)>,
+    /// Deep parts carry no flat pixels; the other fields are empty for them.
+    deep: bool,
+    chunk_count: Option<usize>,
 }
 
-fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
+/// One header; `multipart` files name the kind of every part (`type`), single-part files use the version flags (`tiled`).
+fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> {
     let (mut channels, mut compression, mut window, mut tiles) = (Vec::new(), None, None, None);
+    let (mut kind_of_part, mut chunk_count) = (Vec::new(), None);
     loop {
         let name = r.cstring()?;
         if name.is_empty() {
@@ -254,6 +261,10 @@ fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
                     });
                 }
             }
+            (b"type", b"string") => kind_of_part = value.to_vec(),
+            (b"chunkCount", b"int") if value.len() == 4 => {
+                chunk_count = usize::try_from(i32::from_le_bytes([value[0], value[1], value[2], value[3]])).ok();
+            }
             (b"compression", b"compression") => compression = value.first().copied(),
             (b"dataWindow", b"box2i") if value.len() == 16 => {
                 let v =
@@ -268,7 +279,16 @@ fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
             _ => {}
         }
     }
+    let deep = kind_of_part.starts_with(b"deep");
+    let tiled = if multipart {
+        kind_of_part == b"tiledimage" || kind_of_part == b"deeptile"
+    } else {
+        tiled
+    };
     let compression = compression.ok_or_else(|| corrupt("no compression attribute"))?;
+    if deep && compression > 3 {
+        return Err(Error::unsupported(CODEC, "deep compression other than none, RLE, ZIPS and ZIP"));
+    }
     if compression > 7 {
         return Err(Error::unsupported(CODEC, "DWAA and DWAB compression"));
     }
@@ -280,11 +300,31 @@ fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
         compression,
         window: window.ok_or_else(|| corrupt("no data window"))?,
         tiles: if tiled { tiles } else { None },
+        deep,
+        chunk_count,
     })
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     decode_float(bytes, options)?.to_image(16)
+}
+
+/// Indices of the channels that make the image (R, G, B and A, or Y and A) and its colour type.
+fn layout_of(channels: &[Channel]) -> Result<(Vec<usize>, ColorType)> {
+    let find = |wanted: &[u8]| channels.iter().position(|c| c.name == wanted);
+    if let (Some(rr), Some(g), Some(b)) = (find(b"R"), find(b"G"), find(b"B")) {
+        Ok(match find(b"A") {
+            Some(a) => (vec![rr, g, b, a], ColorType::Rgba),
+            None => (vec![rr, g, b], ColorType::Rgb),
+        })
+    } else if let Some(y) = find(b"Y") {
+        Ok(match find(b"A") {
+            Some(a) => (vec![y, a], ColorType::GrayAlpha),
+            None => (vec![y], ColorType::Gray),
+        })
+    } else {
+        Err(Error::unsupported(CODEC, "no R, G, B or Y channels"))
+    }
 }
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
@@ -296,37 +336,52 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     if version & 0xFF != 2 {
         return Err(corrupt("unknown version"));
     }
-    if version & 0x1800 != 0 {
-        return Err(Error::unsupported(CODEC, "deep or multi-part files"));
-    }
-    let header = parse_header(&mut r, version & 0x200 != 0)?;
+    let multipart = version & 0x1000 != 0;
+    let header = if multipart {
+        let mut parts = Vec::new();
+        loop {
+            if r.b.get(r.at) == Some(&0) {
+                r.at += 1;
+                break;
+            }
+            parts.push(parse_header(&mut r, false, true)?);
+            if parts.len() > 4096 {
+                return Err(corrupt("too many parts"));
+            }
+        }
+        let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
+        let mut skipped = 0usize;
+        for part in &parts[..index.min(parts.len())] {
+            let count = part.chunk_count.ok_or_else(|| corrupt("multi-part header without chunkCount"))?;
+            skipped = skipped.checked_add(count).ok_or_else(|| corrupt("bad chunk count"))?;
+        }
+        let chosen = parts.into_iter().nth(index);
+        r.at = r
+            .at
+            .checked_add(skipped.checked_mul(8).ok_or_else(|| corrupt("bad chunk count"))?)
+            .ok_or_else(|| corrupt("bad chunk count"))?;
+        chosen.ok_or_else(|| corrupt("no parts"))?
+    } else {
+        parse_header(&mut r, version & 0x200 != 0, false)?
+    };
+    let deep = header.deep;
     let Header {
         channels,
         compression,
         window: (x0, y0, x1, y1),
         tiles,
+        ..
     } = header;
     let (width, height) = (i64::from(x1) - i64::from(x0) + 1, i64::from(y1) - i64::from(y0) + 1);
     if width <= 0 || height <= 0 || width > i64::from(u32::MAX) || height > i64::from(u32::MAX) {
         return Err(corrupt("bad data window"));
     }
     let (width, height) = (width as usize, height as usize);
-    let find = |wanted: &[u8]| channels.iter().position(|c| c.name == wanted);
-    let (layout, color): (Vec<usize>, ColorType) =
-        if let (Some(rr), Some(g), Some(b)) = (find(b"R"), find(b"G"), find(b"B")) {
-            match find(b"A") {
-                Some(a) => (vec![rr, g, b, a], ColorType::Rgba),
-                None => (vec![rr, g, b], ColorType::Rgb),
-            }
-        } else if let Some(y) = find(b"Y") {
-            match find(b"A") {
-                Some(a) => (vec![y, a], ColorType::GrayAlpha),
-                None => (vec![y], ColorType::Gray),
-            }
-        } else {
-            return Err(Error::unsupported(CODEC, "no R, G, B or Y channels"));
-        };
+    let (layout, color) = layout_of(&channels)?;
     options.limits.check(width as u32, height as u32, color.channels(), 2)?;
+    if deep {
+        return deep::decode(bytes, r.at, multipart, &deep::Part { channels: &channels, compression, tiled: tiles.is_some(), width, height, y0, layout: &layout, color }, options);
+    }
     let samples_per_pixel = color.channels();
     let mut out = vec![0f32; width * height * samples_per_pixel];
     let (tile_w, tile_h) = tiles.unwrap_or((width, 1));
@@ -350,6 +405,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 .map_err(|_| corrupt("offset table"))?,
         ) as usize;
         let mut c = Reader { b: bytes, at };
+        if multipart {
+            c.i32()?;
+        }
         let (bx, by, bw, bh);
         if tiles.is_some() {
             let (tx, ty, lx, ly) = (c.i32()?, c.i32()?, c.i32()?, c.i32()?);

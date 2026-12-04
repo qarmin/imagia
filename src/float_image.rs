@@ -116,6 +116,8 @@ pub enum EncodeFloat {
     Fits,
     /// TIFF with 32-bit float samples and Deflate.
     Tiff,
+    /// DDS with BC6H (unsigned half-float blocks, DX10 header), lossy; alpha is dropped and gray becomes RGB.
+    DdsBc6h,
 }
 
 /// OpenEXR compression of the written file.

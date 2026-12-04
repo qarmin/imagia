@@ -12,7 +12,7 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
-#[cfg(any(feature = "png", feature = "webp"))]
+#[cfg(any(feature = "png", feature = "webp", feature = "jxl"))]
 pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptions) -> Result<()> {
     let total = frames as u64 * frame_bytes;
     if total > options.limits.max_bytes {
@@ -33,6 +33,8 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Png => crate::codecs::png_frames(bytes, options),
         #[cfg(feature = "webp")]
         Format::Webp => crate::codecs::webp_frames(bytes, options),
+        #[cfg(feature = "jxl")]
+        Format::Jxl => crate::codecs::jxl_frames(bytes, options),
         #[cfg(feature = "pcx")]
         Format::Dcx => Ok(crate::codecs::dcx_pages(bytes, options)?
             .into_iter()
@@ -94,6 +96,8 @@ pub fn animation_loops(bytes: &[u8]) -> Option<u16> {
         Format::Gif => gif_loops(bytes),
         Format::Png => png_loops(bytes),
         Format::Webp => webp_loops(bytes),
+        #[cfg(feature = "jxl")]
+        Format::Jxl => crate::codecs::jxl_loops(bytes),
         _ => None,
     }
 }

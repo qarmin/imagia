@@ -104,3 +104,83 @@ fn twelve_bit_encoder_round_trips_and_ffmpeg_reads_it() {
         }
     }
 }
+
+#[test]
+fn progressive_restart_intervals_keep_the_pixels() {
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        for subsampling in [Subsampling::S444, Subsampling::S420] {
+            let image = picture(75, 53, color);
+            let plain = imgalifier::decode(
+                &image
+                    .encode(Encode::JpegProgressive {
+                        quality: 80,
+                        subsampling,
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
+            for interval in [1u16, 3, 7, 1000] {
+                let bytes = image
+                    .encode(Encode::JpegProgressiveRestart {
+                        quality: 80,
+                        subsampling,
+                        interval,
+                    })
+                    .unwrap();
+                assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
+                let back = imgalifier::decode(&bytes).unwrap();
+                assert_eq!(back, plain, "{color:?} {subsampling:?} interval {interval}");
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+                std::fs::create_dir_all(&dir).unwrap();
+                let path = dir.join("restart_progressive.jpg");
+                std::fs::write(&path, &bytes).unwrap();
+                if let Ok(out) = Command::new("djpeg").args(["-pnm"]).arg(&path).output() {
+                    assert!(
+                        out.status.success() && out.stderr.is_empty(),
+                        "djpeg: {}",
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn arithmetic_restart_intervals_keep_the_pixels() {
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        for subsampling in [Subsampling::S444, Subsampling::S420] {
+            let image = picture(75, 53, color);
+            for progressive in [false, true] {
+                let plain = if progressive {
+                    Encode::JpegArithmeticProgressive {
+                        quality: 80,
+                        subsampling,
+                    }
+                } else {
+                    Encode::JpegArithmetic {
+                        quality: 80,
+                        subsampling,
+                    }
+                };
+                let plain = imgalifier::decode(&image.encode(plain).unwrap()).unwrap();
+                for interval in [1u16, 3, 7, 1000] {
+                    let bytes = image
+                        .encode(Encode::JpegArithmeticRestart {
+                            quality: 80,
+                            subsampling,
+                            interval,
+                            progressive,
+                        })
+                        .unwrap();
+                    assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
+                    let back = imgalifier::decode(&bytes).unwrap();
+                    assert_eq!(
+                        back, plain,
+                        "{color:?} {subsampling:?} progressive {progressive} interval {interval}"
+                    );
+                }
+            }
+        }
+    }
+}

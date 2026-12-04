@@ -20,6 +20,7 @@ pub(super) struct Geo {
 enum Token {
     Symbol { table: u8, symbol: u8 },
     Bits { value: u32, len: u8 },
+    Restart,
 }
 
 struct Scan {
@@ -173,6 +174,14 @@ impl BitSink {
         self.acc &= (1u64 << self.n) - 1;
     }
 
+    fn restart(&mut self, index: u8) {
+        if self.n > 0 {
+            let pad = 8 - self.n;
+            self.put((1 << pad) - 1, pad);
+        }
+        self.out.extend_from_slice(&[0xFF, 0xD0 + index]);
+    }
+
     fn finish(mut self) -> Vec<u8> {
         if self.n > 0 {
             let pad = 8 - self.n;
@@ -204,6 +213,7 @@ pub(super) fn append_scans(
     mcus: (usize, usize),
     single: bool,
     arithmetic: bool,
+    restart: usize,
 ) -> Result<()> {
     let blocks: Vec<[i16; 64]> = stash.iter().map(coefficients).collect();
     let mut grids: Vec<Vec<usize>> = comps
@@ -303,12 +313,21 @@ pub(super) fn append_scans(
             }
             sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
             marker(out, 0xDA, &sos);
+            let blocks_per_mcu = if scan.ss == 0 && !single {
+                comps.iter().map(|c| c.h * c.v).sum::<usize>()
+            } else {
+                1
+            };
             out.extend_from_slice(&super::arith_enc::encode_progressive_scan(
                 &scan_blocks,
                 usize::from(scan.ss),
                 usize::from(scan.se),
                 scan.ah,
                 scan.al,
+                super::arith_enc::Restarts {
+                    interval: restart,
+                    blocks_per_mcu,
+                },
             ));
             continue;
         }
@@ -320,10 +339,17 @@ pub(super) fn append_scans(
         };
         if scan.ss == 0 {
             let mut last = [0i32; 3];
+            let blocks_per_mcu = if single { 1 } else { comps.iter().map(|c| c.h * c.v).sum::<usize>() };
+            let mut seen = 0usize;
             for (b, block) in stash.iter().zip(&blocks) {
                 if !scan.comps.contains(&usize::from(b.comp)) {
                     continue;
                 }
+                if restart > 0 && seen > 0 && seen % blocks_per_mcu == 0 && (seen / blocks_per_mcu) % restart == 0 {
+                    t.list.push(Token::Restart);
+                    last = [0; 3];
+                }
+                seen += 1;
                 let value = i32::from(block[0]) >> scan.al;
                 if scan.ah == 0 {
                     let diff = value - last[usize::from(b.comp)];
@@ -339,7 +365,11 @@ pub(super) fn append_scans(
         } else {
             let ci = scan.comps[0];
             t.table = comps[ci].table;
-            for &index in &grids[ci] {
+            for (n, &index) in grids[ci].iter().enumerate() {
+                if restart > 0 && n > 0 && n % restart == 0 {
+                    t.flush_eobrun();
+                    t.list.push(Token::Restart);
+                }
                 let zz = &blocks[index];
                 if scan.ah == 0 {
                     ac_first(&mut t, zz, usize::from(scan.ss), usize::from(scan.se), scan.al);
@@ -389,6 +419,7 @@ pub(super) fn append_scans(
             acc: 0,
             n: 0,
         };
+        let mut restart_index = 0u8;
         for token in &t.list {
             match token {
                 Token::Symbol { table, symbol } => {
@@ -396,6 +427,10 @@ pub(super) fn append_scans(
                     sink.put(code, len);
                 }
                 Token::Bits { value, len } => sink.put(*value, u32::from(*len)),
+                Token::Restart => {
+                    sink.restart(restart_index);
+                    restart_index = (restart_index + 1) & 7;
+                }
             }
         }
         out.extend_from_slice(&sink.finish());

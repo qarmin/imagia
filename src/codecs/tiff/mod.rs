@@ -477,7 +477,10 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
         _ => 0,
     };
     if base > 0 && spp > base + 1 && !(photometric == 2 && spp == 4) {
-        let alpha = ifd.ints(338).and_then(|e| e.first().copied()).is_some_and(|e| e == 1 || e == 2);
+        let alpha = ifd
+            .ints(338)
+            .and_then(|e| e.first().copied())
+            .is_some_and(|e| e == 1 || e == 2);
         let keep = base + usize::from(alpha);
         let reduced = match &buf {
             Buf::U8(v) => Buf::U8(strip_extra(v, spp, keep)),
@@ -489,13 +492,21 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
         (0 | 1, 1) => ColorType::Gray,
         (0 | 1, 2) => ColorType::GrayAlpha,
         (6, 3) => {
+            let coding = colour::YcbcrCoding::from_ifd(ifd);
             return match buf {
-                Buf::U8(v) if bits == 8 => {
-                    Image::from_u8(w32, h32, ColorType::Rgb, colour::ycbcr_to_rgb(&v, 128.0, 255.0))
-                }
-                Buf::U16(v) if bits == 16 => {
-                    Image::from_u16(w32, h32, 16, ColorType::Rgb, colour::ycbcr_to_rgb(&v, 32768.0, 65535.0))
-                }
+                Buf::U8(v) if bits == 8 => Image::from_u8(
+                    w32,
+                    h32,
+                    ColorType::Rgb,
+                    colour::ycbcr_to_rgb(&v, 128.0, 255.0, &coding),
+                ),
+                Buf::U16(v) if bits == 16 => Image::from_u16(
+                    w32,
+                    h32,
+                    16,
+                    ColorType::Rgb,
+                    colour::ycbcr_to_rgb(&v, 32768.0, 65535.0, &coding),
+                ),
                 _ => Err(Error::unsupported(CODEC, format!("{bits}-bit YCbCr"))),
             };
         }
@@ -537,8 +548,14 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     let invert = photometric == 0;
     let max = (1u32 << bits) - 1;
     let color_channels = color.channels() - usize::from(color.has_alpha());
+    let references = ifd
+        .rationals(532)
+        .filter(|r| r.len() >= 2 * color_channels && r.iter().all(|v| v.is_finite()));
     match buf {
         Buf::U8(mut v) => {
+            if let Some(r) = &references {
+                apply_reference_black_white(&mut v, spp, color_channels, r, f64::from(max), |x| x as u8);
+            }
             if invert {
                 for px in v.chunks_exact_mut(spp) {
                     for s in &mut px[..color_channels] {
@@ -549,6 +566,9 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             Image::new(w32, h32, bits, color, Pixels::U8(v))
         }
         Buf::U16(mut v) => {
+            if let Some(r) = &references {
+                apply_reference_black_white(&mut v, spp, color_channels, r, f64::from(max), |x| x as u16);
+            }
             if invert {
                 for px in v.chunks_exact_mut(spp) {
                     for s in &mut px[..color_channels] {
@@ -557,6 +577,28 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
                 }
             }
             Image::new(w32, h32, bits, color, Pixels::U16(v))
+        }
+    }
+}
+
+/// ReferenceBlackWhite (tag 532) of gray and RGB images: each colour sample is rescaled so that its black reference
+/// maps to 0 and its white reference to `max`; the default (0 and `max`) changes nothing.
+fn apply_reference_black_white<T: Copy + Into<f64>>(
+    samples: &mut [T],
+    spp: usize,
+    color_channels: usize,
+    references: &[f64],
+    max: f64,
+    back: impl Fn(f64) -> T,
+) {
+    let pairs: Vec<(f64, f64)> = (0..color_channels).map(|c| (references[2 * c], references[2 * c + 1])).collect();
+    if pairs.iter().all(|&(black, white)| black == 0.0 && white == max) || pairs.iter().any(|&(b, w)| w <= b) {
+        return;
+    }
+    for px in samples.chunks_exact_mut(spp) {
+        for (s, &(black, white)) in px.iter_mut().zip(&pairs) {
+            let v: f64 = (*s).into();
+            *s = back(((v - black) * max / (white - black)).round().clamp(0.0, max));
         }
     }
 }

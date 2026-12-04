@@ -11,7 +11,7 @@ Stage 1 is done: one crate with a feature per format, HEIF and AVIF as modules, 
 - **Metadata**: EXIF, ICC and XMP as raw bytes next to the pixels for every format that carries them, then parsed EXIF.
 - **SIMD**: one dispatch point exists; add SSE4.1 as the middle level and NEON for aarch64 kernel by kernel (colour conversion, IDCT, upsampling, CDEF, Wiener first).
 - **Corpus**: real HEIC and the `avifenc`, `cjxl`, `cwebp`, `opj_compress`, `cjpeg` variants once the encoders are installed (`scripts/make_corpus.py` skips and reports them today); an HEIF/AVIF grid and ICC variants.
-- **Dependencies**: `jpeg` and `jxl` use a git revision of zune-image, so the crate cannot be published to crates.io until zune releases it or the own ports replace it.
+- **Dependencies**: the runtime dependencies are all crates.io releases; `zune-jpeg` and `zune-core` are git dev-dependencies (test oracles) and can be dropped from the tests later.
 
 ## Decoding features
 

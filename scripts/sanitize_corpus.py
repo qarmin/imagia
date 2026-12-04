@@ -4,8 +4,12 @@ JPEG: lossless, only the entropy-coded image and its tables stay (EXIF, XMP, ICC
 and everything after EOI such as motion-photo trailers are dropped). PNG: only IHDR, PLTE, tRNS, IDAT, IEND stay.
 Anything else is re-encoded by ImageMagick with -strip.
 
+Files whose name is not `photo_NN.<ext>` are renamed to the next free number, so camera names and dates in file names
+never reach the repository (the original name stays only in the git-ignored backup).
+
 Usage: python3 -I scripts/sanitize_corpus.py [dir]   (default: corpuss)
 """
+import re
 import shutil
 import struct
 import subprocess
@@ -76,6 +80,16 @@ def sanitize(path: Path) -> None:
         subprocess.run(["magick", str(path), "-strip", str(path)], check=True)
 
 
+def rename_to_photo_number(root: Path, path: Path) -> Path:
+    if re.fullmatch(r"photo_\d{2,}", path.stem):
+        return path
+    taken = {int(m.group(1)) for p in root.iterdir() if (m := re.fullmatch(r"photo_(\d+)", p.stem))}
+    number = next(n for n in range(1, len(taken) + 2) if n not in taken)
+    target = root / f"photo_{number:02d}{path.suffix.lower()}"
+    path.rename(target)
+    return target
+
+
 def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "corpuss")
     backup = Path("tmp/corpus_originals")
@@ -85,7 +99,8 @@ def main() -> None:
             shutil.copy2(path, backup / path.name)
         before = path.stat().st_size
         sanitize(path)
-        print(f"{path.name}: {before} -> {path.stat().st_size} bytes")
+        renamed = rename_to_photo_number(root, path)
+        print(f"{path.name} -> {renamed.name}: {before} -> {renamed.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

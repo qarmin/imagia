@@ -71,6 +71,67 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
+    /// The base image, the gain map image and the raw ISO 21496-1 metadata of the first `tmap` item (derived image
+    /// whose `dimg` references are the base and the gain map); `None` for files without one.
+    pub fn decode_gain_map(&self) -> Result<Option<(RgbaImage, RgbaImage, Vec<u8>)>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let Some(tmap) = self.container.items.iter().find(|i| &i.item_type == b"tmap") else {
+                return Ok(None);
+            };
+            let refs: Vec<u32> = self.container.references_from(tmap.id, *b"dimg").collect();
+            let [base, gain, ..] = refs[..] else {
+                return Err(Error::Invalid("tmap item without a base and a gain map reference"));
+            };
+            let item = |id: u32| self.container.item(id).ok_or(Error::Invalid("tmap references a missing item"));
+            let metadata = self.container.item_data(tmap)?.into_owned();
+            Ok(Some((
+                self.decode_rgba(item(base)?, 0)?,
+                self.decode_rgba(item(gain)?, 0)?,
+                metadata,
+            )))
+        }))
+        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
+    /// The thumbnails of the primary image (items with a `thmb` reference to it), in file order.
+    pub fn decode_thumbnails(&self) -> Result<Vec<RgbaImage>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let primary = self.container.primary()?;
+            self.container
+                .referrers(primary.id, *b"thmb")
+                .into_iter()
+                .filter_map(|id| self.container.item(id))
+                .map(|item| self.decode_rgba(item, 0))
+                .collect()
+        }))
+        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
+    /// The auxiliary images of the primary image other than its alpha plane (items with an `auxl` reference to it),
+    /// with the URN of their `auxC` property (depth maps, gain maps, ...); empty URN when the property is missing.
+    pub fn decode_auxiliary_images(&self) -> Result<Vec<(String, RgbaImage)>> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let primary = self.container.primary()?;
+            let mut out = Vec::new();
+            for id in self.container.referrers(primary.id, *b"auxl") {
+                let Some(item) = self.container.item(id) else { continue };
+                let urn = self
+                    .container
+                    .find_property(item, |p| match p {
+                        Property::AuxC { aux_type } => Some(aux_type.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                if is_alpha_urn(&urn) {
+                    continue;
+                }
+                out.push((urn, self.decode_rgba(item, 0)?));
+            }
+            Ok(out)
+        }))
+        .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+    }
+
     /// The primary image at 16 bits for coded and grid items; `Unsupported` for derived overlays, premultiplied alpha
     /// and sequences, where the caller falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are
     /// applied exactly as for the 8-bit picture (to its high and low bytes, which are pure permutations).
@@ -207,12 +268,14 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     fn is_monochrome(&self, item: &Item) -> bool {
         self.container
             .find_property(item, |p| match p {
-                Property::CodecConfig { kind: [b'a', b'v', b'1', b'C'], data } => {
-                    Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1))
-                }
-                Property::CodecConfig { kind: [b'h', b'v', b'c', b'C'], data } => {
-                    Some(data.get(16).is_some_and(|b| b & 3 == 0))
-                }
+                Property::CodecConfig {
+                    kind: [b'a', b'v', b'1', b'C'],
+                    data,
+                } => Some(data.get(2).is_some_and(|b| b >> 4 & 1 == 1)),
+                Property::CodecConfig {
+                    kind: [b'h', b'v', b'c', b'C'],
+                    data,
+                } => Some(data.get(16).is_some_and(|b| b & 3 == 0)),
                 _ => None,
             })
             .unwrap_or(false)
@@ -266,6 +329,8 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             self.decode_grid(item, depth)?
         } else if cfg!(feature = "jpeg") && &item.item_type == b"jpeg" {
             self.decode_jpeg(item)?
+        } else if cfg!(feature = "jpeg2000") && &item.item_type == b"j2k1" {
+            self.decode_j2k(item)?
         } else if &item.item_type == b"unci" {
             self.decode_uncompressed(item)?
         } else if &item.item_type == b"iden" {
@@ -417,6 +482,24 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             crate::codecs::heif::jpeg::decode(&self.container.item_data(item)?, self.limits.max_pixels)?,
             None,
         ))
+    }
+
+    #[cfg(feature = "jpeg2000")]
+    fn decode_j2k(&self, item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
+        let identity = self
+            .container
+            .find_property(item, |p| match p {
+                Property::Colr(Colr::Nclx { matrix, .. }) => Some(*matrix == 0),
+                _ => None,
+            })
+            .unwrap_or(false);
+        crate::codecs::heif::j2k::decode(&self.container.item_data(item)?, self.limits.max_pixels, identity)
+    }
+
+    #[cfg(not(feature = "jpeg2000"))]
+    #[expect(clippy::unused_self, reason = "mirrors the enabled variant")]
+    fn decode_j2k(&self, _item: &Item) -> Result<(YuvImage, Option<YuvImage>)> {
+        Err(Error::Unsupported("JPEG 2000 items (feature `jpeg2000`)"))
     }
 
     #[cfg(not(feature = "jpeg"))]

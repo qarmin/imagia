@@ -67,3 +67,7 @@ pnm/src00-61x37-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
 pnm/src00-61x37-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
 pnm/src00-64x48-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
 pnm/src00-64x48-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
+hdr/src00-61x37-flat-rgbe.hdr	16-bit instead of 32-bit
+hdr/src00-61x37-flat-xyze.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-flat-rgbe.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-flat-xyze.hdr	16-bit instead of 32-bit

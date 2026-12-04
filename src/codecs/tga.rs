@@ -139,7 +139,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let rgba_of = |p: &[u8]| -> [u8; 4] {
         if indexed {
             let i = usize::from(p[0]).wrapping_sub(h.map_first);
-            map.get(i * map_entry..(i + 1) * map_entry)
+            i.checked_mul(map_entry)
+                .and_then(|start| map.get(start..start.checked_add(map_entry)?))
                 .map_or([0, 0, 0, 255], |e| unpack(h.map_depth, e))
         } else {
             unpack(h.depth, p)

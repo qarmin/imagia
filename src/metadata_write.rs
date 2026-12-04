@@ -1,4 +1,4 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (ICC and XMP only for classic TIFF), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (ICC and XMP only for classic TIFF, EXIF and XMP only for JPEG XL), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
@@ -17,6 +17,7 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Format::Png => crate::codecs::png_embed_metadata(bytes, meta),
         Format::Webp => webp(bytes, meta),
         Format::Tiff => tiff(bytes, meta),
+        Format::Jxl => jxl(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
     }
 }
@@ -251,5 +252,81 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     }
     out.extend_from_slice(&put32(next));
     out[4..8].copy_from_slice(&put32(new_ifd));
+    Ok(out)
+}
+
+const JXL_SIGNATURE: [u8; 12] = [0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+
+fn push_box(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
+    let size = u32::try_from(body.len() + 8).map_err(|_| Error::unsupported(CODEC, "JPEG XL box above 4 GB"))?;
+    out.extend_from_slice(&size.to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    Ok(())
+}
+
+/// EXIF (`Exif` box, with the 4-byte TIFF header offset) and XMP (`xml ` box) go behind `ftyp` of the container; a
+/// bare codestream is wrapped into a container first. The ICC profile of a JPEG XL file is part of its codestream
+/// header, so it cannot be added here.
+fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if meta.icc.is_some() {
+        return Err(Error::unsupported(CODEC, "ICC profile in JPEG XL files"));
+    }
+    let mut boxes: Vec<([u8; 4], &[u8])> = Vec::new();
+    if bytes.starts_with(&JXL_SIGNATURE) {
+        let mut at = JXL_SIGNATURE.len();
+        while let Some(head) = bytes.get(at..at + 8) {
+            let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let kind = [head[4], head[5], head[6], head[7]];
+            let (header, total) = match size {
+                0 => (8, bytes.len() - at),
+                1 => {
+                    let ext = bytes.get(at + 8..at + 16).ok_or_else(|| corrupt("truncated box"))?;
+                    let big = u64::from_be_bytes(ext.try_into().map_err(|_| corrupt("truncated box"))?);
+                    (16, usize::try_from(big).map_err(|_| corrupt("box too large"))?)
+                }
+                n => (8, n),
+            };
+            if total < header {
+                return Err(corrupt("bad box size"));
+            }
+            let body = bytes
+                .get(at + header..at.saturating_add(total))
+                .ok_or_else(|| corrupt("truncated box"))?;
+            boxes.push((kind, body));
+            at += total;
+        }
+    } else if bytes.starts_with(&[0xFF, 0x0A]) {
+        boxes.push((*b"ftyp", b"jxl \0\0\0\0jxl "));
+        boxes.push((*b"jxlc", bytes));
+    } else {
+        return Err(corrupt("not a JPEG XL file"));
+    }
+    let mut out = JXL_SIGNATURE.to_vec();
+    let mut inserted = false;
+    let insert = |out: &mut Vec<u8>| -> Result<()> {
+        if let Some(exif) = &meta.exif {
+            let mut body = vec![0, 0, 0, 0];
+            body.extend_from_slice(exif);
+            push_box(out, b"Exif", &body)?;
+        }
+        if let Some(xmp) = &meta.xmp {
+            push_box(out, b"xml ", xmp)?;
+        }
+        Ok(())
+    };
+    for (kind, body) in &boxes {
+        let replaced = (kind == b"Exif" && meta.exif.is_some()) || (kind == b"xml " && meta.xmp.is_some());
+        if !replaced {
+            if !inserted && matches!(kind, b"jxlc" | b"jxlp") {
+                insert(&mut out)?;
+                inserted = true;
+            }
+            push_box(&mut out, kind, body)?;
+        }
+    }
+    if !inserted {
+        insert(&mut out)?;
+    }
     Ok(out)
 }

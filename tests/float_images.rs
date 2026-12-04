@@ -325,3 +325,27 @@ fn exr_tiled_encoder_matches_the_scanline_encoder() {
         }
     }
 }
+
+#[test]
+fn bc6h_encoder_round_trips_hdr_gradients() {
+    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    let (w, h) = (22u32, 13u32);
+    let data: Vec<f32> = (0..(w * h) as usize)
+        .flat_map(|i| {
+            let (x, y) = ((i as u32 % w) as f32, (i as u32 / w) as f32);
+            [x * 0.35, y * 0.5 + 0.1, 8.0 - x * 0.2]
+        })
+        .collect();
+    let image = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
+    let file = image.encode(EncodeFloat::DdsBc6h).unwrap();
+    assert_eq!(&file[84..88], b"DX10");
+    let back = imgalifier::decode_float(&file).unwrap();
+    assert_eq!((back.width(), back.height()), (w, h));
+    let worst = back
+        .data()
+        .iter()
+        .zip(&data)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(worst < 0.3, "worst absolute error {worst}");
+}

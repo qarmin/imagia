@@ -1,4 +1,4 @@
-//! farbfeld (https://tools.suckless.org/farbfeld): always 16-bit RGBA. Encoding widens every image to that.
+//! farbfeld (<https://tools.suckless.org/farbfeld>): always 16-bit RGBA. Encoding widens every image to that.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Result};

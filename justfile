@@ -130,6 +130,11 @@ check-corpus-metadata:
 corpus-bench:
     python3 -I scripts/make_corpus.py --bench
 
+# Extra large sizes, e.g. just corpus-bench-sizes 4096x3072,10000x10000
+[group('corpus')]
+corpus-bench-sizes sizes:
+    python3 -I scripts/make_corpus.py --bench-sizes {{sizes}}
+
 # Codec benchmark (imgalifier against the Rust alternatives) on the generated benchmark files
 [group('bench')]
 bench-codecs *args: corpus-bench

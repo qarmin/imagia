@@ -114,7 +114,9 @@ fn zero_and_extreme_header_fields_never_panic() {
                 runs += 1;
                 let result = Decode::new(&data).format(format).limits(LIMITS).run();
                 if let Err(Error::Panic { codec, message }) = result {
-                    problems.push(format!("{path} byte {at} pattern {pattern:02x?}: {codec} panicked: {message}"));
+                    problems.push(format!(
+                        "{path} byte {at} pattern {pattern:02x?}: {codec} panicked: {message}"
+                    ));
                 }
             }
         }
@@ -126,4 +128,26 @@ fn zero_and_extreme_header_fields_never_panic() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+#[test]
+fn committed_truncated_and_damaged_files_never_panic() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus_broken");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let mut problems = Vec::new();
+    let mut files = 0;
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let bytes = std::fs::read(&path).unwrap();
+        files += 1;
+        let result = Decode::new(&bytes).limits(LIMITS).run();
+        if let Err(Error::Panic { codec, message }) = result {
+            problems.push(format!("{}: {codec} panicked: {message}", path.display()));
+        }
+        let _ = Decode::new(&bytes).limits(LIMITS).frames();
+    }
+    eprintln!("{files} broken files");
+    assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }

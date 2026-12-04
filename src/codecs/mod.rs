@@ -1,4 +1,10 @@
 //! One module per format family, each behind its own feature.
+//!
+//! Only `heif`, `avif` and `jpeg` are public: `heif` and `avif` are the pipeline API for callers that need items, grids,
+//! the YUV planes or their own AV1/HEVC backend (`Container`, `Decoder`, `CodecBackend`, `Av1Backend`, the `decode_*`
+//! and `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0, the types in
+//! `heif::container` and `heif::hevc` are implementation detail that happens to be reachable and may change in any
+//! release. Everything else in this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
 #[cfg(feature = "avif")]
 pub mod avif;
@@ -56,12 +62,16 @@ pub(crate) mod jpeg_lossless;
 pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
+#[cfg(feature = "jxl")]
+mod jxl_enc;
 #[cfg(feature = "koala")]
 mod koala;
 #[cfg(feature = "macpaint")]
 mod macpaint;
 #[cfg(feature = "mat")]
 mod mat;
+#[cfg(feature = "miff")]
+mod bzip2;
 #[cfg(feature = "miff")]
 mod miff;
 #[cfg(feature = "mtv")]
@@ -207,6 +217,16 @@ pub(crate) fn png_embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result
 #[cfg(feature = "png")]
 pub(crate) fn png_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("png", || png::encode_frames(frames, loops))
+}
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
+    guard("jxl", || jxl::decode_frames(bytes, options))
+}
+
+#[cfg(feature = "jxl")]
+pub(crate) fn jxl_loops(bytes: &[u8]) -> Option<u16> {
+    jxl::loops(bytes)
 }
 
 #[cfg(feature = "png")]
@@ -388,6 +408,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
         EncodeFloat::Pfm => Format::Pnm,
         EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
+        EncodeFloat::DdsBc6h => Format::Dds,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -408,6 +429,8 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
         EncodeFloat::Fits => Ok(fits::encode_float(image)),
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
+        #[cfg(feature = "dds")]
+        EncodeFloat::DdsBc6h => bcn_enc::encode_bc6h(image),
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
@@ -433,6 +456,19 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
             interval,
             optimize,
         } => jpeg::enc::encode_restart(image, quality, subsampling, interval, optimize),
+        #[cfg(feature = "jpeg")]
+        Encode::JpegProgressiveRestart {
+            quality,
+            subsampling,
+            interval,
+        } => jpeg::enc::encode_progressive_restart(image, quality, subsampling, interval),
+        #[cfg(feature = "jpeg")]
+        Encode::JpegArithmeticRestart {
+            quality,
+            subsampling,
+            interval,
+            progressive,
+        } => jpeg::enc::encode_arithmetic_restart(image, quality, subsampling, interval, progressive),
         #[cfg(feature = "jpeg")]
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]

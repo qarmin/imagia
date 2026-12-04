@@ -1,7 +1,9 @@
-//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4 and BC5.
+//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 only).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
 use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
+
+use super::bcn;
 
 const CODEC: &str = "dds";
 
@@ -156,6 +158,104 @@ fn bc4_block(values: &[u8; 16]) -> [u8; 8] {
     block
 }
 
+const BC7_WEIGHTS: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+
+/// The 7-bit endpoint values and the shared p-bit that come closest to the 8-bit RGBA endpoint `v`.
+fn bc7_quantise(v: [f32; 4]) -> ([u8; 4], u8) {
+    let mut best = ([0u8; 4], 0u8, f32::MAX);
+    for p in 0..2u8 {
+        let e: [u8; 4] = std::array::from_fn(|c| ((v[c].clamp(0.0, 255.0) - f32::from(p)) / 2.0 + 0.5).clamp(0.0, 127.0) as u8);
+        let error: f32 = (0..4).map(|c| (v[c] - f32::from(e[c] << 1 | p)).powi(2)).sum();
+        if error < best.2 {
+            best = (e, p, error);
+        }
+    }
+    (best.0, best.1)
+}
+
+fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
+    let (mut lo, mut hi) = ([255.0f32; 4], [0.0f32; 4]);
+    for p in rgba {
+        for c in 0..4 {
+            lo[c] = lo[c].min(f32::from(p[c]));
+            hi[c] = hi[c].max(f32::from(p[c]));
+        }
+    }
+    let mut ends = [lo, hi];
+    let mut best: (u128, u64) = (0, u64::MAX);
+    for round in 0..3 {
+        let mut quant = [bc7_quantise(ends[0]), bc7_quantise(ends[1])];
+        let value = |q: &([u8; 4], u8), c: usize| u32::from(q.0[c] << 1 | q.1);
+        let colour = |q: &[([u8; 4], u8); 2], k: usize, c: usize| {
+            let w = BC7_WEIGHTS[k];
+            (value(&q[0], c) * (64 - w) + value(&q[1], c) * w + 32) >> 6
+        };
+        let mut index = [0usize; 16];
+        let mut error = 0u64;
+        for (i, p) in rgba.iter().enumerate() {
+            let (k, e) = (0..16)
+                .map(|k| {
+                    let e: u64 = (0..4)
+                        .map(|c| u64::from(colour(&quant, k, c).abs_diff(u32::from(p[c])).pow(2)))
+                        .sum();
+                    (k, e)
+                })
+                .min_by_key(|&(_, e)| e)
+                .unwrap_or((0, 0));
+            index[i] = k;
+            error += e;
+        }
+        if index[0] >= 8 {
+            quant.swap(0, 1);
+            index.iter_mut().for_each(|k| *k = 15 - *k);
+        }
+        if error < best.1 {
+            let mut bits = 0u128;
+            let mut at = 0u32;
+            let mut put = |value: u32, n: u32| {
+                bits |= u128::from(value) << at;
+                at += n;
+            };
+            put(1 << 6, 7);
+            for c in 0..4 {
+                put(u32::from(quant[0].0[c]), 7);
+                put(u32::from(quant[1].0[c]), 7);
+            }
+            put(u32::from(quant[0].1), 1);
+            put(u32::from(quant[1].1), 1);
+            for (i, &k) in index.iter().enumerate() {
+                put(k as u32, if i == 0 { 3 } else { 4 });
+            }
+            best = (bits, error);
+        }
+        if round == 2 || error == 0 {
+            break;
+        }
+        let (mut aa, mut ab, mut bb) = (0.0f32, 0.0f32, 0.0f32);
+        let (mut ax, mut bx) = ([0.0f32; 4], [0.0f32; 4]);
+        for (i, p) in rgba.iter().enumerate() {
+            let t = BC7_WEIGHTS[index[i]] as f32 / 64.0;
+            let (w, v) = (1.0 - t, t);
+            aa += w * w;
+            ab += w * v;
+            bb += v * v;
+            for c in 0..4 {
+                ax[c] += w * f32::from(p[c]);
+                bx[c] += v * f32::from(p[c]);
+            }
+        }
+        let det = aa * bb - ab * ab;
+        if det.abs() < 1e-6 {
+            break;
+        }
+        ends = [
+            std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
+            std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
+        ];
+    }
+    best.0.to_le_bytes()
+}
+
 pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
@@ -178,7 +278,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
     let block_size = match format {
         BlockFormat::Bc1 | BlockFormat::Bc4 => 8,
-        BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc5 => 16,
+        BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc5 | BlockFormat::Bc7 => 16,
     };
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -198,11 +298,16 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
         BlockFormat::Bc3 => b"DXT5",
         BlockFormat::Bc4 => b"ATI1",
         BlockFormat::Bc5 => b"ATI2",
+        BlockFormat::Bc7 => b"DX10",
     });
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
     (0..5).for_each(|_| put(0));
     put(0x1000);
     (0..4).for_each(|_| put(0));
+    if format == BlockFormat::Bc7 {
+        // DXT10 header: DXGI_FORMAT_BC7_UNORM, 2D texture, no flags, one array element, alpha mode unknown
+        [98, 3, 0, 1, 0].into_iter().for_each(&mut put);
+    }
     for by in 0..bh {
         for bx in 0..bw {
             let block: [[u8; 4]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
@@ -225,12 +330,62 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
                         [block[i][0], block[i][1], block[i][2], 255]
                     })));
                 }
+                BlockFormat::Bc7 => out.extend_from_slice(&bc7_mode6_block(&block)),
                 BlockFormat::Bc4 => out.extend_from_slice(&bc4_block(&channel(0))),
                 BlockFormat::Bc5 => {
                     out.extend_from_slice(&bc4_block(&channel(0)));
                     out.extend_from_slice(&bc4_block(&channel(1)));
                 }
             }
+        }
+    }
+    Ok(out)
+}
+
+/// BC6H (unsigned, mode 10 blocks only) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
+pub(crate) fn encode_bc6h(image: &crate::FloatImage) -> Result<Vec<u8>> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let channels = image.channels();
+    let data = image.data();
+    let pixel = |x: usize, y: usize| -> [f32; 3] {
+        let s = &data[(y.min(h - 1) * w + x.min(w - 1)) * channels..][..channels];
+        match image.color() {
+            ColorType::Gray | ColorType::GrayAlpha => [s[0]; 3],
+            _ => [s[0], s[1], s[2]],
+        }
+    };
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let mut out = b"DDS ".to_vec();
+    let put = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
+    put(&mut out, 124);
+    put(&mut out, 0x1 | 0x2 | 0x4 | 0x1000 | 0x8_0000);
+    put(&mut out, h as u32);
+    put(&mut out, w as u32);
+    put(&mut out, (bw * bh * 16) as u32);
+    put(&mut out, 0);
+    put(&mut out, 1);
+    for _ in 0..11 {
+        put(&mut out, 0);
+    }
+    put(&mut out, 32);
+    put(&mut out, 4);
+    out.extend_from_slice(b"DX10");
+    for _ in 0..5 {
+        put(&mut out, 0);
+    }
+    put(&mut out, 0x1000);
+    for _ in 0..4 {
+        put(&mut out, 0);
+    }
+    // DXT10 header: DXGI_FORMAT_BC6H_UF16, 2D texture, no flags, one array element, alpha mode unknown
+    for v in [95, 3, 0, 1, 0] {
+        put(&mut out, v);
+    }
+    for by in 0..bh {
+        for bx in 0..bw {
+            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
+            out.extend_from_slice(&bcn::bc6h_mode10_block(&block));
         }
     }
     Ok(out)

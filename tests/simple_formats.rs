@@ -573,6 +573,10 @@ fn miff_reads_uncompressed_direct_class_only() {
     assert_eq!(image.pixels(), &imgalifier::Pixels::U16(vec![0x1234, 0xFFFF]));
     assert!(matches!(
         Decode::new(&file("compression=BZip", &[0; 4])).run(),
+        Err(imgalifier::Error::Corrupt { .. })
+    ));
+    assert!(matches!(
+        Decode::new(&file("compression=LZMA", &[0; 4])).run(),
         Err(imgalifier::Error::Unsupported { .. })
     ));
     assert!(matches!(
@@ -869,6 +873,8 @@ fn dds_block_encoders_round_trip_with_good_quality() {
         (BlockFormat::Bc3, ColorType::Rgba, 22.0),
         (BlockFormat::Bc4, ColorType::Gray, 32.0),
         (BlockFormat::Bc5, ColorType::GrayAlpha, 32.0),
+        (BlockFormat::Bc7, ColorType::Rgba, 30.0),
+        (BlockFormat::Bc7, ColorType::Rgb, 30.0),
     ] {
         for (w, h) in [(64, 48), (37, 23), (3, 2)] {
             let image = bc_test_image(w, h, color);
@@ -880,7 +886,7 @@ fn dds_block_encoders_round_trip_with_good_quality() {
                 BlockFormat::Bc4 => &[0],
                 BlockFormat::Bc5 => &[0, 1],
                 BlockFormat::Bc1 => &[0, 1, 2],
-                BlockFormat::Bc2 | BlockFormat::Bc3 => &[0, 1, 2, 3],
+                BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc7 => &[0, 1, 2, 3],
             };
             for &c in channels {
                 let pick = |img: &Image| img.as_u8().unwrap().chunks(4).map(|p| p[c]).collect::<Vec<u8>>();
@@ -1631,7 +1637,13 @@ fn miff_rle_round_trips_and_reads_hand_made_packets() {
             let path = dir.join(format!("tmp/miff_zip_{}.miff", image.channels()));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &packed).unwrap();
-            if let Ok(out) = std::process::Command::new("magick").arg(&path).arg("-depth").arg("8").arg("rgba:-").output() {
+            if let Ok(out) = std::process::Command::new("magick")
+                .arg(&path)
+                .arg("-depth")
+                .arg("8")
+                .arg("rgba:-")
+                .output()
+            {
                 assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
                 assert_eq!(out.stdout.len(), 70 * 3 * 4);
             }

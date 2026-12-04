@@ -1034,6 +1034,57 @@ def gen_extra(out: Output, m: Master):
         ifd = struct.pack("<H", len(entries)) + b"".join(rows) + bytes(4)
         return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + ifd + tail
 
+    def rgbe(r, g, b):
+        peak = max(r, g, b)
+        if peak < 1e-32:
+            return bytes(4)
+        import math
+        mantissa, exponent = math.frexp(peak)
+        scale = mantissa * 256 / peak
+        return bytes([int(r * scale), int(g * scale), int(b * scale), exponent + 128])
+
+    flat = b"".join(rgbe(*(v / 255 * 2.0 for v in px)) for px in triples)
+    for name, fmt in (("flat-rgbe", "32-bit_rle_rgbe"), ("flat-xyze", "32-bit_rle_xyze")):
+        header = f"#?RADIANCE\nFORMAT={fmt}\nEXPOSURE=1.0\n\n-Y {h} +X {w}\n".encode()
+        put("hdr", name, "hdr", header + flat, 3, 32)
+
+    for pf in ("BC2", "BC3", "BC5"):
+        target = out.path("dds", f"{t}-pillow-{pf.lower()}", "dds")
+        (m.rgb if pf == "BC5" else m.rgba).save(target, pixel_format=pf)
+        out.record("dds", target, w, h, 3 if pf == "BC5" else 4, 8)
+
+    def tiff_ycbcr(data, luma=None, reference=None):
+        rat = lambda vals: b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)  # noqa: E731
+        items = [
+            (256, 4, 1, [w]), (257, 4, 1, [h]), (258, 3, 3, [8, 8, 8]), (259, 3, 1, [1]), (262, 3, 1, [6]), (273, 4, 1, [8]),
+            (277, 3, 1, [3]), (278, 4, 1, [h]), (279, 4, 1, [len(data)]), (284, 3, 1, [1]), (530, 3, 2, [1, 1]),
+        ]
+        if luma:
+            items.append((529, 5, 3, rat(luma)))
+        if reference:
+            items.append((532, 5, 6, rat(reference)))
+        items.sort(key=lambda t: t[0])
+        ifd_at = 8 + len(data) + len(data) % 2
+        tail_at = ifd_at + 2 + 12 * len(items) + 4
+        tail, rows = b"", b""
+        for tag, kind, count, val in items:
+            if kind == 5:
+                field, tail = struct.pack("<I", tail_at + len(tail)), tail + val
+            else:
+                raw = b"".join(struct.pack("<H" if kind == 3 else "<I", v) for v in val)
+                if len(raw) <= 4:
+                    field = raw.ljust(4, b"\0")
+                else:
+                    field, tail = struct.pack("<I", tail_at + len(tail)), tail + raw
+            rows += struct.pack("<HHI", tag, kind, count) + field
+        return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + struct.pack("<H", len(items)) + rows + bytes(4) + tail
+
+    ycc = m.rgb.convert("YCbCr").tobytes()
+    studio = bytes(round(16 + v * 219 / 255) if i % 3 == 0 else round(128 + (v - 128) * 224 / 255) for i, v in enumerate(ycc))
+    put("tiff", "ycbcr-444-default", "tif", tiff_ycbcr(ycc), 3, 8)
+    put("tiff", "ycbcr-444-bt709", "tif", tiff_ycbcr(ycc, luma=(0.2126, 0.7152, 0.0722)), 3, 8)
+    put("tiff", "ycbcr-444-studio-range", "tif", tiff_ycbcr(studio, reference=(16, 235, 128, 240, 128, 240)), 3, 8)
+
     def pack12(values):
         out = bytearray()
         for i in range(0, len(values), 2):
@@ -1103,6 +1154,164 @@ def patch_dpx_packing(out: Output, m: Master):
         out.record("dpx", p, w, h, 3, 10)
 
 
+def jp2_with_icc(data: bytes, icc: bytes) -> bytes:
+    """Replaces the enumerated colr box of a JP2 file with a restricted ICC profile (colr method 2)."""
+    import struct
+
+    at = 0
+    while at + 8 <= len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        if kind == b"jp2h":
+            inner, end = at + 8, at + size
+            while inner + 8 <= end:
+                isize, ikind = struct.unpack(">I4s", data[inner:inner + 8])
+                if ikind == b"colr":
+                    colr = struct.pack(">I4sBBB", 11 + len(icc), b"colr", 2, 0, 0) + icc
+                    new_jp2h = data[at + 8:inner] + colr + data[inner + isize:end]
+                    return data[:at] + struct.pack(">I4s", 8 + len(new_jp2h), b"jp2h") + new_jp2h + data[end:]
+                inner += isize
+        at += max(size, 8)
+    return data
+
+
+def gen_closeout(out: Output, m: Master):
+    """The remaining corpus gaps of TODO.md that tools in the container can fill."""
+    import struct
+
+    t = m.tag()
+    w, h = m.size
+    rgb, rgba = m.files["rgb"], m.files["rgba"]
+    ppm = m.workdir / f"{m.name}_rgb.ppm"
+    ppm16 = m.workdir / f"{m.name}_rgb16.ppm"
+    pgm16 = m.workdir / f"{m.name}_gray16.pgm"
+    icc_png = m.workdir / f"{m.name}_icc.png"
+
+    def tool(fmt, name, ext, exe, args, channels, bits, size=None, stdout=False):
+        if not have(exe):
+            out.skip(f"{fmt}/{name}", f"{exe} not installed")
+            return None
+        p = out.path(fmt, f"{t}-{name}", ext)
+        cmd = [exe, *[str(a(p) if callable(a) else a) for a in args]]
+        try:
+            if stdout:
+                with open(p, "wb") as f:
+                    subprocess.run(cmd, check=True, stdout=f, stderr=subprocess.DEVNULL)
+            else:
+                run(*cmd)
+        except subprocess.CalledProcessError:
+            out.skip(f"{fmt}/{name}", f"{exe} failed")
+            p.unlink(missing_ok=True)
+            return None
+        if not p.exists() or p.stat().st_size == 0:
+            out.skip(f"{fmt}/{name}", f"{exe} wrote nothing")
+            p.unlink(missing_ok=True)
+            return None
+        out.record(fmt, p, *(size or (w, h)), channels, bits)
+        return p
+
+    if have("magick"):
+        run("magick", str(rgb), "-depth", "16", str(ppm16))
+    icc_data = (ROOT / "tests" / "metadata" / "icc.bin").read_bytes()
+
+    tool("jpeg2000", "opj-rgb16-lossless", "j2k", "opj_compress", ["-i", ppm16, "-o", lambda p: p], 3, 16)
+    tool("jpeg2000", "opj-rgb16-lossy", "jp2", "opj_compress", ["-i", ppm16, "-o", lambda p: p, "-r", "20"], 3, 16)
+    base = tool("jpeg2000", "opj-jp2-base", "jp2", "opj_compress", ["-i", ppm, "-o", lambda p: p], 3, 8)
+    if base is not None:
+        out.rows.pop()
+        target = out.path("jpeg2000", f"{t}-opj-jp2-icc-profile", "jp2")
+        target.write_bytes(jp2_with_icc(base.read_bytes(), icc_data))
+        base.unlink()
+        out.record("jpeg2000", target, w, h, 3, 8)
+    tool("htj2k", "opj-ht-lossy-r20", "j2k", "opj_compress", ["-i", ppm, "-o", lambda p: p, "-M", "64", "-r", "20"], 3, 8)
+    tool("htj2k", "opj-ht-rgb16", "j2k", "opj_compress", ["-i", ppm16, "-o", lambda p: p, "-M", "64"], 3, 16)
+    tool("htj2k", "ojph-rgb16", "j2c", "ojph_compress", ["-i", ppm16, "-o", lambda p: p], 3, 16)
+
+    rgb16_png = m.workdir / f"{m.name}_rgb16.png"
+    if have("magick"):
+        run("magick", str(rgb), "-depth", "16", f"PNG48:{rgb16_png}")
+    tool("jxl", "cjxl-rgb16-lossy", "jxl", "cjxl", [rgb16_png, lambda p: p, "-d", "1", "--quiet"], 3, 16)
+    tool("jxl", "cjxl-rgb16-lossless", "jxl", "cjxl", [rgb16_png, lambda p: p, "-d", "0", "--quiet"], 3, 16)
+    if have("cjpeg"):
+        for sample in ("2x2", "2x1", "1x2", "1x1"):
+            jpg = m.workdir / f"sampling_{sample}.jpg"
+            try:
+                run("cjpeg", "-sample", sample, "-outfile", str(jpg), str(ppm))
+            except subprocess.CalledProcessError:
+                continue
+            tool("jxl", f"cjxl-jpeg-recompression-{sample}", "jxl", "cjxl", [jpg, lambda p: p, "--quiet"], 3, 8)
+    m.rgb.save(icc_png, icc_profile=icc_data)
+    tool("jxl", "cjxl-icc-profile", "jxl", "cjxl", [icc_png, lambda p: p, "-d", "1", "--quiet"], 3, 8)
+
+    if have("magick") and have("cwebp") and have("webpmux"):
+        parts = []
+        for n, (fw, fh, x, y) in enumerate(((w, h, 0, 0), (w // 2, h // 2, 8, 6), (w // 3, h // 3, 16, 10))):
+            png, webp = m.workdir / f"lossy{n}.png", m.workdir / f"lossy{n}.webp"
+            run("magick", str(rgba), "-crop", f"{fw}x{fh}+{n * 3}+{n * 2}", "+repage", str(png))
+            run("cwebp", "-quiet", "-q", "70", "-alpha_q", "80", str(png), "-o", str(webp))
+            parts.append((webp, x, y))
+        for name, flags in (("lossy-alpha-blend", ("+50+{x}+{y}+0+b",) * 3), ("lossy-alpha-noblend-bg", ("+50+{x}+{y}+1-b",) * 3)):
+            p = out.path("webp", f"{t}-webpmux-{name}", "webp")
+            cmd = ["webpmux"]
+            for (webp, x, y), flag in zip(parts, flags):
+                cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
+            run(*cmd, "-o", str(p))
+            out.record("webp", p, w, h, 4, 8)
+
+    for name, args in (
+        ("palette-screen-content", ["-a", "enable-palette=1", "-a", "tune-content=screen"]),
+        ("intrabc-screen-content", ["-a", "enable-intrabc=1", "-a", "tune-content=screen"]),
+        ("no-cdef", ["-a", "enable-cdef=0"]),
+        ("no-restoration", ["-a", "enable-restoration=0"]),
+        ("restoration-only", ["-a", "enable-cdef=0", "-a", "enable-restoration=1"]),
+        ("no-cfl", ["-a", "enable-cfl-intra=0"]),
+        ("smooth-intra-off", ["-a", "enable-smooth-intra=0", "-a", "enable-paeth-intra=0"]),
+        ("tx64-off", ["-a", "enable-tx64=0"]),
+        ("superres", ["-a", "superres-mode=1", "-a", "superres-denominator=10"]),
+        ("speed0-aq", ["-s", "0", "-a", "aq-mode=1"]),
+        ("tiles-2x2", ["--tilerowslog2", "1", "--tilecolslog2", "1"]),
+    ):
+        tool("avif", f"avifenc-tool-{name}", "avif", "avifenc", [*args, "-q", "60", rgb, lambda p: p], 3, 8)
+
+    if have("magick") and have("avifenc"):
+        big = m.workdir / "grid128.png"
+        run("magick", str(rgb), "-resize", "128x128!", str(big))
+        tool("avif", "avifenc-grid-2x2", "avif", "avifenc", ["--grid", "2x2", "-q", "60", big, lambda p: p], 3, 8, size=(128, 128))
+        tool("avif", "avifenc-grid-1x2", "avif", "avifenc", ["--grid", "1x2", "-q", "60", big, lambda p: p], 3, 8, size=(128, 128))
+
+    if have("heif-enc"):
+        for name, flags, exts in (
+            ("jpeg-payload", ["--jpeg", "-q", "85"], "heic"),
+            ("jpeg2000-payload", ["--jpeg2000", "-q", "85"], "heic"),
+            ("unci-none", ["-U", "--unci-compression", "none"], "heic"),
+            ("unci-deflate", ["-U", "--unci-compression", "deflate"], "heic"),
+            ("unci-zlib", ["-U", "--unci-compression", "zlib"], "heic"),
+            ("unci-brotli", ["-U", "--unci-compression", "brotli"], "heic"),
+        ):
+            tool("heif", f"heif-enc-{name}", exts, "heif-enc", [*flags, rgb, "-o", lambda p: p], 3, 8)
+        tool("heif", "heif-enc-unci-rgba", "heic", "heif-enc", ["-U", rgba, "-o", lambda p: p], 4, 8)
+
+    if have("maketx"):
+        tool("exr", "maketx-mipmapped", "exr", "maketx", ["--format", "exr", "-d", "half", rgb, "-o", lambda p: p], 3, 16)
+    if have("oiiotool"):
+        tool("exr", "oiiotool-multipart", "exr", "oiiotool", [rgb, rgb, "--siappend", "-o", lambda p: p], 3, 16)
+
+    if have("magick"):
+        tool("psd", "magick-lab", "psd", "magick", [rgb, "-colorspace", "Lab", lambda p: f"PSD:{p}"], 3, 8)
+
+    dxt1 = out.root / "dds" / f"{t}-dxt1.dds"
+    if dxt1.exists():
+        data = bytearray(dxt1.read_bytes())
+        header, payload = bytes(data[:128]), bytes(data[128:])
+        header = bytearray(header)
+        header[8:12] = (int.from_bytes(header[8:12], "little") & ~0x20000).to_bytes(4, "little")
+        header[28:32] = bytes(4)
+        caps2 = 0x200 | 0xFC00
+        header[112:116] = caps2.to_bytes(4, "little")
+        p = out.path("dds", f"{t}-dxt1-cubemap", "dds")
+        p.write_bytes(bytes(header) + payload * 6)
+        out.record("dds", p, w, h, 3, 8)
+
+
 def dicom_first_frame(path: Path) -> bytes:
     """The first encapsulated fragment of an explicit VR little endian DICOM file with compressed pixel data."""
     data = path.read_bytes()
@@ -1160,9 +1369,32 @@ def prepare_extras(m: Master):
     run("magick", str(m.files["gray"]), "-depth", "16", str(m.workdir / f"{m.name}_gray16.pgm"))
 
 
+def write_broken_set(target: Path, root: Path, rows):
+    """One truncated and one damaged copy of the smallest 61x37 file of every format (`tests/corpus_hostile.rs` reads them)."""
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    chosen = {}
+    for r in sorted(rows):
+        if "61x37" in r[0]:
+            size = (root / r[0]).stat().st_size
+            if r[1] not in chosen or size < chosen[r[1]][0]:
+                chosen[r[1]] = (size, r[0])
+    for fmt, (_, rel) in sorted(chosen.items()):
+        data = (root / rel).read_bytes()
+        name, ext = Path(rel).stem, Path(rel).suffix
+        (target / f"{name}.truncated{ext}").write_bytes(data[: max(len(data) * 55 // 100, 1)])
+        damaged = bytearray(data)
+        at = len(damaged) * 40 // 100
+        for i in range(at, min(at + 16, len(damaged))):
+            damaged[i] ^= 0xA5 if i % 2 else 0xFF
+        (target / f"{name}.damaged{ext}").write_bytes(bytes(damaged))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", action="store_true", help="large files into tmp/bench_corpus (not committed)")
+    ap.add_argument("--bench-sizes", default="2048x1536", help="with --bench: comma separated WxH list, e.g. 4000x3000,10000x10000")
     ap.add_argument("--only", default="", help="only formats containing this substring")
     args = ap.parse_args()
 
@@ -1170,7 +1402,7 @@ def main():
     if not sources:
         sys.exit("corpuss/ has no images")
     if args.bench:
-        root, sizes = ROOT / "tmp" / "bench_corpus", [(2048, 1536)]
+        root, sizes = ROOT / "tmp" / "bench_corpus", [tuple(map(int, v.split("x"))) for v in args.bench_sizes.split(",")]
     else:
         root, sizes = ROOT / "tests" / "corpus", [(64, 48), (61, 37)]
     if root.exists():
@@ -1185,7 +1417,7 @@ def main():
                 work.mkdir()
                 m = Master(source, i, size, work)
                 prepare_extras(m)
-                for gen in (gen_pillow, gen_magick, gen_ffmpeg, gen_cli, gen_more, gen_extra, patch_dpx_packing, gen_dicom):
+                for gen in (gen_pillow, gen_magick, gen_ffmpeg, gen_cli, gen_more, gen_extra, patch_dpx_packing, gen_closeout, gen_dicom):
                     gen(out, m)
     for r in out.rows:
         scrub(root / r[0])
@@ -1201,6 +1433,8 @@ def main():
         f.write("# category<TAB>path, input of `imgalifier-bench --manifest`\n")
         for r in sorted(rows):
             f.write(f"{r[1]}\t{r[0]}\n")
+    if not args.bench:
+        write_broken_set(root.parent / "corpus_broken", root, rows)
     total = sum((root / r[0]).stat().st_size for r in rows)
     print(f"{len(rows)} files, {total / 1024:.0f} KiB in {root}")
     for what, why in sorted(out.skipped.items()):

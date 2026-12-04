@@ -762,6 +762,89 @@ impl Quant {
     }
 }
 
+/// The quantised coefficients of one component, blocks in raster order, each in natural order.
+pub(super) struct CoefComp {
+    pub id: u8,
+    pub h: usize,
+    pub v: usize,
+    pub blocks_w: usize,
+    pub blocks_h: usize,
+    pub quant: [u16; 64],
+    pub blocks: Vec<[i16; 64]>,
+}
+
+pub(super) struct Coefficients {
+    pub width: usize,
+    pub height: usize,
+    pub comps: Vec<CoefComp>,
+}
+
+/// Entropy-decodes every scan of a Huffman stream (sequential or progressive) into coefficient blocks without the IDCT,
+/// for the lossless transformations.
+pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coefficients> {
+    let (frame, mut parser, first) = read_header(data)?;
+    limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 2)?;
+    let gray = frame.comps.len() == 1;
+    let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
+    let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
+    let (mcus_x, mcus_y) = if gray {
+        (frame.width.div_ceil(8), frame.height.div_ceil(8))
+    } else {
+        (frame.width.div_ceil(8 * max_h), frame.height.div_ceil(8 * max_v))
+    };
+    let geo = Geometry {
+        gray,
+        max_h,
+        max_v,
+        mcus_x,
+        mcus_y,
+    };
+    let zigzag = frame.process == Process::Progressive;
+    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits)?;
+    let comps = frame
+        .comps
+        .iter()
+        .zip(planes)
+        .zip(latched.iter().zip(&widths))
+        .map(|((c, plane), (quant, &blocks_w))| {
+            let (h, v) = geo.mcu_blocks(c);
+            let blocks = plane
+                .blocks
+                .iter()
+                .zip(&plane.ac_nonzero)
+                .map(|(block, &ac)| {
+                    if !zigzag {
+                        return *block;
+                    }
+                    let mut natural = [0_i16; 64];
+                    natural[0] = block[0];
+                    let mut m = ac;
+                    while m != 0 {
+                        let z = m.trailing_zeros() as usize & 63;
+                        natural[NATURAL_ORDER[z] & 63] = block[z];
+                        m &= m - 1;
+                    }
+                    natural
+                })
+                .collect();
+            CoefComp {
+                id: c.id,
+                h,
+                v,
+                blocks_w,
+                blocks_h: mcus_y * v,
+                quant: quant.unwrap_or([0; 64]),
+                blocks,
+            }
+        })
+        .collect();
+    Ok(Coefficients {
+        width: frame.width,
+        height: frame.height,
+        comps,
+    })
+}
+
 /// One interleaved scan holding every component, decoded and written out MCU row by MCU row.
 #[inline(always)]
 fn decode_sequential<const AVX2: bool>(
@@ -821,17 +904,15 @@ fn decode_sequential<const AVX2: bool>(
     Ok(())
 }
 
-/// Every scan into a whole-image coefficient buffer (progressive in zigzag order, sequential with several scans in
-/// natural order), then the IDCT and output MCU row by MCU row.
-#[inline(always)]
-fn decode_buffered<const AVX2: bool>(
-    frame: &mut Frame,
+/// Runs every scan into whole-image coefficient planes (progressive ones in zigzag order); also returns the
+/// quantisation table each component had when its first scan started and the blocks per row of every plane.
+fn collect_coefficients(
+    frame: &Frame,
     geo: &Geometry,
     parser: &mut Parser<'_>,
     first: Scan,
     limits: &Limits,
-    out: &mut Output,
-) -> Result<()> {
+) -> Result<(Vec<Plane>, Vec<Option<[u16; 64]>>, Vec<usize>)> {
     let widths: Vec<usize> = frame.comps.iter().map(|c| geo.mcus_x * geo.mcu_blocks(c).0).collect();
     let blocks: u64 = frame
         .comps
@@ -879,12 +960,27 @@ fn decode_buffered<const AVX2: bool>(
         };
         decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits)?;
         parser.skip_entropy(bits.at);
-        scan = match parser.next(Some(&*frame))? {
+        scan = match parser.next(Some(frame))? {
             Next::Scan(s) => Some(s),
             Next::End => None,
             Next::Frame(_) => return Err(corrupt("second SOF")),
         };
     }
+    Ok((coefs, latched, widths))
+}
+
+/// Every scan into a whole-image coefficient buffer (progressive in zigzag order, sequential with several scans in
+/// natural order), then the IDCT and output MCU row by MCU row.
+#[inline(always)]
+fn decode_buffered<const AVX2: bool>(
+    frame: &mut Frame,
+    geo: &Geometry,
+    parser: &mut Parser<'_>,
+    first: Scan,
+    limits: &Limits,
+    out: &mut Output,
+) -> Result<()> {
+    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits)?;
     let zigzag = frame.process == Process::Progressive;
     let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
     for my in 0..geo.mcus_y {

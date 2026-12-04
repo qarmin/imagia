@@ -1,4 +1,4 @@
-//! QOI, the Quite OK Image format (https://qoiformat.org). 8-bit RGB and RGBA; gray is written as RGB, 16-bit is refused.
+//! QOI, the Quite OK Image format (<https://qoiformat.org>). 8-bit RGB and RGBA; gray is written as RGB, 16-bit is refused.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};

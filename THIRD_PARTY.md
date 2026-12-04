@@ -31,7 +31,12 @@ Vendored sources are copied into the repository (not forked as separate crates) 
 
 ## Dependencies that are not vendored
 
-Cargo downloads them, see `LICENSE` section 5. `zune-jpeg`, `zune-core` and `zune-jpegxl` are taken from the git revision `8e90e5c5fe` of https://github.com/etemesi254/zune-image (MIT OR Apache-2.0 OR Zlib) because the reduced-size IDCT is not in a crates.io release; the own ports are meant to replace them.
+Cargo downloads them, see `LICENSE` section 5. `zune-jpeg` and `zune-core` are dev-dependencies only (comparison oracles in tests), taken from the git revision `8e90e5c5fe` of https://github.com/etemesi254/zune-image (MIT OR Apache-2.0 OR Zlib).
+
+## zune-jpegxl (git revision 8e90e5c5fe, MIT OR Apache-2.0 OR Zlib)
+
+- Origin: https://github.com/etemesi254/zune-image, `crates/zune-jpegxl` (Copyright (c) 2023 Caleb Etemesi), itself a port of libjxl's fast_lossless; texts in `licenses/zune-jpegxl-LICENSE-*`.
+- Where: `src/codecs/jxl_enc/`, with the zune-core types replaced by small local ones, threading, logging and the colour-encoding options removed (sRGB only).
 
 ## Test corpus
 

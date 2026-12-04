@@ -179,6 +179,26 @@ impl<'a> Ifd<'a> {
         Some(out)
     }
 
+    /// RATIONAL and SRATIONAL values as floats (a zero denominator gives 0).
+    pub fn rationals(&self, tag: u16) -> Option<Vec<f64>> {
+        let e = self.entries.get(&tag)?;
+        if !matches!(e.kind, 5 | 10) {
+            return None;
+        }
+        (0..e.count.min(64) as usize)
+            .map(|i| {
+                let at = e.at.checked_add(i.checked_mul(8)?)?;
+                let (num, den) = (self.u32_at(at).ok()?, self.u32_at(at + 4).ok()?);
+                let (num, den) = if e.kind == 10 {
+                    (f64::from(num as i32), f64::from(den as i32))
+                } else {
+                    (f64::from(num), f64::from(den))
+                };
+                Some(if den == 0.0 { 0.0 } else { num / den })
+            })
+            .collect()
+    }
+
     pub fn int(&self, tag: u16) -> Option<u64> {
         self.ints(tag)?.first().copied()
     }

@@ -1,7 +1,12 @@
 //! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
 //! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
+//!
+#![cfg_attr(feature = "all", doc = include_str!("../doc/readme_example.md"))]
+#![doc = include_str!("../doc/features.md")]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod animation;
+mod auxiliary;
 pub mod codecs;
 mod decode;
 pub mod dicom;
@@ -12,6 +17,7 @@ mod error;
 mod exif;
 mod float_image;
 mod format;
+mod gain_map;
 mod image;
 mod limits;
 mod metadata;
@@ -27,12 +33,18 @@ mod simd;
 mod rav1d;
 
 pub use animation::{Frame, animation_loops, encode_frames};
+pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
+#[cfg(feature = "jpeg")]
+pub use codecs::jpeg::transform::{auto_orient_jpeg, transform_jpeg};
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
 pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
 pub use exif::{Exif, ExifEntry, ExifValue, Ifd};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
+#[cfg(feature = "jpeg")]
+pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr};
+pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 pub use metadata::{Metadata, metadata};

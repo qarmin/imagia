@@ -1,8 +1,8 @@
 //! Extended sequential Huffman or arithmetic JPEG with 9 to 12 bits per sample (SOF0/SOF1, DICOM transfer syntax 1.2.840.10008.1.2.4.51
 //! and libjpeg-turbo's 12-bit mode). Written for clarity, not speed: bit by bit Huffman decoding and a separable
-//! floating point IDCT. Any component count of 1 or 3 and any integer sampling ratios, restart intervals, several
+//! floating point IDCT. Component counts 1, 3 and 4 (CMYK and YCCK, converted to RGB) and any integer sampling ratios, restart intervals, several
 //! scans. Chroma is upsampled like libjpeg's "fancy" filter for 2x1 and 2x2 and by replication otherwise.
-//! Progressive and arithmetic streams stay `Unsupported`.
+//! Progressive and arithmetic streams are decoded too; lossless and hierarchical frames stay `Unsupported`.
 
 use super::arith::{self, Conditioning};
 use super::enc::NATURAL_ORDER;
@@ -154,7 +154,7 @@ fn be16(b: &[u8], at: usize) -> Result<usize> {
         .ok_or_else(|| corrupt("truncated segment"))
 }
 
-pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
+fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("missing SOI"));
     }
@@ -227,7 +227,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
                 if !(8..=12).contains(&precision)
                     || width == 0
                     || height == 0
-                    || !matches!(n, 1 | 3)
+                    || !matches!(n, 1 | 3 | 4)
                     || seg.len() < 6 + 3 * n
                 {
                     return Err(unsupported(format!("{precision}-bit, {n} components")));
@@ -318,7 +318,7 @@ pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
     if scans == 0 {
         return Err(corrupt("no scan"));
     }
-    assemble(&f, &quant, adobe_transform)
+    Ok((f, quant, adobe_transform))
 }
 
 #[derive(Clone, Copy)]
@@ -671,7 +671,23 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
     out
 }
 
-fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>) -> Result<Image> {
+pub(crate) fn decode(data: &[u8], limits: &Limits) -> Result<Image> {
+    let (f, quant, adobe_transform) = parse(data, limits)?;
+    assemble(&f, &quant, adobe_transform)
+}
+
+/// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.
+pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
+    let (f, quant, _) = parse(data, limits)?;
+    if f.precision != 8 || !matches!(f.comps.len(), 1 | 3) {
+        return Err(unsupported("planes of non 8-bit or CMYK streams"));
+    }
+    let planes = full_planes(&f, &quant);
+    let bytes = planes.into_iter().map(|p| p.into_iter().map(|v| v as u8).collect()).collect();
+    Ok((f.width, f.height, bytes))
+}
+
+fn full_planes(f: &Frame, quant: &[[u16; 64]; 4]) -> Vec<Vec<i32>> {
     let (w, h) = (f.width, f.height);
     let mut planes: Vec<Vec<i32>> = Vec::new();
     for c in &f.comps {
@@ -693,31 +709,53 @@ fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>) -> R
         };
         planes.push(full);
     }
+    planes
+}
+
+fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>) -> Result<Image> {
+    let (w, h) = (f.width, f.height);
+    let planes = full_planes(f, quant);
     let bits = f.precision as u8;
     let max = (1i32 << f.precision) - 1;
-    let out: Vec<u16> = if planes.len() == 1 {
-        planes[0].iter().map(|&v| v as u16).collect()
-    } else {
-        let rgb_ids = f.comps.iter().map(|c| c.id).eq(*b"RGB");
-        let direct = adobe_transform == Some(0) || rgb_ids;
-        let half = 1i32 << (f.precision - 1);
-        (0..w * h)
-            .flat_map(|i| {
-                let (y, cb, cr) = (planes[0][i], planes[1][i], planes[2][i]);
-                if direct {
-                    [y, cb, cr]
-                } else {
-                    let (cb, cr) = (f64::from(cb - half), f64::from(cr - half));
-                    let y = f64::from(y);
-                    [
-                        (y + 1.402 * cr).round() as i32,
-                        (y - 0.344_136 * cb - 0.714_136 * cr).round() as i32,
-                        (y + 1.772 * cb).round() as i32,
-                    ]
-                }
-            })
-            .map(|v| v.clamp(0, max) as u16)
-            .collect()
+    let half = 1i32 << (f.precision - 1);
+    let ycc_to_rgb = |y: i32, cb: i32, cr: i32| {
+        let (cb, cr, y) = (f64::from(cb - half), f64::from(cr - half), f64::from(y));
+        [
+            (y + 1.402 * cr).round() as i32,
+            (y - 0.344_136 * cb - 0.714_136 * cr).round() as i32,
+            (y + 1.772 * cb).round() as i32,
+        ]
+    };
+    let out: Vec<u16> = match planes.len() {
+        1 => planes[0].iter().map(|&v| v as u16).collect(),
+        3 => {
+            let rgb_ids = f.comps.iter().map(|c| c.id).eq(*b"RGB");
+            let direct = adobe_transform == Some(0) || rgb_ids;
+            (0..w * h)
+                .flat_map(|i| {
+                    let (y, cb, cr) = (planes[0][i], planes[1][i], planes[2][i]);
+                    if direct { [y, cb, cr] } else { ycc_to_rgb(y, cb, cr) }
+                })
+                .map(|v| v.clamp(0, max) as u16)
+                .collect()
+        }
+        _ => {
+            let inverted = adobe_transform.is_some();
+            let ycck = adobe_transform == Some(2);
+            (0..w * h)
+                .flat_map(|i| {
+                    let mut cmy = [planes[0][i], planes[1][i], planes[2][i]];
+                    if ycck {
+                        cmy = ycc_to_rgb(cmy[0], cmy[1], cmy[2]).map(|v| max - v.clamp(0, max));
+                    }
+                    let k = planes[3][i];
+                    cmy.map(|c| {
+                        let (c, k) = if inverted { (c, k) } else { (max - c, max - k) };
+                        (i64::from(c.clamp(0, max)) * i64::from(k.clamp(0, max)) / i64::from(max)) as u16
+                    })
+                })
+                .collect()
+        }
     };
     let color = if planes.len() == 1 {
         ColorType::Gray

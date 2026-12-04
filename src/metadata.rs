@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP). Other formats give an empty result.
+//! orientation from IFD0), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
 
 use crate::ops::Orientation;
 use crate::{Error, Format, Result};
@@ -12,6 +12,8 @@ pub struct Metadata {
     pub icc: Option<Vec<u8>>,
     pub xmp: Option<Vec<u8>>,
     pub orientation: Option<Orientation>,
+    /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area.
+    pub comments: Vec<String>,
 }
 
 impl Metadata {
@@ -35,6 +37,8 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Heif | Format::Avif => heif_family(bytes),
         Format::Gif => gif(bytes),
         Format::Bmp => bmp(bytes),
+        Format::Tga => tga(bytes),
+        Format::Pnm => pnm(bytes),
         _ => Metadata::default(),
     };
     if meta.orientation.is_none() {
@@ -153,7 +157,9 @@ fn jpeg(bytes: &[u8]) -> Metadata {
                     break;
                 };
                 at += len.max(2);
-                if marker == 0xE1 {
+                if marker == 0xFE {
+                    meta.comments.push(text_of(segment));
+                } else if marker == 0xE1 {
                     if let Some(exif) = segment.strip_prefix(b"Exif\0\0") {
                         meta.exif.get_or_insert_with(|| exif.to_vec());
                     } else if let Some(xmp) = segment.strip_prefix(XMP_JPEG) {
@@ -191,6 +197,11 @@ fn png(bytes: &[u8]) -> Metadata {
         };
         match &head[4..8] {
             b"eXIf" => meta.exif = Some(body.to_vec()),
+            b"tEXt" => {
+                if let Some(text) = body.strip_prefix(b"Comment\0") {
+                    meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
+                }
+            }
             b"iTXt" => {
                 if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0") {
                     meta.xmp = png_itxt_text(rest);
@@ -347,11 +358,18 @@ fn gif(bytes: &[u8]) -> Metadata {
                     return meta;
                 }
                 at += 2;
+                let mut comment = Vec::new();
                 while let Some(&len) = bytes.get(at) {
+                    if label == Some(0xFE) {
+                        comment.extend_from_slice(bytes.get(at + 1..at + 1 + usize::from(len)).unwrap_or_default());
+                    }
                     at += 1 + usize::from(len);
                     if len == 0 {
                         break;
                     }
+                }
+                if label == Some(0xFE) {
+                    meta.comments.push(text_of(&comment));
                 }
             }
             0x2C => {
@@ -366,6 +384,87 @@ fn gif(bytes: &[u8]) -> Metadata {
             }
             _ => return meta,
         }
+    }
+    meta
+}
+
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim_end_matches(['\0', ' ']).to_owned()
+}
+
+/// The image ID field and the four 80-character comment lines of the extension area (version 2 footer).
+fn tga(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    if let Some(id) = bytes.get(18..18 + usize::from(bytes.first().copied().unwrap_or(0))) {
+        let id = text_of(id);
+        if !id.is_empty() {
+            meta.comments.push(id);
+        }
+    }
+    let footer = bytes.len().checked_sub(26).and_then(|at| bytes.get(at..));
+    let Some(footer) = footer.filter(|f| f.ends_with(b"TRUEVISION-XFILE.\0")) else {
+        return meta;
+    };
+    let offset = u32::from_le_bytes([footer[0], footer[1], footer[2], footer[3]]) as usize;
+    if offset == 0 {
+        return meta;
+    }
+    if let Some(lines) = offset
+        .checked_add(43)
+        .and_then(|at| bytes.get(at..at.checked_add(4 * 81)?))
+    {
+        meta.comments.extend(
+            lines
+                .as_chunks::<81>()
+                .0
+                .iter()
+                .map(|l| text_of(l))
+                .filter(|l| !l.is_empty()),
+        );
+    }
+    meta
+}
+
+/// `#` comment lines of the header: before the raster of P1-P6 and PFM files, before `ENDHDR` of PAM.
+fn pnm(bytes: &[u8]) -> Metadata {
+    let mut meta = Metadata::default();
+    let tokens_needed = match bytes.get(..2) {
+        Some(b"P1" | b"P4") => 3,
+        Some(b"P2" | b"P3" | b"P5" | b"P6" | b"PF" | b"Pf") => 4,
+        _ => usize::MAX,
+    };
+    let (mut at, mut tokens, mut in_token) = (0, 0, false);
+    while let Some(&b) = bytes.get(at) {
+        if tokens >= tokens_needed && !in_token {
+            break;
+        }
+        match b {
+            b'#' => {
+                let end = bytes[at..].iter().position(|&c| c == b'\n').map_or(bytes.len(), |n| at + n);
+                let line = text_of(&bytes[at + 1..end]);
+                let line = line.trim_start().to_owned();
+                if !line.is_empty() {
+                    meta.comments.push(line);
+                }
+                if in_token {
+                    tokens += 1;
+                    in_token = false;
+                }
+                at = end;
+                continue;
+            }
+            _ if b.is_ascii_whitespace() => {
+                if in_token {
+                    tokens += 1;
+                    in_token = false;
+                }
+                if tokens_needed == usize::MAX && bytes[..at].ends_with(b"ENDHDR") {
+                    break;
+                }
+            }
+            _ => in_token = true,
+        }
+        at += 1;
     }
     meta
 }
@@ -429,6 +528,7 @@ fn heif_family(bytes: &[u8]) -> Metadata {
         icc,
         xmp,
         orientation: None,
+        comments: Vec::new(),
     }
 }
 

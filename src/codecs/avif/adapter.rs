@@ -40,3 +40,26 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 pub(crate) fn from_rgba(width: u32, height: u32, data: Vec<u8>, alpha: bool, mono: bool) -> Result<Image> {
     crate::codecs::heif::rgba8_to_image(width, height, data, alpha, mono)
 }
+
+/// The `tmap` gain map of an AVIF file: base picture, gain map picture and ISO 21496-1 parameters.
+pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<crate::GainMapImage> {
+    let limits = limits(options);
+    let backend = crate::codecs::avif::Av1Backend {
+        max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
+        ..Default::default()
+    };
+    let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
+    let (base, gain, payload) = decoder
+        .decode_gain_map()
+        .map_err(|e| Error::corrupt(CODEC, e))?
+        .ok_or_else(|| Error::unsupported(CODEC, "no tmap gain map item"))?;
+    let alpha = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?.has_alpha;
+    for side in [&base, &gain] {
+        options.limits.check(side.width, side.height, 4, 1)?;
+    }
+    Ok(crate::GainMapImage {
+        base: from_rgba(base.width, base.height, base.data, alpha, false)?,
+        gain_map: from_rgba(gain.width, gain.height, gain.data, false, false)?,
+        metadata: crate::GainMapMetadata::from_iso21496(&payload)?,
+    })
+}

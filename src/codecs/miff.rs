@@ -1,5 +1,5 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
-//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE or Zip, and PseudoClass colour-mapped images. Other compressions (BZip, LZMA), CMYK
+//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE or Zip, and PseudoClass colour-mapped images. BZip (via `bzip2.rs`); other compressions (LZMA), CMYK
 //! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
@@ -86,6 +86,30 @@ fn expand_runs(data: &[u8], pixels: usize, pixel_bytes: usize) -> Result<Vec<u8>
 
 /// Zip: length-prefixed (big-endian) pieces of one zlib stream that ends in a sync flush, not in a final block.
 fn inflate_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let stream = join_pieces(data)?;
+    let out = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&stream, size) {
+        Ok(v) => v,
+        Err(e) => e.output,
+    };
+    if out.len() < size {
+        return Err(corrupt("compressed data ends early"));
+    }
+    Ok(out)
+}
+
+/// BZip: the same length-prefixed pieces of one bzip2 stream; a stream without prefixes is accepted too.
+fn bunzip_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let stream = join_pieces(data).ok().filter(|s| s.starts_with(b"BZh"));
+    let stream = stream.as_deref().unwrap_or(data);
+    let mut out = super::bzip2::decompress(stream, size).map_err(corrupt)?;
+    if out.len() < size {
+        return Err(corrupt("compressed data ends early"));
+    }
+    out.truncate(size);
+    Ok(out)
+}
+
+fn join_pieces(data: &[u8]) -> Result<Vec<u8>> {
     let mut stream = Vec::new();
     let mut at = 0;
     while at < data.len() {
@@ -99,14 +123,7 @@ fn inflate_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
         stream.extend_from_slice(piece);
         at += 4 + len;
     }
-    let out = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&stream, size) {
-        Ok(v) => v,
-        Err(e) => e.output,
-    };
-    if out.len() < size {
-        return Err(corrupt("compressed data ends early"));
-    }
-    Ok(out)
+    Ok(stream)
 }
 
 struct Pseudo {
@@ -117,6 +134,7 @@ struct Pseudo {
     matte: bool,
     rle: bool,
     zip: bool,
+    bzip: bool,
 }
 
 /// PseudoClass: a colour map of `colors` RGB entries, then one index per pixel (one byte up to 256 colours, else
@@ -141,6 +159,9 @@ fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Ima
     let expanded;
     let packed = if p.zip {
         expanded = inflate_pieces(&data[map_bytes..], pixels * pixel_bytes)?;
+        &expanded[..]
+    } else if p.bzip {
+        expanded = bunzip_pieces(&data[map_bytes..], pixels * pixel_bytes)?;
         &expanded[..]
     } else if p.rle {
         expanded = expand_runs(&data[map_bytes..], pixels, pixel_bytes)?;
@@ -202,8 +223,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     let rle = get("compression").is_some_and(|c| c == "RLE" || c == "RunlengthEncoded");
     let zip = get("compression").is_some_and(|c| c == "Zip");
-    if !rle && !zip && get("compression").is_some_and(|c| c != "None") {
-        return Err(Error::unsupported(CODEC, "compression other than RLE and Zip"));
+    let bzip = get("compression").is_some_and(|c| c == "BZip");
+    if !rle && !zip && !bzip && get("compression").is_some_and(|c| c != "None") {
+        return Err(Error::unsupported(CODEC, "compression other than RLE, Zip and BZip"));
     }
     if get("class").is_some_and(|c| c == "PseudoClass") {
         let matte = get("matte").is_some_and(|m| m == "True")
@@ -216,6 +238,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             matte,
             rle,
             zip,
+            bzip,
         };
         return decode_pseudo(&bytes[end..], &layout, options);
     }
@@ -248,6 +271,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let expanded;
     let data = if zip {
         expanded = inflate_pieces(&bytes[end..], size)?;
+        &expanded[..]
+    } else if bzip {
+        expanded = bunzip_pieces(&bytes[end..], size)?;
         &expanded[..]
     } else if rle {
         expanded = expand_runs(
@@ -291,7 +317,9 @@ enum Compression {
 
 fn zip_rows(raw: &[u8], row_bytes: usize) -> Result<Vec<u8>> {
     use miniz_oxide::deflate::CompressionLevel;
-    use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params};
+    use miniz_oxide::deflate::core::{
+        CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
+    };
     let flags = create_comp_flags_from_zip_params(CompressionLevel::DefaultLevel as i32, 1, 0);
     let mut compressor = CompressorOxide::new(flags);
     let mut out = Vec::new();
@@ -345,7 +373,10 @@ fn encode_with(image: &Image, compression: Compression) -> Result<Vec<u8>> {
         Pixels::U16(v) => v.iter().flat_map(|s| s.to_be_bytes()).collect(),
     };
     if compression == Compression::Zip {
-        out.extend_from_slice(&zip_rows(&raw, image.width() as usize * image.channels() * (image.bits() / 8) as usize)?);
+        out.extend_from_slice(&zip_rows(
+            &raw,
+            image.width() as usize * image.channels() * (image.bits() / 8) as usize,
+        )?);
         return Ok(out);
     }
     if !rle {

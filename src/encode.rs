@@ -46,6 +46,8 @@ pub enum BlockFormat {
     Bc4,
     /// BC5: two channels (the first two).
     Bc5,
+    /// BC7 (DX10 header), written in mode 6 only: one subset, RGBA endpoints of 7 bits plus a shared p-bit, 4-bit indices.
+    Bc7,
 }
 
 /// What to encode to; every variant names its format, never the library behind it.
@@ -67,6 +69,21 @@ pub enum Encode {
         subsampling: Subsampling,
         interval: u16,
         optimize: bool,
+    },
+    /// Progressive Huffman JPEG with a restart marker (DRI) every `interval` MCUs of the DC scans and every `interval`
+    /// blocks of the AC scans; the same pixels as `JpegProgressive`.
+    JpegProgressiveRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+    },
+    /// Arithmetic-coded JPEG (SOF9, or SOF10 with `progressive`) with a restart marker (DRI) every `interval` MCUs;
+    /// the same pixels as `JpegArithmetic` / `JpegArithmeticProgressive`.
+    JpegArithmeticRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+        progressive: bool,
     },
     /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
     Jpeg12 {
@@ -207,7 +224,7 @@ pub enum Encode {
     Dds,
     /// Uncompressed DDS with a full chain of box-filtered mip levels.
     DdsMips,
-    /// DDS with block-compressed pixels (BC1, BC3, BC4 or BC5).
+    /// DDS with block-compressed pixels (BC1 to BC5 or BC7 mode 6).
     DdsBlock {
         format: BlockFormat,
     },
@@ -276,6 +293,8 @@ impl Encode {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
             | Self::JpegRestart { .. }
+            | Self::JpegProgressiveRestart { .. }
+            | Self::JpegArithmeticRestart { .. }
             | Self::Jpeg12 { .. }
             | Self::JpegProgressive { .. }
             | Self::JpegArithmetic { .. }
