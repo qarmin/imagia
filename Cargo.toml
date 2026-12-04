@@ -250,6 +250,11 @@ path = "tests/raster_damaged_files.rs"
 required-features = ["png", "gif", "webp", "bmp"]
 
 [[test]]
+name = "jpeg_damaged_files"
+path = "tests/jpeg_damaged_files.rs"
+required-features = ["jpeg", "jpeg-lossless", "jpeg-ls"]
+
+[[test]]
 name = "tiff_differential"
 path = "tests/tiff_differential.rs"
 required-features = ["tiff"]

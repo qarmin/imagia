@@ -3,6 +3,7 @@
 ## Unreleased
 - Tests: `tests/tiff_damaged_files.rs` truncates and damages single bytes of every file in `tests/data/tiff`; no panic allowed. Not compiled yet.
 - Tests: `tests/raster_damaged_files.rs` truncates and damages single bytes of every committed PNG, GIF, WebP and BMP file (corpus, animations, metadata); no panic allowed. Not compiled yet.
+- Tests: `tests/jpeg_damaged_files.rs` truncates and damages single bytes of every committed JPEG, lossless JPEG and JPEG-LS corpus file; no panic allowed. Not compiled yet.
 - APNG encoder: a frame is disposed to the previous canvas (`APNG_DISPOSE_OP_PREVIOUS`) when the frame after it then needs a smaller rectangle (a sprite blinking over a background, opaque or not); used only when the frame before was left in place. Not compiled yet, test `blinking_sprites_over_a_background_use_dispose_to_previous_and_stay_exact` in `tests/animation.rs`.
 - TIFF: planar (PlanarConfiguration 2) subsampled YCbCr without JPEG is read; the Cb and Cr planes are stored at reduced size and expanded in `read_chunks`. Not compiled yet, tests in `tests/tiff_planar_ycbcr.rs` (hand-built files).
 
