@@ -120,3 +120,31 @@ fn partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest() {
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert!(intact == whole);
 }
+
+#[test]
+fn partial_decode_of_a_truncated_progressive_file_keeps_the_scans_before_the_cut() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, Subsampling};
+
+    let (w, h) = (64usize, 64usize);
+    let mut seed = 777_u32;
+    let data: Vec<u8> = (0..w * h * 3)
+        .map(|i| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((i / 3 % w) * 3 + (seed >> 28) as usize) as u8
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap();
+    let bytes = image.encode(Encode::JpegProgressive { quality: 90, subsampling: Subsampling::S444 }).unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+
+    let cut = &bytes[..bytes.len() * 6 / 10];
+    let partial = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((partial.width() as usize, partial.height() as usize), (w, h));
+    let (Pixels::U8(got), Pixels::U8(full)) = (partial.pixels(), whole.pixels()) else { panic!("8-bit pixels expected") };
+    assert!(got != full);
+    let error: u64 = got.iter().zip(full).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
+    assert!(error / (got.len() as u64) < 64, "the first scans should give a recognisable picture");
+
+    let intact = Decode::new(&bytes).partial(true).run().unwrap();
+    assert!(intact == whole);
+}

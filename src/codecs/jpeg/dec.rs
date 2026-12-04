@@ -634,7 +634,7 @@ pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image
     decode_with(data, scale, limits, false)
 }
 
-/// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray.
+/// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray; multi-scan and progressive files keep the scans decoded before the damage.
 pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
@@ -741,7 +741,7 @@ fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, par
     if frame.process == Process::Sequential && in_frame_order {
         decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
     } else {
-        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out)?;
+        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial)?;
     }
     Ok(out.finish())
 }
@@ -815,7 +815,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits)?;
+    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, false)?;
     let comps = frame
         .comps
         .iter()
@@ -972,6 +972,7 @@ fn collect_coefficients(
     parser: &mut Parser<'_>,
     first: Scan,
     limits: &Limits,
+    partial: bool,
 ) -> Result<(Vec<Plane>, Vec<Option<[u16; 64]>>, Vec<usize>)> {
     let widths: Vec<usize> = frame.comps.iter().map(|c| geo.mcus_x * geo.mcu_blocks(c).0).collect();
     let blocks: u64 = frame
@@ -1019,12 +1020,18 @@ fn collect_coefficients(
             marker: None,
             padded: 0,
         };
-        decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits)?;
+        let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
+        if partial && (decoded.is_err() || bits.overrun()) {
+            break;
+        }
+        decoded?;
         parser.skip_entropy(bits.at);
-        scan = match parser.next(Some(frame))? {
-            Next::Scan(s) => Some(s),
-            Next::End => None,
-            Next::Frame(_) => return Err(corrupt("second SOF")),
+        scan = match parser.next(Some(frame)) {
+            Ok(Next::Scan(s)) => Some(s),
+            Ok(Next::End) => None,
+            Ok(Next::Frame(_)) => return Err(corrupt("second SOF")),
+            Err(_) if partial => None,
+            Err(e) => return Err(e),
         };
     }
     Ok((coefs, latched, widths))
@@ -1040,8 +1047,9 @@ fn decode_buffered<const AVX2: bool>(
     first: Scan,
     limits: &Limits,
     out: &mut Output,
+    partial: bool,
 ) -> Result<()> {
-    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits)?;
+    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, partial)?;
     let zigzag = frame.process == Process::Progressive;
     let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
     for my in 0..geo.mcus_y {
