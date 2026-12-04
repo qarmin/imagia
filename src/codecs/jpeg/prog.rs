@@ -327,7 +327,12 @@ pub(super) fn append_scans(
         let mut sos = vec![scan.comps.len() as u8];
         for &c in &scan.comps {
             let id = comps[c].table;
-            sos.extend_from_slice(&[c as u8 + 1, if scan.ss == 0 { id << 4 } else { id }]);
+            let selector = match (scan.ss, scan.ah) {
+                (0, 0) => id << 4,
+                (0, _) => 0,
+                _ => id,
+            };
+            sos.extend_from_slice(&[c as u8 + 1, selector]);
         }
         sos.extend_from_slice(&[scan.ss, scan.se, scan.ah << 4 | scan.al]);
         marker(out, 0xDA, &sos);

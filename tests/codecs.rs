@@ -191,6 +191,51 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
 }
 
 #[test]
+fn progressive_jpeg_is_byte_identical_to_cjpeg() {
+    use imgalifier::Subsampling;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    if std::process::Command::new("cjpeg").arg("-version").output().is_err() {
+        return;
+    }
+    for name in [
+        "src00-61x37-ppm-binary.ppm",
+        "src00-64x48-ppm-binary.ppm",
+        "src00-61x37-pgm-binary.pgm",
+    ] {
+        let path = root.join("tests/corpus/pnm").join(name);
+        let image = Decode::new(&std::fs::read(&path).unwrap()).run().unwrap();
+        let gray = image.color() == ColorType::Gray;
+        for (subsampling, sample) in [
+            (Subsampling::S420, "2x2"),
+            (Subsampling::S422, "2x1"),
+            (Subsampling::S444, "1x1"),
+        ] {
+            if gray && subsampling != Subsampling::S420 {
+                continue;
+            }
+            for quality in [40u8, 75, 98] {
+                let ours = image.encode(Encode::JpegProgressive { quality, subsampling }).unwrap();
+                let theirs = std::process::Command::new("cjpeg")
+                    .args([
+                        "-progressive",
+                        "-dct",
+                        "int",
+                        "-quality",
+                        &quality.to_string(),
+                        "-sample",
+                    ])
+                    .arg(if gray { "1x1" } else { sample })
+                    .arg(&path)
+                    .output()
+                    .unwrap()
+                    .stdout;
+                assert!(ours == theirs, "{name} {sample} q{quality}: differs from cjpeg");
+            }
+        }
+    }
+}
+
+#[test]
 fn arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman() {
     use imgalifier::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
