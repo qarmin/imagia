@@ -295,6 +295,24 @@ fn partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows() {
 }
 
 #[test]
+fn partial_decode_of_a_truncated_gray_and_gray_alpha_file_keeps_the_leading_rows() {
+    let (w, h) = (64usize, 64usize);
+    for (color, seed) in [(ColorType::Gray, 17), (ColorType::GrayAlpha, 19)] {
+        let channels = color.channels();
+        let data = pattern(w * h * channels, seed);
+        let original = Image::from_u8(w as u32, h as u32, color, data.clone()).unwrap();
+        let bytes = original.to_png().unwrap();
+
+        let cut = &bytes[..bytes.len() * 7 / 10];
+        imgalifier::decode(cut).unwrap_err();
+        let image = Decode::new(cut).partial(true).run().unwrap();
+        assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{color:?}");
+        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        assert!(got[..4 * w * channels] == data[..4 * w * channels], "{color:?}");
+    }
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
