@@ -917,3 +917,85 @@ fn pillow_reads_the_block_compressed_files() {
         assert!(diff <= 1, "{format:?}: Pillow differs by {diff}");
     }
 }
+
+#[test]
+fn cineon_corpus_matches_imagemagick() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/cineon");
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    let mut checked = 0;
+    for entry in entries {
+        let path = entry.unwrap().path();
+        let bytes = std::fs::read(&path).unwrap();
+        let image = Decode::new(&bytes).run().unwrap();
+        let Ok(out) = std::process::Command::new("magick")
+            .arg(&path)
+            .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
+            .output()
+        else {
+            return;
+        };
+        let max = (1u32 << image.bits()) - 1;
+        let ours: Vec<u16> = image
+            .samples_u16()
+            .iter()
+            .map(|&v| (u32::from(v) * 65535 / max) as u16)
+            .collect();
+        let theirs: Vec<u16> = out.stdout.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        assert_eq!(ours.len(), theirs.len(), "{path:?}");
+        let worst = ours.iter().zip(&theirs).map(|(&a, &b)| a.abs_diff(b)).max().unwrap();
+        assert!(worst <= 1, "{path:?}: {worst}");
+        checked += 1;
+    }
+    assert!(checked >= 12);
+}
+
+#[test]
+fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
+    for (bits, color) in [
+        (8u8, ColorType::Rgb),
+        (10, ColorType::Rgb),
+        (16, ColorType::Rgb),
+        (8, ColorType::Gray),
+        (10, ColorType::Gray),
+    ] {
+        let (w, h) = (13u32, 7u32);
+        let channels = color.channels();
+        let max = (1u32 << bits) - 1;
+        let samples: Vec<u16> = (0..w as usize * h as usize * channels)
+            .map(|i| ((i as u32 * 37) % (max + 1)) as u16)
+            .collect();
+        let image = Image::from_samples(w, h, bits, color, samples).unwrap();
+        let bytes = image.encode(Encode::Cineon).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{bits} {color:?}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/cin_enc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(format!("{bits}-{channels}.cin"));
+        std::fs::write(&path, &bytes).unwrap();
+        if channels == 1 {
+            continue;
+        }
+        let Ok(out) = std::process::Command::new("magick")
+            .arg(&path)
+            .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
+            .output()
+        else {
+            return;
+        };
+        assert!(out.status.success());
+        let theirs: Vec<u16> = out.stdout.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        let expected: Vec<u16> = image
+            .samples_u16()
+            .chunks(channels)
+            .flat_map(|p| (0..3).map(move |c| p[if channels == 1 { 0 } else { c }]))
+            .map(|v| (u32::from(v) * 65535 / max) as u16)
+            .collect();
+        assert_eq!(theirs.len(), expected.len());
+        let worst = theirs
+            .iter()
+            .zip(&expected)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "{bits} {color:?}: ImageMagick differs by {worst}");
+    }
+}

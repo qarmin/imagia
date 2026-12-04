@@ -94,6 +94,8 @@ pub enum Encode {
     Exr,
     Fits,
     Dpx,
+    /// Kodak Cineon (8, 10 or 16-bit gray or RGB, code values as given).
+    Cineon,
     Dds,
     /// DDS with block-compressed pixels (BC1, BC3, BC4 or BC5).
     DdsBlock {
@@ -151,6 +153,7 @@ impl Encode {
             Self::Exr => Format::Exr,
             Self::Fits => Format::Fits,
             Self::Dpx => Format::Dpx,
+            Self::Cineon => Format::Cineon,
             Self::Dds | Self::DdsBlock { .. } => Format::Dds,
             Self::Avs => Format::Avs,
         }

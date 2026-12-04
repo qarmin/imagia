@@ -54,6 +54,7 @@ pub enum Format {
     /// FITS primary image.
     Fits,
     Dpx,
+    Cineon,
     /// Top mip level; BC1-BC5 and uncompressed.
     Dds,
     /// Photoshop PSD/PSB, merged image only.
@@ -99,6 +100,7 @@ impl Format {
             Self::Pgx => "pgx",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
+            Self::Cineon => "cineon",
             Self::Dds => "dds",
             Self::Psd => "psd",
             Self::Avs => "avs",
@@ -168,6 +170,9 @@ impl Format {
         }
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
+        }
+        if bytes.starts_with(&[0x80, 0x2A, 0x5F, 0xD7]) || bytes.starts_with(&[0xD7, 0x5F, 0x2A, 0x80]) {
+            return Some(Self::Cineon);
         }
         if bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) {
             return Some(Self::Exr);

@@ -10,6 +10,8 @@ mod bcn;
 mod bcn_enc;
 #[cfg(feature = "bmp")]
 mod bmp;
+#[cfg(feature = "cineon")]
+mod cineon;
 #[cfg(feature = "dds")]
 mod dds;
 #[cfg(feature = "dpx")]
@@ -234,6 +236,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Fits => full(fits::decode(bytes, options)),
             #[cfg(feature = "dpx")]
             Format::Dpx => full(dpx::decode(bytes, options)),
+            #[cfg(feature = "cineon")]
+            Format::Cineon => full(cineon::decode(bytes, options)),
             #[cfg(feature = "dds")]
             Format::Dds => full(dds::decode(bytes, options)),
             #[cfg(feature = "psd")]
@@ -373,6 +377,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]
         Encode::Dpx => dpx::encode(image),
+        #[cfg(feature = "cineon")]
+        Encode::Cineon => cineon::encode(image),
         #[cfg(feature = "dds")]
         Encode::Dds => dds::encode(image),
         #[cfg(feature = "dds")]
