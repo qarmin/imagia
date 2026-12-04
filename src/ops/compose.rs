@@ -73,7 +73,7 @@ impl Image {
 
     /// Alpha "over" compositing of `overlay` with its top left corner at (`x`, `y`) (may be partly or fully outside);
     /// both images need the same bit depth, the result keeps the colour type of `self`.
-    pub fn composite_over(&self, overlay: &Image, x: i64, y: i64) -> Result<Self> {
+    pub fn composite_over(&self, overlay: &Self, x: i64, y: i64) -> Result<Self> {
         if self.bits() != overlay.bits() {
             return Err(invalid(format!(
                 "bit depths {} and {} differ",

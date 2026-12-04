@@ -13,10 +13,7 @@ const HEADER: usize = 512;
 
 /// The unpacked bitmap when `b` is a MacPaint file.
 fn unpack(b: &[u8]) -> Option<Vec<u8>> {
-    if b.len() < HEADER + HEIGHT * 2
-        || !matches!(b[..4], [0, 0, 0, 0] | [0, 0, 0, 2])
-        || b[324..HEADER].iter().any(|&v| v != 0)
-    {
+    if b.len() < HEADER + HEIGHT * 2 || !matches!(b[..4], [0, 0, 0, 0 | 2]) || b[324..HEADER].iter().any(|&v| v != 0) {
         return None;
     }
     let mut out = Vec::with_capacity(ROW * HEIGHT);
@@ -68,9 +65,11 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         return Err(Error::unsupported(CODEC, "needs exactly 576x720 pixels"));
     }
     let mut out = vec![0u8; HEADER];
-    for row in samples.chunks_exact(WIDTH) {
+    for row in samples.as_chunks::<WIDTH>().0 {
         let bytes: Vec<u8> = row
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|g| g.iter().fold(0u8, |acc, &v| acc << 1 | (1 - v)))
             .collect();
         let mut i = 0;

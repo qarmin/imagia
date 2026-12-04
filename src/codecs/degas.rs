@@ -72,7 +72,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (w, h, planes) = layout(resolution).ok_or_else(|| corrupt("unknown resolution"))?;
     options.limits.check(w as u32, h as u32, 3, 1)?;
     let words: Vec<u16> = bytes[2..34]
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_be_bytes([c[0], c[1]]))
         .collect();
     let ste = words.iter().any(|&v| v & 0x0888 != 0);

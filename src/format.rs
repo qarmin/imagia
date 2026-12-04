@@ -650,7 +650,7 @@ pub(crate) fn degas_header(b: &[u8]) -> Option<(u16, bool)> {
         2 => 1,
         _ => return None,
     };
-    if b[2..34].chunks_exact(2).any(|c| c[0] > 0x0F) {
+    if b[2..34].as_chunks::<2>().0.iter().any(|c| c[0] > 0x0F) {
         return None;
     }
     if packed {

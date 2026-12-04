@@ -153,7 +153,7 @@ fn serialising_and_parsing_again_keeps_every_entry() {
     let bytes = original.to_bytes();
     assert!(bytes.starts_with(b"II*\0"));
     assert_eq!(Exif::parse(&bytes).unwrap(), original);
-    let mut extended = original.clone();
+    let mut extended = original;
     extended.entries.push(imgalifier::ExifEntry {
         ifd: Ifd::Interoperability,
         tag: 1,

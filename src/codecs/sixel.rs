@@ -77,7 +77,7 @@ fn numbers(data: &[u8], at: &mut usize) -> Vec<u32> {
                         .unwrap_or(0)
                         .saturating_mul(10)
                         .saturating_add(u32::from(b - b'0')),
-                )
+                );
             }
             b';' => out.push(current.take().unwrap_or(0)),
             _ => break,
@@ -215,12 +215,12 @@ fn indexed(image: &Image) -> (Vec<Option<u8>>, Vec<[u8; 3]>) {
     let mut fits = true;
     for p in pixels.iter().filter(|p| p[3] != 0) {
         let key = [p[0], p[1], p[2]];
-        if !exact.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(e) = exact.entry(key) {
             if colours.len() == 256 {
                 fits = false;
                 break;
             }
-            exact.insert(key, colours.len() as u8);
+            e.insert(colours.len() as u8);
             colours.push(key);
         }
     }

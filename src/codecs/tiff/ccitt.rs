@@ -523,7 +523,7 @@ fn encode_row_2d(w: &mut BitWriter, coding: &[usize], reference: &[usize], width
             let a2 = at(coding, ci + 1);
             w.code("001");
             w.run(ci % 2 == 1, a1 - a0.max(0) as usize);
-            w.run(ci % 2 == 0, a2 - a1);
+            w.run(ci.is_multiple_of(2), a2 - a1);
             a0 = a2 as isize;
             ci += 2;
         }
