@@ -128,7 +128,7 @@ impl<'a> Decode<'a> {
         crate::animation::decode_frames(format, self.bytes, &options)
     }
 
-    /// Like [`Decode::frames`] as an iterator; JPEG XL animations are rendered frame by frame, other formats decode
+    /// Like [`Decode::frames`] as an iterator; JPEG XL and GIF animations are rendered frame by frame, other formats decode
     /// everything up front.
     pub fn frame_iter(self) -> Result<crate::FrameIter> {
         let format = match self.format {

@@ -220,6 +220,14 @@ pub(crate) fn gif_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<V
 }
 
 #[cfg(feature = "gif")]
+pub(crate) use gif::Frames as GifFrames;
+
+#[cfg(feature = "gif")]
+pub(crate) fn gif_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<gif::Frames> {
+    guard("gif", || gif::Frames::open(bytes, options))
+}
+
+#[cfg(feature = "gif")]
 pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
     guard("gif", || {
         gif::decode_frames(bytes, options).map(|frames| {

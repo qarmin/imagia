@@ -214,6 +214,28 @@ mod gif_encoder {
         assert_eq!(visible(&back[2].image), visible(&f.image));
         encode_frames(&[], Encode::Gif, 0).unwrap_err();
     }
+
+    #[test]
+    fn frame_iterator_gives_the_same_frames() {
+        let src: Vec<_> = (0..4).map(|i| frame(i, 10 * (i + 1), i % 2 == 0, false)).collect();
+        let bytes = encode_frames(&src, Encode::Gif, 3).unwrap();
+        let lazy: Vec<Frame> = Decode::new(&bytes).frame_iter().unwrap().map(Result::unwrap).collect();
+        assert_eq!(lazy, Decode::new(&bytes).frames().unwrap());
+        assert_eq!(lazy.len(), 4);
+        assert!(Decode::new(b"GIF89a").frame_iter().is_err());
+    }
+
+    #[test]
+    fn frame_iterator_stops_quietly_at_a_broken_later_frame() {
+        let src: Vec<_> = (0..3).map(|i| frame(i, 10, false, false)).collect();
+        let bytes = encode_frames(&src, Encode::Gif, 0).unwrap();
+        let cut = bytes.len() - bytes.len() / 4;
+        let eager = Decode::new(&bytes[..cut]).frames().unwrap();
+        let lazy: Vec<_> = Decode::new(&bytes[..cut]).frame_iter().unwrap().collect();
+        assert_eq!(lazy.len(), eager.len());
+        assert!(lazy.iter().all(Result::is_ok));
+        assert!(!lazy.is_empty() && lazy.len() < 3);
+    }
 }
 
 #[cfg(feature = "png")]
