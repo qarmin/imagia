@@ -357,6 +357,23 @@ fn partial_decode_of_a_truncated_low_depth_gray_file_keeps_the_leading_rows() {
 }
 
 #[test]
+fn trailing_bytes_after_iend_do_not_change_the_decode() {
+    let (w, h) = (40usize, 30usize);
+    let data = pattern(w * h * 3, 5);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    for tail in [&b"\0"[..], &b"garbage after the end"[..], &[0u8; 64][..]] {
+        let mut padded = bytes.clone();
+        padded.extend_from_slice(tail);
+        let image = imgalifier::decode(&padded).unwrap();
+        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        assert!(got == data.as_slice(), "tail of {} bytes", tail.len());
+    }
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
