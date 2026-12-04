@@ -1084,6 +1084,6 @@ fn bmp_with_embedded_png_and_jpeg() {
         let direct = Decode::new(&payload).run().unwrap();
         assert_eq!(Decode::new(&bmp).run().unwrap(), direct, "compression {code}");
         bmp.truncate(60);
-        assert!(Decode::new(&bmp).run().is_err());
+        Decode::new(&bmp).run().unwrap_err();
     }
 }
