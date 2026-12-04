@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `partial_decode_of_a_truncated_palette_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on an indexed (5 colour) PNG cut at 70% (no decoder change; assumes partial decode returns the expanded RGB). Not compiled or run.
 - Test `partial_decode_of_a_truncated_gray_and_gray_alpha_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on 8-bit gray and gray-alpha PNGs cut at 70% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_row` in tests/tiff_damaged_files.rs covers `Decode::partial(true)` on tiled Deflate, LZW and PackBits TIFFs cut at 60% (no decoder change). Not compiled or run.
 - Test `thread_count_does_not_change_pixels_for_every_compression_and_depth` in tests/tiff_encoder.rs decodes strip, tiled and BigTIFF files of 4 compressions (gray, 16-bit RGB, RGBA) with 1, 2 and 5 threads (no code change). Not compiled or run.

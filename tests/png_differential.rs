@@ -313,6 +313,29 @@ fn partial_decode_of_a_truncated_gray_and_gray_alpha_file_keeps_the_leading_rows
 }
 
 #[test]
+fn partial_decode_of_a_truncated_palette_file_keeps_the_leading_rows() {
+    let (w, h) = (128usize, 128usize);
+    let indices = pattern(w * h, 23);
+    let data: Vec<u8> = indices
+        .iter()
+        .flat_map(|&v| {
+            let c = (v % 5) as usize;
+            [(c * 50) as u8, (c * 11) as u8, (c * 3) as u8]
+        })
+        .collect();
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    let bytes = original.to_png().unwrap();
+    assert!(bytes.windows(4).any(|w| w == b"PLTE"));
+
+    let cut = &bytes[..bytes.len() * 7 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width() as usize, image.height() as usize), (w, h));
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..4 * w * 3] == data[..4 * w * 3]);
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
