@@ -39,6 +39,7 @@ pub enum Encode {
     Pnm,
     Bmp,
     Tga,
+    Gif,
 }
 
 impl Encode {
@@ -73,6 +74,7 @@ impl Encode {
             Self::Pnm => Format::Pnm,
             Self::Bmp => Format::Bmp,
             Self::Tga => Format::Tga,
+            Self::Gif => Format::Gif,
         }
     }
 }

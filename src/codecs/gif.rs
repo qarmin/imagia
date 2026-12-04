@@ -1,0 +1,357 @@
+//! GIF, first frame only. Decodes into the logical screen (87a and 89a, global and local palettes, interlacing,
+//! transparency); the result is RGBA when the frame is transparent or does not cover the screen, gray when
+//! the palette is gray, RGB otherwise. Encodes one frame of at most 256 colours (exactly, no quantisation).
+
+use std::collections::HashMap;
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+const CODEC: &str = "gif";
+
+fn corrupt(m: &str) -> Error {
+    Error::corrupt(CODEC, m)
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let s = self
+            .b
+            .get(self.at..self.at + n)
+            .ok_or_else(|| corrupt("truncated data"))?;
+        self.at += n;
+        Ok(s)
+    }
+
+    fn u8(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<usize> {
+        let s = self.take(2)?;
+        Ok(usize::from(u16::from_le_bytes([s[0], s[1]])))
+    }
+
+    fn palette(&mut self, packed: u8) -> Result<Vec<[u8; 3]>> {
+        let n = 2usize << (packed & 7);
+        Ok(self.take(n * 3)?.as_chunks::<3>().0.to_vec())
+    }
+
+    /// Concatenated data sub-blocks up to the zero-length terminator.
+    fn blocks(&mut self) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        loop {
+            let n = usize::from(self.u8()?);
+            if n == 0 {
+                return Ok(out);
+            }
+            out.extend_from_slice(self.take(n)?);
+        }
+    }
+}
+
+fn lzw_decode(data: &[u8], min_code: u8, pixels: usize) -> Result<Vec<u8>> {
+    if !(1..=11).contains(&min_code) {
+        return Err(corrupt("bad LZW code size"));
+    }
+    let clear = 1u16 << min_code;
+    let end = clear + 1;
+    let mut prefix = vec![0u16; 4096];
+    let mut suffix = vec![0u8; 4096];
+    let mut length = vec![0u16; 4096];
+    for i in 0..clear {
+        suffix[usize::from(i)] = i as u8;
+        length[usize::from(i)] = 1;
+    }
+    let mut out = Vec::with_capacity(pixels);
+    let (mut width, mut next, mut previous) = (u32::from(min_code) + 1, end + 1, None::<u16>);
+    let (mut bits, mut nbits) = (0u32, 0u32);
+    let mut bytes = data.iter();
+    while out.len() < pixels {
+        while nbits < width {
+            let Some(&b) = bytes.next() else {
+                return Err(corrupt("truncated LZW data"));
+            };
+            bits |= u32::from(b) << nbits;
+            nbits += 8;
+        }
+        let code = (bits & ((1 << width) - 1)) as u16;
+        bits >>= width;
+        nbits -= width;
+        if code == clear {
+            width = u32::from(min_code) + 1;
+            next = end + 1;
+            previous = None;
+            continue;
+        }
+        if code == end {
+            break;
+        }
+        let first_of = |mut c: u16, prefix: &[u16]| {
+            while c >= clear {
+                c = prefix[usize::from(c)];
+            }
+            c as u8
+        };
+        let Some(prev) = previous else {
+            if code >= clear {
+                return Err(corrupt("bad first LZW code"));
+            }
+            out.push(code as u8);
+            previous = Some(code);
+            continue;
+        };
+        let start = if code < next {
+            code
+        } else if code == next {
+            prev
+        } else {
+            return Err(corrupt("LZW code out of range"));
+        };
+        let first = first_of(start, &prefix);
+        if next < 4096 {
+            prefix[usize::from(next)] = prev;
+            suffix[usize::from(next)] = first;
+            length[usize::from(next)] = length[usize::from(prev)] + 1;
+        }
+        let len = usize::from(length[usize::from(code)]);
+        let base = out.len();
+        out.resize(base + len, 0);
+        let mut c = code;
+        for slot in out[base..].iter_mut().rev() {
+            *slot = suffix[usize::from(c)];
+            c = prefix[usize::from(c)];
+        }
+        if next < 4096 {
+            next += 1;
+            if next == 1 << width && width < 12 {
+                width += 1;
+            }
+        }
+        previous = Some(code);
+    }
+    out.truncate(pixels);
+    if out.len() < pixels {
+        return Err(corrupt("LZW data ends early"));
+    }
+    Ok(out)
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return Err(corrupt("missing header"));
+    }
+    let mut r = Reader { b: bytes, at: 6 };
+    let (screen_w, screen_h) = (r.u16()?, r.u16()?);
+    let packed = r.u8()?;
+    r.take(2)?;
+    let global = if packed & 0x80 != 0 {
+        r.palette(packed)?
+    } else {
+        Vec::new()
+    };
+    let mut transparent = None;
+    loop {
+        match r.u8()? {
+            0x21 => {
+                let label = r.u8()?;
+                let data = r.blocks()?;
+                if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
+                    transparent = Some(data[3]);
+                }
+            }
+            0x2C => break,
+            0x3B => return Err(corrupt("no image in the file")),
+            _ => return Err(corrupt("unknown block")),
+        }
+    }
+    let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
+    let local_packed = r.u8()?;
+    let palette = if local_packed & 0x80 != 0 {
+        r.palette(local_packed)?
+    } else {
+        global
+    };
+    let (screen_w, screen_h) = if screen_w == 0 || screen_h == 0 {
+        (left + w, top + h)
+    } else {
+        (screen_w, screen_h)
+    };
+    if w == 0 || h == 0 {
+        return Err(corrupt("empty frame"));
+    }
+    options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
+    options.limits.check(w as u32, h as u32, 1, 1)?;
+    let min_code = r.u8()?;
+    let data = r.blocks()?;
+    let indices = lzw_decode(&data, min_code, w * h)?;
+    let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
+    let gray = palette.iter().all(|c| c[0] == c[1] && c[1] == c[2]);
+    let alpha = transparent.is_some() || !covers;
+    let channels = match (alpha, gray) {
+        (true, _) => 4,
+        (false, true) => 1,
+        (false, false) => 3,
+    };
+    let mut out = vec![0u8; screen_w * screen_h * channels];
+    let rows: Vec<usize> = if local_packed & 0x40 != 0 {
+        [(0, 8), (4, 8), (2, 4), (1, 2)]
+            .iter()
+            .flat_map(|&(start, step)| (start..h).step_by(step))
+            .collect()
+    } else {
+        (0..h).collect()
+    };
+    for (stored, &y) in rows.iter().enumerate() {
+        let (dy, src) = (y + top, &indices[stored * w..][..w]);
+        if dy >= screen_h {
+            continue;
+        }
+        for (x, &i) in src.iter().enumerate() {
+            let dx = x + left;
+            if dx >= screen_w {
+                break;
+            }
+            let c = palette.get(usize::from(i)).copied().unwrap_or([0; 3]);
+            let dst = &mut out[(dy * screen_w + dx) * channels..][..channels];
+            match channels {
+                1 => dst[0] = c[0],
+                3 => dst.copy_from_slice(&c),
+                _ => dst.copy_from_slice(&[c[0], c[1], c[2], if transparent == Some(i) { 0 } else { 255 }]),
+            }
+        }
+    }
+    let color = match channels {
+        1 => ColorType::Gray,
+        3 => ColorType::Rgb,
+        _ => ColorType::Rgba,
+    };
+    Image::from_u8(screen_w as u32, screen_h as u32, color, out)
+}
+
+struct BitWriter {
+    out: Vec<u8>,
+    bits: u32,
+    count: u32,
+}
+
+impl BitWriter {
+    fn put(&mut self, code: u16, width: u32) {
+        self.bits |= u32::from(code) << self.count;
+        self.count += width;
+        while self.count >= 8 {
+            self.out.push(self.bits as u8);
+            self.bits >>= 8;
+            self.count -= 8;
+        }
+    }
+}
+
+fn lzw_encode(indices: &[u8], min_code: u8) -> Vec<u8> {
+    let clear = 1u16 << min_code;
+    let end = clear + 1;
+    let mut w = BitWriter {
+        out: Vec::new(),
+        bits: 0,
+        count: 0,
+    };
+    let mut dict: HashMap<(u16, u8), u16> = HashMap::new();
+    let (mut width, mut next) = (u32::from(min_code) + 1, end + 1);
+    w.put(clear, width);
+    let mut prefix = u16::from(indices[0]);
+    for &c in &indices[1..] {
+        if let Some(&code) = dict.get(&(prefix, c)) {
+            prefix = code;
+            continue;
+        }
+        w.put(prefix, width);
+        if next < 4096 {
+            dict.insert((prefix, c), next);
+            if u32::from(next) == 1 << width {
+                width += 1;
+            }
+            next += 1;
+        } else {
+            w.put(clear, width);
+            dict.clear();
+            width = u32::from(min_code) + 1;
+            next = end + 1;
+        }
+        prefix = u16::from(c);
+    }
+    w.put(prefix, width);
+    w.put(end, width);
+    if w.count > 0 {
+        w.out.push(w.bits as u8);
+    }
+    w.out
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
+    };
+    if image.bits() != 8 || image.width() > 65535 || image.height() > 65535 {
+        return Err(Error::unsupported(CODEC, "needs 8-bit samples and sides up to 65535"));
+    }
+    let channels = image.channels();
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut lookup: HashMap<[u8; 3], u8> = HashMap::new();
+    let mut transparent = None;
+    let mut indices = Vec::with_capacity(image.pixel_count());
+    for p in samples.chunks_exact(channels) {
+        let (rgb, alpha) = match channels {
+            1 => ([p[0]; 3], 255),
+            2 => ([p[0]; 3], p[1]),
+            3 => ([p[0], p[1], p[2]], 255),
+            _ => ([p[0], p[1], p[2]], p[3]),
+        };
+        if alpha != 0 && alpha != 255 {
+            return Err(Error::unsupported(CODEC, "partial transparency"));
+        }
+        let index = if alpha == 0 {
+            *transparent.get_or_insert_with(|| {
+                palette.push([0; 3]);
+                (palette.len() - 1) as u8
+            })
+        } else if let Some(&i) = lookup.get(&rgb) {
+            i
+        } else {
+            let i = u8::try_from(palette.len()).map_err(|_| Error::unsupported(CODEC, "more than 256 colours"))?;
+            palette.push(rgb);
+            lookup.insert(rgb, i);
+            i
+        };
+        if palette.len() > 256 {
+            return Err(Error::unsupported(CODEC, "more than 256 colours"));
+        }
+        indices.push(index);
+    }
+    let size_bits = (palette.len().max(2) - 1).ilog2() as u8 + 1;
+    palette.resize(1 << size_bits, [0; 3]);
+    let min_code = size_bits.max(2);
+    let mut out = b"GIF89a".to_vec();
+    out.extend_from_slice(&(image.width() as u16).to_le_bytes());
+    out.extend_from_slice(&(image.height() as u16).to_le_bytes());
+    out.extend_from_slice(&[0x80 | ((size_bits - 1) << 4) | (size_bits - 1), 0, 0]);
+    out.extend(palette.iter().flatten());
+    if let Some(t) = transparent {
+        out.extend_from_slice(&[0x21, 0xF9, 4, 1, 0, 0, t, 0]);
+    }
+    out.push(0x2C);
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    out.extend_from_slice(&(image.width() as u16).to_le_bytes());
+    out.extend_from_slice(&(image.height() as u16).to_le_bytes());
+    out.extend_from_slice(&[0, min_code]);
+    for block in lzw_encode(&indices, min_code).chunks(255) {
+        out.push(block.len() as u8);
+        out.extend_from_slice(block);
+    }
+    out.extend_from_slice(&[0, 0x3B]);
+    Ok(out)
+}

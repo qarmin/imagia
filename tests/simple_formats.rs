@@ -56,6 +56,7 @@ fn lossless_round_trips() {
         (Encode::Bmp, &[(Gray, 1), (Gray, 8), (Rgb, 8), (Rgba, 8)]),
         (Encode::Tga, &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8)]),
         (Encode::Farbfeld, &[(Rgba, 16)]),
+        (Encode::Gif, &[(Gray, 8)]),
     ];
     for &(how, kinds) in cases {
         for &(color, bits) in kinds {
@@ -65,6 +66,28 @@ fn lossless_round_trips() {
             }
         }
     }
+}
+
+#[test]
+fn gif_tables_palettes_and_transparency() {
+    // 256 gray levels of noise fill the 4096-entry LZW table several times
+    let big = image(300, 200, 8, ColorType::Gray, 9);
+    assert_eq!(round_trip(Encode::Gif, &big), big);
+    let colors: Vec<u8> = (0..40u32)
+        .flat_map(|i| [(i % 5) as u8 * 60, (i % 3) as u8 * 100, 7])
+        .collect();
+    let rgb = Image::from_u8(8, 5, ColorType::Rgb, colors).unwrap();
+    assert_eq!(round_trip(Encode::Gif, &rgb), rgb);
+    let rgba: Vec<u8> = (0..16u32)
+        .flat_map(|i| [i as u8 * 10, 5, 9, if i % 4 == 0 { 0 } else { 255 }])
+        .collect();
+    let mut expected = rgba.clone();
+    for p in expected.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] == 0) {
+        p[..3].fill(0);
+    }
+    let img = Image::from_u8(4, 4, ColorType::Rgba, rgba).unwrap();
+    assert_eq!(round_trip(Encode::Gif, &img).as_u8().unwrap(), expected);
+    image(40, 40, 8, ColorType::Rgb, 2).encode(Encode::Gif).unwrap_err();
 }
 
 #[test]
@@ -175,12 +198,19 @@ fn deep_pnm_matches_png() {
 
 #[test]
 fn damaged_input_is_an_error_not_a_panic() {
-    let img = image(13, 6, 8, ColorType::Rgba, 11);
+    let img = image(13, 6, 8, ColorType::Gray, 11);
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
-    let mut samples: Vec<(Format, Vec<u8>)> = [Encode::Qoi, Encode::Farbfeld, Encode::Pnm, Encode::Bmp, Encode::Tga]
-        .into_iter()
-        .map(|how| (how.format(), img.encode(how).unwrap()))
-        .collect();
+    let mut samples: Vec<(Format, Vec<u8>)> = [
+        Encode::Qoi,
+        Encode::Farbfeld,
+        Encode::Pnm,
+        Encode::Bmp,
+        Encode::Tga,
+        Encode::Gif,
+    ]
+    .into_iter()
+    .map(|how| (how.format(), img.encode(how).unwrap()))
+    .collect();
     for file in [
         "bmp/src00-64x48-rgb-rle8.bmp",
         "tga/src00-64x48-rgb-rle.tga",

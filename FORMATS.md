@@ -26,6 +26,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | DICOM RLE Lossless | `rle` | yes | yes | `src/codecs/rle.rs`, `src/dicom.rs` | own, port of DCMTK | none (has no signature, tested in `tests/codecs.rs`) | |
 | QOI | `qoi` | yes | yes (gray written as RGB) | `src/codecs/qoi.rs` | own | `qoi` | |
 | farbfeld | `farbfeld` | yes (16-bit RGBA) | yes (everything widened to 16-bit RGBA) | `src/codecs/farbfeld.rs` | own | `farbfeld` | |
+| GIF (first frame; 87a/89a, interlaced, transparency) | `gif` | yes (into the logical screen) | yes (one frame, up to 256 colours) | `src/codecs/gif.rs` | own | `gif` | animation (needs the frame API) |
 | PNM: PBM, PGM, PPM (P1-P6), PAM (P7) | `pnm` | yes (1-bit PBM, maxval scaled to n bits) | yes | `src/codecs/pnm.rs` | own | `pnm` | PFM (needs float images) |
 | BMP (1, 4, 8, 16, 24, 32 bit, RLE4/8, bitfields, OS/2 core header) | `bmp` | yes | yes (1/8-bit gray, 24-bit RGB, 32-bit RGBA with a V4 header) | `src/codecs/bmp.rs` | own | `bmp` | embedded JPEG/PNG, Huffman 1D |
 | TGA (types 1, 2, 3, RLE 9, 10, 11; 8-32 bit, any origin) | `tga` | yes (no magic number: detected by the v2 footer or a consistent header) | yes (uncompressed, v2 footer) | `src/codecs/tga.rs` | own | `tga` | |
@@ -34,7 +35,6 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 
 | format | planned feature | responsible file (planned) | corpus folder |
 |---|---|---|---|
-| GIF (also animated, interlaced) | `gif` | `src/codecs/gif.rs` | `gif` |
 | ICO / CUR | `ico` | `src/codecs/ico.rs` | `ico` |
 | Radiance HDR | `hdr` | `src/codecs/hdr.rs` | `hdr` |
 | OpenEXR | `exr` | `src/codecs/exr.rs` | `exr` |

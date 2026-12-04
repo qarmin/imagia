@@ -6,6 +6,8 @@ pub mod avif;
 mod bmp;
 #[cfg(feature = "farbfeld")]
 mod farbfeld;
+#[cfg(feature = "gif")]
+mod gif;
 #[cfg(any(feature = "heif", feature = "avif"))]
 pub mod heif;
 #[cfg(feature = "htj2k")]
@@ -106,6 +108,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Farbfeld => full(farbfeld::decode(bytes, options)),
             #[cfg(feature = "pnm")]
             Format::Pnm => full(pnm::decode(bytes, options)),
+            #[cfg(feature = "gif")]
+            Format::Gif => full(gif::decode(bytes, options)),
             #[cfg(feature = "bmp")]
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
@@ -152,6 +156,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Farbfeld => Ok(farbfeld::encode(image)),
         #[cfg(feature = "pnm")]
         Encode::Pnm => Ok(pnm::encode(image)),
+        #[cfg(feature = "gif")]
+        Encode::Gif => gif::encode(image),
         #[cfg(feature = "bmp")]
         Encode::Bmp => bmp::encode(image),
         #[cfg(feature = "tga")]

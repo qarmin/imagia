@@ -27,6 +27,8 @@ pub enum Format {
     Bmp,
     /// Has no magic number, see `codecs::tga::looks_like_tga`.
     Tga,
+    /// First frame only.
+    Gif,
 }
 
 impl Format {
@@ -50,6 +52,7 @@ impl Format {
             Self::Pnm => "pnm",
             Self::Bmp => "bmp",
             Self::Tga => "tga",
+            Self::Gif => "gif",
         }
     }
 
@@ -86,6 +89,9 @@ impl Format {
         }
         if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" {
             return iso_brand(bytes);
+        }
+        if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+            return Some(Self::Gif);
         }
         if bytes.starts_with(b"qoif") {
             return Some(Self::Qoi);
