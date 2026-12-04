@@ -40,7 +40,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 fn interleave<T: Copy + Default>(planes: Vec<T>, planar: bool, channels: usize) -> Vec<T> {
-    if !planar || channels == 1 || planes.len() % channels != 0 {
+    if !planar || channels == 1 || !planes.len().is_multiple_of(channels) {
         return planes;
     }
     let plane_len = planes.len() / channels;
