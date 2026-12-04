@@ -1064,4 +1064,23 @@ mod tests {
     fn crc_of_iend() {
         assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
     }
+
+    #[test]
+    fn banded_filtering_matches_a_single_band() {
+        let (h, stride, bpp) = (1100, 1000, 4);
+        let mut state = 12345u32;
+        let data: Vec<u8> = (0..h * stride)
+            .map(|i| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if i % 7 < 3 { (state >> 24) as u8 } else { (i / stride) as u8 }
+            })
+            .collect();
+        for filter in [None, Some(0), Some(4)] {
+            let mut whole = vec![0u8; h * (1 + stride)];
+            filter_band(&mut whole, &data, 0, stride, bpp, filter);
+            let mut banded = Vec::new();
+            filter_rows(&mut banded, &data, h, stride, bpp, filter);
+            assert!(whole == banded, "filter {filter:?}");
+        }
+    }
 }

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `banded_filtering_matches_a_single_band` in src/codecs/png/mod.rs compares the threaded PNG row filtering (1.1 MB image, adaptive and fixed filters) with a single band. Not compiled yet.
 - Tests: `tests/gif_local_palettes.rs` decodes hand-built GIFs with local palettes of 2 to 256 entries (single image and `frames()`) and an index past the palette end. Not compiled yet.
 - Tests: `many_strip_files_round_trip_through_the_parallel_batches` in tests/tiff_encoder.rs round-trips 40-60 strip files in every compression (8/16-bit, gray/RGB/RGBA) so the threaded strip batches are exercised.
 - TIFF: with the `threads` feature the decoder decompresses strips and tiles in batches of up to `available_parallelism` chunks on scoped threads and places them in file order (`chunk_job`/`place_chunk`/`read_chunks` in src/codecs/tiff/mod.rs); output and errors are unchanged. Not compiled yet.
