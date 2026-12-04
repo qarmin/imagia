@@ -50,7 +50,7 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 - [ ] HTJ2K (replaces `htj2k`): port of OpenJPH (BSD-2-Clause); share the codestream parts with JPEG 2000.
 - [ ] JPEG XL (replaces `zune-jpegxl`, `jxl-oxide`): lossless modular encoder and decoder first, then VarDCT decoder; large, consider vendoring `jxl-oxide` (MIT/Apache) with patches as the pragmatic path.
 - [ ] JPEG fallbacks (removes `zune-jpeg`, `zune-core` and the git dependency): arithmetic coding, 12-bit, CMYK/YCCK, unusual sampling factors, non-interleaved scans in `codecs/jpeg/dec.rs`; progressive encoder, optimised Huffman tables, arithmetic encoder, 12-bit in the encoder; reduced-size IDCT for sampling factors the own decoder lacks.
-- [ ] Lossless JPEG fallback (removes `jpeg-decoder`): cover the streams the own decoder reports as `Unsupported`.
+- [x] Lossless JPEG fallback (`jpeg-decoder` removed): the own decoder is the only one now; streams with subsampled components, arithmetic coding or restart intervals that are not whole rows are refused (jpeg-decoder did not handle arithmetic either).
 - [ ] Base libraries that will probably stay as dependencies instead of being vendored or ported (decide per case, "we will see"): `pic-scale` (resizing, next to or instead of `fast_image_resize`; add a `resize` backend comparison in `bench/`), `fast_image_resize`, `rawler`, `moxcms` (ICC colour management), `yuvutils-rs` (YUV conversion, compare with our row-wise AVX2 path), `thiserror`. Vendor with patches only when we change them, as with rav1d.
 - [ ] Stay dependencies on purpose: `rawler` (RAW), `fast_image_resize` / `pic-scale` (resize), `thiserror`, `dicom-*` adapters, `image` interop. Revisit `miniz_oxide` and `brotli-decompressor` (used by `unci`).
 

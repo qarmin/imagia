@@ -4,8 +4,7 @@
 
 //! Lossless JPEG decoder (T.81 process 14, Huffman): libjpeg-turbo's `jdlhuff.c` + `jdlossls.c` in Rust.
 //! Any predictor, point transform, 2-16 bits, any number of components with 1x1 sampling, interleaved or
-//! one scan per component, restart intervals of whole rows. Anything else is `Unsupported` and the caller
-//! falls back to jpeg-decoder.
+//! one scan per component, restart intervals of whole rows. Anything else is `Unsupported`.
 
 use crate::{Error, Result};
 

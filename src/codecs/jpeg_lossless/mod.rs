@@ -5,11 +5,10 @@
 //! Lossless JPEG (T.81 process 14), predictors 1-7, 2-16 bits, gray and RGB. The encoder is a port of
 //! libjpeg-turbo's `jclossls.c`, `jclhuff.c` and `jchuff.c` `jpeg_gen_optimal_table`: its entropy-coded
 //! data is byte-identical to libjpeg-turbo's (checked by imgalifier-bench). RGB shares one Huffman table, as
-//! libjpeg-turbo does for `JCS_RGB`. Decoding is jpeg-decoder's.
+//! libjpeg-turbo does for `JCS_RGB`. The decoder takes every stream libjpeg-turbo does; subsampled components, arithmetic
+//! coding and restart intervals that are not whole rows are refused.
 
 mod dec;
-
-use std::io::Cursor;
 
 use super::{DecodeOptions, jpeg_family_info};
 use crate::{ColorType, Error, Format, Image, Result};
@@ -30,49 +29,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         info.channels,
         if info.bits <= 8 { 1 } else { 2 },
     )?;
-    match dec::decode(bytes) {
-        Ok(frame) => {
-            return Image::from_planes(frame.width, frame.height, frame.precision, color, &frame.planes);
-        }
-        Err(Error::Unsupported { .. }) => {}
-        Err(e) => return Err(e),
-    }
-    decode_with_jpeg_decoder(bytes, info.width, info.height, info.bits, info.channels, color)
-}
-
-/// Streams the own decoder does not take (subsampled components, arithmetic coding, odd restart intervals).
-pub(crate) fn decode_with_jpeg_decoder(
-    bytes: &[u8],
-    width: u32,
-    height: u32,
-    bits: u8,
-    channels: usize,
-    color: ColorType,
-) -> Result<Image> {
-    let info = crate::Info {
-        format: Format::JpegLossless,
-        width,
-        height,
-        bits,
-        channels,
-    };
-    let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(bytes));
-    let pixels = decoder.decode().map_err(|e| Error::corrupt(CODEC, e))?;
-    let n = info.width as usize * info.height as usize * info.channels;
-    // jpeg-decoder returns two native-endian bytes per sample above 8 bits (and for some precisions below).
-    let samples: Vec<u16> = if pixels.len() == n * 2 {
-        pixels
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|&p| u16::from_ne_bytes(p))
-            .collect()
-    } else if pixels.len() == n {
-        pixels.into_iter().map(u16::from).collect()
-    } else {
-        return Err(Error::corrupt(CODEC, format!("{} bytes for {n} samples", pixels.len())));
-    };
-    Image::from_samples(info.width, info.height, info.bits, color, samples)
+    let frame = dec::decode(bytes)?;
+    Image::from_planes(frame.width, frame.height, frame.precision, color, &frame.planes)
 }
 
 pub(crate) fn encode(image: &Image, predictor: u8) -> Result<Vec<u8>> {

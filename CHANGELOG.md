@@ -32,6 +32,7 @@
 
 - New codec `hdr` (Radiance RGBE, decode) and float support without a float `Image`: PFM, Radiance HDR and TIFF float 32/64 are clamped to 0..1 and scaled to 16 bit as stored (no gamma, equal to ImageMagick); values above 1 are clipped. A real float image type is still on the TODO list.
 
+- The `jpeg-decoder` dependency is gone: lossless JPEG decoding is only the own port of libjpeg-turbo (the fallback served subsampled components, arithmetic coding and restart intervals that are not whole rows, which are now refused).
 - New formats MTV (`mtv` feature) and DCX multi-page PCX (inside the `pcx` feature, pages through `Decode::frames` and `encode_frames`); ImageMagick reads our files and its corpus files decode.
 - New format Kodak Cineon (`cineon` feature, `Format::Cineon`, `Encode::Cineon`): 8, 10, 12 and 16-bit gray and RGB; the corpus files from ImageMagick decode to the same code values.
 - DDS: `Encode::DdsBlock { format: BlockFormat }` writes BC1 (with punch-through alpha), BC3, BC4 and BC5 files; Pillow decodes them to the same pixels as our decoder (`tests/simple_formats.rs`).

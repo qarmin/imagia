@@ -1030,7 +1030,6 @@ dependencies = [
  "htj2k",
  "image",
  "image-webp",
- "jpeg-decoder",
  "jpeg-encoder",
  "jxl-oxide",
  "miniz_oxide 0.8.9",

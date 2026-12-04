@@ -49,7 +49,7 @@ avif = [
     "dep:zerocopy",
 ]
 jpeg = ["dep:zune-jpeg", "dep:zune-core"]
-jpeg-lossless = ["dep:jpeg-decoder"]
+jpeg-lossless = []
 png = ["dep:miniz_oxide"]
 tiff = ["dep:miniz_oxide"]
 webp = []
@@ -100,7 +100,6 @@ bitdepth_16 = []
 
 [dependencies]
 thiserror = "2"
-jpeg-decoder = { version = "0.3", optional = true, default-features = false }
 openjp2 = { version = "=0.7.2", optional = true, default-features = false }
 htj2k = { version = "0.1", optional = true }
 zune-jpegxl = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe", optional = true }
