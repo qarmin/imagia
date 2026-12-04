@@ -142,3 +142,19 @@ fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
         }
     }
 }
+
+#[test]
+fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend_from_slice(&[2, 0]);
+    tiff.extend_from_slice(&[0x0F, 0x01, 2, 0, 3, 0, 0, 0, b'A', b'B', 0, 0]);
+    tiff.extend_from_slice(&[0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    tiff.extend_from_slice(&[1, 0]);
+    tiff.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(tiff.len(), 56);
+    let parsed = metadata(&tiff).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.make(), Some("AB"));
+    assert_eq!(parsed.iso(), Some(100));
+}

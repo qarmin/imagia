@@ -126,6 +126,22 @@ fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
     Orientation::from_exif(r.u16(entry.3)?)
 }
 
+const TIFF_DESCRIPTIVE_TAGS: [u16; 7] = [0x010F, 0x0110, 0x0112, 0x0131, 0x0132, 0x013B, 0x8298];
+
+/// Rebuilds a compact EXIF block from the camera tags of IFD0 and the Exif, GPS and interoperability directories; the structural tags (strip offsets, sizes) stay behind because the offsets only make sense inside the file.
+fn tiff_exif(r: &Reader) -> Option<Vec<u8>> {
+    if !ifd0_entries(r).iter().any(|e| e.0 == 0x8769 || e.0 == 0x8825) {
+        return None;
+    }
+    let mut exif = crate::Exif::parse(r.data).ok()?;
+    exif.entries.retain(|e| match e.ifd {
+        crate::exif::Ifd::Primary => TIFF_DESCRIPTIVE_TAGS.contains(&e.tag),
+        crate::exif::Ifd::Thumbnail => false,
+        _ => true,
+    });
+    (!exif.entries.is_empty()).then(|| exif.to_bytes())
+}
+
 fn tiff(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let Some(r) = tiff_reader(bytes) else { return meta };
@@ -146,6 +162,7 @@ fn tiff(bytes: &[u8]) -> Metadata {
             _ => {}
         }
     }
+    meta.exif = tiff_exif(&r);
     meta.orientation = ifd0_entries(&r)
         .into_iter()
         .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)

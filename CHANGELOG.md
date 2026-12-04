@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `metadata` reads EXIF from TIFF and DNG: `tiff_exif` in src/metadata.rs re-serialises the camera tags of IFD0 and the Exif, GPS and interoperability directories into a compact block (structural tags dropped); hand-built test in tests/metadata_write.rs. Not compiled or run.
 - Test `icc_and_xmp_keep_the_pixels_of_every_tiff_layout` in tests/metadata_write.rs embeds ICC and XMP into strip and tiled TIFFs of all four compressions and checks metadata and pixels (no code change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on an 8-bit RGBA PNG cut at 70% (no decoder change). Not compiled or run.
 - Test `partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows` in tests/png_differential.rs covers `Decode::partial(true)` on a 16-bit RGB PNG cut at 70% (no decoder change). Not compiled or run.
