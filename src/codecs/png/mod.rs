@@ -666,26 +666,46 @@ pub(crate) struct Settings {
 
 const DEFAULT: Settings = Settings { level: 4, filter: None };
 
-fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize, filter: Option<u8>) {
+fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp: usize, filter: Option<u8>) {
     let zeros = vec![0u8; stride];
-    let (mut best, mut scratch) = (vec![0u8; stride], vec![0u8; stride]);
-    for y in 0..h {
+    let mut scratch = vec![0u8; stride];
+    for (n, line) in out.chunks_exact_mut(1 + stride).enumerate() {
+        let y = first_row + n;
         let cur = &data[y * stride..(y + 1) * stride];
         let prev = if y == 0 {
             &zeros[..]
         } else {
             &data[(y - 1) * stride..y * stride]
         };
-        let chosen = match filter {
+        let (tag, row) = line.split_at_mut(1);
+        tag[0] = match filter {
             Some(kind) => {
-                filter::filter(kind, bpp, cur, prev, &mut best);
+                filter::filter(kind, bpp, cur, prev, row);
                 kind
             }
-            None => filter::filter_best(bpp, cur, prev, &mut best, &mut scratch),
+            None => filter::filter_best(bpp, cur, prev, row, &mut scratch),
         };
-        filtered.push(chosen);
-        filtered.extend_from_slice(&best);
     }
+}
+
+fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize, filter: Option<u8>) {
+    let start = filtered.len();
+    filtered.resize(start + h * (1 + stride), 0);
+    let out = &mut filtered[start..];
+    #[cfg(feature = "threads")]
+    {
+        let threads = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, h.max(1));
+        if threads > 1 && h * stride >= (1 << 20) {
+            let rows_per_band = h.div_ceil(threads);
+            std::thread::scope(|scope| {
+                for (n, band) in out.chunks_mut(rows_per_band * (1 + stride)).enumerate() {
+                    scope.spawn(move || filter_band(band, data, n * rows_per_band, stride, bpp, filter));
+                }
+            });
+            return;
+        }
+    }
+    filter_band(out, data, 0, stride, bpp, filter);
 }
 
 fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Settings) -> Vec<u8> {

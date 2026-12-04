@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- PNG: with the `threads` feature the encoder filters rows in parallel bands (images of 1 MiB of samples and more, band count from `available_parallelism`); rows depend only on the source, so the output is byte-identical to the serial path. Not compiled yet.
 - Fuzzing: new `frames` target (`fuzz/fuzz_targets/frames.rs`) drives `Decode::frame_iter` (GIF, APNG, WebP, JXL lazy iterators) for up to 64 frames; `just fuzz-seeds` seeds it from `tests/animation` and `tests/data/webp_anim`. Never run, not compiled.
 - WebP: `Decode::frame_iter` is lazy; `webp::Frames` (src/codecs/webp.rs) composes one frame per `next()` (a still WebP gives one frame, a broken later frame ends the iteration quietly); `frames()` and the still-image first-frame decode share its `next_frame`. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (webp_encoder).
 - APNG: `Decode::frame_iter` is lazy; `png::Frames` composes one frame per `next()` (a plain PNG gives one frame, a broken later frame ends the iteration quietly); `frames()` collects it and keeps the total-bytes limit. Not compiled yet, tests `frame_iterator_*` in `tests/animation.rs` (apng_encoder).
