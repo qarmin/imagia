@@ -823,3 +823,15 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
         assert!(imgalifier::decode(&patched).is_err(), "{bad_w}x{bad_h} must be rejected");
     }
 }
+
+#[test]
+fn truncated_png_never_panics_and_is_rejected_at_every_cut() {
+    let (w, h) = (24usize, 16usize);
+    let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 23))
+        .unwrap()
+        .encode(imgalifier::Encode::Png)
+        .unwrap();
+    for cut in 0..bytes.len() - 12 {
+        assert!(imgalifier::decode(&bytes[..cut]).is_err(), "cut at {cut} must be rejected");
+    }
+}

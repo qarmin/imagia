@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `truncated_png_never_panics_and_is_rejected_at_every_cut` in tests/png_differential.rs decodes every prefix of a small PNG that ends before IEND and expects an error each time (no code change; if it fails, a cut inside the last IDAT may decode as complete when the zlib stream is already finished). Not compiled or run.
 - Test `zero_or_oversized_dimensions_in_ihdr_are_rejected` in tests/png_differential.rs rewrites IHDR (valid CRC) with zero or above-i32::MAX dimensions and expects a decode error (no code change; see src/codecs/png/mod.rs line 174). Not compiled or run.
 - Test `unknown_ancillary_chunk_between_idat_and_iend_is_skipped` in tests/png_differential.rs inserts an unknown ancillary chunk right before IEND and expects identical pixels (no code change). Not compiled or run.
 - Test `unknown_ancillary_chunks_before_idat_are_skipped` in tests/png_differential.rs inserts two unknown ancillary chunks (one empty) after IHDR and expects identical pixels (no code change). Not compiled or run.
