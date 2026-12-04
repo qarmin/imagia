@@ -80,6 +80,8 @@ mod mtv;
 mod otb;
 #[cfg(feature = "cut")]
 mod cut;
+#[cfg(feature = "softimage")]
+mod softimage;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(feature = "utahrle")]
@@ -341,6 +343,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Otb => full(otb::decode(bytes, options)),
             #[cfg(feature = "cut")]
             Format::Cut => full(cut::decode(bytes, options)),
+            #[cfg(feature = "softimage")]
+            Format::Softimage => full(softimage::decode(bytes, options)),
             #[cfg(feature = "xcursor")]
             Format::Xcursor => full(xcursor::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
@@ -590,6 +594,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Otb => otb::encode(image),
         #[cfg(feature = "cut")]
         Encode::Cut => cut::encode(image),
+        #[cfg(feature = "softimage")]
+        Encode::Softimage => softimage::encode(image),
         #[cfg(feature = "xcursor")]
         Encode::Xcursor => xcursor::encode(image),
         #[cfg(feature = "utahrle")]

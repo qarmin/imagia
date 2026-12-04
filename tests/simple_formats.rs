@@ -2152,3 +2152,52 @@ fn xcursor_animation_frames_round_trip() {
     );
     imgalifier::encode_frames(&[], Encode::Xcursor, 0).unwrap_err();
 }
+
+#[test]
+fn softimage_round_trips() {
+    let (w, h) = (300usize, 4usize);
+    let mut data = Vec::new();
+    for i in 0..w * h {
+        let flat = (i / 7) % 2 == 0;
+        let v = if flat { 40 } else { (i * 13) as u8 };
+        data.extend_from_slice(&[v, v ^ 0x55, 200, if flat { 255 } else { v }]);
+    }
+    let rgba = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
+    let bytes = rgba.encode(Encode::Softimage).unwrap();
+    assert!(bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]));
+    assert_eq!(&bytes[88..92], b"PICT");
+    assert_eq!(Format::detect(&bytes), Some(Format::Softimage));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), rgba);
+    Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
+
+    let rgb_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| p[..3].to_vec()).collect();
+    let rgb = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb_data).unwrap();
+    let decoded = Decode::new(&rgb.encode(Encode::Softimage).unwrap()).run().unwrap();
+    assert_eq!(decoded, rgb);
+    Image::from_u8(2, 2, ColorType::Gray, vec![0; 4])
+        .unwrap()
+        .encode(Encode::Softimage)
+        .unwrap_err();
+}
+
+#[test]
+fn softimage_reads_hand_built_packets() {
+    let mut hand = vec![0x53, 0x80, 0xF6, 0x34];
+    hand.extend_from_slice(&3.71f32.to_be_bytes());
+    hand.extend_from_slice(&[0; 80]);
+    hand.extend_from_slice(b"PICT");
+    hand.extend_from_slice(&[0, 3, 0, 2]);
+    hand.extend_from_slice(&1.0f32.to_be_bytes());
+    hand.extend_from_slice(&[0, 3, 0, 0]);
+    hand.extend_from_slice(&[1, 8, 0, 0xE0, 0, 8, 1, 0x10]);
+    for alpha in [9u8, 8] {
+        hand.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        hand.extend_from_slice(&[3, alpha]);
+    }
+    let image = Decode::new(&hand).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.color()), (3, 2, ColorType::Rgba));
+    assert_eq!(
+        image.as_u8().unwrap(),
+        [1, 2, 3, 9, 4, 5, 6, 9, 7, 8, 9, 9, 1, 2, 3, 8, 4, 5, 6, 8, 7, 8, 9, 8]
+    );
+}

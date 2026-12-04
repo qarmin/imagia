@@ -251,6 +251,8 @@ pub enum Encode {
     Cut,
     /// X11 cursor (Xcursor): one 8-bit RGBA or RGB image with premultiplied alpha, hotspot at 0,0, up to 32767x32767.
     Xcursor,
+    /// Softimage PIC: 8-bit RGB or RGBA, mixed RLE, up to 65535x65535.
+    Softimage,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -350,6 +352,7 @@ impl Encode {
             Self::Otb => Format::Otb,
             Self::Cut => Format::Cut,
             Self::Xcursor => Format::Xcursor,
+            Self::Softimage => Format::Softimage,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,

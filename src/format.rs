@@ -75,6 +75,8 @@ pub enum Format {
     Cut,
     /// X11 cursor (magic `Xcur`); the first image chunk.
     Xcursor,
+    /// Softimage PIC (magic `53 80 F6 34`); 8-bit RGB with optional alpha.
+    Softimage,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -147,6 +149,7 @@ impl Format {
             Self::Otb => "otb",
             Self::Cut => "cut",
             Self::Xcursor => "xcursor",
+            Self::Softimage => "softimage",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -208,6 +211,7 @@ impl Format {
             Self::Otb => &["otb"],
             Self::Cut => &["cut"],
             Self::Xcursor => &["xcursor"],
+            Self::Softimage => &["pic"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -271,6 +275,7 @@ impl Format {
             Format::Otb,
             Format::Cut,
             Format::Xcursor,
+            Format::Softimage,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -342,6 +347,7 @@ impl Format {
             | Self::Otb
             | Self::Cut
             | Self::Xcursor
+            | Self::Softimage
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -431,6 +437,9 @@ impl Format {
         }
         if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
             return Some(Self::Viff);
+        }
+        if bytes.len() >= 104 && bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]) && &bytes[88..92] == b"PICT" {
+            return Some(Self::Softimage);
         }
         if bytes.len() >= 16 && bytes.starts_with(b"Xcur") {
             return Some(Self::Xcursor);

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New codec `softimage` (Softimage PIC, magic `53 80 F6 34` + `PICT`): decode of 8-bit RGB/RGBA with uncompressed, pure RLE and mixed RLE packets, and `Encode::Softimage` (mixed RLE). Not compiled yet; layout from memory of the stb_image reader, tests in `tests/simple_formats.rs` (round trips, a hand-built file with two packets).
 - New codec `xcursor` (X11 cursors, magic `Xcur`): decodes the first image chunk to RGBA (alpha un-premultiplied) and `Encode::Xcursor` writes one image. Not compiled yet; layout from memory of `libXcursor`, tests in `tests/simple_formats.rs` (round trip, hand-built file).
 - Xcursor animations: `Decode::frames` returns every image chunk with its delay and `encode_frames` with `Encode::Xcursor` writes one chunk per frame (any sizes). Not compiled yet.
 - New codec `cut` (Dr. Halo CUT, no magic number, detected by decoding every row): 8-bit index decode as gray and `Encode::Cut`. Not compiled yet; layout from memory of ImageMagick's reader, tests in `tests/simple_formats.rs` (round trip, hand-built file).
