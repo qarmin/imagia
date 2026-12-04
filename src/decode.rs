@@ -68,6 +68,7 @@ pub struct Decode<'a> {
     scale: Scale,
     limits: Limits,
     orient: bool,
+    srgb: bool,
 }
 
 impl<'a> Decode<'a> {
@@ -78,6 +79,7 @@ impl<'a> Decode<'a> {
             scale: Scale::Full,
             limits: Limits::default(),
             orient: false,
+            srgb: false,
         }
     }
 
@@ -101,6 +103,14 @@ impl<'a> Decode<'a> {
     /// JPEG XL decoders always apply the orientation of the file; other formats have none.
     pub fn orient(mut self, orient: bool) -> Self {
         self.orient = orient;
+        self
+    }
+
+    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
+    /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not
+    /// described by it come out unchanged.
+    pub fn to_srgb(mut self, srgb: bool) -> Self {
+        self.srgb = srgb;
         self
     }
 
@@ -168,9 +178,17 @@ impl<'a> Decode<'a> {
         let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
             .flatten();
-        Ok(match orientation {
+        let image = match orientation {
             Some(o) => image.apply_orientation(o),
             None => image,
+        };
+        if !self.srgb {
+            return Ok(image);
+        }
+        let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
+        Ok(match icc.map(|icc| crate::to_srgb(&image, &icc)) {
+            Some(Ok(converted)) => converted,
+            _ => image,
         })
     }
 }

@@ -129,3 +129,30 @@ fn sixteen_bit_and_errors() {
     let gray = Image::from_u8(1, 1, ColorType::Gray, vec![5]).unwrap();
     to_srgb(&gray, &icc).unwrap_err();
 }
+
+#[cfg(feature = "png")]
+#[test]
+fn decode_applies_the_embedded_profile_on_request() {
+    use imgalifier::{Decode, Encode, Metadata, embed_metadata};
+    let p3 = rgb_profile(
+        [0.515_1, 0.241_2, -0.001_1],
+        [0.292_0, 0.692_2, 0.041_9],
+        [0.157_1, 0.066_6, 0.784_1],
+        &srgb_curve,
+    );
+    let image = Image::from_u8(2, 1, ColorType::Rgb, vec![255, 0, 0, 100, 150, 200]).unwrap();
+    let png = image.encode(Encode::Png).unwrap();
+    let tagged = embed_metadata(
+        &png,
+        &Metadata {
+            icc: Some(p3),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(Decode::new(&tagged).run().unwrap(), image);
+    let converted = Decode::new(&tagged).to_srgb(true).run().unwrap();
+    assert_ne!(converted, image);
+    assert_eq!(&converted.as_u8().unwrap()[..3], &[255, 0, 0]);
+    assert_eq!(Decode::new(&png).to_srgb(true).run().unwrap(), image);
+}
