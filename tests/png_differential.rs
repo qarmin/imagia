@@ -280,6 +280,21 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows() {
 }
 
 #[test]
+fn partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows() {
+    let (w, h) = (64usize, 64usize);
+    let data = pattern(w * h * 4, 13);
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
+    let bytes = original.to_png().unwrap();
+
+    let cut = &bytes[..bytes.len() * 7 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width() as usize, image.height() as usize), (w, h));
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..4 * w * 4] == data[..4 * w * 4]);
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
