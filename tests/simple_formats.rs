@@ -2508,3 +2508,32 @@ fn gimppat_reads_hand_built_file_with_long_name() {
     assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
     Decode::new(&file[..file.len() - 1]).run().unwrap_err();
 }
+
+#[test]
+fn gimpbrush_round_trips_gray_and_rgba() {
+    for (color, seed) in [(ColorType::Gray, 1), (ColorType::Rgba, 2)] {
+        let img = image(9, 6, 8, color, seed);
+        assert_eq!(round_trip(Encode::GimpBrush, &img), img, "{color:?}");
+    }
+    image(4, 4, 8, ColorType::Rgb, 3).encode(Encode::GimpBrush).unwrap_err();
+    image(4, 4, 16, ColorType::Gray, 4).encode(Encode::GimpBrush).unwrap_err();
+    assert_eq!(Format::from_extension("gbr"), Some(Format::GimpBrush));
+}
+
+#[test]
+fn gimpbrush_reads_hand_built_file() {
+    let name = b"Round brush\0";
+    let mut file = Vec::new();
+    for value in [(28 + name.len()) as u32, 2, 3, 1, 1] {
+        file.extend_from_slice(&value.to_be_bytes());
+    }
+    file.extend_from_slice(b"GIMP");
+    file.extend_from_slice(&25u32.to_be_bytes());
+    file.extend_from_slice(name);
+    file.extend_from_slice(&[10, 20, 30]);
+    assert_eq!(Format::detect(&file), Some(Format::GimpBrush));
+    let img = Decode::new(&file[..]).run().unwrap();
+    assert_eq!((img.width(), img.height(), img.color()), (3, 1, ColorType::Gray));
+    assert_eq!(img.as_u8().unwrap(), [10, 20, 30]);
+    Decode::new(&file[..file.len() - 1]).run().unwrap_err();
+}

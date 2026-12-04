@@ -263,6 +263,8 @@ pub enum Encode {
     Vtf,
     /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
     GimpPat,
+    /// GIMP brush (`.gbr`) version 2: 8-bit gray or RGBA.
+    GimpBrush,
     /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
     UtahRle,
     /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
@@ -370,6 +372,7 @@ impl Encode {
             Self::Ktx => Format::Ktx,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,
+            Self::GimpBrush => Format::GimpBrush,
             Self::UtahRle => Format::UtahRle,
             Self::Pix => Format::Pix,
             Self::Ilbm => Format::Ilbm,
