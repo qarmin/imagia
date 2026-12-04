@@ -16,6 +16,8 @@ mod farbfeld;
 mod fits;
 #[cfg(feature = "gif")]
 mod gif;
+#[cfg(feature = "hdr")]
+mod hdr;
 #[cfg(any(feature = "heif", feature = "avif"))]
 pub mod heif;
 #[cfg(feature = "htj2k")]
@@ -150,6 +152,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Wbmp => full(wbmp::decode(bytes, options)),
             #[cfg(feature = "xbm")]
             Format::Xbm => full(xbm::decode(bytes, options)),
+            #[cfg(feature = "hdr")]
+            Format::Hdr => full(hdr::decode(bytes, options)),
             #[cfg(feature = "xpm")]
             Format::Xpm => full(xpm::decode(bytes, options)),
             #[cfg(feature = "xwd")]

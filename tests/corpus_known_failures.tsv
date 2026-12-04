@@ -4,8 +4,6 @@ jpeg-ls/src00-61x37-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossles
 jpeg-ls/src00-61x37-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
 jpeg-ls/src00-64x48-dcmtk-near-lossless-2.jls	jpeg-ls: unsupported: near-lossless stream
 jpeg-ls/src00-64x48-ffmpeg-near-lossless-gray.jls	jpeg-ls: unsupported: near-lossless stream
-tiff/src00-61x37-gray-float32.tif	tiff: unsupported: 32-bit samples
-tiff/src00-64x48-gray-float32.tif	tiff: unsupported: 32-bit samples
 avif/src00-61x37-avifenc-12bit.avif	8-bit instead of 12-bit
 avif/src00-61x37-avifenc-422-10bit.avif	8-bit instead of 10-bit
 avif/src00-61x37-avifenc-bt2020-pq-10bit.avif	8-bit instead of 10-bit
@@ -30,10 +28,6 @@ png/src00-61x37-gray1bit.png	8-bit instead of 1-bit
 png/src00-64x48-gray1bit.png	8-bit instead of 1-bit
 tiff/src00-61x37-cmyk-lzw.tif	3 channels instead of 4
 tiff/src00-64x48-cmyk-lzw.tif	3 channels instead of 4
-pnm/src00-61x37-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
-pnm/src00-61x37-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)
-pnm/src00-64x48-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
-pnm/src00-64x48-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)
 tiff/src00-61x37-gray-32bit.tif	16-bit instead of 32-bit
 tiff/src00-64x48-gray-32bit.tif	16-bit instead of 32-bit
 tiff/src00-61x37-gray-g3.tif	tiff: corrupt or invalid data: unsupported error: compression method Fax3 is unsupported
@@ -42,3 +36,13 @@ png/src00-61x37-gray2bit.png	8-bit instead of 2-bit
 png/src00-64x48-gray2bit.png	8-bit instead of 2-bit
 png/src00-61x37-gray4bit.png	8-bit instead of 4-bit
 png/src00-64x48-gray4bit.png	8-bit instead of 4-bit
+pnm/src00-61x37-pfm-gray-float.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-float.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-gray-float.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-float.pfm	16-bit instead of 32-bit
+tiff/src00-61x37-gray-float32.tif	16-bit instead of 32-bit
+tiff/src00-64x48-gray-float32.tif	16-bit instead of 32-bit
+hdr/src00-61x37-radiance-ffmpeg.hdr	16-bit instead of 32-bit
+hdr/src00-61x37-rgb-radiance.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-radiance-ffmpeg.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-rgb-radiance.hdr	16-bit instead of 32-bit

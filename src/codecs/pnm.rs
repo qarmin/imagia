@@ -1,5 +1,6 @@
 //! The Netpbm family: PBM, PGM, PPM (P1-P6, ASCII and binary) and PAM (P7). Samples with a maximum value other than
-//! 2^n-1 are scaled to n bits, PBM is returned as 1-bit gray with 1 = white. PFM (float) is refused.
+//! 2^n-1 are scaled to n bits, PBM is returned as 1-bit gray with 1 = white. PFM (float) is decoded to 16-bit gray or RGB: values are
+//! clamped to 0..1 and scaled, as stored (no gamma), NaN becomes 0.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -129,7 +130,54 @@ fn bit_length(maxval: u32) -> u8 {
     (32 - maxval.leading_zeros()) as u8
 }
 
+fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let mut t = Tokens { bytes, at: 0 };
+    let magic = t.token().ok_or_else(|| Error::corrupt(CODEC, "missing magic"))?;
+    let color = if magic == b"PF" {
+        ColorType::Rgb
+    } else {
+        ColorType::Gray
+    };
+    let (w, h) = (t.number()?, t.number()?);
+    let scale: f32 = t
+        .token()
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(|| Error::corrupt(CODEC, "bad PFM scale"))?;
+    if w == 0 || h == 0 || scale == 0.0 || !scale.is_finite() {
+        return Err(Error::corrupt(CODEC, "bad PFM header"));
+    }
+    options.limits.check(w, h, color.channels(), 2)?;
+    let little = scale < 0.0;
+    let (w, h, channels) = (w as usize, h as usize, color.channels());
+    let row = w * channels;
+    let body = bytes
+        .get(t.binary_start()..)
+        .and_then(|b| b.get(..row.checked_mul(h)?.checked_mul(4)?))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+    let mut out = vec![0u16; row * h];
+    for (y, line) in body.chunks_exact(row * 4).enumerate() {
+        let dest = &mut out[(h - 1 - y) * row..][..row];
+        for (slot, sample) in dest.iter_mut().zip(line.as_chunks::<4>().0) {
+            let value = if little {
+                f32::from_le_bytes(*sample)
+            } else {
+                f32::from_be_bytes(*sample)
+            };
+            *slot = if value.is_nan() {
+                0
+            } else {
+                (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+            };
+        }
+    }
+    Image::from_u16(w as u32, h as u32, 16, color, out)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if matches!(bytes.get(..2), Some(b"PF" | b"Pf")) {
+        return decode_pfm(bytes, options);
+    }
     let h = parse_header(bytes)?;
     if h.maxval == 0 || h.maxval > 65535 {
         return Err(Error::corrupt(CODEC, format!("maximum value {}", h.maxval)));

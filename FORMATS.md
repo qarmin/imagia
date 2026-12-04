@@ -19,7 +19,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | HTJ2K (JPEG 2000 Part 15) | `htj2k` | yes | yes | `src/codecs/htj2k.rs` | dependency htj2k | `jpeg2000` | |
 | JPEG XL | `jxl` | yes | lossless | `src/codecs/jxl.rs` | dependencies zune-jpegxl (git revision), jxl-oxide | `jxl` | |
 | PNG | `png` | yes | yes | `src/codecs/png.rs` | dependency png | `png` | |
-| TIFF | `tiff` | yes (8 and 16 bit, 1/2/4-bit gray, palette, gray, RGB, RGBA, CMYK as RGB, CIELab as sRGB, 32-bit integer reduced to 16 bit, planar, CCITT G4) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float (needs float images), CCITT Group 3 (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB, palettes are expanded, 1/2/4-bit gray stays at its depth |
+| TIFF | `tiff` | yes (8 and 16 bit, 1/2/4-bit gray, palette, gray, RGB, RGBA, CMYK as RGB, CIELab as sRGB, 32-bit integer reduced to 16 bit, planar, CCITT G4) | yes (Deflate) | `src/codecs/tiff.rs` | dependency tiff | `tiff` | float is clamped to 0..1 and scaled to 16 bit, CCITT Group 3 (`tests/corpus_known_failures.tsv`); CMYK is converted to RGB, palettes are expanded, 1/2/4-bit gray stays at its depth |
 | WebP | `webp` | yes (lossless VP8L with the own decoder `src/codecs/vp8l.rs`, bit-exact with dwebp; lossy, animated and VP8X alpha through image-webp) | lossless | `src/codecs/webp.rs`, `vp8l.rs` | own VP8L decoder, dependency image-webp for the rest | `webp` | own VP8 lossy decoder, own encoder |
 | AVIF | `avif` | yes (8-bit RGBA out) | no | `src/codecs/avif/`, AV1 in `vendor/rav1d/`, AVX2 kernels in `src/simd/` | vendored rav1d with patches (`patches/rav1d/`), own container and pipeline in `src/codecs/heif/` | `avif` | no AV1 encoder; 16-bit output, gain maps, sequences |
 | HEIF / HEIC | `heif` | yes (8-bit RGBA out) | no | `src/codecs/heif/`, HEVC in `src/codecs/heif/hevc/` | own container, vendored heifer-hevc-dec (HEVC intra) | `heif` (needs `heif-enc`, see below) | HEVC inter prediction, sequences, `tmap` |
@@ -41,7 +41,8 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | DDS | `dds` | yes (top mip; uncompressed, BC1-BC5, DX10 header) | yes (uncompressed 8-bit gray, RGB, RGBA) | `src/codecs/dds.rs` | own | `dds` | BC6H, BC7, mip chains, volumes |
 | PSD / PSB (merged image) | `psd` | yes (8/16 bit, gray, RGB, indexed, CMYK as RGB; raw and PackBits) | no | `src/codecs/psd.rs` | own | `psd` | layers, ZIP compression, Lab, 32-bit |
 | AVS X image | `avs` | yes (RGBA; no magic number, detected by exact size) | yes | `src/codecs/avs.rs` | own | `avs` | |
-| PNM: PBM, PGM, PPM (P1-P6), PAM (P7) | `pnm` | yes (1-bit PBM, maxval scaled to n bits) | yes | `src/codecs/pnm.rs` | own | `pnm` | PFM (needs float images) |
+| PNM: PBM, PGM, PPM (P1-P6), PAM (P7), PFM | `pnm` | yes (1-bit PBM, maxval scaled to n bits; PFM clamped to 0..1 and scaled to 16 bit, no gamma) | yes (not PFM) | `src/codecs/pnm.rs` | own | `pnm` | float images (values above 1 are clipped) |
+| Radiance HDR (RGBE) | `hdr` | yes (flat, old and new RLE, all row/column orientations except column-major; clamped to 0..1 and scaled to 16 bit as stored, equal to ImageMagick) | no | `src/codecs/hdr.rs` | own | `hdr` | XYZE, float images |
 | BMP (1, 4, 8, 16, 24, 32 bit, RLE4/8, bitfields, OS/2 core header) | `bmp` | yes | yes (1/8-bit gray, 24-bit RGB, 32-bit RGBA with a V4 header) | `src/codecs/bmp.rs` | own | `bmp` | embedded JPEG/PNG, Huffman 1D |
 | TGA (types 1, 2, 3, RLE 9, 10, 11; 8-32 bit, any origin) | `tga` | yes (no magic number: detected by the v2 footer or a consistent header) | yes (uncompressed, v2 footer) | `src/codecs/tga.rs` | own | `tga` | |
 

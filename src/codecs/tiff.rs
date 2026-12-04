@@ -1,5 +1,6 @@
 //! TIFF through the `tiff` crate: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and CIELab (converted
-//! to sRGB); 32-bit integer samples are reduced to their top 16 bits. Encodes with Deflate.
+//! to sRGB); 32-bit integer samples are reduced to their top 16 bits, floating point
+//! samples are clamped to 0..1 and scaled to 16 bits. Encodes with Deflate.
 
 use std::io::Cursor;
 
@@ -62,6 +63,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         };
     }
     match result {
+        DecodingResult::F32(v) if bits == 32 => {
+            let samples = interleave(v, planar, channels)
+                .into_iter()
+                .map(|s| unit_to_u16(f64::from(s)))
+                .collect();
+            Image::from_u16(w, h, 16, color, samples)
+        }
+        DecodingResult::F64(v) if bits == 64 => {
+            let samples = interleave(v, planar, channels).into_iter().map(unit_to_u16).collect();
+            Image::from_u16(w, h, 16, color, samples)
+        }
         DecodingResult::U32(v) if bits == 32 => {
             let top = interleave(v, planar, channels)
                 .into_iter()
@@ -109,6 +121,14 @@ impl LabSample for u16 {
 }
 
 /// CIELab (D50, as libtiff reads it) to sRGB through the Bradford-adapted matrix.
+fn unit_to_u16(value: f64) -> u16 {
+    if value.is_nan() {
+        0
+    } else {
+        (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+    }
+}
+
 fn lab_to_srgb<T: LabSample>(lab: &[T]) -> Vec<T> {
     fn inverse(t: f64) -> f64 {
         if t > 6.0 / 29.0 {

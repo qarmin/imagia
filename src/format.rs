@@ -37,6 +37,8 @@ pub enum Format {
     Sun,
     Wbmp,
     Xbm,
+    /// Radiance RGBE, decoded to 16-bit sRGB.
+    Hdr,
     /// X pixmap, version 3.
     Xpm,
     /// X window dump, version 7.
@@ -80,6 +82,7 @@ impl Format {
             Self::Sun => "sun",
             Self::Wbmp => "wbmp",
             Self::Xbm => "xbm",
+            Self::Hdr => "hdr",
             Self::Xpm => "xpm",
             Self::Xwd => "xwd",
             Self::Fits => "fits",
@@ -153,6 +156,9 @@ impl Format {
         }
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
+        }
+        if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
+            return Some(Self::Hdr);
         }
         if bytes.starts_with(b"/* XPM */") {
             return Some(Self::Xpm);

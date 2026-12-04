@@ -23,7 +23,7 @@ let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::default()
 |---|---|
 | `jpeg`, `jpeg-lossless`, `jpeg-ls`, `jpeg2000`, `htj2k`, `jxl`, `rle` | the DICOM-relevant codecs |
 | `png`, `tiff`, `webp` | common web and photo formats |
-| `qoi`, `farbfeld`, `pnm`, `bmp`, `tga`, `gif`, `ico`, `pcx`, `sgi`, `sun`, `wbmp`, `xbm`, `xpm`, `xwd`, `fits`, `dpx`, `dds`, `psd`, `avs` | simple raster formats (group `simple`) |
+| `qoi`, `farbfeld`, `pnm`, `bmp`, `tga`, `gif`, `ico`, `pcx`, `sgi`, `sun`, `wbmp`, `xbm`, `xpm`, `xwd`, `hdr`, `fits`, `dpx`, `dds`, `psd`, `avs` | simple raster formats (group `simple`) |
 | `heif`, `avif` | HEIC/HEIF (own container and HEVC decoder) and AVIF (vendored rav1d) |
 | `raw` | camera RAW through rawler |
 | `resize` | `Image::resize` through fast_image_resize |

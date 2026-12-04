@@ -402,7 +402,7 @@ fn damaged_input_is_an_error_not_a_panic() {
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
     use Format::{
-        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
+        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Ico, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
     };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -410,7 +410,8 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
             for format in [
-                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Fits, Dpx, Dds, Psd, Avs,
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Hdr, Fits, Dpx, Dds, Psd,
+                Avs,
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
@@ -502,4 +503,20 @@ fn xwd_masks_and_colormaps() {
     let gray = dump(2, 8, 3, [0; 3], &[[0, 0, 0], [65535, 65535, 65535]], &[1, 0]);
     let decoded = Decode::new(&gray).run().unwrap();
     assert_eq!((decoded.channels(), decoded.as_u8().unwrap()), (1, &[255u8, 0][..]));
+}
+
+#[test]
+fn radiance_hdr_orientation_runs_and_exponents() {
+    let mut file = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n+Y 2 -X 3\n".to_vec();
+    // first stored row (the bottom one): 128 -> 0.5 with exponent 128, an old-style run of two copies of it
+    file.extend_from_slice(&[128, 0, 64, 128, 1, 1, 1, 2]);
+    // second stored row: exponent 0 is black, then full white, then half grey
+    file.extend_from_slice(&[9, 9, 9, 0, 128, 128, 128, 129, 64, 64, 64, 129]);
+    let image = Decode::new(&file).run().unwrap();
+    assert_eq!((image.width(), image.height(), image.bits()), (3, 2, 16));
+    let samples = image.as_u16().unwrap();
+    // +Y flips the rows and -X mirrors each one: the first output row is the second stored row, reversed
+    assert_eq!(&samples[..9], &[32768, 32768, 32768, 65535, 65535, 65535, 0, 0, 0]);
+    assert_eq!(&samples[9..12], &[32768, 0, 16384]);
+    assert_eq!(&samples[12..18], &[32768, 0, 16384, 32768, 0, 16384]);
 }
