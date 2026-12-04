@@ -337,4 +337,57 @@ mod webp_encoder {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+
+    fn smooth(seed: u32, alpha: bool) -> Frame {
+        let (w, h) = (48u32, 32u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let moved = if x > 24 { seed * 9 } else { 0 };
+                let a = if alpha && x < 8 { 120 } else { 255 };
+                data.extend_from_slice(&[(x * 4 + moved) as u8, (y * 6) as u8, (100 + x + y) as u8, a]);
+            }
+        }
+        Frame {
+            image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+            delay_ms: 40 + seed,
+        }
+    }
+
+    #[test]
+    fn lossy_animation_is_close_and_readable_by_libwebp() {
+        for alpha in [false, true] {
+            let src: Vec<_> = (0..4).map(|i| smooth(i, alpha)).collect();
+            let bytes = encode_frames(&src, Encode::WebpLossy { quality: 90 }, 0).unwrap();
+            let back = Decode::new(&bytes).frames().unwrap();
+            assert_eq!(back.len(), 4);
+            for (a, b) in src.iter().zip(&back) {
+                assert_eq!(a.delay_ms, b.delay_ms);
+                let (x, y) = (a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
+                let total: u32 = x
+                    .as_u8()
+                    .unwrap()
+                    .iter()
+                    .zip(y.as_u8().unwrap())
+                    .map(|(&p, &q)| u32::from(p.abs_diff(q)))
+                    .sum();
+                let mean = f64::from(total) / x.as_u8().unwrap().len() as f64;
+                assert!(mean < 8.0, "alpha={alpha}: mean error {mean}");
+            }
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/anim_lossy_{alpha}.webp"));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                assert!(text.contains("Number of frames: 4"), "{text}");
+            }
+            if let Ok(out) = std::process::Command::new("anim_dump")
+                .args(["-folder", "tmp", "-prefix", "lossy_dump_"])
+                .arg(&path)
+                .output()
+            {
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            }
+        }
+    }
 }

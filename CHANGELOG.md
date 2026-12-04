@@ -4,6 +4,7 @@
 
 - JPEG: `Encode::JpegOptimized { quality, subsampling }` writes per-image optimal Huffman tables (two passes; byte-identical to `cjpeg -optimize -dct int`). The table builder is shared with the lossless JPEG codec (`src/codecs/jpeg_huffman.rs`).
 
+- WebP: `encode_frames(.., Encode::WebpLossy { quality }, ..)` writes animated lossy WebP (delta rectangles, ALPH when needed; libwebp `anim_dump` and `webpmux` read it). Fixed: lossy ANMF frames without an ALPH chunk decoded with alpha 0 inside files that have the alpha flag.
 - TIFF: `Encode::BigTiff { compression, tile }` writes BigTIFF; libtiff `tiffcp` reads it back (`bigtiff_round_trips_and_libtiff_reads_it`).
 - TIFF: `Encode::TiffTiled { compression, tile }` writes tiled files (libtiff `tiffcp` reads them back, `tiled_files_round_trip_and_libtiff_reads_them`).
 - PNG: `Encode::PngInterlaced` (Adam7), checked against the `png` crate for every colour type and several sizes.

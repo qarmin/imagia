@@ -90,6 +90,9 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
     options.limits.check(width, height, 4, 1)?;
     let mut rgba = vec![0; width as usize * height as usize * 4];
     frame.fill_rgba(&mut rgba, UpsamplingMethod::Bilinear);
+    for px in rgba.chunks_exact_mut(4) {
+        px[3] = 255;
+    }
     if let Some(chunk) = alpha {
         let (plane, filter) = alpha_plane(chunk, width as usize, height as usize, options)?;
         unfilter_alpha(&mut rgba, &plane, width as usize, filter);
@@ -273,7 +276,10 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
 }
 
 /// Animated WebP: VP8X, ANIM and one ANMF per frame holding only the changed rectangle (even offsets, no blending, no disposal).
-pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
+pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u8>) -> Result<Vec<u8>> {
+    if lossy.is_some_and(|q| q > 100) {
+        return Err(Error::unsupported(CODEC, "quality is 0 to 100"));
+    }
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
     let mut canvases = Vec::with_capacity(frames.len());
@@ -316,14 +322,38 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
             pixels.extend_from_slice(&canvas[y * w + x0..y * w + x1]);
         }
         let frame_alpha = pixels.iter().any(|p| p >> 24 != 255);
-        let payload = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha);
-        let mut anmf = Vec::with_capacity(payload.len() + 32);
+        let mut anmf = Vec::with_capacity(fw * fh / 4 + 32);
         for v in [x0 / 2, y0 / 2, fw - 1, fh - 1] {
             anmf.extend_from_slice(&(v as u32).to_le_bytes()[..3]);
         }
         anmf.extend_from_slice(&frame.delay_ms.min(0xFF_FFFF).to_le_bytes()[..3]);
         anmf.push(0b10);
-        push_chunk(&mut anmf, *b"VP8L", &payload);
+        match lossy {
+            None => push_chunk(
+                &mut anmf,
+                *b"VP8L",
+                &super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha),
+            ),
+            Some(quality) => {
+                if fw > 1 << 14 || fh > 1 << 14 {
+                    return Err(Error::unsupported(CODEC, "VP8 is limited to 16384 pixels per side"));
+                }
+                let rgba: Vec<u8> = pixels
+                    .iter()
+                    .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8])
+                    .collect();
+                let mut vp8 = Vec::new();
+                encode_frame_lossy(&mut vp8, &rgba, fw as u32, fh as u32, EncoderColor::Rgba8, quality)
+                    .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
+                if frame_alpha {
+                    let alpha: Vec<u8> = pixels.iter().map(|p| (p >> 24) as u8).collect();
+                    let mut alph = vec![1u8];
+                    alph.extend_from_slice(&super::vp8l_enc::encode_alpha_plane(fw, fh, &alpha));
+                    push_chunk(&mut anmf, *b"ALPH", &alph);
+                }
+                push_chunk(&mut anmf, *b"VP8 ", &vp8);
+            }
+        }
         push_chunk(&mut body, *b"ANMF", &anmf);
     }
     Ok(riff(&body))

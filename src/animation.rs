@@ -58,7 +58,9 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         #[cfg(feature = "png")]
         crate::Encode::Png => crate::codecs::png_encode_frames(frames, loops),
         #[cfg(feature = "webp")]
-        crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops),
+        crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops, None),
+        #[cfg(feature = "webp")]
+        crate::Encode::WebpLossy { quality } => crate::codecs::webp_encode_frames(frames, loops, Some(quality)),
         #[cfg(feature = "pcx")]
         crate::Encode::Dcx => crate::codecs::dcx_encode_pages(&frames.iter().map(|f| &f.image).collect::<Vec<_>>()),
         #[cfg(feature = "tiff")]

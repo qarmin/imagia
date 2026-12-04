@@ -172,8 +172,8 @@ pub(crate) fn png_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
 }
 
 #[cfg(feature = "webp")]
-pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    guard("webp", || webp::encode_frames(frames, loops))
+pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u8>) -> Result<Vec<u8>> {
+    guard("webp", || webp::encode_frames(frames, loops, lossy))
 }
 
 #[cfg(feature = "webp")]
