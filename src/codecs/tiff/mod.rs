@@ -345,12 +345,19 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
     .clamp(1, 16);
     #[cfg(not(feature = "threads"))]
     let batch = 1;
+    let partial = codec.options.partial;
+    let mut failed = 0;
     let mut first = 0;
     while first < total {
         let last = (first + batch).min(total);
-        let jobs = (first..last)
-            .map(|index| chunk_job(g, c, codec, bytes, per_plane, across, index))
-            .collect::<Result<Vec<_>>>()?;
+        let mut jobs = Vec::with_capacity(last - first);
+        for index in first..last {
+            match chunk_job(g, c, codec, bytes, per_plane, across, index) {
+                Ok(job) => jobs.push(job),
+                Err(_) if partial => failed += 1,
+                Err(e) => return Err(e),
+            }
+        }
         let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
         #[cfg(feature = "threads")]
         let raws: Vec<Result<Vec<u8>>> = if jobs.len() > 1 && jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16 {
@@ -367,9 +374,16 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
         #[cfg(not(feature = "threads"))]
         let raws: Vec<Result<Vec<u8>>> = jobs.iter().map(decode).collect();
         for (job, raw) in jobs.iter().zip(raws) {
-            place_chunk(g, job, &raw?, &mut planes[job.plane]);
+            match raw {
+                Ok(raw) => place_chunk(g, job, &raw, &mut planes[job.plane]),
+                Err(_) if partial => failed += 1,
+                Err(e) => return Err(e),
+            }
         }
         first = last;
+    }
+    if failed > 0 && failed == total {
+        return Err(corrupt("no strip or tile could be decoded"));
     }
     Ok(())
 }

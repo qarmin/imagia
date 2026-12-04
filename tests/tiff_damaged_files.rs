@@ -156,3 +156,25 @@ fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
     }
     assert!(problems.is_empty(), "{} panics:\n{}", problems.len(), problems.join("\n"));
 }
+
+#[test]
+fn partial_decode_skips_damaged_strips_and_keeps_the_rest() {
+    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+
+    let (w, h) = (900usize, 700usize);
+    let data: Vec<u8> = (0..w * h * 3).map(|i| ((i / (w * 3)) * 7 + i % 3) as u8).collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    for compression in [TiffCompression::None, TiffCompression::Deflate] {
+        let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+        let mut damaged = bytes.clone();
+        let at = bytes.len() * 3 / 4;
+        damaged[at..at + 64].fill(0xA5);
+        let image = Decode::new(&damaged).partial(true).run().unwrap();
+        assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{compression:?}");
+        let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+        assert!(got[..w * 3] == data[..w * 3], "{compression:?}: the first row must survive");
+
+        let intact = Decode::new(&bytes).partial(true).run().unwrap();
+        assert!(intact == Decode::new(&bytes).run().unwrap(), "{compression:?}");
+    }
+}
