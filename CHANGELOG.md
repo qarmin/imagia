@@ -5,6 +5,7 @@
 - DDS: `EncodeFloat::DdsBc6h` writes BC6H (unsigned, mode 10 blocks, DX10 header) from linear float pictures. Not compiled yet; the layout is taken from the decoder's own tables.
 - JPEG: `Encode::JpegArithmeticRestart { quality, subsampling, interval, progressive }` writes arithmetic-coded files (sequential or progressive) with restart markers. Not compiled yet; the own decoder reads them in `tests/jpeg_restart.rs`, no libjpeg comparison.
 - `embed_metadata` writes EXIF and XMP into HEIF and AVIF files (`src/codecs/heif/embed.rs`: new `mdat`, rebuilt `iloc`, `infe` and `cdsc` items, ICC as a `colr` property; refuses `moov`/`mini` files). The XMP detection of the HEIF metadata reader never matched `<x:xmpmeta ` because of a window length that was one too long; fixed. Not compiled yet.
+- HEIF/AVIF: premultiplied alpha (`prem`) is undone in the 16-bit output path too. Not compiled yet.
 - TIFF: subsampled YCbCr with 16-bit samples (uncompressed family) is decoded. Not compiled yet.
 - `MakerNote::parse` and `Metadata::maker_note` decode MakerNotes (Nikon type 3, Olympus, Sony, Panasonic, Fujifilm, plain IFDs such as Canon). Not compiled yet.
 - `Metadata` has `software` and `created` filled from the TGA extension area (software id with version, date stamp). Not compiled yet.

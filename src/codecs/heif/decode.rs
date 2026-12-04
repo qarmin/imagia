@@ -132,17 +132,20 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
     }
 
-    /// The primary image at 16 bits for coded and grid items; `Unsupported` for derived overlays, premultiplied alpha
+    /// The primary image at 16 bits for coded and grid items; `Unsupported` for derived overlays
     /// and sequences, where the caller falls back to [`Decoder::decode_primary`]. Cropping, rotation and mirroring are
     /// applied exactly as for the 8-bit picture (to its high and low bytes, which are pure permutations).
     pub fn decode_primary_16(&self) -> Result<RgbaImage16> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let item = self.container.primary()?;
-            if &item.item_type == b"iovl" || self.container.references_from(item.id, *b"prem").next().is_some() {
+            if &item.item_type == b"iovl" {
                 return Err(Error::Unsupported("16-bit output of this item"));
             }
             let planes = self.decode_item(item, 0)?;
-            let wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
+            let mut wide = yuv_to_rgba16(&planes.yuv, planes.alpha.as_ref());
+            if planes.alpha.is_some() && self.container.references_from(item.id, *b"prem").next().is_some() {
+                unpremultiply16(&mut wide.data);
+            }
             let split = |shift: u32| RgbaImage {
                 width: wide.width,
                 height: wide.height,
@@ -677,6 +680,21 @@ fn is_alpha_urn(urn: &str) -> bool {
     urn.contains("alpha") || urn == "urn:mpeg:hevc:2015:auxid:1"
 }
 
+/// 16-bit variant of [`unpremultiply`].
+fn unpremultiply16(data: &mut [u16]) {
+    for px in data.as_chunks_mut::<4>().0 {
+        if let [r, g, b, a] = px
+            && *a != 0
+            && *a != 65535
+        {
+            let a = u64::from(*a);
+            for c in [r, g, b] {
+                *c = ((u64::from(*c) * 65535 + a / 2) / a).min(65535) as u16;
+            }
+        }
+    }
+}
+
 /// Converts premultiplied-alpha RGBA to straight alpha in place.
 fn unpremultiply(data: &mut [u8]) {
     for px in data.as_chunks_mut::<4>().0 {
@@ -694,7 +712,17 @@ fn unpremultiply(data: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::unpremultiply;
+    use super::{unpremultiply, unpremultiply16};
+
+    #[test]
+    fn unpremultiply16_restores_straight_colour() {
+        let mut px = [20000u16, 0, 65535, 40000];
+        unpremultiply16(&mut px);
+        assert_eq!(px, [32768, 0, 65535, 40000]);
+        let mut opaque = [1u16, 2, 3, 65535];
+        unpremultiply16(&mut opaque);
+        assert_eq!(opaque, [1, 2, 3, 65535]);
+    }
 
     #[test]
     fn unpremultiply_restores_straight_colour() {
