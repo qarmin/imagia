@@ -566,10 +566,10 @@ fn icns_reads_the_largest_png_and_refuses_legacy_icons() {
     assert_eq!((image.width(), image.height()), (61, 37));
     let legacy = [
         b"icns".as_slice(),
-        &24_u32.to_be_bytes(),
+        &32_u32.to_be_bytes(),
         b"is32",
-        &16_u32.to_be_bytes(),
-        &[0; 8],
+        &24_u32.to_be_bytes(),
+        &[0; 16],
     ]
     .concat();
     assert!(matches!(
