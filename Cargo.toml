@@ -153,6 +153,11 @@ path = "tests/simple_formats.rs"
 required-features = ["simple"]
 
 [[test]]
+name = "corpus_round_trip"
+path = "tests/corpus_round_trip.rs"
+required-features = ["all"]
+
+[[test]]
 name = "codecs"
 path = "tests/codecs.rs"
 required-features = ["all"]
