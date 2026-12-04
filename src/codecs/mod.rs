@@ -78,6 +78,8 @@ mod miff;
 mod mtv;
 #[cfg(feature = "otb")]
 mod otb;
+#[cfg(feature = "cut")]
+mod cut;
 #[cfg(feature = "utahrle")]
 mod utahrle;
 #[cfg(any(feature = "bmp", feature = "tga", feature = "gem", feature = "pcx", feature = "tim"))]
@@ -325,6 +327,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Mat => full(mat::decode(bytes, options)),
             #[cfg(feature = "otb")]
             Format::Otb => full(otb::decode(bytes, options)),
+            #[cfg(feature = "cut")]
+            Format::Cut => full(cut::decode(bytes, options)),
             #[cfg(feature = "utahrle")]
             Format::UtahRle => full(utahrle::decode(bytes, options)),
             #[cfg(feature = "ilbm")]
@@ -570,6 +574,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Mat => mat::encode(image),
         #[cfg(feature = "otb")]
         Encode::Otb => otb::encode(image),
+        #[cfg(feature = "cut")]
+        Encode::Cut => cut::encode(image),
         #[cfg(feature = "utahrle")]
         Encode::UtahRle => utahrle::encode(image),
         #[cfg(feature = "sun")]

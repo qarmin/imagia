@@ -2066,3 +2066,28 @@ fn utah_rle_matches_imagemagick() {
         }
     }
 }
+
+#[test]
+fn dr_halo_cut_round_trips() {
+    let (w, h) = (200usize, 6usize);
+    let mut data: Vec<u8> = noise(w * h, 255, 11).iter().map(|&v| v as u8).collect();
+    data[w..2 * w].fill(9);
+    data[2 * w + 10..2 * w + 150].fill(77);
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
+    let bytes = image.encode(Encode::Cut).unwrap();
+    assert_eq!(Format::detect(&bytes), Some(Format::Cut));
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    Decode::new(&bytes[..bytes.len() - 3]).run().unwrap_err();
+    Image::from_u8(2, 2, ColorType::Rgb, vec![0; 12])
+        .unwrap()
+        .encode(Encode::Cut)
+        .unwrap_err();
+}
+
+#[test]
+fn dr_halo_cut_reads_hand_built_file() {
+    let hand: Vec<u8> = vec![5, 0, 2, 0, 0, 0, 7, 0, 3, 1, 2, 3, 0x82, 7, 0, 3, 0, 0x85, 4, 0];
+    assert_eq!(Format::detect(&hand), Some(Format::Cut));
+    let image = Decode::new(&hand).run().unwrap();
+    assert_eq!(image.as_u8().unwrap(), [1, 2, 3, 7, 7, 4, 4, 4, 4, 4]);
+}

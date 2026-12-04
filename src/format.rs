@@ -71,6 +71,8 @@ pub enum Format {
     Palm,
     /// Nokia over-the-air bitmap; no magic number.
     Otb,
+    /// Dr. Halo CUT; no magic number, every row is decoded to check the header.
+    Cut,
     /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
     UtahRle,
     /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
@@ -141,6 +143,7 @@ impl Format {
             Self::Hrz => "hrz",
             Self::Palm => "palm",
             Self::Otb => "otb",
+            Self::Cut => "cut",
             Self::UtahRle => "utahrle",
             Self::Pix => "pix",
             Self::Ilbm => "ilbm",
@@ -200,6 +203,7 @@ impl Format {
             Self::Hrz => &["hrz"],
             Self::Palm => &["palm"],
             Self::Otb => &["otb"],
+            Self::Cut => &["cut"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -261,6 +265,7 @@ impl Format {
             Format::Hrz,
             Format::Palm,
             Format::Otb,
+            Format::Cut,
             Format::UtahRle,
             Format::Pix,
             Format::Ilbm,
@@ -330,6 +335,7 @@ impl Format {
             | Self::Hrz
             | Self::Palm
             | Self::Otb
+            | Self::Cut
             | Self::UtahRle
             | Self::Pix
             | Self::Scr
@@ -464,6 +470,9 @@ impl Format {
         }
         if otb_header(bytes).is_some() {
             return Some(Self::Otb);
+        }
+        if cut_header(bytes).is_some() {
+            return Some(Self::Cut);
         }
         if is_palm(bytes) {
             return Some(Self::Palm);
@@ -694,6 +703,49 @@ pub(crate) fn looks_like_tim(b: &[u8]) -> bool {
 pub(crate) fn otb_header(b: &[u8]) -> Option<(usize, usize)> {
     let (w, h) = (usize::from(*b.get(1)?), usize::from(*b.get(2)?));
     (b[0] == 0 && b.get(3) == Some(&1) && w > 0 && h > 0 && 4 + w.div_ceil(8) * h == b.len()).then_some((w, h))
+}
+
+/// Appends the pixels of one Dr. Halo CUT row (counted runs `0x80 | n, value` and literals `n, bytes...`, ended by 0).
+pub(crate) fn cut_row(data: &[u8], out: &mut Vec<u8>) -> Option<()> {
+    let mut at = 0;
+    while let Some(&code) = data.get(at) {
+        at += 1;
+        let count = usize::from(code & 0x7F);
+        if code == 0 {
+            break;
+        }
+        if code & 0x80 != 0 {
+            let value = *data.get(at)?;
+            at += 1;
+            out.resize(out.len() + count, value);
+        } else {
+            out.extend_from_slice(data.get(at..at + count)?);
+            at += count;
+        }
+    }
+    Some(())
+}
+
+/// Width and height when the file is exactly a Dr. Halo CUT image: `w:u16 h:u16 0:u16`, then `len:u16` and a row each.
+pub(crate) fn cut_header(b: &[u8]) -> Option<(usize, usize)> {
+    let word = |at: usize| Some(usize::from(u16::from_le_bytes([*b.get(at)?, *b.get(at + 1)?])));
+    let (w, h) = (word(0)?, word(2)?);
+    if w == 0 || h == 0 || word(4)? != 0 {
+        return None;
+    }
+    let mut at = 6;
+    let mut row = Vec::with_capacity(w);
+    for _ in 0..h {
+        let len = word(at)?;
+        let data = b.get(at + 2..at + 2 + len)?;
+        row.clear();
+        cut_row(data, &mut row)?;
+        if row.len() != w {
+            return None;
+        }
+        at += 2 + len;
+    }
+    (at == b.len()).then_some((w, h))
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {
