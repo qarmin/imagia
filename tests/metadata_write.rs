@@ -224,3 +224,21 @@ fn exif_keeps_the_pixels_of_every_tiff_layout() {
         }
     }
 }
+
+#[cfg(feature = "tiff")]
+#[test]
+fn icc_xmp_and_exif_together_survive_in_a_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    let meta = Metadata {
+        icc: Some(vec![7; 129]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        exif: Some(tiff_exif_block()),
+        ..Metadata::default()
+    };
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let back = metadata(&with).unwrap();
+    assert_eq!((back.icc.clone(), back.xmp.clone()), (meta.icc, meta.xmp));
+    assert_eq!(back.parsed_exif().unwrap().unwrap().iso(), Some(100));
+    assert_eq!(decode(&with).unwrap(), image);
+}
