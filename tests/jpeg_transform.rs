@@ -219,3 +219,24 @@ fn arithmetic_files_are_transformed_into_huffman_files() {
         assert_eq!(imgalifier::decode(&flipped).unwrap().width(), original.width(), "{name}");
     }
 }
+
+#[test]
+fn crop_on_mcu_boundaries_matches_cropping_the_pixels() {
+    let data: Vec<u8> = (0..64 * 48 * 3).map(|i| ((i * 7) ^ (i / 13)) as u8).collect();
+    let image = Image::from_u8(64, 48, ColorType::Rgb, data).unwrap();
+    let jpeg = image
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let full = imgalifier::decode(&jpeg).unwrap();
+    for (x, y, w, h) in [(8, 8, 32, 16), (0, 0, 64, 48), (16, 24, 41, 19), (56, 40, 8, 8)] {
+        let cropped = imgalifier::crop_jpeg(&jpeg, x, y, w, h).unwrap();
+        let decoded = imgalifier::decode(&cropped).unwrap();
+        assert_eq!(decoded, full.crop(x as u32, y as u32, w as u32, h as u32).unwrap(), "{x},{y} {w}x{h}");
+    }
+    imgalifier::crop_jpeg(&jpeg, 3, 0, 8, 8).unwrap_err();
+    imgalifier::crop_jpeg(&jpeg, 8, 8, 100, 8).unwrap_err();
+    imgalifier::crop_jpeg(&jpeg, 8, 8, 0, 8).unwrap_err();
+}

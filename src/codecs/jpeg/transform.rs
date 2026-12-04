@@ -3,7 +3,7 @@
 //! tables. Huffman or arithmetic files, 8-bit gray or three components, sequential or progressive (the output is baseline Huffman); the sides that a mirror moves must be multiples of the MCU
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
-use super::dec::{Coefficients, read_coefficients};
+use super::dec::{CoefComp, Coefficients, read_coefficients};
 use super::enc::NATURAL_ORDER;
 use crate::codecs::jpeg_huffman::optimal_table;
 use crate::ops::Orientation;
@@ -447,4 +447,48 @@ pub fn auto_orient_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
     }
     let coefficients = coefficients_of(bytes)?;
     write(bytes, &coefficients, Op::of(orientation), true)
+}
+
+/// Crops the picture in the DCT domain: `x` and `y` must be multiples of the MCU size, the size may end inside the
+/// last MCU. The EXIF block is copied as it is (its stored dimensions are not updated).
+pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) -> Result<Vec<u8>> {
+    let source = coefficients_of(bytes)?;
+    let gray = source.comps.len() == 1;
+    let max_h = if gray { 1 } else { source.comps.iter().map(|c| c.h).max().unwrap_or(1) };
+    let max_v = if gray { 1 } else { source.comps.iter().map(|c| c.v).max().unwrap_or(1) };
+    let (mcu_w, mcu_h) = (8 * max_h, 8 * max_v);
+    let inside = x.checked_add(width).is_some_and(|e| e <= source.width)
+        && y.checked_add(height).is_some_and(|e| e <= source.height);
+    if width == 0 || height == 0 || !inside || x % mcu_w != 0 || y % mcu_h != 0 {
+        return Err(Error::InvalidArgument(format!(
+            "crop {width}x{height} at {x},{y} must lie inside the picture and start on a multiple of {mcu_w}x{mcu_h}"
+        )));
+    }
+    let (mcus_x, mcus_y) = (width.div_ceil(mcu_w), height.div_ceil(mcu_h));
+    let comps = source
+        .comps
+        .iter()
+        .map(|c| {
+            let (h, v) = if gray { (1, 1) } else { (c.h, c.v) };
+            let (first_x, first_y) = (x / mcu_w * h, y / mcu_h * v);
+            let (blocks_w, blocks_h) = (mcus_x * h, mcus_y * v);
+            let mut blocks = Vec::with_capacity(blocks_w * blocks_h);
+            for by in 0..blocks_h {
+                for bx in 0..blocks_w {
+                    blocks.push(c.blocks[(first_y + by) * c.blocks_w + first_x + bx]);
+                }
+            }
+            CoefComp {
+                id: c.id,
+                h: c.h,
+                v: c.v,
+                blocks_w,
+                blocks_h,
+                quant: c.quant,
+                blocks,
+            }
+        })
+        .collect();
+    let cropped = Coefficients { width, height, comps };
+    write(bytes, &cropped, Op::of(Orientation::Normal), false)
 }
