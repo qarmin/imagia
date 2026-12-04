@@ -108,14 +108,35 @@ fn icc_and_xmp_are_written_into_tiff() {
     .unwrap();
     let back = metadata(&again).unwrap();
     assert_eq!((back.icc, back.xmp), (meta.icc, Some(b"<other/>".to_vec())));
-    embed_metadata(
-        &tiff,
-        &Metadata {
-            exif: Some(exif()),
-            ..Metadata::default()
-        },
-    )
-    .unwrap_err();
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_is_written_into_tiff_with_rebased_offsets() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    assert_eq!(&tiff[..4], b"II*\0");
+    let mut block = b"II*\0\x08\0\0\0".to_vec();
+    block.extend_from_slice(&[2, 0]);
+    block.extend_from_slice(&[0x0F, 0x01, 2, 0, 6, 0, 0, 0, 44, 0, 0, 0]);
+    block.extend_from_slice(&[0x69, 0x87, 4, 0, 1, 0, 0, 0, 50, 0, 0, 0]);
+    block.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(block.len(), 38);
+    block.extend_from_slice(&[0; 6]);
+    block.extend_from_slice(b"Maker\0");
+    block.extend_from_slice(&[1, 0]);
+    block.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
+    block.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(block.len(), 68);
+    let meta = Metadata {
+        exif: Some(block),
+        ..Metadata::default()
+    };
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.make(), Some("Maker"));
+    assert_eq!(parsed.iso(), Some(100));
+    assert_eq!(decode(&with).unwrap(), image);
 }
 
 #[cfg(feature = "tiff")]

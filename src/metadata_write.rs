@@ -1,4 +1,4 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (ICC and XMP only for classic TIFF, EXIF and XMP only for JPEG XL), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF with an EXIF block in the file's byte order, EXIF and XMP only for JPEG XL), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
@@ -179,11 +179,9 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 }
 
 /// Classic TIFF: the first directory is copied to the end of the file with the ICC profile (tag 34675) and XMP packet
-/// (tag 700) added; the image data stays where it is. EXIF would need its own directory, so it is refused.
+/// (tag 700) added; the image data stays where it is. An EXIF block is appended with its offsets rebased and its
+/// first directory merged into the first directory of the file (same byte order as the file only).
 fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    if meta.exif.is_some() {
-        return Err(Error::unsupported(CODEC, "EXIF in TIFF files"));
-    }
     let little = match bytes.get(..4) {
         Some(b"II*\0") => true,
         Some(b"MM\0*") => false,
@@ -229,6 +227,11 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         }
     }
     let mut out = bytes.to_vec();
+    if let Some(exif) = &meta.exif {
+        let exif_entries = append_exif(&mut out, exif, little)?;
+        entries.retain(|e| !exif_entries.iter().any(|x| x.0 == e.0));
+        entries.extend(exif_entries);
+    }
     for (tag, kind, data) in [(34675u16, 7u16, &meta.icc), (700, 1, &meta.xmp)] {
         let Some(data) = data else { continue };
         let mut rest = [0u8; 10];
@@ -255,6 +258,83 @@ fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     out.extend_from_slice(&put32(next));
     out[4..8].copy_from_slice(&put32(new_ifd));
     Ok(out)
+}
+
+fn tiff_type_size(kind: u16) -> usize {
+    match kind {
+        3 | 8 => 2,
+        4 | 9 | 11 => 4,
+        5 | 10 | 12 => 8,
+        _ => 1,
+    }
+}
+
+fn exif_u16(block: &[u8], little: bool, at: usize) -> Result<u16> {
+    let b: [u8; 2] = block.get(at..at + 2).and_then(|s| s.try_into().ok()).ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) })
+}
+
+fn exif_u32(block: &[u8], little: bool, at: usize) -> Result<u32> {
+    let b: [u8; 4] = block.get(at..at + 4).and_then(|s| s.try_into().ok()).ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) })
+}
+
+fn exif_put_u32(block: &mut [u8], little: bool, at: usize, value: u32) -> Result<()> {
+    let slot = block.get_mut(at..at + 4).ok_or_else(|| corrupt("truncated EXIF"))?;
+    slot.copy_from_slice(&if little { value.to_le_bytes() } else { value.to_be_bytes() });
+    Ok(())
+}
+
+/// Adds `base` to every out-of-line value offset and sub-directory pointer of the directory at `ifd`, and ends the chain.
+fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth: u8) -> Result<()> {
+    if depth > 3 {
+        return Err(corrupt("EXIF directories nest too deep"));
+    }
+    let count = usize::from(exif_u16(block, little, ifd)?);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        let tag = exif_u16(block, little, at)?;
+        let kind = exif_u16(block, little, at + 2)?;
+        let n = exif_u32(block, little, at + 4)? as usize;
+        let value = at + 8;
+        if matches!(tag, 34665 | 34853 | 40965) && kind == 4 {
+            let sub = exif_u32(block, little, value)?;
+            rebase_exif_ifd(block, little, sub as usize, base, depth + 1)?;
+            exif_put_u32(block, little, value, sub.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?)?;
+        } else if tiff_type_size(kind).saturating_mul(n) > 4 {
+            let offset = exif_u32(block, little, value)?;
+            exif_put_u32(block, little, value, offset.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?)?;
+        }
+    }
+    exif_put_u32(block, little, ifd + 2 + count * 12, 0)
+}
+
+/// Appends the EXIF block to `out` and returns the entries of its first directory, offsets pointing into `out`.
+fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16, [u8; 10])>> {
+    let exif_little = match exif.get(..4) {
+        Some(b"II*\0") => true,
+        Some(b"MM\0*") => false,
+        _ => return Err(corrupt("EXIF block without a TIFF header")),
+    };
+    if exif_little != little {
+        return Err(Error::unsupported(CODEC, "EXIF in a different byte order than the TIFF file"));
+    }
+    out.resize(out.len().next_multiple_of(2), 0);
+    let base = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;
+    let mut block = exif.to_vec();
+    let ifd = exif_u32(&block, little, 4)? as usize;
+    rebase_exif_ifd(&mut block, little, ifd, base, 0)?;
+    let count = usize::from(exif_u16(&block, little, ifd)?);
+    let mut entries = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        let tag = exif_u16(&block, little, at)?;
+        let mut rest = [0u8; 10];
+        rest.copy_from_slice(&block[at + 2..at + 12]);
+        entries.push((tag, rest));
+    }
+    out.extend_from_slice(&block);
+    Ok(entries)
 }
 
 const JXL_SIGNATURE: [u8; 12] = [0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A];
