@@ -19,6 +19,10 @@ pub(super) struct Ifd<'a> {
     pub data: &'a [u8],
     pub little: bool,
     entries: HashMap<u16, Entry>,
+    /// Offset of the next directory, 0 for the last.
+    pub next: usize,
+    /// Offset of this directory.
+    pub at: usize,
 }
 
 fn type_size(kind: u16) -> Option<usize> {
@@ -62,6 +66,11 @@ impl<'a> Ifd<'a> {
     }
 
     pub fn parse(data: &'a [u8]) -> Result<Self> {
+        Self::parse_at(data, None)
+    }
+
+    /// The directory at `offset`, or the first one when `None`.
+    pub fn parse_at(data: &'a [u8], offset: Option<usize>) -> Result<Self> {
         let little = match data.get(..2) {
             Some(b"II") => true,
             Some(b"MM") => false,
@@ -71,6 +80,8 @@ impl<'a> Ifd<'a> {
             data,
             little,
             entries: HashMap::new(),
+            next: 0,
+            at: 0,
         };
         let big = match ifd.u16_at(2)? {
             42 => false,
@@ -82,14 +93,18 @@ impl<'a> Ifd<'a> {
                 return Err(corrupt("bad BigTIFF offset size"));
             }
             (
-                usize::try_from(ifd.u64_at(8)?).map_err(|_| corrupt("bad IFD offset"))?,
+                match offset {
+                    Some(o) => o,
+                    None => usize::try_from(ifd.u64_at(8)?).map_err(|_| corrupt("bad IFD offset"))?,
+                },
                 8,
                 20,
                 8,
             )
         } else {
-            (ifd.u32_at(4)? as usize, 2, 12, 4)
+            (offset.map_or_else(|| ifd.u32_at(4).map(|v| v as usize), Ok)?, 2, 12, 4)
         };
+        ifd.at = at;
         let count = if big {
             ifd.u64_at(at)?
         } else {
@@ -133,6 +148,12 @@ impl<'a> Ifd<'a> {
                 },
             );
         }
+        let after = at + count as usize * entry_size;
+        ifd.next = if big {
+            usize::try_from(ifd.u64_at(after).unwrap_or(0)).unwrap_or(0)
+        } else {
+            ifd.u32_at(after).unwrap_or(0) as usize
+        };
         Ok(ifd)
     }
 

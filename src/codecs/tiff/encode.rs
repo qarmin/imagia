@@ -1,4 +1,4 @@
-use crate::{Error, FloatImage, Image, Pixels, Result};
+use crate::{Error, FloatImage, Image, Pixels, Result, TiffCompression};
 
 const STRIP_TARGET: usize = 1 << 16;
 
@@ -9,8 +9,145 @@ fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32) {
     out.extend_from_slice(&value.to_le_bytes());
 }
 
-/// Little-endian classic TIFF with Deflate strips and the horizontal predictor.
-pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+fn tag_value(compression: TiffCompression) -> u32 {
+    match compression {
+        TiffCompression::None => 1,
+        TiffCompression::Lzw => 5,
+        TiffCompression::Deflate => 8,
+        TiffCompression::PackBits => 32773,
+    }
+}
+
+fn uses_predictor(compression: TiffCompression) -> bool {
+    matches!(compression, TiffCompression::Lzw | TiffCompression::Deflate)
+}
+
+struct BitWriter {
+    out: Vec<u8>,
+    acc: u32,
+    count: u32,
+}
+
+impl BitWriter {
+    fn put(&mut self, code: u32, width: u32) {
+        self.acc = (self.acc << width) | code;
+        self.count += width;
+        while self.count >= 8 {
+            self.count -= 8;
+            self.out.push((self.acc >> self.count) as u8);
+        }
+        self.acc &= (1 << self.count) - 1;
+    }
+}
+
+/// TIFF LZW, the same code stream libtiff writes (width grows one code early, clear code when the table holds 4093 entries).
+fn lzw_encode(data: &[u8]) -> Vec<u8> {
+    use std::collections::HashMap;
+    let mut w = BitWriter {
+        out: Vec::new(),
+        acc: 0,
+        count: 0,
+    };
+    let (mut width, mut free) = (9u32, 258u32);
+    let mut table: HashMap<(u32, u8), u32> = HashMap::new();
+    w.put(256, width);
+    let Some((&first, rest)) = data.split_first() else {
+        w.put(257, width);
+        return w.out;
+    };
+    let mut current = u32::from(first);
+    for &c in rest {
+        if let Some(&code) = table.get(&(current, c)) {
+            current = code;
+            continue;
+        }
+        w.put(current, width);
+        table.insert((current, c), free);
+        free += 1;
+        current = u32::from(c);
+        if free == 4094 {
+            w.put(256, width);
+            table.clear();
+            (width, free) = (9, 258);
+        } else if free > (1 << width) - 1 {
+            width += 1;
+        }
+    }
+    w.put(current, width);
+    free += 1;
+    if free == 4094 {
+        w.put(256, width);
+        width = 9;
+    } else if free > (1 << width) - 1 {
+        width += 1;
+    }
+    w.put(257, width);
+    if w.count > 0 {
+        w.out.push((w.acc << (8 - w.count)) as u8);
+    }
+    w.out
+}
+
+fn packbits_encode(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + data.len() / 64 + 2);
+    let mut i = 0;
+    while i < data.len() {
+        let mut run = 1;
+        while i + run < data.len() && run < 128 && data[i + run] == data[i] {
+            run += 1;
+        }
+        if run >= 2 {
+            out.push((257 - run) as u8);
+            out.push(data[i]);
+            i += run;
+            continue;
+        }
+        let start = i;
+        while i < data.len() && i - start < 128 && !(i + 1 < data.len() && data[i] == data[i + 1]) {
+            i += 1;
+        }
+        if i == start {
+            i += 1;
+        }
+        out.push((i - start - 1) as u8);
+        out.extend_from_slice(&data[start..i]);
+    }
+    out
+}
+
+fn compress_strip(
+    rows: &[u8],
+    row_bytes: usize,
+    spp: usize,
+    bytes_per_sample: usize,
+    compression: TiffCompression,
+) -> Vec<u8> {
+    let mut data = rows.to_vec();
+    if uses_predictor(compression) {
+        for row in data.chunks_exact_mut(row_bytes).rev() {
+            if bytes_per_sample == 1 {
+                for i in (spp..row.len()).rev() {
+                    row[i] = row[i].wrapping_sub(row[i - spp]);
+                }
+            } else {
+                for i in (spp..row_bytes / 2).rev() {
+                    let cur = u16::from_le_bytes([row[2 * i], row[2 * i + 1]]);
+                    let prev = u16::from_le_bytes([row[2 * (i - spp)], row[2 * (i - spp) + 1]]);
+                    row[2 * i..2 * i + 2].copy_from_slice(&cur.wrapping_sub(prev).to_le_bytes());
+                }
+            }
+        }
+    }
+    match compression {
+        TiffCompression::None => data,
+        TiffCompression::Lzw => lzw_encode(&data),
+        TiffCompression::PackBits => packbits_encode(&data),
+        TiffCompression::Deflate => miniz_oxide::deflate::compress_to_vec_zlib(&data, 6),
+    }
+}
+
+/// Appends one image (IFD, extra values, strips) at the end of `out`; `last` closes the IFD chain.
+fn write_page(out: &mut Vec<u8>, image: &Image, compression: TiffCompression, last: bool) -> Result<()> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let spp = image.channels();
     let bytes_per_sample = match image.pixels() {
@@ -21,31 +158,18 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let row_bytes = w * spp * bytes_per_sample;
     let rows_per_strip = (STRIP_TARGET / row_bytes.max(1)).clamp(1, h);
     let raw = image.to_le_bytes();
-    let mut strips = Vec::new();
-    for rows in raw.chunks(row_bytes * rows_per_strip) {
-        let mut data = rows.to_vec();
-        for row in data.chunks_exact_mut(row_bytes).rev() {
-            if bytes_per_sample == 1 {
-                for i in (spp..row.len()).rev() {
-                    row[i] = row[i].wrapping_sub(row[i - spp]);
-                }
-            } else {
-                for i in (spp..w * spp).rev() {
-                    let cur = u16::from_le_bytes([row[2 * i], row[2 * i + 1]]);
-                    let prev = u16::from_le_bytes([row[2 * (i - spp)], row[2 * (i - spp) + 1]]);
-                    row[2 * i..2 * i + 2].copy_from_slice(&cur.wrapping_sub(prev).to_le_bytes());
-                }
-            }
-        }
-        strips.push(miniz_oxide::deflate::compress_to_vec_zlib(&data, 6));
-    }
+    let strips: Vec<Vec<u8>> = raw
+        .chunks(row_bytes * rows_per_strip)
+        .map(|rows| compress_strip(rows, row_bytes, spp, bytes_per_sample, compression))
+        .collect();
     let strip_count = strips.len();
     let has_alpha = image.color().has_alpha();
     let photometric = if image.color().is_gray() { 1 } else { 2 };
-    let entry_count: u16 = 11 + u16::from(has_alpha);
+    let entry_count: u16 = 10 + u16::from(uses_predictor(compression)) + u16::from(has_alpha);
     let ifd_len = 2 + usize::from(entry_count) * 12 + 4;
+    let base = out.len();
     let mut extra = Vec::new();
-    let extra_at = 8 + ifd_len;
+    let extra_at = base + ifd_len;
     let sample_bits = 8 * bytes_per_sample as u32;
     let bits_value = if spp == 1 {
         sample_bits
@@ -57,49 +181,53 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         }
         extra_at as u32
     };
-    let offsets_value = if strip_count == 1 {
-        0
-    } else {
-        (extra_at + extra.len()) as u32
-    };
-    let counts_at = extra_at + extra.len() + if strip_count == 1 { 0 } else { strip_count * 4 };
-    let counts_value = if strip_count == 1 {
-        strips[0].len() as u32
-    } else {
-        counts_at as u32
-    };
-    let data_at = counts_at + if strip_count == 1 { 0 } else { strip_count * 4 };
-    let mut offsets = Vec::new();
+    let multi = strip_count > 1;
+    let offsets_table_at = extra_at + extra.len();
+    let counts_table_at = offsets_table_at + if multi { strip_count * 4 } else { 0 };
+    let data_at = counts_table_at + if multi { strip_count * 4 } else { 0 };
+    let mut offsets = Vec::with_capacity(strip_count);
     let mut at = data_at;
-    for s in &strips {
+    for strip in &strips {
         offsets.push(at as u32);
-        at += s.len();
+        at += strip.len();
     }
-    let mut out = b"II*\0\x08\0\0\0".to_vec();
+    let page_end = at + (at & 1);
     out.extend_from_slice(&entry_count.to_le_bytes());
-    entry(&mut out, 256, 4, 1, w as u32);
-    entry(&mut out, 257, 4, 1, h as u32);
-    entry(&mut out, 258, 3, spp as u32, bits_value);
-    entry(&mut out, 259, 3, 1, 8);
-    entry(&mut out, 262, 3, 1, photometric);
+    entry(out, 256, 4, 1, w as u32);
+    entry(out, 257, 4, 1, h as u32);
+    entry(out, 258, 3, spp as u32, bits_value);
+    entry(out, 259, 3, 1, tag_value(compression));
+    entry(out, 262, 3, 1, photometric);
     entry(
-        &mut out,
+        out,
         273,
         4,
         strip_count as u32,
-        if strip_count == 1 { offsets[0] } else { offsets_value },
+        if multi { offsets_table_at as u32 } else { offsets[0] },
     );
-    entry(&mut out, 277, 3, 1, spp as u32);
-    entry(&mut out, 278, 4, 1, rows_per_strip as u32);
-    entry(&mut out, 279, 4, strip_count as u32, counts_value);
-    entry(&mut out, 284, 3, 1, 1);
-    entry(&mut out, 317, 3, 1, 2);
-    if has_alpha {
-        entry(&mut out, 338, 3, 1, 2);
+    entry(out, 277, 3, 1, spp as u32);
+    entry(out, 278, 4, 1, rows_per_strip as u32);
+    entry(
+        out,
+        279,
+        4,
+        strip_count as u32,
+        if multi {
+            counts_table_at as u32
+        } else {
+            strips[0].len() as u32
+        },
+    );
+    entry(out, 284, 3, 1, 1);
+    if uses_predictor(compression) {
+        entry(out, 317, 3, 1, 2);
     }
-    out.extend_from_slice(&[0; 4]);
+    if has_alpha {
+        entry(out, 338, 3, 1, 2);
+    }
+    out.extend_from_slice(&(if last { 0 } else { page_end as u32 }).to_le_bytes());
     out.extend_from_slice(&extra);
-    if strip_count > 1 {
+    if multi {
         for o in &offsets {
             out.extend_from_slice(&o.to_le_bytes());
         }
@@ -110,7 +238,27 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for s in &strips {
         out.extend_from_slice(s);
     }
+    out.resize(page_end, 0);
+    Ok(())
+}
+
+/// Little-endian classic TIFF, one directory per image.
+pub(crate) fn encode_pages(images: &[&Image], compression: TiffCompression) -> Result<Vec<u8>> {
+    if images.is_empty() {
+        return Err(Error::unsupported("tiff", "no images"));
+    }
+    let mut out = b"II*\0\x08\0\0\0".to_vec();
+    for (n, image) in images.iter().enumerate() {
+        write_page(&mut out, image, compression, n + 1 == images.len())?;
+    }
+    if out.len() > u32::MAX as usize {
+        return Err(Error::unsupported("tiff", "classic TIFF is limited to 4 GiB"));
+    }
     Ok(out)
+}
+
+pub(crate) fn encode(image: &Image, compression: TiffCompression) -> Result<Vec<u8>> {
+    encode_pages(&[image], compression)
 }
 
 /// 32-bit IEEE samples (SampleFormat 3), Deflate, no predictor; gray, gray+alpha, RGB or RGBA.

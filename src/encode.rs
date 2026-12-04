@@ -8,6 +8,16 @@ pub enum Subsampling {
     S420,
 }
 
+/// Strip compression of the TIFF encoder; LZW and Deflate use the horizontal predictor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TiffCompression {
+    None,
+    Lzw,
+    PackBits,
+    #[default]
+    Deflate,
+}
+
 /// What to encode to; every variant names its format, never the library behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encode {
@@ -26,6 +36,10 @@ pub enum Encode {
     },
     Png,
     Tiff,
+    /// Classic TIFF with the chosen strip compression (`Tiff` is Deflate with the predictor).
+    TiffWith {
+        compression: TiffCompression,
+    },
     /// WebP lossless (VP8L).
     Webp,
     /// WebP lossy (VP8 key frame, alpha as a lossless plane); `quality` is 0 to 100.
@@ -90,7 +104,7 @@ impl Encode {
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,
-            Self::Tiff => Format::Tiff,
+            Self::Tiff | Self::TiffWith { .. } => Format::Tiff,
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,

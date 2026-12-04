@@ -123,6 +123,16 @@ pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     })
 }
 
+#[cfg(feature = "tiff")]
+pub(crate) fn tiff_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    guard("tiff", || tiff::decode_pages(bytes, options))
+}
+
+#[cfg(feature = "tiff")]
+pub(crate) fn tiff_encode_pages(images: &[&Image], compression: crate::TiffCompression) -> Result<Vec<u8>> {
+    guard("tiff", || tiff::encode_pages(images, compression))
+}
+
 #[cfg(feature = "png")]
 pub(crate) fn png_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("png", || png::encode_frames(frames, loops))
@@ -304,7 +314,9 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "png")]
         Encode::Png => Ok(png::encode(image)),
         #[cfg(feature = "tiff")]
-        Encode::Tiff => tiff::encode(image),
+        Encode::Tiff => tiff::encode(image, crate::TiffCompression::Deflate),
+        #[cfg(feature = "tiff")]
+        Encode::TiffWith { compression } => tiff::encode(image, compression),
         #[cfg(feature = "webp")]
         Encode::Webp => webp::encode(image),
         #[cfg(feature = "webp")]

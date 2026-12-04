@@ -3,7 +3,8 @@
 use crate::codecs::DecodeOptions;
 use crate::{Format, Image, Result};
 
-/// One frame of an animation, already composed onto the full canvas (so all frames have the size of the image).
+/// One frame of an animation, already composed onto the full canvas (so all frames have the size of the image); the
+/// pages of a multi-page TIFF are frames of their own sizes with a delay of 0.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub image: Image,
@@ -32,6 +33,11 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Png => crate::codecs::png_frames(bytes, options),
         #[cfg(feature = "webp")]
         Format::Webp => crate::codecs::webp_frames(bytes, options),
+        #[cfg(feature = "tiff")]
+        Format::Tiff => Ok(crate::codecs::tiff_pages(bytes, options)?
+            .into_iter()
+            .map(|image| Frame { image, delay_ms: 0 })
+            .collect()),
         _ => {
             let (image, _) = crate::codecs::decode(format, bytes, options)?;
             Ok(vec![Frame { image, delay_ms: 0 }])
@@ -39,7 +45,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders.
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG) and WebP have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -48,6 +54,15 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
         crate::Encode::Png => crate::codecs::png_encode_frames(frames, loops),
         #[cfg(feature = "webp")]
         crate::Encode::Webp => crate::codecs::webp_encode_frames(frames, loops),
+        #[cfg(feature = "tiff")]
+        crate::Encode::Tiff | crate::Encode::TiffWith { .. } => {
+            let compression = match how {
+                crate::Encode::TiffWith { compression } => compression,
+                _ => crate::TiffCompression::Deflate,
+            };
+            let images: Vec<&Image> = frames.iter().map(|f| &f.image).collect();
+            crate::codecs::tiff_encode_pages(&images, compression)
+        }
         _ => {
             let _ = (frames, loops);
             Err(crate::Error::unsupported(

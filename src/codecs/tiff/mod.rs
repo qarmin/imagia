@@ -10,7 +10,7 @@ mod ifd;
 mod lzw;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
-pub(crate) use encode::{encode, encode_float};
+pub(crate) use encode::{encode, encode_float, encode_pages};
 use ifd::Ifd;
 
 use super::DecodeOptions;
@@ -535,8 +535,46 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     }
 }
 
+/// Every directory of the file as an image, with a limit on the total size like the other animations.
+pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    let mut images = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut ifd = Ifd::parse(bytes)?;
+    seen.insert(ifd.at);
+    let mut total = 0u64;
+    loop {
+        let image = match decode_ifd(&ifd, bytes, options, false)? {
+            Decoded::Image(image) => image,
+            Decoded::Float(f) => f.to_image(16)?,
+        };
+        total += image.width() as u64
+            * image.height() as u64
+            * image.channels() as u64
+            * (u64::from(image.bits()).div_ceil(8));
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "TIFF page bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        images.push(image);
+        if ifd.next == 0 || !seen.insert(ifd.next) || ifd.next >= bytes.len() {
+            break;
+        }
+        ifd = match Ifd::parse_at(bytes, Some(ifd.next)) {
+            Ok(next) => next,
+            Err(_) => break,
+        };
+    }
+    Ok(images)
+}
+
 fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
-    let ifd = Ifd::parse(bytes)?;
+    decode_ifd(&Ifd::parse(bytes)?, bytes, options, want_float)
+}
+
+fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
     let dim = |tag| {
         ifd.int(tag)
             .and_then(|v| usize::try_from(v).ok())
@@ -609,7 +647,7 @@ fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Resu
         counts: ifd.ints(counts),
         size,
         tiled,
-        ifd: &ifd,
+        ifd,
     };
     let codec = Codec {
         compression,
@@ -637,5 +675,5 @@ fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Resu
     }
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
-    finish(buf, out_bits, spp, photometric, &ifd, width, height).map(Decoded::Image)
+    finish(buf, out_bits, spp, photometric, ifd, width, height).map(Decoded::Image)
 }

@@ -1,0 +1,180 @@
+//! TIFF encoder compressions and multi-page files against the own decoder, the tiff crate and libtiff's tiffcp.
+#![allow(clippy::unwrap_used)]
+use std::path::Path;
+use std::process::Command;
+
+use imgalifier::{ColorType, Decode, Encode, Frame, Image, TiffCompression, encode_frames};
+
+const COMPRESSIONS: [TiffCompression; 4] = [
+    TiffCompression::None,
+    TiffCompression::Lzw,
+    TiffCompression::PackBits,
+    TiffCompression::Deflate,
+];
+
+fn sample_image(w: u32, h: u32, color: ColorType, sixteen: bool, kind: u32) -> Image {
+    let n = (w * h) as usize * color.channels();
+    let mut state = 0x1234_5678u32 ^ kind;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    let value = |i: usize, noise: u32| -> u32 {
+        match kind {
+            0 => noise,
+            1 => (i as u32 / 3) % 251,
+            2 => 77,
+            _ => ((i / 5) % 4 * 60) as u32 + (noise & 3),
+        }
+    };
+    if sixteen {
+        let data: Vec<u16> = (0..n)
+            .map(|i| ((value(i, next()) & 0xFF) * 257).wrapping_add(i as u32 & 1) as u16)
+            .collect();
+        Image::from_u16(w, h, 16, color, data).unwrap()
+    } else {
+        let data: Vec<u8> = (0..n).map(|i| value(i, next()) as u8).collect();
+        Image::from_u8(w, h, color, data).unwrap()
+    }
+}
+
+#[test]
+fn every_compression_round_trips() {
+    for compression in COMPRESSIONS {
+        for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
+            for sixteen in [false, true] {
+                for (kind, (w, h)) in [
+                    (0, (310, 190)),
+                    (1, (97, 61)),
+                    (2, (1, 1)),
+                    (3, (500, 300)),
+                    (0, (13, 1)),
+                ] {
+                    let image = sample_image(w, h, color, sixteen, kind);
+                    let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+                    let back = imgalifier::decode(&bytes).unwrap();
+                    assert_eq!(
+                        back, image,
+                        "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn default_encoder_is_unchanged_deflate() {
+    let image = sample_image(50, 40, ColorType::Rgb, false, 1);
+    assert_eq!(
+        image.encode(Encode::Tiff).unwrap(),
+        image
+            .encode(Encode::TiffWith {
+                compression: TiffCompression::Deflate
+            })
+            .unwrap()
+    );
+}
+
+#[test]
+fn tiff_crate_reads_every_compression() {
+    for compression in COMPRESSIONS {
+        for (kind, color) in [(0, ColorType::Rgb), (3, ColorType::Rgba), (1, ColorType::Gray)] {
+            let image = sample_image(333, 211, color, false, kind);
+            let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
+            let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes)).unwrap();
+            let tiff::decoder::DecodingResult::U8(theirs) = decoder.read_image().unwrap() else {
+                panic!("not 8-bit");
+            };
+            assert_eq!(&theirs[..], image.as_u8().unwrap(), "{compression:?} {color:?}");
+        }
+    }
+}
+
+fn frames_of(images: &[Image]) -> Vec<Frame> {
+    images
+        .iter()
+        .map(|image| Frame {
+            image: image.clone(),
+            delay_ms: 0,
+        })
+        .collect()
+}
+
+#[test]
+fn multi_page_round_trip() {
+    let pages = [
+        sample_image(40, 30, ColorType::Rgb, false, 1),
+        sample_image(17, 90, ColorType::Gray, true, 0),
+        sample_image(64, 64, ColorType::Rgba, false, 3),
+    ];
+    for compression in COMPRESSIONS {
+        let bytes = encode_frames(&frames_of(&pages), Encode::TiffWith { compression }, 0).unwrap();
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back.len(), 3, "{compression:?}");
+        for (a, b) in pages.iter().zip(&back) {
+            assert_eq!(a, &b.image, "{compression:?}");
+        }
+        assert_eq!(&imgalifier::decode(&bytes).unwrap(), &pages[0]);
+    }
+}
+
+#[test]
+fn libtiff_reads_and_copies_our_files() {
+    if Command::new("tiffcp").output().is_err() {
+        return;
+    }
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    let pages = [
+        sample_image(300, 120, ColorType::Rgb, false, 0),
+        sample_image(70, 33, ColorType::Gray, true, 1),
+        sample_image(64, 64, ColorType::Rgba, false, 3),
+    ];
+    for compression in COMPRESSIONS {
+        let src = dir.join(format!("{compression:?}.tif"));
+        let dst = dir.join(format!("{compression:?}-copy.tif"));
+        std::fs::write(
+            &src,
+            encode_frames(&frames_of(&pages), Encode::TiffWith { compression }, 0).unwrap(),
+        )
+        .unwrap();
+        let out = Command::new("tiffcp")
+            .args(["-c", "none"])
+            .arg(&src)
+            .arg(&dst)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{compression:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let copy = Decode::new(&std::fs::read(&dst).unwrap()).frames().unwrap();
+        assert_eq!(copy.len(), 3);
+        for (a, b) in pages.iter().zip(&copy) {
+            assert_eq!(a, &b.image, "{compression:?}");
+        }
+    }
+}
+
+#[test]
+fn damaged_page_chains_do_not_panic_or_loop() {
+    let pages = [
+        sample_image(20, 20, ColorType::Gray, false, 1),
+        sample_image(10, 10, ColorType::Gray, false, 1),
+    ];
+    let mut bytes = encode_frames(&frames_of(&pages), Encode::Tiff, 0).unwrap();
+    for at in 0..bytes.len().min(400) {
+        let saved = bytes[at];
+        bytes[at] ^= 0xFF;
+        let _ = Decode::new(&bytes).frames();
+        bytes[at] = saved;
+    }
+    let first_ifd_end = u32::from_le_bytes(bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].try_into().unwrap());
+    assert!(first_ifd_end > 0);
+    bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].copy_from_slice(&8u32.to_le_bytes());
+    assert_eq!(Decode::new(&bytes).frames().unwrap().len(), 1);
+}
