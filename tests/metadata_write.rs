@@ -203,6 +203,21 @@ fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
 
 #[cfg(feature = "tiff")]
 #[test]
+fn exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    assert_eq!(&tiff[..4], b"II*\0");
+    let mut big_endian = tiff_exif_block();
+    big_endian[..4].copy_from_slice(b"MM\0*");
+    let meta = Metadata { exif: Some(big_endian), ..Metadata::default() };
+    assert!(embed_metadata(&tiff, &meta).is_err());
+    let meta = Metadata { exif: Some(b"not a tiff header".to_vec()), ..Metadata::default() };
+    assert!(embed_metadata(&tiff, &meta).is_err());
+    assert_eq!(decode(&tiff).unwrap(), image);
+}
+
+#[cfg(feature = "tiff")]
+#[test]
 fn exif_keeps_the_pixels_of_every_tiff_layout() {
     use imgalifier::TiffCompression;
 

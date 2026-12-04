@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff` in tests/metadata_write.rs checks that `embed_metadata` returns an error for a big-endian EXIF block in a little-endian TIFF and for a block without a TIFF header (no code change). Not compiled or run.
 - Test `icc_xmp_and_exif_together_survive_in_a_tiff` in tests/metadata_write.rs embeds ICC, XMP and EXIF in one `embed_metadata` call into a TIFF and reads all three back with unchanged pixels (no code change). Not compiled or run.
 - Test `embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso` in tests/metadata_write.rs embeds EXIF twice and expects the second ISO (200) and unchanged pixels (no code change; may expose that the second embed keeps the first Exif pointer). Not compiled or run.
 - Test `exif_keeps_the_pixels_of_every_tiff_layout` in tests/metadata_write.rs embeds EXIF into strip and tiled TIFFs of all four compressions and checks ISO and pixels (no code change). Not compiled or run.
