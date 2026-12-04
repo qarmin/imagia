@@ -319,3 +319,30 @@ fn large_images_take_the_banded_filter_path_and_stay_exact_for_every_filter() {
         assert_eq!(&pixels, image.pixels(), "{filter:?}");
     }
 }
+
+#[test]
+fn large_sixteen_bit_images_stay_exact_for_every_filter() {
+    use imgalifier::{Encode, PngFilter};
+    let (w, h) = (700u32, 800u32);
+    let n = (w * h) as usize * 3;
+    let data: Vec<u16> = (0..n)
+        .map(|i| {
+            let (x, y) = ((i / 3) % w as usize, (i / 3) / w as usize);
+            ((x * 93 + y * 61 + (i % 3) * 4001) as u32 ^ ((x * y) as u32 >> 3)) as u16
+        })
+        .collect();
+    let image = Image::from_u16(w, h, 16, ColorType::Rgb, data).unwrap();
+    for filter in [
+        PngFilter::Adaptive,
+        PngFilter::Sub,
+        PngFilter::Up,
+        PngFilter::Average,
+        PngFilter::Paeth,
+    ] {
+        let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
+        let (rw, rh, color, pixels) = reference(&bytes).unwrap();
+        assert_eq!((rw, rh, color), (w, h, ColorType::Rgb), "{filter:?}");
+        assert_eq!(&pixels, image.pixels(), "{filter:?}");
+    }
+}
