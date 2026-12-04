@@ -352,3 +352,31 @@ fn many_tile_files_round_trip_through_the_parallel_batches() {
         }
     }
 }
+
+#[test]
+fn tiff_crate_reads_tiled_and_bigtiff_files() {
+    for compression in COMPRESSIONS {
+        for (kind, color, (w, h)) in [(0, ColorType::Rgb, (333u32, 211u32)), (1, ColorType::Gray, (130, 97))] {
+            let image = sample_image(w, h, color, false, kind);
+            let tiled = image.encode(Encode::TiffTiled { compression, tile: 64 }).unwrap();
+            let big_strips = image.encode(Encode::BigTiff { compression, tile: None }).unwrap();
+            let big_tiles = image
+                .encode(Encode::BigTiff {
+                    compression,
+                    tile: Some(32),
+                })
+                .unwrap();
+            for (name, bytes) in [("tiled", tiled), ("bigtiff strips", big_strips), ("bigtiff tiles", big_tiles)] {
+                let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes)).unwrap();
+                let tiff::decoder::DecodingResult::U8(theirs) = decoder.read_image().unwrap() else {
+                    panic!("not 8-bit");
+                };
+                assert_eq!(
+                    &theirs[..],
+                    image.as_u8().unwrap(),
+                    "{name} {compression:?} {color:?} {w}x{h}"
+                );
+            }
+        }
+    }
+}
