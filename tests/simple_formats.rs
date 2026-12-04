@@ -402,7 +402,8 @@ fn damaged_input_is_an_error_not_a_panic() {
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
     use Format::{
-        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Ico, Miff, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm, Xpm, Xwd,
+        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Icns, Ico, Miff, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm,
+        Xpm, Xwd,
     };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -410,8 +411,8 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
             for format in [
-                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Miff, Hdr, Fits, Dpx, Dds,
-                Psd, Avs,
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Miff, Icns, Hdr, Fits, Dpx,
+                Dds, Psd, Avs,
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
@@ -554,5 +555,25 @@ fn miff_reads_uncompressed_direct_class_only() {
     assert!(matches!(
         Decode::new(&file("", &[0; 3])).run(),
         Err(imgalifier::Error::Corrupt { .. })
+    ));
+}
+
+#[test]
+fn icns_reads_the_largest_png_and_refuses_legacy_icons() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/icns/src00-61x37-rgb.icns");
+    let bytes = std::fs::read(corpus).unwrap();
+    let image = Decode::new(&bytes).run().unwrap();
+    assert_eq!((image.width(), image.height()), (61, 37));
+    let legacy = [
+        b"icns".as_slice(),
+        &24_u32.to_be_bytes(),
+        b"is32",
+        &16_u32.to_be_bytes(),
+        &[0; 8],
+    ]
+    .concat();
+    assert!(matches!(
+        Decode::new(&legacy).run(),
+        Err(imgalifier::Error::Unsupported { .. })
     ));
 }

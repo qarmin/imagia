@@ -24,6 +24,8 @@ mod hdr;
 pub mod heif;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
+#[cfg(feature = "icns")]
+mod icns;
 #[cfg(feature = "ico")]
 mod ico;
 #[cfg(feature = "jpeg2000")]
@@ -184,6 +186,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Hdr => full(hdr::decode(bytes, options)),
             #[cfg(feature = "xpm")]
             Format::Xpm => full(xpm::decode(bytes, options)),
+            #[cfg(feature = "icns")]
+            Format::Icns => full(icns::decode(bytes, options)),
             #[cfg(feature = "miff")]
             Format::Miff => full(miff::decode(bytes, options)),
             #[cfg(feature = "xwd")]

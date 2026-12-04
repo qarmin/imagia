@@ -36,6 +36,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | XBM | `xbm` | yes (1-bit) | yes | `src/codecs/xbm.rs` | own | `xbm` | X10 format |
 | XPM | `xpm` | yes (XPM3, RGB or RGBA when a colour is `None`; hex colours and a few X11 names) | yes (8-bit, at most 8464 colours, alpha 0 or 255) | `src/codecs/xpm.rs` | own | `xpm` | XPM2, the full X11 colour name table |
 | XWD | `xwd` | yes (version 7 ZPixmap: 1-8 bit through the colormap, 16/24/32 bit through masks) | yes (8-bit gray and RGB as 24-bit TrueColor) | `src/codecs/xwd.rs` | own | `xwd` | XY pixmaps, version 6 |
+| ICNS | `icns` | yes (largest PNG icon, `ic07`-`ic14`, `icp4`-`icp6`) | no | `src/codecs/icns.rs` | own, PNG through `png` | `icns` | legacy RLE icons, JPEG 2000 icons |
 | MIFF | `miff` | yes (uncompressed DirectClass 8/16-bit gray, gray-alpha, RGB, RGBA) | no | `src/codecs/miff.rs` | own | `miff` | compression, PseudoClass, CMYK, sequences |
 | FITS | `fits` | yes (BITPIX 8, 16; gray or 3-plane RGB) | yes | `src/codecs/fits.rs` | own | `fits` | float and 32-bit data (needs float images) |
 | DPX | `dpx` | yes (8, 10, 12, 16 bit; RGB, RGBA, luma; both byte orders) | yes (8, 10, 16 bit) | `src/codecs/dpx.rs` | own | `dpx` | RLE, packing 0, several elements |

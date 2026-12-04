@@ -485,3 +485,5 @@ xwd/src00-64x48-gray-magick.xwd	xwd	64	48	1	8
 xwd/src00-64x48-palette-magick.xwd	xwd	64	48	3	8
 xwd/src00-64x48-rgb-magick.xwd	xwd	64	48	3	8
 xwd/src00-64x48-rgb.xwd	xwd	64	48	3	8
+icns/src00-61x37-rgb.icns	icns	61	37	3	8
+icns/src00-61x37-two-icons.icns	icns	61	37	4	8

@@ -47,6 +47,8 @@ pub enum Format {
     Xwd,
     /// ImageMagick MIFF, uncompressed DirectClass.
     Miff,
+    /// Apple icon, largest PNG icon.
+    Icns,
     /// FITS primary image.
     Fits,
     Dpx,
@@ -91,6 +93,7 @@ impl Format {
             Self::Xpm => "xpm",
             Self::Xwd => "xwd",
             Self::Miff => "miff",
+            Self::Icns => "icns",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
             Self::Dds => "dds",
@@ -168,6 +171,9 @@ impl Format {
         }
         if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
             return Some(Self::Hdr);
+        }
+        if bytes.starts_with(b"icns") {
+            return Some(Self::Icns);
         }
         if bytes.starts_with(b"id=ImageMagick") {
             return Some(Self::Miff);
