@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Tests: `large_low_depth_gray_images_decode_identically` in tests/png_differential.rs round-trips 4000x2200 gray images stored at 1, 2 and 4 bits (large enough for the banded filter path) through our decoder and the `png` crate. Not compiled yet.
 - Tests: `damaged_generated_interlaced_sixteen_bit_and_palette_pngs_never_panic` in tests/raster_damaged_files.rs truncates and damages encoder-written Adam7, 16-bit (plain and interlaced) and palette PNGs. Not compiled yet.
 - Tests: `damaged_tiled_and_bigtiff_files_never_panic` in tests/tiff_damaged_files.rs truncates and damages encoder-written tiled TIFF, BigTIFF strips and BigTIFF tiles (4 compressions each); no panic allowed. Not compiled yet.
 - Tests: `large_interlaced_images_match_png_crate` in tests/png_differential.rs round-trips three large Adam7 images (RGB, RGBA, gray) through our decoder and the `png` crate. Not compiled yet.

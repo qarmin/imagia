@@ -368,3 +368,22 @@ fn large_interlaced_images_match_png_crate() {
         assert_same(&bytes, &format!("{w}x{h} {color:?}"));
     }
 }
+
+#[test]
+fn large_low_depth_gray_images_decode_identically() {
+    let (w, h) = (4000usize, 2200usize);
+    for (step, depth) in [(255u32, 1u8), (85, 2), (17, 4)] {
+        let levels = 255 / step + 1;
+        let data: Vec<u8> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                (((x / 3 + y / 2 + (x * y) / 977) as u32 % levels) * step) as u8
+            })
+            .collect();
+        let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
+        let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+        assert_eq!(bytes[24], depth, "step {step}");
+        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "step {step}");
+        assert_same(&bytes, &format!("step {step}"));
+    }
+}
