@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Test `embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso` in tests/metadata_write.rs embeds EXIF twice and expects the second ISO (200) and unchanged pixels (no code change; may expose that the second embed keeps the first Exif pointer). Not compiled or run.
 - Test `exif_keeps_the_pixels_of_every_tiff_layout` in tests/metadata_write.rs embeds EXIF into strip and tiled TIFFs of all four compressions and checks ISO and pixels (no code change). Not compiled or run.
 - `embed_metadata` writes EXIF into classic TIFF: `append_exif` in src/metadata_write.rs appends the block, rebases value offsets and Exif/GPS/Interop pointers, merges its first directory into the file IFD0 (same byte order only, MakerNote inner offsets not rebased); test `exif_is_written_into_tiff_with_rebased_offsets` in tests/metadata_write.rs replaces the old refusal check. Not compiled or run.
 - `metadata` reads EXIF from TIFF and DNG: `tiff_exif` in src/metadata.rs re-serialises the camera tags of IFD0 and the Exif, GPS and interoperability directories into a compact block (structural tags dropped); hand-built test in tests/metadata_write.rs. Not compiled or run.

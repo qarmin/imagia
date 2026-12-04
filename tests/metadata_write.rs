@@ -147,6 +147,21 @@ fn exif_is_written_into_tiff_with_rebased_offsets() {
 
 #[cfg(feature = "tiff")]
 #[test]
+fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    let first = tiff_exif_block();
+    let mut second = first.clone();
+    second[60] = 200;
+    let once = embed_metadata(&tiff, &Metadata { exif: Some(first), ..Metadata::default() }).unwrap();
+    let twice = embed_metadata(&once, &Metadata { exif: Some(second), ..Metadata::default() }).unwrap();
+    let parsed = metadata(&twice).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.iso(), Some(200));
+    assert_eq!(decode(&twice).unwrap(), image);
+}
+
+#[cfg(feature = "tiff")]
+#[test]
 fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
     use imgalifier::TiffCompression;
 
