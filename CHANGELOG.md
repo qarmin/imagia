@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `Decode::partial(true)` for PNG now also keeps the rows before one with an unknown filter type (the rest stays zero) instead of failing; test `partial_decode_stops_at_a_row_with_an_unknown_filter_type` in tests/png_differential.rs. Not compiled or run.
 - `Decode::partial(true)` also applies to `Decode::frames` of animated JPEG XL: a keyframe that fails to render ends the list instead of failing it (`decode_frames` in src/codecs/jxl.rs); test `partial_decode_keeps_the_frames_before_a_truncated_one` in the `jxl_encoder` module of tests/animation.rs. Not compiled or run.
 - `Decode::partial(true)` also applies to `Decode::frames` of animated WebP: a broken or truncated later frame ends the list instead of failing it (`decode_frames` in src/codecs/webp.rs); test `partial_decode_keeps_the_frames_before_a_truncated_one` in tests/animation.rs. Not compiled or run.
 - Test `partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames` in tests/animation.rs documents that truncated GIF and APNG animations return the frames before the damage with `Decode::partial(true)` in `frames` and `frame_iter` (no decoder change). Not compiled or run.

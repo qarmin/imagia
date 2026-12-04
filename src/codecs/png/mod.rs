@@ -421,6 +421,9 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
             };
             let cur = &mut tail[..stride];
             if !filter::unfilter(kind, bpp, cur, prev) {
+                if options.partial {
+                    return Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }));
+                }
                 return Err(corrupt(format!("unknown filter {kind}")));
             }
             let y = pass.y0 + j * pass.dy;

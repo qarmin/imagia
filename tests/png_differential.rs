@@ -203,6 +203,48 @@ fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
 }
 
 #[test]
+fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
+    let (w, h) = (16usize, 16usize);
+    let data = pattern(w * h, 3);
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
+    let bytes = image.to_png().unwrap();
+    let mut idat_start = 8;
+    while &bytes[idat_start + 4..idat_start + 8] != b"IDAT" {
+        let len = u32::from_be_bytes(bytes[idat_start..idat_start + 4].try_into().unwrap()) as usize;
+        idat_start += 12 + len;
+    }
+    let len = u32::from_be_bytes(bytes[idat_start..idat_start + 4].try_into().unwrap()) as usize;
+    let zdata = &bytes[idat_start + 8..idat_start + 8 + len];
+    let mut raw = miniz_oxide::inflate::decompress_to_vec_zlib(zdata).unwrap();
+    let row = 1 + w;
+    raw[8 * row] = 9;
+    let recompressed = miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6);
+    let mut damaged = bytes[..idat_start].to_vec();
+    damaged.extend_from_slice(&(recompressed.len() as u32).to_be_bytes());
+    let mut chunk = b"IDAT".to_vec();
+    chunk.extend_from_slice(&recompressed);
+    let crc = {
+        let mut c = 0xFFFF_FFFFu32;
+        for &b in &chunk {
+            c ^= u32::from(b);
+            for _ in 0..8 {
+                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            }
+        }
+        !c
+    };
+    damaged.extend_from_slice(&chunk);
+    damaged.extend_from_slice(&crc.to_be_bytes());
+    damaged.extend_from_slice(&bytes[idat_start + 12 + len..]);
+
+    imgalifier::decode(&damaged).unwrap_err();
+    let got = Decode::new(&damaged).partial(true).run().unwrap();
+    let Pixels::U8(got) = got.pixels() else { panic!("8-bit pixels expected") };
+    assert!(got[..8 * w] == data[..8 * w]);
+    assert!(got[8 * w..].iter().all(|&v| v == 0));
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
