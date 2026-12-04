@@ -10,7 +10,7 @@ mod ifd;
 mod lzw;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
-pub(crate) use encode::{encode, encode_float, encode_pages, encode_tiled};
+pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
 use ifd::Ifd;
 
 use super::DecodeOptions;

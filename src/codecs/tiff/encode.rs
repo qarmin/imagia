@@ -3,10 +3,19 @@ use crate::{Error, FloatImage, Image, Pixels, Result, TiffCompression};
 const STRIP_TARGET: usize = 1 << 16;
 
 fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32) {
+    entry_wide(out, false, tag, kind, u64::from(count), u64::from(value));
+}
+
+fn entry_wide(out: &mut Vec<u8>, big: bool, tag: u16, kind: u16, count: u64, value: u64) {
     out.extend_from_slice(&tag.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&count.to_le_bytes());
-    out.extend_from_slice(&value.to_le_bytes());
+    if big {
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    } else {
+        out.extend_from_slice(&(count as u32).to_le_bytes());
+        out.extend_from_slice(&(value as u32).to_le_bytes());
+    }
 }
 
 fn tag_value(compression: TiffCompression) -> u32 {
@@ -152,6 +161,7 @@ fn write_page(
     image: &Image,
     compression: TiffCompression,
     tile: Option<usize>,
+    big: bool,
     last: bool,
 ) -> Result<()> {
     let (w, h) = (image.width() as usize, image.height() as usize);
@@ -190,59 +200,59 @@ fn write_page(
     let photometric = if image.color().is_gray() { 1 } else { 2 };
     let entry_count: u16 =
         10 + u16::from(tile.is_some()) + u16::from(uses_predictor(compression)) + u16::from(has_alpha);
-    let ifd_len = 2 + usize::from(entry_count) * 12 + 4;
+    let word = if big { 8 } else { 4 };
+    let ifd_len = if big { 8 } else { 2 } + usize::from(entry_count) * if big { 20 } else { 12 } + word;
     let base = out.len();
     let mut extra = Vec::new();
     let extra_at = base + ifd_len;
-    let sample_bits = 8 * bytes_per_sample as u32;
-    let bits_value = if spp == 1 {
-        sample_bits
-    } else if spp == 2 {
-        sample_bits | (sample_bits << 16)
+    let sample_bits = 8 * bytes_per_sample as u64;
+    let bits_value = if spp <= 2 || (big && spp <= 4) {
+        (0..spp).fold(0, |acc, i| acc | sample_bits << (16 * i))
     } else {
         for _ in 0..spp {
             extra.extend_from_slice(&(8 * bytes_per_sample as u16).to_le_bytes());
         }
-        extra_at as u32
+        extra_at as u64
     };
     let multi = strip_count > 1;
     let offsets_table_at = extra_at + extra.len();
-    let counts_table_at = offsets_table_at + if multi { strip_count * 4 } else { 0 };
-    let data_at = counts_table_at + if multi { strip_count * 4 } else { 0 };
+    let counts_table_at = offsets_table_at + if multi { strip_count * word } else { 0 };
+    let data_at = counts_table_at + if multi { strip_count * word } else { 0 };
     let mut offsets = Vec::with_capacity(strip_count);
     let mut at = data_at;
     for strip in &strips {
-        offsets.push(at as u32);
+        offsets.push(at as u64);
         at += strip.len();
     }
     let page_end = at + (at & 1);
-    let offsets_value = if multi { offsets_table_at as u32 } else { offsets[0] };
+    let offsets_value = if multi { offsets_table_at as u64 } else { offsets[0] };
     let counts_value = if multi {
-        counts_table_at as u32
+        counts_table_at as u64
     } else {
-        strips[0].len() as u32
+        strips[0].len() as u64
     };
-    let mut entries: Vec<(u16, u16, u32, u32)> = vec![
-        (256, 4, 1, w as u32),
-        (257, 4, 1, h as u32),
-        (258, 3, spp as u32, bits_value),
-        (259, 3, 1, tag_value(compression)),
+    let table_kind = if big { 16 } else { 4 };
+    let mut entries: Vec<(u16, u16, u64, u64)> = vec![
+        (256, 4, 1, w as u64),
+        (257, 4, 1, h as u64),
+        (258, 3, spp as u64, bits_value),
+        (259, 3, 1, u64::from(tag_value(compression))),
         (262, 3, 1, photometric),
-        (277, 3, 1, spp as u32),
+        (277, 3, 1, spp as u64),
         (284, 3, 1, 1),
     ];
     if let Some(t) = tile {
         entries.extend([
-            (322, 4, 1, t as u32),
-            (323, 4, 1, t as u32),
-            (324, 4, strip_count as u32, offsets_value),
-            (325, 4, strip_count as u32, counts_value),
+            (322, 4, 1, t as u64),
+            (323, 4, 1, t as u64),
+            (324, table_kind, strip_count as u64, offsets_value),
+            (325, table_kind, strip_count as u64, counts_value),
         ]);
     } else {
         entries.extend([
-            (273, 4, strip_count as u32, offsets_value),
-            (278, 4, 1, rows_per_strip as u32),
-            (279, 4, strip_count as u32, counts_value),
+            (273, table_kind, strip_count as u64, offsets_value),
+            (278, 4, 1, rows_per_strip as u64),
+            (279, table_kind, strip_count as u64, counts_value),
         ]);
     }
     if uses_predictor(compression) {
@@ -252,18 +262,34 @@ fn write_page(
         entries.push((338, 3, 1, 2));
     }
     entries.sort_by_key(|e| e.0);
-    out.extend_from_slice(&entry_count.to_le_bytes());
-    for (tag, kind, count, value) in entries {
-        entry(out, tag, kind, count, value);
+    if big {
+        out.extend_from_slice(&u64::from(entry_count).to_le_bytes());
+    } else {
+        out.extend_from_slice(&entry_count.to_le_bytes());
     }
-    out.extend_from_slice(&(if last { 0 } else { page_end as u32 }).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        entry_wide(out, big, tag, kind, count, value);
+    }
+    let next = if last { 0 } else { page_end as u64 };
+    if big {
+        out.extend_from_slice(&next.to_le_bytes());
+    } else {
+        out.extend_from_slice(&(next as u32).to_le_bytes());
+    }
     out.extend_from_slice(&extra);
     if multi {
-        for o in &offsets {
-            out.extend_from_slice(&o.to_le_bytes());
+        let put = |out: &mut Vec<u8>, v: u64| {
+            if big {
+                out.extend_from_slice(&v.to_le_bytes());
+            } else {
+                out.extend_from_slice(&(v as u32).to_le_bytes());
+            }
+        };
+        for &o in &offsets {
+            put(out, o);
         }
         for s in &strips {
-            out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+            put(out, s.len() as u64);
         }
     }
     for s in &strips {
@@ -275,7 +301,7 @@ fn write_page(
 
 /// Little-endian classic TIFF, one directory per image.
 pub(crate) fn encode_pages(images: &[&Image], compression: TiffCompression) -> Result<Vec<u8>> {
-    encode_pages_tiled(images, compression, None)
+    encode_pages_tiled(images, compression, None, false)
 }
 
 /// `tile` is the side of square tiles (a multiple of 16), `None` writes strips.
@@ -283,6 +309,7 @@ pub(crate) fn encode_pages_tiled(
     images: &[&Image],
     compression: TiffCompression,
     tile: Option<usize>,
+    big: bool,
 ) -> Result<Vec<u8>> {
     if tile.is_some_and(|t| t == 0 || t % 16 != 0) {
         return Err(Error::unsupported("tiff", "tile sides must be a multiple of 16"));
@@ -290,11 +317,15 @@ pub(crate) fn encode_pages_tiled(
     if images.is_empty() {
         return Err(Error::unsupported("tiff", "no images"));
     }
-    let mut out = b"II*\0\x08\0\0\0".to_vec();
+    let mut out = if big {
+        b"II+\0\x08\0\0\0\x10\0\0\0\0\0\0\0".to_vec()
+    } else {
+        b"II*\0\x08\0\0\0".to_vec()
+    };
     for (n, image) in images.iter().enumerate() {
-        write_page(&mut out, image, compression, tile, n + 1 == images.len())?;
+        write_page(&mut out, image, compression, tile, big, n + 1 == images.len())?;
     }
-    if out.len() > u32::MAX as usize {
+    if !big && out.len() > u32::MAX as usize {
         return Err(Error::unsupported("tiff", "classic TIFF is limited to 4 GiB"));
     }
     Ok(out)
@@ -305,7 +336,11 @@ pub(crate) fn encode(image: &Image, compression: TiffCompression) -> Result<Vec<
 }
 
 pub(crate) fn encode_tiled(image: &Image, compression: TiffCompression, tile: usize) -> Result<Vec<u8>> {
-    encode_pages_tiled(&[image], compression, Some(tile))
+    encode_pages_tiled(&[image], compression, Some(tile), false)
+}
+
+pub(crate) fn encode_big(image: &Image, compression: TiffCompression, tile: Option<usize>) -> Result<Vec<u8>> {
+    encode_pages_tiled(&[image], compression, tile, true)
 }
 
 /// 32-bit IEEE samples (SampleFormat 3), Deflate, no predictor; gray, gray+alpha, RGB or RGBA.

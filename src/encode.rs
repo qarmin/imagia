@@ -77,6 +77,11 @@ pub enum Encode {
     TiffWith {
         compression: TiffCompression,
     },
+    /// BigTIFF (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
+    BigTiff {
+        compression: TiffCompression,
+        tile: Option<u16>,
+    },
     /// TIFF with square tiles of `tile` pixels (a multiple of 16) instead of strips.
     TiffTiled {
         compression: TiffCompression,
@@ -171,7 +176,7 @@ impl Encode {
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png | Self::PngInterlaced => Format::Png,
-            Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } => Format::Tiff,
+            Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,

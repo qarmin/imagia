@@ -371,6 +371,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "tiff")]
         Encode::TiffWith { compression } => tiff::encode(image, compression),
         #[cfg(feature = "tiff")]
+        Encode::BigTiff { compression, tile } => tiff::encode_big(image, compression, tile.map(usize::from)),
+        #[cfg(feature = "tiff")]
         Encode::TiffTiled { compression, tile } => tiff::encode_tiled(image, compression, usize::from(tile)),
         #[cfg(feature = "webp")]
         Encode::Webp => webp::encode(image),

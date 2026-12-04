@@ -222,3 +222,42 @@ fn tiled_files_round_trip_and_libtiff_reads_them() {
         })
         .unwrap_err();
 }
+
+#[test]
+fn bigtiff_round_trips_and_libtiff_reads_it() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_big");
+    std::fs::create_dir_all(&dir).unwrap();
+    let have_tiffcp = Command::new("tiffcp").output().is_ok();
+    for compression in COMPRESSIONS {
+        for (color, sixteen, kind, (w, h), tile) in [
+            (ColorType::Rgb, false, 0, (310u32, 190u32), None),
+            (ColorType::Rgba, true, 1, (97, 61), None),
+            (ColorType::Gray, false, 3, (500, 300), None),
+            (ColorType::GrayAlpha, true, 0, (13, 1), None),
+            (ColorType::Rgb, false, 1, (100, 70), Some(32u16)),
+            (ColorType::Rgba, false, 0, (1, 1), None),
+        ] {
+            let image = sample_image(w, h, color, sixteen, kind);
+            let bytes = image.encode(Encode::BigTiff { compression, tile }).unwrap();
+            let label = format!("{compression:?} {color:?} 16={sixteen} {w}x{h} tile {tile:?}");
+            assert_eq!(&bytes[..4], b"II+\0", "{label}");
+            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{label}");
+            if have_tiffcp {
+                let (src, dst) = (dir.join("in.tif"), dir.join("out.tif"));
+                std::fs::write(&src, &bytes).unwrap();
+                let status = Command::new("tiffcp")
+                    .args(["-c", "none", "-s"])
+                    .arg(&src)
+                    .arg(&dst)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "tiffcp rejects {label}");
+                assert_eq!(
+                    imgalifier::decode(&std::fs::read(&dst).unwrap()).unwrap(),
+                    image,
+                    "{label}"
+                );
+            }
+        }
+    }
+}
