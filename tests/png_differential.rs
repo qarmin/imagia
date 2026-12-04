@@ -245,6 +245,26 @@ fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
 }
 
 #[test]
+fn partial_decode_of_a_truncated_interlaced_file_keeps_the_first_passes() {
+    let (w, h) = (64usize, 64usize);
+    let data = pattern(w * h * 3, 5);
+    let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
+    let bytes = original.encode(imgalifier::Encode::PngInterlaced).unwrap();
+
+    let cut = &bytes[..bytes.len() * 7 / 10];
+    imgalifier::decode(cut).unwrap_err();
+    let image = Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((image.width() as usize, image.height() as usize), (w, h));
+    let Pixels::U8(got) = image.pixels() else { panic!("8-bit pixels expected") };
+    for y in (0..h).step_by(8) {
+        for x in (0..w).step_by(8) {
+            let at = (y * w + x) * 3;
+            assert!(got[at..at + 3] == data[at..at + 3], "pixel {x},{y}");
+        }
+    }
+}
+
+#[test]
 fn palette_encoding_for_few_colours() {
     for (colors, color) in [
         (2usize, ColorType::Rgb),
