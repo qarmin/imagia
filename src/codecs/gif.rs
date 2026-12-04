@@ -556,8 +556,9 @@ fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
     }
 }
 
-/// Animated GIF: every frame is a rectangle covering what changed (unchanged pixels transparent), or the whole canvas
-/// with "restore to background" when the animation itself has transparent pixels. Frames over 256 colours are quantised.
+/// Animated GIF: every frame is a rectangle covering what changed (unchanged pixels transparent); a frame that is
+/// followed by one turning visible pixels transparent covers the whole canvas and is disposed to background. Frames
+/// over 256 colours are quantised.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     encode_frames_with(frames, loops, false)
 }
@@ -585,7 +586,9 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
         }
         canvases.push(rgba_of(&f.image)?);
     }
-    let has_alpha = canvases.iter().flatten().any(|p| p[3] == 0);
+    let clear_before: Vec<bool> = (0..canvases.len())
+        .map(|n| n > 0 && canvases[n - 1].iter().zip(&canvases[n]).any(|(a, b)| a[3] != 0 && b[3] == 0))
+        .collect();
     let mut out = b"GIF89a".to_vec();
     out.extend_from_slice(&(w as u16).to_le_bytes());
     out.extend_from_slice(&(h as u16).to_le_bytes());
@@ -599,8 +602,12 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
     }
     for (n, frame) in frames.iter().enumerate() {
         let canvas = &canvases[n];
-        let previous = (n > 0 && !has_alpha).then(|| &canvases[n - 1]);
-        let changed = |i: usize| previous.is_none_or(|p| p[i] != canvas[i]);
+        let previous = (n > 0 && !clear_before[n]).then(|| &canvases[n - 1]);
+        let clears_after = clear_before.get(n + 1).copied().unwrap_or(false);
+        let changed = |i: usize| match previous {
+            Some(p) => p[i] != canvas[i] && (p[i][3] != 0 || canvas[i][3] != 0),
+            None => canvas[i][3] != 0,
+        };
         let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
         for y in 0..h {
             for x in 0..w {
@@ -609,7 +616,9 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
                 }
             }
         }
-        if x1 == 0 {
+        if clears_after {
+            (x0, y0, x1, y1) = (0, 0, w, h);
+        } else if x1 == 0 {
             (x0, y0, x1, y1) = (0, 0, 1, 1);
         }
         let (fw, fh) = (x1 - x0, y1 - y0);
@@ -691,7 +700,7 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
         let size_bits = (palette.len().max(2) - 1).ilog2() as u8 + 1;
         palette.resize(1 << size_bits, [0; 3]);
         let min_code = size_bits.max(2);
-        let disposal = if has_alpha { 2 } else { 1 };
+        let disposal = if clears_after { 2 } else { 1 };
         let delay = (frame.delay_ms.saturating_add(5) / 10).min(65535) as u16;
         out.extend_from_slice(&[0x21, 0xF9, 4, (disposal << 2) | u8::from(transparent.is_some())]);
         out.extend_from_slice(&delay.to_le_bytes());

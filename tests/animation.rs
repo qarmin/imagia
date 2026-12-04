@@ -165,6 +165,47 @@ mod gif_encoder {
         }
     }
 
+    fn sprite(n: u32, moving: bool) -> Frame {
+        let (w, h) = (40u32, 30u32);
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let (left, right) = if moving { (n * 3, n * 3 + 6) } else { (4, 4 + n * 3) };
+                let inside = x >= left && x < right && (8..16).contains(&y);
+                data.extend_from_slice(&if inside {
+                    [(x * 5) as u8, (y * 9) as u8, 200, 255]
+                } else {
+                    [0, 0, 0, 0]
+                });
+            }
+        }
+        Frame {
+            image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+            delay_ms: 50,
+        }
+    }
+
+    #[test]
+    fn sprite_on_transparent_background_is_exact() {
+        for moving in [false, true] {
+            let src: Vec<_> = (0..6).map(|n| sprite(n, moving)).collect();
+            let back = round_trip(&src);
+            assert_eq!(back.len(), src.len());
+            for (a, b) in src.iter().zip(&back) {
+                assert_eq!(visible(&a.image), visible(&b.image), "moving={moving}");
+            }
+        }
+    }
+
+    #[test]
+    fn growing_sprite_needs_no_full_canvas_frames() {
+        let growing: Vec<_> = (0..6).map(|n| sprite(n, false)).collect();
+        let moving: Vec<_> = (0..6).map(|n| sprite(n, true)).collect();
+        let a = encode_frames(&growing, Encode::Gif, 0).unwrap();
+        let b = encode_frames(&moving, Encode::Gif, 0).unwrap();
+        assert!(a.len() < b.len(), "{} vs {}", a.len(), b.len());
+    }
+
     #[test]
     fn identical_frames_and_errors() {
         let f = frame(1, 10, false, false);
