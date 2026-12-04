@@ -68,6 +68,19 @@ fn lossless_round_trips() {
         (Encode::Xbm, &[(Gray, 1)]),
         (Encode::Xpm, &[(Rgb, 8)]),
         (Encode::Xwd, &[(Rgb, 8)]),
+        (
+            Encode::Miff,
+            &[
+                (Gray, 8),
+                (GrayAlpha, 8),
+                (Rgb, 8),
+                (Rgba, 8),
+                (Gray, 16),
+                (GrayAlpha, 16),
+                (Rgb, 16),
+                (Rgba, 16),
+            ],
+        ),
         (Encode::Fits, &[(Gray, 8), (Gray, 16), (Rgb, 8), (Rgb, 16)]),
         (
             Encode::Dpx,

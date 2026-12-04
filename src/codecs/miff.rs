@@ -1,9 +1,9 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
 //! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA). Compressed, PseudoClass, CMYK
-//! and multi-image files are refused.
+//! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "miff";
 
@@ -119,4 +119,29 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else {
         Image::from_u8(width, height, color, data.to_vec())
     }
+}
+
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    if image.bits() != 8 && image.bits() != 16 {
+        return Err(Error::unsupported(CODEC, "only 8 and 16-bit images"));
+    }
+    let (kind, space, alpha) = match image.color() {
+        ColorType::Gray => ("Grayscale", "Gray", "Undefined"),
+        ColorType::GrayAlpha => ("GrayscaleAlpha", "Gray", "Blend"),
+        ColorType::Rgb => ("TrueColor", "sRGB", "Undefined"),
+        ColorType::Rgba => ("TrueColorAlpha", "sRGB", "Blend"),
+    };
+    let header = format!(
+        "id=ImageMagick version=1.0\nclass=DirectClass colors=0 alpha-trait={alpha}\nnumber-channels={} number-meta-channels=0\ncolumns={} rows={} depth={}\ntype={kind}\ncolorspace={space}\n:\x1a",
+        image.channels(),
+        image.width(),
+        image.height(),
+        image.bits(),
+    );
+    let mut out = header.into_bytes();
+    match image.pixels() {
+        Pixels::U8(v) => out.extend_from_slice(v),
+        Pixels::U16(v) => out.extend(v.iter().flat_map(|s| s.to_be_bytes())),
+    }
+    Ok(out)
 }

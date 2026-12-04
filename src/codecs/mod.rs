@@ -266,6 +266,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Xpm => xpm::encode(image),
         #[cfg(feature = "xwd")]
         Encode::Xwd => xwd::encode(image),
+        #[cfg(feature = "miff")]
+        Encode::Miff => miff::encode(image),
         #[cfg(feature = "fits")]
         Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]

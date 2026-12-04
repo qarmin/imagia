@@ -4,7 +4,7 @@
 
 - New codec `icns` (Apple icons, decode): the largest PNG icon; legacy RLE and JPEG 2000 icons are refused. Fixtures are written by `scripts/make_icns_fixtures.py`.
 
-- New codec `miff` (ImageMagick MIFF, decode): uncompressed DirectClass 8 and 16-bit gray, gray-alpha, RGB and RGBA; output is identical to ImageMagick's. Compressed, PseudoClass, CMYK and sequences are refused.
+- New codec `miff` (ImageMagick MIFF, decode and encode): uncompressed DirectClass 8 and 16-bit gray, gray-alpha, RGB and RGBA; output is identical to ImageMagick's. Compressed, PseudoClass, CMYK and sequences are refused.
 
 - BMP: a bitfield mask with gaps no longer overflows (found by fuzzing); `tests/corpus_alloc.rs` checks that damaged header fields never make a decoder allocate far beyond `Limits` (JXL is skipped, see TODO.md).
 
