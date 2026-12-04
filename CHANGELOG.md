@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- TIFF: CIELab (8 and 16 bit) is converted to sRGB and 32-bit integer samples are reduced to their top 16 bits; more corpus variants (CCITT G3/G4, PackBits, predictors, 1/4/32-bit, Lab, YCbCr JPEG, one-row strips).
+
 - `Decode::orient(true)` applies the EXIF orientation of JPEG, PNG, WebP and TIFF files.
 - `imgalifier::metadata(bytes)` and `Metadata { exif, icc, xmp, orientation }`: raw EXIF (from the TIFF header), ICC profile and XMP packet plus the EXIF orientation, read from the headers of JPEG, PNG, WebP, TIFF/DNG, JPEG XL containers and HEIF/AVIF without decoding pixels. The `decode` fuzz target calls it too.
 

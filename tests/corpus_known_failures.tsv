@@ -34,3 +34,7 @@ pnm/src00-61x37-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
 pnm/src00-61x37-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)
 pnm/src00-64x48-pfm-gray-float.pfm	pnm: unsupported: float samples (PFM)
 pnm/src00-64x48-pfm-rgb-float.pfm	pnm: unsupported: float samples (PFM)
+tiff/src00-61x37-gray-32bit.tif	16-bit instead of 32-bit
+tiff/src00-64x48-gray-32bit.tif	16-bit instead of 32-bit
+tiff/src00-61x37-gray-g3.tif	tiff: corrupt or invalid data: unsupported error: compression method Fax3 is unsupported
+tiff/src00-64x48-gray-g3.tif	tiff: corrupt or invalid data: unsupported error: compression method Fax3 is unsupported

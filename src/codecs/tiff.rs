@@ -1,4 +1,5 @@
-//! TIFF through the `tiff` crate: 8- and 16-bit gray, gray+alpha, RGB, RGBA. Encodes with Deflate.
+//! TIFF through the `tiff` crate: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and CIELab (converted
+//! to sRGB); 32-bit integer samples are reduced to their top 16 bits. Encodes with Deflate.
 
 use std::io::Cursor;
 
@@ -50,7 +51,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
         return Image::new(w, h, bits, ColorType::Gray, Pixels::U8(samples));
     }
+    if original == Some(CIE_LAB) && color == ColorType::Rgb {
+        return match result {
+            DecodingResult::U8(v) if bits == 8 => Image::from_u8(w, h, color, lab_to_srgb(&interleave(v, planar, 3))),
+            DecodingResult::U16(v) if bits == 16 => {
+                let rgb = lab_to_srgb(&interleave(v, planar, 3));
+                Image::from_u16(w, h, 16, color, rgb)
+            }
+            _ => Err(Error::unsupported(CODEC, format!("{bits}-bit CIELab"))),
+        };
+    }
     match result {
+        DecodingResult::U32(v) if bits == 32 => {
+            let top = interleave(v, planar, channels)
+                .into_iter()
+                .map(|s| (s >> 16) as u16)
+                .collect();
+            Image::from_u16(w, h, 16, color, top)
+        }
         DecodingResult::U8(v) if cmyk && bits == 8 => Image::from_u8(w, h, color, cmyk_to_rgb(&v, 255)),
         DecodingResult::U16(v) if cmyk && bits == 16 => Image::from_u16(w, h, 16, color, cmyk_to_rgb(&v, 65535)),
         DecodingResult::U8(v) if bits == 8 => Image::from_u8(w, h, color, interleave(v, planar, channels)),
@@ -59,8 +77,76 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
 }
 
+trait LabSample: Copy {
+    fn lab(self, index: usize) -> f64;
+    fn from_level(level: f64) -> Self;
+}
+
+impl LabSample for u8 {
+    fn lab(self, index: usize) -> f64 {
+        if index == 0 {
+            f64::from(self) * 100.0 / 255.0
+        } else {
+            f64::from(self as i8)
+        }
+    }
+    fn from_level(level: f64) -> Self {
+        (level * 255.0).round() as u8
+    }
+}
+
+impl LabSample for u16 {
+    fn lab(self, index: usize) -> f64 {
+        if index == 0 {
+            f64::from(self) * 100.0 / 65535.0
+        } else {
+            f64::from(self as i16) / 256.0
+        }
+    }
+    fn from_level(level: f64) -> Self {
+        (level * 65535.0).round() as u16
+    }
+}
+
+/// CIELab (D50, as libtiff reads it) to sRGB through the Bradford-adapted matrix.
+fn lab_to_srgb<T: LabSample>(lab: &[T]) -> Vec<T> {
+    fn inverse(t: f64) -> f64 {
+        if t > 6.0 / 29.0 {
+            t * t * t
+        } else {
+            3.0 * (6.0f64 / 29.0).powi(2) * (t - 4.0 / 29.0)
+        }
+    }
+    fn gamma(v: f64) -> f64 {
+        let v = v.clamp(0.0, 1.0);
+        if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        }
+    }
+    let mut out = Vec::with_capacity(lab.len());
+    for px in lab.chunks_exact(3) {
+        let (l, a, b) = (px[0].lab(0), px[1].lab(1), px[2].lab(2));
+        let fy = (l + 16.0) / 116.0;
+        let (x, y, z) = (
+            0.9642 * inverse(fy + a / 500.0),
+            inverse(fy),
+            0.8249 * inverse(fy - b / 200.0),
+        );
+        let linear = [
+            3.133_856_1 * x - 1.616_866_7 * y - 0.490_614_6 * z,
+            -0.978_768_4 * x + 1.916_141_5 * y + 0.033_454_0 * z,
+            0.071_945_3 * x - 0.228_991_4 * y + 1.405_242_7 * z,
+        ];
+        out.extend(linear.map(|c| T::from_level(gamma(c))));
+    }
+    out
+}
+
 const WHITE_IS_ZERO: u16 = 0;
 const PALETTE: u16 = 3;
+const CIE_LAB: u16 = 8;
 
 struct Patched {
     bytes: Vec<u8>,
@@ -101,12 +187,17 @@ fn patch_photometric(bytes: &[u8]) -> Option<Patched> {
     };
     let original = inline_short(262)?;
     let low_bits = matches!(inline_short(258), Some(1 | 2 | 4));
-    if original != PALETTE && !(original == WHITE_IS_ZERO && low_bits) {
+    if original != PALETTE && original != CIE_LAB && !(original == WHITE_IS_ZERO && low_bits) {
         return None;
     }
     let entry = entries.clone().find(|&e| u16_at(e) == Some(262))?;
     let mut copy = bytes.to_vec();
-    copy[entry + 8..entry + 10].copy_from_slice(&if little { 1u16.to_le_bytes() } else { 1u16.to_be_bytes() });
+    let replacement: u16 = if original == CIE_LAB { 2 } else { 1 };
+    copy[entry + 8..entry + 10].copy_from_slice(&if little {
+        replacement.to_le_bytes()
+    } else {
+        replacement.to_be_bytes()
+    });
     Some(Patched { bytes: copy, original })
 }
 
