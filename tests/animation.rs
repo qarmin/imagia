@@ -262,6 +262,40 @@ mod apng_encoder {
     }
 
     #[test]
+    fn moving_sprite_uses_dispose_to_background_and_stays_exact() {
+        let make = |step: u32| {
+            let (w, h) = (64u32, 32u32);
+            let mut data = vec![0u8; (w * h * 4) as usize];
+            for y in 8..16u32 {
+                for x in step * 12..step * 12 + 8 {
+                    let v = (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 5;
+                    let i = ((y * w + x) * 4) as usize;
+                    data[i..i + 4].copy_from_slice(&[v as u8, (v >> 3) as u8, (v >> 6) as u8, 255]);
+                }
+            }
+            Frame {
+                image: Image::from_u8(w, h, ColorType::Rgba, data).unwrap(),
+                delay_ms: 40,
+            }
+        };
+        let src: Vec<_> = (0..4).map(make).collect();
+        let bytes = encode_frames(&src, Encode::Png, 0).unwrap();
+        let dispose_ops: Vec<u8> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"fcTL")
+            .map(|(i, _)| bytes[i + 4 + 24])
+            .collect();
+        assert_eq!(dispose_ops.len(), 4);
+        assert!(dispose_ops.contains(&1), "{dispose_ops:?}");
+        let back = Decode::new(&bytes).frames().unwrap();
+        assert_eq!(back.len(), src.len());
+        for (a, b) in src.iter().zip(&back) {
+            assert_eq!(a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
+        }
+    }
+
+    #[test]
     fn single_and_identical_frames() {
         let f = frame(1, 10, false, false);
         let one = encode_frames(std::slice::from_ref(&f), Encode::Png, 0).unwrap();

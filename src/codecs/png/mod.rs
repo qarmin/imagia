@@ -625,8 +625,81 @@ fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Set
     miniz_oxide::deflate::compress_to_vec_zlib(&filtered, settings.level)
 }
 
-/// APNG: every frame after the first stores only the bounding box of the pixels that changed (dispose none); blend over with
-/// the unchanged pixels transparent is used instead of blend source when it is smaller and no changed pixel is translucent.
+struct FramePlan {
+    x0: usize,
+    y0: usize,
+    fw: usize,
+    fh: usize,
+    compressed: Vec<u8>,
+    blend_over: bool,
+}
+
+fn pack_rect(canvas: &[u8], w: usize, channels: usize, (x0, y0, fw, fh): (usize, usize, usize, usize)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(fw * fh * channels);
+    for y in y0..y0 + fh {
+        for p in canvas[(y * w + x0) * 4..(y * w + x0 + fw) * 4].as_chunks::<4>().0 {
+            out.extend_from_slice(&p[..channels]);
+        }
+    }
+    out
+}
+
+/// The smallest rectangle that turns `base` (the canvas before the frame, none for the first frame) into `canvas`, stored
+/// either as is or, when no changed pixel is translucent, with the unchanged pixels transparent for blend over.
+fn plan_frame(canvas: &[u8], base: Option<&[u8]>, w: usize, h: usize, channels: usize) -> FramePlan {
+    let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
+    if let Some(base) = base {
+        (x0, y0, x1, y1) = (w, h, 0, 0);
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if base[i..i + 4] != canvas[i..i + 4] {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                }
+            }
+        }
+        if x1 == 0 {
+            (x0, y0, x1, y1) = (0, 0, 1, 1);
+        }
+    }
+    let (fw, fh) = (x1 - x0, y1 - y0);
+    let rect = (x0, y0, fw, fh);
+    let mut compressed = compress_rows(&pack_rect(canvas, w, channels, rect), fh, fw * channels, channels, DEFAULT);
+    let mut blend_over = false;
+    if let (Some(base), 4) = (base, channels) {
+        let mut over = pack_rect(canvas, w, channels, rect);
+        let mut valid = true;
+        for y in 0..fh {
+            for x in 0..fw {
+                let i = ((y0 + y) * w + x0 + x) * 4;
+                if base[i..i + 4] == canvas[i..i + 4] {
+                    over[(y * fw + x) * 4..(y * fw + x) * 4 + 4].fill(0);
+                } else if canvas[i + 3] != 255 {
+                    valid = false;
+                }
+            }
+        }
+        if valid {
+            let candidate = compress_rows(&over, fh, fw * 4, 4, DEFAULT);
+            if candidate.len() < compressed.len() {
+                (compressed, blend_over) = (candidate, true);
+            }
+        }
+    }
+    FramePlan {
+        x0,
+        y0,
+        fw,
+        fh,
+        compressed,
+        blend_over,
+    }
+}
+
+/// APNG: every frame after the first stores only the bounding box of the pixels that changed; blend over with the
+/// unchanged pixels transparent is used instead of blend source when it is smaller and no changed pixel is translucent.
+/// With an alpha channel the previous frame is also disposed to the background (transparent) when that makes the
+/// rectangle of the next frame smaller.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
@@ -645,15 +718,27 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
         .iter()
         .all(|c| c.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
     let channels = if opaque { 3 } else { 4 };
-    let pack = |canvas: &[u8], x0: usize, y0: usize, fw: usize, fh: usize| -> Vec<u8> {
-        let mut out = Vec::with_capacity(fw * fh * channels);
-        for y in y0..y0 + fh {
-            for p in canvas[(y * w + x0) * 4..(y * w + x0 + fw) * 4].as_chunks::<4>().0 {
-                out.extend_from_slice(&p[..channels]);
+    let mut plans: Vec<FramePlan> = Vec::with_capacity(frames.len());
+    let mut disposes = vec![0u8; frames.len()];
+    for (n, canvas) in canvases.iter().enumerate() {
+        let base = (n > 0).then(|| canvases[n - 1].as_slice());
+        let mut plan = plan_frame(canvas, base, w, h, channels);
+        if n > 0 && channels == 4 {
+            let previous = &plans[n - 1];
+            let mut cleared = canvases[n - 1].clone();
+            for y in previous.y0..previous.y0 + previous.fh {
+                cleared[(y * w + previous.x0) * 4..(y * w + previous.x0 + previous.fw) * 4].fill(0);
+            }
+            if cleared != canvases[n - 1] {
+                let alternative = plan_frame(canvas, Some(&cleared), w, h, channels);
+                if alternative.compressed.len() < plan.compressed.len() {
+                    disposes[n - 1] = 1;
+                    plan = alternative;
+                }
             }
         }
-        out
-    };
+        plans.push(plan);
+    }
     let mut out = Vec::new();
     out.extend_from_slice(SIGNATURE);
     let mut header = Vec::with_capacity(13);
@@ -667,64 +752,23 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
         write_chunk(&mut out, *b"acTL", &actl);
     }
     let mut sequence = 0u32;
-    for (n, frame) in frames.iter().enumerate() {
-        let canvas = &canvases[n];
-        let (mut x0, mut y0, mut x1, mut y1) = (0, 0, w, h);
-        if n > 0 {
-            let previous = &canvases[n - 1];
-            (x0, y0, x1, y1) = (w, h, 0, 0);
-            for y in 0..h {
-                for x in 0..w {
-                    let i = (y * w + x) * 4;
-                    if previous[i..i + 4] != canvas[i..i + 4] {
-                        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
-                    }
-                }
-            }
-            if x1 == 0 {
-                (x0, y0, x1, y1) = (0, 0, 1, 1);
-            }
-        }
-        let (fw, fh) = (x1 - x0, y1 - y0);
-        let mut compressed = compress_rows(&pack(canvas, x0, y0, fw, fh), fh, fw * channels, channels, DEFAULT);
-        let mut blend_over = false;
-        if n > 0 && channels == 4 {
-            let previous = &canvases[n - 1];
-            let mut over = pack(canvas, x0, y0, fw, fh);
-            let mut valid = true;
-            for y in 0..fh {
-                for x in 0..fw {
-                    let i = ((y0 + y) * w + x0 + x) * 4;
-                    if previous[i..i + 4] == canvas[i..i + 4] {
-                        over[(y * fw + x) * 4..(y * fw + x) * 4 + 4].fill(0);
-                    } else if canvas[i + 3] != 255 {
-                        valid = false;
-                    }
-                }
-            }
-            if valid {
-                let candidate = compress_rows(&over, fh, fw * 4, 4, DEFAULT);
-                if candidate.len() < compressed.len() {
-                    (compressed, blend_over) = (candidate, true);
-                }
-            }
-        }
+    for (n, (frame, plan)) in frames.iter().zip(&plans).enumerate() {
         if frames.len() > 1 {
             let mut fctl = Vec::with_capacity(26);
-            for v in [sequence, fw as u32, fh as u32, x0 as u32, y0 as u32] {
+            for v in [sequence, plan.fw as u32, plan.fh as u32, plan.x0 as u32, plan.y0 as u32] {
                 fctl.extend_from_slice(&v.to_be_bytes());
             }
             fctl.extend_from_slice(&(frame.delay_ms.min(65535) as u16).to_be_bytes());
             fctl.extend_from_slice(&1000u16.to_be_bytes());
-            fctl.extend_from_slice(&[0, u8::from(blend_over)]);
+            fctl.extend_from_slice(&[disposes[n], u8::from(plan.blend_over)]);
             sequence += 1;
             write_chunk(&mut out, *b"fcTL", &fctl);
         }
         if n == 0 {
-            write_chunk(&mut out, *b"IDAT", &compressed);
+            write_chunk(&mut out, *b"IDAT", &plan.compressed);
         } else {
             let mut body = sequence.to_be_bytes().to_vec();
-            body.extend_from_slice(&compressed);
+            body.extend_from_slice(&plan.compressed);
             sequence += 1;
             write_chunk(&mut out, *b"fdAT", &body);
         }
