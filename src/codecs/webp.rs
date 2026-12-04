@@ -109,7 +109,7 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
 
 fn decode_bitstream(kind: [u8; 4], chunk: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Result<Bitstream> {
     if &kind == b"VP8L" {
-        let image = super::vp8l::decode(chunk, &options.limits)?;
+        let image = super::vp8l::decode(chunk, &options.limits, options.partial)?;
         Ok(Bitstream {
             width: image.width,
             height: image.height,

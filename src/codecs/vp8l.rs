@@ -368,7 +368,14 @@ fn cache_key(argb: u32, cache_bits: u32) -> usize {
     (argb.wrapping_mul(0x1e35_a7bd) >> (32 - cache_bits)) as usize
 }
 
-fn decode_image(bits: &mut Bits, width: usize, height: usize, level0: bool, limits: &Limits) -> Result<Vec<u32>> {
+fn decode_image(
+    bits: &mut Bits,
+    width: usize,
+    height: usize,
+    level0: bool,
+    partial: bool,
+    limits: &Limits,
+) -> Result<Vec<u32>> {
     let total = width.checked_mul(height).ok_or_else(|| corrupt("image too large"))?;
     limits.check(width as u32, height as u32, 4, 1)?;
     let cache_bits = if bits.read(1) == 1 {
@@ -386,7 +393,7 @@ fn decode_image(bits: &mut Bits, width: usize, height: usize, level0: bool, limi
     if level0 && bits.read(1) == 1 {
         prefix_bits = bits.read(3) + 2;
         let (mw, mh) = (width.div_ceil(1 << prefix_bits), height.div_ceil(1 << prefix_bits));
-        meta = decode_image(bits, mw, mh, false, limits)?;
+        meta = decode_image(bits, mw, mh, false, false, limits)?;
         groups_count = meta.iter().map(|&p| ((p >> 8) & 0xFFFF) as usize).max().unwrap_or(0) + 1;
         if groups_count > 1 << 16 {
             return Err(corrupt("too many prefix groups"));
@@ -426,50 +433,59 @@ fn decode_image(bits: &mut Bits, width: usize, height: usize, level0: bool, limi
     let mut cache = vec![0u32; cache_size];
     let mut out: Vec<u32> = Vec::with_capacity(total);
     let mut cached_until = 0usize;
-    while out.len() < total {
-        let (x, y) = (out.len() % width, out.len() / width);
-        let index = if meta.is_empty() {
-            0
-        } else {
-            let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
-            ((tile >> 8) & 0xFFFF) as usize
-        };
-        let group = groups[index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
-        let s = usize::from(group.green.read(bits));
-        if s < 256 {
-            let red = u32::from(group.red.read(bits));
-            let blue = u32::from(group.blue.read(bits));
-            let alpha = u32::from(group.alpha.read(bits));
-            out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
-        } else if s < 280 {
-            let length = prefix_value(s as u32 - 256, bits) as usize;
-            let distance_symbol = u32::from(group.distance.read(bits));
-            let code = prefix_value(distance_symbol, bits) as usize;
-            let distance = if code > 120 {
-                code - 120
+    let decoded: Result<()> = (|| {
+        while out.len() < total {
+            let (x, y) = (out.len() % width, out.len() / width);
+            let index = if meta.is_empty() {
+                0
             } else {
-                let (dx, dy) = DISTANCE_MAP[code - 1];
-                let d = i64::from(dx) + i64::from(dy) * width as i64;
-                usize::try_from(d.max(1)).unwrap_or(1)
+                let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
+                ((tile >> 8) & 0xFFFF) as usize
             };
-            if distance > out.len() || out.len() + length > total {
-                return Err(corrupt("backward reference out of range"));
+            let group = groups[index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
+            let s = usize::from(group.green.read(bits));
+            if s < 256 {
+                let red = u32::from(group.red.read(bits));
+                let blue = u32::from(group.blue.read(bits));
+                let alpha = u32::from(group.alpha.read(bits));
+                out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
+            } else if s < 280 {
+                let length = prefix_value(s as u32 - 256, bits) as usize;
+                let distance_symbol = u32::from(group.distance.read(bits));
+                let code = prefix_value(distance_symbol, bits) as usize;
+                let distance = if code > 120 {
+                    code - 120
+                } else {
+                    let (dx, dy) = DISTANCE_MAP[code - 1];
+                    let d = i64::from(dx) + i64::from(dy) * width as i64;
+                    usize::try_from(d.max(1)).unwrap_or(1)
+                };
+                if distance > out.len() || out.len() + length > total {
+                    return Err(corrupt("backward reference out of range"));
+                }
+                for _ in 0..length {
+                    out.push(out[out.len() - distance]);
+                }
+            } else {
+                let index = s - 280;
+                if index >= cache_size {
+                    return Err(corrupt("colour cache index out of range"));
+                }
+                for pixel in &out[cached_until..] {
+                    cache[cache_key(*pixel, cache_bits)] = *pixel;
+                }
+                cached_until = out.len();
+                out.push(cache[index]);
             }
-            for _ in 0..length {
-                out.push(out[out.len() - distance]);
-            }
-        } else {
-            let index = s - 280;
-            if index >= cache_size {
-                return Err(corrupt("colour cache index out of range"));
-            }
-            for pixel in &out[cached_until..] {
-                cache[cache_key(*pixel, cache_bits)] = *pixel;
-            }
-            cached_until = out.len();
-            out.push(cache[index]);
+            bits.check()?;
         }
-        bits.check()?;
+        Ok(())
+    })();
+    if let Err(e) = decoded {
+        if !(partial && !out.is_empty()) {
+            return Err(e);
+        }
+        out.resize(total, 0);
     }
     Ok(out)
 }
@@ -606,7 +622,7 @@ fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usi
     }
 }
 
-fn decode_body(bits: &mut Bits, width: usize, height: usize, limits: &Limits) -> Result<Vec<u32>> {
+fn decode_body(bits: &mut Bits, width: usize, height: usize, partial: bool, limits: &Limits) -> Result<Vec<u32>> {
     let mut transforms: Vec<(Transform, usize)> = Vec::new();
     let mut coded_width = width;
     let mut seen = [false; 4];
@@ -623,6 +639,7 @@ fn decode_body(bits: &mut Bits, width: usize, height: usize, limits: &Limits) ->
                     coded_width.div_ceil(1 << size_bits),
                     height.div_ceil(1 << size_bits),
                     false,
+                    false,
                     limits,
                 )?;
                 if kind == 0 {
@@ -634,7 +651,7 @@ fn decode_body(bits: &mut Bits, width: usize, height: usize, limits: &Limits) ->
             2 => Transform::SubtractGreen,
             _ => {
                 let size = bits.read(8) as usize + 1;
-                let mut table = decode_image(bits, size, 1, false, limits)?;
+                let mut table = decode_image(bits, size, 1, false, false, limits)?;
                 for i in 1..table.len() {
                     table[i] = add_pixels(table[i], table[i - 1]);
                 }
@@ -653,7 +670,7 @@ fn decode_body(bits: &mut Bits, width: usize, height: usize, limits: &Limits) ->
         transforms.push((transform, coded_width));
         bits.check()?;
     }
-    let mut pixels = decode_image(bits, coded_width, height, true, limits)?;
+    let mut pixels = decode_image(bits, coded_width, height, true, partial, limits)?;
     let mut current = coded_width;
     for (transform, out_width) in transforms.iter().rev() {
         pixels = inverse(transform, pixels, current, *out_width);
@@ -669,7 +686,8 @@ pub(crate) struct Decoded {
     pub rgba: Vec<u8>,
 }
 
-pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
+/// With `partial`, damaged or truncated pixel data keeps the pixels decoded so far and zeroes the rest.
+pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool) -> Result<Decoded> {
     if chunk.first() != Some(&0x2F) {
         return Err(corrupt("bad signature"));
     }
@@ -681,7 +699,7 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
         return Err(Error::unsupported(CODEC, "VP8L version"));
     }
     limits.check(width as u32, height as u32, 4, 1)?;
-    let pixels = decode_body(&mut bits, width, height, limits)?;
+    let pixels = decode_body(&mut bits, width, height, partial, limits)?;
     let mut rgba = Vec::with_capacity(pixels.len() * 4);
     for p in pixels {
         let alpha = if has_alpha { (p >> 24) as u8 } else { 255 };
@@ -698,6 +716,6 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits) -> Result<Decoded> {
 /// The green channel of a headerless VP8L stream (the compressed form of the WebP `ALPH` chunk).
 pub(crate) fn decode_alpha_plane(data: &[u8], width: usize, height: usize, limits: &Limits) -> Result<Vec<u8>> {
     let mut bits = Bits::new(data);
-    let pixels = decode_body(&mut bits, width, height, limits)?;
+    let pixels = decode_body(&mut bits, width, height, false, limits)?;
     Ok(pixels.into_iter().map(|p| (p >> 8) as u8).collect())
 }

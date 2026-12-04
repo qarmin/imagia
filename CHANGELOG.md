@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `Decode::partial(true)` also applies to lossless WebP (VP8L): a truncated or broken pixel stream keeps the pixels decoded so far and zeroes the rest (`decode_image` in src/codecs/vp8l.rs, `partial` argument of `vp8l::decode`; lossy VP8 and animations stay all-or-nothing); test `partial_decode_keeps_the_rows_before_a_truncated_lossless_stream` in tests/webp_lossless.rs. Not compiled yet.
 - `Decode::partial(true)` also applies to GIF (first frame and `frame_iter`): a cut sub-block chain or a broken LZW stream keeps the pixels decoded so far and fills the rest with palette index 0 (`Reader::image_blocks`, `lzw_fill` in src/codecs/gif.rs); test `partial_decode_keeps_the_rows_before_a_truncated_lzw_stream` in tests/gif_local_palettes.rs. Not compiled yet.
 - `Decode::partial(true)` also applies to JPEG: a single interleaved sequential Huffman scan that ends early or breaks keeps the MCUs decoded so far and fills the rest with mid gray (`Bits::overrun` detects consumed padding, `decode_mcu` and `gray_mcu` in src/codecs/jpeg/dec.rs; progressive, multi-scan and the zune fallback stay all-or-nothing); test `partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest` in tests/jpeg_damaged_files.rs. Not compiled yet.
 - `Decode::partial(true)` also applies to TIFF: strips and tiles that lie outside the file or fail to decompress stay zero instead of failing the decode (an error only when no chunk could be read); test `partial_decode_skips_damaged_strips_and_keeps_the_rest` in tests/tiff_damaged_files.rs. Not compiled yet.
