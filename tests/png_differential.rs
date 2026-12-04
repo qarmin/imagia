@@ -192,7 +192,7 @@ fn palette_encoding_for_few_colours() {
         let mut data = Vec::new();
         for i in 0..w * h {
             let c = (i * 7 + i / w) % colors;
-            let mut px = vec![(c * 5 % 256) as u8, (c * 11 % 256) as u8, (c * 3 % 256) as u8, 255];
+            let mut px = [(c * 5 % 256) as u8, (c * 11 % 256) as u8, (c * 3 % 256) as u8, 255];
             if colors == 13 {
                 px[3] = (c * 20) as u8;
             }
