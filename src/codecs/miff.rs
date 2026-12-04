@@ -1,5 +1,5 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
-//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE, and PseudoClass colour-mapped images. Other compressions, CMYK
+//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE or Zip, and PseudoClass colour-mapped images. Other compressions (BZip, LZMA), CMYK
 //! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
@@ -84,6 +84,31 @@ fn expand_runs(data: &[u8], pixels: usize, pixel_bytes: usize) -> Result<Vec<u8>
     Ok(out)
 }
 
+/// Zip: length-prefixed (big-endian) pieces of one zlib stream that ends in a sync flush, not in a final block.
+fn inflate_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let mut stream = Vec::new();
+    let mut at = 0;
+    while at < data.len() {
+        let len = data
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or_else(|| corrupt("truncated compressed data"))?;
+        let piece = data
+            .get(at + 4..at + 4 + len)
+            .ok_or_else(|| corrupt("truncated compressed data"))?;
+        stream.extend_from_slice(piece);
+        at += 4 + len;
+    }
+    let out = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&stream, size) {
+        Ok(v) => v,
+        Err(e) => e.output,
+    };
+    if out.len() < size {
+        return Err(corrupt("compressed data ends early"));
+    }
+    Ok(out)
+}
+
 struct Pseudo {
     width: u32,
     height: u32,
@@ -91,6 +116,7 @@ struct Pseudo {
     colors: u32,
     matte: bool,
     rle: bool,
+    zip: bool,
 }
 
 /// PseudoClass: a colour map of `colors` RGB entries, then one index per pixel (one byte up to 256 colours, else
@@ -113,7 +139,10 @@ fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Ima
     let pixels = p.width as usize * p.height as usize;
     let pixel_bytes = index_bytes + if p.matte { sample_bytes } else { 0 };
     let expanded;
-    let packed = if p.rle {
+    let packed = if p.zip {
+        expanded = inflate_pieces(&data[map_bytes..], pixels * pixel_bytes)?;
+        &expanded[..]
+    } else if p.rle {
         expanded = expand_runs(&data[map_bytes..], pixels, pixel_bytes)?;
         &expanded[..]
     } else {
@@ -128,6 +157,9 @@ fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Ima
             u16::from_be_bytes([bytes[0], bytes[1]])
         }
     };
+    let gray = map
+        .chunks_exact(3 * sample_bytes)
+        .all(|e| e[..sample_bytes] == e[sample_bytes..2 * sample_bytes] && e[..sample_bytes] == e[2 * sample_bytes..]);
     let mut out: Vec<u16> = Vec::with_capacity(pixels * channels);
     for pixel in packed.chunks_exact(pixel_bytes) {
         let index = if index_bytes == 1 {
@@ -138,14 +170,19 @@ fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Ima
         if index >= colors {
             return Err(corrupt("colour index outside the map"));
         }
-        for c in 0..3 {
+        for c in 0..if gray { 1 } else { 3 } {
             out.push(sample(&map[(index * 3 + c) * sample_bytes..]));
         }
         if p.matte {
             out.push(sample(&pixel[index_bytes..]));
         }
     }
-    let color = if p.matte { ColorType::Rgba } else { ColorType::Rgb };
+    let color = match (gray, p.matte) {
+        (true, false) => ColorType::Gray,
+        (true, true) => ColorType::GrayAlpha,
+        (false, false) => ColorType::Rgb,
+        (false, true) => ColorType::Rgba,
+    };
     Image::from_samples(p.width, p.height, p.depth as u8, color, out)
 }
 
@@ -164,8 +201,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Err(corrupt("empty image"));
     }
     let rle = get("compression").is_some_and(|c| c == "RLE" || c == "RunlengthEncoded");
-    if !rle && get("compression").is_some_and(|c| c != "None") {
-        return Err(Error::unsupported(CODEC, "compression other than RLE"));
+    let zip = get("compression").is_some_and(|c| c == "Zip");
+    if !rle && !zip && get("compression").is_some_and(|c| c != "None") {
+        return Err(Error::unsupported(CODEC, "compression other than RLE and Zip"));
     }
     if get("class").is_some_and(|c| c == "PseudoClass") {
         let matte = get("matte").is_some_and(|m| m == "True")
@@ -177,6 +215,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             colors: number("colors")?,
             matte,
             rle,
+            zip,
         };
         return decode_pseudo(&bytes[end..], &layout, options);
     }
@@ -207,7 +246,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let count = width as usize * height as usize * color.channels();
     let size = count * (1 + usize::from(wide));
     let expanded;
-    let data = if rle {
+    let data = if zip {
+        expanded = inflate_pieces(&bytes[end..], size)?;
+        &expanded[..]
+    } else if rle {
         expanded = expand_runs(
             &bytes[end..],
             count / color.channels(),
@@ -229,14 +271,53 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
-    encode_with(image, false)
+    encode_with(image, Compression::None)
 }
 
 pub(crate) fn encode_rle(image: &Image) -> Result<Vec<u8>> {
-    encode_with(image, true)
+    encode_with(image, Compression::Rle)
 }
 
-fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode_zip(image: &Image) -> Result<Vec<u8>> {
+    encode_with(image, Compression::Zip)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Compression {
+    None,
+    Rle,
+    Zip,
+}
+
+fn zip_rows(raw: &[u8], row_bytes: usize) -> Result<Vec<u8>> {
+    use miniz_oxide::deflate::CompressionLevel;
+    use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params};
+    let flags = create_comp_flags_from_zip_params(CompressionLevel::DefaultLevel as i32, 1, 0);
+    let mut compressor = CompressorOxide::new(flags);
+    let mut out = Vec::new();
+    for row in raw.chunks(row_bytes.max(1)) {
+        let mut piece = Vec::new();
+        let mut input = row;
+        loop {
+            let mut buffer = [0u8; 4096];
+            let (status, used, written) = compress(&mut compressor, input, &mut buffer, TDEFLFlush::Sync);
+            piece.extend_from_slice(&buffer[..written]);
+            input = &input[used..];
+            if status != TDEFLStatus::Okay {
+                return Err(corrupt("deflate failed"));
+            }
+            if input.is_empty() && written < buffer.len() {
+                break;
+            }
+        }
+        out.extend_from_slice(&(piece.len() as u32).to_be_bytes());
+        out.extend_from_slice(&piece);
+    }
+    Ok(out)
+}
+
+fn encode_with(image: &Image, compression: Compression) -> Result<Vec<u8>> {
+    let rle = compression == Compression::Rle;
     if image.bits() != 8 && image.bits() != 16 {
         return Err(Error::unsupported(CODEC, "only 8 and 16-bit images"));
     }
@@ -252,13 +333,21 @@ fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
         image.width(),
         image.height(),
         image.bits(),
-        compression = if rle { " compression=RLE" } else { "" },
+        compression = match compression {
+            Compression::None => "",
+            Compression::Rle => " compression=RLE",
+            Compression::Zip => " compression=Zip",
+        },
     );
     let mut out = header.into_bytes();
     let raw: Vec<u8> = match image.pixels() {
         Pixels::U8(v) => v.clone(),
         Pixels::U16(v) => v.iter().flat_map(|s| s.to_be_bytes()).collect(),
     };
+    if compression == Compression::Zip {
+        out.extend_from_slice(&zip_rows(&raw, image.width() as usize * image.channels() * (image.bits() / 8) as usize)?);
+        return Ok(out);
+    }
     if !rle {
         out.extend_from_slice(&raw);
         return Ok(out);

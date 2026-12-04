@@ -306,6 +306,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let value = |p: &[u8]| p.iter().rev().fold(0u32, |acc, &b| (acc << 8) | u32::from(b));
             let deep = bits == 16 && luminance;
             let channel = |mask: u32, v: u32| -> u16 {
+                if mask == 0 {
+                    return 0;
+                }
                 let shift = mask.trailing_zeros();
                 scale(
                     (v & mask) >> shift,

@@ -530,6 +530,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::PcxPalette => pcx::encode_palette(image),
         #[cfg(feature = "miff")]
         Encode::MiffRle => miff::encode_rle(image),
+        #[cfg(feature = "miff")]
+        Encode::MiffZip => miff::encode_zip(image),
         #[cfg(feature = "ilbm")]
         Encode::Ilbm => ilbm::encode(image),
         #[cfg(feature = "tim")]

@@ -194,6 +194,8 @@ pub enum Encode {
     Miff,
     /// MIFF with run-length packets (`compression=RLE`).
     MiffRle,
+    /// MIFF with `compression=Zip`: one length-prefixed piece of a zlib stream per row, as ImageMagick writes it.
+    MiffZip,
     Icns,
     Pgx,
     Hdr,
@@ -304,7 +306,7 @@ impl Encode {
             Self::Xbm => Format::Xbm,
             Self::Xpm => Format::Xpm,
             Self::Xwd => Format::Xwd,
-            Self::Miff | Self::MiffRle => Format::Miff,
+            Self::Miff | Self::MiffRle | Self::MiffZip => Format::Miff,
             Self::Icns => Format::Icns,
             Self::Pgx => Format::Pgx,
             Self::Hdr => Format::Hdr,

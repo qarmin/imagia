@@ -471,6 +471,20 @@ fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Resul
 
 fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize, h: usize) -> Result<Image> {
     let (w32, h32) = (w as u32, h as u32);
+    let base = match photometric {
+        0 | 1 => 1,
+        2 => 3,
+        _ => 0,
+    };
+    if base > 0 && spp > base + 1 && !(photometric == 2 && spp == 4) {
+        let alpha = ifd.ints(338).and_then(|e| e.first().copied()).is_some_and(|e| e == 1 || e == 2);
+        let keep = base + usize::from(alpha);
+        let reduced = match &buf {
+            Buf::U8(v) => Buf::U8(strip_extra(v, spp, keep)),
+            Buf::U16(v) => Buf::U16(strip_extra(v, spp, keep)),
+        };
+        return finish(reduced, bits, keep, photometric, ifd, w, h);
+    }
     let color = match (photometric, spp) {
         (0 | 1, 1) => ColorType::Gray,
         (0 | 1, 2) => ColorType::GrayAlpha,

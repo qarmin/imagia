@@ -38,7 +38,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 | XWD | `xwd` | yes (version 7 ZPixmap: 1-8 bit through the colormap, 16/24/32 bit through masks) | yes (8-bit gray and RGB as 24-bit TrueColor) | `src/codecs/xwd.rs` | own | `xwd` | XY pixmaps, version 6 |
 | ICNS | `icns` | yes (largest PNG icon, `ic07`-`ic14`, `icp4`-`icp6`; legacy RLE icons `is32`-`it32` with masks when there is no PNG) | yes (one PNG icon, 16-1024 px square) | `src/codecs/icns.rs` | own, PNG through `png` | `icns` | JPEG 2000 icons, `ARGB` icons |
 | PGX | `pgx` | yes (gray, 1-16 bit, signed shifted to unsigned, both byte orders) | yes (gray, big-endian) | `src/codecs/pgx.rs` | own | `pgx` | |
-| MIFF | `miff` | yes (uncompressed or RLE DirectClass 8/16-bit gray, gray-alpha, RGB, RGBA; PseudoClass colour maps, plain or RLE) | yes (the same layouts, read back by ImageMagick) | `src/codecs/miff.rs` | own | `miff` | other compressions, CMYK, sequences |
+| MIFF | `miff` | yes (uncompressed, RLE or Zip DirectClass 8/16-bit gray, gray-alpha, RGB, RGBA; PseudoClass colour maps, plain, RLE or Zip, gray maps as gray) | yes (the same layouts, also `Encode::MiffRle` and `Encode::MiffZip`; read back by ImageMagick) | `src/codecs/miff.rs` | own (inflate/deflate from miniz_oxide) | `miff` | BZip and LZMA compression, CMYK, sequences |
 | FITS | `fits` | yes (BITPIX 8, 16, 32, 64 and floats; gray or 3-plane RGB; wide integers keep 16 bits) | yes | `src/codecs/fits.rs` | own | `fits` | more than 3 axes |
 | DPX | `dpx` | yes (8, 10, 12, 16 bit; RGB, RGBA, luma; both byte orders) | yes (8, 10, 12, 16 bit) | `src/codecs/dpx.rs` | own | `dpx` | RLE, packing 0, several elements |
 | DDS | `dds` | yes (top mip; uncompressed, BC1-BC7, DX10 header; BC6H clamped to 0..1) | yes (uncompressed 8-bit gray, RGB, RGBA, `Encode::DdsMips` adds a box-filtered mip chain; `Encode::DdsBlock { format }`: BC1 (opaque or punch-through), BC2, BC3, BC4, BC5 from `src/codecs/bcn_enc.rs`, bounding box endpoints refined by least squares, read back by Pillow) | `src/codecs/dds.rs`, `bcn.rs`, `bcn_enc.rs` | own | `dds` | decoding lower mips, compressed mip chains, volumes, float output for BC6H, BC6H/BC7 encoders |
@@ -70,7 +70,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 ## Not planned for now
 
 Whole DICOM files (only the pixel codecs of the transfer syntaxes are handled, `src/dicom.rs`; the corpus takes the JPEG, JPEG-LS and lossless JPEG codestreams that DCMTK produces out of their DICOM wrappers and files them under their own format), 
-JBIG2, JPEG XR, JPEG 2000 Part 2, AVC / VVC inside HEIF, other ImageMagick-only containers and compressed or PseudoClass MIFF (only uncompressed DirectClass MIFF is read).
+JBIG2, JPEG XR, JPEG 2000 Part 2, AVC / VVC inside HEIF, other ImageMagick-only containers and BZip or LZMA compressed MIFF.
 
 ## Corpus tools
 

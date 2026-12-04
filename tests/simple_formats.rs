@@ -572,7 +572,7 @@ fn miff_reads_uncompressed_direct_class_only() {
     assert_eq!((image.width(), image.bits(), image.channels()), (2, 16, 1));
     assert_eq!(image.pixels(), &imgalifier::Pixels::U16(vec![0x1234, 0xFFFF]));
     assert!(matches!(
-        Decode::new(&file("compression=Zip", &[0; 4])).run(),
+        Decode::new(&file("compression=BZip", &[0; 4])).run(),
         Err(imgalifier::Error::Unsupported { .. })
     ));
     assert!(matches!(
@@ -1618,6 +1618,24 @@ fn miff_rle_round_trips_and_reads_hand_made_packets() {
         let packed = image.encode(Encode::MiffRle).unwrap();
         assert!(packed.len() < image.encode(Encode::Miff).unwrap().len());
         assert_eq!(Decode::new(&packed).run().unwrap(), image);
+    }
+    for image in [
+        flat(ColorType::Gray, 1, false),
+        flat(ColorType::Rgb, 3, false),
+        flat(ColorType::Rgba, 4, true),
+    ] {
+        let packed = image.encode(Encode::MiffZip).unwrap();
+        assert!(packed.len() < image.encode(Encode::Miff).unwrap().len());
+        assert_eq!(Decode::new(&packed).run().unwrap(), image);
+        if let Ok(dir) = std::env::current_dir() {
+            let path = dir.join(format!("tmp/miff_zip_{}.miff", image.channels()));
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &packed).unwrap();
+            if let Ok(out) = std::process::Command::new("magick").arg(&path).arg("-depth").arg("8").arg("rgba:-").output() {
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                assert_eq!(out.stdout.len(), 70 * 3 * 4);
+            }
+        }
     }
     let mut hand = b"id=ImageMagick version=1.0\nclass=DirectClass colors=0 compression=RLE\nnumber-channels=1\ncolumns=4 rows=1 depth=8\n:\x1a".to_vec();
     hand.extend_from_slice(&[7, 2, 9, 0]);

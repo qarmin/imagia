@@ -11,6 +11,7 @@ Usage: python3 -I scripts/make_corpus.py [--bench] [--only FORMAT_SUBSTRING]
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -165,6 +166,23 @@ def scrub_isobmff(data: bytes) -> bytes:
 PATH_NEEDLES: list[bytes] = [str(ROOT).encode()]
 
 
+def scrub_miff(data: bytes) -> bytes:
+    """Drops the date:* properties ImageMagick stamps into the header (the header ends at ':' and Ctrl-Z)."""
+    end = data.find(b":\x1a")
+    if end < 0:
+        return data
+    header = re.sub(rb"date:[a-z]+=[^\n ]*\n?", b"", data[:end])
+    return header + data[end:]
+
+
+def scrub_film_header(data: bytes) -> bytes:
+    """Fixes the creation dates and times DPX and Cineon headers carry (the first 2048 bytes are header)."""
+    head = re.sub(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", b"1970-01-01T00:00:00", data[:2048])
+    head = re.sub(rb"(?<![\d:])\d{4}:\d{2}:\d{2}(?![\d:])", b"1970:01:01", head)
+    head = re.sub(rb"(?<![\d:])\d{2}:\d{2}:\d{2}(?![\d:])", b"00:00:00", head)
+    return head + data[2048:]
+
+
 def scrub(path: Path):
     data = path.read_bytes()
     for needle in PATH_NEEDLES:
@@ -173,6 +191,10 @@ def scrub(path: Path):
         new = scrub_png(data)
     elif data.startswith(b"v/1\x01"):
         new = scrub_exr(data)
+    elif data[:4] in (b"SDPX", b"XPDS", b"\x80\x2a\x5f\xd7", b"\xd7\x5f\x2a\x80"):
+        new = scrub_film_header(data)
+    elif data.startswith(b"id=ImageMagick"):
+        new = scrub_miff(data)
     elif data[4:8] == b"ftyp":
         new = scrub_isobmff(data)
     else:
@@ -385,6 +407,11 @@ def gen_magick(out: Output, m: Master):
     conv("psd", "rgb16", "psd", m.files["rgb"], 3, 16, "-depth", "16")
     conv("fits", "gray8", "fits", m.files["gray"], 1, 8)
     conv("miff", "rgba8", "miff", m.files["rgba"], 4, 8)
+    conv("miff", "rgb-zip", "miff", m.files["rgb"], 3, 8, "-compress", "Zip")
+    conv("miff", "rgba16-zip", "miff", m.files["rgba"], 4, 16, "-depth", "16", "-compress", "Zip")
+    conv("miff", "gray-zip", "miff", m.files["gray"], 1, 8, "-compress", "Zip")
+    conv("miff", "palette-zip", "miff", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette", "-compress", "Zip")
+    conv("miff", "palette-256", "miff", m.files["rgb"], 3, 8, "-colors", "200", "-type", "Palette")
     conv("avs", "rgb", "avs", m.files["rgb"], 4, 8)
 
 
@@ -936,6 +963,92 @@ def gen_extra(out: Output, m: Master):
         buf = io.BytesIO()
         m.rgb.save(buf, fmt, **kwargs)
         put("bmp", f"embedded-{kind}", "bmp", bmp(40, 0, compression, buf.getvalue()), 3, 8)
+
+    if have("magick"):
+        for colours in (3, 5, 7, 17):
+            p = out.path("gif", f"{t}-magick-{colours}-colours", "gif")
+            run("magick", str(m.files["rgb"]), "-colors", str(colours), f"GIF:{p}")
+            out.record("gif", p, w, h, 3, 8)
+    if have("magick") and have("cwebp") and have("webpmux"):
+        parts = []
+        for n, (fw, fh, x, y) in enumerate(((w, h, 0, 0), (w // 2, h // 2, 8, 6), (w // 3, h // 3, 16, 10))):
+            png = m.workdir / f"mux{n}.png"
+            webp = m.workdir / f"mux{n}.webp"
+            run("magick", str(m.files["rgba"]), "-crop", f"{fw}x{fh}+{n * 3}+{n * 2}", "+repage", str(png))
+            run("cwebp", "-quiet", "-lossless", "-exact", str(png), "-o", str(webp))
+            parts.append((webp, x, y))
+        for name, flags in (
+            ("blend-dispose-none", ("+50+{x}+{y}+0+b", "+50+{x}+{y}+0+b", "+50+{x}+{y}+0+b")),
+            ("noblend-dispose-bg", ("+50+{x}+{y}+1-b", "+50+{x}+{y}+1-b", "+50+{x}+{y}+1-b")),
+            ("mixed", ("+50+{x}+{y}+0+b", "+50+{x}+{y}+1+b", "+50+{x}+{y}+0-b")),
+        ):
+            p = out.path("webp", f"{t}-webpmux-anmf-{name}", "webp")
+            cmd = ["webpmux"]
+            for (webp, x, y), flag in zip(parts, flags):
+                cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
+            run(*cmd, "-o", str(p))
+            out.record("webp", p, w, h, 4, 8)
+
+    cmyk = out.path("jpeg", f"{t}-pillow-cmyk-adobe", "jpg")
+    m.rgb.convert("CMYK").save(cmyk, quality=90)
+    out.record("jpeg", cmyk, w, h, 3, 8)
+    if have("magick"):
+        ycck = out.path("jpeg", f"{t}-magick-ycck", "jpg")
+        run("magick", str(m.files["rgb"]), "-colorspace", "CMYK", "-quality", "90", str(ycck))
+        out.record("jpeg", ycck, w, h, 3, 8)
+    if have("cjpeg"):
+        tables = m.workdir / "qtables16.txt"
+        tables.write_text("\n".join(" ".join(["300"] * 8) for _ in range(8)) + "\n")
+        p16 = out.path("jpeg", f"{t}-cjpeg-16bit-qtables", "jpg")
+        subprocess.run(["cjpeg", "-qtables", str(tables), "-outfile", str(p16), str(m.workdir / f"{m.name}_rgb.ppm")], check=True, stderr=subprocess.DEVNULL)
+        out.record("jpeg", p16, w, h, 3, 8)
+
+    def tiff(samples_per_pixel, bits_per_sample, photometric, data, extra=()):
+        entries = [
+            (256, 4, 1, w), (257, 4, 1, h), (258, 3, samples_per_pixel, bits_per_sample), (259, 3, 1, 1),
+            (262, 3, 1, photometric), (273, 4, 1, 0), (277, 3, 1, samples_per_pixel), (278, 4, 1, h),
+            (279, 4, 1, len(data)), (284, 3, 1, 1),
+        ]
+        if extra:
+            entries.append((338, 3, len(extra), tuple(extra)))
+        entries.sort()
+        ifd_at = 8 + len(data) + len(data) % 2
+        tail_at = ifd_at + 2 + 12 * len(entries) + 4
+        tail = b""
+        rows = []
+        for tag, kind, count, value in entries:
+            values = value if isinstance(value, tuple) else (value,)
+            if isinstance(value, int) and tag == 258:
+                values = (bits_per_sample,) * samples_per_pixel
+                count = samples_per_pixel
+            if tag == 273:
+                values = (8,)
+            fmt = "<H" if kind == 3 else "<I"
+            raw = b"".join(struct.pack(fmt, v) for v in values)
+            if len(raw) <= 4:
+                field = raw.ljust(4, b"\0")
+            else:
+                field = struct.pack("<I", tail_at + len(tail))
+                tail += raw
+            rows.append(struct.pack("<HHI", tag, kind, count) + field)
+        ifd = struct.pack("<H", len(entries)) + b"".join(rows) + bytes(4)
+        return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + ifd + tail
+
+    def pack12(values):
+        out = bytearray()
+        for i in range(0, len(values), 2):
+            a = values[i]
+            b = values[i + 1] if i + 1 < len(values) else 0
+            out += bytes([a >> 4, (a & 15) << 4 | b >> 8, b & 255])
+        return bytes(out)
+
+    for name, spp, photometric, source in (("gray12", 1, 1, gray8), ("rgb12", 3, 2, rgb8)):
+        row = w * spp
+        rows12 = b"".join(pack12([v << 4 | v >> 4 for v in source[y * row:(y + 1) * row]]) for y in range(h))
+        put("tiff", f"{name}-packed", "tif", tiff(spp, 12, photometric, rows12), spp, 12)
+    extra_rgb = b"".join(bytes([r, g, b, 255 - r, g ^ 0x55]) for r, g, b in triples)
+    put("tiff", "rgb-two-extra-samples", "tif", tiff(5, 8, 2, extra_rgb, extra=(0, 0)), 3, 8)
+    put("tiff", "rgb-alpha-unassociated", "tif", tiff(4, 8, 2, b"".join(bytes([r, g, b, 200]) for r, g, b in triples), extra=(2,)), 4, 8)
 
     row_bytes = (w + 7) // 8
     bits = m.gray.convert("1").tobytes()

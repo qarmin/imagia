@@ -231,7 +231,7 @@ mod apng_encoder {
             let mut data = Vec::new();
             for y in 0..h {
                 for x in 0..w {
-                    let moving = x < 5 || x > 35;
+                    let moving = !(5..=35).contains(&x);
                     let v = if moving {
                         x * 7 + y * 13 + seed * 31
                     } else {
@@ -365,7 +365,7 @@ mod webp_encoder {
             let mut data = Vec::new();
             for y in 0..h {
                 for x in 0..w {
-                    let v = if x < 6 || x > 34 {
+                    let v = if !(6..=34).contains(&x) {
                         x * 7 + y * 13 + seed * 31
                     } else {
                         (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 7
