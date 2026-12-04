@@ -49,6 +49,8 @@ pub enum Format {
     Miff,
     /// Apple icon, largest PNG icon.
     Icns,
+    /// JPEG 2000 conformance format, one gray component.
+    Pgx,
     /// FITS primary image.
     Fits,
     Dpx,
@@ -94,6 +96,7 @@ impl Format {
             Self::Xwd => "xwd",
             Self::Miff => "miff",
             Self::Icns => "icns",
+            Self::Pgx => "pgx",
             Self::Fits => "fits",
             Self::Dpx => "dpx",
             Self::Dds => "dds",
@@ -171,6 +174,9 @@ impl Format {
         }
         if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
             return Some(Self::Hdr);
+        }
+        if bytes.starts_with(b"PG ML ") || bytes.starts_with(b"PG LM ") {
+            return Some(Self::Pgx);
         }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);

@@ -68,6 +68,7 @@ fn lossless_round_trips() {
         (Encode::Xbm, &[(Gray, 1)]),
         (Encode::Xpm, &[(Rgb, 8)]),
         (Encode::Xwd, &[(Rgb, 8)]),
+        (Encode::Pgx, &[(Gray, 8), (Gray, 12), (Gray, 16)]),
         (
             Encode::Miff,
             &[
@@ -415,8 +416,8 @@ fn damaged_input_is_an_error_not_a_panic() {
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
     use Format::{
-        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Icns, Ico, Miff, Pcx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp, Xbm,
-        Xpm, Xwd,
+        Avs, Bmp, Dds, Dpx, Farbfeld, Fits, Gif, Hdr, Icns, Ico, Miff, Pcx, Pgx, Pnm, Psd, Qoi, Sgi, Sun, Tga, Wbmp,
+        Xbm, Xpm, Xwd,
     };
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -424,8 +425,8 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
             for format in [
-                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Miff, Icns, Hdr, Fits, Dpx,
-                Dds, Psd, Avs,
+                Qoi, Farbfeld, Pnm, Bmp, Tga, Gif, Ico, Pcx, Sgi, Sun, Wbmp, Xbm, Xpm, Xwd, Miff, Icns, Pgx, Hdr, Fits,
+                Dpx, Dds, Psd, Avs,
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
@@ -599,4 +600,23 @@ fn icns_encoder_writes_one_square_icon() {
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
     let wide = Image::from_u8(16, 8, ColorType::Gray, vec![0; 16 * 8]).unwrap();
     wide.encode(Encode::Icns).unwrap_err();
+}
+
+#[test]
+fn pgx_reads_both_byte_orders_and_refuses_signed_samples() {
+    let big = Decode::new(b"PG ML + 12 2 1\n\x0f\xff\x01\x02").run().unwrap();
+    assert_eq!(
+        (big.bits(), big.pixels()),
+        (12, &imgalifier::Pixels::U16(vec![0x0fff, 0x0102]))
+    );
+    let little = Decode::new(b"PG LM + 16 1 1\r\n\x02\x01").run().unwrap();
+    assert_eq!(little.pixels(), &imgalifier::Pixels::U16(vec![0x0102]));
+    assert!(matches!(
+        Decode::new(b"PG ML - 8 1 1\n\x00").run(),
+        Err(imgalifier::Error::Unsupported { .. })
+    ));
+    assert!(matches!(
+        Decode::new(b"PG ML + 12 1 1\n\x20\x00").run(),
+        Err(imgalifier::Error::Corrupt { .. })
+    ));
 }

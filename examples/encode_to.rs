@@ -1,4 +1,4 @@
-//! Re-encodes a decoded file: `encode_to <input> <format> <output>` (miff or icns).
+//! Re-encodes a decoded file: `encode_to <input> <format> <output>` (miff, icns or pgx).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 use imgalifier::{Decode, Encode};
 
@@ -8,6 +8,7 @@ fn main() {
     let how = match args[2].as_str() {
         "miff" => Encode::Miff,
         "icns" => Encode::Icns,
+        "pgx" => Encode::Pgx,
         other => panic!("unknown format {other}"),
     };
     std::fs::write(&args[3], image.encode(how).unwrap()).unwrap();

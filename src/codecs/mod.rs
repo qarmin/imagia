@@ -42,6 +42,8 @@ mod jxl;
 mod miff;
 #[cfg(feature = "pcx")]
 mod pcx;
+#[cfg(feature = "pgx")]
+mod pgx;
 #[cfg(feature = "png")]
 mod png;
 #[cfg(feature = "pnm")]
@@ -188,6 +190,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Xpm => full(xpm::decode(bytes, options)),
             #[cfg(feature = "icns")]
             Format::Icns => full(icns::decode(bytes, options)),
+            #[cfg(feature = "pgx")]
+            Format::Pgx => full(pgx::decode(bytes, options)),
             #[cfg(feature = "miff")]
             Format::Miff => full(miff::decode(bytes, options)),
             #[cfg(feature = "xwd")]
@@ -268,6 +272,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Xwd => xwd::encode(image),
         #[cfg(feature = "miff")]
         Encode::Miff => miff::encode(image),
+        #[cfg(feature = "pgx")]
+        Encode::Pgx => pgx::encode(image),
         #[cfg(feature = "icns")]
         Encode::Icns => icns::encode(image),
         #[cfg(feature = "fits")]
