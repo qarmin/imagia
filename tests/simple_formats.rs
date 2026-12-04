@@ -698,3 +698,40 @@ fn dds_bc6h_signed_matches_pillow() {
     );
     assert_eq!(bad, vec![0; 14], "mismatching pixels per mode");
 }
+
+#[test]
+fn exr_compressions_match_oiiotool() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/exr");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        if name.ends_with(".ref.exr") {
+            continue;
+        }
+        let reference = dir.join(name.replace(".exr", ".ref.exr"));
+        let ours = Decode::new(&std::fs::read(&path).unwrap())
+            .run()
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let expected = Decode::new(&std::fs::read(reference).unwrap()).run().unwrap();
+        assert_eq!(ours, expected, "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 15, "only {checked} fixtures");
+}
+
+#[test]
+fn exr_encoder_round_trips() {
+    for (color, w, h) in [
+        (ColorType::Gray, 5, 3),
+        (ColorType::GrayAlpha, 17, 20),
+        (ColorType::Rgb, 33, 40),
+        (ColorType::Rgba, 7, 1),
+    ] {
+        let n = w * h * color.channels();
+        let data: Vec<u16> = (0..n).map(|i| ((i * 2654435761usize) >> 7) as u16).collect();
+        let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
+        let bytes = image.encode(Encode::Exr).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
+    }
+}

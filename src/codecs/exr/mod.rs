@@ -1,0 +1,502 @@
+//! OpenEXR (single-part, scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
+//! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
+//! Deep and multi-part files and DWAA/DWAB are refused. The encoder writes FLOAT channels with ZIP compression.
+
+mod b44;
+mod piz;
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Result};
+
+const CODEC: &str = "exr";
+
+fn corrupt(m: &str) -> Error {
+    Error::corrupt(CODEC, m)
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let end = self.at.checked_add(n).ok_or_else(|| corrupt("truncated header"))?;
+        let s = self.b.get(self.at..end).ok_or_else(|| corrupt("truncated header"))?;
+        self.at = end;
+        Ok(s)
+    }
+
+    fn i32(&mut self) -> Result<i32> {
+        let b = self.take(4)?;
+        Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn cstring(&mut self) -> Result<&'a [u8]> {
+        let rest = self.b.get(self.at..).ok_or_else(|| corrupt("truncated header"))?;
+        let end = rest
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| corrupt("unterminated string"))?;
+        self.at += end + 1;
+        Ok(&rest[..end])
+    }
+}
+
+pub(crate) fn is_exr(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01])
+}
+
+struct Channel {
+    name: Vec<u8>,
+    kind: i32,
+    linear: bool,
+}
+
+impl Channel {
+    fn is_half(&self) -> bool {
+        self.kind == 1
+    }
+
+    fn size(&self) -> usize {
+        if self.is_half() { 2 } else { 4 }
+    }
+}
+
+fn f32_to_half(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
+    let frac = bits & 0x7F_FFFF;
+    if exp >= 31 {
+        sign | 0x7C00
+    } else if exp <= 0 {
+        if exp < -10 {
+            return sign;
+        }
+        let m = frac | 0x80_0000;
+        let shift = (14 - exp) as u32;
+        sign | ((m + (1 << (shift - 1))) >> shift) as u16
+    } else {
+        sign | (((exp as u32) << 10) + ((frac + 0x1000) >> 13)) as u16
+    }
+}
+
+fn half_to_f32(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let (exp, frac) = ((h >> 10) & 31, f32::from(h & 0x3FF));
+    match exp {
+        0 => sign * frac * (-24f32).exp2(),
+        31 => {
+            if frac == 0.0 {
+                sign * f32::INFINITY
+            } else {
+                f32::NAN
+            }
+        }
+        _ => sign * (1.0 + frac / 1024.0) * f32::from(exp as i8 - 15).exp2(),
+    }
+}
+
+fn to_u16(value: f32) -> u16 {
+    if value.is_nan() {
+        0
+    } else {
+        (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+    }
+}
+
+fn undo_predictor(data: &mut [u8]) {
+    for i in 1..data.len() {
+        data[i] = (i32::from(data[i - 1]) + i32::from(data[i]) - 128) as u8;
+    }
+}
+
+fn interleave(data: &[u8]) -> Vec<u8> {
+    let half = data.len().div_ceil(2);
+    let (first, second) = data.split_at(half);
+    let mut out = Vec::with_capacity(data.len());
+    for i in 0..half {
+        out.push(first[i]);
+        if let Some(&b) = second.get(i) {
+            out.push(b);
+        }
+    }
+    out
+}
+
+fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(expected);
+    let mut at = 0;
+    while at < data.len() && out.len() < expected {
+        let count = i32::from(data[at] as i8);
+        at += 1;
+        if count < 0 {
+            let n = (-count) as usize;
+            out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated RLE data"))?);
+            at += n;
+        } else {
+            let value = *data.get(at).ok_or_else(|| corrupt("truncated RLE data"))?;
+            at += 1;
+            out.resize(out.len() + count as usize + 1, value);
+        }
+        if out.len() > expected {
+            return Err(corrupt("RLE data too long"));
+        }
+    }
+    Ok(out)
+}
+
+fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expected: usize) -> Result<Vec<u8>> {
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, expected)
+        .map_err(|_| corrupt("bad zlib data"))?;
+    let mut out = Vec::with_capacity(expected);
+    let mut at = 0;
+    for _ in 0..h {
+        for channel in channels {
+            let planes = match channel.kind {
+                1 => 2,
+                2 => 3,
+                _ => 4,
+            };
+            let line = raw
+                .get(at..at + planes * w)
+                .ok_or_else(|| corrupt("short PXR24 block"))?;
+            at += planes * w;
+            let mut pixel = 0u32;
+            for x in 0..w {
+                let mut diff = 0u32;
+                for plane in 0..planes {
+                    diff = (diff << 8) | u32::from(line[plane * w + x]);
+                }
+                diff <<= 8 * (4 - planes);
+                pixel = pixel.wrapping_add(if channel.is_half() { diff >> 16 } else { diff });
+                if channel.is_half() {
+                    out.extend_from_slice(&(pixel as u16).to_le_bytes());
+                } else {
+                    out.extend_from_slice(&pixel.to_le_bytes());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn unpack_block(
+    compression: u8,
+    packed: &[u8],
+    channels: &[Channel],
+    w: usize,
+    h: usize,
+    expected: usize,
+) -> Result<Vec<u8>> {
+    if packed.len() == expected && compression != 0 {
+        return Ok(packed.to_vec());
+    }
+    let zip = |packed: &[u8]| {
+        let mut raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, expected)
+            .map_err(|_| corrupt("bad zlib data"))?;
+        undo_predictor(&mut raw);
+        Ok(interleave(&raw))
+    };
+    let data = match compression {
+        0 => packed.to_vec(),
+        1 => {
+            let mut raw = rle_decode(packed, expected)?;
+            undo_predictor(&mut raw);
+            interleave(&raw)
+        }
+        2 | 3 => zip(packed)?,
+        4 => {
+            let sizes: Vec<usize> = channels.iter().map(|c| c.size() / 2).collect();
+            piz::decode(packed, &sizes, w, h)?
+        }
+        5 => pxr24_decode(packed, channels, w, h, expected)?,
+        _ => b44::decode(packed, channels, w, h)?,
+    };
+    if data.len() < expected {
+        return Err(corrupt("short block"));
+    }
+    Ok(data)
+}
+
+struct Header {
+    channels: Vec<Channel>,
+    compression: u8,
+    window: (i32, i32, i32, i32),
+    tiles: Option<(usize, usize)>,
+}
+
+fn parse_header(r: &mut Reader, tiled: bool) -> Result<Header> {
+    let (mut channels, mut compression, mut window, mut tiles) = (Vec::new(), None, None, None);
+    loop {
+        let name = r.cstring()?;
+        if name.is_empty() {
+            break;
+        }
+        let kind = r.cstring()?;
+        let size = usize::try_from(r.i32()?).map_err(|_| corrupt("bad attribute size"))?;
+        let value = r.take(size)?;
+        match (name, kind) {
+            (b"channels", b"chlist") => {
+                let mut c = Reader { b: value, at: 0 };
+                loop {
+                    let name = c.cstring()?;
+                    if name.is_empty() {
+                        break;
+                    }
+                    let pixel_type = c.i32()?;
+                    let linear = c.take(4)?[0] != 0;
+                    let (x_sampling, y_sampling) = (c.i32()?, c.i32()?);
+                    if x_sampling != 1 || y_sampling != 1 {
+                        return Err(Error::unsupported(CODEC, "subsampled channels"));
+                    }
+                    if !(0..=2).contains(&pixel_type) {
+                        return Err(corrupt("unknown channel type"));
+                    }
+                    channels.push(Channel {
+                        name: name.to_vec(),
+                        kind: pixel_type,
+                        linear,
+                    });
+                }
+            }
+            (b"compression", b"compression") => compression = value.first().copied(),
+            (b"dataWindow", b"box2i") if value.len() == 16 => {
+                let v =
+                    |i: usize| i32::from_le_bytes([value[4 * i], value[4 * i + 1], value[4 * i + 2], value[4 * i + 3]]);
+                window = Some((v(0), v(1), v(2), v(3)));
+            }
+            (b"tiles", b"tiledesc") if value.len() >= 9 => {
+                let v =
+                    |i: usize| u32::from_le_bytes([value[4 * i], value[4 * i + 1], value[4 * i + 2], value[4 * i + 3]]);
+                tiles = Some((v(0) as usize, v(1) as usize));
+            }
+            _ => {}
+        }
+    }
+    let compression = compression.ok_or_else(|| corrupt("no compression attribute"))?;
+    if compression > 7 {
+        return Err(Error::unsupported(CODEC, "DWAA and DWAB compression"));
+    }
+    if tiled && tiles.is_none_or(|(x, y)| x == 0 || y == 0) {
+        return Err(corrupt("tiled file without a tile description"));
+    }
+    Ok(Header {
+        channels,
+        compression,
+        window: window.ok_or_else(|| corrupt("no data window"))?,
+        tiles: if tiled { tiles } else { None },
+    })
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !is_exr(bytes) {
+        return Err(corrupt("bad magic"));
+    }
+    let mut r = Reader { b: bytes, at: 4 };
+    let version = r.i32()?;
+    if version & 0xFF != 2 {
+        return Err(corrupt("unknown version"));
+    }
+    if version & 0x1800 != 0 {
+        return Err(Error::unsupported(CODEC, "deep or multi-part files"));
+    }
+    let header = parse_header(&mut r, version & 0x200 != 0)?;
+    let Header {
+        channels,
+        compression,
+        window: (x0, y0, x1, y1),
+        tiles,
+    } = header;
+    let (width, height) = (i64::from(x1) - i64::from(x0) + 1, i64::from(y1) - i64::from(y0) + 1);
+    if width <= 0 || height <= 0 || width > i64::from(u32::MAX) || height > i64::from(u32::MAX) {
+        return Err(corrupt("bad data window"));
+    }
+    let (width, height) = (width as usize, height as usize);
+    let find = |wanted: &[u8]| channels.iter().position(|c| c.name == wanted && c.kind != 0);
+    let (layout, color): (Vec<usize>, ColorType) =
+        if let (Some(rr), Some(g), Some(b)) = (find(b"R"), find(b"G"), find(b"B")) {
+            match find(b"A") {
+                Some(a) => (vec![rr, g, b, a], ColorType::Rgba),
+                None => (vec![rr, g, b], ColorType::Rgb),
+            }
+        } else if let Some(y) = find(b"Y") {
+            match find(b"A") {
+                Some(a) => (vec![y, a], ColorType::GrayAlpha),
+                None => (vec![y], ColorType::Gray),
+            }
+        } else {
+            return Err(Error::unsupported(CODEC, "no R, G, B or Y channels"));
+        };
+    options.limits.check(width as u32, height as u32, color.channels(), 2)?;
+    let samples_per_pixel = color.channels();
+    let mut out = vec![0u16; width * height * samples_per_pixel];
+    let (tile_w, tile_h) = tiles.unwrap_or((width, 1));
+    let lines_per_block = match compression {
+        0..=2 => 1,
+        3 | 5 => 16,
+        _ => 32,
+    };
+    let (blocks_x, blocks_y) = match tiles {
+        Some(_) => (width.div_ceil(tile_w), height.div_ceil(tile_h)),
+        None => (1, height.div_ceil(lines_per_block)),
+    };
+    let blocks = blocks_x
+        .checked_mul(blocks_y)
+        .ok_or_else(|| corrupt("bad block count"))?;
+    let table = r.take(blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
+    for block in 0..blocks {
+        let at = u64::from_le_bytes(
+            table[8 * block..8 * block + 8]
+                .try_into()
+                .map_err(|_| corrupt("offset table"))?,
+        ) as usize;
+        let mut c = Reader { b: bytes, at };
+        let (bx, by, bw, bh);
+        if tiles.is_some() {
+            let (tx, ty, lx, ly) = (c.i32()?, c.i32()?, c.i32()?, c.i32()?);
+            if lx != 0 || ly != 0 || tx < 0 || ty < 0 || tx as usize >= blocks_x || ty as usize >= blocks_y {
+                return Err(corrupt("bad tile coordinates"));
+            }
+            (bx, by) = (tx as usize * tile_w, ty as usize * tile_h);
+            (bw, bh) = (tile_w.min(width - bx), tile_h.min(height - by));
+        } else {
+            let y = i64::from(c.i32()?) - i64::from(y0);
+            if y < 0 || y as usize >= height {
+                return Err(corrupt("scanline outside the data window"));
+            }
+            (bx, by) = (0, y as usize);
+            (bw, bh) = (width, lines_per_block.min(height - by));
+        }
+        let size = usize::try_from(c.i32()?).map_err(|_| corrupt("bad chunk size"))?;
+        let packed = c.take(size)?;
+        let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
+        let expected = line_bytes * bh;
+        let data = unpack_block(compression, packed, &channels, bw, bh, expected)?;
+        for line in 0..bh {
+            let offset = line * line_bytes;
+            let mut planes: Vec<Vec<f32>> = vec![Vec::new(); channels.len()];
+            for &used in &layout {
+                let before: usize = channels[..used].iter().map(|ch| bw * ch.size()).sum();
+                let raw = &data[offset + before..offset + before + bw * channels[used].size()];
+                planes[used] = if channels[used].is_half() {
+                    raw.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|b| half_to_f32(u16::from_le_bytes(*b)))
+                        .collect()
+                } else if channels[used].kind == 2 {
+                    raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+                } else {
+                    raw.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| u32::from_le_bytes(*b) as f32)
+                        .collect()
+                };
+            }
+            let row = (by + line) * width + bx;
+            for x in 0..bw {
+                for (slot, &source) in layout.iter().enumerate() {
+                    out[(row + x) * samples_per_pixel + slot] = to_u16(planes[source][x]);
+                }
+            }
+        }
+    }
+    Image::from_u16(width as u32, height as u32, 16, color, out)
+}
+
+fn put_attribute(out: &mut Vec<u8>, name: &str, kind: &str, value: &[u8]) {
+    out.extend_from_slice(name.as_bytes());
+    out.push(0);
+    out.extend_from_slice(kind.as_bytes());
+    out.push(0);
+    out.extend_from_slice(&(value.len() as i32).to_le_bytes());
+    out.extend_from_slice(value);
+}
+
+/// FLOAT channels, ZIP compression: 16-bit samples survive exactly (`v / max` is read back as `v`).
+pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    if width == 0 || height == 0 || width > i32::MAX as usize || height > i32::MAX as usize {
+        return Err(Error::unsupported(CODEC, "sides must be 1..=2^31-1"));
+    }
+    let names: &[&str] = match image.color() {
+        ColorType::Gray => &["Y"],
+        ColorType::GrayAlpha => &["A", "Y"],
+        ColorType::Rgb => &["B", "G", "R"],
+        ColorType::Rgba => &["A", "B", "G", "R"],
+    };
+    let source_slot: Vec<usize> = match image.color() {
+        ColorType::Gray => vec![0],
+        ColorType::GrayAlpha => vec![1, 0],
+        ColorType::Rgb => vec![2, 1, 0],
+        ColorType::Rgba => vec![3, 2, 1, 0],
+    };
+    let channels = image.channels();
+    let samples = image.samples_u16();
+    let scale = f32::from(image.max_value());
+    let mut out = vec![0x76, 0x2F, 0x31, 0x01, 2, 0, 0, 0];
+    let mut list = Vec::new();
+    for name in names {
+        list.extend_from_slice(name.as_bytes());
+        list.push(0);
+        list.extend_from_slice(&2i32.to_le_bytes());
+        list.extend_from_slice(&[0; 4]);
+        list.extend_from_slice(&1i32.to_le_bytes());
+        list.extend_from_slice(&1i32.to_le_bytes());
+    }
+    list.push(0);
+    put_attribute(&mut out, "channels", "chlist", &list);
+    put_attribute(&mut out, "compression", "compression", &[3]);
+    let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    put_attribute(&mut out, "dataWindow", "box2i", &window);
+    put_attribute(&mut out, "displayWindow", "box2i", &window);
+    put_attribute(&mut out, "lineOrder", "lineOrder", &[0]);
+    put_attribute(&mut out, "pixelAspectRatio", "float", &1f32.to_le_bytes());
+    put_attribute(&mut out, "screenWindowCenter", "v2f", &[0; 8]);
+    put_attribute(&mut out, "screenWindowWidth", "float", &1f32.to_le_bytes());
+    out.push(0);
+    let blocks = height.div_ceil(16);
+    let mut chunks = Vec::with_capacity(blocks);
+    for block in 0..blocks {
+        let (y0, y1) = (block * 16, (block * 16 + 16).min(height));
+        let mut raw = Vec::with_capacity((y1 - y0) * width * names.len() * 4);
+        for y in y0..y1 {
+            for &slot in &source_slot {
+                for x in 0..width {
+                    let v = f32::from(samples[(y * width + x) * channels + slot]) / scale;
+                    raw.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+        let half = raw.len().div_ceil(2);
+        let mut split = vec![0u8; raw.len()];
+        for (i, &b) in raw.iter().enumerate() {
+            split[if i % 2 == 0 { i / 2 } else { half + i / 2 }] = b;
+        }
+        for i in (1..split.len()).rev() {
+            split[i] = split[i].wrapping_sub(split[i - 1]).wrapping_add(128);
+        }
+        let packed = miniz_oxide::deflate::compress_to_vec_zlib(&split, 6);
+        let mut chunk = Vec::with_capacity(packed.len() + 8);
+        chunk.extend_from_slice(&(y0 as i32).to_le_bytes());
+        chunk.extend_from_slice(&(packed.len() as i32).to_le_bytes());
+        chunk.extend_from_slice(&packed);
+        chunks.push(chunk);
+    }
+    let mut offset = (out.len() + blocks * 8) as u64;
+    for chunk in &chunks {
+        out.extend_from_slice(&offset.to_le_bytes());
+        offset += chunk.len() as u64;
+    }
+    for chunk in &chunks {
+        out.extend_from_slice(chunk);
+    }
+    Ok(out)
+}
