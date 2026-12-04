@@ -103,3 +103,5 @@ For each: new feature, row in `FORMATS.md`, corpus folder, differential test, fu
 - [ ] Rename the files of `corpuss/` automatically in `sanitize_corpus.py` (`photo_NN`) so dates in camera file names never reach the repository.
 - [ ] Decide the public module layout: `codecs::heif` and `codecs::avif` are public today for the pipeline API; document which of `codecs::*` are stable.
 - [ ] Update `CHANGELOG.md` per iteration.
+
+- JXL: jxl-oxide allocates up to 1 GiB while parsing damaged headers (found by `tests/corpus_alloc.rs`, byte 10-17 of the header), before `Limits` can be applied. The test skips JXL until this is fixed upstream or the header is pre-validated.

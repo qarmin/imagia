@@ -182,6 +182,11 @@ path = "tests/tiff_variants.rs"
 required-features = ["tiff"]
 
 [[test]]
+name = "corpus_alloc"
+path = "tests/corpus_alloc.rs"
+required-features = ["all"]
+
+[[test]]
 name = "corpus_hostile"
 path = "tests/corpus_hostile.rs"
 required-features = ["all"]
