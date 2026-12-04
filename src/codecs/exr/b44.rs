@@ -85,3 +85,103 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     }
     Ok(out)
 }
+
+fn to_ordered(s: u16) -> u16 {
+    if s & 0x7C00 == 0x7C00 {
+        0x8000
+    } else if s & 0x8000 != 0 {
+        !s
+    } else {
+        s | 0x8000
+    }
+}
+
+fn shift_and_round(x: i32, shift: u32) -> i32 {
+    let x = x << 1;
+    let a = (1 << shift) - 1;
+    let shift = shift + 1;
+    let b = (x >> shift) & 1;
+    (x + a + b) >> shift
+}
+
+fn pack(samples: &[u16; 16]) -> Vec<u8> {
+    let t = samples.map(to_ordered);
+    let t_max = i32::from(*t.iter().max().unwrap_or(&0));
+    let mut shift = 0;
+    let r = loop {
+        let d = t.map(|v| shift_and_round(t_max - i32::from(v), shift));
+        let r = [
+            d[0] - d[4],
+            d[4] - d[8],
+            d[8] - d[12],
+            d[0] - d[1],
+            d[4] - d[5],
+            d[8] - d[9],
+            d[12] - d[13],
+            d[1] - d[2],
+            d[5] - d[6],
+            d[9] - d[10],
+            d[13] - d[14],
+            d[2] - d[3],
+            d[6] - d[7],
+            d[10] - d[11],
+            d[14] - d[15],
+        ]
+        .map(|v| v + 0x20);
+        if r.iter().all(|&v| (0..=0x3F).contains(&v)) {
+            break r;
+        }
+        shift += 1;
+    };
+    let mut b = vec![(t[0] >> 8) as u8, t[0] as u8];
+    if r.iter().all(|&v| v == 0x20) {
+        b.push(0xFC);
+        return b;
+    }
+    let r = r.map(|v| v as u8);
+    b.push((shift as u8) << 2 | r[0] >> 4);
+    b.push(r[0] << 4 | r[1] >> 2);
+    b.push(r[1] << 6 | r[2]);
+    b.push(r[3] << 2 | r[4] >> 4);
+    b.push(r[4] << 4 | r[5] >> 2);
+    b.push(r[5] << 6 | r[6]);
+    b.push(r[7] << 2 | r[8] >> 4);
+    b.push(r[8] << 4 | r[9] >> 2);
+    b.push(r[9] << 6 | r[10]);
+    b.push(r[11] << 2 | r[12] >> 4);
+    b.push(r[12] << 4 | r[13] >> 2);
+    b.push(r[13] << 6 | r[14]);
+    b
+}
+
+/// Inverse of `decode` for channels of one sample type (`half` or 32-bit); `raw` is in scanline order.
+pub(super) fn encode(raw: &[u8], half: bool, channels: usize, w: usize, h: usize) -> Vec<u8> {
+    let size = if half { 2 } else { 4 };
+    let line_bytes = channels * w * size;
+    let mut out = Vec::with_capacity(raw.len());
+    for channel in 0..channels {
+        let offset = channel * w * size;
+        if !half {
+            for y in 0..h {
+                out.extend_from_slice(&raw[y * line_bytes + offset..][..w * size]);
+            }
+            continue;
+        }
+        let sample = |x: usize, y: usize| {
+            let at = y * line_bytes + offset + x * 2;
+            u16::from_le_bytes([raw[at], raw[at + 1]])
+        };
+        for by in (0..h).step_by(4) {
+            for bx in (0..w).step_by(4) {
+                let mut block = [0u16; 16];
+                for dy in 0..4 {
+                    for dx in 0..4 {
+                        block[dy * 4 + dx] = sample((bx + dx).min(w - 1), (by + dy).min(h - 1));
+                    }
+                }
+                out.extend_from_slice(&pack(&block));
+            }
+        }
+    }
+    out
+}

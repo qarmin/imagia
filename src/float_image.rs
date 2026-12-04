@@ -120,5 +120,7 @@ pub enum ExrCompression {
     Zips,
     Zip,
     Piz,
+    /// HALF channels in lossy 4x4 blocks (about 2.3:1); FLOAT channels are stored as they are.
+    B44,
     Pxr24,
 }

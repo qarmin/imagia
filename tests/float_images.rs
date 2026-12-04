@@ -216,3 +216,59 @@ fn exr_piz_encoder_shapes() {
         }
     }
 }
+
+#[test]
+fn exr_b44_encoder_is_read_like_oiiotool() {
+    use imgalifier::ExrCompression::{B44, None};
+    for (w, h) in [(37usize, 21usize), (64, 64), (5, 3)] {
+        let samples: Vec<f32> = (0..w * h * 3)
+            .map(|i| {
+                let (p, c) = (i / 3, i % 3);
+                let (x, y) = ((p % w) as f32, (p / w) as f32);
+                (x * 0.11 + y * 0.07 + c as f32).sin() * 2.0 + 3.5
+            })
+            .collect();
+        let image = FloatImage::new(w as u32, h as u32, ColorType::Rgb, samples.clone()).unwrap();
+        let bytes = image
+            .encode(EncodeFloat::ExrWith {
+                half: true,
+                compression: B44,
+            })
+            .unwrap();
+        let plain = image
+            .encode(EncodeFloat::ExrWith {
+                half: true,
+                compression: None,
+            })
+            .unwrap();
+        let back = decode_float(&bytes).unwrap();
+        let worst = back
+            .data()
+            .iter()
+            .zip(&samples)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 0.2, "{w}x{h}: worst error {worst}");
+        assert!(
+            bytes.len() < plain.len() || w * h < 100,
+            "{w}x{h}: {} vs {}",
+            bytes.len(),
+            plain.len()
+        );
+        if std::process::Command::new("oiiotool").arg("--version").output().is_ok() {
+            std::fs::create_dir_all("tmp").unwrap();
+            let (path, reference) = (format!("tmp/b44_{w}x{h}.exr"), format!("tmp/b44_{w}x{h}_ref.exr"));
+            std::fs::write(&path, &bytes).unwrap();
+            let status = std::process::Command::new("oiiotool")
+                .args([&path, "-d", "half", "--compression", "none", "-o", &reference])
+                .status()
+                .unwrap();
+            assert!(status.success(), "oiiotool rejects the B44 file");
+            assert_eq!(
+                decode_float(&std::fs::read(&reference).unwrap()).unwrap(),
+                back,
+                "{w}x{h}"
+            );
+        }
+    }
+}
