@@ -115,6 +115,8 @@ pub enum Format {
     Koala,
     /// Commodore 64 Art Studio hires bitmap; 9009 (or 9002) bytes starting with the load address 0x2000.
     ArtStudio,
+    /// Commodore 64 Doodle hires bitmap; exactly 9218 bytes starting with the load address 0x5C00.
+    Doodle,
     /// MacPaint; no magic number, the header padding and the PackBits rows are checked.
     MacPaint,
     /// GEM raster (`.img`); no magic number, the header is checked.
@@ -196,6 +198,7 @@ impl Format {
             Self::Tim => "tim",
             Self::Koala => "koala",
             Self::ArtStudio => "artstudio",
+            Self::Doodle => "doodle",
             Self::MacPaint => "macpaint",
         }
     }
@@ -268,6 +271,7 @@ impl Format {
             Self::Tim => &["tim"],
             Self::Koala => &["koa", "kla"],
             Self::ArtStudio => &["art", "aas"],
+            Self::Doodle => &["dd", "jj"],
             Self::MacPaint => &["mac", "pntg", "macpaint"],
             Self::Degas => &["pi1", "pi2", "pi3", "pc1", "pc2", "pc3"],
             Self::Neochrome => &["neo"],
@@ -346,6 +350,7 @@ impl Format {
             Format::Tim,
             Format::Koala,
             Format::ArtStudio,
+            Format::Doodle,
             Format::MacPaint,
             Format::Exr,
             Format::Hdr,
@@ -424,6 +429,7 @@ impl Format {
             | Self::Scr
             | Self::Koala
             | Self::ArtStudio
+            | Self::Doodle
             | Self::Mat => "application/octet-stream",
         }
     }
@@ -611,6 +617,9 @@ impl Format {
         }
         if (bytes.len() == 9009 || bytes.len() == 9002) && bytes.starts_with(&[0x00, 0x20]) {
             return Some(Self::ArtStudio);
+        }
+        if bytes.len() == 9218 && bytes.starts_with(&[0x00, 0x5C]) {
+            return Some(Self::Doodle);
         }
         if gem_header(bytes) {
             return Some(Self::Gem);

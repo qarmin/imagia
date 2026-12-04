@@ -289,6 +289,8 @@ pub enum Encode {
     Koala,
     /// Commodore 64 Art Studio hires bitmap: 320x200, two colours per 8x8 cell.
     ArtStudio,
+    /// Commodore 64 Doodle hires bitmap: 320x200, two colours per 8x8 cell.
+    Doodle,
     /// MacPaint: exactly 576x720, 1-bit gray.
     MacPaint,
     /// GEM raster: 1-bit gray as a monochrome image, other images with at most 256 colours as XIMG with a palette.
@@ -397,6 +399,7 @@ impl Encode {
             Self::Tim => Format::Tim,
             Self::Koala => Format::Koala,
             Self::ArtStudio => Format::ArtStudio,
+            Self::Doodle => Format::Doodle,
             Self::MacPaint => Format::MacPaint,
             Self::Degas | Self::DegasPacked => Format::Degas,
             Self::Neochrome => Format::Neochrome,
