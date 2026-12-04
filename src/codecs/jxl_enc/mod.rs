@@ -128,7 +128,7 @@ mod bit_depth;
 mod bit_writer;
 mod color_convert;
 
-//! A simple jpeg xl encoder
+// A simple jpeg xl encoder
 use core::cmp::{max, min};
 use core::marker::PhantomData;
 

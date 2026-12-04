@@ -428,7 +428,7 @@ impl Iterator for Frames {
 
 /// Every frame composed onto an RGBA screen; see [`Frames`].
 pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<(Image, u32)>> {
-    let mut frames = Frames::open(bytes, options)?;
+    let frames = Frames::open(bytes, options)?;
     let frame_bytes = frames.frame_bytes();
     let mut out = Vec::new();
     for frame in frames {

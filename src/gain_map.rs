@@ -180,7 +180,7 @@ fn xmp_text<'a>(xmp: &'a str, name: &str) -> Option<&'a str> {
             return Some(&rest[1..1 + end]);
         }
         if after.starts_with('>') {
-            let end = after.find("</")?;
+            let end = after.find(&format!("</{key}>"))?;
             return Some(&after[1..end]);
         }
     }

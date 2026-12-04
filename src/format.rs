@@ -286,7 +286,7 @@ impl Format {
 
     /// The format a file name extension (with or without the dot, any case) stands for.
     pub fn from_extension(extension: &str) -> Option<Self> {
-        const ALL: [Format; 54] = [
+        const ALL: [Format; 72] = [
             Format::Jpeg,
             Format::JpegLossless,
             Format::JpegLs,

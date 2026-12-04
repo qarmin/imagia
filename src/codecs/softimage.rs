@@ -129,7 +129,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Err(Error::unsupported(CODEC, "images without red, green and blue channels"));
     }
     let (color, channels) = if union & 0x10 != 0 { (ColorType::Rgba, 4) } else { (ColorType::Rgb, 3) };
-    options.limits.check(w as u32, h as u32, channels as u32, 1)?;
+    options.limits.check(w as u32, h as u32, channels, 1)?;
     let mut out = vec![0u8; w * h * channels];
     for row in out.chunks_exact_mut(w * channels) {
         for packet in &packets {

@@ -1047,7 +1047,6 @@ dependencies = [
  "zerocopy 0.7.35",
  "zune-core 0.5.4 (git+https://github.com/etemesi254/zune-image?rev=8e90e5c5fe)",
  "zune-jpeg 0.5.16-rc4",
- "zune-jpegxl",
 ]
 
 [[package]]
@@ -2914,14 +2913,6 @@ dependencies = [
 [[package]]
 name = "zune-jpeg"
 version = "0.5.16-rc4"
-source = "git+https://github.com/etemesi254/zune-image?rev=8e90e5c5fe#8e90e5c5fe1a37eb1099abc4a35d49652791eb9b"
-dependencies = [
- "zune-core 0.5.4 (git+https://github.com/etemesi254/zune-image?rev=8e90e5c5fe)",
-]
-
-[[package]]
-name = "zune-jpegxl"
-version = "0.5.3"
 source = "git+https://github.com/etemesi254/zune-image?rev=8e90e5c5fe#8e90e5c5fe1a37eb1099abc4a35d49652791eb9b"
 dependencies = [
  "zune-core 0.5.4 (git+https://github.com/etemesi254/zune-image?rev=8e90e5c5fe)",

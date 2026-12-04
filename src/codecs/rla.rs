@@ -54,7 +54,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         _ => ColorType::Rgba,
     };
     let channels = color.channels();
-    options.limits.check(width as u32, height as u32, channels as u32, 1)?;
+    options.limits.check(width as u32, height as u32, channels, 1)?;
     let mut out = vec![0u8; width * height * channels];
     let mut plane = vec![0u8; width];
     for scanline in 0..height {
