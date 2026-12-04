@@ -3,6 +3,7 @@
 //! unusual sampling. Encoding is `jpeg_enc`.
 
 mod arith;
+mod arith_enc;
 pub(crate) mod dec;
 pub(crate) mod enc;
 mod prog;

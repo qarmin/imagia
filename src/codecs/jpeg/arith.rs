@@ -7,7 +7,7 @@
 use super::enc::NATURAL_ORDER;
 use crate::{Error, Result};
 
-const TABLE: [(u16, u8, u8, u8); 114] = [
+pub(super) const TABLE: [(u16, u8, u8, u8); 114] = [
     (0x5a1d, 1, 1, 1),
     (0x2586, 14, 2, 0),
     (0x1114, 16, 3, 0),

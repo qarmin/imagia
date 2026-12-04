@@ -21,7 +21,7 @@ Vendored sources are copied into the repository (not forked as separate crates) 
 ## libjpeg-turbo (IJG License and Modified BSD License)
 
 - Origin: https://github.com/libjpeg-turbo/libjpeg-turbo; texts in `licenses/libjpeg-turbo-LICENSE.md` and `licenses/libjpeg-IJG-README.txt`.
-- Where: `src/codecs/jpeg/{dec,enc,simd_x86,arith}.rs` (arithmetic decoder `jdarith.c`, `jaricom.c`; decoder `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jidctred.c`, `jdmaster.c`, `jdsample.c`, `jdcolor.c`; encoder `jccolor.c`, `jcsample.c`, `jfdctint.c`, `jcdctmgr.c`, `jchuff.c`, `jcmarker.c`; AVX2 kernels with the same arithmetic) and `src/codecs/jpeg_lossless/` (`jclossls.c`, `jclhuff.c`, `jdlhuff.c`, `jdlossls.c`). These are Rust ports, not copies of the C files: the output is checked byte for byte against libjpeg-turbo, nothing of the C code is compiled.
+- Where: `src/codecs/jpeg/{dec,enc,simd_x86,arith,arith_enc,prog}.rs` (arithmetic decoder `jdarith.c`, `jaricom.c`; arithmetic encoder `jcarith.c`; progressive scans after `jcphuff.c`; decoder `jdhuff.c`, `jdphuff.c`, `jidctint.c`, `jidctred.c`, `jdmaster.c`, `jdsample.c`, `jdcolor.c`; encoder `jccolor.c`, `jcsample.c`, `jfdctint.c`, `jcdctmgr.c`, `jchuff.c`, `jcmarker.c`; AVX2 kernels with the same arithmetic) and `src/codecs/jpeg_lossless/` (`jclossls.c`, `jclhuff.c`, `jdlhuff.c`, `jdlossls.c`). These are Rust ports, not copies of the C files: the output is checked byte for byte against libjpeg-turbo, nothing of the C code is compiled.
 - Each ported file starts with a notice that names the origin; the libjpeg-turbo conditions (retain the notices, state that the code was changed, no endorsement) are met by that header and `licenses/`.
 
 ## DCMTK (BSD-3-Clause)

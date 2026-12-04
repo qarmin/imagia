@@ -1,3 +1,7 @@
+// Derived from libjpeg-turbo (IJG License and Modified BSD License; copyright of the Independent JPEG Group authors and
+// the libjpeg-turbo Project). Texts: licenses/libjpeg-turbo-LICENSE.md and licenses/libjpeg-IJG-README.txt, details in
+// THIRD_PARTY.md. This port was changed (Rust, no libjpeg API) and is not endorsed by the original authors.
+
 //! Progressive scans (T.81 G.1.2) written from the quantised blocks the optimising encoder stashes: the scan script of
 //! libjpeg's `jpeg_simple_progression` with per-scan optimal Huffman tables.
 
@@ -28,7 +32,7 @@ struct Scan {
 
 /// The encoder keeps negative AC values minus one for its Huffman coder and leaves the AC part of flat blocks stale;
 /// the non-zero mask says which entries are real.
-fn coefficients(b: &Stored) -> [i16; 64] {
+pub(super) fn coefficients(b: &Stored) -> [i16; 64] {
     let mut out = [0i16; 64];
     out[0] = b.zz[0];
     for k in 1..64 {

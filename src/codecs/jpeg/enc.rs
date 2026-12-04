@@ -516,10 +516,16 @@ enum Entropy {
     Standard,
     Optimized,
     Progressive,
+    Arithmetic,
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     encode_with(image, quality, subsampling, Entropy::Standard)
+}
+
+/// Sequential arithmetic coding (SOF9, default conditioning): smaller than Huffman, rarely supported by viewers.
+pub(crate) fn encode_arithmetic(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, Entropy::Arithmetic)
 }
 
 /// Progressive scans (the libjpeg default script) with optimal Huffman tables per scan.
@@ -645,7 +651,17 @@ fn encode_impl<const AVX2: bool>(
     for (ci, c) in comps.iter().enumerate() {
         sof.extend_from_slice(&[ci as u8 + 1, ((c.h << 4) | c.v) as u8, c.table as u8]);
     }
-    segment(&mut out, if progressive { 0xC2 } else { 0xC0 }, &sof);
+    segment(
+        &mut out,
+        if progressive {
+            0xC2
+        } else if entropy == Entropy::Arithmetic {
+            0xC9
+        } else {
+            0xC0
+        },
+        &sof,
+    );
     let write_tables = |out: &mut Vec<u8>, dc: &[([u8; 16], Vec<u8>); 2], ac: &[([u8; 16], Vec<u8>); 2]| {
         let dht = |out: &mut Vec<u8>, class_id: u8, bits: &[u8; 16], values: &[u8]| {
             let mut p = vec![class_id];
@@ -827,6 +843,23 @@ fn encode_impl<const AVX2: bool>(
                 }
             }
         }
+    }
+    if entropy == Entropy::Arithmetic {
+        let mut out = writer.finish();
+        let mut dac = Vec::new();
+        for table in 0..comp_count.min(2) as u8 {
+            dac.extend_from_slice(&[table, 0x10, 0x10 | table, 0x05]);
+        }
+        segment(&mut out, 0xCC, &dac);
+        let mut sos = vec![comp_count as u8];
+        for ci in 0..comp_count {
+            sos.extend_from_slice(&[ci as u8 + 1, if ci == 0 { 0x00 } else { 0x11 }]);
+        }
+        sos.extend_from_slice(&[0, 63, 0]);
+        segment(&mut out, 0xDA, &sos);
+        out.extend_from_slice(&super::arith_enc::encode_scan(&stash));
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        return Ok(out);
     }
     if progressive {
         let mut out = writer.finish();

@@ -43,6 +43,12 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Sequential arithmetic-coded JPEG (SOF9, default conditioning, no restart markers); same pixels as `Jpeg`,
+    /// smaller file, but many viewers cannot read it.
+    JpegArithmetic {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Progressive JPEG (spectral selection and successive approximation, libjpeg's default scan script) with per-scan
     /// optimal Huffman tables; the same pixels as `Jpeg`.
     JpegProgressive {
@@ -145,7 +151,10 @@ impl Encode {
 
     pub const fn format(self) -> Format {
         match self {
-            Self::Jpeg { .. } | Self::JpegOptimized { .. } | Self::JpegProgressive { .. } => Format::Jpeg,
+            Self::Jpeg { .. }
+            | Self::JpegOptimized { .. }
+            | Self::JpegProgressive { .. }
+            | Self::JpegArithmetic { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
             Self::JpegLs | Self::JpegLsNear { .. } => Format::JpegLs,
             Self::Png => Format::Png,

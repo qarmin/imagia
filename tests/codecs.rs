@@ -191,6 +191,59 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
 }
 
 #[test]
+fn arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman() {
+    use imgalifier::Subsampling;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let have_cjpeg = std::process::Command::new("cjpeg").arg("-version").output().is_ok();
+    for name in [
+        "src00-61x37-ppm-binary.ppm",
+        "src00-64x48-ppm-binary.ppm",
+        "src00-61x37-pgm-binary.pgm",
+    ] {
+        let path = root.join("tests/corpus/pnm").join(name);
+        let image = Decode::new(&std::fs::read(&path).unwrap()).run().unwrap();
+        let gray = image.color() == ColorType::Gray;
+        for (subsampling, sample) in [
+            (Subsampling::S420, "2x2"),
+            (Subsampling::S422, "2x1"),
+            (Subsampling::S444, "1x1"),
+        ] {
+            if gray && subsampling != Subsampling::S420 {
+                continue;
+            }
+            for quality in [40u8, 90] {
+                let ours = image.encode(Encode::JpegArithmetic { quality, subsampling }).unwrap();
+                let huffman = image.encode(Encode::Jpeg { quality, subsampling }).unwrap();
+                assert!(ours.len() < huffman.len(), "{name} {sample} q{quality}");
+                let (a, b) = (
+                    Decode::new(&ours).run().unwrap().samples_u16(),
+                    Decode::new(&huffman).run().unwrap().samples_u16(),
+                );
+                let worst = a.iter().zip(&b).map(|(&x, &y)| x.abs_diff(y)).max().unwrap();
+                assert!(worst <= 3, "{name} {sample} q{quality}: decoders differ by {worst}");
+                if have_cjpeg {
+                    let theirs = std::process::Command::new("cjpeg")
+                        .args([
+                            "-arithmetic",
+                            "-dct",
+                            "int",
+                            "-quality",
+                            &quality.to_string(),
+                            "-sample",
+                            if gray { "1x1" } else { sample },
+                        ])
+                        .arg(&path)
+                        .output()
+                        .unwrap()
+                        .stdout;
+                    assert!(ours == theirs, "{name} {sample} q{quality}: differs from cjpeg");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
     let image = photo(1003, 517, 8, ColorType::Rgb, 9);
     let jpeg = image.to_jpeg(95).unwrap();
