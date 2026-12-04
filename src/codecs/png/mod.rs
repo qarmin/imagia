@@ -641,7 +641,92 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
     Ok(out)
 }
 
+struct Palette {
+    plte: Vec<u8>,
+    trns: Vec<u8>,
+    depth: u8,
+    packed: Vec<u8>,
+    stride: usize,
+}
+
+/// RGB or RGBA 8-bit images with at most 256 distinct colours; RGBA keeps a full-length `tRNS` so it decodes as RGBA.
+fn palettise(image: &Image) -> Option<Palette> {
+    let (Pixels::U8(samples), channels) = (image.pixels(), image.color().channels()) else {
+        return None;
+    };
+    if !matches!(image.color(), ColorType::Rgb | ColorType::Rgba) {
+        return None;
+    }
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let mut index = std::collections::HashMap::new();
+    let mut colours: Vec<&[u8]> = Vec::new();
+    let mut indices = Vec::with_capacity(w * h);
+    for px in samples.chunks_exact(channels) {
+        let next = colours.len();
+        let i = *index.entry(px).or_insert(next);
+        if i == next {
+            if next == 256 {
+                return None;
+            }
+            colours.push(px);
+        }
+        indices.push(i as u8);
+    }
+    let depth = match colours.len() {
+        0..=2 => 1,
+        3..=4 => 2,
+        5..=16 => 4,
+        _ => 8,
+    };
+    let stride = (w * usize::from(depth)).div_ceil(8);
+    let mut packed = vec![0u8; stride * h];
+    for y in 0..h {
+        for x in 0..w {
+            let bit = x * usize::from(depth);
+            packed[y * stride + bit / 8] |= indices[y * w + x] << (8 - usize::from(depth) - bit % 8);
+        }
+    }
+    Some(Palette {
+        plte: colours.iter().flat_map(|c| c[..3].iter().copied()).collect(),
+        trns: if channels == 4 {
+            colours.iter().map(|c| c[3]).collect()
+        } else {
+            Vec::new()
+        },
+        depth,
+        packed,
+        stride,
+    })
+}
+
+fn encode_palette(image: &Image, palette: &Palette) -> Vec<u8> {
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&image.width().to_be_bytes());
+    header.extend_from_slice(&image.height().to_be_bytes());
+    header.extend_from_slice(&[palette.depth, 3, 0, 0, 0]);
+    let compressed = compress_rows(&palette.packed, image.height() as usize, palette.stride, 1);
+    let mut out = Vec::with_capacity(compressed.len() + 64 + palette.plte.len() * 2);
+    out.extend_from_slice(SIGNATURE);
+    write_chunk(&mut out, *b"IHDR", &header);
+    write_chunk(&mut out, *b"PLTE", &palette.plte);
+    if !palette.trns.is_empty() {
+        write_chunk(&mut out, *b"tRNS", &palette.trns);
+    }
+    write_chunk(&mut out, *b"IDAT", &compressed);
+    write_chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
+    if let Some(palette) = palettise(image) {
+        let direct = encode_direct(image);
+        let indexed = encode_palette(image, &palette);
+        return if indexed.len() < direct.len() { indexed } else { direct };
+    }
+    encode_direct(image)
+}
+
+fn encode_direct(image: &Image) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let (depth, data): (u8, Vec<u8>) = match image.pixels() {
         Pixels::U8(v) => (8, v.clone()),

@@ -177,3 +177,46 @@ fn bad_crc_in_a_critical_chunk_is_an_error() {
     bytes[29] ^= 1;
     imgalifier::decode(&bytes).unwrap_err();
 }
+
+#[test]
+fn palette_encoding_for_few_colours() {
+    for (colors, color) in [
+        (2usize, ColorType::Rgb),
+        (4, ColorType::Rgb),
+        (13, ColorType::Rgba),
+        (200, ColorType::Rgb),
+        (256, ColorType::Rgba),
+    ] {
+        let channels = color.channels();
+        let (w, h) = (37usize, 29usize);
+        let mut data = Vec::new();
+        for i in 0..w * h {
+            let c = (i * 7 + i / w) % colors;
+            let mut px = vec![(c * 5 % 256) as u8, (c * 11 % 256) as u8, (c * 3 % 256) as u8, 255];
+            if colors == 13 {
+                px[3] = (c * 20) as u8;
+            }
+            data.extend_from_slice(&px[..channels]);
+        }
+        let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
+        let bytes = image.to_png().unwrap();
+        assert!(
+            colors > 16 || bytes.windows(4).any(|w| w == b"PLTE"),
+            "{colors} colours should be indexed"
+        );
+        assert_eq!(
+            imgalifier::Decode::new(&bytes).run().unwrap(),
+            image,
+            "{colors} {color:?}"
+        );
+        assert_same(&bytes, &format!("{colors} {color:?}"));
+    }
+    let many = Image::from_u8(
+        30,
+        30,
+        ColorType::Rgb,
+        (0..2700).map(|v| (v * 13 % 251) as u8).collect(),
+    )
+    .unwrap();
+    assert!(!many.to_png().unwrap().windows(4).any(|w| w == b"PLTE"));
+}
