@@ -574,10 +574,12 @@ pub(super) fn decode_tile(
         let style = comps[c].style;
         pos = read_packet(data, pos, &params.global, layer, style, &mut comps[c].resolutions[r].precincts[k])?;
     }
+    let outer = crate::threading::resolve(threads).min(comps.len()).max(1);
+    let inner = (crate::threading::resolve(threads) / outer).max(1);
     let planes = if reversible {
-        Planes::Int(comps.iter().map(|tc| reconstruct::<i32>(tc, threads)).collect())
+        Planes::Int(crate::threading::map_parallel(&comps, outer, |tc| reconstruct::<i32>(tc, inner)))
     } else {
-        Planes::Float(comps.iter().map(|tc| reconstruct::<f32>(tc, threads)).collect())
+        Planes::Float(crate::threading::map_parallel(&comps, outer, |tc| reconstruct::<f32>(tc, inner)))
     };
     Ok(DecodedTile { rect, planes })
 }

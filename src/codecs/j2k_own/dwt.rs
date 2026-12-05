@@ -28,18 +28,15 @@ pub(crate) fn inverse_53(x: &mut [i32], parity: usize) {
         }
         return;
     }
-    let at = |x: &[i32], i: isize| x[mirror(i, n)];
+    let neighbours = |x: &[i32], i: usize| (if i > 0 { x[i - 1] } else { x[1] }, if i + 1 < n { x[i + 1] } else { x[n - 2] });
     let first_even = parity & 1;
     for i in (first_even..n).step_by(2) {
-        let i = i as isize;
-        let v = x[i as usize] - ((at(x, i - 1) + at(x, i + 1) + 2) >> 2);
-        x[i as usize] = v;
+        let (l, r) = neighbours(x, i);
+        x[i] -= (l + r + 2) >> 2;
     }
-    let first_odd = 1 - first_even;
-    for i in (first_odd..n).step_by(2) {
-        let i = i as isize;
-        let v = x[i as usize] + ((at(x, i - 1) + at(x, i + 1)) >> 1);
-        x[i as usize] = v;
+    for i in ((1 - first_even)..n).step_by(2) {
+        let (l, r) = neighbours(x, i);
+        x[i] += (l + r) >> 1;
     }
 }
 
@@ -79,7 +76,8 @@ const K: f32 = 1.230_174_1;
 fn lift(x: &mut [f32], first: usize, factor: f32) {
     let n = x.len();
     for i in (first..n).step_by(2) {
-        let (l, r) = (x[mirror(i as isize - 1, n)], x[mirror(i as isize + 1, n)]);
+        let l = if i > 0 { x[i - 1] } else { x[1] };
+        let r = if i + 1 < n { x[i + 1] } else { x[n - 2] };
         x[i] += factor * (l + r);
     }
 }

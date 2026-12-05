@@ -146,24 +146,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
     }
     let max = (1i32 << precision) - 1;
-    let planes = comps
-        .iter()
-        .zip(&siz.comps)
-        .map(|(component, info)| {
-            if component.w == 0 || component.h == 0 {
-                return Err(corrupt("empty component"));
+    let pairs: Vec<_> = comps.iter().zip(&siz.comps).collect();
+    let planes = crate::threading::map_parallel(&pairs, workers, |&(component, info)| {
+        if component.w == 0 || component.h == 0 {
+            return Err(corrupt("empty component"));
+        }
+        let signed_shift = if info.signed { 1i32 << (info.precision - 1) } else { 0 };
+        let mut plane = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let row = (y / info.dy).min(component.h - 1) * component.w;
+            for x in 0..width {
+                let v = component.samples[row + (x / info.dx).min(component.w - 1)] + signed_shift;
+                plane.push(v.clamp(0, max) as u16);
             }
-            let signed_shift = if info.signed { 1i32 << (info.precision - 1) } else { 0 };
-            let mut plane = Vec::with_capacity(width * height);
-            for y in 0..height {
-                let row = (y / info.dy).min(component.h - 1) * component.w;
-                for x in 0..width {
-                    let v = component.samples[row + (x / info.dx).min(component.w - 1)] + signed_shift;
-                    plane.push(v.clamp(0, max) as u16);
-                }
-            }
-            Ok(plane)
-        })
-        .collect::<Result<Vec<Vec<u16>>>>()?;
+        }
+        Ok(plane)
+    })
+    .into_iter()
+    .collect::<Result<Vec<Vec<u16>>>>()?;
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
 }
