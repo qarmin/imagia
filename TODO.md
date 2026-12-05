@@ -62,6 +62,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `src/codecs/jxl_dec/icc.rs` (ICC predictor stream `read_stream` and the expansion `decode`, ported from `jxl-color` 0.11 (MIT/Apache); `read_header` now returns a `Preamble` with the profile): check with a libjxl file that embeds an ICC profile (`cjxl` with `-x icc_pathname=`), unit tests only cover trivial profiles.
 - `src/codecs/jxl_dec/frame.rs` (`FrameHeader::parse`, `Toc::parse`, group geometry; ported from `jxl-frame` 0.13 (MIT/Apache) semantics, never built): check against `jxlinfo -v` on corpus files (frame size, passes, blending, durations), TOC offsets against the frame sizes of a multi-group file.
 - `src/codecs/jxl_dec/modular/{ma,predictor}.rs` (MA tree parse in BFS order, `specialize`, all 14 predictors, weighted predictor state machine copied in structure from `jxl-modular` 0.11, `decode_channel`; samples are `i32`, neighbours are read from the full channel buffer instead of row rings): decode channels written by `jxl_enc` (Gradient/MA) and libjxl `-e 3..9` modular files and compare with jxl-oxide, add a test with a hand-built tree stream.
+- `src/codecs/jxl_dec/modular/transform.rs` (transform parsing, channel list updates, inverse RCT, palette with delta palette and implicit colours, squeeze with default steps; owned `Vec<Channel>` instead of grid views; ported from `jxl-modular` 0.11 (MIT/Apache), including the `DELTA_PALETTE` table): compare against libjxl files with `-m 1 --modular_palette_colors`, `--modular_colorspace`, `-R`/squeeze (`--modular_group_size`, lossy modular `-m 1 -d 1`).
 
 ## Formats
 
@@ -81,7 +82,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### JPEG XL
 - Encoder: lossy VarDCT, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file (CICP primaries and transfer are written by `Encode::JxlCicp`, check it against `djxl`/`jxlinfo`).
-- A decoder of our own (replaces `jxl-oxide`), in `src/codecs/jxl_dec/` (not wired; `jxl.rs` keeps jxl-oxide until it is complete). Missing: modular transforms (RCT, Palette, Squeeze), modular header and image/group assembly, frame header and TOC, VarDCT (quant, DCT sizes, chroma from luma, adaptive smoothing), restoration filters (Gaborish, EPF), noise, patches, splines, upsampling, blending and animation, XYB to RGB, then group threading via `map_parallel` and the wiring in `jxl.rs`.
+- A decoder of our own (replaces `jxl-oxide`), in `src/codecs/jxl_dec/` (not wired; `jxl.rs` keeps jxl-oxide until it is complete). Missing: modular header and image/group assembly (global modular, group streams, applying `Transform::inverse` in reverse order), frame header and TOC, VarDCT (quant, DCT sizes, chroma from luma, adaptive smoothing), restoration filters (Gaborish, EPF), noise, patches, splines, upsampling, blending and animation, XYB to RGB, then group threading via `map_parallel` and the wiring in `jxl.rs`.
 - `jxl-oxide` allocates up to 1 GiB while parsing damaged headers (bytes 10-17, found by `tests/corpus_alloc.rs`) before `Limits` applies: pre-validate the header, then stop skipping JXL in that test.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 

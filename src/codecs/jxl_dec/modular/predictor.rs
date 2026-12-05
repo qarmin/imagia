@@ -92,14 +92,14 @@ const fn div_lookup() -> [u32; 65] {
 
 const DIV_LOOKUP: [u32; 65] = div_lookup();
 
-struct WpPrediction {
+pub(crate) struct WpPrediction {
     prediction: i64,
     max_error: i32,
     subpred: [i64; 4],
 }
 
 /// Weighted predictor state of one channel, advanced pixel by pixel in raster order.
-struct Weighted {
+pub(crate) struct Weighted {
     width: usize,
     x: usize,
     y: usize,
@@ -116,7 +116,7 @@ struct Weighted {
 }
 
 impl Weighted {
-    fn new(width: usize, header: WpHeader) -> Self {
+    pub(crate) fn new(width: usize, header: WpHeader) -> Self {
         Self {
             width,
             x: 0,
@@ -134,7 +134,7 @@ impl Weighted {
         }
     }
 
-    fn predict(&self, n: i32, nw: i32, ne: i32, w: i32, nn: i32) -> WpPrediction {
+    pub(crate) fn predict(&self, n: i32, nw: i32, ne: i32, w: i32, nn: i32) -> WpPrediction {
         let h = &self.header;
         let (te_w, te_nw, te_n, te_ne) =
             (i64::from(self.true_err_w), i64::from(self.true_err_nw), i64::from(self.true_err_n), i64::from(self.true_err_ne));
@@ -174,7 +174,7 @@ impl Weighted {
         WpPrediction { prediction, max_error: max_error as i32, subpred }
     }
 
-    fn record(&mut self, p: &WpPrediction, sample: i32) {
+    pub(crate) fn record(&mut self, p: &WpPrediction, sample: i32) {
         let scaled = i64::from(sample) << 3;
         let true_err = (p.prediction - scaled) as i32;
         let mut sub_err = [0u32; 4];
@@ -219,7 +219,7 @@ impl Weighted {
     }
 }
 
-struct Neighbours {
+pub(crate) struct Neighbours {
     w: i32,
     n: i32,
     nw: i32,
@@ -229,7 +229,7 @@ struct Neighbours {
     nn: i32,
 }
 
-fn neighbours(data: &[i32], width: usize, x: usize, y: usize) -> Neighbours {
+pub(crate) fn neighbours(data: &[i32], width: usize, x: usize, y: usize) -> Neighbours {
     let at = y * width + x;
     let w = if x > 0 {
         data[at - 1]
@@ -252,7 +252,7 @@ fn gradient_clamped(n: i32, w: i32, nw: i32) -> i32 {
     g.clamp(i64::from(w.min(n)), i64::from(w.max(n))) as i32
 }
 
-fn predict(predictor: Predictor, nb: &Neighbours, weighted: Option<&WpPrediction>) -> i32 {
+pub(crate) fn predict(predictor: Predictor, nb: &Neighbours, weighted: Option<&WpPrediction>) -> i32 {
     let (w, n, nw, ne) = (nb.w, nb.n, nb.nw, nb.ne);
     let avg = |a: i32, b: i32| ((i64::from(a) + i64::from(b)) / 2) as i32;
     match predictor {
@@ -281,6 +281,20 @@ fn predict(predictor: Predictor, nb: &Neighbours, weighted: Option<&WpPrediction
             ((6 * n - 2 * nn + 7 * w + ww + nee + 3 * ne + 8) / 16) as i32
         }
     }
+}
+
+/// Prediction of the pixel at (x, y) from the already decoded samples in `data`, for code that predicts outside of `decode_channel` (palette deltas).
+pub(crate) fn predict_pixel(
+    predictor: Predictor,
+    weighted: Option<&Weighted>,
+    data: &[i32],
+    width: usize,
+    x: usize,
+    y: usize,
+) -> (i32, Option<WpPrediction>) {
+    let nb = neighbours(data, width, x, y);
+    let wp = weighted.map(|w| w.predict(nb.n, nb.nw, nb.ne, nb.w, nb.nn));
+    (predict(predictor, &nb, wp.as_ref()), wp)
 }
 
 /// Property of a previous channel at the same position: `kind` 0 absolute value, 1 value, 2 absolute difference to the gradient, 3 difference.
