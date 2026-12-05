@@ -92,10 +92,17 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 #[cfg(feature = "jpeg2000")]
 #[doc(hidden)]
 pub fn decode_j2k_own(bytes: &[u8]) -> Result<Image> {
+    decode_j2k_own_threads(bytes, 0)
+}
+
+/// `decode_j2k_own` with a thread bound, for the benchmark.
+#[cfg(feature = "jpeg2000")]
+#[doc(hidden)]
+pub fn decode_j2k_own_threads(bytes: &[u8], threads: usize) -> Result<Image> {
     let options = codecs::DecodeOptions {
         scale: Scale::Full,
         limits: Limits::default(),
-        threads: 0,
+        threads,
         partial: false,
     };
     codecs::j2k_own::decoder::decode(bytes, &options)
