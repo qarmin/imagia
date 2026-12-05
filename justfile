@@ -140,6 +140,11 @@ corpus-bench:
 corpus-bench-sizes sizes:
     python3 -I scripts/make_corpus.py --bench-sizes {{sizes}}
 
+# Resize comparison (imgalifier, fast_image_resize, pic-scale-safe) into results/latest/resize.md
+[group('bench')]
+bench-resize *args: corpus-bench
+    cargo run --release -p imgalifier-bench -- resize --manifest tmp/bench_corpus/bench.tsv {{args}}
+
 # Codec benchmark (imgalifier against the Rust alternatives) on the generated benchmark files
 [group('bench')]
 bench-codecs *args: corpus-bench

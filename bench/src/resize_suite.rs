@@ -1,0 +1,160 @@
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use anyhow::{Context, Result, bail};
+use fast_image_resize::images::Image as FirImage;
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use imgalifier::ops::Filter;
+use imgalifier::{ColorType, Image};
+use pic_scale_safe::{ImageSize, ResamplingFunction};
+
+const SCALES: [(u32, u32); 3] = [(1, 2), (1, 4), (3, 2)];
+
+#[derive(Debug, Clone, Copy)]
+enum Imp {
+    Imgalifier,
+    FastImageResize,
+    PicScaleSafe,
+}
+
+impl Imp {
+    const ALL: [Self; 3] = [Self::Imgalifier, Self::FastImageResize, Self::PicScaleSafe];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Imgalifier => "imgalifier",
+            Self::FastImageResize => "fast_image_resize",
+            Self::PicScaleSafe => "pic-scale-safe",
+        }
+    }
+}
+
+struct Plain<'a> {
+    width: usize,
+    height: usize,
+    channels: usize,
+    data: &'a [u8],
+}
+
+fn plain(image: &Image) -> Option<Plain<'_>> {
+    let channels = match image.color() {
+        ColorType::Gray => 1,
+        ColorType::Rgb => 3,
+        ColorType::Rgba => 4,
+        ColorType::GrayAlpha => return None,
+    };
+    if image.bits() != 8 {
+        return None;
+    }
+    Some(Plain {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        channels,
+        data: image.as_u8()?,
+    })
+}
+
+fn fir_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+    let pixel_type = match p.channels {
+        1 => PixelType::U8,
+        3 => PixelType::U8x3,
+        _ => PixelType::U8x4,
+    };
+    let src = FirImage::from_vec_u8(p.width as u32, p.height as u32, p.data.to_vec(), pixel_type)?;
+    let mut dst = FirImage::new(w as u32, h as u32, pixel_type);
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    Resizer::new().resize(&src, &mut dst, &options)?;
+    Ok(dst.into_vec())
+}
+
+fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+    let from = ImageSize::new(p.width, p.height);
+    let to = ImageSize::new(w, h);
+    let function = ResamplingFunction::Lanczos3;
+    let out = match p.channels {
+        1 => pic_scale_safe::resize_plane8(p.data, from, to, function),
+        3 => pic_scale_safe::resize_rgb8(p.data, from, to, function),
+        _ => pic_scale_safe::resize_rgba8(p.data, from, to, function),
+    };
+    out.map_err(|e| anyhow::anyhow!(e))
+}
+
+fn run(imp: Imp, image: &Image, p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+    match imp {
+        Imp::Imgalifier => {
+            let out = image.resize(w as u32, h as u32, Filter::Lanczos3)?;
+            out.as_u8().map(<[u8]>::to_vec).context("resize output is not 8 bit")
+        }
+        Imp::FastImageResize => fir_resize(p, w, h),
+        Imp::PicScaleSafe => pic_scale_resize(p, w, h),
+    }
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> Option<f64> {
+    if a.len() != b.len() || a.is_empty() {
+        return None;
+    }
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    Some(if mse == 0.0 { 99.0 } else { 10.0 * (65025.0 / mse).log10() })
+}
+
+fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)> {
+    let mut best = f64::INFINITY;
+    let mut last = None;
+    for _ in 0..runs.max(1) {
+        let start = Instant::now();
+        let value = f()?;
+        best = best.min(start.elapsed().as_secs_f64());
+        last = Some(value);
+    }
+    Ok((last.context("no run")?, best))
+}
+
+/// Markdown table: time per implementation and PSNR against imgalifier (the reference column).
+pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
+    let mut table = String::from("| image | size | target | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|\n");
+    let mut rows = 0;
+    for (id, image) in sources {
+        let Some(p) = plain(image) else { continue };
+        for (num, den) in SCALES {
+            let w = (p.width * num as usize / den as usize).max(1);
+            let h = (p.height * num as usize / den as usize).max(1);
+            let mut reference: Option<Vec<u8>> = None;
+            for imp in Imp::ALL {
+                let (out, seconds) = match best_of(runs, || run(imp, image, &p, w, h)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        eprintln!("{id} {} {w}x{h}: {e:#}", imp.label());
+                        continue;
+                    }
+                };
+                let quality = match &reference {
+                    None => None,
+                    Some(r) => psnr(r, &out),
+                };
+                if reference.is_none() {
+                    reference = Some(out);
+                }
+                let quality = quality.map_or_else(|| "-".to_owned(), |q| format!("{q:.2}"));
+                writeln!(
+                    table,
+                    "| {id} | {}x{} | {w}x{h} | {} | {:.2} | {quality} |",
+                    p.width,
+                    p.height,
+                    imp.label(),
+                    seconds * 1000.0
+                )?;
+                rows += 1;
+            }
+        }
+    }
+    if rows == 0 {
+        bail!("no 8-bit gray, RGB or RGBA inputs in the manifest");
+    }
+    Ok(table)
+}

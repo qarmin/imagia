@@ -34,6 +34,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Fuzz target `fuzz/fuzz_targets/encode_threads.rs` (PNG, interlaced PNG, TIFF, WebP, JXL, JPEG, JPEG restart, DDS encoded with 1 and 4 threads must give identical bytes; uses only the public API, never built; added to the CI `fuzz-smoke` matrix; a mismatch is a threading bug).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 - `scripts/format_matrix.py` writes `FORMATS_MATRIX.tsv` and exits 1 on regressions (lossless folder with `diffN`, a `yes` cell turned `no`) unless `--accept`: never run; the first run has no old TSV, so check the lossless folder list and that the existing `diffN` of `LOSSLESS_FOLDERS` formats are real, then commit the generated TSV.
+- `bench/src/resize_suite.rs` (`imgalifier-bench resize`, `just bench-resize`; `pic-scale-safe` 0.1 added to `bench/Cargo.toml`, check the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root; our resize wraps `fast_image_resize`, so expect PSNR 99 against that column).
 
 ## Formats
 
@@ -105,7 +106,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)
-- `resize` comparison of our resize against `pic-scale` and `fast_image_resize`; `yuvutils-rs` against our AVX2 colour path.
+- `yuvutils-rs` against our AVX2 colour path; resize comparison only covers 8-bit images at Lanczos3 (16-bit, other filters, and `pic-scale` with its threaded scaler are missing).
 - Encoder matrix (`jpeg-encoder`, `mozjpeg-rs`, `zenjpeg`, `png`, `tiff`, `image-webp`, `jxl-encoder`, `openjp2`, `htj2k`, `codecsls`, imgalifier, C references): output size, encode time, whether imgalifier decodes the result and the pixel difference.
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG, libjxl (`c-reference` feature), OpenJPH (`ext/OpenJPH`).
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.

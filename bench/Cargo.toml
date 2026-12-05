@@ -27,6 +27,7 @@ zenjpeg = "0.8"
 enough = "0.4"
 mozjpeg-rs = "0.9"
 fast_image_resize = "6"
+pic-scale-safe = "0.1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 dicom-object = "0.10"
 dicom-encoding = "0.10"
