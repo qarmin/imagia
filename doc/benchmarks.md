@@ -54,7 +54,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 | check | decoders: against an in-process reference decoder of the same file (`zune-jpeg` for JPEG, `png`, `tiff`, `image-webp`, `jxl-oxide`, `openjp2`, `codecsls`, `image` for the simple formats, else imgalifier itself), 8-bit samples; `exact` or `psnr <dB>`, below 35 dB is a `mismatch`; encoders: imgalifier decodes the output and compares it with the source (`exact` for lossless, PSNR for lossy) |
 | note | error message, `limit hit, N iteration(s)`, `tool missing: <tool>` |
 
-Kinds: `own` (code in this repository), `wrapper` (our API over third-party code: JPEG XL decoding is jxl-oxide, JPEG 2000 openjp2, HTJ2K the htj2k crate, AVIF the vendored rav1d), `dependency` (that third-party crate called directly, the ones planned to be replaced: jxl-oxide, openjp2, image-webp), `external` (a reference we do not use: zune-jpeg, jpeg-decoder, png, tiff, hayro-jpeg2000, codecsls, image, jxl-encoder, jpeg-encoder, mozjpeg-rs and the tools). Formats served only by dependencies (camera RAW through rawler, resizing through fast_image_resize) have no corpus files in this plan yet.
+Kinds: `own` (code in this repository), `wrapper` (our API over third-party code: HTJ2K the htj2k crate, AVIF the vendored rav1d), `dependency` (that third-party crate called directly, the ones planned to be replaced: image-webp; jxl-oxide and openjp2 stay as references), `external` (a reference we do not use: zune-jpeg, jpeg-decoder, png, tiff, hayro-jpeg2000, codecsls, image, jxl-encoder, jpeg-encoder, mozjpeg-rs and the tools). Formats served only by dependencies (camera RAW through rawler, resizing through fast_image_resize) have no corpus files in this plan yet.
 
 A missing tool gets one `tool_missing` row per format and operation (file `*`), so the report shows what could not be compared. Not packaged references are installed by `just bench-tools` (oxipng into `tmp/tools/bin`, libjpeg-turbo 3 into `tmp/tools/ljt`; `tmp/tools/bin` is added to the PATH of the runner); `cjpegli` has no installer.
 
@@ -82,8 +82,8 @@ Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`
 | operation | implementations | kind | mt_capable | single-thread switch |
 |---|---|---|---|---|
 | decode, 38 formats | imgalifier (`Decode::threads`) | own; wrapper for JPEG 2000, HTJ2K, JPEG XL, AVIF | partial | `Decode::threads(1)` |
-| decode JPEG XL | imgalifier-jxl-own (not wired yet), jxl-oxide, djxl | own, dependency, external | yes | pool none / `--num_threads=0` |
-| decode JPEG 2000, HTJ2K | imgalifier-j2k-own (not wired yet), openjp2, hayro-jpeg2000, opj_decompress, ojph_expand | own, dependency, external | own and opj yes, openjp2 partial (off in the harness), others no | `-threads 1` |
+| decode JPEG XL | imgalifier, jxl-oxide, djxl | own, dependency, external | yes | pool none / `--num_threads=0` |
+| decode JPEG 2000, HTJ2K | imgalifier, openjp2, hayro-jpeg2000, opj_decompress, ojph_expand | own, dependency, external | own and opj yes, openjp2 partial (off in the harness), others no | `-threads 1` |
 | decode JPEG | zune-jpeg, jpeg-decoder, djpeg (libjpeg-turbo) | external | no | none needed |
 | decode PNG, TIFF, WebP | png, tiff, image-webp (dependency), dwebp | external | no (dwebp partial) | no `-mt` |
 | decode JPEG-LS | codecsls, dcmnorm-jpegls | external | no | none needed |

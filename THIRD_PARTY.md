@@ -41,7 +41,7 @@ Cargo downloads them, see `LICENSE` section 5. `zune-jpeg` and `zune-core` are d
 ## jxl-oxide crates (MIT OR Apache-2.0)
 
 - Origin: https://github.com/tirr-c/jxl-oxide (Copyright Wonwoo Choi): `jxl-render` 0.12.4, `jxl-frame` 0.13, `jxl-modular` 0.11, `jxl-vardct` 0.11, `jxl-coding` 1.0.1, `jxl-color` 0.11 and `jxl-image` 0.13, read from the cargo registry; texts in `licenses/jxl-oxide-LICENSE-*`.
-- Where: `src/codecs/jxl_dec/`, our own decoder written against those crates' behaviour (structure and several tables copied: default dequantisation matrices, AFV basis, upsampling weights, special LZ77 distances, delta palette, ICC predictor); the decoder is not used by `decode` yet, `jxl.rs` still calls jxl-oxide.
+- Where: `src/codecs/jxl_dec/`, our own decoder written against those crates' behaviour (structure and several tables copied: default dequantisation matrices, AFV basis, upsampling weights, special LZ77 distances, delta palette, ICC predictor); the colour encodings (primaries matrix, Bradford adaptation, transfer curves) follow `jxl-color`; `jxl.rs` calls only this decoder, jxl-oxide is a dev-dependency used as the reference of the tests.
 
 ## Test corpus
 

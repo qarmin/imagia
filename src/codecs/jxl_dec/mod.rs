@@ -1,6 +1,6 @@
-//! JPEG XL decoder of our own, written step by step; `jxl.rs` keeps using jxl-oxide until this one is complete.
+//! JPEG XL decoder of our own, used by `jxl.rs` for every decode.
 //!
-//! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and VarDCT frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `tests/jxl_own_differential.rs` compares the output with jxl-oxide. Next: other colour encodings and wiring into `jxl.rs`.
+//! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and VarDCT frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `tests/jxl_own_differential.rs` compares the output with jxl-oxide.
 
 mod ans;
 mod bitreader;
