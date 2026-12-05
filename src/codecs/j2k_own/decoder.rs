@@ -110,10 +110,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .enumerate()
         .filter_map(|(index, tile)| tile.as_ref().map(|t| (index, t)))
         .collect();
+    let inner_threads = (workers / work.len().clamp(1, workers.max(1))).max(1);
     // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
     for batch in work.chunks(workers.max(1)) {
         let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
-            let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data)?;
+            let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data, inner_threads)?;
             if tile.params.global.mct {
                 inverse_mct(&mut decoded.planes)?;
             }

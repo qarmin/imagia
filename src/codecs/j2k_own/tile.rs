@@ -465,7 +465,7 @@ impl Sample for f32 {
 
 /// Decodes every code block of the component and runs the inverse wavelet transform; the plane is the size of the
 /// tile-component.
-fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
+fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
     let mut ll: Vec<T> = Vec::new();
     for (r, res) in tc.resolutions.iter().enumerate() {
         let mut band_planes: Vec<Vec<T>> = res
@@ -473,41 +473,39 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
             .iter()
             .map(|b| vec![T::default(); (b.rect.2 - b.rect.0) * (b.rect.3 - b.rect.1)])
             .collect();
-        for precinct in &res.precincts {
-            for (b, pband) in precinct.bands.iter().enumerate() {
-                let band = &res.bands[b];
-                let band_w = band.rect.2 - band.rect.0;
-                for block in &pband.blocks {
-                    let planes = band.max_planes - block.zero_planes as i32;
-                    if block.passes == 0 || planes <= 0 {
-                        continue;
+        let jobs: Vec<(usize, &CodeBlock)> = res
+            .precincts
+            .iter()
+            .flat_map(|precinct| precinct.bands.iter().enumerate())
+            .flat_map(|(b, pband)| pband.blocks.iter().map(move |block| (b, block)))
+            .filter(|(b, block)| block.passes > 0 && res.bands[*b].max_planes - block.zero_planes as i32 > 0)
+            .collect();
+        let job_threads = if jobs.len() >= 4 { threads } else { 1 };
+        let decoded = crate::threading::map_parallel(&jobs, job_threads, |&(b, block)| {
+            let band = &res.bands[b];
+            let planes = band.max_planes - block.zero_planes as i32;
+            let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
+            let segments: Vec<&[u8]> = block.segments.iter().map(Vec::as_slice).collect();
+            let mut values =
+                t1::decode_block_half(&segments, w, h, band.orientation, tc.style, planes as u32, block.passes);
+            if tc.roi > 0 {
+                for v in &mut values {
+                    let magnitude = v.unsigned_abs();
+                    if magnitude.checked_shr(tc.roi + 1).unwrap_or(0) != 0 {
+                        *v = (magnitude >> tc.roi) as i32 * v.signum();
                     }
-                    let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
-                    let segments: Vec<&[u8]> = block.segments.iter().map(Vec::as_slice).collect();
-                    let values = t1::decode_block_half(
-                        &segments,
-                        w,
-                        h,
-                        band.orientation,
-                        tc.style,
-                        planes as u32,
-                        block.passes,
-                    );
-                    let mut values = values;
-                    if tc.roi > 0 {
-                        for v in &mut values {
-                            let magnitude = v.unsigned_abs();
-                            if magnitude.checked_shr(tc.roi + 1).unwrap_or(0) != 0 {
-                                *v = (magnitude >> tc.roi) as i32 * v.signum();
-                            }
-                        }
-                    }
-                    for y in 0..h {
-                        for x in 0..w {
-                            let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);
-                            band_planes[b][at] = T::dequantise(values[y * w + x], band);
-                        }
-                    }
+                }
+            }
+            values
+        });
+        for (&(b, block), values) in jobs.iter().zip(&decoded) {
+            let band = &res.bands[b];
+            let band_w = band.rect.2 - band.rect.0;
+            let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
+            for y in 0..h {
+                for x in 0..w {
+                    let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);
+                    band_planes[b][at] = T::dequantise(values[y * w + x], band);
                 }
             }
         }
@@ -537,7 +535,13 @@ pub(super) struct DecodedTile {
 }
 
 /// Decodes tile number `index` of the grid described by `siz` from its concatenated tile-part data.
-pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8]) -> Result<DecodedTile> {
+pub(super) fn decode_tile(
+    siz: &Siz,
+    index: usize,
+    params: &Params,
+    data: &[u8],
+    threads: usize,
+) -> Result<DecodedTile> {
     let across = siz.tiles_across();
     let (p, q) = (index % across, index / across);
     let rect: Rect = (
@@ -571,9 +575,9 @@ pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8])
         pos = read_packet(data, pos, &params.global, layer, style, &mut comps[c].resolutions[r].precincts[k])?;
     }
     let planes = if reversible {
-        Planes::Int(comps.iter().map(reconstruct::<i32>).collect())
+        Planes::Int(comps.iter().map(|tc| reconstruct::<i32>(tc, threads)).collect())
     } else {
-        Planes::Float(comps.iter().map(reconstruct::<f32>).collect())
+        Planes::Float(comps.iter().map(|tc| reconstruct::<f32>(tc, threads)).collect())
     };
     Ok(DecodedTile { rect, planes })
 }
