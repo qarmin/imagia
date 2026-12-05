@@ -1404,6 +1404,36 @@ pub fn fuzz_avx2_matches_portable(data: &[u8]) {
     );
 }
 
+/// Fuzz entry: quality, table choice and a 24x8 plane of samples; the vector forward DCT, quantiser and zigzag must
+/// match the portable kernel block by block.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        let [quality, table, rest @ ..] = data else { return };
+        if rest.is_empty() {
+            return;
+        }
+        let stride = 24;
+        let plane: Vec<u8> = (0..stride * 8).map(|i| rest[i % rest.len()]).collect();
+        let base = if table % 2 == 0 { &LUMA_QUANT } else { &CHROMA_QUANT };
+        let div = divisors(&scaled_table(base, *quality % 100 + 1));
+        let c = Component { h: 1, v: 1, table: 0, width_in_blocks: 3, height_in_blocks: 1, plane, stride };
+        for bx in 0..3 {
+            let (mut fast, mut portable) = ([0_i16; 64], [0_i16; 64]);
+            let (mut fast_sizes, mut portable_sizes) = ([0_u8; 64], [0_u8; 64]);
+            let fast_mask = fdct_quantize::<true>(&c, bx, 0, &div, &mut fast, &mut fast_sizes);
+            let portable_mask = fdct_quantize::<false>(&c, bx, 0, &div, &mut portable, &mut portable_sizes);
+            assert_eq!(fast, portable, "block {bx}");
+            assert_eq!(fast_sizes, portable_sizes, "block {bx}");
+            assert_eq!(fast_mask, portable_mask, "block {bx}");
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = data;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

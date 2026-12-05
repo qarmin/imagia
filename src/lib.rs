@@ -62,6 +62,9 @@ pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
 pub use codecs::jpeg::enc::fuzz_avx2_matches_portable as fuzz_jpeg_avx2;
 #[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
 #[doc(hidden)]
+pub use codecs::jpeg::enc::fuzz_avx2_fdct_matches_portable as fuzz_jpeg_fdct_avx2;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
 pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
