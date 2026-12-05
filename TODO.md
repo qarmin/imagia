@@ -38,7 +38,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `bench/src/resize_suite.rs` (`imgalifier-bench resize`, `just bench-resize`; `pic-scale-safe` 0.1 added to `bench/Cargo.toml`, check the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root; our resize wraps `fast_image_resize`, so expect PSNR 99 against that column).
 - `bench/src/encode_suite.rs` (`imgalifier-bench encoders`, `just bench-encoders`: PNG, TIFF Deflate, WebP lossless, JPEG XL lossless, QOI; check the `png::Compression::{Fast, High}` names, `tiff::encoder::TiffEncoder::write_image_with_compression` and `image_webp::WebPEncoder::encode` signatures, and that the "imgalifier decodes it" column is bit-exact everywhere).
 - `png::unfilter_passes_parallel` and `png::scatter_band` (interlaced decode: Adam7 passes unfiltered side by side through `map_parallel` with a `Mutex` per pass slice, then scattered into the picture in output row bands through `for_each_chunk_mut`; `interlaced_png_decode_passes_match_the_serial_decode` in `tests/threading.rs`).
-- `png::filter::sse2` (inverse Sub/Average/Paeth for 3 and 4 bytes per pixel, always on for x86_64; `dispatched_unfilter_matches_the_scalar_one`; check the intrinsics compile without `unsafe` warnings and measure against the scalar loop on a large RGB PNG).
+- `png::filter::sse2` (inverse Sub/Average/Paeth for 3, 4, 6 and 8 bytes per pixel via 64-bit loads and stores, always on for x86_64; `dispatched_unfilter_matches_the_scalar_one`; check `_mm_cvtsi64_si128`/`_mm_cvtsi128_si64` and the intrinsics compile without `unsafe` warnings and measure against the scalar loop on a large RGB PNG).
 - `png::filter::sse2::paeth_forward` (encoder Paeth filter, eight bytes per step for any bpp, scalar tail; covered by `filters_match_the_straightforward_definition_for_short_rows`, which has rows up to 67 bytes; check `_mm_cvtsi64_si128` compiles and measure the encoder).
 - `jxl_enc` sample collection per group through `map_parallel` (per-group count arrays summed afterwards; the existing `tests/threading_jxl.rs` must still see identical bytes).
 
@@ -66,7 +66,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
 ### PNG
-- PNG filters for bpp 1, 2, 6, 8 and the forward filters (the inverse Sub/Average/Paeth have an SSE2 path for 3 and 4 bytes per pixel only), AVX2 and NEON variants.
+- PNG filters for bpp 1 and 2, the forward Sub/Up/Average filters (the inverse Sub/Average/Paeth have an SSE2 path for 3, 4, 6 and 8 bytes per pixel; forward Paeth has one for every bpp), AVX2 and NEON variants.
 - Parallel decode of inflate and the unfiltering (serial now; the sample conversion of non-interlaced images is split in bands), a priming dictionary for the parallel deflate blocks (smaller files).
 
 ### TIFF
