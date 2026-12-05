@@ -22,6 +22,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
         Err(Error::Unsupported { .. }) => {}
         Err(e) => return Err(e),
     }
+    if is_arithmetic(bytes) {
+        let fast = wide::coefficients_with_transform(bytes, &options.limits).and_then(|(coefficients, adobe)| {
+            dec::decode_coefficients(coefficients, adobe, options.scale, &options.limits)
+        });
+        match fast {
+            Ok(image) => return Ok((image, true)),
+            Err(Error::Unsupported { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
     let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
     Ok((image, false))
 }
@@ -29,4 +39,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
 /// Unconverted component planes at full size, for containers that carry the colour matrix themselves.
 pub(crate) fn decode_planes(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     wide::decode_planes(bytes, limits)
+}
+
+/// A cheap scan for an arithmetic SOF marker; a false hit only costs a failed fast attempt.
+fn is_arithmetic(bytes: &[u8]) -> bool {
+    bytes.windows(2).any(|m| m[0] == 0xFF && matches!(m[1], 0xC9..=0xCB))
 }

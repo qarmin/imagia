@@ -14,7 +14,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Formats
 
 ### JPEG
-- Fast own paths for arithmetic coding, odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them).
+- Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); arithmetic 8-bit streams with supported layouts already go through `wide::coefficients` into the fast IDCT, a native arithmetic entropy decoder in `dec.rs` would remove the slow coefficient pass.
 - CMYK output without RGB conversion.
 - Encoder: non-default arithmetic conditioning, CMYK/YCCK.
 - DCT-domain operations (`transform_jpeg`, scaling) for 12-bit, CMYK, other sampling, recompression, and the EXIF thumbnail that jpegtran also transforms.

@@ -677,8 +677,16 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
 /// The quantised coefficients of an 8-bit gray or three-component stream (any entropy coding the decoder knows), for the
 /// lossless transformations.
 pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::Coefficients> {
+    coefficients_with_transform(data, limits).map(|(c, _)| c)
+}
+
+/// The coefficients and the Adobe colour transform byte, if the stream has one.
+pub(super) fn coefficients_with_transform(
+    data: &[u8],
+    limits: &Limits,
+) -> Result<(super::dec::Coefficients, Option<u8>)> {
     use super::dec::{CoefComp, Coefficients};
-    let (f, quant, _) = parse(data, limits)?;
+    let (f, quant, adobe_transform) = parse(data, limits)?;
     let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
     if f.precision != 8 || !(gray_ok || f.comps.len() == 3) {
         return Err(unsupported(
@@ -702,11 +710,14 @@ pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::C
                 .collect(),
         })
         .collect();
-    Ok(Coefficients {
-        width: f.width,
-        height: f.height,
-        comps,
-    })
+    Ok((
+        Coefficients {
+            width: f.width,
+            height: f.height,
+            comps,
+        },
+        adobe_transform,
+    ))
 }
 
 /// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).

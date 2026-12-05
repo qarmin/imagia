@@ -614,6 +614,10 @@ fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
 }
 
 fn check_layout(frame: &Frame, stream: &Stream) -> Result<()> {
+    check_layout_of(frame, stream.adobe_transform)
+}
+
+fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
     match frame.comps.len() {
         1 => Ok(()),
         3 => {
@@ -621,7 +625,7 @@ fn check_layout(frame: &Frame, stream: &Stream) -> Result<()> {
             if c[1..].iter().any(|c| (c.h, c.v) != (1, 1)) || !matches!((c[0].h, c[0].v), (1 | 2, 1) | (2, 2)) {
                 return Err(unsupported("sampling factors"));
             }
-            if stream.adobe_transform == Some(0) {
+            if adobe_transform == Some(0) {
                 return Err(unsupported("RGB JPEG (Adobe transform 0)"));
             }
             Ok(())
@@ -675,12 +679,10 @@ impl Geometry {
     }
 }
 
-#[inline(always)]
-fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
-    let (mut frame, mut parser, first) = read_header(data)?;
+/// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale`.
+fn prepare(frame: &mut Frame, scale: Scale) -> (Geometry, Output) {
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
-    limits.check(w as u32, h as u32, frame.comps.len(), 1)?;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
     let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
     let min_ss = 8 / scale.factor() as usize;
@@ -723,7 +725,7 @@ fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, par
             (max_h * min_ss / (c.h * c.ssize), max_v * min_ss / (c.v * c.ssize))
         })
     });
-    let mut out = Output {
+    let out = Output {
         width: out_w,
         height: out_h,
         gray,
@@ -737,6 +739,14 @@ fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, par
             odd: vec![0; widest],
         },
     };
+    (geo, out)
+}
+
+#[inline(always)]
+fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
+    let (mut frame, mut parser, first) = read_header(data)?;
+    limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
+    let (geo, mut out) = prepare(&mut frame, scale);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
         decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
@@ -858,6 +868,83 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         height: frame.height,
         comps,
     })
+}
+
+/// Pixels of coefficients entropy-decoded elsewhere (arithmetic streams): the same IDCT, upsampling and colour
+/// conversion as the Huffman path. Layouts and colour transforms the fast path refuses stay `Unsupported`.
+pub(super) fn decode_coefficients(
+    coefficients: Coefficients,
+    adobe_transform: Option<u8>,
+    scale: Scale,
+    limits: &Limits,
+) -> Result<Image> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2")
+        && std::is_x86_feature_detected!("bmi2")
+        && std::is_x86_feature_detected!("lzcnt")
+    {
+        // SAFETY: the CPU supports what `coefficients_avx2` is compiled for.
+        #[expect(unsafe_code)]
+        return unsafe { coefficients_avx2(coefficients, adobe_transform, scale, limits) };
+    }
+    coefficients_impl::<false>(coefficients, adobe_transform, scale, limits)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
+fn coefficients_avx2(c: Coefficients, adobe_transform: Option<u8>, scale: Scale, limits: &Limits) -> Result<Image> {
+    coefficients_impl::<true>(c, adobe_transform, scale, limits)
+}
+
+#[inline(always)]
+fn coefficients_impl<const AVX2: bool>(
+    coefficients: Coefficients,
+    adobe_transform: Option<u8>,
+    scale: Scale,
+    limits: &Limits,
+) -> Result<Image> {
+    let mut frame = Frame {
+        width: coefficients.width,
+        height: coefficients.height,
+        process: Process::Sequential,
+        comps: coefficients
+            .comps
+            .iter()
+            .map(|c| Component {
+                id: c.id,
+                h: c.h,
+                v: c.v,
+                tq: 0,
+                ssize: 8,
+                plane: Vec::new(),
+                stride: 0,
+                strip_rows: 0,
+                width: 0,
+                height: 0,
+            })
+            .collect(),
+    };
+    check_layout_of(&frame, adobe_transform)?;
+    limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
+    let (geo, mut out) = prepare(&mut frame, scale);
+    let mut widths = Vec::with_capacity(frame.comps.len());
+    let mut planes = Vec::with_capacity(frame.comps.len());
+    let mut quants = Vec::with_capacity(frame.comps.len());
+    for (c, source) in frame.comps.iter().zip(coefficients.comps) {
+        let (bw, bv) = geo.mcu_blocks(c);
+        let (blocks_w, blocks_h) = (geo.mcus_x * bw, geo.mcus_y * bv);
+        if source.blocks_w != blocks_w || source.blocks.len() < blocks_w * blocks_h {
+            return Err(unsupported("coefficient layout"));
+        }
+        quants.push(Quant::new(&source.quant));
+        widths.push(blocks_w);
+        planes.push(Plane {
+            ac_nonzero: vec![0; source.blocks.len()],
+            blocks: source.blocks,
+        });
+    }
+    emit_buffered::<AVX2>(&mut frame, &geo, &planes, &quants, &widths, false, &mut out);
+    Ok(out.finish())
 }
 
 /// One interleaved scan holding every component, decoded and written out MCU row by MCU row.
@@ -1052,6 +1139,21 @@ fn decode_buffered<const AVX2: bool>(
     let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, partial)?;
     let zigzag = frame.process == Process::Progressive;
     let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
+    emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out);
+    Ok(())
+}
+
+/// The IDCT and output, MCU row by MCU row, of whole-image coefficient planes.
+#[inline(always)]
+fn emit_buffered<const AVX2: bool>(
+    frame: &mut Frame,
+    geo: &Geometry,
+    coefs: &[Plane],
+    quants: &[Quant],
+    widths: &[usize],
+    zigzag: bool,
+    out: &mut Output,
+) {
     for my in 0..geo.mcus_y {
         for (ci, c) in frame.comps.iter_mut().enumerate() {
             let bv = geo.mcu_blocks(c).1;
@@ -1083,7 +1185,6 @@ fn decode_buffered<const AVX2: bool>(
         }
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
-    Ok(())
 }
 
 /// Progressive scans keep blocks in zigzag order (band positions are indices, non-zero masks are contiguous);
