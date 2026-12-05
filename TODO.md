@@ -22,7 +22,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus: Adobe marker variants (inverted Photoshop CMYK, no Adobe marker), Adobe RGB.
 
 ### JPEG 2000
-- Port replacing `openjp2` (the MQ coder, tag trees and 5/3 + 9/7 wavelets are written in `src/codecs/j2k_own/`, never compiled; the 9/7 high-pass gain convention must be checked against openjp2): codestream markers, tier-2 packets (tag trees exist), tier-1 code-block passes, dequantisation, MCT, then the encoder. Decoder (all progression orders, tiles, layers, ROI), then the encoder with the options of `Encode::Jpeg2000`. Corpus: JPX features, truncated codestreams.
+- Port replacing `openjp2` (the MQ coder, default-style tier-1 passes, tag trees and 5/3 + 9/7 wavelets are written in `src/codecs/j2k_own/`, never compiled; the 9/7 high-pass gain convention must be checked against openjp2): codestream markers, tier-2 packets (tag trees exist), tier-1 style options (bypass, reset, termall, causal, segmentation symbols, multiple codeword segments), dequantisation, MCT, then the encoder. Decoder (all progression orders, tiles, layers, ROI), then the encoder with the options of `Encode::Jpeg2000`. Corpus: JPX features, truncated codestreams.
 
 ### HTJ2K
 - Port of OpenJPH (BSD-2-Clause) replacing `htj2k`, sharing the codestream parts with JPEG 2000.

@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000 own port: `j2k_own::t1` codes code blocks in the default style (significance, refinement and cleanup passes with the zero-coding, sign and refinement contexts, run-length mode); one implementation of the passes serves the encoder and the decoder, round-trip tests for all orientations. Not compiled yet.
 - JPEG 2000 own port, first blocks in src/codecs/j2k_own/: MQ arithmetic decoder and encoder, tag trees with the packet header bit reader, 5/3 and 9/7 wavelets (1-D and 2-D, interleave/deinterleave), each with round-trip unit tests; not wired into the decoder. Not compiled yet.
 - ICC: `to_srgb` reads RGB profiles that carry an `A2B0` (or `A2B1`) lookup table instead of matrix and curves: lut8, lut16 and lutAtoB (A curves, CLUT with trilinear interpolation, M curves, matrix, B curves) with Lab or XYZ PCS, in `src/icc/lut.rs`; tests in tests/icc.rs. Not compiled yet.
 - JPEG: `decode_jpeg_cmyk(bytes)` returns width, height and interleaved C, M, Y, K ink amounts of 8-bit CMYK and YCCK streams without the RGB conversion; tests in tests/jpeg_cmyk.rs. Not compiled yet.

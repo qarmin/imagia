@@ -1,0 +1,355 @@
+//! Tier-1 code-block coding of JPEG 2000 (T.800 annex D): significance propagation, magnitude refinement and cleanup
+//! passes over the bit planes of a block, in the default code-block style (one MQ codeword, no bypass, no reset,
+//! no vertical causal contexts, no segmentation symbols). The passes are written once and run by the encoder, which
+//! supplies the bits to code, and by the decoder, which returns the decoded ones.
+
+use super::mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT};
+
+/// Subband orientation: selects the significance context table.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Orientation {
+    Ll,
+    Hl,
+    Lh,
+    Hh,
+}
+
+trait BitIo {
+    /// Codes `bit` (encoder) or ignores it and returns the next decoded bit (decoder).
+    fn code(&mut self, states: &mut ContextStates, cx: usize, bit: u8) -> u8;
+}
+
+impl BitIo for Encoder {
+    fn code(&mut self, states: &mut ContextStates, cx: usize, bit: u8) -> u8 {
+        self.encode(states, cx, bit);
+        bit
+    }
+}
+
+impl BitIo for Decoder<'_> {
+    fn code(&mut self, states: &mut ContextStates, cx: usize, _bit: u8) -> u8 {
+        self.decode(states, cx)
+    }
+}
+
+fn zero_coding_context(orientation: Orientation, h: u8, v: u8, d: u8) -> usize {
+    let (h, v) = if orientation == Orientation::Hl { (v, h) } else { (h, v) };
+    if orientation == Orientation::Hh {
+        let hv = h + v;
+        return match (d, hv) {
+            (3.., _) => 8,
+            (2, 1..) => 7,
+            (2, 0) => 6,
+            (1, 2..) => 5,
+            (1, 1) => 4,
+            (1, 0) => 3,
+            (0, 2..) => 2,
+            (0, 1) => 1,
+            _ => 0,
+        };
+    }
+    match (h, v, d) {
+        (2, _, _) => 8,
+        (1, 1.., _) => 7,
+        (1, 0, 1..) => 6,
+        (1, 0, 0) => 5,
+        (0, 2, _) => 4,
+        (0, 1, _) => 3,
+        (0, 0, 2..) => 2,
+        (0, 0, 1) => 1,
+        _ => 0,
+    }
+}
+
+/// Context and XOR bit of the sign coding for the horizontal and vertical contributions (each -1, 0 or 1).
+fn sign_context(h: i32, v: i32) -> (usize, u8) {
+    match (h, v) {
+        (1, 1) => (13, 0),
+        (1, 0) => (12, 0),
+        (1, -1) => (11, 0),
+        (0, 1) => (10, 0),
+        (0, 0) => (9, 0),
+        (0, -1) => (10, 1),
+        (-1, 1) => (11, 1),
+        (-1, 0) => (12, 1),
+        _ => (13, 1),
+    }
+}
+
+struct Block<'t> {
+    w: usize,
+    h: usize,
+    stride: usize,
+    orientation: Orientation,
+    significant: Vec<bool>,
+    negative: Vec<bool>,
+    visited: Vec<bool>,
+    refined: Vec<bool>,
+    magnitude: Vec<u32>,
+    /// Coefficients to encode (sign-magnitude source); `None` while decoding.
+    truth: Option<&'t [i32]>,
+}
+
+impl<'t> Block<'t> {
+    fn new(w: usize, h: usize, orientation: Orientation, truth: Option<&'t [i32]>) -> Self {
+        let stride = w + 2;
+        let cells = stride * (h + 2);
+        Self {
+            w,
+            h,
+            stride,
+            orientation,
+            significant: vec![false; cells],
+            negative: vec![false; cells],
+            visited: vec![false; cells],
+            refined: vec![false; cells],
+            magnitude: vec![0; w * h],
+            truth,
+        }
+    }
+
+    fn cell(&self, x: usize, y: usize) -> usize {
+        (y + 1) * self.stride + x + 1
+    }
+
+    fn counts(&self, c: usize) -> (u8, u8, u8) {
+        let s = |i: usize| u8::from(self.significant[i]);
+        let st = self.stride;
+        (
+            s(c - 1) + s(c + 1),
+            s(c - st) + s(c + st),
+            s(c - st - 1) + s(c - st + 1) + s(c + st - 1) + s(c + st + 1),
+        )
+    }
+
+    fn contribution(&self, c: usize) -> i32 {
+        match (self.significant[c], self.negative[c]) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => -1,
+        }
+    }
+
+    fn wanted_bit(&self, x: usize, y: usize, plane: u32) -> u8 {
+        self.truth
+            .map_or(0, |t| ((t[y * self.w + x].unsigned_abs() >> plane) & 1) as u8)
+    }
+
+    fn wanted_sign(&self, x: usize, y: usize) -> u8 {
+        self.truth.map_or(0, |t| u8::from(t[y * self.w + x] < 0))
+    }
+
+    fn code_sign(&mut self, io: &mut impl BitIo, states: &mut ContextStates, x: usize, y: usize) {
+        let c = self.cell(x, y);
+        let st = self.stride;
+        let h = (self.contribution(c - 1) + self.contribution(c + 1)).clamp(-1, 1);
+        let v = (self.contribution(c - st) + self.contribution(c + st)).clamp(-1, 1);
+        let (cx, xor) = sign_context(h, v);
+        let sign = io.code(states, cx, self.wanted_sign(x, y) ^ xor) ^ xor;
+        self.negative[c] = sign == 1;
+    }
+
+    fn become_significant(&mut self, io: &mut impl BitIo, states: &mut ContextStates, x: usize, y: usize, plane: u32) {
+        let c = self.cell(x, y);
+        self.significant[c] = true;
+        self.magnitude[y * self.w + x] |= 1 << plane;
+        self.code_sign(io, states, x, y);
+    }
+
+    fn significance_pass(&mut self, io: &mut impl BitIo, states: &mut ContextStates, plane: u32) {
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                for y in y0..(y0 + 4).min(self.h) {
+                    let c = self.cell(x, y);
+                    if self.significant[c] {
+                        continue;
+                    }
+                    let (h, v, d) = self.counts(c);
+                    if h + v + d == 0 {
+                        continue;
+                    }
+                    let cx = zero_coding_context(self.orientation, h, v, d);
+                    self.visited[c] = true;
+                    if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
+                        self.become_significant(io, states, x, y, plane);
+                    }
+                }
+            }
+        }
+    }
+
+    fn refinement_pass(&mut self, io: &mut impl BitIo, states: &mut ContextStates, plane: u32) {
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                for y in y0..(y0 + 4).min(self.h) {
+                    let c = self.cell(x, y);
+                    if !self.significant[c] || self.visited[c] {
+                        continue;
+                    }
+                    let cx = if self.refined[c] {
+                        16
+                    } else {
+                        let (h, v, d) = self.counts(c);
+                        if h + v + d > 0 { 15 } else { 14 }
+                    };
+                    let bit = io.code(states, cx, self.wanted_bit(x, y, plane));
+                    self.magnitude[y * self.w + x] |= u32::from(bit) << plane;
+                    self.refined[c] = true;
+                }
+            }
+        }
+    }
+
+    fn cleanup_pass(&mut self, io: &mut impl BitIo, states: &mut ContextStates, plane: u32) {
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                let mut start = y0;
+                let full = y0 + 4 <= self.h;
+                let quiet = full
+                    && (y0..y0 + 4).all(|y| {
+                        let c = self.cell(x, y);
+                        let (h, v, d) = self.counts(c);
+                        !self.significant[c] && !self.visited[c] && h + v + d == 0
+                    });
+                if quiet {
+                    let any = (y0..y0 + 4).any(|y| self.wanted_bit(x, y, plane) == 1);
+                    if io.code(states, RUN_CONTEXT, u8::from(any)) == 0 {
+                        continue;
+                    }
+                    let first = (y0..y0 + 4).find(|&y| self.wanted_bit(x, y, plane) == 1).map_or(0, |y| y - y0);
+                    let high = io.code(states, UNIFORM_CONTEXT, (first >> 1) as u8 & 1);
+                    let low = io.code(states, UNIFORM_CONTEXT, first as u8 & 1);
+                    let at = y0 + usize::from(high << 1 | low);
+                    self.become_significant(io, states, x, at, plane);
+                    start = at + 1;
+                }
+                for y in start..(y0 + 4).min(self.h) {
+                    let c = self.cell(x, y);
+                    if self.significant[c] || self.visited[c] {
+                        continue;
+                    }
+                    let (h, v, d) = self.counts(c);
+                    let cx = zero_coding_context(self.orientation, h, v, d);
+                    if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
+                        self.become_significant(io, states, x, y, plane);
+                    }
+                }
+            }
+        }
+        self.visited.fill(false);
+    }
+
+    /// Runs `passes` coding passes starting with the cleanup pass of bit plane `numbps - 1`.
+    fn run(&mut self, io: &mut impl BitIo, states: &mut ContextStates, numbps: u32, passes: u32) {
+        let mut plane = numbps;
+        let mut kind = 2;
+        for _ in 0..passes {
+            if kind == 2 {
+                if plane == 0 {
+                    break;
+                }
+                plane -= 1;
+            }
+            match kind {
+                0 => self.significance_pass(io, states, plane),
+                1 => self.refinement_pass(io, states, plane),
+                _ => self.cleanup_pass(io, states, plane),
+            }
+            kind = (kind + 1) % 3;
+        }
+    }
+
+    fn signed(&self) -> Vec<i32> {
+        (0..self.h)
+            .flat_map(|y| (0..self.w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let m = self.magnitude[y * self.w + x] as i32;
+                if self.negative[self.cell(x, y)] { -m } else { m }
+            })
+            .collect()
+    }
+}
+
+/// Decodes a `w` x `h` block of `numbps` magnitude bit planes from `passes` coding passes of one codeword.
+/// Returns the coefficients with their signs; planes below the decoded passes stay zero.
+pub(crate) fn decode_block(
+    data: &[u8],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    numbps: u32,
+    passes: u32,
+) -> Vec<i32> {
+    let mut block = Block::new(w, h, orientation, None);
+    let mut states = ContextStates::new();
+    let mut decoder = Decoder::new(data);
+    block.run(&mut decoder, &mut states, numbps.min(31), passes);
+    block.signed()
+}
+
+/// Encodes a block: returns the codeword, the number of magnitude bit planes and the number of coding passes.
+pub(crate) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation: Orientation) -> (Vec<u8>, u32, u32) {
+    let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
+    let numbps = 32 - largest.leading_zeros();
+    if numbps == 0 {
+        return (Vec::new(), 0, 0);
+    }
+    let passes = 3 * numbps - 2;
+    let mut block = Block::new(w, h, orientation, Some(coefficients));
+    let mut states = ContextStates::new();
+    let mut encoder = Encoder::new();
+    block.run(&mut encoder, &mut states, numbps, passes);
+    (encoder.finish(), numbps, passes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lcg(state: &mut u64) -> u32 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (*state >> 33) as u32
+    }
+
+    fn block(w: usize, h: usize, seed: u64, scale: u32) -> Vec<i32> {
+        let mut s = seed;
+        (0..w * h)
+            .map(|_| {
+                let m = (lcg(&mut s) % (scale + 1)) >> (lcg(&mut s) % 6);
+                if lcg(&mut s) % 2 == 0 { m as i32 } else { -(m as i32) }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn blocks_round_trip_in_every_orientation() {
+        for orientation in [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh] {
+            for (w, h) in [(1usize, 1usize), (4, 4), (5, 7), (3, 9), (16, 16), (64, 64), (32, 5)] {
+                for scale in [1u32, 7, 255, 4000] {
+                    let coefficients = block(w, h, (w * 31 + h) as u64 + u64::from(scale), scale);
+                    let (data, numbps, passes) = encode_block(&coefficients, w, h, orientation);
+                    let decoded = decode_block(&data, w, h, orientation, numbps, passes);
+                    assert_eq!(decoded, coefficients, "{w}x{h} scale {scale}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn zero_block_has_no_passes() {
+        let (data, numbps, passes) = encode_block(&[0; 16], 4, 4, Orientation::Ll);
+        assert!(data.is_empty() && numbps == 0 && passes == 0);
+    }
+
+    #[test]
+    fn fewer_passes_give_a_coarser_block() {
+        let coefficients = block(8, 8, 3, 200);
+        let (data, numbps, passes) = encode_block(&coefficients, 8, 8, Orientation::Hh);
+        let coarse = decode_block(&data, 8, 8, Orientation::Hh, numbps, passes - 3);
+        for (c, f) in coarse.iter().zip(&coefficients) {
+            assert!(c.unsigned_abs() <= f.unsigned_abs(), "{c} vs {f}");
+        }
+    }
+}
