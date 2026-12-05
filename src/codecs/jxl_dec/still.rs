@@ -101,21 +101,50 @@ fn apply_patches(planes: &mut [SamplePlane], patches: &Patches, store: &Referenc
     Ok(())
 }
 
+/// Plane of an extra channel at the coded colour size: channels coded smaller (extra channel upsampling above the colour one) are upsampled, subsampled ones become zeros.
+fn extra_plane(channel: &Channel, max: i64, coded: (usize, usize), dim_shift: u32, transform: &CustomTransformData, threads: usize) -> SamplePlane {
+    let info = channel.info;
+    if (info.width, info.height) == coded || dim_shift != 0 || info.hshift <= 0 || info.hshift != info.vshift {
+        return channel_plane(channel, max, coded);
+    }
+    let scale = 1.0 / max as f32;
+    let src: Vec<f32> = channel.data.iter().map(|&v| v as f32 * scale).collect();
+    SamplePlane { width: coded.0, height: coded.1, data: upsample_cropped(&src, info.width, info.height, 1 << info.hshift, coded.0, coded.1, transform, threads) }
+}
+
+/// Upsamples planes of the coded size to the frame size.
+fn upsample_planes(planes: &mut [SamplePlane], factor: u32, size: (usize, usize), transform: &CustomTransformData, threads: usize) {
+    if factor <= 1 {
+        return;
+    }
+    for plane in planes {
+        let data = upsample_cropped(&plane.data, plane.width, plane.height, factor, size.0, size.1, transform, threads);
+        *plane = SamplePlane { width: size.0, height: size.1, data };
+    }
+}
+
+/// Crops the noise planes (generated at the frame size) to the coded size the features are drawn at.
+fn crop_noise(noise: [Vec<f32>; 3], full_width: usize, coded: (usize, usize)) -> [Vec<f32>; 3] {
+    noise.map(|plane| plane.chunks_exact(full_width).take(coded.1).flat_map(|row| row[..coded.0].iter().copied()).collect())
+}
+
 fn render_plain_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore) -> Result<Rendered> {
     let meta = &image.metadata;
-    let ModularFrame { header: fh, patches, mut channels, size: frame_bytes, .. } = decode_modular_frame(body, at, image, &options.limits, options.threads)?;
-    let dim_shifts: Vec<u32> = meta.extra_channels.iter().map(|e| e.dim_shift).collect();
+    let ModularFrame { header: fh, patches, channels, size: frame_bytes, .. } = decode_modular_frame(body, at, image, &options.limits, options.threads)?;
     let size = (fh.width as usize, fh.height as usize);
-    upsample_channels(&mut channels, fh.encoded_color_channels, fh.upsampling, &fh.ec_upsampling, &dim_shifts, size, &image.transform, options.threads);
+    let coded = (fh.coded_width() as usize, fh.coded_height() as usize);
     let colour_max = (1i64 << meta.bit_depth.bits_per_sample.max(1)) - 1;
     let mut planes: Vec<SamplePlane> = Vec::with_capacity(channels.len());
     for (i, channel) in channels.iter().enumerate() {
-        let max = if i < fh.encoded_color_channels { colour_max } else { extra_max(meta, i - fh.encoded_color_channels) };
-        planes.push(channel_plane(channel, max, size));
+        planes.push(match i.checked_sub(fh.encoded_color_channels) {
+            None => channel_plane(channel, colour_max, coded),
+            Some(e) => extra_plane(channel, extra_max(meta, e), coded, meta.extra_channels[e].dim_shift, &image.transform, options.threads),
+        });
     }
     if let Some(patches) = &patches {
         apply_patches(&mut planes, patches, store, image)?;
     }
+    upsample_planes(&mut planes, fh.upsampling, size, &image.transform, options.threads);
     Ok(Rendered { header: fh, size: frame_bytes, frame: RenderedFrame { display: planes, before_ct: None } })
 }
 
@@ -251,18 +280,13 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
     let (up, size) = (fh.upsampling, (fh.width as usize, fh.height as usize));
     for plane in &mut frame.planes {
         tighten(plane, width, height);
-        if up > 1 {
-            let data = upsample_cropped(&plane.data, width, height, up, size.0, size.1, &image.transform, options.threads);
-            *plane = SamplePlane { width: size.0, height: size.1, data };
-        }
     }
-    let ec_up = fh.ec_upsampling.clone();
-    for (channel, (&factor, ec)) in frame.extra_channels.iter_mut().zip(ec_up.iter().zip(&meta.extra_channels)) {
-        if ec.dim_shift == 0 {
-            upsample_channel(channel, factor, size.0, size.1, &image.transform, options.threads);
-        }
-    }
-    let extras: Vec<SamplePlane> = frame.extra_channels.iter().enumerate().map(|(i, c)| channel_plane(c, extra_max(meta, i), size)).collect();
+    let extras: Vec<SamplePlane> = frame
+        .extra_channels
+        .iter()
+        .enumerate()
+        .map(|(i, c)| extra_plane(c, extra_max(meta, i), (width, height), meta.extra_channels[i].dim_shift, &image.transform, options.threads))
+        .collect();
     let mut all: Vec<SamplePlane> = frame.planes.into_iter().chain(extras).collect();
     if let Some(patches) = &frame.patches {
         apply_patches(&mut all, patches, store, image)?;
@@ -270,12 +294,15 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
     let extras = all.split_off(3);
     let mut planes: [SamplePlane; 3] = all.try_into().map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
     if let Some(splines) = &frame.splines {
-        splines.render(&mut planes, size.0, size.1, frame.base_correlation);
+        splines.render(&mut planes, width, height, frame.base_correlation);
     }
     if let Some(params) = &frame.noise {
-        let noise = synthesize(size.0, size.1, frame.header.group_dim() as usize, 1, 0, options.threads);
+        let noise = crop_noise(synthesize(size.0, size.1, frame.header.group_dim() as usize, 1, 0, options.threads), size.0, (width, height));
         add_noise(&mut planes, &noise, params, frame.base_correlation);
     }
+    let mut extras = extras;
+    upsample_planes(&mut planes, up, size, &image.transform, options.threads);
+    upsample_planes(&mut extras, up, size, &image.transform, options.threads);
     let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame).then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
     if let Some(encode) = &encode {
         xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target)?;

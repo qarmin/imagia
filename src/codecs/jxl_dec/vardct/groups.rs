@@ -109,10 +109,10 @@ impl VarDctContext<'_> {
             image.insert_group(coeff, bx, by, &self.lf_global.quantizer, &self.lf_global.lf_dequant)?;
         }
         if !image.is_subsampled() {
+            image.chroma_from_luma(&self.lf_global.lf_correlation);
             if !h.flags.skip_adaptive_lf_smoothing() {
                 image.adaptive_smoothing(&self.lf_global.lf_dequant, &self.lf_global.quantizer);
             }
-            image.chroma_from_luma(&self.lf_global.lf_correlation);
         }
         Ok(image)
     }
