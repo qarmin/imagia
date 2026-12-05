@@ -18,7 +18,7 @@ fix:
 # unit and integration tests of both crates, with every feature
 [group('test')]
 test:
-    cargo test --all-features
+    cargo test --profile rdebug --all-features
 
 # slow tests (large image round trips), meant for CI
 [group('test')]
