@@ -1,0 +1,154 @@
+//! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
+
+use super::codestream::{self, Siz, corrupt, unsupported};
+use super::tile::{self, Planes};
+use crate::{ColorType, DecodeOptions, Image, Result};
+
+/// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
+fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
+    if bytes.starts_with(&[0xFF, 0x4F]) {
+        return Ok(bytes);
+    }
+    let mut pos = 0;
+    while pos + 8 <= bytes.len() {
+        let mut length = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let mut header = 8;
+        if length == 1 {
+            let large = bytes.get(pos + 8..pos + 16).ok_or_else(|| corrupt("truncated box header"))?;
+            length = u64::from_be_bytes(large.try_into().unwrap()) as usize;
+            header = 16;
+        } else if length == 0 {
+            length = bytes.len() - pos;
+        }
+        if length < header {
+            return Err(corrupt("invalid box length"));
+        }
+        let end = pos.saturating_add(length).min(bytes.len());
+        if kind == b"jp2c" {
+            return Ok(&bytes[pos + header..end]);
+        }
+        pos = end;
+    }
+    Err(corrupt("no codestream"))
+}
+
+struct Component {
+    w: usize,
+    h: usize,
+    samples: Vec<i32>,
+}
+
+fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
+    let info = &siz.comps[c];
+    let (x0, y0) = (siz.x0.div_ceil(info.dx), siz.y0.div_ceil(info.dy));
+    (x0, y0, siz.x1.div_ceil(info.dx) - x0, siz.y1.div_ceil(info.dy) - y0)
+}
+
+fn round_to_i32(v: f32) -> i32 {
+    v.round() as i32
+}
+
+fn inverse_mct(planes: &mut Planes) -> Result<()> {
+    match planes {
+        Planes::Int(p) => {
+            if p.len() < 3 || p[0].len() != p[1].len() || p[0].len() != p[2].len() {
+                return Err(corrupt("component transform needs three equally sized components"));
+            }
+            for i in 0..p[0].len() {
+                let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
+                let g = y - ((u + v) >> 2);
+                p[0][i] = v + g;
+                p[1][i] = g;
+                p[2][i] = u + g;
+            }
+        }
+        Planes::Float(p) => {
+            if p.len() < 3 || p[0].len() != p[1].len() || p[0].len() != p[2].len() {
+                return Err(corrupt("component transform needs three equally sized components"));
+            }
+            for i in 0..p[0].len() {
+                let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
+                p[0][i] = y + 1.402 * v;
+                p[1][i] = y - 0.344_13 * u - 0.714_14 * v;
+                p[2][i] = y + 1.772 * u;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let stream = codestream::parse(codestream_bytes(bytes)?)?;
+    let siz = &stream.siz;
+    let color = match siz.comps.len() {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        4 => ColorType::Rgba,
+        n => return Err(unsupported(format!("{n} components"))),
+    };
+    let precision = siz.comps.iter().map(|c| c.precision).max().unwrap_or(0);
+    if !(1..=16).contains(&precision) {
+        return Err(unsupported(format!("{precision}-bit samples")));
+    }
+    let (width, height) = (siz.x1 - siz.x0, siz.y1 - siz.y0);
+    options
+        .limits
+        .check(width as u32, height as u32, color.channels(), if precision <= 8 { 1 } else { 2 })?;
+    let mut comps: Vec<Component> = (0..siz.comps.len())
+        .map(|c| {
+            let (_, _, w, h) = component_size(siz, c);
+            Component { w, h, samples: vec![0; w * h] }
+        })
+        .collect();
+    for (index, tile) in stream.tiles.iter().enumerate() {
+        let Some(tile) = tile else { continue };
+        let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data)?;
+        if tile.params.global.mct {
+            inverse_mct(&mut decoded.planes)?;
+        }
+        for (c, info) in siz.comps.iter().enumerate() {
+            let rect = (
+                decoded.rect.0.div_ceil(info.dx),
+                decoded.rect.1.div_ceil(info.dy),
+                decoded.rect.2.div_ceil(info.dx),
+                decoded.rect.3.div_ceil(info.dy),
+            );
+            let (ox, oy, _, _) = component_size(siz, c);
+            let tw = rect.2 - rect.0;
+            let shift = if info.signed { 0 } else { 1i32 << (info.precision - 1) };
+            let component = &mut comps[c];
+            for y in 0..rect.3 - rect.1 {
+                for x in 0..tw {
+                    let value = match &decoded.planes {
+                        Planes::Int(p) => p[c][y * tw + x],
+                        Planes::Float(p) => round_to_i32(p[c][y * tw + x]),
+                    };
+                    component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
+                }
+            }
+        }
+    }
+    let max = (1i32 << precision) - 1;
+    let planes = comps
+        .iter()
+        .zip(&siz.comps)
+        .map(|(component, info)| {
+            if component.w == 0 || component.h == 0 {
+                return Err(corrupt("empty component"));
+            }
+            let signed_shift = if info.signed { 1i32 << (info.precision - 1) } else { 0 };
+            let mut plane = Vec::with_capacity(width * height);
+            for y in 0..height {
+                let row = (y / info.dy).min(component.h - 1) * component.w;
+                for x in 0..width {
+                    let v = component.samples[row + (x / info.dx).min(component.w - 1)] + signed_shift;
+                    plane.push(v.clamp(0, max) as u16);
+                }
+            }
+            Ok(plane)
+        })
+        .collect::<Result<Vec<Vec<u16>>>>()?;
+    Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}

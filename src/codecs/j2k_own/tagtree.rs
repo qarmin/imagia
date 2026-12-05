@@ -40,7 +40,7 @@ impl<'a> HeaderBits<'a> {
     /// Ends the header: skips the rest of the current byte, and one more byte when the last one was 0xFF.
     /// Returns the number of bytes the header used.
     pub(crate) fn align(&mut self) -> usize {
-        if self.current == 0xFF && self.left == 0 && self.pos < self.data.len() {
+        if self.current == 0xFF && self.pos < self.data.len() {
             self.pos += 1;
         }
         self.left = 0;

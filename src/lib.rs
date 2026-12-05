@@ -64,6 +64,19 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     Ok((w as u32, h as u32, data))
 }
 
+/// The own JPEG 2000 decoder (not used by `decode` yet), for the differential test against openjp2.
+#[cfg(feature = "jpeg2000")]
+#[doc(hidden)]
+pub fn decode_j2k_own(bytes: &[u8]) -> Result<Image> {
+    let options = codecs::DecodeOptions {
+        scale: Scale::Full,
+        limits: Limits::default(),
+        threads: 0,
+        partial: false,
+    };
+    codecs::j2k_own::decoder::decode(bytes, &options)
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]
