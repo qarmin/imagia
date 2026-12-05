@@ -81,6 +81,71 @@ def no_result_section(rows):
     return out + [""]
 
 
+ON_PAR = (0.95, 1.05)
+REFERENCE_OK = ("ok", "limit_hit")
+
+
+def label_of(key):
+    fmt, op, group = key
+    return f"{fmt} {op}" if group in ("decode", f"{fmt}-default") else f"{group} {op}"
+
+
+def group_ratios(rows):
+    """{(ours name, threads): {group key: (ratio, winner, files)}}: ours divided by the fastest other implementation per file (geometric mean).
+
+    The others are the rows with the same thread count, plus the one-thread rows of implementations that cannot use threads at all; rows with a mismatching output are not references."""
+    tree = defaultdict(list)
+    for r in rows:
+        if r["median_ms"]:
+            tree[(r["format"], r["operation"], r["group"])].append(r)
+    out = defaultdict(dict)
+    for key, rs in tree.items():
+        for ours in {(r["implementation"], int(r["threads_requested"])) for r in rs if r["kind"] in OURS and r["status"] in TIMED}:
+            name, t = ours
+            others = defaultdict(list)
+            for r in rs:
+                if r["kind"] in OURS or r["status"] not in REFERENCE_OK:
+                    continue
+                rt = int(r["threads_requested"])
+                if rt == t or (rt == 1 and r["mt_capable"] == "no"):
+                    others[r["file"]].append(r)
+            ratios, winners = [], Counter()
+            for r in rs:
+                if r["implementation"] == name and int(r["threads_requested"]) == t and r["status"] in TIMED and others.get(r["file"]):
+                    best = min(others[r["file"]], key=lambda o: float(o["median_ms"]))
+                    ratios.append(float(r["median_ms"]) / float(best["median_ms"]))
+                    winners[best["implementation"]] += 1
+            if ratios:
+                out[ours][key] = (geomean(ratios), winners.most_common(1)[0][0], len(ratios))
+    return out
+
+
+def summary_lines(rows, mode):
+    ratios = group_ratios([r for r in rows if r["mode"] == mode])
+    lone = defaultdict(set)
+    out = [f"## Summary, mode {mode}", "",
+           "Ratio = time of imgalifier divided by the time of the fastest other implementation of the same file (geometric mean over the files), compared at the same thread count "
+           "(an implementation without threads counts with its one-thread row). Below 1 imgalifier is faster, above 1 slower; the name is the usual fastest other. "
+           f"On par means {ON_PAR[0]} to {ON_PAR[1]}. Other implementations with a mismatching output are not counted.", ""]
+    for (name, t), groups in sorted(ratios.items(), key=lambda kv: (kv[0][1], kv[0][0] != "imgalifier", kv[0][0])):
+        faster = sorted((v[0], k) for k, v in groups.items() if v[0] < ON_PAR[0])
+        par = sorted((v[0], k) for k, v in groups.items() if ON_PAR[0] <= v[0] <= ON_PAR[1])
+        slower = sorted((v[0], k) for k, v in groups.items() if v[0] > ON_PAR[1])
+
+        def fmt_list(items):
+            return ", ".join(f"{label_of(k)} {v:.2f} ({groups[k][1]})" for v, k in items) or "none"
+
+        out += [f"### {name}, {t} thread{'s' if t != 1 else ''}", "",
+                f"- **Faster** ({len(faster)}): {fmt_list(faster)}",
+                f"- **On par** ({len(par)}): {fmt_list(par)}",
+                f"- **Slower** ({len(slower)}): {fmt_list(slower)}", ""]
+    seen = {key for g in ratios.values() for key in g}
+    ours_only = sorted({(r["format"], r["operation"], r["group"]) for r in rows if r["mode"] == mode and r["kind"] in OURS and r["median_ms"]} - seen)
+    if ours_only:
+        out += ["Without any other implementation with a result: " + ", ".join(label_of(k) for k in ours_only) + ".", ""]
+    return out
+
+
 def problems_section(rows):
     bad = sorted((r for r in rows if r["status"] in results.RETRY_STATUSES | {"mismatch"} and r["status"] != "tool_missing"),
                  key=lambda r: (r["mode"], r["status"], r["format"], r["file"], r["implementation"], r["threads_requested"]))
@@ -99,7 +164,10 @@ def build(paths, formats=None, modes=None):
     lines = ["# Benchmark report", "", f"Source: {', '.join(Path(p).name for p in map(Path, paths))}, {len(rows)} rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). "
              "Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end.", ""]
     no_result = []
-    for mode in sorted({r["mode"] for r in rows}):
+    modes_found = sorted({r["mode"] for r in rows})
+    for mode in modes_found:
+        lines += summary_lines(rows, mode)
+    for mode in modes_found:
         lines += [f"## Mode {mode}", ""]
         tree = defaultdict(list)
         for r in rows:
