@@ -1,12 +1,13 @@
-//! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. Colour encodings other than sRGB primaries are not supported yet.
+//! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. The colour encoding of XYB frames is applied by `colour.rs`.
 
 use super::bitreader::BitReader;
 use super::container;
 use super::blend::ReferenceStore;
+use super::colour::OutputColour;
 use super::compose::{Compositor, RenderedFrame};
 use super::frame::{Encoding, FrameHeader, FrameType};
 use super::frame_decode::{ModularFrame, decode_modular_frame};
-use super::headers::{BitDepth, ColourEncoding, CustomTransformData, ImageHeader, ImageMetadata, colour_space, ec_type, primaries, transfer};
+use super::headers::{BitDepth, CustomTransformData, ImageHeader, ImageMetadata, ec_type};
 use super::modular::transform::{Channel, ChannelInfo};
 use super::patches::{Patches, apply_patch_ref};
 use super::noise::{NoiseParams, add_noise, synthesize};
@@ -294,7 +295,7 @@ fn ycbcr_to_rgb(planes: &mut [SamplePlane; 3]) {
 
 fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4], probe: &FrameHeader) -> Result<Rendered> {
     let meta = &image.metadata;
-    let encode = if meta.xyb_encoded { Some(transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?) } else { None };
+    let output = if meta.xyb_encoded { Some(OutputColour::new(&meta.colour, meta.tone_mapping.intensity_target)?) } else { None };
     let mut frame = match probe.encoding {
         Encoding::VarDct => {
             let f = decode_vardct_frame(body, at, image, &options.limits, options.threads, lf_frames[probe.lf_level as usize].as_ref())?;
@@ -355,11 +356,9 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
     upsample_planes(&mut planes, up, size, &image.transform, options.threads);
     upsample_planes(&mut extras, up, size, &image.transform, options.threads);
     let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame).then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
-    if let Some(encode) = &encode {
+    if let Some(output) = &output {
         xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target, options.threads)?;
-        for plane in &mut planes {
-            for_each_chunk_mut(&mut plane.data, 65_536, options.threads, |_, chunk| chunk.iter_mut().for_each(|v| *v = encode(*v)));
-        }
+        output.apply(&mut planes, options.threads);
     } else if frame.header.do_ycbcr {
         ycbcr_to_rgb(&mut planes);
     }
@@ -437,23 +436,6 @@ fn upsample_channels(channels: &mut [Channel], colour_count: usize, up: u32, ec_
             1
         };
         upsample_channel(channel, factor, size.0, size.1, transform, threads);
-    }
-}
-
-/// Encodes a linear value with the transfer function of `colour`, or `None` when it is not supported.
-fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32 + Sync>> {
-    let grey = colour.colour_space == colour_space::GRAY;
-    if !grey && (colour.colour_space != colour_space::RGB || colour.primaries != primaries::SRGB) {
-        return None;
-    }
-    if colour.have_gamma {
-        let gamma = colour.gamma as f32 / 1e7;
-        return Some(Box::new(move |v| v.max(0.0).powf(gamma)));
-    }
-    match colour.transfer {
-        transfer::LINEAR => Some(Box::new(|v| v)),
-        transfer::SRGB => Some(Box::new(|v| if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 })),
-        _ => None,
     }
 }
 

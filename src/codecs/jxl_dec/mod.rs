@@ -5,6 +5,7 @@
 mod ans;
 mod bitreader;
 mod blend;
+mod colour;
 mod compose;
 mod container;
 mod entropy;

@@ -4,6 +4,7 @@
 Usage: python3 -I scripts/make_stress_corpus.py [jxl|j2k] ...   (output: tmp/stress_corpus/{jxl,j2k}; the differential tests read it through IMGALIFIER_DIFF_DIR)
 """
 import shutil
+import zlib
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +29,7 @@ def magick(*args):
 
 def make_sources():
     SRC.mkdir(parents=True, exist_ok=True)
-    if (SRC / ".done").exists():
+    if (SRC / ".done2").exists():
         return
     for name, size in [("600x400", "600x400"), ("1x1", "1x1"), ("7x5", "7x5"), ("33x33", "33x33"), ("257x129", "257x129"), ("2100x40", "2100x40"), ("40x2100", "40x2100"), ("1100x1100", "1100x1100"), ("2100x2100", "2100x2100")]:
         magick(PHOTO, "-resize", f"{size}!", SRC / f"rgb{name}.png")
@@ -41,6 +42,15 @@ def make_sources():
     magick(base, "-depth", "16", SRC / "rgb16-600x400.ppm")
     magick(base, "-colorspace", "Gray", "-depth", "12", "-define", "quantum:format=unsigned", SRC / "gray12-600x400.pgm")
     magick(base, "-depth", "32", "-define", "quantum:format=floating-point", SRC / "float600x400.pfm")
+    magick(base, "-colorspace", "Gray", "-depth", "16", SRC / "gray16-600x400.pgm")
+    for gamma in (45455, 50000, 100000, 35714):
+        plain = SRC / f"plain-gamma{gamma}.png"
+        magick(base, "-strip", "-depth", "8", plain)
+        data = plain.read_bytes()
+        chunk = gamma.to_bytes(4, "big")
+        crc = zlib.crc32(b"gAMA" + chunk).to_bytes(4, "big")
+        end = 8 + 8 + 13 + 4
+        plain.write_bytes(data[:end] + (4).to_bytes(4, "big") + b"gAMA" + chunk + crc + data[end:])
     magick("-size", "600x400", "xc:white", "-font", "DejaVu-Sans", "-pointsize", "22", "-fill", "black", *[a for y in range(1, 12) for a in ("-annotate", f"+10+{y * 32}", "Hello patches world, the quick brown fox jumps over the lazy dog")], SRC / "text600x400.png")
     magick("-size", "300x200", "xc:red", "-size", "300x200", "xc:green", "-size", "300x200", "xc:blue", "-size", "300x200", "xc:yellow", "(", "-clone", "0-3", "-delete", "0-3", ")", SRC / "unused.png") if False else None
     frames = []
@@ -52,7 +62,7 @@ def make_sources():
         magick("-delay", "7", "-dispose", disp, *frames, "-loop", "0", SRC / f"anim-{disp.lower()}.gif")
     magick("-delay", "7", *frames, "-loop", "2", SRC / "anim-rgba.apng") if False else None
     run(["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(SRC / "frame%d.png").replace("frame%d", "frame%d"), "-start_number", "0", "-plays", "0", "-f", "apng", str(SRC / "anim.apng")])
-    (SRC / ".done").touch()
+    (SRC / ".done2").touch()
 
 
 def jxl_cases():
@@ -93,11 +103,22 @@ def jxl_cases():
     for f in (1, 2, 3, 4):
         add(f"faster-decoding{f}", rgb, "-d", 1, f"--faster_decoding={f}")
         add(f"faster-decoding{f}-lossless", rgb, "-d", 0, f"--faster_decoding={f}")
-    for cs in ("RGB_D65_SRG_Rel_Lin", "RGB_D65_202_Rel_PeQ", "RGB_D65_202_Rel_HLG", "RGB_D65_202_Rel_Lin", "RGB_D65_SRG_Per_SRG", "RGB_D50_SRG_Rel_SRG", "RGB_DCI_DCI_Rel_SRG", "RGB_D65_DCI_Rel_SRG", "RGB_D65_202_Rel_SRG", "RGB_D65_SRG_Rel_G22", "RGB_D65_SRG_Rel_G10"):
-        add(f"colorspace-{cs}", "rgb16-600x400.png", "-d", 1, "-x", f"color_space={cs}", "--intensity_target=1000")
-        add(f"colorspace-{cs}-lossless", "rgb16-600x400.png", "-d", 0, "-x", f"color_space={cs}")
-    for cs in ("Gra_D65_Rel_SRG", "Gra_D65_Rel_Lin", "Gra_D65_Rel_G22"):
-        add(f"gray-colorspace-{cs}", "gray600x400.png", "-d", 1, "-x", f"color_space={cs}")
+    sdr = ("RGB_D65_SRG_Rel_SRG", "RGB_D65_SRG_Rel_Lin", "RGB_D65_SRG_Per_SRG", "RGB_D65_SRG_Rel_709", "RGB_D65_202_Rel_SRG", "RGB_D65_202_Rel_709", "RGB_D65_202_Rel_Lin", "RGB_D65_DCI_Rel_SRG", "RGB_D65_DCI_Rel_709", "RGB_D65_DCI_Rel_Lin")
+    hdr = ("RGB_D65_202_Rel_PeQ", "RGB_D65_202_Rel_HLG", "RGB_D65_SRG_Rel_PeQ", "RGB_D65_DCI_Rel_PeQ", "RGB_D65_DCI_Rel_HLG", "RGB_D65_SRG_Rel_HLG")
+    for cs in sdr + hdr:
+        targets = (1000, 4000, 255) if cs in hdr else (255,)
+        for it in targets:
+            add(f"hint-{cs}-it{it}-d1", "rgb16-600x400.ppm", "-d", 1, "-x", f"color_space={cs}", f"--intensity_target={it}")
+            add(f"hint-{cs}-it{it}-modular-lossy", "rgb16-600x400.ppm", "-m", 1, "-d", 2, "-x", f"color_space={cs}", f"--intensity_target={it}")
+        add(f"hint-{cs}-lossless", "rgb16-600x400.ppm", "-d", 0, "-x", f"color_space={cs}")
+    for cs in ("Gra_D65_Rel_SRG", "Gra_D65_Rel_Lin", "Gra_D65_Rel_709", "Gra_D65_Rel_PeQ", "Gra_D65_Rel_HLG"):
+        for it in (255, 1000):
+            add(f"hint-{cs}-it{it}-d1", "gray16-600x400.pgm", "-d", 1, "-x", f"color_space={cs}", f"--intensity_target={it}")
+        add(f"hint-{cs}-lossless", "gray16-600x400.pgm", "-d", 0, "-x", f"color_space={cs}")
+    for gamma in (45455, 50000, 100000, 35714):
+        add(f"gamma{gamma}-d1", f"plain-gamma{gamma}.png", "-d", 1)
+        add(f"gamma{gamma}-modular-lossy", f"plain-gamma{gamma}.png", "-m", 1, "-d", 2)
+        add(f"gamma{gamma}-lossless", f"plain-gamma{gamma}.png", "-d", 0)
     add("intensity-target", rgb, "-d", 1, "--intensity_target=4000")
     add("premultiply", "rgba600x400.png", "-d", 1, "--premultiply=1")
     add("premultiply-lossless", "rgba600x400.png", "-d", 0, "--premultiply=1")

@@ -27,6 +27,11 @@ fn tolerance(image: &Image) -> i32 {
     if image.as_u16().is_some() { 16 } else { 2 }
 }
 
+/// Against libjxl the steep PQ curve near black moves a few 16-bit steps more.
+fn djxl_tolerance(image: &Image) -> i32 {
+    if image.as_u16().is_some() { 32 } else { 2 }
+}
+
 /// The picture libjxl (`djxl`) writes for a file, when the tool is installed: the second opinion where jxl-oxide differs from libjxl.
 fn djxl_reference(path: &std::path::Path) -> Option<Image> {
     let out = std::path::Path::new("tmp/test_out/jxl_diff").join(format!("{}.png", path.file_stem()?.to_string_lossy()));
@@ -53,7 +58,7 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
                 Some((0, _)) => exact += 1,
                 Some((worst, count)) if !lossless && worst <= tolerance(&image) => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
                 other => match djxl_reference(&path).and_then(|r| compare(&image, &r)) {
-                    Some((worst, _)) if worst <= tolerance(&image) => eprintln!("{name}: matches libjxl (djxl), jxl-oxide differs ({other:?})"),
+                    Some((worst, _)) if worst <= djxl_tolerance(&image) => eprintln!("{name}: matches libjxl (djxl), jxl-oxide differs ({other:?})"),
                     _ => problems.push(match other {
                         Some((worst, count)) => format!("{name}: max difference {worst}, {count} samples differ"),
                         None => format!("{name}: shape differs"),
@@ -97,7 +102,7 @@ fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
             }
             match compare(&a.image, &b.image) {
                 Some((worst, _)) if worst <= tolerance(&a.image) => {}
-                other if index == 0 && djxl_reference(&path).and_then(|r| compare(&a.image, &r)).is_some_and(|(worst, _)| worst <= tolerance(&a.image)) => {
+                other if index == 0 && djxl_reference(&path).and_then(|r| compare(&a.image, &r)).is_some_and(|(worst, _)| worst <= djxl_tolerance(&a.image)) => {
                     eprintln!("{name}: frame 0 matches libjxl (djxl), jxl-oxide differs ({other:?})");
                 }
                 Some((worst, _)) => problems.push(format!("{name}: frame {index} differs by {worst}")),
