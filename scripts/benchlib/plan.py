@@ -51,7 +51,7 @@ def size_of(rel):
     return f"{m.group(1)}x{m.group(2)}" if m else ""
 
 
-def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None):
+def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None, largest=False):
     multi = mode != "ultrafast"
     plan = []
 
@@ -72,6 +72,12 @@ def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=
 
     if op in (None, "decode"):
         files = [(f, p) for f, p in corpus_files(roots or DEFAULT_CORPUS) if format_ok(f) and file_ok(p)]
+        if largest:
+            top = {}
+            for f, p in files:
+                if f not in top or (TMP / p).stat().st_size > (TMP / top[f]).stat().st_size:
+                    top[f] = p
+            files = [(f, p) for f, p in files if top[f] == p]
         if smoke:
             seen = {}
             files = [(f, p) for f, p in files if seen.setdefault(f, []).append(p) or len(seen[f]) <= 2]

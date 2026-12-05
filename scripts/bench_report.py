@@ -27,10 +27,24 @@ def fmt_ms(v):
 
 
 def load(paths):
-    rows = []
+    """Rows of the CSVs; of several versions of an implementation (rows of older builds stay in the CSV) the last one counts."""
+    latest = {}
     for p in paths:
-        rows += results.read_rows(p)
-    return rows
+        for r in results.read_rows(p):
+            latest[(r["mode"], r["format"], r["file"], r["operation"], r["group"], r["implementation"], r["threads_requested"], r["machine"])] = r
+    return list(latest.values())
+
+
+def check_summary(rs):
+    """`exact 28`, or `exact 20, psnr>=41.2 8` for decoders; encoders carry a PSNR/exact check of their output as well."""
+    exact = sum(1 for r in rs if r["check"] == "exact")
+    psnr = [float(r["check"].split()[1]) for r in rs if r["check"].startswith("psnr ")]
+    parts = ([f"exact {exact}"] if exact else []) + ([f"psnr>={min(psnr):.1f} {len(psnr)}"] if psnr else [])
+    return ", ".join(parts) or "-"
+
+
+def sizes_of(rs):
+    return {r["file"]: float(r["output_bytes"]) for r in rs if r["output_bytes"] and float(r["output_bytes"]) > 0}
 
 
 def baseline_of(impls):
@@ -48,12 +62,13 @@ def section(title, rows):
     no_result = [r for k, rs in groups.items() if not times[k] for r in rs]
     shown = sorted((k for k in groups if times[k]), key=lambda k: (k[3], k[1] not in OURS, k[0]))
     base_name, base = baseline_of({k: times[k] for k in shown})
+    base_sizes = sizes_of(groups[next((k for k in shown if k[0] == base_name and k[3] == 1 and times[k] == base), None)]) if base_name else {}
     out = [f"### {title}", ""]
     if not shown:
         return out + ["No implementation produced a result.", ""], no_result
     out += [f"Scale: {base_name} with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files)." if base
             else "No imgalifier single-thread result in this group, no scale.", "",
-            "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |", "|---|---|---|---|---|---|---|---|---|"]
+            "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |", "|---|---|---|---|---|---|---|---|---|---|---|"]
     for k in shown:
         name, kind, mt, t = k
         rs = groups[k]
@@ -61,7 +76,10 @@ def section(title, rows):
         ratio = f"{geomean(ratios):.2f}" if ratios else "-"
         cpu = [float(r["cpu_wall_ratio"]) for r in rs if r["cpu_wall_ratio"]]
         bad = Counter(r["status"] for r in rs if r["status"] != "ok")
-        out.append(f"| {name} | {kind} | {mt} | {t} | {len(times[k])} | {fmt_ms(geomean(list(times[k].values())))} | {ratio} | {f'{sum(cpu) / len(cpu):.2f}' if cpu else '-'} | "
+        own_sizes = sizes_of(rs)
+        size_ratios = [own_sizes[f] / base_sizes[f] for f in own_sizes if f in base_sizes]
+        size = f"{geomean(size_ratios):.3f}" if size_ratios else "-"
+        out.append(f"| {name} | {kind} | {mt} | {t} | {len(times[k])} | {fmt_ms(geomean(list(times[k].values())))} | {ratio} | {f'{sum(cpu) / len(cpu):.2f}' if cpu else '-'} | {size} | {check_summary(rs)} | "
                    f"{', '.join(f'{s} {c}' for s, c in sorted(bad.items())) or '-'} |")
     if len({k[0] for k in shown}) == 1:
         out += ["", "Only one implementation has results in this group, nothing to compare with."]

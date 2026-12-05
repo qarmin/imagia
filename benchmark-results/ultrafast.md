@@ -20,172 +20,172 @@ Without any other implementation with a result: cineon decode, htj2k decode, htj
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 27 | 98.5 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 27 | 115.0 | 1.17 | 0.99 | mismatch 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 27 | 98.5 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 27 | 115.0 | 1.17 | 0.99 | - | exact 11, psnr>=12.7 16 | mismatch 1 |
 
 ### avs decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 2 | 7.0 | 1.00 | 0.99 | - |
-| avstopam | external | no | 1 | 2 | 59.0 | 8.47 | 1.00 | - |
-| magick | external | partial | 1 | 2 | 41.3 | 5.94 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 2 | 7.0 | 1.00 | 0.99 | - | - | - |
+| avstopam | external | no | 1 | 2 | 59.0 | 8.47 | 1.00 | - | exact 2 | - |
+| magick | external | partial | 1 | 2 | 41.3 | 5.94 | 0.99 | - | exact 2 | - |
 
 ### bmp decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 26 | 17.1 | 1.00 | 0.99 | - |
-| bmptopnm | external | no | 1 | 24 | 18.8 | 1.16 | 0.98 | error 2 |
-| ffmpeg | external | yes | 1 | 24 | 68.9 | 4.24 | 1.00 | error 2, mismatch 1 |
-| image | external | no | 1 | 24 | 14.0 | 0.86 | 0.99 | error 2 |
-| magick | external | partial | 1 | 26 | 48.3 | 2.83 | 1.00 | mismatch 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 26 | 17.1 | 1.00 | 0.99 | - | exact 22, psnr>=51.2 2 | - |
+| bmptopnm | external | no | 1 | 24 | 18.8 | 1.16 | 0.98 | - | exact 22, psnr>=51.2 2 | error 2 |
+| ffmpeg | external | yes | 1 | 24 | 68.9 | 4.24 | 1.00 | - | exact 21, psnr>=31.7 3 | error 2, mismatch 1 |
+| image | external | no | 1 | 24 | 14.0 | 0.86 | 0.99 | - | - | error 2 |
+| magick | external | partial | 1 | 26 | 48.3 | 2.83 | 1.00 | - | exact 21, psnr>=31.7 3 | mismatch 1 |
 
 ### bmp encode (bmp-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 5.1 | 1.00 | 0.99 | - |
-| ffmpeg | external | yes | 1 | 3 | 134.6 | 26.56 | 0.99 | - |
-| magick | external | partial | 1 | 3 | 80.6 | 15.91 | 1.00 | - |
-| ppmtobmp | external | no | 1 | 3 | 69.2 | 13.66 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 5.1 | 1.00 | 0.99 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 134.6 | 26.56 | 0.99 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 80.6 | 15.91 | 1.00 | 1.173 | exact 3 | - |
+| ppmtobmp | external | no | 1 | 3 | 69.2 | 13.66 | 1.00 | 1.000 | exact 3 | - |
 
 ### cineon decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 7 | 18.9 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 7 | 180.4 | 9.55 | 1.00 | mismatch 7 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 7 | 18.9 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 7 | 180.4 | 9.55 | 1.00 | - | psnr>=21.8 7 | mismatch 7 |
 
 ### dcx decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 40.0 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 1 | 96.2 | 2.40 | 1.00 | - |
-| pillow | external | no | 1 | 1 | 141.2 | 3.53 | 0.74 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 40.0 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 1 | 96.2 | 2.40 | 1.00 | - | exact 1 | - |
+| pillow | external | no | 1 | 1 | 141.2 | 3.53 | 0.74 | - | exact 1 | - |
 
 ### dds decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 8 | 24.2 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 8 | 64.1 | 2.65 | 1.00 | - |
-| image | external | no | 1 | 5 | 13.9 | 0.68 | 0.97 | error 3 |
-| magick | external | partial | 1 | 8 | 60.4 | 2.50 | 0.99 | - |
-| pillow | external | no | 1 | 8 | 310.6 | 12.85 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 8 | 24.2 | 1.00 | 1.00 | - | psnr>=52.3 5 | - |
+| ffmpeg | external | yes | 1 | 8 | 64.1 | 2.65 | 1.00 | - | psnr>=52.4 5 | - |
+| image | external | no | 1 | 5 | 13.9 | 0.68 | 0.97 | - | - | error 3 |
+| magick | external | partial | 1 | 8 | 60.4 | 2.50 | 0.99 | - | psnr>=52.3 5 | - |
+| pillow | external | no | 1 | 8 | 310.6 | 12.85 | 1.00 | - | psnr>=52.3 5 | - |
 
 ### dds encode (dds-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 20.0 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 205.1 | 10.27 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 20.0 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 205.1 | 10.27 | 1.00 | 0.240 | psnr>=42.7 3 | - |
 
 ### dpx decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 10 | 16.6 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 9 | 78.3 | 5.11 | 1.00 | error 1 |
-| magick | external | partial | 1 | 10 | 46.2 | 2.78 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 10 | 16.6 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 9 | 78.3 | 5.11 | 1.00 | - | exact 4, psnr>=52.2 5 | error 1 |
+| magick | external | partial | 1 | 10 | 46.2 | 2.78 | 1.00 | - | exact 5, psnr>=48.1 5 | - |
 
 ### exr decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 24 | 106.4 | 1.00 | 0.98 | error 4 |
-| ffmpeg | external | yes | 1 | 28 | 126.1 | 1.13 | 1.00 | - |
-| image | external | no | 1 | 26 | 111.8 | 0.91 | 1.00 | error 2 |
-| magick | external | partial | 1 | 27 | 87.9 | 0.81 | 0.99 | error 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 24 | 106.4 | 1.00 | 0.98 | - | exact 14, psnr>=51.6 8 | error 4 |
+| ffmpeg | external | yes | 1 | 28 | 126.1 | 1.13 | 1.00 | - | psnr>=51.9 26 | - |
+| image | external | no | 1 | 26 | 111.8 | 0.91 | 1.00 | - | - | error 2 |
+| magick | external | partial | 1 | 27 | 87.9 | 0.81 | 0.99 | - | exact 6, psnr>=50.1 20 | error 1 |
 
 ### farbfeld decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 2 | 14.1 | 1.00 | 1.00 | - |
-| image | external | no | 1 | 2 | 24.6 | 1.75 | 1.00 | - |
-| magick | external | partial | 1 | 2 | 42.5 | 3.01 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 2 | 14.1 | 1.00 | 1.00 | - | exact 2 | - |
+| image | external | no | 1 | 2 | 24.6 | 1.75 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 2 | 42.5 | 3.01 | 0.99 | - | exact 2 | - |
 
 ### farbfeld encode (farbfeld-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 44.0 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 94.2 | 2.14 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 44.0 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 94.2 | 2.14 | 1.00 | 1.000 | exact 3 | - |
 
 ### fits decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 6 | 19.2 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 5 | 59.3 | 3.08 | 1.00 | error 1, mismatch 1 |
-| fitstopnm | external | no | 1 | 6 | 55.2 | 2.87 | 1.00 | mismatch 6 |
-| magick | external | partial | 1 | 6 | 50.9 | 2.65 | 1.00 | mismatch 2 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 6 | 19.2 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 5 | 59.3 | 3.08 | 1.00 | - | exact 2, psnr>=6.1 3 | error 1, mismatch 1 |
+| fitstopnm | external | no | 1 | 6 | 55.2 | 2.87 | 1.00 | - | psnr>=5.6 6 | mismatch 6 |
+| magick | external | partial | 1 | 6 | 50.9 | 2.65 | 1.00 | - | exact 4, psnr>=0.0 2 | mismatch 2 |
 
 ### gif decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 15 | 19.0 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 15 | 66.2 | 3.48 | 1.00 | mismatch 1 |
-| image | external | no | 1 | 15 | 22.0 | 1.16 | 0.99 | - |
-| magick | external | partial | 1 | 15 | 60.1 | 3.16 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 15 | 19.0 | 1.00 | 1.00 | - | exact 15 | - |
+| ffmpeg | external | yes | 1 | 15 | 66.2 | 3.48 | 1.00 | - | exact 14, psnr>=18.2 1 | mismatch 1 |
+| image | external | no | 1 | 15 | 22.0 | 1.16 | 0.99 | - | - | - |
+| magick | external | partial | 1 | 15 | 60.1 | 3.16 | 1.00 | - | exact 15 | - |
 
 ### hdr decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 58.3 | 1.00 | 0.99 | - |
-| image | external | no | 1 | 3 | 70.3 | 1.21 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 77.8 | 1.33 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 58.3 | 1.00 | 0.99 | - | psnr>=55.1 3 | - |
+| image | external | no | 1 | 3 | 70.3 | 1.21 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 3 | 77.8 | 1.33 | 1.00 | - | psnr>=51.4 3 | - |
 
 ### heif decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 12 | 172.8 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 12 | 195.5 | 1.13 | 1.00 | mismatch 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 12 | 172.8 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 12 | 195.5 | 1.13 | 1.00 | - | exact 4, psnr>=7.4 8 | mismatch 1 |
 
 ### htj2k decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 8 | 59.2 | 1.00 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 8 | 59.2 | 1.00 | 1.00 | - | - | - |
 
 Only one implementation has results in this group, nothing to compare with.
 
@@ -193,9 +193,9 @@ Only one implementation has results in this group, nothing to compare with.
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 3 | 50.6 | 1.00 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 3 | 50.6 | 1.00 | 1.00 | 1.000 | exact 3 | - |
 
 Only one implementation has results in this group, nothing to compare with.
 
@@ -203,453 +203,453 @@ Only one implementation has results in this group, nothing to compare with.
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 4 | 0.3 | 1.00 | 0.95 | - |
-| image | external | no | 1 | 3 | 0.2 | 0.39 | 0.95 | error 1 |
-| magick | external | partial | 1 | 4 | 5.5 | 21.30 | 0.92 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 4 | 0.3 | 1.00 | 0.95 | - | exact 3 | - |
+| image | external | no | 1 | 3 | 0.2 | 0.39 | 0.95 | - | - | error 1 |
+| magick | external | partial | 1 | 4 | 5.5 | 21.30 | 0.92 | - | exact 3 | - |
 
 ### jpeg decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 24 | 18.3 | 1.00 | 1.00 | - |
-| djpeg | external | no | 1 | 24 | 21.7 | 1.18 | 0.98 | - |
-| ffmpeg | external | yes | 1 | 24 | 69.4 | 3.78 | 1.00 | mismatch 7 |
-| jpeg-decoder | external | no | 1 | 24 | 26.0 | 1.42 | 1.00 | mismatch 3 |
-| magick | external | partial | 1 | 24 | 60.4 | 3.29 | 1.00 | - |
-| zune-jpeg | external | no | 1 | 24 | 15.5 | 0.84 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 24 | 18.3 | 1.00 | 1.00 | - | exact 21, psnr>=52.3 3 | - |
+| djpeg | external | no | 1 | 24 | 21.7 | 1.18 | 0.98 | - | exact 24 | - |
+| ffmpeg | external | yes | 1 | 24 | 69.4 | 3.78 | 1.00 | - | psnr>=11.4 20 | mismatch 7 |
+| jpeg-decoder | external | no | 1 | 24 | 26.0 | 1.42 | 1.00 | - | psnr>=7.1 24 | mismatch 3 |
+| magick | external | partial | 1 | 24 | 60.4 | 3.29 | 1.00 | - | exact 24 | - |
+| zune-jpeg | external | no | 1 | 24 | 15.5 | 0.84 | 0.99 | - | - | - |
 
 ### jpeg encode-lossy (jpeg-baseline)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 7.9 | 1.00 | 1.00 | - |
-| cjpeg | external | no | 1 | 3 | 12.9 | 1.63 | 0.98 | - |
-| jpeg-encoder | external | no | 1 | 3 | 24.5 | 3.09 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 98.6 | 12.43 | 1.00 | - |
-| mozjpeg-rs | external | no | 1 | 3 | 131.7 | 16.60 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 7.9 | 1.00 | 1.00 | 1.000 | psnr>=42.8 3 | - |
+| cjpeg | external | no | 1 | 3 | 12.9 | 1.63 | 0.98 | 1.000 | psnr>=42.8 3 | - |
+| jpeg-encoder | external | no | 1 | 3 | 24.5 | 3.09 | 1.00 | 1.000 | psnr>=42.8 3 | - |
+| magick | external | partial | 1 | 3 | 98.6 | 12.43 | 1.00 | 0.961 | psnr>=42.6 3 | - |
+| mozjpeg-rs | external | no | 1 | 3 | 131.7 | 16.60 | 1.00 | 0.664 | psnr>=42.2 3 | - |
 
 ### jpeg encode-lossy (jpeg-optimized)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 22.8 | 1.00 | 1.00 | - |
-| cjpeg -optimize | external | no | 1 | 3 | 27.7 | 1.22 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 22.8 | 1.00 | 1.00 | 1.000 | psnr>=42.8 3 | - |
+| cjpeg -optimize | external | no | 1 | 3 | 27.7 | 1.22 | 0.99 | 1.000 | psnr>=42.8 3 | - |
 
 ### jpeg encode-lossy (jpeg-progressive)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 90.1 | 1.00 | 1.00 | - |
-| cjpeg -progressive | external | no | 1 | 3 | 56.2 | 0.62 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 90.1 | 1.00 | 1.00 | 1.000 | psnr>=42.8 3 | - |
+| cjpeg -progressive | external | no | 1 | 3 | 56.2 | 0.62 | 1.00 | 1.000 | psnr>=42.8 3 | - |
 
 ### jpeg-lossless decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 79.6 | 1.00 | 0.87 | - |
-| djpeg (libjpeg-turbo 3) | external | no | 1 | 1 | 53.5 | 0.67 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 1 | 111.4 | 1.40 | 0.99 | mismatch 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 79.6 | 1.00 | 0.87 | - | - | - |
+| djpeg (libjpeg-turbo 3) | external | no | 1 | 1 | 53.5 | 0.67 | 1.00 | - | psnr>=51.3 1 | - |
+| ffmpeg | external | yes | 1 | 1 | 111.4 | 1.40 | 0.99 | - | psnr>=13.1 1 | mismatch 1 |
 
 ### jpeg-ls decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 2 | 106.7 | 1.00 | 1.00 | - |
-| codecsls | external | no | 1 | 2 | 55.5 | 0.52 | 1.00 | - |
-| dcmnorm-jpegls | external | no | 1 | 2 | 48.4 | 0.45 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 2 | 225.8 | 2.12 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 2 | 106.7 | 1.00 | 1.00 | - | exact 2 | - |
+| codecsls | external | no | 1 | 2 | 55.5 | 0.52 | 1.00 | - | - | - |
+| dcmnorm-jpegls | external | no | 1 | 2 | 48.4 | 0.45 | 1.00 | - | exact 2 | - |
+| ffmpeg | external | yes | 1 | 2 | 225.8 | 2.12 | 1.00 | - | exact 2 | - |
 
 ### jpeg-ls encode (jpeg-ls-lossless)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 293.7 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 413.6 | 1.41 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 293.7 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 413.6 | 1.41 | 1.00 | 1.440 | exact 3 | - |
 
 ### jpeg2000 decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 30 | 422.8 | 1.00 | 1.00 | mismatch 1 |
-| ffmpeg | external | yes | 1 | 30 | 514.0 | 1.22 | 1.00 | mismatch 2 |
-| hayro-jpeg2000 | external | no | 1 | 30 | 277.4 | 0.66 | 1.00 | mismatch 2 |
-| magick | external | partial | 1 | 30 | 295.2 | 0.70 | 1.00 | mismatch 1 |
-| openjp2 | dependency | partial | 1 | 30 | 393.4 | 0.93 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 30 | 422.8 | 1.00 | 1.00 | - | exact 29, psnr>=9.2 1 | mismatch 1 |
+| ffmpeg | external | yes | 1 | 30 | 514.0 | 1.22 | 1.00 | - | exact 24, psnr>=8.7 6 | mismatch 2 |
+| hayro-jpeg2000 | external | no | 1 | 30 | 277.4 | 0.66 | 1.00 | - | exact 25, psnr>=4.3 5 | mismatch 2 |
+| magick | external | partial | 1 | 30 | 295.2 | 0.70 | 1.00 | - | exact 29, psnr>=9.2 1 | mismatch 1 |
+| openjp2 | dependency | partial | 1 | 30 | 393.4 | 0.93 | 1.00 | - | - | - |
 
 ### jpeg2000 encode (jpeg2000-lossless)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 3 | 433.5 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 1069 | 2.47 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 450.5 | 1.04 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 3 | 433.5 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 1069 | 2.47 | 1.00 | 1.765 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 450.5 | 1.04 | 1.00 | 1.000 | psnr>=91.7 3 | - |
 
 ### jxl decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 28 | 355.0 | 1.00 | 1.00 | - |
-| djxl | external | yes | 1 | 25 | 184.2 | 0.49 | 0.99 | error 3 |
-| jxl-oxide | dependency | yes | 1 | 28 | 335.3 | 0.94 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | wrapper | partial | 1 | 28 | 355.0 | 1.00 | 1.00 | - | exact 28 | - |
+| djxl | external | yes | 1 | 25 | 184.2 | 0.49 | 0.99 | - | exact 11, psnr>=54.1 14 | error 3 |
+| jxl-oxide | dependency | yes | 1 | 28 | 335.3 | 0.94 | 1.00 | - | - | - |
 
 ### jxl encode (jxl-lossless)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 60.1 | 1.00 | 1.00 | - |
-| cjxl -e 3 | external | yes | 1 | 3 | 471.9 | 7.85 | 1.00 | - |
-| jxl-encoder | external | yes | 1 | 3 | 349.6 | 5.82 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | yes | 1 | 3 | 60.1 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| cjxl -e 3 | external | yes | 1 | 3 | 471.9 | 7.85 | 1.00 | 0.888 | exact 3 | - |
+| jxl-encoder | external | yes | 1 | 3 | 349.6 | 5.82 | 1.00 | 1.107 | - | - |
 
 ### miff decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 8 | 23.9 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 8 | 55.6 | 2.33 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 8 | 23.9 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 8 | 55.6 | 2.33 | 1.00 | - | exact 8 | - |
 
 ### miff encode (miff-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 9.1 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 77.0 | 8.49 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 9.1 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 77.0 | 8.49 | 1.00 | 1.000 | exact 3 | - |
 
 ### mtv decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 4.6 | 1.00 | 0.99 | - |
-| magick | external | partial | 1 | 1 | 35.7 | 7.78 | 0.99 | - |
-| mtvtoppm | external | no | 1 | 1 | 31.2 | 6.80 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 4.6 | 1.00 | 0.99 | - | - | - |
+| magick | external | partial | 1 | 1 | 35.7 | 7.78 | 0.99 | - | exact 1 | - |
+| mtvtoppm | external | no | 1 | 1 | 31.2 | 6.80 | 0.99 | - | exact 1 | - |
 
 ### pcx decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 6 | 20.8 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 5 | 66.4 | 3.77 | 1.00 | error 1 |
-| magick | external | partial | 1 | 6 | 90.2 | 4.34 | 1.00 | mismatch 1 |
-| pcxtoppm | external | no | 1 | 6 | 24.7 | 1.19 | 0.99 | mismatch 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 6 | 20.8 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 5 | 66.4 | 3.77 | 1.00 | - | exact 5 | error 1 |
+| magick | external | partial | 1 | 6 | 90.2 | 4.34 | 1.00 | - | exact 5, psnr>=0.0 1 | mismatch 1 |
+| pcxtoppm | external | no | 1 | 6 | 24.7 | 1.19 | 0.99 | - | exact 5, psnr>=12.6 1 | mismatch 1 |
 
 ### pcx encode (pcx-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 31.0 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 150.0 | 4.84 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 135.0 | 4.36 | 1.00 | - |
-| ppmtopcx | external | no | 1 | 3 | 85.1 | 2.75 | 0.98 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 31.0 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 150.0 | 4.84 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 135.0 | 4.36 | 1.00 | 1.000 | exact 3 | - |
+| ppmtopcx | external | no | 1 | 3 | 85.1 | 2.75 | 0.98 | 1.010 | exact 3 | - |
 
 ### pix decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 69.1 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 1 | 105.9 | 1.53 | 1.00 | - |
-| magick | external | partial | 1 | 1 | 60.1 | 0.87 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 69.1 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 1 | 105.9 | 1.53 | 1.00 | - | exact 1 | - |
+| magick | external | partial | 1 | 1 | 60.1 | 0.87 | 1.00 | - | exact 1 | - |
 
 ### png decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 42 | 42.0 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 42 | 105.6 | 2.51 | 1.00 | - |
-| magick | external | partial | 1 | 42 | 63.8 | 1.52 | 1.00 | - |
-| png | external | no | 1 | 42 | 17.0 | 0.40 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 42 | 42.0 | 1.00 | 1.00 | - | exact 42 | - |
+| ffmpeg | external | yes | 1 | 42 | 105.6 | 2.51 | 1.00 | - | exact 30, psnr>=52.2 12 | - |
+| magick | external | partial | 1 | 42 | 63.8 | 1.52 | 1.00 | - | exact 42 | - |
+| png | external | no | 1 | 42 | 17.0 | 0.40 | 0.99 | - | - | - |
 
 ### png encode (png-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 203.2 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 708.6 | 3.49 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 1441 | 7.09 | 1.00 | - |
-| png | external | no | 1 | 3 | 231.0 | 1.14 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | yes | 1 | 3 | 203.2 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 708.6 | 3.49 | 1.00 | 0.963 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 1441 | 7.09 | 1.00 | 0.893 | exact 3 | - |
+| png | external | no | 1 | 3 | 231.0 | 1.14 | 1.00 | 0.896 | exact 3 | - |
 
 ### png encode (png-optimized)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 2075 | 1.00 | 1.00 | - |
-| optipng -o2 | external | no | 1 | 3 | 8404 | 4.05 | 1.00 | - |
-| oxipng | external | yes | 1 | 3 | 2714 | 1.31 | 1.00 | tool_missing 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | yes | 1 | 3 | 2075 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| optipng -o2 | external | no | 1 | 3 | 8404 | 4.05 | 1.00 | 0.950 | exact 3 | - |
+| oxipng | external | yes | 1 | 3 | 2714 | 1.31 | 1.00 | 0.914 | exact 3 | tool_missing 1 |
 
 ### pnm decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 26 | 14.2 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 26 | 80.2 | 5.66 | 1.00 | - |
-| image | external | no | 1 | 19 | 17.8 | 1.67 | 0.99 | error 7 |
-| magick | external | partial | 1 | 26 | 50.4 | 3.55 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 26 | 14.2 | 1.00 | 1.00 | - | exact 17, psnr>=52.5 2 | - |
+| ffmpeg | external | yes | 1 | 26 | 80.2 | 5.66 | 1.00 | - | exact 15, psnr>=52.2 4 | - |
+| image | external | no | 1 | 19 | 17.8 | 1.67 | 0.99 | - | - | error 7 |
+| magick | external | partial | 1 | 26 | 50.4 | 3.55 | 0.99 | - | exact 17, psnr>=52.5 2 | - |
 
 ### pnm encode (pnm-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 4.6 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 131.8 | 28.66 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 86.8 | 18.87 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 4.6 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 131.8 | 28.66 | 1.00 | 1.442 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 86.8 | 18.87 | 1.00 | 1.442 | exact 3 | - |
 
 ### psd decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 7 | 22.4 | 1.00 | 0.98 | - |
-| magick | external | partial | 1 | 7 | 67.3 | 3.00 | 1.00 | mismatch 1 |
-| pillow | external | no | 1 | 6 | 98.1 | 4.66 | 1.00 | error 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 7 | 22.4 | 1.00 | 0.98 | - | - | - |
+| magick | external | partial | 1 | 7 | 67.3 | 3.00 | 1.00 | - | exact 5, psnr>=10.1 2 | mismatch 1 |
+| pillow | external | no | 1 | 6 | 98.1 | 4.66 | 1.00 | - | exact 5, psnr>=53.1 1 | error 1 |
 
 ### psd encode (psd-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 61.9 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 508.8 | 8.22 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 61.9 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 508.8 | 8.22 | 0.99 | 1.550 | exact 3 | - |
 
 ### qoi decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 4 | 31.6 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 4 | 72.3 | 2.29 | 1.00 | - |
-| image | external | no | 1 | 4 | 22.9 | 0.72 | 1.00 | - |
-| magick | external | partial | 1 | 4 | 73.5 | 2.33 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 4 | 31.6 | 1.00 | 1.00 | - | exact 4 | - |
+| ffmpeg | external | yes | 1 | 4 | 72.3 | 2.29 | 1.00 | - | exact 4 | - |
+| image | external | no | 1 | 4 | 22.9 | 0.72 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 4 | 73.5 | 2.33 | 1.00 | - | exact 4 | - |
 
 ### qoi encode (qoi-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 38.3 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 183.2 | 4.79 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 118.9 | 3.11 | 0.99 | - |
-| pamtoqoi | external | no | 1 | 3 | 48.1 | 1.26 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 38.3 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 183.2 | 4.79 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 118.9 | 3.11 | 0.99 | 1.000 | exact 3 | - |
+| pamtoqoi | external | no | 1 | 3 | 48.1 | 1.26 | 0.99 | 1.000 | exact 3 | - |
 
 ### sgi decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 6 | 36.2 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 6 | 71.1 | 1.96 | 0.97 | - |
-| magick | external | partial | 1 | 6 | 53.8 | 1.48 | 0.99 | - |
-| sgitopnm | external | no | 1 | 5 | 39.8 | 1.16 | 0.99 | error 1 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 6 | 36.2 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 6 | 71.1 | 1.96 | 0.97 | - | exact 4, psnr>=52.2 2 | - |
+| magick | external | partial | 1 | 6 | 53.8 | 1.48 | 0.99 | - | exact 6 | - |
+| sgitopnm | external | no | 1 | 5 | 39.8 | 1.16 | 0.99 | - | exact 5 | error 1 |
 
 ### sgi encode (sgi-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 51.1 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 180.9 | 3.54 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 105.6 | 2.07 | 1.00 | - |
-| pnmtosgi | external | no | 1 | 3 | 73.8 | 1.44 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 51.1 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 180.9 | 3.54 | 1.00 | 0.999 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 105.6 | 2.07 | 1.00 | 1.001 | exact 3 | - |
+| pnmtosgi | external | no | 1 | 3 | 73.8 | 1.44 | 1.00 | 0.999 | exact 3 | - |
 
 ### sun decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 6 | 17.1 | 1.00 | 0.99 | - |
-| ffmpeg | external | yes | 1 | 6 | 59.4 | 3.47 | 0.99 | - |
-| magick | external | partial | 1 | 6 | 48.6 | 2.84 | 1.00 | - |
-| rasttopnm | external | no | 1 | 6 | 13.9 | 0.81 | 0.98 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 6 | 17.1 | 1.00 | 0.99 | - | - | - |
+| ffmpeg | external | yes | 1 | 6 | 59.4 | 3.47 | 0.99 | - | exact 6 | - |
+| magick | external | partial | 1 | 6 | 48.6 | 2.84 | 1.00 | - | exact 6 | - |
+| rasttopnm | external | no | 1 | 6 | 13.9 | 0.81 | 0.98 | - | exact 6 | - |
 
 ### sun encode (sun-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 11.5 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 153.6 | 13.33 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 83.5 | 7.25 | 1.00 | - |
-| pnmtorast | external | no | 1 | 3 | 46.6 | 4.05 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 11.5 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 153.6 | 13.33 | 1.00 | 1.000 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 83.5 | 7.25 | 1.00 | 1.000 | exact 3 | - |
+| pnmtorast | external | no | 1 | 3 | 46.6 | 4.05 | 0.99 | 0.996 | exact 3 | - |
 
 ### tga decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 12 | 15.7 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 12 | 60.3 | 3.84 | 1.00 | - |
-| magick | external | partial | 1 | 12 | 56.4 | 3.59 | 0.99 | - |
-| tgatoppm | external | no | 1 | 12 | 79.3 | 5.05 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 12 | 15.7 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 12 | 60.3 | 3.84 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 12 | 56.4 | 3.59 | 0.99 | - | - | - |
+| tgatoppm | external | no | 1 | 12 | 79.3 | 5.05 | 1.00 | - | - | - |
 
 ### tga encode (tga-default)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 12.4 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 153.2 | 12.39 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 122.7 | 9.92 | 1.00 | - |
-| ppmtotga | external | no | 1 | 3 | 122.3 | 9.90 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 12.4 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 153.2 | 12.39 | 1.00 | 0.927 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 122.7 | 9.92 | 1.00 | 1.000 | exact 3 | - |
+| ppmtotga | external | no | 1 | 3 | 122.3 | 9.90 | 1.00 | 0.951 | exact 3 | - |
 
 ### tiff decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 44 | 34.7 | 1.00 | 1.00 | mismatch 6 |
-| ffmpeg | external | yes | 1 | 37 | 67.7 | 1.95 | 1.00 | error 7, mismatch 10 |
-| magick | external | partial | 1 | 44 | 48.4 | 1.40 | 1.00 | mismatch 7 |
-| tiff | external | no | 1 | 35 | 13.6 | 0.39 | 0.99 | error 9 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 44 | 34.7 | 1.00 | 1.00 | - | exact 27, psnr>=7.1 4 | mismatch 6 |
+| ffmpeg | external | yes | 1 | 37 | 67.7 | 1.95 | 1.00 | - | exact 18, psnr>=6.6 11 | error 7, mismatch 10 |
+| magick | external | partial | 1 | 44 | 48.4 | 1.40 | 1.00 | - | exact 26, psnr>=3.9 5 | mismatch 7 |
+| tiff | external | no | 1 | 35 | 13.6 | 0.39 | 0.99 | - | - | error 9 |
 
 ### tiff encode (tiff-deflate)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 558.1 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 366.7 | 0.66 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 876.9 | 1.57 | 1.00 | - |
-| tiff | external | no | 1 | 3 | 106.8 | 0.19 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | yes | 1 | 3 | 558.1 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 366.7 | 0.66 | 1.00 | 1.426 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 876.9 | 1.57 | 1.00 | 0.962 | exact 3 | - |
+| tiff | external | no | 1 | 3 | 106.8 | 0.19 | 1.00 | 1.514 | exact 3 | - |
 
 ### viff decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 11.0 | 1.00 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 66.8 | 6.10 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 11.0 | 1.00 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 3 | 66.8 | 6.10 | 1.00 | - | exact 3 | - |
 
 ### wbmp decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 5.2 | 1.00 | 0.99 | - |
-| ffmpeg | external | yes | 1 | 1 | 62.0 | 12.03 | 0.99 | - |
-| magick | external | partial | 1 | 1 | 69.1 | 13.39 | 1.00 | - |
-| wbmptopbm | external | no | 1 | 1 | 14.6 | 2.82 | 0.41 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 5.2 | 1.00 | 0.99 | - | - | - |
+| ffmpeg | external | yes | 1 | 1 | 62.0 | 12.03 | 0.99 | - | exact 1 | - |
+| magick | external | partial | 1 | 1 | 69.1 | 13.39 | 1.00 | - | exact 1 | - |
+| wbmptopbm | external | no | 1 | 1 | 14.6 | 2.82 | 0.41 | - | exact 1 | - |
 
 ### webp decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 38 | 51.7 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 34 | 103.5 | 2.11 | 1.00 | error 4 |
-| image-webp | dependency | no | 1 | 38 | 34.6 | 0.67 | 1.00 | - |
-| magick | external | partial | 1 | 38 | 60.9 | 1.18 | 0.99 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 38 | 51.7 | 1.00 | 1.00 | - | exact 38 | - |
+| ffmpeg | external | yes | 1 | 34 | 103.5 | 2.11 | 1.00 | - | exact 17, psnr>=45.2 17 | error 4 |
+| image-webp | dependency | no | 1 | 38 | 34.6 | 0.67 | 1.00 | - | - | - |
+| magick | external | partial | 1 | 38 | 60.9 | 1.18 | 0.99 | - | exact 36, psnr>=50.1 2 | - |
 
 ### webp encode (webp-lossless)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 3 | 3193 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 1690 | 0.53 | 1.00 | - |
-| image-webp | dependency | no | 1 | 3 | 38.9 | 0.01 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 1635 | 0.51 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 3 | 3193 | 1.00 | 1.00 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 1690 | 0.53 | 1.00 | 0.829 | exact 3 | - |
+| image-webp | dependency | no | 1 | 3 | 38.9 | 0.01 | 1.00 | 1.092 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 1635 | 0.51 | 1.00 | 0.829 | exact 3 | - |
 
 ### webp encode-lossy (webp-lossy)
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 64.1 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 3 | 355.8 | 5.55 | 1.00 | - |
-| magick | external | partial | 1 | 3 | 313.5 | 4.89 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | no | 1 | 3 | 64.1 | 1.00 | 1.00 | 1.000 | psnr>=35.6 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 355.8 | 5.55 | 1.00 | 1.894 | psnr>=39.3 3 | - |
+| magick | external | partial | 1 | 3 | 313.5 | 4.89 | 1.00 | 1.894 | psnr>=39.3 3 | - |
 
 ### xbm decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 1 | 10.0 | 1.00 | 0.99 | - |
-| ffmpeg | external | yes | 1 | 1 | 65.7 | 6.60 | 0.98 | - |
-| magick | external | partial | 1 | 1 | 54.3 | 5.45 | 1.00 | - |
-| xbmtopbm | external | no | 1 | 1 | 12.4 | 1.25 | 0.96 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 1 | 10.0 | 1.00 | 0.99 | - | - | - |
+| ffmpeg | external | yes | 1 | 1 | 65.7 | 6.60 | 0.98 | - | exact 1 | - |
+| magick | external | partial | 1 | 1 | 54.3 | 5.45 | 1.00 | - | exact 1 | - |
+| xbmtopbm | external | no | 1 | 1 | 12.4 | 1.25 | 0.96 | - | exact 1 | - |
 
 ### xpm decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 4 | 47.1 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 4 | 60.3 | 1.28 | 1.00 | - |
-| magick | external | partial | 1 | 4 | 134.9 | 2.86 | 1.00 | - |
-| xpmtoppm | external | no | 1 | 4 | 50.9 | 1.08 | 1.00 | - |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 4 | 47.1 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 4 | 60.3 | 1.28 | 1.00 | - | exact 4 | - |
+| magick | external | partial | 1 | 4 | 134.9 | 2.86 | 1.00 | - | exact 4 | - |
+| xpmtoppm | external | no | 1 | 4 | 50.9 | 1.08 | 1.00 | - | exact 4 | - |
 
 ### xwd decode
 
 Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
-| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
-|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 4 | 35.0 | 1.00 | 1.00 | - |
-| ffmpeg | external | yes | 1 | 4 | 57.4 | 1.64 | 1.00 | - |
-| magick | external | partial | 1 | 4 | 67.0 | 1.92 | 0.93 | - |
-| xwdtopnm | external | no | 1 | 4 | 38.8 | 1.11 | 0.88 | mismatch 2 |
+| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| imgalifier | own | partial | 1 | 4 | 35.0 | 1.00 | 1.00 | - | - | - |
+| ffmpeg | external | yes | 1 | 4 | 57.4 | 1.64 | 1.00 | - | exact 3, psnr>=55.5 1 | - |
+| magick | external | partial | 1 | 4 | 67.0 | 1.92 | 0.93 | - | exact 3, psnr>=51.1 1 | - |
+| xwdtopnm | external | no | 1 | 4 | 38.8 | 1.11 | 0.88 | - | exact 1, psnr>=9.4 3 | mismatch 2 |
 
 Ultrafast timings were taken with several jobs running at once (shared caches, memory bandwidth, turbo clocks): use them to find crashes, mismatches and large gaps, not for exact ratios.
 

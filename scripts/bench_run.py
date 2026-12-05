@@ -38,6 +38,7 @@ def parse():
     ap.add_argument("--file", help="comma separated substrings of the file path")
     ap.add_argument("--impl", help="comma separated substrings of the implementation name")
     ap.add_argument("--op", choices=["decode", "encode"])
+    ap.add_argument("--largest", action="store_true", help="decode: only the largest file of each format")
     ap.add_argument("--smoke", action="store_true", help="2 images per format; results go to tmp/test_out/bench_smoke instead of benchmark-results")
     ap.add_argument("--csv", help="result file (default benchmark-results/<mode>.csv)")
     ap.add_argument("--rerun", choices=["all", "failed"], help="all: ignore the CSV; failed: redo error, limit_hit, timeout and tool_missing rows")
@@ -100,7 +101,7 @@ def main():
     csv_path = Path(a.csv) if a.csv else (plan.TMP / "test_out" / "bench_smoke" if a.smoke else ROOT / "benchmark-results") / f"{a.mode}.csv"
     if not any(r.is_dir() for r in plan.DEFAULT_CORPUS):
         sys.exit("no benchmark corpus: run `just corpus-bench` (tmp/bench_corpus) first")
-    items = plan.build_plan(a.mode, max(2, min(a.mt_threads, ncpu)), split(a.format), split(a.file), split(a.impl), a.op, a.smoke)
+    items = plan.build_plan(a.mode, max(2, min(a.mt_threads, ncpu)), split(a.format), split(a.file), split(a.impl), a.op, a.smoke, largest=a.largest)
     keys = [(results.key_of(execute.base_row(cfg, it, None)), it.format) for it in items]
     rows = results.read_rows(csv_path)
     print(f"{a.mode}: {len(items)} planned items, {len(rows)} rows in {csv_path} (machine {machine})")
