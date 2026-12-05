@@ -21,6 +21,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - VP8L encoder threads (`vp8l_enc::predictor_transform` tile rows and residual bands, the four cache/cross-colour trials of `encode_transformed` through `map_parallel`; `Encode::Webp` and the alpha plane of `WebpLossy`, `tests/threading_webp.rs`: output must equal the 1-thread file; animation frames still use 1 thread).
 - `jxl_enc` groups encoded through `map_parallel` (`JxlSimpleEncoder::threads`, each group starts from a clone of the prepared writers; `tests/threading_jxl.rs`, output must equal the 1-thread file).
 - CI jobs `miri` and `fuzz-smoke` in `.github/workflows/ci.yml` and `just miri` (never run; check the filters match unit tests, Miri may reject some intrinsics).
+- JPEG `emit_buffered`/`emit_band` (progressive and multi-scan decode): MCU-row bands through `map_parallel` with cloned component rings and `Output::band` (`tests/threading_jpeg.rs`: output must equal the 1-thread decode; `decode_with` got a `threads` argument).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -89,7 +90,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL decoding (`jxl-oxide` is external) and the sample-collection pass of `jxl_enc`, HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), the lossy WebP encoder (macroblock rows depend on each other; only the alpha plane and VP8L use threads); each takes its count from `Decode::threads` / `Image::encode_threaded`.
+- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL decoding (`jxl-oxide` is external) and the sample-collection pass of `jxl_enc`, HEVC WPP and tiles, JPEG (the single-scan sequential path decodes MCU rows in a streaming ring: restart-interval parallel entropy decoding and banded IDCT/colour conversion need the whole-plane variant first; only progressive and multi-scan files are banded), the lossy WebP encoder (macroblock rows depend on each other; only the alpha plane and VP8L use threads); each takes its count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)

@@ -306,6 +306,7 @@ fn decode_block(
     Ok((dcval, k == 1))
 }
 
+#[derive(Clone)]
 struct Component {
     id: u8,
     h: usize,
@@ -635,11 +636,11 @@ fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
 }
 
 pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_with(data, scale, limits, false)
+    decode_with(data, scale, limits, false, 1)
 }
 
 /// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray; multi-scan and progressive files keep the scans decoded before the damage.
-pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
+pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: bool, threads: usize) -> Result<Image> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")
@@ -647,20 +648,20 @@ pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: b
     {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { decode_avx2(data, scale, limits, partial) };
+        return unsafe { decode_avx2(data, scale, limits, partial, threads) };
     }
-    decode_impl::<false>(data, scale, limits, partial)
+    decode_impl::<false>(data, scale, limits, partial, threads)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn decode_avx2(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
-    decode_impl::<true>(data, scale, limits, partial)
+fn decode_avx2(data: &[u8], scale: Scale, limits: &Limits, partial: bool, threads: usize) -> Result<Image> {
+    decode_impl::<true>(data, scale, limits, partial, threads)
 }
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn decode_portable(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<false>(data, scale, limits, false)
+    decode_impl::<false>(data, scale, limits, false, 1)
 }
 
 /// The MCU grid and per-component geometry shared by the sequential and the buffered paths.
@@ -726,6 +727,7 @@ fn prepare(frame: &mut Frame, scale: Scale) -> (Geometry, Output) {
         })
     });
     let out = Output {
+        y_base: 0,
         width: out_w,
         height: out_h,
         gray,
@@ -743,7 +745,13 @@ fn prepare(frame: &mut Frame, scale: Scale) -> (Geometry, Output) {
 }
 
 #[inline(always)]
-fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, partial: bool) -> Result<Image> {
+fn decode_impl<const AVX2: bool>(
+    data: &[u8],
+    scale: Scale,
+    limits: &Limits,
+    partial: bool,
+    threads: usize,
+) -> Result<Image> {
     let (mut frame, mut parser, first) = read_header(data)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let (geo, mut out) = prepare(&mut frame, scale);
@@ -751,7 +759,7 @@ fn decode_impl<const AVX2: bool>(data: &[u8], scale: Scale, limits: &Limits, par
     if frame.process == Process::Sequential && in_frame_order {
         decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
     } else {
-        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial)?;
+        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial, threads)?;
     }
     Ok(out.finish())
 }
@@ -943,7 +951,7 @@ fn coefficients_impl<const AVX2: bool>(
             blocks: source.blocks,
         });
     }
-    emit_buffered::<AVX2>(&mut frame, &geo, &planes, &quants, &widths, false, &mut out);
+    emit_buffered::<AVX2>(&mut frame, &geo, &planes, &quants, &widths, false, &mut out, 1);
     Ok(out.finish())
 }
 
@@ -1127,6 +1135,7 @@ fn collect_coefficients(
 /// Every scan into a whole-image coefficient buffer (progressive in zigzag order, sequential with several scans in
 /// natural order), then the IDCT and output MCU row by MCU row.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn decode_buffered<const AVX2: bool>(
     frame: &mut Frame,
     geo: &Geometry,
@@ -1135,16 +1144,19 @@ fn decode_buffered<const AVX2: bool>(
     limits: &Limits,
     out: &mut Output,
     partial: bool,
+    threads: usize,
 ) -> Result<()> {
     let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, partial)?;
     let zigzag = frame.process == Process::Progressive;
     let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
-    emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out);
+    emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out, threads);
     Ok(())
 }
 
-/// The IDCT and output, MCU row by MCU row, of whole-image coefficient planes.
+/// The IDCT and output, MCU row by MCU row, of whole-image coefficient planes; with `threads` above 1 the MCU rows
+/// are split in bands, each band rebuilds the two rows it needs above it and writes its own pixel rows.
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn emit_buffered<const AVX2: bool>(
     frame: &mut Frame,
     geo: &Geometry,
@@ -1153,9 +1165,50 @@ fn emit_buffered<const AVX2: bool>(
     widths: &[usize],
     zigzag: bool,
     out: &mut Output,
+    threads: usize,
 ) {
-    for my in 0..geo.mcus_y {
-        for (ci, c) in frame.comps.iter_mut().enumerate() {
+    let threads = crate::threading::resolve(threads);
+    let big = out.width * out.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
+    if threads < 2 || !big || geo.mcus_y < 2 * threads {
+        emit_band::<AVX2>(&mut frame.comps, geo, (coefs, quants, widths, zigzag), out, 0..geo.mcus_y);
+        return;
+    }
+    let per_band = geo.mcus_y.div_ceil(threads);
+    let bands: Vec<std::ops::Range<usize>> = (0..geo.mcus_y)
+        .step_by(per_band)
+        .map(|first| first..(first + per_band).min(geo.mcus_y))
+        .collect();
+    let shared_out = &*out;
+    let comps = &frame.comps;
+    let done = crate::threading::map_parallel(&bands, threads, |band| {
+        let strip = comps[0].strip_rows;
+        let (first_y, last_y) = (band.start * strip, (band.end * strip).min(shared_out.height));
+        let mut local = shared_out.band(first_y, last_y);
+        let mut local_comps = comps.clone();
+        emit_band::<AVX2>(&mut local_comps, geo, (coefs, quants, widths, zigzag), &mut local, band.clone());
+        (first_y, local.pixels)
+    });
+    let channels = if out.gray { 1 } else { 3 };
+    for (first_y, pixels) in done {
+        let at = first_y * out.width * channels;
+        out.pixels[at..at + pixels.len()].copy_from_slice(&pixels);
+    }
+}
+
+/// IDCT of the MCU rows `rows` (plus the one above, which the chroma upsampling of the first row needs) and the
+/// output of exactly those rows.
+#[inline(always)]
+fn emit_band<const AVX2: bool>(
+    comps: &mut [Component],
+    geo: &Geometry,
+    source: (&[Plane], &[Quant], &[usize], bool),
+    out: &mut Output,
+    rows: std::ops::Range<usize>,
+) {
+    let (coefs, quants, widths, zigzag) = source;
+    let last = (rows.end).min(geo.mcus_y - 1);
+    for my in rows.start.saturating_sub(1)..=last {
+        for (ci, c) in comps.iter_mut().enumerate() {
             let bv = geo.mcu_blocks(c).1;
             let bw = widths[ci];
             for yy in 0..bv {
@@ -1180,11 +1233,13 @@ fn emit_buffered<const AVX2: bool>(
                 }
             }
         }
-        if my > 0 {
-            out.emit::<AVX2>(&frame.comps, my - 1);
+        if my > rows.start {
+            out.emit::<AVX2>(comps, my - 1);
         }
     }
-    out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
+    if rows.end == geo.mcus_y {
+        out.emit::<AVX2>(comps, geo.mcus_y - 1);
+    }
 }
 
 /// Progressive scans keep blocks in zigzag order (band positions are indices, non-zero masks are contiguous);
@@ -1550,6 +1605,8 @@ impl Walk<'_> {
 /// Turns finished MCU rows into output rows, one MCU row behind the decoder (fancy upsampling looks one chroma
 /// row ahead).
 struct Output {
+    /// First image row held in `pixels` (0 for the whole image, the band start for a band).
+    y_base: usize,
     width: usize,
     height: usize,
     gray: bool,
@@ -1561,6 +1618,21 @@ struct Output {
 }
 
 impl Output {
+    /// A copy that owns the pixel rows `first_y..last_y` only.
+    fn band(&self, first_y: usize, last_y: usize) -> Output {
+        Output {
+            y_base: first_y,
+            width: self.width,
+            height: self.height,
+            gray: self.gray,
+            do_fancy: self.do_fancy,
+            expand: self.expand,
+            pixels: vec![0; (last_y - first_y) * self.width * if self.gray { 1 } else { 3 }],
+            rows: self.rows.clone(),
+            scratch: self.scratch.clone(),
+        }
+    }
+
     #[inline(always)]
     fn emit<const AVX2: bool>(&mut self, comps: &[Component], mcu_row: usize) {
         let luma = &comps[0];
@@ -1570,7 +1642,8 @@ impl Output {
         for y in first..last {
             let yrow = &luma.row(y)[..w];
             if self.gray {
-                self.pixels[y * w..(y + 1) * w].copy_from_slice(yrow);
+                let at = (y - self.y_base) * w;
+                self.pixels[at..at + w].copy_from_slice(yrow);
                 continue;
             }
             for k in 0..2 {
@@ -1589,7 +1662,7 @@ impl Output {
                 yrow,
                 &self.rows[0][..w],
                 &self.rows[1][..w],
-                &mut self.pixels[y * w * 3..(y + 1) * w * 3],
+                &mut self.pixels[(y - self.y_base) * w * 3..(y - self.y_base + 1) * w * 3],
             );
         }
     }
@@ -1608,6 +1681,7 @@ fn unreachable_image() -> Image {
 }
 
 /// Work buffers for one chroma row: column sums and the even/odd output samples of the fancy filters.
+#[derive(Clone)]
 struct Scratch {
     sums: Vec<u16>,
     even: Vec<u8>,

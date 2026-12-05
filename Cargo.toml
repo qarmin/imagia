@@ -561,3 +561,8 @@ required-features = ["webp"]
 name = "threading_jxl"
 path = "tests/threading_jxl.rs"
 required-features = ["jxl"]
+
+[[test]]
+name = "threading_jpeg"
+path = "tests/threading_jpeg.rs"
+required-features = ["jpeg"]
