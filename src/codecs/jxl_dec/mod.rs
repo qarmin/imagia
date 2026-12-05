@@ -11,7 +11,7 @@ mod container;
 mod entropy;
 mod frame;
 mod frame_decode;
-mod headers;
+pub(crate) mod headers;
 mod icc;
 mod modular;
 mod noise;

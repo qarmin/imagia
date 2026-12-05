@@ -2,7 +2,9 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{Image, decode, decode_jxl_frames_own, decode_jxl_own};
+mod jxl_reference;
+
+use imgalifier::{Image, decode};
 
 fn samples(image: &Image) -> Vec<i32> {
     match (image.as_u8(), image.as_u16()) {
@@ -51,9 +53,9 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     for path in entries {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let bytes = std::fs::read(&path).unwrap();
-        let Ok(reference) = decode(&bytes) else { continue };
+        let Ok(reference) = jxl_reference::decode(&bytes) else { continue };
         let lossless = name.contains("lossless") && !name.contains("jpeg");
-        match decode_jxl_own(&bytes, 0) {
+        match decode(&bytes) {
             Ok(image) => match compare(&image, &reference) {
                 Some((0, _)) => exact += 1,
                 Some((worst, count)) if !lossless && worst <= tolerance(&image) => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
@@ -84,8 +86,8 @@ fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
     for path in entries {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let bytes = std::fs::read(&path).unwrap();
-        let Ok(reference) = imgalifier::Decode::new(&bytes).frames() else { continue };
-        let own = match decode_jxl_frames_own(&bytes, 0) {
+        let Ok(reference) = jxl_reference::decode_frames(&bytes) else { continue };
+        let own = match imgalifier::Decode::new(&bytes).frames() {
             Ok(own) => own,
             Err(e) => {
                 problems.push(format!("{name}: {e}"));
@@ -96,11 +98,11 @@ fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
             problems.push(format!("{name}: {} frames, reference {}", own.len(), reference.len()));
             continue;
         }
-        for (index, (a, b)) in own.iter().zip(&reference).enumerate() {
-            if a.delay_ms != b.delay_ms {
-                problems.push(format!("{name}: delay of frame {index}: {} against {}", a.delay_ms, b.delay_ms));
+        for (index, (a, (b_image, b_delay))) in own.iter().zip(&reference).enumerate() {
+            if a.delay_ms != *b_delay {
+                problems.push(format!("{name}: delay of frame {index}: {} against {}", a.delay_ms, b_delay));
             }
-            match compare(&a.image, &b.image) {
+            match compare(&a.image, b_image) {
                 Some((worst, _)) if worst <= tolerance(&a.image) => {}
                 other if index == 0 && djxl_reference(&path).and_then(|r| compare(&a.image, &r)).is_some_and(|(worst, _)| worst <= djxl_tolerance(&a.image)) => {
                     eprintln!("{name}: frame 0 matches libjxl (djxl), jxl-oxide differs ({other:?})");

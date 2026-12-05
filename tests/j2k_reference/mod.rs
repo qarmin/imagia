@@ -72,7 +72,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
         4 => ColorType::Rgba,
         n => return Err(ToString::to_string(&format!("{n} components"))),
     };
-    let max = ((1i32 << prec) - 1);
+    let max = (1i32 << prec) - 1;
     let planes = comps
         .iter()
         .map(|c| {

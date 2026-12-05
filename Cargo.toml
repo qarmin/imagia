@@ -59,7 +59,7 @@ webp = []
 jpeg-ls = []
 jpeg2000 = []
 htj2k = ["dep:htj2k"]
-jxl = ["dep:jxl-oxide"]
+jxl = []
 rle = []
 qoi = []
 farbfeld = []
@@ -136,7 +136,6 @@ bitdepth_16 = []
 [dependencies]
 thiserror = "2"
 htj2k = { version = "0.1", optional = true }
-jxl-oxide = { version = "0.12", optional = true, default-features = false }
 rawler = { version = "0.8", optional = true }
 fast_image_resize = { version = "6", optional = true }
 dicom-encoding = { version = "0.10", optional = true }
@@ -157,6 +156,7 @@ zerocopy = { version = "0.7.32", features = ["derive"], optional = true }
 
 [dev-dependencies]
 openjp2 = { version = "=0.7.2", default-features = false }
+jxl-oxide = { version = "0.12", default-features = false }
 png = "0.18"
 image-webp = "0.2"
 codecsls = "=0.1.0"

@@ -66,7 +66,7 @@ fn huge_header_values_do_not_allocate_beyond_the_limits() {
         let Some(format) = Format::detect(&bytes) else {
             continue;
         };
-        // jxl-oxide allocates from header fields before our limits apply (see TODO.md)
+       
         if format == Format::Jxl {
             continue;
         }

@@ -5,7 +5,7 @@ use super::container;
 use super::blend::ReferenceStore;
 use super::colour::OutputColour;
 use super::compose::{Compositor, RenderedFrame};
-use super::frame::{Encoding, FrameHeader, FrameType};
+use super::frame::{Encoding, FrameHeader, FrameType, Toc};
 use super::frame_decode::{ModularFrame, decode_modular_frame};
 use super::headers::{BitDepth, CustomTransformData, ImageHeader, ImageMetadata, ec_type};
 use super::modular::transform::{Channel, ChannelInfo};
@@ -18,56 +18,109 @@ use super::vardct::lf_image::channel_shifts;
 use super::vardct::hf_dequant::SamplePlane;
 use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
 use crate::threading::for_each_chunk_mut;
-use super::read_preamble;
+use super::{Preamble, read_preamble};
 use crate::codecs::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Result};
 
 const CODEC: &str = "jxl";
 
-pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let (image, _) = decode_frames(bytes, options, 1)?.into_iter().next().ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))?;
-    Ok(image)
+/// The visible frames of a codestream one at a time: each is rendered, composed on the canvas and converted when asked for.
+pub(crate) struct FrameStream {
+    body: Vec<u8>,
+    at: usize,
+    header: ImageHeader,
+    icc: Option<Vec<u8>>,
+    options: DecodeOptions,
+    compositor: Compositor,
+    lf_frames: [Option<[SamplePlane; 3]>; 4],
+    finished: bool,
 }
 
-/// The first `max_visible` visible frames composed onto the canvas, each with its duration in animation ticks.
-pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: usize) -> Result<Vec<(Image, u32)>> {
-    let stream = container::codestream(bytes)?;
-    let body = stream.strip_prefix(&[0xFF, 0x0A]).ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?;
-    let mut reader = BitReader::new(body);
-    let preamble = read_preamble(&mut reader)?;
-    let header = &preamble.header;
-    let meta = &header.metadata;
-    let mut at = reader.bit_position() / 8;
-    let mut compositor = Compositor::new(header);
-    let mut lf_frames: [Option<[SamplePlane; 3]>; 4] = Default::default();
-    let mut visible = Vec::new();
-    loop {
-        let rendered = render_frame(body, at, header, options, compositor.store(), &lf_frames)?;
-        at += rendered.size;
-        let (last, duration) = (rendered.header.is_last, rendered.header.duration);
-        if rendered.header.frame_type == FrameType::LfFrame {
-            let slot = lf_frames.get_mut(rendered.header.lf_level as usize - 1).ok_or_else(|| Error::corrupt(CODEC, "LF frame level"))?;
-            *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
-        }
-        if let Some(canvas) = compositor.push(&rendered.header, &rendered.frame)? {
-            let image = canvas_to_image(&canvas, header, options.threads)?;
-            let image = match crate::ops::Orientation::from_exif(meta.orientation as u16) {
-                Some(orientation) if orientation != crate::ops::Orientation::Normal => image.apply_orientation(orientation),
-                _ => image,
-            };
-            visible.push((image, duration));
-            if visible.len() >= max_visible {
-                return Ok(visible);
+impl FrameStream {
+    pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
+        let stream = container::codestream(bytes)?;
+        let body = stream.strip_prefix(&[0xFF, 0x0A]).ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?.to_vec();
+        let mut reader = BitReader::new(&body);
+        let Preamble { header, icc } = read_preamble(&mut reader)?;
+        options.limits.check(header.size.width, header.size.height, 4, 2)?;
+        let compositor = Compositor::new(&header);
+        Ok(Self { at: reader.bit_position() / 8, body, header, icc, options: *options, compositor, lf_frames: Default::default(), finished: false })
+    }
+
+    pub(crate) fn header(&self) -> &ImageHeader {
+        &self.header
+    }
+
+    pub(crate) fn icc(&self) -> Option<&[u8]> {
+        self.icc.as_deref()
+    }
+
+    /// The number of visible frames, from the frame headers alone.
+    pub(crate) fn visible_frames(&self) -> usize {
+        let mut at = self.at;
+        let mut count = 0;
+        while let Some(rest) = self.body.get(at..) {
+            let mut reader = BitReader::new(rest);
+            let Ok(header) = FrameHeader::parse(&mut reader, &self.header) else { break };
+            let Ok(toc) = Toc::parse(&mut reader, &header) else { break };
+            if header.frame_type.is_normal() && (header.is_last || header.duration > 0) {
+                count += 1;
+            }
+            at += reader.bit_position() / 8 + toc.total_size;
+            if header.is_last {
+                break;
             }
         }
-        if last || at >= body.len() {
-            break;
+        count
+    }
+
+    /// The next visible canvas (colour planes, then extra channels) and its duration in ticks; `None` after the last frame.
+    fn next_canvas(&mut self) -> Result<Option<(Vec<SamplePlane>, u32)>> {
+        while !self.finished {
+            let rendered = render_frame(&self.body, self.at, &self.header, &self.options, self.compositor.store(), &self.lf_frames).inspect_err(|_| self.finished = true)?;
+            self.at += rendered.size;
+            let (last, duration) = (rendered.header.is_last, rendered.header.duration);
+            self.finished = last || self.at >= self.body.len();
+            if rendered.header.frame_type == FrameType::LfFrame {
+                let slot = self.lf_frames.get_mut(rendered.header.lf_level as usize - 1).ok_or_else(|| Error::corrupt(CODEC, "LF frame level"))?;
+                *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
+            }
+            let canvas = self.compositor.push(&rendered.header, &rendered.frame).inspect_err(|_| self.finished = true)?;
+            if let Some(canvas) = canvas.filter(|_| last || duration > 0) {
+                return Ok(Some((canvas, duration)));
+            }
         }
+        Ok(None)
     }
-    if visible.is_empty() {
-        return Err(Error::corrupt(CODEC, "no visible frame"));
+
+    pub(crate) fn next_image(&mut self) -> Result<Option<(Image, u32)>> {
+        let Some((canvas, duration)) = self.next_canvas()? else { return Ok(None) };
+        let image = canvas_to_image(&canvas, &self.header, self.options.threads)?;
+        let image = match self.orientation() {
+            Some(orientation) => image.apply_orientation(orientation),
+            None => image,
+        };
+        Ok(Some((image, duration)))
     }
-    Ok(visible)
+
+    /// Like `next_image`, but with the samples as floats in the output colour encoding, neither clamped nor rounded.
+    pub(crate) fn next_float(&mut self) -> Result<Option<FloatImage>> {
+        let Some((canvas, _)) = self.next_canvas()? else { return Ok(None) };
+        let float = canvas_to_float(&canvas, &self.header)?;
+        Ok(Some(match self.orientation() {
+            Some(orientation) => orient_float(&float, orientation)?,
+            None => float,
+        }))
+    }
+
+    fn orientation(&self) -> Option<crate::ops::Orientation> {
+        crate::ops::Orientation::from_exif(self.header.metadata.orientation as u16).filter(|o| *o != crate::ops::Orientation::Normal)
+    }
+}
+
+pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let (image, _) = FrameStream::open(bytes, options)?.next_image()?.ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))?;
+    Ok(image)
 }
 
 struct Rendered {
@@ -371,24 +424,29 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
 }
 
 /// Converts the visible canvas (colour channels then extra channels as 0..1 floats in the output encoding) to an `Image`.
-fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
+/// Colour type of the output and the canvas plane behind each of its channels.
+fn canvas_layout(image: &ImageHeader) -> (ColorType, Vec<usize>) {
     let meta = &image.metadata;
     let colour = image.colour_channels();
     let alpha_index = meta.extra_channels.iter().position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0);
-    let bits = meta.bit_depth.bits_per_sample.clamp(1, 16) as u8;
-    let max = ((1u32 << bits) - 1) as f32;
     let color = match (colour == 1, alpha_index.is_some()) {
         (true, false) => ColorType::Gray,
         (true, true) => ColorType::GrayAlpha,
         (false, false) => ColorType::Rgb,
         (false, true) => ColorType::Rgba,
     };
+    let colour_planes = if meta.xyb_encoded { 3 } else { colour };
+    (color, (0..colour).chain(alpha_index.map(|i| colour_planes + i)).collect())
+}
+
+fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
+    let bits = image.metadata.bit_depth.bits_per_sample.clamp(1, 16) as u8;
+    let max = ((1u32 << bits) - 1) as f32;
+    let (color, wanted) = canvas_layout(image);
     let channels = color.channels();
     let pixels = image.size.width as usize * image.size.height as usize;
     let mut samples = vec![0u16; pixels * channels];
-    let colour_planes = if meta.xyb_encoded { 3 } else { colour };
-    let wanted = (0..colour).chain(alpha_index.map(|i| colour_planes + i));
-    for (out, index) in wanted.enumerate() {
+    for (out, index) in wanted.into_iter().enumerate() {
         let plane = canvas.get(index).ok_or_else(|| Error::corrupt(CODEC, "missing channel"))?;
         if plane.data.len() != pixels {
             return Err(Error::corrupt(CODEC, "channel size"));
@@ -401,6 +459,48 @@ fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) 
         });
     }
     Image::from_samples(image.size.width, image.size.height, bits, color, samples)
+}
+
+fn canvas_to_float(canvas: &[SamplePlane], image: &ImageHeader) -> Result<FloatImage> {
+    let (color, wanted) = canvas_layout(image);
+    let channels = color.channels();
+    let pixels = image.size.width as usize * image.size.height as usize;
+    let mut samples = vec![0f32; pixels * channels];
+    for (out, index) in wanted.into_iter().enumerate() {
+        let plane = canvas.get(index).ok_or_else(|| Error::corrupt(CODEC, "missing channel"))?;
+        if plane.data.len() != pixels {
+            return Err(Error::corrupt(CODEC, "channel size"));
+        }
+        for (pixel, &v) in samples.chunks_exact_mut(channels).zip(&plane.data) {
+            pixel[out] = v;
+        }
+    }
+    FloatImage::new(image.size.width, image.size.height, color, samples)
+}
+
+fn orient_float(image: &FloatImage, orientation: crate::ops::Orientation) -> Result<FloatImage> {
+    use crate::ops::Orientation::{FlipHorizontal, FlipVertical, Normal, Rotate90, Rotate180, Rotate270, Transpose, Transverse};
+    let (w, h, c) = (image.width() as usize, image.height() as usize, image.channels());
+    let (out_w, out_h) = if matches!(orientation, Transpose | Rotate90 | Transverse | Rotate270) { (h, w) } else { (w, h) };
+    let source = |x: usize, y: usize| match orientation {
+        Normal => (x, y),
+        FlipHorizontal => (w - 1 - x, y),
+        Rotate180 => (w - 1 - x, h - 1 - y),
+        FlipVertical => (x, h - 1 - y),
+        Transpose => (y, x),
+        Rotate90 => (y, h - 1 - x),
+        Transverse => (w - 1 - y, h - 1 - x),
+        Rotate270 => (w - 1 - y, x),
+    };
+    let mut data = Vec::with_capacity(image.data().len());
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let (sx, sy) = source(x, y);
+            let at = (sy * w + sx) * c;
+            data.extend_from_slice(&image.data()[at..at + c]);
+        }
+    }
+    FloatImage::new(out_w as u32, out_h as u32, image.color(), data)
 }
 
 /// Upsamples `data` (`width` x `height`) by `factor` and crops the result to `out_w` x `out_h`.

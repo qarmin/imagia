@@ -15,7 +15,7 @@ if TOOLS_BIN.is_dir():
     os.environ["PATH"] = f"{TOOLS_BIN}:{os.environ['PATH']}"
 PIL_CONVERT = Path(__file__).resolve().parent / "pil_convert.py"
 
-# kind: own = code in this repository; wrapper = our API over third-party code (openjp2, htj2k, jxl-oxide, vendored rav1d);
+# kind: own = code in this repository; wrapper = our API over third-party code (htj2k, vendored rav1d);
 # dependency = that third-party crate called directly; external = reference that imgalifier does not use.
 # mt: yes / partial (only some stages or modes) / no. It is the declared capability, the measured proof is cpu_wall_ratio.
 
@@ -229,15 +229,14 @@ SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "farbfeld", "psd", "sgi", "sun", "miff
 def build_registry():
     r = []
     r.append(rust_dec("imgalifier", ALL_DECODE_FORMATS, "own", "partial", "imgalifier", "Decode::threads(N)",
-                      {"jpeg2000": "own", "htj2k": "wrapper", "jxl": "wrapper", "avif": "wrapper"},
-                      "jxl: jxl-oxide, htj2k: htj2k crate, avif: vendored rav1d"))
-    r.append(rust_dec("imgalifier-jxl-own", ["jxl"], "own", "yes", "imgalifier-jxl-own", "decode_jxl_own(N), not wired into Decode yet"))
+                      {"jpeg2000": "own", "jxl": "own", "htj2k": "wrapper", "avif": "wrapper"},
+                      "htj2k: htj2k crate, avif: vendored rav1d"))
     r.append(rust_dec("zune-jpeg", ["jpeg"], "external", "no", "zune-jpeg", "single-threaded crate"))
     r.append(rust_dec("jpeg-decoder", ["jpeg"], "external", "no", "jpeg-decoder", "single-threaded here (its rayon feature is off)"))
     r.append(rust_dec("png", ["png"], "external", "no", "png", "single-threaded crate"))
     r.append(rust_dec("tiff", ["tiff"], "external", "no", "tiff", "single-threaded crate"))
     r.append(rust_dec("image-webp", ["webp"], "dependency", "no", "image-webp", "single-threaded crate (used by imgalifier for animated WebP)"))
-    r.append(rust_dec("jxl-oxide", ["jxl"], "dependency", "yes", "jxl-oxide", "JxlThreadPool::none() or rayon pool of N (used by imgalifier for JPEG XL)"))
+    r.append(rust_dec("jxl-oxide", ["jxl"], "dependency", "yes", "jxl-oxide", "JxlThreadPool::none() or rayon pool of N"))
     r.append(rust_dec("openjp2", ["jpeg2000"], "dependency", "partial", "openjp2", "supports threads, the harness leaves them off (used by imgalifier for JPEG 2000)"))
     r.append(rust_dec("hayro-jpeg2000", ["jpeg2000"], "external", "no", "hayro-jpeg2000", "single-threaded crate"))
     r.append(rust_dec("codecsls", ["jpeg-ls"], "external", "no", "codecsls", "single-threaded crate"))

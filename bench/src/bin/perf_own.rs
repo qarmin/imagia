@@ -14,7 +14,7 @@ fn main() -> Result<()> {
     let threads: usize = threads.parse()?;
     let reps: usize = reps.parse()?;
     let run: Box<dyn Fn() -> Result<usize>> = match kind.as_str() {
-        "jxl-own" => Box::new(|| Ok(imgalifier::decode_jxl_own(&bytes, threads)?.width() as usize)),
+        "jxl-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jxl-oxide" => Box::new(|| {
             let pool = if threads == 1 { jxl_oxide::JxlThreadPool::none() } else { jxl_oxide::JxlThreadPool::rayon(Some(threads)) };
             let image = jxl_oxide::JxlImage::builder().pool(pool).read(std::io::Cursor::new(&bytes)).map_err(|e| anyhow::anyhow!("{e}"))?;
