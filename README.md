@@ -13,22 +13,27 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 
 | format | decode | encode | implementation |
 |---|---|---|---|
-| JPEG (baseline, progressive, 12-bit, arithmetic, CMYK) | yes, also scaled in the DCT | yes (optimised, progressive, 12-bit) | own, port of libjpeg-turbo |
-| Lossless JPEG | yes | yes | own, port of libjpeg-turbo |
-| JPEG-LS | yes | yes | own |
-| JPEG 2000 (J2K, JP2) | yes | lossless | own |
+| JPEG | partial (hierarchical and 16-bit unsupported) | yes | own, port of libjpeg-turbo |
+| Lossless JPEG | partial (subsampled components and arithmetic coding unsupported) | yes | own, port of libjpeg-turbo |
+| JPEG-LS | partial (restart markers, mapping tables and colour transforms unsupported) | partial (restart markers and mapping tables unsupported) | own |
+| JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | partial (lossless only) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
-| JPEG XL | yes (lossless, VarDCT, animation) | lossless, animation | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
+| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless only) | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
 | PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
-| TIFF / BigTIFF | yes | yes | own, deflate from `miniz_oxide` |
-| WebP | yes (lossy, lossless, animation) | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |
-| AVIF | yes | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
-| HEIC / HEIF | yes (HEVC intra) | uncompressed and JPEG items | own container, vendored HEVC decoder |
-| Camera RAW (DNG, CR2, NEF, ...) | yes | DNG only | `rawler` crate |
-| OpenEXR, Radiance HDR, PFM, DDS, DPX, FITS, PSD | yes | yes | own (`miniz_oxide` for deflate) |
+| TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own, deflate from `miniz_oxide` |
+| WebP | yes | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |
+| AVIF | partial (image sequences unsupported) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
+| Camera RAW (DNG, CR2, NEF, ...) | yes | partial (DNG only) | `rawler` crate |
+| OpenEXR | partial (DWAA/DWAB and mip-map levels unsupported) | yes | own, deflate from `miniz_oxide` |
+| Radiance HDR, PFM, DPX, FITS | yes | yes | own |
+| DDS | partial (lower mips and volumes unsupported) | yes | own |
+| PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, MIFF, ICNS, PGX, AVS and others | yes | yes | own |
 | DICOM RLE | yes | yes | own, port of DCMTK |
 | resizing | | | `fast_image_resize` crate |
+
+Read "partial" as: the listed parts are not supported, the rest is. `FORMATS.md` has the details of every format.
 
 Some rare formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
 
