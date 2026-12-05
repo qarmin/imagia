@@ -215,6 +215,14 @@ fn unpack_block(
     Ok(data)
 }
 
+struct BlockJob<'a> {
+    bx: usize,
+    by: usize,
+    bw: usize,
+    bh: usize,
+    packed: &'a [u8],
+}
+
 struct Header {
     channels: Vec<Channel>,
     compression: u8,
@@ -418,6 +426,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         .checked_mul(blocks_y)
         .ok_or_else(|| corrupt("bad block count"))?;
     let table = r.take(blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
+    let mut descriptors = Vec::with_capacity(blocks.min(1 << 20));
     for block in 0..blocks {
         let at = u64::from_le_bytes(
             table[8 * block..8 * block + 8]
@@ -445,36 +454,57 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             (bw, bh) = (width, lines_per_block.min(height - by));
         }
         let size = usize::try_from(c.i32()?).map_err(|_| corrupt("bad chunk size"))?;
-        let packed = c.take(size)?;
-        let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
-        let expected = line_bytes * bh;
-        let data = unpack_block(compression, packed, &channels, bw, bh, expected)?;
-        for line in 0..bh {
-            let offset = line * line_bytes;
-            let mut planes: Vec<Vec<f32>> = vec![Vec::new(); channels.len()];
-            for &used in &layout {
-                let before: usize = channels[..used].iter().map(|ch| bw * ch.size()).sum();
-                let raw = &data[offset + before..offset + before + bw * channels[used].size()];
-                planes[used] = if channels[used].is_half() {
-                    raw.as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|b| half_to_f32(u16::from_le_bytes(*b)))
-                        .collect()
-                } else if channels[used].kind == 2 {
-                    raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
-                } else {
-                    raw.as_chunks::<4>()
-                        .0
-                        .iter()
-                        .map(|b| u32::from_le_bytes(*b) as f32 / u32::MAX as f32)
-                        .collect()
-                };
-            }
-            let row = (by + line) * width + bx;
-            for x in 0..bw {
-                for (slot, &source) in layout.iter().enumerate() {
-                    out[(row + x) * samples_per_pixel + slot] = planes[source][x];
+        descriptors.push(BlockJob {
+            bx,
+            by,
+            bw,
+            bh,
+            packed: c.take(size)?,
+        });
+    }
+    let threads = crate::threading::resolve(options.threads);
+    let threads = if width * height * samples_per_pixel * 4 >= crate::threading::MIN_PARALLEL_BYTES {
+        threads
+    } else {
+        1
+    };
+    let batch = threads.clamp(1, 16) * 4;
+    for jobs in descriptors.chunks(batch) {
+        let unpacked = crate::threading::map_parallel(jobs, threads, |job| {
+            let line_bytes: usize = channels.iter().map(|ch| job.bw * ch.size()).sum();
+            unpack_block(compression, job.packed, &channels, job.bw, job.bh, line_bytes * job.bh)
+        });
+        for (job, data) in jobs.iter().zip(unpacked) {
+            let data = data?;
+            let (bx, by, bw, bh) = (job.bx, job.by, job.bw, job.bh);
+            let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
+            for line in 0..bh {
+                let offset = line * line_bytes;
+                let mut planes: Vec<Vec<f32>> = vec![Vec::new(); channels.len()];
+                for &used in &layout {
+                    let before: usize = channels[..used].iter().map(|ch| bw * ch.size()).sum();
+                    let raw = &data[offset + before..offset + before + bw * channels[used].size()];
+                    planes[used] = if channels[used].is_half() {
+                        raw.as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|b| half_to_f32(u16::from_le_bytes(*b)))
+                            .collect()
+                    } else if channels[used].kind == 2 {
+                        raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+                    } else {
+                        raw.as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|b| u32::from_le_bytes(*b) as f32 / u32::MAX as f32)
+                            .collect()
+                    };
+                }
+                let row = (by + line) * width + bx;
+                for x in 0..bw {
+                    for (slot, &source) in layout.iter().enumerate() {
+                        out[(row + x) * samples_per_pixel + slot] = planes[source][x];
+                    }
                 }
             }
         }

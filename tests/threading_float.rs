@@ -28,3 +28,17 @@ fn bc6h_output_does_not_depend_on_threads() {
     let single = image.encode_threaded(EncodeFloat::DdsBc6h, 1).unwrap();
     assert_eq!(single, image.encode_threaded(EncodeFloat::DdsBc6h, 4).unwrap());
 }
+
+#[test]
+fn exr_decode_does_not_depend_on_threads() {
+    let image = float_picture(700, 500);
+    for how in [
+        EncodeFloat::ExrWith { half: false, compression: ExrCompression::Zip },
+        EncodeFloat::ExrTiled { half: true, compression: ExrCompression::Piz, tile: 64 },
+    ] {
+        let bytes = image.encode(how).unwrap();
+        let single = imgalifier::Decode::new(&bytes).threads(1).run_float().unwrap();
+        let multi = imgalifier::Decode::new(&bytes).threads(4).run_float().unwrap();
+        assert_eq!(single.data(), multi.data());
+    }
+}
