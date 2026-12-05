@@ -328,3 +328,92 @@ pub(crate) fn loops(bytes: &[u8]) -> Option<u16> {
     let header = image.image_header().metadata.animation.as_ref()?;
     Some(u16::try_from(header.num_loops).unwrap_or(u16::MAX))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::header_size;
+
+    struct Bits {
+        bytes: Vec<u8>,
+        pos: usize,
+    }
+
+    impl Bits {
+        fn put(&mut self, value: u32, n: usize) {
+            for i in 0..n {
+                if self.pos % 8 == 0 {
+                    self.bytes.push(0);
+                }
+                let bit = ((value >> i) & 1) as u8;
+                *self.bytes.last_mut().unwrap() |= bit << (self.pos % 8);
+                self.pos += 1;
+            }
+        }
+    }
+
+    fn codestream(build: impl FnOnce(&mut Bits)) -> Vec<u8> {
+        let mut bits = Bits { bytes: Vec::new(), pos: 0 };
+        build(&mut bits);
+        let mut out = vec![0xFF, 0x0A];
+        out.extend(bits.bytes);
+        out
+    }
+
+    #[test]
+    fn small_header_gives_multiples_of_eight() {
+        let bytes = codestream(|b| {
+            b.put(1, 1);
+            b.put(7, 5);
+            b.put(0, 3);
+            b.put(3, 5);
+        });
+        assert_eq!(header_size(&bytes), Some((32, 64)));
+    }
+
+    #[test]
+    fn large_header_and_aspect_ratio() {
+        let bytes = codestream(|b| {
+            b.put(0, 1);
+            b.put(1, 2);
+            b.put(999, 13);
+            b.put(7, 3);
+        });
+        assert_eq!(header_size(&bytes), Some((2000, 1000)));
+    }
+
+    #[test]
+    fn huge_dimensions_are_reported_not_allocated() {
+        let bytes = codestream(|b| {
+            b.put(0, 1);
+            b.put(3, 2);
+            b.put((1 << 30) - 1, 30);
+            b.put(0, 3);
+            b.put(3, 2);
+            b.put((1 << 30) - 1, 30);
+        });
+        assert_eq!(header_size(&bytes), Some((1 << 30, 1 << 30)));
+    }
+
+    #[test]
+    fn truncated_header_is_none() {
+        assert_eq!(header_size(&[0xFF, 0x0A, 0x00]), None);
+        assert_eq!(header_size(&[0x00; 4]), None);
+    }
+
+    #[test]
+    fn container_with_jxlc_box_is_unwrapped() {
+        let inner = codestream(|b| {
+            b.put(1, 1);
+            b.put(7, 5);
+            b.put(0, 3);
+            b.put(3, 5);
+        });
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&12u32.to_be_bytes());
+        bytes.extend_from_slice(b"JXL \r\n\x87\n");
+        bytes.extend_from_slice(&((8 + inner.len()) as u32).to_be_bytes());
+        bytes.extend_from_slice(b"jxlc");
+        bytes.extend(inner);
+        assert_eq!(header_size(&bytes), Some((32, 64)));
+    }
+}

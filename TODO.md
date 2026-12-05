@@ -52,6 +52,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `nested_levels_never_exceed_the_budget` in `src/threading.rs` (peak concurrent workers of a `Batch` with nested `map_parallel` stays within the budget; timing-based with 5 ms sleeps, uses `fetch_max`).
 - `empty_inputs_and_zero_sized_chunks_are_fine`, `zero_threads_resolves_to_at_least_one` and `a_panic_in_a_worker_reaches_the_caller` in `src/threading.rs` (the panic test prints the panic message to stderr, that is expected).
 
+- `tests` module of `src/codecs/jxl.rs` (`header_size` on hand-packed size headers: small, 13-bit with aspect ratio 2:1, 30-bit, truncated, `jxlc` container; never built).
 
 ## Formats
 
