@@ -33,7 +33,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
         }
     }
     let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
-    Ok((image, false))
+    Ok((image, true))
 }
 
 /// Unconverted component planes at full size, for containers that carry the colour matrix themselves.
