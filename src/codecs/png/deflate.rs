@@ -7,6 +7,8 @@ use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compr
 use crate::threading;
 
 const BLOCK: usize = 512 * 1024;
+// A sync flush may finish on a later call than the one that consumed the input (seen at level 1).
+const SYNC_MARKER: [u8; 4] = [0, 0, 0xFF, 0xFF];
 const ZLIB_HEADER: [u8; 2] = [0x78, 0x9C];
 
 fn adler32(data: &[u8]) -> u32 {
@@ -35,7 +37,9 @@ fn deflate_block(piece: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
         done += used_in;
         match status {
             TDEFLStatus::Done => return Some(out),
-            TDEFLStatus::Okay if !last && done == piece.len() && used_out < buf.len() => return Some(out),
+            TDEFLStatus::Okay if !last && done == piece.len() && used_out < buf.len() && out.ends_with(&SYNC_MARKER) => {
+                return Some(out);
+            }
             TDEFLStatus::Okay => {}
             _ => return None,
         }
@@ -98,12 +102,27 @@ mod tests {
     fn blocks_inflate_to_the_input() {
         for len in [2 * BLOCK, 3 * BLOCK + 17, 5 * BLOCK - 1] {
             let data = sample(len);
-            for threads in [2, 4] {
-                let z = compress_zlib(&data, 4, threads);
+            for threads in [2, 4] { for level in [1u8, 4, 9] {
+                let z = compress_zlib(&data, level, threads);
                 let back = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream");
-                assert!(back == data, "len {len} threads {threads}");
+                assert!(back == data, "len {len} threads {threads} level {level}"); }
             }
         }
+    }
+
+    #[test]
+    fn flat_filtered_rows_inflate_at_level_one() {
+        let (w, h) = (1100usize, 1000usize);
+        let mut data = Vec::new();
+        for y in 0..h {
+            data.push(0u8);
+            for i in 0..w * 4 {
+                let x = i / 4;
+                data.push(((x * 3 + y * 5 + (i % 4) * 40) as u32 ^ ((x * y) as u32 >> 6)) as u8);
+            }
+        }
+        let z = compress_zlib(&data, 1, 4);
+        assert!(miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream") == data);
     }
 
     #[test]

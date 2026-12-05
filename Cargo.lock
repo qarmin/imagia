@@ -1077,6 +1077,7 @@ dependencies = [
  "mozjpeg-rs",
  "openjp2",
  "openjpeg-sys",
+ "pic-scale-safe",
  "png",
  "serde",
  "serde_json",
@@ -1813,6 +1814,15 @@ name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "pic-scale-safe"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ffbed4c0d9d68f2807b7d109e87920fb385bfd4af56d0af28766a0c679c553e"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "pin-project-lite"

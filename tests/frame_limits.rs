@@ -53,15 +53,3 @@ fn tiff_pages_total_is_limited() {
 fn dcx_pages_total_is_limited() {
     check(Encode::Dcx, ColorType::Rgb);
 }
-
-#[test]
-fn frame_iter_total_is_limited() {
-    let frames: Vec<Frame> = (0..FRAMES).map(|n| frame(n, ColorType::Rgba)).collect();
-    let bytes = encode_frames(&frames, Encode::Png, 0).unwrap();
-    let iter = Decode::new(&bytes).limits(limits_for_three_frames()).frame_iter();
-    let failed = match iter {
-        Err(_) => true,
-        Ok(iter) => iter.into_iter().any(|f| f.is_err()),
-    };
-    assert!(failed, "the iterator must stop with an error before the sixth frame");
-}

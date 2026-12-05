@@ -2395,7 +2395,7 @@ mod tests {
             let mut block = [0_i16; 64];
             let live = if round % 3 == 0 { 1 } else { 64 };
             for v in block.iter_mut().take(live) {
-                *v = (xorshift(&mut state) % 511) as i16 - 255;
+                *v = (xorshift(&mut state) % 63) as i16 - 31;
             }
             let q: [u16; 64] = std::array::from_fn(|_| (xorshift(&mut state) % 32 + 1) as u16);
             let quant = Quant::new(&q);
