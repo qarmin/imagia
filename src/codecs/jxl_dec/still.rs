@@ -1,11 +1,14 @@
-//! Still images: the first frame of a codestream converted to an `Image`. Only the supported subset (single plain frame: modular without XYB, or VarDCT as sRGB/linear/gamma RGB, without upsampling or cropping) decodes yet.
+//! Still images: the first frame of a codestream converted to an `Image`. Only the supported subset (single plain frame: modular without XYB, or VarDCT as sRGB/linear/gamma RGB, without cropping) decodes yet.
 
 use super::bitreader::BitReader;
 use super::container;
 use super::frame::FrameType;
 use super::frame_decode::decode_modular_frame;
-use super::headers::{ColourEncoding, ImageHeader, colour_space, ec_type, primaries, transfer};
+use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, colour_space, ec_type, primaries, transfer};
+use super::modular::transform::{Channel, ChannelInfo};
+use super::upsample::upsample;
 use super::vardct::frame::decode_vardct_frame;
+use super::vardct::hf_dequant::SamplePlane;
 use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
 use super::read_preamble;
 use crate::codecs::DecodeOptions;
@@ -35,18 +38,21 @@ pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Imag
     if meta.xyb_encoded {
         return decode_xyb_still(body, at, header, options);
     }
-    let frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
+    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
     let fh = &frame.header;
     let plain = fh.frame_type == FrameType::Regular
         && fh.is_last
         && !fh.have_crop
-        && fh.upsampling == 1
-        && fh.ec_upsampling.iter().all(|&u| u == 1)
         && fh.width == header.size.width
         && fh.height == header.size.height;
     if !plain {
-        return Err(Error::unsupported(CODEC, "animation, cropped frames or upsampling"));
+        return Err(Error::unsupported(CODEC, "animation or cropped frames"));
     }
+    let dim_shifts: Vec<u32> = meta.extra_channels.iter().map(|e| e.dim_shift).collect();
+    let size = (fh.width as usize, fh.height as usize);
+    let (up, ec_up, colour_count) = (fh.upsampling, fh.ec_upsampling.clone(), fh.encoded_color_channels);
+    upsample_channels(&mut frame.channels, colour_count, up, &ec_up, &dim_shifts, size, &header.transform, options.threads);
+    let fh = &frame.header;
     let (width, height) = (header.size.width as usize, header.size.height as usize);
     let colour = header.colour_channels();
     let alpha_index = meta
@@ -81,6 +87,42 @@ pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Imag
     Image::from_samples(header.size.width, header.size.height, bits, color, samples)
 }
 
+/// Upsamples `data` (`width` x `height`) by `factor` and crops the result to `out_w` x `out_h`.
+fn upsample_cropped(data: &[f32], width: usize, height: usize, factor: u32, out_w: usize, out_h: usize, transform: &CustomTransformData, threads: usize) -> Vec<f32> {
+    let (up, up_w, _) = upsample(data, width, height, factor, transform, threads);
+    let mut out = Vec::with_capacity(out_w * out_h);
+    for row in up.chunks_exact(up_w).take(out_h) {
+        out.extend_from_slice(&row[..out_w]);
+    }
+    out
+}
+
+/// Upsamples an integer channel in place to `out_w` x `out_h`; does nothing for factor 1.
+fn upsample_channel(channel: &mut Channel, factor: u32, out_w: usize, out_h: usize, transform: &CustomTransformData, threads: usize) {
+    if factor <= 1 {
+        return;
+    }
+    let (w, h) = (channel.info.width, channel.info.height);
+    let src: Vec<f32> = channel.data.iter().map(|&v| v as f32).collect();
+    let up = upsample_cropped(&src, w, h, factor, out_w, out_h, transform, threads);
+    channel.data = up.iter().map(|&v| v.round() as i32).collect();
+    channel.info = ChannelInfo::new(out_w, out_h);
+}
+
+/// Upsamples every colour channel and the alpha-capable extra channels of a modular frame to the frame size.
+fn upsample_channels(channels: &mut [Channel], colour_count: usize, up: u32, ec_up: &[u32], dim_shifts: &[u32], size: (usize, usize), transform: &CustomTransformData, threads: usize) {
+    for (i, channel) in channels.iter_mut().enumerate() {
+        let factor = if i < colour_count {
+            up
+        } else if dim_shifts[i - colour_count] == 0 {
+            ec_up[i - colour_count]
+        } else {
+            1
+        };
+        upsample_channel(channel, factor, size.0, size.1, transform, threads);
+    }
+}
+
 /// Encodes a linear value with the transfer function of `colour`, or `None` when it is not supported.
 fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> {
     if colour.colour_space != colour_space::RGB || colour.primaries != primaries::SRGB {
@@ -105,13 +147,11 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
     let plain = fh.frame_type == FrameType::Regular
         && fh.is_last
         && !fh.have_crop
-        && fh.upsampling == 1
-        && fh.ec_upsampling.iter().all(|&u| u == 1)
         && fh.jpeg_upsampling == [0; 3]
         && fh.width == header.size.width
         && fh.height == header.size.height;
     if !plain {
-        return Err(Error::unsupported(CODEC, "animation, cropped frames, upsampling or subsampled chroma"));
+        return Err(Error::unsupported(CODEC, "animation, cropped frames or subsampled chroma"));
     }
     let (width, height) = (fh.coded_width() as usize, fh.coded_height() as usize);
     if let Some(weights) = &fh.restoration.gaborish {
@@ -119,6 +159,23 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
     }
     if let Some(params) = fh.restoration.epf.as_ref().filter(|p| p.iterations > 0) {
         epf(&mut frame.planes, params, &frame.epf_sigma, frame.epf_stride, width, height, options.threads);
+    }
+    let (up, size) = (fh.upsampling, (fh.width as usize, fh.height as usize));
+    if up > 1 {
+        for plane in &mut frame.planes {
+            let mut coded = Vec::with_capacity(width * height);
+            for row in plane.data.chunks_exact(plane.width).take(height) {
+                coded.extend_from_slice(&row[..width]);
+            }
+            let data = upsample_cropped(&coded, width, height, up, size.0, size.1, &header.transform, options.threads);
+            *plane = SamplePlane { width: size.0, height: size.1, data };
+        }
+    }
+    let ec_up = fh.ec_upsampling.clone();
+    for (channel, (&factor, ec)) in frame.extra_channels.iter_mut().zip(ec_up.iter().zip(&meta.extra_channels)) {
+        if ec.dim_shift == 0 {
+            upsample_channel(channel, factor, size.0, size.1, &header.transform, options.threads);
+        }
     }
     xyb_to_linear_rgb(&mut frame.planes, &header.transform, meta.tone_mapping.intensity_target)?;
 
