@@ -22,7 +22,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus: Adobe marker variants (inverted Photoshop CMYK, no Adobe marker), Adobe RGB.
 
 ### JPEG 2000
-- Port replacing `openjp2` (decoder written in `src/codecs/j2k_own/`, never compiled; `tests/j2k_own_differential.rs` compares it with openjp2 on the corpus): tier-1 style options the bypass and termination styles in the encoder, POC/PPM/PPT, partial decoding of truncated codestreams, wiring `decode` to it, then the encoder with the options of `Encode::Jpeg2000`, then dropping `openjp2`. Corpus: JPX features.
+- Port replacing `openjp2` (decoder written in `src/codecs/j2k_own/`, never compiled; `tests/j2k_own_differential.rs` compares it with openjp2 on the corpus): the bypass and termination code-block styles in the encoder, POC/PPM/PPT, partial decoding of truncated codestreams, wiring `decode` to it, then the encoder with the options of `Encode::Jpeg2000`, then dropping `openjp2`. Corpus: JPX features.
 
 ### HTJ2K
 - Port of OpenJPH (BSD-2-Clause) replacing `htj2k`, sharing the codestream parts with JPEG 2000.
