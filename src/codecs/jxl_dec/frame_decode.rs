@@ -59,7 +59,7 @@ fn channel_infos(header: &FrameHeader, image: &ImageHeader) -> Result<Vec<Channe
     Ok(infos)
 }
 
-fn section_bytes<'a>(data: &'a [u8], start: usize, toc: &Toc, section: Section) -> Result<&'a [u8]> {
+pub(super) fn section_bytes<'a>(data: &'a [u8], start: usize, toc: &Toc, section: Section) -> Result<&'a [u8]> {
     let entry = toc.entry(section);
     let begin = start.checked_add(entry.offset).ok_or_else(|| bad("section offset"))?;
     let end = begin.checked_add(entry.size).ok_or_else(|| bad("section size"))?;

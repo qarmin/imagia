@@ -23,7 +23,8 @@ pub(crate) struct VarDctContext<'a> {
     pub header: &'a FrameHeader,
     pub image: &'a ImageHeader,
     pub lf_global: &'a VarDctLfGlobal,
-    pub hf_global: &'a HfGlobal,
+    /// Not needed for reading LF groups, which come before the HF global section.
+    pub hf_global: Option<&'a HfGlobal>,
     pub tree: Option<&'a MaConfig>,
 }
 
@@ -126,9 +127,10 @@ impl VarDctContext<'_> {
     }
 
     /// Decodes one pass group over all passes (`readers[pass]`) and returns its XYB samples; the group sits at `group_origin(group)`.
-    pub(crate) fn decode_pass_group(&self, lf: &LfGroupData, lf_image: &LfImage, group: u32, readers: &mut [BitReader]) -> Result<[SamplePlane; 3]> {
+    pub(crate) fn decode_pass_group(&self, lf: &LfGroupData, lf_image: &LfImage, group: u32, readers: &mut [&mut BitReader]) -> Result<[SamplePlane; 3]> {
         let h = self.header;
-        if readers.len() != self.hf_global.passes.len() {
+        let hf_global = self.hf_global.ok_or_else(|| bad("HF global section missing"))?;
+        if readers.len() != hf_global.passes.len() {
             return Err(bad("pass reader count"));
         }
         let (bx, by) = self.group_origin(group);
@@ -159,14 +161,14 @@ impl VarDctContext<'_> {
             read_hf_coeff(
                 r,
                 HfCoeffParams {
-                    num_hf_presets: self.hf_global.num_hf_presets,
+                    num_hf_presets: hf_global.num_hf_presets,
                     hf_block_ctx: &self.lf_global.hf_block_ctx,
                     block_info,
                     width: gw,
                     height: gh,
                     jpeg_upsampling: h.jpeg_upsampling,
                     lf_quant: Some(lf_quant),
-                    hf_pass: &self.hf_global.passes[pass],
+                    hf_pass: &hf_global.passes[pass],
                     coeff_shift,
                 },
                 &mut coeffs,
@@ -175,7 +177,7 @@ impl VarDctContext<'_> {
 
         let params = HfDequantParams {
             quantizer: &self.lf_global.quantizer,
-            matrices: &self.hf_global.matrices,
+            matrices: &hf_global.matrices,
             quant_biases: self.image.transform.quant_biases,
             x_qm_scale: h.x_qm_scale,
             b_qm_scale: h.b_qm_scale,
