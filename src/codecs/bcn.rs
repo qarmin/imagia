@@ -577,17 +577,20 @@ pub(super) fn f32_to_half_unsigned(v: f32) -> u16 {
 }
 
 /// One BC6H block (unsigned, mode 10: one region, 10-bit endpoints stored as they are, 4-bit indices) for 16 linear
-/// RGB pixels. Endpoints are the per-channel extremes, indices are picked by the nearest linear value.
+/// RGB pixels. Endpoints are the two pixels farthest apart, indices are picked by the nearest linear value.
 pub(super) fn bc6h_mode10_block(pixels: &[[f32; 3]; 16]) -> [u8; 16] {
     let halves: [[u16; 3]; 16] = std::array::from_fn(|i| pixels[i].map(f32_to_half_unsigned));
-    let mut ends = [[0u16; 3]; 2];
-    for c in 0..3 {
-        let lo = halves.iter().map(|p| p[c]).min().unwrap_or(0);
-        let hi = halves.iter().map(|p| p[c]).max().unwrap_or(0);
-        let quant = |h: u16| ((f32::from(h) - 15.5) / 31.0).round().clamp(0.0, 1023.0) as u16;
-        ends[0][c] = quant(lo);
-        ends[1][c] = quant(hi);
+    let quant = |h: u16| ((f32::from(h) - 15.5) / 31.0).round().clamp(0.0, 1023.0) as u16;
+    let (mut first, mut second, mut widest) = (0, 0, -1.0f32);
+    for i in 0..16 {
+        for j in i + 1..16 {
+            let distance: f32 = (0..3).map(|c| (pixels[i][c] - pixels[j][c]).powi(2)).sum();
+            if distance > widest {
+                (first, second, widest) = (i, j, distance);
+            }
+        }
     }
+    let ends = [first, second].map(|i| halves[i].map(quant));
     let decoded = |e: u16| unquantize(i32::from(e), 10, false);
     let palette = |ends: &[[u16; 3]; 2], k: usize| -> [f32; 3] {
         let w = WEIGHTS_4[k] as i32;

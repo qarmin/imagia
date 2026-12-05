@@ -56,6 +56,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ### MIFF, DDS
 - MIFF: LZMA compression, CMYK corpus files from `magick` (the reader exists, only hand-built tests), BZip corpus files (`magick -compress BZip`, needs bzlib in ImageMagick).
 - DDS: BC4, BC6H and BC7 files from an independent encoder.
+- DDS encoders: BC7 modes other than 6 (partitions; the sawtooth test picture reaches only 24 dB), BC6H modes other than 10 (mode 10 interpolates half-float bit patterns, gradients across octaves are coarse).
 
 ### AVIF / HEIF
 - HEVC inter prediction (P/B slices), image sequences (`msf1`), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.

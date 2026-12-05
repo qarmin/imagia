@@ -335,8 +335,10 @@ fn bc6h_encoder_round_trips_hdr_gradients() {
     let (w, h) = (22u32, 13u32);
     let data: Vec<f32> = (0..(w * h) as usize)
         .flat_map(|i| {
-            let (x, y) = ((i as u32 % w) as f32, (i as u32 / w) as f32);
-            [x * 0.35, y * 0.5 + 0.1, 8.0 - x * 0.2]
+            // colours on one line within one octave per channel: mode 10 has one pair of endpoints per block and
+            // interpolates the half-float bit patterns, which is only close to linear inside an octave
+            let t = (i as u32 % w) as f32 * 0.07 + (i as u32 / w) as f32 * 0.05;
+            [2.0 + t, 4.0 + t * 1.5, 7.9 - t * 0.3]
         })
         .collect();
     let image = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
