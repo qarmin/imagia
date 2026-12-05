@@ -44,7 +44,7 @@ pub(crate) struct View<'a, T> {
 }
 
 impl<T: Copy> View<'_, T> {
-    fn get(&self, x: usize, y: usize) -> Option<T> {
+    pub(crate) fn get(&self, x: usize, y: usize) -> Option<T> {
         self.data.get(y * self.stride + x).copied()
     }
 }
