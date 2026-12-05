@@ -43,6 +43,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `png::filter::sse2::sub_narrow` (inverse Sub for 1 and 2 bytes per pixel via a 16-byte in-register prefix sum with carry; covered by the extended `dispatched_unfilter_matches_the_scalar_one`, check `_mm_slli_si128::<N>` and `.cast()` compile and measure on grayscale PNGs).
 - `png::filter::sse2::paeth_forward` (encoder Paeth filter, eight bytes per step for any bpp, scalar tail; covered by `filters_match_the_straightforward_definition_for_short_rows`, which has rows up to 67 bytes; check `_mm_cvtsi64_si128` compiles and measure the encoder).
 - `jxl_enc` sample collection per group through `map_parallel` (per-group count arrays summed afterwards; the existing `tests/threading_jxl.rs` must still see identical bytes).
+- Fuzz target `fuzz/fuzz_targets/png_filters.rs` (`fuzz_png_filters` in `src/lib.rs`, `fuzz_filters_match_scalar` in `png/filter.rs`: dispatched inverse filters against scalar, forward/inverse round trip; never built, check `codecs::png` is reachable as `codecs::png::fuzz_filters_match_scalar` and that `pub use` of a `pub fn` from a private module compiles without dead-code warnings; added to the CI matrix).
 - `nested_levels_never_exceed_the_budget` in `src/threading.rs` (peak concurrent workers of a `Batch` with nested `map_parallel` stays within the budget; timing-based with 5 ms sleeps, uses `fetch_max`).
 
 

@@ -4,6 +4,8 @@
 
 mod deflate;
 mod filter;
+#[cfg(feature = "fuzzing")]
+pub use filter::fuzz_filters_match_scalar;
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};

@@ -278,6 +278,29 @@ pub(super) fn filter_best(bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u8], s
     best.1
 }
 
+/// Dispatched (SIMD) inverse filters against the scalar ones, and every forward filter against its inverse.
+#[cfg(feature = "fuzzing")]
+pub fn fuzz_filters_match_scalar(data: &[u8]) {
+    let [kind, bpp, pixels, rest @ ..] = data else { return };
+    let kind = *kind % 5;
+    let bpp = [1usize, 2, 3, 4, 6, 8][usize::from(*bpp) % 6];
+    let len = usize::from(*pixels) * bpp;
+    if rest.is_empty() {
+        return;
+    }
+    let byte = |i: usize| rest[i % rest.len()].wrapping_add((i / rest.len()) as u8);
+    let prev: Vec<u8> = (0..len).map(|i| byte(i * 7 + 1)).collect();
+    let cur: Vec<u8> = (0..len).map(byte).collect();
+    let mut fast = cur.clone();
+    let mut slow = cur.clone();
+    assert_eq!(unfilter(kind, bpp, &mut fast, &prev), unfilter_scalar(kind, bpp, &mut slow, &prev));
+    assert_eq!(fast, slow, "unfilter kind {kind} bpp {bpp} len {len}");
+    let mut filtered = vec![0; len];
+    filter(kind, bpp, &cur, &prev, &mut filtered);
+    assert!(unfilter(kind, bpp, &mut filtered, &prev));
+    assert_eq!(filtered, cur, "round trip kind {kind} bpp {bpp} len {len}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
