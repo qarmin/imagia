@@ -539,6 +539,9 @@ fn inverse_squeeze_step(channels: &mut Vec<Channel>, sp: &SqueezeParams) -> Resu
         let at = channels.len() - sp.num_c;
         channels.drain(at..).collect()
     };
+    if end > channels.len() {
+        return Err(bad("squeeze channels"));
+    }
     for (i, residual) in residuals.iter().enumerate() {
         let merged = unsqueeze(&channels[sp.begin_c + i], residual, sp.horizontal)?;
         channels[sp.begin_c + i] = merged;

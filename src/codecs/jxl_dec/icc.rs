@@ -83,7 +83,7 @@ pub(crate) fn read_stream(r: &mut BitReader) -> Result<Vec<u8>> {
         encoded.push(symbol as u8);
         b2 = b1;
         b1 = symbol as u8;
-        if idx == 17.min(size - 1) {
+        if idx == 17usize.min(size - 1) {
             let mut head = Bytes { data: &encoded, pos: 0 };
             let output_size = head.varint();
             let commands_size = head.varint();
@@ -241,7 +241,7 @@ pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>> {
             } else if code == 3 {
                 for (i, name) in [b"gXYZ", b"bXYZ"].into_iter().enumerate() {
                     out.extend_from_slice(name);
-                    out.extend_from_slice(&start.wrapping_add(size * (i as u32 + 1)).to_be_bytes());
+                    out.extend_from_slice(&start.wrapping_add(size.wrapping_mul(i as u32 + 1)).to_be_bytes());
                     out.extend_from_slice(&size.to_be_bytes());
                 }
             }
@@ -364,9 +364,8 @@ mod tests {
     #[test]
     fn a_literal_data_command_appends_the_bytes() {
         // output 130: 128 header bytes, tag count varint 0 (no tag table), command 1 with 2 literal bytes
-        let mut stream = vec![130, 0];
         let commands = [0u8, 1, 2];
-        stream[1] = commands.len() as u8;
+        let mut stream = vec![0x82, 0x01, commands.len() as u8];
         stream.extend_from_slice(&commands);
         stream.extend(std::iter::repeat(0).take(128));
         stream.extend_from_slice(&[7, 9]);

@@ -42,7 +42,7 @@ impl Tree {
         loop {
             match &self.nodes[at] {
                 Node::Decision { property, value, left, right } => {
-                    at = if get(*property) > *value { *left } else { *right } as usize;
+                    at = (if get(*property) > *value { *left } else { *right }) as usize;
                 }
                 Node::Leaf(leaf) => return leaf,
             }
@@ -103,7 +103,7 @@ impl MaConfig {
                     p if p >= 16 && (p - 16) / 4 >= prev_channels => value < 0,
                     _ => return at,
                 };
-                at = if go_left { left } else { right } as usize;
+                at = (if go_left { left } else { right }) as usize;
             }
         };
         let mut out = Vec::new();
