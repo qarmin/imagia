@@ -222,15 +222,15 @@ fn riff(body: &[u8]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
+pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
     let (argb, has_alpha) = argb_of(image)?;
-    let payload = super::vp8l_enc::encode(image.width() as usize, image.height() as usize, &argb, has_alpha);
+    let payload = super::vp8l_enc::encode(image.width() as usize, image.height() as usize, &argb, has_alpha, threads);
     let mut body = Vec::with_capacity(payload.len() + 9);
     push_chunk(&mut body, *b"VP8L", &payload);
     Ok(riff(&body))
 }
 
-pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result<Vec<u8>> {
     let data = image
         .as_u8()
         .filter(|_| image.bits() == 8)
@@ -265,7 +265,7 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
             vp8x.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
             vp8x.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
             push_chunk(&mut body, *b"VP8X", &vp8x);
-            let compressed = super::vp8l_enc::encode_alpha_plane(width as usize, height as usize, &alpha);
+            let compressed = super::vp8l_enc::encode_alpha_plane(width as usize, height as usize, &alpha, threads);
             let mut alph = vec![1u8];
             alph.extend_from_slice(&compressed);
             push_chunk(&mut body, *b"ALPH", &alph);
@@ -366,7 +366,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
         anmf.push(0b10 | u8::from(disposes[n]));
         match lossy {
             None => {
-                let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha);
+                let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha, 1);
                 if let Some(previous) = &baseline {
                     let mut over = pixels.clone();
                     let mut valid = true;
@@ -381,7 +381,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
                         }
                     }
                     if valid {
-                        let candidate = super::vp8l_enc::encode(fw, fh, &over, true);
+                        let candidate = super::vp8l_enc::encode(fw, fh, &over, true, 1);
                         if candidate.len() < best.len() {
                             best = candidate;
                             anmf[flags_at] &= !0b10;
@@ -405,7 +405,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
                 if frame_alpha {
                     let alpha: Vec<u8> = pixels.iter().map(|p| (p >> 24) as u8).collect();
                     let mut alph = vec![1u8];
-                    alph.extend_from_slice(&super::vp8l_enc::encode_alpha_plane(fw, fh, &alpha));
+                    alph.extend_from_slice(&super::vp8l_enc::encode_alpha_plane(fw, fh, &alpha, 1));
                     push_chunk(&mut anmf, *b"ALPH", &alph);
                 }
                 push_chunk(&mut anmf, *b"VP8 ", &vp8);

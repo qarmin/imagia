@@ -768,12 +768,19 @@ fn neighbours(pixels: &[u32], width: usize, x: usize, y: usize) -> (u32, u32, u3
 }
 
 /// The predictor sub-image (mode per tile) and the residuals.
-fn predictor_transform(pixels: &[u32], width: usize, height: usize, bits: u32) -> (Vec<u32>, Vec<u32>) {
+fn predictor_transform(
+    pixels: &[u32],
+    width: usize,
+    height: usize,
+    bits: u32,
+    threads: usize,
+) -> (Vec<u32>, Vec<u32>) {
     let tile = 1usize << bits;
     let (tiles_x, tiles_y) = (width.div_ceil(tile), height.div_ceil(tile));
-    let mut modes = vec![0xFF00_0000u32; tiles_x * tiles_y];
-    for ty in 0..tiles_y {
-        for tx in 0..tiles_x {
+    let tile_rows: Vec<usize> = (0..tiles_y).collect();
+    let mode_rows = crate::threading::map_parallel(&tile_rows, threads, |&ty| {
+        let mut row = vec![0xFF00_0000u32; tiles_x];
+        for (tx, mode_out) in row.iter_mut().enumerate() {
             let mut cost = [0u64; 14];
             for y in (ty * tile).max(1)..((ty + 1) * tile).min(height) {
                 for x in (tx * tile).max(1)..((tx + 1) * tile).min(width) {
@@ -785,26 +792,32 @@ fn predictor_transform(pixels: &[u32], width: usize, height: usize, bits: u32) -
                 }
             }
             let best = (0..14).min_by_key(|&m| (cost[m], m != 1 && m != 2)).unwrap_or(1);
-            modes[ty * tiles_x + tx] = 0xFF00_0000 | (best as u32) << 8;
+            *mode_out = 0xFF00_0000 | (best as u32) << 8;
         }
-    }
-    let mut residuals = Vec::with_capacity(pixels.len());
-    for y in 0..height {
-        for x in 0..width {
-            let cur = pixels[y * width + x];
-            let predicted = match (x, y) {
-                (0, 0) => 0xFF00_0000,
-                (_, 0) => pixels[x - 1],
-                (0, _) => pixels[(y - 1) * width],
-                _ => {
-                    let (l, t, tr, tl) = neighbours(pixels, width, x, y);
-                    let mode = (modes[(y >> bits) * tiles_x + (x >> bits)] >> 8) & 15;
-                    predict(mode, l, t, tr, tl)
-                }
-            };
-            residuals.push(sub_pixels(cur, predicted));
+        row
+    });
+    let modes: Vec<u32> = mode_rows.into_iter().flatten().collect();
+    let mut residuals = vec![0u32; pixels.len()];
+    let band_rows = crate::threading::rows_per_band(height, threads);
+    crate::threading::for_each_chunk_mut(&mut residuals, band_rows * width, threads, |n, band| {
+        for (r, row) in band.chunks_mut(width).enumerate() {
+            let y = n * band_rows + r;
+            for (x, out) in row.iter_mut().enumerate() {
+                let cur = pixels[y * width + x];
+                let predicted = match (x, y) {
+                    (0, 0) => 0xFF00_0000,
+                    (_, 0) => pixels[x - 1],
+                    (0, _) => pixels[(y - 1) * width],
+                    _ => {
+                        let (l, t, tr, tl) = neighbours(pixels, width, x, y);
+                        let mode = (modes[(y >> bits) * tiles_x + (x >> bits)] >> 8) & 15;
+                        predict(mode, l, t, tr, tl)
+                    }
+                };
+                *out = sub_pixels(cur, predicted);
+            }
         }
-    }
+    });
     (modes, residuals)
 }
 
@@ -875,7 +888,15 @@ fn cross_colour_transform(pixels: &mut [u32], width: usize, height: usize, bits:
     params
 }
 
-fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool) -> Vec<u8> {
+fn encode_transformed(
+    width: usize,
+    height: usize,
+    argb: &[u32],
+    has_alpha: bool,
+    header: bool,
+    threads: usize,
+) -> Vec<u8> {
+    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
     let mut green_sub: Vec<u32> = argb
         .iter()
         .map(|&p| {
@@ -884,7 +905,7 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
         })
         .collect();
     let bits = if width * height > 1 << 20 { 5 } else { 4 };
-    let (modes, residuals) = predictor_transform(&green_sub, width, height, bits);
+    let (modes, residuals) = predictor_transform(&green_sub, width, height, bits, threads);
     green_sub.clear();
     let tile = 1usize << bits;
     let cross_bits = 5u32;
@@ -909,16 +930,25 @@ fn encode_transformed(width: usize, height: usize, argb: &[u32], has_alpha: bool
         write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups);
         finish(w, header)
     };
-    let pick_cache = |pixels: &[u32], cross: Option<&[u32]>| {
-        let (without, with) = (build(pixels, cross, 0, 1), build(pixels, cross, 10, 1));
+    let trials = [(false, 0u32), (false, 10), (true, 0), (true, 10)];
+    let mut built = crate::threading::map_parallel(&trials, threads, |&(cross, cache_bits)| {
+        if cross {
+            build(&crossed, Some(&cross_params[..]), cache_bits, 1)
+        } else {
+            build(&residuals, None, cache_bits, 1)
+        }
+    })
+    .into_iter();
+    let mut pick_cache = || {
+        let (without, with) = (built.next().unwrap_or_default(), built.next().unwrap_or_default());
         if with.len() < without.len() {
             (with, 10)
         } else {
             (without, 0)
         }
     };
-    let (plain, plain_cache) = pick_cache(&residuals, None);
-    let (with_cross, cross_cache) = pick_cache(&crossed, Some(&cross_params[..]));
+    let (plain, plain_cache) = pick_cache();
+    let (with_cross, cross_cache) = pick_cache();
     let (best, pixels, cross, cache_bits) = if with_cross.len() < plain.len() {
         (with_cross, &crossed[..], Some(&cross_params[..]), cross_cache)
     } else {
@@ -979,24 +1009,24 @@ fn encode_palette(
 }
 
 /// `argb` holds one `0xAARRGGBB` pixel per entry; returns the VP8L chunk payload.
-pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool) -> Vec<u8> {
-    encode_stream(width, height, argb, has_alpha, true)
+pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool, threads: usize) -> Vec<u8> {
+    encode_stream(width, height, argb, has_alpha, true, threads)
 }
 
 /// The compressed `ALPH` payload data: a VP8L stream without signature and header whose green channel holds the alpha plane.
-pub(crate) fn encode_alpha_plane(width: usize, height: usize, alpha: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_alpha_plane(width: usize, height: usize, alpha: &[u8], threads: usize) -> Vec<u8> {
     let argb: Vec<u32> = alpha.iter().map(|&a| 0xFF00_0000 | u32::from(a) << 8).collect();
-    encode_stream(width, height, &argb, false, false)
+    encode_stream(width, height, &argb, false, false, threads)
 }
 
-fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool) -> Vec<u8> {
+fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize) -> Vec<u8> {
     let mut seen = std::collections::HashSet::new();
     for &p in argb {
         if seen.insert(p) && seen.len() > 256 {
             break;
         }
     }
-    let direct = encode_transformed(width, height, argb, has_alpha, header);
+    let direct = encode_transformed(width, height, argb, has_alpha, header, threads);
     if seen.len() > 256 {
         return direct;
     }

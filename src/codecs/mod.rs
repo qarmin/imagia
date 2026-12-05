@@ -672,9 +672,9 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "tiff")]
         Encode::TiffTiled { compression, tile } => tiff::encode_tiled(image, compression, usize::from(tile), threads),
         #[cfg(feature = "webp")]
-        Encode::Webp => webp::encode(image),
+        Encode::Webp => webp::encode(image, threads),
         #[cfg(feature = "webp")]
-        Encode::WebpLossy { quality } => webp::encode_lossy(image, quality),
+        Encode::WebpLossy { quality } => webp::encode_lossy(image, quality, threads),
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock),
         #[cfg(feature = "htj2k")]

@@ -18,6 +18,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Fuzz target `fuzz/fuzz_targets/jpeg_avx2.rs` (`fuzz_jpeg_avx2` in `src/lib.rs`, `fuzz_avx2_matches_portable` in `jpeg/enc.rs`): vector against portable encoder; separate `fdct`, `idct` and `ycc` targets and an IDCT/decoder one are still missing.
 - `avx2_forward_dct_and_zigzag_match_the_portable_kernels` and `avx2_downsampling_matches_the_scalar_formulas` in `src/codecs/jpeg/enc.rs`.
 - `png::convert_banded` (non-interlaced decode: serial unfiltering, output conversion in bands; `png_decode_bands_match_the_serial_decode` in `tests/threading.rs`).
+- VP8L encoder threads (`vp8l_enc::predictor_transform` tile rows and residual bands, the four cache/cross-colour trials of `encode_transformed` through `map_parallel`; `Encode::Webp` and the alpha plane of `WebpLossy`, `tests/threading_webp.rs`: output must equal the 1-thread file; animation frames still use 1 thread).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -86,7 +87,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP; each takes its count from `Decode::threads` / `Image::encode_threaded`.
+- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), the lossy WebP encoder (macroblock rows depend on each other; only the alpha plane and VP8L use threads); each takes its count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)

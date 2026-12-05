@@ -551,3 +551,8 @@ required-features = ["png", "tiff"]
 name = "threading_float"
 path = "tests/threading_float.rs"
 required-features = ["exr", "dds"]
+
+[[test]]
+name = "threading_webp"
+path = "tests/threading_webp.rs"
+required-features = ["webp"]
