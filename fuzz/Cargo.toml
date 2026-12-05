@@ -89,6 +89,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "j2k_own"
+path = "fuzz_targets/j2k_own.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "jpeg_avx2"
 path = "fuzz_targets/jpeg_avx2.rs"
 test = false

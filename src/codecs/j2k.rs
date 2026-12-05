@@ -113,6 +113,33 @@ pub(crate) fn encode_own(image: &Image, resolutions: u8, codeblock: u8, threads:
     super::j2k_own::encoder::encode(&image.planes(), w, h, image.bits(), levels, cb_exp, threads)
 }
 
+/// Fuzz entry: the own encoder's stream must decode losslessly with the own decoder and must not depend on `threads`.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn fuzz_own_roundtrip(data: &[u8]) {
+    let [w, h, color, levels, block, rest @ ..] = data else { return };
+    let (w, h) = (u32::from(*w % 80) + 1, u32::from(*h % 80) + 1);
+    let color = [ColorType::Gray, ColorType::Rgb][usize::from(*color % 2)];
+    if rest.is_empty() {
+        return;
+    }
+    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels()).map(|i| rest[i % rest.len()]).collect();
+    let Ok(image) = Image::from_u8(w, h, color, samples) else { return };
+    let (levels, block) = (*levels % 6 + 1, 4_u8 << (*block % 5));
+    let (Ok(one), Ok(three)) = (encode_own(&image, levels, block, 1), encode_own(&image, levels, block, 3)) else {
+        return;
+    };
+    assert_eq!(one, three, "{w}x{h} {color:?} levels {levels} block {block}");
+    let options = super::DecodeOptions {
+        scale: crate::Scale::Full,
+        limits: crate::Limits::default(),
+        threads: 1,
+        partial: false,
+    };
+    let decoded = super::j2k_own::decoder::decode(&one, &options).expect("own stream must decode");
+    assert!(decoded == image, "{w}x{h} {color:?} levels {levels} block {block}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
