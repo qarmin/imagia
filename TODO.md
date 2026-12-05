@@ -15,6 +15,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `FloatImage::encode_threaded`: EXR blocks/tiles and BC6H block rows through `map_parallel` (`tests/threading_float.rs`, output must equal the 1-thread file; never built), EXR decoding: block offsets parsed first into `BlockJob`s, then unpacked in batches through `map_parallel`, scattering stays serial (compare with the old serial result and `oiiotool` files).
 - `j2k_own::encoder::encode_band` code-blocks through `map_parallel` and the `code_block_threads_do_not_change_the_stream` unit test (the encoder itself is not wired to `Encode::Jpeg2000` yet).
 - `j2k_own::tile::reconstruct` decodes the code-blocks of a resolution through `map_parallel` (`decode_tile` takes the inner thread count `workers / tiles` from `decoder::decode`): output must equal the 1-thread decode, check with `tests/j2k_own_differential.rs`.
+- Fuzz target `fuzz/fuzz_targets/jpeg_avx2.rs` (`fuzz_jpeg_avx2` in `src/lib.rs`, `fuzz_avx2_matches_portable` in `jpeg/enc.rs`): vector against portable encoder; separate `fdct`, `idct` and `ycc` targets and an IDCT/decoder one are still missing.
+- `avx2_forward_dct_and_zigzag_match_the_portable_kernels` and `avx2_downsampling_matches_the_scalar_formulas` in `src/codecs/jpeg/enc.rs`.
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -97,7 +99,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Tests, fuzzing, CI
 - `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
-- Differential tests for the remaining JPEG AVX2 kernels in `codecs/jpeg/simd_x86.rs` (`fdct_quantize_natural`, `zigzag_sizes`, `rgb_to_ycc`, `downsample_*`) and fuzz targets `fdct`, `idct`, `ycc` (the unit tests in `dec.rs` cover the IDCT and `ycc_to_rgb`).
 - Fuzz targets per codec beyond the generic `decode` (`metadata.rs` never run; JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported); seed with `just fuzz-seeds`; more than an hour per target in CI.
 - Miri or sanitizer runs for the `unsafe` blocks outside `vendor/`.
 - CI: a short fuzz run and a matrix refresh job that needs the encoders image.

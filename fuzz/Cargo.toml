@@ -87,3 +87,9 @@ name = "frames"
 path = "fuzz_targets/frames.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "jpeg_avx2"
+path = "fuzz_targets/jpeg_avx2.rs"
+test = false
+doc = false

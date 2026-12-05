@@ -1265,6 +1265,28 @@ fn convert_row<const AVX2: bool>(src: &[u8], channels: usize, w: usize, rows: [&
     }
 }
 
+/// Fuzz entry: the first bytes pick size, colour type, subsampling and quality, the rest are the samples; the vector
+/// encoder must write the same bytes as the portable one.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn fuzz_avx2_matches_portable(data: &[u8]) {
+    let [w, h, color, sub, quality, rest @ ..] = data else { return };
+    let (w, h) = (u32::from(*w % 64) + 1, u32::from(*h % 64) + 1);
+    let color = [ColorType::Gray, ColorType::Rgb, ColorType::Rgba][usize::from(*color % 3)];
+    let sub = [Subsampling::S420, Subsampling::S422, Subsampling::S444][usize::from(*sub % 3)];
+    if rest.is_empty() {
+        return;
+    }
+    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels()).map(|i| rest[i % rest.len()]).collect();
+    let Ok(image) = Image::from_u8(w, h, color, samples) else { return };
+    let quality = *quality % 100 + 1;
+    assert_eq!(
+        encode(&image, quality, sub).ok(),
+        encode_portable(&image, quality, sub).ok(),
+        "{w}x{h} {color:?} {sub:?} q{quality}"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1335,6 +1357,75 @@ mod tests {
                     encode_portable(&img, q, sub).unwrap(),
                     "{w}x{h} {color:?} {sub:?} q{q}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn avx2_forward_dct_and_zigzag_match_the_portable_kernels() {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") {
+            let stride = 24;
+            for quality in [1, 25, 50, 75, 95, 100] {
+                for base in [&LUMA_QUANT, &CHROMA_QUANT] {
+                    let div = divisors(&scaled_table(base, quality));
+                    for seed in 1..40_u32 {
+                        let mut plane = noise(stride * 8, seed);
+                        if seed % 5 == 0 {
+                            plane.fill((seed * 7) as u8);
+                        }
+                        let c = Component {
+                            h: 1,
+                            v: 1,
+                            table: 0,
+                            width_in_blocks: 3,
+                            height_in_blocks: 1,
+                            plane,
+                            stride,
+                        };
+                        for bx in 0..3 {
+                            let (mut fast, mut portable) = ([0_i16; 64], [0_i16; 64]);
+                            let (mut fast_sizes, mut portable_sizes) = ([0_u8; 64], [0_u8; 64]);
+                            let fast_mask = fdct_quantize::<true>(&c, bx, 0, &div, &mut fast, &mut fast_sizes);
+                            let portable_mask =
+                                fdct_quantize::<false>(&c, bx, 0, &div, &mut portable, &mut portable_sizes);
+                            let context = format!("q{quality} seed {seed} block {bx}");
+                            assert_eq!(fast, portable, "{context}");
+                            assert_eq!(fast_sizes, portable_sizes, "{context}");
+                            assert_eq!(fast_mask, portable_mask, "{context}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn avx2_downsampling_matches_the_scalar_formulas() {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") {
+            for outputs in [16_usize, 33, 64, 100] {
+                let (s0, s1) = (noise(outputs * 2, 3), noise(outputs * 2, 5));
+                let mut out = vec![0_u8; outputs];
+                // SAFETY: AVX2 was detected above.
+                #[expect(unsafe_code)]
+                let done = unsafe { crate::codecs::jpeg::simd_x86::downsample_h2v1(&s0, &mut out) };
+                assert_eq!(done, outputs / 16 * 16);
+                for x in 0..done {
+                    let expected = ((u16::from(s0[2 * x]) + u16::from(s0[2 * x + 1]) + (x & 1) as u16) >> 1) as u8;
+                    assert_eq!(out[x], expected, "h2v1 {outputs} outputs, x {x}");
+                }
+                // SAFETY: AVX2 was detected above.
+                #[expect(unsafe_code)]
+                let done = unsafe { crate::codecs::jpeg::simd_x86::downsample_h2v2(&s0, &s1, &mut out) };
+                assert_eq!(done, outputs / 16 * 16);
+                for x in 0..done {
+                    let sum = u16::from(s0[2 * x])
+                        + u16::from(s0[2 * x + 1])
+                        + u16::from(s1[2 * x])
+                        + u16::from(s1[2 * x + 1]);
+                    assert_eq!(out[x], ((sum + 1 + (x & 1) as u16) >> 2) as u8, "h2v2 {outputs} outputs, x {x}");
+                }
             }
         }
     }
