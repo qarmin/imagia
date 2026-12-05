@@ -506,20 +506,19 @@ fn unsqueeze(avg: &Channel, residual: &Channel, horizontal: bool) -> Result<Chan
         }
     } else {
         let (h, w) = (info.height, info.width);
-        let mut avg_col = vec![0; a.height];
-        let mut res_col = vec![0; r.height];
-        let mut line = vec![0; h];
-        for x in 0..w {
-            for (y, v) in avg_col.iter_mut().enumerate() {
-                *v = avg.data[y * w + x];
+        for i in 0..r.height {
+            for x in 0..w {
+                let current = avg.data[i * w + x];
+                let next = if i + 1 < a.height { avg.data[(i + 1) * w + x] } else { current };
+                let left = if i == 0 { current } else { out.data[(2 * i - 1) * w + x] };
+                let diff = residual.data[i * w + x].wrapping_add(tendency(left, current, next));
+                let first = current.wrapping_add(diff / 2);
+                out.data[2 * i * w + x] = first;
+                out.data[(2 * i + 1) * w + x] = first.wrapping_sub(diff);
             }
-            for (y, v) in res_col.iter_mut().enumerate() {
-                *v = residual.data[y * w + x];
-            }
-            unsqueeze_line(&avg_col, &res_col, &mut line);
-            for (y, v) in line.iter().enumerate() {
-                out.data[y * w + x] = *v;
-            }
+        }
+        if h % 2 == 1 {
+            out.data[(h - 1) * w..].copy_from_slice(&avg.data[(a.height - 1) * w..a.height * w]);
         }
     }
     Ok(out)
