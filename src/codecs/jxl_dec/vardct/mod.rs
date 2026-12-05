@@ -2,6 +2,7 @@
 
 pub(crate) mod dequant;
 pub(crate) mod global;
+pub(crate) mod groups;
 pub(crate) mod hf_coeff;
 pub(crate) mod hf_dequant;
 pub(crate) mod hf_metadata;
