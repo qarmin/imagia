@@ -1,8 +1,8 @@
-//! Still images: the first frame of a codestream converted to an `Image`. Only the supported subset (single plain frame: modular without XYB, or VarDCT as sRGB/linear/gamma RGB, without cropping) decodes yet.
+//! Still images: the first frame of a codestream converted to an `Image`. Only the supported subset (single plain frame: modular, XYB modular or VarDCT as sRGB/linear/gamma RGB, without cropping) decodes yet.
 
 use super::bitreader::BitReader;
 use super::container;
-use super::frame::FrameType;
+use super::frame::{Encoding, FrameHeader, FrameType};
 use super::frame_decode::decode_modular_frame;
 use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, colour_space, ec_type, primaries, transfer};
 use super::modular::transform::{Channel, ChannelInfo};
@@ -139,10 +139,49 @@ fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> 
     }
 }
 
+/// A frame in XYB samples (channel order X, Y, B) ready for the restoration filters and colour conversion.
+struct XybFrame {
+    header: FrameHeader,
+    planes: [SamplePlane; 3],
+    epf_sigma: Vec<f32>,
+    epf_stride: usize,
+    extra_channels: Vec<Channel>,
+}
+
+/// Decodes an XYB encoded modular frame: channels arrive as Y, X, B - Y and are scaled by the LF dequantisation factors.
+fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<XybFrame> {
+    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
+    if frame.header.encoded_color_channels != 3 {
+        return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
+    }
+    if frame.header.restoration.epf.as_ref().is_some_and(|p| p.iterations > 0) {
+        return Err(Error::unsupported(CODEC, "edge preserving filter on modular frames"));
+    }
+    let extra_channels = frame.channels.split_off(3);
+    let lf = frame.lf_dequant;
+    let (width, height) = (frame.header.coded_width() as usize, frame.header.coded_height() as usize);
+    let [y, x, b]: [Channel; 3] = frame.channels.try_into().map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
+    if [&x, &b].iter().any(|c| c.data.len() != y.data.len() || c.info.width != width || c.info.height != height) || y.info.width != width || y.info.height != height {
+        return Err(Error::unsupported(CODEC, "XYB modular frame with subsampled channels"));
+    }
+    let plane = |factor: f32, values: Vec<f32>| SamplePlane { width, height, data: values.into_iter().map(|v| v * factor).collect() };
+    let plane_x = plane(lf.m_x / 128.0, x.data.iter().map(|&v| v as f32).collect());
+    let plane_y = plane(lf.m_y / 128.0, y.data.iter().map(|&v| v as f32).collect());
+    let plane_b = plane(lf.m_b / 128.0, b.data.iter().zip(&y.data).map(|(&b, &y)| b.saturating_add(y) as f32).collect());
+    Ok(XybFrame { header: frame.header, planes: [plane_x, plane_y, plane_b], epf_sigma: Vec::new(), epf_stride: 0, extra_channels })
+}
+
 fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<Image> {
     let meta = &header.metadata;
     let encode = transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?;
-    let mut frame = decode_vardct_frame(body, at, header, &options.limits, options.threads)?;
+    let probe = FrameHeader::parse(&mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?), header)?;
+    let mut frame = match probe.encoding {
+        Encoding::VarDct => {
+            let f = decode_vardct_frame(body, at, header, &options.limits, options.threads)?;
+            XybFrame { header: f.header, planes: f.planes, epf_sigma: f.epf_sigma, epf_stride: f.epf_stride, extra_channels: f.extra_channels }
+        }
+        Encoding::Modular => decode_modular_xyb_frame(body, at, header, options)?,
+    };
     let fh = &frame.header;
     let plain = fh.frame_type == FrameType::Regular
         && fh.is_last
