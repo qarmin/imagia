@@ -93,3 +93,15 @@ name = "jpeg_avx2"
 path = "fuzz_targets/jpeg_avx2.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "threads"
+path = "fuzz_targets/threads.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "by_format"
+path = "fuzz_targets/by_format.rs"
+test = false
+doc = false

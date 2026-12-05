@@ -28,6 +28,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `Batch::run`, `Batch::decode_float`, `Batch::encode_float` and their tests (`batch_run_hands_out_the_inner_share` in `src/threading.rs`, `float_batch_matches_single_calls`).
 - `examples/thread_scaling.rs` (decode time per thread count and `Batch` budgets; run it on large files of each format to check the speed-ups and that results agree).
 - `jpeg::enc::encode_restart_threaded` (`Encode::JpegRestart` without `optimize`: restart-aligned MCU-row bands encoded as separate JPEGs and stitched with renumbered RSTn markers and the full height patched into the SOF; `threaded_restart_encoder_writes_the_serial_bytes` must see identical bytes).
+- Fuzz targets `fuzz/fuzz_targets/threads.rs` (decode with 1 and 4 threads, whole and partial, must give equal images or both fail; a failure here is a threading bug or a decoder that depends on thread count) and `by_format.rs` (first byte selects a forced `Decode::format`); both added to the CI `fuzz-smoke` matrix, never built.
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -110,7 +111,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Tests, fuzzing, CI
 - `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
-- Fuzz targets per codec beyond the generic `decode` (`metadata.rs` never run; JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported); seed with `just fuzz-seeds`; more than an hour per target in CI.
+- Fuzz targets: `metadata.rs` never run; seed `by_format` and `threads` with `just fuzz-seeds` (the recipe only seeds `decode` and `frames`; `by_format` inputs need a selector byte in front); more than an hour per target in CI.
 - Miri (only `threading` and `deflate` unit tests run in CI) and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
 - CI: a matrix refresh job that needs the encoders image; the fuzz smoke job runs 60 seconds per target on an empty corpus (seed it with `just fuzz-seeds`).
 
