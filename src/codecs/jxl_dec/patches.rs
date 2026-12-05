@@ -34,7 +34,7 @@ impl PatchBlendMode {
         })
     }
 
-    fn uses_alpha(self) -> bool {
+    pub(crate) fn uses_alpha(self) -> bool {
         matches!(self, Self::BlendAbove | Self::BlendBelow | Self::MulAddAbove | Self::MulAddBelow)
     }
 }
@@ -145,16 +145,16 @@ impl Patches {
     }
 }
 
-struct PixelBlend {
-    mode: PatchBlendMode,
-    clamp: bool,
+pub(crate) struct PixelBlend {
+    pub mode: PatchBlendMode,
+    pub clamp: bool,
     /// The channel being blended is the alpha channel named by the blending info.
-    is_alpha_channel: bool,
-    premultiplied: bool,
+    pub is_alpha_channel: bool,
+    pub premultiplied: bool,
 }
 
 /// Blends one sample; `base_alpha` and `new_alpha` are the alpha samples of the same pixel for the alpha using modes.
-fn blend_pixel(p: &PixelBlend, base: f32, new: f32, base_alpha: f32, new_alpha: f32) -> f32 {
+pub(crate) fn blend_pixel(p: &PixelBlend, base: f32, new: f32, base_alpha: f32, new_alpha: f32) -> f32 {
     match p.mode {
         PatchBlendMode::None => base,
         PatchBlendMode::Replace => new,
