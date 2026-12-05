@@ -492,8 +492,9 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                     if tc.roi > 0 {
                         for v in &mut values {
                             let magnitude = v.unsigned_abs();
-                            if magnitude >> tc.roi != 0 {
-                                *v = (magnitude >> tc.roi) as i32 * v.signum();
+                            let shifted = magnitude.checked_shr(tc.roi).unwrap_or(0);
+                            if shifted != 0 {
+                                *v = shifted as i32 * v.signum();
                             }
                         }
                     }
@@ -549,7 +550,8 @@ pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8])
             ceil_div(rect.2, info.dx),
             ceil_div(rect.3, info.dy),
         );
-        comps.push(build_component(tc, info.dx, info.dy, info.precision, &params.coding[c], &params.quant[c], params.roi[c])?);
+        let (coding, quant) = (&params.coding[c], &params.quant[c]);
+        comps.push(build_component(tc, info.dx, info.dy, info.precision, coding, quant, params.roi[c])?);
     }
     let reversible = comps.iter().all(|c| c.reversible);
     if !reversible && comps.iter().any(|c| c.reversible) {
