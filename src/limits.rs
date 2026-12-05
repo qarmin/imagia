@@ -1,7 +1,7 @@
 use crate::{Error, Result};
 
-/// Bounds checked before a decoder allocates, from the dimensions in the header. On by default because
-/// images come from the network (DICOM from external PACS, uploads).
+/// Bounds checked before a decoder allocates, from the dimensions in the header. `Limits::default()` is `Limits::none()`
+/// unless the `safe-by-default` feature is on, then it is `Limits::safe()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub max_side: u32,
@@ -12,15 +12,20 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
+        if cfg!(feature = "safe-by-default") { Self::safe() } else { Self::none() }
+    }
+}
+
+impl Limits {
+    /// 65535 per side, 2^28 pixels and 1 GiB of samples.
+    pub const fn safe() -> Self {
         Self {
             max_side: 65_535,
             max_pixels: 1 << 28,
             max_bytes: 1 << 30,
         }
     }
-}
 
-impl Limits {
     pub const fn none() -> Self {
         Self {
             max_side: u32::MAX,

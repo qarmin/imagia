@@ -158,9 +158,11 @@ jobs:
           - raw
           - resize
           - dicom-rs
-          - dicom
-          - photo
-          - simple
+          - common
+          - professional
+          - uncommon
+          - retro
+          - safe-by-default
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

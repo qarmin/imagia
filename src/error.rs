@@ -35,7 +35,14 @@ impl Error {
     }
 }
 
-/// Runs third-party codec code so that a panic in it comes back as an error.
+/// Runs codec code so that a panic in it comes back as an error; only with the `safe-by-default` feature, otherwise a panic propagates.
+#[cfg(not(feature = "safe-by-default"))]
+pub(crate) fn guard<T>(_codec: &'static str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    f()
+}
+
+/// Runs codec code so that a panic in it comes back as an error.
+#[cfg(feature = "safe-by-default")]
 pub(crate) fn guard<T>(codec: &'static str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|payload| {
         let message = payload

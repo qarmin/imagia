@@ -38,7 +38,7 @@ fn twelve_bit_jpeg_matches_its_master() {
     }
 }
 
-#[cfg(feature = "dicom")]
+#[cfg(feature = "jpeg")]
 #[test]
 fn dicom_jpeg_extended_12_bit_frame() {
     use imgalifier::ColorType;

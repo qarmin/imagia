@@ -1,5 +1,5 @@
 //! QOI, farbfeld, PNM, BMP and TGA: encode/decode round trips, the corpus against each other, damaged input.
-#![cfg(feature = "simple")]
+#![cfg(all(feature = "common", feature = "professional", feature = "uncommon", feature = "retro"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;

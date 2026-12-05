@@ -1,11 +1,11 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with a wider set of codecs and with the number of threads chosen per image instead of globally.
+Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and more functions and settings.
 
 - **More codecs**: besides the usual web and photo formats it reads and writes JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K, JPEG XL, HEIC/HEIF, AVIF, camera RAW, OpenEXR, DPX, FITS, PSD and a long list of older raster formats (see below).
 - **Threads per call**: `Decode::threads(n)` and `Image::encode_threaded(how, n)` set how many threads one image uses (1 = nothing is spawned, 0 = all CPUs); `Batch` splits one budget between many images. There is no global pool and no cargo feature for it.
 - **One feature per format** (`default = []`): you compile only what you use.
-- **Safe on untrusted input**: `Limits` are checked from the header before any allocation, and a panic inside a codec comes back as `Error::Panic`.
+- **Optional safety for untrusted input**: `Limits` are checked from the header before any allocation and a panic inside a codec comes back as `Error::Panic`. Both are off by default; `Decode::limits(Limits::safe())` turns the limits on for one call, the cargo feature `safe-by-default` turns both on everywhere.
 
 ## Codecs and what implements them
 
@@ -75,14 +75,16 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 
 | feature | what |
 |---|---|
-| `jpeg`, `jpeg-lossless`, `jpeg-ls`, `jpeg2000`, `htj2k`, `jxl`, `rle` | JPEG family, JPEG 2000, JPEG XL, DICOM RLE |
-| `png`, `tiff`, `webp` | common web and photo formats |
-| `qoi`, `farbfeld`, `pnm`, `bmp`, `tga`, `gif`, `ico`, `pcx`, `sgi`, `sun`, `wbmp`, `xbm`, `xpm`, `xwd`, `miff`, `icns`, `pgx`, `hdr`, `exr`, `fits`, `dpx`, `dds`, `psd`, `avs` | simple raster formats (group `simple`) |
-| `heif`, `avif` | HEIC/HEIF and AVIF |
-| `raw` | camera RAW through rawler |
-| `resize` | `Image::resize` through fast_image_resize |
-| `image` | conversions to and from the `image` crate and `register_decoding_hooks()` for HEIC and AVIF |
-| `dicom`, `photo`, `simple`, `all` | groups |
+| `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF |
+| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
+| `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
+| `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
+| `raw`, `resize` | camera RAW through `rawler`, `Image::resize` through `fast_image_resize` |
+| `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `safe-by-default` | `Limits::default()` is `Limits::safe()` and codec panics become `Error::Panic` |
+| `all` | everything above except `safe-by-default` |
+
+Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
 
 Without any feature you still get `Image`, colour conversions, windowing from 16 to 8 bit, crop, rotation, mirroring, EXIF orientation and box scaling.
 

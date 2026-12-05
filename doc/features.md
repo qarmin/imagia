@@ -4,14 +4,14 @@ Every format and operation is behind its own Cargo feature (`default = []`).
 
 | feature | what |
 |---|---|
-| `jpeg`, `jpeg-lossless`, `jpeg-ls`, `jpeg2000`, `htj2k`, `jxl`, `rle` | JPEG family, JPEG 2000, JPEG XL, DICOM RLE |
-| `png`, `tiff`, `webp` | common web and photo formats |
-| `qoi`, `farbfeld`, `pnm`, `bmp`, `tga`, `gif`, `ico`, `pcx`, `sgi`, `sun`, `wbmp`, `xbm`, `xpm`, `xwd`, `miff`, `icns`, `pgx`, `hdr`, `exr`, `fits`, `dpx`, `dds`, `psd`, `avs` | simple raster formats (group `simple`) |
-| `heif`, `avif` | HEIC/HEIF (own container and HEVC decoder) and AVIF (vendored rav1d) |
-| `raw` | camera RAW through rawler |
-| `resize` | `Image::resize` through fast_image_resize |
-| `image` | conversions to and from the `image` crate and `register_decoding_hooks()` for HEIC and AVIF |
-| `dicom`, `photo`, `simple`, `all` | groups |
+| `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF |
+| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
+| `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
+| `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
+| `raw`, `resize` | camera RAW through `rawler`, `Image::resize` through `fast_image_resize` |
+| `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `safe-by-default` | `Limits::default()` is `Limits::safe()` and codec panics become `Error::Panic` |
+| `all` | everything above except `safe-by-default` |
 
 ## Published crate
 
