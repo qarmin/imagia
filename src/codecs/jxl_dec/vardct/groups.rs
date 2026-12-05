@@ -31,7 +31,8 @@ pub(crate) struct VarDctContext<'a> {
 /// The decoded VarDCT part of one LF group.
 pub(crate) struct LfGroupData {
     pub index: u32,
-    pub coeff: LfCoeff,
+    /// Absent when the LF image comes from an LF frame.
+    pub coeff: Option<LfCoeff>,
     pub meta: HfMetadata,
 }
 
@@ -60,17 +61,21 @@ impl VarDctContext<'_> {
     pub(crate) fn read_lf_group_with(&self, r: &mut BitReader, lf_group: u32, between: impl FnOnce(&mut BitReader) -> Result<()>) -> Result<LfGroupData> {
         let h = self.header;
         let (lf_w, lf_h) = h.lf_group_size(lf_group);
-        let coeff = LfCoeff::read(
-            r,
-            LfCoeffParams {
-                lf_group_idx: lf_group,
-                lf_width: lf_w as usize,
-                lf_height: lf_h as usize,
-                jpeg_upsampling: h.jpeg_upsampling,
-                bit_depth: self.bit_depth(),
-                frame_tree: self.tree,
-            },
-        )?;
+        let coeff = if h.flags.use_lf_frame() {
+            None
+        } else {
+            Some(LfCoeff::read(
+                r,
+                LfCoeffParams {
+                    lf_group_idx: lf_group,
+                    lf_width: lf_w as usize,
+                    lf_height: lf_h as usize,
+                    jpeg_upsampling: h.jpeg_upsampling,
+                    bit_depth: self.bit_depth(),
+                    frame_tree: self.tree,
+                },
+            )?)
+        };
         between(r)?;
         let epf = h.restoration.epf.as_ref().filter(|e| e.iterations > 0).map(|e| (e.quant_mul, e.sharp_lut));
         let meta = HfMetadata::read(
@@ -91,12 +96,17 @@ impl VarDctContext<'_> {
     }
 
     /// Builds the frame wide dequantised LF image from all LF groups (chroma from luma and adaptive smoothing included).
-    pub(crate) fn assemble_lf_image(&self, groups: &[LfGroupData]) -> Result<LfImage> {
+    pub(crate) fn assemble_lf_image(&self, groups: &[LfGroupData], lf_frame: Option<&[SamplePlane; 3]>) -> Result<LfImage> {
         let h = self.header;
         let mut image = LfImage::new(h.coded_width() as usize, h.coded_height() as usize, h.jpeg_upsampling)?;
+        if self.header.flags.use_lf_frame() {
+            let planes = lf_frame.ok_or_else(|| bad("LF frame missing"))?;
+            return image.with_lf_frame(planes);
+        }
         for g in groups {
             let (bx, by) = self.lf_origin(g.index);
-            image.insert_group(&g.coeff, bx, by, &self.lf_global.quantizer, &self.lf_global.lf_dequant)?;
+            let coeff = g.coeff.as_ref().ok_or_else(|| bad("LF coefficients missing"))?;
+            image.insert_group(coeff, bx, by, &self.lf_global.quantizer, &self.lf_global.lf_dequant)?;
         }
         if !image.is_subsampled() {
             if !h.flags.skip_adaptive_lf_smoothing() {
@@ -147,14 +157,17 @@ impl VarDctContext<'_> {
 
         let mut coeffs: [CoeffPlane; 3] = std::array::from_fn(|c| CoeffPlane::new(gw.div_ceil(1 << shifts[c].0) * 8, gh.div_ceil(1 << shifts[c].1) * 8));
         // The modular channel order of LfCoeff is Y, X, B.
-        let lf_quant = {
-            let mut views = Vec::with_capacity(3);
-            for (c, src) in [1usize, 0, 2].into_iter().enumerate() {
-                let ch = lf.coeff.channels.get(src).ok_or_else(|| bad("missing LF channel"))?;
-                views.push(view_at(&ch.data, ch.info.width, ox >> shifts[c].0, oy >> shifts[c].1)?);
+        let lf_quant = match &lf.coeff {
+            Some(coeff) => {
+                let mut views = Vec::with_capacity(3);
+                for (c, src) in [1usize, 0, 2].into_iter().enumerate() {
+                    let ch = coeff.channels.get(src).ok_or_else(|| bad("missing LF channel"))?;
+                    views.push(view_at(&ch.data, ch.info.width, ox >> shifts[c].0, oy >> shifts[c].1)?);
+                }
+                let [x, y, b]: [View<i32>; 3] = views.try_into().map_err(|_| bad("LF channel count"))?;
+                Some([x, y, b])
             }
-            let [x, y, b]: [View<i32>; 3] = views.try_into().map_err(|_| bad("LF channel count"))?;
-            [x, y, b]
+            None => None,
         };
         for (pass, r) in readers.iter_mut().enumerate() {
             let coeff_shift = h.passes.shift.get(pass).copied().unwrap_or(0);
@@ -167,7 +180,7 @@ impl VarDctContext<'_> {
                     width: gw,
                     height: gh,
                     jpeg_upsampling: h.jpeg_upsampling,
-                    lf_quant: Some(lf_quant),
+                    lf_quant,
                     hf_pass: &hf_global.passes[pass],
                     coeff_shift,
                 },

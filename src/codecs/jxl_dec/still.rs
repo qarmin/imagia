@@ -1,12 +1,16 @@
-//! Still images: the first frame of a codestream converted to an `Image`. Only the supported subset (single plain frame: modular, XYB modular or VarDCT as sRGB/linear/gamma RGB, without cropping) decodes yet.
+//! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. Colour encodings other than sRGB primaries and subsampled chroma are not supported yet.
 
 use super::bitreader::BitReader;
 use super::container;
+use super::blend::ReferenceStore;
+use super::compose::{Compositor, RenderedFrame};
 use super::frame::{Encoding, FrameHeader, FrameType};
-use super::frame_decode::decode_modular_frame;
-use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, colour_space, ec_type, primaries, transfer};
+use super::frame_decode::{ModularFrame, decode_modular_frame};
+use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, ImageMetadata, colour_space, ec_type, primaries, transfer};
 use super::modular::transform::{Channel, ChannelInfo};
-use super::noise::{add_noise, synthesize};
+use super::patches::{Patches, apply_patch_ref};
+use super::noise::{NoiseParams, add_noise, synthesize};
+use super::splines::Splines;
 use super::upsample::upsample;
 use super::vardct::frame::decode_vardct_frame;
 use super::vardct::hf_dequant::SamplePlane;
@@ -16,14 +20,6 @@ use crate::codecs::DecodeOptions;
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "jxl";
-
-fn rescale(v: i32, from_max: i64, to_max: i64) -> u16 {
-    if from_max == to_max {
-        return v.clamp(0, to_max as i32) as u16;
-    }
-    let v = i64::from(v).clamp(0, from_max);
-    ((v * to_max + from_max / 2) / from_max) as u16
-}
 
 pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let stream = container::codestream(bytes)?;
@@ -35,57 +31,242 @@ pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Imag
     if meta.bit_depth.float_sample || meta.bit_depth.bits_per_sample > 16 {
         return Err(Error::unsupported(CODEC, "float or deep samples"));
     }
-    let at = reader.bit_position() / 8;
-    if meta.xyb_encoded {
-        return decode_xyb_still(body, at, header, options);
+    let mut at = reader.bit_position() / 8;
+    let mut compositor = Compositor::new(header);
+    let mut lf_frames: [Option<[SamplePlane; 3]>; 4] = Default::default();
+    loop {
+        let rendered = render_frame(body, at, header, options, compositor.store(), &lf_frames)?;
+        at += rendered.size;
+        let last = rendered.header.is_last;
+        if rendered.header.frame_type == FrameType::LfFrame {
+            let slot = lf_frames.get_mut(rendered.header.lf_level as usize - 1).ok_or_else(|| Error::corrupt(CODEC, "LF frame level"))?;
+            *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
+        }
+        if let Some(canvas) = compositor.push(&rendered.header, rendered.frame)? {
+            return canvas_to_image(&canvas, header);
+        }
+        if last || at >= body.len() {
+            return Err(Error::corrupt(CODEC, "no visible frame"));
+        }
     }
-    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
-    let fh = &frame.header;
-    let plain = fh.frame_type == FrameType::Regular
-        && fh.is_last
-        && !fh.have_crop
-        && fh.width == header.size.width
-        && fh.height == header.size.height;
-    if !plain {
-        return Err(Error::unsupported(CODEC, "animation or cropped frames"));
+}
+
+struct Rendered {
+    header: FrameHeader,
+    size: usize,
+    frame: RenderedFrame,
+}
+
+fn render_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4]) -> Result<Rendered> {
+    if image.metadata.xyb_encoded { render_xyb_frame(body, at, image, options, store, lf_frames) } else { render_plain_frame(body, at, image, options, store) }
+}
+
+/// Crops `plane` to its top-left `width` x `height` samples.
+fn tighten(plane: &mut SamplePlane, width: usize, height: usize) {
+    if plane.width == width && plane.data.len() == width * height {
+        return;
     }
+    let mut data = Vec::with_capacity(width * height);
+    for row in plane.data.chunks_exact(plane.width).take(height) {
+        data.extend_from_slice(&row[..width]);
+    }
+    *plane = SamplePlane { width, height, data };
+}
+
+/// Integer channel as 0..1 floats; channels of another size (subsampled extra channels) become zeros.
+fn channel_plane(channel: &Channel, max: i64, size: (usize, usize)) -> SamplePlane {
+    if (channel.info.width, channel.info.height) != size {
+        return SamplePlane { width: size.0, height: size.1, data: vec![0.0; size.0 * size.1] };
+    }
+    let scale = 1.0 / max as f32;
+    SamplePlane { width: size.0, height: size.1, data: channel.data.iter().map(|&v| v as f32 * scale).collect() }
+}
+
+fn extra_max(meta: &ImageMetadata, index: usize) -> i64 {
+    (1i64 << meta.extra_channels[index].bit_depth.bits_per_sample.clamp(1, 31)) - 1
+}
+
+fn apply_patches(planes: &mut [SamplePlane], patches: &Patches, store: &ReferenceStore, image: &ImageHeader) -> Result<()> {
+    let premultiplied: Vec<bool> = image.metadata.extra_channels.iter().map(|e| e.alpha_associated).collect();
+    for patch_ref in &patches.refs {
+        let reference = store.get(patch_ref.ref_idx).ok_or_else(|| Error::corrupt(CODEC, "patch from an empty reference slot"))?;
+        apply_patch_ref(planes, reference, patch_ref, planes.len() - premultiplied.len(), &premultiplied)?;
+    }
+    Ok(())
+}
+
+fn render_plain_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore) -> Result<Rendered> {
+    let meta = &image.metadata;
+    let ModularFrame { header: fh, patches, mut channels, size: frame_bytes, .. } = decode_modular_frame(body, at, image, &options.limits, options.threads)?;
     let dim_shifts: Vec<u32> = meta.extra_channels.iter().map(|e| e.dim_shift).collect();
     let size = (fh.width as usize, fh.height as usize);
-    let (up, ec_up, colour_count) = (fh.upsampling, fh.ec_upsampling.clone(), fh.encoded_color_channels);
-    upsample_channels(&mut frame.channels, colour_count, up, &ec_up, &dim_shifts, size, &header.transform, options.threads);
+    upsample_channels(&mut channels, fh.encoded_color_channels, fh.upsampling, &fh.ec_upsampling, &dim_shifts, size, &image.transform, options.threads);
+    let colour_max = (1i64 << meta.bit_depth.bits_per_sample.max(1)) - 1;
+    let mut planes: Vec<SamplePlane> = Vec::with_capacity(channels.len());
+    for (i, channel) in channels.iter().enumerate() {
+        let max = if i < fh.encoded_color_channels { colour_max } else { extra_max(meta, i - fh.encoded_color_channels) };
+        planes.push(channel_plane(channel, max, size));
+    }
+    if let Some(patches) = &patches {
+        apply_patches(&mut planes, patches, store, image)?;
+    }
+    Ok(Rendered { header: fh, size: frame_bytes, frame: RenderedFrame { display: planes, before_ct: None } })
+}
+
+/// A frame in XYB samples (channel order X, Y, B) ready for the restoration filters and colour conversion.
+struct XybFrame {
+    header: FrameHeader,
+    size: usize,
+    patches: Option<Patches>,
+    splines: Option<Splines>,
+    noise: Option<NoiseParams>,
+    base_correlation: (f32, f32),
+    planes: [SamplePlane; 3],
+    epf_sigma: Vec<f32>,
+    epf_stride: usize,
+    extra_channels: Vec<Channel>,
+}
+
+/// Decodes an XYB encoded modular frame: channels arrive as Y, X, B - Y and are scaled by the LF dequantisation factors.
+fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<XybFrame> {
+    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
+    if frame.header.encoded_color_channels != 3 {
+        return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
+    }
+    if frame.header.restoration.epf.as_ref().is_some_and(|p| p.iterations > 0) {
+        return Err(Error::unsupported(CODEC, "edge preserving filter on modular frames"));
+    }
+    let extra_channels = frame.channels.split_off(3);
+    let lf = frame.lf_dequant;
+    let (width, height) = (frame.header.coded_width() as usize, frame.header.coded_height() as usize);
+    let [y, x, b]: [Channel; 3] = frame.channels.try_into().map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
+    if [&x, &b].iter().any(|c| c.data.len() != y.data.len() || c.info.width != width || c.info.height != height) || y.info.width != width || y.info.height != height {
+        return Err(Error::unsupported(CODEC, "XYB modular frame with subsampled channels"));
+    }
+    let plane = |factor: f32, values: Vec<f32>| SamplePlane { width, height, data: values.into_iter().map(|v| v * factor).collect() };
+    let plane_x = plane(lf.m_x / 128.0, x.data.iter().map(|&v| v as f32).collect());
+    let plane_y = plane(lf.m_y / 128.0, y.data.iter().map(|&v| v as f32).collect());
+    let plane_b = plane(lf.m_b / 128.0, b.data.iter().zip(&y.data).map(|(&b, &y)| b.saturating_add(y) as f32).collect());
+    Ok(XybFrame {
+        header: frame.header,
+        size: frame.size,
+        patches: frame.patches,
+        splines: frame.splines,
+        noise: frame.noise,
+        base_correlation: (0.0, 1.0),
+        planes: [plane_x, plane_y, plane_b],
+        epf_sigma: Vec::new(),
+        epf_stride: 0,
+        extra_channels,
+    })
+}
+
+fn render_xyb_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4]) -> Result<Rendered> {
+    let meta = &image.metadata;
+    let encode = transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?;
+    let probe = FrameHeader::parse(&mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?), image)?;
+    let mut frame = match probe.encoding {
+        Encoding::VarDct => {
+            let f = decode_vardct_frame(body, at, image, &options.limits, options.threads, lf_frames[probe.lf_level as usize].as_ref())?;
+            let lf = f.lf_global;
+            XybFrame {
+                header: f.header,
+                size: f.size,
+                patches: lf.patches,
+                splines: lf.splines,
+                noise: lf.noise,
+                base_correlation: (lf.lf_correlation.base_correlation_x, lf.lf_correlation.base_correlation_b),
+                planes: f.planes,
+                epf_sigma: f.epf_sigma,
+                epf_stride: f.epf_stride,
+                extra_channels: f.extra_channels,
+            }
+        }
+        Encoding::Modular => decode_modular_xyb_frame(body, at, image, options)?,
+    };
     let fh = &frame.header;
-    let (width, height) = (header.size.width as usize, header.size.height as usize);
-    let colour = header.colour_channels();
-    let alpha_index = meta
-        .extra_channels
-        .iter()
-        .position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0)
-        .map(|i| fh.encoded_color_channels + i);
-    let bits = meta.bit_depth.bits_per_sample.max(1) as u8;
-    let max = (1i64 << bits) - 1;
-    let color = match (meta.colour.colour_space == colour_space::GRAY || colour == 1, alpha_index.is_some()) {
+    if fh.jpeg_upsampling != [0; 3] {
+        return Err(Error::unsupported(CODEC, "subsampled chroma"));
+    }
+    let (width, height) = (fh.coded_width() as usize, fh.coded_height() as usize);
+    if let Some(weights) = &fh.restoration.gaborish {
+        gaborish(&mut frame.planes, weights, width, height);
+    }
+    if let Some(params) = fh.restoration.epf.as_ref().filter(|p| p.iterations > 0) {
+        epf(&mut frame.planes, params, &frame.epf_sigma, frame.epf_stride, width, height, options.threads);
+    }
+    let (up, size) = (fh.upsampling, (fh.width as usize, fh.height as usize));
+    for plane in &mut frame.planes {
+        tighten(plane, width, height);
+        if up > 1 {
+            let data = upsample_cropped(&plane.data, width, height, up, size.0, size.1, &image.transform, options.threads);
+            *plane = SamplePlane { width: size.0, height: size.1, data };
+        }
+    }
+    let ec_up = fh.ec_upsampling.clone();
+    for (channel, (&factor, ec)) in frame.extra_channels.iter_mut().zip(ec_up.iter().zip(&meta.extra_channels)) {
+        if ec.dim_shift == 0 {
+            upsample_channel(channel, factor, size.0, size.1, &image.transform, options.threads);
+        }
+    }
+    let extras: Vec<SamplePlane> = frame.extra_channels.iter().enumerate().map(|(i, c)| channel_plane(c, extra_max(meta, i), size)).collect();
+    let mut all: Vec<SamplePlane> = frame.planes.into_iter().chain(extras).collect();
+    if let Some(patches) = &frame.patches {
+        apply_patches(&mut all, patches, store, image)?;
+    }
+    let extras = all.split_off(3);
+    let mut planes: [SamplePlane; 3] = all.try_into().map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
+    if let Some(splines) = &frame.splines {
+        splines.render(&mut planes, size.0, size.1, frame.base_correlation);
+    }
+    if let Some(params) = &frame.noise {
+        let noise = synthesize(size.0, size.1, frame.header.group_dim() as usize, 1, 0, options.threads);
+        add_noise(&mut planes, &noise, params, frame.base_correlation);
+    }
+    let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame).then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
+    xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target)?;
+    let mut display = Vec::with_capacity(3 + extras.len());
+    for mut plane in planes {
+        plane.data.iter_mut().for_each(|v| *v = encode(*v));
+        display.push(plane);
+    }
+    display.extend(extras);
+    Ok(Rendered { header: frame.header, size: frame.size, frame: RenderedFrame { display, before_ct } })
+}
+
+/// Converts the visible canvas (colour channels then extra channels as 0..1 floats in the output encoding) to an `Image`.
+fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader) -> Result<Image> {
+    let meta = &image.metadata;
+    let colour = image.colour_channels();
+    let alpha_index = meta.extra_channels.iter().position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0);
+    let bits: u8 = if !meta.xyb_encoded {
+        meta.bit_depth.bits_per_sample.max(1) as u8
+    } else if meta.bit_depth.bits_per_sample <= 8 {
+        8
+    } else {
+        16
+    };
+    let max = ((1u32 << bits) - 1) as f32;
+    let color = match (colour == 1, alpha_index.is_some()) {
         (true, false) => ColorType::Gray,
         (true, true) => ColorType::GrayAlpha,
         (false, false) => ColorType::Rgb,
         (false, true) => ColorType::Rgba,
     };
     let channels = color.channels();
-    let mut samples = vec![0u16; width * height * channels];
-    for c in 0..colour.min(channels) {
-        let plane = &frame.channels[c];
+    let pixels = image.size.width as usize * image.size.height as usize;
+    let mut samples = vec![0u16; pixels * channels];
+    let wanted = (0..colour).chain(alpha_index.map(|i| colour + i));
+    for (out, index) in wanted.enumerate() {
+        let plane = canvas.get(index).ok_or_else(|| Error::corrupt(CODEC, "missing channel"))?;
+        if plane.data.len() != pixels {
+            return Err(Error::corrupt(CODEC, "channel size"));
+        }
         for (i, &v) in plane.data.iter().enumerate() {
-            samples[i * channels + c] = rescale(v, max, max);
+            samples[i * channels + out] = (v.clamp(0.0, 1.0) * max + 0.5) as u16;
         }
     }
-    if let Some(index) = alpha_index {
-        let alpha_bits = meta.extra_channels[index - fh.encoded_color_channels].bit_depth.bits_per_sample.clamp(1, 31);
-        let alpha_max = (1i64 << alpha_bits) - 1;
-        let plane = &frame.channels[index];
-        for (i, &v) in plane.data.iter().enumerate() {
-            samples[i * channels + channels - 1] = rescale(v, alpha_max, max);
-        }
-    }
-    Image::from_samples(header.size.width, header.size.height, bits, color, samples)
+    Image::from_samples(image.size.width, image.size.height, bits, color, samples)
 }
 
 /// Upsamples `data` (`width` x `height`) by `factor` and crops the result to `out_w` x `out_h`.
@@ -140,146 +321,11 @@ fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> 
     }
 }
 
-/// A frame in XYB samples (channel order X, Y, B) ready for the restoration filters and colour conversion.
-struct XybFrame {
-    header: FrameHeader,
-    splines: Option<super::splines::Splines>,
-    noise: Option<super::noise::NoiseParams>,
-    base_correlation: (f32, f32),
-    planes: [SamplePlane; 3],
-    epf_sigma: Vec<f32>,
-    epf_stride: usize,
-    extra_channels: Vec<Channel>,
-}
-
-/// Decodes an XYB encoded modular frame: channels arrive as Y, X, B - Y and are scaled by the LF dequantisation factors.
-fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<XybFrame> {
-    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
-    if frame.header.encoded_color_channels != 3 {
-        return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
-    }
-    if frame.header.restoration.epf.as_ref().is_some_and(|p| p.iterations > 0) {
-        return Err(Error::unsupported(CODEC, "edge preserving filter on modular frames"));
-    }
-    let extra_channels = frame.channels.split_off(3);
-    let lf = frame.lf_dequant;
-    let (width, height) = (frame.header.coded_width() as usize, frame.header.coded_height() as usize);
-    let [y, x, b]: [Channel; 3] = frame.channels.try_into().map_err(|_| Error::corrupt(CODEC, "colour channel count"))?;
-    if [&x, &b].iter().any(|c| c.data.len() != y.data.len() || c.info.width != width || c.info.height != height) || y.info.width != width || y.info.height != height {
-        return Err(Error::unsupported(CODEC, "XYB modular frame with subsampled channels"));
-    }
-    let plane = |factor: f32, values: Vec<f32>| SamplePlane { width, height, data: values.into_iter().map(|v| v * factor).collect() };
-    let plane_x = plane(lf.m_x / 128.0, x.data.iter().map(|&v| v as f32).collect());
-    let plane_y = plane(lf.m_y / 128.0, y.data.iter().map(|&v| v as f32).collect());
-    let plane_b = plane(lf.m_b / 128.0, b.data.iter().zip(&y.data).map(|(&b, &y)| b.saturating_add(y) as f32).collect());
-    Ok(XybFrame { header: frame.header, splines: None, noise: None, base_correlation: (0.0, 1.0), planes: [plane_x, plane_y, plane_b], epf_sigma: Vec::new(), epf_stride: 0, extra_channels })
-}
-
-fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<Image> {
-    let meta = &header.metadata;
-    let encode = transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?;
-    let probe = FrameHeader::parse(&mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?), header)?;
-    let mut frame = match probe.encoding {
-        Encoding::VarDct => {
-            let f = decode_vardct_frame(body, at, header, &options.limits, options.threads)?;
-            if f.lf_global.patches.is_some() {
-                return Err(Error::unsupported(CODEC, "patches without reference frames"));
-            }
-            XybFrame { header: f.header, splines: f.lf_global.splines, noise: f.lf_global.noise, base_correlation: (f.lf_global.lf_correlation.base_correlation_x, f.lf_global.lf_correlation.base_correlation_b), planes: f.planes, epf_sigma: f.epf_sigma, epf_stride: f.epf_stride, extra_channels: f.extra_channels }
-        }
-        Encoding::Modular => decode_modular_xyb_frame(body, at, header, options)?,
-    };
-    let fh = &frame.header;
-    let plain = fh.frame_type == FrameType::Regular
-        && fh.is_last
-        && !fh.have_crop
-        && fh.jpeg_upsampling == [0; 3]
-        && fh.width == header.size.width
-        && fh.height == header.size.height;
-    if !plain {
-        return Err(Error::unsupported(CODEC, "animation, cropped frames or subsampled chroma"));
-    }
-    let (width, height) = (fh.coded_width() as usize, fh.coded_height() as usize);
-    if let Some(weights) = &fh.restoration.gaborish {
-        gaborish(&mut frame.planes, weights, width, height);
-    }
-    if let Some(params) = fh.restoration.epf.as_ref().filter(|p| p.iterations > 0) {
-        epf(&mut frame.planes, params, &frame.epf_sigma, frame.epf_stride, width, height, options.threads);
-    }
-    let (up, size) = (fh.upsampling, (fh.width as usize, fh.height as usize));
-    if up > 1 {
-        for plane in &mut frame.planes {
-            let mut coded = Vec::with_capacity(width * height);
-            for row in plane.data.chunks_exact(plane.width).take(height) {
-                coded.extend_from_slice(&row[..width]);
-            }
-            let data = upsample_cropped(&coded, width, height, up, size.0, size.1, &header.transform, options.threads);
-            *plane = SamplePlane { width: size.0, height: size.1, data };
-        }
-    }
-    if let Some(splines) = &frame.splines {
-        splines.render(&mut frame.planes, size.0, size.1, frame.base_correlation);
-    }
-    if let Some(params) = &frame.noise {
-        for plane in &mut frame.planes {
-            if plane.width != size.0 {
-                let mut tight = Vec::with_capacity(size.0 * size.1);
-                for row in plane.data.chunks_exact(plane.width).take(size.1) {
-                    tight.extend_from_slice(&row[..size.0]);
-                }
-                *plane = SamplePlane { width: size.0, height: size.1, data: tight };
-            }
-        }
-        let noise = synthesize(size.0, size.1, fh.group_dim() as usize, 1, 0, options.threads);
-        add_noise(&mut frame.planes, &noise, params, frame.base_correlation);
-    }
-    let ec_up = fh.ec_upsampling.clone();
-    for (channel, (&factor, ec)) in frame.extra_channels.iter_mut().zip(ec_up.iter().zip(&meta.extra_channels)) {
-        if ec.dim_shift == 0 {
-            upsample_channel(channel, factor, size.0, size.1, &header.transform, options.threads);
-        }
-    }
-    xyb_to_linear_rgb(&mut frame.planes, &header.transform, meta.tone_mapping.intensity_target)?;
-
-    let alpha_index = meta.extra_channels.iter().position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0);
-    let bits: u8 = if meta.bit_depth.bits_per_sample <= 8 { 8 } else { 16 };
-    let max = (1u32 << bits) - 1;
-    let color = if alpha_index.is_some() { ColorType::Rgba } else { ColorType::Rgb };
-    let channels = color.channels();
-    let (out_w, out_h) = (header.size.width as usize, header.size.height as usize);
-    let mut samples = vec![0u16; out_w * out_h * channels];
-    for (c, plane) in frame.planes.iter().enumerate() {
-        for y in 0..out_h {
-            for x in 0..out_w {
-                let v = encode(plane.data[y * plane.width + x]).clamp(0.0, 1.0);
-                samples[(y * out_w + x) * channels + c] = (v * max as f32 + 0.5) as u16;
-            }
-        }
-    }
-    if let Some(index) = alpha_index {
-        let alpha_bits = meta.extra_channels[index].bit_depth.bits_per_sample.clamp(1, 31);
-        let alpha_max = (1i64 << alpha_bits) - 1;
-        let plane = &frame.extra_channels[index];
-        for (i, &v) in plane.data.iter().enumerate() {
-            samples[i * channels + 3] = rescale(v, alpha_max, i64::from(max));
-        }
-    }
-    Image::from_samples(header.size.width, header.size.height, bits, color, samples)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::codecs::jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder};
     use crate::{Limits, Scale};
-
-    #[test]
-    fn rescale_maps_between_depths() {
-        assert_eq!(rescale(255, 255, 65535), 65535);
-        assert_eq!(rescale(0, 255, 65535), 0);
-        assert_eq!(rescale(300, 255, 255), 255);
-        assert_eq!(rescale(-5, 255, 255), 0);
-    }
 
     #[test]
     fn own_encoder_output_round_trips_through_decode_still() {

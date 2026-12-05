@@ -44,7 +44,7 @@ fn extra_channel_infos(header: &FrameHeader, image: &ImageHeader) -> Vec<Channel
 }
 
 /// Decodes the VarDCT frame at byte `at` of `data` (after the signature and preamble).
-pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, limits: &crate::Limits, threads: usize) -> Result<VarDctFrame> {
+pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, limits: &crate::Limits, threads: usize, lf_frame: Option<&[SamplePlane; 3]>) -> Result<VarDctFrame> {
     let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
     let header = FrameHeader::parse(&mut head, image)?;
     if header.encoding != Encoding::VarDct {
@@ -120,7 +120,7 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
     }
 
     let ctx = VarDctContext { header: &header, image, lf_global: &lf_global, hf_global: Some(&hf_global), tree };
-    let lf_image = ctx.assemble_lf_image(&lf_groups)?;
+    let lf_image = ctx.assemble_lf_image(&lf_groups, lf_frame)?;
     let (epf_sigma, epf_stride) = ctx.assemble_epf_sigma(&lf_groups);
     let mut planes = ctx.frame_planes(&lf_image);
 

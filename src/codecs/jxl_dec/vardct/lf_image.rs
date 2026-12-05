@@ -59,6 +59,17 @@ impl LfImage {
         Ok(Self { planes, shifts })
     }
 
+    /// Uses the rendered planes of an LF frame as the LF image (no chroma from luma or smoothing applies to them).
+    pub(crate) fn with_lf_frame(mut self, frame: &[super::hf_dequant::SamplePlane; 3]) -> Result<Self> {
+        for (plane, src) in self.planes.iter_mut().zip(frame) {
+            if (plane.width, plane.height) != (src.width, src.height) {
+                return Err(bad("LF frame size"));
+            }
+            plane.data.clone_from(&src.data);
+        }
+        Ok(self)
+    }
+
     pub(crate) fn is_subsampled(&self) -> bool {
         self.shifts.iter().any(|&s| s != (0, 0))
     }

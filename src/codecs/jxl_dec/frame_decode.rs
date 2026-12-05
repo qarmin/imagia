@@ -1,11 +1,14 @@
-//! Decoding of one modular encoded frame: global section, LF groups, pass groups. VarDCT frames, patches, splines and noise are not supported yet.
+//! Decoding of one modular encoded frame: global section, LF groups, pass groups. VarDCT frames are in `vardct/frame.rs`.
 
 use super::bitreader::BitReader;
 use super::frame::{Encoding, FrameHeader, Section, Toc};
-use super::headers::ImageHeader;
+use super::headers::{ImageHeader, ec_type};
 use super::modular::image::{GlobalModular, GroupKind, Piece, pass_shifts};
 use super::modular::ma::MaConfig;
 use super::modular::transform::{Channel, ChannelInfo};
+use super::noise::NoiseParams;
+use super::patches::Patches;
+use super::splines::Splines;
 use crate::threading::map_parallel;
 use crate::{Error, Result};
 
@@ -39,6 +42,9 @@ impl LfDequant {
 pub(crate) struct ModularFrame {
     pub header: FrameHeader,
     pub lf_dequant: LfDequant,
+    pub patches: Option<Patches>,
+    pub splines: Option<Splines>,
+    pub noise: Option<NoiseParams>,
     /// Colour channels first, then the extra channels, all at their coded size.
     pub channels: Vec<Channel>,
     /// Bytes of the codestream used by the frame (header, TOC and sections).
@@ -79,9 +85,6 @@ pub(crate) fn decode_modular_frame(
     if header.encoding != Encoding::Modular {
         return Err(Error::unsupported(CODEC, "VarDCT frames"));
     }
-    if header.flags.patches() || header.flags.splines() || header.flags.noise() {
-        return Err(Error::unsupported(CODEC, "patches, splines and noise"));
-    }
     limits.check(header.width, header.height, header.encoded_color_channels + image.metadata.extra_channels.len(), 4)?;
     let toc = Toc::parse(&mut head, &header)?;
     let start = at + head.bit_position() / 8;
@@ -103,6 +106,10 @@ pub(crate) fn decode_modular_frame(
         }
     };
 
+    let alpha_channels: Vec<u32> = image.metadata.extra_channels.iter().enumerate().filter(|(_, e)| e.kind == ec_type::ALPHA).map(|(i, _)| i as u32).collect();
+    let patches = if header.flags.patches() { Some(Patches::parse(global_reader, image.metadata.extra_channels.len(), &alpha_channels, header.width, header.height)?) } else { None };
+    let splines = if header.flags.splines() { Some(Splines::parse(global_reader, header.width, header.height)?) } else { None };
+    let noise = if header.flags.noise() { Some(NoiseParams::read(global_reader)?) } else { None };
     let lf_dequant = LfDequant::parse(global_reader)?;
     let infos = channel_infos(&header, image)?;
     let node_limit = (1024 + u64::from(header.width) * u64::from(header.height) * infos.len() as u64 / 16).min(1 << 22) as usize;
@@ -147,5 +154,5 @@ pub(crate) fn decode_modular_frame(
         global.apply(p);
     }
     let channels = global.finish()?;
-    Ok(ModularFrame { header, lf_dequant, channels, size })
+    Ok(ModularFrame { header, lf_dequant, patches, splines, noise, channels, size })
 }
