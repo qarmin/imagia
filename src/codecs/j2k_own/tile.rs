@@ -63,6 +63,7 @@ struct TileComponent {
     dy: usize,
     levels: usize,
     reversible: bool,
+    style: u8,
     resolutions: Vec<Resolution>,
 }
 
@@ -192,6 +193,7 @@ fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Codi
         dy,
         levels,
         reversible: coding.reversible,
+        style: coding.style,
         resolutions,
     })
 }
@@ -451,7 +453,15 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                         continue;
                     }
                     let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
-                    let values = t1::decode_block(&block.data, w, h, band.orientation, planes as u32, block.passes);
+                    let values = t1::decode_block(
+                        &block.data,
+                        w,
+                        h,
+                        band.orientation,
+                        tc.style,
+                        planes as u32,
+                        block.passes,
+                    );
                     for y in 0..h {
                         for x in 0..w {
                             let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);

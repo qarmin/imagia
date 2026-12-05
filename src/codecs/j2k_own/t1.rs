@@ -5,6 +5,11 @@
 
 use super::mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT};
 
+/// Code-block style bits of the COD marker that change only the context modelling (T.800 table A.19).
+pub(crate) const STYLE_RESET: u8 = 0x02;
+pub(crate) const STYLE_CAUSAL: u8 = 0x08;
+pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
+
 /// Subband orientation: selects the significance context table.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Orientation {
@@ -81,6 +86,7 @@ struct Block<'t> {
     h: usize,
     stride: usize,
     orientation: Orientation,
+    style: u8,
     significant: Vec<bool>,
     negative: Vec<bool>,
     visited: Vec<bool>,
@@ -91,7 +97,7 @@ struct Block<'t> {
 }
 
 impl<'t> Block<'t> {
-    fn new(w: usize, h: usize, orientation: Orientation, truth: Option<&'t [i32]>) -> Self {
+    fn new(w: usize, h: usize, orientation: Orientation, style: u8, truth: Option<&'t [i32]>) -> Self {
         let stride = w + 2;
         let cells = stride * (h + 2);
         Self {
@@ -99,6 +105,7 @@ impl<'t> Block<'t> {
             h,
             stride,
             orientation,
+            style,
             significant: vec![false; cells],
             negative: vec![false; cells],
             visited: vec![false; cells],
@@ -112,13 +119,20 @@ impl<'t> Block<'t> {
         (y + 1) * self.stride + x + 1
     }
 
-    fn counts(&self, c: usize) -> (u8, u8, u8) {
+    /// Vertically causal context: the stripe below is not visible from the last row of a stripe.
+    fn hides_below(&self, y: usize) -> bool {
+        self.style & STYLE_CAUSAL != 0 && y % 4 == 3
+    }
+
+    fn counts(&self, c: usize, y: usize) -> (u8, u8, u8) {
+        let below = !self.hides_below(y);
         let s = |i: usize| u8::from(self.significant[i]);
+        let sb = |i: usize| u8::from(below && self.significant[i]);
         let st = self.stride;
         (
             s(c - 1) + s(c + 1),
-            s(c - st) + s(c + st),
-            s(c - st - 1) + s(c - st + 1) + s(c + st - 1) + s(c + st + 1),
+            s(c - st) + sb(c + st),
+            s(c - st - 1) + s(c - st + 1) + sb(c + st - 1) + sb(c + st + 1),
         )
     }
 
@@ -143,7 +157,8 @@ impl<'t> Block<'t> {
         let c = self.cell(x, y);
         let st = self.stride;
         let h = (self.contribution(c - 1) + self.contribution(c + 1)).clamp(-1, 1);
-        let v = (self.contribution(c - st) + self.contribution(c + st)).clamp(-1, 1);
+        let below = if self.hides_below(y) { 0 } else { self.contribution(c + st) };
+        let v = (self.contribution(c - st) + below).clamp(-1, 1);
         let (cx, xor) = sign_context(h, v);
         let sign = io.code(states, cx, self.wanted_sign(x, y) ^ xor) ^ xor;
         self.negative[c] = sign == 1;
@@ -164,7 +179,7 @@ impl<'t> Block<'t> {
                     if self.significant[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c);
+                    let (h, v, d) = self.counts(c, y);
                     if h + v + d == 0 {
                         continue;
                     }
@@ -189,7 +204,7 @@ impl<'t> Block<'t> {
                     let cx = if self.refined[c] {
                         16
                     } else {
-                        let (h, v, d) = self.counts(c);
+                        let (h, v, d) = self.counts(c, y);
                         if h + v + d > 0 { 15 } else { 14 }
                     };
                     let bit = io.code(states, cx, self.wanted_bit(x, y, plane));
@@ -208,7 +223,7 @@ impl<'t> Block<'t> {
                 let quiet = full
                     && (y0..y0 + 4).all(|y| {
                         let c = self.cell(x, y);
-                        let (h, v, d) = self.counts(c);
+                        let (h, v, d) = self.counts(c, y);
                         !self.significant[c] && !self.visited[c] && h + v + d == 0
                     });
                 if quiet {
@@ -228,7 +243,7 @@ impl<'t> Block<'t> {
                     if self.significant[c] || self.visited[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c);
+                    let (h, v, d) = self.counts(c, y);
                     let cx = zero_coding_context(self.orientation, h, v, d);
                     if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
                         self.become_significant(io, states, x, y, plane);
@@ -255,6 +270,14 @@ impl<'t> Block<'t> {
                 1 => self.refinement_pass(io, states, plane),
                 _ => self.cleanup_pass(io, states, plane),
             }
+            if kind == 2 && self.style & STYLE_SEGMENTATION != 0 {
+                for symbol in [1, 0, 1, 0] {
+                    io.code(states, UNIFORM_CONTEXT, symbol);
+                }
+            }
+            if self.style & STYLE_RESET != 0 {
+                *states = ContextStates::new();
+            }
             kind = (kind + 1) % 3;
         }
     }
@@ -277,10 +300,11 @@ pub(crate) fn decode_block(
     w: usize,
     h: usize,
     orientation: Orientation,
+    style: u8,
     numbps: u32,
     passes: u32,
 ) -> Vec<i32> {
-    let mut block = Block::new(w, h, orientation, None);
+    let mut block = Block::new(w, h, orientation, style, None);
     let mut states = ContextStates::new();
     let mut decoder = Decoder::new(data);
     block.run(&mut decoder, &mut states, numbps.min(31), passes);
@@ -288,14 +312,20 @@ pub(crate) fn decode_block(
 }
 
 /// Encodes a block: returns the codeword, the number of magnitude bit planes and the number of coding passes.
-pub(crate) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation: Orientation) -> (Vec<u8>, u32, u32) {
+pub(crate) fn encode_block(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+) -> (Vec<u8>, u32, u32) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
         return (Vec::new(), 0, 0);
     }
     let passes = 3 * numbps - 2;
-    let mut block = Block::new(w, h, orientation, Some(coefficients));
+    let mut block = Block::new(w, h, orientation, style, Some(coefficients));
     let mut states = ContextStates::new();
     let mut encoder = Encoder::new();
     block.run(&mut encoder, &mut states, numbps, passes);
@@ -329,9 +359,11 @@ mod tests {
             for (w, h) in [(1usize, 1usize), (4, 4), (5, 7), (3, 9), (16, 16), (64, 64), (32, 5)] {
                 for scale in [1u32, 7, 255, 4000] {
                     let coefficients = block(w, h, (w * 31 + h) as u64 + u64::from(scale), scale);
-                    let (data, numbps, passes) = encode_block(&coefficients, w, h, orientation);
-                    let decoded = decode_block(&data, w, h, orientation, numbps, passes);
-                    assert_eq!(decoded, coefficients, "{w}x{h} scale {scale}");
+                    for style in [0, STYLE_RESET, STYLE_CAUSAL, STYLE_SEGMENTATION, 0x2A] {
+                        let (data, numbps, passes) = encode_block(&coefficients, w, h, orientation, style);
+                        let decoded = decode_block(&data, w, h, orientation, style, numbps, passes);
+                        assert_eq!(decoded, coefficients, "{w}x{h} scale {scale} style {style:#x}");
+                    }
                 }
             }
         }
@@ -339,7 +371,7 @@ mod tests {
 
     #[test]
     fn zero_block_has_no_passes() {
-        let (data, numbps, passes) = encode_block(&[0; 16], 4, 4, Orientation::Ll);
+        let (data, numbps, passes) = encode_block(&[0; 16], 4, 4, Orientation::Ll, 0);
         assert!(data.is_empty() && numbps == 0 && passes == 0);
     }
 

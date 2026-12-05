@@ -163,8 +163,8 @@ fn parse_coding(r: &mut Reader<'_>, precincts_defined: bool) -> Result<Coding> {
     if levels > 32 || cw > 10 || ch > 10 || cw + ch > 12 {
         return Err(corrupt("bad code-block or decomposition parameters"));
     }
-    if style & !0x10 != 0 {
-        return Err(unsupported("code-block styles other than the default (bypass, reset, termination, causal, segmentation symbols)"));
+    if style & !0x3A != 0 {
+        return Err(unsupported("code-block styles with selective bypass or termination on every pass"));
     }
     if transform > 1 {
         return Err(unsupported("wavelet transforms other than 5/3 and 9/7"));
