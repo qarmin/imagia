@@ -1,7 +1,9 @@
-//! XYB to linear RGB and the Gaborish smoothing filter on frame sized planes.
+//! XYB to linear RGB, the Gaborish smoothing filter and the edge preserving filter (EPF) on frame sized planes.
 
 use super::hf_dequant::SamplePlane;
 use crate::codecs::jxl_dec::headers::CustomTransformData;
+use crate::codecs::jxl_dec::frame::EpfParams;
+use crate::threading::map_parallel;
 use crate::{Error, Result};
 
 /// Converts XYB samples to linear RGB in place; `intensity_target` is the tone mapping value of the image metadata.
@@ -60,6 +62,101 @@ pub(crate) fn gaborish(planes: &mut [SamplePlane; 3], weights: &[[f32; 2]; 3], w
     }
 }
 
+const EPF_KERNEL_PLUS: [(isize, isize); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+const EPF_KERNEL_DIAMOND: [(isize, isize); 12] = [(0, -2), (-1, -1), (0, -1), (1, -1), (-2, 0), (-1, 0), (1, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (0, 2)];
+const EPF_DIST_STEP0: [(isize, isize); 5] = [(0, -1), (1, 0), (0, 0), (-1, 0), (0, 1)];
+const EPF_DIST_STEP1: [(isize, isize); 5] = [(0, -1), (0, 0), (0, 1), (-1, 0), (1, 0)];
+const EPF_DIST_STEP2: [(isize, isize); 1] = [(0, 0)];
+
+fn mirror(mut offset: isize, len: usize) -> usize {
+    loop {
+        if offset < 0 {
+            offset = -(offset + 1);
+        } else if offset as usize >= len {
+            offset = 2 * len as isize - offset - 1;
+        } else {
+            return offset as usize;
+        }
+    }
+}
+
+/// One EPF pass over the top left `width` by `height` samples; `sigma` holds one value per 8x8 block, rows of `sigma_stride`.
+#[allow(clippy::too_many_arguments)]
+fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f32], sigma_stride: usize, width: usize, height: usize, threads: usize) -> [SamplePlane; 3] {
+    let (kernel, dist_offsets): (&[(isize, isize)], &[(isize, isize)]) = match step {
+        0 => (&EPF_KERNEL_DIAMOND, &EPF_DIST_STEP0),
+        1 => (&EPF_KERNEL_PLUS, &EPF_DIST_STEP1),
+        _ => (&EPF_KERNEL_PLUS, &EPF_DIST_STEP2),
+    };
+    let step_multiplier = match step {
+        0 => params.pass0_sigma_scale,
+        2 => params.pass2_sigma_scale,
+        _ => 1.0,
+    };
+    let border_sad_mul = params.border_sad_mul;
+    let rows: Vec<usize> = (0..height).collect();
+    let results = map_parallel(&rows, threads, |&y| -> [Vec<f32>; 3] {
+        let is_y_border = (y + 1) & 0b110 == 0;
+        let mut out: [Vec<f32>; 3] = std::array::from_fn(|c| src[c].data[y * src[c].width..y * src[c].width + width].to_vec());
+        for x in 0..width {
+            let sigma_val = sigma.get((y / 8) * sigma_stride + x / 8).copied().unwrap_or(params.sigma_for_modular);
+            if sigma_val < 0.3 {
+                continue;
+            }
+            let x_border = x & 7 == 0 || x & 7 == 7;
+            let sm = if is_y_border || x_border { step_multiplier * border_sad_mul } else { step_multiplier };
+            let neg_inv_sigma = 6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm;
+            let sample = |c: usize, dx: isize, dy: isize| src[c].data[mirror(y as isize + dy, height) * src[c].width + mirror(x as isize + dx, width)];
+            let mut sum_weights = 1.0f32;
+            let mut sums: [f32; 3] = std::array::from_fn(|c| sample(c, 0, 0));
+            for &(kx, ky) in kernel {
+                let mut dist = 0f32;
+                for c in 0..3 {
+                    let mut acc = 0f32;
+                    for &(ix, iy) in dist_offsets {
+                        acc += (sample(c, kx + ix, ky + iy) - sample(c, ix, iy)).abs();
+                    }
+                    dist += params.channel_scale[c] * acc;
+                }
+                let weight = (1.0 + dist * neg_inv_sigma).max(0.0);
+                sum_weights += weight;
+                for (c, sum) in sums.iter_mut().enumerate() {
+                    *sum += weight * sample(c, kx, ky);
+                }
+            }
+            for c in 0..3 {
+                out[c][x] = sums[c] / sum_weights;
+            }
+        }
+        out
+    });
+    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane { width: src[c].width, height: src[c].height, data: src[c].data.clone() });
+    for (y, row) in results.into_iter().enumerate() {
+        for (c, values) in row.iter().enumerate() {
+            let start = y * dst[c].width;
+            dst[c].data[start..start + width].copy_from_slice(values);
+        }
+    }
+    dst
+}
+
+/// Runs the EPF passes selected by `params.iterations` on the top left `width` by `height` samples.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn epf(planes: &mut [SamplePlane; 3], params: &EpfParams, sigma: &[f32], sigma_stride: usize, width: usize, height: usize, threads: usize) {
+    if width == 0 || height == 0 || planes.iter().any(|p| p.width < width || p.height < height) {
+        return;
+    }
+    let steps: &[usize] = match params.iterations {
+        1 => &[1],
+        2 => &[1, 2],
+        3 => &[0, 1, 2],
+        _ => &[],
+    };
+    for &step in steps {
+        *planes = epf_step(step, planes, params, sigma, sigma_stride, width, height, threads);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +203,44 @@ mod tests {
         let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| plane(2, 2, |_, _| 0.0));
         xyb_to_linear_rgb(&mut planes, &transform, 255.0).unwrap();
         assert!(planes.iter().all(|p| p.data.iter().all(|&v| v.abs() < 1e-6)));
+    }
+
+    fn params(iterations: u32) -> EpfParams {
+        EpfParams {
+            iterations,
+            sharp_lut: [0.0; 8],
+            channel_scale: [40.0, 5.0, 3.5],
+            quant_mul: 0.46,
+            pass0_sigma_scale: 0.9,
+            pass2_sigma_scale: 6.5,
+            border_sad_mul: 2.0 / 3.0,
+            sigma_for_modular: 1.0,
+        }
+    }
+
+    #[test]
+    fn epf_keeps_a_flat_plane() {
+        let mut planes: [SamplePlane; 3] = std::array::from_fn(|c| plane(9, 9, |_, _| c as f32 + 0.5));
+        let sigma = vec![1.0; 4];
+        epf(&mut planes, &params(3), &sigma, 2, 9, 9, 1);
+        for (c, p) in planes.iter().enumerate() {
+            assert!(p.data.iter().all(|&v| (v - (c as f32 + 0.5)).abs() < 1e-5));
+        }
+    }
+
+    #[test]
+    fn epf_with_tiny_sigma_copies_the_input() {
+        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| plane(8, 8, |x, y| (x * 3 + y) as f32));
+        let before = planes[0].data.clone();
+        epf(&mut planes, &params(2), &[0.1], 1, 8, 8, 2);
+        assert_eq!(planes[0].data, before);
+    }
+
+    #[test]
+    fn mirror_reflects_both_sides() {
+        assert_eq!(mirror(-1, 5), 0);
+        assert_eq!(mirror(-2, 5), 1);
+        assert_eq!(mirror(5, 5), 4);
+        assert_eq!(mirror(6, 5), 3);
     }
 }
