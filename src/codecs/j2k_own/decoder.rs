@@ -103,12 +103,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             Component { w, h, samples: vec![0; w * h] }
         })
         .collect();
-    for (index, tile) in stream.tiles.iter().enumerate() {
-        let Some(tile) = tile else { continue };
-        let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data)?;
-        if tile.params.global.mct {
-            inverse_mct(&mut decoded.planes)?;
-        }
+    let workers = crate::threading::resolve(options.threads);
+    let work: Vec<_> = stream
+        .tiles
+        .iter()
+        .enumerate()
+        .filter_map(|(index, tile)| tile.as_ref().map(|t| (index, t)))
+        .collect();
+    // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
+    for batch in work.chunks(workers.max(1)) {
+        let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
+            let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data)?;
+            if tile.params.global.mct {
+                inverse_mct(&mut decoded.planes)?;
+            }
+            Ok::<_, crate::Error>(decoded)
+        });
+        for decoded in decoded_tiles {
+        let decoded = decoded?;
         for (c, info) in siz.comps.iter().enumerate() {
             let rect = (
                 decoded.rect.0.div_ceil(info.dx),
@@ -129,6 +141,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
                 }
             }
+        }
         }
     }
     let max = (1i32 << precision) - 1;
