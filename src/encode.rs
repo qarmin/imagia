@@ -181,6 +181,11 @@ pub enum Encode {
         rpcl: bool,
     },
     Jxl,
+    /// JPEG XL whose header names the colour primaries and transfer function by CICP code (primaries 1, 9, 11, 12; transfer 1, 8, 11, 13, 16, 17, 18, other codes fall back to sRGB); the samples are stored unchanged.
+    JxlCicp {
+        primaries: u8,
+        transfer: u8,
+    },
     Rle,
     Qoi,
     Farbfeld,
@@ -369,7 +374,7 @@ impl Encode {
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,
-            Self::Jxl => Format::Jxl,
+            Self::Jxl | Self::JxlCicp { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Farbfeld => Format::Farbfeld,

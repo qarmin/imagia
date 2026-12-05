@@ -674,6 +674,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image),
+        #[cfg(feature = "jxl")]
+        Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer),
         #[cfg(feature = "rle")]
         Encode::Rle => Ok(rle::encode(image)),
         #[cfg(feature = "qoi")]

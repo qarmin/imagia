@@ -60,6 +60,8 @@ pub(crate) struct EncoderOptions {
     height: usize,
     colorspace: ColorSpace,
     depth: BitDepth,
+    /// CICP colour primaries and transfer characteristics written as the colour encoding (`None` is sRGB).
+    cicp: Option<(u8, u8)>,
 }
 
 impl EncoderOptions {
@@ -69,7 +71,13 @@ impl EncoderOptions {
             height,
             colorspace,
             depth,
+            cicp: None,
         }
+    }
+
+    pub(crate) const fn with_cicp(mut self, primaries: u8, transfer: u8) -> Self {
+        self.cicp = Some((primaries, transfer));
+        self
     }
 
     pub(crate) const fn width(&self) -> usize {
@@ -1447,6 +1455,51 @@ pub(crate) struct Timing {
     pub duration_ms: u32,
 }
 
+/// Value of an `Enum` field: U32(Val(0), Val(1), BitsOffset(4, 2), BitsOffset(6, 18)).
+fn put_enum(output: &mut BitWriter, value: u64) {
+    match value {
+        0 | 1 => output.put_bits(2, value),
+        2..=17 => {
+            output.put_bits(2, 2);
+            output.put_bits(4, value - 2);
+        }
+        _ => {
+            output.put_bits(2, 3);
+            output.put_bits(6, value - 18);
+        }
+    }
+}
+
+/// The colour encoding of the image header: sRGB by default, otherwise the enum primaries and transfer function that
+/// match the CICP codes (primaries 1, 9, 11, 12, transfer 1, 8, 11, 13, 16, 17, 18; anything else is written as sRGB).
+fn put_color_encoding(output: &mut BitWriter, colorspace: ColorSpace, cicp: Option<(u8, u8)>) {
+    let gray = colorspace.num_components() <= 2;
+    let (primaries, transfer) = cicp.unwrap_or((1, 13));
+    let known_transfer = matches!(transfer, 1 | 8 | 11 | 13 | 16 | 17 | 18);
+    let transfer = if known_transfer { transfer } else { 13 };
+    // CICP 12 is P3 primaries with a D65 white point, 11 the DCI white point, JPEG XL calls the primaries 11
+    let (primaries_enum, white_enum) = match primaries {
+        9 => (9, 1),
+        11 => (11, 11),
+        12 => (11, 1),
+        _ => (1, 1),
+    };
+    if !gray && primaries_enum == 1 && transfer == 13 {
+        output.put_bits(1, 1); // all_default
+        return;
+    }
+    output.put_bits(1, 0); // not all_default
+    output.put_bits(1, 0); // want_icc false
+    put_enum(output, if gray { 1 } else { 0 }); // colour space
+    put_enum(output, if gray { 1 } else { white_enum });
+    if !gray {
+        put_enum(output, primaries_enum);
+    }
+    output.put_bits(1, 0); // no gamma
+    put_enum(output, u64::from(transfer));
+    put_enum(output, 1); // relative rendering intent
+}
+
 fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool, timing: Option<Timing>) {
     let colorspace = frame.option.colorspace();
     let depth = frame.option.depth();
@@ -1566,18 +1619,7 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool,
         // TODO: Support XYB
         output.put_bits(1, 0); // not xyb
 
-        if colorspace.num_components() > 2 {
-            output.put_bits(1, 1); // color_encoding.all_default (sRGB)
-        } else {
-            output.put_bits(1, 0); // color_encoding.all_default false
-            output.put_bits(1, 0); // want_icc false
-            output.put_bits(2, 1); // grayscale
-            output.put_bits(2, 1); // D65 white point
-            output.put_bits(1, 0); // no gamma
-            output.put_bits(2, 2); // transfer function: BitsOffset(4, 2)
-            output.put_bits(4, 11); // sRGB, 13
-            output.put_bits(2, 1); // relative rendering intent
-        }
+        put_color_encoding(output, colorspace, frame.option.cicp);
         output.put_bits(2, 0b00); // No extensions.
 
         output.put_bits(1, 1); // all_default transform data
