@@ -1,24 +1,42 @@
 //! JPEG XL decoder of our own, written step by step; `jxl.rs` keeps using jxl-oxide until this one is complete.
 //!
-//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations). Next: ICC profile stream, then modular, frame header and TOC, VarDCT, restoration filters, frame assembly.
+//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream. Next: frame header and TOC, then modular, VarDCT, restoration filters, frame assembly.
 
 mod ans;
 mod bitreader;
 mod container;
 mod entropy;
 mod headers;
+mod icc;
 mod prefix;
 
 use crate::Result;
 use bitreader::BitReader;
 use headers::ImageHeader;
 
-/// Image header of the first codestream in `bytes` (container or bare).
-pub(crate) fn read_header(bytes: &[u8]) -> Result<ImageHeader> {
+/// Everything before the first frame: image header and the embedded ICC profile.
+pub(crate) struct Preamble {
+    pub header: ImageHeader,
+    pub icc: Option<Vec<u8>>,
+}
+
+/// Reads the preamble; `r` starts right after the 0xFF0A signature and ends at the first frame (byte aligned).
+fn read_preamble(r: &mut BitReader) -> Result<Preamble> {
+    let header = ImageHeader::parse(r)?;
+    let icc = if header.metadata.colour.want_icc {
+        Some(icc::decode(&icc::read_stream(r)?)?)
+    } else {
+        None
+    };
+    r.zero_pad_to_byte()?;
+    Ok(Preamble { header, icc })
+}
+
+/// Preamble of the first codestream in `bytes` (container or bare).
+pub(crate) fn read_header(bytes: &[u8]) -> Result<Preamble> {
     let stream = container::codestream(bytes)?;
     let body = stream
         .strip_prefix(&[0xFF, 0x0A])
         .ok_or_else(|| crate::Error::corrupt("jxl", "missing codestream signature"))?;
-    let mut reader = BitReader::new(body);
-    ImageHeader::parse(&mut reader)
+    read_preamble(&mut BitReader::new(body))
 }
