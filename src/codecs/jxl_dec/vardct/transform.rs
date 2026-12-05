@@ -73,6 +73,79 @@ impl TransformType {
         }
     }
 
+    /// Index into the 17 dequantisation matrix sets (shared by a transform and its transpose).
+    pub(crate) fn dequant_index(self) -> usize {
+        use TransformType::*;
+        match self {
+            Dct8 => 0,
+            Hornuss => 1,
+            Dct2 => 2,
+            Dct4 => 3,
+            Dct16 => 4,
+            Dct32 => 5,
+            Dct16x8 | Dct8x16 => 6,
+            Dct32x8 | Dct8x32 => 7,
+            Dct32x16 | Dct16x32 => 8,
+            Dct4x8 | Dct8x4 => 9,
+            Afv0 | Afv1 | Afv2 | Afv3 => 10,
+            Dct64 => 11,
+            Dct64x32 | Dct32x64 => 12,
+            Dct128 => 13,
+            Dct128x64 | Dct64x128 => 14,
+            Dct256 => 15,
+            Dct256x128 | Dct128x256 => 16,
+        }
+    }
+
+    /// Size (width, height) in samples of the dequantisation matrix, the larger side first for rectangular transforms.
+    pub(crate) fn dequant_matrix_size(self) -> (usize, usize) {
+        use TransformType::*;
+        match self {
+            Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => (8, 8),
+            Dct16 => (16, 16),
+            Dct32 => (32, 32),
+            Dct16x8 | Dct8x16 => (16, 8),
+            Dct32x8 | Dct8x32 => (32, 8),
+            Dct32x16 | Dct16x32 => (32, 16),
+            Dct64 => (64, 64),
+            Dct64x32 | Dct32x64 => (64, 32),
+            Dct128 => (128, 128),
+            Dct128x64 | Dct64x128 => (128, 64),
+            Dct256 => (256, 256),
+            Dct256x128 | Dct128x256 => (256, 128),
+        }
+    }
+
+    /// Order (coefficient scan) class: transforms of the same class share one natural coefficient order.
+    pub(crate) fn order_id(self) -> usize {
+        use TransformType::*;
+        match self {
+            Dct8 => 0,
+            Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => 1,
+            Dct16 => 2,
+            Dct32 => 3,
+            Dct16x8 | Dct8x16 => 4,
+            Dct32x8 | Dct8x32 => 5,
+            Dct32x16 | Dct16x32 => 6,
+            Dct64 => 7,
+            Dct64x32 | Dct32x64 => 8,
+            Dct128 => 9,
+            Dct128x64 | Dct64x128 => 10,
+            Dct256 => 11,
+            Dct256x128 | Dct128x256 => 12,
+        }
+    }
+
+    /// Whether coefficients of a block are stored transposed (tall or square DCTs of 16 and more).
+    pub(crate) fn need_transpose(self) -> bool {
+        use TransformType::*;
+        if matches!(self, Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3) {
+            return false;
+        }
+        let (w, h) = self.size_in_blocks();
+        h >= w
+    }
+
     /// Whether the block is one 8x8 block whose only LF value is its DC (no larger DCT).
     fn has_single_dc(self) -> bool {
         use TransformType::*;
