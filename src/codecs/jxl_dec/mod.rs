@@ -13,6 +13,8 @@ mod icc;
 mod modular;
 mod prefix;
 mod still;
+mod upsample;
+mod upsample_tables;
 mod vardct;
 
 use crate::Result;
