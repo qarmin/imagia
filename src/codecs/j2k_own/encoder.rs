@@ -147,29 +147,36 @@ struct BandBlocks {
     blocks: Vec<EncodedBlock>,
 }
 
-fn encode_band(plane: &dwt::Band<i32>, orientation: Orientation, max_planes: u32, cb_w: usize, cb_h: usize) -> Result<BandBlocks> {
+fn encode_band(
+    plane: &dwt::Band<i32>,
+    orientation: Orientation,
+    max_planes: u32,
+    cb_w: usize,
+    cb_h: usize,
+    threads: usize,
+) -> Result<BandBlocks> {
     let (bw, bh) = (1usize << cb_w, 1usize << cb_h);
     let (across, down) = (plane.w.div_ceil(bw), plane.h.div_ceil(bh));
-    let mut blocks = Vec::with_capacity(across * down);
-    for by in 0..down {
-        for bx in 0..across {
-            let (x0, y0) = (bx * bw, by * bh);
-            let (w, h) = (bw.min(plane.w - x0), bh.min(plane.h - y0));
-            let mut values = Vec::with_capacity(w * h);
-            for y in 0..h {
-                values.extend_from_slice(&plane.data[(y0 + y) * plane.w + x0..][..w]);
-            }
-            let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
-            if numbps > max_planes {
-                return Err(Error::unsupported("jpeg2000", "coefficients exceed the quantisation range"));
-            }
-            blocks.push(EncodedBlock {
-                data,
-                passes,
-                zero_planes: max_planes - numbps,
-            });
+    let positions: Vec<(usize, usize)> = (0..down).flat_map(|by| (0..across).map(move |bx| (bx, by))).collect();
+    let block_threads = if plane.w * plane.h * 4 >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 };
+    let encoded = crate::threading::map_parallel(&positions, block_threads, |&(bx, by)| {
+        let (x0, y0) = (bx * bw, by * bh);
+        let (w, h) = (bw.min(plane.w - x0), bh.min(plane.h - y0));
+        let mut values = Vec::with_capacity(w * h);
+        for y in 0..h {
+            values.extend_from_slice(&plane.data[(y0 + y) * plane.w + x0..][..w]);
         }
-    }
+        let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
+        if numbps > max_planes {
+            return Err(Error::unsupported("jpeg2000", "coefficients exceed the quantisation range"));
+        }
+        Ok(EncodedBlock {
+            data,
+            passes,
+            zero_planes: max_planes - numbps,
+        })
+    });
+    let blocks = encoded.into_iter().collect::<Result<Vec<_>>>()?;
     Ok(BandBlocks { across, down, blocks })
 }
 
@@ -243,7 +250,15 @@ fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
 }
 
 /// Encodes unsigned planes of `precision` bits (1..=16) with `levels` decompositions and 2^`cb_exp` square blocks.
-pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, precision: u8, levels: usize, cb_exp: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    planes: &[Vec<u16>],
+    w: usize,
+    h: usize,
+    precision: u8,
+    levels: usize,
+    cb_exp: usize,
+    threads: usize,
+) -> Result<Vec<u8>> {
     if planes.is_empty() || planes.len() > 4 || w == 0 || h == 0 || levels > 32 || !(2..=6).contains(&cb_exp) {
         return Err(Error::InvalidArgument("unsupported JPEG 2000 encoder parameters".into()));
     }
@@ -276,13 +291,13 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, precision: u8, lev
         let ll = dwt::Band { w: cw, h: ch, data: std::mem::take(plane) };
         let mut resolutions = Vec::with_capacity(levels + 1);
         let max_planes = |band: usize| GUARD_BITS + band_exponents[band] - 1;
-        resolutions.push(vec![encode_band(&ll, Orientation::Ll, max_planes(0), cb_exp, cb_exp)?]);
+        resolutions.push(vec![encode_band(&ll, Orientation::Ll, max_planes(0), cb_exp, cb_exp, threads)?]);
         for (r, bands) in details.iter().rev().enumerate() {
             let first = 1 + 3 * r;
             let orientations = [Orientation::Hl, Orientation::Lh, Orientation::Hh];
             let mut encoded = Vec::new();
             for (k, band) in bands.iter().enumerate() {
-                encoded.push(encode_band(band, orientations[k], max_planes(first + k), cb_exp, cb_exp)?);
+                encoded.push(encode_band(band, orientations[k], max_planes(first + k), cb_exp, cb_exp, threads)?);
             }
             resolutions.push(encoded);
         }
@@ -353,7 +368,7 @@ mod tests {
                 for precision in [8u8, 12] {
                     for levels in [0usize, 1, 3, 5] {
                         let planes = picture(w, h, channels, precision, (w * h) as u32);
-                        let stream = encode(&planes, w, h, precision, levels, 4).unwrap();
+                        let stream = encode(&planes, w, h, precision, levels, 4, 1).unwrap();
                         let decoded = super::super::decoder::decode(&stream, &options).unwrap();
                         let expected = Image::from_planes(w as u32, h as u32, precision, color, &planes).unwrap();
                         assert_eq!(decoded, expected, "{w}x{h} {channels} channels {precision} bits {levels} levels");
@@ -361,5 +376,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn code_block_threads_do_not_change_the_stream() {
+        let (w, h) = (700usize, 520usize);
+        let planes = picture(w, h, 3, 8, 11);
+        let single = encode(&planes, w, h, 8, 3, 5, 1).unwrap();
+        assert_eq!(single, encode(&planes, w, h, 8, 3, 5, 4).unwrap());
     }
 }
