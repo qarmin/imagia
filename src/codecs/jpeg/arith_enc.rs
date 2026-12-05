@@ -363,12 +363,6 @@ pub(super) struct Restarts {
 }
 
 impl Restarts {
-    pub(super) const NONE: Self = Self {
-        interval: 0,
-        blocks_per_mcu: 1,
-        cond: Cond::DEFAULT,
-    };
-
     /// Flushes the coder and starts a new one when block `n` begins an MCU that follows a full interval.
     fn apply(self, n: usize, e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, done: &mut Vec<u8>, index: &mut u8) {
         if self.interval == 0
