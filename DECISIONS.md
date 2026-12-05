@@ -3,7 +3,8 @@
 ## Dependencies that stay
 - `pic-scale`, `fast_image_resize`, `rawler`, `moxcms`, `yuvutils-rs`, `thiserror`, `image` interop: kept as dependencies or adapters; replace one only after a benchmark in `bench/` shows a reason.
 - `miniz_oxide` and `brotli-decompressor`: well tested, not worth porting.
-- `jxl-oxide` is the JPEG XL decoder until we write one of our own; vendor it with patches only if we change it.
+- `jxl-oxide` is the JPEG XL decoder until the own one in `src/codecs/jxl_dec/` is wired into `jxl.rs`; vendor it with patches only if we change it. The own decoder is checked against jxl-oxide by `tests/jxl_own_differential.rs` (lossless names must be pixel exact, lossy within 2/255 or 16/65535) and against libjxl `djxl` float output for the LF smoothing order.
+- The own JPEG XL decoder follows `jxl-render` where the spec leaves room: features (patches, splines, noise) are drawn at coded resolution before upsampling, the noise seed counts the visible frames, LF chroma from luma runs before adaptive LF smoothing, unsubsampled channels of subsampled frames are padded to even sizes, and YCbCr frames use the JPEG matrix with the +128/255 offset.
 - `dicom` and `dicom_rs` adapters are kept.
 - `zune-jpeg` and `zune-core` are git dev-dependencies used only as test oracles; no runtime dependency may come from a git revision.
 - Third-party code is vendored with patches only when we change it, as with rav1d (`patches/<name>/` with a README like `patches/rav1d/README.md`).

@@ -38,6 +38,11 @@ Cargo downloads them, see `LICENSE` section 5. `zune-jpeg` and `zune-core` are d
 - Origin: https://github.com/etemesi254/zune-image, `crates/zune-jpegxl` (Copyright (c) 2023 Caleb Etemesi), itself a port of libjxl's fast_lossless; texts in `licenses/zune-jpegxl-LICENSE-*`; the libjxl BSD-3-Clause text is `licenses/libjxl-LICENSE.txt`.
 - Where: `src/codecs/jxl_enc/`, with the zune-core types replaced by small local ones, threading, logging and the colour-encoding options removed (sRGB only).
 
+## jxl-oxide crates (MIT OR Apache-2.0)
+
+- Origin: https://github.com/tirr-c/jxl-oxide (Copyright Wonwoo Choi): `jxl-render` 0.12.4, `jxl-frame` 0.13, `jxl-modular` 0.11, `jxl-vardct` 0.11, `jxl-coding` 1.0.1, `jxl-color` 0.11 and `jxl-image` 0.13, read from the cargo registry; texts in `licenses/jxl-oxide-LICENSE-*`.
+- Where: `src/codecs/jxl_dec/`, our own decoder written against those crates' behaviour (structure and several tables copied: default dequantisation matrices, AFV basis, upsampling weights, special LZ77 distances, delta palette, ICC predictor); the decoder is not used by `decode` yet, `jxl.rs` still calls jxl-oxide.
+
 ## Test corpus
 
 `corpuss/` holds photographs added by the maintainer, with all metadata removed (`scripts/sanitize_corpus.py`). `tests/corpus/` is generated from them, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg and DCMTK (`scripts/make_corpus.py`), with invented alpha channels and widened bit depths. The encoders are tools only and nothing of them is distributed.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the speed corpus of scripts/perf_own.sh in tmp/bench_corpus from one JPEG photo (default corpuss/photo_01.jpg); needs ImageMagick, cjxl, opj_compress and cjpeg.
+# Builds the speed corpus of scripts/perf_own.sh in tmp/perf_corpus from one JPEG photo (default corpuss/photo_01.jpg); needs ImageMagick, cjxl, opj_compress and cjpeg.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SRC=${1:-corpuss/photo_01.jpg}
-C=tmp/bench_corpus
+C=tmp/perf_corpus
 mkdir -p "$C"
 convert "$SRC" "$C/src.png"
 convert "$SRC" "$C/src.ppm"

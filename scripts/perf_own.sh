@@ -3,7 +3,7 @@
 # Usage: scripts/perf_own.sh [corpus dir] > table; the corpus is made by scripts/perf_own_corpus.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-C=${1:-tmp/bench_corpus}
+C=${1:-tmp/perf_corpus}
 BIN=bench/target/release/perf_own
 [ -x "$BIN" ] || BIN=target/release/perf_own
 REPS=5
