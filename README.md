@@ -1,8 +1,38 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. Every format and operation is behind its own Cargo feature (`default = []`), so you compile only what you use, and distribution maintainers package a single crate instead of a dozen.
+Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with a wider set of codecs and with the number of threads chosen per image instead of globally.
 
-The codecs are ported or written here and tuned (AVX2 with runtime detection and a scalar fallback checked bit for bit, DCT-domain scaled JPEG decoding, row-wise colour conversion, threaded grid decoding). Where a good crate already exists and we do not change it, it is used as a dependency for now; the plan is to replace those with our own ports one by one. `FORMATS.md` lists every format, whether it is implemented and which file is responsible; `FORMATS_MATRIX.md` compares our decoders with the Rust alternatives on every test file variant.
+- **More codecs**: besides the usual web and photo formats it reads and writes JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K, JPEG XL, HEIC/HEIF, AVIF, camera RAW, OpenEXR, DPX, FITS, PSD and a long list of older raster formats (see below).
+- **Threads per call**: `Decode::threads(n)` and `Image::encode_threaded(how, n)` set how many threads one image uses (1 = nothing is spawned, 0 = all CPUs); `Batch` splits one budget between many images. There is no global pool and no cargo feature for it.
+- **One feature per format** (`default = []`): you compile only what you use.
+- **Safe on untrusted input**: `Limits` are checked from the header before any allocation, and a panic inside a codec comes back as `Error::Panic`.
+
+## Codecs and what implements them
+
+"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `THIRD_PARTY.md` lists what our code derives from.
+
+| format | decode | encode | implementation |
+|---|---|---|---|
+| JPEG (baseline, progressive, 12-bit, arithmetic, CMYK) | yes, also scaled in the DCT | yes (optimised, progressive, 12-bit) | own, port of libjpeg-turbo |
+| Lossless JPEG | yes | yes | own, port of libjpeg-turbo |
+| JPEG-LS | yes | yes | own |
+| JPEG 2000 (J2K, JP2) | yes | lossless | own |
+| HTJ2K | yes | yes | `htj2k` crate |
+| JPEG XL | yes (lossless, VarDCT, animation) | lossless, animation | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
+| PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
+| TIFF / BigTIFF | yes | yes | own, deflate from `miniz_oxide` |
+| WebP | yes (lossy, lossless, animation) | yes | own VP8L, lossy VP8 decoder vendored from `image-webp` |
+| AVIF | yes | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| HEIC / HEIF | yes (HEVC intra) | uncompressed and JPEG items | own container, vendored HEVC decoder |
+| Camera RAW (DNG, CR2, NEF, ...) | yes | DNG only | `rawler` crate |
+| OpenEXR, Radiance HDR, PFM, DDS, DPX, FITS, PSD | yes | yes | own (`miniz_oxide` for deflate) |
+| GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, MIFF, ICNS, PGX, AVS and others | yes | yes | own |
+| DICOM RLE | yes | yes | own, port of DCMTK |
+| resizing | | | `fast_image_resize` crate |
+
+Some rare formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
+
+The other runtime dependencies are `miniz_oxide`, `brotli-decompressor` (compressed `unci` HEIF), `thiserror` and the `dicom-*` crates for transfer syntax helpers; the `image` crate is only used for the optional conversions.
 
 ## Use
 
@@ -40,10 +70,10 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 
 | feature | what |
 |---|---|
-| `jpeg`, `jpeg-lossless`, `jpeg-ls`, `jpeg2000`, `htj2k`, `jxl`, `rle` | the DICOM-relevant codecs |
+| `jpeg`, `jpeg-lossless`, `jpeg-ls`, `jpeg2000`, `htj2k`, `jxl`, `rle` | JPEG family, JPEG 2000, JPEG XL, DICOM RLE |
 | `png`, `tiff`, `webp` | common web and photo formats |
 | `qoi`, `farbfeld`, `pnm`, `bmp`, `tga`, `gif`, `ico`, `pcx`, `sgi`, `sun`, `wbmp`, `xbm`, `xpm`, `xwd`, `miff`, `icns`, `pgx`, `hdr`, `exr`, `fits`, `dpx`, `dds`, `psd`, `avs` | simple raster formats (group `simple`) |
-| `heif`, `avif` | HEIC/HEIF (own container and HEVC decoder) and AVIF (vendored rav1d) |
+| `heif`, `avif` | HEIC/HEIF and AVIF |
 | `raw` | camera RAW through rawler |
 | `resize` | `Image::resize` through fast_image_resize |
 | `image` | conversions to and from the `image` crate and `register_decoding_hooks()` for HEIC and AVIF |
@@ -51,28 +81,30 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 
 Without any feature you still get `Image`, colour conversions, windowing from 16 to 8 bit, crop, rotation, mirroring, EXIF orientation and box scaling.
 
+## Performance
+
+Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run: faster in 37 comparisons, on par (0.95 to 1.05) in 3, slower in 18. Roughly:
+
+- **Faster**: most simple formats (PNM, farbfeld, ICO, HDR, GIF, TGA, BMP encode, DDS encode), PNG encoding, JPEG XL lossless encoding, and everything that gains from threads.
+- **Slower**: PNG decoding (2.5x the `png` crate), TIFF (2x), JPEG 2000 decoding (2x), JPEG XL decoding (3x libjxl), lossy WebP decoding (1.5x `image-webp`), JPEG decoding (1.2x `zune-jpeg`).
+
+Speed of the own JPEG 2000 and JPEG XL decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
+
+## Compared with image-rs
+
+`doc/comparison.md` lists the differences in formats, threads, limits and speed.
+
 ## Layout
 
-- `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`, `dicom.rs`; `codecs/heif/` holds the ISOBMFF container and the shared HEIF/AVIF pipeline
-- `vendor/rav1d/` - vendored rav1d, regenerated by `scripts/vendor_rav1d.sh`; `patches/rav1d/` - what we changed on top (kept separate so it can go upstream)
-- `licenses/` - licence texts of the code our ports derive from; `LICENSE` and `THIRD_PARTY.md` say which file derives from what
-- `corpuss/` - source photos without metadata (`just sanitize-corpus`); `tests/corpus/` - small test files of every format generated from them (`just corpus`); the big benchmark files go to `tmp/bench_corpus` and are not committed (`just corpus-bench`)
-- `bench/` - `imgalifier-bench`, comparison with the Rust alternatives (not published; C/C++ references are behind its `c-reference` feature); `bench/src/bin/bench_item.rs` is the in-process runner of the complete benchmark system (`just bench-slow`, `bench-fast`, `bench-ultrafast`, `bench-status`, `bench-report`; results in `benchmark-results/*.csv`, see `doc/benchmarks.md`)
-- `fuzz/` - cargo-fuzz targets `decode`, `heic`, `avif`, `container`, `mini`, `items`, `transform`, `convert`, and the differential `cdef_avx2` and `wiener_avx2`
-- `justfile` - `just test`, `just clippy`, `just fuzz <target> <corpus>`, `just corpus`, ...
+- `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
+- `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
+- `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
+- `licenses/`, `LICENSE`, `THIRD_PARTY.md` - licences of the code our ports derive from
 
 ## Tests
 
-`just test` runs everything; no external files are needed (fixtures and the corpus are committed). `tests/corpus.rs` decodes every file of `tests/corpus`, and `tests/corpus_known_failures.tsv` lists what the decoders cannot do yet.
+`just test` runs everything; no external files are needed (fixtures and the corpus are committed). Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
 
-## Published crate
+## AI
 
-The published package leaves out `bench/`, `fuzz/`, `references/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). No runtime dependency comes from a git revision any more; `zune-jpeg` and `zune-core` are git dev-dependencies used as test oracles.
-
-## Using it in Czkawka
-
-Replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier::codecs::heif::register_decoding_hooks()` (features `heif`, `image`) and `imgalifier::codecs::avif::register_decoding_hooks()` (features `avif`, `image`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature: `Decode::threads`, `Image::encode_threaded` and `Batch` (see `DECISIONS.md`).
-
-## Created with AI
-
-This project was created with the help of AI (Claude, by Anthropic), working under human direction: the code and the tests were written by the AI. The decoders were checked against libheif, libavif, libjpeg-turbo, DCMTK and sample files, and fuzzed, but they have not had the long production use of the libraries they are meant to replace. Review the code and test it on your own data before relying on it.
+This project uses AI.
