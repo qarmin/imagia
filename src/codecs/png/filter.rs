@@ -16,6 +16,11 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 /// Reverses filter `kind` in place; `prev` is the previous unfiltered row (zeros for the first). False for an unknown filter.
 pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
     #[cfg(target_arch = "x86_64")]
+    if kind == 1 && matches!(bpp, 1 | 2) {
+        sse2::sub_narrow(bpp, cur);
+        return true;
+    }
+    #[cfg(target_arch = "x86_64")]
     if matches!(kind, 1 | 3 | 4) && matches!(bpp, 3 | 4 | 6 | 8) && cur.len() % bpp == 0 && prev.len() >= cur.len() {
         match kind {
             1 => sse2::sub(bpp, cur),
@@ -99,6 +104,39 @@ mod sse2 {
                 store(cur, i, bpp, left);
                 i += bpp;
             }
+        }
+    }
+
+    /// Inverse Sub for one and two bytes per pixel: in-register prefix sum over 16 bytes, the last pixel carries into the next chunk.
+    pub(super) fn sub_narrow(bpp: usize, cur: &mut [u8]) {
+        let mut i = 0;
+        // SAFETY: register-only SSE2 intrinsics; the unaligned load and store stay inside `cur[i..i + 16]`.
+        unsafe {
+            let mut carry = _mm_setzero_si128();
+            while i + 16 <= cur.len() {
+                let mut v = _mm_loadu_si128(cur[i..i + 16].as_ptr().cast());
+                if bpp == 1 {
+                    v = _mm_add_epi8(v, _mm_slli_si128::<1>(v));
+                    v = _mm_add_epi8(v, _mm_slli_si128::<2>(v));
+                    v = _mm_add_epi8(v, _mm_slli_si128::<4>(v));
+                    v = _mm_add_epi8(v, _mm_slli_si128::<8>(v));
+                } else {
+                    v = _mm_add_epi8(v, _mm_slli_si128::<2>(v));
+                    v = _mm_add_epi8(v, _mm_slli_si128::<4>(v));
+                    v = _mm_add_epi8(v, _mm_slli_si128::<8>(v));
+                }
+                v = _mm_add_epi8(v, carry);
+                _mm_storeu_si128(cur[i..i + 16].as_mut_ptr().cast(), v);
+                carry = if bpp == 1 {
+                    _mm_set1_epi8(cur[i + 15] as i8)
+                } else {
+                    _mm_set1_epi16(i16::from_le_bytes([cur[i + 14], cur[i + 15]]))
+                };
+                i += 16;
+            }
+        }
+        for j in i.max(bpp)..cur.len() {
+            cur[j] = cur[j].wrapping_add(cur[j - bpp]);
         }
     }
 
@@ -289,8 +327,8 @@ mod tests {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (state >> 24) as u8
         };
-        for bpp in [3usize, 4, 6, 8] {
-            for pixels in [0usize, 1, 2, 7, 64, 333] {
+        for bpp in [1usize, 2, 3, 4, 6, 8] {
+            for pixels in [0usize, 1, 2, 7, 17, 64, 333] {
                 let len = pixels * bpp;
                 let prev: Vec<u8> = (0..len).map(|_| next()).collect();
                 let cur: Vec<u8> = (0..len).map(|_| next()).collect();
