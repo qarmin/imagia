@@ -20,6 +20,11 @@ fix:
 test:
     cargo test --all-features
 
+# slow tests (large image round trips), meant for CI
+[group('test')]
+test-slow:
+    cargo test --release --features all,slow-tests --test round_trip_large
+
 # clippy on every target with every feature
 [group('test')]
 clippy:

@@ -30,6 +30,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
 default = []
+# tests that take minutes (large images), meant for CI: `just test-slow`
+slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
 # `register_decoding_hooks()` and conversions for the `image` crate
@@ -216,6 +218,11 @@ required-features = ["png"]
 name = "simple_formats"
 path = "tests/simple_formats.rs"
 required-features = ["simple"]
+
+[[test]]
+name = "round_trip_large"
+path = "tests/round_trip_large.rs"
+required-features = ["all", "slow-tests"]
 
 [[test]]
 name = "corpus_round_trip"
