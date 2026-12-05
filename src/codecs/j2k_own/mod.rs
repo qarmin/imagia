@@ -5,6 +5,7 @@
 pub(crate) mod codestream;
 pub(crate) mod decoder;
 pub(crate) mod dwt;
+pub(crate) mod encoder;
 pub(crate) mod mq;
 pub(crate) mod t1;
 pub(crate) mod tagtree;

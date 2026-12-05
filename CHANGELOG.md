@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000 own port: `j2k_own::encoder`, a reversible encoder (one tile, one layer, LRCP, 5/3, RCT for three or more components) with the tag-tree and packet-header writers; a unit test round-trips it through the own decoder for several sizes, depths and levels. Not compiled yet.
 - JPEG 2000 own port: region of interest (RGN max-shift) in the codestream parser and tile decoder. Not compiled yet.
 - JPEG 2000 own port: decoding of the selective arithmetic coding bypass style (raw significance and refinement passes, codeword segments split as T.800 D.6 requires, segment lengths in the packet header). Not compiled yet.
 - JPEG 2000 own port: decoding of the termination-on-every-pass style (one codeword segment per pass in the packet header and in tier-1). Not compiled yet.
