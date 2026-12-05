@@ -117,7 +117,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)
-- `yuvutils-rs` against our AVX2 colour path; resize comparison only covers 8-bit images at Lanczos3, Catmull-Rom and bilinear (16-bit, Box, and `pic-scale` with its threaded scaler are missing).
+- `yuvutils-rs` against our AVX2 colour path; resize comparison only covers 8-bit images at Lanczos3, Catmull-Rom, box and bilinear (16-bit and `pic-scale` with its threaded scaler are missing).
 - Encoder matrix: JPEG (see `jpeg_suite`) is covered and `imgalifier-bench encoders` has imgalifier-only JPEG-LS, J2K and HTJ2K rows; lossy WebP, other crates' J2K (`openjp2`), HTJ2K (`htj2k`), JPEG-LS (`codecsls`) and the C references are missing, which also has no 16-bit or RGBA `jxl-encoder` input and no PSNR column for lossy encoders.
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG, libjxl (`c-reference` feature), OpenJPH (`ext/OpenJPH`).
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.

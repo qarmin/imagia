@@ -18,9 +18,10 @@ struct Kernel {
     pic: ResamplingFunction,
 }
 
-const KERNELS: [Kernel; 3] = [
+const KERNELS: [Kernel; 4] = [
     Kernel { label: "lanczos3", ours: Filter::Lanczos3, fir: FilterType::Lanczos3, pic: ResamplingFunction::Lanczos3 },
     Kernel { label: "catmull-rom", ours: Filter::CatmullRom, fir: FilterType::CatmullRom, pic: ResamplingFunction::CatmullRom },
+    Kernel { label: "box", ours: Filter::Box, fir: FilterType::Box, pic: ResamplingFunction::Box },
     Kernel { label: "bilinear", ours: Filter::Bilinear, fir: FilterType::Bilinear, pic: ResamplingFunction::Bilinear },
 ];
 
