@@ -36,7 +36,7 @@ def load(paths):
 def baseline_of(impls):
     """Per-file times of the imgalifier single-thread row of a section (the 1.00 of the scale)."""
     ours = [(len(times), name, times) for (name, kind, _, t), times in impls.items() if kind in OURS and t == 1 and times]
-    return max(ours)[1:] if ours else (None, {})
+    return max(ours, key=lambda o: (o[0], o[1]))[1:] if ours else (None, {})
 
 
 def section(title, rows):
