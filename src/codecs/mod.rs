@@ -603,7 +603,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             subsampling,
             interval,
             optimize,
-        } => jpeg::enc::encode_restart(image, quality, subsampling, interval, optimize),
+        } => jpeg::enc::encode_restart_threaded(image, quality, subsampling, interval, optimize, threads),
         #[cfg(feature = "jpeg")]
         Encode::JpegProgressiveRestart {
             quality,

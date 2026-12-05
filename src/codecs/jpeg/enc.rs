@@ -592,6 +592,123 @@ pub(crate) fn encode_restart(
     encode_with(image, quality, subsampling, entropy, usize::from(interval))
 }
 
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Offset of the first entropy-coded byte (just after the SOS segment) of a JPEG written by this encoder.
+fn scan_start(jpeg: &[u8]) -> Option<usize> {
+    let mut at = 2;
+    loop {
+        if *jpeg.get(at)? != 0xFF {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([*jpeg.get(at + 2)?, *jpeg.get(at + 3)?]));
+        if *jpeg.get(at + 1)? == 0xDA {
+            return Some(at + 2 + len);
+        }
+        at += 2 + len;
+    }
+}
+
+/// Writes `height` into the SOF0 segment of `header`.
+fn set_frame_height(header: &mut [u8], height: u16) -> Option<()> {
+    let mut at = 2;
+    loop {
+        if *header.get(at)? != 0xFF {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([*header.get(at + 2)?, *header.get(at + 3)?]));
+        if *header.get(at + 1)? == 0xC0 {
+            header.get_mut(at + 5..at + 7)?.copy_from_slice(&height.to_be_bytes());
+            return Some(());
+        }
+        at += 2 + len;
+    }
+}
+
+/// `encode_restart` with standard tables on up to `threads` threads: bands of whole restart-aligned MCU rows are
+/// encoded as separate JPEGs and their scans joined with the restart markers renumbered, so the bytes equal those of
+/// the single-thread encoder. Optimised tables need the whole picture first and stay serial.
+pub(crate) fn encode_restart_threaded(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    interval: u16,
+    optimize: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let serial = || encode_restart(image, quality, subsampling, interval, optimize);
+    let threads = crate::threading::resolve(threads);
+    let Some(samples) = image.as_u8().filter(|_| image.bits() == 8) else { return serial() };
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (ymh, ymv) = match (image.color(), subsampling) {
+        (ColorType::Gray, _) | (_, Subsampling::S444) => (1, 1),
+        (_, Subsampling::S422) => (2, 1),
+        (_, Subsampling::S420) => (2, 2),
+    };
+    if optimize
+        || interval == 0
+        || threads < 2
+        || image.color() == ColorType::GrayAlpha
+        || w * h < crate::threading::MIN_PARALLEL_BYTES / 3
+    {
+        return serial();
+    }
+    let interval_mcus = usize::from(interval);
+    let (mcu_h, mcus_x) = (8 * ymv, w.div_ceil(8 * ymh));
+    let mcus_y = h.div_ceil(mcu_h);
+    let step_rows = interval_mcus / gcd(interval_mcus, mcus_x);
+    let band_rows = mcus_y.div_ceil(threads).div_ceil(step_rows) * step_rows;
+    if band_rows >= mcus_y {
+        return serial();
+    }
+    let bands: Vec<(usize, usize)> = (0..h)
+        .step_by(band_rows * mcu_h)
+        .map(|y0| (y0, (y0 + band_rows * mcu_h).min(h)))
+        .collect();
+    let row_bytes = w * image.channels();
+    let encoded = crate::threading::map_parallel(&bands, threads, |&(y0, y1)| {
+        let part = Image::from_u8(w as u32, (y1 - y0) as u32, image.color(), samples[y0 * row_bytes..y1 * row_bytes].to_vec())?;
+        encode_restart(&part, quality, subsampling, interval, false)
+    });
+    let mut files = Vec::with_capacity(encoded.len());
+    for file in encoded {
+        files.push(file?);
+    }
+    let first_start = scan_start(&files[0]).ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
+    let mut out = files[0][..first_start].to_vec();
+    set_frame_height(&mut out, u16::try_from(h).map_err(|_| Error::unsupported(CODEC, "height above 65535"))?)
+        .ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
+    let mut marker = 0_u8;
+    for (n, file) in files.iter().enumerate() {
+        let start = scan_start(file).ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
+        let data = file
+            .get(start..file.len().saturating_sub(2))
+            .ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
+        if n > 0 {
+            out.extend_from_slice(&[0xFF, 0xD0 + (marker & 7)]);
+            marker = marker.wrapping_add(1);
+        }
+        let mut at = 0;
+        while at < data.len() {
+            if data[at] == 0xFF && data.get(at + 1).is_some_and(|m| (0xD0..=0xD7).contains(m)) {
+                out.extend_from_slice(&[0xFF, 0xD0 + (marker & 7)]);
+                marker = marker.wrapping_add(1);
+                at += 2;
+            } else if data[at] == 0xFF {
+                out.extend_from_slice(&data[at..(at + 2).min(data.len())]);
+                at += 2;
+            } else {
+                out.push(data[at]);
+                at += 1;
+            }
+        }
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    Ok(out)
+}
+
 /// Arithmetic-coded JPEG (sequential, or progressive with `progressive`) with a restart marker every `interval` MCUs.
 pub(crate) fn encode_arithmetic_restart(
     image: &Image,
@@ -1425,6 +1542,25 @@ mod tests {
                         + u16::from(s1[2 * x])
                         + u16::from(s1[2 * x + 1]);
                     assert_eq!(out[x], ((sum + 1 + (x & 1) as u16) >> 2) as u8, "h2v2 {outputs} outputs, x {x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn threaded_restart_encoder_writes_the_serial_bytes() {
+        for (w, h, color, sub) in [
+            (700u32, 640u32, ColorType::Rgb, Subsampling::S420),
+            (651, 530, ColorType::Rgb, Subsampling::S444),
+            (640, 600, ColorType::Gray, Subsampling::S420),
+            (333, 777, ColorType::Rgba, Subsampling::S422),
+        ] {
+            let image = Image::from_u8(w, h, color, noise(w as usize * h as usize * color.channels(), w ^ h)).unwrap();
+            for interval in [1u16, 7, 44, 100, 1000] {
+                let serial = encode_restart(&image, 80, sub, interval, false).unwrap();
+                for threads in [2, 3, 8] {
+                    let threaded = encode_restart_threaded(&image, 80, sub, interval, false, threads).unwrap();
+                    assert!(serial == threaded, "{w}x{h} {color:?} {sub:?} interval {interval} {threads} threads");
                 }
             }
         }
