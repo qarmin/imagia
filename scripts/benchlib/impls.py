@@ -1,11 +1,19 @@
 """Registry of every benchmarked implementation: who it is, whether it can use threads and how to run it."""
+import importlib.util
+import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+LJT = ROOT / "tmp" / "tools" / "ljt"
+TOOLS_BIN = ROOT / "tmp" / "tools" / "bin"
+if TOOLS_BIN.is_dir():
+    os.environ["PATH"] = f"{TOOLS_BIN}:{os.environ['PATH']}"
+PIL_CONVERT = Path(__file__).resolve().parent / "pil_convert.py"
 
 # kind: own = code in this repository; wrapper = our API over third-party code (openjp2, htj2k, jxl-oxide, vendored rav1d);
 # dependency = that third-party crate called directly; external = reference that imgalifier does not use.
@@ -30,19 +38,24 @@ class Impl:
     note: str = ""
     # how a thread count reaches the implementation, shown in the docs and the CSV note column
     threads_how: str = ""
+    # environment needed to run the tool (also for its version query) and an extra availability test
+    env: dict = field(default_factory=dict)
+    probe: object = None
+    version_cmd: tuple = ()
 
     def kind_for(self, fmt):
         return self.kind_by_format.get(fmt, self.kind)
 
     def available(self):
-        return not self.tool or shutil.which(self.tool) is not None
+        return (not self.tool or shutil.which(self.tool) is not None) and (self.probe is None or self.probe())
 
 
 ALL_DECODE_FORMATS = ["avif", "avs", "bmp", "cineon", "dcx", "dds", "dpx", "exr", "farbfeld", "fits", "gif", "hdr", "heif", "htj2k", "ico", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "jxl", "miff", "mtv", "pcx", "pix", "png", "pnm", "psd", "qoi", "sgi", "sun", "tga", "tiff", "viff", "wbmp", "webp", "xbm", "xpm", "xwd"]
 IMAGE_CRATE_FORMATS = ["bmp", "gif", "ico", "tga", "pnm", "qoi", "hdr", "exr", "dds", "farbfeld"]
 MAGICK_FORMATS = [f for f in ALL_DECODE_FORMATS if f not in ("htj2k", "jpeg-lossless", "jpeg-ls")]
-OIIO_FORMATS = ["jpeg", "png", "tiff", "webp", "bmp", "gif", "tga", "pnm", "hdr", "exr", "dds", "dpx", "ico", "jpeg2000", "heif", "avif", "fits", "psd"]
-FFMPEG_DECODE_FORMATS = ["jpeg", "png", "tiff", "webp", "jpeg2000", "bmp", "gif", "tga", "pnm", "qoi", "dpx", "exr", "sgi", "pcx", "dds", "fits", "xwd", "sun"]
+OIIO_FORMATS = ["cineon", "sgi", "jpeg", "png", "tiff", "webp", "bmp", "gif", "tga", "pnm", "hdr", "exr", "dds", "dpx", "ico", "jpeg2000", "heif", "avif", "fits", "psd"]
+FFMPEG_DECODE_FORMATS = ["jpeg", "png", "tiff", "webp", "jpeg2000", "bmp", "gif", "tga", "pnm", "qoi", "dpx", "exr", "sgi", "pcx", "dds", "fits", "xwd", "sun",
+                         "jpeg-lossless", "jpeg-ls", "xbm", "xpm", "wbmp", "psd", "pix"]
 
 # in-process reference used for the correctness column of decode items (default: imgalifier itself)
 DECODE_REF = {"jpeg": "zune-jpeg", "png": "png", "tiff": "tiff", "webp": "image-webp", "jxl": "jxl-oxide", "jpeg-ls": "codecsls", "jpeg2000": "openjp2"}
@@ -162,6 +175,30 @@ def b_cjpegli(i, o, t, ctx):
     return ["cjpegli", i, o, "-q", "90", "--num_threads=" + tool_threads(t)], {}
 
 
+def b_piped(tool):
+    """Netpbm style tool that reads a file and writes the picture to stdout."""
+    def build(i, o, t, ctx):
+        return ["sh", "-c", '"$0" "$1" > "$2"', tool, ctx.get("pnm", i), o], {}
+
+    return build
+
+
+def b_optipng(i, o, t, ctx):
+    return ["optipng", "-quiet", "-o2", "-out", o, i], {}
+
+
+def b_pngcrush(i, o, t, ctx):
+    return ["pngcrush", "-q", i, o], {}
+
+
+def b_ljt_djpeg(i, o, t, ctx):
+    return [str(LJT / "bin" / "djpeg"), "-pnm", "-outfile", o, i], {"LD_LIBRARY_PATH": str(LJT / "lib")}
+
+
+def b_pillow(i, o, t, ctx):
+    return [sys.executable, "-I", str(PIL_CONVERT), i, o], {}
+
+
 def rust_dec(name, formats, kind, mt, rust_id, how, kind_by_format=None, note=""):
     return Impl(name, "decode", formats, kind, mt, "decode", rust_id=rust_id, threads_how=how, kind_by_format=kind_by_format or {}, note=note)
 
@@ -176,6 +213,7 @@ OURS_ENCODERS = [
     ("jpeg-optimized", "encode-lossy", "jpeg-optimized", "jpeg", "own", "partial"),
     ("jpeg-progressive", "encode-lossy", "jpeg-progressive", "jpeg", "own", "partial"),
     ("png", "encode", "png-default", "png", "own", "yes"),
+    ("png-optimized", "encode", "png-optimized", "png", "own", "yes"),
     ("tiff", "encode", "tiff-deflate", "tiff", "own", "yes"),
     ("webp", "encode", "webp-lossless", "webp", "own", "partial"),
     ("webp-lossy", "encode-lossy", "webp-lossy", "webp", "own", "no"),
@@ -217,6 +255,18 @@ def build_registry():
     r.append(tool_dec("ffmpeg", "ffmpeg", FFMPEG_DECODE_FORMATS, "yes", b_ffmpeg_dec, "ppm", "-threads N -filter_threads N"))
     r.append(tool_dec("magick", "magick", MAGICK_FORMATS, "partial", b_magick_dec, "ppm", "-limit thread N, MAGICK_THREAD_LIMIT, OMP_NUM_THREADS"))
     r.append(tool_dec("oiiotool", "oiiotool", OIIO_FORMATS, "partial", b_oiio_dec, "ppm", "--threads N"))
+    ljt = tool_dec("djpeg (libjpeg-turbo 3)", str(LJT / "bin" / "djpeg"), ["jpeg-lossless"], "no", b_ljt_djpeg, "pnm", "no thread option; built by scripts/build_libjpeg_turbo.sh into tmp/tools/ljt (3.x decodes lossless JPEG)")
+    ljt.env = {"LD_LIBRARY_PATH": str(LJT / "lib")}
+    ljt.version_cmd = ([str(LJT / "bin" / "djpeg"), "-version"], r"version ([\w.]+)")
+    r.append(ljt)
+    pillow = tool_dec("pillow", sys.executable, ["dcx", "dds", "psd"], "no", b_pillow, "ppm", "no thread option; includes the Python start and the PIL import (about 50 ms)")
+    pillow.probe = lambda: importlib.util.find_spec("PIL") is not None
+    pillow.version_cmd = ([sys.executable, "-I", "-c", "import PIL;print(PIL.__version__)"], r"([\d.]+)")
+    r.append(pillow)
+    for tool_name, fmt, ext in [("xbmtopbm", "xbm", "pnm"), ("xpmtoppm", "xpm", "ppm"), ("wbmptopbm", "wbmp", "pnm"), ("mtvtoppm", "mtv", "ppm"), ("avstopam", "avs", "pam"),
+                                ("rasttopnm", "sun", "pnm"), ("pcxtoppm", "pcx", "ppm"), ("sgitopnm", "sgi", "pnm"), ("xwdtopnm", "xwd", "pnm"), ("fitstopnm", "fits", "pnm"),
+                                ("tgatoppm", "tga", "ppm"), ("bmptopnm", "bmp", "pnm")]:
+        r.append(tool_dec(tool_name, tool_name, [fmt], "no", b_piped(tool_name), ext, "no thread option (Netpbm)"))
     for name, op, group, fmt, kind, mt in OURS_ENCODERS:
         r.append(Impl("imgalifier", op, [fmt], kind, mt, group, rust_id="imgalifier", rust_fmt=name,
                       threads_how="Image::encode_threaded(how, N)", note=f"Encode variant {name}"))
@@ -241,15 +291,19 @@ def build_registry():
         tool("opj_compress", "opj_compress", "encode", "jpeg2000-lossless", "jpeg2000", "yes", b_opj_enc, "-threads N"),
         tool("ojph_compress", "ojph_compress", "encode", "htj2k-lossless", "htj2k", "no", b_ojph_enc, "no thread option"),
         tool("oxipng", "oxipng", "encode", "png-optimized", "png", "yes", b_oxipng, "--threads N"),
+        tool("optipng -o2", "optipng", "encode", "png-optimized", "png", "no", b_optipng, "no thread option"),
+        tool("pngcrush", "pngcrush", "encode", "png-optimized", "png", "no", b_pngcrush, "no thread option"),
     ]
+    for tool_name, fmt in [("pnmtorast", "sun"), ("ppmtopcx", "pcx"), ("pnmtosgi", "sgi"), ("ppmtobmp", "bmp"), ("ppmtotga", "tga"), ("pamtoqoi", "qoi")]:
+        r.append(tool(tool_name, tool_name, "encode", fmt + "-default", fmt, "no", b_piped(tool_name), "no thread option (Netpbm)"))
     for fmt, op, group in [("jpeg", "encode-lossy", "jpeg-baseline"), ("png", "encode", "png-default"), ("tiff", "encode", "tiff-deflate"), ("webp", "encode", "webp-lossless"),
                            ("webp-lossy", "encode-lossy", "webp-lossy"), ("jpeg2000", "encode", "jpeg2000-lossless")] + [(f, "encode", f + "-default") for f in SIMPLE_ENC]:
         r.append(tool("magick", "magick", op, group, fmt, "partial", magick_enc(fmt), "-limit thread N, MAGICK_THREAD_LIMIT, OMP_NUM_THREADS"))
     ff = {"png": ["-c", "png"], "tiff": ["-c", "tiff", "-compression_algo", "deflate"], "webp": ["-c", "libwebp", "-lossless", "1"], "webp-lossy": ["-c", "libwebp", "-quality", "75"],
-          "jpeg2000": ["-c", "jpeg2000", "-pred", "1"], "qoi": [], "bmp": [], "tga": [], "pnm": ["-pix_fmt", "rgb24"], "sgi": [], "pcx": []}
+          "jpeg2000": ["-c", "jpeg2000", "-pred", "1"], "qoi": [], "bmp": [], "tga": [], "pnm": ["-pix_fmt", "rgb24"], "sgi": [], "pcx": [], "sun": ["-c", "sunrast"], "jpeg-ls": ["-c", "jpegls", "-pix_fmt", "rgb24"]}
     for fmt, args in ff.items():
         op = "encode-lossy" if fmt == "webp-lossy" else "encode"
-        group = {"png": "png-default", "tiff": "tiff-deflate", "webp": "webp-lossless", "webp-lossy": "webp-lossy", "jpeg2000": "jpeg2000-lossless"}.get(fmt, fmt + "-default")
+        group = {"png": "png-default", "tiff": "tiff-deflate", "webp": "webp-lossless", "webp-lossy": "webp-lossy", "jpeg2000": "jpeg2000-lossless", "jpeg-ls": "jpeg-ls-lossless"}.get(fmt, fmt + "-default")
         r.append(tool("ffmpeg", "ffmpeg", op, group, fmt, "yes", ffmpeg_enc(*args), "-threads N"))
     return r
 
@@ -287,7 +341,14 @@ def version_of(impl):
     if key in _versions:
         return _versions[key]
     v = "?"
-    if impl.tool:
+    if impl.version_cmd:
+        try:
+            p = subprocess.run(impl.version_cmd[0], capture_output=True, text=True, timeout=10, env={**os.environ, **impl.env})
+            m = re.search(impl.version_cmd[1], p.stdout + p.stderr)
+            v = m.group(1) if m else "?"
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    elif impl.tool:
         cmd, rx = VERSION_CMDS.get(impl.tool, ([impl.tool, "--version"], r"([\d.]+)"))
         if impl.tool in VERSION_PACKAGES and shutil.which(impl.tool):
             p = subprocess.run(["dpkg-query", "-W", "-f=${Version}", VERSION_PACKAGES[impl.tool]], capture_output=True, text=True)

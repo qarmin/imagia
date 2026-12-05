@@ -223,6 +223,7 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "jpeg-optimized" => Encode::JpegOptimized { quality: 90, subsampling: Subsampling::S420 },
         "jpeg-progressive" => Encode::JpegProgressive { quality: 90, subsampling: Subsampling::S420 },
         "png" => Encode::Png,
+        "png-optimized" => Encode::PngWith { level: 10, filter: imgalifier::PngFilter::Adaptive },
         "tiff" => Encode::Tiff,
         "tiff-lzw" => Encode::TiffWith { compression: TiffCompression::Lzw },
         "webp" => Encode::Webp,
@@ -344,14 +345,52 @@ fn read_pnm(path: &str) -> Result<Out> {
         }
         Ok(String::from_utf8(bytes.get(start..pos).context("truncated header")?.to_vec())?)
     };
-    let channels = match token()?.as_str() {
-        "P5" => 1,
+    let magic = token()?;
+    if magic == "P7" {
+        return read_pam(&bytes[pos + 1..]);
+    }
+    let channels = match magic.as_str() {
+        "P4" | "P5" => 1,
         "P6" => 3,
         other => bail!("unsupported PNM {other}"),
     };
-    let (width, height, max): (usize, usize, usize) = (token()?.parse()?, token()?.parse()?, token()?.parse()?);
+    let width: usize = token()?.parse()?;
+    let height: usize = token()?.parse()?;
+    if magic == "P4" {
+        let row = width.div_ceil(8);
+        let body = bytes.get(pos + 1..).context("truncated bitmap")?;
+        let mut data = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let line = body.get(y * row..(y + 1) * row).context("truncated bitmap")?;
+            data.extend((0..width).map(|x| if line[x / 8] >> (7 - x % 8) & 1 == 1 { 0 } else { 255 }));
+        }
+        return Ok(Out { width, height, channels, data });
+    }
+    let max: usize = token()?.parse()?;
     let body = &bytes[pos + 1..];
-    let data = if max > 255 { body.chunks_exact(2).map(|c| c[0]).collect() } else { body.to_vec() };
+    let data = pnm_samples(body, max);
+    Ok(Out { width, height, channels, data })
+}
+
+/// 8-bit samples of a PNM body: 16-bit samples are scaled from `max` (the high byte for the usual 65535).
+fn pnm_samples(body: &[u8], max: usize) -> Vec<u8> {
+    match max {
+        0..=255 => body.to_vec(),
+        65535 => body.chunks_exact(2).map(|c| c[0]).collect(),
+        _ => body.chunks_exact(2).map(|c| ((usize::from(c[0]) << 8 | usize::from(c[1])) * 255 / max).min(255) as u8).collect(),
+    }
+}
+
+fn read_pam(rest: &[u8]) -> Result<Out> {
+    let end = rest.windows(7).position(|w| w == b"ENDHDR\n").context("PAM without ENDHDR")?;
+    let header = std::str::from_utf8(&rest[..end])?;
+    let field = |name: &str| -> Result<usize> {
+        let line = header.lines().find_map(|l| l.strip_prefix(name)).with_context(|| format!("PAM without {name}"))?;
+        Ok(line.trim().parse()?)
+    };
+    let (width, height, channels, max) = (field("WIDTH")?, field("HEIGHT")?, field("DEPTH")?, field("MAXVAL")?);
+    let body = &rest[end + 7..];
+    let data = pnm_samples(body, max);
     Ok(Out { width, height, channels, data })
 }
 

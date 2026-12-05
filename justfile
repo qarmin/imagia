@@ -145,6 +145,11 @@ corpus-bench-sizes sizes:
 # Filters for all recipes: `--format jpeg,png`, `--file q90`, `--impl djxl,imgalifier`, `--op decode|encode`; `--smoke` runs 2 files per format into tmp/test_out/bench_smoke;
 # `--rerun failed|all`, `--limit <seconds per item>`, `--jobs <ultrafast concurrency>`, `--dry-run`. Needs `just corpus-bench` once.
 
+# reference tools that are not packaged (oxipng, libjpeg-turbo 3) into tmp/tools
+[group('bench')]
+bench-tools:
+    bash scripts/install_bench_tools.sh
+
 # in-process runner of the benchmark system
 [group('bench')]
 bench-build:

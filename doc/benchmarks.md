@@ -56,7 +56,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 
 Kinds: `own` (code in this repository), `wrapper` (our API over third-party code: JPEG XL decoding is jxl-oxide, JPEG 2000 openjp2, HTJ2K the htj2k crate, AVIF the vendored rav1d), `dependency` (that third-party crate called directly, the ones planned to be replaced: jxl-oxide, openjp2, image-webp), `external` (a reference we do not use: zune-jpeg, jpeg-decoder, png, tiff, hayro-jpeg2000, codecsls, image, jxl-encoder, jpeg-encoder, mozjpeg-rs and the tools). Formats served only by dependencies (camera RAW through rawler, resizing through fast_image_resize) have no corpus files in this plan yet.
 
-A missing tool gets one `tool_missing` row per format and operation (file `*`), so the report shows what could not be compared. At the time of writing `oxipng` and `cjpegli` are not installed here.
+A missing tool gets one `tool_missing` row per format and operation (file `*`), so the report shows what could not be compared. Not packaged references are installed by `just bench-tools` (oxipng into `tmp/tools/bin`, libjpeg-turbo 3 into `tmp/tools/ljt`; `tmp/tools/bin` is added to the PATH of the runner); `cjpegli` has no installer.
 
 ### Limits
 
@@ -89,7 +89,12 @@ Multi-thread variants run unpinned with `threads = all logical cores` (the numbe
 | decode JPEG-LS | codecsls, dcmnorm-jpegls | external | no | none needed |
 | decode AVIF, HEIF | avifdec, heif-dec | external | yes, partial | `-j 1`, `--codec-threads 1` |
 | decode simple formats | image crate (10 formats) | external | no | none needed |
-| decode, many formats | ffmpeg (18), magick (35), oiiotool (18) | external | yes, partial, partial | see above |
+| decode, many formats | ffmpeg (25), magick (35), oiiotool (20) | external | yes, partial, partial | see above |
+| decode JPEG lossless | djpeg of libjpeg-turbo 3 (`tmp/tools/ljt`), ffmpeg | external | no, yes | none needed |
+| decode DCX, DDS, PSD | pillow (`scripts/benchlib/pil_convert.py`, includes about 50 ms of Python start and PIL import) | external | no | none needed |
+| decode and encode simple formats | Netpbm tools (xbmtopbm, xpmtoppm, wbmptopbm, mtvtoppm, avstopam, rasttopnm, pcxtoppm, sgitopnm, xwdtopnm, fitstopnm, tgatoppm, bmptopnm; pnmtorast, ppmtopcx, pnmtosgi, ppmtobmp, ppmtotga, pamtoqoi) | external | no | none needed |
+| encode PNG optimized | oxipng, optipng -o2, pngcrush against imgalifier `PngWith { level: 10 }` | external | oxipng yes, others no | `--threads 1` |
+| encode JPEG-LS | ffmpeg `-c jpegls` | external | yes | `-threads 1` |
 | encode | imgalifier (23 encoder settings through `Image::encode_threaded`) | own; wrapper for JPEG 2000, HTJ2K | yes for PNG, TIFF, JPEG XL, partial for JPEG, WebP, JPEG 2000, HTJ2K, no for the simple formats | `encode_threaded(how, 1)` |
 | encode JPEG | jpeg-encoder, mozjpeg-rs, cjpeg (baseline, `-optimize`, `-progressive`), cjpegli | external | no, cjpegli yes | none / `--num_threads=0` |
 | encode PNG, TIFF, WebP | png, tiff, image-webp (dependency), cwebp (lossless, `-q 75`), oxipng | external | no, cwebp partial, oxipng yes | no `-mt` / `--threads 1` |
