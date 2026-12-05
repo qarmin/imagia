@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::{Decode, Encode, Image, Result};
+use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result};
 
 /// Jobs smaller than this are not worth the cost of spawning threads.
 #[allow(dead_code, reason = "which codecs use it depends on the enabled features")]
@@ -144,6 +144,14 @@ impl Batch {
         }
     }
 
+    /// `work(item, threads)` for every item, results in order; `threads` is the share of the budget one item may use
+    /// (1 when the items already fill every worker). For any work that is not a plain decode or encode, e.g.
+    /// decode, resize and encode in one step.
+    pub fn run<T: Sync, R: Send>(&self, items: &[T], work: impl Fn(&T, usize) -> R + Sync) -> Vec<R> {
+        let (outer, inner) = self.plan(items.len());
+        map_parallel(items, outer, |item| work(item, inner))
+    }
+
     /// One result per input, in order. `configure` adjusts the options of every image (scale, limits, ...); the
     /// thread count it sets is replaced by the share of the batch.
     pub fn decode<'a>(
@@ -151,14 +159,30 @@ impl Batch {
         inputs: &[&'a [u8]],
         configure: impl Fn(Decode<'a>) -> Decode<'a> + Sync,
     ) -> Vec<Result<Image>> {
-        let (outer, inner) = self.plan(inputs.len());
-        map_parallel(inputs, outer, |bytes| configure(Decode::new(*bytes)).threads(inner).run())
+        self.run(inputs, |bytes, inner| configure(Decode::new(*bytes)).threads(inner).run())
+    }
+
+    /// Like [`Batch::decode`] for floating point pictures.
+    pub fn decode_float<'a>(
+        &self,
+        inputs: &[&'a [u8]],
+        configure: impl Fn(Decode<'a>) -> Decode<'a> + Sync,
+    ) -> Vec<Result<FloatImage>> {
+        self.run(inputs, |bytes, inner| configure(Decode::new(*bytes)).threads(inner).run_float())
     }
 
     /// One encoded file per image, in order; `how` picks the encoder for each image.
     pub fn encode(&self, images: &[&Image], how: impl Fn(&Image) -> Encode + Sync) -> Vec<Result<Vec<u8>>> {
-        let (outer, inner) = self.plan(images.len());
-        map_parallel(images, outer, |image| image.encode_threaded(how(image), inner))
+        self.run(images, |image, inner| image.encode_threaded(how(image), inner))
+    }
+
+    /// Like [`Batch::encode`] for floating point pictures.
+    pub fn encode_float(
+        &self,
+        images: &[&FloatImage],
+        how: impl Fn(&FloatImage) -> EncodeFloat + Sync,
+    ) -> Vec<Result<Vec<u8>>> {
+        self.run(images, |image, inner| image.encode_threaded(how(image), inner))
     }
 }
 
@@ -193,6 +217,15 @@ mod tests {
         for (i, v) in data.iter().enumerate() {
             assert_eq!(*v, i / 64 + 1);
         }
+    }
+
+    #[test]
+    fn batch_run_hands_out_the_inner_share() {
+        let items = [1, 2, 3, 4];
+        let shares = Batch::new().threads(8).run(&items, |_, inner| inner);
+        assert!(shares.iter().all(|&s| s == 2));
+        let single = Batch::new().threads(1).run(&items, |&n, inner| (n, inner));
+        assert_eq!(single, vec![(1, 1), (2, 1), (3, 1), (4, 1)]);
     }
 
     #[test]

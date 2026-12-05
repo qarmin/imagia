@@ -52,3 +52,20 @@ fn dds_block_decode_does_not_depend_on_threads() {
     let single = imgalifier::Decode::new(&bytes).threads(1).run().unwrap();
     assert_eq!(single, imgalifier::Decode::new(&bytes).threads(4).run().unwrap());
 }
+
+#[test]
+fn float_batch_matches_single_calls() {
+    let images: Vec<FloatImage> = (0..4).map(|n| float_picture(64 + n * 9, 48)).collect();
+    let refs: Vec<&FloatImage> = images.iter().collect();
+    let how = |_: &FloatImage| EncodeFloat::Exr { half: false };
+    let files = imgalifier::Batch::new().threads(3).encode_float(&refs, how);
+    let files: Vec<Vec<u8>> = files.into_iter().map(Result::unwrap).collect();
+    for (file, image) in files.iter().zip(&images) {
+        assert_eq!(*file, image.encode(EncodeFloat::Exr { half: false }).unwrap());
+    }
+    let inputs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
+    let back = imgalifier::Batch::new().threads(3).per_image(1).decode_float(&inputs, |d| d);
+    for (got, want) in back.into_iter().zip(&images) {
+        assert_eq!(got.unwrap().data(), want.data());
+    }
+}
