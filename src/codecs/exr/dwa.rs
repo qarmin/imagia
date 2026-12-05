@@ -83,8 +83,8 @@ fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>> {
 fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     let mut sizes = [0usize; HEADER_SIZES];
     let head = packed.get(..8 * HEADER_SIZES).ok_or_else(|| corrupt("short DWA block"))?;
-    for (slot, bytes) in sizes.iter_mut().zip(head.chunks_exact(8)) {
-        let value = i64::from_le_bytes(bytes.try_into().map_err(|_| corrupt("short DWA block"))?);
+    for (slot, bytes) in sizes.iter_mut().zip(head.as_chunks::<8>().0) {
+        let value = i64::from_le_bytes(*bytes);
         *slot = usize::try_from(value).map_err(|_| corrupt("negative DWA size"))?;
     }
     Ok(sizes)
@@ -237,14 +237,16 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         super::piz::huffman_decode(ac_data, ac_count)?
     } else {
         inflate(ac_data, ac_count.checked_mul(2).ok_or_else(|| corrupt("bad DWA size"))?)?
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
             .collect()
     };
     let dc: Vec<u16> = {
         let mut raw = inflate(dc_data, dc_count.checked_mul(2).ok_or_else(|| corrupt("bad DWA size"))?)?;
         undo_predictor(&mut raw);
-        interleave(&raw).chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
+        interleave(&raw).as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect()
     };
     let rle = if rle_raw == 0 { Vec::new() } else { rle_decode(&inflate(rle_data, rle_unpacked)?, rle_raw)? };
 
@@ -300,7 +302,9 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
             }
         }
         if triple.iter().all(|&i| i != usize::MAX) {
-            triple.iter().for_each(|&i| in_group[i] = true);
+            for &i in &triple {
+                in_group[i] = true;
+            }
             groups.push(triple.to_vec());
         }
     }
