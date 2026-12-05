@@ -330,7 +330,7 @@ pub(crate) struct ImageMetadata {
 }
 
 /// Reads and discards the extension payload sizes; the payloads themselves are not interpreted.
-fn skip_extensions(r: &mut BitReader) -> Result<()> {
+pub(crate) fn skip_extensions(r: &mut BitReader) -> Result<()> {
     let mask = r.read_u64()?;
     let mut total = 0u64;
     for i in 0..64 {

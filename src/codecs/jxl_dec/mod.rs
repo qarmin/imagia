@@ -1,11 +1,12 @@
 //! JPEG XL decoder of our own, written step by step; `jxl.rs` keeps using jxl-oxide until this one is complete.
 //!
-//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream. Next: frame header and TOC, then modular, VarDCT, restoration filters, frame assembly.
+//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream, frame header and TOC. Next: modular, VarDCT, restoration filters, frame assembly.
 
 mod ans;
 mod bitreader;
 mod container;
 mod entropy;
+mod frame;
 mod headers;
 mod icc;
 mod prefix;

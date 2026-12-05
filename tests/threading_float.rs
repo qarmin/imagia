@@ -1,7 +1,7 @@
 use imgalifier::{ColorType, EncodeFloat, ExrCompression, FloatImage};
 
 fn float_picture(w: u32, h: u32) -> FloatImage {
-    let data: Vec<f32> = (0..w * h * 3).map(|i| ((i * 7919) % 1000) as f32 / 250.0).collect();
+    let data: Vec<f32> = (0..u64::from(w * h * 3)).map(|i| ((i * 7919) % 1000) as f32 / 250.0).collect();
     FloatImage::new(w, h, ColorType::Rgb, data).unwrap()
 }
 

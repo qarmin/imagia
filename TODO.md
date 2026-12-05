@@ -60,6 +60,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `src/codecs/jxl_dec/` (`bitreader.rs`, `container.rs`, `headers.rs`, `mod.rs::read_header`) written from memory of ISO 18181-1, never built: compare image headers with `jxlinfo` on corpus files (all of these were cross-checked by reading `jxl-image` 0.13 in the cargo registry, so the remaining risk is typos); the hand-packed bit tests in each file need checking too.
 - `src/codecs/jxl_dec/{ans,prefix,entropy}.rs` (entropy decoder: alias-table ANS, Brotli-style prefix codes, hybrid integers, LZ77, context maps, `read_permutation`; written after reading `jxl-coding` 1.0.1 (MIT/Apache) in the cargo registry, never built, no test of the ANS and prefix parsers yet): check against streams written by `jxl_enc` and libjxl files, add THIRD_PARTY.md entry if code was adapted (the special distance table and the log count code are copied data).
 - `src/codecs/jxl_dec/icc.rs` (ICC predictor stream `read_stream` and the expansion `decode`, ported from `jxl-color` 0.11 (MIT/Apache); `read_header` now returns a `Preamble` with the profile): check with a libjxl file that embeds an ICC profile (`cjxl` with `-x icc_pathname=`), unit tests only cover trivial profiles.
+- `src/codecs/jxl_dec/frame.rs` (`FrameHeader::parse`, `Toc::parse`, group geometry; ported from `jxl-frame` 0.13 (MIT/Apache) semantics, never built): check against `jxlinfo -v` on corpus files (frame size, passes, blending, durations), TOC offsets against the frame sizes of a multi-group file.
 
 ## Formats
 
