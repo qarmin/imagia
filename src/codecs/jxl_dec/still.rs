@@ -16,6 +16,7 @@ use super::vardct::frame::decode_vardct_frame;
 use super::vardct::lf_image::channel_shifts;
 use super::vardct::hf_dequant::SamplePlane;
 use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
+use crate::threading::for_each_chunk_mut;
 use super::read_preamble;
 use crate::codecs::DecodeOptions;
 use crate::{ColorType, Error, Image, Result};
@@ -51,7 +52,7 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: 
             *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
         }
         if let Some(canvas) = compositor.push(&rendered.header, &rendered.frame)? {
-            visible.push((canvas_to_image(&canvas, header)?, duration));
+            visible.push((canvas_to_image(&canvas, header, options.threads)?, duration));
             if visible.len() >= max_visible {
                 return Ok(visible);
             }
@@ -283,7 +284,7 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
         }
     }
     if let Some(weights) = &fh.restoration.gaborish {
-        gaborish(&mut frame.planes, weights, width, height);
+        gaborish(&mut frame.planes, weights, width, height, options.threads);
     }
     if let Some(params) = fh.restoration.epf.as_ref().filter(|p| p.iterations > 0) {
         epf(&mut frame.planes, params, &frame.epf_sigma, frame.epf_stride, width, height, options.threads);
@@ -316,9 +317,9 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
     upsample_planes(&mut extras, up, size, &image.transform, options.threads);
     let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame).then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
     if let Some(encode) = &encode {
-        xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target)?;
+        xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target, options.threads)?;
         for plane in &mut planes {
-            plane.data.iter_mut().for_each(|v| *v = encode(*v));
+            for_each_chunk_mut(&mut plane.data, 65_536, options.threads, |_, chunk| chunk.iter_mut().for_each(|v| *v = encode(*v)));
         }
     } else if frame.header.do_ycbcr {
         ycbcr_to_rgb(&mut planes);
@@ -329,7 +330,7 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
 }
 
 /// Converts the visible canvas (colour channels then extra channels as 0..1 floats in the output encoding) to an `Image`.
-fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader) -> Result<Image> {
+fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
     let meta = &image.metadata;
     let colour = image.colour_channels();
     let alpha_index = meta.extra_channels.iter().position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0);
@@ -356,9 +357,12 @@ fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader) -> Result<Image>
         if plane.data.len() != pixels {
             return Err(Error::corrupt(CODEC, "channel size"));
         }
-        for (i, &v) in plane.data.iter().enumerate() {
-            samples[i * channels + out] = (v.clamp(0.0, 1.0) * max + 0.5) as u16;
-        }
+        let band = 16_384;
+        for_each_chunk_mut(&mut samples, band * channels, threads, |n, chunk| {
+            for (i, pixel) in chunk.chunks_exact_mut(channels).enumerate() {
+                pixel[out] = (plane.data[n * band + i].clamp(0.0, 1.0) * max + 0.5) as u16;
+            }
+        });
     }
     Image::from_samples(image.size.width, image.size.height, bits, color, samples)
 }
@@ -400,7 +404,7 @@ fn upsample_channels(channels: &mut [Channel], colour_count: usize, up: u32, ec_
 }
 
 /// Encodes a linear value with the transfer function of `colour`, or `None` when it is not supported.
-fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> {
+fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32 + Sync>> {
     let grey = colour.colour_space == colour_space::GRAY;
     if !grey && (colour.colour_space != colour_space::RGB || colour.primaries != primaries::SRGB) {
         return None;
