@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 pub use properties::{Clap, Colr, Property, UncC, UncComponent};
-pub use sequence::SequenceFrame;
+pub use sequence::{AlphaTrack, Sequence, SequenceSample};
 
 use crate::codecs::heif::error::{Error, Limits, Result};
 
@@ -68,7 +68,7 @@ pub struct Container<'a> {
     idat: Option<&'a [u8]>,
     index: HashMap<u32, usize>,
     /// First frame of the first decodable video track, when the file has a `moov` box.
-    pub sequence: Option<SequenceFrame>,
+    pub sequence: Option<Sequence>,
 }
 
 impl<'a> Container<'a> {
@@ -85,9 +85,14 @@ impl<'a> Container<'a> {
     }
 
     /// Bytes of the first sequence sample (see [`Container::sequence`]).
-    pub fn sequence_sample(&self, frame: &SequenceFrame) -> Result<&'a [u8]> {
-        let start = usize::try_from(frame.sample.offset).map_err(|_| Error::Invalid("sample offset"))?;
-        let len = usize::try_from(frame.sample.length).map_err(|_| Error::Invalid("sample size"))?;
+    pub fn sequence_sample(&self, frame: &Sequence) -> Result<&'a [u8]> {
+        self.sample_bytes(frame.sample)
+    }
+
+    /// Bytes of one sample of a sequence track.
+    pub fn sample_bytes(&self, extent: Extent) -> Result<&'a [u8]> {
+        let start = usize::try_from(extent.offset).map_err(|_| Error::Invalid("sample offset"))?;
+        let len = usize::try_from(extent.length).map_err(|_| Error::Invalid("sample size"))?;
         if len > self.limits.max_item_bytes {
             return Err(Error::LimitExceeded("sample size"));
         }

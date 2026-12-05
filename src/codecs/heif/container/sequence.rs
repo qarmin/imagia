@@ -1,13 +1,31 @@
-//! First frame of an image sequence (`moov`/`trak`): enough to show a thumbnail of animated AVIF and HEIC sequences.
+//! Image sequences (`moov`/`trak`): the samples of the first video track whose codec the caller can decode, with their
+//! durations, and the samples of an auxiliary alpha track when there is one.
 
 use super::boxes::{full_box, next_box};
 use super::{Extent, FourCc};
 use crate::codecs::heif::error::{Error, Result};
 use crate::codecs::heif::reader::Reader;
 
-/// The first sample of the first video track whose codec the caller can decode.
+const MAX_SAMPLES: usize = 1 << 20;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SequenceFrame {
+pub struct SequenceSample {
+    pub extent: Extent,
+    /// In units of `Sequence::timescale`.
+    pub duration: u32,
+}
+
+/// The auxiliary track (`auxv` handler) that holds the alpha plane of a colour track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlphaTrack {
+    /// Body of the `av1C` box of the sample entry.
+    pub config: Vec<u8>,
+    pub samples: Vec<Extent>,
+}
+
+/// The first video track whose codec the caller can decode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sequence {
     /// Sample entry type: `av01`, `hvc1` or `hev1`.
     pub codec: FourCc,
     /// Body of the `av1C`/`hvcC` box of the sample entry.
@@ -16,19 +34,51 @@ pub struct SequenceFrame {
     pub height: u32,
     /// Location of the first sample in the file.
     pub sample: Extent,
+    pub timescale: u32,
+    pub samples: Vec<SequenceSample>,
+    pub alpha: Option<AlphaTrack>,
 }
 
-pub(super) fn parse_moov(body: &[u8]) -> Result<Option<SequenceFrame>> {
+struct Track {
+    handler: FourCc,
+    codec: FourCc,
+    config: Vec<u8>,
+    width: u32,
+    height: u32,
+    timescale: u32,
+    samples: Vec<SequenceSample>,
+}
+
+pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
     let mut r = Reader::new(body);
+    let (mut colour, mut alpha) = (None, None);
     while !r.is_empty() {
         let b = next_box(&mut r)?;
-        if &b.kind == b"trak"
-            && let Some(frame) = parse_trak(b.body)?
-        {
-            return Ok(Some(frame));
+        if &b.kind != b"trak" {
+            continue;
+        }
+        let Ok(Some(track)) = parse_trak(b.body) else { continue };
+        match &track.handler {
+            b"vide" | b"pict" if colour.is_none() => colour = Some(track),
+            b"auxv" if alpha.is_none() && &track.codec == b"av01" => alpha = Some(track),
+            _ => {}
         }
     }
-    Ok(None)
+    let Some(track) = colour else { return Ok(None) };
+    let first = track.samples.first().ok_or(Error::Invalid("empty sample table"))?.extent;
+    let alpha = alpha
+        .filter(|a| a.samples.len() >= track.samples.len())
+        .map(|a| AlphaTrack { config: a.config, samples: a.samples.iter().map(|s| s.extent).collect() });
+    Ok(Some(Sequence {
+        codec: track.codec,
+        config: track.config,
+        width: track.width,
+        height: track.height,
+        sample: first,
+        timescale: track.timescale,
+        samples: track.samples,
+        alpha,
+    }))
 }
 
 fn find_child(body: &[u8], kind: [u8; 4]) -> Result<Option<&[u8]>> {
@@ -42,7 +92,7 @@ fn find_child(body: &[u8], kind: [u8; 4]) -> Result<Option<&[u8]>> {
     Ok(None)
 }
 
-fn parse_trak(body: &[u8]) -> Result<Option<SequenceFrame>> {
+fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
     let Some(mdia) = find_child(body, *b"mdia")? else {
         return Ok(None);
     };
@@ -51,9 +101,18 @@ fn parse_trak(body: &[u8]) -> Result<Option<SequenceFrame>> {
     };
     let (_, _, mut h) = full_box(hdlr)?;
     h.skip(4)?;
-    if !matches!(&h.fourcc()?, b"vide" | b"pict") {
+    let handler = h.fourcc()?;
+    if !matches!(&handler, b"vide" | b"pict" | b"auxv") {
         return Ok(None);
     }
+    let timescale = match find_child(mdia, *b"mdhd")? {
+        Some(mdhd) => {
+            let (version, _, mut r) = full_box(mdhd)?;
+            r.skip(if version == 1 { 16 } else { 8 })?;
+            r.u32()?
+        }
+        None => 1000,
+    };
     let Some(stbl) = find_child(mdia, *b"minf")?
         .map(|m| find_child(m, *b"stbl"))
         .transpose()?
@@ -81,43 +140,102 @@ fn parse_trak(body: &[u8]) -> Result<Option<SequenceFrame>> {
         return Ok(None);
     };
 
-    let offset = first_chunk_offset(stbl)?;
-    let length = first_sample_size(stbl)?;
-    Ok(Some(SequenceFrame {
-        codec: entry.kind,
-        config: config.to_vec(),
-        width,
-        height,
-        sample: Extent {
-            offset,
-            length: u64::from(length),
-        },
-    }))
+    let sizes = sample_sizes(stbl)?;
+    let offsets = sample_offsets(stbl, &sizes)?;
+    let durations = sample_durations(stbl, sizes.len())?;
+    let samples: Vec<SequenceSample> = offsets
+        .into_iter()
+        .zip(sizes)
+        .zip(durations)
+        .map(|((offset, length), duration)| SequenceSample { extent: Extent { offset, length: u64::from(length) }, duration })
+        .collect();
+    if samples.is_empty() {
+        return Err(Error::Invalid("sample table covers no sample"));
+    }
+    Ok(Some(Track { handler, codec: entry.kind, config: config.to_vec(), width, height, timescale, samples }))
 }
 
-fn first_chunk_offset(stbl: &[u8]) -> Result<u64> {
-    if let Some(stco) = find_child(stbl, *b"stco")? {
-        let (_, _, mut r) = full_box(stco)?;
-        if r.u32()? == 0 {
-            return Err(Error::Invalid("empty stco"));
-        }
-        return Ok(u64::from(r.u32()?));
-    }
-    let co64 = find_child(stbl, *b"co64")?.ok_or(Error::Invalid("missing chunk offsets"))?;
-    let (_, _, mut r) = full_box(co64)?;
-    if r.u32()? == 0 {
-        return Err(Error::Invalid("empty co64"));
-    }
-    r.u64()
-}
-
-fn first_sample_size(stbl: &[u8]) -> Result<u32> {
+fn sample_sizes(stbl: &[u8]) -> Result<Vec<u32>> {
     let stsz = find_child(stbl, *b"stsz")?.ok_or(Error::Invalid("missing stsz"))?;
     let (_, _, mut r) = full_box(stsz)?;
     let constant = r.u32()?;
-    let count = r.u32()?;
+    let count = r.u32()? as usize;
     if count == 0 {
         return Err(Error::Invalid("empty stsz"));
     }
-    if constant != 0 { Ok(constant) } else { r.u32() }
+    if count > MAX_SAMPLES || (constant == 0 && count > r.remaining() / 4) {
+        return Err(Error::LimitExceeded("sequence samples"));
+    }
+    (0..count).map(|_| if constant != 0 { Ok(constant) } else { r.u32() }).collect()
+}
+
+fn chunk_offsets(stbl: &[u8]) -> Result<Vec<u64>> {
+    if let Some(stco) = find_child(stbl, *b"stco")? {
+        let (_, _, mut r) = full_box(stco)?;
+        let count = r.u32()? as usize;
+        if count == 0 || count > r.remaining() / 4 {
+            return Err(Error::Invalid("stco"));
+        }
+        return (0..count).map(|_| r.u32().map(u64::from)).collect();
+    }
+    let co64 = find_child(stbl, *b"co64")?.ok_or(Error::Invalid("missing chunk offsets"))?;
+    let (_, _, mut r) = full_box(co64)?;
+    let count = r.u32()? as usize;
+    if count == 0 || count > r.remaining() / 8 {
+        return Err(Error::Invalid("co64"));
+    }
+    (0..count).map(|_| r.u64()).collect()
+}
+
+/// File offset of every sample: chunk offsets plus the sizes of the samples before it in the chunk.
+fn sample_offsets(stbl: &[u8], sizes: &[u32]) -> Result<Vec<u64>> {
+    let chunks = chunk_offsets(stbl)?;
+    // Without `stsc` (not valid, but harmless) every chunk holds the samples that follow until the table ends.
+    let table: Vec<(u32, u32)> = match find_child(stbl, *b"stsc")? {
+        Some(stsc) => {
+            let (_, _, mut r) = full_box(stsc)?;
+            let entries = r.u32()? as usize;
+            if entries == 0 || entries > r.remaining() / 12 {
+                return Err(Error::Invalid("stsc"));
+            }
+            (0..entries)
+                .map(|_| {
+                    let first = r.u32()?;
+                    let per_chunk = r.u32()?;
+                    r.skip(4)?;
+                    Ok((first, per_chunk))
+                })
+                .collect::<Result<_>>()?
+        }
+        None => vec![(1, u32::MAX)],
+    };
+    let mut offsets = Vec::with_capacity(sizes.len());
+    let mut sample = 0usize;
+    for (index, &chunk_offset) in chunks.iter().enumerate() {
+        let number = u32::try_from(index + 1).map_err(|_| Error::Invalid("chunk count"))?;
+        let per_chunk = table.iter().rev().find(|(first, _)| *first <= number).map_or(0, |(_, n)| *n);
+        let mut offset = chunk_offset;
+        for _ in 0..per_chunk {
+            let Some(&size) = sizes.get(sample) else { return Ok(offsets) };
+            offsets.push(offset);
+            offset = offset.checked_add(u64::from(size)).ok_or(Error::Invalid("sample offset"))?;
+            sample += 1;
+        }
+    }
+    Ok(offsets)
+}
+
+fn sample_durations(stbl: &[u8], count: usize) -> Result<Vec<u32>> {
+    let mut out = Vec::with_capacity(count);
+    if let Some(stts) = find_child(stbl, *b"stts")? {
+        let (_, _, mut r) = full_box(stts)?;
+        let entries = r.u32()? as usize;
+        for _ in 0..entries.min(r.remaining() / 8) {
+            let (n, delta) = (r.u32()? as usize, r.u32()?);
+            let n = n.min(count - out.len());
+            out.extend(std::iter::repeat_n(delta, n));
+        }
+    }
+    out.resize(count, 0);
+    Ok(out)
 }

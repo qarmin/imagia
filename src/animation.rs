@@ -12,7 +12,7 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
-#[cfg(any(feature = "png", feature = "webp", feature = "jxl"))]
+#[cfg(any(feature = "png", feature = "webp", feature = "jxl", feature = "avif"))]
 pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptions) -> Result<()> {
     let total = frames as u64 * frame_bytes;
     if total > options.limits.max_bytes {
@@ -25,7 +25,7 @@ pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptio
     Ok(())
 }
 
-/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, every other format decodes all frames first.
+/// Frames one after the other; JPEG XL, GIF, PNG (APNG) and WebP render each frame when it is asked for, every other format (animated AVIF included) decodes all frames first.
 pub struct FrameIter {
     inner: FrameSource,
 }
@@ -102,6 +102,8 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Webp => crate::codecs::webp_frames(bytes, options),
         #[cfg(feature = "jxl")]
         Format::Jxl => crate::codecs::jxl_frames(bytes, options),
+        #[cfg(feature = "avif")]
+        Format::Avif => crate::codecs::avif_frames(bytes, options),
         #[cfg(feature = "xcursor")]
         Format::Xcursor => crate::codecs::xcursor_frames(bytes, options),
         #[cfg(feature = "pcx")]

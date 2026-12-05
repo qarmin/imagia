@@ -104,13 +104,13 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - DDS encoders: BC7 modes other than 6 (partitions; the sawtooth test picture reaches only 24 dB), BC6H modes other than 10 (mode 10 interpolates half-float bit patterns, gradients across octaves are coarse).
 
 ### AVIF / HEIF
-- HEVC inter prediction (P/B slices), image sequences (`msf1`), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.
+- HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.
 - Corpus: gain maps (tool), phone files (strip metadata first), `avif/svtav1-420` (needs height >= 64, bench set only), `avif/libaom-gray` (ffmpeg fails on the gray master).
 
 ### Other
 - RAW: a few DNG and vendor files, only with a clean licence.
 - Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
-- Animation: AVIF/HEIF sequences; `Decode::frame_iter` is not lazy for every format.
+- Animation: HEIF (HEVC) sequences; AVIF sequences are decoded eagerly (`Decode::frame_iter` is not lazy for them), 8-bit only, without the repeat count (`elst`).
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon (Pentax, Ricoh, Samsung and Leica headers are parsed but their offset bases come from memory, check against camera files), Samsung `STMN` type; ICC colour management: CMYK and gray LUT profiles, `B2A` tables, other output spaces, rendering intents (RGB `A2B0`/`A2B1` lut8, lut16 and lutAtoB are read by `src/icc/lut.rs`, never compiled or compared with lcms).
 - DICOM: near-lossless JPEG-LS and every other lossless transfer syntax in the matrix.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.

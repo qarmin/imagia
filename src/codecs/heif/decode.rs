@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
-use crate::codecs::heif::container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, SequenceFrame};
+use crate::codecs::heif::container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample};
 use crate::codecs::heif::convert::{yuv_to_rgba_threaded, yuv_to_rgba16};
 use crate::codecs::heif::error::{Error, Limits, Result};
 use crate::codecs::heif::image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage};
@@ -17,11 +17,22 @@ pub trait CodecBackend: Sync {
     /// `config` is the body of the `hvcC`/`av1C` property, `payload` the item data.
     fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage>;
 
+    /// A decoder for the samples of an image sequence; it keeps the reference pictures between samples. Codecs
+    /// without inter prediction support in this crate return `Unsupported`.
+    fn sequence_decoder<'b>(&'b self, _config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
+        Err(Error::Unsupported("image sequences"))
+    }
+
     /// Whether the codec's own colour range signalling applies to alpha planes.
     /// HEVC (HEIF) alpha is always full range, AV1 (AVIF) alpha follows the sequence header range.
     fn alpha_honors_range(&self) -> bool {
         true
     }
+}
+
+/// Decodes the samples of one track of an image sequence in file order.
+pub trait SequenceDecoder {
+    fn decode(&mut self, payload: &[u8]) -> Result<YuvImage>;
 }
 
 /// Basic facts about the primary image, available without decoding.
@@ -198,8 +209,20 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Ok(overlay::compose16(&info, &layers))
     }
 
+    /// The frames of an image sequence one at a time, as RGBA with their duration in units of `timescale`; `None` for
+    /// files without a sequence track the backend can decode.
+    pub fn sequence_frames(&self) -> Result<Option<SequenceFrames<'_, 'a, B>>> {
+        let Some(sequence) = self.container.sequence.as_ref().filter(|s| self.backend.handles(s.codec)) else {
+            return Ok(None);
+        };
+        self.check_size(sequence.width, sequence.height)?;
+        let colour = self.backend.sequence_decoder(&sequence.config)?;
+        let alpha = sequence.alpha.as_ref().map(|a| self.backend.sequence_decoder(&a.config)).transpose()?;
+        Ok(Some(SequenceFrames { decoder: self, sequence, colour, alpha, index: 0 }))
+    }
+
     /// First frame of an image sequence (files without a primary item), converted without alpha.
-    fn decode_sequence_frame(&self, frame: &SequenceFrame) -> Result<RgbaImage> {
+    fn decode_sequence_frame(&self, frame: &Sequence) -> Result<RgbaImage> {
         if !self.backend.handles(frame.codec) {
             return Err(Error::Unsupported("sequence codec"));
         }
@@ -650,6 +673,67 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             return Ok(Some(alpha));
         }
         Ok(None)
+    }
+}
+
+/// Frames of an image sequence, see [`Decoder::sequence_frames`].
+pub struct SequenceFrames<'d, 'a, B> {
+    decoder: &'d Decoder<'a, B>,
+    sequence: &'d Sequence,
+    colour: Box<dyn SequenceDecoder + 'd>,
+    alpha: Option<Box<dyn SequenceDecoder + 'd>>,
+    index: usize,
+}
+
+impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
+    pub fn timescale(&self) -> u32 {
+        self.sequence.timescale
+    }
+
+    pub fn len(&self) -> usize {
+        self.sequence.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sequence.samples.is_empty()
+    }
+
+    /// Whether the sequence has an alpha track.
+    pub fn has_alpha(&self) -> bool {
+        self.alpha.is_some()
+    }
+
+    fn decode_next(&mut self, sample: &SequenceSample) -> Result<RgbaImage> {
+        let container = &self.decoder.container;
+        let yuv = self.colour.decode(container.sample_bytes(sample.extent)?)?;
+        let alpha = match (self.alpha.as_mut(), self.sequence.alpha.as_ref()) {
+            (Some(decoder), Some(track)) => {
+                let extent = *track.samples.get(self.index).ok_or(Error::Invalid("alpha sample"))?;
+                let mut alpha = decoder.decode(container.sample_bytes(extent)?)?;
+                if !self.decoder.backend.alpha_honors_range() {
+                    alpha.color.full_range = true;
+                }
+                if (alpha.width, alpha.height) != (yuv.width, yuv.height) {
+                    return Err(Error::Unsupported("alpha plane with a different size than the image"));
+                }
+                Some(alpha)
+            }
+            _ => None,
+        };
+        Ok(yuv_to_rgba_threaded(&yuv, alpha.as_ref(), self.decoder.worker_threads()))
+    }
+}
+
+impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
+    type Item = Result<(RgbaImage, u32)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let sample = self.sequence.samples.get(self.index)?;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.decode_next(sample)))
+            .unwrap_or(Err(Error::Invalid("decoder panicked on this input")))
+            .map(|rgba| (rgba, sample.duration));
+        self.index = if result.is_err() { usize::MAX } else { self.index + 1 };
+        Some(result)
     }
 }
 

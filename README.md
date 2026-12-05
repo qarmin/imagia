@@ -22,7 +22,7 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 | PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own, deflate from `miniz_oxide` |
 | WebP | yes | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |
-| AVIF | partial (image sequences unsupported) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
 | Camera RAW (DNG, CR2, NEF, ...) | yes | partial (DNG only) | `rawler` crate |
 | OpenEXR | partial (DWAA/DWAB and mip-map levels unsupported) | yes | own, deflate from `miniz_oxide` |

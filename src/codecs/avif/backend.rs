@@ -1,5 +1,5 @@
 use crate::codecs::avif::config::Av1Config;
-use crate::codecs::heif::{ChromaFormat, CodecBackend, ColorInfo, Error, FourCc, Result, YuvImage};
+use crate::codecs::heif::{ChromaFormat, CodecBackend, ColorInfo, Error, FourCc, Result, SequenceDecoder, YuvImage};
 use crate::rav1d::Rav1dError;
 use crate::rav1d::include::dav1d::headers::Rav1dPixelLayout;
 use crate::rav1d::rust_api::{Decoder, Picture, PlanarImageComponent, Settings};
@@ -36,6 +36,19 @@ impl CodecBackend for Av1Backend {
         &item_type == b"av01"
     }
 
+    fn sequence_decoder<'b>(&'b self, config: &[u8]) -> Result<Box<dyn SequenceDecoder + 'b>> {
+        let config = Av1Config::parse(config)?;
+        let mut settings = Settings::new();
+        settings.set_n_threads(self.threads);
+        settings.set_max_frame_delay(1);
+        settings.set_all_layers(false);
+        settings.set_frame_size_limit(self.max_pixels);
+        Ok(Box::new(Av1Sequence {
+            decoder: Decoder::with_settings(&settings).map_err(map_err)?,
+            config_obus: Some(config.config_obus.to_vec()),
+        }))
+    }
+
     fn decode(&self, config: &[u8], payload: &[u8]) -> Result<YuvImage> {
         let config = Av1Config::parse(config)?;
         if payload.is_empty() {
@@ -53,24 +66,47 @@ impl CodecBackend for Av1Backend {
             Ok(()) | Err(Rav1dError::TryAgain) => {}
             Err(e) => return Err(map_err(e)),
         }
-        // Each TryAgain either consumes more pending data or means the stream holds no picture; the cap keeps a
-        // stream that never yields one from spinning forever.
-        let mut budget = 64 + payload.len();
-        let picture = loop {
-            match decoder.get_picture() {
-                Ok(p) => break p,
-                Err(Rav1dError::TryAgain) => {
-                    budget = budget
-                        .checked_sub(1)
-                        .ok_or(Error::Invalid("AV1 item holds no picture"))?;
-                    decoder
-                        .send_pending_data()
-                        .map_err(|_| Error::Invalid("AV1 item holds no picture"))?;
-                }
-                Err(e) => return Err(map_err(e)),
-            }
-        };
+        let picture = next_picture(&mut decoder, payload.len())?;
         picture_to_yuv(&picture)
+    }
+}
+
+/// The next shown picture. Each TryAgain either consumes more pending data or means the stream holds no picture; the
+/// cap keeps a stream that never yields one from spinning forever.
+fn next_picture(decoder: &mut Decoder, payload_len: usize) -> Result<Picture> {
+    let mut budget = 64 + payload_len;
+    loop {
+        match decoder.get_picture() {
+            Ok(p) => return Ok(p),
+            Err(Rav1dError::TryAgain) => {
+                budget = budget.checked_sub(1).ok_or(Error::Invalid("AV1 item holds no picture"))?;
+                decoder
+                    .send_pending_data()
+                    .map_err(|_| Error::Invalid("AV1 item holds no picture"))?;
+            }
+            Err(e) => return Err(map_err(e)),
+        }
+    }
+}
+
+/// Samples of an AV1 image sequence through one decoder, so inter frames find their references.
+struct Av1Sequence {
+    decoder: Decoder,
+    config_obus: Option<Vec<u8>>,
+}
+
+impl SequenceDecoder for Av1Sequence {
+    fn decode(&mut self, payload: &[u8]) -> Result<YuvImage> {
+        if payload.is_empty() {
+            return Err(Error::Invalid("empty AV1 sample"));
+        }
+        let mut data = self.config_obus.take().unwrap_or_default();
+        data.extend_from_slice(payload);
+        match self.decoder.send_data(data.into_boxed_slice(), None, None, None) {
+            Ok(()) | Err(Rav1dError::TryAgain) => {}
+            Err(e) => return Err(map_err(e)),
+        }
+        picture_to_yuv(&next_picture(&mut self.decoder, payload.len())?)
     }
 }
 

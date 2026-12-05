@@ -81,14 +81,14 @@ mod uncompressed;
 pub mod hevc;
 
 pub use container::{
-    Clap, Colr, ConstructionMethod, Container, Extent, FourCc, GridInfo, Item, OverlayInfo, Property, SequenceFrame,
+    Clap, Colr, ConstructionMethod, Container, Extent, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample, AlphaTrack,
     UncC, UncComponent,
 };
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub use convert::{check_fast_path, yuv_to_rgba_reference};
 pub use convert::{yuv_to_rgba, yuv_to_rgba_threaded, yuv_to_rgba16};
-pub use decode::{CodecBackend, Decoder, ImageInfo};
+pub use decode::{CodecBackend, Decoder, ImageInfo, SequenceDecoder, SequenceFrames};
 pub use error::{Error, Limits, Result};
 pub use image::{ChromaFormat, ColorInfo, RgbaImage, RgbaImage16, YuvImage};
 pub use transform::apply_transformative_properties;
