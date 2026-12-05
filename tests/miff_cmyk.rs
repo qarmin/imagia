@@ -17,7 +17,7 @@ fn cmyk_8_bit_becomes_rgb() {
     let mut file = header(4, 8, false);
     file.extend_from_slice(&[0, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255]);
     let image = Decode::new(&file).run().unwrap();
-    let expected = Image::from_u8(3, 1, ColorType::Rgb, vec![255, 255, 255, 0, 255, 255, 255, 255, 0]).unwrap();
+    let expected = Image::from_u8(3, 1, ColorType::Rgb, vec![255, 255, 255, 0, 255, 255, 0, 0, 0]).unwrap();
     assert_eq!(image, expected);
 }
 
