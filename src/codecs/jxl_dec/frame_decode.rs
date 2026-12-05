@@ -67,7 +67,13 @@ fn section_bytes<'a>(data: &'a [u8], start: usize, toc: &Toc, section: Section) 
 }
 
 /// Decodes a modular frame starting at byte `at` of `data` (the codestream after the signature and preamble).
-pub(crate) fn decode_modular_frame(data: &[u8], at: usize, image: &ImageHeader, threads: usize) -> Result<ModularFrame> {
+pub(crate) fn decode_modular_frame(
+    data: &[u8],
+    at: usize,
+    image: &ImageHeader,
+    limits: &crate::Limits,
+    threads: usize,
+) -> Result<ModularFrame> {
     let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
     let header = FrameHeader::parse(&mut head, image)?;
     if header.encoding != Encoding::Modular {
@@ -76,6 +82,7 @@ pub(crate) fn decode_modular_frame(data: &[u8], at: usize, image: &ImageHeader, 
     if header.flags.patches() || header.flags.splines() || header.flags.noise() {
         return Err(Error::unsupported(CODEC, "patches, splines and noise"));
     }
+    limits.check(header.width, header.height, header.encoded_color_channels + image.metadata.extra_channels.len(), 4)?;
     let toc = Toc::parse(&mut head, &header)?;
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;

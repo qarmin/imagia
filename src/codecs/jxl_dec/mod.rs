@@ -12,6 +12,7 @@ mod headers;
 mod icc;
 mod modular;
 mod prefix;
+mod still;
 
 use crate::Result;
 use bitreader::BitReader;
@@ -24,7 +25,7 @@ pub(crate) struct Preamble {
 }
 
 /// Reads the preamble; `r` starts right after the 0xFF0A signature and ends at the first frame (byte aligned).
-fn read_preamble(r: &mut BitReader) -> Result<Preamble> {
+pub(crate) fn read_preamble(r: &mut BitReader) -> Result<Preamble> {
     let header = ImageHeader::parse(r)?;
     let icc = if header.metadata.colour.want_icc {
         Some(icc::decode(&icc::read_stream(r)?)?)
@@ -74,7 +75,7 @@ mod tests {
         let preamble = read_preamble(&mut r).expect("preamble");
         assert_eq!((preamble.header.size.width as usize, preamble.header.size.height as usize), (width, height));
         let at = r.bit_position() / 8;
-        frame_decode::decode_modular_frame(body, at, &preamble.header, threads).expect("frame").channels
+        frame_decode::decode_modular_frame(body, at, &preamble.header, &crate::Limits::default(), threads).expect("frame").channels
     }
 
     use modular::transform::Channel;
