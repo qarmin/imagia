@@ -7,6 +7,7 @@
 //! the standard Huffman tables, `jcmarker.c`), so the output is byte-identical to `tj3Compress8` with the same
 //! quality and subsampling. The loops are written over 8 lanes so the compiler vectorises them.
 
+use super::arith_enc::Cond;
 use crate::{ColorType, Error, Image, Result, Subsampling};
 
 const CODEC: &str = "jpeg";
@@ -624,6 +625,37 @@ fn encode_with(
     entropy: Entropy,
     restart: usize,
 ) -> Result<Vec<u8>> {
+    encode_with_cond(image, quality, subsampling, entropy, restart, Cond::DEFAULT)
+}
+
+/// Sequential arithmetic JPEG whose DAC segment carries non-default conditioning: DC thresholds 2^`dc_l` and 2^`dc_u`
+/// (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63), for every table.
+pub(crate) fn encode_arithmetic_conditioned(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    dc_l: u8,
+    dc_u: u8,
+    ac_kx: u8,
+) -> Result<Vec<u8>> {
+    if dc_l > dc_u || dc_u > 15 || !(1..=63).contains(&ac_kx) {
+        return Err(Error::unsupported(
+            CODEC,
+            "arithmetic conditioning needs 0 <= dc_l <= dc_u <= 15 and 1 <= ac_kx <= 63",
+        ));
+    }
+    let cond = Cond { dc_l, dc_u, ac_kx };
+    encode_with_cond(image, quality, subsampling, Entropy::Arithmetic, 0, cond)
+}
+
+fn encode_with_cond(
+    image: &Image,
+    quality: u8,
+    subsampling: Subsampling,
+    entropy: Entropy,
+    restart: usize,
+    cond: Cond,
+) -> Result<Vec<u8>> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi1")
@@ -632,9 +664,9 @@ fn encode_with(
     {
         // SAFETY: the CPU supports AVX2, the only requirement of `encode_avx2`.
         #[expect(unsafe_code)]
-        return unsafe { encode_avx2(image, quality, subsampling, entropy, restart) };
+        return unsafe { encode_avx2(image, quality, subsampling, entropy, restart, cond) };
     }
-    encode_impl::<false>(image, quality, subsampling, entropy, restart)
+    encode_impl::<false>(image, quality, subsampling, entropy, restart, cond)
 }
 
 /// The same code as `encode_portable`, compiled with AVX2 so its lane loops become 256-bit vectors.
@@ -646,13 +678,14 @@ fn encode_avx2(
     subsampling: Subsampling,
     entropy: Entropy,
     restart: usize,
+    cond: Cond,
 ) -> Result<Vec<u8>> {
-    encode_impl::<true>(image, quality, subsampling, entropy, restart)
+    encode_impl::<true>(image, quality, subsampling, entropy, restart, cond)
 }
 
 #[cfg(test)]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
-    encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0)
+    encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0, Cond::DEFAULT)
 }
 
 /// `AVX2` is true only when called from `encode_avx2`, i.e. after the CPU check.
@@ -663,6 +696,7 @@ fn encode_impl<const AVX2: bool>(
     subsampling: Subsampling,
     entropy: Entropy,
     restart: usize,
+    cond: Cond,
 ) -> Result<Vec<u8>> {
     let optimize = entropy != Entropy::Standard;
     let progressive = matches!(entropy, Entropy::Progressive | Entropy::ArithmeticProgressive);
@@ -961,7 +995,7 @@ fn encode_impl<const AVX2: bool>(
         let mut out = writer.finish();
         let mut dac = Vec::new();
         for table in 0..comp_count.min(2) as u8 {
-            dac.extend_from_slice(&[table, 0x10, 0x10 | table, 0x05]);
+            dac.extend_from_slice(&[table, cond.dc_u << 4 | cond.dc_l, 0x10 | table, cond.ac_kx]);
         }
         segment(&mut out, 0xCC, &dac);
         let mut sos = vec![comp_count as u8];
@@ -980,6 +1014,7 @@ fn encode_impl<const AVX2: bool>(
             super::arith_enc::Restarts {
                 interval: restart,
                 blocks_per_mcu,
+                cond,
             },
         ));
         out.extend_from_slice(&[0xFF, 0xD9]);

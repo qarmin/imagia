@@ -327,6 +327,7 @@ pub(super) fn append_scans(
                 super::arith_enc::Restarts {
                     interval: restart,
                     blocks_per_mcu,
+                    cond: super::arith_enc::Cond::DEFAULT,
                 },
             ));
             continue;

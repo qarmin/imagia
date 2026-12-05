@@ -614,6 +614,14 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
             progressive,
         } => jpeg::enc::encode_arithmetic_restart(image, quality, subsampling, interval, progressive),
         #[cfg(feature = "jpeg")]
+        Encode::JpegArithmeticConditioned {
+            quality,
+            subsampling,
+            dc_l,
+            dc_u,
+            ac_kx,
+        } => jpeg::enc::encode_arithmetic_conditioned(image, quality, subsampling, dc_l, dc_u, ac_kx),
+        #[cfg(feature = "jpeg")]
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),

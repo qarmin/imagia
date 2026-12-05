@@ -169,12 +169,29 @@ fn new_encoder() -> (Encoder, Stats) {
     )
 }
 
+/// DAC conditioning shared by every table: DC thresholds 2^l / 2^u and the AC band split kx (default 0, 1, 5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Cond {
+    pub dc_l: u8,
+    pub dc_u: u8,
+    pub ac_kx: u8,
+}
+
+impl Cond {
+    pub(super) const DEFAULT: Self = Self {
+        dc_l: 0,
+        dc_u: 1,
+        ac_kx: 5,
+    };
+}
+
 struct Dc {
     last: [i32; 3],
     context: [usize; 3],
+    cond: Cond,
 }
 
-/// Figure F.4 to F.9 with the default conditioning (L = 0, U = 1); `m` is the (point transformed) DC value.
+/// Figure F.4 to F.9 with the conditioning of `dc.cond`; `m` is the (point transformed) DC value.
 fn encode_dc(e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, ci: usize, t: usize, m_value: i32) {
     let mut v = m_value - dc.last[ci];
     let mut st = dc.context[ci];
@@ -213,9 +230,9 @@ fn encode_dc(e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, ci: usize, t: usiz
         }
     }
     e.encode(stats, Bin::Dc(t, st), 0);
-    if m < (1 << 0) >> 1 {
+    if m < (1 << dc.cond.dc_l) >> 1 {
         dc.context[ci] = 0;
-    } else if m > (1 << 1) >> 1 {
+    } else if m > (1 << dc.cond.dc_u) >> 1 {
         dc.context[ci] += 8;
     }
     st += 14;
@@ -229,7 +246,7 @@ fn encode_dc(e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, ci: usize, t: usiz
 }
 
 /// Magnitude category and bits of an AC value `v` (already decremented), starting at statistics bin `st`.
-fn encode_ac_magnitude(e: &mut Encoder, stats: &mut Stats, t: usize, k: usize, mut st: usize, mut v: i32) {
+fn encode_ac_magnitude(e: &mut Encoder, stats: &mut Stats, t: usize, k: usize, kx: usize, mut st: usize, mut v: i32) {
     let mut m = 0;
     v -= 1;
     if v != 0 {
@@ -239,7 +256,7 @@ fn encode_ac_magnitude(e: &mut Encoder, stats: &mut Stats, t: usize, k: usize, m
         if v2 != 0 {
             e.encode(stats, Bin::Ac(t, st), 1);
             m <<= 1;
-            st = if k <= 5 { 189 } else { 217 };
+            st = if k <= kx { 189 } else { 217 };
             loop {
                 v2 >>= 1;
                 if v2 == 0 {
@@ -264,7 +281,16 @@ fn encode_ac_magnitude(e: &mut Encoder, stats: &mut Stats, t: usize, k: usize, m
 
 /// Coefficients `ss..=se` with the point transform `al` (division towards zero), the same code for the sequential
 /// scan (`al` = 0, 1..=63) and for first progressive passes.
-fn encode_ac_first(e: &mut Encoder, stats: &mut Stats, t: usize, block: &[i16; 64], ss: usize, se: usize, al: u8) {
+fn encode_ac_first(
+    e: &mut Encoder,
+    stats: &mut Stats,
+    t: usize,
+    kx: usize,
+    block: &[i16; 64],
+    ss: usize,
+    se: usize,
+    al: u8,
+) {
     let shifted = |k: usize| i32::from(block[k].unsigned_abs()) >> al;
     let last = (1..=se).rev().find(|&k| shifted(k) != 0).unwrap_or(0);
     let mut k = ss;
@@ -278,7 +304,7 @@ fn encode_ac_first(e: &mut Encoder, stats: &mut Stats, t: usize, block: &[i16; 6
         }
         e.encode(stats, Bin::Ac(t, st + 1), 1);
         e.encode(stats, Bin::Fixed, u8::from(block[k] < 0));
-        encode_ac_magnitude(e, stats, t, k, st + 2, shifted(k));
+        encode_ac_magnitude(e, stats, t, k, kx, st + 2, shifted(k));
         k += 1;
     }
     if k <= se {
@@ -333,12 +359,14 @@ fn encode_ac_refine(
 pub(super) struct Restarts {
     pub interval: usize,
     pub blocks_per_mcu: usize,
+    pub cond: Cond,
 }
 
 impl Restarts {
     pub(super) const NONE: Self = Self {
         interval: 0,
         blocks_per_mcu: 1,
+        cond: Cond::DEFAULT,
     };
 
     /// Flushes the coder and starts a new one when block `n` begins an MCU that follows a full interval.
@@ -355,10 +383,8 @@ impl Restarts {
         done.extend_from_slice(&[0xFF, 0xD0 + *index]);
         *index = (*index + 1) & 7;
         *stats = fresh_stats;
-        *dc = Dc {
-            last: [0; 3],
-            context: [0; 3],
-        };
+        dc.last = [0; 3];
+        dc.context = [0; 3];
     }
 }
 
@@ -368,6 +394,7 @@ pub(super) fn encode_scan(stash: &[Stored], restarts: Restarts) -> Vec<u8> {
     let mut dc = Dc {
         last: [0; 3],
         context: [0; 3],
+        cond: restarts.cond,
     };
     let (mut done, mut index) = (Vec::new(), 0u8);
     for (n, b) in stash.iter().enumerate() {
@@ -375,7 +402,7 @@ pub(super) fn encode_scan(stash: &[Stored], restarts: Restarts) -> Vec<u8> {
         let block = coefficients(b);
         let (ci, t) = (usize::from(b.comp), usize::from(b.table));
         encode_dc(&mut e, &mut stats, &mut dc, ci, t, i32::from(block[0]));
-        encode_ac_first(&mut e, &mut stats, t, &block, 1, 63, 0);
+        encode_ac_first(&mut e, &mut stats, t, usize::from(restarts.cond.ac_kx), &block, 1, 63, 0);
     }
     done.extend_from_slice(&e.finish());
     done
@@ -395,6 +422,7 @@ pub(super) fn encode_progressive_scan(
     let mut dc = Dc {
         last: [0; 3],
         context: [0; 3],
+        cond: restarts.cond,
     };
     let (mut done, mut index) = (Vec::new(), 0u8);
     for (n, (comp, table, block)) in blocks.iter().enumerate() {
@@ -407,7 +435,7 @@ pub(super) fn encode_progressive_scan(
                 e.encode(&mut stats, Bin::Fixed, ((i32::from(block[0]) >> al) & 1) as u8);
             }
         } else if ah == 0 {
-            encode_ac_first(&mut e, &mut stats, t, block, ss, se, al);
+            encode_ac_first(&mut e, &mut stats, t, usize::from(restarts.cond.ac_kx), block, ss, se, al);
         } else {
             encode_ac_refine(&mut e, &mut stats, t, block, ss, se, ah, al);
         }
