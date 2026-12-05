@@ -17,11 +17,27 @@ pub(crate) struct ChannelInfo {
     pub height: usize,
     pub hshift: i32,
     pub vshift: i32,
+    /// Size before squeezing; decides how many groups the channel is split into.
+    pub orig_width: usize,
+    pub orig_height: usize,
 }
 
 impl ChannelInfo {
     pub(crate) fn new(width: usize, height: usize) -> Self {
-        Self { width, height, hshift: 0, vshift: 0 }
+        Self { width, height, hshift: 0, vshift: 0, orig_width: width, orig_height: height }
+    }
+
+    /// A channel that is `shift` times subsampled in both directions relative to a `width` by `height` frame.
+    pub(crate) fn shifted(width: usize, height: usize, shift: u32) -> Self {
+        let add = (1usize << shift) - 1;
+        Self {
+            width: (width + add) >> shift,
+            height: (height + add) >> shift,
+            hshift: shift as i32,
+            vshift: shift as i32,
+            orig_width: width,
+            orig_height: height,
+        }
     }
 }
 
@@ -130,7 +146,10 @@ impl Transform {
                     return Err(bad("palette channel sizes"));
                 }
                 channels.info.drain(*begin_c + 1..end);
-                channels.info.insert(0, ChannelInfo { width: *nb_colours, height: *num_c, hshift: -1, vshift: -1 });
+                channels.info.insert(
+                    0,
+                    ChannelInfo { width: *nb_colours, height: *num_c, hshift: -1, vshift: -1, orig_width: *nb_colours, orig_height: *num_c },
+                );
                 Ok(())
             }
             Self::Squeeze { params } => {
