@@ -33,60 +33,51 @@ def load(paths):
     return rows
 
 
-def best_reference(file_rows, ours, threads):
-    """Fastest non-own row comparable with `ours` at `threads`: same thread count, or a one-thread row of an implementation without threads."""
-    best = None
-    for r in file_rows:
-        if r["kind"] in OURS or r["status"] not in TIMED or not r["median_ms"]:
-            continue
-        t = int(r["threads_requested"])
-        if t == threads or (t == 1 and r["mt_capable"] == "no"):
-            if best is None or float(r["median_ms"]) < float(best["median_ms"]):
-                best = r
-    return best
+def baseline_of(impls):
+    """Per-file times of the imgalifier single-thread row of a section (the 1.00 of the scale)."""
+    ours = [(len(times), name, times) for (name, kind, _, t), times in impls.items() if kind in OURS and t == 1 and times]
+    return max(ours)[1:] if ours else (None, {})
 
 
 def section(title, rows):
+    """Returns (lines, rows without any timed result): those are reported at the end of the document, not here."""
+    groups = defaultdict(list)
+    for r in rows:
+        groups[(r["implementation"], r["kind"], r["mt_capable"], int(r["threads_requested"]))].append(r)
+    times = {k: {r["file"]: float(r["median_ms"]) for r in rs if r["median_ms"] and r["status"] in TIMED} for k, rs in groups.items()}
+    no_result = [r for k, rs in groups.items() if not times[k] for r in rs]
+    shown = sorted((k for k in groups if times[k]), key=lambda k: (k[3], k[1] not in OURS, k[0]))
+    base_name, base = baseline_of({k: times[k] for k in shown})
     out = [f"### {title}", ""]
-    impls = defaultdict(list)
-    for r in rows:
-        impls[(r["implementation"], r["kind"], r["mt_capable"], int(r["threads_requested"]))].append(r)
-    out += ["| implementation | kind | mt_capable | threads | files | geomean ms | cpu/wall | not ok |", "|---|---|---|---|---|---|---|---|"]
-    for (name, kind, mt, t), rs in sorted(impls.items(), key=lambda kv: (kv[0][3], kv[0][1] not in OURS, kv[0][0])):
-        timed = [float(r["median_ms"]) for r in rs if r["median_ms"] and r["status"] in TIMED]
-        ratios = [float(r["cpu_wall_ratio"]) for r in rs if r["cpu_wall_ratio"]]
+    if not shown:
+        return out + ["No implementation produced a result.", ""], no_result
+    out += [f"Scale: {base_name} with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files)." if base
+            else "No imgalifier single-thread result in this group, no scale.", "",
+            "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |", "|---|---|---|---|---|---|---|---|---|"]
+    for k in shown:
+        name, kind, mt, t = k
+        rs = groups[k]
+        ratios = [times[k][f] / base[f] for f in times[k] if f in base]
+        ratio = f"{geomean(ratios):.2f}" if ratios else "-"
+        cpu = [float(r["cpu_wall_ratio"]) for r in rs if r["cpu_wall_ratio"]]
         bad = Counter(r["status"] for r in rs if r["status"] != "ok")
-        out.append(f"| {name} | {kind} | {mt} | {t} | {len(timed)} | {fmt_ms(geomean(timed)) if timed else '-'} | {sum(ratios) / len(ratios):.2f} | {', '.join(f'{s} {c}' for s, c in sorted(bad.items())) or '-'} |"
-                   if ratios else f"| {name} | {kind} | {mt} | {t} | {len(timed)} | {fmt_ms(geomean(timed)) if timed else '-'} | - | {', '.join(f'{s} {c}' for s, c in sorted(bad.items())) or '-'} |")
-    by_file = defaultdict(list)
+        out.append(f"| {name} | {kind} | {mt} | {t} | {len(times[k])} | {fmt_ms(geomean(list(times[k].values())))} | {ratio} | {f'{sum(cpu) / len(cpu):.2f}' if cpu else '-'} | "
+                   f"{', '.join(f'{s} {c}' for s, c in sorted(bad.items())) or '-'} |")
+    if len({k[0] for k in shown}) == 1:
+        out += ["", "Only one implementation has results in this group, nothing to compare with."]
+    return out + [""], no_result
+
+
+def no_result_section(rows):
+    groups = defaultdict(Counter)
     for r in rows:
-        by_file[r["file"]].append(r)
-    cmp_rows = []
-    for (name, kind, mt, t), rs in impls.items():
-        if kind not in OURS:
-            continue
-        ratios, ours_ms, ref_ms, winners = [], [], [], Counter()
-        for r in rs:
-            if r["status"] not in TIMED or not r["median_ms"]:
-                continue
-            ref = best_reference(by_file[r["file"]], name, t)
-            if ref:
-                ratios.append(float(r["median_ms"]) / float(ref["median_ms"]))
-                ours_ms.append(float(r["median_ms"]))
-                ref_ms.append(float(ref["median_ms"]))
-                winners[f"{ref['implementation']} ({'1t' if ref['threads_requested'] == '1' else str(ref['threads_requested']) + 't'})"] += 1
-        if ratios:
-            cmp_rows.append((name, t, len(ratios), geomean(ours_ms), winners.most_common(1)[0][0], geomean(ref_ms), geomean(ratios), sum(1 for x in ratios if x > 2)))
-    if cmp_rows:
-        out += ["", "Ours against the fastest comparable reference per file (ratio above 1 = ours slower):", "",
-                "| ours | threads | files | ours geomean ms | usual winner | best reference geomean ms | ratio | files over 2x slower | flag |", "|---|---|---|---|---|---|---|---|---|"]
-        for name, t, n, om, winner, rm, ratio, over in sorted(cmp_rows, key=lambda c: (c[1], c[0])):
-            flag = "**SLOWER over 2x**" if ratio > 2 else ("slower" if ratio > 1.1 else "")
-            out.append(f"| {name} | {t} | {n} | {fmt_ms(om)} | {winner} | {fmt_ms(rm)} | {ratio:.2f} | {over} | {flag} |")
-    skipped = sorted({f"{r['implementation']} (threads_requested {r['threads_requested']}, mt_capable {r['mt_capable']})" for r in rows
-                      if r["kind"] not in OURS and r["mt_capable"] != "no" and r["threads_requested"] == "1"} - {f"{r['implementation']} (threads_requested {r['threads_requested']}, mt_capable {r['mt_capable']})" for r in rows if r["threads_requested"] != "1"})
-    if skipped:
-        out += ["", "Not comparable with the multi-thread rows of ours (only a one-thread row exists): " + "; ".join(skipped) + "."]
+        groups[(r["mode"], r["format"], r["operation"], r["implementation"], r["group"], r["threads_requested"])][r["status"]] += 1
+    if not groups:
+        return []
+    out = ["## No results", "", "Rows without a timing (tool not installed, error, timeout), kept out of the tables above.", "",
+           "| mode | format | operation | implementation | threads | statuses |", "|---|---|---|---|---|---|"]
+    for (mode, fmt, op, impl, group, t), c in sorted(groups.items()):
+        out.append(f"| {mode} | {fmt} | {op} | {impl} [{group}] | {t} | {', '.join(f'{s} {n}' for s, n in sorted(c.items()))} |")
     return out + [""]
 
 
@@ -106,8 +97,8 @@ def problems_section(rows):
 def build(paths, formats=None, modes=None):
     rows = [r for r in load(paths) if (not formats or r["format"] in formats) and (not modes or r["mode"] in modes)]
     lines = ["# Benchmark report", "", f"Source: {', '.join(Path(p).name for p in map(Path, paths))}, {len(rows)} rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). "
-             "Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column.", ""]
-    lines += problems_section(rows)
+             "Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end.", ""]
+    no_result = []
     for mode in sorted({r["mode"] for r in rows}):
         lines += [f"## Mode {mode}", ""]
         tree = defaultdict(list)
@@ -115,12 +106,12 @@ def build(paths, formats=None, modes=None):
             if r["mode"] == mode:
                 tree[(r["format"], r["operation"], r["group"])].append(r)
         for (fmt, op, group), rs in sorted(tree.items()):
-            lines += section(f"{fmt} {op}" + ("" if group == "decode" else f" ({group})"), rs)
-        missing = sorted({(r["implementation"], r["format"]) for r in rows if r["mode"] == mode and r["status"] == "tool_missing"})
-        if missing:
-            lines += ["Tool missing: " + ", ".join(f"{n} ({f})" for n, f in missing) + ".", ""]
+            sec, empty = section(f"{fmt} {op}" + ("" if group == "decode" else f" ({group})"), rs)
+            lines += sec
+            no_result += empty
         if mode == "ultrafast":
             lines += ["Ultrafast timings were taken with several jobs running at once (shared caches, memory bandwidth, turbo clocks): use them to find crashes, mismatches and large gaps, not for exact ratios.", ""]
+    lines += no_result_section(no_result) + problems_section(rows)
     return "\n".join(lines) + "\n"
 
 

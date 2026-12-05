@@ -100,7 +100,7 @@ Parameters of the encoders are chosen to be comparable, not best: JPEG quality 9
 
 ## Reading the results
 
-`just bench-report` writes, per mode, format and group, a table per implementation and thread variant (files, geometric mean of the medians, mean cpu/wall, not-ok statuses) and a comparison of every imgalifier row with the fastest comparable reference per file (ratio of geometric means, files more than 2x slower, `SLOWER over 2x` flag). It also lists the references that have only a single-thread row and are therefore not comparable with the multi-thread rows of ours, the missing tools, and a warning for ultrafast timings.
+`just bench-report` writes, per mode, format and group, a table per implementation and thread variant (files, geometric mean of the medians, ratio, mean cpu/wall, not-ok statuses). The ratio is the geometric mean over the common files of the time divided by the time of the imgalifier single-thread row of the same group, so imgalifier with 1 thread is 1.00, below 1 is faster than it and above 1 slower. At the end come the `No results` table (tool missing, error, timeout rows, kept out of the group tables) and the `Problems` table with the notes; a group where only one implementation has results says so.
 
 Known limits of the numbers:
 
