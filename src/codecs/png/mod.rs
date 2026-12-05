@@ -426,7 +426,66 @@ fn unfilter_pass(pass: &mut [u8], bpp: usize, stride: usize, height: usize) -> b
     true
 }
 
-/// Adam7 passes are independent of each other, so they are unfiltered side by side; the scatter into the picture stays serial.
+/// Scatters the unfiltered rows of every Adam7 pass that land in the output rows of one band into `dst8` or `dst16`
+/// (the band starting at row `y_start`, the other slice is empty).
+fn scatter_band(
+    info: &Info,
+    raw: &[u8],
+    plan: &[Pass],
+    width: usize,
+    y_start: usize,
+    dst8: &mut [u8],
+    dst16: &mut [u16],
+) {
+    let oc = info.out_color().channels();
+    let wide = dst8.is_empty();
+    let rows = if wide { dst16.len() } else { dst8.len() } / (width * oc);
+    let y_end = y_start + rows;
+    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let bits = info.bits_per_pixel();
+    let (mut samples, mut converted) = (Vec::new(), Vec::new());
+    let mut offset = 0;
+    for pass in plan {
+        let stride = (pass.width * bits).div_ceil(8);
+        let first = if y_start > pass.y0 { (y_start - pass.y0).div_ceil(pass.dy) } else { 0 };
+        for j in first..pass.height {
+            let y = pass.y0 + j * pass.dy;
+            if y >= y_end {
+                break;
+            }
+            let start = offset + j * (1 + stride) + 1;
+            let cur = &raw[start..start + stride];
+            let row_base = (y - y_start) * width;
+            if direct && pass.dx == 1 {
+                let dst = (row_base + pass.x0) * oc;
+                let count = pass.width * oc;
+                if wide {
+                    for (d, p) in dst16[dst..dst + count].iter_mut().zip(cur.as_chunks::<2>().0) {
+                        *d = u16::from_be_bytes(*p);
+                    }
+                } else {
+                    dst8[dst..dst + count].copy_from_slice(&cur[..count]);
+                }
+                continue;
+            }
+            read_samples(cur, info.depth, &mut samples, pass.width * info.channels());
+            expand(info, &samples, &mut converted);
+            for (i, px) in converted.chunks_exact(oc).enumerate() {
+                let dst = (row_base + pass.x0 + i * pass.dx) * oc;
+                if wide {
+                    dst16[dst..dst + oc].copy_from_slice(px);
+                } else {
+                    for (d, &s) in dst8[dst..dst + oc].iter_mut().zip(px) {
+                        *d = s as u8;
+                    }
+                }
+            }
+        }
+        offset += pass.height * (1 + stride);
+    }
+}
+
+/// Adam7 passes are independent of each other, so they are unfiltered side by side.
 fn unfilter_passes_parallel(raw: &mut [u8], plan: &[Pass], bits: usize, threads: usize) -> Result<()> {
     let stride_of = |width: usize| (width * bits).div_ceil(8);
     let bpp = bits.div_ceil(8);
@@ -528,6 +587,21 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
         && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
     if unfiltered {
         unfilter_passes_parallel(&mut raw, &plan, bits, banded_threads)?;
+        let rows = crate::threading::rows_per_band(hu, banded_threads);
+        let row_len = wu * oc;
+        let raw: &[u8] = &raw;
+        if wide {
+            let mut out = vec![0u16; row_len * hu];
+            crate::threading::for_each_chunk_mut(&mut out, rows * row_len, banded_threads, |n, band| {
+                scatter_band(info, raw, &plan, wu, n * rows, &mut [], band);
+            });
+            return Ok((color, Pixels::U16(out)));
+        }
+        let mut out = vec![0u8; row_len * hu];
+        crate::threading::for_each_chunk_mut(&mut out, rows * row_len, banded_threads, |n, band| {
+            scatter_band(info, raw, &plan, wu, n * rows, band, &mut []);
+        });
+        return Ok((color, Pixels::U8(out)));
     }
     let mut out8 = if wide { Vec::new() } else { vec![0u8; wu * hu * oc] };
     let mut out16 = if wide { vec![0u16; wu * hu * oc] } else { Vec::new() };
@@ -548,7 +622,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !unfiltered && !filter::unfilter(kind, bpp, cur, prev) {
+            if !filter::unfilter(kind, bpp, cur, prev) {
                 if options.partial {
                     return Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }));
                 }
