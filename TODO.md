@@ -56,6 +56,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `tests` module of `src/codecs/jxl.rs` (`header_size` on hand-packed size headers: small, 13-bit with aspect ratio 2:1, 30-bit, truncated, `jxlc` container; never built).
 - `tests/corpus_threads.rs` (every manifest file up to 4 MiB decoded with 1, 2 and 4 threads must be equal or fail for all; never built, check `tests/corpus/manifest.tsv` first column is a path relative to `tests/corpus`; a failure is a threading bug in that format).
 - `batch_decode_keeps_failures_local_to_their_image` in `tests/threading_batch.rs` (damaged and truncated inputs yield `Err` at their own index only; assumes a half-cut PNG fails strict decode, drop that assert if `Decode` returns partial pictures by default; never built).
+- `tests/frame_limits.rs` (`Limits::max_bytes` bounds the sum over frames of GIF, APNG, TIFF pages, DCX and `frame_iter`; assumes the encoders accept 16x16 frames of a few colours and that the APNG iterator errors before its last frame; never built).
 
 ## Formats
 
@@ -115,7 +116,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon (Pentax, Ricoh, Samsung and Leica headers are parsed but their offset bases come from memory, check against camera files), Samsung `STMN` type; ICC colour management: CMYK and gray LUT profiles, `B2A` tables, other output spaces, rendering intents (RGB `A2B0`/`A2B1` lut8, lut16 and lutAtoB are read by `src/icc/lut.rs`, never compiled or compared with lcms).
 - DICOM: near-lossless JPEG-LS and every other lossless transfer syntax in the matrix.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
-- Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`, sizes depend on memory limits), `Limits` checks on multi-frame totals, 64x48 files in the hostile runs.
+- Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`, sizes depend on memory limits), 64x48 files in the hostile runs.
 
 ## Performance
 - SSE4.1 middle level and NEON (aarch64) behind the existing dispatch; kernels in order: YUV to RGB, IDCT, upsampling, forward DCT, CDEF, Wiener, PNG filters, inflate copy loops.
