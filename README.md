@@ -21,7 +21,7 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 | JPEG XL | yes (lossless, VarDCT, animation) | lossless, animation | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
 | PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
 | TIFF / BigTIFF | yes | yes | own, deflate from `miniz_oxide` |
-| WebP | yes (lossy, lossless, animation) | yes | own VP8L, lossy VP8 decoder vendored from `image-webp` |
+| WebP | yes (lossy, lossless, animation) | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |
 | AVIF | yes | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | yes (HEVC intra) | uncompressed and JPEG items | own container, vendored HEVC decoder |
 | Camera RAW (DNG, CR2, NEF, ...) | yes | DNG only | `rawler` crate |
