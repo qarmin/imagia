@@ -205,7 +205,15 @@ pub(crate) fn original_icc(bytes: &[u8]) -> Option<Vec<u8>> {
 /// The CICP code points of an enum colour encoding of the header (none for ICC profiles and custom primaries or curves).
 pub(crate) fn original_cicp(bytes: &[u8]) -> Option<crate::Cicp> {
     let image = open(bytes).ok()?;
-    let [primaries, transfer, matrix, range] = image.image_header().metadata.colour_encoding.cicp()?;
+    let encoding = &image.image_header().metadata.colour_encoding;
+    let [primaries, transfer, matrix, range] = encoding.cicp()?;
+    // jxl-image maps every P3 to CICP 11, but with a D65 white point these are the Display P3 primaries (12)
+    let display_p3 = matches!(
+        encoding,
+        jxl_oxide::color::ColourEncoding::Enum(e)
+            if e.primaries == jxl_oxide::color::Primaries::P3 && e.white_point == jxl_oxide::color::WhitePoint::D65
+    );
+    let primaries = if display_p3 { 12 } else { primaries };
     Some(crate::Cicp {
         primaries: u16::from(primaries),
         transfer: u16::from(transfer),

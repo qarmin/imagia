@@ -32,6 +32,7 @@ fn planar_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16), pl
         out.push(0);
     }
     let ifd_at = out.len();
+    out[4..8].copy_from_slice(&(ifd_at as u32).to_le_bytes());
     let entry_count = 12u32;
     let arrays_at = ifd_at as u32 + 2 + entry_count * 12 + 4;
     let counts: Vec<u32> = planes.iter().map(|p| p.len() as u32).collect();
@@ -127,6 +128,7 @@ fn multi_strip_file(width: u32, height: u32, rows_per_strip: u32, sub: (u16, u16
     }
     let n = starts.len() as u32;
     let ifd_at = out.len();
+    out[4..8].copy_from_slice(&(ifd_at as u32).to_le_bytes());
     let entry_count = 12u32;
     let arrays_at = ifd_at as u32 + 2 + entry_count * 12 + 4;
     let mut entries = vec![
