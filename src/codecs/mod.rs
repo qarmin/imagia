@@ -118,7 +118,7 @@ mod pix;
 #[cfg(feature = "pkm")]
 mod pkm;
 #[cfg(feature = "png")]
-mod png;
+pub(crate) mod png;
 #[cfg(feature = "pnm")]
 mod pnm;
 #[cfg(feature = "psd")]
