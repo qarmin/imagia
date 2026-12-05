@@ -24,4 +24,4 @@
 - All helpers live in `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`) on `std::thread::scope`; no pool, no `rayon`. Codecs must go through them, jobs under about 1 MiB stay on the calling thread.
 - AV1 stills use rav1d threads only when `Decode::threads` is 2 or more; 0 keeps rav1d on one thread, because a pool for a small picture costs more than the decode.
 - PNG deflate with several threads compresses independent 512 KiB blocks (no shared dictionary, sync flush between them); the file is a little larger than with 1 thread. `threads = 1` gives the byte-identical single stream.
-
+- MIFF Zip and BZip are one stream per image (length-prefixed pieces of a single deflate or bzip2 stream), so MIFF stays single-threaded; the sample conversion alone is too cheap to split.

@@ -35,7 +35,7 @@ Cargo downloads them, see `LICENSE` section 5. `zune-jpeg` and `zune-core` are d
 
 ## zune-jpegxl (git revision 8e90e5c5fe, MIT OR Apache-2.0 OR Zlib)
 
-- Origin: https://github.com/etemesi254/zune-image, `crates/zune-jpegxl` (Copyright (c) 2023 Caleb Etemesi), itself a port of libjxl's fast_lossless; texts in `licenses/zune-jpegxl-LICENSE-*`.
+- Origin: https://github.com/etemesi254/zune-image, `crates/zune-jpegxl` (Copyright (c) 2023 Caleb Etemesi), itself a port of libjxl's fast_lossless; texts in `licenses/zune-jpegxl-LICENSE-*`; the libjxl BSD-3-Clause text is `licenses/libjxl-LICENSE.txt`.
 - Where: `src/codecs/jxl_enc/`, with the zune-core types replaced by small local ones, threading, logging and the colour-encoding options removed (sRGB only).
 
 ## Test corpus

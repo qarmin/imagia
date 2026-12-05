@@ -81,7 +81,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading with `src/threading.rs` still missing in: J2K code-blocks and the encoder (tiles of the own decoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP and MIFF; each takes its count from `Decode::threads` / `Image::encode_threaded`.
+- Multi-threading with `src/threading.rs` still missing in: J2K code-blocks and the encoder (tiles of the own decoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP; each takes its count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)
@@ -101,6 +101,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - CI: a short fuzz run and a matrix refresh job that needs the encoders image.
 
 ## Docs and housekeeping
-- `LICENSE`: keep checking that every port made later (anything adapted from another project) is in the table and in `THIRD_PARTY.md`; add the libjxl BSD-3-Clause text under `licenses/` for the `jxl_enc` row (it names it but the text is missing); regenerate section 5 from `Cargo.lock` when dependencies change.
+- `LICENSE`: keep checking that every port made later (anything adapted from another project) is in the table and in `THIRD_PARTY.md`; regenerate section 5 from `Cargo.lock` when dependencies change.
 - `THIRD_PARTY.md`: add each new port and vendored crate with commit, licence text under `licenses/` and patches under `patches/<name>/`.
 - Public module layout: decide whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.

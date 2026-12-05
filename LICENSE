@@ -37,7 +37,7 @@ Summary:
 | Test fixtures made for this repository | `tests/heif_fixtures/`, `tests/avif_fixtures/encoded/` | MIT | 4 |
 | JPEG ports (decoder, encoder, lossless, AVX2 kernels), derived from libjpeg-turbo | `src/codecs/jpeg/`, `src/codecs/jpeg_lossless/` | IJG License and Modified BSD License | 7 |
 | VP8 key frame decoder and encoder, copied from image-webp 0.2.5 | `src/codecs/webp_lossy/` | MIT OR Apache-2.0, used under MIT (texts in `licenses/image-webp-*`) | see `THIRD_PARTY.md` |
-| Fast lossless JPEG XL encoder, port of zune-jpegxl 0.5.3 (itself a port of libjxl `fast_lossless`, BSD-3-Clause) | `src/codecs/jxl_enc/` | MIT OR Apache-2.0 OR Zlib (texts in `licenses/zune-jpegxl-*`), libjxl part BSD-3-Clause | see `THIRD_PARTY.md` |
+| Fast lossless JPEG XL encoder, port of zune-jpegxl 0.5.3 (itself a port of libjxl `fast_lossless`, BSD-3-Clause) | `src/codecs/jxl_enc/` | MIT OR Apache-2.0 OR Zlib (texts in `licenses/zune-jpegxl-*`), libjxl part BSD-3-Clause (`licenses/libjxl-LICENSE.txt`) | see `THIRD_PARTY.md` |
 | RLE encoder, derived from DCMTK | `src/codecs/rle.rs` | BSD-3-Clause | 7 |
 | Cargo dependencies | `Cargo.lock` | see section 5 | 5 |
 | Software used for comparison only (not included, not linked) | `references/`, `tmp/` (both git-ignored) | LGPL-3.0, BSD-2-Clause and others | 6 |
