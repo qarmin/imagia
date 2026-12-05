@@ -243,8 +243,8 @@ impl<'t> Block<'t> {
     fn run(&mut self, io: &mut impl BitIo, states: &mut ContextStates, numbps: u32, passes: u32) {
         let mut plane = numbps;
         let mut kind = 2;
-        for _ in 0..passes {
-            if kind == 2 {
+        for pass in 0..passes {
+            if pass == 0 || kind == 0 {
                 if plane == 0 {
                     break;
                 }
