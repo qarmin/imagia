@@ -251,6 +251,13 @@ mod tests {
     }
 
     #[test]
+    fn plan_handles_empty_input_and_explicit_oversized_shares() {
+        assert_eq!(Batch::new().threads(4).plan(0), (1, 4));
+        assert_eq!(Batch::new().threads(1).per_image(3).plan(5), (1, 3));
+        assert_eq!(Batch::new().threads(8).per_image(3).plan(10), (2, 3));
+    }
+
+    #[test]
     fn nested_levels_never_exceed_the_budget() {
         let running = AtomicUsize::new(0);
         let peak = AtomicUsize::new(0);
