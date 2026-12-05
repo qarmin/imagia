@@ -11,6 +11,20 @@ use pic_scale_safe::{ImageSize, ResamplingFunction};
 const SCALES: [(u32, u32); 3] = [(1, 2), (1, 4), (3, 2)];
 
 #[derive(Debug, Clone, Copy)]
+struct Kernel {
+    label: &'static str,
+    ours: Filter,
+    fir: FilterType,
+    pic: ResamplingFunction,
+}
+
+const KERNELS: [Kernel; 3] = [
+    Kernel { label: "lanczos3", ours: Filter::Lanczos3, fir: FilterType::Lanczos3, pic: ResamplingFunction::Lanczos3 },
+    Kernel { label: "catmull-rom", ours: Filter::CatmullRom, fir: FilterType::CatmullRom, pic: ResamplingFunction::CatmullRom },
+    Kernel { label: "bilinear", ours: Filter::Bilinear, fir: FilterType::Bilinear, pic: ResamplingFunction::Bilinear },
+];
+
+#[derive(Debug, Clone, Copy)]
 enum Imp {
     Imgalifier,
     FastImageResize,
@@ -54,7 +68,7 @@ fn plain(image: &Image) -> Option<Plain<'_>> {
     })
 }
 
-fn fir_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+fn fir_resize(p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<u8>> {
     let pixel_type = match p.channels {
         1 => PixelType::U8,
         3 => PixelType::U8x3,
@@ -62,15 +76,15 @@ fn fir_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
     };
     let src = FirImage::from_vec_u8(p.width as u32, p.height as u32, p.data.to_vec(), pixel_type)?;
     let mut dst = FirImage::new(w as u32, h as u32, pixel_type);
-    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Lanczos3));
+    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(k.fir));
     Resizer::new().resize(&src, &mut dst, &options)?;
     Ok(dst.into_vec())
 }
 
-fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<u8>> {
     let from = ImageSize::new(p.width, p.height);
     let to = ImageSize::new(w, h);
-    let function = ResamplingFunction::Lanczos3;
+    let function = k.pic;
     let out = match p.channels {
         1 => pic_scale_safe::resize_plane8(p.data, from, to, function),
         3 => pic_scale_safe::resize_rgb8(p.data, from, to, function),
@@ -79,14 +93,14 @@ fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
     out.map_err(|e| anyhow::anyhow!(e))
 }
 
-fn run(imp: Imp, image: &Image, p: &Plain<'_>, w: usize, h: usize) -> Result<Vec<u8>> {
+fn run(imp: Imp, image: &Image, p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<u8>> {
     match imp {
         Imp::Imgalifier => {
-            let out = image.resize(w as u32, h as u32, Filter::Lanczos3)?;
+            let out = image.resize(w as u32, h as u32, k.ours)?;
             out.as_u8().map(<[u8]>::to_vec).context("resize output is not 8 bit")
         }
-        Imp::FastImageResize => fir_resize(p, w, h),
-        Imp::PicScaleSafe => pic_scale_resize(p, w, h),
+        Imp::FastImageResize => fir_resize(p, w, h, k),
+        Imp::PicScaleSafe => pic_scale_resize(p, w, h, k),
     }
 }
 
@@ -115,21 +129,22 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
     Ok((last.context("no run")?, best))
 }
 
-/// Markdown table: time per implementation and PSNR against imgalifier (the reference column).
+/// Markdown table: time per implementation and PSNR against imgalifier (the reference column), for three filters.
 pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
-    let mut table = String::from("| image | size | target | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|\n");
+    let mut table = String::from("| image | size | target | filter | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|---|\n");
     let mut rows = 0;
     for (id, image) in sources {
         let Some(p) = plain(image) else { continue };
         for (num, den) in SCALES {
             let w = (p.width * num as usize / den as usize).max(1);
             let h = (p.height * num as usize / den as usize).max(1);
+            for kernel in KERNELS {
             let mut reference: Option<Vec<u8>> = None;
             for imp in Imp::ALL {
-                let (out, seconds) = match best_of(runs, || run(imp, image, &p, w, h)) {
+                let (out, seconds) = match best_of(runs, || run(imp, image, &p, w, h, kernel)) {
                     Ok(v) => v,
                     Err(e) => {
-                        eprintln!("{id} {} {w}x{h}: {e:#}", imp.label());
+                        eprintln!("{id} {} {} {w}x{h}: {e:#}", kernel.label, imp.label());
                         continue;
                     }
                 };
@@ -143,13 +158,15 @@ pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
                 let quality = quality.map_or_else(|| "-".to_owned(), |q| format!("{q:.2}"));
                 writeln!(
                     table,
-                    "| {id} | {}x{} | {w}x{h} | {} | {:.2} | {quality} |",
+                    "| {id} | {}x{} | {w}x{h} | {} | {} | {:.2} | {quality} |",
                     p.width,
                     p.height,
+                    kernel.label,
                     imp.label(),
                     seconds * 1000.0
                 )?;
                 rows += 1;
+            }
             }
         }
     }
