@@ -6,6 +6,7 @@ use super::frame::{Encoding, FrameHeader, FrameType};
 use super::frame_decode::decode_modular_frame;
 use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, colour_space, ec_type, primaries, transfer};
 use super::modular::transform::{Channel, ChannelInfo};
+use super::noise::{add_noise, synthesize};
 use super::upsample::upsample;
 use super::vardct::frame::decode_vardct_frame;
 use super::vardct::hf_dequant::SamplePlane;
@@ -142,6 +143,8 @@ fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> 
 /// A frame in XYB samples (channel order X, Y, B) ready for the restoration filters and colour conversion.
 struct XybFrame {
     header: FrameHeader,
+    noise: Option<super::noise::NoiseParams>,
+    base_correlation: (f32, f32),
     planes: [SamplePlane; 3],
     epf_sigma: Vec<f32>,
     epf_stride: usize,
@@ -168,7 +171,7 @@ fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, option
     let plane_x = plane(lf.m_x / 128.0, x.data.iter().map(|&v| v as f32).collect());
     let plane_y = plane(lf.m_y / 128.0, y.data.iter().map(|&v| v as f32).collect());
     let plane_b = plane(lf.m_b / 128.0, b.data.iter().zip(&y.data).map(|(&b, &y)| b.saturating_add(y) as f32).collect());
-    Ok(XybFrame { header: frame.header, planes: [plane_x, plane_y, plane_b], epf_sigma: Vec::new(), epf_stride: 0, extra_channels })
+    Ok(XybFrame { header: frame.header, noise: None, base_correlation: (0.0, 1.0), planes: [plane_x, plane_y, plane_b], epf_sigma: Vec::new(), epf_stride: 0, extra_channels })
 }
 
 fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<Image> {
@@ -178,7 +181,7 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
     let mut frame = match probe.encoding {
         Encoding::VarDct => {
             let f = decode_vardct_frame(body, at, header, &options.limits, options.threads)?;
-            XybFrame { header: f.header, planes: f.planes, epf_sigma: f.epf_sigma, epf_stride: f.epf_stride, extra_channels: f.extra_channels }
+            XybFrame { header: f.header, noise: f.lf_global.noise, base_correlation: (f.lf_global.lf_correlation.base_correlation_x, f.lf_global.lf_correlation.base_correlation_b), planes: f.planes, epf_sigma: f.epf_sigma, epf_stride: f.epf_stride, extra_channels: f.extra_channels }
         }
         Encoding::Modular => decode_modular_xyb_frame(body, at, header, options)?,
     };
@@ -209,6 +212,19 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
             let data = upsample_cropped(&coded, width, height, up, size.0, size.1, &header.transform, options.threads);
             *plane = SamplePlane { width: size.0, height: size.1, data };
         }
+    }
+    if let Some(params) = &frame.noise {
+        for plane in &mut frame.planes {
+            if plane.width != size.0 {
+                let mut tight = Vec::with_capacity(size.0 * size.1);
+                for row in plane.data.chunks_exact(plane.width).take(size.1) {
+                    tight.extend_from_slice(&row[..size.0]);
+                }
+                *plane = SamplePlane { width: size.0, height: size.1, data: tight };
+            }
+        }
+        let noise = synthesize(size.0, size.1, fh.group_dim() as usize, 0, 0, options.threads);
+        add_noise(&mut frame.planes, &noise, params, frame.base_correlation);
     }
     let ec_up = fh.ec_upsampling.clone();
     for (channel, (&factor, ec)) in frame.extra_channels.iter_mut().zip(ec_up.iter().zip(&meta.extra_channels)) {

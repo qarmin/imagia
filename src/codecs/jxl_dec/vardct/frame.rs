@@ -50,8 +50,8 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
     if header.encoding != Encoding::VarDct {
         return Err(Error::unsupported(CODEC, "modular frame in the VarDCT decoder"));
     }
-    if header.flags.patches() || header.flags.splines() || header.flags.noise() {
-        return Err(Error::unsupported(CODEC, "patches, splines and noise"));
+    if header.flags.patches() || header.flags.splines() {
+        return Err(Error::unsupported(CODEC, "patches and splines"));
     }
     limits.check(header.width, header.height, 3 + image.metadata.extra_channels.len(), 4)?;
     let toc = Toc::parse(&mut head, &header)?;
@@ -75,7 +75,7 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
         }
     };
 
-    let lf_global = VarDctLfGlobal::parse(global_reader)?;
+    let lf_global = VarDctLfGlobal::parse(global_reader, header.flags.noise())?;
     let infos = extra_channel_infos(&header, image);
     let node_limit = (1024 + u64::from(header.width) * u64::from(header.height) * (infos.len() as u64 + 3) / 16).min(1 << 22) as usize;
     let frame_tree = if global_reader.read_bool()? { Some(MaConfig::parse(global_reader, node_limit)?) } else { None };
