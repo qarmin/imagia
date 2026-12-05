@@ -571,3 +571,7 @@ required-features = ["jpeg"]
 name = "threading_heif"
 path = "tests/threading_heif.rs"
 required-features = ["heif"]
+
+[[example]]
+name = "thread_scaling"
+path = "examples/thread_scaling.rs"

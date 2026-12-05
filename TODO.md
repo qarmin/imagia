@@ -26,6 +26,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with a `threads` argument, `for_each_edge_band`, `HevcBackend::threads`, `hevc::DecodeOptions::threads`): deblocking edge bands (vertical: rows, horizontal: 8-row groups shifted by 4) and SAO per CTB-row band; `tests/threading_heif.rs` needs `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more) and compares with the serial decode.
 - DDS block decoding (BC1-5, BC7, BC6H integer and float) per block row through `for_each_chunk_mut` in `dds.rs` (`dds_block_decode_does_not_depend_on_threads`; the loop bodies are indented by hand, run `cargo fmt`).
 - `Batch::run`, `Batch::decode_float`, `Batch::encode_float` and their tests (`batch_run_hands_out_the_inner_share` in `src/threading.rs`, `float_batch_matches_single_calls`).
+- `examples/thread_scaling.rs` (decode time per thread count and `Batch` budgets; run it on large files of each format to check the speed-ups and that results agree).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
