@@ -547,7 +547,7 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
 }
 
 #[allow(unused_variables, reason = "unused when no float encoder is enabled")]
-pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -> Result<Vec<u8>> {
+pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, threads: usize) -> Result<Vec<u8>> {
     use crate::EncodeFloat;
     let format = match how {
         EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } | EncodeFloat::ExrTiled { .. } => Format::Exr,
@@ -561,13 +561,13 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
         #[cfg(feature = "exr")]
         EncodeFloat::Exr { half } => exr::encode_float(image, half),
         #[cfg(feature = "exr")]
-        EncodeFloat::ExrWith { half, compression } => exr::encode_float_with(image, half, compression),
+        EncodeFloat::ExrWith { half, compression } => exr::encode_float_with(image, half, compression, threads),
         #[cfg(feature = "exr")]
         EncodeFloat::ExrTiled {
             half,
             compression,
             tile,
-        } => exr::encode_float_tiled(image, half, compression, Some(usize::from(tile))),
+        } => exr::encode_float_tiled(image, half, compression, Some(usize::from(tile)), threads),
         #[cfg(feature = "hdr")]
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
         #[cfg(feature = "pnm")]
@@ -577,13 +577,13 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
-        EncodeFloat::DdsBc6h => bcn_enc::encode_bc6h(image),
+        EncodeFloat::DdsBc6h => bcn_enc::encode_bc6h(image, threads),
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
 }
 
-#[allow(unused_variables, reason = "only PNG and TIFF read the thread count")]
+#[allow(unused_variables, reason = "only some codecs read the thread count")]
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
     let format = how.format();
     guard(format.feature(), || match how {

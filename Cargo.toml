@@ -546,3 +546,8 @@ wildcard_imports = "warn"
 name = "threading"
 path = "tests/threading.rs"
 required-features = ["png", "tiff"]
+
+[[test]]
+name = "threading_float"
+path = "tests/threading_float.rs"
+required-features = ["exr", "dds"]

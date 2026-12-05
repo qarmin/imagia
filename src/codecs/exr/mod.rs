@@ -497,7 +497,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn encode_float(image: &FloatImage, half: bool) -> Result<Vec<u8>> {
-    encode_float_with(image, half, ExrCompression::Zip)
+    encode_float_with(image, half, ExrCompression::Zip, 1)
 }
 
 fn rle_encode(data: &[u8]) -> Vec<u8> {
@@ -578,8 +578,13 @@ fn pxr24_encode(raw: &[u8], half: bool, channels: usize, width: usize, lines: us
     out
 }
 
-pub(crate) fn encode_float_with(image: &FloatImage, half: bool, compression: ExrCompression) -> Result<Vec<u8>> {
-    encode_float_tiled(image, half, compression, None)
+pub(crate) fn encode_float_with(
+    image: &FloatImage,
+    half: bool,
+    compression: ExrCompression,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    encode_float_tiled(image, half, compression, None, threads)
 }
 
 /// Scanline blocks, or square tiles of `tile` pixels (one level) when set.
@@ -588,6 +593,7 @@ pub(crate) fn encode_float_tiled(
     half: bool,
     compression: ExrCompression,
     tile: Option<usize>,
+    threads: usize,
 ) -> Result<Vec<u8>> {
     if tile.is_some_and(|t| t == 0 || t > 1 << 16) {
         return Err(Error::unsupported(CODEC, "tile size outside 1 to 65536"));
@@ -676,8 +682,12 @@ pub(crate) fn encode_float_tiled(
             .collect(),
     };
     let blocks = regions.len();
-    let mut chunks = Vec::with_capacity(blocks);
-    for &(x0, x1, y0, y1) in &regions {
+    let block_threads = if width * height * channels * sample_size >= crate::threading::MIN_PARALLEL_BYTES {
+        threads
+    } else {
+        1
+    };
+    let chunks: Vec<Vec<u8>> = crate::threading::map_parallel(&regions, block_threads, |&(x0, x1, y0, y1)| {
         let block_width = x1 - x0;
         let mut raw = Vec::with_capacity((y1 - y0) * block_width * names.len() * sample_size);
         for y in y0..y1 {
@@ -737,8 +747,8 @@ pub(crate) fn encode_float_tiled(
         }
         chunk.extend_from_slice(&(packed.len() as i32).to_le_bytes());
         chunk.extend_from_slice(&packed);
-        chunks.push(chunk);
-    }
+        chunk
+    });
     let mut offset = (out.len() + blocks * 8) as u64;
     for chunk in &chunks {
         out.extend_from_slice(&offset.to_le_bytes());

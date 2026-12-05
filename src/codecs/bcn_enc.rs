@@ -449,7 +449,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
 
 /// BC6H (unsigned, mode 10 blocks only) DDS file with a DX10 header from a linear float picture; alpha is dropped and
 /// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
-pub(crate) fn encode_bc6h(image: &crate::FloatImage) -> Result<Vec<u8>> {
+pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();
@@ -487,11 +487,18 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage) -> Result<Vec<u8>> {
     for v in [95, 3, 0, 1, 0] {
         put(&mut out, v);
     }
-    for by in 0..bh {
+    let block_rows: Vec<usize> = (0..bh).collect();
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 { threads } else { 1 };
+    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
+        let mut row = Vec::with_capacity(bw * 16);
         for bx in 0..bw {
             let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            out.extend_from_slice(&bcn::bc6h_mode10_block(&block));
+            row.extend_from_slice(&bcn::bc6h_mode10_block(&block));
         }
+        row
+    });
+    for row in encoded {
+        out.extend_from_slice(&row);
     }
     Ok(out)
 }

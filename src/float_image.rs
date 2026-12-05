@@ -91,7 +91,13 @@ impl FloatImage {
     }
 
     pub fn encode(&self, how: EncodeFloat) -> Result<Vec<u8>> {
-        crate::codecs::encode_float(self, how)
+        self.encode_threaded(how, 1)
+    }
+
+    /// Like [`FloatImage::encode`] with up to `threads` threads for one picture (0 = all CPUs, 1 = none spawned);
+    /// the output does not depend on the count.
+    pub fn encode_threaded(&self, how: EncodeFloat, threads: usize) -> Result<Vec<u8>> {
+        crate::codecs::encode_float(self, how, threads)
     }
 }
 
