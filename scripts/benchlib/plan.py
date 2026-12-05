@@ -51,14 +51,14 @@ def size_of(rel):
     return f"{m.group(1)}x{m.group(2)}" if m else ""
 
 
-def build_plan(mode, ncpu, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None):
+def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None):
     multi = mode != "ultrafast"
     plan = []
 
     def variants(impl, fmt, file):
         out = [Item(impl, fmt, file, 1)]
         if multi and impl.mt != "no" and impl.available():
-            out.append(Item(impl, fmt, file, ncpu))
+            out.append(Item(impl, fmt, file, mt_threads))
         return out
 
     def impl_ok(impl):

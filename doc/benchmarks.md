@@ -4,7 +4,7 @@ One system measures decoding and encoding of every format we have, with imgalifi
 
 | mode | recipe | per item | threads | concurrency | use |
 |---|---|---|---|---|---|
-| slow | `just bench-slow` | 1 warm-up + 5 measured runs (median), 20 s limit | single-thread (pinned) and multi-thread (all logical cores) | one item at a time | the numbers to quote |
+| slow | `just bench-slow` | 1 warm-up + 5 measured runs (median), 20 s limit | single-thread (pinned) and multi-thread (4 threads, `--mt-threads`) | one item at a time | the numbers to quote |
 | fast | `just bench-fast` | 1 measured run, no warm-up, 20 s limit | single-thread (pinned) and multi-thread | one item at a time | the same coverage in a fraction of the time |
 | ultrafast | `just bench-ultrafast` | 1 measured run, no warm-up, 10 s limit | single-thread only, each job pinned to its own core | 6 jobs at once (`--jobs`) | finding crashes, mismatches and large gaps quickly; the timings are rough because jobs share caches, memory bandwidth and turbo clocks |
 
@@ -46,7 +46,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 | group | what can be compared: `decode`, or the encoder setting (`jpeg-baseline`, `png-default`, `webp-lossless`, `webp-lossy`, `jxl-lossless`, ...); lossless and lossy rows of one format never share a group |
 | implementation, kind, version | see below; crate versions come from `Cargo.lock`, tool versions from the tool |
 | mt_capable | `yes`, `partial` (only some stages, formats or modes) or `no`: the capability of the implementation, from its documentation |
-| threads_requested | 1 (single-thread variant) or the number of logical cores |
+| threads_requested | 1 (single-thread variant) or the multi-thread count (4 by default) |
 | threads_effective, cpu_wall_ratio | measured: user+sys CPU time divided by wall time of the whole item (all runs including the warm-up, child processes included), and that ratio rounded; about 1 means one thread, above 1.3 really threaded |
 | iterations, median_ms, min_ms | measured runs; external tools are timed as whole processes (start-up and writing the output file included), in-process rows time the call only |
 | status | `ok`, `limit_hit`, `error`, `mismatch`, `timeout`, `tool_missing` |
@@ -73,7 +73,7 @@ Yes, in two layers, both used for every single-thread item.
 1. Native switches where they exist (preferred): `djxl`/`cjxl --num_threads=0`, `opj_decompress`/`opj_compress -threads 1`, `dwebp`/`cwebp` without `-mt`, `ffmpeg -threads 1 -filter_threads 1`, `magick -limit thread 1` with `MAGICK_THREAD_LIMIT=1`, `oiiotool --threads 1`, `avifdec -j 1`, `heif-dec --codec-threads 1`, `OMP_NUM_THREADS=1` and `RAYON_NUM_THREADS=1` in the environment of every child, `jxl_oxide::JxlThreadPool::none()`, `jxl-encoder` `with_threads(1)`, `Decode::threads(1)` and `Image::encode_threaded(how, 1)` for imgalifier. `cjpeg`, `djpeg`, `ojph_*` and the single-threaded crates have no thread option and need none.
 2. Universal enforcement on top: the single-thread variant runs under `taskset -c <one core>` (CPU affinity inherited by every child, in-process runner included), so even a tool without a switch cannot use more than one core, and the `cpu_wall_ratio` column proves it (about 1.0 in every single-thread row). Pinning makes any leftover threads time-slice on one core, which costs a little (context switches) and gives an honest single-core number; native switches are preferred because they also avoid that overhead. The core is the highest-numbered allowed one (ultrafast: one distinct core per job, counted down from it).
 
-Multi-thread variants run unpinned with `threads = all logical cores` (the number is in `machine` and `threads_requested`).
+Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`, the number is in `threads_requested`); every tool gets that count explicitly instead of its automatic one, because starting and feeding all 24 logical cores costs more than it gains on these image sizes.
 
 ## Implementations
 
@@ -112,6 +112,6 @@ Known limits of the numbers:
 - Tools are timed as whole processes (start-up of 5 to 50 ms, reading, writing a PPM/PNG file), the in-process Rust rows time only the decode or encode call (the file is read before). Small files favour the in-process rows.
 - Corpus files with hostile variants (unusual J2K progression orders, subsampled components, HEIC without a decoding plugin) produce `error` rows for the tools that cannot read them; that is information, not a harness failure.
 - `oiiotool` writes slightly different 8-bit values for several formats (the check reports a low PSNR), `mismatch` rows of external tools are not a defect of imgalifier by themselves; the reference of the check is another decoder, see the `check` column.
-- On this kind of machine (24 logical cores) the multi-thread rows depend on turbo clocks and other load: run the slow mode on an idle machine.
+- Rows made with another thread count (the earlier runs used all 24 logical cores) stay in the CSV as separate rows and show up as separate thread variants in the report. The multi-thread rows depend on turbo clocks and other load: run the slow mode on an idle machine.
 
 Every `run` also tees its console output to `tmp/bench_logs/<mode>-<time>.log` and, when it ends, writes `benchmark-results/<mode>.md` (the report of that CSV, starting with a table of all problems with their notes). The console shows one line per item and a short final count; `--summary-every N` or SIGUSR1 prints the status view on demand.

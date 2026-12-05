@@ -44,6 +44,7 @@ def parse():
     ap.add_argument("--limit", type=float, help="per item time limit in seconds (default depends on the mode)")
     ap.add_argument("--hard-cap", type=float, default=120.0, help="seconds after which a process is killed (default 120)")
     ap.add_argument("--iters", type=int, help="measured iterations (default depends on the mode)")
+    ap.add_argument("--mt-threads", type=int, default=4, help="threads of the multi-thread variants (default 4: more threads cost start-up and resources for little gain)")
     ap.add_argument("--jobs", type=int, default=6, help="ultrafast: concurrent single-threaded jobs (default 6)")
     ap.add_argument("--summary-every", type=int, default=0, help="print the status summary every N items (default never; SIGUSR1 prints it at any time)")
     ap.add_argument("--dry-run", action="store_true", help="only count the planned items")
@@ -87,7 +88,7 @@ def main():
     a = parse()
     if a.command == "list":
         return list_impls()
-    if a.command == "run":
+    if a.command == "run" and not a.dry_run:
         start_log(a.mode)
     ncpu = os.cpu_count() or 1
     machine = f"{socket.gethostname()}/{ncpu}c"
@@ -99,7 +100,7 @@ def main():
     csv_path = Path(a.csv) if a.csv else (plan.TMP / "test_out" / "bench_smoke" if a.smoke else ROOT / "benchmark-results") / f"{a.mode}.csv"
     if not any(r.is_dir() for r in plan.DEFAULT_CORPUS):
         sys.exit("no benchmark corpus: run `just corpus-bench` (tmp/bench_corpus) first")
-    items = plan.build_plan(a.mode, ncpu, split(a.format), split(a.file), split(a.impl), a.op, a.smoke)
+    items = plan.build_plan(a.mode, max(2, min(a.mt_threads, ncpu)), split(a.format), split(a.file), split(a.impl), a.op, a.smoke)
     keys = [(results.key_of(execute.base_row(cfg, it, None)), it.format) for it in items]
     rows = results.read_rows(csv_path)
     print(f"{a.mode}: {len(items)} planned items, {len(rows)} rows in {csv_path} (machine {machine})")
