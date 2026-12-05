@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [decode, by_format, threads, encode_threads, jpeg_avx2, jpeg_fdct_avx2, jpeg_ycc_avx2, jpeg_idct_avx2, j2k_own, png_filters, transform]
+        target: [decode, by_format, threads, encode_threads, jpeg_avx2, jpeg_fdct_avx2, jpeg_ycc_avx2, jpeg_idct_avx2, j2k_own, png_filters, png_deflate, transform]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly

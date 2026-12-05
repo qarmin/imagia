@@ -76,6 +76,10 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 #[doc(hidden)]
 pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 
+#[cfg(all(feature = "fuzzing", feature = "png"))]
+#[doc(hidden)]
+pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
+
 /// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
 /// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.
 #[cfg(feature = "jpeg")]

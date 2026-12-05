@@ -64,6 +64,22 @@ pub(super) fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
     out
 }
 
+/// Parallel deflate blocks must inflate to the input for any thread count and level.
+#[cfg(feature = "fuzzing")]
+pub fn fuzz_parallel_deflate_roundtrip(data: &[u8]) {
+    let [level, threads, len_blocks, rest @ ..] = data else { return };
+    if rest.is_empty() {
+        return;
+    }
+    let level = *level % 10;
+    let threads = 2 + usize::from(*threads) % 4;
+    let len = usize::from(*len_blocks % 4) * BLOCK + usize::from(*len_blocks) * 31 + 2 * BLOCK;
+    let input: Vec<u8> = (0..len).map(|i| rest[i % rest.len()].wrapping_add((i / rest.len() / 3) as u8)).collect();
+    let z = compress_zlib(&input, level, threads);
+    let back = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream");
+    assert!(back == input, "level {level} threads {threads} len {len}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

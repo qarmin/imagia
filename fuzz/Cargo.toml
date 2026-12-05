@@ -95,6 +95,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "png_deflate"
+path = "fuzz_targets/png_deflate.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "png_filters"
 path = "fuzz_targets/png_filters.rs"
 test = false
