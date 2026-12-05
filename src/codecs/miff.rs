@@ -1,5 +1,5 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
-//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA), optionally RLE or Zip, and PseudoClass colour-mapped images. BZip (via `bzip2.rs`); other compressions (LZMA), CMYK
+//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA; CMYK(A) is converted to RGB(A)), optionally RLE, Zip or BZip (via `bzip2.rs`), and PseudoClass colour-mapped images. LZMA
 //! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
@@ -245,17 +245,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if get("class").is_some_and(|c| c != "DirectClass") {
         return Err(Error::unsupported(CODEC, "colour class"));
     }
-    if get("colorspace").is_some_and(|c| c.eq_ignore_ascii_case("CMYK")) {
-        return Err(Error::unsupported(CODEC, "CMYK"));
-    }
+    let cmyk = get("colorspace").is_some_and(|c| c.eq_ignore_ascii_case("CMYK"));
     if get("scene").is_some_and(|s| s != "0") || get("iterations").is_some() && get("delay").is_some() {
         return Err(Error::unsupported(CODEC, "image sequences"));
     }
-    let color = match number("number-channels").unwrap_or(0) {
-        1 => ColorType::Gray,
-        2 => ColorType::GrayAlpha,
-        3 => ColorType::Rgb,
-        4 => ColorType::Rgba,
+    let channels = number("number-channels").unwrap_or(0) as usize;
+    let color = match (cmyk, channels) {
+        (false, 1) => ColorType::Gray,
+        (false, 2) => ColorType::GrayAlpha,
+        (false, 3) => ColorType::Rgb,
+        (false, 4) | (true, 5) => ColorType::Rgba,
+        (true, 4) => ColorType::Rgb,
         _ => return Err(Error::unsupported(CODEC, "channel layout")),
     };
     let wide = match depth {
@@ -263,10 +263,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         16 => true,
         _ => return Err(Error::unsupported(CODEC, format!("{depth}-bit samples"))),
     };
-    options
-        .limits
-        .check(width, height, color.channels(), 1 + usize::from(wide))?;
-    let count = width as usize * height as usize * color.channels();
+    options.limits.check(width, height, channels, 1 + usize::from(wide))?;
+    let count = width as usize * height as usize * channels;
     let size = count * (1 + usize::from(wide));
     let expanded;
     let data = if zip {
@@ -276,11 +274,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         expanded = bunzip_pieces(&bytes[end..], size)?;
         &expanded[..]
     } else if rle {
-        expanded = expand_runs(
-            &bytes[end..],
-            count / color.channels(),
-            color.channels() * (1 + usize::from(wide)),
-        )?;
+        expanded = expand_runs(&bytes[end..], count / channels, channels * (1 + usize::from(wide)))?;
         &expanded[..]
     } else {
         bytes
@@ -289,11 +283,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .ok_or_else(|| corrupt("truncated pixel data"))?
     };
     if wide {
-        let samples = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
+        let samples: Vec<u16> = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
+        let samples = if cmyk { cmyk_to_rgb(&samples, channels, 65535) } else { samples };
         Image::from_samples(width, height, 16, color, samples)
+    } else if cmyk {
+        let wide: Vec<u16> = data.iter().map(|&v| u16::from(v)).collect();
+        let rgb = cmyk_to_rgb(&wide, channels, 255).into_iter().map(|v| v as u8).collect();
+        Image::from_u8(width, height, color, rgb)
     } else {
         Image::from_u8(width, height, color, data.to_vec())
     }
+}
+
+/// ImageMagick stores CMYK(A) with 0 meaning no ink: R = (max - C) * (max - K) / max, alpha is kept.
+fn cmyk_to_rgb(samples: &[u16], channels: usize, max: u32) -> Vec<u16> {
+    let mut out = Vec::with_capacity(samples.len() / channels * (channels - 1));
+    for px in samples.chunks_exact(channels) {
+        let k = max - u32::from(px[3]).min(max);
+        for &c in &px[..3] {
+            let c = max - u32::from(c).min(max);
+            out.push(((c * k + max / 2) / max) as u16);
+        }
+        if channels == 5 {
+            out.push(px[4]);
+        }
+    }
+    out
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {

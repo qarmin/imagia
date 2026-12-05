@@ -55,7 +55,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - DWAA/DWAB (decoder and encoder; `oiiotool` writes test files), deep tiles and mip-mapped parts. Corpus: deep files from `oiiotool`.
 
 ### MIFF, DDS
-- MIFF: LZMA compression, CMYK, BZip corpus files (`magick -compress BZip`, needs bzlib in ImageMagick).
+- MIFF: LZMA compression, CMYK corpus files from `magick` (the reader exists, only hand-built tests), BZip corpus files (`magick -compress BZip`, needs bzlib in ImageMagick).
 - DDS: BC4, BC6H and BC7 files from an independent encoder.
 
 ### AVIF / HEIF
