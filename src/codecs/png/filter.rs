@@ -15,6 +15,19 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 
 /// Reverses filter `kind` in place; `prev` is the previous unfiltered row (zeros for the first). False for an unknown filter.
 pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
+    #[cfg(target_arch = "x86_64")]
+    if matches!(kind, 1 | 3 | 4) && (bpp == 3 || bpp == 4) && cur.len() % bpp == 0 && prev.len() >= cur.len() {
+        match kind {
+            1 => sse2::sub(bpp, cur),
+            3 => sse2::average(bpp, cur, prev),
+            _ => sse2::paeth(bpp, cur, prev),
+        }
+        return true;
+    }
+    unfilter_scalar(kind, bpp, cur, prev)
+}
+
+fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
     match kind {
         0 => {}
         1 => {
@@ -48,6 +61,93 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         _ => return false,
     }
     true
+}
+
+/// One pixel (3 or 4 bytes) per step in the low lanes of an SSE2 register; SSE2 is part of the x86_64 baseline, so no detection.
+#[cfg(target_arch = "x86_64")]
+#[allow(unused_unsafe)]
+mod sse2 {
+    use std::arch::x86_64::*;
+
+    fn load(row: &[u8], at: usize, bpp: usize) -> __m128i {
+        let mut bytes = [0u8; 4];
+        bytes[..bpp].copy_from_slice(&row[at..at + bpp]);
+        // SAFETY: register-only SSE2 intrinsic.
+        unsafe { _mm_cvtsi32_si128(i32::from_le_bytes(bytes)) }
+    }
+
+    fn store(row: &mut [u8], at: usize, bpp: usize, value: __m128i) {
+        // SAFETY: register-only SSE2 intrinsic.
+        let bytes = unsafe { _mm_cvtsi128_si32(value) }.to_le_bytes();
+        row[at..at + bpp].copy_from_slice(&bytes[..bpp]);
+    }
+
+    /// Widens the low four bytes to 16-bit lanes.
+    fn widen(value: __m128i) -> __m128i {
+        // SAFETY: register-only SSE2 intrinsic.
+        unsafe { _mm_unpacklo_epi8(value, _mm_setzero_si128()) }
+    }
+
+    /// `cur.len()` must be a multiple of `bpp` (3 or 4).
+    pub(super) fn sub(bpp: usize, cur: &mut [u8]) {
+        // SAFETY: register-only SSE2 intrinsics.
+        unsafe {
+            let mut left = _mm_setzero_si128();
+            let mut i = 0;
+            while i + bpp <= cur.len() {
+                left = _mm_add_epi8(load(cur, i, bpp), left);
+                store(cur, i, bpp, left);
+                i += bpp;
+            }
+        }
+    }
+
+    /// `cur.len()` must be a multiple of `bpp` (3 or 4), `prev` at least as long.
+    pub(super) fn average(bpp: usize, cur: &mut [u8], prev: &[u8]) {
+        // SAFETY: register-only SSE2 intrinsics.
+        unsafe {
+            let zero = _mm_setzero_si128();
+            let low_byte = _mm_set1_epi16(0xFF);
+            let mut left = zero;
+            let mut i = 0;
+            while i + bpp <= cur.len() {
+                let up = widen(load(prev, i, bpp));
+                let x = widen(load(cur, i, bpp));
+                let mean = _mm_srli_epi16::<1>(_mm_add_epi16(left, up));
+                left = _mm_and_si128(_mm_add_epi16(x, mean), low_byte);
+                store(cur, i, bpp, _mm_packus_epi16(left, zero));
+                i += bpp;
+            }
+        }
+    }
+
+    /// `cur.len()` must be a multiple of `bpp` (3 or 4), `prev` at least as long.
+    pub(super) fn paeth(bpp: usize, cur: &mut [u8], prev: &[u8]) {
+        // SAFETY: register-only SSE2 intrinsics.
+        unsafe {
+            let zero = _mm_setzero_si128();
+            let low_byte = _mm_set1_epi16(0xFF);
+            let abs = |v: __m128i| _mm_max_epi16(v, _mm_sub_epi16(zero, v));
+            let mut left = zero;
+            let mut upleft = zero;
+            let mut i = 0;
+            while i + bpp <= cur.len() {
+                let up = widen(load(prev, i, bpp));
+                let x = widen(load(cur, i, bpp));
+                let pa = abs(_mm_sub_epi16(up, upleft));
+                let pb = abs(_mm_sub_epi16(left, upleft));
+                let pc = abs(_mm_sub_epi16(_mm_add_epi16(left, up), _mm_add_epi16(upleft, upleft)));
+                let not_left = _mm_or_si128(_mm_cmpgt_epi16(pa, pb), _mm_cmpgt_epi16(pa, pc));
+                let upleft_wins = _mm_cmpgt_epi16(pb, pc);
+                let up_or_upleft = _mm_or_si128(_mm_and_si128(upleft_wins, upleft), _mm_andnot_si128(upleft_wins, up));
+                let predictor = _mm_or_si128(_mm_and_si128(not_left, up_or_upleft), _mm_andnot_si128(not_left, left));
+                left = _mm_and_si128(_mm_add_epi16(x, predictor), low_byte);
+                store(cur, i, bpp, _mm_packus_epi16(left, zero));
+                upleft = up;
+                i += bpp;
+            }
+        }
+    }
 }
 
 /// Filters `cur` with `kind` into `out` (same length); the loops index equal-length slices so they auto-vectorise.
@@ -138,6 +238,29 @@ mod tests {
                     );
                     assert!(unfilter(kind, bpp, &mut out, &prev));
                     assert_eq!(out, cur, "round trip kind {kind} bpp {bpp} len {len}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dispatched_unfilter_matches_the_scalar_one() {
+        let mut state = 0x1234_5678u32;
+        let mut next = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        for bpp in [3usize, 4] {
+            for pixels in [0usize, 1, 2, 7, 64, 333] {
+                let len = pixels * bpp;
+                let prev: Vec<u8> = (0..len).map(|_| next()).collect();
+                let cur: Vec<u8> = (0..len).map(|_| next()).collect();
+                for kind in 1..5u8 {
+                    let mut fast = cur.clone();
+                    let mut slow = cur.clone();
+                    assert!(unfilter(kind, bpp, &mut fast, &prev));
+                    assert!(unfilter_scalar(kind, bpp, &mut slow, &prev));
+                    assert_eq!(fast, slow, "kind {kind} bpp {bpp} pixels {pixels}");
                 }
             }
         }
