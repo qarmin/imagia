@@ -12,13 +12,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 
 /// Lossless raw codestream written by `j2k_own::encoder`; `threads` is the code-block thread count.
 pub(crate) fn encode(image: &Image, resolutions: u8, codeblock: u8, threads: usize) -> Result<Vec<u8>> {
+    encode_quality(image, resolutions, codeblock, threads, None)
+}
+
+/// Quantisation step in 8-bit sample units for `quality` 0 to 100: 0.5 at 100, doubling every 15 points.
+fn step_for_quality(quality: u8, bits: u8) -> f32 {
+    0.5 * 2f32.powf(f32::from(100 - quality.min(100)) / 15.0) * 2f32.powi(i32::from(bits) - 8)
+}
+
+/// Lossless when `quality` is `None`, otherwise the irreversible 9/7 codestream.
+pub(crate) fn encode_quality(image: &Image, resolutions: u8, codeblock: u8, threads: usize, quality: Option<u8>) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     if !codeblock.is_power_of_two() || !(4..=64).contains(&codeblock) {
         return Err(Error::InvalidArgument("JPEG 2000 code-block size must be 4, 8, 16, 32 or 64".into()));
     }
     let cb_exp = codeblock.trailing_zeros() as usize;
     let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
-    super::j2k_own::encoder::encode(&image.planes(), w, h, image.bits(), levels, cb_exp, threads)
+    let step = quality.map(|q| step_for_quality(q, image.bits()));
+    super::j2k_own::encoder::encode_with(&image.planes(), w, h, image.bits(), levels, cb_exp, threads, step)
 }
 
 /// Fuzz entry: the own encoder's stream must decode losslessly with the own decoder and must not depend on `threads`.

@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000: `Encode::Jpeg2000Lossy { quality, resolutions, codeblock }` writes the irreversible 9/7 transform with the colour transform and dead-zone quantisation (expounded QCD, one step for all bands); tests compare the decoded picture with openjp2 (same PSNR).
 - AVIF: `Decode::frames` decodes image sequences (`avis`): all frames of the first colour track with durations from `stts`, an `auxv` alpha track as alpha, one stateful rav1d decoder; tests/avif_sequence.rs compares with libavif. HEIC sequences still give the first frame only.
 - OpenEXR: DWAA and DWAB (lossy DCT) decode: Huffman or zlib AC data, delta coded DC data, raw and run-length channels, Y/Cb/Cr triples for R, G, B; tests/exr_dwa.rs compares with oiiotool within four half float steps.
 - Features: groups `common`, `professional`, `uncommon` and `retro` replace `dicom`, `photo` and `simple`; `safe-by-default` makes `Limits::safe()` and the codec panic guard the default (`Limits::default()` is `Limits::none()` otherwise).

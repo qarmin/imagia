@@ -176,6 +176,12 @@ pub enum Encode {
         resolutions: u8,
         codeblock: u8,
     },
+    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
+    Jpeg2000Lossy {
+        quality: u8,
+        resolutions: u8,
+        codeblock: u8,
+    },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
@@ -372,7 +378,7 @@ impl Encode {
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
-            Self::Jpeg2000 { .. } => Format::Jpeg2000,
+            Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
