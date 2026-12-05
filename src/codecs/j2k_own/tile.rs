@@ -336,7 +336,7 @@ fn read_packet(
     mut pos: usize,
     global: &Global,
     layer: usize,
-    terminate_all: bool,
+    style: u8,
     precinct: &mut Precinct,
 ) -> Result<usize> {
     if global.sop && data.get(pos..pos + 2) == Some(&[0xFF, 0x91]) {
@@ -345,7 +345,7 @@ fn read_packet(
     let rest = data.get(pos..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
     let mut bits = HeaderBits::new(rest);
     let truncated = || corrupt("truncated packet header");
-    let mut contributions: Vec<(usize, usize, Vec<usize>)> = Vec::new();
+    let mut contributions: Vec<(usize, usize, Vec<(usize, usize)>)> = Vec::new();
     if bits.bit().ok_or_else(truncated)? {
         for (b, band) in precinct.bands.iter_mut().enumerate() {
             for index in 0..band.blocks.len() {
@@ -383,16 +383,17 @@ fn read_packet(
                         return Err(corrupt("code-block length indicator out of range"));
                     }
                 }
-                let lengths = if terminate_all {
-                    (0..passes)
-                        .map(|_| bits.bits(block.lblock).map(|v| v as usize))
-                        .collect::<Option<Vec<_>>>()
-                } else {
-                    let length_bits = block.lblock + (31 - passes.leading_zeros());
-                    bits.bits(length_bits.min(32)).map(|v| vec![v as usize])
+                let mut lengths = Vec::new();
+                let mut left = passes;
+                while left > 0 {
+                    let (segment, room) = t1::segment_of(block.passes, style);
+                    let take = left.min(room);
+                    let length_bits = block.lblock + (31 - take.leading_zeros());
+                    let length = bits.bits(length_bits.min(32)).ok_or_else(truncated)? as usize;
+                    lengths.push((segment, length));
+                    block.passes += take;
+                    left -= take;
                 }
-                .ok_or_else(truncated)?;
-                block.passes += passes;
                 contributions.push((b, index, lengths));
             }
         }
@@ -403,15 +404,14 @@ fn read_packet(
     }
     for (b, index, lengths) in contributions {
         let block = &mut precinct.bands[b].blocks[index];
-        for length in lengths {
+        for (segment, length) in lengths {
             let chunk = data
                 .get(pos..pos + length)
                 .ok_or_else(|| corrupt("code-block data past the end of the tile"))?;
-            if terminate_all || block.segments.is_empty() {
-                block.segments.push(chunk.to_vec());
-            } else {
-                block.segments[0].extend_from_slice(chunk);
+            if block.segments.len() <= segment {
+                block.segments.resize(segment + 1, Vec::new());
             }
+            block.segments[segment].extend_from_slice(chunk);
             pos += length;
         }
     }
@@ -542,8 +542,8 @@ pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8])
         if pos >= data.len() {
             break;
         }
-        let terminate_all = comps[c].style & t1::STYLE_TERMINATE_ALL != 0;
-        pos = read_packet(data, pos, &params.global, layer, terminate_all, &mut comps[c].resolutions[r].precincts[k])?;
+        let style = comps[c].style;
+        pos = read_packet(data, pos, &params.global, layer, style, &mut comps[c].resolutions[r].precincts[k])?;
     }
     let planes = if reversible {
         Planes::Int(comps.iter().map(reconstruct::<i32>).collect())

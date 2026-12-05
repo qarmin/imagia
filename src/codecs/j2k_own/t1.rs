@@ -11,6 +11,60 @@ pub(crate) const STYLE_CAUSAL: u8 = 0x08;
 pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
+pub(crate) const STYLE_BYPASS: u8 = 0x01;
+
+/// Codeword segment of coding pass `pass` (counted from the first cleanup pass) and how many passes still fit into it.
+pub(crate) fn segment_of(pass: u32, style: u8) -> (usize, u32) {
+    if style & STYLE_TERMINATE_ALL != 0 {
+        (pass as usize, 1)
+    } else if style & STYLE_BYPASS != 0 {
+        if pass < 10 {
+            return (0, 10 - pass);
+        }
+        let (round, step) = ((pass - 10) / 3, (pass - 10) % 3);
+        if step < 2 {
+            (1 + 2 * round as usize, 2 - step)
+        } else {
+            (2 + 2 * round as usize, 1)
+        }
+    } else {
+        (0, u32::MAX)
+    }
+}
+
+/// Bypassed passes are significance and refinement passes after the first four bit planes, coded as raw bits.
+fn is_raw(pass: u32, style: u8) -> bool {
+    style & STYLE_BYPASS != 0 && pass >= 10 && (pass - 10) % 3 < 2
+}
+
+struct RawBits<'a> {
+    data: &'a [u8],
+    pos: usize,
+    current: u8,
+    left: u8,
+}
+
+impl<'a> RawBits<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            pos: 0,
+            current: 0,
+            left: 0,
+        }
+    }
+
+    fn bit(&mut self) -> u8 {
+        if self.left == 0 {
+            let stuffed = self.current == 0xFF;
+            self.current = self.data.get(self.pos).copied().unwrap_or(0xFF);
+            self.pos += 1;
+            self.left = if stuffed { 7 } else { 8 };
+        }
+        self.left -= 1;
+        (self.current >> self.left) & 1
+    }
+}
 
 /// Subband orientation: selects the significance context table.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +81,11 @@ trait BitIo {
 
     /// Called after every coding pass; the decoder of terminated passes switches to the next codeword here.
     fn end_pass(&mut self) {}
+
+    /// Whether the current pass codes raw bits without contexts (selective bypass).
+    fn raw(&self) -> bool {
+        false
+    }
 }
 
 impl BitIo for Encoder {
@@ -165,6 +224,7 @@ impl<'t> Block<'t> {
         let below = if self.hides_below(y) { 0 } else { self.contribution(c + st) };
         let v = (self.contribution(c - st) + below).clamp(-1, 1);
         let (cx, xor) = sign_context(h, v);
+        let xor = if io.raw() { 0 } else { xor };
         let sign = io.code(states, cx, self.wanted_sign(x, y) ^ xor) ^ xor;
         self.negative[c] = sign == 1;
     }
@@ -299,35 +359,55 @@ impl<'t> Block<'t> {
     }
 }
 
-/// Decodes the passes of every codeword segment, each starting with a fresh MQ decoder.
+/// Decodes the passes of every codeword segment: MQ passes with a fresh decoder per segment, raw passes with bits.
 struct SegmentedDecoder<'a> {
     segments: &'a [&'a [u8]],
-    index: usize,
+    style: u8,
+    pass: u32,
+    segment: usize,
+    raw_pass: bool,
     decoder: Decoder<'a>,
-    terminated: bool,
+    raw: RawBits<'a>,
 }
 
 impl<'a> SegmentedDecoder<'a> {
-    fn new(segments: &'a [&'a [u8]], terminated: bool) -> Self {
+    fn new(segments: &'a [&'a [u8]], style: u8) -> Self {
+        let first = segments.first().copied().unwrap_or(&[]);
         Self {
             segments,
-            index: 0,
-            decoder: Decoder::new(segments.first().copied().unwrap_or(&[])),
-            terminated,
+            style,
+            pass: 0,
+            segment: 0,
+            raw_pass: false,
+            decoder: Decoder::new(first),
+            raw: RawBits::new(first),
         }
     }
 }
 
 impl BitIo for SegmentedDecoder<'_> {
     fn code(&mut self, states: &mut ContextStates, cx: usize, _bit: u8) -> u8 {
-        self.decoder.decode(states, cx)
+        if self.raw_pass {
+            self.raw.bit()
+        } else {
+            self.decoder.decode(states, cx)
+        }
     }
 
     fn end_pass(&mut self) {
-        if self.terminated {
-            self.index += 1;
-            self.decoder = Decoder::new(self.segments.get(self.index).copied().unwrap_or(&[]));
+        self.pass += 1;
+        let (segment, _) = segment_of(self.pass, self.style);
+        if segment != self.segment {
+            self.segment = segment;
+            let data = self.segments.get(segment).copied().unwrap_or(&[]);
+            self.decoder = Decoder::new(data);
+            self.raw = RawBits::new(data);
         }
+        self.raw_pass = is_raw(self.pass, self.style);
+    }
+
+    fn raw(&self) -> bool {
+        self.raw_pass
     }
 }
 
@@ -345,7 +425,7 @@ pub(crate) fn decode_block(
 ) -> Vec<i32> {
     let mut block = Block::new(w, h, orientation, style, None);
     let mut states = ContextStates::new();
-    let mut decoder = SegmentedDecoder::new(segments, style & STYLE_TERMINATE_ALL != 0);
+    let mut decoder = SegmentedDecoder::new(segments, style);
     block.run(&mut decoder, &mut states, numbps.min(31), passes);
     block.signed()
 }
