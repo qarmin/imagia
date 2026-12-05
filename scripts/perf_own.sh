@@ -23,7 +23,7 @@ wall() { # label file command...: median wall ms of the whole process, includes 
 echo "label kind threads median_ms best_ms"
 for f in ll_e3 ll_e7 vd_d1 mod_d1; do
   for t in 1 24; do own "jxl $f" jxl-own $f.jxl $t; done
-  own "jxl $f" jxl-oxide $f.jxl 1
+  for t in 1 24; do own "jxl $f" jxl-oxide $f.jxl $t; done
   for t in 1 24; do
     s=$(djxl "$C/$f.jxl" --num_reps=$REPS --num_threads=$t --disable_output 2>&1 | awk '/MP\/s/ { w = $1; h = $3; for (i = 1; i <= NF; i++) if ($i == "MP/s") r = $(i - 1); printf "%.1f", w * h / 1e6 / r * 1000 }' || true)
     printf '%-34s %-10s %-3s %s (djxl, no output)\n' "jxl $f" djxl $t "$s"

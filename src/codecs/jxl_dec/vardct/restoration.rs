@@ -94,6 +94,19 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
         _ => 1.0,
     };
     let border_sad_mul = params.border_sad_mul;
+    const PAD: usize = 3;
+    let (pw, ph) = (width + 2 * PAD, height + 2 * PAD);
+    let padded: [Vec<f32>; 3] = std::array::from_fn(|c| {
+        let mut data = Vec::with_capacity(pw * ph);
+        for py in 0..ph {
+            let row = mirror(py as isize - PAD as isize, height) * src[c].width;
+            data.extend((0..pw).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
+        }
+        data
+    });
+    let stride = pw as isize;
+    let kernel_offsets: Vec<isize> = kernel.iter().map(|&(kx, ky)| ky * stride + kx).collect();
+    let dist_deltas: Vec<isize> = dist_offsets.iter().map(|&(ix, iy)| iy * stride + ix).collect();
     let rows: Vec<usize> = (0..height).collect();
     let results = map_parallel(&rows, threads, |&y| -> [Vec<f32>; 3] {
         let is_y_border = (y + 1) & 0b110 == 0;
@@ -106,22 +119,23 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
             let x_border = x & 7 == 0 || x & 7 == 7;
             let sm = if is_y_border || x_border { step_multiplier * border_sad_mul } else { step_multiplier };
             let neg_inv_sigma = 6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm;
-            let sample = |c: usize, dx: isize, dy: isize| src[c].data[mirror(y as isize + dy, height) * src[c].width + mirror(x as isize + dx, width)];
+            let centre = ((y + PAD) * pw + x + PAD) as isize;
+            let at = |c: usize, offset: isize| padded[c][(centre + offset) as usize];
             let mut sum_weights = 1.0f32;
-            let mut sums: [f32; 3] = std::array::from_fn(|c| sample(c, 0, 0));
-            for &(kx, ky) in kernel {
+            let mut sums: [f32; 3] = std::array::from_fn(|c| at(c, 0));
+            for &koff in &kernel_offsets {
                 let mut dist = 0f32;
                 for c in 0..3 {
                     let mut acc = 0f32;
-                    for &(ix, iy) in dist_offsets {
-                        acc += (sample(c, kx + ix, ky + iy) - sample(c, ix, iy)).abs();
+                    for &d in &dist_deltas {
+                        acc += (at(c, koff + d) - at(c, d)).abs();
                     }
                     dist += params.channel_scale[c] * acc;
                 }
                 let weight = (1.0 + dist * neg_inv_sigma).max(0.0);
                 sum_weights += weight;
                 for (c, sum) in sums.iter_mut().enumerate() {
-                    *sum += weight * sample(c, kx, ky);
+                    *sum += weight * at(c, koff);
                 }
             }
             for c in 0..3 {
