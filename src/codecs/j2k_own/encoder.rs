@@ -322,7 +322,8 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, precision: u8, lev
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ColorType, DecodeOptions, Image, Limits, Scale};
+    use crate::codecs::DecodeOptions;
+    use crate::{ColorType, Image, Limits, Scale};
 
     fn picture(w: usize, h: usize, channels: usize, precision: u8, seed: u32) -> Vec<Vec<u16>> {
         let max = (1u32 << precision) - 1;
@@ -331,7 +332,7 @@ mod tests {
                 (0..w * h)
                     .map(|i| {
                         let (x, y) = ((i % w) as u32, (i / w) as u32);
-                        let noise = (x * 2654435761u32 ^ y * 40503 ^ seed).wrapping_mul(2246822519) >> 24;
+                        let noise = (x.wrapping_mul(2654435761u32) ^ y.wrapping_mul(40503) ^ seed).wrapping_mul(2246822519) >> 24;
                         ((x * 7 + y * 3 + c as u32 * 50 + noise % 17) % (max + 1)) as u16
                     })
                     .collect()

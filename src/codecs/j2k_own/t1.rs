@@ -156,6 +156,8 @@ struct Block<'t> {
     visited: Vec<bool>,
     refined: Vec<bool>,
     magnitude: Vec<u32>,
+    /// Bit plane of the last bit decoded for each sample, for the mid-point reconstruction.
+    last_plane: Vec<u8>,
     /// Coefficients to encode (sign-magnitude source); `None` while decoding.
     truth: Option<&'t [i32]>,
 }
@@ -175,6 +177,7 @@ impl<'t> Block<'t> {
             visited: vec![false; cells],
             refined: vec![false; cells],
             magnitude: vec![0; w * h],
+            last_plane: vec![0; w * h],
             truth,
         }
     }
@@ -233,6 +236,7 @@ impl<'t> Block<'t> {
         let c = self.cell(x, y);
         self.significant[c] = true;
         self.magnitude[y * self.w + x] |= 1 << plane;
+        self.last_plane[y * self.w + x] = plane as u8;
         self.code_sign(io, states, x, y);
     }
 
@@ -274,6 +278,7 @@ impl<'t> Block<'t> {
                     };
                     let bit = io.code(states, cx, self.wanted_bit(x, y, plane));
                     self.magnitude[y * self.w + x] |= u32::from(bit) << plane;
+                    self.last_plane[y * self.w + x] = plane as u8;
                     self.refined[c] = true;
                 }
             }
@@ -348,6 +353,19 @@ impl<'t> Block<'t> {
         }
     }
 
+    /// Twice the value with half a unit of the last decoded plane added (the reconstruction mid-point).
+    fn signed_half(&self) -> Vec<i32> {
+        (0..self.h)
+            .flat_map(|y| (0..self.w).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let i = y * self.w + x;
+                let m = self.magnitude[i];
+                let doubled = if m == 0 { 0 } else { (2 * m + (1 << self.last_plane[i])) as i32 };
+                if self.negative[self.cell(x, y)] { -doubled } else { doubled }
+            })
+            .collect()
+    }
+
     fn signed(&self) -> Vec<i32> {
         (0..self.h)
             .flat_map(|y| (0..self.w).map(move |x| (x, y)))
@@ -409,6 +427,23 @@ impl BitIo for SegmentedDecoder<'_> {
     fn raw(&self) -> bool {
         self.raw_pass
     }
+}
+
+/// Like `decode_block`, with every value doubled and a half unit of its last decoded bit plane added.
+pub(crate) fn decode_block_half(
+    segments: &[&[u8]],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+    numbps: u32,
+    passes: u32,
+) -> Vec<i32> {
+    let mut block = Block::new(w, h, orientation, style, None);
+    let mut states = ContextStates::new();
+    let mut decoder = SegmentedDecoder::new(segments, style);
+    block.run(&mut decoder, &mut states, numbps.min(31), passes);
+    block.signed_half()
 }
 
 /// Decodes a `w` x `h` block of `numbps` magnitude bit planes from `passes` coding passes; `segments` holds one
@@ -497,8 +532,8 @@ mod tests {
     #[test]
     fn fewer_passes_give_a_coarser_block() {
         let coefficients = block(8, 8, 3, 200);
-        let (data, numbps, passes) = encode_block(&coefficients, 8, 8, Orientation::Hh);
-        let coarse = decode_block(&data, 8, 8, Orientation::Hh, numbps, passes - 3);
+        let (data, numbps, passes) = encode_block(&coefficients, 8, 8, Orientation::Hh, 0);
+        let coarse = decode_block(&[&data], 8, 8, Orientation::Hh, 0, numbps, passes - 3);
         for (c, f) in coarse.iter().zip(&coefficients) {
             assert!(c.unsigned_abs() <= f.unsigned_abs(), "{c} vs {f}");
         }

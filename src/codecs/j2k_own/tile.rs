@@ -444,7 +444,7 @@ impl Sample for i32 {
     }
 
     fn dequantise(q: i32, _band: &Band) -> Self {
-        q
+        q / 2
     }
 }
 
@@ -457,7 +457,7 @@ impl Sample for f32 {
         if q == 0 {
             0.0
         } else {
-            let magnitude = (q.unsigned_abs() as f32 + 0.5) * band.step;
+            let magnitude = q.unsigned_abs() as f32 * 0.5 * band.step;
             if q < 0 { -magnitude } else { magnitude }
         }
     }
@@ -484,7 +484,7 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                     }
                     let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
                     let segments: Vec<&[u8]> = block.segments.iter().map(Vec::as_slice).collect();
-                    let values = t1::decode_block(
+                    let values = t1::decode_block_half(
                         &segments,
                         w,
                         h,
@@ -497,9 +497,8 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                     if tc.roi > 0 {
                         for v in &mut values {
                             let magnitude = v.unsigned_abs();
-                            let shifted = magnitude.checked_shr(tc.roi).unwrap_or(0);
-                            if shifted != 0 {
-                                *v = shifted as i32 * v.signum();
+                            if magnitude.checked_shr(tc.roi + 1).unwrap_or(0) != 0 {
+                                *v = (magnitude >> tc.roi) as i32 * v.signum();
                             }
                         }
                     }

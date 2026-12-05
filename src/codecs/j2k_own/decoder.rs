@@ -2,7 +2,8 @@
 
 use super::codestream::{self, Siz, corrupt, unsupported};
 use super::tile::{self, Planes};
-use crate::{ColorType, DecodeOptions, Image, Result};
+use crate::codecs::DecodeOptions;
+use crate::{ColorType, Image, Result};
 
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
@@ -46,7 +47,7 @@ fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
 }
 
 fn round_to_i32(v: f32) -> i32 {
-    v.round() as i32
+    v.round_ties_even() as i32
 }
 
 fn inverse_mct(planes: &mut Planes) -> Result<()> {
