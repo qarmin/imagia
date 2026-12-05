@@ -378,6 +378,84 @@ fn expand(info: &Info, samples: &[u16], out: &mut Vec<u16>) {
     }
 }
 
+/// One unfiltered row of a non-interlaced image into its output row (`dst8` or `dst16`, the other is empty).
+fn store_row(
+    info: &Info,
+    cur: &[u8],
+    direct: bool,
+    dst8: &mut [u8],
+    dst16: &mut [u16],
+    scratch: &mut (Vec<u16>, Vec<u16>),
+) {
+    let oc = if dst8.is_empty() { dst16.len() } else { dst8.len() };
+    let width = oc / info.out_color().channels();
+    if direct {
+        if dst8.is_empty() {
+            for (d, p) in dst16.iter_mut().zip(cur.as_chunks::<2>().0) {
+                *d = u16::from_be_bytes(*p);
+            }
+        } else {
+            dst8.copy_from_slice(&cur[..oc]);
+        }
+        return;
+    }
+    let (samples, converted) = scratch;
+    read_samples(cur, info.depth, samples, width * info.channels());
+    expand(info, samples, converted);
+    if dst8.is_empty() {
+        dst16.copy_from_slice(&converted[..oc]);
+    } else {
+        for (d, &s) in dst8.iter_mut().zip(converted.iter()) {
+            *d = s as u8;
+        }
+    }
+}
+
+/// Non-interlaced decode: the inverse filters run serially (every row needs the one above), the conversion of the
+/// rows to output samples is split in bands over `threads`.
+fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: usize) -> Result<Pixels> {
+    let (wu, hu) = size;
+    let color = info.out_color();
+    let oc = color.channels();
+    let wide = info.depth == 16;
+    let stride = (wu * info.bits_per_pixel()).div_ceil(8);
+    let bpp = info.bits_per_pixel().div_ceil(8);
+    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let zeros = vec![0u8; stride];
+    for j in 0..hu {
+        let start = j * (1 + stride);
+        let (head, tail) = raw.split_at_mut(start + 1);
+        let kind = head[start];
+        let prev = if j == 0 { &zeros[..] } else { &head[start - stride..start] };
+        if !filter::unfilter(kind, bpp, &mut tail[..stride], prev) {
+            return Err(corrupt(format!("unknown filter {kind}")));
+        }
+    }
+    let raw: &[u8] = raw;
+    let rows = crate::threading::rows_per_band(hu, threads);
+    let row_len = wu * oc;
+    let source = |y: usize| &raw[y * (1 + stride) + 1..(y + 1) * (1 + stride)];
+    if wide {
+        let mut out = vec![0u16; row_len * hu];
+        crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
+            let mut scratch = (Vec::new(), Vec::new());
+            for (r, dst) in band.chunks_mut(row_len).enumerate() {
+                store_row(info, source(n * rows + r), direct, &mut [], dst, &mut scratch);
+            }
+        });
+        Ok(Pixels::U16(out))
+    } else {
+        let mut out = vec![0u8; row_len * hu];
+        crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
+            let mut scratch = (Vec::new(), Vec::new());
+            for (r, dst) in band.chunks_mut(row_len).enumerate() {
+                store_row(info, source(n * rows + r), direct, dst, &mut [], &mut scratch);
+            }
+        });
+        Ok(Pixels::U8(out))
+    }
+}
+
 fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOptions) -> Result<(ColorType, Pixels)> {
     let (wu, hu) = (w as usize, h as usize);
     let color = info.out_color();
@@ -402,6 +480,14 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     raw.truncate(expected);
 
     let oc = color.channels();
+    let banded_threads = crate::threading::resolve(options.threads);
+    if plan.len() == 1
+        && !options.partial
+        && banded_threads > 1
+        && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES
+    {
+        return convert_banded(info, &mut raw, (wu, hu), banded_threads).map(|pixels| (color, pixels));
+    }
     let mut out8 = if wide { Vec::new() } else { vec![0u8; wu * hu * oc] };
     let mut out16 = if wide { vec![0u16; wu * hu * oc] } else { Vec::new() };
     let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();

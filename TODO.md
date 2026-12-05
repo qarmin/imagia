@@ -17,6 +17,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `j2k_own::tile::reconstruct` decodes the code-blocks of a resolution through `map_parallel` (`decode_tile` takes the inner thread count `workers / tiles` from `decoder::decode`): output must equal the 1-thread decode, check with `tests/j2k_own_differential.rs`.
 - Fuzz target `fuzz/fuzz_targets/jpeg_avx2.rs` (`fuzz_jpeg_avx2` in `src/lib.rs`, `fuzz_avx2_matches_portable` in `jpeg/enc.rs`): vector against portable encoder; separate `fdct`, `idct` and `ycc` targets and an IDCT/decoder one are still missing.
 - `avx2_forward_dct_and_zigzag_match_the_portable_kernels` and `avx2_downsampling_matches_the_scalar_formulas` in `src/codecs/jpeg/enc.rs`.
+- `png::convert_banded` (non-interlaced decode: serial unfiltering, output conversion in bands; `png_decode_bands_match_the_serial_decode` in `tests/threading.rs`).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -43,7 +44,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### PNG
 - Explicit AVX2 filters (Sub/Average/Paeth inverse are serial and need intrinsics).
-- Parallel decode (inflate and the Sub/Average/Paeth unfiltering are serial; only the sample conversion of palette, low-depth and 16-bit images could be split into bands), a priming dictionary for the parallel deflate blocks (smaller files).
+- Parallel decode of inflate and the unfiltering (serial now; the sample conversion of non-interlaced images is split in bands), banded conversion for interlaced images, a priming dictionary for the parallel deflate blocks (smaller files).
 
 ### TIFF
 - Partial decode is missing for other cases not listed under Verify.

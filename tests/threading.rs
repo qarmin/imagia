@@ -86,3 +86,17 @@ fn dds_block_compression_is_identical_for_any_thread_count() {
         assert!(one == many, "{format:?}");
     }
 }
+
+#[test]
+fn png_decode_bands_match_the_serial_decode() {
+    let rgb = picture(1400, 900, 5);
+    let wide_samples: Vec<u16> = (0..1400u32 * 900 * 2).map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as u16).collect();
+    let wide = Image::from_samples(1400, 900, 16, ColorType::GrayAlpha, wide_samples).unwrap();
+    for image in [rgb, wide] {
+        let bytes = image.encode_threaded(Encode::Png, 1).unwrap();
+        let single = Decode::new(&bytes).threads(1).run().unwrap();
+        let banded = Decode::new(&bytes).threads(4).run().unwrap();
+        assert_eq!(single, banded);
+        assert_eq!(single, image);
+    }
+}
