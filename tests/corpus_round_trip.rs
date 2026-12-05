@@ -1,4 +1,4 @@
-//! Every corpus image through every lossless encoder and back: decode, encode, decode must give the same image.
+//! Every corpus image through every lossless encoder and back: decode, encode, decode must give the same image, and where it does the second encode must write the same bytes as the first.
 //! Encoders that refuse an image (bit depth, colour type, size) are skipped; problems are collected over all files.
 #![cfg(feature = "all")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
@@ -107,7 +107,12 @@ fn every_corpus_image_survives_every_lossless_encoder() {
             };
             checked += 1;
             match Decode::new(&bytes).format(how.format()).run() {
-                Ok(back) if back == image || same_values(&image, &back) || reshapes(how, &image, &back) => {}
+                Ok(back) if back == image => match back.encode(how) {
+                    Ok(again) if again == bytes => {}
+                    Ok(again) => problems.push(format!("{path} {how:?}: encode, decode, encode changed the file ({} against {} bytes)", bytes.len(), again.len())),
+                    Err(e) => problems.push(format!("{path} {how:?}: second encode failed: {e}")),
+                },
+                Ok(back) if same_values(&image, &back) || reshapes(how, &image, &back) => {}
                 Ok(back) => problems.push(format!(
                     "{path} {how:?}: decoded {}x{} {:?} {}-bit, expected {}x{} {:?} {}-bit or other pixels",
                     back.width(),
