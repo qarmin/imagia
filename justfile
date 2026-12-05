@@ -25,6 +25,18 @@ test:
 test-slow:
     cargo test --release --features all,slow-tests --test round_trip_large
 
+# stress corpus of cjxl / opj_compress files into tmp/stress_corpus (needs `just corpus-bench` once, cjxl, opj_compress, ffmpeg, magick): `just stress-corpus jxl`
+[group('test')]
+stress-corpus *kinds:
+    python3 -I scripts/make_stress_corpus.py {{kinds}}
+
+# own JPEG XL and JPEG 2000 decoders against jxl-oxide, libjxl (djxl) and openjp2 on tests/corpus and the stress corpus
+[group('test')]
+test-differential:
+    cargo test --release --features all --test jxl_own_differential --test j2k_own_differential
+    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/jxl cargo test --release --features all --test jxl_own_differential
+    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/j2k cargo test --release --features all --test j2k_own_differential
+
 # clippy on every target with every feature
 [group('test')]
 clippy:

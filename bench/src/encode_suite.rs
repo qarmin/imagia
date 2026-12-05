@@ -95,14 +95,14 @@ fn png_crate_high(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
 }
 
 fn tiff_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
-    use tiff::encoder::{TiffEncoder, colortype, compression::Deflate};
+    use tiff::encoder::{Compression, TiffEncoder, colortype, compression::DeflateLevel};
     let mut cursor = Cursor::new(Vec::new());
     {
-        let mut encoder = TiffEncoder::new(&mut cursor)?;
+        let mut encoder = TiffEncoder::new(&mut cursor)?.with_compression(Compression::Deflate(DeflateLevel::default()));
         match p.channels {
-            1 => encoder.write_image_with_compression::<colortype::Gray8, _>(p.width, p.height, Deflate::default(), p.data)?,
-            3 => encoder.write_image_with_compression::<colortype::RGB8, _>(p.width, p.height, Deflate::default(), p.data)?,
-            _ => encoder.write_image_with_compression::<colortype::RGBA8, _>(p.width, p.height, Deflate::default(), p.data)?,
+            1 => encoder.write_image::<colortype::Gray8>(p.width, p.height, p.data)?,
+            3 => encoder.write_image::<colortype::RGB8>(p.width, p.height, p.data)?,
+            _ => encoder.write_image::<colortype::RGBA8>(p.width, p.height, p.data)?,
         }
     }
     Ok(cursor.into_inner())
@@ -129,7 +129,7 @@ fn jxl_encoder_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
     LosslessConfig::new()
         .with_effort(3)
         .with_threads(1)
-        .encode(p.data, p.width as usize, p.height as usize, layout)
+        .encode(p.data, p.width, p.height, layout)
         .map_err(|e| anyhow!("jxl-encoder: {e:?}"))
 }
 
