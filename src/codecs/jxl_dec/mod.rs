@@ -14,6 +14,7 @@ mod icc;
 mod modular;
 mod noise;
 mod patches;
+mod splines;
 mod prefix;
 mod still;
 mod upsample;
