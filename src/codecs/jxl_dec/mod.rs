@@ -1,6 +1,6 @@
 //! JPEG XL decoder of our own, written step by step; `jxl.rs` keeps using jxl-oxide until this one is complete.
 //!
-//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream, frame header and TOC, modular MA tree and channel decoding with predictors. Next: modular transforms (RCT, palette, squeeze), modular header and image/group assembly, then, VarDCT, restoration filters, frame assembly.
+//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream, frame header and TOC, modular MA tree and channel decoding with predictors. Modular is done for plain frames (`still::decode_still`), VarDCT block transforms (`vardct/transform.rs`) are done. Next: VarDCT dequantisation matrices, HF metadata, coefficient decoding, LF image, chroma from luma, then restoration filters, XYB, upsampling, blending and frame assembly.
 
 mod ans;
 mod bitreader;
@@ -13,6 +13,7 @@ mod icc;
 mod modular;
 mod prefix;
 mod still;
+mod vardct;
 
 use crate::Result;
 use bitreader::BitReader;
