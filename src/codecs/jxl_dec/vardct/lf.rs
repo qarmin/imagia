@@ -126,7 +126,7 @@ impl HfBlockContext {
 /// The quantised LF image of one LF group, channels in the order X, Y, B (modular channel order Y, X, B is undone).
 pub(crate) struct LfCoeff {
     pub extra_precision: u32,
-    /// Channels in bitstream order (modular order: index 0 is X, 1 is Y, 2 is B), each `width[i] * height[i]`.
+    /// Channels in bitstream order (modular order: index 0 is Y, 1 is X, 2 is B), each `width[i] * height[i]`.
     pub channels: Vec<crate::codecs::jxl_dec::modular::transform::Channel>,
 }
 
