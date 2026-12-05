@@ -230,7 +230,7 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
                 *plane = SamplePlane { width: size.0, height: size.1, data: tight };
             }
         }
-        let noise = synthesize(size.0, size.1, fh.group_dim() as usize, 0, 0, options.threads);
+        let noise = synthesize(size.0, size.1, fh.group_dim() as usize, 1, 0, options.threads);
         add_noise(&mut frame.planes, &noise, params, frame.base_correlation);
     }
     let ec_up = fh.ec_upsampling.clone();

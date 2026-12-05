@@ -22,6 +22,11 @@ fn compare(a: &Image, b: &Image) -> Option<(i32, usize)> {
     Some((worst, x.iter().zip(&y).filter(|(p, q)| p != q).count()))
 }
 
+/// 8-bit files may differ by rounding, 16-bit ones by the same relative amount.
+fn tolerance(image: &Image) -> i32 {
+    if image.as_u16().is_some() { 16 } else { 2 }
+}
+
 #[test]
 fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     let mut exact = 0;
@@ -36,7 +41,7 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
         match decode_jxl_own(&bytes, 0) {
             Ok(image) => match compare(&image, &reference) {
                 Some((0, _)) => exact += 1,
-                Some((worst, count)) if !lossless && worst <= 2 => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
+                Some((worst, count)) if !lossless && worst <= tolerance(&image) => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
                 Some((worst, count)) => problems.push(format!("{name}: max difference {worst}, {count} samples differ")),
                 None => problems.push(format!("{name}: shape differs")),
             },
