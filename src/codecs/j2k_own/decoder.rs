@@ -1,5 +1,6 @@
 //! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
 
+use super::jp2;
 use super::codestream::{self, Siz, corrupt, unsupported};
 use super::tile::{self, Planes};
 use crate::codecs::DecodeOptions;
@@ -34,10 +35,20 @@ fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
     Err(corrupt("no codestream"))
 }
 
+#[derive(Clone)]
 struct Component {
     w: usize,
     h: usize,
     samples: Vec<i32>,
+}
+
+/// A decoded component or palette column with its subsampling and the shift of signed samples into the unsigned range.
+#[derive(Clone)]
+struct Channel {
+    component: Component,
+    dx: usize,
+    dy: usize,
+    shift: i32,
 }
 
 fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
@@ -82,14 +93,17 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let stream = codestream::parse(codestream_bytes(bytes)?)?;
     let siz = &stream.siz;
-    let color = match siz.comps.len() {
+    let jp2 = jp2::parse(bytes)?;
+    let channel_count = if jp2.palette.is_some() { jp2.map.len() } else { siz.comps.len() };
+    let color = match channel_count {
         1 => ColorType::Gray,
         2 => ColorType::GrayAlpha,
         3 => ColorType::Rgb,
         4 => ColorType::Rgba,
         n => return Err(unsupported(format!("{n} components"))),
     };
-    let precision = siz.comps.iter().map(|c| c.precision).max().unwrap_or(0);
+    let palette_precision = jp2.palette.as_ref().map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
+    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
     if !(1..=16).contains(&precision) {
         return Err(unsupported(format!("{precision}-bit samples")));
     }
@@ -146,17 +160,51 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
     }
     let max = (1i32 << precision) - 1;
-    let pairs: Vec<_> = comps.iter().zip(&siz.comps).collect();
-    let planes = crate::threading::map_parallel(&pairs, workers, |&(component, info)| {
+    let mut channels: Vec<Channel> = comps
+        .into_iter()
+        .zip(&siz.comps)
+        .map(|(component, info)| Channel { component, dx: info.dx, dy: info.dy, shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 } })
+        .collect();
+    if let Some(palette) = &jp2.palette {
+        channels = jp2
+            .map
+            .iter()
+            .map(|m| {
+                let source = channels.get(m.component).ok_or_else(|| corrupt("cmap component outside the codestream"))?;
+                let Some(column) = m.palette_column else {
+                    return Ok(source.clone());
+                };
+                let &(depth, signed) = palette.columns.get(column).ok_or_else(|| corrupt("cmap palette column"))?;
+                let samples = source
+                    .component
+                    .samples
+                    .iter()
+                    .map(|&v| palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize * palette.columns.len() + column])
+                    .collect();
+                Ok(Channel {
+                    component: Component { w: source.component.w, h: source.component.h, samples },
+                    dx: source.dx,
+                    dy: source.dy,
+                    shift: if signed { 1i32 << (depth - 1) } else { 0 },
+                })
+            })
+            .collect::<Result<_>>()?;
+    }
+    if !jp2.definitions.is_empty() {
+        let mut order: Vec<usize> = (0..channels.len()).collect();
+        jp2::reorder_channels(&jp2.definitions, &mut order);
+        channels = order.into_iter().map(|i| channels[i].clone()).collect();
+    }
+    let planes = crate::threading::map_parallel(&channels, workers, |channel| {
+        let component = &channel.component;
         if component.w == 0 || component.h == 0 {
             return Err(corrupt("empty component"));
         }
-        let signed_shift = if info.signed { 1i32 << (info.precision - 1) } else { 0 };
         let mut plane = Vec::with_capacity(width * height);
         for y in 0..height {
-            let row = (y / info.dy).min(component.h - 1) * component.w;
+            let row = (y / channel.dy).min(component.h - 1) * component.w;
             for x in 0..width {
-                let v = component.samples[row + (x / info.dx).min(component.w - 1)] + signed_shift;
+                let v = component.samples[row + (x / channel.dx).min(component.w - 1)] + channel.shift;
                 plane.push(v.clamp(0, max) as u16);
             }
         }

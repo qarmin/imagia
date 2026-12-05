@@ -133,7 +133,6 @@ fn jxl_oxide_render(bytes: &[u8], threads: usize) -> Result<usize> {
 fn decode_fn<'a>(id: &str, bytes: &'a [u8], threads: usize) -> Result<Box<dyn FnMut() -> Result<()> + 'a>> {
     Ok(match id {
         "imgalifier" => Box::new(move || imgalifier::Decode::new(bytes).threads(threads).run().map(drop).map_err(Into::into)),
-        "imgalifier-j2k-own" => Box::new(move || imgalifier::decode_j2k_own_threads(bytes, threads).map(drop).map_err(Into::into)),
         "imgalifier-jxl-own" => Box::new(move || imgalifier::decode_jxl_own(bytes, threads).map(drop).map_err(Into::into)),
         "jxl-oxide" => Box::new(move || jxl_oxide_render(bytes, threads).map(drop)),
         other => {
@@ -146,7 +145,6 @@ fn decode_fn<'a>(id: &str, bytes: &'a [u8], threads: usize) -> Result<Box<dyn Fn
 fn decode_norm(id: &str, bytes: &[u8], threads: usize) -> Result<Out> {
     match id {
         "imgalifier" => Ok(norm_image(&imgalifier::Decode::new(bytes).threads(threads).run()?)),
-        "imgalifier-j2k-own" => Ok(norm_image(&imgalifier::decode_j2k_own_threads(bytes, threads)?)),
         "imgalifier-jxl-own" => Ok(norm_image(&imgalifier::decode_jxl_own(bytes, threads)?)),
         other => (find_matrix(matrix_name(other)?)?.decode)(bytes),
     }

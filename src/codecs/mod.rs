@@ -679,7 +679,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "webp")]
         Encode::WebpLossy { quality } => webp::encode_lossy(image, quality, threads),
         #[cfg(feature = "jpeg2000")]
-        Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock),
+        Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
         #[cfg(feature = "jxl")]

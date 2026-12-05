@@ -1,8 +1,10 @@
-//! Differential test: the own JPEG 2000 decoder against openjp2 (through `decode`) on the corpus.
+//! Differential test: the own JPEG 2000 decoder (through `decode`) against openjp2 on the corpus.
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{Image, decode, decode_j2k_own};
+mod j2k_reference;
+
+use imgalifier::{Image, decode};
 
 fn samples(image: &Image) -> Vec<i32> {
     match (image.as_u8(), image.as_u16()) {
@@ -22,8 +24,8 @@ fn own_decoder_matches_openjp2_on_the_corpus() {
     entries.sort();
     for path in entries {
         let bytes = std::fs::read(&path).unwrap();
-        let Ok(reference) = decode(&bytes) else { continue };
-        match decode_j2k_own(&bytes) {
+        let Ok(reference) = j2k_reference::decode(&bytes) else { continue };
+        match decode(&bytes) {
             Ok(image) if image == reference => exact += 1,
             Ok(image) => {
                 let (a, b) = (samples(&image), samples(&reference));

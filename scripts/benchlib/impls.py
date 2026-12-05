@@ -229,9 +229,8 @@ SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "farbfeld", "psd", "sgi", "sun", "miff
 def build_registry():
     r = []
     r.append(rust_dec("imgalifier", ALL_DECODE_FORMATS, "own", "partial", "imgalifier", "Decode::threads(N)",
-                      {"jpeg2000": "wrapper", "htj2k": "wrapper", "jxl": "wrapper", "avif": "wrapper"},
-                      "jxl: jxl-oxide, jpeg2000: openjp2, htj2k: htj2k crate, avif: vendored rav1d"))
-    r.append(rust_dec("imgalifier-j2k-own", ["jpeg2000"], "own", "yes", "imgalifier-j2k-own", "decode_j2k_own_threads(N), not wired into Decode yet"))
+                      {"jpeg2000": "own", "htj2k": "wrapper", "jxl": "wrapper", "avif": "wrapper"},
+                      "jxl: jxl-oxide, htj2k: htj2k crate, avif: vendored rav1d"))
     r.append(rust_dec("imgalifier-jxl-own", ["jxl"], "own", "yes", "imgalifier-jxl-own", "decode_jxl_own(N), not wired into Decode yet"))
     r.append(rust_dec("zune-jpeg", ["jpeg"], "external", "no", "zune-jpeg", "single-threaded crate"))
     r.append(rust_dec("jpeg-decoder", ["jpeg"], "external", "no", "jpeg-decoder", "single-threaded here (its rayon feature is off)"))

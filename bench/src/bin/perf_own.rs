@@ -22,7 +22,7 @@ fn main() -> Result<()> {
             let planes = render.image_all_channels();
             Ok(planes.buf().iter().map(|v| v.to_bits() as usize & 1).sum::<usize>() + planes.width())
         }),
-        "j2k-own" => Box::new(|| Ok(imgalifier::decode_j2k_own_threads(&bytes, threads)?.width() as usize)),
+        "j2k-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jpeg-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jpeg-zune" => Box::new(|| {
             let mut decoder = zune_jpeg::JpegDecoder::new(zune_core::bytestream::ZCursor::new(&bytes));

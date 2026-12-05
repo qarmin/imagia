@@ -265,6 +265,66 @@ def ffmpeg_j2k_cases():
     return out
 
 
+def jp2_box(kind, payload):
+    return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+
+def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
+    header = jp2_box(b"ihdr", height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]))
+    header += jp2_box(b"colr", bytes([1, 0, 0]) + enumcs.to_bytes(4, "big")) + b"".join(extra_boxes)
+    return (jp2_box(b"jP  ", bytes([0x0D, 0x0A, 0x87, 0x0A])) + jp2_box(b"ftyp", b"jp2 " + bytes(4) + b"jp2 ") + jp2_box(b"jp2h", header) + jp2_box(b"jp2c", codestream))
+
+
+def raw_codestream(png, *args, cache=[]):
+    """Lossless codestream of `png` made by opj_compress (JP2 wrappers are written by hand around it)."""
+    out = SRC / (Path(png).stem + ".cs.j2k")
+    r = run(["opj_compress", "-i", str(png), "-o", str(out), *map(str, args)])
+    if r.returncode:
+        sys.exit(f"opj_compress {png}: {r.stderr[:200]}")
+    return out.read_bytes()
+
+
+def palette_boxes(colors, depth, columns):
+    """pclr and cmap for `columns` columns of 8-bit (or `depth`-bit) entries; entries are 3 or 4 byte rows."""
+    pclr = len(colors).to_bytes(2, "big") + bytes([columns]) + bytes([depth - 1] * columns) + b"".join(bytes(row[:columns]) for row in colors)
+    cmap = b"".join((0).to_bytes(2, "big") + bytes([1, c]) for c in range(columns))
+    return jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)
+
+
+def jp2_special_cases():
+    from PIL import Image
+
+    out = OUT / "j2k"
+    base = Image.open(SRC / "rgb600x400.png").convert("RGB")
+    for name, colors in (("256", 256), ("16", 16), ("2", 2)):
+        indexed = base.quantize(colors=colors)
+        palette = indexed.getpalette()[: colors * 3]
+        rows = [palette[i : i + 3] for i in range(0, len(palette), 3)]
+        pgm = SRC / f"indices{name}.pgm"
+        pgm.write_bytes(b"P5\n600 400\n255\n" + indexed.tobytes())
+        cs = raw_codestream(pgm)
+        pclr, cmap = palette_boxes(rows, 8, 3)
+        (out / f"palette-rgb-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
+        pclr, cmap = palette_boxes([[r[0]] for r in rows], 8, 1)
+        (out / f"palette-gray-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 17, pclr, cmap))
+        rgba_rows = [r + [255 - (i * 7) % 256] for i, r in enumerate(rows)]
+        pclr, cmap = palette_boxes(rgba_rows, 8, 4)
+        (out / f"palette-rgba-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
+    deep_rows = [[(i * 257) % 65536, (i * 509) % 65536, (i * 31) % 65536] for i in range(256)]
+    cs = raw_codestream(SRC / "indices256.pgm")
+    pclr = (256).to_bytes(2, "big") + bytes([3, 15, 15, 15]) + b"".join(b"".join(v.to_bytes(2, "big") for v in row) for row in deep_rows)
+    cmap = b"".join((0).to_bytes(2, "big") + bytes([1, c]) for c in range(3))
+    (out / "palette-rgb-16bit.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)))
+    rgba = raw_codestream(SRC / "rgba600x400.png")
+    for name, order in (("rgba", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)]), ("bgra", [(0, 0, 3), (1, 0, 2), (2, 0, 1), (3, 1, 0)]), ("argb", [(0, 1, 0), (1, 0, 1), (2, 0, 2), (3, 0, 3)]),
+                        ("abgr", [(0, 1, 0), (1, 0, 3), (2, 0, 2), (3, 0, 1)]), ("premultiplied", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 2, 0)]), ("unspecified", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 65535, 65535)])):
+        cdef = len(order).to_bytes(2, "big") + b"".join(c.to_bytes(2, "big") + t.to_bytes(2, "big") + a.to_bytes(2, "big") for c, t, a in order)
+        (out / f"cdef-{name}.jp2").write_bytes(jp2_file(rgba, 600, 400, 4, 7, 16, jp2_box(b"cdef", cdef)))
+    graya = raw_codestream(SRC / "graya600x400.png")
+    cdef = (2).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big")
+    (out / "cdef-alpha-first.jp2").write_bytes(jp2_file(graya, 600, 400, 2, 7, 17, jp2_box(b"cdef", cdef)))
+
+
 def main():
     which = sys.argv[1:] or ["jxl", "j2k"]
     make_sources()
@@ -278,6 +338,7 @@ def main():
             failed += [(kind,) + r for r in pool.map(worker, cases) if r[1]]
         if kind == "j2k":
             failed += [("j2k",) + r for r in ffmpeg_j2k_cases()]
+            jp2_special_cases()
         print(f"{kind}: {len(list(d.iterdir()))} files, {sum(1 for f in failed if f[0] == kind)} cases the encoder refused")
     for kind, name, why in failed:
         print(f"  refused {kind} {name}: {why}")

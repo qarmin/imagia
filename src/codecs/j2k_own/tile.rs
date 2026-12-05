@@ -214,15 +214,17 @@ fn build_component(
 }
 
 /// The packets of the tile as (layer, resolution, component, precinct): in the order of COD, or volume by volume for progression order changes (a packet is sent once).
-fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<Vec<(usize, usize, usize, usize)>> {
+fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent], data_len: usize) -> Result<Vec<(usize, usize, usize, usize)>> {
+    // every packet takes a byte and layer `l` follows at least `l` packets, so later layers are unreachable (bounds the list for hostile layer counts)
+    let layers = global.layers.min(data_len.max(1));
     let max_res = comps.iter().map(|c| c.levels + 1).max().unwrap_or(0);
     if global.poc.is_empty() {
-        return Ok(volume_order(global.progression, 0..max_res, 0..comps.len(), global.layers, tile, comps));
+        return Ok(volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps));
     }
     let mut seen = std::collections::HashSet::new();
     let mut order = Vec::new();
     for v in &global.poc {
-        let volume = volume_order(v.progression, v.res0..v.res1.min(max_res), v.comp0..v.comp1.min(comps.len()), v.layer1.min(global.layers), tile, comps);
+        let volume = volume_order(v.progression, v.res0..v.res1.min(max_res), v.comp0..v.comp1.min(comps.len()), v.layer1.min(layers), tile, comps);
         order.extend(volume.into_iter().filter(|packet| seen.insert(*packet)));
     }
     Ok(order)
@@ -578,7 +580,7 @@ pub(super) fn decode_tile(
     if !reversible && comps.iter().any(|c| c.reversible) {
         return Err(unsupported("components mixing the reversible and irreversible transforms"));
     }
-    let order = packet_order(&params.global, rect, &comps)?;
+    let order = packet_order(&params.global, rect, &comps, data.len())?;
     let mut pos = 0;
     for (layer, r, c, k) in order {
         if pos >= data.len() {
