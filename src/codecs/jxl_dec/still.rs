@@ -149,13 +149,11 @@ fn render_plain_frame(body: &[u8], at: usize, image: &ImageHeader, options: &Dec
     let size = (fh.width as usize, fh.height as usize);
     let coded = (fh.coded_width() as usize, fh.coded_height() as usize);
     let colour_max = (1i64 << meta.bit_depth.bits_per_sample.max(1)) - 1;
-    let mut planes: Vec<SamplePlane> = Vec::with_capacity(channels.len());
-    for (i, channel) in channels.iter().enumerate() {
-        planes.push(match i.checked_sub(fh.encoded_color_channels) {
-            None => channel_plane(channel, colour_max, coded),
-            Some(e) => extra_plane(channel, extra_max(meta, e), coded, meta.extra_channels[e].dim_shift, &image.transform, options.threads),
-        });
-    }
+    let inner = (crate::threading::resolve(options.threads) / channels.len().max(1)).max(1);
+    let mut planes: Vec<SamplePlane> = crate::threading::map_parallel(&channels.iter().enumerate().collect::<Vec<_>>(), options.threads, |&(i, channel)| match i.checked_sub(fh.encoded_color_channels) {
+        None => channel_plane(channel, colour_max, coded),
+        Some(e) => extra_plane(channel, extra_max(meta, e), coded, meta.extra_channels[e].dim_shift, &image.transform, inner),
+    });
     if let Some(patches) = &patches {
         apply_patches(&mut planes, patches, store, image)?;
     }

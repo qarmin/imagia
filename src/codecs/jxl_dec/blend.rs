@@ -60,6 +60,10 @@ pub(crate) fn blend_frame(frame: &[SamplePlane], params: &FrameBlend, store: &Re
     let mut out = Vec::with_capacity(frame.len());
     for (idx, new) in frame.iter().enumerate() {
         let info = if idx < params.color_channels { params.color } else { params.extra[idx - params.color_channels] };
+        if matches!(info.mode, BlendMode::Replace) && params.x0 == 0 && params.y0 == 0 && new.width == iw && new.height == ih {
+            out.push(SamplePlane { width: iw, height: ih, data: new.data.clone() });
+            continue;
+        }
         let base = store.get(info.source);
         let mut plane = match base.and_then(|b| b.get(idx)) {
             Some(p) if p.width == iw && p.height == ih => SamplePlane { width: iw, height: ih, data: p.data.clone() },
