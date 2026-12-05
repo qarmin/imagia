@@ -120,11 +120,16 @@ fn build_component(
                     (e as i32, m)
                 }
             };
-            // openjp2 uses no band gain for the 9/7 step size (getgain_real is 0)
+            // the wavelet scales the high-pass by 1/K, so the band gain (log2 of 1, 2, 2, 4) belongs to R_b (T.800 E.1.1)
+            let gain = match orientation {
+                Orientation::Ll => 0,
+                Orientation::Hh => 2,
+                _ => 1,
+            };
             let step = if quant.style == 0 {
                 1.0
             } else {
-                2f32.powi(precision as i32 - exponent) * (1.0 + mantissa as f32 / 2048.0)
+                2f32.powi(precision as i32 + gain - exponent) * (1.0 + mantissa as f32 / 2048.0)
             };
             bands.push(Band {
                 orientation,

@@ -85,7 +85,7 @@ fn lift(x: &mut [f32], first: usize, factor: f32) {
 }
 
 /// Inverse irreversible 9/7 on `x` (interleaved L/H), in place. The nominal gains follow OpenJPEG: low-pass times K,
-/// high-pass times 1/K (its quantiser step sizes carry the remaining factor of two).
+/// high-pass times 1/K as in T.800 (openjp2 folds a factor of two into the high-pass instead and uses no band gain).
 pub(crate) fn inverse_97(x: &mut [f32], parity: usize) {
     let n = x.len();
     if n == 0 {
