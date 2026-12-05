@@ -1620,6 +1620,9 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool,
         output.put_bits(1, 0); // not xyb
 
         put_color_encoding(output, colorspace, frame.option.cicp);
+        if timing.is_some() {
+            output.put_bits(1, 1); // tone mapping all_default, present because of extra_fields
+        }
         output.put_bits(2, 0b00); // No extensions.
 
         output.put_bits(1, 1); // all_default transform data
