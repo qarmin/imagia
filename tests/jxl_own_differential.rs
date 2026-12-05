@@ -2,7 +2,7 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{Image, decode, decode_jxl_own};
+use imgalifier::{Image, decode, decode_jxl_frames_own, decode_jxl_own};
 
 fn samples(image: &Image) -> Vec<i32> {
     match (image.as_u8(), image.as_u16()) {
@@ -53,4 +53,25 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     }
     eprintln!("exact: {exact}, differing: {}", problems.len());
     assert!(problems.is_empty(), "{} files differ", problems.len());
+}
+
+#[test]
+fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
+    let mut entries: Vec<_> = std::fs::read_dir("tests/corpus/jxl").unwrap().map(|e| e.unwrap().path()).collect();
+    entries.sort();
+    let mut checked = 0;
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(&path).unwrap();
+        let Ok(reference) = imgalifier::Decode::new(&bytes).frames() else { continue };
+        let own = decode_jxl_frames_own(&bytes, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(own.len(), reference.len(), "{name}: frame count");
+        for (index, (a, b)) in own.iter().zip(&reference).enumerate() {
+            assert_eq!(a.delay_ms, b.delay_ms, "{name}: delay of frame {index}");
+            let (worst, _) = compare(&a.image, &b.image).unwrap_or_else(|| panic!("{name}: shape of frame {index}"));
+            assert!(worst <= tolerance(&a.image), "{name}: frame {index} differs by {worst}");
+        }
+        checked += own.len();
+    }
+    assert!(checked > 0);
 }

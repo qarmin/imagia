@@ -28,7 +28,7 @@ impl Compositor {
             store: ReferenceStore::default(),
             image_width: image.size.width as usize,
             image_height: image.size.height as usize,
-            color_channels: image.colour_channels(),
+            color_channels: if image.metadata.xyb_encoded { 3 } else { image.colour_channels() },
             alpha_premultiplied: image.metadata.extra_channels.iter().map(|e| e.alpha_associated).collect(),
         }
     }

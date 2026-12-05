@@ -23,6 +23,12 @@ use crate::{ColorType, Error, Image, Result};
 const CODEC: &str = "jxl";
 
 pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let (image, _) = decode_frames(bytes, options, 1)?.into_iter().next().ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))?;
+    Ok(image)
+}
+
+/// The first `max_visible` visible frames composed onto the canvas, each with its duration in animation ticks.
+pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: usize) -> Result<Vec<(Image, u32)>> {
     let stream = container::codestream(bytes)?;
     let body = stream.strip_prefix(&[0xFF, 0x0A]).ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?;
     let mut reader = BitReader::new(body);
@@ -35,21 +41,29 @@ pub(crate) fn decode_still(bytes: &[u8], options: &DecodeOptions) -> Result<Imag
     let mut at = reader.bit_position() / 8;
     let mut compositor = Compositor::new(header);
     let mut lf_frames: [Option<[SamplePlane; 3]>; 4] = Default::default();
+    let mut visible = Vec::new();
     loop {
         let rendered = render_frame(body, at, header, options, compositor.store(), &lf_frames)?;
         at += rendered.size;
-        let last = rendered.header.is_last;
+        let (last, duration) = (rendered.header.is_last, rendered.header.duration);
         if rendered.header.frame_type == FrameType::LfFrame {
             let slot = lf_frames.get_mut(rendered.header.lf_level as usize - 1).ok_or_else(|| Error::corrupt(CODEC, "LF frame level"))?;
             *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
         }
         if let Some(canvas) = compositor.push(&rendered.header, rendered.frame)? {
-            return canvas_to_image(&canvas, header);
+            visible.push((canvas_to_image(&canvas, header)?, duration));
+            if visible.len() >= max_visible {
+                return Ok(visible);
+            }
         }
         if last || at >= body.len() {
-            return Err(Error::corrupt(CODEC, "no visible frame"));
+            break;
         }
     }
+    if visible.is_empty() {
+        return Err(Error::corrupt(CODEC, "no visible frame"));
+    }
+    Ok(visible)
 }
 
 struct Rendered {
@@ -167,9 +181,6 @@ fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, option
     let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
     if frame.header.encoded_color_channels != 3 {
         return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
-    }
-    if frame.header.restoration.epf.as_ref().is_some_and(|p| p.iterations > 0) {
-        return Err(Error::unsupported(CODEC, "edge preserving filter on modular frames"));
     }
     let extra_channels = frame.channels.split_off(3);
     let lf = frame.lf_dequant;
@@ -390,7 +401,8 @@ fn upsample_channels(channels: &mut [Channel], colour_count: usize, up: u32, ec_
 
 /// Encodes a linear value with the transfer function of `colour`, or `None` when it is not supported.
 fn transfer_encoder(colour: &ColourEncoding) -> Option<Box<dyn Fn(f32) -> f32>> {
-    if colour.colour_space != colour_space::RGB || colour.primaries != primaries::SRGB {
+    let grey = colour.colour_space == colour_space::GRAY;
+    if !grey && (colour.colour_space != colour_space::RGB || colour.primaries != primaries::SRGB) {
         return None;
     }
     if colour.have_gamma {

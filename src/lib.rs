@@ -114,6 +114,27 @@ pub fn decode_jxl_own(bytes: &[u8], threads: usize) -> Result<Image> {
     codecs::jxl_dec::still::decode_still(bytes, &options)
 }
 
+/// Every visible frame of a file through the own JPEG XL decoder, with the delay in milliseconds, for the differential test.
+#[cfg(feature = "jxl")]
+#[doc(hidden)]
+pub fn decode_jxl_frames_own(bytes: &[u8], threads: usize) -> Result<Vec<Frame>> {
+    let options = codecs::DecodeOptions {
+        scale: Scale::Full,
+        limits: Limits::default(),
+        threads,
+        partial: false,
+    };
+    let ticks = codecs::jxl_dec::read_header(bytes)?.header.metadata.animation.map(|a| (u64::from(a.tps_numerator), u64::from(a.tps_denominator)));
+    let frames = codecs::jxl_dec::still::decode_frames(bytes, &options, usize::MAX)?;
+    Ok(frames
+        .into_iter()
+        .map(|(image, duration)| {
+            let delay_ms = ticks.map_or(0, |(numerator, denominator)| if numerator == 0 { 0 } else { (u64::from(duration) * 1000 * denominator / numerator) as u32 });
+            Frame { image, delay_ms }
+        })
+        .collect())
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]
