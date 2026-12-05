@@ -92,7 +92,7 @@ impl BitDepth {
             let exponent = r.read(4)? + 1;
             (bits, exponent)
         } else {
-            (r.read_u32([U32Dist::Val(8), U32Dist::Val(16), U32Dist::Val(10), U32Dist::BitsOffset(6, 1)])?, 0)
+            (r.read_u32([U32Dist::Val(8), U32Dist::Val(10), U32Dist::Val(12), U32Dist::BitsOffset(6, 1)])?, 0)
         };
         if float_sample {
             if !(2..=32).contains(&bits_per_sample) || !(1..=8).contains(&exponent_bits) || exponent_bits + 2 > bits_per_sample {
@@ -530,8 +530,8 @@ mod tests {
         b.put(1, 1).put(5, 0).put(3, 1);
         // metadata: not all default, no extra fields
         b.put(1, 0).put(1, 0);
-        // bit depth: integer 16 bits (selector 1)
-        b.put(1, 0).put(2, 1);
+        // bit depth: integer 16 bits (selector 3, 6 bits of offset 1)
+        b.put(1, 0).put(2, 3).put(6, 15);
         // modular_16_bit_sufficient, one extra channel (selector 1)
         b.put(1, 1).put(2, 1);
         // extra channel: all default (alpha)

@@ -27,11 +27,21 @@ fn tolerance(image: &Image) -> i32 {
     if image.as_u16().is_some() { 16 } else { 2 }
 }
 
+/// The picture libjxl (`djxl`) writes for a file, when the tool is installed: the second opinion where jxl-oxide differs from libjxl.
+fn djxl_reference(path: &std::path::Path) -> Option<Image> {
+    let out = std::path::Path::new("tmp/test_out/jxl_diff").join(format!("{}.png", path.file_stem()?.to_string_lossy()));
+    std::fs::create_dir_all(out.parent()?).ok()?;
+    let status = std::process::Command::new("djxl").arg(path).arg(&out).arg("--quiet").status().ok()?;
+    let image = decode(&std::fs::read(&out).ok()?).ok();
+    let _ = std::fs::remove_file(&out);
+    status.success().then_some(image).flatten()
+}
+
 #[test]
 fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     let mut exact = 0;
     let mut problems = Vec::new();
-    let mut entries: Vec<_> = std::fs::read_dir("tests/corpus/jxl").unwrap().map(|e| e.unwrap().path()).collect();
+    let mut entries: Vec<_> = std::fs::read_dir(std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jxl".into())).unwrap().map(|e| e.unwrap().path()).collect();
     entries.sort();
     for path in entries {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -42,8 +52,13 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
             Ok(image) => match compare(&image, &reference) {
                 Some((0, _)) => exact += 1,
                 Some((worst, count)) if !lossless && worst <= tolerance(&image) => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
-                Some((worst, count)) => problems.push(format!("{name}: max difference {worst}, {count} samples differ")),
-                None => problems.push(format!("{name}: shape differs")),
+                other => match djxl_reference(&path).and_then(|r| compare(&image, &r)) {
+                    Some((worst, _)) if worst <= tolerance(&image) => eprintln!("{name}: matches libjxl (djxl), jxl-oxide differs ({other:?})"),
+                    _ => problems.push(match other {
+                        Some((worst, count)) => format!("{name}: max difference {worst}, {count} samples differ"),
+                        None => format!("{name}: shape differs"),
+                    }),
+                },
             },
             Err(e) => problems.push(format!("{name}: {e}")),
         }
@@ -57,21 +72,43 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
 
 #[test]
 fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
-    let mut entries: Vec<_> = std::fs::read_dir("tests/corpus/jxl").unwrap().map(|e| e.unwrap().path()).collect();
+    let mut entries: Vec<_> = std::fs::read_dir(std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jxl".into())).unwrap().map(|e| e.unwrap().path()).collect();
     entries.sort();
     let mut checked = 0;
+    let mut problems = Vec::new();
     for path in entries {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let bytes = std::fs::read(&path).unwrap();
         let Ok(reference) = imgalifier::Decode::new(&bytes).frames() else { continue };
-        let own = decode_jxl_frames_own(&bytes, 0).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(own.len(), reference.len(), "{name}: frame count");
+        let own = match decode_jxl_frames_own(&bytes, 0) {
+            Ok(own) => own,
+            Err(e) => {
+                problems.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        if own.len() != reference.len() {
+            problems.push(format!("{name}: {} frames, reference {}", own.len(), reference.len()));
+            continue;
+        }
         for (index, (a, b)) in own.iter().zip(&reference).enumerate() {
-            assert_eq!(a.delay_ms, b.delay_ms, "{name}: delay of frame {index}");
-            let (worst, _) = compare(&a.image, &b.image).unwrap_or_else(|| panic!("{name}: shape of frame {index}"));
-            assert!(worst <= tolerance(&a.image), "{name}: frame {index} differs by {worst}");
+            if a.delay_ms != b.delay_ms {
+                problems.push(format!("{name}: delay of frame {index}: {} against {}", a.delay_ms, b.delay_ms));
+            }
+            match compare(&a.image, &b.image) {
+                Some((worst, _)) if worst <= tolerance(&a.image) => {}
+                other if index == 0 && djxl_reference(&path).and_then(|r| compare(&a.image, &r)).is_some_and(|(worst, _)| worst <= tolerance(&a.image)) => {
+                    eprintln!("{name}: frame 0 matches libjxl (djxl), jxl-oxide differs ({other:?})");
+                }
+                Some((worst, _)) => problems.push(format!("{name}: frame {index} differs by {worst}")),
+                None => problems.push(format!("{name}: shape of frame {index}")),
+            }
         }
         checked += own.len();
     }
+    for line in &problems {
+        eprintln!("{line}");
+    }
+    assert!(problems.is_empty(), "{} problems", problems.len());
     assert!(checked > 0);
 }

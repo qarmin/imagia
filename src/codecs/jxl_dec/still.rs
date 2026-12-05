@@ -6,7 +6,7 @@ use super::blend::ReferenceStore;
 use super::compose::{Compositor, RenderedFrame};
 use super::frame::{Encoding, FrameHeader, FrameType};
 use super::frame_decode::{ModularFrame, decode_modular_frame};
-use super::headers::{ColourEncoding, CustomTransformData, ImageHeader, ImageMetadata, colour_space, ec_type, primaries, transfer};
+use super::headers::{BitDepth, ColourEncoding, CustomTransformData, ImageHeader, ImageMetadata, colour_space, ec_type, primaries, transfer};
 use super::modular::transform::{Channel, ChannelInfo};
 use super::patches::{Patches, apply_patch_ref};
 use super::noise::{NoiseParams, add_noise, synthesize};
@@ -36,9 +36,6 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: 
     let preamble = read_preamble(&mut reader)?;
     let header = &preamble.header;
     let meta = &header.metadata;
-    if meta.bit_depth.float_sample || meta.bit_depth.bits_per_sample > 16 {
-        return Err(Error::unsupported(CODEC, "float or deep samples"));
-    }
     let mut at = reader.bit_position() / 8;
     let mut compositor = Compositor::new(header);
     let mut lf_frames: [Option<[SamplePlane; 3]>; 4] = Default::default();
@@ -52,7 +49,12 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: 
             *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
         }
         if let Some(canvas) = compositor.push(&rendered.header, &rendered.frame)? {
-            visible.push((canvas_to_image(&canvas, header, options.threads)?, duration));
+            let image = canvas_to_image(&canvas, header, options.threads)?;
+            let image = match crate::ops::Orientation::from_exif(meta.orientation as u16) {
+                Some(orientation) if orientation != crate::ops::Orientation::Normal => image.apply_orientation(orientation),
+                _ => image,
+            };
+            visible.push((image, duration));
             if visible.len() >= max_visible {
                 return Ok(visible);
             }
@@ -94,17 +96,57 @@ fn tighten(plane: &mut SamplePlane, width: usize, height: usize) {
     *plane = SamplePlane { width, height, data };
 }
 
-/// Integer channel as 0..1 floats; channels of another size (subsampled extra channels) become zeros.
-fn channel_plane(channel: &Channel, max: i64, size: (usize, usize)) -> SamplePlane {
+/// How the integers of a modular channel map to 0..1: scaled by the maximum, or the bit pattern of a float with `exponent_bits`.
+#[derive(Clone, Copy)]
+enum SampleFormat {
+    Integer { max: i64 },
+    Float { bits: u32, exponent_bits: u32 },
+}
+
+impl SampleFormat {
+    fn of(depth: &BitDepth) -> Self {
+        if depth.float_sample {
+            Self::Float { bits: depth.bits_per_sample, exponent_bits: depth.exponent_bits }
+        } else {
+            Self::Integer { max: (1i64 << depth.bits_per_sample.clamp(1, 31)) - 1 }
+        }
+    }
+
+    fn to_unit(self, value: i32) -> f32 {
+        match self {
+            Self::Integer { max } => value as f32 / max as f32,
+            Self::Float { bits, exponent_bits } => float_from_bits(value as u32, bits, exponent_bits),
+        }
+    }
+}
+
+/// The float whose IEEE-like encoding with `bits` in total and `exponent_bits` of exponent is `value`.
+fn float_from_bits(value: u32, bits: u32, exponent_bits: u32) -> f32 {
+    if bits == 32 && exponent_bits == 8 {
+        return f32::from_bits(value);
+    }
+    let mantissa_bits = bits - exponent_bits - 1;
+    let sign = if value >> (bits - 1) & 1 == 1 { -1.0 } else { 1.0 };
+    let exponent = (value >> mantissa_bits) & ((1 << exponent_bits) - 1);
+    let mantissa = (value & ((1 << mantissa_bits) - 1)) as f32 / (1u64 << mantissa_bits) as f32;
+    let bias = (1i32 << (exponent_bits - 1)) - 1;
+    if exponent == 0 {
+        sign * mantissa * 2f32.powi(1 - bias)
+    } else {
+        sign * (1.0 + mantissa) * 2f32.powi(exponent as i32 - bias)
+    }
+}
+
+/// Channel as 0..1 floats; channels of another size (subsampled extra channels) become zeros.
+fn channel_plane(channel: &Channel, format: SampleFormat, size: (usize, usize)) -> SamplePlane {
     if (channel.info.width, channel.info.height) != size {
         return SamplePlane { width: size.0, height: size.1, data: vec![0.0; size.0 * size.1] };
     }
-    let scale = 1.0 / max as f32;
-    SamplePlane { width: size.0, height: size.1, data: channel.data.iter().map(|&v| v as f32 * scale).collect() }
+    SamplePlane { width: size.0, height: size.1, data: channel.data.iter().map(|&v| format.to_unit(v)).collect() }
 }
 
-fn extra_max(meta: &ImageMetadata, index: usize) -> i64 {
-    (1i64 << meta.extra_channels[index].bit_depth.bits_per_sample.clamp(1, 31)) - 1
+fn extra_format(meta: &ImageMetadata, index: usize) -> SampleFormat {
+    SampleFormat::of(&meta.extra_channels[index].bit_depth)
 }
 
 fn apply_patches(planes: &mut [SamplePlane], patches: &Patches, store: &ReferenceStore, image: &ImageHeader) -> Result<()> {
@@ -117,13 +159,12 @@ fn apply_patches(planes: &mut [SamplePlane], patches: &Patches, store: &Referenc
 }
 
 /// Plane of an extra channel at the coded colour size: channels coded smaller (extra channel upsampling above the colour one) are upsampled, subsampled ones become zeros.
-fn extra_plane(channel: &Channel, max: i64, coded: (usize, usize), dim_shift: u32, transform: &CustomTransformData, threads: usize) -> SamplePlane {
+fn extra_plane(channel: &Channel, format: SampleFormat, coded: (usize, usize), dim_shift: u32, transform: &CustomTransformData, threads: usize) -> SamplePlane {
     let info = channel.info;
     if (info.width, info.height) == coded || dim_shift != 0 || info.hshift <= 0 || info.hshift != info.vshift {
-        return channel_plane(channel, max, coded);
+        return channel_plane(channel, format, coded);
     }
-    let scale = 1.0 / max as f32;
-    let src: Vec<f32> = channel.data.iter().map(|&v| v as f32 * scale).collect();
+    let src: Vec<f32> = channel.data.iter().map(|&v| format.to_unit(v)).collect();
     SamplePlane { width: coded.0, height: coded.1, data: upsample_cropped(&src, info.width, info.height, 1 << info.hshift, coded.0, coded.1, transform, threads) }
 }
 
@@ -148,11 +189,11 @@ fn render_plain_frame(body: &[u8], at: usize, image: &ImageHeader, options: &Dec
     let ModularFrame { header: fh, patches, channels, size: frame_bytes, .. } = decode_modular_frame(body, at, image, &options.limits, options.threads)?;
     let size = (fh.width as usize, fh.height as usize);
     let coded = (fh.coded_width() as usize, fh.coded_height() as usize);
-    let colour_max = (1i64 << meta.bit_depth.bits_per_sample.max(1)) - 1;
+    let colour_format = SampleFormat::of(&meta.bit_depth);
     let inner = (crate::threading::resolve(options.threads) / channels.len().max(1)).max(1);
     let mut planes: Vec<SamplePlane> = crate::threading::map_parallel(&channels.iter().enumerate().collect::<Vec<_>>(), options.threads, |&(i, channel)| match i.checked_sub(fh.encoded_color_channels) {
-        None => channel_plane(channel, colour_max, coded),
-        Some(e) => extra_plane(channel, extra_max(meta, e), coded, meta.extra_channels[e].dim_shift, &image.transform, inner),
+        None => channel_plane(channel, colour_format, coded),
+        Some(e) => extra_plane(channel, extra_format(meta, e), coded, meta.extra_channels[e].dim_shift, &image.transform, inner),
     });
     if let Some(patches) = &patches {
         apply_patches(&mut planes, patches, store, image)?;
@@ -295,7 +336,7 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
         .extra_channels
         .iter()
         .enumerate()
-        .map(|(i, c)| extra_plane(c, extra_max(meta, i), (width, height), meta.extra_channels[i].dim_shift, &image.transform, options.threads))
+        .map(|(i, c)| extra_plane(c, extra_format(meta, i), (width, height), meta.extra_channels[i].dim_shift, &image.transform, options.threads))
         .collect();
     let mut all: Vec<SamplePlane> = frame.planes.into_iter().chain(extras).collect();
     if let Some(patches) = &frame.patches {
@@ -322,7 +363,10 @@ fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &De
     } else if frame.header.do_ycbcr {
         ycbcr_to_rgb(&mut planes);
     }
-    let mut display: Vec<SamplePlane> = planes.into_iter().collect();
+    let gray_plain = !meta.xyb_encoded && image.colour_channels() == 1;
+    let keep_gray = |all: Vec<SamplePlane>| if gray_plain { all.into_iter().skip(1).take(1).collect() } else { all };
+    let before_ct = before_ct.map(|all: Vec<SamplePlane>| if gray_plain { all.into_iter().skip(1).take(1).chain(extras.iter().cloned()).collect() } else { all });
+    let mut display: Vec<SamplePlane> = keep_gray(planes.into_iter().collect());
     display.extend(extras);
     Ok(Rendered { header: frame.header, size: frame.size, frame: RenderedFrame { display, before_ct } })
 }
@@ -332,13 +376,7 @@ fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) 
     let meta = &image.metadata;
     let colour = image.colour_channels();
     let alpha_index = meta.extra_channels.iter().position(|e| e.kind == ec_type::ALPHA && e.dim_shift == 0);
-    let bits: u8 = if !meta.xyb_encoded {
-        meta.bit_depth.bits_per_sample.max(1) as u8
-    } else if meta.bit_depth.bits_per_sample <= 8 {
-        8
-    } else {
-        16
-    };
+    let bits = meta.bit_depth.bits_per_sample.clamp(1, 16) as u8;
     let max = ((1u32 << bits) - 1) as f32;
     let color = match (colour == 1, alpha_index.is_some()) {
         (true, false) => ColorType::Gray,
@@ -349,7 +387,8 @@ fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) 
     let channels = color.channels();
     let pixels = image.size.width as usize * image.size.height as usize;
     let mut samples = vec![0u16; pixels * channels];
-    let wanted = (0..colour).chain(alpha_index.map(|i| colour + i));
+    let colour_planes = if meta.xyb_encoded { 3 } else { colour };
+    let wanted = (0..colour).chain(alpha_index.map(|i| colour_planes + i));
     for (out, index) in wanted.enumerate() {
         let plane = canvas.get(index).ok_or_else(|| Error::corrupt(CODEC, "missing channel"))?;
         if plane.data.len() != pixels {
