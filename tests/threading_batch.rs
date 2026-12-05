@@ -52,3 +52,22 @@ fn batch_decode_applies_the_configure_closure() {
         assert_eq!(got.unwrap(), plain);
     }
 }
+
+#[test]
+fn batch_decode_keeps_failures_local_to_their_image() {
+    let image = picture(48, 32, 2);
+    let good = image.encode(Encode::Png).unwrap();
+    let bad = vec![0x13u8; 40];
+    let truncated = good[..good.len() / 2].to_vec();
+    let inputs = [good.as_slice(), bad.as_slice(), good.as_slice(), truncated.as_slice(), good.as_slice()];
+    let plain = Decode::new(&good).threads(1).run().unwrap();
+    for batch in [Batch::new().threads(1), Batch::new().threads(4), Batch::new().threads(3).per_image(2)] {
+        let out = batch.decode(&inputs, |d| d);
+        assert_eq!(out.len(), inputs.len());
+        for index in [0, 2, 4] {
+            assert_eq!(out[index].as_ref().unwrap(), &plain);
+        }
+        assert!(out[1].is_err());
+        assert!(out[3].is_err());
+    }
+}

@@ -54,6 +54,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 - `tests` module of `src/codecs/jxl.rs` (`header_size` on hand-packed size headers: small, 13-bit with aspect ratio 2:1, 30-bit, truncated, `jxlc` container; never built).
 - `tests/corpus_threads.rs` (every manifest file up to 4 MiB decoded with 1, 2 and 4 threads must be equal or fail for all; never built, check `tests/corpus/manifest.tsv` first column is a path relative to `tests/corpus`; a failure is a threading bug in that format).
+- `batch_decode_keeps_failures_local_to_their_image` in `tests/threading_batch.rs` (damaged and truncated inputs yield `Err` at their own index only; assumes a half-cut PNG fails strict decode, drop that assert if `Decode` returns partial pictures by default; never built).
 
 ## Formats
 
