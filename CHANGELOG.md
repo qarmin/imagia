@@ -1,4 +1,5 @@
 # Changelog
+- JPEG-LS: decoder reads restart intervals (DRI, RSTn), LSE type 2 mapping tables (1 or 2 byte entries, per-component table ids) and HP1-3 colour transforms (APP8 `mrfx`); new `Encode::JpegLsRestart { near, rows }` and `Encode::JpegLsHp { near, transform }`; tests in tests/jpegls_extras.rs. Not compiled yet.
 - Test `non_interlaced_sixteen_bit_wide_and_tall_images_match_png_crate` in tests/png_differential.rs round-trips non-interlaced 16-bit narrow, wide and tall images and compares them with the png crate (not compiled).
 
 - Test `interlaced_single_row_and_column_sixteen_bit_images_match_png_crate` in tests/png_differential.rs round-trips interlaced 16-bit one-pixel-wide and one-pixel-tall images and compares them with the png crate (not compiled).

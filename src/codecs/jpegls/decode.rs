@@ -177,6 +177,7 @@ fn next_marker(bytes: &[u8], from: usize) -> usize {
     bytes.len()
 }
 
+/// Decodes one scan and returns where its last restart interval starts (the caller looks for the next marker from there).
 fn decode_scan(
     bytes: &[u8],
     start: usize,
@@ -185,8 +186,9 @@ fn decode_scan(
     near: i32,
     ilv: u8,
     preset: Option<Preset>,
+    restart_rows: usize,
     planes: &mut [Vec<u16>],
-) -> Result<()> {
+) -> Result<usize> {
     let maxval = (1i32 << frame.bits) - 1;
     let preset = preset.unwrap_or_else(|| Preset::default_for(maxval, near));
     let params = Params::new(preset, near)?;
@@ -199,7 +201,24 @@ fn decode_scan(
     };
     let mut prev = vec![vec![0i32; w + 2]; scan.len()];
     let mut cur = vec![vec![0i32; w + 2]; scan.len()];
+    let mut interval_start = start;
     for y in 0..h {
+        if restart_rows != 0 && y > 0 && y % restart_rows == 0 {
+            if dec.r.overrun() > 0 {
+                return Err(corrupt("restart interval ended early"));
+            }
+            let marker = next_marker(bytes, interval_start);
+            if !matches!(bytes.get(marker..marker + 2), Some([0xFF, 0xD0..=0xD7])) {
+                return Err(corrupt("missing restart marker"));
+            }
+            interval_start = marker + 2;
+            dec.r = BitReader::new(&bytes[interval_start..]);
+            dec.stats = Stats::new(dec.params.range);
+            dec.run_index.fill(0);
+            for p in prev.iter_mut() {
+                p.fill(0);
+            }
+        }
         if ilv == 2 {
             for p in &mut prev {
                 p[w + 1] = p[w];
@@ -221,7 +240,40 @@ fn decode_scan(
     if dec.r.overrun() > 0 {
         return Err(corrupt("scan ended early"));
     }
-    Ok(())
+    Ok(interval_start)
+}
+
+/// A mapping table (LSE type 2): `width` is 1 or 2 bytes per entry.
+struct MapTable {
+    width: u8,
+    entries: Vec<u16>,
+}
+
+fn apply_tables(planes: &mut [Vec<u16>], maps: &[Option<usize>], tables: &[Option<MapTable>], bits: u8) -> Result<u8> {
+    if maps.iter().all(Option::is_none) {
+        return Ok(bits);
+    }
+    let mut out_bits = 8;
+    for id in maps.iter().flatten() {
+        let table = tables[*id].as_ref().ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
+        if table.width == 2 {
+            out_bits = 16;
+        }
+    }
+    if maps.iter().any(Option::is_none) && bits > out_bits {
+        return Err(Error::unsupported(CODEC, "mapped and unmapped components of different depths"));
+    }
+    for (plane, map) in planes.iter_mut().zip(maps) {
+        let Some(id) = map else { continue };
+        let table = tables[*id].as_ref().ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
+        for v in plane.iter_mut() {
+            *v = *table
+                .entries
+                .get(usize::from(*v))
+                .ok_or_else(|| corrupt("sample outside the mapping table"))?;
+        }
+    }
+    Ok(out_bits)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -231,6 +283,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (mut at, mut frame, mut preset) = (2, None::<Frame>, None::<Preset>);
     let mut planes: Vec<Vec<u16>> = Vec::new();
     let mut done: Vec<bool> = Vec::new();
+    let mut restart_rows = 0usize;
+    let mut hp_transform = 0u8;
+    let mut tables: Vec<Option<MapTable>> = (0..256).map(|_| None).collect();
+    let mut maps: Vec<Option<usize>> = Vec::new();
     loop {
         while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
             at += 1;
@@ -273,6 +329,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 options.limits.check(width as u32, height as u32, nc, 2)?;
                 planes = vec![vec![0u16; width * height]; nc];
                 done = vec![false; nc];
+                maps = vec![None; nc];
                 frame = Some(Frame {
                     bits,
                     width,
@@ -291,9 +348,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     });
                 }
                 Some(1) => return Err(corrupt("short preset segment")),
-                _ => return Err(Error::unsupported(CODEC, "mapping tables")),
+                Some(2) if body.len() >= 3 => {
+                    let (id, width) = (usize::from(body[1]), body[2]);
+                    if id == 0 || !(1..=2).contains(&width) {
+                        return Err(corrupt("bad mapping table header"));
+                    }
+                    let entries = body[3..]
+                        .chunks_exact(usize::from(width))
+                        .map(|e| e.iter().fold(0u16, |acc, &b| (acc << 8) | u16::from(b)))
+                        .collect();
+                    tables[id] = Some(MapTable { width, entries });
+                }
+                Some(2) => return Err(corrupt("short mapping table segment")),
+                _ => return Err(Error::unsupported(CODEC, "preset segment type")),
             },
-            0xDD if be16(body, 0)? != 0 => return Err(Error::unsupported(CODEC, "restart intervals")),
+            0xDD => restart_rows = be16(body, 0)?,
+            0xE8 if body.starts_with(b"mrfx") && body.len() >= 5 => hp_transform = body[4],
             0xDA => {
                 let f = frame.as_ref().ok_or_else(|| corrupt("scan before the frame header"))?;
                 let ns = usize::from(*body.first().ok_or_else(|| corrupt("short scan header"))?);
@@ -302,9 +372,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 }
                 let mut scan = Vec::new();
                 for i in 0..ns {
-                    if body[2 + 2 * i] != 0 {
-                        return Err(Error::unsupported(CODEC, "mapping tables"));
-                    }
                     let id = body[1 + 2 * i];
                     let comp = f
                         .ids
@@ -315,16 +382,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         return Err(corrupt("component coded twice"));
                     }
                     scan.push(comp);
+                    let table = usize::from(body[2 + 2 * i]);
+                    maps[comp] = (table != 0).then_some(table);
                 }
                 let (near, ilv, shift) = (i32::from(body[1 + 2 * ns]), body[2 + 2 * ns], body[3 + 2 * ns]);
                 if shift != 0 || ilv > 2 || (ilv == 2 && ns != 3) || (ilv == 0 && ns != 1) {
                     return Err(Error::unsupported(CODEC, "scan parameters"));
                 }
-                decode_scan(bytes, segment_end, f, &scan, near, ilv, preset, &mut planes)?;
+                let last = decode_scan(bytes, segment_end, f, &scan, near, ilv, preset, restart_rows, &mut planes)?;
                 for &c in &scan {
                     done[c] = true;
                 }
-                at = next_marker(bytes, segment_end);
+                at = next_marker(bytes, last);
                 continue;
             }
             _ => {}
@@ -336,6 +405,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Err(corrupt("missing scan"));
     }
     let nc = planes.len();
+    if hp_transform != 0 {
+        if hp_transform > 3 || nc != 3 || maps.iter().any(Option::is_some) {
+            return Err(Error::unsupported(CODEC, "HP colour transform of this image"));
+        }
+        let m = 1i32 << frame.bits;
+        for i in 0..frame.width * frame.height {
+            let [r, g, b] = super::hp_inverse(
+                i32::from(planes[0][i]),
+                i32::from(planes[1][i]),
+                i32::from(planes[2][i]),
+                m,
+                hp_transform,
+            );
+            (planes[0][i], planes[1][i], planes[2][i]) = (r as u16, g as u16, b as u16);
+        }
+    }
+    let bits = apply_tables(&mut planes, &maps, &tables, frame.bits)?;
     let color = match nc {
         1 => ColorType::Gray,
         2 => ColorType::GrayAlpha,
@@ -348,5 +434,5 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             *dst = v;
         }
     }
-    Image::from_samples(frame.width as u32, frame.height as u32, frame.bits, color, samples)
+    Image::from_samples(frame.width as u32, frame.height as u32, bits, color, samples)
 }

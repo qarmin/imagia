@@ -279,6 +279,11 @@ impl BitWriter {
     }
 
     pub fn finish(mut self) -> Vec<u8> {
+        self.take()
+    }
+
+    /// Pads the current byte and returns everything written so far; the writer starts afresh (restart intervals).
+    pub fn take(&mut self) -> Vec<u8> {
         let whole = if self.out.last() == Some(&0xFF) { 7 } else { 8 };
         if self.free != whole {
             self.out.push((self.cur << self.free) as u8);
@@ -286,7 +291,9 @@ impl BitWriter {
         if self.out.last() == Some(&0xFF) {
             self.out.push(0);
         }
-        self.out
+        self.cur = 0;
+        self.free = 8;
+        std::mem::take(&mut self.out)
     }
 }
 

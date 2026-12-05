@@ -4,7 +4,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Verify (code exists, never built or never compared with a real reader)
 
-- Build and run everything written without compiling: `src/codecs/jxl_enc/`, the `Decode::partial` paths (PNG, TIFF strips and tiles, JPEG, BMP, GIF, WebP lossless and lossy, GIF/APNG/WebP/JXL animations), the TIFF chunk-parallel decode and encode, the PNG parallel filter bands, `Decode::frame_iter`, GIF/WebP/APNG dispose handling, the PNG branch-free filter loops (also measure them), `embed_metadata`, CICP writing.
+- Build and run everything written without compiling: JPEG-LS restart intervals (counted in rows, contexts and neighbours reset), mapping tables and HP1-3 (`tests/jpegls_extras.rs`; check against CharLS or `dcmtk` that interval units and HP formulas match T.87), `src/codecs/jxl_enc/`, the `Decode::partial` paths (PNG, TIFF strips and tiles, JPEG, BMP, GIF, WebP lossless and lossy, GIF/APNG/WebP/JXL animations), the TIFF chunk-parallel decode and encode, the PNG parallel filter bands, `Decode::frame_iter`, GIF/WebP/APNG dispose handling, the PNG branch-free filter loops (also measure them), `embed_metadata`, CICP writing.
 - Layouts written from memory, compare with real files or another reader: `scr`, `koala`, `macpaint`, `tim`, `degas` (STE palette, packed layout), `gem`, `sixel` (`img2sixel`), `pix` (`magick x.pix`), MIFF PseudoClass, TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE, `src/exif.rs` against real photos, MakerNote parsing against camera files.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`), `Encode::HeifJpeg`, 16-bit `Encode::HeifUncompressed`, `Encode::Jpeg12` (compare ffmpeg pixels), `Encode::JpegArithmeticRestart` (libjpeg), DPX 12-bit (`magick`), tiled EXR and B44/PXR24 with tiles (`oiiotool`), `Encode::JpegLsSeparate`/`JpegLsSample` (ffmpeg), BC6H mode 10 and BC7 mode 6 DDS writers, `embed_metadata` for TIFF/JXL/HEIF/AVIF, GIF/APNG/WebP encoder dispose modes (ffmpeg, `webpmux`).
 - Readers checked only against hand-built files: TIFF old-style JPEG (compression 6 with `JPEGInterchangeFormat`), TIFF ReferenceBlackWhite, TIFF planar YCbCr (libtiff), deep EXR flattening, `decode_gain_map`, `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails, JXL float output.
@@ -48,7 +48,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### JPEG-LS
-- Restart markers, mapping tables, colour transforms HP1-3.
+- Encoder: mapping tables, extended (type 3) LSE segments, restart intervals counted in units other than rows if T.87 says so.
 - Corpus (tool): near-lossless with several NEAR values, interleave modes, 2-16 bits, restart markers, LSE, HP1-3.
 
 ### OpenEXR

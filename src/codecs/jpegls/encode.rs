@@ -9,6 +9,13 @@ pub(super) enum Ilv {
     Sample,
 }
 
+/// Optional stream features: restart interval in rows (0 = none) and HP colour transform (0 = none).
+#[derive(Clone, Copy, Default)]
+pub(super) struct Extras {
+    pub restart_rows: usize,
+    pub hp_transform: u8,
+}
+
 struct Encoder {
     params: Params,
     stats: Stats,
@@ -17,6 +24,12 @@ struct Encoder {
 }
 
 impl Encoder {
+    /// Contexts and run indices go back to their initial state at a restart marker.
+    fn reset(&mut self) {
+        self.stats = Stats::new(self.params.range);
+        self.run_index.fill(0);
+    }
+
     fn run_pixels(&mut self, run: usize, end_of_line: bool, comp: usize) {
         let mut run = run;
         while run >= 1 << J[self.run_index[comp]] {
@@ -167,7 +180,7 @@ fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
     out.extend_from_slice(body);
 }
 
-pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
+pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Result<Vec<u8>> {
     let (w, h, bits, nc) = (
         image.width() as usize,
         image.height() as usize,
@@ -184,10 +197,23 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
     let params = Params::new(Preset::default_for(maxval, near), near)
         .map_err(|_| Error::unsupported(CODEC, "near value out of range"))?;
     let samples = image.samples_u16();
-    let planes: Vec<Vec<i32>> = (0..nc)
+    let mut planes: Vec<Vec<i32>> = (0..nc)
         .map(|c| samples.iter().skip(c).step_by(nc).map(|&v| i32::from(v)).collect())
         .collect();
+    if extras.restart_rows > usize::from(u16::MAX) {
+        return Err(Error::unsupported(CODEC, "restart interval above 65535 rows"));
+    }
+    if extras.hp_transform != 0 {
+        for i in 0..w * h {
+            let [r, g, b] = super::hp_forward(planes[0][i], planes[1][i], planes[2][i], maxval + 1, extras.hp_transform);
+            (planes[0][i], planes[1][i], planes[2][i]) = (r, g, b);
+        }
+    }
     let mut out = vec![0xFF, 0xD8];
+    if extras.hp_transform != 0 {
+        marker(&mut out, 0xE8, &[b'm', b'r', b'f', b'x', extras.hp_transform]);
+    }
+    let dri = (extras.restart_rows as u16).to_be_bytes();
     let mut sof = vec![bits, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, nc as u8];
     for c in 0..nc {
         sof.extend_from_slice(&[c as u8 + 1, 0x11, 0]);
@@ -209,6 +235,9 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
     }
     if ilv == Ilv::Separate && nc > 1 {
         for (c, plane) in planes.iter().enumerate() {
+            if extras.restart_rows != 0 {
+                marker(&mut out, 0xDD, &dri);
+            }
             marker(&mut out, 0xDA, &[1, c as u8 + 1, 0, near as u8, 0, 0]);
             let mut enc = Encoder {
                 stats: Stats::new(params.range),
@@ -218,7 +247,16 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
             };
             let mut prev = vec![0i32; w + 2];
             let mut cur = vec![0i32; w + 2];
+            let mut scan = Vec::new();
+            let mut restarts = 0u8;
             for y in 0..h {
+                if extras.restart_rows != 0 && y > 0 && y % extras.restart_rows == 0 {
+                    scan.extend_from_slice(&enc.w.take());
+                    scan.extend_from_slice(&[0xFF, 0xD0 + restarts % 8]);
+                    restarts = restarts.wrapping_add(1);
+                    enc.reset();
+                    prev.fill(0);
+                }
                 prev[w + 1] = prev[w];
                 enc.line(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
                 std::mem::swap(&mut prev, &mut cur);
@@ -226,7 +264,8 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
             if enc.w.out.len() > u32::MAX as usize {
                 return Err(corrupt("output too large"));
             }
-            out.extend_from_slice(&enc.w.finish());
+            scan.extend_from_slice(&enc.w.finish());
+            out.extend_from_slice(&scan);
         }
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
@@ -236,6 +275,9 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
         sos.extend_from_slice(&[c as u8 + 1, 0]);
     }
     sos.extend_from_slice(&[near as u8, if ilv == Ilv::Sample { 2 } else { u8::from(nc > 1) }, 0]);
+    if extras.restart_rows != 0 {
+        marker(&mut out, 0xDD, &dri);
+    }
     marker(&mut out, 0xDA, &sos);
     let mut enc = Encoder {
         stats: Stats::new(params.range),
@@ -245,7 +287,18 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
     };
     let mut prev = vec![vec![0i32; w + 2]; nc];
     let mut cur = vec![vec![0i32; w + 2]; nc];
+    let mut scan = Vec::new();
+    let mut restarts = 0u8;
     for y in 0..h {
+        if extras.restart_rows != 0 && y > 0 && y % extras.restart_rows == 0 {
+            scan.extend_from_slice(&enc.w.take());
+            scan.extend_from_slice(&[0xFF, 0xD0 + restarts % 8]);
+            restarts = restarts.wrapping_add(1);
+            enc.reset();
+            for p in prev.iter_mut() {
+                p.fill(0);
+            }
+        }
         if ilv == Ilv::Sample {
             for c in 0..3 {
                 prev[c][w + 1] = prev[c][w];
@@ -265,7 +318,8 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv) -> Result<Vec<u8>> {
     if enc.w.out.len() > u32::MAX as usize {
         return Err(corrupt("output too large"));
     }
-    out.extend_from_slice(&enc.w.finish());
+    scan.extend_from_slice(&enc.w.finish());
+    out.extend_from_slice(&scan);
     out.extend_from_slice(&[0xFF, 0xD9]);
     Ok(out)
 }

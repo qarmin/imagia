@@ -124,6 +124,16 @@ pub enum Encode {
     JpegLsNear {
         near: u8,
     },
+    /// JPEG-LS with a restart marker after every `rows` rows (`near` 0 is lossless).
+    JpegLsRestart {
+        near: u8,
+        rows: u16,
+    },
+    /// JPEG-LS of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to 3).
+    JpegLsHp {
+        near: u8,
+        transform: u8,
+    },
     Png,
     /// PNG with the deflate level (0 to 10, `Png` uses 4) and a row filter strategy; palette reduction as in `Png`.
     PngWith {
@@ -336,7 +346,12 @@ impl Encode {
             | Self::JpegArithmetic { .. }
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
             Self::JpegLossless { .. } => Format::JpegLossless,
-            Self::JpegLs | Self::JpegLsNear { .. } | Self::JpegLsSeparate { .. } | Self::JpegLsSample { .. } => {
+            Self::JpegLs
+            | Self::JpegLsNear { .. }
+            | Self::JpegLsSeparate { .. }
+            | Self::JpegLsSample { .. }
+            | Self::JpegLsRestart { .. }
+            | Self::JpegLsHp { .. } => {
                 Format::JpegLs
             }
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,

@@ -625,6 +625,8 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         Encode::JpegLsNear { near } => jpegls::encode(image, near),
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLsSample { near } => jpegls::encode_sample_interleaved(image, near),
+        Encode::JpegLsRestart { near, rows } => jpegls::encode_restart(image, near, rows),
+        Encode::JpegLsHp { near, transform } => jpegls::encode_hp(image, near, transform),
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLsSeparate { near } => jpegls::encode_separate_scans(image, near),
         #[cfg(feature = "png")]
