@@ -1434,6 +1434,37 @@ pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
     let _ = data;
 }
 
+/// Fuzz entry: arbitrary RGB and RGBA pixels; the vector colour conversion must match the portable one on every pixel
+/// it converts.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn fuzz_avx2_ycc_matches_portable(data: &[u8]) {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        fn check<const C: usize>(data: &[u8]) {
+            let pixels = data.len() / C;
+            if pixels == 0 {
+                return;
+            }
+            let mut fast = [vec![0_u8; pixels], vec![0_u8; pixels], vec![0_u8; pixels]];
+            let mut portable = fast.clone();
+            let [y, cb, cr] = &mut fast;
+            // SAFETY: AVX2 was detected by the caller.
+            #[expect(unsafe_code)]
+            let done = unsafe { crate::codecs::jpeg::simd_x86::rgb_to_ycc::<C>(data, y, cb, cr) };
+            let [y, cb, cr] = &mut portable;
+            rgb_to_ycc::<C>(data, y, cb, cr);
+            for plane in 0..3 {
+                assert_eq!(fast[plane][..done], portable[plane][..done], "plane {plane} C {C}");
+            }
+        }
+        check::<3>(data);
+        check::<4>(data);
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = data;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

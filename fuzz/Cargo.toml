@@ -113,6 +113,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "jpeg_ycc_avx2"
+path = "fuzz_targets/jpeg_ycc_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "jpeg_idct_avx2"
 path = "fuzz_targets/jpeg_idct_avx2.rs"
 test = false
