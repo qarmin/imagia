@@ -15,7 +15,7 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 |---|---|---|---|
 | JPEG | partial (hierarchical and 16-bit unsupported) | yes | own, port of libjpeg-turbo |
 | Lossless JPEG | partial (subsampled components and arithmetic coding unsupported) | yes | own, port of libjpeg-turbo |
-| JPEG-LS | partial (restart markers, mapping tables and colour transforms unsupported) | partial (restart markers and mapping tables unsupported) | own |
+| JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | partial (lossless only) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless only) | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
