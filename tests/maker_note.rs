@@ -82,3 +82,32 @@ fn missing_or_garbage_notes_give_none() {
     assert!(MakerNote::parse(b"garbage").is_none());
     assert!(MakerNote::parse(&exif_with(b"X\0", &[0xFF; 3])).is_none());
 }
+
+#[test]
+fn pentax_aoc_header_with_byte_order() {
+    let mut note = b"AOC\0II".to_vec();
+    ifd(&[(5, 3, 1, 11)], &mut note);
+    let note = MakerNote::parse(&exif_with(b"PENTAX\0", &note)).unwrap();
+    assert_eq!(note.vendor, "Pentax");
+    assert_eq!(note.entries, [(5, ExifValue::Short(vec![11]))]);
+}
+
+#[test]
+fn leica_header_is_skipped() {
+    let mut note = b"LEICA\0\0\0".to_vec();
+    ifd(&[(6, 3, 1, 12)], &mut note);
+    let note = MakerNote::parse(&exif_with(b"LEICA\0", &note)).unwrap();
+    assert_eq!(note.vendor, "Leica");
+    assert_eq!(note.entries, [(6, ExifValue::Short(vec![12]))]);
+}
+
+#[test]
+fn samsung_and_old_pentax_are_plain_ifds_named_after_the_make() {
+    for (make, vendor) in [(&b"SAMSUNG\0"[..], "Samsung"), (b"PENTAX Corporation\0", "Pentax"), (b"RICOH IMAGING\0", "Ricoh")] {
+        let mut note = Vec::new();
+        ifd(&[(7, 3, 1, 13)], &mut note);
+        let note = MakerNote::parse(&exif_with(make, &note)).unwrap();
+        assert_eq!(note.vendor, vendor);
+        assert_eq!(note.entries, [(7, ExifValue::Short(vec![13]))]);
+    }
+}

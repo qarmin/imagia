@@ -66,7 +66,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - RAW: a few DNG and vendor files, only with a clean licence.
 - Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
 - Animation: AVIF/HEIF sequences; `Decode::frame_iter` is not lazy for every format.
-- Metadata: MakerNotes of Pentax, Ricoh, Samsung, Leica and the Canon/Nikon sub-IFDs; ICC colour management beyond matrix/TRC and gray profiles (LUT profiles, CMYK, other output spaces, rendering intents).
+- Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon (Pentax, Ricoh, Samsung and Leica headers are parsed but their offset bases come from memory, check against camera files), Samsung `STMN` type; ICC colour management beyond matrix/TRC and gray profiles (LUT profiles, CMYK, other output spaces, rendering intents).
 - DICOM: near-lossless JPEG-LS and every other lossless transfer syntax in the matrix.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`, sizes depend on memory limits), `Limits` checks on multi-frame totals, 64x48 files in the hostile runs.

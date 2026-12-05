@@ -1,4 +1,5 @@
 # Changelog
+- MakerNote: Pentax (`AOC\0` header), Leica (`LEICA\0` header), Ricoh headers, and plain IFDs named after the Make for Samsung, Pentax, Ricoh and Leica; tests in tests/maker_note.rs. Not compiled yet.
 - MIFF: CMYK and CMYKA DirectClass files (8 and 16 bit, all compressions) decode to RGB/RGBA with R = (max - C) * (max - K) / max; tests in tests/miff_cmyk.rs. Not compiled yet.
 - JPEG-LS: decoder reads restart intervals (DRI, RSTn), LSE type 2 mapping tables (1 or 2 byte entries, per-component table ids) and HP1-3 colour transforms (APP8 `mrfx`); new `Encode::JpegLsRestart { near, rows }` and `Encode::JpegLsHp { near, transform }`; tests in tests/jpegls_extras.rs. Not compiled yet.
 - Test `non_interlaced_sixteen_bit_wide_and_tall_images_match_png_crate` in tests/png_differential.rs round-trips non-interlaced 16-bit narrow, wide and tall images and compares them with the png crate (not compiled).

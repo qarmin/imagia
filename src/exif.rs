@@ -448,7 +448,7 @@ impl Exif {
 /// The entries of a MakerNote (tag 0x927C of the Exif IFD) as written by the camera maker.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MakerNote {
-    /// "Nikon", "Olympus", "Sony", "Panasonic", "Fujifilm", "Canon" or "unknown" (read as a plain IFD).
+    /// "Nikon", "Olympus", "Sony", "Panasonic", "Fujifilm", "Pentax", "Ricoh", "Leica", "Samsung", "Canon" or "unknown" (read as a plain IFD).
     pub vendor: &'static str,
     pub entries: Vec<(u16, ExifValue)>,
 }
@@ -540,7 +540,31 @@ impl MakerNote {
             let ifd = u32::from_le_bytes(note.get(8..12)?.try_into().ok()?) as usize;
             return relative(start, true, ifd, "Fujifilm");
         }
-        let vendor = if make.starts_with("Canon") { "Canon" } else { "unknown" };
+        if note.starts_with(b"AOC\0") {
+            let little = match note.get(4..6)? {
+                b"II" => true,
+                b"MM" => false,
+                _ => return None,
+            };
+            return relative(0, little, start + 6, "Pentax");
+        }
+        if note.starts_with(b"LEICA\0") {
+            return relative(0, little, start + 8, "Leica");
+        }
+        if note.len() >= 5 && note[..5].eq_ignore_ascii_case(b"Ricoh") {
+            return relative(0, false, start + 8, "Ricoh");
+        }
+        let make_upper = make.to_ascii_uppercase();
+        let vendor = [
+            ("CANON", "Canon"),
+            ("PENTAX", "Pentax"),
+            ("RICOH", "Ricoh"),
+            ("SAMSUNG", "Samsung"),
+            ("LEICA", "Leica"),
+        ]
+        .into_iter()
+        .find(|(prefix, _)| make_upper.starts_with(prefix))
+        .map_or("unknown", |(_, vendor)| vendor);
         let entries = read_ifd(&main, start);
         (!entries.is_empty()).then_some(Self { vendor, entries })
     }
