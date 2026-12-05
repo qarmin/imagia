@@ -24,6 +24,14 @@ let srgb = imgalifier::to_srgb(&image, &icc_profile)?;                         /
 let hdr = imgalifier::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
 ```
 
+Threads are chosen per call, never by a cargo feature: `Decode::threads(n)` and `Image::encode_threaded(how, n)` parallelise inside one picture (1 = no thread is spawned, 0 = all CPUs), `Batch` runs many pictures side by side and splits one budget between the two levels:
+
+```rust
+let single = imgalifier::Decode::new(&bytes).threads(1).run()?;                // one thread, nothing spawned
+let results = imgalifier::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 workers shared by all images
+let results = imgalifier::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
+```
+
 Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
 
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (checked from the header before any allocation) and a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
