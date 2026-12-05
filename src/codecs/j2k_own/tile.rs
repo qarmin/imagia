@@ -434,13 +434,13 @@ fn read_packet(
 }
 
 trait Sample: Copy + Default {
-    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize));
+    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize), threads: usize);
     fn dequantise(q: i32, band: &Band) -> Self;
 }
 
 impl Sample for i32 {
-    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize)) {
-        dwt::inverse_53_2d(plane, w, h, parity);
+    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize), threads: usize) {
+        dwt::inverse_53_2d(plane, w, h, parity, threads);
     }
 
     fn dequantise(q: i32, _band: &Band) -> Self {
@@ -449,8 +449,8 @@ impl Sample for i32 {
 }
 
 impl Sample for f32 {
-    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize)) {
-        dwt::inverse_97_2d(plane, w, h, parity);
+    fn inverse(plane: &mut [Self], w: usize, h: usize, parity: (usize, usize), threads: usize) {
+        dwt::inverse_97_2d(plane, w, h, parity, threads);
     }
 
     fn dequantise(q: i32, band: &Band) -> Self {
@@ -517,7 +517,7 @@ fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
         let parity = (res.rect.0 & 1, res.rect.1 & 1);
         let [hl, lh, hh] = [&band_planes[0], &band_planes[1], &band_planes[2]];
         let mut plane = dwt::interleave(w, h, parity, &ll, hl, lh, hh);
-        T::inverse(&mut plane, w, h, parity);
+        T::inverse(&mut plane, w, h, parity, threads);
         ll = plane;
     }
     ll

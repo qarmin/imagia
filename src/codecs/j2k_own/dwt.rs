@@ -206,25 +206,8 @@ pub(crate) fn deinterleave<T: Copy + Default>(plane: &[T], w: usize, h: usize, p
     bands
 }
 
-macro_rules! plane_transforms {
-    ($inverse:ident, $forward:ident, $inverse_1d:ident, $forward_1d:ident, $t:ty) => {
-        /// Inverse of an interleaved plane: rows first, then columns (T.800 2D_SR).
-        pub(crate) fn $inverse(plane: &mut [$t], w: usize, h: usize, parity: (usize, usize)) {
-            for row in plane.chunks_exact_mut(w.max(1)).take(h) {
-                $inverse_1d(row, parity.0);
-            }
-            let mut column = vec![<$t>::default(); h];
-            for x in 0..w {
-                for y in 0..h {
-                    column[y] = plane[y * w + x];
-                }
-                $inverse_1d(&mut column, parity.1);
-                for y in 0..h {
-                    plane[y * w + x] = column[y];
-                }
-            }
-        }
-
+macro_rules! plane_forward {
+    ($forward:ident, $forward_1d:ident, $t:ty) => {
         /// Forward transform of a plane: columns first, then rows (T.800 2D_SD); the result is interleaved.
         pub(crate) fn $forward(plane: &mut [$t], w: usize, h: usize, parity: (usize, usize)) {
             let mut column = vec![<$t>::default(); h];
@@ -244,8 +227,93 @@ macro_rules! plane_transforms {
     };
 }
 
-plane_transforms!(inverse_53_2d, forward_53_2d, inverse_53, forward_53, i32);
-plane_transforms!(inverse_97_2d, forward_97_2d, inverse_97, forward_97, f32);
+plane_forward!(forward_53_2d, forward_53, i32);
+plane_forward!(forward_97_2d, forward_97, f32);
+
+const COLUMN_BLOCK: usize = 32;
+
+/// Runs `lift` on blocks of `COLUMN_BLOCK` neighbouring columns (gathered into a row-major buffer so the vertical steps work on whole rows) and writes them back; blocks go to `threads` threads.
+fn vertical_blocks<T: Copy + Default + Send + Sync>(plane: &mut [T], w: usize, h: usize, threads: usize, lift: impl Fn(&mut [T], usize) + Sync) {
+    let starts: Vec<usize> = (0..w).step_by(COLUMN_BLOCK).collect();
+    let src: &[T] = plane;
+    let blocks = crate::threading::map_parallel(&starts, threads, |&c0| {
+        let bw = COLUMN_BLOCK.min(w - c0);
+        let mut buf = vec![T::default(); bw * h];
+        for y in 0..h {
+            buf[y * bw..(y + 1) * bw].copy_from_slice(&src[y * w + c0..y * w + c0 + bw]);
+        }
+        lift(&mut buf, bw);
+        buf
+    });
+    for (&c0, buf) in starts.iter().zip(&blocks) {
+        let bw = COLUMN_BLOCK.min(w - c0);
+        for y in 0..h {
+            plane[y * w + c0..y * w + c0 + bw].copy_from_slice(&buf[y * bw..(y + 1) * bw]);
+        }
+    }
+}
+
+fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
+    let h = buf.len() / bw;
+    if h == 1 {
+        if parity == 1 {
+            buf.iter_mut().for_each(|v| *v /= 2);
+        }
+        return;
+    }
+    let first_even = parity & 1;
+    for i in (first_even..h).step_by(2) {
+        let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
+        for k in 0..bw {
+            buf[i * bw + k] -= (buf[a * bw + k] + buf[b * bw + k] + 2) >> 2;
+        }
+    }
+    for i in ((1 - first_even)..h).step_by(2) {
+        let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
+        for k in 0..bw {
+            buf[i * bw + k] += (buf[a * bw + k] + buf[b * bw + k]) >> 1;
+        }
+    }
+}
+
+fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
+    let h = buf.len() / bw;
+    let first_even = parity & 1;
+    let first_odd = 1 - first_even;
+    if h == 1 {
+        if parity == 1 {
+            buf.iter_mut().for_each(|v| *v *= 0.5);
+        }
+        return;
+    }
+    for i in (first_even..h).step_by(2) {
+        buf[i * bw..(i + 1) * bw].iter_mut().for_each(|v| *v *= K);
+    }
+    for i in (first_odd..h).step_by(2) {
+        buf[i * bw..(i + 1) * bw].iter_mut().for_each(|v| *v *= 1.0 / K);
+    }
+    for (first, factor) in [(first_even, -DELTA), (first_odd, -GAMMA), (first_even, -BETA), (first_odd, -ALPHA)] {
+        for i in (first..h).step_by(2) {
+            let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
+            for k in 0..bw {
+                buf[i * bw + k] += factor * (buf[a * bw + k] + buf[b * bw + k]);
+            }
+        }
+    }
+}
+
+/// Inverse of an interleaved plane: rows first, then columns (T.800 2D_SR); `threads` bounds the workers of both passes.
+pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
+    let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
+    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0)));
+    vertical_blocks(plane, w, h, threads, |buf, bw| vertical_53(buf, bw, parity.1));
+}
+
+pub(crate) fn inverse_97_2d(plane: &mut [f32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
+    let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
+    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0)));
+    vertical_blocks(plane, w, h, threads, |buf, bw| vertical_97(buf, bw, parity.1));
+}
 
 #[cfg(test)]
 mod tests {
@@ -312,12 +380,12 @@ mod tests {
                 let original = signal(w * h, (w + h) as i32);
                 let mut plane = original.clone();
                 forward_53_2d(&mut plane, w, h, parity);
-                inverse_53_2d(&mut plane, w, h, parity);
+                inverse_53_2d(&mut plane, w, h, parity, 2);
                 assert_eq!(plane, original, "{w}x{h} parity {parity:?}");
                 let floats: Vec<f32> = original.iter().map(|&v| v as f32).collect();
                 let mut plane = floats.clone();
                 forward_97_2d(&mut plane, w, h, parity);
-                inverse_97_2d(&mut plane, w, h, parity);
+                inverse_97_2d(&mut plane, w, h, parity, 2);
                 for (a, b) in plane.iter().zip(&floats) {
                     assert!((a - b).abs() < 5e-3, "{w}x{h} parity {parity:?}");
                 }
