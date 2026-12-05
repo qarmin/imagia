@@ -24,19 +24,19 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
-pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
-    encode_with_cicp(image, None)
+pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
+    encode_with_cicp(image, None, threads)
 }
 
 /// The colour encoding of the file names `primaries` and `transfer` (CICP codes) instead of sRGB; the samples are stored unchanged.
-pub(crate) fn encode_cicp(image: &Image, primaries: u8, transfer: u8) -> Result<Vec<u8>> {
-    encode_with_cicp(image, Some((primaries, transfer)))
+pub(crate) fn encode_cicp(image: &Image, primaries: u8, transfer: u8, threads: usize) -> Result<Vec<u8>> {
+    encode_with_cicp(image, Some((primaries, transfer)), threads)
 }
 
-fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>) -> Result<Vec<u8>> {
+fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>, threads: usize) -> Result<Vec<u8>> {
     // 16-bit gray-alpha went through RGBA with the previous encoder, which dropped that alpha; kept so streams stay the same
     if image.color() == ColorType::GrayAlpha && image.bits() > 8 {
-        return encode_with_cicp(&image.to_color(ColorType::Rgba), cicp);
+        return encode_with_cicp(&image.to_color(ColorType::Rgba), cicp, threads);
     }
     let (space, depth, data) = raw_samples(image);
     let mut options = EncoderOptions::new(image.width() as usize, image.height() as usize, space, depth);
@@ -45,6 +45,7 @@ fn encode_with_cicp(image: &Image, cicp: Option<(u8, u8)>) -> Result<Vec<u8>> {
     }
     let mut out = Vec::new();
     JxlSimpleEncoder::new(&data, options)
+        .threads(threads)
         .encode(&mut out)
         .map_err(|e| Error::unsupported(CODEC, format!("{e:?}")))?;
     Ok(out)

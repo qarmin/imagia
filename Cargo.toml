@@ -556,3 +556,8 @@ required-features = ["exr", "dds"]
 name = "threading_webp"
 path = "tests/threading_webp.rs"
 required-features = ["webp"]
+
+[[test]]
+name = "threading_jxl"
+path = "tests/threading_jxl.rs"
+required-features = ["jxl"]

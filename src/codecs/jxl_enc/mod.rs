@@ -180,6 +180,7 @@ pub(crate) struct FrameState {
 pub(crate) struct JxlSimpleEncoder<'a> {
     data: &'a [u8],
     options: EncoderOptions,
+    threads: usize,
 }
 
 pub(crate) struct ChunkSampleCollector<'a, T: JxlBitEncoder> {
@@ -1134,7 +1135,13 @@ impl<'a> JxlSimpleEncoder<'a> {
     /// - data: Raw pixel data
     /// - options: Encoder options for the raw pixels, this include the width, height colorspace, depth etc
     pub(crate) fn new(data: &'a [u8], options: EncoderOptions) -> JxlSimpleEncoder<'a> {
-        JxlSimpleEncoder { data, options }
+        JxlSimpleEncoder { data, options, threads: 1 }
+    }
+
+    /// Upper bound of the threads that encode the 256x256 groups (0 = all CPUs, 1 = the calling thread only).
+    pub(crate) fn threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
+        self
     }
 
     /// Encode a jxl image producing the raw encoded
@@ -1325,9 +1332,14 @@ impl<'a> JxlSimpleEncoder<'a> {
             }
             let pixels = self.data;
 
-            // this runner may run in multiple threads, so make it work
-            // for both single threaded and multi-threaded
-            let mut runner = |g: usize| {
+            let group_threads = if width * height * num_components * depth.size_of() >= crate::threading::MIN_PARALLEL_BYTES {
+                self.threads
+            } else {
+                1
+            };
+            let prepared = &group_data;
+            let groups: Vec<usize> = (0..num_groups_x * num_groups_y).collect();
+            let written = crate::threading::map_parallel(&groups, group_threads, |&g| {
                 let xg = g % num_groups_x;
                 let yg = g / num_groups_x;
                 let group_id = if one_group {
@@ -1337,15 +1349,11 @@ impl<'a> JxlSimpleEncoder<'a> {
                 };
                 let xs = min(width - xg * 256, 256);
                 let ys = min(height - yg * 256, 256);
-                let x0 = xg * 256;
-                let y0 = yg * 256;
-                // run in multiple threads, so make it thread safe
-                let writers = &mut group_data[group_id];
-
+                let mut writers = prepared[group_id].clone();
                 write_a_c_section(
                     pixels,
-                    x0,
-                    y0,
+                    xg * 256,
+                    yg * 256,
                     xs,
                     ys,
                     stride,
@@ -1353,14 +1361,12 @@ impl<'a> JxlSimpleEncoder<'a> {
                     &encoder,
                     num_components,
                     &codes,
-                    writers,
+                    &mut writers,
                 );
-                // This thread is done, kill it and tell the caller that
-                // they can spawn another thread
-            };
-
-            for i in 0..num_groups_x * num_groups_y {
-                runner(i);
+                (group_id, writers)
+            });
+            for (group_id, writers) in written {
+                group_data[group_id] = writers;
             }
 
             Ok(FrameState {
