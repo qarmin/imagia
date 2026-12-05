@@ -752,12 +752,19 @@ fn decode_impl<const AVX2: bool>(
     partial: bool,
     threads: usize,
 ) -> Result<Image> {
+    let threads = crate::threading::resolve(threads);
     let (mut frame, mut parser, first) = read_header(data)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let (geo, mut out) = prepare(&mut frame, scale);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
-        decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
+        let banded = !partial
+            && threads > 1
+            && decode_sequential_banded::<AVX2>(data, &frame, &geo, &parser.stream, &first, &mut out, threads)?
+                .is_some();
+        if !banded {
+            decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
+        }
     } else {
         decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial, threads)?;
     }
@@ -998,7 +1005,7 @@ fn decode_sequential<const AVX2: bool>(
                 }
                 if step.is_ok() {
                     let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
-                    step = decode_mcu::<AVX2>(&mut bits, frame, geo, tables, &mut preds, (mx, my));
+                    step = decode_mcu::<AVX2>(&mut bits, &mut frame.comps, geo, tables, &mut preds, (mx, my));
                 }
                 if step.is_ok() && partial && bits.overrun() {
                     step = Err(corrupt("truncated scan"));
@@ -1023,17 +1030,133 @@ fn decode_sequential<const AVX2: bool>(
     Ok(())
 }
 
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Offsets of the RSTn markers of the scan that starts at `start`, in order; `None` when a marker is out of sequence.
+fn restart_offsets(data: &[u8], start: usize) -> Option<Vec<usize>> {
+    let mut offsets = Vec::new();
+    let mut at = start;
+    while let Some(found) = data.get(at..)?.iter().position(|&b| b == 0xFF) {
+        at += found;
+        match *data.get(at + 1)? {
+            0x00 => at += 2,
+            0xFF => at += 1,
+            m @ 0xD0..=0xD7 => {
+                if usize::from(m - 0xD0) != offsets.len() % 8 {
+                    return None;
+                }
+                offsets.push(at);
+                at += 2;
+            }
+            _ => break,
+        }
+    }
+    Some(offsets)
+}
+
+/// A sequential scan with restart intervals decoded in bands of MCU rows on several threads: every band starts at a
+/// restart boundary at or above the MCU row before its first row (the chroma upsampling needs it), decodes through the
+/// first row of the next band and writes only its own pixel rows. `Ok(None)` when the layout does not allow it
+/// (the caller decodes serially), `Ok(Some(()))` when the output is complete.
+fn decode_sequential_banded<const AVX2: bool>(
+    data: &[u8],
+    frame: &Frame,
+    geo: &Geometry,
+    stream: &Stream,
+    scan: &Scan,
+    out: &mut Output,
+    threads: usize,
+) -> Result<Option<()>> {
+    let restart = scan.restart_interval;
+    let big = out.width * out.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
+    if restart == 0 || !big || geo.mcus_y < 4 {
+        return Ok(None);
+    }
+    let intervals = (geo.mcus_x * geo.mcus_y).div_ceil(restart);
+    let step_rows = restart / gcd(restart, geo.mcus_x);
+    let wanted = geo.mcus_y.div_ceil(crate::threading::resolve(threads));
+    let per_band = wanted.div_ceil(step_rows) * step_rows;
+    if intervals < 2 || per_band >= geo.mcus_y || 2 * step_rows > per_band {
+        return Ok(None);
+    }
+    let Some(markers) = restart_offsets(data, scan.start) else { return Ok(None) };
+    if markers.len() + 1 < intervals {
+        return Ok(None);
+    }
+    let n = frame.comps.len();
+    let dcs: Vec<Huffman> = (0..n)
+        .map(|k| stream.table(0, scan.td[k], scan.tables))
+        .collect::<Result<_>>()?;
+    let acs: Vec<Huffman> = (0..n)
+        .map(|k| stream.table(1, scan.ta[k], scan.tables))
+        .collect::<Result<_>>()?;
+    let quants: Vec<Quant> = frame.comps.iter().map(|c| Quant::new(&stream.qt[c.tq])).collect();
+    let bands: Vec<(usize, usize)> = (0..geo.mcus_y)
+        .step_by(per_band)
+        .map(|first| (first, (first + per_band).min(geo.mcus_y)))
+        .collect();
+    let shared_out = &*out;
+    let done = crate::threading::map_parallel(&bands, threads, |&(m0, m1)| -> Result<(usize, Vec<u8>)> {
+        let first_row = if m0 == 0 { 0 } else { m0 - step_rows };
+        let interval = first_row * geo.mcus_x / restart;
+        let at = if interval == 0 { scan.start } else { markers[interval - 1] };
+        let mut bits = Bits {
+            data,
+            at,
+            acc: 0,
+            count: 0,
+            marker: None,
+            padded: 0,
+        };
+        let mut comps = frame.comps.clone();
+        let strip = comps[0].strip_rows;
+        let (first_y, last_y) = (m0 * strip, (m1 * strip).min(shared_out.height));
+        let mut local = shared_out.band(first_y, last_y);
+        let mut preds = [0_i32; MAX_COMPS_IN_SCAN];
+        let mut next_rst = if interval == 0 { 0 } else { ((interval - 1) % 8) as u8 };
+        let mut mcu_count = first_row * geo.mcus_x;
+        for my in first_row..=m1.min(geo.mcus_y - 1) {
+            for mx in 0..geo.mcus_x {
+                if mcu_count != 0 && mcu_count.is_multiple_of(restart) {
+                    bits.restart(next_rst)?;
+                    next_rst = (next_rst + 1) & 7;
+                    preds = [0; MAX_COMPS_IN_SCAN];
+                }
+                let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
+                decode_mcu::<AVX2>(&mut bits, &mut comps, geo, tables, &mut preds, (mx, my))?;
+                mcu_count += 1;
+            }
+            if my > m0 {
+                local.emit::<AVX2>(&comps, my - 1);
+            }
+        }
+        if m1 == geo.mcus_y {
+            local.emit::<AVX2>(&comps, geo.mcus_y - 1);
+        }
+        Ok((first_y, local.pixels))
+    });
+    let channels = if out.gray { 1 } else { 3 };
+    for band in done {
+        let (first_y, pixels) = band?;
+        let at = first_y * out.width * channels;
+        out.pixels[at..at + pixels.len()].copy_from_slice(&pixels);
+    }
+    Ok(Some(()))
+}
+
 #[inline(always)]
 fn decode_mcu<const AVX2: bool>(
     bits: &mut Bits<'_>,
-    frame: &mut Frame,
+    comps: &mut [Component],
     geo: &Geometry,
     tables: (&[Huffman], &[Huffman], &[Quant]),
     preds: &mut [i32; MAX_COMPS_IN_SCAN],
     (mx, my): (usize, usize),
 ) -> Result<()> {
     let (dcs, acs, quants) = tables;
-    for (ci, c) in frame.comps.iter_mut().enumerate() {
+    for (ci, c) in comps.iter_mut().enumerate() {
         let (bh, bv) = geo.mcu_blocks(c);
         for yy in 0..bv {
             for xx in 0..bh {
