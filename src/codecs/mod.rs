@@ -84,6 +84,8 @@ mod jxl;
 #[cfg(feature = "jxl")]
 mod jxl_enc;
 #[cfg(feature = "jxl")]
+mod jxl_lossy;
+#[cfg(feature = "jxl")]
 #[allow(dead_code)]
 pub(crate) mod jxl_dec;
 #[cfg(feature = "koala")]
@@ -690,6 +692,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
+        Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality),
         #[cfg(feature = "jxl")]
         Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer, threads),
         #[cfg(feature = "rle")]

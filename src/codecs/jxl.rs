@@ -24,6 +24,13 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
+pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
+    if image.color() != ColorType::Rgb {
+        return Err(Error::unsupported(CODEC, "lossy encoding of images other than RGB"));
+    }
+    super::jxl_lossy::encode(&image.planes(), image.width() as usize, image.height() as usize, image.bits(), quality)
+}
+
 pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
     encode_with_cicp(image, None, threads)
 }

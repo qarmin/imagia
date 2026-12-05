@@ -187,6 +187,10 @@ pub enum Encode {
         rpcl: bool,
     },
     Jxl,
+    /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    JxlLossy {
+        quality: u8,
+    },
     /// JPEG XL whose header names the colour primaries and transfer function by CICP code (primaries 1, 9, 11, 12; transfer 1, 8, 11, 13, 16, 17, 18, other codes fall back to sRGB); the samples are stored unchanged.
     JxlCicp {
         primaries: u8,
@@ -380,7 +384,7 @@ impl Encode {
             Self::Webp | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,
-            Self::Jxl | Self::JxlCicp { .. } => Format::Jxl,
+            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Farbfeld => Format::Farbfeld,

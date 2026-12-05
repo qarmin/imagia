@@ -14,7 +14,7 @@ pub(crate) const BLOCK_SIZES: [(usize, usize); 13] =
     [(8, 8), (8, 8), (16, 16), (32, 32), (16, 8), (32, 8), (32, 16), (64, 64), (64, 32), (128, 128), (128, 64), (256, 256), (256, 128)];
 
 /// Coefficient positions as (x, y) in zig-zag-like diagonal order, LLF coefficients first.
-fn natural_order(order_id: usize) -> &'static [(u16, u16)] {
+pub(crate) fn natural_order(order_id: usize) -> &'static [(u16, u16)] {
     static ORDERS: [OnceLock<Vec<(u16, u16)>>; 13] = [const { OnceLock::new() }; 13];
     ORDERS[order_id].get_or_init(|| compute_natural_order(BLOCK_SIZES[order_id]))
 }
