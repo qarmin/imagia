@@ -11,6 +11,7 @@ mod frame_decode;
 mod headers;
 mod icc;
 mod modular;
+mod noise;
 mod prefix;
 mod still;
 mod upsample;
