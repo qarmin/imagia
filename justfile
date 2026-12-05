@@ -145,13 +145,17 @@ corpus-bench-sizes sizes:
 bench-codecs *args: corpus-bench
     cargo run --release -p imgalifier-bench -- bench --manifest tmp/bench_corpus/bench.tsv {{args}}
 
-# Corpus files as seeds for the `decode` fuzz target
+# Corpus files as seeds for the `decode`, `frames`, `threads` and `by_format` fuzz targets (by_format gets a zero selector byte, all seeds start as JPEG)
 [group('fuzz')]
 fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;
+    mkdir -p fuzz/corpus/threads
+    find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/threads/ \;
+    mkdir -p fuzz/corpus/by_format
+    find tests/corpus -type f -not -name '*.tsv' -exec sh -c 'for f; do { printf "\\0"; cat "$f"; } > "fuzz/corpus/by_format/$(basename "$f")"; done' sh {} +
 
 ## checks
 # the library must never pull C/C++ code: no *-sys, cc, cmake, nasm or bindgen in its tree

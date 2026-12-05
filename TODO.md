@@ -111,7 +111,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Tests, fuzzing, CI
 - `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
-- Fuzz targets: `metadata.rs` never run; seed `by_format` and `threads` with `just fuzz-seeds` (the recipe only seeds `decode` and `frames`; `by_format` inputs need a selector byte in front); more than an hour per target in CI.
+- Fuzz targets: `metadata.rs` never run; the `by_format` seeds of `just fuzz-seeds` all carry selector 0 (JPEG), spread them over the other codecs; more than an hour per target in CI.
 - Miri (only `threading` and `deflate` unit tests run in CI) and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
 - CI: a matrix refresh job that needs the encoders image; the fuzz smoke job runs 60 seconds per target on an empty corpus (seed it with `just fuzz-seeds`).
 
