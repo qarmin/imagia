@@ -1,4 +1,5 @@
 # Changelog
+- TIFF: planar (PlanarConfiguration 2) files with JPEG compression decode, each plane as a gray JPEG, including subsampled YCbCr chroma planes (converted afterwards like the uncompressed planar case); tests in tests/tiff_planar_jpeg.rs. Not compiled yet.
 - MakerNote: Pentax (`AOC\0` header), Leica (`LEICA\0` header), Ricoh headers, and plain IFDs named after the Make for Samsung, Pentax, Ricoh and Leica; tests in tests/maker_note.rs. Not compiled yet.
 - MIFF: CMYK and CMYKA DirectClass files (8 and 16 bit, all compressions) decode to RGB/RGBA with R = (max - C) * (max - K) / max; tests in tests/miff_cmyk.rs. Not compiled yet.
 - JPEG-LS: decoder reads restart intervals (DRI, RSTn), LSE type 2 mapping tables (1 or 2 byte entries, per-component table ids) and HP1-3 colour transforms (APP8 `mrfx`); new `Encode::JpegLsRestart { near, rows }` and `Encode::JpegLsHp { near, transform }`; tests in tests/jpegls_extras.rs. Not compiled yet.

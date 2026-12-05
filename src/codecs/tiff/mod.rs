@@ -837,8 +837,8 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     let planar = ifd.int_or(284, 1) == 2;
     let compression = ifd.int_or(259, 1);
     let mut photometric = ifd.int_or(262, 1);
-    let jpeg_rgb = compression == 7 && photometric == 2;
-    if compression == 7 && photometric == 6 {
+    let jpeg_rgb = compression == 7 && photometric == 2 && !planar;
+    if compression == 7 && photometric == 6 && !planar {
         photometric = 2;
     }
     if compression == 6 {
@@ -850,7 +850,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         let factors = ifd.ints(530).unwrap_or_else(|| vec![2, 2]);
         if factors != [1, 1] {
             let ok = |f: u64| matches!(f, 1 | 2 | 4);
-            let planar_ok = !planar || !matches!(compression, 2..=4 | 7);
+            let planar_ok = !planar || !matches!(compression, 2..=4);
             if factors.len() != 2
                 || !factors.iter().all(|&f| ok(f))
                 || !matches!(bits, 8 | 16)
