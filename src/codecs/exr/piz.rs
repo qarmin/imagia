@@ -102,7 +102,7 @@ fn build_code(lengths: &[u8]) -> Result<Code> {
     })
 }
 
-fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
+pub(super) fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
     if data.len() < 20 {
         return Err(corrupt("short Huffman header"));
     }

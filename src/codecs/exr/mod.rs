@@ -6,6 +6,7 @@
 
 mod b44;
 mod deep;
+mod dwa;
 mod piz;
 
 use super::DecodeOptions;
@@ -207,6 +208,7 @@ fn unpack_block(
             piz::decode(packed, &sizes, w, h)?
         }
         5 => pxr24_decode(packed, channels, w, h, expected)?,
+        8 | 9 => dwa::decode(packed, channels, w, h)?,
         _ => b44::decode(packed, channels, w, h)?,
     };
     if data.len() < expected {
@@ -300,8 +302,8 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
             "deep compression other than none, RLE, ZIPS and ZIP",
         ));
     }
-    if compression > 7 {
-        return Err(Error::unsupported(CODEC, "DWAA and DWAB compression"));
+    if compression > 9 {
+        return Err(Error::unsupported(CODEC, "unknown compression method"));
     }
     if tiled && tiles.is_none_or(|(x, y)| x == 0 || y == 0) {
         return Err(corrupt("tiled file without a tile description"));
@@ -416,6 +418,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     let lines_per_block = match compression {
         0..=2 => 1,
         3 | 5 => 16,
+        9 => 256,
         _ => 32,
     };
     let (blocks_x, blocks_y) = match tiles {

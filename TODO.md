@@ -96,7 +96,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus (tool): near-lossless with several NEAR values, interleave modes, 2-16 bits, restart markers, LSE, HP1-3.
 
 ### OpenEXR
-- DWAA/DWAB (decoder and encoder; `oiiotool` writes test files), deep tiles are read for level 0 only and mip/rip levels above 0 are ignored (the sample-count table layout of deep tiles is guessed from the data size, check with `oiiotool` files). Corpus: deep files from `oiiotool`.
+- DWAA/DWAB encoder, DWA blocks with deflate coded AC data (`acCompression` 1, decoded but untested because `oiiotool` only writes Huffman), more than one run-length channel per block (layout assumed per channel), a bit identical inverse DCT (ours differs by up to four half float steps in 0.2% of the samples), deep tiles are read for level 0 only and mip/rip levels above 0 are ignored (the sample-count table layout of deep tiles is guessed from the data size, check with `oiiotool` files). Corpus: deep files from `oiiotool`.
 
 ### MIFF, DDS
 - MIFF: LZMA compression, CMYK corpus files from `magick` (the reader exists, only hand-built tests), BZip corpus files (`magick -compress BZip`, needs bzlib in ImageMagick).

@@ -55,14 +55,6 @@ tiff/src00-61x37-gray-float32-predictor3.tif	16-bit instead of 32-bit
 tiff/src00-61x37-rgb-float64.tif	16-bit instead of 64-bit
 tiff/src00-64x48-gray-float32-predictor3.tif	16-bit instead of 32-bit
 tiff/src00-64x48-rgb-float64.tif	16-bit instead of 64-bit
-exr/src00-61x37-oiio-float-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-61x37-oiio-float-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-61x37-oiio-half-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-61x37-oiio-half-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-64x48-oiio-float-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-64x48-oiio-float-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-64x48-oiio-half-rgb-dwaa.exr	exr: unsupported: DWAA and DWAB compression
-exr/src00-64x48-oiio-half-rgb-dwab.exr	exr: unsupported: DWAA and DWAB compression
 pnm/src00-61x37-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
 pnm/src00-61x37-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
 pnm/src00-64x48-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
@@ -71,3 +63,7 @@ hdr/src00-61x37-flat-rgbe.hdr	16-bit instead of 32-bit
 hdr/src00-61x37-flat-xyze.hdr	16-bit instead of 32-bit
 hdr/src00-64x48-flat-rgbe.hdr	16-bit instead of 32-bit
 hdr/src00-64x48-flat-xyze.hdr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-dwaa.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-dwab.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-dwaa.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-dwab.exr	16-bit instead of 32-bit

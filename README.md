@@ -25,7 +25,7 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
 | Camera RAW (DNG, CR2, NEF, ...) | yes | partial (DNG only) | `rawler` crate |
-| OpenEXR | partial (DWAA/DWAB and mip-map levels unsupported) | yes | own, deflate from `miniz_oxide` |
+| OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own, deflate from `miniz_oxide` |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
