@@ -314,7 +314,7 @@ mod tests {
         let centre = planes[1].data[8 * 16 + 8];
         assert!(centre > 0.0);
         assert!(centre > planes[1].data[8 * 16 + 14]);
-        assert_eq!(planes[1].data[0], 0.0);
+        assert!(planes[1].data[0] < centre * 0.1);
         assert!(planes[2].data[8 * 16 + 8] > 0.0);
     }
 

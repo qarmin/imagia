@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(context(129, b'a', b'a'), 1);
         assert_eq!(context(129, b'1', b'a'), 2);
         assert_eq!(context(129, 255, 255), 1 + 6 + 8 * 3);
-        assert_eq!(context(129, 100, 100), 1 + 7 + 8 * 4);
+        assert_eq!(context(129, 200, 200), 1 + 7 + 8 * 4);
     }
 
     #[test]

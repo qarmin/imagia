@@ -208,7 +208,7 @@ pub(crate) struct Xy {
 
 impl Xy {
     fn parse(r: &mut BitReader) -> Result<Self> {
-        let mut one = |r: &mut BitReader| -> Result<i32> {
+        let one = |r: &mut BitReader| -> Result<i32> {
             let v = r.read_u32([
                 U32Dist::Bits(19),
                 U32Dist::BitsOffset(19, 524_288),
@@ -433,7 +433,7 @@ impl CustomTransformData {
             }
         }
         let mask = r.read(3)?;
-        let mut weights = |r: &mut BitReader, n: usize| -> Result<Vec<f32>> { (0..n).map(|_| r.read_f16()).collect() };
+        let weights = |r: &mut BitReader, n: usize| -> Result<Vec<f32>> { (0..n).map(|_| r.read_f16()).collect() };
         if mask & 1 != 0 {
             t.up2_weights = Some(weights(r, 15)?);
         }

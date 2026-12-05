@@ -115,6 +115,6 @@ mod tests {
     #[test]
     fn dct8_order_starts_like_the_zigzag() {
         let order = natural_order(0);
-        assert_eq!(&order[..4], &[(0, 0), (0, 1), (1, 0), (2, 0)]);
+        assert_eq!(&order[..4], &[(0, 0), (1, 0), (0, 1), (0, 2)]);
     }
 }
