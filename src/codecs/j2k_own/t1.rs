@@ -152,6 +152,8 @@ struct Block<'t> {
     orientation: Orientation,
     style: u8,
     significant: Vec<bool>,
+    /// Significant neighbours per cell packed as horizontal | vertical << 2 | diagonal << 4, kept up to date by `become_significant`.
+    neighbours: Vec<u8>,
     negative: Vec<bool>,
     visited: Vec<bool>,
     refined: Vec<bool>,
@@ -173,6 +175,7 @@ impl<'t> Block<'t> {
             orientation,
             style,
             significant: vec![false; cells],
+            neighbours: vec![0; cells],
             negative: vec![false; cells],
             visited: vec![false; cells],
             refined: vec![false; cells],
@@ -191,16 +194,10 @@ impl<'t> Block<'t> {
         self.style & STYLE_CAUSAL != 0 && y % 4 == 3
     }
 
-    fn counts(&self, c: usize, y: usize) -> (u8, u8, u8) {
-        let below = !self.hides_below(y);
-        let s = |i: usize| u8::from(self.significant[i]);
-        let sb = |i: usize| u8::from(below && self.significant[i]);
-        let st = self.stride;
-        (
-            s(c - 1) + s(c + 1),
-            s(c - st) + sb(c + st),
-            s(c - st - 1) + s(c - st + 1) + sb(c + st - 1) + sb(c + st + 1),
-        )
+    #[inline]
+    fn counts(&self, c: usize) -> (u8, u8, u8) {
+        let n = self.neighbours[c];
+        (n & 3, (n >> 2) & 3, n >> 4)
     }
 
     fn contribution(&self, c: usize) -> i32 {
@@ -235,6 +232,17 @@ impl<'t> Block<'t> {
     fn become_significant(&mut self, io: &mut impl BitIo, states: &mut ContextStates, x: usize, y: usize, plane: u32) {
         let c = self.cell(x, y);
         self.significant[c] = true;
+        let st = self.stride;
+        self.neighbours[c - 1] += 1;
+        self.neighbours[c + 1] += 1;
+        self.neighbours[c + st] += 4;
+        self.neighbours[c + st - 1] += 16;
+        self.neighbours[c + st + 1] += 16;
+        if y == 0 || !self.hides_below(y - 1) {
+            self.neighbours[c - st] += 4;
+            self.neighbours[c - st - 1] += 16;
+            self.neighbours[c - st + 1] += 16;
+        }
         self.magnitude[y * self.w + x] |= 1 << plane;
         self.last_plane[y * self.w + x] = plane as u8;
         self.code_sign(io, states, x, y);
@@ -248,7 +256,7 @@ impl<'t> Block<'t> {
                     if self.significant[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c, y);
+                    let (h, v, d) = self.counts(c);
                     if h + v + d == 0 {
                         continue;
                     }
@@ -273,7 +281,7 @@ impl<'t> Block<'t> {
                     let cx = if self.refined[c] {
                         16
                     } else {
-                        let (h, v, d) = self.counts(c, y);
+                        let (h, v, d) = self.counts(c);
                         if h + v + d > 0 { 15 } else { 14 }
                     };
                     let bit = io.code(states, cx, self.wanted_bit(x, y, plane));
@@ -293,7 +301,7 @@ impl<'t> Block<'t> {
                 let quiet = full
                     && (y0..y0 + 4).all(|y| {
                         let c = self.cell(x, y);
-                        let (h, v, d) = self.counts(c, y);
+                        let (h, v, d) = self.counts(c);
                         !self.significant[c] && !self.visited[c] && h + v + d == 0
                     });
                 if quiet {
@@ -313,7 +321,7 @@ impl<'t> Block<'t> {
                     if self.significant[c] || self.visited[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c, y);
+                    let (h, v, d) = self.counts(c);
                     let cx = zero_coding_context(self.orientation, h, v, d);
                     if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
                         self.become_significant(io, states, x, y, plane);
