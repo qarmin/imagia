@@ -40,6 +40,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `png::unfilter_passes_parallel` and `png::scatter_band` (interlaced decode: Adam7 passes unfiltered side by side through `map_parallel` with a `Mutex` per pass slice, then scattered into the picture in output row bands through `for_each_chunk_mut`; `interlaced_png_decode_passes_match_the_serial_decode` in `tests/threading.rs`).
 - `png::filter::sse2` (inverse Sub/Average/Paeth for 3 and 4 bytes per pixel, always on for x86_64; `dispatched_unfilter_matches_the_scalar_one`; check the intrinsics compile without `unsafe` warnings and measure against the scalar loop on a large RGB PNG).
 - `png::filter::sse2::paeth_forward` (encoder Paeth filter, eight bytes per step for any bpp, scalar tail; covered by `filters_match_the_straightforward_definition_for_short_rows`, which has rows up to 67 bytes; check `_mm_cvtsi64_si128` compiles and measure the encoder).
+- `jxl_enc` sample collection per group through `map_parallel` (per-group count arrays summed afterwards; the existing `tests/threading_jxl.rs` must still see identical bytes).
+
 
 ## Formats
 
@@ -107,7 +109,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL decoding (`jxl-oxide` is external) and the sample-collection pass of `jxl_enc`, HEVC WPP and tiles (the in-loop filters of pictures from 4 megapixels are banded), JPEG (decoding of files without restart markers and of `Decode::partial` is serial; encoding is parallel only for `Encode::JpegRestart` without optimised tables, every other mode streams through one bit writer), the lossy WebP encoder (macroblock rows depend on each other; only the alpha plane and VP8L use threads); each takes its count from `Decode::threads` / `Image::encode_threaded`.
+- Multi-threading with `src/threading.rs` still missing in: J2K (tiles and code-blocks of the own decoder and the code-blocks of the own encoder are done), JXL decoding (`jxl-oxide` is external), HEVC WPP and tiles (the in-loop filters of pictures from 4 megapixels are banded), JPEG (decoding of files without restart markers and of `Decode::partial` is serial; encoding is parallel only for `Encode::JpegRestart` without optimised tables, every other mode streams through one bit writer), the lossy WebP encoder (macroblock rows depend on each other; only the alpha plane and VP8L use threads); each takes its count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)

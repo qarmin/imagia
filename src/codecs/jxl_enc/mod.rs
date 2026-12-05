@@ -1248,7 +1248,14 @@ impl<'a> JxlSimpleEncoder<'a> {
 
         let one_group = num_groups_x == 1 && num_groups_y == 1;
 
-        for g in 0..num_groups_y * num_groups_x {
+        let group_threads = if width * height * num_components * depth.size_of() >= crate::threading::MIN_PARALLEL_BYTES {
+            self.threads
+        } else {
+            1
+        };
+        let sample_groups: Vec<usize> = (0..num_groups_y * num_groups_x).collect();
+        let pixel_data = self.data;
+        let group_counts = crate::threading::map_parallel(&sample_groups, group_threads, |&g| {
             let xg = g % num_groups_x;
             let yg = g / num_groups_x;
             let y_offset = yg * 256;
@@ -1256,18 +1263,30 @@ impl<'a> JxlSimpleEncoder<'a> {
             let y_begin = y_offset + max(0, y_max.saturating_sub(2 * effort)) / 2;
             let y_count = min(2 * effort * y_max / 256, y_offset + y_max - y_begin - 1);
             let x_max = min(width - xg * 256, 256) / K_CHUNK_SIZE * K_CHUNK_SIZE;
-
+            let mut raw: [[u64; K_NUM_RAW_SYMBOLS]; 4] = [[0; K_NUM_RAW_SYMBOLS]; 4];
+            let mut lz77: [[u64; K_NUM_LZ77]; 4] = [[0; K_NUM_LZ77]; 4];
             collect_samples::<B>(
-                self.data,
+                pixel_data,
                 xg * 256,
                 y_begin,
                 x_max,
                 stride,
                 y_count,
-                &mut raw_counts,
-                &mut lz77_counts,
+                &mut raw,
+                &mut lz77,
                 num_components,
             );
+            (raw, lz77)
+        });
+        for (raw, lz77) in &group_counts {
+            for c in 0..4 {
+                for (total, n) in raw_counts[c].iter_mut().zip(&raw[c]) {
+                    *total += *n;
+                }
+                for (total, n) in lz77_counts[c].iter_mut().zip(&lz77[c]) {
+                    *total += *n;
+                }
+            }
         }
 
         let mut base_raw_counts: [u64; K_NUM_RAW_SYMBOLS] = [
@@ -1332,11 +1351,6 @@ impl<'a> JxlSimpleEncoder<'a> {
             }
             let pixels = self.data;
 
-            let group_threads = if width * height * num_components * depth.size_of() >= crate::threading::MIN_PARALLEL_BYTES {
-                self.threads
-            } else {
-                1
-            };
             let prepared = &group_data;
             let groups: Vec<usize> = (0..num_groups_x * num_groups_y).collect();
             let written = crate::threading::map_parallel(&groups, group_threads, |&g| {
