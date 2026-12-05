@@ -1,0 +1,51 @@
+//! Differential test: the own JPEG XL decoder against jxl-oxide (through `decode`) on the corpus.
+#![cfg(feature = "jxl")]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
+
+use imgalifier::{Image, decode, decode_jxl_own};
+
+fn samples(image: &Image) -> Vec<i32> {
+    match (image.as_u8(), image.as_u16()) {
+        (Some(v), _) => v.iter().map(|&x| i32::from(x)).collect(),
+        (_, Some(v)) => v.iter().map(|&x| i32::from(x)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Largest per-sample difference and the number of differing samples, or `None` when the shapes differ.
+fn compare(a: &Image, b: &Image) -> Option<(i32, usize)> {
+    let (x, y) = (samples(a), samples(b));
+    if (a.width(), a.height(), x.len()) != (b.width(), b.height(), y.len()) {
+        return None;
+    }
+    let worst = x.iter().zip(&y).map(|(p, q)| (p - q).abs()).max().unwrap_or(0);
+    Some((worst, x.iter().zip(&y).filter(|(p, q)| p != q).count()))
+}
+
+#[test]
+fn own_decoder_matches_jxl_oxide_on_the_corpus() {
+    let mut exact = 0;
+    let mut problems = Vec::new();
+    let mut entries: Vec<_> = std::fs::read_dir("tests/corpus/jxl").unwrap().map(|e| e.unwrap().path()).collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let bytes = std::fs::read(&path).unwrap();
+        let Ok(reference) = decode(&bytes) else { continue };
+        let lossless = name.contains("lossless") && !name.contains("jpeg");
+        match decode_jxl_own(&bytes, 0) {
+            Ok(image) => match compare(&image, &reference) {
+                Some((0, _)) => exact += 1,
+                Some((worst, count)) if !lossless && worst <= 2 => eprintln!("{name}: within tolerance, max {worst}, {count} samples"),
+                Some((worst, count)) => problems.push(format!("{name}: max difference {worst}, {count} samples differ")),
+                None => problems.push(format!("{name}: shape differs")),
+            },
+            Err(e) => problems.push(format!("{name}: {e}")),
+        }
+    }
+    for line in &problems {
+        eprintln!("{line}");
+    }
+    eprintln!("exact: {exact}, differing: {}", problems.len());
+    assert!(problems.is_empty(), "{} files differ", problems.len());
+}

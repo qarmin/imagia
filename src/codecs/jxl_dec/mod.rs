@@ -17,7 +17,7 @@ mod noise;
 mod patches;
 mod splines;
 mod prefix;
-mod still;
+pub(crate) mod still;
 mod upsample;
 mod upsample_tables;
 mod vardct;

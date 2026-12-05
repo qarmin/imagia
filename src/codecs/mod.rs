@@ -85,7 +85,7 @@ mod jxl;
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 #[allow(dead_code)]
-mod jxl_dec;
+pub(crate) mod jxl_dec;
 #[cfg(feature = "koala")]
 mod koala;
 #[cfg(feature = "ktx")]

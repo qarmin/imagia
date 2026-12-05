@@ -101,6 +101,19 @@ pub fn decode_j2k_own(bytes: &[u8]) -> Result<Image> {
     codecs::j2k_own::decoder::decode(bytes, &options)
 }
 
+/// The own JPEG XL decoder (not used by `decode` yet), for the differential test against jxl-oxide.
+#[cfg(feature = "jxl")]
+#[doc(hidden)]
+pub fn decode_jxl_own(bytes: &[u8], threads: usize) -> Result<Image> {
+    let options = codecs::DecodeOptions {
+        scale: Scale::Full,
+        limits: Limits::default(),
+        threads,
+        partial: false,
+    };
+    codecs::jxl_dec::still::decode_still(bytes, &options)
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]
