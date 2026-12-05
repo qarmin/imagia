@@ -12,6 +12,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `cargo package` (the zune git dev-dependencies are stripped, verify); CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository).
 
 - Threading helper `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`, `Batch`), `Image::encode_threaded`, `tests/threading.rs`; the TIFF chunk decoder and encoder, PNG filter bands, HEIF tiles and YUV conversion moved from the `threads` feature to it, `src/codecs/png/deflate.rs` (parallel deflate in independent blocks: inflate it with `miniz_oxide` and `zlib`/`pngcheck`, check the `miniz_oxide::deflate::core` calls and the sync-flush loop), `Encode::DdsBlock` rows through `map_parallel` (output must equal the 1-thread file), rav1d `set_n_threads` from `Decode::threads`, tiles of `j2k_own::decoder::decode` decoded in batches through `map_parallel` (compare with the serial output); benches lost their `cfg!(feature = "threads")` filters.
+- `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
 
@@ -93,7 +94,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Tests, fuzzing, CI
 - `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
-- Differential tests for the JPEG AVX2 kernels in `codecs/jpeg/simd_x86.rs` (fuzz targets `fdct`, `idct`, `ycc`).
+- Differential tests for the remaining JPEG AVX2 kernels in `codecs/jpeg/simd_x86.rs` (`fdct_quantize_natural`, `zigzag_sizes`, `rgb_to_ycc`, `downsample_*`) and fuzz targets `fdct`, `idct`, `ycc` (the unit tests in `dec.rs` cover the IDCT and `ycc_to_rgb`).
 - Fuzz targets per codec beyond the generic `decode` (`metadata.rs` never run; JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported); seed with `just fuzz-seeds`; more than an hour per target in CI.
 - Miri or sanitizer runs for the `unsafe` blocks outside `vendor/`.
 - CI: a short fuzz run and a matrix refresh job that needs the encoders image.

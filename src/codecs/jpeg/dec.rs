@@ -2131,4 +2131,69 @@ mod tests {
             }
         }
     }
+
+    #[cfg(target_arch = "x86_64")]
+    fn avx2_available() -> bool {
+        std::is_x86_feature_detected!("avx2")
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn xorshift(state: &mut u32) -> u32 {
+        *state ^= *state << 13;
+        *state ^= *state >> 17;
+        *state ^= *state << 5;
+        *state
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_idct_kernels_match_the_scalar_ones() {
+        if !avx2_available() {
+            return;
+        }
+        let mut state = 0x1234_5679_u32;
+        for round in 0..2000 {
+            let mut block = [0_i16; 64];
+            let live = if round % 3 == 0 { 1 } else { 64 };
+            for v in block.iter_mut().take(live) {
+                *v = (xorshift(&mut state) % 511) as i16 - 255;
+            }
+            let q: [u16; 64] = std::array::from_fn(|_| (xorshift(&mut state) % 32 + 1) as u16);
+            let quant = Quant::new(&q);
+            let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
+            idct_8x8(&block, &quant.q32, &mut scalar, 8);
+            // SAFETY: the CPU supports AVX2 (checked above).
+            #[expect(unsafe_code)]
+            unsafe {
+                super::super::simd_x86::idct_islow_madd(&block, &quant.q16, &mut simd, 8);
+            }
+            assert_eq!(scalar, simd, "8x8 round {round}");
+            let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
+            idct_4x4(&block, &quant.q32, &mut scalar, 8);
+            // SAFETY: the CPU supports AVX2 (checked above).
+            #[expect(unsafe_code)]
+            unsafe {
+                super::super::simd_x86::idct_4x4(&block, &quant.q32, &mut simd, 8);
+            }
+            assert_eq!(scalar, simd, "4x4 round {round}");
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_colour_conversion_matches_the_scalar_one() {
+        if !avx2_available() {
+            return;
+        }
+        let mut state = 0x9E37_79B9_u32;
+        for n in [1, 15, 16, 17, 31, 32, 100, 257] {
+            let bytes: Vec<u8> = (0..n * 3).map(|_| xorshift(&mut state) as u8).collect();
+            let (y, rest) = bytes.split_at(n);
+            let (cb, cr) = rest.split_at(n);
+            let (mut scalar, mut simd) = (vec![0_u8; n * 3], vec![0_u8; n * 3]);
+            ycc_to_rgb::<false>(y, cb, cr, &mut scalar);
+            ycc_to_rgb::<true>(y, cb, cr, &mut simd);
+            assert_eq!(scalar, simd, "{n} pixels");
+        }
+    }
 }
