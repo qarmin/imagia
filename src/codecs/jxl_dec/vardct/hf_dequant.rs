@@ -14,6 +14,7 @@ fn bad(message: &str) -> Error {
 }
 
 /// One channel of a group in float samples, `width` by `height`.
+#[derive(Clone)]
 pub(crate) struct SamplePlane {
     pub width: usize,
     pub height: usize,
