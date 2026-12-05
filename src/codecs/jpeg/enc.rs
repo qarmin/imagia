@@ -683,7 +683,7 @@ fn encode_avx2(
     encode_impl::<true>(image, quality, subsampling, entropy, restart, cond)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0, Cond::DEFAULT)
 }
