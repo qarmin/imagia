@@ -20,6 +20,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `png::convert_banded` (non-interlaced decode: serial unfiltering, output conversion in bands; `png_decode_bands_match_the_serial_decode` in `tests/threading.rs`).
 - VP8L encoder threads (`vp8l_enc::predictor_transform` tile rows and residual bands, the four cache/cross-colour trials of `encode_transformed` through `map_parallel`; `Encode::Webp` and the alpha plane of `WebpLossy`, `tests/threading_webp.rs`: output must equal the 1-thread file; animation frames still use 1 thread).
 - `jxl_enc` groups encoded through `map_parallel` (`JxlSimpleEncoder::threads`, each group starts from a clone of the prepared writers; `tests/threading_jxl.rs`, output must equal the 1-thread file).
+- CI jobs `miri` and `fuzz-smoke` in `.github/workflows/ci.yml` and `just miri` (never run; check the filters match unit tests, Miri may reject some intrinsics).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
@@ -103,8 +104,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Tests, fuzzing, CI
 - `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
 - Fuzz targets per codec beyond the generic `decode` (`metadata.rs` never run; JPEG progressive, lossless, JPEG-LS, J2K, PNG, TIFF, WebP once ported); seed with `just fuzz-seeds`; more than an hour per target in CI.
-- Miri or sanitizer runs for the `unsafe` blocks outside `vendor/`.
-- CI: a short fuzz run and a matrix refresh job that needs the encoders image.
+- Miri (only `threading` and `deflate` unit tests run in CI) and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
+- CI: a matrix refresh job that needs the encoders image; the fuzz smoke job runs 60 seconds per target on an empty corpus (seed it with `just fuzz-seeds`).
 
 ## Docs and housekeeping
 - `LICENSE`: keep checking that every port made later (anything adapted from another project) is in the table and in `THIRD_PARTY.md`; regenerate section 5 from `Cargo.lock` when dependencies change.

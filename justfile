@@ -78,6 +78,11 @@ time-heic *files:
 fuzz target corpus seconds="600":
     cd fuzz && cargo +nightly fuzz run {{target}} {{corpus}} -- -max_total_time={{seconds}} -rss_limit_mb=3000 -timeout=20 -max_len=30000
 
+# Miri (nightly) over the unit tests of the given features and name filter; slow, pick narrow filters
+[group('fuzz')]
+miri features="jpeg png" filter="":
+    MIRIFLAGS="-Zmiri-disable-isolation" cargo +nightly miri test --lib --features "{{features}}" -- {{filter}}
+
 ## vendoring
 # Re-vendor rav1d from a local checkout (see THIRD_PARTY.md)
 [group('vendoring')]
