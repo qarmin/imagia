@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000 own port, first blocks in src/codecs/j2k_own/: MQ arithmetic decoder and encoder, tag trees with the packet header bit reader, 5/3 and 9/7 wavelets (1-D and 2-D, interleave/deinterleave), each with round-trip unit tests; not wired into the decoder. Not compiled yet.
 - ICC: `to_srgb` reads RGB profiles that carry an `A2B0` (or `A2B1`) lookup table instead of matrix and curves: lut8, lut16 and lutAtoB (A curves, CLUT with trilinear interpolation, M curves, matrix, B curves) with Lab or XYZ PCS, in `src/icc/lut.rs`; tests in tests/icc.rs. Not compiled yet.
 - JPEG: `decode_jpeg_cmyk(bytes)` returns width, height and interleaved C, M, Y, K ink amounts of 8-bit CMYK and YCCK streams without the RGB conversion; tests in tests/jpeg_cmyk.rs. Not compiled yet.
 - JPEG XL: `Encode::JxlCicp { primaries, transfer }` writes a non-sRGB colour encoding (primaries sRGB, Rec.2100, P3 with D65 or DCI white; transfer 709, linear, DCI gamma, sRGB, PQ, HLG) into the image header via `put_color_encoding` in `jxl_enc`; tests in tests/jxl_cicp.rs. Not compiled yet.

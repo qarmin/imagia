@@ -60,6 +60,9 @@ pub mod heif;
 mod hrz;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
+#[cfg(feature = "jpeg2000")]
+#[allow(dead_code, reason = "building blocks of the own JPEG 2000 port, not wired in yet")]
+pub(crate) mod j2k_own;
 #[cfg(feature = "icns")]
 mod icns;
 #[cfg(feature = "ico")]
