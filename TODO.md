@@ -100,6 +100,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - CI: a short fuzz run and a matrix refresh job that needs the encoders image.
 
 ## Docs and housekeeping
-- `LICENSE`: check that every port made since the table was written (JPEG-LS, JPEG XL pieces, EXR, ISOBMFF/`unci` code, anything adapted from another project) is in the table and in `THIRD_PARTY.md`; regenerate section 5 from `Cargo.lock` when dependencies change.
+- `LICENSE`: keep checking that every port made later (anything adapted from another project) is in the table and in `THIRD_PARTY.md`; add the libjxl BSD-3-Clause text under `licenses/` for the `jxl_enc` row (it names it but the text is missing); regenerate section 5 from `Cargo.lock` when dependencies change.
 - `THIRD_PARTY.md`: add each new port and vendored crate with commit, licence text under `licenses/` and patches under `patches/<name>/`.
 - Public module layout: decide whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
