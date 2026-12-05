@@ -259,14 +259,13 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for y in (0..h).rev() {
         let row = &samples[y * w * channels..(y + 1) * w * channels];
         for slot in 0..stored {
-            if slot > 0 {
-                let channel = if has_alpha && slot == planes {
-                    ALPHA_CHANNEL
-                } else {
-                    slot
-                };
-                push_op(&mut out, OP_SET_COLOR, channel);
-            }
+            // ImageMagick does not reset the channel at a line skip, so every plane names its channel
+            let channel = if has_alpha && slot == planes {
+                ALPHA_CHANNEL
+            } else {
+                slot
+            };
+            push_op(&mut out, OP_SET_COLOR, channel);
             encode_plane(&mut out, row.chunks_exact(channels).map(|p| p[slot]));
         }
         if y > 0 {

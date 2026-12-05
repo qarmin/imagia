@@ -77,7 +77,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
     let data = bytes
-        .get(start + 4..start + 4 + stride * (h - 1) + row)
+        .get(start + 4..start.saturating_add(4).saturating_add(image_size))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
     if sample_bytes == 1 {
         let mut out = Vec::with_capacity(row * h);
