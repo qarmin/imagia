@@ -5,7 +5,7 @@ fn picture(w: u32, h: u32, color: ColorType) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * channels)
         .map(|i| {
             let pixel = (i / channels) as u32;
-            (pixel % w * 3 + pixel / w * 5 + (i % channels) as u32 * 40 + (i as u32).wrapping_mul(2_654_435_761) >> 29) as u8
+            (pixel % w * 3 + pixel / w * 5 + (i % channels) as u32 * 40 + ((i as u32).wrapping_mul(2_654_435_761) >> 29)) as u8
         })
         .collect();
     Image::from_u8(w, h, color, data).unwrap()
