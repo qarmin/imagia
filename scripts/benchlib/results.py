@@ -33,11 +33,11 @@ class Writer:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.exists() or self.path.stat().st_size == 0:
             with self.path.open("w", newline="") as f:
-                csv.writer(f).writerow(COLUMNS)
+                csv.writer(f, lineterminator="\n").writerow(COLUMNS)
 
     def append(self, row):
         with self.lock, self.path.open("a", newline="") as f:
-            csv.DictWriter(f, COLUMNS, extrasaction="ignore").writerow(row)
+            csv.DictWriter(f, COLUMNS, extrasaction="ignore", lineterminator="\n").writerow(row)
             f.flush()
 
 
