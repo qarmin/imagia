@@ -258,14 +258,13 @@ REGISTRY = build_registry()
 
 VERSION_CMDS = {
     "djxl": (["djxl", "--version"], r"djxl (v?[\d.]+)"), "cjxl": (["cjxl", "--version"], r"cjxl (v?[\d.]+)"),
-    "opj_decompress": (["opj_decompress", "-h"], r"version ([\d.]+)"), "opj_compress": (["opj_compress", "-h"], r"version ([\d.]+)"),
     "djpeg": (["djpeg", "-version"], r"version ([\w.]+)"), "cjpeg": (["cjpeg", "-version"], r"version ([\w.]+)"),
     "dwebp": (["dwebp", "-version"], r"([\d.]+)"), "cwebp": (["cwebp", "-version"], r"([\d.]+)"),
-    "avifdec": (["avifdec", "--version"], r"Version: ([\w.]+)"), "heif-dec": (["heif-dec", "--version"], r"version ([\d.]+)"),
+    "avifdec": (["avifdec", "--version"], r"Version: ([\w.]+)"), "heif-dec": (["heif-dec", "--version"], r"libheif: ([\d.]+)"),
     "ffmpeg": (["ffmpeg", "-version"], r"ffmpeg version (\S+)"), "magick": (["magick", "-version"], r"ImageMagick ([\d.\-]+)"),
-    "oiiotool": (["oiiotool", "--version"], r"([\d.]+)"), "ojph_expand": (["ojph_expand", "--version"], r"([\d.]+)"),
-    "ojph_compress": (["ojph_compress", "--version"], r"([\d.]+)"), "oxipng": (["oxipng", "--version"], r"([\d.]+)"), "cjpegli": (["cjpegli", "--version"], r"([\d.]+)"),
+    "oiiotool": (["oiiotool", "--version"], r"([\d.]+)"), "oxipng": (["oxipng", "--version"], r"([\d.]+)"), "cjpegli": (["cjpegli", "--version"], r"([\d.]+)"),
 }
+VERSION_PACKAGES = {"opj_decompress": "libopenjp2-tools", "opj_compress": "libopenjp2-tools", "ojph_expand": "openjph-tools", "ojph_compress": "openjph-tools"}
 _versions = {}
 
 
@@ -276,9 +275,9 @@ def crate_versions():
 
 def git_version():
     try:
-        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD:src"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
         dirty = subprocess.run(["git", "status", "--porcelain", "--", "src", "bench", "vendor"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        return f"0.1.0+{sha}{'-dirty' if dirty else ''}"
+        return f"0.1.0+src.{sha}{'-dirty' if dirty else ''}"
     except OSError:
         return "0.1.0"
 
@@ -290,7 +289,10 @@ def version_of(impl):
     v = "?"
     if impl.tool:
         cmd, rx = VERSION_CMDS.get(impl.tool, ([impl.tool, "--version"], r"([\d.]+)"))
-        if shutil.which(cmd[0]):
+        if impl.tool in VERSION_PACKAGES and shutil.which(impl.tool):
+            p = subprocess.run(["dpkg-query", "-W", "-f=${Version}", VERSION_PACKAGES[impl.tool]], capture_output=True, text=True)
+            v = p.stdout.strip() or "?"
+        elif shutil.which(cmd[0]):
             try:
                 p = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
                 m = re.search(rx, p.stdout + p.stderr)

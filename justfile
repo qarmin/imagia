@@ -140,6 +140,41 @@ corpus-bench:
 corpus-bench-sizes sizes:
     python3 -I scripts/make_corpus.py --bench-sizes {{sizes}}
 
+## bench system
+# Slow, fast and ultrafast benchmark of every format and implementation (see doc/benchmarks.md). Results are appended to benchmark-results/<mode>.csv and a run resumes where it stopped.
+# Filters for all recipes: `--format jpeg,png`, `--file q90`, `--impl djxl,imgalifier`, `--op decode|encode`; `--smoke` runs 2 files per format into tmp/test_out/bench_smoke;
+# `--rerun failed|all`, `--limit <seconds per item>`, `--jobs <ultrafast concurrency>`, `--dry-run`. Needs `just corpus-bench` once.
+
+# in-process runner of the benchmark system
+[group('bench')]
+bench-build:
+    cargo build --release -p imgalifier-bench --bin bench_item
+
+# normal benchmark: every file, every implementation, 1 warm-up + 5 iterations, single-thread (pinned) and multi-thread variants, 20 s limit per item
+[group('bench')]
+bench-slow *args: bench-build
+    python3 -I scripts/bench_run.py run slow {{args}}
+
+# one measured iteration of everything, one item at a time
+[group('bench')]
+bench-fast *args: bench-build
+    python3 -I scripts/bench_run.py run fast {{args}}
+
+# one iteration, single-threaded only, 6 items at once (rough timings, finds crashes and mismatches quickly)
+[group('bench')]
+bench-ultrafast *args: bench-build
+    python3 -I scripts/bench_run.py run ultrafast {{args}}
+
+# state of a mode from its CSV and the item plan, runs nothing: `just bench-status fast --format jpeg`
+[group('bench')]
+bench-status mode="slow" *args:
+    python3 -I scripts/bench_run.py status {{mode}} {{args}}
+
+# markdown comparison tables of the CSVs (all of benchmark-results/ by default): `just bench-report benchmark-results/slow.csv --out tmp/report.md`
+[group('bench')]
+bench-report *args:
+    python3 -I scripts/bench_report.py {{args}}
+
 # Resize comparison (imgalifier, fast_image_resize, pic-scale-safe) into results/latest/resize.md
 [group('bench')]
 bench-resize *args: corpus-bench

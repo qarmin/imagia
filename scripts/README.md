@@ -26,5 +26,6 @@ Everything here is run from the repository root. Python scripts run with `python
 - `format_matrix.py` - `FORMATS_MATRIX.md` (`just matrix`).
 - `compare_with_pil.py`, `compare_frames.py` - pixels and animation frames against Pillow (use the `dump_raw` and `dump_frames` examples).
 - `bench_compare.py` - two `BENCH_JSON` runs side by side.
+- `bench_run.py`, `bench_report.py`, `benchlib/` - the slow, fast and ultrafast benchmark of every format and implementation with resumable CSV results, status and report (`just bench-slow`, `bench-fast`, `bench-ultrafast`, `bench-status`, `bench-report`; `doc/benchmarks.md`). `perf_own.sh` and `perf_own_corpus.sh` are the older preliminary table of the own JXL/J2K/JPEG decoders.
 - `dependency_licenses.py` - licence tables for `LICENSE`.
 - `vendor_rav1d.sh` - refreshes `vendor/rav1d`.
