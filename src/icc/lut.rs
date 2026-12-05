@@ -92,7 +92,7 @@ impl Lut {
         if in_entries < 2 || out_entries < 2 {
             return Err(Error::corrupt(CODEC, "lookup table curves with fewer than two entries"));
         }
-        let mut read = |count: usize, at: &mut usize| -> Result<Vec<f32>> {
+        let read = |count: usize, at: &mut usize| -> Result<Vec<f32>> {
             let size = if wide { 2 } else { 1 };
             let raw = d
                 .get(*at..*at + count * size)
