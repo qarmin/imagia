@@ -120,6 +120,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`, sizes depend on memory limits), 64x48 files in the hostile runs.
 
 ## Performance
+- Own JPEG XL decoder speed (`scripts/perf_own.sh`, 12.5 MP photo, 24 cores): 1.6x (lossless e3), 1.2x (lossless e7), 2.2x (VarDCT d1) and 2.4x (lossy modular) slower than jxl-oxide on 1 thread, 1.2x to 1.8x on 24 threads, and 2x to 11x slower than `djxl`. Hot spots: the weighted predictor and `decode_channel` (per-sample property lookup), EPF (40% of VarDCT), the serial piece placement in `GlobalModular::apply` and `GlobalModular::finish` inverse transforms.
+- Own JPEG 2000 decoder speed: 2.1x (lossless, 1 thread), 2.0x (lossy 9/7, 1 thread) and 1.3x to 1.8x (24 threads, single tile) slower than `opj_decompress`; tiled files are on par with 24 threads. Hot spots: `t1::decode_block_half` and `mq::Decoder::decode`, serial packet parsing, per-resolution barriers.
 - SSE4.1 middle level and NEON (aarch64) behind the existing dispatch; kernels in order: YUV to RGB, IDCT, upsampling, forward DCT, CDEF, Wiener, PNG filters, inflate copy loops.
 - AVX-512 where it pays off (VNNI for CDEF/Wiener, large copies).
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).

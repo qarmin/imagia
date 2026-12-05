@@ -255,7 +255,9 @@ fn vertical_53(buf: &mut [i32], bw: usize, parity: usize) {
     let h = buf.len() / bw;
     if h == 1 {
         if parity == 1 {
-            buf.iter_mut().for_each(|v| *v /= 2);
+            for v in buf.iter_mut() {
+                *v /= 2;
+            }
         }
         return;
     }
@@ -280,7 +282,9 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
     let first_odd = 1 - first_even;
     if h == 1 {
         if parity == 1 {
-            buf.iter_mut().for_each(|v| *v *= 0.5);
+            for v in buf.iter_mut() {
+                *v *= 0.5;
+            }
         }
         return;
     }
