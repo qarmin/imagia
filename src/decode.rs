@@ -103,7 +103,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Upper bound on the threads one picture may use (TIFF strips and tiles, HEIF grids and colour conversion, JPEG 2000 tiles, AV1 when 2 or more); 0 picks the number of CPUs, 1 decodes on the calling thread without spawning anything. To decode many files at once use [`crate::Batch`], which splits a thread budget between files and the threads inside each.
+    /// Upper bound on the threads one picture may use (TIFF strips and tiles, HEIF grids and colour conversion, JPEG 2000 tiles and code-blocks, JPEG progressive output and restart intervals, PNG sample conversion, EXR blocks, AV1 when 2 or more); 0 picks the number of CPUs, 1 decodes on the calling thread without spawning anything. To decode many files at once use [`crate::Batch`], which splits a thread budget between files and the threads inside each.
     pub fn threads(mut self, threads: usize) -> Self {
         self.threads = threads;
         self
