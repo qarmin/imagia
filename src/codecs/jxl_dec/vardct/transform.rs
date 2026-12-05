@@ -174,16 +174,63 @@ fn matrix(n: usize) -> &'static [f32] {
     })
 }
 
-fn idct_1d(input: &[f32], out: &mut [f32]) {
+const TWIDDLE_SLOTS: usize = 9;
+#[allow(clippy::declare_interior_mutable_const)]
+const EMPTY_TWIDDLES: OnceLock<Vec<f32>> = OnceLock::new();
+static TWIDDLES: [OnceLock<Vec<f32>>; TWIDDLE_SLOTS] = [EMPTY_TWIDDLES; TWIDDLE_SLOTS];
+
+/// `1 / (sqrt(2) cos(pi (2i + 1) / (2n)))` for `i < n / 2`, the weights that turn the odd half of an inverse DCT of size `n` into one of size `n / 2`.
+fn twiddles(n: usize) -> &'static [f32] {
+    TWIDDLES[n.trailing_zeros() as usize].get_or_init(|| {
+        (0..n / 2)
+            .map(|i| (1.0 / (std::f64::consts::SQRT_2 * (std::f64::consts::PI * (2 * i + 1) as f64 / (2 * n) as f64).cos())) as f32)
+            .collect()
+    })
+}
+
+/// Inverse DCT of power-of-two size by even/odd splitting down to size 8, where the matrix product is faster; `scratch` needs `4 * n` floats.
+fn idct_1d(input: &[f32], out: &mut [f32], scratch: &mut [f32]) {
     let n = input.len();
-    let m = matrix(n);
-    for (i, o) in out.iter_mut().enumerate() {
-        let row = &m[i * n..(i + 1) * n];
-        *o = row.iter().zip(input).map(|(a, b)| a * b).sum();
+    debug_assert!(n.is_power_of_two() && n <= 256);
+    if n <= 8 {
+        let m = matrix(n);
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = m[i * n..(i + 1) * n].iter().zip(input).map(|(a, b)| a * b).sum();
+        }
+        return;
+    }
+    let h = n / 2;
+    let (even, rest) = scratch.split_at_mut(h);
+    let (odd, rest) = rest.split_at_mut(h);
+    let (even_out, rest) = rest.split_at_mut(h);
+    let (odd_out, rest) = rest.split_at_mut(h);
+    for j in 0..h {
+        even[j] = input[2 * j];
+    }
+    odd[0] = input[1];
+    for j in 1..h {
+        odd[j] = (input[2 * j + 1] + input[2 * j - 1]) * std::f32::consts::FRAC_1_SQRT_2;
+    }
+    idct_1d(even, even_out, rest);
+    idct_1d(odd, odd_out, rest);
+    let weights = twiddles(n);
+    for i in 0..h {
+        let o = odd_out[i] * weights[i];
+        out[i] = even_out[i] + o;
+        out[n - 1 - i] = even_out[i] - o;
     }
 }
 
-fn fdct_1d(input: &[f32], out: &mut [f32]) {
+#[cfg(test)]
+fn idct_1d_matrix(input: &[f32], out: &mut [f32]) {
+    let n = input.len();
+    let m = matrix(n);
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = m[i * n..(i + 1) * n].iter().zip(input).map(|(a, b)| a * b).sum();
+    }
+}
+
+fn fdct_1d(input: &[f32], out: &mut [f32], _scratch: &mut [f32]) {
     let n = input.len();
     let m = matrix(n);
     let inv = 1.0 / n as f32;
@@ -196,19 +243,20 @@ fn fdct_1d(input: &[f32], out: &mut [f32]) {
     }
 }
 
-fn separable(buf: &mut [f32], stride: usize, w: usize, h: usize, one_d: fn(&[f32], &mut [f32])) {
+fn separable(buf: &mut [f32], stride: usize, w: usize, h: usize, one_d: fn(&[f32], &mut [f32], &mut [f32])) {
     let mut line = vec![0f32; w.max(h)];
     let mut out = vec![0f32; w.max(h)];
+    let mut scratch = vec![0f32; 4 * w.max(h)];
     for y in 0..h {
         let row = &mut buf[y * stride..y * stride + w];
-        one_d(row, &mut out[..w]);
+        one_d(row, &mut out[..w], &mut scratch);
         row.copy_from_slice(&out[..w]);
     }
     for x in 0..w {
         for y in 0..h {
             line[y] = buf[y * stride + x];
         }
-        one_d(&line[..h], &mut out[..h]);
+        one_d(&line[..h], &mut out[..h], &mut scratch);
         for y in 0..h {
             buf[y * stride + x] = out[y];
         }
@@ -476,6 +524,19 @@ fn afv(buf: &mut [f32], stride: usize, variant: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fast_idct_matches_the_matrix_product() {
+        for n in [1usize, 2, 4, 8, 16, 32, 64, 128, 256] {
+            let input: Vec<f32> = (0..n).map(|k| ((k * 37 + 11) % 23) as f32 - 11.0).collect();
+            let (mut fast, mut slow) = (vec![0f32; n], vec![0f32; n]);
+            idct_1d(&input, &mut fast, &mut vec![0f32; 4 * n]);
+            idct_1d_matrix(&input, &mut slow);
+            for (a, b) in fast.iter().zip(&slow) {
+                assert!((a - b).abs() < 2e-3, "n {n}: {a} vs {b}");
+            }
+        }
+    }
 
     fn assert_close(a: &[f32], b: &[f32], tol: f32) {
         assert_eq!(a.len(), b.len());
