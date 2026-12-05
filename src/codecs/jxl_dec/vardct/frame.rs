@@ -122,7 +122,7 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
     let ctx = VarDctContext { header: &header, image, lf_global: &lf_global, hf_global: Some(&hf_global), tree };
     let lf_image = ctx.assemble_lf_image(&lf_groups, lf_frame)?;
     let (epf_sigma, epf_stride) = ctx.assemble_epf_sigma(&lf_groups);
-    let mut planes = ctx.frame_planes(&lf_image);
+    let mut planes = VarDctContext::frame_planes(&lf_image);
 
     let group_ids: Vec<u32> = (0..num_groups).collect();
     let decode_group = |group: u32, readers: &mut [&mut BitReader]| -> Result<([SamplePlane; 3], Vec<Vec<Piece>>)> {

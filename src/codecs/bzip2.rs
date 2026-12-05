@@ -290,8 +290,8 @@ fn inverse_bwt(block: &[u8], orig_ptr: usize) -> Vec<u8> {
 /// Undoes the initial run-length coding: four equal bytes are followed by a count of further repeats.
 fn unrle(data: &[u8], out: &mut Vec<u8>, limit: usize) -> Result<(), &'static str> {
     let (mut last, mut same) = (None::<u8>, 0usize);
-    let mut bytes = data.iter();
-    while let Some(&b) = bytes.next() {
+    let bytes = data.iter();
+    for &b in bytes {
         if same == 4 {
             let repeat = usize::from(b);
             if out.len() + repeat > limit {
@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn rejects_garbage() {
-        assert!(decompress(b"BZh9", 10).is_err());
-        assert!(decompress(b"not bzip2 at all", 10).is_err());
+        decompress(b"BZh9", 10).unwrap_err();
+        decompress(b"not bzip2 at all", 10).unwrap_err();
     }
 }

@@ -36,7 +36,7 @@ pub(crate) enum TransformType {
 }
 
 const ALL: [TransformType; 27] = {
-    use TransformType::*;
+    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
     [
         Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1,
         Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256,
@@ -50,7 +50,7 @@ impl TransformType {
 
     /// Size in 8x8 blocks as (width, height).
     pub(crate) fn size_in_blocks(self) -> (usize, usize) {
-        use TransformType::*;
+        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
         match self {
             Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => (1, 1),
             Dct16 => (2, 2),
@@ -75,7 +75,7 @@ impl TransformType {
 
     /// Index into the 17 dequantisation matrix sets (shared by a transform and its transpose).
     pub(crate) fn dequant_index(self) -> usize {
-        use TransformType::*;
+        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
         match self {
             Dct8 => 0,
             Hornuss => 1,
@@ -99,7 +99,7 @@ impl TransformType {
 
     /// Size (width, height) in samples of the dequantisation matrix, the larger side first for rectangular transforms.
     pub(crate) fn dequant_matrix_size(self) -> (usize, usize) {
-        use TransformType::*;
+        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
         match self {
             Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => (8, 8),
             Dct16 => (16, 16),
@@ -118,7 +118,7 @@ impl TransformType {
 
     /// Order (coefficient scan) class: transforms of the same class share one natural coefficient order.
     pub(crate) fn order_id(self) -> usize {
-        use TransformType::*;
+        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
         match self {
             Dct8 => 0,
             Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => 1,
@@ -138,7 +138,7 @@ impl TransformType {
 
     /// Whether coefficients of a block are stored transposed (tall or square DCTs of 16 and more).
     pub(crate) fn need_transpose(self) -> bool {
-        use TransformType::*;
+        use TransformType::{Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
         if matches!(self, Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3) {
             return false;
         }
@@ -148,7 +148,7 @@ impl TransformType {
 
     /// Whether the block is one 8x8 block whose only LF value is its DC (no larger DCT).
     fn has_single_dc(self) -> bool {
-        use TransformType::*;
+        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
         matches!(self, Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3)
     }
 }
@@ -264,7 +264,7 @@ pub(crate) fn varblock_to_samples(kind: TransformType, lf: &dyn Fn(usize, usize)
 
 /// The inverse of the block's transform, in place.
 pub(crate) fn inverse_transform(kind: TransformType, buf: &mut [f32], stride: usize) {
-    use TransformType::*;
+    use TransformType::{Dct2, Dct4, Hornuss, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
     match kind {
         Dct2 => dct2(buf, stride),
         Dct4 => dct4(buf, stride),

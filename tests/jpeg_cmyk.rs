@@ -20,7 +20,7 @@ fn ink_amounts_give_the_rgb_of_decode() {
         assert_eq!((rgb.width(), rgb.height()), (w, h), "{name}");
         assert_eq!(ink.len(), (w * h * 4) as usize, "{name}");
         let expected: Vec<u8> = ink
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .flat_map(|p| {
                 let light_k = 255 - u32::from(p[3]);
                 [p[0], p[1], p[2]].map(|c| ((255 - u32::from(c)) * light_k / 255) as u8)

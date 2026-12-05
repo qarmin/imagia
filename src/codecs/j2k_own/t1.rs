@@ -502,7 +502,7 @@ mod tests {
         (0..w * h)
             .map(|_| {
                 let m = (lcg(&mut s) % (scale + 1)) >> (lcg(&mut s) % 6);
-                if lcg(&mut s) % 2 == 0 { m as i32 } else { -(m as i32) }
+                if lcg(&mut s).is_multiple_of(2) { m as i32 } else { -(m as i32) }
             })
             .collect()
     }

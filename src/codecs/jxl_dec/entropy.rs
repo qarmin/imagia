@@ -188,11 +188,10 @@ impl Decoder {
         if r.overrun() {
             return Err(corrupt("truncated entropy coded stream"));
         }
-        if let Code::Ans(_) = *self.code {
-            if self.ans_state != ANS_FINAL_STATE {
+        if let Code::Ans(_) = *self.code
+            && self.ans_state != ANS_FINAL_STATE {
                 return Err(corrupt("ANS final state"));
             }
-        }
         Ok(())
     }
 
@@ -418,7 +417,7 @@ mod tests {
             used += n;
         }
         let bytes = bits.to_le_bytes();
-        assert!(read_clusters(&mut BitReader::new(&bytes), 2).is_err());
+        read_clusters(&mut BitReader::new(&bytes), 2).unwrap_err();
     }
 
     #[test]

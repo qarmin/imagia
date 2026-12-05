@@ -50,7 +50,7 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions, max_visible: 
             let slot = lf_frames.get_mut(rendered.header.lf_level as usize - 1).ok_or_else(|| Error::corrupt(CODEC, "LF frame level"))?;
             *slot = rendered.frame.before_ct.as_ref().and_then(|p| p.iter().take(3).cloned().collect::<Vec<_>>().try_into().ok());
         }
-        if let Some(canvas) = compositor.push(&rendered.header, rendered.frame)? {
+        if let Some(canvas) = compositor.push(&rendered.header, &rendered.frame)? {
             visible.push((canvas_to_image(&canvas, header)?, duration));
             if visible.len() >= max_visible {
                 return Ok(visible);

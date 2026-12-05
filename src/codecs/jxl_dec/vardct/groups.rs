@@ -66,7 +66,7 @@ impl VarDctContext<'_> {
         } else {
             Some(LfCoeff::read(
                 r,
-                LfCoeffParams {
+                &LfCoeffParams {
                     lf_group_idx: lf_group,
                     lf_width: lf_w as usize,
                     lf_height: lf_h as usize,
@@ -80,7 +80,7 @@ impl VarDctContext<'_> {
         let epf = h.restoration.epf.as_ref().filter(|e| e.iterations > 0).map(|e| (e.quant_mul, e.sharp_lut));
         let meta = HfMetadata::read(
             r,
-            HfMetadataParams {
+            &HfMetadataParams {
                 num_lf_groups: h.num_lf_groups(),
                 lf_group_idx: lf_group,
                 lf_width: lf_w as usize,
@@ -173,7 +173,7 @@ impl VarDctContext<'_> {
             let coeff_shift = h.passes.shift.get(pass).copied().unwrap_or(0);
             read_hf_coeff(
                 r,
-                HfCoeffParams {
+                &HfCoeffParams {
                     num_hf_presets: hf_global.num_hf_presets,
                     hf_block_ctx: &self.lf_global.hf_block_ctx,
                     block_info,
@@ -220,7 +220,7 @@ impl VarDctContext<'_> {
     }
 
     /// Frame sized XYB planes (padded to whole blocks) that the group planes are copied into.
-    pub(crate) fn frame_planes(&self, lf_image: &LfImage) -> [SamplePlane; 3] {
+    pub(crate) fn frame_planes(lf_image: &LfImage) -> [SamplePlane; 3] {
         std::array::from_fn(|c| {
             let p = &lf_image.planes[c];
             let (width, height) = (p.width * 8, p.height * 8);

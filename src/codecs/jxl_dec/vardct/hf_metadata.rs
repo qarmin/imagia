@@ -55,7 +55,7 @@ pub(crate) struct HfMetadata {
 }
 
 impl HfMetadata {
-    pub(crate) fn read(r: &mut BitReader, p: HfMetadataParams) -> Result<Self> {
+    pub(crate) fn read(r: &mut BitReader, p: &HfMetadataParams) -> Result<Self> {
         let mut bw = p.lf_width.div_ceil(8);
         let mut bh = p.lf_height.div_ceil(8);
         let h_upsample = p.jpeg_upsampling.iter().any(|&j| j == 1 || j == 2);
@@ -82,14 +82,12 @@ impl HfMetadata {
             ChannelInfo::new(bw, bh),
         ];
         let stream_index = 1 + 2 * p.num_lf_groups + p.lf_group_idx;
-        let mut channels = decode_stream(r, p.frame_tree, infos, stream_index, p.bit_depth)?;
+        let channels = decode_stream(r, p.frame_tree, infos, stream_index, p.bit_depth)?;
         if channels.len() != 4 {
             return Err(bad("HF metadata channel count"));
         }
-        let sharpness = channels.pop().unwrap().data;
-        let raw = channels.pop().unwrap().data;
-        let b_from_y = channels.pop().unwrap().data;
-        let x_from_y = channels.pop().unwrap().data;
+        let [x_from_y, b_from_y, raw, sharpness]: [_; 4] = channels.try_into().map_err(|_| bad("HF metadata channel count"))?;
+        let (x_from_y, b_from_y, raw, sharpness) = (x_from_y.data, b_from_y.data, raw.data, sharpness.data);
 
         let epf = p.epf.map(|(quant_mul, lut)| (quant_mul * 65536.0 / p.quantizer_global_scale as f32, lut));
         let mut epf_sigma = vec![0f32; bw * bh];

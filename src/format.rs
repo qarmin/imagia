@@ -796,7 +796,7 @@ pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
     if b.len() <= table {
         return None;
     }
-    let all_inside = b[RLA_HEADER..table].chunks_exact(4).all(|c| {
+    let all_inside = b[RLA_HEADER..table].as_chunks::<4>().0.iter().all(|c| {
         usize::try_from(i32::from_be_bytes([c[0], c[1], c[2], c[3]])).is_ok_and(|o| o >= table && o < b.len())
     });
     all_inside.then_some(RlaHeader {

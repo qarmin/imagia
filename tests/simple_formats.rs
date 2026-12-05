@@ -2083,11 +2083,9 @@ fn utah_rle_matches_imagemagick() {
         .arg(&path)
         .args(["-depth", "8", "rgb:-"])
         .output()
-    {
-        if out.status.success() {
+        && out.status.success() {
             assert_eq!(out.stdout, image.as_u8().unwrap());
         }
-    }
 }
 
 #[test]
@@ -2203,7 +2201,7 @@ fn softimage_round_trips() {
     assert_eq!(Decode::new(&bytes).run().unwrap(), rgba);
     Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
 
-    let rgb_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| p[..3].to_vec()).collect();
+    let rgb_data: Vec<u8> = data.as_chunks::<4>().0.iter().flat_map(|p| p[..3].to_vec()).collect();
     let rgb = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb_data).unwrap();
     let decoded = Decode::new(&rgb.encode(Encode::Softimage).unwrap()).run().unwrap();
     assert_eq!(decoded, rgb);
@@ -2250,15 +2248,15 @@ fn rla_round_trips() {
     assert_eq!(Decode::new(&bytes).run().unwrap(), rgba);
     Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
 
-    let rgb_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| p[..3].to_vec()).collect();
+    let rgb_data: Vec<u8> = data.as_chunks::<4>().0.iter().flat_map(|p| p[..3].to_vec()).collect();
     let rgb = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb_data).unwrap();
     assert_eq!(Decode::new(&rgb.encode(Encode::Rla).unwrap()).run().unwrap(), rgb);
 
-    let gray_data: Vec<u8> = data.chunks_exact(4).map(|p| p[0]).collect();
+    let gray_data: Vec<u8> = data.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
     let gray = Image::from_u8(w as u32, h as u32, ColorType::Gray, gray_data).unwrap();
     assert_eq!(Decode::new(&gray.encode(Encode::Rla).unwrap()).run().unwrap(), gray);
 
-    let gray_alpha_data: Vec<u8> = data.chunks_exact(4).flat_map(|p| [p[0], p[3]]).collect();
+    let gray_alpha_data: Vec<u8> = data.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[3]]).collect();
     let gray_alpha = Image::from_u8(w as u32, h as u32, ColorType::GrayAlpha, gray_alpha_data).unwrap();
     assert_eq!(
         Decode::new(&gray_alpha.encode(Encode::Rla).unwrap()).run().unwrap(),
@@ -2505,20 +2503,20 @@ fn vtf_decodes_dxt_formats() {
     dxt1.extend_from_slice(&red_block);
     let image = Decode::new(&dxt1).run().unwrap();
     assert_eq!((image.width(), image.height(), image.color()), (4, 4, ColorType::Rgb));
-    assert!(image.as_u8().unwrap().chunks_exact(3).all(|p| p == [255, 0, 0]));
+    assert!(image.as_u8().unwrap().as_chunks::<3>().0.iter().all(|p| *p == [255, 0, 0]));
 
     let mut dxt5 = vtf_header_71(4, 4, 15);
     dxt5.extend_from_slice(&[128, 0, 0, 0, 0, 0, 0, 0]);
     dxt5.extend_from_slice(&red_block);
     let image = Decode::new(&dxt5).run().unwrap();
     assert_eq!(image.color(), ColorType::Rgba);
-    assert!(image.as_u8().unwrap().chunks_exact(4).all(|p| p == [255, 0, 0, 128]));
+    assert!(image.as_u8().unwrap().as_chunks::<4>().0.iter().all(|p| *p == [255, 0, 0, 128]));
 
     let mut dxt3 = vtf_header_71(4, 4, 14);
     dxt3.extend_from_slice(&[0xFF; 8]);
     dxt3.extend_from_slice(&red_block);
     let image = Decode::new(&dxt3).run().unwrap();
-    assert!(image.as_u8().unwrap().chunks_exact(4).all(|p| p == [255, 0, 0, 255]));
+    assert!(image.as_u8().unwrap().as_chunks::<4>().0.iter().all(|p| *p == [255, 0, 0, 255]));
 
     Decode::new(&dxt5[..dxt5.len() - 1]).run().unwrap_err();
 }

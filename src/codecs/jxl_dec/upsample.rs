@@ -7,7 +7,7 @@ use crate::threading::map_parallel;
 const PAD: usize = 2;
 
 /// Kernel set for one factor: the header weights if present, else the defaults.
-fn weights_for<'a>(t: &'a CustomTransformData, k: usize) -> &'a [f32] {
+fn weights_for(t: &CustomTransformData, k: usize) -> &[f32] {
     match k {
         2 => t.up2_weights.as_deref().unwrap_or(&UP2),
         4 => t.up4_weights.as_deref().unwrap_or(&UP4),
@@ -28,7 +28,7 @@ pub(crate) fn upsample(
     let (mut w, mut h) = (width, height);
     let mut remaining = factor.max(1);
     while remaining > 1 {
-        let k = if remaining % 8 == 0 { 8 } else { remaining as usize };
+        let k = if remaining.is_multiple_of(8) { 8 } else { remaining as usize };
         cur = upsample_once(&cur, w, h, k, weights_for(transform, k), threads);
         w *= k;
         h *= k;

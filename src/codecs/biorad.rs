@@ -47,7 +47,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .get(HEADER..HEADER + len)
         .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
     if wide {
-        let values = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let values = data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         Image::new(w, h, 16, ColorType::Gray, Pixels::U16(values))
     } else {
         Image::new(w, h, 8, ColorType::Gray, Pixels::U8(data.to_vec()))

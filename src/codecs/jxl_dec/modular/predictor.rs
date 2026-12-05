@@ -27,7 +27,7 @@ pub(crate) enum Predictor {
 
 impl Predictor {
     pub(crate) fn from_u32(v: u32) -> Result<Self> {
-        use Predictor::*;
+        use Predictor::{Zero, West, North, AvgWestAndNorth, Select, Gradient, SelfCorrecting, NorthEast, NorthWest, WestWest, AvgWestAndNorthWest, AvgNorthAndNorthWest, AvgNorthAndNorthEast, AvgAll};
         Ok(match v {
             0 => Zero,
             1 => West,
@@ -84,7 +84,7 @@ const fn div_lookup() -> [u32; 65] {
     let mut out = [0u32; 65];
     let mut i = 1;
     while i <= 64 {
-        out[i] = ((1u32 << 24) / i as u32) as u32;
+        out[i] = (1u32 << 24) / i as u32;
         i += 1;
     }
     out
@@ -254,7 +254,7 @@ fn gradient_clamped(n: i32, w: i32, nw: i32) -> i32 {
 
 pub(crate) fn predict(predictor: Predictor, nb: &Neighbours, weighted: Option<&WpPrediction>) -> i32 {
     let (w, n, nw, ne) = (nb.w, nb.n, nb.nw, nb.ne);
-    let avg = |a: i32, b: i32| ((i64::from(a) + i64::from(b)) / 2) as i32;
+    let avg = |a: i32, b: i32| i64::midpoint(i64::from(a), i64::from(b)) as i32;
     match predictor {
         Predictor::Zero => 0,
         Predictor::West => w,

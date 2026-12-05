@@ -11,7 +11,7 @@ fn picture(w: u32, h: u32, seed: u32) -> Image {
 fn batch_encode_with_mixed_encoders_equals_single_threaded_encodes() {
     let images: Vec<Image> = (0..6).map(|n| picture(40 + n * 13, 30 + n * 7, n)).collect();
     let refs: Vec<&Image> = images.iter().collect();
-    let pick = |image: &Image| if image.width() % 2 == 0 { Encode::Png } else { Encode::Tiff };
+    let pick = |image: &Image| if image.width().is_multiple_of(2) { Encode::Png } else { Encode::Tiff };
     let want: Vec<Vec<u8>> = images.iter().map(|image| image.encode_threaded(pick(image), 1).unwrap()).collect();
     for batch in [Batch::new().threads(1), Batch::new().threads(4), Batch::new().threads(9).per_image(3)] {
         let got = batch.encode(&refs, pick);
@@ -67,7 +67,7 @@ fn batch_decode_keeps_failures_local_to_their_image() {
         for index in [0, 2, 4] {
             assert_eq!(out[index].as_ref().unwrap(), &plain);
         }
-        assert!(out[1].is_err());
-        assert!(out[3].is_err());
+        out[1].as_ref().unwrap_err();
+        out[3].as_ref().unwrap_err();
     }
 }

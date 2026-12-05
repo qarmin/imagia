@@ -141,7 +141,7 @@ mod tests {
     fn frame_outside_the_canvas_is_clipped() {
         let store = ReferenceStore::default();
         let out = blend_frame(&[plane(3, 3, 1.0)], &params(-2, 3, info(BlendMode::Replace, 0)), &store).unwrap();
-        assert_eq!(out[0].data.iter().filter(|&&v| v == 1.0).count(), 1);
+        assert_eq!(out[0].data.iter().filter(|&&v| (v - 1.0).abs() < 1e-6).count(), 1);
         assert_eq!(out[0].data[12], 1.0);
     }
 

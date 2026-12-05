@@ -131,7 +131,7 @@ fn curve(d: &[u8]) -> Result<Curve> {
                         .get(12..12 + 2 * n)
                         .ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
                     Ok(Curve::Table(
-                        raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect(),
+                        raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect(),
                     ))
                 }
             }

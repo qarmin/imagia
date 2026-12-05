@@ -52,7 +52,7 @@ impl Compositor {
     }
 
     /// Adds one frame; returns the canvas when the frame is visible (regular or skip-progressive). LF frames only feed the next frame and are ignored here.
-    pub(crate) fn push(&mut self, header: &FrameHeader, frame: RenderedFrame) -> Result<Option<Vec<SamplePlane>>> {
+    pub(crate) fn push(&mut self, header: &FrameHeader, frame: &RenderedFrame) -> Result<Option<Vec<SamplePlane>>> {
         if header.frame_type == FrameType::LfFrame {
             return Ok(None);
         }

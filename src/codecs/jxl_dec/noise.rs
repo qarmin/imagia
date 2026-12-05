@@ -215,7 +215,7 @@ mod tests {
         let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| SamplePlane { width: 2, height: 2, data: vec![0.5; 4] });
         let noise = [vec![1.5f32; 4], vec![1.5; 4], vec![1.5; 4]];
         add_noise(&mut planes, &noise, &NoiseParams { lut: [0.0; 8] }, (0.0, 1.0));
-        assert!(planes.iter().all(|p| p.data.iter().all(|&v| v == 0.5)));
+        assert!(planes.iter().all(|p| p.data.iter().all(|&v| (v - 0.5).abs() < 1e-6)));
     }
 
     #[test]

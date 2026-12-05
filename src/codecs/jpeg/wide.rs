@@ -705,7 +705,7 @@ pub(super) fn coefficients_with_transform(
             quant: quant[c.quant],
             blocks: c
                 .coefs
-                .chunks_exact(64)
+                .as_chunks::<64>().0.iter()
                 .map(|b| std::array::from_fn(|i| b[i] as i16))
                 .collect(),
         })

@@ -367,8 +367,8 @@ impl Restarts {
     fn apply(self, n: usize, e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, done: &mut Vec<u8>, index: &mut u8) {
         if self.interval == 0
             || n == 0
-            || n % self.blocks_per_mcu != 0
-            || (n / self.blocks_per_mcu) % self.interval != 0
+            || !n.is_multiple_of(self.blocks_per_mcu)
+            || !(n / self.blocks_per_mcu).is_multiple_of(self.interval)
         {
             return;
         }

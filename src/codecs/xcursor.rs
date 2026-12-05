@@ -70,7 +70,7 @@ fn decode_chunk(bytes: &[u8], at: usize, options: &DecodeOptions) -> Result<(Ima
         .and_then(|end| bytes.get(pixels..end))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated pixels"))?;
     let mut out = Vec::with_capacity(data.len());
-    for px in data.chunks_exact(4) {
+    for px in data.as_chunks::<4>().0 {
         let alpha = px[3];
         out.extend_from_slice(&[
             unpremultiply(px[2], alpha),

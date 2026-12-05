@@ -181,12 +181,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut out = Vec::with_capacity(w * h * color.channels());
     match format {
         I8 | IA88 | RGB888 | RGBA8888 => out.extend_from_slice(data),
-        BGR888 => out.extend(data.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]])),
-        ABGR8888 => out.extend(data.chunks_exact(4).flat_map(|p| [p[3], p[2], p[1], p[0]])),
-        ARGB8888 => out.extend(data.chunks_exact(4).flat_map(|p| [p[1], p[2], p[3], p[0]])),
-        BGRA8888 => out.extend(data.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]])),
-        BGRX8888 => out.extend(data.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]])),
-        RGB565 | BGR565 => out.extend(data.chunks_exact(2).flat_map(|p| {
+        BGR888 => out.extend(data.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0]])),
+        ABGR8888 => out.extend(data.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[2], p[1], p[0]])),
+        ARGB8888 => out.extend(data.as_chunks::<4>().0.iter().flat_map(|p| [p[1], p[2], p[3], p[0]])),
+        BGRA8888 => out.extend(data.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]])),
+        BGRX8888 => out.extend(data.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]])),
+        RGB565 | BGR565 => out.extend(data.as_chunks::<2>().0.iter().flat_map(|p| {
             let v = u16::from_le_bytes([p[0], p[1]]);
             let (hi, mid, lo) = (expand(v >> 11, 5), expand((v >> 5) & 0x3F, 6), expand(v & 0x1F, 5));
             if format == RGB565 { [hi, mid, lo] } else { [lo, mid, hi] }
@@ -212,11 +212,11 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::GrayAlpha => (IA88, samples.clone()),
         ColorType::Rgb => (
             BGR888,
-            samples.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]).collect(),
+            samples.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect(),
         ),
         ColorType::Rgba => (
             BGRA8888,
-            samples.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
+            samples.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
         ),
     };
     let mut out = Vec::with_capacity(80 + data.len());

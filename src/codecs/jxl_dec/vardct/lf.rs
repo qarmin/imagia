@@ -154,7 +154,7 @@ fn upsampling_shifts(jpeg_upsampling: [u32; 3], idx: usize) -> Result<(i32, i32)
 }
 
 impl LfCoeff {
-    pub(crate) fn read(r: &mut BitReader, p: LfCoeffParams) -> Result<Self> {
+    pub(crate) fn read(r: &mut BitReader, p: &LfCoeffParams) -> Result<Self> {
         let extra_precision = r.read(2)?;
         let width = p.lf_width.div_ceil(8);
         let height = p.lf_height.div_ceil(8);

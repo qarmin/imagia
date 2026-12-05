@@ -295,7 +295,7 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
             scan.extend_from_slice(&[0xFF, 0xD0 + restarts % 8]);
             restarts = restarts.wrapping_add(1);
             enc.reset();
-            for p in prev.iter_mut() {
+            for p in &mut prev {
                 p.fill(0);
             }
         }

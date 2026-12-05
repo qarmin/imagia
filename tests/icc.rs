@@ -196,7 +196,7 @@ fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
         if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
     };
     let (src, dst) = (image.as_u8().unwrap(), out.as_u8().unwrap());
-    for (s, d) in src.chunks_exact(3).zip(dst.chunks_exact(3)) {
+    for (s, d) in src.as_chunks::<3>().0.iter().zip(dst.chunks_exact(3)) {
         for c in 0..3 {
             let expected = (encode(f64::from(s[c]) / 255.0) * 255.0).round();
             assert!((f64::from(d[c]) - expected).abs() <= 2.0, "{s:?} -> {d:?}, channel {c} expected {expected}");

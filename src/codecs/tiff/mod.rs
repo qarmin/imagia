@@ -886,11 +886,10 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         }
         (width, rps)
     };
-    if let Some((sh, sv)) = planar_subsampling {
-        if size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height) {
+    if let Some((sh, sv)) = planar_subsampling
+        && (size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height)) {
             return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
         }
-    }
     let (offsets, counts) = if tiled { (324, 325) } else { (273, 279) };
     let chunks = Chunks {
         offsets: ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?,

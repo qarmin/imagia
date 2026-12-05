@@ -21,7 +21,7 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         return true;
     }
     #[cfg(target_arch = "x86_64")]
-    if matches!(kind, 1 | 3 | 4) && matches!(bpp, 3 | 4 | 6 | 8) && cur.len() % bpp == 0 && prev.len() >= cur.len() {
+    if matches!(kind, 1 | 3 | 4) && matches!(bpp, 3 | 4 | 6 | 8) && cur.len().is_multiple_of(bpp) && prev.len() >= cur.len() {
         match kind {
             1 => sse2::sub(bpp, cur),
             3 => sse2::average(bpp, cur, prev),
@@ -72,7 +72,7 @@ fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
 #[cfg(target_arch = "x86_64")]
 #[allow(unused_unsafe)]
 mod sse2 {
-    use std::arch::x86_64::*;
+    use std::arch::x86_64::{__m128i, _mm_cvtsi64_si128, _mm_cvtsi128_si64, _mm_unpacklo_epi8, _mm_setzero_si128, _mm_add_epi8, _mm_loadu_si128, _mm_slli_si128, _mm_storeu_si128, _mm_set1_epi8, _mm_set1_epi16, _mm_srli_epi16, _mm_add_epi16, _mm_and_si128, _mm_packus_epi16, _mm_max_epi16, _mm_sub_epi16, _mm_or_si128, _mm_cmpgt_epi16, _mm_andnot_si128};
 
     fn load(row: &[u8], at: usize, bpp: usize) -> __m128i {
         let mut bytes = [0u8; 8];
@@ -314,7 +314,7 @@ mod tests {
                     0 => 0,
                     1 => left,
                     2 => prev[i],
-                    3 => ((u16::from(left) + u16::from(prev[i])) / 2) as u8,
+                    3 => u16::midpoint(u16::from(left), u16::from(prev[i])) as u8,
                     _ => paeth(left, prev[i], upleft),
                 };
                 cur[i].wrapping_sub(predictor)

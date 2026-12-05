@@ -159,7 +159,7 @@ impl Batch {
         inputs: &[&'a [u8]],
         configure: impl Fn(Decode<'a>) -> Decode<'a> + Sync,
     ) -> Vec<Result<Image>> {
-        self.run(inputs, |bytes, inner| configure(Decode::new(*bytes)).threads(inner).run())
+        self.run(inputs, |bytes, inner| configure(Decode::new(bytes)).threads(inner).run())
     }
 
     /// Like [`Batch::decode`] for floating point pictures.
@@ -168,7 +168,7 @@ impl Batch {
         inputs: &[&'a [u8]],
         configure: impl Fn(Decode<'a>) -> Decode<'a> + Sync,
     ) -> Vec<Result<FloatImage>> {
-        self.run(inputs, |bytes, inner| configure(Decode::new(*bytes)).threads(inner).run_float())
+        self.run(inputs, |bytes, inner| configure(Decode::new(bytes)).threads(inner).run_float())
     }
 
     /// One encoded file per image, in order; `how` picks the encoder for each image.
@@ -307,6 +307,6 @@ mod tests {
                 n
             })
         });
-        assert!(result.is_err());
+        result.unwrap_err();
     }
 }

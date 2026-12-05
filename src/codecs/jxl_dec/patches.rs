@@ -275,7 +275,7 @@ mod tests {
     fn replace_copies_the_region() {
         let mut base = vec![plane(4, 4, 0.0)];
         let mut refp = plane(4, 4, 0.0);
-        refp.data[1 * 4 + 1] = 5.0;
+        refp.data[4 + 1] = 5.0;
         apply_patch_ref(&mut base, &[refp], &one_target(PatchBlendMode::Replace, 2, 2), 1, &[]).unwrap();
         assert_eq!(base[0].data[2 * 4 + 2], 5.0);
         assert_eq!(base[0].data[0], 0.0);

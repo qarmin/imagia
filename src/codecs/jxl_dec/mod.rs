@@ -1,6 +1,6 @@
 //! JPEG XL decoder of our own, written step by step; `jxl.rs` keeps using jxl-oxide until this one is complete.
 //!
-//! Steps done: bit reader, container, image header, entropy coding (ANS, prefix codes, hybrid uint, LZ77, context maps, permutations), ICC stream, frame header and TOC, modular MA tree and channel decoding with predictors. Modular is done for plain frames (`still::decode_still`), VarDCT block transforms (`vardct/transform.rs`) and dequantisation matrices (`vardct/dequant.rs`) are done. VarDCT frames (LF/HF groups, restoration filters, XYB) decode to `Image` in `still::decode_xyb_still`, unverified. Next: verification against jxl-oxide, then upsampling, blending, animation, other colour encodings and wiring into `jxl.rs`.
+//! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and VarDCT frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `tests/jxl_own_differential.rs` compares the output with jxl-oxide. Next: other colour encodings and wiring into `jxl.rs`.
 
 mod ans;
 mod bitreader;

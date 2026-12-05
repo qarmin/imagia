@@ -88,7 +88,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else {
         let mut out = Vec::with_capacity(row / 2 * h);
         for y in 0..h {
-            out.extend(data[y * stride..y * stride + row].chunks_exact(2).map(|c| {
+            out.extend(data[y * stride..y * stride + row].as_chunks::<2>().0.iter().map(|c| {
                 if little {
                     u16::from_le_bytes([c[0], c[1]])
                 } else {

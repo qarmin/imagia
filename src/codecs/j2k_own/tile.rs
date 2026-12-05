@@ -276,10 +276,10 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
                     return None;
                 }
                 let shift = tc.levels - r;
-                let y_ok = y % (tc.dy << (res.ppy + shift)) == 0
-                    || (y == tile.1 && (res.rect.1 << shift) % (1usize << (res.ppy + shift)) != 0);
-                let x_ok = x % (tc.dx << (res.ppx + shift)) == 0
-                    || (x == tile.0 && (res.rect.0 << shift) % (1usize << (res.ppx + shift)) != 0);
+                let y_ok = y.is_multiple_of(tc.dy << (res.ppy + shift))
+                    || (y == tile.1 && !(res.rect.1 << shift).is_multiple_of(1usize << (res.ppy + shift)));
+                let x_ok = x.is_multiple_of(tc.dx << (res.ppx + shift))
+                    || (x == tile.0 && !(res.rect.0 << shift).is_multiple_of(1usize << (res.ppx + shift)));
                 if !x_ok || !y_ok {
                     return None;
                 }
@@ -457,7 +457,7 @@ impl Sample for f32 {
         if q == 0 {
             0.0
         } else {
-            let magnitude = q.unsigned_abs() as f32 * 0.5 * band.step;
+            let magnitude = q.unsigned_abs() as Self * 0.5 * band.step;
             if q < 0 { -magnitude } else { magnitude }
         }
     }

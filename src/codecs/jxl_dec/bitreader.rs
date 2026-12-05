@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(r.read(4).unwrap(), 0xF);
         assert_eq!(r.read(8).unwrap(), 0x1F);
         assert_eq!(r.read(4).unwrap(), 0);
-        assert!(r.read(1).is_err());
+        r.read(1).unwrap_err();
     }
 
     #[test]
@@ -200,14 +200,14 @@ mod tests {
     fn u32_distributions() {
         let dist = [U32Dist::Val(7), U32Dist::Bits(4), U32Dist::BitsOffset(3, 10), U32Dist::BitsOffset(8, 100)];
         assert_eq!(BitReader::new(&[0b00]).read_u32(dist).unwrap(), 7);
-        assert_eq!(BitReader::new(&[0b0101_01]).read_u32(dist).unwrap(), 0b0101);
-        assert_eq!(BitReader::new(&[0b101_10]).read_u32(dist).unwrap(), 10 + 0b101);
+        assert_eq!(BitReader::new(&[0b01_0101]).read_u32(dist).unwrap(), 0b0101);
+        assert_eq!(BitReader::new(&[0b1_0110]).read_u32(dist).unwrap(), 10 + 0b101);
     }
 
     #[test]
     fn u64_forms() {
         assert_eq!(BitReader::new(&[0b00]).read_u64().unwrap(), 0);
-        assert_eq!(BitReader::new(&[0b0011_01]).read_u64().unwrap(), 1 + 0b0011);
+        assert_eq!(BitReader::new(&[0b00_1101]).read_u64().unwrap(), 1 + 0b0011);
         assert_eq!(BitReader::new(&[0b10, 0b0000_0011]).read_u64().unwrap(), 17 + 192);
     }
 
@@ -218,7 +218,7 @@ mod tests {
         let mut r = BitReader::new(&[0x00, 0xC0]);
         assert_eq!(r.read_f16().unwrap(), -2.0);
         let mut r = BitReader::new(&[0x00, 0x7C]);
-        assert!(r.read_f16().is_err());
+        r.read_f16().unwrap_err();
     }
 
     #[test]
@@ -233,6 +233,6 @@ mod tests {
         assert!(r.zero_pad_to_byte().is_err());
         let mut r = BitReader::new(&[0b0000_0001]);
         r.read(1).unwrap();
-        assert!(r.zero_pad_to_byte().is_ok());
+        r.zero_pad_to_byte().unwrap();
     }
 }

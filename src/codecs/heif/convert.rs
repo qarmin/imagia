@@ -97,7 +97,7 @@ fn ictcp_pq_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     let mp = i - 0.008_609_037 * ct - 0.111_029_625 * cp;
     let sp = i + 0.560_031_3 * ct - 0.320_627_17 * cp;
     let (l, m, s) = (pq_eotf(lp), pq_eotf(mp), pq_eotf(sp));
-    let r = 3.436_606_7 * l - 2.506_452_1 * m + 0.069_845_42 * s;
+    let r = 3.436_606_7 * l - 2.506_452 * m + 0.069_845_42 * s;
     let g = -0.791_329_56 * l + 1.983_600_5 * m - 0.192_270_9 * s;
     let b = -0.025_949_9 * l - 0.098_913_71 * m + 1.124_863_6 * s;
     (pq_oetf(r), pq_oetf(g), pq_oetf(b))
@@ -133,7 +133,7 @@ fn ictcp_hlg_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     let mp = i - 0.015_718_58 * ct - 0.209_581_07 * cp;
     let sp = i + 1.021_271_1 * ct - 0.605_274_5 * cp;
     let (l, m, s) = (hlg_inverse_oetf(lp), hlg_inverse_oetf(mp), hlg_inverse_oetf(sp));
-    let r = 3.436_606_7 * l - 2.506_452_1 * m + 0.069_845_42 * s;
+    let r = 3.436_606_7 * l - 2.506_452 * m + 0.069_845_42 * s;
     let g = -0.791_329_56 * l + 1.983_600_5 * m - 0.192_270_9 * s;
     let b = -0.025_949_9 * l - 0.098_913_71 * m + 1.124_863_6 * s;
     (hlg_oetf(r), hlg_oetf(g), hlg_oetf(b))

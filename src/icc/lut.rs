@@ -69,7 +69,7 @@ impl Lut {
             _ => return Err(Error::unsupported(CODEC, "profile connection space")),
         };
         match d.get(..4) {
-            Some(b"mft1") | Some(b"mft2") => Self::parse_mft(d, pcs_is_lab),
+            Some(b"mft1" | b"mft2") => Self::parse_mft(d, pcs_is_lab),
             Some(b"mAB ") => Self::parse_mab(d, pcs_is_lab),
             _ => Err(Error::unsupported(CODEC, "lookup table type")),
         }
@@ -99,7 +99,7 @@ impl Lut {
                 .ok_or_else(|| Error::corrupt(CODEC, "lookup table outside the tag"))?;
             *at += count * size;
             Ok(if wide {
-                raw.chunks_exact(2).map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect()
+                raw.as_chunks::<2>().0.iter().map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect()
             } else {
                 raw.iter().map(|&b| f32::from(b) / 255.0).collect()
             })
@@ -169,7 +169,7 @@ impl Lut {
                 .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
             let clut = match precision {
                 1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
-                2 => raw.chunks_exact(2).map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect(),
+                2 => raw.as_chunks::<2>().0.iter().map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect(),
                 _ => return Err(Error::unsupported(CODEC, "CLUT precision")),
             };
             (grid, clut)

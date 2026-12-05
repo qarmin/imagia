@@ -165,9 +165,9 @@ pub(crate) fn interleave<T: Copy + Default>(
     let _ = lrows;
     let mut out = vec![T::default(); w * h];
     for y in 0..h {
-        let row_low = (y + parity.1) % 2 == 0;
+        let row_low = (y + parity.1).is_multiple_of(2);
         for x in 0..w {
-            let col_low = (x + parity.0) % 2 == 0;
+            let col_low = (x + parity.0).is_multiple_of(2);
             out[y * w + x] = match (row_low, col_low) {
                 (true, true) => ll[(y / 2) * lw + x / 2],
                 (true, false) => hl[(y / 2) * hw + x / 2],
@@ -190,9 +190,9 @@ pub(crate) fn deinterleave<T: Copy + Default>(plane: &[T], w: usize, h: usize, p
         Band { w: hw, h: hrows, data: vec![T::default(); hw * hrows] },
     ];
     for y in 0..h {
-        let row_low = (y + parity.1) % 2 == 0;
+        let row_low = (y + parity.1).is_multiple_of(2);
         for x in 0..w {
-            let col_low = (x + parity.0) % 2 == 0;
+            let col_low = (x + parity.0).is_multiple_of(2);
             let band = match (row_low, col_low) {
                 (true, true) => 0,
                 (true, false) => 1,

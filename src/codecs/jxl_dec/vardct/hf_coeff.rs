@@ -83,7 +83,7 @@ fn shifts(jpeg_upsampling: [u32; 3]) -> Result<([u32; 3], [u32; 3])> {
 }
 
 /// Decodes the HF coefficients of a group and adds them to `out` (channel order X, Y, B).
-pub(crate) fn read_hf_coeff(r: &mut BitReader, p: HfCoeffParams, out: &mut [CoeffPlane; 3]) -> Result<()> {
+pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [CoeffPlane; 3]) -> Result<()> {
     let ctx = p.hf_block_ctx;
     let mut dist = p.hf_pass.clone_decoder();
     let clusters = ctx.num_block_clusters;

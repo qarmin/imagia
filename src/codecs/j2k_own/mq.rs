@@ -310,7 +310,7 @@ mod tests {
             let symbols: Vec<(usize, u8)> = (0..5000)
                 .map(|_| {
                     let cx = lcg(&mut s) as usize % CONTEXTS;
-                    let bit = u8::from(lcg(&mut s) % skew == 0);
+                    let bit = u8::from(lcg(&mut s).is_multiple_of(skew));
                     (cx, bit)
                 })
                 .collect();

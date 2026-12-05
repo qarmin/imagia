@@ -62,8 +62,8 @@ fn batch_reports_errors_per_input() {
     let good = picture(10, 10, 9).encode(Encode::Png).unwrap();
     let bad = b"not an image".to_vec();
     let out = Batch::new().threads(2).decode(&[good.as_slice(), bad.as_slice()], |d| d);
-    assert!(out[0].is_ok());
-    assert!(out[1].is_err());
+    out[0].as_ref().unwrap();
+    out[1].as_ref().unwrap_err();
 }
 
 #[test]

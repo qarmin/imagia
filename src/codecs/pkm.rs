@@ -82,7 +82,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .get(HEADER..HEADER + blocks_x * blocks_y * BLOCK)
         .ok_or_else(|| Error::corrupt(CODEC, "truncated block data"))?;
     let mut out = vec![0u8; w * h * 3];
-    for (n, block) in data.chunks_exact(BLOCK).enumerate() {
+    for (n, block) in data.as_chunks::<BLOCK>().0.iter().enumerate() {
         let (bx, by) = (n % blocks_x * 4, n / blocks_x * 4);
         let pixels = decode_block(block);
         for y in 0..4.min(h - by) {

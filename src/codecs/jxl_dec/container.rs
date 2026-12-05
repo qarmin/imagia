@@ -65,9 +65,9 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
 mod tests {
     use super::*;
 
-    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
         let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-        v.extend_from_slice(kind);
+        v.extend_from_slice(&kind);
         v.extend_from_slice(body);
         v
     }
@@ -80,22 +80,22 @@ mod tests {
 
     #[test]
     fn jxlc_box_body_is_the_codestream() {
-        let mut file = boxed(b"JXL ", &[0x0D, 0x0A, 0x87, 0x0A]);
-        file.extend(boxed(b"ftyp", b"jxl \0\0\0\0jxl "));
-        file.extend(boxed(b"jxlc", &[0xFF, 0x0A, 9]));
+        let mut file = boxed(*b"JXL ", &[0x0D, 0x0A, 0x87, 0x0A]);
+        file.extend(boxed(*b"ftyp", b"jxl \0\0\0\0jxl "));
+        file.extend(boxed(*b"jxlc", &[0xFF, 0x0A, 9]));
         assert_eq!(&*codestream(&file).unwrap(), &[0xFF, 0x0A, 9]);
     }
 
     #[test]
     fn jxlp_parts_are_joined_up_to_the_last_one() {
-        let mut file = boxed(b"jxlp", &[0, 0, 0, 0, 0xFF, 0x0A]);
-        file.extend(boxed(b"jxlp", &[0x80, 0, 0, 1, 7, 8]));
+        let mut file = boxed(*b"jxlp", &[0, 0, 0, 0, 0xFF, 0x0A]);
+        file.extend(boxed(*b"jxlp", &[0x80, 0, 0, 1, 7, 8]));
         assert_eq!(&*codestream(&file).unwrap(), &[0xFF, 0x0A, 7, 8]);
     }
 
     #[test]
     fn missing_codestream_is_an_error() {
-        assert!(codestream(&boxed(b"free", &[0; 4])).is_err());
-        assert!(codestream(&[1, 2, 3]).is_err());
+        codestream(&boxed(*b"free", &[0; 4])).unwrap_err();
+        codestream(&[1, 2, 3]).unwrap_err();
     }
 }

@@ -11,7 +11,7 @@ fn noisy(w: u32, h: u32, channels: usize, bits: u8, seed: u64) -> Vec<u16> {
     (0..w as usize * h as usize * channels)
         .map(|i| {
             s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            let flat = (i / channels / w as usize / 4) % 2 == 0;
+            let flat = (i / channels / w as usize / 4).is_multiple_of(2);
             let base = if flat { 7 } else { (s >> 33) as u32 };
             (base % (max + 1)) as u16
         })

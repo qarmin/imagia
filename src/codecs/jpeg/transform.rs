@@ -532,7 +532,7 @@ fn crop_coefficients(source: &Coefficients, x: usize, y: usize, width: usize, he
     let (mcu_w, mcu_h) = mcu_size(source);
     let inside = x.checked_add(width).is_some_and(|e| e <= source.width)
         && y.checked_add(height).is_some_and(|e| e <= source.height);
-    if width == 0 || height == 0 || !inside || x % mcu_w != 0 || y % mcu_h != 0 {
+    if width == 0 || height == 0 || !inside || !x.is_multiple_of(mcu_w) || !y.is_multiple_of(mcu_h) {
         return Err(Error::InvalidArgument(format!(
             "crop {width}x{height} at {x},{y} must lie inside the picture and start on a multiple of {mcu_w}x{mcu_h}"
         )));

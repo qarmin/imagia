@@ -89,7 +89,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut map: Vec<Vec<u8>> = Vec::new();
     for _ in 0..map_channels {
         let raw = r.take(map_len * 2)?;
-        map.push(raw.chunks_exact(2).map(|c| c[1]).collect());
+        map.push(raw.as_chunks::<2>().0.iter().map(|c| c[1]).collect());
     }
     if flags & FLAG_COMMENT != 0 {
         let length = r.u16()?;

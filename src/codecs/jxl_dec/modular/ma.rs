@@ -68,11 +68,10 @@ impl Tree {
     pub(crate) fn prev_channels_used(&self) -> usize {
         let mut used = 0usize;
         for n in &self.nodes {
-            if let Node::Decision { property, .. } = n {
-                if let Some(p) = property.checked_sub(16) {
+            if let Node::Decision { property, .. } = n
+                && let Some(p) = property.checked_sub(16) {
                     used = used.max(p as usize / 4 + 1);
                 }
-            }
         }
         used
     }

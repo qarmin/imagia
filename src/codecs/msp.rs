@@ -69,7 +69,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .ok_or_else(|| Error::corrupt(CODEC, "truncated length table"))?;
         let mut at = HEADER + 2 * h;
         let mut row = Vec::with_capacity(stride);
-        for length in table.chunks_exact(2) {
+        for length in table.as_chunks::<2>().0 {
             let length = usize::from(u16::from_le_bytes([length[0], length[1]]));
             let data = bytes
                 .get(at..at + length)
@@ -141,7 +141,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out[4..6].copy_from_slice(&(w as u16).to_le_bytes());
     out[6..8].copy_from_slice(&(h as u16).to_le_bytes());
     let checksum = out[..24]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .fold(0u16, |a, c| a ^ u16::from_le_bytes([c[0], c[1]]));
     out[24..26].copy_from_slice(&checksum.to_le_bytes());
     out.extend_from_slice(&table);

@@ -186,7 +186,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     if header.wide {
         let samples = data
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|c| {
                 if little {
                     u16::from_le_bytes([c[0], c[1]])

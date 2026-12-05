@@ -15,7 +15,7 @@ fn bad(message: &str) -> Error {
 
 /// One transform of each of the 17 matrix classes, in bitstream order.
 const SET_LIST: [TransformType; 17] = {
-    use TransformType::*;
+    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct8x32, Dct16x32, Dct4x8, Afv0, Dct64, Dct32x64, Dct128, Dct64x128, Dct256, Dct128x256};
     [Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct8x32, Dct16x32, Dct4x8, Afv0, Dct64, Dct32x64, Dct128, Dct64x128, Dct256, Dct128x256]
 };
 
@@ -55,7 +55,7 @@ fn vec3(rows: [&[f32]; 3]) -> Triple<Vec<f32>> {
 }
 
 fn default_encoding(kind: TransformType) -> Encoding {
-    use TransformType::*;
+    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct16x8, Dct8x32, Dct32x8, Dct16x32, Dct32x16, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct32x64, Dct64x32, Dct128, Dct64x128, Dct128x64, Dct256, Dct128x256, Dct256x128};
     match kind {
         Dct8 => Encoding::Dct(vec3([
             &[3150.0, 0.0, -0.4, -0.4, -0.4, -2.0],
@@ -235,7 +235,7 @@ fn dct2_weights(p: &[f32; 6]) -> Vec<f32> {
     w
 }
 
-fn dct4_weights(p: &[f32; 2], dct: &[f32]) -> Result<Vec<f32>> {
+fn dct4_weights(p: [f32; 2], dct: &[f32]) -> Result<Vec<f32>> {
     let mat = dct_quant_weights(dct, 4, 4)?;
     let mut w = vec![0f32; 64];
     for y in 0..4 {
@@ -253,10 +253,10 @@ fn dct4_weights(p: &[f32; 2], dct: &[f32]) -> Result<Vec<f32>> {
     Ok(w)
 }
 
-fn dct4x8_weights(p: &[f32; 1], dct: &[f32]) -> Result<Vec<f32>> {
+fn dct4x8_weights(p: [f32; 1], dct: &[f32]) -> Result<Vec<f32>> {
     let mat = dct_quant_weights(dct, 8, 4)?;
     let mut w = Vec::with_capacity(64);
-    for row in mat.chunks_exact(8) {
+    for row in mat.as_chunks::<8>().0 {
         w.extend_from_slice(row);
         w.extend_from_slice(row);
     }
@@ -304,8 +304,8 @@ fn into_matrix(kind: TransformType, encoding: Encoding) -> Result<Triple<Vec<f32
         Encoding::Dct(p) => [dct_quant_weights(&p[0], width, height)?, dct_quant_weights(&p[1], width, height)?, dct_quant_weights(&p[2], width, height)?],
         Encoding::Hornuss(p) => p.map(|p| hornuss_weights(&p)),
         Encoding::Dct2(p) => p.map(|p| dct2_weights(&p)),
-        Encoding::Dct4 { params, dct } => [dct4_weights(&params[0], &dct[0])?, dct4_weights(&params[1], &dct[1])?, dct4_weights(&params[2], &dct[2])?],
-        Encoding::Dct4x8 { params, dct } => [dct4x8_weights(&params[0], &dct[0])?, dct4x8_weights(&params[1], &dct[1])?, dct4x8_weights(&params[2], &dct[2])?],
+        Encoding::Dct4 { params, dct } => [dct4_weights(params[0], &dct[0])?, dct4_weights(params[1], &dct[1])?, dct4_weights(params[2], &dct[2])?],
+        Encoding::Dct4x8 { params, dct } => [dct4x8_weights(params[0], &dct[0])?, dct4x8_weights(params[1], &dct[1])?, dct4x8_weights(params[2], &dct[2])?],
         Encoding::Afv { params, dct, dct4x4 } => [
             afv_weights(&params[0], &dct[0], &dct4x4[0])?,
             afv_weights(&params[1], &dct[1], &dct4x4[1])?,
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn all_default_flag_reads_the_defaults() {
         let mut r = BitReader::new(&[1]);
-        assert!(DequantMatrices::read(&mut r, None, 1, 8).is_ok());
+        DequantMatrices::read(&mut r, None, 1, 8).unwrap();
     }
 
     #[test]

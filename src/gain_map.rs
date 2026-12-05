@@ -187,7 +187,7 @@ fn xmp_text<'a>(xmp: &'a str, name: &str) -> Option<&'a str> {
             let rest = &after[1..];
             let quote = rest.chars().next().filter(|q| *q == '"' || *q == '\'')?;
             let end = rest[1..].find(quote)?;
-            return Some(&rest[1..1 + end]);
+            return Some(&rest[1..=end]);
         }
         if after.starts_with('>') {
             let end = after.find(&format!("</{key}>"))?;
@@ -342,13 +342,11 @@ mod ultra_hdr {
     }
 
     fn second_image(bytes: &[u8]) -> Result<&[u8]> {
-        if let Some((start, size)) = mpf_second_image(bytes) {
-            if let Some(slice) = bytes.get(start..start.checked_add(size).unwrap_or(usize::MAX).min(bytes.len())) {
-                if slice.starts_with(&[0xFF, 0xD8]) {
+        if let Some((start, size)) = mpf_second_image(bytes)
+            && let Some(slice) = bytes.get(start..start.saturating_add(size).min(bytes.len()))
+                && slice.starts_with(&[0xFF, 0xD8]) {
                     return Ok(slice);
                 }
-            }
-        }
         bytes
             .windows(5)
             .position(|w| w == [0xFF, 0xD9, 0xFF, 0xD8, 0xFF])
@@ -589,7 +587,7 @@ mod tests {
         assert!(!m.base_is_hdr);
         let seq = br#"<hdrgm:GainMapMax><rdf:Seq><rdf:li>1</rdf:li><rdf:li>2</rdf:li><rdf:li>3</rdf:li></rdf:Seq></hdrgm:GainMapMax> hdrgm:Version="1.0""#;
         assert_eq!(GainMapMetadata::from_xmp(seq).unwrap().max_log2, [1.0, 2.0, 3.0]);
-        assert!(GainMapMetadata::from_xmp(b"<x/>").is_err());
+        GainMapMetadata::from_xmp(b"<x/>").unwrap_err();
     }
 
     #[test]
@@ -635,7 +633,7 @@ mod tests {
             .map(|(a, b)| (a - b).abs() / b.max(0.25))
             .fold(0.0f32, f32::max);
         assert!(worst < 0.2, "worst relative error {worst}");
-        assert!(crate::decode(&file).is_ok());
+        crate::decode(&file).unwrap();
     }
 
     #[cfg(feature = "jpeg")]

@@ -341,7 +341,7 @@ mod tests {
     impl Bits {
         fn put(&mut self, value: u32, n: usize) {
             for i in 0..n {
-                if self.pos % 8 == 0 {
+                if self.pos.is_multiple_of(8) {
                     self.bytes.push(0);
                 }
                 let bit = ((value >> i) & 1) as u8;

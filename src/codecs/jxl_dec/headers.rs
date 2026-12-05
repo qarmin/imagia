@@ -484,7 +484,7 @@ mod tests {
         }
         fn put(&mut self, n: u32, v: u32) -> &mut Self {
             for i in 0..n {
-                if self.used % 8 == 0 {
+                if self.used.is_multiple_of(8) {
                     self.bytes.push(0);
                 }
                 let bit = (v >> i) & 1;

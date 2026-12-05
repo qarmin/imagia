@@ -1742,8 +1742,8 @@ struct Output {
 
 impl Output {
     /// A copy that owns the pixel rows `first_y..last_y` only.
-    fn band(&self, first_y: usize, last_y: usize) -> Output {
-        Output {
+    fn band(&self, first_y: usize, last_y: usize) -> Self {
+        Self {
             y_base: first_y,
             width: self.width,
             height: self.height,

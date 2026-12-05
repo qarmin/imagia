@@ -215,7 +215,7 @@ fn decode_scan(
             dec.r = BitReader::new(&bytes[interval_start..]);
             dec.stats = Stats::new(dec.params.range);
             dec.run_index.fill(0);
-            for p in prev.iter_mut() {
+            for p in &mut prev {
                 p.fill(0);
             }
         }

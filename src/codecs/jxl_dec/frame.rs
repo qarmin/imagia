@@ -604,7 +604,7 @@ mod tests {
         }
         fn put(&mut self, n: u32, v: u32) -> &mut Self {
             for i in 0..n {
-                if self.used % 8 == 0 {
+                if self.used.is_multiple_of(8) {
                     self.bytes.push(0);
                 }
                 *self.bytes.last_mut().unwrap() |= (((v >> i) & 1) as u8) << (self.used % 8);
@@ -643,7 +643,7 @@ mod tests {
         h.height = 130;
         h.group_size_shift = 1;
         assert_eq!(h.group_dim(), 256);
-        assert_eq!((h.groups_per_row(), h.num_groups()), (2, 2 * 1));
+        assert_eq!((h.groups_per_row(), h.num_groups()), (2, 2));
         assert_eq!(h.group_size(1), (44, 130));
         h.group_size_shift = 0;
         assert_eq!((h.groups_per_row(), h.num_groups()), (3, 3 * 2));
