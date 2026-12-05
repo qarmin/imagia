@@ -63,10 +63,25 @@ pub(super) struct Quant {
     pub steps: Vec<(u32, u32)>,
 }
 
+/// One progression volume: resolutions `res0..res1`, components `comp0..comp1` and layers `0..layer1` in `progression` order.
+#[derive(Clone, Debug)]
+pub(super) struct ProgressionChange {
+    pub res0: usize,
+    pub comp0: usize,
+    pub layer1: usize,
+    pub res1: usize,
+    pub comp1: usize,
+    pub progression: u8,
+}
+
 /// Parameters shared by all components of a tile.
 #[derive(Clone, Debug)]
 pub(super) struct Global {
     pub progression: u8,
+    /// Progression order changes (POC): packets are emitted volume by volume, skipping the ones already sent.
+    pub poc: Vec<ProgressionChange>,
+    /// A POC of a tile-part header was already read (the first replaces the main header ones, later ones add to them).
+    pub poc_in_tile: bool,
     pub layers: usize,
     pub mct: bool,
     pub sop: bool,
@@ -223,7 +238,7 @@ fn component_index(r: &mut Reader<'_>, count: usize) -> Result<usize> {
 }
 
 /// Applies one COD, COC, QCD or QCC segment to `params`; other markers are skipped by the caller.
-fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize) -> Result<()> {
+fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_tile: bool) -> Result<()> {
     let mut r = Reader { d: body, at: 0 };
     match marker {
         0x52 => {
@@ -235,6 +250,8 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize) -> Res
             let coding = parse_coding(&mut r, scod & 1 != 0)?;
             params.global = Global {
                 progression,
+                poc: std::mem::take(&mut params.global.poc),
+                poc_in_tile: params.global.poc_in_tile,
                 layers,
                 mct: mct == 1,
                 sop: scod & 2 != 0,
@@ -261,7 +278,32 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize) -> Res
             }
             params.quant[c] = parse_quant(&mut r)?;
         }
-        0x5F => return Err(unsupported("progression order changes")),
+        0x5F => {
+            let wide = components >= 257;
+            let entry = if wide { 9 } else { 7 };
+            if body.is_empty() || body.len() % entry != 0 {
+                return Err(corrupt("bad POC"));
+            }
+            if in_tile && !params.global.poc_in_tile {
+                params.global.poc.clear();
+            }
+            params.global.poc_in_tile |= in_tile;
+            while r.left() >= entry {
+                let res0 = usize::from(r.u8()?);
+                let comp0 = if wide { usize::from(r.u16()?) } else { usize::from(r.u8()?) };
+                let layer1 = usize::from(r.u16()?);
+                let res1 = usize::from(r.u8()?);
+                let mut comp1 = if wide { usize::from(r.u16()?) } else { usize::from(r.u8()?) };
+                if comp1 == 0 {
+                    comp1 = if wide { 16384 } else { 256 };
+                }
+                let progression = r.u8()?;
+                if progression > 4 {
+                    return Err(corrupt("bad POC progression order"));
+                }
+                params.global.poc.push(ProgressionChange { res0, comp0, layer1, res1, comp1, progression });
+            }
+        }
         0x5E => {
             let c = component_index(&mut r, components)?;
             if r.u8()? != 0 {
@@ -312,6 +354,8 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                 main = Some(Params {
                     global: Global {
                         progression: 0,
+                        poc: Vec::new(),
+                        poc_in_tile: false,
                         layers: 1,
                         mct: false,
                         sop: false,
@@ -356,7 +400,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                         .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
                         .ok_or_else(|| corrupt("truncated tile-part header"))?;
                     let b = data.get(pos + 4..pos + 2 + l).ok_or_else(|| corrupt("tile-part header past the end"))?;
-                    apply(&mut slot.params, m, b, s.comps.len())?;
+                    apply(&mut slot.params, m, b, s.comps.len(), true)?;
                     pos += 2 + l;
                 }
                 let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) { end - 2 } else { end };
@@ -366,7 +410,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
             }
             _ => {
                 if let (Some(s), Some(p)) = (siz.as_ref(), main.as_mut()) {
-                    apply(p, marker, body, s.comps.len())?;
+                    apply(p, marker, body, s.comps.len(), false)?;
                 }
             }
         }

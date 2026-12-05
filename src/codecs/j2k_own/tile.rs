@@ -213,17 +213,30 @@ fn build_component(
     })
 }
 
-/// The packets of the tile as (layer, resolution, component, precinct) in progression order.
+/// The packets of the tile as (layer, resolution, component, precinct): in the order of COD, or volume by volume for progression order changes (a packet is sent once).
 fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<Vec<(usize, usize, usize, usize)>> {
-    let layers = global.layers;
     let max_res = comps.iter().map(|c| c.levels + 1).max().unwrap_or(0);
+    if global.poc.is_empty() {
+        return Ok(volume_order(global.progression, 0..max_res, 0..comps.len(), global.layers, tile, comps));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut order = Vec::new();
+    for v in &global.poc {
+        let volume = volume_order(v.progression, v.res0..v.res1.min(max_res), v.comp0..v.comp1.min(comps.len()), v.layer1.min(global.layers), tile, comps);
+        order.extend(volume.into_iter().filter(|packet| seen.insert(*packet)));
+    }
+    Ok(order)
+}
+
+/// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
+fn volume_order(progression: u8, res: std::ops::Range<usize>, comp: std::ops::Range<usize>, layers: usize, tile: Rect, comps: &[TileComponent]) -> Vec<(usize, usize, usize, usize)> {
     let mut order = Vec::new();
     let count = |c: usize, r: usize| comps[c].resolutions[r].across * comps[c].resolutions[r].down;
-    match global.progression {
+    match progression {
         0 => {
             for l in 0..layers {
-                for r in 0..max_res {
-                    for c in 0..comps.len() {
+                for r in res.clone() {
+                    for c in comp.clone() {
                         if r <= comps[c].levels {
                             order.extend((0..count(c, r)).map(|k| (l, r, c, k)));
                         }
@@ -232,9 +245,9 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
             }
         }
         1 => {
-            for r in 0..max_res {
+            for r in res.clone() {
                 for l in 0..layers {
-                    for c in 0..comps.len() {
+                    for c in comp.clone() {
                         if r <= comps[c].levels {
                             order.extend((0..count(c, r)).map(|k| (l, r, c, k)));
                         }
@@ -289,9 +302,9 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
             };
             match progression {
                 2 => {
-                    for r in 0..max_res {
+                    for r in res.clone() {
                         for &(x, y) in &positions {
-                            for c in 0..comps.len() {
+                            for c in comp.clone() {
                                 if let Some(k) = start(c, r, x, y) {
                                     order.extend((0..layers).map(|l| (l, r, c, k)));
                                 }
@@ -301,8 +314,8 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
                 }
                 3 => {
                     for &(x, y) in &positions {
-                        for c in 0..comps.len() {
-                            for r in 0..max_res {
+                        for c in comp.clone() {
+                            for r in res.clone() {
                                 if let Some(k) = start(c, r, x, y) {
                                     order.extend((0..layers).map(|l| (l, r, c, k)));
                                 }
@@ -311,9 +324,9 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
                     }
                 }
                 _ => {
-                    for c in 0..comps.len() {
+                    for c in comp.clone() {
                         for &(x, y) in &positions {
-                            for r in 0..max_res {
+                            for r in res.clone() {
                                 if let Some(k) = start(c, r, x, y) {
                                     order.extend((0..layers).map(|l| (l, r, c, k)));
                                 }
@@ -324,7 +337,7 @@ fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent]) -> Result<
             }
         }
     }
-    Ok(order)
+    order
 }
 
 fn passes_count(bits: &mut HeaderBits<'_>) -> Option<u32> {

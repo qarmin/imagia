@@ -189,8 +189,13 @@ def j2k_cases():
         add(f"mode{m}-gray16", "gray16-600x400.png", "-M", m)
     for a in (["-SOP"], ["-EPH"], ["-SOP", "-EPH"], ["-SOP", "-EPH", "-t", "128,128", "-p", "RPCL", "-r", "20,5,1"], ["-PLT"], ["-TLM", "-t", "200,200", "-TP", "R"], ["-PLT", "-TLM", "-t", "200,200", "-TP", "R", "-SOP"]):
         add("markers-" + "_".join(x.strip("-").replace(",", "x") for x in a), rgb, *a)
-    for poc in ("T1=0,0,1,3,3,CPRL/T1=0,0,3,6,3,CPRL", "T0=0,0,1,5,3,LRCP/T0=1,0,0,3,3,RLCP", "T0=0,0,2,3,3,RPCL/T0=0,0,3,5,3,CPRL"):
-        add("poc-" + poc.replace("/", "_").replace(",", "").replace("=", ""), rgb, "-POC", poc, "-n", 5, "-r", "30,15,1")
+    layers = ("-n", 5, "-r", "30,15,8,4,1")
+    for i, poc in enumerate(("T0=0,0,2,3,3,RLCP/T0=0,0,5,5,3,LRCP", "T0=0,0,5,3,3,RPCL/T0=3,0,5,5,3,CPRL", "T0=0,0,5,5,1,LRCP/T0=0,1,5,5,3,RLCP", "T0=0,0,1,5,3,PCRL/T0=0,0,3,3,3,RLCP/T0=0,0,5,5,3,CPRL")):
+        add(f"poc-{i}", rgb, "-POC", poc, *layers)
+        add(f"poc-{i}-lossy", rgb, "-POC", poc, "-I", "-n", 5, "-r", "40,20,10,5,2")
+    tiled = ("-t", "300,200", *layers)
+    add("poc-tiles", rgb, "-POC", "T0=0,0,3,5,3,RPCL/T0=0,0,5,5,3,LRCP/T3=0,0,2,5,3,PCRL/T3=0,0,5,5,3,CPRL", *tiled)
+    add("poc-tiles-parts", rgb, "-POC", "T1=0,0,3,5,3,RLCP/T1=0,0,5,5,3,LRCP", *tiled, "-TP", "R")
     for roi in ("c=0,U=5", "c=1,U=11", "c=2,U=20"):
         add("roi-" + roi.replace(",", "_").replace("=", ""), rgb, "-ROI", roi, "-mct", 0)
         add("roi-lossy-" + roi.replace(",", "_").replace("=", ""), rgb, "-ROI", roi, "-I", "-r", 10)
@@ -233,7 +238,7 @@ def j2k_cases():
     add("jp2-gray16", "gray16-600x400.png", ext="jp2")
     add("combo-everything", rgb, "-t", "128,96", "-c", "[64,64],[32,32]", "-b", "32,16", "-p", "PCRL", "-r", "40,10,1", "-SOP", "-EPH", "-M", 5, "-n", 4, "-TP", "R", "-PLT")
     add("combo-lossy-everything", rgb, "-I", "-t", "200,150", "-c", "[64,64],[32,32],[32,32]", "-b", "16,32", "-p", "RLCP", "-r", "40,10,3", "-SOP", "-EPH", "-M", 2, "-n", 4, "-TP", "L")
-    add("combo-roi-tiles-poc", rgb, "-ROI", "c=0,U=6", "-t", "200,200", "-n", 4, "-p", "RPCL")
+    add("combo-roi-tiles", rgb, "-ROI", "c=0,U=6", "-t", "200,200", "-n", 4, "-p", "RPCL")
     return c
 
 
