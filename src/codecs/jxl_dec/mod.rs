@@ -12,6 +12,7 @@ mod headers;
 mod icc;
 mod modular;
 mod noise;
+mod patches;
 mod prefix;
 mod still;
 mod upsample;
