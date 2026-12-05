@@ -194,23 +194,28 @@ fn hash3(p: &[u32]) -> usize {
 }
 
 struct DistanceCodes {
-    plane: HashMap<usize, u32>,
+    /// (plane distance, code) sorted by distance.
+    plane: Vec<(usize, u32)>,
 }
 
 impl DistanceCodes {
     fn new(width: usize) -> Self {
-        let mut plane = HashMap::new();
+        let mut plane: Vec<(usize, u32)> = Vec::new();
         for (i, &(dx, dy)) in DISTANCE_MAP.iter().enumerate() {
             let d = i64::from(dx) + i64::from(dy) * width as i64;
-            if d >= 1 {
-                plane.entry(d as usize).or_insert(i as u32 + 1);
+            if d >= 1 && !plane.iter().any(|&(known, _)| known == d as usize) {
+                plane.push((d as usize, i as u32 + 1));
             }
         }
+        plane.sort_unstable();
         Self { plane }
     }
 
     fn code(&self, distance: usize) -> u32 {
-        self.plane.get(&distance).copied().unwrap_or(distance as u32 + 120)
+        match self.plane.binary_search_by_key(&distance, |&(d, _)| d) {
+            Ok(i) => self.plane[i].1,
+            Err(_) => distance as u32 + 120,
+        }
     }
 }
 
@@ -252,7 +257,11 @@ fn lz77(pixels: &[u32], width: usize, max_chain: usize) -> Vec<(u32, u32)> {
             let mut candidate = head[hash3(&pixels[i..])];
             let mut chain = 0;
             while candidate != u32::MAX && chain < max_chain && best.0 < limit {
-                try_distance(i - candidate as usize, &mut best);
+                let d = i - candidate as usize;
+                // a candidate that differs at the current best length cannot be longer
+                if d <= MAX_DISTANCE && pixels[i + best.0] == pixels[i + best.0 - d] {
+                    try_distance(d, &mut best);
+                }
                 candidate = prev[candidate as usize];
                 chain += 1;
             }
@@ -584,6 +593,7 @@ fn write_image(
     cache_bits: u32,
     chain: usize,
     groups: usize,
+    shared_matches: Option<&[(u32, u32)]>,
 ) {
     if cache_bits > 0 {
         w.write(1, 1);
@@ -602,17 +612,20 @@ fn write_image(
                 w.write(1, 1);
                 w.write(bits - 2, 3);
                 let entropy: Vec<u32> = tile_group.iter().map(|&g| 0xFF00_0000 | (g as u32) << 8).collect();
-                write_image(w, &entropy, *tiles_w, false, 0, 0, 1);
+                write_image(w, &entropy, *tiles_w, false, 0, 0, 1, None);
             }
             None => w.write(0, 1),
         }
     }
-    let matches = if chain > 0 {
-        lz77(pixels, width, chain)
-    } else {
-        vec![(0, 0); pixels.len()]
+    let own_matches;
+    let matches = match shared_matches {
+        Some(m) => m,
+        None => {
+            own_matches = if chain > 0 { lz77(pixels, width, chain) } else { vec![(0, 0); pixels.len()] };
+            &own_matches
+        }
     };
-    let tokens = tokenize(pixels, width, cache_bits, &matches);
+    let tokens = tokenize(pixels, width, cache_bits, matches);
     let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
     let k = plan.as_ref().map_or(1, |p| p.3);
     let group_at = |pos: usize| -> usize {
@@ -711,6 +724,7 @@ fn pack(c: [i32; 4]) -> u32 {
     c.iter().fold(0u32, |a, &v| a << 8 | v.clamp(0, 255) as u32)
 }
 
+#[inline(always)]
 fn select(l: u32, t: u32, tl: u32) -> u32 {
     let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
     let (mut pl, mut pt) = (0, 0);
@@ -722,6 +736,7 @@ fn select(l: u32, t: u32, tl: u32) -> u32 {
     if pl < pt { l } else { t }
 }
 
+#[inline(always)]
 fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
     match mode {
         0 => 0xFF00_0000,
@@ -747,14 +762,18 @@ fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
     }
 }
 
+/// Sum of the absolute values of the four residual bytes read as signed numbers.
+#[inline(always)]
 fn residual_cost(r: u32) -> u32 {
-    channels(r)
-        .iter()
-        .map(|&c| {
-            let c = c as u8 as i8;
-            u32::from(c.unsigned_abs())
-        })
-        .sum()
+    let negative = (r & 0x8080_8080) >> 7;
+    let magnitude = (r ^ (negative * 0xFF)) + negative;
+    let pairs = (magnitude & 0x00FF_00FF) + ((magnitude >> 8) & 0x00FF_00FF);
+    (pairs + (pairs >> 16)) & 0xFFFF
+}
+
+#[inline(always)]
+fn predict_all(l: u32, t: u32, tr: u32, tl: u32) -> [u32; 14] {
+    std::array::from_fn(|mode| predict(mode as u32, l, t, tr, tl))
 }
 
 fn neighbours(pixels: &[u32], width: usize, x: usize, y: usize) -> (u32, u32, u32, u32) {
@@ -781,13 +800,14 @@ fn predictor_transform(
     let mode_rows = crate::threading::map_parallel(&tile_rows, threads, |&ty| {
         let mut row = vec![0xFF00_0000u32; tiles_x];
         for (tx, mode_out) in row.iter_mut().enumerate() {
-            let mut cost = [0u64; 14];
+            let mut cost = [0u32; 14];
             for y in (ty * tile).max(1)..((ty + 1) * tile).min(height) {
                 for x in (tx * tile).max(1)..((tx + 1) * tile).min(width) {
                     let (l, t, tr, tl) = neighbours(pixels, width, x, y);
                     let cur = pixels[y * width + x];
-                    for (mode, c) in cost.iter_mut().enumerate() {
-                        *c += u64::from(residual_cost(sub_pixels(cur, predict(mode as u32, l, t, tr, tl))));
+                    let predictions = predict_all(l, t, tr, tl);
+                    for (c, p) in cost.iter_mut().zip(predictions) {
+                        *c += residual_cost(sub_pixels(cur, p));
                     }
                 }
             }
@@ -911,7 +931,9 @@ fn encode_transformed(
     let cross_bits = 5u32;
     let mut crossed = residuals.clone();
     let cross_params = cross_colour_transform(&mut crossed, width, height, cross_bits);
+    let matches = crate::threading::map_parallel(&[0usize, 1], threads, |&which| lz77(if which == 0 { &residuals } else { &crossed }, width, MAX_CHAIN));
     let build = |pixels: &[u32], cross: Option<&[u32]>, cache_bits: u32, groups: usize| {
+        let shared = &matches[usize::from(cross.is_some())][..];
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);
         w.write(1, 1);
@@ -919,15 +941,15 @@ fn encode_transformed(
         w.write(1, 1);
         w.write(0, 2);
         w.write(bits - 2, 3);
-        write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8, 1);
+        write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 8, 1, None);
         if let Some(params) = cross {
             w.write(1, 1);
             w.write(1, 2);
             w.write(cross_bits - 2, 3);
-            write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8, 1);
+            write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8, 1, None);
         }
         w.write(0, 1);
-        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups);
+        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups, Some(shared));
         finish(w, header)
     };
     let trials = [(false, 0u32), (false, 10), (true, 0), (true, 10)];
@@ -995,15 +1017,16 @@ fn encode_palette(
             }
         })
         .collect();
+    let packed_matches = lz77(&packed, packed_width, MAX_CHAIN);
     estimate_best(&[0, 10], |cache_bits| {
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);
         w.write(1, 1);
         w.write(3, 2);
         w.write(palette.len() as u32 - 1, 8);
-        write_image(&mut w, &deltas, palette.len(), false, 0, 0, 1);
+        write_image(&mut w, &deltas, palette.len(), false, 0, 0, 1, None);
         w.write(0, 1);
-        write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN, 1);
+        write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN, 1, Some(&packed_matches));
         finish(w, header)
     })
 }

@@ -28,7 +28,16 @@ impl<'a> Bits<'a> {
         }
     }
 
+    #[inline(always)]
     fn fill(&mut self) {
+        if let Some(chunk) = self.data.get(self.pos..self.pos + 8) {
+            let word = u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]));
+            self.acc |= word << self.count;
+            let taken = (63 - self.count) >> 3;
+            self.pos += taken as usize;
+            self.count += taken * 8;
+            return;
+        }
         while self.count <= 56 {
             let Some(&b) = self.data.get(self.pos) else { break };
             self.acc |= u64::from(b) << self.count;
@@ -37,11 +46,13 @@ impl<'a> Bits<'a> {
         }
     }
 
+    #[inline(always)]
     fn peek(&mut self, n: u32) -> u32 {
         self.fill();
         (self.acc & ((1u64 << n) - 1)) as u32
     }
 
+    #[inline(always)]
     fn skip(&mut self, n: u32) {
         if n > self.count {
             self.overrun = true;
@@ -140,6 +151,7 @@ impl Code {
         })
     }
 
+    #[inline(always)]
     fn read(&self, bits: &mut Bits) -> u16 {
         if let Some(s) = self.single {
             return s;
@@ -435,10 +447,10 @@ fn decode_image(
     let mut cached_until = 0usize;
     let decoded: Result<()> = (|| {
         while out.len() < total {
-            let (x, y) = (out.len() % width, out.len() / width);
             let index = if meta.is_empty() {
                 0
             } else {
+                let (x, y) = (out.len() % width, out.len() / width);
                 let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
                 ((tile >> 8) & 0xFFFF) as usize
             };
@@ -463,8 +475,13 @@ fn decode_image(
                 if distance > out.len() || out.len() + length > total {
                     return Err(corrupt("backward reference out of range"));
                 }
-                for _ in 0..length {
-                    out.push(out[out.len() - distance]);
+                let from = out.len() - distance;
+                if distance >= length {
+                    out.extend_from_within(from..from + length);
+                } else {
+                    for k in 0..length {
+                        out.push(out[from + k]);
+                    }
                 }
             } else {
                 let index = s - 280;
@@ -562,14 +579,15 @@ fn delta(t: u32, c: u32) -> i32 {
 
 fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usize) -> Vec<u32> {
     match transform {
-        Transform::SubtractGreen => pixels
-            .into_iter()
-            .map(|p| {
-                let g = (p >> 8) & 255;
-                let red_blue = ((p & 0x00FF_00FF).wrapping_add(g << 16 | g)) & 0x00FF_00FF;
-                p & 0xFF00_FF00 | red_blue
-            })
-            .collect(),
+        Transform::SubtractGreen => {
+            let mut pixels = pixels;
+            for p in &mut pixels {
+                let g = (*p >> 8) & 255;
+                let red_blue = ((*p & 0x00FF_00FF).wrapping_add(g << 16 | g)) & 0x00FF_00FF;
+                *p = *p & 0xFF00_FF00 | red_blue;
+            }
+            pixels
+        }
         Transform::ColorIndexing { table, bits } => {
             let height = pixels.len() / width;
             let mut out = Vec::with_capacity(out_width * height);
@@ -587,38 +605,81 @@ fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usi
         Transform::CrossColor { bits, data } => {
             let tiles = width.div_ceil(1 << bits);
             let mut pixels = pixels;
-            for (i, p) in pixels.iter_mut().enumerate() {
-                let (x, y) = (i % width, i / width);
-                let t = data[(y >> bits) * tiles + (x >> bits)];
-                let (green_to_red, green_to_blue, red_to_blue) = (t & 255, (t >> 8) & 255, (t >> 16) & 255);
-                let green = (*p >> 8) & 255;
-                let mut red = ((*p >> 16) & 255) as i32;
-                let mut blue = (*p & 255) as i32;
-                red = (red + delta(green_to_red, green)) & 255;
-                blue = (blue + delta(green_to_blue, green) + delta(red_to_blue, red as u32)) & 255;
-                *p = *p & 0xFF00_FF00 | (red as u32) << 16 | blue as u32;
+            if width == 0 {
+                return pixels;
+            }
+            for (y, row) in pixels.chunks_mut(width).enumerate() {
+                for (tile, segment) in row.chunks_mut(1 << bits).enumerate() {
+                    let t = data[(y >> bits) * tiles + tile];
+                    let (green_to_red, green_to_blue, red_to_blue) = (t & 255, (t >> 8) & 255, (t >> 16) & 255);
+                    for p in segment {
+                        let green = (*p >> 8) & 255;
+                        let mut red = ((*p >> 16) & 255) as i32;
+                        let mut blue = (*p & 255) as i32;
+                        red = (red + delta(green_to_red, green)) & 255;
+                        blue = (blue + delta(green_to_blue, green) + delta(red_to_blue, red as u32)) & 255;
+                        *p = *p & 0xFF00_FF00 | (red as u32) << 16 | blue as u32;
+                    }
+                }
             }
             pixels
         }
         Transform::Predictor { bits, data } => {
             let tiles = width.div_ceil(1 << bits);
             let mut out = pixels;
-            for i in 0..out.len() {
-                let (x, y) = (i % width, i / width);
-                let predicted = match (x, y) {
-                    (0, 0) => 0xFF00_0000,
-                    (_, 0) => out[i - 1],
-                    (0, _) => out[i - width],
-                    _ => {
-                        let mode = (data[(y >> bits) * tiles + (x >> bits)] >> 8) & 15;
-                        let tr = out[i - width + 1];
-                        predict(mode, out[i - 1], out[i - width], tr, out[i - width - 1])
-                    }
-                };
-                out[i] = add_pixels(out[i], predicted);
+            if width == 0 || out.is_empty() {
+                return out;
+            }
+            out[0] = add_pixels(out[0], 0xFF00_0000);
+            for x in 1..width {
+                out[x] = add_pixels(out[x], out[x - 1]);
+            }
+            for y in 1..out.len() / width {
+                let row = y * width;
+                out[row] = add_pixels(out[row], out[row - width]);
+                let mut x = 1;
+                while x < width {
+                    let tile = x >> bits;
+                    let end = ((tile + 1) << bits).min(width);
+                    let mode = (data[(y >> bits) * tiles + tile] >> 8) & 15;
+                    predict_run(mode, &mut out, row, width, x, end);
+                    x = end;
+                }
             }
             out
         }
+    }
+}
+
+/// Adds the prediction of `mode` to the residuals of pixels `from..to` of the row starting at `row`.
+fn predict_run(mode: u32, out: &mut [u32], row: usize, width: usize, from: usize, to: usize) {
+    macro_rules! run {
+        (|$l:ident, $t:ident, $tr:ident, $tl:ident| $e:expr) => {{
+            let (above, current) = out.split_at_mut(row);
+            let above = &above[row - width..];
+            let current = &mut current[..width];
+            for x in from..to {
+                let ($l, $t, $tl) = (current[x - 1], above[x], above[x - 1]);
+                let $tr = if x + 1 < width { above[x + 1] } else { current[0] };
+                current[x] = add_pixels(current[x], $e);
+            }
+        }};
+    }
+    match mode {
+        1 => run!(|l, _t, _tr, _tl| l),
+        2 => run!(|_l, t, _tr, _tl| t),
+        3 => run!(|_l, _t, tr, _tl| tr),
+        4 => run!(|_l, _t, _tr, tl| tl),
+        5 => run!(|l, t, tr, _tl| average2(average2(l, tr), t)),
+        6 => run!(|l, _t, _tr, tl| average2(l, tl)),
+        7 => run!(|l, t, _tr, _tl| average2(l, t)),
+        8 => run!(|_l, t, _tr, tl| average2(tl, t)),
+        9 => run!(|_l, t, tr, _tl| average2(t, tr)),
+        10 => run!(|l, t, tr, tl| average2(average2(l, tl), average2(t, tr))),
+        11 => run!(|l, t, _tr, tl| select(l, t, tl)),
+        12 => run!(|l, t, _tr, tl| predict(12, l, t, 0, tl)),
+        13 => run!(|l, t, _tr, tl| predict(13, l, t, 0, tl)),
+        _ => run!(|_l, _t, _tr, _tl| 0xFF00_0000),
     }
 }
 
