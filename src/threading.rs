@@ -249,4 +249,27 @@ mod tests {
         assert_eq!(batch.plan(10), (4, 2));
         assert_eq!(batch.plan(2), (2, 2));
     }
+
+    #[test]
+    fn nested_levels_never_exceed_the_budget() {
+        let running = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let enter = || {
+            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            running.fetch_sub(1, Ordering::SeqCst);
+        };
+        let items = [0usize; 6];
+        Batch::new().threads(4).run(&items, |_, inner| {
+            let parts = [0usize; 8];
+            map_parallel(&parts, inner, |_| enter());
+        });
+        assert!(peak.load(Ordering::SeqCst) <= 4);
+        peak.store(0, Ordering::SeqCst);
+        Batch::new().threads(1).run(&items, |_, inner| {
+            map_parallel(&[0usize; 3], inner, |_| enter());
+        });
+        assert_eq!(peak.load(Ordering::SeqCst), 1);
+    }
 }
