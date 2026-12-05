@@ -181,6 +181,9 @@ fn decode_xyb_still(body: &[u8], at: usize, header: &ImageHeader, options: &Deco
     let mut frame = match probe.encoding {
         Encoding::VarDct => {
             let f = decode_vardct_frame(body, at, header, &options.limits, options.threads)?;
+            if f.lf_global.patches.is_some() {
+                return Err(Error::unsupported(CODEC, "patches without reference frames"));
+            }
             XybFrame { header: f.header, noise: f.lf_global.noise, base_correlation: (f.lf_global.lf_correlation.base_correlation_x, f.lf_global.lf_correlation.base_correlation_b), planes: f.planes, epf_sigma: f.epf_sigma, epf_stride: f.epf_stride, extra_channels: f.extra_channels }
         }
         Encoding::Modular => decode_modular_xyb_frame(body, at, header, options)?,

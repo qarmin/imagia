@@ -6,7 +6,7 @@ use super::hf_dequant::SamplePlane;
 use crate::codecs::jxl_dec::bitreader::BitReader;
 use crate::codecs::jxl_dec::frame::{Encoding, FrameHeader, Section, Toc};
 use crate::codecs::jxl_dec::frame_decode::section_bytes;
-use crate::codecs::jxl_dec::headers::ImageHeader;
+use crate::codecs::jxl_dec::headers::{ImageHeader, ec_type};
 use crate::codecs::jxl_dec::modular::image::{GlobalModular, GroupKind, Piece, pass_shifts};
 use crate::codecs::jxl_dec::modular::ma::MaConfig;
 use crate::codecs::jxl_dec::modular::transform::{Channel, ChannelInfo};
@@ -50,8 +50,8 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
     if header.encoding != Encoding::VarDct {
         return Err(Error::unsupported(CODEC, "modular frame in the VarDCT decoder"));
     }
-    if header.flags.patches() || header.flags.splines() {
-        return Err(Error::unsupported(CODEC, "patches and splines"));
+    if header.flags.splines() {
+        return Err(Error::unsupported(CODEC, "splines"));
     }
     limits.check(header.width, header.height, 3 + image.metadata.extra_channels.len(), 4)?;
     let toc = Toc::parse(&mut head, &header)?;
@@ -75,7 +75,8 @@ pub(crate) fn decode_vardct_frame(data: &[u8], at: usize, image: &ImageHeader, l
         }
     };
 
-    let lf_global = VarDctLfGlobal::parse(global_reader, header.flags.noise())?;
+    let alpha_channels: Vec<u32> = image.metadata.extra_channels.iter().enumerate().filter(|(_, e)| e.kind == ec_type::ALPHA).map(|(i, _)| i as u32).collect();
+    let lf_global = VarDctLfGlobal::parse(global_reader, header.flags.patches(), header.flags.noise(), image.metadata.extra_channels.len(), &alpha_channels, (header.width, header.height))?;
     let infos = extra_channel_infos(&header, image);
     let node_limit = (1024 + u64::from(header.width) * u64::from(header.height) * (infos.len() as u64 + 3) / 16).min(1 << 22) as usize;
     let frame_tree = if global_reader.read_bool()? { Some(MaConfig::parse(global_reader, node_limit)?) } else { None };
