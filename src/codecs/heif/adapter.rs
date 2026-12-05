@@ -8,7 +8,7 @@ const CODEC: &str = "heif";
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let limits = crate::codecs::heif::Limits {
         max_pixels: options.limits.max_pixels,
-        max_threads: 1,
+        max_threads: options.threads,
         ..Default::default()
     };
     let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend::default(), limits)
@@ -34,7 +34,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<crate::GainMapImage> {
     let limits = crate::codecs::heif::Limits {
         max_pixels: options.limits.max_pixels,
-        max_threads: 1,
+        max_threads: options.threads,
         ..Default::default()
     };
     let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend::default(), limits)

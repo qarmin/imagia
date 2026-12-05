@@ -39,7 +39,6 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `raw` | camera RAW through rawler |
 | `resize` | `Image::resize` through fast_image_resize |
 | `image` | conversions to and from the `image` crate and `register_decoding_hooks()` for HEIC and AVIF |
-| `threads` | splits grid tiles and the colour conversion over `Limits::max_threads` threads |
 | `dicom`, `photo`, `simple`, `all` | groups |
 
 Without any feature you still get `Image`, colour conversions, windowing from 16 to 8 bit, crop, rotation, mirroring, EXIF orientation and box scaling.
@@ -64,7 +63,7 @@ The published package leaves out `bench/`, `fuzz/`, `references/`, `corpuss/`, `
 
 ## Using it in Czkawka
 
-Replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier::codecs::heif::register_decoding_hooks()` (features `heif`, `image`) and `imgalifier::codecs::avif::register_decoding_hooks()` (features `avif`, `image`). Orientation (`irot`/`imir`) is already applied, like with libheif. Decoding is single-threaded by default, enable `threads` to split large grids.
+Replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier::codecs::heif::register_decoding_hooks()` (features `heif`, `image`) and `imgalifier::codecs::avif::register_decoding_hooks()` (features `avif`, `image`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature: `Decode::threads`, `Image::encode_threaded` and `Batch` (see `DECISIONS.md`).
 
 ## Created with AI
 

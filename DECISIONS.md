@@ -17,3 +17,11 @@
 - TIFF ReferenceBlackWhite is ignored for Lab and palette images, as libtiff does.
 
 - TIFF: the `tiff` crate (dev-dependency, used as a reference reader in tests) fails with "no lzw end code found" on tiled LZW files, including ones written by libtiff and ImageMagick, so tiled LZW is checked against libtiff only.
+
+## Threading
+- Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
+- Two levels: inside one picture (strips and tiles, PNG filter bands and deflate blocks, YUV conversion, grid tiles, rav1d) and across pictures (`Batch::decode` / `Batch::encode`). `Batch::threads(total)` is the whole budget: with N images `min(total, N)` run side by side and every image gets `total / that` threads, so the product never exceeds the budget; `Batch::per_image(k)` fixes the inner count instead (`per_image(1)` is plain one-image-per-thread).
+- All helpers live in `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`) on `std::thread::scope`; no pool, no `rayon`. Codecs must go through them, jobs under about 1 MiB stay on the calling thread.
+- AV1 stills use rav1d threads only when `Decode::threads` is 2 or more; 0 keeps rav1d on one thread, because a pool for a small picture costs more than the decode.
+- PNG deflate with several threads compresses independent 512 KiB blocks (no shared dictionary, sync flush between them); the file is a little larger than with 1 thread. `threads = 1` gives the byte-identical single stream.
+

@@ -125,30 +125,8 @@ fn packbits_encode(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Maps `items` in order; with the `threads` feature a large job (`total_bytes`) is split over the available CPUs.
-fn map_parallel<T: Sync, R: Send>(items: &[T], total_bytes: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    #[cfg(feature = "threads")]
-    {
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(items.len());
-        if threads > 1 && total_bytes >= (1 << 20) {
-            let per_thread = items.len().div_ceil(threads);
-            let f = &f;
-            return std::thread::scope(|scope| {
-                let handles: Vec<_> = items
-                    .chunks(per_thread)
-                    .map(|part| scope.spawn(move || part.iter().map(f).collect::<Vec<R>>()))
-                    .collect();
-                handles
-                    .into_iter()
-                    .flat_map(|handle| handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
-                    .collect()
-            });
-        }
-    }
-    let _ = total_bytes;
-    items.iter().map(f).collect()
+fn strip_threads(total_bytes: usize, threads: usize) -> usize {
+    if total_bytes >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 }
 }
 
 fn compress_strip(
@@ -191,6 +169,7 @@ fn write_page(
     tile: Option<usize>,
     big: bool,
     last: bool,
+    threads: usize,
 ) -> Result<()> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let spp = image.channels();
@@ -239,7 +218,7 @@ fn write_page(
         let positions: Vec<(usize, usize)> = (0..h.div_ceil(t))
             .flat_map(|ty| (0..w.div_ceil(t)).map(move |tx| (ty, tx)))
             .collect();
-        map_parallel(&positions, raw.len(), |&(ty, tx)| {
+        crate::threading::map_parallel(&positions, strip_threads(raw.len(), threads), |&(ty, tx)| {
             let mut data = vec![0u8; tile_row * t];
             for row in 0..t.min(h - ty * t) {
                 let copy = t.min(w - tx * t) * pixel;
@@ -257,7 +236,7 @@ fn write_page(
             .collect()
     } else {
         let bands: Vec<&[u8]> = raw.chunks(row_bytes * rows_per_strip).collect();
-        map_parallel(&bands, raw.len(), |rows| {
+        crate::threading::map_parallel(&bands, strip_threads(raw.len(), threads), |rows| {
             compress_strip(rows, row_bytes, spp, bytes_per_sample, compression, predictor)
         })
     };
@@ -371,8 +350,8 @@ fn write_page(
 }
 
 /// Little-endian classic TIFF, one directory per image.
-pub(crate) fn encode_pages(images: &[&Image], compression: TiffCompression) -> Result<Vec<u8>> {
-    encode_pages_tiled(images, compression, None, false)
+pub(crate) fn encode_pages(images: &[&Image], compression: TiffCompression, threads: usize) -> Result<Vec<u8>> {
+    encode_pages_tiled(images, compression, None, false, threads)
 }
 
 /// `tile` is the side of square tiles (a multiple of 16), `None` writes strips.
@@ -381,6 +360,7 @@ pub(crate) fn encode_pages_tiled(
     compression: TiffCompression,
     tile: Option<usize>,
     big: bool,
+    threads: usize,
 ) -> Result<Vec<u8>> {
     if tile.is_some_and(|t| t == 0 || t % 16 != 0) {
         return Err(Error::unsupported("tiff", "tile sides must be a multiple of 16"));
@@ -394,7 +374,7 @@ pub(crate) fn encode_pages_tiled(
         b"II*\0\x08\0\0\0".to_vec()
     };
     for (n, image) in images.iter().enumerate() {
-        write_page(&mut out, image, compression, tile, big, n + 1 == images.len())?;
+        write_page(&mut out, image, compression, tile, big, n + 1 == images.len(), threads)?;
     }
     if !big && out.len() > u32::MAX as usize {
         return Err(Error::unsupported("tiff", "classic TIFF is limited to 4 GiB"));
@@ -402,16 +382,26 @@ pub(crate) fn encode_pages_tiled(
     Ok(out)
 }
 
-pub(crate) fn encode(image: &Image, compression: TiffCompression) -> Result<Vec<u8>> {
-    encode_pages(&[image], compression)
+pub(crate) fn encode(image: &Image, compression: TiffCompression, threads: usize) -> Result<Vec<u8>> {
+    encode_pages(&[image], compression, threads)
 }
 
-pub(crate) fn encode_tiled(image: &Image, compression: TiffCompression, tile: usize) -> Result<Vec<u8>> {
-    encode_pages_tiled(&[image], compression, Some(tile), false)
+pub(crate) fn encode_tiled(
+    image: &Image,
+    compression: TiffCompression,
+    tile: usize,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    encode_pages_tiled(&[image], compression, Some(tile), false, threads)
 }
 
-pub(crate) fn encode_big(image: &Image, compression: TiffCompression, tile: Option<usize>) -> Result<Vec<u8>> {
-    encode_pages_tiled(&[image], compression, tile, true)
+pub(crate) fn encode_big(
+    image: &Image,
+    compression: TiffCompression,
+    tile: Option<usize>,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    encode_pages_tiled(&[image], compression, tile, true, threads)
 }
 
 /// 32-bit IEEE samples (SampleFormat 3), Deflate, no predictor; gray, gray+alpha, RGB or RGBA.

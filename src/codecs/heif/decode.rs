@@ -1,8 +1,6 @@
 //! Codec-independent decoding pipeline: item resolution, grids, alpha, colour conversion and transforms.
 
-#[cfg(feature = "threads")]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-#[cfg(feature = "threads")]
 use std::sync::mpsc;
 
 use crate::codecs::heif::container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, SequenceFrame};
@@ -411,18 +409,8 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Ok(Planes { yuv, alpha })
     }
 
-    #[cfg(feature = "threads")]
     fn worker_threads(&self) -> usize {
-        match self.limits.max_threads {
-            0 => std::thread::available_parallelism().map_or(1, usize::from),
-            n => n,
-        }
-    }
-
-    #[cfg(not(feature = "threads"))]
-    #[expect(clippy::unused_self, reason = "mirrors the threaded variant")]
-    fn worker_threads(&self) -> usize {
-        1
+        crate::threading::resolve(self.limits.max_threads)
     }
 
     /// Decodes the grid tiles on a fixed pool of worker threads and hands them to `place` as they finish, in any order.
@@ -445,20 +433,6 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Self::decode_tiles_parallel(ids, workers, &one, place)
     }
 
-    #[cfg(not(feature = "threads"))]
-    fn decode_tiles_parallel(
-        ids: &[u32],
-        _workers: usize,
-        one: &(impl Fn(u32) -> Result<Planes> + Sync),
-        mut place: impl FnMut(usize, Planes) -> Result<()>,
-    ) -> Result<()> {
-        for (n, &id) in ids.iter().enumerate() {
-            place(n, one(id)?)?;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "threads")]
     fn decode_tiles_parallel(
         ids: &[u32],
         workers: usize,

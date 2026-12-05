@@ -2,6 +2,7 @@
 //! Palette, low bit depths and `tRNS` are expanded (1/2/4-bit gray is scaled to 8 bits); 16-bit stays 16-bit. Images of
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
+mod deflate;
 mod filter;
 
 use super::DecodeOptions;
@@ -707,9 +708,15 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
 pub(crate) struct Settings {
     pub level: u8,
     pub filter: Option<u8>,
+    /// Upper bound on the threads of filtering and deflate; 0 uses all CPUs, 1 stays on the calling thread.
+    pub threads: usize,
 }
 
-const DEFAULT: Settings = Settings { level: 4, filter: None };
+pub(crate) const DEFAULT: Settings = Settings {
+    level: 4,
+    filter: None,
+    threads: 0,
+};
 
 fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp: usize, filter: Option<u8>) {
     let zeros = vec![0u8; stride];
@@ -733,32 +740,25 @@ fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp
     }
 }
 
-fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize, filter: Option<u8>) {
+fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize, filter: Option<u8>, threads: usize) {
     let start = filtered.len();
     filtered.resize(start + h * (1 + stride), 0);
     let out = &mut filtered[start..];
-    #[cfg(feature = "threads")]
-    {
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .clamp(1, h.max(1));
-        if threads > 1 && h * stride >= (1 << 20) {
-            let rows_per_band = h.div_ceil(threads);
-            std::thread::scope(|scope| {
-                for (n, band) in out.chunks_mut(rows_per_band * (1 + stride)).enumerate() {
-                    scope.spawn(move || filter_band(band, data, n * rows_per_band, stride, bpp, filter));
-                }
-            });
-            return;
-        }
+    let threads = if h * stride >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 };
+    if crate::threading::resolve(threads) > 1 {
+        let rows = crate::threading::rows_per_band(h, threads);
+        crate::threading::for_each_chunk_mut(out, rows * (1 + stride), threads, |n, band| {
+            filter_band(band, data, n * rows, stride, bpp, filter);
+        });
+        return;
     }
     filter_band(out, data, 0, stride, bpp, filter);
 }
 
 fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Settings) -> Vec<u8> {
     let mut filtered = Vec::with_capacity(h * (1 + stride));
-    filter_rows(&mut filtered, data, h, stride, bpp, settings.filter);
-    miniz_oxide::deflate::compress_to_vec_zlib(&filtered, settings.level)
+    filter_rows(&mut filtered, data, h, stride, bpp, settings.filter, settings.threads);
+    deflate::compress_zlib(&filtered, settings.level, settings.threads)
 }
 
 struct FramePlan {
@@ -1049,7 +1049,7 @@ pub(crate) fn encode_with(image: &Image, settings: Settings) -> Vec<u8> {
 }
 
 /// Adam7 interlaced, 8 or 16-bit, no palette.
-pub(crate) fn encode_interlaced(image: &Image) -> Vec<u8> {
+pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let (depth, data) = pixel_bytes(image);
     let bpp = image.color().channels() * usize::from(depth) / 8;
@@ -1064,9 +1064,9 @@ pub(crate) fn encode_interlaced(image: &Image) -> Vec<u8> {
                 rows.extend_from_slice(&data[(y * w + x) * bpp..(y * w + x + 1) * bpp]);
             }
         }
-        filter_rows(&mut filtered, &rows, pass.height, stride, bpp, None);
+        filter_rows(&mut filtered, &rows, pass.height, stride, bpp, None, threads);
     }
-    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&filtered, 4);
+    let compressed = deflate::compress_zlib(&filtered, 4, threads);
     let mut out = Vec::with_capacity(compressed.len() + 64);
     out.extend_from_slice(SIGNATURE);
     write_chunk(&mut out, *b"IHDR", &header(image, depth, 1));
@@ -1136,7 +1136,7 @@ mod tests {
             let mut whole = vec![0u8; h * (1 + stride)];
             filter_band(&mut whole, &data, 0, stride, bpp, filter);
             let mut banded = Vec::new();
-            filter_rows(&mut banded, &data, h, stride, bpp, filter);
+            filter_rows(&mut banded, &data, h, stride, bpp, filter, 4);
             assert!(whole == banded, "filter {filter:?}");
         }
     }

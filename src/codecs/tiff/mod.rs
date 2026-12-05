@@ -331,20 +331,13 @@ fn place_chunk(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u8]) {
     }
 }
 
-/// Chunks are decompressed in batches (on several threads with the `threads` feature) and placed in file order.
+/// Chunks are decompressed in batches (on up to `Decode::threads` threads) and placed in file order.
 fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
     let across = if c.tiled { g.width.div_ceil(c.size.0) } else { 1 };
     let down = g.height.div_ceil(c.size.1);
     let per_plane = across * down;
     let total = planes.len() * per_plane;
-    #[cfg(feature = "threads")]
-    let batch = match codec.options.threads {
-        0 => std::thread::available_parallelism().map_or(1, |n| n.get()),
-        n => n,
-    }
-    .clamp(1, 16);
-    #[cfg(not(feature = "threads"))]
-    let batch = 1;
+    let batch = crate::threading::resolve(codec.options.threads).clamp(1, 16);
     let partial = codec.options.partial;
     let mut failed = 0;
     let mut first = 0;
@@ -359,21 +352,8 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
             }
         }
         let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
-        #[cfg(feature = "threads")]
-        let raws: Vec<Result<Vec<u8>>> =
-            if jobs.len() > 1 && jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16 {
-                std::thread::scope(|scope| {
-                    let handles: Vec<_> = jobs.iter().map(|job| scope.spawn(|| decode(job))).collect();
-                    handles
-                        .into_iter()
-                        .map(|h| h.join().unwrap_or_else(|_| Err(corrupt("decoder thread panicked"))))
-                        .collect()
-                })
-            } else {
-                jobs.iter().map(decode).collect()
-            };
-        #[cfg(not(feature = "threads"))]
-        let raws: Vec<Result<Vec<u8>>> = jobs.iter().map(decode).collect();
+        let big_enough = jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16;
+        let raws: Vec<Result<Vec<u8>>> = crate::threading::map_parallel(&jobs, if big_enough { batch } else { 1 }, decode);
         for (job, raw) in jobs.iter().zip(raws) {
             match raw {
                 Ok(raw) => place_chunk(g, job, &raw, &mut planes[job.plane]),

@@ -8,15 +8,22 @@ const CODEC: &str = "avif";
 pub(crate) fn limits(options: &DecodeOptions) -> crate::codecs::avif::Limits {
     crate::codecs::avif::Limits {
         max_pixels: options.limits.max_pixels,
-        max_threads: 1,
+        max_threads: options.threads,
         ..Default::default()
     }
+}
+
+/// rav1d threads only when the caller asked for more than one explicitly: 0 (all CPUs) would spawn a pool even for
+/// small pictures that decode in a millisecond.
+fn av1_threads(options: &DecodeOptions) -> u32 {
+    u32::try_from(options.threads).unwrap_or(u32::MAX).max(1)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let limits = limits(options);
     let backend = crate::codecs::avif::Av1Backend {
         max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
+        threads: av1_threads(options),
         ..Default::default()
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
@@ -46,6 +53,7 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
     let limits = limits(options);
     let backend = crate::codecs::avif::Av1Backend {
         max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
+        threads: av1_threads(options),
         ..Default::default()
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;

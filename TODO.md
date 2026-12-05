@@ -11,6 +11,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - `cargo package` (the zune git dev-dependencies are stripped, verify); CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository).
 
+- Threading helper `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`, `Batch`), `Image::encode_threaded`, `tests/threading.rs`; the TIFF chunk decoder and encoder, PNG filter bands, HEIF tiles and YUV conversion moved from the `threads` feature to it, `src/codecs/png/deflate.rs` (parallel deflate in independent blocks: inflate it with `miniz_oxide` and `zlib`/`pngcheck`, check the `miniz_oxide::deflate::core` calls and the sync-flush loop), rav1d `set_n_threads` from `Decode::threads`; benches lost their `cfg!(feature = "threads")` filters.
+
 ## Formats
 
 ### JPEG
@@ -35,7 +37,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### PNG
 - Explicit AVX2 filters (Sub/Average/Paeth inverse are serial and need intrinsics).
-- Parallel deflate (compression is one stream on one thread), parallel decode.
+- Parallel decode (inflate and the Sub/Average/Paeth unfiltering are serial; only the sample conversion of palette, low-depth and 16-bit images could be split into bands), a priming dictionary for the parallel deflate blocks (smaller files).
 
 ### TIFF
 - Partial decode is missing for other cases not listed under Verify.
@@ -77,7 +79,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading for the remaining big formats (PNG decode, deflate, J2K tiles, JXL groups); `Decode::threads` is read only by the TIFF chunk decoder, PNG filter bands and HEIF pick their own count.
+- Multi-threading with `src/threading.rs` still missing in: J2K tiles and code-blocks, JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP, the TIFF encoder for `Encode::TiffWith` is done but `EXR`, `MIFF`, DDS block compression are not; every one of them takes the thread count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)

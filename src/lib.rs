@@ -25,6 +25,7 @@ mod metadata;
 mod metadata_write;
 pub mod ops;
 mod recipes;
+mod threading;
 #[cfg(feature = "avif")]
 mod simd;
 
@@ -52,6 +53,7 @@ pub use limits::Limits;
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{thumbnail, transcode};
+pub use threading::Batch;
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};

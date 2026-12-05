@@ -57,7 +57,6 @@ jobs:
       fail-fast: false
       matrix:
         feature:
-          - threads
           - image
           - heif
           - avif

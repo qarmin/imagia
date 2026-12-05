@@ -276,7 +276,7 @@ pub(crate) fn tiff_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Im
 
 #[cfg(feature = "tiff")]
 pub(crate) fn tiff_encode_pages(images: &[&Image], compression: crate::TiffCompression) -> Result<Vec<u8>> {
-    guard("tiff", || tiff::encode_pages(images, compression))
+    guard("tiff", || tiff::encode_pages(images, compression, 0))
 }
 
 #[cfg(feature = "png")]
@@ -583,7 +583,8 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat) -
     })
 }
 
-pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
+#[allow(unused_variables, reason = "only PNG and TIFF read the thread count")]
+pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
     let format = how.format();
     guard(format.feature(), || match how {
         #[cfg(feature = "jpeg")]
@@ -643,12 +644,13 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLsSeparate { near } => jpegls::encode_separate_scans(image, near),
         #[cfg(feature = "png")]
-        Encode::Png => Ok(png::encode(image)),
+        Encode::Png => Ok(png::encode_with(image, png::Settings { threads, ..png::DEFAULT })),
         #[cfg(feature = "png")]
         Encode::PngWith { level, filter } => Ok(png::encode_with(
             image,
             png::Settings {
                 level: level.min(10),
+                threads,
                 filter: match filter {
                     crate::PngFilter::Adaptive => None,
                     crate::PngFilter::None => Some(0),
@@ -660,15 +662,15 @@ pub(crate) fn encode(image: &Image, how: Encode) -> Result<Vec<u8>> {
             },
         )),
         #[cfg(feature = "png")]
-        Encode::PngInterlaced => Ok(png::encode_interlaced(image)),
+        Encode::PngInterlaced => Ok(png::encode_interlaced(image, threads)),
         #[cfg(feature = "tiff")]
-        Encode::Tiff => tiff::encode(image, crate::TiffCompression::Deflate),
+        Encode::Tiff => tiff::encode(image, crate::TiffCompression::Deflate, threads),
         #[cfg(feature = "tiff")]
-        Encode::TiffWith { compression } => tiff::encode(image, compression),
+        Encode::TiffWith { compression } => tiff::encode(image, compression, threads),
         #[cfg(feature = "tiff")]
-        Encode::BigTiff { compression, tile } => tiff::encode_big(image, compression, tile.map(usize::from)),
+        Encode::BigTiff { compression, tile } => tiff::encode_big(image, compression, tile.map(usize::from), threads),
         #[cfg(feature = "tiff")]
-        Encode::TiffTiled { compression, tile } => tiff::encode_tiled(image, compression, usize::from(tile)),
+        Encode::TiffTiled { compression, tile } => tiff::encode_tiled(image, compression, usize::from(tile), threads),
         #[cfg(feature = "webp")]
         Encode::Webp => webp::encode(image),
         #[cfg(feature = "webp")]

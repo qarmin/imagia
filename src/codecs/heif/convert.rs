@@ -330,8 +330,8 @@ pub fn yuv_to_rgba(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage {
     yuv_to_rgba_threaded(yuv, alpha, 1)
 }
 
-/// Like [`yuv_to_rgba`], converting horizontal bands on up to `threads` threads (the result is identical); `threads` is
-/// ignored without the `threads` feature.
+/// Like [`yuv_to_rgba`], converting horizontal bands on up to `threads` threads (the result is identical); 1 stays
+/// on the calling thread.
 pub fn yuv_to_rgba_threaded(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize) -> RgbaImage {
     convert_image(yuv, alpha, threads, false)
 }
@@ -564,29 +564,14 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             convert_generic(first_row, out);
         }
     };
-    #[cfg(feature = "threads")]
-    {
-        let threads = threads.clamp(1, h.max(1));
-        if threads > 1 && w * h >= (1 << 18) {
-            let mut data = vec![255u8; w * h * 4];
-            let rows_per_band = h.div_ceil(threads);
-            std::thread::scope(|scope| {
-                for (n, band) in data.chunks_mut(rows_per_band * w * 4).enumerate() {
-                    let convert = &convert;
-                    scope.spawn(move || convert(n * rows_per_band, band));
-                }
-            });
-            return RgbaImage {
-                width: yuv.width,
-                height: yuv.height,
-                data,
-            };
-        }
-    }
-    #[cfg(not(feature = "threads"))]
-    let _ = threads;
     let mut data = vec![255u8; w * h * 4];
-    convert(0, &mut data);
+    let threads = if w * h >= 1 << 18 { threads } else { 1 };
+    if crate::threading::resolve(threads) > 1 {
+        let rows = crate::threading::rows_per_band(h, threads);
+        crate::threading::for_each_chunk_mut(&mut data, rows * w * 4, threads, |n, band| convert(n * rows, band));
+    } else {
+        convert(0, &mut data);
+    }
     RgbaImage {
         width: yuv.width,
         height: yuv.height,

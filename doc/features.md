@@ -11,5 +11,4 @@ Every format and operation is behind its own Cargo feature (`default = []`).
 | `raw` | camera RAW through rawler |
 | `resize` | `Image::resize` through fast_image_resize |
 | `image` | conversions to and from the `image` crate and `register_decoding_hooks()` for HEIC and AVIF |
-| `threads` | splits grid tiles and the colour conversion over `Limits::max_threads` threads |
 | `dicom`, `photo`, `simple`, `all` | groups |
