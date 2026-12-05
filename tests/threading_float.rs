@@ -42,3 +42,13 @@ fn exr_decode_does_not_depend_on_threads() {
         assert_eq!(single.data(), multi.data());
     }
 }
+
+#[test]
+fn dds_block_decode_does_not_depend_on_threads() {
+    let image = float_picture(1100, 900);
+    let bytes = image.encode(EncodeFloat::DdsBc6h).unwrap();
+    let single = imgalifier::Decode::new(&bytes).threads(1).run_float().unwrap();
+    assert_eq!(single.data(), imgalifier::Decode::new(&bytes).threads(4).run_float().unwrap().data());
+    let single = imgalifier::Decode::new(&bytes).threads(1).run().unwrap();
+    assert_eq!(single, imgalifier::Decode::new(&bytes).threads(4).run().unwrap());
+}

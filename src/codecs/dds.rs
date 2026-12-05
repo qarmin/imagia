@@ -187,18 +187,25 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             .and_then(|d| d.get(..bw * bh * 16))
             .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
         let mut rgb = vec![0f32; w * h * 3];
-        for (n, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
-            let px = super::bcn::bc6h_block(block, signed);
-            let (bx, by) = (n % bw, n / bw);
-            for (i, p) in px.iter().enumerate() {
-                let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
-                if x < w && y < h {
-                    for (o, &half) in rgb[(y * w + x) * 3..][..3].iter_mut().zip(p) {
-                        *o = super::bcn::half_to_f32(half);
+        let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 8 {
+            options.threads
+        } else {
+            1
+        };
+        crate::threading::for_each_chunk_mut(&mut rgb, 4 * w * 3, row_threads, |by, rows| {
+            for bx in 0..bw {
+                let block = &blocks[(by * bw + bx) * 16..][..16];
+                let px = super::bcn::bc6h_block(block, signed);
+                for (i, p) in px.iter().enumerate() {
+                    let (x, y) = (bx * 4 + i % 4, i / 4);
+                    if x < w && by * 4 + y < h {
+                        for (o, &half) in rows[(y * w + x) * 3..][..3].iter_mut().zip(p) {
+                            *o = super::bcn::half_to_f32(half);
+                        }
                     }
                 }
             }
-        }
+        });
         return FloatImage::new(w as u32, h as u32, ColorType::Rgb, rgb);
     }
     decode(bytes, options).map(|image| FloatImage::from_image(&image))
@@ -223,12 +230,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * block_size).ok_or_else(truncated)?;
             let mut rgba = vec![[0u8; 4]; w * h];
-            let mut punch = false;
-            for (n, block) in blocks.chunks_exact(block_size).enumerate() {
+            let punch = std::sync::atomic::AtomicBool::new(false);
+            let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 {
+                options.threads
+            } else {
+                1
+            };
+            crate::threading::for_each_chunk_mut(&mut rgba, 4 * w, row_threads, |by, rows| {
+              for bx in 0..bw {
+                let block = &blocks[(by * bw + bx) * block_size..][..block_size];
                 let px: [[u8; 4]; 16] = match kind {
                     Kind::Bc1 => {
                         let (px, p) = bc1_block(block, false);
-                        punch |= p;
+                        if p {
+                            punch.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                         px
                     }
                     Kind::Bc2 => {
@@ -251,14 +267,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         std::array::from_fn(|i| [r[i], g[i], 0, 255])
                     }
                 };
-                let (bx, by) = (n % bw, n / bw);
                 for (i, p) in px.iter().enumerate() {
-                    let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
-                    if x < w && y < h {
-                        rgba[y * w + x] = *p;
+                    let (x, y) = (bx * 4 + i % 4, i / 4);
+                    if x < w && by * 4 + y < h {
+                        rows[y * w + x] = *p;
                     }
                 }
-            }
+              }
+            });
+            let punch = punch.load(std::sync::atomic::Ordering::Relaxed);
             match kind {
                 Kind::Bc4 => Image::from_u8(w32, h32, ColorType::Gray, rgba.iter().map(|p| p[0]).collect()),
                 Kind::Bc5 => Image::from_u8(
@@ -280,19 +297,26 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * 16).ok_or_else(truncated)?;
             let mut rgb = vec![0u16; w * h * 3];
-            for (n, block) in blocks.as_chunks::<16>().0.iter().enumerate() {
-                let px = super::bcn::bc6h_block(block, signed);
-                let (bx, by) = (n % bw, n / bw);
-                for (i, p) in px.iter().enumerate() {
-                    let (x, y) = (bx * 4 + i % 4, by * 4 + i / 4);
-                    if x < w && y < h {
-                        let out = &mut rgb[(y * w + x) * 3..][..3];
-                        out.iter_mut()
-                            .zip(p)
-                            .for_each(|(o, &half)| *o = super::bcn::half_to_unit_u16(half));
+            let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 8 {
+                options.threads
+            } else {
+                1
+            };
+            crate::threading::for_each_chunk_mut(&mut rgb, 4 * w * 3, row_threads, |by, rows| {
+                for bx in 0..bw {
+                    let block = &blocks[(by * bw + bx) * 16..][..16];
+                    let px = super::bcn::bc6h_block(block, signed);
+                    for (i, p) in px.iter().enumerate() {
+                        let (x, y) = (bx * 4 + i % 4, i / 4);
+                        if x < w && by * 4 + y < h {
+                            let out = &mut rows[(y * w + x) * 3..][..3];
+                            out.iter_mut()
+                                .zip(p)
+                                .for_each(|(o, &half)| *o = super::bcn::half_to_unit_u16(half));
+                        }
                     }
                 }
-            }
+            });
             Image::from_u16(w32, h32, 16, ColorType::Rgb, rgb)
         }
         Kind::Rgba16 => {
