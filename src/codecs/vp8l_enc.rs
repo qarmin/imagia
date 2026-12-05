@@ -9,6 +9,9 @@ const MIN_MATCH: usize = 3;
 const MAX_DISTANCE: usize = (1 << 20) - 120;
 const HASH_BITS: u32 = 17;
 const MAX_CHAIN: usize = 32;
+const ALL_MODES: [u32; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+/// Modes tried by the fast encoder: left, top, select and gradient.
+const FAST_MODES: [u32; 4] = [1, 2, 11, 12];
 
 const CODE_LENGTH_ORDER: [usize; 19] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
@@ -793,6 +796,7 @@ fn predictor_transform(
     height: usize,
     bits: u32,
     threads: usize,
+    candidates: &[u32],
 ) -> (Vec<u32>, Vec<u32>) {
     let tile = 1usize << bits;
     let (tiles_x, tiles_y) = (width.div_ceil(tile), height.div_ceil(tile));
@@ -800,14 +804,23 @@ fn predictor_transform(
     let mode_rows = crate::threading::map_parallel(&tile_rows, threads, |&ty| {
         let mut row = vec![0xFF00_0000u32; tiles_x];
         for (tx, mode_out) in row.iter_mut().enumerate() {
-            let mut cost = [0u32; 14];
+            let mut cost = [u32::MAX; 14];
+            for &m in candidates {
+                cost[m as usize] = 0;
+            }
             for y in (ty * tile).max(1)..((ty + 1) * tile).min(height) {
                 for x in (tx * tile).max(1)..((tx + 1) * tile).min(width) {
                     let (l, t, tr, tl) = neighbours(pixels, width, x, y);
                     let cur = pixels[y * width + x];
-                    let predictions = predict_all(l, t, tr, tl);
-                    for (c, p) in cost.iter_mut().zip(predictions) {
-                        *c += residual_cost(sub_pixels(cur, p));
+                    if candidates.len() == 14 {
+                        let predictions = predict_all(l, t, tr, tl);
+                        for (c, p) in cost.iter_mut().zip(predictions) {
+                            *c += residual_cost(sub_pixels(cur, p));
+                        }
+                    } else if y % 2 == 0 {
+                        for &m in candidates {
+                            cost[m as usize] += residual_cost(sub_pixels(cur, predict(m, l, t, tr, tl)));
+                        }
                     }
                 }
             }
@@ -925,7 +938,7 @@ fn encode_transformed(
         })
         .collect();
     let bits = if width * height > 1 << 20 { 5 } else { 4 };
-    let (modes, residuals) = predictor_transform(&green_sub, width, height, bits, threads);
+    let (modes, residuals) = predictor_transform(&green_sub, width, height, bits, threads, &ALL_MODES);
     green_sub.clear();
     let tile = 1usize << bits;
     let cross_bits = 5u32;
@@ -983,6 +996,32 @@ fn encode_transformed(
     if grouped.len() < best.len() { grouped } else { best }
 }
 
+/// One pass: subtract green, a predictor from `FAST_MODES`, one prefix code for everything.
+fn encode_fast(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize) -> Vec<u8> {
+    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
+    let green_sub: Vec<u32> = argb
+        .iter()
+        .map(|&p| {
+            let g = (p >> 8) & 255;
+            sub_pixels(p, g << 16 | g)
+        })
+        .collect();
+    let bits = if width * height > 1 << 20 { 5 } else { 4 };
+    let (modes, residuals) = predictor_transform(&green_sub, width, height, bits, threads, &FAST_MODES);
+    let tile = 1usize << bits;
+    let mut w = BitWriter::default();
+    write_header(&mut w, width, height, has_alpha, header);
+    w.write(1, 1);
+    w.write(2, 2);
+    w.write(1, 1);
+    w.write(0, 2);
+    w.write(bits - 2, 3);
+    write_image(&mut w, &modes, width.div_ceil(tile), false, 0, 0, 1, None);
+    w.write(0, 1);
+    write_image(&mut w, &residuals, width, true, 0, 0, 1, None);
+    finish(w, header)
+}
+
 fn encode_palette(
     width: usize,
     height: usize,
@@ -1032,25 +1071,25 @@ fn encode_palette(
 }
 
 /// `argb` holds one `0xAARRGGBB` pixel per entry; returns the VP8L chunk payload.
-pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool, threads: usize) -> Vec<u8> {
-    encode_stream(width, height, argb, has_alpha, true, threads)
+pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool, threads: usize, fast: bool) -> Vec<u8> {
+    encode_stream(width, height, argb, has_alpha, true, threads, fast)
 }
 
 /// The compressed `ALPH` payload data: a VP8L stream without signature and header whose green channel holds the alpha plane.
 pub(crate) fn encode_alpha_plane(width: usize, height: usize, alpha: &[u8], threads: usize) -> Vec<u8> {
     let argb: Vec<u32> = alpha.iter().map(|&a| 0xFF00_0000 | u32::from(a) << 8).collect();
-    encode_stream(width, height, &argb, false, false, threads)
+    encode_stream(width, height, &argb, false, false, threads, false)
 }
 
-fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize) -> Vec<u8> {
+fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize, fast: bool) -> Vec<u8> {
     let mut seen = std::collections::HashSet::new();
     for &p in argb {
         if seen.insert(p) && seen.len() > 256 {
             break;
         }
     }
-    let direct = encode_transformed(width, height, argb, has_alpha, header, threads);
-    if seen.len() > 256 {
+    let direct = if fast { encode_fast(width, height, argb, has_alpha, header, threads) } else { encode_transformed(width, height, argb, has_alpha, header, threads) };
+    if seen.len() > 256 || fast {
         return direct;
     }
     let mut palette: Vec<u32> = seen.into_iter().collect();

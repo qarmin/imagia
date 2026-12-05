@@ -222,9 +222,9 @@ fn riff(body: &[u8]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode(image: &Image, threads: usize, fast: bool) -> Result<Vec<u8>> {
     let (argb, has_alpha) = argb_of(image)?;
-    let payload = super::vp8l_enc::encode(image.width() as usize, image.height() as usize, &argb, has_alpha, threads);
+    let payload = super::vp8l_enc::encode(image.width() as usize, image.height() as usize, &argb, has_alpha, threads, fast);
     let mut body = Vec::with_capacity(payload.len() + 9);
     push_chunk(&mut body, *b"VP8L", &payload);
     Ok(riff(&body))
@@ -366,7 +366,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
         anmf.push(0b10 | u8::from(disposes[n]));
         match lossy {
             None => {
-                let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha, 1);
+                let mut best = super::vp8l_enc::encode(fw, fh, &pixels, frame_alpha, 1, false);
                 if let Some(previous) = &baseline {
                     let mut over = pixels.clone();
                     let mut valid = true;
@@ -381,7 +381,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16, lossy: Option<u
                         }
                     }
                     if valid {
-                        let candidate = super::vp8l_enc::encode(fw, fh, &over, true, 1);
+                        let candidate = super::vp8l_enc::encode(fw, fh, &over, true, 1, false);
                         if candidate.len() < best.len() {
                             best = candidate;
                             anmf[flags_at] &= !0b10;

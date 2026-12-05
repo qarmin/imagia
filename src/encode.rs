@@ -168,6 +168,8 @@ pub enum Encode {
     },
     /// WebP lossless (VP8L).
     Webp,
+    /// WebP lossless in a fast mode: subtract green and a predictor from four modes, one prefix code, no LZ77, colour cache or cross colour transform; about 10 times faster than `Webp` and a few percent larger.
+    WebpFast,
     /// WebP lossy (VP8 key frame, alpha as a lossless plane); `quality` is 0 to 100.
     WebpLossy {
         quality: u8,
@@ -381,7 +383,7 @@ impl Encode {
             }
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
-            Self::Webp | Self::WebpLossy { .. } => Format::Webp,
+            Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,

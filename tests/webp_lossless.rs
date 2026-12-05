@@ -443,3 +443,21 @@ fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert!(intact == full);
 }
+
+#[test]
+fn fast_mode_is_lossless_and_independent_of_threads() {
+    use imgalifier::{ColorType, Encode, Image};
+    for (w, h, color) in [(1u32, 1u32, ColorType::Rgb), (37, 21, ColorType::Rgba), (300, 200, ColorType::Rgb), (700, 400, ColorType::Gray)] {
+        let planes: Vec<Vec<u16>> = (0..color.channels() as u32)
+            .map(|c| (0..w * h).map(|i| (((i % w) * 3 + (i / w) * 2 + c * 40 + (i.wrapping_mul(2_654_435_761) >> 28)) % 256) as u16).collect())
+            .collect();
+        let image = Image::from_planes(w, h, 8, color, &planes).unwrap();
+        let one = image.encode_threaded(Encode::WebpFast, 1).unwrap();
+        assert_eq!(one, image.encode_threaded(Encode::WebpFast, 4).unwrap(), "{w}x{h}");
+        assert!(imgalifier::decode(&one).unwrap().to_color(color) == image, "{w}x{h} {color:?}");
+        let mut reference = image_webp::WebPDecoder::new(Cursor::new(&one[..])).unwrap();
+        let mut expected = vec![0; reference.output_buffer_size().unwrap()];
+        reference.read_image(&mut expected).unwrap();
+        assert_eq!(imgalifier::decode(&one).unwrap().to_color(if reference.has_alpha() { ColorType::Rgba } else { ColorType::Rgb }).as_u8().unwrap(), &expected[..], "image-webp reads {w}x{h}");
+    }
+}
