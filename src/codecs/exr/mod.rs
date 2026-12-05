@@ -392,6 +392,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 channels: &channels,
                 compression,
                 tiled: tiles.is_some(),
+                tile: tiles.unwrap_or((width, 1)),
                 width,
                 height,
                 y0,

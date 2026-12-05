@@ -51,7 +51,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus (tool): near-lossless with several NEAR values, interleave modes, 2-16 bits, restart markers, LSE, HP1-3.
 
 ### OpenEXR
-- DWAA/DWAB (decoder and encoder; `oiiotool` writes test files), deep tiles and mip-mapped parts. Corpus: deep files from `oiiotool`.
+- DWAA/DWAB (decoder and encoder; `oiiotool` writes test files), deep tiles are read for level 0 only and mip/rip levels above 0 are ignored (the sample-count table layout of deep tiles is guessed from the data size, check with `oiiotool` files). Corpus: deep files from `oiiotool`.
 
 ### MIFF, DDS
 - MIFF: LZMA compression, CMYK corpus files from `magick` (the reader exists, only hand-built tests), BZip corpus files (`magick -compress BZip`, needs bzlib in ImageMagick).

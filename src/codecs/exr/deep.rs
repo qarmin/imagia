@@ -1,4 +1,4 @@
-//! Deep scanline OpenEXR parts (compression none, RLE, ZIPS, ZIP), flattened to one colour per pixel: the samples of a
+//! Deep scanline and tiled (level 0) OpenEXR parts (compression none, RLE, ZIPS, ZIP), flattened to one colour per pixel: the samples of a
 //! pixel are composited front to back ("over", colour premultiplied by alpha, ordered by the `Z` channel when there is
 //! one), without alpha the front sample is taken.
 
@@ -10,6 +10,8 @@ pub(super) struct Part<'a> {
     pub channels: &'a [Channel],
     pub compression: u8,
     pub tiled: bool,
+    /// Tile size (level 0) of tiled parts, unused otherwise.
+    pub tile: (usize, usize),
     pub width: usize,
     pub height: usize,
     pub y0: i32,
@@ -32,6 +34,55 @@ fn sample(raw: &[u8], channel: &Channel, index: usize) -> f32 {
     }
 }
 
+/// Per-pixel sample counts of a `w` x `h` chunk from its offset table. Scanline chunks store one cumulative row; tile
+/// chunks are read as cumulative over the whole tile, or restarting every row when only that matches the data size.
+fn sample_counts(table: &[u8], w: usize, h: usize, tiled: bool, unpacked: usize, sample_bytes: usize) -> Result<Vec<u32>> {
+    let values: Vec<u32> = table
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .take(w * h)
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    if values.len() < w * h {
+        return Err(corrupt("short deep sample count table"));
+    }
+    let row_counts = || -> Option<(Vec<u32>, usize)> {
+        let mut counts = Vec::with_capacity(w * h);
+        let mut total = 0usize;
+        for row in values.chunks(w) {
+            let mut last = 0u32;
+            for &v in row {
+                counts.push(v.checked_sub(last)?);
+                last = v;
+            }
+            total = total.checked_add(last as usize)?;
+        }
+        Some((counts, total))
+    };
+    let tile_counts = || -> Option<(Vec<u32>, usize)> {
+        let mut counts = Vec::with_capacity(w * h);
+        let mut last = 0u32;
+        for &v in &values {
+            counts.push(v.checked_sub(last)?);
+            last = v;
+        }
+        Some((counts, last as usize))
+    };
+    let fits = |total: usize| total.checked_mul(sample_bytes) == Some(unpacked);
+    let candidates = if tiled {
+        [tile_counts(), row_counts()]
+    } else {
+        [row_counts(), None]
+    };
+    candidates
+        .into_iter()
+        .flatten()
+        .find(|(_, total)| fits(*total))
+        .map(|(counts, _)| counts)
+        .ok_or_else(|| corrupt("deep sample data size does not match the counts"))
+}
+
 pub(super) fn decode(
     bytes: &[u8],
     table_at: usize,
@@ -39,29 +90,33 @@ pub(super) fn decode(
     part: &Part,
     options: &DecodeOptions,
 ) -> Result<FloatImage> {
-    if part.tiled {
-        return Err(Error::unsupported("exr", "deep tiled files"));
-    }
     let Part {
         channels,
         compression,
+        tiled,
+        tile: (tile_w, tile_h),
         width,
         height,
         y0,
         layout,
         color,
-        ..
     } = *part;
     let ch = color.channels();
     let has_alpha = color.has_alpha();
     let z_channel = channels.iter().position(|c| c.name == b"Z");
     let mut out = vec![0f32; width * height * ch];
+    let (blocks_x, blocks_y) = if tiled {
+        (width.div_ceil(tile_w), height.div_ceil(tile_h))
+    } else {
+        (1, height)
+    };
+    let blocks = blocks_x.checked_mul(blocks_y).ok_or_else(|| corrupt("bad block count"))?;
     let mut table = Reader { b: bytes, at: table_at };
-    let offsets = table.take(height.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
+    let offsets = table.take(blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
     let sample_bytes: usize = channels.iter().map(Channel::size).sum();
-    for line in 0..height {
+    for block in 0..blocks {
         let at = u64::from_le_bytes(
-            offsets[8 * line..8 * line + 8]
+            offsets[8 * block..8 * block + 8]
                 .try_into()
                 .map_err(|_| corrupt("offset table"))?,
         ) as usize;
@@ -69,31 +124,26 @@ pub(super) fn decode(
         if multipart {
             c.i32()?;
         }
-        let y = i64::from(c.i32()?) - i64::from(y0);
-        if y < 0 || y as usize >= height {
-            return Err(corrupt("scanline outside the data window"));
+        let (bx, by, bw, bh);
+        if tiled {
+            let (tx, ty, lx, ly) = (c.i32()?, c.i32()?, c.i32()?, c.i32()?);
+            if lx != 0 || ly != 0 || tx < 0 || ty < 0 || tx as usize >= blocks_x || ty as usize >= blocks_y {
+                return Err(corrupt("bad deep tile coordinates"));
+            }
+            (bx, by) = (tx as usize * tile_w, ty as usize * tile_h);
+            (bw, bh) = (tile_w.min(width - bx), tile_h.min(height - by));
+        } else {
+            let y = i64::from(c.i32()?) - i64::from(y0);
+            if y < 0 || y as usize >= height {
+                return Err(corrupt("scanline outside the data window"));
+            }
+            (bx, by, bw, bh) = (0, y as usize, width, 1);
         }
-        let y = y as usize;
         let packed_counts = i64_size(&mut c)?;
         let packed_samples = i64_size(&mut c)?;
         let unpacked_samples = i64_size(&mut c)?;
         let counts_raw = c.take(packed_counts)?;
         let samples_raw = c.take(packed_samples)?;
-        let counts = unpack_block(compression, counts_raw, &[], 0, 0, width * 4)?;
-        let mut cumulative = Vec::with_capacity(width);
-        let mut last = 0u32;
-        for b in counts.as_chunks::<4>().0.iter().take(width) {
-            let v = u32::from_le_bytes(*b);
-            if v < last {
-                return Err(corrupt("deep sample counts are not cumulative"));
-            }
-            cumulative.push(v);
-            last = v;
-        }
-        let total = last as usize;
-        if total.checked_mul(sample_bytes) != Some(unpacked_samples) {
-            return Err(corrupt("deep sample data size does not match the counts"));
-        }
         if unpacked_samples as u64 > options.limits.max_bytes {
             return Err(Error::LimitExceeded {
                 what: "deep sample bytes",
@@ -101,6 +151,9 @@ pub(super) fn decode(
                 limit: options.limits.max_bytes,
             });
         }
+        let table_raw = unpack_block(compression, counts_raw, &[], 0, 0, bw * bh * 4)?;
+        let counts = sample_counts(&table_raw, bw, bh, tiled, unpacked_samples, sample_bytes)?;
+        let total: usize = counts.iter().map(|&n| n as usize).sum();
         let samples = unpack_block(compression, samples_raw, &[], 0, 0, unpacked_samples)?;
         let mut base = vec![0usize; channels.len()];
         let mut running = 0;
@@ -109,13 +162,16 @@ pub(super) fn decode(
             running += total * channel.size();
         }
         let value = |k: usize, index: usize| sample(&samples[base[k]..], &channels[k], index);
-        for x in 0..width {
-            let start = if x == 0 { 0 } else { cumulative[x - 1] as usize };
-            let end = cumulative[x] as usize;
-            if end == start {
+        let mut start = 0usize;
+        for (i, &count) in counts.iter().enumerate() {
+            let end = start + count as usize;
+            let (first, last) = (start, end);
+            start = end;
+            if first == last {
                 continue;
             }
-            let mut order: Vec<usize> = (start..end).collect();
+            let (x, y) = (bx + i % bw, by + i / bw);
+            let mut order: Vec<usize> = (first..last).collect();
             if let Some(z) = z_channel {
                 order.sort_by(|&a, &b| value(z, a).total_cmp(&value(z, b)));
             }
