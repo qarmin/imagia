@@ -110,16 +110,11 @@ fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Codi
                     (e as i32, m)
                 }
             };
-            let gain = match orientation {
-                Orientation::Ll => 0,
-                Orientation::Hh => 2,
-                _ => 1,
-            };
+            // openjp2 uses no band gain for the 9/7 step size (getgain_real is 0)
             let step = if quant.style == 0 {
                 1.0
             } else {
-                let r_b = precision as i32 + gain;
-                2f32.powi(r_b - exponent) * (1.0 + mantissa as f32 / 2048.0)
+                2f32.powi(precision as i32 - exponent) * (1.0 + mantissa as f32 / 2048.0)
             };
             bands.push(Band {
                 orientation,
@@ -347,7 +342,7 @@ fn read_packet(
     let rest = data.get(pos..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
     let mut bits = HeaderBits::new(rest);
     let truncated = || corrupt("truncated packet header");
-    let mut contributions: Vec<(usize, usize, usize, usize)> = Vec::new();
+    let mut contributions: Vec<(usize, usize, usize)> = Vec::new();
     if bits.bit().ok_or_else(truncated)? {
         for (b, band) in precinct.bands.iter_mut().enumerate() {
             for index in 0..band.blocks.len() {
@@ -388,7 +383,7 @@ fn read_packet(
                 let length_bits = block.lblock + (31 - passes.leading_zeros());
                 let length = bits.bits(length_bits.min(32)).ok_or_else(truncated)? as usize;
                 block.passes += passes;
-                contributions.push((b, index, length, 0));
+                contributions.push((b, index, length));
             }
         }
     }
@@ -396,7 +391,7 @@ fn read_packet(
     if global.eph && data.get(pos..pos + 2) == Some(&[0xFF, 0x92]) {
         pos += 2;
     }
-    for (b, index, length, _) in contributions {
+    for (b, index, length) in contributions {
         let chunk = data
             .get(pos..pos + length)
             .ok_or_else(|| corrupt("code-block data past the end of the tile"))?;
