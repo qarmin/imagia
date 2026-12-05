@@ -58,6 +58,18 @@ fn imgalifier_qoi(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Qoi, 1)?)
 }
 
+fn imgalifier_jpegls(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+    Ok(image.encode_threaded(Encode::JpegLs, 1)?)
+}
+
+fn imgalifier_j2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+    Ok(image.encode_threaded(Encode::JPEG2000_DEFAULT, 1)?)
+}
+
+fn imgalifier_htj2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+    Ok(image.encode_threaded(Encode::HTJ2K_DEFAULT, 1)?)
+}
+
 fn png_crate(p: &Plain<'_>, compression: png::Compression) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, p.width, p.height);
@@ -134,6 +146,9 @@ fn entries() -> Vec<Entry> {
         e("JPEG XL lossless", "imgalifier", imgalifier_jxl),
         e("JPEG XL lossless", "jxl-encoder (effort 3)", jxl_encoder_crate),
         e("QOI", "imgalifier", imgalifier_qoi),
+        e("JPEG-LS", "imgalifier", imgalifier_jpegls),
+        e("JPEG 2000 lossless", "imgalifier", imgalifier_j2k),
+        e("HTJ2K lossless", "imgalifier", imgalifier_htj2k),
     ]
 }
 
