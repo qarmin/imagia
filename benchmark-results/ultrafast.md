@@ -1,6 +1,6 @@
 # Benchmark report
 
-Source: ultrafast.csv, 2097 rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end.
+Source: ultrafast.csv, 2039 rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end.
 
 ## Summary, mode ultrafast
 
@@ -11,18 +11,6 @@ Ratio = time of imgalifier divided by the time of the fastest other implementati
 - **Faster** (39): pnm encode 0.05 (magick), bmp encode 0.07 (ppmtobmp), dds encode 0.10 (magick), tga encode 0.10 (magick), miff encode 0.12 (magick), psd encode 0.12 (magick), mtv decode 0.15 (mtvtoppm), viff decode 0.16 (magick), avs decode 0.17 (magick), jxl-lossless encode 0.17 (jxl-encoder), webp-lossy encode-lossy 0.21 (magick), sun encode 0.25 (pnmtorast), tga decode 0.29 (magick), psd decode 0.34 (magick), wbmp decode 0.35 (wbmptopbm), dpx decode 0.36 (magick), pcx encode 0.36 (ppmtopcx), fits decode 0.42 (magick), dcx decode 0.42 (magick), miff decode 0.43 (magick), farbfeld encode 0.47 (magick), farbfeld decode 0.57 (image), pnm decode 0.60 (image), jpeg-baseline encode-lossy 0.61 (cjpeg), ico decode 0.61 (image), sgi encode 0.69 (pnmtosgi), pcx decode 0.70 (pcxtoppm), jpeg-ls-lossless encode 0.71 (ffmpeg), png-optimized encode 0.76 (oxipng), xwd decode 0.79 (xwdtopnm), qoi encode 0.80 (pamtoqoi), xbm decode 0.80 (xbmtopbm), jpeg-optimized encode-lossy 0.82 (cjpeg -optimize), hdr decode 0.83 (image), avif decode 0.86 (magick), gif decode 0.87 (image), heif decode 0.87 (magick), png encode 0.88 (png), sgi decode 0.93 (sgitopnm)
 - **On par** (2): jpeg2000-lossless encode 0.96 (magick), dds decode 1.00 (image)
 - **Slower** (17): xpm decode 1.11 (xpmtoppm), pix decode 1.15 (magick), bmp decode 1.15 (image), jpeg decode 1.21 (zune-jpeg), exr decode 1.23 (magick), sun decode 1.24 (rasttopnm), qoi decode 1.38 (image), jpeg-lossless decode 1.49 (djpeg (libjpeg-turbo 3)), webp decode 1.50 (image-webp), jpeg2000 decode 1.55 (hayro-jpeg2000), jpeg-progressive encode-lossy 1.60 (cjpeg -progressive), jxl decode 1.95 (djxl), tiff decode 1.98 (tiff), jpeg-ls decode 2.21 (dcmnorm-jpegls), png decode 2.47 (png), tiff-deflate encode 5.23 (tiff), webp-lossless encode 82.13 (image-webp)
-
-### imgalifier-j2k-own, 1 thread
-
-- **Faster** (0): none
-- **On par** (0): none
-- **Slower** (1): jpeg2000 decode 2.05 (hayro-jpeg2000)
-
-### imgalifier-jxl-own, 1 thread
-
-- **Faster** (0): none
-- **On par** (0): none
-- **Slower** (1): jxl decode 2.96 (djxl)
 
 Without any other implementation with a result: cineon decode, htj2k decode, htj2k-lossless encode.
 
@@ -296,16 +284,15 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 ### jpeg2000 decode
 
-Scale: imgalifier-j2k-own with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
+Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
 |---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 30 | 422.8 | 0.75 | 1.00 | mismatch 1 |
-| imgalifier-j2k-own | own | yes | 1 | 30 | 560.8 | 1.00 | 1.00 | mismatch 1 |
-| ffmpeg | external | yes | 1 | 30 | 514.0 | 0.92 | 1.00 | mismatch 2 |
-| hayro-jpeg2000 | external | no | 1 | 30 | 277.4 | 0.49 | 1.00 | mismatch 2 |
-| magick | external | partial | 1 | 30 | 295.2 | 0.53 | 1.00 | mismatch 1 |
-| openjp2 | dependency | partial | 1 | 30 | 393.4 | 0.70 | 1.00 | - |
+| imgalifier | wrapper | partial | 1 | 30 | 422.8 | 1.00 | 1.00 | mismatch 1 |
+| ffmpeg | external | yes | 1 | 30 | 514.0 | 1.22 | 1.00 | mismatch 2 |
+| hayro-jpeg2000 | external | no | 1 | 30 | 277.4 | 0.66 | 1.00 | mismatch 2 |
+| magick | external | partial | 1 | 30 | 295.2 | 0.70 | 1.00 | mismatch 1 |
+| openjp2 | dependency | partial | 1 | 30 | 393.4 | 0.93 | 1.00 | - |
 
 ### jpeg2000 encode (jpeg2000-lossless)
 
@@ -319,14 +306,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 ### jxl decode
 
-Scale: imgalifier-jxl-own with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
+Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files).
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | not ok |
 |---|---|---|---|---|---|---|---|---|
-| imgalifier | wrapper | partial | 1 | 28 | 355.0 | 0.66 | 1.00 | - |
-| imgalifier-jxl-own | own | yes | 1 | 28 | 540.2 | 1.00 | 1.00 | - |
-| djxl | external | yes | 1 | 25 | 184.2 | 0.31 | 0.99 | error 3 |
-| jxl-oxide | dependency | yes | 1 | 28 | 335.3 | 0.62 | 1.00 | - |
+| imgalifier | wrapper | partial | 1 | 28 | 355.0 | 1.00 | 1.00 | - |
+| djxl | external | yes | 1 | 25 | 184.2 | 0.49 | 0.99 | error 3 |
+| jxl-oxide | dependency | yes | 1 | 28 | 335.3 | 0.94 | 1.00 | - |
 
 ### jxl encode (jxl-lossless)
 
@@ -711,7 +697,7 @@ Rows without a timing (tool not installed, error, timeout), kept out of the tabl
 
 ## Problems
 
-166 rows with status error, limit_hit, timeout or mismatch.
+165 rows with status error, limit_hit, timeout or mismatch.
 
 | status | mode | format | file | operation | implementation | threads | note |
 |---|---|---|---|---|---|---|---|
@@ -851,7 +837,6 @@ Rows without a timing (tool not installed, error, timeout), kept out of the tabl
 | mismatch | ultrafast | jpeg2000 | bench_corpus/jpeg2000/src00-2048x1536-opj-subsampled-420.j2k | decode | ffmpeg [decode] | 1 | psnr 8.7 |
 | mismatch | ultrafast | jpeg2000 | bench_corpus/jpeg2000/src00-2048x1536-opj-subsampled-420.j2k | decode | hayro-jpeg2000 [decode] | 1 | psnr 8.9 |
 | mismatch | ultrafast | jpeg2000 | bench_corpus/jpeg2000/src00-2048x1536-opj-subsampled-420.j2k | decode | imgalifier [decode] | 1 | psnr 9.2 |
-| mismatch | ultrafast | jpeg2000 | bench_corpus/jpeg2000/src00-2048x1536-opj-subsampled-420.j2k | decode | imgalifier-j2k-own [decode] | 1 | psnr 9.2 |
 | mismatch | ultrafast | jpeg2000 | bench_corpus/jpeg2000/src00-2048x1536-opj-subsampled-420.j2k | decode | magick [decode] | 1 | psnr 9.2 |
 | mismatch | ultrafast | pcx | bench_corpus/pcx/src00-2048x1536-mono.pcx | decode | magick [decode] | 1 | psnr 0.0 |
 | mismatch | ultrafast | pcx | bench_corpus/pcx/src00-2048x1536-rgba.pcx | decode | pcxtoppm [decode] | 1 | psnr 12.6 |
