@@ -15,7 +15,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### JPEG
 - Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); arithmetic 8-bit streams with supported layouts already go through `wide::coefficients` into the fast IDCT, a native arithmetic entropy decoder in `dec.rs` would remove the slow coefficient pass.
-- CMYK output without RGB conversion.
+- CMYK output without RGB conversion for 12-bit streams and in `decode` (only `decode_jpeg_cmyk` returns ink amounts, 8-bit only, not compiled).
 - Encoder: non-default arithmetic conditioning for progressive scans and per-table values, CMYK/YCCK.
 - DCT-domain operations (`transform_jpeg`, scaling) for 12-bit, CMYK, other sampling, recompression, and the EXIF thumbnail that jpegtran also transforms.
 - Partial decode: a cut inside a progressive scan keeps nothing of that scan; multi-scan and other modes beyond a single sequential Huffman scan.

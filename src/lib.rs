@@ -56,6 +56,14 @@ pub use recipes::{thumbnail, transcode};
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
 
+/// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
+/// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.
+#[cfg(feature = "jpeg")]
+pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    let (w, h, data) = codecs::jpeg::decode_cmyk(bytes, &Limits::default())?;
+    Ok((w as u32, h as u32, data))
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]

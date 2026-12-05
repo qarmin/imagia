@@ -45,3 +45,8 @@ pub(crate) fn decode_planes(bytes: &[u8], limits: &crate::Limits) -> Result<(usi
 fn is_arithmetic(bytes: &[u8]) -> bool {
     bytes.windows(2).any(|m| m[0] == 0xFF && matches!(m[1], 0xC9..=0xCB))
 }
+
+/// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
+pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
+    wide::decode_cmyk(bytes, limits)
+}

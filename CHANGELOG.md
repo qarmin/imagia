@@ -1,4 +1,5 @@
 # Changelog
+- JPEG: `decode_jpeg_cmyk(bytes)` returns width, height and interleaved C, M, Y, K ink amounts of 8-bit CMYK and YCCK streams without the RGB conversion; tests in tests/jpeg_cmyk.rs. Not compiled yet.
 - JPEG XL: `Encode::JxlCicp { primaries, transfer }` writes a non-sRGB colour encoding (primaries sRGB, Rec.2100, P3 with D65 or DCI white; transfer 709, linear, DCI gamma, sRGB, PQ, HLG) into the image header via `put_color_encoding` in `jxl_enc`; tests in tests/jxl_cicp.rs. Not compiled yet.
 - EXR: deep tiled parts (level 0) are read and flattened like deep scanline parts; the count table is taken as cumulative over the tile, or per row when only that matches the sample data size; test `deep_tiles_decode_like_deep_scanlines` in tests/exr_deep.rs. Not compiled yet.
 - JPEG: `Encode::JpegArithmeticConditioned { quality, subsampling, dc_l, dc_u, ac_kx }` writes sequential arithmetic streams with non-default DAC conditioning (the DC context thresholds and the AC magnitude bin split now follow the conditioning in `arith_enc.rs`); test in tests/jpeg_restart.rs. Not compiled yet.
