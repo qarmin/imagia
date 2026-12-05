@@ -78,6 +78,8 @@ pub(super) struct Params {
     pub global: Global,
     pub coding: Vec<Coding>,
     pub quant: Vec<Quant>,
+    /// Region-of-interest shift (RGN, max-shift method) per component.
+    pub roi: Vec<u32>,
 }
 
 pub(super) struct Tile {
@@ -260,7 +262,17 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize) -> Res
             params.quant[c] = parse_quant(&mut r)?;
         }
         0x5F => return Err(unsupported("progression order changes")),
-        0x5E => return Err(unsupported("region of interest")),
+        0x5E => {
+            let c = component_index(&mut r, components)?;
+            if r.u8()? != 0 {
+                return Err(unsupported("region of interest methods other than max-shift"));
+            }
+            let shift = u32::from(r.u8()?);
+            if shift > 37 {
+                return Err(corrupt("region of interest shift out of range"));
+            }
+            params.roi[c] = shift;
+        }
         0x60 | 0x61 => return Err(unsupported("packed packet headers")),
         _ => {}
     }
@@ -307,6 +319,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                     },
                     coding: Vec::new(),
                     quant: Vec::new(),
+                    roi: vec![0; s.comps.len()],
                 });
                 siz = Some(s);
             }

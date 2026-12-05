@@ -64,6 +64,7 @@ struct TileComponent {
     levels: usize,
     reversible: bool,
     style: u8,
+    roi: u32,
     resolutions: Vec<Resolution>,
 }
 
@@ -75,7 +76,15 @@ fn band_rect(tc: Rect, nb: usize, xob: usize, yob: usize) -> Rect {
     (edge(tc.0, xob), edge(tc.1, yob), edge(tc.2, xob), edge(tc.3, yob))
 }
 
-fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Coding, quant: &Quant) -> Result<TileComponent> {
+fn build_component(
+    tc: Rect,
+    dx: usize,
+    dy: usize,
+    precision: u32,
+    coding: &Coding,
+    quant: &Quant,
+    roi: u32,
+) -> Result<TileComponent> {
     let levels = coding.levels;
     if coding.reversible != (quant.style == 0) {
         return Err(unsupported("irreversible transform without quantisation or reversible with it"));
@@ -120,7 +129,7 @@ fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Codi
             bands.push(Band {
                 orientation,
                 rect: band_rect(tc, nb, xob, yob),
-                max_planes: quant.guard as i32 + exponent - 1,
+                max_planes: quant.guard as i32 + exponent - 1 + roi as i32,
                 step,
             });
         }
@@ -194,6 +203,7 @@ fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Codi
         levels,
         reversible: coding.reversible,
         style: coding.style,
+        roi,
         resolutions,
     })
 }
@@ -478,6 +488,15 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                         planes as u32,
                         block.passes,
                     );
+                    let mut values = values;
+                    if tc.roi > 0 {
+                        for v in &mut values {
+                            let magnitude = v.unsigned_abs();
+                            if magnitude >> tc.roi != 0 {
+                                *v = (magnitude >> tc.roi) as i32 * v.signum();
+                            }
+                        }
+                    }
                     for y in 0..h {
                         for x in 0..w {
                             let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);
@@ -530,7 +549,7 @@ pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8])
             ceil_div(rect.2, info.dx),
             ceil_div(rect.3, info.dy),
         );
-        comps.push(build_component(tc, info.dx, info.dy, info.precision, &params.coding[c], &params.quant[c])?);
+        comps.push(build_component(tc, info.dx, info.dy, info.precision, &params.coding[c], &params.quant[c], params.roi[c])?);
     }
     let reversible = comps.iter().all(|c| c.reversible);
     if !reversible && comps.iter().any(|c| c.reversible) {

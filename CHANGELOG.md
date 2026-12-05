@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000 own port: region of interest (RGN max-shift) in the codestream parser and tile decoder. Not compiled yet.
 - JPEG 2000 own port: decoding of the selective arithmetic coding bypass style (raw significance and refinement passes, codeword segments split as T.800 D.6 requires, segment lengths in the packet header). Not compiled yet.
 - JPEG 2000 own port: decoding of the termination-on-every-pass style (one codeword segment per pass in the packet header and in tier-1). Not compiled yet.
 - JPEG 2000 own port: tier-1 code-block styles reset, vertically causal and segmentation symbols (decoder and encoder share the passes), accepted by the codestream parser; unit test round-trips every combination. Not compiled yet.
