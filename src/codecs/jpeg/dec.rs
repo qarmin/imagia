@@ -2149,6 +2149,48 @@ fn idct_2x2(block: &[i16; 64], q: &[i32; 64], out: &mut [u8], stride: usize) {
     }
 }
 
+/// Fuzz entry: the AVX2 IDCT kernels and the YCbCr conversion must equal the scalar ones for any coefficients, quantiser and samples.
+#[cfg(all(feature = "fuzzing", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
+    if !std::is_x86_feature_detected!("avx2") || data.len() < 64 + 64 + 3 {
+        return;
+    }
+    let (coefs, rest) = data.split_at(64);
+    let (qs, pixels) = rest.split_at(64);
+    // coef * q must fit 16 bits for the madd kernel: |coef| <= 254, q <= 32
+    let mut block = [0_i16; 64];
+    for (v, c) in block.iter_mut().zip(coefs) {
+        *v = i16::from(*c as i8) * 2;
+    }
+    let q: [u16; 64] = std::array::from_fn(|i| u16::from(qs[i] % 32) + 1);
+    let quant = Quant::new(&q);
+    let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
+    idct_8x8(&block, &quant.q32, &mut scalar, 8);
+    // SAFETY: AVX2 support was checked above.
+    #[expect(unsafe_code)]
+    unsafe {
+        super::simd_x86::idct_islow_madd(&block, &quant.q16, &mut simd, 8);
+    }
+    assert_eq!(scalar, simd, "8x8");
+    let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
+    idct_4x4(&block, &quant.q32, &mut scalar, 8);
+    // SAFETY: AVX2 support was checked above.
+    #[expect(unsafe_code)]
+    unsafe {
+        super::simd_x86::idct_4x4(&block, &quant.q32, &mut simd, 8);
+    }
+    assert_eq!(scalar, simd, "4x4");
+    let n = pixels.len() / 3;
+    let (y, rest) = pixels.split_at(n);
+    let (cb, rest) = rest.split_at(n);
+    let cr = &rest[..n];
+    let (mut scalar, mut simd) = (vec![0_u8; n * 3], vec![0_u8; n * 3]);
+    ycc_to_rgb::<false>(y, cb, cr, &mut scalar);
+    ycc_to_rgb::<true>(y, cb, cr, &mut simd);
+    assert_eq!(scalar, simd, "{n} pixels");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

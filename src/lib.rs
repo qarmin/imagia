@@ -60,6 +60,9 @@ pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
 #[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use codecs::jpeg::enc::fuzz_avx2_matches_portable as fuzz_jpeg_avx2;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;
 
 /// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
 /// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.
