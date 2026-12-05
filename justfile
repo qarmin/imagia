@@ -167,7 +167,7 @@ check-no-c:
     if [ -n "$bad" ]; then echo "C dependencies in imgalifier: $bad"; exit 1; fi
     echo "imgalifier: no C dependencies"
 
-# FORMATS_MATRIX.md: every corpus file decoded by imgalifier and the Rust alternatives (versions from Cargo.lock)
+# FORMATS_MATRIX.md and .tsv: every corpus file decoded by imgalifier and the Rust alternatives (versions from Cargo.lock); fails on regressions, `just matrix --accept` stores them anyway
 [group('corpus')]
-matrix:
-    python3 -I scripts/format_matrix.py
+matrix *args:
+    python3 -I scripts/format_matrix.py {{args}}

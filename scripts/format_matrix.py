@@ -1,10 +1,15 @@
 """Builds FORMATS_MATRIX.md: one table per format, one row per file variant of tests/corpus, one column per decoder
 (with the version from Cargo.lock), each cell the result of that decoder on that file compared with imgalifier.
 
-Usage: python3 -I scripts/format_matrix.py   (runs `imgalifier-bench matrix`, writes FORMATS_MATRIX.md)
+Also writes FORMATS_MATRIX.tsv (folder, variant, decoder, cell; cells of both test sizes merged as `a / b`) and compares it with the
+previous one: a regression (a cell that was `yes...` is now `no`, or a decoder differs from imgalifier on a lossless format) is printed
+and makes the script exit with 1 without overwriting the files, unless `--accept` is given.
+
+Usage: python3 -I scripts/format_matrix.py [--accept]   (runs `imgalifier-bench matrix`, writes FORMATS_MATRIX.md and FORMATS_MATRIX.tsv)
 """
 import re
 import subprocess
+import sys
 import tomllib
 from collections import defaultdict
 from pathlib import Path
@@ -37,6 +42,37 @@ def versions() -> dict[str, str]:
         if name not in found or key > found[name][0]:
             found[name] = (key, label)
     return {name: label for name, (_, label) in found.items()}
+
+
+LOSSLESS_FOLDERS = {"bmp", "farbfeld", "fits", "gif", "pcx", "pnm", "png", "qoi", "sgi", "sun", "tga", "xbm", "xpm", "xwd"}
+
+
+def is_diff(cell_text: str) -> bool:
+    return re.search(r"diff([1-9]\d*)", cell_text) is not None
+
+
+def load_tsv(path: Path) -> dict[tuple[str, str, str], str]:
+    if not path.exists():
+        return {}
+    table = {}
+    for line in path.read_text().splitlines()[1:]:
+        folder, variant, decoder, text = line.split("\t")
+        table[(folder, variant, decoder)] = text
+    return table
+
+
+def regressions(old: dict[tuple[str, str, str], str], new: dict[tuple[str, str, str], str]) -> list[str]:
+    found = []
+    for key, text in sorted(new.items()):
+        folder, variant, decoder = key
+        before = old.get(key)
+        if decoder != "imgalifier" and folder in LOSSLESS_FOLDERS and is_diff(text):
+            found.append(f"{folder}/{variant}: {decoder} differs from imgalifier on a lossless format ({text})")
+        if before is not None and before.startswith("yes") and text == "no":
+            found.append(f"{folder}/{variant}: {decoder} was `{before}`, now `no`")
+        elif before is not None and "no" not in before.split(" / ") and "no" in text.split(" / "):
+            found.append(f"{folder}/{variant}: {decoder} was `{before}`, now `{text}`")
+    return found
 
 
 def cell(result: str, own: bool) -> str:
@@ -95,6 +131,20 @@ def main() -> None:
                 cells.append("-" if res is None else " / ".join(dict.fromkeys(res)))
             lines.append(f"| {variant} | " + " | ".join(cells) + " |")
         lines.append("")
+    table = {}
+    for folder in folders:
+        for variant in folders[folder]:
+            for decoder, res in folders[folder][variant].items():
+                table[(folder, variant, decoder)] = " / ".join(dict.fromkeys(res))
+    tsv_path = ROOT / "FORMATS_MATRIX.tsv"
+    problems = regressions(load_tsv(tsv_path), table)
+    for problem in problems:
+        print("REGRESSION", problem)
+    if problems and "--accept" not in sys.argv[1:]:
+        print(f"{len(problems)} regressions, FORMATS_MATRIX.md and .tsv not written (rerun with --accept to store them anyway)")
+        sys.exit(1)
+    tsv_lines = ["folder\tvariant\tdecoder\tcell"] + ["\t".join(key) + "\t" + text for key, text in sorted(table.items())]
+    tsv_path.write_text("\n".join(tsv_lines) + "\n")
     (ROOT / "FORMATS_MATRIX.md").write_text("\n".join(lines))
     print(f"wrote FORMATS_MATRIX.md: {sum(len(v) for v in folders.values())} variants in {len(folders)} formats")
 

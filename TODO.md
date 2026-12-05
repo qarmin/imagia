@@ -33,6 +33,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Fuzz targets `fuzz/fuzz_targets/threads.rs` (decode with 1 and 4 threads, whole and partial, must give equal images or both fail; a failure here is a threading bug or a decoder that depends on thread count) and `by_format.rs` (first byte selects a forced `Decode::format`); both added to the CI `fuzz-smoke` matrix, never built.
 - Fuzz target `fuzz/fuzz_targets/encode_threads.rs` (PNG, interlaced PNG, TIFF, WebP, JXL, JPEG, JPEG restart, DDS encoded with 1 and 4 threads must give identical bytes; uses only the public API, never built; added to the CI `fuzz-smoke` matrix; a mismatch is a threading bug).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
+- `scripts/format_matrix.py` writes `FORMATS_MATRIX.tsv` and exits 1 on regressions (lossless folder with `diffN`, a `yes` cell turned `no`) unless `--accept`: never run; the first run has no old TSV, so check the lossless folder list and that the existing `diffN` of `LOSSLESS_FOLDERS` formats are real, then commit the generated TSV.
 
 ## Formats
 
@@ -108,8 +109,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Encoder matrix (`jpeg-encoder`, `mozjpeg-rs`, `zenjpeg`, `png`, `tiff`, `image-webp`, `jxl-encoder`, `openjp2`, `htj2k`, `codecsls`, imgalifier, C references): output size, encode time, whether imgalifier decodes the result and the pixel difference.
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG, libjxl (`c-reference` feature), OpenJPH (`ext/OpenJPH`).
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.
-- A per-file TSV next to the markdown matrix (cells for both sizes are merged as `a / b`).
-- `just matrix` fails when a lossless decoder differs from its reference or a passing cell becomes `no`; store the last matrix and diff.
 - Bench the `corpus-bench` set per format with `just bench-codecs`; summary tables in `results/` (gitignored), interesting numbers in `README.md`.
 
 ## Tests, fuzzing, CI
