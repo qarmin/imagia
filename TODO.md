@@ -57,6 +57,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `tests/corpus_threads.rs` (every manifest file up to 4 MiB decoded with 1, 2 and 4 threads must be equal or fail for all; never built, check `tests/corpus/manifest.tsv` first column is a path relative to `tests/corpus`; a failure is a threading bug in that format).
 - `batch_decode_keeps_failures_local_to_their_image` in `tests/threading_batch.rs` (damaged and truncated inputs yield `Err` at their own index only; assumes a half-cut PNG fails strict decode, drop that assert if `Decode` returns partial pictures by default; never built).
 - `tests/frame_limits.rs` (`Limits::max_bytes` bounds the sum over frames of GIF, APNG, TIFF pages, DCX and `frame_iter`; assumes the encoders accept 16x16 frames of a few colours and that the APNG iterator errors before its last frame; never built).
+- `src/codecs/jxl_dec/` (`bitreader.rs`, `container.rs`, `headers.rs`, `mod.rs::read_header`) written from memory of ISO 18181-1, never built: compare image headers with `jxlinfo` on corpus files (guessed: preview `div8` distribution, whether `OpsinInverseMatrix` has its own `all_default` bit after `default_m`, `rendering_intent` inside the `!want_icc` branch, CFA channel distribution); the hand-packed bit tests in each file need checking too.
 
 ## Formats
 
@@ -76,7 +77,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### JPEG XL
 - Encoder: lossy VarDCT, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file (CICP primaries and transfer are written by `Encode::JxlCicp`, check it against `djxl`/`jxlinfo`).
-- A decoder of our own (replaces `jxl-oxide`).
+- A decoder of our own (replaces `jxl-oxide`), in `src/codecs/jxl_dec/` (not wired; `jxl.rs` keeps jxl-oxide until it is complete). Missing: ICC profile stream, entropy coding (ANS, prefix codes, hybrid uint, LZ77), modular (MA tree, predictors, transforms RCT/Palette/Squeeze), frame header and TOC, VarDCT (quant, DCT sizes, chroma from luma, adaptive smoothing), restoration filters (Gaborish, EPF), noise, patches, splines, upsampling, blending and animation, XYB to RGB, then group threading via `map_parallel` and the wiring in `jxl.rs`.
 - `jxl-oxide` allocates up to 1 GiB while parsing damaged headers (bytes 10-17, found by `tests/corpus_alloc.rs`) before `Limits` applies: pre-validate the header, then stop skipping JXL in that test.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 

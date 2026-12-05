@@ -83,6 +83,9 @@ pub(crate) mod jpegls;
 mod jxl;
 #[cfg(feature = "jxl")]
 mod jxl_enc;
+#[cfg(feature = "jxl")]
+#[allow(dead_code)]
+mod jxl_dec;
 #[cfg(feature = "koala")]
 mod koala;
 #[cfg(feature = "ktx")]
