@@ -100,3 +100,42 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .collect::<Result<Vec<Vec<u16>>>>()?;
     Image::from_planes(w, h, prec as u8, color, &planes)
 }
+
+#[cfg_attr(not(test), allow(dead_code, reason = "switched in once its streams are checked against openjp2"))]
+/// Same stream layout as `encode` but written by `j2k_own::encoder`; `threads` is the code-block thread count.
+pub(crate) fn encode_own(image: &Image, resolutions: u8, codeblock: u8, threads: usize) -> Result<Vec<u8>> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    if !codeblock.is_power_of_two() || !(4..=64).contains(&codeblock) {
+        return Err(Error::InvalidArgument("JPEG 2000 code-block size must be 4, 8, 16, 32 or 64".into()));
+    }
+    let cb_exp = codeblock.trailing_zeros() as usize;
+    let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
+    super::j2k_own::encoder::encode(&image.planes(), w, h, image.bits(), levels, cb_exp, threads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_encoder_streams_decode_with_openjp2() {
+        for (w, h, color, bits) in [(37u32, 21u32, ColorType::Gray, 8u8), (64, 48, ColorType::Rgb, 8), (50, 33, ColorType::Rgb, 12)] {
+            let max = (1u32 << bits) - 1;
+            let samples: Vec<u16> = (0..w * h * color.channels() as u32)
+                .map(|i| ((i * 31 + (i / w) * 7) % (max + 1)) as u16)
+                .collect();
+            let planes: Vec<Vec<u16>> = (0..color.channels())
+                .map(|k| samples.iter().skip(k).step_by(color.channels()).copied().collect())
+                .collect();
+            let image = Image::from_planes(w, h, bits, color, &planes).unwrap();
+            let stream = encode_own(&image, 4, 32, 2).unwrap();
+            let options = super::super::DecodeOptions {
+                scale: crate::Scale::Full,
+                limits: crate::Limits::default(),
+                threads: 0,
+                partial: false,
+            };
+            assert_eq!(decode(&stream, &options).unwrap(), image, "{w}x{h} {color:?} {bits} bits");
+        }
+    }
+}
