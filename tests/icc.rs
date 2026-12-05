@@ -156,3 +156,58 @@ fn decode_applies_the_embedded_profile_on_request() {
     assert_eq!(&converted.as_u8().unwrap()[..3], &[255, 0, 0]);
     assert_eq!(Decode::new(&png).to_srgb(true).run().unwrap(), image);
 }
+
+
+/// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants (not compiled yet).
+fn lut16_linear_srgb() -> Vec<u8> {
+    let mut d = b"mft2\0\0\0\0".to_vec();
+    d.extend_from_slice(&[3, 3, 2, 0]);
+    for i in 0..9 {
+        let v: i32 = if i % 4 == 0 { 65536 } else { 0 };
+        d.extend_from_slice(&v.to_be_bytes());
+    }
+    d.extend_from_slice(&2u16.to_be_bytes());
+    d.extend_from_slice(&2u16.to_be_bytes());
+    let ramp = |d: &mut Vec<u8>| {
+        for _ in 0..3 {
+            d.extend_from_slice(&0u16.to_be_bytes());
+            d.extend_from_slice(&65535u16.to_be_bytes());
+        }
+    };
+    ramp(&mut d);
+    let columns = [SRGB.0, SRGB.1, SRGB.2];
+    for corner in 0..8usize {
+        let on = [corner >> 2 & 1, corner >> 1 & 1, corner & 1];
+        for axis in 0..3 {
+            let v: f64 = (0..3).map(|c| on[c] as f64 * columns[c][axis]).sum();
+            d.extend_from_slice(&((v * 32768.0).round().min(65535.0) as u16).to_be_bytes());
+        }
+    }
+    ramp(&mut d);
+    d
+}
+
+#[test]
+fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
+    let icc = profile(b"RGB ", &[(b"A2B0", lut16_linear_srgb())]);
+    let image = ramp();
+    let out = to_srgb(&image, &icc).unwrap();
+    let encode = |v: f64| {
+        if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    };
+    let (src, dst) = (image.as_u8().unwrap(), out.as_u8().unwrap());
+    for (s, d) in src.chunks_exact(3).zip(dst.chunks_exact(3)) {
+        for c in 0..3 {
+            let expected = (encode(f64::from(s[c]) / 255.0) * 255.0).round();
+            assert!((f64::from(d[c]) - expected).abs() <= 2.0, "{s:?} -> {d:?}, channel {c} expected {expected}");
+        }
+    }
+}
+
+#[test]
+fn truncated_lookup_table_is_an_error() {
+    let mut table = lut16_linear_srgb();
+    table.truncate(60);
+    let icc = profile(b"RGB ", &[(b"A2B0", table)]);
+    to_srgb(&ramp(), &icc).unwrap_err();
+}

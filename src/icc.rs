@@ -1,8 +1,12 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
-//! `bXYZ` and three tone curves) and gray profiles (`kTRC`); profiles with lookup tables (`A2B0`) are refused. The
+//! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
+//! profiles (`kTRC`); CMYK profiles are refused. The
 //! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours.
 
 use crate::{ColorType, Error, Image, Result};
+use lut::Lut;
+
+mod lut;
 
 const CODEC: &str = "icc";
 
@@ -73,6 +77,7 @@ impl Curve {
 
 struct Profile {
     gray: bool,
+    lut: Option<Lut>,
     curves: Vec<Curve>,
     matrix: [[f64; 3]; 3],
 }
@@ -163,7 +168,14 @@ fn parse(icc: &[u8]) -> Result<Profile> {
     match space {
         b"GRAY" => Ok(Profile {
             gray: true,
+            lut: None,
             curves: vec![curve(tag(icc, b"kTRC")?.ok_or_else(missing)?)?],
+            matrix: [[0.0; 3]; 3],
+        }),
+        b"RGB " if tag(icc, b"rXYZ")?.is_none() => Ok(Profile {
+            gray: false,
+            lut: Some(Lut::parse(icc)?),
+            curves: Vec::new(),
             matrix: [[0.0; 3]; 3],
         }),
         b"RGB " => {
@@ -180,6 +192,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
             }
             Ok(Profile {
                 gray: false,
+                lut: None,
                 curves,
                 matrix,
             })
@@ -232,7 +245,12 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let mut out = samples.clone();
     let quantise = |v: f64| (srgb_encode(v) * max + 0.5) as u16;
     for (src, dst) in samples.chunks_exact(channels).zip(out.chunks_exact_mut(channels)) {
-        if profile.gray {
+        if let Some(lut) = &profile.lut {
+            let xyz = lut.to_xyz([0, 1, 2].map(|i| f64::from(src[i]) / max));
+            for (i, d) in dst.iter_mut().take(3).enumerate() {
+                *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+            }
+        } else if profile.gray {
             dst[0] = quantise(f64::from(tables[0][usize::from(src[0])]));
         } else {
             let lin = [0, 1, 2].map(|i| f64::from(tables[i][usize::from(src[i])]));

@@ -1,0 +1,262 @@
+//! Lookup-table ICC profiles for three-channel input: `A2B0` (or `A2B1`) of type `mft1` (lut8), `mft2` (lut16) or
+//! `mAB ` (lutAtoB), evaluated with trilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
+
+use super::{CODEC, Curve, be32, curve, fixed, tag};
+use crate::{Error, Result};
+
+#[derive(Clone, Copy)]
+enum Pcs {
+    /// 16-bit legacy Lab encoding of `mft2`: 0xFF00 is L* 100, a* and b* are `v / 256 - 128`.
+    LabLegacy16,
+    /// 8-bit `mft1` and v4 Lab: L* = 100 v, a* and b* = 255 v - 128.
+    Lab,
+    /// u1Fixed15: 1.0 is 0x8000.
+    Xyz,
+}
+
+pub(super) struct Lut {
+    a_curves: Vec<Curve>,
+    grid: [usize; 3],
+    clut: Vec<f32>,
+    out_channels: usize,
+    m_curves: Vec<Curve>,
+    matrix: Option<[f64; 12]>,
+    b_curves: Vec<Curve>,
+    pcs: Pcs,
+}
+
+fn short(d: &[u8], at: usize) -> Result<u16> {
+    d.get(at..at + 2)
+        .map(|s| u16::from_be_bytes([s[0], s[1]]))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated lookup table"))
+}
+
+fn table_curve(values: impl Iterator<Item = f32>) -> Curve {
+    Curve::Table(values.map(|v| (v * 65535.0).round() as u16).collect())
+}
+
+fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<Curve>> {
+    let mut curves = Vec::with_capacity(count);
+    for _ in 0..count {
+        let body = d.get(at..).ok_or_else(|| Error::corrupt(CODEC, "curve outside the tag"))?;
+        let len = match body.get(..4) {
+            Some(b"curv") => 12 + 2 * be32(body, 8)? as usize,
+            Some(b"para") => {
+                let kind = short(body, 8)?;
+                12 + 4 * [1, 3, 4, 5, 7].get(usize::from(kind)).copied().ok_or_else(|| Error::unsupported(CODEC, "parametric curve type"))?
+            }
+            _ => return Err(Error::unsupported(CODEC, "tone curve type")),
+        };
+        curves.push(curve(body.get(..len).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?)?);
+        at += len.div_ceil(4) * 4;
+    }
+    Ok(curves)
+}
+
+fn identity(count: usize) -> Vec<Curve> {
+    (0..count).map(|_| Curve::Identity).collect()
+}
+
+impl Lut {
+    pub(super) fn parse(icc: &[u8]) -> Result<Self> {
+        let d = match tag(icc, b"A2B0")? {
+            Some(d) => d,
+            None => tag(icc, b"A2B1")?.ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?,
+        };
+        let pcs_is_lab = match icc.get(20..24) {
+            Some(b"Lab ") => true,
+            Some(b"XYZ ") => false,
+            _ => return Err(Error::unsupported(CODEC, "profile connection space")),
+        };
+        match d.get(..4) {
+            Some(b"mft1") | Some(b"mft2") => Self::parse_mft(d, pcs_is_lab),
+            Some(b"mAB ") => Self::parse_mab(d, pcs_is_lab),
+            _ => Err(Error::unsupported(CODEC, "lookup table type")),
+        }
+    }
+
+    fn parse_mft(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
+        if d.len() < 52 {
+            return Err(Error::corrupt(CODEC, "short lookup table"));
+        }
+        let wide = d.starts_with(b"mft2");
+        let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
+        if inputs != 3 || outputs != 3 || grid < 2 {
+            return Err(Error::unsupported(CODEC, "lookup table with other than three input and output channels"));
+        }
+        let (in_entries, out_entries, mut at) = if wide {
+            (usize::from(short(d, 48)?), usize::from(short(d, 50)?), 52)
+        } else {
+            (256, 256, 48)
+        };
+        if in_entries < 2 || out_entries < 2 {
+            return Err(Error::corrupt(CODEC, "lookup table curves with fewer than two entries"));
+        }
+        let mut read = |count: usize, at: &mut usize| -> Result<Vec<f32>> {
+            let size = if wide { 2 } else { 1 };
+            let raw = d
+                .get(*at..*at + count * size)
+                .ok_or_else(|| Error::corrupt(CODEC, "lookup table outside the tag"))?;
+            *at += count * size;
+            Ok(if wide {
+                raw.chunks_exact(2).map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect()
+            } else {
+                raw.iter().map(|&b| f32::from(b) / 255.0).collect()
+            })
+        };
+        let input = read(3 * in_entries, &mut at)?;
+        let clut_count = grid
+            .checked_pow(3)
+            .and_then(|n| n.checked_mul(3))
+            .ok_or_else(|| Error::corrupt(CODEC, "lookup table grid"))?;
+        let clut = read(clut_count, &mut at)?;
+        let output = read(3 * out_entries, &mut at)?;
+        let a_curves = input.chunks(in_entries).map(|c| table_curve(c.iter().copied())).collect();
+        let b_curves = output.chunks(out_entries).map(|c| table_curve(c.iter().copied())).collect();
+        let pcs = match (pcs_is_lab, wide) {
+            (true, true) => Pcs::LabLegacy16,
+            (true, false) => Pcs::Lab,
+            (false, _) => Pcs::Xyz,
+        };
+        Ok(Self {
+            a_curves,
+            grid: [grid; 3],
+            clut,
+            out_channels: 3,
+            m_curves: Vec::new(),
+            matrix: None,
+            b_curves,
+            pcs,
+        })
+    }
+
+    fn parse_mab(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
+        let (inputs, outputs) = (usize::from(*d.get(8).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?), usize::from(*d.get(9).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?));
+        if inputs != 3 || outputs != 3 {
+            return Err(Error::unsupported(CODEC, "lookup table with other than three input and output channels"));
+        }
+        let offset = |at: usize| -> Result<usize> { Ok(be32(d, at)? as usize) };
+        let (b_at, matrix_at, m_at, clut_at, a_at) = (offset(12)?, offset(16)?, offset(20)?, offset(24)?, offset(28)?);
+        if b_at == 0 {
+            return Err(Error::corrupt(CODEC, "lutAtoB without B curves"));
+        }
+        let b_curves = read_curves(d, b_at, 3)?;
+        let matrix = if matrix_at != 0 {
+            let mut m = [0.0; 12];
+            for (i, v) in m.iter_mut().enumerate() {
+                *v = fixed(d, matrix_at + 4 * i)?;
+            }
+            Some(m)
+        } else {
+            None
+        };
+        let m_curves = if m_at != 0 { read_curves(d, m_at, 3)? } else { Vec::new() };
+        let a_curves = if a_at != 0 { read_curves(d, a_at, 3)? } else { identity(3) };
+        let (grid, clut) = if clut_at != 0 {
+            let points = d.get(clut_at..clut_at + 20).ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
+            let grid = [usize::from(points[0]), usize::from(points[1]), usize::from(points[2])];
+            if grid.iter().any(|&g| g < 2) {
+                return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
+            }
+            let precision = points[16];
+            let count = grid[0]
+                .checked_mul(grid[1])
+                .and_then(|n| n.checked_mul(grid[2]))
+                .and_then(|n| n.checked_mul(3))
+                .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
+            let raw = d
+                .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
+                .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
+            let clut = match precision {
+                1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
+                2 => raw.chunks_exact(2).map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect(),
+                _ => return Err(Error::unsupported(CODEC, "CLUT precision")),
+            };
+            (grid, clut)
+        } else {
+            ([0; 3], Vec::new())
+        };
+        Ok(Self {
+            a_curves,
+            grid,
+            clut,
+            out_channels: 3,
+            m_curves,
+            matrix,
+            b_curves,
+            pcs: if pcs_is_lab { Pcs::Lab } else { Pcs::Xyz },
+        })
+    }
+
+    fn interpolate(&self, v: [f64; 3]) -> [f64; 3] {
+        if self.clut.is_empty() {
+            return v;
+        }
+        let g = self.grid;
+        let mut lo = [0usize; 3];
+        let mut frac = [0f64; 3];
+        for i in 0..3 {
+            let pos = v[i].clamp(0.0, 1.0) * (g[i] - 1) as f64;
+            lo[i] = (pos.floor() as usize).min(g[i] - 2);
+            frac[i] = pos - lo[i] as f64;
+        }
+        let at = |x: usize, y: usize, z: usize| ((x * g[1] + y) * g[2] + z) * self.out_channels;
+        let mut out = [0f64; 3];
+        for corner in 0..8usize {
+            let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+            let weight = [dx, dy, dz]
+                .iter()
+                .zip(&frac)
+                .map(|(&d, &f)| if d == 1 { f } else { 1.0 - f })
+                .product::<f64>();
+            if weight == 0.0 {
+                continue;
+            }
+            let base = at(lo[0] + dx, lo[1] + dy, lo[2] + dz);
+            for (o, slot) in out.iter_mut().enumerate() {
+                *slot += weight * f64::from(self.clut[base + o]);
+            }
+        }
+        out
+    }
+
+    /// `input` is the device value 0..1 per channel; the result is D50 XYZ.
+    pub(super) fn to_xyz(&self, input: [f64; 3]) -> [f64; 3] {
+        let mut v = input;
+        if !self.a_curves.is_empty() {
+            v = [0, 1, 2].map(|i| self.a_curves[i].eval(v[i]));
+        }
+        v = self.interpolate(v);
+        if !self.m_curves.is_empty() {
+            v = [0, 1, 2].map(|i| self.m_curves[i].eval(v[i]));
+        }
+        if let Some(m) = &self.matrix {
+            v = [0, 1, 2].map(|r| (m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2] + m[9 + r]).clamp(0.0, 1.0));
+        }
+        v = [0, 1, 2].map(|i| self.b_curves[i].eval(v[i]).clamp(0.0, 1.0));
+        match self.pcs {
+            Pcs::Xyz => v.map(|c| c * 65535.0 / 32768.0),
+            Pcs::Lab | Pcs::LabLegacy16 => {
+                let (l, a, b) = match self.pcs {
+                    Pcs::LabLegacy16 => (v[0] * 65535.0 / 65280.0 * 100.0, v[1] * 65535.0 / 256.0 - 128.0, v[2] * 65535.0 / 256.0 - 128.0),
+                    _ => (v[0] * 100.0, v[1] * 255.0 - 128.0, v[2] * 255.0 - 128.0),
+                };
+                lab_to_xyz_d50(l, a, b)
+            }
+        }
+    }
+}
+
+fn lab_to_xyz_d50(l: f64, a: f64, b: f64) -> [f64; 3] {
+    const WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+    let inverse = |t: f64| {
+        if t > 6.0 / 29.0 {
+            t * t * t
+        } else {
+            3.0 * (6.0f64 / 29.0).powi(2) * (t - 4.0 / 29.0)
+        }
+    };
+    [WHITE[0] * inverse(fx), WHITE[1] * inverse(fy), WHITE[2] * inverse(fz)]
+}
