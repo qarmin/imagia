@@ -39,6 +39,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `bench/src/encode_suite.rs` (`imgalifier-bench encoders`, `just bench-encoders`: PNG, TIFF Deflate, WebP lossless, JPEG XL lossless, QOI; check the `png::Compression::{Fast, High}` names, `tiff::encoder::TiffEncoder::write_image_with_compression` and `image_webp::WebPEncoder::encode` signatures, and that the "imgalifier decodes it" column is bit-exact everywhere).
 - `png::unfilter_passes_parallel` and `png::scatter_band` (interlaced decode: Adam7 passes unfiltered side by side through `map_parallel` with a `Mutex` per pass slice, then scattered into the picture in output row bands through `for_each_chunk_mut`; `interlaced_png_decode_passes_match_the_serial_decode` in `tests/threading.rs`).
 - `png::filter::sse2` (inverse Sub/Average/Paeth for 3 and 4 bytes per pixel, always on for x86_64; `dispatched_unfilter_matches_the_scalar_one`; check the intrinsics compile without `unsafe` warnings and measure against the scalar loop on a large RGB PNG).
+- `png::filter::sse2::paeth_forward` (encoder Paeth filter, eight bytes per step for any bpp, scalar tail; covered by `filters_match_the_straightforward_definition_for_short_rows`, which has rows up to 67 bytes; check `_mm_cvtsi64_si128` compiles and measure the encoder).
 
 ## Formats
 

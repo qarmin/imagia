@@ -148,6 +148,41 @@ mod sse2 {
             }
         }
     }
+
+    fn load8(row: &[u8], at: usize) -> __m128i {
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&row[at..at + 8]);
+        // SAFETY: register-only SSE2 intrinsic.
+        unsafe { _mm_unpacklo_epi8(_mm_cvtsi64_si128(i64::from_le_bytes(bytes)), _mm_setzero_si128()) }
+    }
+
+    /// Forward Paeth for any `bpp` from byte `start` on, eight bytes per step; returns the first byte left for the scalar tail.
+    pub(super) fn paeth_forward(bpp: usize, start: usize, cur: &[u8], prev: &[u8], out: &mut [u8]) -> usize {
+        let mut i = start;
+        // SAFETY: register-only SSE2 intrinsics.
+        unsafe {
+            let zero = _mm_setzero_si128();
+            let abs = |v: __m128i| _mm_max_epi16(v, _mm_sub_epi16(zero, v));
+            while i >= bpp && i + 8 <= cur.len() {
+                let left = load8(cur, i - bpp);
+                let up = load8(prev, i);
+                let upleft = load8(prev, i - bpp);
+                let x = load8(cur, i);
+                let pa = abs(_mm_sub_epi16(up, upleft));
+                let pb = abs(_mm_sub_epi16(left, upleft));
+                let pc = abs(_mm_sub_epi16(_mm_add_epi16(left, up), _mm_add_epi16(upleft, upleft)));
+                let not_left = _mm_or_si128(_mm_cmpgt_epi16(pa, pb), _mm_cmpgt_epi16(pa, pc));
+                let upleft_wins = _mm_cmpgt_epi16(pb, pc);
+                let up_or_upleft = _mm_or_si128(_mm_and_si128(upleft_wins, upleft), _mm_andnot_si128(upleft_wins, up));
+                let predictor = _mm_or_si128(_mm_and_si128(not_left, up_or_upleft), _mm_andnot_si128(not_left, left));
+                let residual = _mm_and_si128(_mm_sub_epi16(x, predictor), _mm_set1_epi16(0xFF));
+                let bytes = _mm_cvtsi128_si64(_mm_packus_epi16(residual, zero)).to_le_bytes();
+                out[i..i + 8].copy_from_slice(&bytes);
+                i += 8;
+            }
+        }
+        i
+    }
 }
 
 /// Filters `cur` with `kind` into `out` (same length); the loops index equal-length slices so they auto-vectorise.
@@ -180,7 +215,11 @@ pub(super) fn filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u
             for i in 0..head {
                 out[i] = cur[i].wrapping_sub(prev[i]);
             }
-            for i in head..n {
+            #[cfg(target_arch = "x86_64")]
+            let start = sse2::paeth_forward(bpp, head, cur, prev, out);
+            #[cfg(not(target_arch = "x86_64"))]
+            let start = head;
+            for i in start..n {
                 out[i] = cur[i].wrapping_sub(paeth(cur[i - bpp], prev[i], prev[i - bpp]));
             }
         }
