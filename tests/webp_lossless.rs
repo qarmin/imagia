@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 fn corpus_files() -> Vec<std::path::PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp");
+    let dir = std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp"), Into::into);
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/webp_anim");
     files.extend(std::fs::read_dir(extra).unwrap().map(|e| e.unwrap().path()));
@@ -460,4 +460,25 @@ fn fast_mode_is_lossless_and_independent_of_threads() {
         reference.read_image(&mut expected).unwrap();
         assert_eq!(imgalifier::decode(&one).unwrap().to_color(if reference.has_alpha() { ColorType::Rgba } else { ColorType::Rgb }).as_u8().unwrap(), &expected[..], "image-webp reads {w}x{h}");
     }
+}
+
+#[test]
+fn lossy_files_match_image_webp() {
+    let mut checked = 0;
+    for path in corpus_files() {
+        let bytes = std::fs::read(&path).unwrap();
+        if !bytes.windows(4).any(|w| w == b"VP8 ") || bytes.windows(4).any(|w| w == b"ANMF") {
+            continue;
+        }
+        let Ok(mut reference) = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])) else { continue };
+        let mut expected = vec![0; reference.output_buffer_size().unwrap()];
+        if reference.read_image(&mut expected).is_err() {
+            continue;
+        }
+        let ours = imgalifier::decode(&bytes).unwrap();
+        let ours = ours.to_color(if reference.has_alpha() { imgalifier::ColorType::Rgba } else { imgalifier::ColorType::Rgb });
+        assert!(ours.as_u8().unwrap() == &expected[..], "{path:?}");
+        checked += 1;
+    }
+    assert!(checked >= 8, "only {checked} lossy files");
 }
