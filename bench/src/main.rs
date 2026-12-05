@@ -6,6 +6,7 @@ mod bench;
 mod codecs;
 mod corpus;
 mod image;
+mod encode_suite;
 mod jpeg_suite;
 mod matrix;
 mod report;
@@ -487,6 +488,35 @@ fn main() -> Result<()> {
             std::fs::write(args.out.join("resize.md"), format!("{header}{table}"))?;
             eprintln!("written {}", args.out.display());
         }
+        "encoders" => {
+            let mut taken: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+            let mut sources = Vec::new();
+            for (category, path) in corpus::read_manifest(&args.manifest)? {
+                let n = taken.entry(category.clone()).or_default();
+                if args.per_category.is_some_and(|max| *n >= max) {
+                    continue;
+                }
+                *n += 1;
+                match corpus::load(&category, &path, 1) {
+                    Ok(mut s) if !s.is_empty() => {
+                        let sample = s.remove(0);
+                        sources.push((sample.id.clone(), sample.image.to_imgalifier()));
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("skip {}: {e:#}", path.display()),
+                }
+            }
+            let table = encode_suite::bench(&sources, args.runs)?;
+            std::fs::create_dir_all(&args.out)?;
+            let header = format!(
+                "# Lossless encoders: imgalifier against the Rust alternatives (8 bit)\n\nCommand: `{}`. One thread, bit-exactness checked by decoding with imgalifier, best of {} runs, CPU: {}.\n\n",
+                std::env::args().collect::<Vec<_>>().join(" "),
+                args.runs,
+                cpu_name()
+            );
+            std::fs::write(args.out.join("encoders.md"), format!("{header}{table}"))?;
+            eprintln!("written {}", args.out.display());
+        }
         "dump" => {
             encoders.retain(|e| selected(&e.name(), &args));
             std::fs::create_dir_all(&args.out)?;
@@ -592,7 +622,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "imgalifier-bench list | resize [--manifest] [--runs] [--out] [--per-category N] | compare <before.json> <after.json> | jpeg [--manifest] [--runs] [--out] [--per-category N] | bench [--manifest corpus.tsv] [--out DIR] [--frames N] [--runs N] [--jobs N] [--only a,b] [--skip a,b] [--limit N] [--synthetic12] [--no-decode-timing] [--max-seconds S (default 10)] [--per-category N] [--quick: 1 file and 1 frame per category, runs 1, --max-seconds 3, no J2K/HTJ2K option variants, only the reference decoder of each format]"
+                "imgalifier-bench list | encoders [--manifest] [--runs] [--out] [--per-category N] | resize [--manifest] [--runs] [--out] [--per-category N] | compare <before.json> <after.json> | jpeg [--manifest] [--runs] [--out] [--per-category N] | bench [--manifest corpus.tsv] [--out DIR] [--frames N] [--runs N] [--jobs N] [--only a,b] [--skip a,b] [--limit N] [--synthetic12] [--no-decode-timing] [--max-seconds S (default 10)] [--per-category N] [--quick: 1 file and 1 frame per category, runs 1, --max-seconds 3, no J2K/HTJ2K option variants, only the reference decoder of each format]"
             );
         }
     }

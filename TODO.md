@@ -35,6 +35,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 - `scripts/format_matrix.py` writes `FORMATS_MATRIX.tsv` and exits 1 on regressions (lossless folder with `diffN`, a `yes` cell turned `no`) unless `--accept`: never run; the first run has no old TSV, so check the lossless folder list and that the existing `diffN` of `LOSSLESS_FOLDERS` formats are real, then commit the generated TSV.
 - `bench/src/resize_suite.rs` (`imgalifier-bench resize`, `just bench-resize`; `pic-scale-safe` 0.1 added to `bench/Cargo.toml`, check the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root; our resize wraps `fast_image_resize`, so expect PSNR 99 against that column).
+- `bench/src/encode_suite.rs` (`imgalifier-bench encoders`, `just bench-encoders`: PNG, TIFF Deflate, WebP lossless, JPEG XL lossless, QOI; check the `png::Compression::{Fast, High}` names, `tiff::encoder::TiffEncoder::write_image_with_compression` and `image_webp::WebPEncoder::encode` signatures, and that the "imgalifier decodes it" column is bit-exact everywhere).
 
 ## Formats
 
@@ -107,7 +108,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)
 - `yuvutils-rs` against our AVX2 colour path; resize comparison only covers 8-bit images at Lanczos3 (16-bit, other filters, and `pic-scale` with its threaded scaler are missing).
-- Encoder matrix (`jpeg-encoder`, `mozjpeg-rs`, `zenjpeg`, `png`, `tiff`, `image-webp`, `jxl-encoder`, `openjp2`, `htj2k`, `codecsls`, imgalifier, C references): output size, encode time, whether imgalifier decodes the result and the pixel difference.
+- Encoder matrix: JPEG (see `jpeg_suite`) is covered; lossy WebP, J2K (`openjp2`), HTJ2K (`htj2k`), JPEG-LS (`codecsls`) and the C references are missing from `imgalifier-bench encoders`, which also has no 16-bit or RGBA `jxl-encoder` input and no PSNR column for lossy encoders.
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG, libjxl (`c-reference` feature), OpenJPH (`ext/OpenJPH`).
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.
 - Bench the `corpus-bench` set per format with `just bench-codecs`; summary tables in `results/` (gitignored), interesting numbers in `README.md`.

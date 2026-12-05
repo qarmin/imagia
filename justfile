@@ -145,6 +145,11 @@ corpus-bench-sizes sizes:
 bench-resize *args: corpus-bench
     cargo run --release -p imgalifier-bench -- resize --manifest tmp/bench_corpus/bench.tsv {{args}}
 
+# Lossless encoder comparison (imgalifier, png, tiff, image-webp, jxl-encoder) into results/latest/encoders.md
+[group('bench')]
+bench-encoders *args: corpus-bench
+    cargo run --release -p imgalifier-bench -- encoders --manifest tmp/bench_corpus/bench.tsv {{args}}
+
 # Codec benchmark (imgalifier against the Rust alternatives) on the generated benchmark files
 [group('bench')]
 bench-codecs *args: corpus-bench
