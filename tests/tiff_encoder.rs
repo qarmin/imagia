@@ -126,7 +126,7 @@ fn libtiff_reads_and_copies_our_files() {
     if Command::new("tiffcp").output().is_err() {
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_enc");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_enc");
     std::fs::create_dir_all(&dir).unwrap();
     let pages = [
         sample_image(300, 120, ColorType::Rgb, false, 0),
@@ -181,7 +181,7 @@ fn damaged_page_chains_do_not_panic_or_loop() {
 
 #[test]
 fn tiled_files_round_trip_and_libtiff_reads_them() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_tiles");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_tiles");
     std::fs::create_dir_all(&dir).unwrap();
     let have_tiffcp = Command::new("tiffcp").output().is_ok();
     for compression in COMPRESSIONS {
@@ -225,7 +225,7 @@ fn tiled_files_round_trip_and_libtiff_reads_them() {
 
 #[test]
 fn bigtiff_round_trips_and_libtiff_reads_it() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_big");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_big");
     std::fs::create_dir_all(&dir).unwrap();
     let have_tiffcp = Command::new("tiffcp").output().is_ok();
     for compression in COMPRESSIONS {
@@ -302,7 +302,7 @@ fn ccitt_g4_round_trips_and_libtiff_reads_it() {
         .unwrap();
     let back = imgalifier::decode(&bytes).unwrap();
     assert_eq!(back.as_u8(), image.as_u8());
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tiff_g4");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_g4");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("in.tif"), &bytes).unwrap();
     if let Ok(status) = Command::new("tiffcp")

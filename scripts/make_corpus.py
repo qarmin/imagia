@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "corpuss"
 TOOLS = {}
 
-LOCAL_TOOLS = ROOT / "tmp" / "ljt" / "bin"
+LOCAL_TOOLS = ROOT / "tmp" / "tools" / "ljt" / "bin"
 if LOCAL_TOOLS.is_dir():
     os.environ["PATH"] = f"{LOCAL_TOOLS}{os.pathsep}{os.environ['PATH']}"
 

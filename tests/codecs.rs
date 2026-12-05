@@ -172,7 +172,7 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
         let progressive = image.encode(Encode::JpegProgressive { quality, subsampling }).unwrap();
         assert!(progressive.windows(2).any(|m| m == [0xFF, 0xC2]));
         assert!(w * h < 10_000 || progressive.len() < plain.len());
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
         std::fs::create_dir_all(&dir).unwrap();
         let (pa, pb) = (dir.join("prog_a.jpg"), dir.join("prog_b.jpg"));
         std::fs::write(&pa, &plain).unwrap();

@@ -823,7 +823,7 @@ fn psd_encoder_round_trips_and_imagemagick_reads_it() {
             .collect();
         images.push(Image::from_u16(w, h, 16, color, wide).unwrap());
     }
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/psd_enc");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/psd_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, image) in images.iter().enumerate() {
         let bytes = image.encode(Encode::Psd).unwrap();
@@ -933,7 +933,7 @@ fn bc1_punch_through_alpha_survives() {
 #[test]
 fn pillow_reads_the_block_compressed_files() {
     use imgalifier::BlockFormat;
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/dds_enc");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/dds_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, (format, color)) in [
         (BlockFormat::Bc1, ColorType::Rgb),
@@ -1024,7 +1024,7 @@ fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
         let image = Image::from_samples(w, h, bits, color, samples).unwrap();
         let bytes = image.encode(Encode::Cineon).unwrap();
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{bits} {color:?}");
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/cin_enc");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/cin_enc");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("{bits}-{channels}.cin"));
         std::fs::write(&path, &bytes).unwrap();
@@ -1072,7 +1072,7 @@ fn mtv_round_trips_and_matches_imagemagick() {
         3
     );
     Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/enc.mtv");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/enc.mtv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
     if let Ok(out) = std::process::Command::new("magick").arg(&path).arg("rgb:-").output() {
@@ -1102,7 +1102,7 @@ fn dcx_pages_round_trip_and_imagemagick_reads_them() {
         assert_eq!(&a.to_color(ColorType::Rgb), &b.image.to_color(ColorType::Rgb));
     }
     assert_eq!(Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgb), pages[0]);
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/enc.dcx");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/enc.dcx");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
     if let Ok(out) = std::process::Command::new("magick")
@@ -1154,7 +1154,7 @@ fn viff_round_trips_and_matches_imagemagick() {
         assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Viff));
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
         Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/enc_{color:?}.xv"));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/enc_{color:?}.xv"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &bytes).unwrap();
         let wanted = match color {
@@ -1269,7 +1269,7 @@ fn palm_encoder_round_trips_and_imagemagick_reads_it() {
         if exact {
             assert_eq!(back, image);
         }
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/enc_{exact}.palm"));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/enc_{exact}.palm"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &bytes).unwrap();
         if let Ok(out) = std::process::Command::new("magick")
@@ -1325,7 +1325,7 @@ fn mat_matches_imagemagick_and_round_trips() {
         for image in [narrow, wide] {
             let bytes = image.encode(Encode::Mat).unwrap();
             assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?} {}", image.bits());
-            let path = root.join("tmp/enc.mat");
+            let path = root.join("tmp/test_out/enc.mat");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &bytes).unwrap();
             let readable = matches!(color, ColorType::Gray | ColorType::Rgb);
@@ -1375,7 +1375,7 @@ fn dds_mip_chain_is_written_and_readable() {
     assert_eq!(u32::from_le_bytes(bytes[28..32].try_into().unwrap()), 4, "mip count");
     let expected: usize = [(13, 9), (6, 4), (3, 2), (1, 1)].iter().map(|(w, h)| w * h * 4).sum();
     assert_eq!(bytes.len(), 128 + expected);
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/mips.dds");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/mips.dds");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
     let Ok(out) = std::process::Command::new("python3")
@@ -1639,7 +1639,7 @@ fn miff_rle_round_trips_and_reads_hand_made_packets() {
         assert!(packed.len() < image.encode(Encode::Miff).unwrap().len());
         assert_eq!(Decode::new(&packed).run().unwrap(), image);
         if let Ok(dir) = std::env::current_dir() {
-            let path = dir.join(format!("tmp/miff_zip_{}.miff", image.channels()));
+            let path = dir.join(format!("tmp/test_out/miff_zip_{}.miff", image.channels()));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &packed).unwrap();
             if let Ok(out) = std::process::Command::new("magick")
@@ -2057,7 +2057,7 @@ fn utah_rle_matches_imagemagick() {
         .map(|&v| (v / 16 * 16) as u8)
         .collect();
     let image = Image::from_u8(61, 37, ColorType::Rgb, data).unwrap();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/utahrle");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/utahrle");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("noise.rle");
     std::fs::write(&path, image.encode(Encode::UtahRle).unwrap()).unwrap();

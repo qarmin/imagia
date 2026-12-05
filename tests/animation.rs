@@ -476,7 +476,7 @@ mod apng_encoder {
     #[test]
     fn ffmpeg_reads_it() {
         let Ok(dir) = std::env::current_dir() else { return };
-        let path = dir.join("tmp/apng_enc.png");
+        let path = dir.join("tmp/test_out/apng_enc.png");
         let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, encode_frames(&src, Encode::Png, 0).unwrap()).unwrap();
@@ -633,7 +633,7 @@ mod webp_encoder {
         for (a, b) in src.iter().zip(&back) {
             assert_eq!(a.image.to_color(ColorType::Rgba), b.image.to_color(ColorType::Rgba));
         }
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/anim_blend.webp");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/anim_blend.webp");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &bytes).unwrap();
         if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
@@ -678,7 +678,7 @@ mod webp_encoder {
 
     #[test]
     fn webpmux_reads_it() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/anim_enc.webp");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/anim_enc.webp");
         let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, encode_frames(&src, Encode::Webp, 0).unwrap()).unwrap();
@@ -729,7 +729,8 @@ mod webp_encoder {
                 let mean = f64::from(total) / x.as_u8().unwrap().len() as f64;
                 assert!(mean < 8.0, "alpha={alpha}: mean error {mean}");
             }
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/anim_lossy_{alpha}.webp"));
+            let path =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/anim_lossy_{alpha}.webp"));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &bytes).unwrap();
             if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
@@ -737,7 +738,7 @@ mod webp_encoder {
                 assert!(text.contains("Number of frames: 4"), "{text}");
             }
             if let Ok(out) = std::process::Command::new("anim_dump")
-                .args(["-folder", "tmp", "-prefix", "lossy_dump_"])
+                .args(["-folder", "tmp/test_out", "-prefix", "lossy_dump_"])
                 .arg(&path)
                 .output()
             {

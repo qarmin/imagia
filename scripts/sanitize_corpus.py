@@ -1,4 +1,4 @@
-"""Strips all metadata from the images in corpuss/ in place (originals are copied to tmp/corpus_originals first).
+"""Strips all metadata from the images in corpuss/ in place (originals are copied to tmp/backups/corpus_originals first).
 
 JPEG: lossless, only the entropy-coded image and its tables stay (EXIF, XMP, ICC, thumbnails, maker notes, comments
 and everything after EOI such as motion-photo trailers are dropped). PNG: only IHDR, PLTE, tRNS, IDAT, IEND stay.
@@ -92,7 +92,7 @@ def rename_to_photo_number(root: Path, path: Path) -> Path:
 
 def main() -> None:
     root = Path(sys.argv[1] if len(sys.argv) > 1 else "corpuss")
-    backup = Path("tmp/corpus_originals")
+    backup = Path("tmp/backups/corpus_originals")
     backup.mkdir(parents=True, exist_ok=True)
     for path in sorted(p for p in root.iterdir() if p.is_file() and not p.name.startswith(".")):
         if not (backup / path.name).exists():

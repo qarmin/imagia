@@ -43,7 +43,7 @@ fn restart_intervals_keep_the_pixels() {
                     back, plain,
                     "{color:?} {subsampling:?} interval {interval} optimize {optimize}"
                 );
-                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
                 std::fs::create_dir_all(&dir).unwrap();
                 let path = dir.join("restart.jpg");
                 std::fs::write(&path, &bytes).unwrap();
@@ -86,7 +86,7 @@ fn twelve_bit_encoder_round_trips_and_ffmpeg_reads_it() {
             let mean = a.iter().zip(&b).map(|(&x, &y)| f64::from(x.abs_diff(y))).sum::<f64>() / a.len() as f64;
             let limit = if subsampling == Subsampling::S444 { 40.0 } else { 400.0 };
             assert!(mean < limit, "{color:?} {subsampling:?}: mean error {mean}");
-            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("twelve.jpg"), &bytes).unwrap();
             if let Ok(out) = Command::new("ffmpeg")
@@ -130,7 +130,7 @@ fn progressive_restart_intervals_keep_the_pixels() {
                 assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
                 let back = imgalifier::decode(&bytes).unwrap();
                 assert_eq!(back, plain, "{color:?} {subsampling:?} interval {interval}");
-                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
                 std::fs::create_dir_all(&dir).unwrap();
                 let path = dir.join("restart_progressive.jpg");
                 std::fs::write(&path, &bytes).unwrap();

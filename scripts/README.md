@@ -8,7 +8,7 @@ Everything here is run from the repository root. Python scripts run with `python
 - `make_corpus.py` - writes `tests/corpus/<format>/` and `manifest.tsv` from `corpuss/`; deletes `tests/corpus` first, so run `make_icns_fixtures.py` right after it (`just corpus`, `just corpus-bench` for the big bench set in `tmp/bench_corpus`, not committed). Missing external tools are reported at the end.
 - `make_icns_fixtures.py` - ICNS files from the PNG corpus files and their manifest rows.
 - `check_corpus_metadata.py` - fails when a corpus file carries metadata that could identify the source photo (needs exiftool; `just check-corpus-metadata`).
-- `build_libjpeg_turbo.sh` - libjpeg-turbo 3.x into `tmp/ljt` for the 12-bit and lossless `cjpeg` variants.
+- `build_libjpeg_turbo.sh` - libjpeg-turbo 3.x into `tmp/tools/ljt` for the 12-bit and lossless `cjpeg` variants.
 
 ## Hand-made fixtures (each test file names its script)
 

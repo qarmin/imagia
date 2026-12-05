@@ -136,7 +136,7 @@ fn encoder_output_decodes_with_libwebp() {
     if std::process::Command::new("dwebp").arg("-version").output().is_err() {
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/webp_enc");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/webp_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, image) in generated_images().into_iter().enumerate() {
         let src = dir.join(format!("{n}.webp"));
@@ -306,7 +306,7 @@ fn lossy_output_decodes_with_libwebp() {
     if std::process::Command::new("dwebp").arg("-version").output().is_err() {
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/webp_enc");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/webp_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, color) in [ColorType::Rgb, ColorType::Rgba].into_iter().enumerate() {
         let image = smooth_image(70, 41, color);

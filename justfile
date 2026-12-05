@@ -110,7 +110,7 @@ publish *args:
     fi
 
 ## corpus
-# Strip metadata from corpuss/ in place (originals are copied to tmp/corpus_originals)
+# Strip metadata from corpuss/ in place (originals are copied to tmp/backups/corpus_originals)
 [group('corpus')]
 sanitize-corpus:
     python3 -I scripts/sanitize_corpus.py

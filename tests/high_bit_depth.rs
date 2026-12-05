@@ -13,7 +13,7 @@ fn source() -> (Image, std::path::PathBuf) {
         .flat_map(|y| (0..w).flat_map(move |x| [(x * 1000) as u16, (y * 1300) as u16, ((x + y) * 500) as u16]))
         .collect();
     let image = Image::from_u16(w, h, 16, ColorType::Rgb, data).unwrap();
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/high_bit_depth");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/high_bit_depth");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("src.png"), image.encode(Encode::Png).unwrap()).unwrap();
     (image, dir)

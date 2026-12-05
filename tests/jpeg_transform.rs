@@ -36,7 +36,7 @@ fn picture(width: u32, height: u32, color: ColorType) -> Image {
 }
 
 fn jpegtran(bytes: &[u8], args: &[&str]) -> Option<Vec<u8>> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
     std::fs::create_dir_all(&dir).unwrap();
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let input = dir.join(format!(
