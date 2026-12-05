@@ -15,3 +15,5 @@
 ## Deliberate limitations
 - TIFF float: 32-bit samples are reduced to 16 bit.
 - TIFF ReferenceBlackWhite is ignored for Lab and palette images, as libtiff does.
+
+- TIFF: the `tiff` crate (dev-dependency, used as a reference reader in tests) fails with "no lzw end code found" on tiled LZW files, including ones written by libtiff and ImageMagick, so tiled LZW is checked against libtiff only.
