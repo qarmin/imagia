@@ -566,3 +566,8 @@ required-features = ["jxl"]
 name = "threading_jpeg"
 path = "tests/threading_jpeg.rs"
 required-features = ["jpeg"]
+
+[[test]]
+name = "threading_heif"
+path = "tests/threading_heif.rs"
+required-features = ["heif"]

@@ -97,13 +97,64 @@ pub(crate) fn chroma_qp(qpi: i32, chroma_array_type: u8) -> i32 {
     }
 }
 
-/// Applies the deblocking filter to `frame` in place (§8.7.2).
-pub fn deblock(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &CtbLayout) {
-    deblock_luma::<true>(frame, info, sps, pps, layout);
-    deblock_luma::<false>(frame, info, sps, pps, layout);
+/// What every filter pass reads: the per-unit information, the parameter sets and the CTB layout.
+struct Params<'a> {
+    info: &'a FilterInfo,
+    sps: &'a Sps,
+    pps: &'a Pps,
+    layout: &'a CtbLayout,
+}
+
+/// Pictures below this many luma samples are filtered on the calling thread.
+const MIN_PARALLEL_SAMPLES: u32 = 4 << 20;
+
+fn filter_threads(sps: &Sps, threads: usize) -> usize {
+    if sps.pic_width_in_luma_samples.saturating_mul(sps.pic_height_in_luma_samples) >= MIN_PARALLEL_SAMPLES {
+        threads
+    } else {
+        1
+    }
+}
+
+/// Applies the deblocking filter to `frame` in place (§8.7.2). With `threads` above 1 every pass is split in bands
+/// of rows: vertical edges touch only their own rows, and a horizontal edge at row `b` reads and writes rows
+/// `b - 4..b + 4`, so bands of 8 rows shifted by 4 never overlap. The output does not depend on `threads`.
+pub fn deblock(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &CtbLayout, threads: usize) {
+    let params = Params { info, sps, pps, layout };
+    let threads = filter_threads(sps, threads);
+    deblock_luma::<true>(&params, frame, threads);
+    deblock_luma::<false>(&params, frame, threads);
     if sps.chroma_array_type() != 0 {
-        deblock_chroma::<true>(frame, info, sps, pps, layout);
-        deblock_chroma::<false>(frame, info, sps, pps, layout);
+        deblock_chroma::<true>(&params, frame, threads);
+        deblock_chroma::<false>(&params, frame, threads);
+    }
+}
+
+/// Runs `edges(chunk, origin, a_rows, b_rows)` over bands of `plane` (rows of `stride` samples, `rows` of them):
+/// vertical edges per band of whole rows, horizontal edges per band of 8-row groups shifted by 4 rows.
+fn for_each_edge_band<const VERTICAL: bool>(
+    plane: &mut [u16],
+    stride: usize,
+    (cols, rows): (u32, u32),
+    row_group: usize,
+    threads: usize,
+    edges: impl Fn(&mut [u16], usize, std::ops::Range<u32>, std::ops::Range<u32>) + Sync,
+) {
+    if VERTICAL {
+        let band = crate::threading::rows_per_band((rows as usize).div_ceil(row_group), threads) * row_group;
+        crate::threading::for_each_chunk_mut(plane, band * stride, threads, |n, chunk| {
+            let first = (n * band) as u32;
+            edges(chunk, n * band * stride, first..(first + band as u32).min(rows), 8..cols);
+        });
+    } else {
+        let head = (rows as usize).min(4) * stride;
+        let (_, rest) = plane.split_at_mut(head.min(plane.len()));
+        let per_band = crate::threading::rows_per_band((rows as usize / 8).max(1), threads);
+        crate::threading::for_each_chunk_mut(rest, per_band * 8 * stride, threads, |n, chunk| {
+            let first = (8 * (n * per_band + 1)) as u32;
+            let last = (first + (per_band * 8) as u32).min(rows);
+            edges(chunk, (first as usize - 4) * stride, 0..cols, first..last);
+        });
     }
 }
 
@@ -141,21 +192,34 @@ fn edge_filtered(
 
 /// Applies the luma deblocking filter (§8.7.2.4) across vertical (`VERTICAL`) or horizontal
 /// edges.
+fn deblock_luma<const VERTICAL: bool>(params: &Params<'_>, frame: &mut Frame, threads: usize) {
+    let (w, h) = (params.sps.pic_width_in_luma_samples, params.sps.pic_height_in_luma_samples);
+    let stride = frame.widths[0] as usize;
+    for_each_edge_band::<VERTICAL>(&mut frame.planes[0], stride, (w, h), 4, threads, |plane, origin, a, b| {
+        luma_edges::<VERTICAL>(params, plane, origin, stride, (a, b));
+    });
+}
+
+/// The luma edge segments at positions `outer` (4 samples apart, along the edge) and `inner` (8 apart, across it);
+/// `plane` starts at sample `origin` of the picture.
 ///
 /// `VERTICAL` is a compile-time constant so the sample addressing below collapses to a base
 /// offset and two strides, with no per-sample branch.
-fn deblock_luma<const VERTICAL: bool>(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &CtbLayout) {
-    let (w, h) = (sps.pic_width_in_luma_samples, sps.pic_height_in_luma_samples);
-    let stride = frame.widths[0] as usize;
+fn luma_edges<const VERTICAL: bool>(
+    params: &Params<'_>,
+    plane: &mut [u16],
+    origin: usize,
+    stride: usize,
+    (outer, inner): (std::ops::Range<u32>, std::ops::Range<u32>),
+) {
+    let Params { info, sps, pps, layout } = *params;
     let bit_depth = i32::from(sps.bit_depth_luma);
     let max = (1 << bit_depth) - 1;
-    let plane = &mut frame.planes[0];
     let edge_bit = if VERTICAL { 1 } else { 2 };
 
     // Each segment: 4 lines across an edge on the 8×8 grid.
-    let (outer, inner) = if VERTICAL { (h, w) } else { (w, h) };
-    for a in (0..outer).step_by(4) {
-        for b in (8..inner).step_by(8) {
+    for a in outer.step_by(4) {
+        for b in inner.clone().step_by(8) {
             let (xq, yq) = if VERTICAL { (b, a) } else { (a, b) };
             let (xp, yp) = if VERTICAL { (b - 1, a) } else { (a, b - 1) };
             let iq = info.at(xq, yq);
@@ -178,7 +242,7 @@ fn deblock_luma<const VERTICAL: bool>(frame: &mut Frame, info: &FilterInfo, sps:
             } else {
                 ((yq as usize - 4) * stride + xq as usize, stride, 1usize)
             };
-            let at = |k: usize, i: isize| base + k * step_k + (i + 4) as usize * step_i;
+            let at = |k: usize, i: isize| base + k * step_k + (i + 4) as usize * step_i - origin;
             let s = |plane: &[u16], k: usize, i: isize| i32::from(plane[at(k, i)]);
 
             let dp = |plane: &[u16], k: usize| (s(plane, k, -3) - 2 * s(plane, k, -2) + s(plane, k, -1)).abs();
@@ -242,32 +306,42 @@ fn deblock_luma<const VERTICAL: bool>(frame: &mut Frame, info: &FilterInfo, sps:
 }
 
 /// Applies the chroma deblocking filter across vertical (`VERTICAL`) or horizontal edges.
-fn deblock_chroma<const VERTICAL: bool>(
-    frame: &mut Frame,
-    info: &FilterInfo,
-    sps: &Sps,
-    pps: &Pps,
-    layout: &CtbLayout,
-) {
-    let (sw, sh) = sps.chroma_subsampling();
+fn deblock_chroma<const VERTICAL: bool>(params: &Params<'_>, frame: &mut Frame, threads: usize) {
     let (cw, ch) = (frame.widths[1], frame.heights[1]);
     let stride = cw as usize;
+    for c in 1..3 {
+        for_each_edge_band::<VERTICAL>(&mut frame.planes[c], stride, (cw, ch), 1, threads, |plane, origin, a, b| {
+            chroma_edges::<VERTICAL>(params, c, plane, origin, stride, (a, b));
+        });
+    }
+}
+
+/// The chroma edge samples at positions `outer` (along the edge) and `inner` (8 apart, across it) of plane `c`;
+/// `plane` starts at sample `origin` of that plane.
+fn chroma_edges<const VERTICAL: bool>(
+    params: &Params<'_>,
+    c: usize,
+    plane: &mut [u16],
+    origin: usize,
+    stride: usize,
+    (outer, inner): (std::ops::Range<u32>, std::ops::Range<u32>),
+) {
+    let Params { info, sps, pps, layout } = *params;
+    let (sw, sh) = sps.chroma_subsampling();
     let bit_depth = i32::from(sps.bit_depth_chroma);
     let max = (1 << bit_depth) - 1;
     let edge_bit = if VERTICAL { 1 } else { 2 };
     let chroma_type = sps.chroma_array_type();
 
-    for c in 1..3 {
+    {
         let pic_offset = i32::from(if c == 1 {
             pps.pps_cb_qp_offset
         } else {
             pps.pps_cr_qp_offset
         });
-        let plane = &mut frame.planes[c];
         // Chroma edges lie on an 8×8 grid of chroma samples.
-        let (outer, inner) = if VERTICAL { (ch, cw) } else { (cw, ch) };
-        for a in 0..outer {
-            for b in (8..inner).step_by(8) {
+        for a in outer {
+            for b in inner.clone().step_by(8) {
                 let (xc, yc) = if VERTICAL { (b, a) } else { (a, b) };
                 let (xq, yq) = (xc * sw, yc * sh);
                 let (xp, yp) = if VERTICAL { (xq - 1, yq) } else { (xq, yq - 1) };
@@ -289,7 +363,7 @@ fn deblock_chroma<const VERTICAL: bool>(
                 } else {
                     ((yc as usize - 2) * stride + xc as usize, stride)
                 };
-                let at = |i: isize| base + (i + 2) as usize * step;
+                let at = |i: isize| base + (i + 2) as usize * step - origin;
                 let [p1, p0, q0, q1] = core::array::from_fn(|j| i32::from(plane[at(j as isize - 2)]));
                 let delta = ((((q0 - p0) << 2) + p1 - q1 + 4) >> 3).clamp(-tc, tc);
                 if !info.no_filter[ip] {
@@ -308,19 +382,25 @@ fn deblock_chroma<const VERTICAL: bool>(
 /// Band offset only reads the sample it writes, so a plane that uses it exclusively is processed
 /// in place. Edge offset reads neighbouring samples of the *pre-SAO* picture, so a plane that
 /// uses it is copied first - and only then.
-pub fn sao(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &CtbLayout) {
+pub fn sao(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &CtbLayout, threads: usize) {
     let num_comps = if sps.chroma_array_type() != 0 { 3 } else { 1 };
     let ctb = sps.ctb_size();
     let num_ctb = (layout.width * layout.height) as usize;
+    let threads = filter_threads(sps, threads);
     for c in 0..num_comps {
         let has_edge = info.sao[..num_ctb].iter().any(|p| p.type_idx[c] == 2);
         let (pw, ph) = (frame.widths[c], frame.heights[c]);
-        if has_edge {
-            let src = frame.planes[c].clone();
-            sao_plane(Some(&src), &mut frame.planes[c], c, info, sps, pps, layout, ctb, pw, ph);
-        } else {
-            sao_plane(None, &mut frame.planes[c], c, info, sps, pps, layout, ctb, pw, ph);
-        }
+        let sh = if c == 0 { 1 } else { sps.chroma_subsampling().1 };
+        let ctb_rows = layout.height as usize;
+        let rows_per_chunk = crate::threading::rows_per_band(ctb_rows, threads);
+        let chunk_len = rows_per_chunk * (ctb / sh) as usize * pw as usize;
+        let src = has_edge.then(|| frame.planes[c].clone());
+        let src = src.as_deref();
+        crate::threading::for_each_chunk_mut(&mut frame.planes[c], chunk_len.max(1), threads, |n, chunk| {
+            let first = (n * rows_per_chunk) as u32;
+            let last = ((n + 1) * rows_per_chunk).min(ctb_rows) as u32;
+            sao_plane(src, chunk, chunk_len * n, first..last, c, info, (sps, pps, layout), (ctb, pw, ph));
+        });
     }
 }
 
@@ -330,14 +410,12 @@ pub fn sao(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &
 fn sao_plane(
     src: Option<&[u16]>,
     dst: &mut [u16],
+    origin: usize,
+    ctb_rows: std::ops::Range<u32>,
     c: usize,
     info: &FilterInfo,
-    sps: &Sps,
-    pps: &Pps,
-    layout: &CtbLayout,
-    ctb: u32,
-    pw: u32,
-    ph: u32,
+    (sps, pps, layout): (&Sps, &Pps, &CtbLayout),
+    (ctb, pw, ph): (u32, u32, u32),
 ) {
     let (sw, sh) = if c == 0 { (1, 1) } else { sps.chroma_subsampling() };
     let stride = pw as usize;
@@ -347,7 +425,7 @@ fn sao_plane(
         sps.bit_depth_chroma
     };
     let max = (1i32 << bit_depth) - 1;
-    for rs in 0..layout.width * layout.height {
+    for rs in ctb_rows.start * layout.width..ctb_rows.end * layout.width {
         let params = &info.sao[rs as usize];
         let type_idx = params.type_idx[c];
         if type_idx == 0 {
@@ -366,10 +444,10 @@ fn sao_plane(
                         continue;
                     }
                     let i = y as usize * stride + x as usize;
-                    let v = i32::from(src.map_or(dst[i], |s| s[i]));
+                    let v = i32::from(src.map_or(dst[i - origin], |s| s[i]));
                     let k = ((v >> shift) as u8).wrapping_sub(band) & 31;
                     if k < 4 {
-                        dst[i] = (v + i32::from(offsets[usize::from(k)])).clamp(0, max) as u16;
+                        dst[i - origin] = (v + i32::from(offsets[usize::from(k)])).clamp(0, max) as u16;
                     }
                 }
             }
@@ -415,7 +493,7 @@ fn sao_plane(
                         e => e,
                     };
                     if edge_idx != 0 {
-                        dst[i] = (v + i32::from(offsets[edge_idx as usize - 1])).clamp(0, max) as u16;
+                        dst[i - origin] = (v + i32::from(offsets[edge_idx as usize - 1])).clamp(0, max) as u16;
                     }
                 }
             }

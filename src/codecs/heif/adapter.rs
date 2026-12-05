@@ -11,7 +11,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         max_threads: options.threads,
         ..Default::default()
     };
-    let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend::default(), limits)
+    let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend { threads: options.threads, ..Default::default() }, limits)
         .map_err(|e| Error::corrupt(CODEC, e))?;
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
@@ -37,7 +37,7 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
         max_threads: options.threads,
         ..Default::default()
     };
-    let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend::default(), limits)
+    let decoder = crate::codecs::heif::Decoder::new(bytes, crate::codecs::heif::hevc::HevcBackend { threads: options.threads, ..Default::default() }, limits)
         .map_err(|e| Error::corrupt(CODEC, e))?;
     let (base, gain, payload) = decoder
         .decode_gain_map()

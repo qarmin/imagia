@@ -384,10 +384,10 @@ impl<'a> Reconstructor<'a> {
 
     /// Applies the in-loop filters (unless `skip_filters`) and returns the decoded picture,
     /// uncropped (see [`Frame::cropped`]).
-    pub fn finish(mut self, skip_filters: bool) -> Frame {
+    pub fn finish(mut self, skip_filters: bool, threads: usize) -> Frame {
         if !skip_filters {
-            filters::deblock(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout);
-            filters::sao(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout);
+            filters::deblock(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout, threads);
+            filters::sao(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout, threads);
         }
         self.frame
     }
@@ -396,7 +396,7 @@ impl<'a> Reconstructor<'a> {
     /// on it.
     pub fn deblocked(&self) -> Frame {
         let mut frame = self.frame.clone();
-        filters::deblock(&mut frame, &self.filter_info, self.sps, self.pps, &self.layout);
+        filters::deblock(&mut frame, &self.filter_info, self.sps, self.pps, &self.layout, 1);
         frame
     }
 

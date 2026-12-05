@@ -19,6 +19,8 @@ pub struct DecodeOptions {
     /// Maximum picture size, in luma samples, accepted before allocating memory (protects
     /// against malicious streams). `0` means [`DEFAULT_MAX_PIXELS`].
     pub max_pixels: u64,
+    /// Upper bound of the threads of the in-loop filters of a large picture; 0 uses all CPUs, 1 stays on the calling thread.
+    pub threads: usize,
 }
 
 /// Default limit on the picture size: 2^27 luma samples (e.g. 16384×8192), well above the
@@ -100,7 +102,7 @@ pub fn decode_picture_checked(stream: &[u8], options: DecodeOptions) -> Result<(
         return Err(Error::Invalid("picture is incomplete"));
     }
     let sps = pic.sps;
-    let frame = recon.finish(options.skip_loop_filters);
+    let frame = recon.finish(options.skip_loop_filters, options.threads);
     let check = match &hash {
         Some(expected) if !options.skip_loop_filters => {
             if expected.compute_like(&frame) != *expected {

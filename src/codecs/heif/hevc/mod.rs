@@ -66,6 +66,8 @@ impl From<Error> for crate::codecs::heif::error::Error {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct HevcBackend {
     pub verify_hash: bool,
+    /// Threads of the in-loop filters of one large picture; 0 uses all CPUs, 1 stays on the calling thread.
+    pub threads: usize,
 }
 
 impl CodecBackend for HevcBackend {
@@ -78,6 +80,7 @@ impl CodecBackend for HevcBackend {
         let stream = config.annex_b(payload)?;
         let options = decoder::DecodeOptions {
             verify_hash: self.verify_hash,
+            threads: self.threads,
             ..Default::default()
         };
         let frame = decoder::decode_picture(&stream, options)?;
