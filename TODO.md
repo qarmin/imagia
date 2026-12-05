@@ -53,6 +53,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `empty_inputs_and_zero_sized_chunks_are_fine`, `zero_threads_resolves_to_at_least_one` and `a_panic_in_a_worker_reaches_the_caller` in `src/threading.rs` (the panic test prints the panic message to stderr, that is expected).
 
 - `tests` module of `src/codecs/jxl.rs` (`header_size` on hand-packed size headers: small, 13-bit with aspect ratio 2:1, 30-bit, truncated, `jxlc` container; never built).
+- `tests/corpus_threads.rs` (every manifest file up to 4 MiB decoded with 1, 2 and 4 threads must be equal or fail for all; never built, check `tests/corpus/manifest.tsv` first column is a path relative to `tests/corpus`; a failure is a threading bug in that format).
 
 ## Formats
 
