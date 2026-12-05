@@ -155,7 +155,7 @@ fuzz-seeds:
     mkdir -p fuzz/corpus/threads
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/threads/ \;
     mkdir -p fuzz/corpus/by_format
-    find tests/corpus -type f -not -name '*.tsv' -exec sh -c 'for f; do { printf "\\0"; cat "$f"; } > "fuzz/corpus/by_format/$(basename "$f")"; done' sh {} +
+    bash scripts/seed_by_format.sh
 
 ## checks
 # the library must never pull C/C++ code: no *-sys, cc, cmake, nasm or bindgen in its tree
