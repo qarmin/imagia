@@ -9,6 +9,7 @@ mod image;
 mod encode_suite;
 mod jpeg_suite;
 mod matrix;
+mod ref_decoders;
 mod report;
 mod resize_suite;
 
