@@ -137,36 +137,202 @@ pub(crate) fn forward_97(x: &mut [f32], parity: usize) {
     }
 }
 
-/// Interleaves four subbands of a `w` x `h` region whose origin has parities (`px`, `py`) into one plane:
-/// `ll` is `lw` x `lh`, `hl` is (`w` - `lw`) x `lh`, `lh_band` is `lw` x (`h` - `lh`), `hh` the rest.
+/// Number of low-pass samples of a signal of `n` samples whose first absolute position has parity `parity`.
+pub(crate) fn low_count(n: usize, parity: usize) -> usize {
+    if parity == 0 { n.div_ceil(2) } else { n / 2 }
+}
+
+/// A subband plane with its size.
+pub(crate) struct Band<T> {
+    pub w: usize,
+    pub h: usize,
+    pub data: Vec<T>,
+}
+
+/// Interleaves the four subbands of a `w` x `h` region whose origin has parities `parity` = (x, y): the sample at
+/// (`x`, `y`) is low-pass horizontally when `x + parity.0` is even, and its index inside the band is (`x` / 2, `y` / 2).
 pub(crate) fn interleave<T: Copy + Default>(
     w: usize,
     h: usize,
     parity: (usize, usize),
     ll: &[T],
     hl: &[T],
-    lh_band: &[T],
+    lh: &[T],
     hh: &[T],
 ) -> Vec<T> {
-    let lw = if parity.0 == 0 { w.div_ceil(2) } else { w / 2 };
-    let lh = if parity.1 == 0 { h.div_ceil(2) } else { h / 2 };
-    let (hw, hh_rows) = (w - lw, h - lh);
+    let (lw, lrows) = (low_count(w, parity.0), low_count(h, parity.1));
+    let hw = w - lw;
+    let _ = lrows;
     let mut out = vec![T::default(); w * h];
     for y in 0..h {
-        let (row_low, row) = ((y + parity.1) % 2 == 0, (y + parity.1) / 2 - parity.1 / 2 * usize::from(false));
-        let _ = row;
-        let band_row = if row_low { (y + 1 - parity.1.min(1) * 0) / 2 } else { 0 };
-        let _ = band_row;
+        let row_low = (y + parity.1) % 2 == 0;
         for x in 0..w {
             let col_low = (x + parity.0) % 2 == 0;
-            let (sx, sy) = (x / 2, y / 2);
-            let (sx, sy) = (
-                if col_low { (x + parity.0) / 2 - parity.0.min(1) * 0 } else { sx },
-                if row_low { (y + parity.1) / 2 } else { sy },
-            );
-            let _ = (sx, sy);
+            out[y * w + x] = match (row_low, col_low) {
+                (true, true) => ll[(y / 2) * lw + x / 2],
+                (true, false) => hl[(y / 2) * hw + x / 2],
+                (false, true) => lh[(y / 2) * lw + x / 2],
+                (false, false) => hh[(y / 2) * hw + x / 2],
+            };
         }
     }
-    let _ = (hw, hh_rows, ll, hl, lh_band, hh);
     out
+}
+
+/// The inverse of `interleave`: returns the bands LL, HL, LH, HH.
+pub(crate) fn deinterleave<T: Copy + Default>(plane: &[T], w: usize, h: usize, parity: (usize, usize)) -> [Band<T>; 4] {
+    let (lw, lrows) = (low_count(w, parity.0), low_count(h, parity.1));
+    let (hw, hrows) = (w - lw, h - lrows);
+    let mut bands = [
+        Band { w: lw, h: lrows, data: vec![T::default(); lw * lrows] },
+        Band { w: hw, h: lrows, data: vec![T::default(); hw * lrows] },
+        Band { w: lw, h: hrows, data: vec![T::default(); lw * hrows] },
+        Band { w: hw, h: hrows, data: vec![T::default(); hw * hrows] },
+    ];
+    for y in 0..h {
+        let row_low = (y + parity.1) % 2 == 0;
+        for x in 0..w {
+            let col_low = (x + parity.0) % 2 == 0;
+            let band = match (row_low, col_low) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+            let bw = bands[band].w;
+            bands[band].data[(y / 2) * bw + x / 2] = plane[y * w + x];
+        }
+    }
+    bands
+}
+
+macro_rules! plane_transforms {
+    ($inverse:ident, $forward:ident, $inverse_1d:ident, $forward_1d:ident, $t:ty) => {
+        /// Inverse of an interleaved plane: rows first, then columns (T.800 2D_SR).
+        pub(crate) fn $inverse(plane: &mut [$t], w: usize, h: usize, parity: (usize, usize)) {
+            for row in plane.chunks_exact_mut(w.max(1)).take(h) {
+                $inverse_1d(row, parity.0);
+            }
+            let mut column = vec![<$t>::default(); h];
+            for x in 0..w {
+                for y in 0..h {
+                    column[y] = plane[y * w + x];
+                }
+                $inverse_1d(&mut column, parity.1);
+                for y in 0..h {
+                    plane[y * w + x] = column[y];
+                }
+            }
+        }
+
+        /// Forward transform of a plane: columns first, then rows (T.800 2D_SD); the result is interleaved.
+        pub(crate) fn $forward(plane: &mut [$t], w: usize, h: usize, parity: (usize, usize)) {
+            let mut column = vec![<$t>::default(); h];
+            for x in 0..w {
+                for y in 0..h {
+                    column[y] = plane[y * w + x];
+                }
+                $forward_1d(&mut column, parity.1);
+                for y in 0..h {
+                    plane[y * w + x] = column[y];
+                }
+            }
+            for row in plane.chunks_exact_mut(w.max(1)).take(h) {
+                $forward_1d(row, parity.0);
+            }
+        }
+    };
+}
+
+plane_transforms!(inverse_53_2d, forward_53_2d, inverse_53, forward_53, i32);
+plane_transforms!(inverse_97_2d, forward_97_2d, inverse_97, forward_97, f32);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn signal(n: usize, seed: i32) -> Vec<i32> {
+        (0..n as i32).map(|i| (i * 37 + seed * 11 + (i * i) % 17) % 255 - 100).collect()
+    }
+
+    #[test]
+    fn reversible_1d_round_trips_for_every_length_and_parity() {
+        for n in 1..40 {
+            for parity in 0..2 {
+                let original = signal(n, n as i32);
+                let mut x = original.clone();
+                forward_53(&mut x, parity);
+                inverse_53(&mut x, parity);
+                assert_eq!(x, original, "n {n} parity {parity}");
+            }
+        }
+    }
+
+    #[test]
+    fn reversible_53_of_a_constant_has_no_high_pass() {
+        let mut x = vec![40; 9];
+        forward_53(&mut x, 0);
+        for (i, v) in x.iter().enumerate() {
+            assert_eq!(*v, if i % 2 == 0 { 40 } else { 0 });
+        }
+    }
+
+    #[test]
+    fn irreversible_1d_round_trips_closely() {
+        for n in 1..40 {
+            for parity in 0..2 {
+                let original: Vec<f32> = signal(n, 3).iter().map(|&v| v as f32).collect();
+                let mut x = original.clone();
+                forward_97(&mut x, parity);
+                inverse_97(&mut x, parity);
+                for (a, b) in x.iter().zip(&original) {
+                    assert!((a - b).abs() < 1e-3, "n {n} parity {parity}: {a} vs {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn irreversible_97_keeps_a_constant_in_the_low_pass() {
+        let mut x = vec![100.0f32; 16];
+        forward_97(&mut x, 0);
+        for (i, v) in x.iter().enumerate() {
+            if i % 2 == 0 {
+                assert!((v - 100.0).abs() < 0.05, "{v}");
+            } else {
+                assert!(v.abs() < 0.05, "{v}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_dimensional_transforms_round_trip() {
+        for (w, h) in [(1usize, 1usize), (1, 7), (7, 1), (8, 8), (13, 9), (2, 3)] {
+            for parity in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let original = signal(w * h, (w + h) as i32);
+                let mut plane = original.clone();
+                forward_53_2d(&mut plane, w, h, parity);
+                inverse_53_2d(&mut plane, w, h, parity);
+                assert_eq!(plane, original, "{w}x{h} parity {parity:?}");
+                let floats: Vec<f32> = original.iter().map(|&v| v as f32).collect();
+                let mut plane = floats.clone();
+                forward_97_2d(&mut plane, w, h, parity);
+                inverse_97_2d(&mut plane, w, h, parity);
+                for (a, b) in plane.iter().zip(&floats) {
+                    assert!((a - b).abs() < 5e-3, "{w}x{h} parity {parity:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn interleave_undoes_deinterleave() {
+        for (w, h) in [(1usize, 1usize), (5, 4), (4, 5), (9, 9)] {
+            for parity in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let plane = signal(w * h, 1);
+                let [ll, hl, lh, hh] = deinterleave(&plane, w, h, parity);
+                assert_eq!(interleave(w, h, parity, &ll.data, &hl.data, &lh.data, &hh.data), plane);
+            }
+        }
+    }
 }
