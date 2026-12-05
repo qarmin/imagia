@@ -411,6 +411,40 @@ fn store_row(
     }
 }
 
+/// Unfilters every row of one pass (`height` rows of a filter byte and `stride` bytes); false for an unknown filter.
+fn unfilter_pass(pass: &mut [u8], bpp: usize, stride: usize, height: usize) -> bool {
+    let zeros = vec![0u8; stride];
+    for j in 0..height {
+        let start = j * (1 + stride);
+        let (head, tail) = pass.split_at_mut(start + 1);
+        let kind = head[start];
+        let prev = if j == 0 { &zeros[..] } else { &head[start - stride..start] };
+        if !filter::unfilter(kind, bpp, &mut tail[..stride], prev) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Adam7 passes are independent of each other, so they are unfiltered side by side; the scatter into the picture stays serial.
+fn unfilter_passes_parallel(raw: &mut [u8], plan: &[Pass], bits: usize, threads: usize) -> Result<()> {
+    let stride_of = |width: usize| (width * bits).div_ceil(8);
+    let bpp = bits.div_ceil(8);
+    let mut rest = raw;
+    let mut cells = Vec::with_capacity(plan.len());
+    for pass in plan {
+        let stride = stride_of(pass.width);
+        let (head, tail) = std::mem::take(&mut rest).split_at_mut(pass.height * (1 + stride));
+        rest = tail;
+        cells.push((std::sync::Mutex::new(head), stride, pass.height));
+    }
+    let ok = crate::threading::map_parallel(&cells, threads, |(cell, stride, height)| {
+        let mut guard = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        unfilter_pass(&mut guard, bpp, *stride, *height)
+    });
+    if ok.iter().all(|&ok| ok) { Ok(()) } else { Err(corrupt("unknown filter")) }
+}
+
 /// Non-interlaced decode: the inverse filters run serially (every row needs the one above), the conversion of the
 /// rows to output samples is split in bands over `threads`.
 fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: usize) -> Result<Pixels> {
@@ -488,6 +522,13 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     {
         return convert_banded(info, &mut raw, (wu, hu), banded_threads).map(|pixels| (color, pixels));
     }
+    let unfiltered = plan.len() > 1
+        && !options.partial
+        && banded_threads > 1
+        && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
+    if unfiltered {
+        unfilter_passes_parallel(&mut raw, &plan, bits, banded_threads)?;
+    }
     let mut out8 = if wide { Vec::new() } else { vec![0u8; wu * hu * oc] };
     let mut out16 = if wide { vec![0u16; wu * hu * oc] } else { Vec::new() };
     let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
@@ -507,7 +548,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !filter::unfilter(kind, bpp, cur, prev) {
+            if !unfiltered && !filter::unfilter(kind, bpp, cur, prev) {
                 if options.partial {
                     return Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }));
                 }

@@ -100,3 +100,13 @@ fn png_decode_bands_match_the_serial_decode() {
         assert_eq!(single, image);
     }
 }
+
+#[test]
+fn interlaced_png_decode_passes_match_the_serial_decode() {
+    let image = picture(1400, 900, 9);
+    let bytes = image.encode_threaded(Encode::PngInterlaced, 1).unwrap();
+    let single = Decode::new(&bytes).threads(1).run().unwrap();
+    let parallel = Decode::new(&bytes).threads(4).run().unwrap();
+    assert_eq!(single, parallel);
+    assert_eq!(single, image);
+}

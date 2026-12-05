@@ -36,6 +36,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `scripts/format_matrix.py` writes `FORMATS_MATRIX.tsv` and exits 1 on regressions (lossless folder with `diffN`, a `yes` cell turned `no`) unless `--accept`: never run; the first run has no old TSV, so check the lossless folder list and that the existing `diffN` of `LOSSLESS_FOLDERS` formats are real, then commit the generated TSV.
 - `bench/src/resize_suite.rs` (`imgalifier-bench resize`, `just bench-resize`; `pic-scale-safe` 0.1 added to `bench/Cargo.toml`, check the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root; our resize wraps `fast_image_resize`, so expect PSNR 99 against that column).
 - `bench/src/encode_suite.rs` (`imgalifier-bench encoders`, `just bench-encoders`: PNG, TIFF Deflate, WebP lossless, JPEG XL lossless, QOI; check the `png::Compression::{Fast, High}` names, `tiff::encoder::TiffEncoder::write_image_with_compression` and `image_webp::WebPEncoder::encode` signatures, and that the "imgalifier decodes it" column is bit-exact everywhere).
+- `png::unfilter_passes_parallel` (interlaced decode: Adam7 passes unfiltered side by side through `map_parallel` with a `Mutex` per pass slice; `interlaced_png_decode_passes_match_the_serial_decode` in `tests/threading.rs`).
 
 ## Formats
 
@@ -61,7 +62,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ### PNG
 - Explicit AVX2 filters (Sub/Average/Paeth inverse are serial and need intrinsics).
-- Parallel decode of inflate and the unfiltering (serial now; the sample conversion of non-interlaced images is split in bands), banded conversion for interlaced images, a priming dictionary for the parallel deflate blocks (smaller files).
+- Parallel decode of inflate and the unfiltering (serial now; the sample conversion of non-interlaced images is split in bands), a parallel scatter of the interlaced passes into the picture (their unfiltering is parallel), a priming dictionary for the parallel deflate blocks (smaller files).
 
 ### TIFF
 - Partial decode is missing for other cases not listed under Verify.
