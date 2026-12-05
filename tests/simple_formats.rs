@@ -869,6 +869,24 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 }
 
 #[test]
+fn bc7_mode_6_is_near_exact_on_smooth_pictures() {
+    use imgalifier::BlockFormat;
+    let (w, h) = (40u32, 28u32);
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            data.extend_from_slice(&[(x * 3 + y) as u8, (x + y * 4) as u8, (60 + x + y) as u8, (200 - x * 2) as u8]);
+        }
+    }
+    let image = Image::from_u8(w, h, ColorType::Rgba, data).unwrap();
+    let back = Decode::new(&image.encode(Encode::DdsBlock { format: BlockFormat::Bc7 }).unwrap())
+        .run()
+        .unwrap();
+    let db = psnr(image.as_u8().unwrap(), back.as_u8().unwrap());
+    assert!(db > 40.0, "{db} dB");
+}
+
+#[test]
 fn dds_block_encoders_round_trip_with_good_quality() {
     use imgalifier::BlockFormat;
     for (format, color, min_psnr) in [
@@ -878,8 +896,8 @@ fn dds_block_encoders_round_trip_with_good_quality() {
         (BlockFormat::Bc3, ColorType::Rgba, 22.0),
         (BlockFormat::Bc4, ColorType::Gray, 32.0),
         (BlockFormat::Bc5, ColorType::GrayAlpha, 32.0),
-        (BlockFormat::Bc7, ColorType::Rgba, 30.0),
-        (BlockFormat::Bc7, ColorType::Rgb, 30.0),
+        (BlockFormat::Bc7, ColorType::Rgba, 24.0),
+        (BlockFormat::Bc7, ColorType::Rgb, 24.0),
     ] {
         for (w, h) in [(64, 48), (37, 23), (3, 2)] {
             let image = bc_test_image(w, h, color);

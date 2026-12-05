@@ -173,6 +173,45 @@ fn bc7_quantise(v: [f32; 4]) -> ([u8; 4], u8) {
     (best.0, best.1)
 }
 
+/// Endpoints on the principal axis of the block's colours.
+fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
+    let mut mean = [0.0f32; 4];
+    for p in rgba {
+        for c in 0..4 {
+            mean[c] += f32::from(p[c]) / 16.0;
+        }
+    }
+    let mut covariance = [[0.0f32; 4]; 4];
+    for p in rgba {
+        let d: [f32; 4] = std::array::from_fn(|c| f32::from(p[c]) - mean[c]);
+        for i in 0..4 {
+            for j in 0..4 {
+                covariance[i][j] += d[i] * d[j];
+            }
+        }
+    }
+    let mut axis = [1.0f32, 1.0, 1.0, 1.0];
+    for _ in 0..8 {
+        let next: [f32; 4] = std::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
+        let length = next.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if length < 1e-6 {
+            break;
+        }
+        axis = next.map(|v| v / length);
+    }
+    let projection = |p: &[u8; 4]| -> f32 { (0..4).map(|c| (f32::from(p[c]) - mean[c]) * axis[c]).sum() };
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for p in rgba {
+        let t = projection(p);
+        lo = lo.min(t);
+        hi = hi.max(t);
+    }
+    [
+        std::array::from_fn(|c| (mean[c] + axis[c] * lo).clamp(0.0, 255.0)),
+        std::array::from_fn(|c| (mean[c] + axis[c] * hi).clamp(0.0, 255.0)),
+    ]
+}
+
 fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
     let (mut lo, mut hi) = ([255.0f32; 4], [0.0f32; 4]);
     for p in rgba {
@@ -181,54 +220,85 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
             hi[c] = hi[c].max(f32::from(p[c]));
         }
     }
-    let mut ends = [lo, hi];
-    let mut best: (u128, u64) = (0, u64::MAX);
-    for round in 0..3 {
-        let mut quant = [bc7_quantise(ends[0]), bc7_quantise(ends[1])];
-        let value = |q: &([u8; 4], u8), c: usize| u32::from(q.0[c] << 1 | q.1);
-        let colour = |q: &[([u8; 4], u8); 2], k: usize, c: usize| {
-            let w = BC7_WEIGHTS[k];
-            (value(&q[0], c) * (64 - w) + value(&q[1], c) * w + 32) >> 6
-        };
-        let mut index = [0usize; 16];
-        let mut error = 0u64;
-        for (i, p) in rgba.iter().enumerate() {
-            let (k, e) = (0..16)
-                .map(|k| {
-                    let e: u64 = (0..4)
-                        .map(|c| u64::from(colour(&quant, k, c).abs_diff(u32::from(p[c])).pow(2)))
-                        .sum();
-                    (k, e)
-                })
-                .min_by_key(|&(_, e)| e)
-                .unwrap_or((0, 0));
-            index[i] = k;
-            error += e;
+    let mut best: (u64, Bc7Ends) = (u64::MAX, [([0; 4], 0); 2]);
+    for mut ends in [[lo, hi], bc7_principal_ends(rgba)] {
+        let candidate = bc7_refine(rgba, &mut ends);
+        if candidate.0 < best.0 {
+            best = candidate;
         }
-        if index[0] >= 8 {
-            quant.swap(0, 1);
-            index.iter_mut().for_each(|k| *k = 15 - *k);
+    }
+    let (_, index) = bc7_assign(rgba, &best.1);
+    bc7_pack(best.1, index).to_le_bytes()
+}
+
+type Bc7Ends = [([u8; 4], u8); 2];
+
+fn bc7_value(q: &([u8; 4], u8), c: usize) -> u32 {
+    u32::from(q.0[c] << 1 | q.1)
+}
+
+/// Best index per pixel for the given endpoints, the total squared error and the indices.
+fn bc7_assign(rgba: &[[u8; 4]; 16], quant: &Bc7Ends) -> (u64, [usize; 16]) {
+    let mut palette = [[0u32; 4]; 16];
+    for (k, entry) in palette.iter_mut().enumerate() {
+        let w = BC7_WEIGHTS[k];
+        for (c, v) in entry.iter_mut().enumerate() {
+            *v = (bc7_value(&quant[0], c) * (64 - w) + bc7_value(&quant[1], c) * w + 32) >> 6;
         }
-        if error < best.1 {
-            let mut bits = 0u128;
-            let mut at = 0u32;
-            let mut put = |value: u32, n: u32| {
-                bits |= u128::from(value) << at;
-                at += n;
-            };
-            put(1 << 6, 7);
-            for c in 0..4 {
-                put(u32::from(quant[0].0[c]), 7);
-                put(u32::from(quant[1].0[c]), 7);
-            }
-            put(u32::from(quant[0].1), 1);
-            put(u32::from(quant[1].1), 1);
-            for (i, &k) in index.iter().enumerate() {
-                put(k as u32, if i == 0 { 3 } else { 4 });
-            }
-            best = (bits, error);
+    }
+    let mut index = [0usize; 16];
+    let mut error = 0u64;
+    for (i, p) in rgba.iter().enumerate() {
+        let (k, e) = palette
+            .iter()
+            .enumerate()
+            .map(|(k, entry)| {
+                let e: u64 = (0..4).map(|c| u64::from(entry[c].abs_diff(u32::from(p[c])).pow(2))).sum();
+                (k, e)
+            })
+            .min_by_key(|&(_, e)| e)
+            .unwrap_or((0, 0));
+        index[i] = k;
+        error += e;
+    }
+    (error, index)
+}
+
+fn bc7_pack(mut quant: Bc7Ends, mut index: [usize; 16]) -> u128 {
+    if index[0] >= 8 {
+        quant.swap(0, 1);
+        index.iter_mut().for_each(|k| *k = 15 - *k);
+    }
+    let mut bits = 0u128;
+    let mut at = 0u32;
+    let mut put = |value: u32, n: u32| {
+        bits |= u128::from(value) << at;
+        at += n;
+    };
+    put(1 << 6, 7);
+    for c in 0..4 {
+        put(u32::from(quant[0].0[c]), 7);
+        put(u32::from(quant[1].0[c]), 7);
+    }
+    put(u32::from(quant[0].1), 1);
+    put(u32::from(quant[1].1), 1);
+    for (i, &k) in index.iter().enumerate() {
+        put(k as u32, if i == 0 { 3 } else { 4 });
+    }
+    bits
+}
+
+/// Alternates between assigning indices and least-squares endpoints, then nudges the quantised endpoints by one step
+/// while that lowers the error; returns the best endpoints with their error.
+fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) {
+    let mut best: (u64, Bc7Ends) = (u64::MAX, [([0; 4], 0); 2]);
+    for round in 0..6 {
+        let quant = [bc7_quantise(ends[0]), bc7_quantise(ends[1])];
+        let (error, index) = bc7_assign(rgba, &quant);
+        if error < best.0 {
+            best = (error, quant);
         }
-        if round == 2 || error == 0 {
+        if round == 5 || error == 0 {
             break;
         }
         let (mut aa, mut ab, mut bb) = (0.0f32, 0.0f32, 0.0f32);
@@ -248,12 +318,40 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
         if det.abs() < 1e-6 {
             break;
         }
-        ends = [
+        *ends = [
             std::array::from_fn(|c| ((bb * ax[c] - ab * bx[c]) / det).clamp(0.0, 255.0)),
             std::array::from_fn(|c| ((aa * bx[c] - ab * ax[c]) / det).clamp(0.0, 255.0)),
         ];
     }
-    best.0.to_le_bytes()
+    let mut improved = true;
+    while improved && best.0 > 0 {
+        improved = false;
+        for end in 0..2 {
+            for c in 0..5 {
+                for delta in [-1i32, 1] {
+                    let mut trial = best.1;
+                    if c == 4 {
+                        trial[end].1 ^= 1;
+                        if delta == 1 {
+                            continue;
+                        }
+                    } else {
+                        let v = i32::from(trial[end].0[c]) + delta;
+                        if !(0..128).contains(&v) {
+                            continue;
+                        }
+                        trial[end].0[c] = v as u8;
+                    }
+                    let (error, _) = bc7_assign(rgba, &trial);
+                    if error < best.0 {
+                        best = (error, trial);
+                        improved = true;
+                    }
+                }
+            }
+        }
+    }
+    best
 }
 
 pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
