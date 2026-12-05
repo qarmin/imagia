@@ -48,6 +48,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Fuzz target `fuzz/fuzz_targets/png_filters.rs` (`fuzz_png_filters` in `src/lib.rs`, `fuzz_filters_match_scalar` in `png/filter.rs`: dispatched inverse filters against scalar, forward/inverse round trip; never built, check `codecs::png` is reachable as `codecs::png::fuzz_filters_match_scalar` and that `pub use` of a `pub fn` from a private module compiles without dead-code warnings; added to the CI matrix).
 - `plan_handles_empty_input_and_explicit_oversized_shares` in `src/threading.rs` (an explicit `per_image` larger than the budget is honoured with one worker).
 - `nested_levels_never_exceed_the_budget` in `src/threading.rs` (peak concurrent workers of a `Batch` with nested `map_parallel` stays within the budget; timing-based with 5 ms sleeps, uses `fetch_max`).
+- `empty_inputs_and_zero_sized_chunks_are_fine`, `zero_threads_resolves_to_at_least_one` and `a_panic_in_a_worker_reaches_the_caller` in `src/threading.rs` (the panic test prints the panic message to stderr, that is expected).
 
 
 ## Formats

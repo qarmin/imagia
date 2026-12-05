@@ -279,4 +279,34 @@ mod tests {
         });
         assert_eq!(peak.load(Ordering::SeqCst), 1);
     }
+
+    #[test]
+    fn empty_inputs_and_zero_sized_chunks_are_fine() {
+        let none: [usize; 0] = [];
+        assert!(map_parallel(&none, 4, |&n| n).is_empty());
+        let mut empty: Vec<u8> = Vec::new();
+        for_each_chunk_mut(&mut empty, 0, 4, |_, _| panic!("no chunk expected"));
+        let mut data = vec![0u8; 5];
+        for_each_chunk_mut(&mut data, 0, 3, |n, chunk| chunk[0] = n as u8 + 1);
+        assert_eq!(data, [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn zero_threads_resolves_to_at_least_one() {
+        assert!(resolve(0) >= 1);
+        assert_eq!(resolve(5), 5);
+        let (outer, inner) = split_budget(0, 3);
+        assert!(outer >= 1 && inner >= 1 && outer * inner <= resolve(0).max(1));
+    }
+
+    #[test]
+    fn a_panic_in_a_worker_reaches_the_caller() {
+        let result = std::panic::catch_unwind(|| {
+            map_parallel(&[1, 2, 3, 4], 3, |&n| {
+                assert_ne!(n, 3, "boom");
+                n
+            })
+        });
+        assert!(result.is_err());
+    }
 }
