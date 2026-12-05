@@ -23,7 +23,7 @@ struct CodeBlock {
     zero_planes: u32,
     passes: u32,
     lblock: u32,
-    data: Vec<u8>,
+    segments: Vec<Vec<u8>>,
 }
 
 struct PrecinctBand {
@@ -161,7 +161,7 @@ fn build_component(tc: Rect, dx: usize, dy: usize, precision: u32, coding: &Codi
                                     zero_planes: 0,
                                     passes: 0,
                                     lblock: 3,
-                                    data: Vec::new(),
+                                    segments: Vec::new(),
                                 });
                             }
                         }
@@ -336,6 +336,7 @@ fn read_packet(
     mut pos: usize,
     global: &Global,
     layer: usize,
+    terminate_all: bool,
     precinct: &mut Precinct,
 ) -> Result<usize> {
     if global.sop && data.get(pos..pos + 2) == Some(&[0xFF, 0x91]) {
@@ -344,7 +345,7 @@ fn read_packet(
     let rest = data.get(pos..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
     let mut bits = HeaderBits::new(rest);
     let truncated = || corrupt("truncated packet header");
-    let mut contributions: Vec<(usize, usize, usize)> = Vec::new();
+    let mut contributions: Vec<(usize, usize, Vec<usize>)> = Vec::new();
     if bits.bit().ok_or_else(truncated)? {
         for (b, band) in precinct.bands.iter_mut().enumerate() {
             for index in 0..band.blocks.len() {
@@ -382,10 +383,17 @@ fn read_packet(
                         return Err(corrupt("code-block length indicator out of range"));
                     }
                 }
-                let length_bits = block.lblock + (31 - passes.leading_zeros());
-                let length = bits.bits(length_bits.min(32)).ok_or_else(truncated)? as usize;
+                let lengths = if terminate_all {
+                    (0..passes)
+                        .map(|_| bits.bits(block.lblock).map(|v| v as usize))
+                        .collect::<Option<Vec<_>>>()
+                } else {
+                    let length_bits = block.lblock + (31 - passes.leading_zeros());
+                    bits.bits(length_bits.min(32)).map(|v| vec![v as usize])
+                }
+                .ok_or_else(truncated)?;
                 block.passes += passes;
-                contributions.push((b, index, length));
+                contributions.push((b, index, lengths));
             }
         }
     }
@@ -393,12 +401,19 @@ fn read_packet(
     if global.eph && data.get(pos..pos + 2) == Some(&[0xFF, 0x92]) {
         pos += 2;
     }
-    for (b, index, length) in contributions {
-        let chunk = data
-            .get(pos..pos + length)
-            .ok_or_else(|| corrupt("code-block data past the end of the tile"))?;
-        precinct.bands[b].blocks[index].data.extend_from_slice(chunk);
-        pos += length;
+    for (b, index, lengths) in contributions {
+        let block = &mut precinct.bands[b].blocks[index];
+        for length in lengths {
+            let chunk = data
+                .get(pos..pos + length)
+                .ok_or_else(|| corrupt("code-block data past the end of the tile"))?;
+            if terminate_all || block.segments.is_empty() {
+                block.segments.push(chunk.to_vec());
+            } else {
+                block.segments[0].extend_from_slice(chunk);
+            }
+            pos += length;
+        }
     }
     Ok(pos)
 }
@@ -453,8 +468,9 @@ fn reconstruct<T: Sample>(tc: &TileComponent) -> Vec<T> {
                         continue;
                     }
                     let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
+                    let segments: Vec<&[u8]> = block.segments.iter().map(Vec::as_slice).collect();
                     let values = t1::decode_block(
-                        &block.data,
+                        &segments,
                         w,
                         h,
                         band.orientation,
@@ -526,7 +542,8 @@ pub(super) fn decode_tile(siz: &Siz, index: usize, params: &Params, data: &[u8])
         if pos >= data.len() {
             break;
         }
-        pos = read_packet(data, pos, &params.global, layer, &mut comps[c].resolutions[r].precincts[k])?;
+        let terminate_all = comps[c].style & t1::STYLE_TERMINATE_ALL != 0;
+        pos = read_packet(data, pos, &params.global, layer, terminate_all, &mut comps[c].resolutions[r].precincts[k])?;
     }
     let planes = if reversible {
         Planes::Int(comps.iter().map(reconstruct::<i32>).collect())

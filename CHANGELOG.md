@@ -1,4 +1,5 @@
 # Changelog
+- JPEG 2000 own port: decoding of the termination-on-every-pass style (one codeword segment per pass in the packet header and in tier-1). Not compiled yet.
 - JPEG 2000 own port: tier-1 code-block styles reset, vertically causal and segmentation symbols (decoder and encoder share the passes), accepted by the codestream parser; unit test round-trips every combination. Not compiled yet.
 - JPEG 2000 own port: codestream parser (SIZ, COD/COC, QCD/QCC, tile-parts), tier-2 packet reader for all five progression orders, tile geometry (precincts, subbands, code blocks), dequantisation, inverse wavelet and component transform, JP2 box scan; `decode_j2k_own` (hidden) and `tests/j2k_own_differential.rs` compare it with openjp2. Not compiled yet.
 - JPEG 2000 own port: `j2k_own::t1` codes code blocks in the default style (significance, refinement and cleanup passes with the zero-coding, sign and refinement contexts, run-length mode); one implementation of the passes serves the encoder and the decoder, round-trip tests for all orientations. Not compiled yet.

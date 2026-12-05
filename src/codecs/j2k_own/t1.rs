@@ -10,6 +10,8 @@ pub(crate) const STYLE_RESET: u8 = 0x02;
 pub(crate) const STYLE_CAUSAL: u8 = 0x08;
 pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
+pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
+
 /// Subband orientation: selects the significance context table.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Orientation {
@@ -22,6 +24,9 @@ pub(crate) enum Orientation {
 trait BitIo {
     /// Codes `bit` (encoder) or ignores it and returns the next decoded bit (decoder).
     fn code(&mut self, states: &mut ContextStates, cx: usize, bit: u8) -> u8;
+
+    /// Called after every coding pass; the decoder of terminated passes switches to the next codeword here.
+    fn end_pass(&mut self) {}
 }
 
 impl BitIo for Encoder {
@@ -278,6 +283,7 @@ impl<'t> Block<'t> {
             if self.style & STYLE_RESET != 0 {
                 *states = ContextStates::new();
             }
+            io.end_pass();
             kind = (kind + 1) % 3;
         }
     }
@@ -293,10 +299,43 @@ impl<'t> Block<'t> {
     }
 }
 
-/// Decodes a `w` x `h` block of `numbps` magnitude bit planes from `passes` coding passes of one codeword.
+/// Decodes the passes of every codeword segment, each starting with a fresh MQ decoder.
+struct SegmentedDecoder<'a> {
+    segments: &'a [&'a [u8]],
+    index: usize,
+    decoder: Decoder<'a>,
+    terminated: bool,
+}
+
+impl<'a> SegmentedDecoder<'a> {
+    fn new(segments: &'a [&'a [u8]], terminated: bool) -> Self {
+        Self {
+            segments,
+            index: 0,
+            decoder: Decoder::new(segments.first().copied().unwrap_or(&[])),
+            terminated,
+        }
+    }
+}
+
+impl BitIo for SegmentedDecoder<'_> {
+    fn code(&mut self, states: &mut ContextStates, cx: usize, _bit: u8) -> u8 {
+        self.decoder.decode(states, cx)
+    }
+
+    fn end_pass(&mut self) {
+        if self.terminated {
+            self.index += 1;
+            self.decoder = Decoder::new(self.segments.get(self.index).copied().unwrap_or(&[]));
+        }
+    }
+}
+
+/// Decodes a `w` x `h` block of `numbps` magnitude bit planes from `passes` coding passes; `segments` holds one
+/// codeword, or one per pass with the termination style.
 /// Returns the coefficients with their signs; planes below the decoded passes stay zero.
 pub(crate) fn decode_block(
-    data: &[u8],
+    segments: &[&[u8]],
     w: usize,
     h: usize,
     orientation: Orientation,
@@ -306,7 +345,7 @@ pub(crate) fn decode_block(
 ) -> Vec<i32> {
     let mut block = Block::new(w, h, orientation, style, None);
     let mut states = ContextStates::new();
-    let mut decoder = Decoder::new(data);
+    let mut decoder = SegmentedDecoder::new(segments, style & STYLE_TERMINATE_ALL != 0);
     block.run(&mut decoder, &mut states, numbps.min(31), passes);
     block.signed()
 }
@@ -361,7 +400,7 @@ mod tests {
                     let coefficients = block(w, h, (w * 31 + h) as u64 + u64::from(scale), scale);
                     for style in [0, STYLE_RESET, STYLE_CAUSAL, STYLE_SEGMENTATION, 0x2A] {
                         let (data, numbps, passes) = encode_block(&coefficients, w, h, orientation, style);
-                        let decoded = decode_block(&data, w, h, orientation, style, numbps, passes);
+                        let decoded = decode_block(&[&data], w, h, orientation, style, numbps, passes);
                         assert_eq!(decoded, coefficients, "{w}x{h} scale {scale} style {style:#x}");
                     }
                 }
