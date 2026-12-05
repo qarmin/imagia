@@ -298,7 +298,7 @@ fn write_prefix_code(out: &mut BitSink, counts: &[u64], lengths: &[u8]) {
         cl_counts[l as usize] += 1;
     }
     if cl_counts.iter().filter(|&&c| c > 0).count() < 2 {
-        cl_counts[if cl_counts[0] > 0 { 1 } else { 0 }] += 1;
+        cl_counts[usize::from(cl_counts[0] > 0)] += 1;
     }
     let cl_lengths = code_lengths(&cl_counts, 5);
     let cl_codes = canonical(&cl_lengths);

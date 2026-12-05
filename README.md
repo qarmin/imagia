@@ -18,7 +18,7 @@ Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. 
 | JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
-| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless only) | own decoder (follows libjxl), own encoder (port of zune-jpegxl) |
+| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own decoder (follows libjxl), own encoders (port of zune-jpegxl for lossless, VarDCT for lossy) |
 | PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own, deflate from `miniz_oxide` |
 | WebP | yes | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |

@@ -25,8 +25,8 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
 }
 
 pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
-    if image.color() != ColorType::Rgb {
-        return Err(Error::unsupported(CODEC, "lossy encoding of images other than RGB"));
+    if !matches!(image.color(), ColorType::Rgb | ColorType::Gray) {
+        return Err(Error::unsupported(CODEC, "lossy encoding of images with alpha"));
     }
     super::jxl_lossy::encode(&image.planes(), image.width() as usize, image.height() as usize, image.bits(), quality)
 }

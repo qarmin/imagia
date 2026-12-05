@@ -24,6 +24,8 @@ fn main() {
         "webpl" => Encode::WebpLossy { quality: 75 },
         "jls" => Encode::JpegLs,
         "jls3" => Encode::JpegLsNear { near: 3 },
+        other if other.starts_with("jxlq") => Encode::JxlLossy { quality: other[4..].parse().unwrap() },
+        other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy { quality: other[4..].parse().unwrap(), resolutions: 6, codeblock: 64 },
         other => panic!("unknown format {other}"),
     };
     std::fs::write(&args[3], image.encode(how).unwrap()).unwrap();

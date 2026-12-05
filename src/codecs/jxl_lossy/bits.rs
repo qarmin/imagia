@@ -33,18 +33,8 @@ impl BitSink {
         }
     }
 
-    pub(crate) fn is_aligned(&self) -> bool {
-        self.used == 0
-    }
-
-    /// Appends whole bytes; the sink must be byte aligned.
-    pub(crate) fn append(&mut self, bytes: &[u8]) {
-        debug_assert!(self.is_aligned());
-        self.bytes.extend_from_slice(bytes);
-    }
-
     /// Appends all bits of `other` (including its unfinished byte).
-    pub(crate) fn append_bits(&mut self, other: BitSink) {
+    pub(crate) fn append_bits(&mut self, other: Self) {
         let (bytes, acc, used) = (other.bytes, other.acc, other.used);
         for b in bytes {
             self.put(8, u64::from(b));

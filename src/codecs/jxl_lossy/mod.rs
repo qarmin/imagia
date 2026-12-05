@@ -25,6 +25,8 @@ const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
     180, 180, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
     206, 206, 206, 206, 206,
 ];
+const QUANT_SCALE: f32 = 50000.0;
+const MAX_GLOBAL_SCALE: u32 = 60000;
 const X_QM_SCALE: u32 = 3;
 const B_QM_SCALE: u32 = 2;
 
@@ -92,14 +94,14 @@ struct Quantiser {
 }
 
 impl Quantiser {
-    fn new(global_scale: u32) -> Result<Self> {
+    fn new(global_scale: u32, hf_mul: u32) -> Result<Self> {
         let matrices = DequantMatrices::defaults()?;
         let qm = [0.8f32.powi(X_QM_SCALE as i32 - 2), 1.0, 0.8f32.powi(B_QM_SCALE as i32 - 2)];
         let mut ac_step = [[0f32; 64]; 3];
         for c in 0..3 {
             let weights = matrices.get_transposed(c, TransformType::Dct8);
             for i in 0..64 {
-                ac_step[c][i] = weights[i] * 65536.0 / global_scale as f32 * qm[c];
+                ac_step[c][i] = weights[i] * 65536.0 / (global_scale * hf_mul) as f32 * qm[c];
             }
         }
         let m_lf = [1.0f32 / 32.0, 1.0 / 4.0, 1.0 / 2.0];
@@ -243,7 +245,7 @@ fn lf_global(global_scale: u32) -> BitSink {
     out
 }
 
-fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize) -> BitSink {
+fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row: usize, hf_mul: u32) -> BitSink {
     let (bw, bh) = blocks;
     let (x0, y0) = ((index % per_row) * LF_GROUP_BLOCKS, (index / per_row) * LF_GROUP_BLOCKS);
     let (w, h) = (LF_GROUP_BLOCKS.min(bw - x0), LF_GROUP_BLOCKS.min(bh - y0));
@@ -270,11 +272,21 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
         modular::Channel { width: w * h, height: 2, data: &zeros[..w * h * 2] },
         modular::Channel { width: w, height: h, data: &zeros[..w * h] },
     ];
-    modular::write_stream(&mut out, &meta, Predictor::Zero, true);
+    let leaf = |offset| modular::Node::Leaf { predictor: Predictor::Zero, offset };
+    let tree = [
+        modular::Node::Decision { property: 0, value: 1 },
+        modular::Node::Decision { property: 0, value: 2 },
+        leaf(0),
+        leaf(0),
+        modular::Node::Decision { property: 2, value: 0 },
+        leaf(hf_mul as i32 - 1),
+        leaf(0),
+    ];
+    modular::write_tree_stream(&mut out, &meta, &tree, Predictor::Zero, true);
     out
 }
 
-fn image_header(w: usize, h: usize, bits: u8) -> BitSink {
+fn image_header(w: usize, h: usize, bits: u8, gray: bool) -> BitSink {
     let mut out = BitSink::new();
     out.put(16, 0x0AFF);
     out.flag(false);
@@ -294,7 +306,18 @@ fn image_header(w: usize, h: usize, bits: u8) -> BitSink {
     out.flag(bits <= 14);
     out.put(2, 0);
     out.flag(true);
-    out.flag(true);
+    if gray {
+        out.flag(false);
+        out.flag(false);
+        out.put(2, 1);
+        out.put(2, 1);
+        out.flag(false);
+        out.put(2, 2);
+        out.put(4, 13 - 2);
+        out.put(2, 1);
+    } else {
+        out.flag(true);
+    }
     out.put(2, 0);
     out.flag(true);
     out.pad_to_byte();
@@ -331,12 +354,22 @@ fn frame_header(sections: &[usize]) -> BitSink {
 
 /// Encodes 8 to 16 bit RGB planes; `quality` is 0 to 100.
 pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality: u8) -> Result<Vec<u8>> {
+    let gray = planes.len() == 1;
+    let expanded;
+    let planes = if gray {
+        expanded = [planes[0].clone(), planes[0].clone(), planes[0].clone()];
+        &expanded[..]
+    } else {
+        planes
+    };
     if planes.len() != 3 || w == 0 || h == 0 || !(8..=16).contains(&bits) || w > 1 << 24 || h > 1 << 24 {
         return Err(Error::unsupported("jxl", "lossy encoding needs three colour channels of 8 to 16 bits"));
     }
     let blocks = (w.div_ceil(8), h.div_ceil(8));
-    let global_scale = ((4096.0 * 4.0 / distance(quality)).round() as u32).clamp(1, 8192 + 65535);
-    let quantiser = Quantiser::new(global_scale)?;
+    let scale = (QUANT_SCALE / distance(quality)).max(1.0);
+    let hf_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(1.0) as u32;
+    let global_scale = (scale / hf_mul as f32).round() as u32;
+    let quantiser = Quantiser::new(global_scale, hf_mul)?;
     let xyb = to_xyb(planes, w, h, bits, blocks);
     let coeffs = transform_blocks(&xyb, blocks, &quantiser);
 
@@ -362,9 +395,9 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         .collect();
 
     let global = lf_global(global_scale);
-    let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1).map(|i| lf_group(&coeffs, blocks, i, lf_groups.0)).collect();
+    let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1).map(|i| lf_group(&coeffs, blocks, i, lf_groups.0, hf_mul)).collect();
 
-    let mut out = image_header(w, h, bits).finish();
+    let mut out = image_header(w, h, bits, gray).finish();
     if groups.0 * groups.1 == 1 {
         let mut single = global;
         let mut lf = lf_sections;

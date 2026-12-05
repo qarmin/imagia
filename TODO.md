@@ -74,7 +74,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Port of OpenJPH (BSD-2-Clause) replacing `htj2k`, sharing the codestream parts with JPEG 2000.
 
 ### JPEG XL
-- Encoder: lossy VarDCT, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file (CICP primaries and transfer are written by `Encode::JxlCicp`, check it against `djxl`/`jxlinfo`).
+- Encoder: lossy alpha (a modular extra channel next to the VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with matching encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file (CICP primaries and transfer are written by `Encode::JxlCicp`, check it against `djxl`/`jxlinfo`).
 - Own JPEG XL decoder gaps against libjxl: splines are verified only against hand-made files, extra channels other than alpha are decoded but not tested, YCbCr modular frames, noise on modular XYB frames, gamut mapping and tone mapping for HDR to SDR (libjxl does not tone map either, jxl-oxide does), decoding of truncated files (`Decode::partial`), speed (see Performance).
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
