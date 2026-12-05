@@ -111,3 +111,9 @@ name = "by_format"
 path = "fuzz_targets/by_format.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "encode_threads"
+path = "fuzz_targets/encode_threads.rs"
+test = false
+doc = false

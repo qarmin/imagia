@@ -31,6 +31,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `jpeg::enc::encode_restart_threaded` (`Encode::JpegRestart` without `optimize`: restart-aligned MCU-row bands encoded as separate JPEGs and stitched with renumbered RSTn markers and the full height patched into the SOF; `threaded_restart_encoder_writes_the_serial_bytes` must see identical bytes).
 - `scripts/seed_by_format.sh` (selector byte per `tests/corpus/<format>` directory for `just fuzz-seeds`; check the directory names match `tests/corpus` and the indices match `FORMATS` in `by_format.rs`).
 - Fuzz targets `fuzz/fuzz_targets/threads.rs` (decode with 1 and 4 threads, whole and partial, must give equal images or both fail; a failure here is a threading bug or a decoder that depends on thread count) and `by_format.rs` (first byte selects a forced `Decode::format`); both added to the CI `fuzz-smoke` matrix, never built.
+- Fuzz target `fuzz/fuzz_targets/encode_threads.rs` (PNG, interlaced PNG, TIFF, WebP, JXL, JPEG, JPEG restart, DDS encoded with 1 and 4 threads must give identical bytes; uses only the public API, never built; added to the CI `fuzz-smoke` matrix; a mismatch is a threading bug).
 - `avx2_idct_kernels_match_the_scalar_ones` and `avx2_colour_conversion_matches_the_scalar_one` in `src/codecs/jpeg/dec.rs` (the coefficient range is chosen so `coef * q` fits 16 bits, widen it only if the kernel claims to handle it).
 
 ## Formats
