@@ -229,6 +229,7 @@ pub(crate) struct Neighbours {
     nn: i32,
 }
 
+#[inline(always)]
 pub(crate) fn neighbours(data: &[i32], width: usize, x: usize, y: usize) -> Neighbours {
     let at = y * width + x;
     let w = if x > 0 {
@@ -336,28 +337,27 @@ pub(crate) fn decode_channel(
             let nb = neighbours(data, width, x, y);
             let wp = weighted.as_ref().map(|wp| wp.predict(nb.n, nb.nw, nb.ne, nb.w, nb.nn));
             let w_nw = nb.w.wrapping_sub(nb.nw);
-            let props: [i32; 16] = [
-                channel_index as i32,
-                stream_index as i32,
-                y as i32,
-                x as i32,
-                nb.n.unsigned_abs() as i32,
-                nb.w.unsigned_abs() as i32,
-                nb.n,
-                nb.w,
-                nb.w.wrapping_sub(prev_grad),
-                w_nw.wrapping_add(nb.n),
-                w_nw,
-                nb.nw.wrapping_sub(nb.n),
-                nb.n.wrapping_sub(nb.ne),
-                nb.n.wrapping_sub(nb.nn),
-                nb.w.wrapping_sub(nb.ww),
-                wp.as_ref().map_or(0, |p| p.max_error),
-            ];
-            let leaf = tree.leaf(|p| match p.checked_sub(16) {
-                None => props[p as usize],
-                Some(extra) => match prev.get(extra as usize / 4) {
-                    Some(channel) => previous_channel_property(channel, width, x, y, extra % 4),
+            let gradient_property = w_nw.wrapping_add(nb.n);
+            let max_error = wp.as_ref().map_or(0, |p| p.max_error);
+            let leaf = tree.leaf(|p| match p {
+                0 => channel_index as i32,
+                1 => stream_index as i32,
+                2 => y as i32,
+                3 => x as i32,
+                4 => nb.n.unsigned_abs() as i32,
+                5 => nb.w.unsigned_abs() as i32,
+                6 => nb.n,
+                7 => nb.w,
+                8 => nb.w.wrapping_sub(prev_grad),
+                9 => gradient_property,
+                10 => w_nw,
+                11 => nb.nw.wrapping_sub(nb.n),
+                12 => nb.n.wrapping_sub(nb.ne),
+                13 => nb.n.wrapping_sub(nb.nn),
+                14 => nb.w.wrapping_sub(nb.ww),
+                15 => max_error,
+                _ => match prev.get((p as usize - 16) / 4) {
+                    Some(channel) => previous_channel_property(channel, width, x, y, (p - 16) % 4),
                     None => 0,
                 },
             });
@@ -368,7 +368,7 @@ pub(crate) fn decode_channel(
             if let (Some(state), Some(p)) = (weighted.as_mut(), wp.as_ref()) {
                 state.record(p, sample);
             }
-            prev_grad = props[9];
+            prev_grad = gradient_property;
         }
         if r.overrun() {
             return Err(Error::corrupt(CODEC, "truncated modular stream"));
