@@ -75,3 +75,14 @@ fn batch_encode_keeps_order() {
         assert_eq!(Decode::new(&bytes.unwrap()).run().unwrap().as_u8(), image.as_u8());
     }
 }
+
+#[cfg(feature = "dds")]
+#[test]
+fn dds_block_compression_is_identical_for_any_thread_count() {
+    let image = picture(1100, 1000, 5);
+    for format in [imgalifier::BlockFormat::Bc1, imgalifier::BlockFormat::Bc3, imgalifier::BlockFormat::Bc7] {
+        let one = image.encode_threaded(Encode::DdsBlock { format }, 1).unwrap();
+        let many = image.encode_threaded(Encode::DdsBlock { format }, 4).unwrap();
+        assert!(one == many, "{format:?}");
+    }
+}

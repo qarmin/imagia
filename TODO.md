@@ -11,7 +11,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - `cargo package` (the zune git dev-dependencies are stripped, verify); CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository).
 
-- Threading helper `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`, `Batch`), `Image::encode_threaded`, `tests/threading.rs`; the TIFF chunk decoder and encoder, PNG filter bands, HEIF tiles and YUV conversion moved from the `threads` feature to it, `src/codecs/png/deflate.rs` (parallel deflate in independent blocks: inflate it with `miniz_oxide` and `zlib`/`pngcheck`, check the `miniz_oxide::deflate::core` calls and the sync-flush loop), rav1d `set_n_threads` from `Decode::threads`, tiles of `j2k_own::decoder::decode` decoded in batches through `map_parallel` (compare with the serial output); benches lost their `cfg!(feature = "threads")` filters.
+- Threading helper `src/threading.rs` (`map_parallel`, `for_each_chunk_mut`, `rows_per_band`, `split_budget`, `Batch`), `Image::encode_threaded`, `tests/threading.rs`; the TIFF chunk decoder and encoder, PNG filter bands, HEIF tiles and YUV conversion moved from the `threads` feature to it, `src/codecs/png/deflate.rs` (parallel deflate in independent blocks: inflate it with `miniz_oxide` and `zlib`/`pngcheck`, check the `miniz_oxide::deflate::core` calls and the sync-flush loop), `Encode::DdsBlock` rows through `map_parallel` (output must equal the 1-thread file), rav1d `set_n_threads` from `Decode::threads`, tiles of `j2k_own::decoder::decode` decoded in batches through `map_parallel` (compare with the serial output); benches lost their `cfg!(feature = "threads")` filters.
 
 ## Formats
 
@@ -79,7 +79,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Huffman and arithmetic decoding: multi-symbol lookup tables, bit-reader refill tricks (JPEG, JPEG-LS, WebP, PNG inflate).
 - HEVC: CABAC renormalising several bits at a time, zero-coefficient shortcuts in the inverse transform, SIMD for intra prediction and deblocking, WPP and tile threading.
 - AV1 (rav1d): frame and tile threading for stills, replace `parking_lot` and `atomig` with std types, prune unused C-API wrappers, more kernels (inverse transforms, intra prediction, MC).
-- Multi-threading with `src/threading.rs` still missing in: J2K code-blocks and the encoder (tiles of the own decoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP, EXR, MIFF and DDS block compression; each takes its count from `Decode::threads` / `Image::encode_threaded`.
+- Multi-threading with `src/threading.rs` still missing in: J2K code-blocks and the encoder (tiles of the own decoder are done), JXL groups (`jxl_enc`; `jxl-oxide` is external), HEVC WPP and tiles, JPEG (restart intervals, IDCT and colour conversion bands), WebP, EXR, MIFF and BC6H; each takes its count from `Decode::threads` / `Image::encode_threaded`.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)

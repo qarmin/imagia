@@ -834,7 +834,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "dds")]
         Encode::DdsMips => dds::encode_mips(image),
         #[cfg(feature = "dds")]
-        Encode::DdsBlock { format } => bcn_enc::encode(image, format),
+        Encode::DdsBlock { format } => bcn_enc::encode(image, format, threads),
         #[cfg(feature = "avs")]
         Encode::Avs => avs::encode(image),
         #[cfg(feature = "bmp")]

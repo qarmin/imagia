@@ -354,7 +354,7 @@ fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) 
     best
 }
 
-pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
+pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
     };
@@ -406,7 +406,10 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
         // DXT10 header: DXGI_FORMAT_BC7_UNORM, 2D texture, no flags, one array element, alpha mode unknown
         [98, 3, 0, 1, 0].into_iter().for_each(&mut put);
     }
-    for by in 0..bh {
+    let block_rows: Vec<usize> = (0..bh).collect();
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
+    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
+        let mut out = Vec::with_capacity(bw * block_size);
         for bx in 0..bw {
             let block: [[u8; 4]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
             let channel = |c: usize| -> [u8; 16] { std::array::from_fn(|i| block[i][c]) };
@@ -436,6 +439,10 @@ pub(crate) fn encode(image: &Image, format: BlockFormat) -> Result<Vec<u8>> {
                 }
             }
         }
+        out
+    });
+    for row in encoded {
+        out.extend_from_slice(&row);
     }
     Ok(out)
 }
