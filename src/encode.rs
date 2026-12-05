@@ -446,7 +446,7 @@ impl Image {
         codecs::encode(self, how, 0)
     }
 
-    /// Like `encode` with an upper bound on the threads one picture may use (PNG filtering and deflate, TIFF strips and tiles); 0 picks the number of CPUs, 1 never spawns a thread.
+    /// Like `encode` with an upper bound on the threads one picture may use (PNG filtering and deflate, TIFF strips and tiles, JPEG with restart markers, WebP lossless, JPEG XL groups, DDS blocks); 0 picks the number of CPUs, 1 never spawns a thread.
     pub fn encode_threaded(&self, how: Encode, threads: usize) -> Result<Vec<u8>> {
         codecs::encode(self, how, threads)
     }
