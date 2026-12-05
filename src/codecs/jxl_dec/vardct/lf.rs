@@ -161,9 +161,10 @@ impl LfCoeff {
         let mut infos = Vec::new();
         for idx in [1usize, 0, 2] {
             let (hs, vs) = upsampling_shifts(p.jpeg_upsampling, idx)?;
+            let (channel_width, channel_height) = super::lf_image::channel_size(p.jpeg_upsampling, (hs as u32, vs as u32), width, height);
             infos.push(ChannelInfo {
-                width: (width + (1 << hs) - 1) >> hs,
-                height: (height + (1 << vs) - 1) >> vs,
+                width: channel_width,
+                height: channel_height,
                 hshift: hs,
                 vshift: vs,
                 orig_width: width,

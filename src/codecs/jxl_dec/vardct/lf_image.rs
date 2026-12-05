@@ -23,7 +23,7 @@ pub(crate) struct LfImage {
     pub shifts: [(u32, u32); 3],
 }
 
-fn channel_shifts(jpeg_upsampling: [u32; 3]) -> Result<[(u32, u32); 3]> {
+pub(crate) fn channel_shifts(jpeg_upsampling: [u32; 3]) -> Result<[(u32, u32); 3]> {
     let hscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 2);
     let vscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 3);
     let mut out = [(0, 0); 3];
@@ -40,6 +40,14 @@ fn channel_shifts(jpeg_upsampling: [u32; 3]) -> Result<[(u32, u32); 3]> {
     Ok(out)
 }
 
+/// Size of channel `c` of an LF image of `width` x `height` blocks: unsubsampled channels of a subsampled frame are padded to even sizes.
+pub(crate) fn channel_size(jpeg_upsampling: [u32; 3], shifts: (u32, u32), width: usize, height: usize) -> (usize, usize) {
+    let hscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 2);
+    let vscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 3);
+    let pad = |size: usize, scaled: bool, shifted: bool| if !scaled { size } else if shifted { size.div_ceil(2) } else { size.div_ceil(2) * 2 };
+    (pad(width, hscale, shifts.0 > 0), pad(height, vscale, shifts.1 > 0))
+}
+
 /// Dequantisation scale of one LF channel: `m_lf * 2^(9 - extra_precision) / (global_scale * quant_lf)`.
 fn lf_scale(quantizer: &Quantizer, m_lf: f32, extra_precision: u32) -> f32 {
     let precision_scale = f64::from(1u32 << (9 - extra_precision));
@@ -53,7 +61,7 @@ impl LfImage {
         let shifts = channel_shifts(jpeg_upsampling)?;
         let (bw, bh) = (width.div_ceil(8), height.div_ceil(8));
         let planes = std::array::from_fn(|c| {
-            let (w, h) = (bw.div_ceil(1 << shifts[c].0), bh.div_ceil(1 << shifts[c].1));
+            let (w, h) = channel_size(jpeg_upsampling, shifts[c], bw, bh);
             LfPlane { width: w, height: h, data: vec![0.0; w * h] }
         });
         Ok(Self { planes, shifts })

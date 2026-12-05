@@ -1,4 +1,4 @@
-//! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. Colour encodings other than sRGB primaries and subsampled chroma are not supported yet.
+//! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. Colour encodings other than sRGB primaries are not supported yet.
 
 use super::bitreader::BitReader;
 use super::container;
@@ -13,6 +13,7 @@ use super::noise::{NoiseParams, add_noise, synthesize};
 use super::splines::Splines;
 use super::upsample::upsample;
 use super::vardct::frame::decode_vardct_frame;
+use super::vardct::lf_image::channel_shifts;
 use super::vardct::hf_dequant::SamplePlane;
 use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
 use super::read_preamble;
@@ -58,7 +59,12 @@ struct Rendered {
 }
 
 fn render_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4]) -> Result<Rendered> {
-    if image.metadata.xyb_encoded { render_xyb_frame(body, at, image, options, store, lf_frames) } else { render_plain_frame(body, at, image, options, store) }
+    let probe = FrameHeader::parse(&mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?), image)?;
+    if image.metadata.xyb_encoded || probe.encoding == Encoding::VarDct {
+        render_vardct_frame(body, at, image, options, store, lf_frames, &probe)
+    } else {
+        render_plain_frame(body, at, image, options, store)
+    }
 }
 
 /// Crops `plane` to its top-left `width` x `height` samples.
@@ -161,10 +167,54 @@ fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, option
     })
 }
 
-fn render_xyb_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4]) -> Result<Rendered> {
+/// Chroma plane stored at half size (`shift` is its (h, v) subsampling) upsampled to `width` x `height` with the 3/4, 1/4 triangle filter of JPEG.
+fn upsample_chroma(plane: &SamplePlane, shift: (u32, u32), width: usize, height: usize) -> SamplePlane {
+    let (src_w, src_h) = (if shift.0 > 0 { width.div_ceil(2) } else { width }, if shift.1 > 0 { height.div_ceil(2) } else { height });
+    let mut wide = vec![0f32; width * src_h];
+    for (row, out) in plane.data.chunks_exact(plane.width).zip(wide.chunks_exact_mut(width)).take(src_h) {
+        if shift.0 == 0 {
+            out.copy_from_slice(&row[..width]);
+            continue;
+        }
+        for i in 0..src_w {
+            let (prev, cur, next) = (row[i.saturating_sub(1)], row[i], row[(i + 1).min(src_w - 1)]);
+            out[2 * i] = 0.25 * prev + 0.75 * cur;
+            if 2 * i + 1 < width {
+                out[2 * i + 1] = 0.75 * cur + 0.25 * next;
+            }
+        }
+    }
+    if shift.1 == 0 {
+        return SamplePlane { width, height, data: wide };
+    }
+    let mut data = vec![0f32; width * height];
+    for y in 0..src_h {
+        let (above, cur, below) = (y.saturating_sub(1), y, (y + 1).min(src_h - 1));
+        for x in 0..width {
+            let c = wide[cur * width + x];
+            data[2 * y * width + x] = 0.25 * wide[above * width + x] + 0.75 * c;
+            if 2 * y + 1 < height {
+                data[(2 * y + 1) * width + x] = 0.75 * c + 0.25 * wide[below * width + x];
+            }
+        }
+    }
+    SamplePlane { width, height, data }
+}
+
+/// Turns Cb, Y, Cr planes (0..1, Y offset by 128/255) into R, G, B in place.
+fn ycbcr_to_rgb(planes: &mut [SamplePlane; 3]) {
+    let [cb_plane, y_plane, cr_plane] = planes;
+    for ((r, g), b) in cb_plane.data.iter_mut().zip(&mut y_plane.data).zip(&mut cr_plane.data) {
+        let (cb, y, cr) = (*r, *g + 128.0 / 255.0, *b);
+        *r = cr.mul_add(1.402, y);
+        *g = cb.mul_add(-0.114 * 1.772 / 0.587, cr.mul_add(-0.299 * 1.402 / 0.587, y));
+        *b = cb.mul_add(1.772, y);
+    }
+}
+
+fn render_vardct_frame(body: &[u8], at: usize, image: &ImageHeader, options: &DecodeOptions, store: &ReferenceStore, lf_frames: &[Option<[SamplePlane; 3]>; 4], probe: &FrameHeader) -> Result<Rendered> {
     let meta = &image.metadata;
-    let encode = transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?;
-    let probe = FrameHeader::parse(&mut BitReader::new(body.get(at..).ok_or_else(|| Error::corrupt(CODEC, "truncated frame"))?), image)?;
+    let encode = if meta.xyb_encoded { Some(transfer_encoder(&meta.colour).ok_or_else(|| Error::unsupported(CODEC, "colour encodings other than sRGB primaries"))?) } else { None };
     let mut frame = match probe.encoding {
         Encoding::VarDct => {
             let f = decode_vardct_frame(body, at, image, &options.limits, options.threads, lf_frames[probe.lf_level as usize].as_ref())?;
@@ -185,10 +235,13 @@ fn render_xyb_frame(body: &[u8], at: usize, image: &ImageHeader, options: &Decod
         Encoding::Modular => decode_modular_xyb_frame(body, at, image, options)?,
     };
     let fh = &frame.header;
-    if fh.jpeg_upsampling != [0; 3] {
-        return Err(Error::unsupported(CODEC, "subsampled chroma"));
-    }
     let (width, height) = (fh.coded_width() as usize, fh.coded_height() as usize);
+    let shifts = channel_shifts(fh.jpeg_upsampling)?;
+    if shifts.iter().any(|&shift| shift != (0, 0)) {
+        for (plane, &shift) in frame.planes.iter_mut().zip(&shifts) {
+            *plane = upsample_chroma(plane, shift, width, height);
+        }
+    }
     if let Some(weights) = &fh.restoration.gaborish {
         gaborish(&mut frame.planes, weights, width, height);
     }
@@ -224,12 +277,15 @@ fn render_xyb_frame(body: &[u8], at: usize, image: &ImageHeader, options: &Decod
         add_noise(&mut planes, &noise, params, frame.base_correlation);
     }
     let before_ct = (frame.header.save_before_ct || frame.header.frame_type == FrameType::LfFrame).then(|| planes.iter().cloned().chain(extras.iter().cloned()).collect());
-    xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target)?;
-    let mut display = Vec::with_capacity(3 + extras.len());
-    for mut plane in planes {
-        plane.data.iter_mut().for_each(|v| *v = encode(*v));
-        display.push(plane);
+    if let Some(encode) = &encode {
+        xyb_to_linear_rgb(&mut planes, &image.transform, meta.tone_mapping.intensity_target)?;
+        for plane in &mut planes {
+            plane.data.iter_mut().for_each(|v| *v = encode(*v));
+        }
+    } else if frame.header.do_ycbcr {
+        ycbcr_to_rgb(&mut planes);
     }
+    let mut display: Vec<SamplePlane> = planes.into_iter().collect();
     display.extend(extras);
     Ok(Rendered { header: frame.header, size: frame.size, frame: RenderedFrame { display, before_ct } })
 }
