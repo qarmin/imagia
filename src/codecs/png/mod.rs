@@ -586,13 +586,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let stride_of = |width: usize| (width * bits).div_ceil(8);
     let plan = passes(info.interlaced, wu, hu);
     let expected: usize = plan.iter().map(|p| p.height * (1 + stride_of(p.width))).sum();
-    let mut direct_raw = vec![0u8; expected];
-    let inflated = miniz_oxide::inflate::decompress_slice_iter_to_slice(&mut direct_raw, std::iter::once(zdata), true, false);
-    let fast = inflated.ok().map(|n| {
-        direct_raw.truncate(n);
-        std::mem::take(&mut direct_raw)
-    });
-    let mut raw = match fast.map_or_else(|| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(zdata, expected), Ok) {
+    let mut raw = match crate::codecs::inflate_zlib_with_limit(zdata, expected) {
         Ok(v) => v,
         Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
         Err(e) if options.partial && !e.output.is_empty() => e.output,

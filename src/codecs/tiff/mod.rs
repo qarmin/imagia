@@ -197,7 +197,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     let mut raw = match codec.compression {
         1 => data.to_vec(),
         5 => lzw::decode(data, expected)?,
-        8 | 32946 => match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected) {
+        8 | 32946 => match crate::codecs::inflate_zlib_with_limit(data, expected) {
             Ok(v) => v,
             Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
             Err(_) => return Err(corrupt("bad zlib data")),
