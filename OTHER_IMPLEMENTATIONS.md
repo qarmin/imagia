@@ -57,7 +57,9 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 ## JPEG 2000
 
 ### OpenJPEG (`opj_decompress`, openjp2)
-- Reference for JP2/J2K. Writes subsampled components at their own size, we upsample them to the image grid. `integration_cmyk.jp2` colours differ; the CMYK to RGB conversion rule needs the standard (`TODO.md`).
+- Reference for JP2/J2K. By default it writes subsampled components at their own size; with `-upsample` (now used by `compare_tree.py`) the output equals ours bit for bit (`codestream_subsampling_*.j2k`).
+- `opj_decompress` converts CMYK (colr EnumCS 12) to RGB with truncation `(max - c) * (max - k) / max` and sYCC to RGB when writing PNG. We used to return the four CMYK channels as RGBA (`integration_cmyk.jp2`); we now convert the same way and match within 1/255.
+- Our decoder does not convert sYCC (EnumCS 18) yet (`TODO.md`).
 
 ### hayro-jpeg2000
 - Pure Rust alternative; not used as reference.

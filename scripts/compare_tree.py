@@ -38,7 +38,7 @@ def reference(path, ext, tmp):
     elif ext == "avif":
         r = run(["avifdec", "--no-strict", path, out])
     elif ext in ("j2k", "jp2", "jpf"):
-        r = run(["opj_decompress", "-i", path, "-o", out])
+        r = run(["opj_decompress", "-upsample", "-i", path, "-o", out])
         if not Path(out).exists():
             hits = sorted(Path(tmp).glob("ref*.png"))
             return str(hits[0]) if hits else None

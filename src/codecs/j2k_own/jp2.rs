@@ -30,6 +30,8 @@ pub(super) struct Jp2 {
     pub palette: Option<Palette>,
     pub map: Vec<ComponentMap>,
     pub definitions: Vec<ChannelDefinition>,
+    /// EnumCS of the first colour specification box with method 1 (12 is CMYK).
+    pub enumerated_colourspace: Option<u32>,
 }
 
 fn boxes(data: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
@@ -125,6 +127,9 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
                 b"pclr" => jp2.palette = Some(parse_palette(data)?),
                 b"cmap" => jp2.map = parse_map(data)?,
                 b"cdef" => jp2.definitions = parse_definitions(data)?,
+                b"colr" if jp2.enumerated_colourspace.is_none() && data.len() >= 7 && data[0] == 1 => {
+                    jp2.enumerated_colourspace = Some(be(&data[3..7]));
+                }
                 _ => {}
             }
         }

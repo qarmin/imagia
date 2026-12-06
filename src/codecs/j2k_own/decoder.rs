@@ -212,5 +212,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     })
     .into_iter()
     .collect::<Result<Vec<Vec<u16>>>>()?;
+    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
+    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
+        let rgb = cmyk_to_rgb_planes(&planes, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+const ENUMCS_CMYK: u32 = 12;
+
+/// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion OpenJPEG's `opj_decompress` applies to CMYK files.
+fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
+    let k = &planes[3];
+    (0..3)
+        .map(|ink| {
+            let inks = planes[ink].iter().zip(k);
+            inks.map(|(&c, &k)| ((max - i32::from(c)) * (max - i32::from(k)) / max) as u16).collect()
+        })
+        .collect()
 }
