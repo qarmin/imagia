@@ -19,6 +19,7 @@ import argparse
 import array
 import math
 import os
+import shutil
 import subprocess
 import sys
 import sys as _sys
@@ -26,7 +27,7 @@ import sys as _sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIBRAW = os.path.join(ROOT, "tmp/tools/bin/libraw_dump")
 INSPECT = os.path.join(ROOT, "target/release/examples/raw_inspect")
-WORK = os.path.join(ROOT, "tmp/test_out/raw_verify")
+WORK = os.path.join(ROOT, "tmp/test_out/raw_verify", str(os.getpid()))
 
 
 def run(cmd):
@@ -196,6 +197,7 @@ def main():
         f"cfa differs in {summary['cfa_diff']}, libraw failed on {summary['libraw_fails']}; "
         + (f"develop PSNR min {min(psnr):.1f} mean {sum(psnr) / len(psnr):.1f}" if psnr else "no develop comparison")
     )
+    shutil.rmtree(WORK, ignore_errors=True)
     sys.exit(0 if ok else 1)
 
 

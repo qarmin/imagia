@@ -389,12 +389,17 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                     return Err(corrupt("SOS predictor or point transform"));
                 }
                 let mut scan = Vec::with_capacity(ns);
+                // Leaf MOS files number the scan components one above the frame: then they are taken in scan order.
+                let by_order =
+                    ns == components.len() && (0..ns).any(|k| !components.iter().any(|c| c.id == seg[1 + 2 * k]));
                 for k in 0..ns {
                     let (id, td) = (seg[1 + 2 * k], usize::from(seg[2 + 2 * k] >> 4));
-                    let index = components
-                        .iter()
-                        .position(|c| c.id == id)
-                        .ok_or_else(|| corrupt("SOS names an unknown component"))?;
+                    let index = if by_order {
+                        Some(k)
+                    } else {
+                        components.iter().position(|c| c.id == id)
+                    }
+                    .ok_or_else(|| corrupt("SOS names an unknown component"))?;
                     let table = tables
                         .get(td)
                         .and_then(Option::as_ref)

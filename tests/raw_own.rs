@@ -405,8 +405,9 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
 
 #[test]
 fn other_makers_are_named_and_reported_as_unsupported() {
-    let err = raw::decode_mosaic(b"FUJIFILMCCD-RAW 0201FF383501").unwrap_err();
-    assert!(err.to_string().contains("Fujifilm RAF"), "{err}");
+    let err = raw::decode_mosaic(b"IIU\0\x18\0\0\0").unwrap_err();
+    assert!(err.to_string().contains("Panasonic RW2"), "{err}");
+    raw::decode_mosaic(b"FUJIFILMCCD-RAW 0201FF383501").unwrap_err();
     raw::decode_mosaic(b"hello").unwrap_err();
 }
 
@@ -781,4 +782,66 @@ fn minolta_mrw_packed_twelve_bit() {
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(mosaic.samples, samples);
     assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 256.0 / 384.0]);
+}
+
+#[test]
+fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
+    let (w, h) = (12_u32, 6_u32);
+    let samples = test_samples(w, h, 14);
+    let x_trans: [u8; 36] = [
+        0, 2, 1, 2, 0, 1, 1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2,
+    ];
+    let mut records = Vec::new();
+    let mut put = |tag: u16, value: &[u8]| {
+        records.extend(tag.to_be_bytes());
+        records.extend((value.len() as u16).to_be_bytes());
+        records.extend(value);
+    };
+    put(0x0100, &[0, h as u8, 0, w as u8]);
+    put(0x0110, &[0, 1, 0, 2]);
+    put(0x0111, &[0, 4, 0, 8]);
+    let reversed: Vec<u8> = x_trans.iter().rev().copied().collect();
+    put(0x0131, &reversed);
+    let mut directory = 4_u32.to_be_bytes().to_vec();
+    directory[3] = 4;
+    directory.extend(records);
+    let data_at = 512_u32;
+    let mut section = b"II*\0\x08\0\0\0\x01\0\x00\xF0\x0D\0\x01\0\0\0\x1A\0\0\0\0\0\0\0".to_vec();
+    let entries: [(u16, u16, u32, u32); 6] = [
+        (0xF001, 4, 1, w),
+        (0xF002, 4, 1, h),
+        (0xF003, 4, 1, 14),
+        (0xF007, 4, 1, data_at),
+        (0xF008, 4, 1, w * h * 2),
+        (0xF00E, 4, 1, 0),
+    ];
+    section.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        section.extend(tag.to_le_bytes());
+        section.extend(kind.to_le_bytes());
+        section.extend(count.to_le_bytes());
+        section.extend(value.to_le_bytes());
+    }
+    section.extend(0_u32.to_le_bytes());
+    section.resize(data_at as usize, 0);
+    section.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    let mut file = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+    file.extend(b"X-TEST");
+    file.resize(84, 0);
+    let dir_at = 120_u32;
+    let section_at = dir_at + directory.len() as u32;
+    for v in [0, 0, dir_at, directory.len() as u32, section_at, section.len() as u32] {
+        file.extend(v.to_be_bytes());
+    }
+    file.resize(dir_at as usize, 0);
+    file.extend(directory);
+    file.extend(section);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.model, "X-TEST");
+    let cfa = mosaic.cfa.clone().unwrap();
+    assert_eq!((cfa.rows, cfa.cols, cfa.pattern), (6, 6, x_trans.to_vec()));
+    assert_eq!(mosaic.crop, [2, 1, 8, 4]);
+    let image = mosaic.develop(Tone::Srgb).unwrap();
+    assert_eq!((image.width(), image.height()), (8, 4));
 }

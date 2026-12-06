@@ -8,6 +8,8 @@ mod canon;
 mod color;
 mod develop;
 mod dng;
+mod fuji;
+mod generic;
 mod makers;
 mod minolta;
 mod mosaic;
@@ -42,7 +44,11 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         Maker::SonyArw => sony::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::NikonNef => nikon::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::MinoltaMrw => minolta::decode(bytes, options),
+        Maker::FujiRaf => fuji::decode(bytes, options),
         Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::MamiyaMef | Maker::Hasselblad3fr | Maker::EpsonErf | Maker::LeafMos | Maker::OtherTiff => {
+            generic::decode(&tiff::Tiff::parse(bytes)?, options)
+        }
         other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
     }
 }

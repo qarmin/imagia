@@ -57,7 +57,18 @@ impl Maker {
     pub const fn is_decoded(self) -> bool {
         matches!(
             self,
-            Self::Dng | Self::CanonCr2 | Self::SonyArw | Self::NikonNef | Self::MinoltaMrw | Self::PentaxPef
+            Self::Dng
+                | Self::CanonCr2
+                | Self::SonyArw
+                | Self::NikonNef
+                | Self::MinoltaMrw
+                | Self::FujiRaf
+                | Self::PentaxPef
+                | Self::MamiyaMef
+                | Self::Hasselblad3fr
+                | Self::EpsonErf
+                | Self::LeafMos
+                | Self::OtherTiff
         )
     }
 }

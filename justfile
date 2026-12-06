@@ -42,12 +42,12 @@ test-differential:
 clippy:
     cargo clippy --all-targets --all-features
 
-# Own raw decoder against LibRaw and rawler over tmp/raw_samples (fetch the samples with scripts/fetch_raw_samples.py)
+# Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
 [group('test')]
 verify-raw *args:
     scripts/build_raw_tools.sh
     cargo build --release --features raw-own,raw --example raw_inspect
-    python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/dng
+    python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/*
 
 ## bench
 # Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one

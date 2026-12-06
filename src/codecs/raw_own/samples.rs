@@ -16,7 +16,7 @@ pub(super) struct Format {
 }
 
 /// Unpacks `count` samples of `bits` bits (8..=16), most significant bit first, 16-bit values in file byte order.
-fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut Vec<u16>) -> Result<()> {
+pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut Vec<u16>) -> Result<()> {
     let start = out.len();
     match bits {
         8 => out.extend(raw.iter().take(count).map(|&b| u16::from(b))),
@@ -176,7 +176,7 @@ pub(super) fn decode_chunk(
 ) -> Result<Vec<u16>> {
     let samples = match f.compression {
         1 => uncompressed(raw, width, height, f)?,
-        7 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
+        7 | 99 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
         7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
         8 => deflate(raw, width, height, f)?,
         52546 => return Err(unsupported("JPEG XL compressed DNG")),

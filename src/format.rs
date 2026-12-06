@@ -220,7 +220,10 @@ impl Format {
             Self::Jxl => &["jxl"],
             Self::Avif => &["avif", "avifs"],
             Self::Heif => &["heic", "heif", "hif"],
-            Self::Raw => &["dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf", "pef", "srw"],
+            Self::Raw => &[
+                "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "mrw",
+                "erf", "mef", "mos", "3fr", "fff", "iiq", "kdc", "dcr",
+            ],
             Self::Rle => &["rle"],
             Self::Qoi => &["qoi"],
             Self::Farbfeld => &["ff"],
@@ -441,6 +444,14 @@ impl Format {
 
     /// Recognises a format from the first bytes; `None` for unknown data, raw files and RLE.
     pub fn detect(bytes: &[u8]) -> Option<Self> {
+        if bytes.starts_with(b"FUJIFILMCCD-RAW")
+            || bytes.starts_with(b"\0MRM")
+            || bytes.starts_with(b"IIU\0")
+            || matches!(bytes.get(..4), Some(b"IIRO" | b"IIRS" | b"MMOR"))
+            || bytes.get(4..12) == Some(b"ftypcrx ")
+        {
+            return Some(Self::Raw);
+        }
         if bytes.starts_with(&[0xFF, 0xD8]) {
             return Some(jpeg_family(bytes));
         }
@@ -1100,6 +1111,8 @@ mod tests {
     #[test]
     fn detects_signatures() {
         assert_eq!(Format::detect(b"\x89PNG\r\n\x1a\n...."), Some(Format::Png));
+        assert_eq!(Format::detect(b"\0MRM\0\0\0\x08"), Some(Format::Raw));
+        assert_eq!(Format::detect(b"\0\0\0\x18ftypcrx \0\0\0\x01"), Some(Format::Raw));
         assert_eq!(
             Format::detect(&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11]),
             Some(Format::JpegLossless)

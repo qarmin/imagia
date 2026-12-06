@@ -9,7 +9,7 @@
 
 use super::bayer::{self, BLUE, Bayer, GREEN, RED};
 use super::tiff::{Ifd, Tiff, first_uint, floats, uints, words};
-use super::{RawMosaic, corrupt, dng, unsupported};
+use super::{RawMosaic, corrupt, dng, samples, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
@@ -270,6 +270,66 @@ fn decompress(data: &[u8], width: usize, height: usize, bits: u8, lin: &Lineariz
     Ok(out)
 }
 
+/// One 16-bit word per sample in the byte order of the file, over all strips.
+fn sixteen_bit_words(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+) -> Result<Vec<u16>> {
+    let mut out = Vec::with_capacity(width * height);
+    for (&offset, &len) in offsets.iter().zip(counts) {
+        let data = usize::try_from(offset)
+            .ok()
+            .zip(usize::try_from(len).ok())
+            .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
+            .ok_or_else(|| corrupt("strip outside the file"))?;
+        out.extend(data.as_chunks::<2>().0.iter().map(|c| {
+            if tiff.little {
+                u16::from_le_bytes(*c)
+            } else {
+                u16::from_be_bytes(*c)
+            }
+        }));
+    }
+    if out.len() < width * height {
+        return Err(corrupt("NEF strips shorter than the image"));
+    }
+    out.truncate(width * height);
+    Ok(out)
+}
+
+/// Packed samples of little-endian files: most significant bit first inside 32-bit little-endian words.
+fn packed_in_little_words(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> Result<Vec<u16>> {
+    let mut data = Vec::new();
+    for (&offset, &len) in offsets.iter().zip(counts) {
+        let strip = usize::try_from(offset)
+            .ok()
+            .zip(usize::try_from(len).ok())
+            .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
+            .ok_or_else(|| corrupt("strip outside the file"))?;
+        data.extend_from_slice(strip);
+    }
+    let stride = (width * usize::from(bits)).div_ceil(8);
+    if data.len() < stride * height {
+        return Err(corrupt("NEF strips shorter than the image"));
+    }
+    for word in data.as_chunks_mut::<4>().0 {
+        word.reverse();
+    }
+    let mut out = Vec::with_capacity(width * height);
+    samples::unpack(&data[..stride * height], bits, false, width * height, &mut out)?;
+    Ok(out)
+}
+
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
     ifds.iter()
         .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA))
@@ -310,56 +370,40 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     }
     let samples = match first_uint(tiff, raw, 259) {
         Some(NIKON_COMPRESSED) => {
-            let (note, note_ifd) = note
-                .as_ref()
-                .zip(note_ifd.as_ref())
-                .ok_or_else(|| corrupt("compressed NEF without a Nikon maker note"))?;
-            let table = note_ifd
-                .get(LINEARIZATION)
-                .map(|e| note.bytes(e))
-                .ok_or_else(|| corrupt("compressed NEF without its linearization tag"))?;
-            let lin = linearization(table, note.little, bits)?;
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
-            let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
-                return Err(unsupported("compressed NEF in several strips"));
-            };
-            let offset = usize::try_from(offset).map_err(|_| corrupt("strip offset"))?;
-            let len = usize::try_from(len).map_err(|_| corrupt("strip length"))?;
-            let data = offset
-                .checked_add(len)
-                .and_then(|end| tiff.data.get(offset..end))
-                .ok_or_else(|| corrupt("strip outside the file"))?;
-            if width * height > len.saturating_mul(4) {
-                return Err(corrupt("NEF stream too short for its size"));
+            let table = note
+                .as_ref()
+                .zip(note_ifd.as_ref())
+                .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
+            match table {
+                None => return Err(unsupported("NEF marked compressed without its linearization tag")),
+                Some((table, little)) => {
+                    let lin = linearization(table, little, bits)?;
+                    let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
+                        return Err(unsupported("compressed NEF in several strips"));
+                    };
+                    let offset = usize::try_from(offset).map_err(|_| corrupt("strip offset"))?;
+                    let len = usize::try_from(len).map_err(|_| corrupt("strip length"))?;
+                    let data = offset
+                        .checked_add(len)
+                        .and_then(|end| tiff.data.get(offset..end))
+                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                    if width * height > len.saturating_mul(4) {
+                        return Err(corrupt("NEF stream too short for its size"));
+                    }
+                    decompress(data, width, height, bits, &lin)?
+                }
             }
-            decompress(data, width, height, bits, &lin)?
         }
         Some(1) => {
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
             let whole_words = counts.iter().sum::<u64>() >= (width * height * 2) as u64;
             if whole_words && bits > 8 && offsets.len() == counts.len() {
-                let mut out = Vec::with_capacity(width * height);
-                for (&offset, &len) in offsets.iter().zip(&counts) {
-                    let data = usize::try_from(offset)
-                        .ok()
-                        .zip(usize::try_from(len).ok())
-                        .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
-                        .ok_or_else(|| corrupt("strip outside the file"))?;
-                    out.extend(data.as_chunks::<2>().0.iter().map(|c| {
-                        if tiff.little {
-                            u16::from_le_bytes(*c)
-                        } else {
-                            u16::from_be_bytes(*c)
-                        }
-                    }));
-                }
-                if out.len() < width * height {
-                    return Err(corrupt("NEF strips shorter than the image"));
-                }
-                out.truncate(width * height);
-                out
+                sixteen_bit_words(tiff, &offsets, &counts, width, height)?
+            } else if tiff.little && bits < 16 && offsets.len() == counts.len() {
+                packed_in_little_words(tiff, &offsets, &counts, width, height, bits)?
             } else {
                 dng::read_cfa_image(tiff, raw, width, height, bits, options)?
             }
