@@ -112,17 +112,17 @@ impl Params {
         i32::from(self.quant[(d + self.maxval) as usize])
     }
 
+    #[inline(always)]
     pub fn med(a: i32, b: i32, c: i32) -> i32 {
-        if c >= a.max(b) {
-            a.min(b)
-        } else if c <= a.min(b) {
-            a.max(b)
-        } else {
-            a + b - c
-        }
+        (a + b - c).clamp(a.min(b), a.max(b))
     }
 
+    #[inline(always)]
     pub fn modulo_range(&self, mut e: i32) -> i32 {
+        if self.low_bits != 0 {
+            let half = (self.range + 1) / 2;
+            return ((e + half) & self.low_bits) - half;
+        }
         if e < 0 {
             e += self.range;
         }
@@ -132,6 +132,7 @@ impl Params {
         e
     }
 
+    #[inline(always)]
     pub fn quantize_error(&self, e: i32) -> i32 {
         if self.near == 0 {
             e
