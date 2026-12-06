@@ -303,7 +303,7 @@ fn mean_error(a: &Image, b: &Image) -> f64 {
 fn unassociated(image: &Image) -> Image {
     let max = (1u32 << image.bits()) - 1;
     let mut samples = image.samples_u16();
-    for px in samples.chunks_exact_mut(4) {
+    for px in samples.as_chunks_mut::<4>().0 {
         let alpha = u32::from(px[3]);
         if alpha != 0 && alpha < max {
             for s in &mut px[..3] {

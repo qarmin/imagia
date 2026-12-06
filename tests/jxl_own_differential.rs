@@ -71,11 +71,11 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
             Ok(image) => match compare(&image, &reference) {
                 Some((0, _)) => exact += 1,
                 Some((worst, count)) if !lossless && worst <= tolerance(&image) => {
-                    eprintln!("{name}: within tolerance, max {worst}, {count} samples")
+                    eprintln!("{name}: within tolerance, max {worst}, {count} samples");
                 }
                 other => match djxl_reference(&path).and_then(|r| compare(&image, &r)) {
                     Some((worst, _)) if worst <= djxl_tolerance(&image) => {
-                        eprintln!("{name}: matches libjxl (djxl), jxl-oxide differs ({other:?})")
+                        eprintln!("{name}: matches libjxl (djxl), jxl-oxide differs ({other:?})");
                     }
                     _ => problems.push(match other {
                         Some((worst, count)) => format!("{name}: max difference {worst}, {count} samples differ"),

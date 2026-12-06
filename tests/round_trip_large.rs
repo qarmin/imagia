@@ -46,7 +46,7 @@ fn picture(width: u32, height: u32, bits: u8, color: ColorType, seed: u64) -> Im
         for x in 0..width {
             for k in 0..channels as u64 {
                 let gradient = (u64::from(x + y) + k * 53) * max / u64::from(width + height + 160);
-                let shape = if (x / 90 + y / 70 + k as u32) % 5 == 0 {
+                let shape = if (x / 90 + y / 70 + k as u32).is_multiple_of(5) {
                     max / 6
                 } else {
                     0
