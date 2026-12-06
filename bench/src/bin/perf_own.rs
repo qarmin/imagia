@@ -58,6 +58,30 @@ fn main() -> Result<()> {
             decoder.read_image(&mut buf)?;
             Ok(buf.len())
         }),
+        "webpfast-enc" | "webp-image-enc" | "tiff-deflate-enc" | "tiff-crate-enc" => {
+            let image = imgalifier::decode(&bytes)?;
+            let (w, h) = (image.width(), image.height());
+            let rgb = image.to_color(imgalifier::ColorType::Rgb);
+            let raw: Vec<u8> = rgb.as_u8().unwrap().to_vec();
+            let kind = kind.clone();
+            Box::new(move || match kind.as_str() {
+                "webpfast-enc" => Ok(image.encode_threaded(imgalifier::Encode::WebpFast, threads)?.len()),
+                "tiff-deflate-enc" => Ok(image.encode_threaded(imgalifier::Encode::Tiff, threads)?.len()),
+                "webp-image-enc" => {
+                    let mut out = Vec::new();
+                    image_webp::WebPEncoder::new(&mut out).encode(&raw, w, h, image_webp::ColorType::Rgb8)?;
+                    Ok(out.len())
+                }
+                _ => {
+                    let mut out = std::io::Cursor::new(Vec::new());
+                    use tiff::encoder::{Compression, DeflateLevel, TiffEncoder, colortype};
+                    let mut enc =
+                        TiffEncoder::new(&mut out)?.with_compression(Compression::Deflate(DeflateLevel::default()));
+                    enc.write_image::<colortype::RGB8>(w, h, &raw)?;
+                    Ok(out.get_ref().len())
+                }
+            })
+        }
         other => bail!("unknown kind {other}"),
     };
     run()?;

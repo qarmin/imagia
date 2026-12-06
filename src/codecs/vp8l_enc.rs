@@ -686,11 +686,27 @@ fn write_image(
     let mut hists: Vec<Histograms> = (0..k).map(|_| Histograms::new(cache_size)).collect();
     if literals_only {
         let h = &mut hists[0];
-        for &p in pixels {
+        let mut other = Histograms::new(0);
+        let (pairs, rest) = pixels.as_chunks::<2>();
+        for [a, b] in pairs {
+            for (h, p) in [(&mut *h, *a), (&mut other, *b)] {
+                h.alpha[(p >> 24) as usize] += 1;
+                h.red[((p >> 16) & 255) as usize] += 1;
+                h.green[((p >> 8) & 255) as usize] += 1;
+                h.blue[(p & 255) as usize] += 1;
+            }
+        }
+        for &p in rest {
             h.alpha[(p >> 24) as usize] += 1;
             h.red[((p >> 16) & 255) as usize] += 1;
             h.green[((p >> 8) & 255) as usize] += 1;
             h.blue[(p & 255) as usize] += 1;
+        }
+        for i in 0..256 {
+            h.red[i] += other.red[i];
+            h.green[i] += other.green[i];
+            h.blue[i] += other.blue[i];
+            h.alpha[i] += other.alpha[i];
         }
     }
     let (mut x, mut y) = (0usize, 0usize);
@@ -913,6 +929,7 @@ fn predictor_transform(
     candidates: &[u32],
 ) -> (Vec<u32>, Vec<u32>) {
     let tile = 1usize << bits;
+    let row_step = if candidates.len() < 14 { 4 } else { 2 };
     let (tiles_x, tiles_y) = (width.div_ceil(tile), height.div_ceil(tile));
     let tile_rows: Vec<usize> = (0..tiles_y).collect();
     let mode_rows = crate::threading::map_parallel(&tile_rows, threads, |&ty| {
@@ -923,7 +940,7 @@ fn predictor_transform(
                 cost[m as usize] = 0;
             }
             let xs = (tx * tile).max(1)..((tx + 1) * tile).min(width);
-            for y in ((ty * tile).max(1)..((ty + 1) * tile).min(height)).filter(|y| y % 2 == 0) {
+            for y in ((ty * tile).max(1)..((ty + 1) * tile).min(height)).filter(|y| y % row_step == 0) {
                 let cur = &pixels[y * width..(y + 1) * width];
                 let up = &pixels[(y - 1) * width..y * width];
                 if candidates.len() == 14 {
