@@ -63,6 +63,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ### OpenJPEG (`opj_decompress`, openjp2)
 - Reference for JP2/J2K. By default it writes subsampled components at their own size; with `-upsample` (now used by `compare_tree.py`) the output equals ours bit for bit (`codestream_subsampling_*.j2k`).
+- `scripts/verify_j2k_openjpeg.py` encodes with `opj_compress` under 34 option sets (irreversible, resolutions, code-block sizes, all progressions, tiles, SOP/EPH, every code-block style, layers, precincts, tile-parts, ROI, MCT off, image offset, POC, Cinema 2K) and compares our decoder with `opj_decompress`: reversible files are identical, 9/7 files differ by at most 1/255. The POC set fails in OpenJPEG itself.
 - `opj_decompress` converts CMYK (colr EnumCS 12) to RGB with truncation `(max - c) * (max - k) / max` and sYCC to RGB when writing PNG. We used to return the four CMYK channels as RGBA (`integration_cmyk.jp2`); we now convert the same way and match within 1/255.
 - sYCC (EnumCS 18) is converted by `opj_decompress` with `r = y + 1.402 cr`, `g = y - 0.344 cb - 0.714 cr`, `b = y + 1.772 cb` truncated; we do the same and match the `jp2_colr_sycc_*` files.
 
