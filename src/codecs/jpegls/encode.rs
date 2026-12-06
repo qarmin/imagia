@@ -208,10 +208,19 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
     let maxval = (1i32 << bits) - 1;
     let params = Params::new(Preset::default_for(maxval, near), near)
         .map_err(|_| Error::unsupported(CODEC, "near value out of range"))?;
-    let samples = image.samples_u16();
-    let mut planes: Vec<Vec<i32>> = (0..nc)
-        .map(|c| samples.iter().skip(c).step_by(nc).map(|&v| i32::from(v)).collect())
-        .collect();
+    let mut planes: Vec<Vec<i32>> = vec![Vec::with_capacity(w * h); nc];
+    match image.pixels() {
+        crate::Pixels::U8(v) => {
+            for (c, plane) in planes.iter_mut().enumerate() {
+                plane.extend(v.iter().skip(c).step_by(nc).map(|&s| i32::from(s)));
+            }
+        }
+        crate::Pixels::U16(v) => {
+            for (c, plane) in planes.iter_mut().enumerate() {
+                plane.extend(v.iter().skip(c).step_by(nc).map(|&s| i32::from(s)));
+            }
+        }
+    }
     if extras.restart_rows > usize::from(u16::MAX) {
         return Err(Error::unsupported(CODEC, "restart interval above 65535 rows"));
     }

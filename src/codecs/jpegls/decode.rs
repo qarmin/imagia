@@ -449,11 +449,33 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         3 => ColorType::Rgb,
         _ => ColorType::Rgba,
     };
+    let (w32, h32) = (frame.width as u32, frame.height as u32);
+    if bits <= 8 {
+        let mut narrow = vec![0u8; frame.width * frame.height * nc];
+        let mut seen = 0u16;
+        for (c, plane) in planes.iter().enumerate() {
+            if nc == 1 {
+                for (dst, &v) in narrow.iter_mut().zip(plane) {
+                    *dst = v as u8;
+                    seen |= v;
+                }
+            } else {
+                for (px, &v) in narrow.chunks_exact_mut(nc).zip(plane) {
+                    px[c] = v as u8;
+                    seen |= v;
+                }
+            }
+        }
+        if seen > 255 {
+            return Err(Error::InvalidArgument(format!("sample above {bits} bits")));
+        }
+        return Image::new(w32, h32, bits, color, crate::Pixels::U8(narrow));
+    }
     let mut samples = vec![0u16; frame.width * frame.height * nc];
     for (c, plane) in planes.iter().enumerate() {
         for (dst, &v) in samples.iter_mut().skip(c).step_by(nc).zip(plane) {
             *dst = v;
         }
     }
-    Image::from_samples(frame.width as u32, frame.height as u32, bits, color, samples)
+    Image::from_samples(w32, h32, bits, color, samples)
 }
