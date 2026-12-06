@@ -16,7 +16,7 @@ pub use makers::{Maker, detect};
 pub use mosaic::{Calibration, Cfa, RawMosaic};
 
 use super::DecodeOptions;
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Limits, Result};
 
 const CODEC: &str = "raw-own";
 
@@ -40,7 +40,18 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
 
 /// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.
 pub fn decode_mosaic(bytes: &[u8]) -> Result<RawMosaic> {
-    decode_mosaic_with(bytes, &DecodeOptions::default())
+    decode_mosaic_limited(bytes, Limits::default())
+}
+
+/// [`decode_mosaic`] with size limits of the caller (untrusted files).
+pub fn decode_mosaic_limited(bytes: &[u8], limits: Limits) -> Result<RawMosaic> {
+    decode_mosaic_with(
+        bytes,
+        &DecodeOptions {
+            limits,
+            ..DecodeOptions::default()
+        },
+    )
 }
 
 impl RawMosaic {

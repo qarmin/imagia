@@ -58,3 +58,9 @@
 
 - Benchmark groups compare equal effort: `webp-lossless` (imgalifier `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
 - Benchmark rows of one CSV must come from one machine: the `machine` column (processor model and thread count, no host name) is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
+
+## Camera raw
+- `rawler` (feature `raw`) stays the default decoder (`RawBackend::Auto`) until the own clean-room decoder (feature `raw-own`, `src/codecs/raw_own/`) has been verified for a format against LibRaw and `rawler` with `scripts/verify_raw_libraw.py`; builds with `raw-own` only use the own decoder. `Decode::raw_backend` picks one explicitly. Rules (no reading of other raw decoders' code, black-box comparison only) and documents are in `doc/raw_own.md`.
+- The own decoder follows the DNG specification for geometry: the developed picture is the `DefaultCrop` rectangle inside `ActiveArea` (LibRaw crops differently for some cameras, so sizes can differ), levels follow DNG chapter 5 (`BlackLevel` pattern plus deltas, per-plane scale `1 / (white - max black)`), colour follows chapter 6 (forward matrices when present, else `ColorMatrix` with Bradford adaptation, calibrations interpolated by inverse correlated colour temperature), `BaselineExposure` is not applied and output is sRGB encoded unless `Tone::Linear` is asked for.
+- Lossless JPEG tiles and strips take the sample count from the file, not the JPEG frame size (DNG 1.7.1 chapter 3); a frame with a DCT marker under `Compression` 7 goes to the DCT JPEG decoder (Blackmagic 12-bit files).
+- `Decode` fuzz targets skip `Format::Raw` (rawler panics on malformed input); the `raw_own` fuzz target covers the own decoder.

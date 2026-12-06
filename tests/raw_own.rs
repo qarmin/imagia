@@ -327,7 +327,7 @@ fn linearization_table_is_applied_to_the_samples() {
     };
     let table: Vec<u16> = (0..256).map(|v| v * 4).collect();
     let data: Vec<u8> = (0..w * h).map(|i| (i * 9) as u8).collect();
-    let file = build_dng(&layout, &[data.clone()], vec![shorts(50712, &table)]);
+    let file = build_dng(&layout, std::slice::from_ref(&data), vec![shorts(50712, &table)]);
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(
         mosaic.samples,
@@ -393,7 +393,7 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
 fn other_makers_are_named_and_reported_as_unsupported() {
     let err = raw::decode_mosaic(b"FUJIFILMCCD-RAW 0201FF383501").unwrap_err();
     assert!(err.to_string().contains("Fujifilm RAF"), "{err}");
-    assert!(raw::decode_mosaic(b"hello").is_err());
+    raw::decode_mosaic(b"hello").unwrap_err();
 }
 
 #[test]
