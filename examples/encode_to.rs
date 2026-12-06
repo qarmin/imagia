@@ -38,6 +38,7 @@ fn main() {
                 _ => panic!("unknown jpeg kind"),
             }
         }
+        "jpeg12" => Encode::Jpeg12 { quality: 85, subsampling: imgalifier::Subsampling::S444 },
         "jls" => Encode::JpegLs,
         "j2kll" => Encode::Jpeg2000 { resolutions: 6, codeblock: 64 },
         "j2kll3" => Encode::Jpeg2000 { resolutions: 3, codeblock: 32 },
