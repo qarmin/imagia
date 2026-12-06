@@ -13,6 +13,12 @@ def key_of(row):
     return (row["mode"], row["format"], row["file"], row["operation"], row["group"], row["implementation"], str(row["threads_requested"]), row["version"], row["machine"])
 
 
+def slot_of(row):
+    """The key without the version: a rerun replaces the rows of every older version."""
+    key = key_of(row)
+    return key[:7] + key[8:]
+
+
 def read_rows(path):
     """Rows of a CSV in file order; a later row of the same key replaces an earlier one."""
     path = Path(path)

@@ -124,8 +124,8 @@ def main():
         sys.exit(f"{execute.BIN} is missing: cargo build --release -p imgalifier-bench --bin bench_item")
     if a.rerun == "all":
         filtered = any((a.format, a.file, a.impl, a.op))
-        planned = {k for k, _ in keys}
-        rows = [r for r in rows if filtered and results.key_of(r) not in planned]
+        planned = {k[:7] + k[8:] for k, _ in keys}
+        rows = [r for r in rows if filtered and results.slot_of(r) not in planned]
         results.rewrite(csv_path, rows)
     writer = results.Writer(csv_path)
     allowed = sorted(os.sched_getaffinity(0))
