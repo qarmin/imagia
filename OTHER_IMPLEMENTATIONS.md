@@ -25,13 +25,14 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ### codecsls (`~/Projekty/Rust/frey-image`)
 - Our JPEG-LS coder reproduces its streams byte for byte and is at or above its speed on the frey corpus after the rewrite (64-bit bit writer and reader, per-context incremental state, lossless const-generic specialisation, closed-form Golomb parameter).
-- The near-lossless path is the generic one; it is not specialised and not verified against codecsls (unverified).
+- The near-lossless path is the generic one (not specialised); it matches CharLS pixel for pixel, see below.
 
 ### dcmnorm-jpegls
 - About 30 percent faster than our generic near-lossless path (measured earlier); a near-lossless specialisation would close the gap.
 
-### CharLS
-- The de-facto reference decoder for T.87. Not part of the survey tooling; byte-identity with codecsls and the differential tests (`tests/jpegls_differential.rs`) are the checks we rely on.
+### CharLS (through DCMTK)
+- `scripts/verify_jpegls_charls.py` wraps our streams in DICOM (`dcmdjpls`, which uses CharLS) and decodes CharLS streams from `dcmcjpls` with ours. Lossless, near-lossless (NEAR 2, 3, 7), line, sample and non-interleaved modes are pixel-identical in both directions for 8-bit gray and RGB, including a 2048x1536 image. 16-bit and restart-interval streams are not covered yet.
+- ffmpeg's `jpegls` decoder returns garbage for sample-interleaved (ILV 2) streams, lossless or not, so it must not be used as reference for them; the line and non-interleaved modes match ffmpeg.
 
 ## JPEG
 
