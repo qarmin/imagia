@@ -150,16 +150,19 @@ impl BitWriter {
         debug_assert!(bits <= 32 && (bits == 32 || value < 1 << bits));
         self.acc |= u64::from(value) << self.count;
         self.count += bits;
-        while self.count >= 8 {
-            self.out.push(self.acc as u8);
-            self.acc >>= 8;
-            self.count -= 8;
+        if self.count >= 32 {
+            self.out.extend_from_slice(&(self.acc as u32).to_le_bytes());
+            self.acc >>= 32;
+            self.count -= 32;
         }
     }
 
     fn finish(mut self) -> Vec<u8> {
-        if self.count > 0 {
+        let mut left = self.count;
+        while left > 0 {
             self.out.push(self.acc as u8);
+            self.acc >>= 8;
+            left = left.saturating_sub(8);
         }
         self.out
     }
@@ -411,10 +414,21 @@ struct Prefix {
 
 impl Prefix {
     fn emit(&self, w: &mut BitWriter, symbol: usize) {
-        let len = u32::from(self.lengths[symbol]);
-        if len > 0 {
-            w.write(self.codes[symbol], len);
-        }
+        let (code, len) = self.entry(symbol);
+        w.write(code, len);
+    }
+
+    #[inline(always)]
+    fn entry(&self, symbol: usize) -> (u32, u32) {
+        (self.codes[symbol], u32::from(self.lengths[symbol]))
+    }
+
+    /// Two symbols in one write (every code is at most 15 bits).
+    #[inline(always)]
+    fn emit_pair(&self, other: &Self, w: &mut BitWriter, first: usize, second: usize) {
+        let (a, la) = self.entry(first);
+        let (b, lb) = other.entry(second);
+        w.write(a | b << la, la + lb);
     }
 }
 
@@ -567,6 +581,14 @@ struct GroupCodes {
     dist: Prefix,
 }
 
+impl GroupCodes {
+    #[inline(always)]
+    fn emit_literal(&self, w: &mut BitWriter, p: u32) {
+        self.green.emit_pair(&self.red, w, ((p >> 8) & 255) as usize, ((p >> 16) & 255) as usize);
+        self.blue.emit_pair(&self.alpha, w, (p & 255) as usize, (p >> 24) as usize);
+    }
+}
+
 /// Tiles of `1 << bits` pixels sorted by their mean residual size and cut into `groups` equally large clusters;
 /// returns the tile size bits, tiles per row, the cluster of every tile and the number of clusters.
 fn plan_groups(pixels: &[u32], width: usize, groups: usize) -> Option<(u32, usize, Vec<usize>, usize)> {
@@ -579,10 +601,12 @@ fn plan_groups(pixels: &[u32], width: usize, groups: usize) -> Option<(u32, usiz
     }
     let mut sum = vec![0u64; tiles];
     let mut count = vec![0u64; tiles];
-    for (i, &p) in pixels.iter().enumerate() {
-        let tile = ((i / width) >> bits) * tiles_w + ((i % width) >> bits);
-        sum[tile] += u64::from(residual_cost(p));
-        count[tile] += 1;
+    for (y, row) in pixels.chunks(width).enumerate() {
+        for (tx, span) in row.chunks(1 << bits).enumerate() {
+            let tile = (y >> bits) * tiles_w + tx;
+            sum[tile] += span.iter().map(|&p| u64::from(residual_cost(p))).sum::<u64>();
+            count[tile] += span.len() as u64;
+        }
     }
     let mut order: Vec<usize> = (0..tiles).collect();
     order.sort_by_key(|&t| sum[t] * 1024 / count[t].max(1));
@@ -628,42 +652,58 @@ fn write_image(
             None => w.write(0, 1),
         }
     }
+    let literals_only = shared_matches.is_none() && chain == 0 && cache_bits == 0 && plan.is_none();
     let own_matches;
     let matches = match shared_matches {
         Some(m) => m,
-        None => {
-            own_matches = if chain > 0 { lz77(pixels, width, chain) } else { vec![(0, 0); pixels.len()] };
+        None if chain > 0 => {
+            own_matches = lz77(pixels, width, chain);
             &own_matches
         }
+        None => &[],
     };
-    let tokens = tokenize(pixels, width, cache_bits, matches);
+    let tokens = if literals_only { Vec::new() } else { tokenize(pixels, width, cache_bits, matches) };
     let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
     let k = plan.as_ref().map_or(1, |p| p.3);
-    let group_at = |pos: usize| -> usize {
-        plan.as_ref().map_or(0, |(bits, tiles_w, tile_group, _)| {
-            tile_group[((pos / width) >> bits) * tiles_w + ((pos % width) >> bits)]
-        })
+    let group_at = |x: usize, y: usize| -> usize {
+        plan.as_ref().map_or(0, |(bits, tiles_w, tile_group, _)| tile_group[(y >> bits) * tiles_w + (x >> bits)])
+    };
+    let advance = |x: &mut usize, y: &mut usize, n: usize| {
+        *x += n;
+        if *x >= width {
+            *y += *x / width;
+            *x %= width;
+        }
     };
     let mut hists: Vec<Histograms> = (0..k).map(|_| Histograms::new(cache_size)).collect();
-    let mut pos = 0usize;
+    if literals_only {
+        let h = &mut hists[0];
+        for &p in pixels {
+            h.alpha[(p >> 24) as usize] += 1;
+            h.red[((p >> 16) & 255) as usize] += 1;
+            h.green[((p >> 8) & 255) as usize] += 1;
+            h.blue[(p & 255) as usize] += 1;
+        }
+    }
+    let (mut x, mut y) = (0usize, 0usize);
     for t in &tokens {
-        let h = &mut hists[group_at(pos)];
+        let h = &mut hists[group_at(x, y)];
         match *t {
             Token::Literal(p) => {
                 h.alpha[(p >> 24) as usize] += 1;
                 h.red[((p >> 16) & 255) as usize] += 1;
                 h.green[((p >> 8) & 255) as usize] += 1;
                 h.blue[(p & 255) as usize] += 1;
-                pos += 1;
+                advance(&mut x, &mut y, 1);
             }
             Token::Cache(key) => {
                 h.green[280 + key as usize] += 1;
-                pos += 1;
+                advance(&mut x, &mut y, 1);
             }
             Token::Copy { length, code } => {
                 h.green[256 + prefix_encode(length).0 as usize] += 1;
                 h.dist[prefix_encode(code).0 as usize] += 1;
-                pos += length as usize;
+                advance(&mut x, &mut y, length as usize);
             }
         }
     }
@@ -677,20 +717,23 @@ fn write_image(
             dist: write_prefix(w, &h.dist),
         })
         .collect();
-    let mut pos = 0usize;
+    if literals_only {
+        let c = &codes[0];
+        for &p in pixels {
+            c.emit_literal(w, p);
+        }
+    }
+    let (mut x, mut y) = (0usize, 0usize);
     for t in &tokens {
-        let c = &codes[group_at(pos)];
+        let c = &codes[group_at(x, y)];
         match *t {
             Token::Literal(p) => {
-                c.green.emit(w, ((p >> 8) & 255) as usize);
-                c.red.emit(w, ((p >> 16) & 255) as usize);
-                c.blue.emit(w, (p & 255) as usize);
-                c.alpha.emit(w, (p >> 24) as usize);
-                pos += 1;
+                c.emit_literal(w, p);
+                advance(&mut x, &mut y, 1);
             }
             Token::Cache(key) => {
                 c.green.emit(w, 280 + key as usize);
-                pos += 1;
+                advance(&mut x, &mut y, 1);
             }
             Token::Copy { length, code } => {
                 let (symbol, bits, extra) = prefix_encode(length);
@@ -699,7 +742,7 @@ fn write_image(
                 let (symbol, bits, extra) = prefix_encode(code);
                 c.dist.emit(w, symbol as usize);
                 w.write(extra, bits);
-                pos += length as usize;
+                advance(&mut x, &mut y, length as usize);
             }
         }
     }
@@ -804,14 +847,30 @@ fn predict_all(l: u32, t: u32, tr: u32, tl: u32) -> [u32; 14] {
     std::array::from_fn(|mode| predict(mode as u32, l, t, tr, tl))
 }
 
-fn neighbours(pixels: &[u32], width: usize, x: usize, y: usize) -> (u32, u32, u32, u32) {
-    let i = y * width + x;
-    (
-        pixels[i - 1],
-        pixels[i - width],
-        pixels[i - width + 1],
-        pixels[i - width - 1],
-    )
+#[inline(always)]
+fn residual_span(
+    cur: &[u32],
+    up: &[u32],
+    out: &mut [u32],
+    span: std::ops::Range<usize>,
+    predict: impl Fn(u32, u32, u32, u32) -> u32,
+) {
+    let last = cur.len() - 1;
+    for x in span {
+        let tr = if x == last { cur[0] } else { up[x + 1] };
+        out[x] = sub_pixels(cur[x], predict(cur[x - 1], up[x], tr, up[x - 1]));
+    }
+}
+
+#[inline(always)]
+fn cost_span(cur: &[u32], up: &[u32], span: std::ops::Range<usize>, predict: impl Fn(u32, u32, u32, u32) -> u32) -> u32 {
+    let last = cur.len() - 1;
+    let mut total = 0;
+    for x in span.filter(|x| x % 2 == 0) {
+        let tr = if x == last { cur[0] } else { up[x + 1] };
+        total += residual_cost(sub_pixels(cur[x], predict(cur[x - 1], up[x], tr, up[x - 1])));
+    }
+    total
 }
 
 /// The predictor sub-image (mode per tile) and the residuals.
@@ -833,23 +892,28 @@ fn predictor_transform(
             for &m in candidates {
                 cost[m as usize] = 0;
             }
-            for y in (ty * tile).max(1)..((ty + 1) * tile).min(height) {
-                for x in (tx * tile).max(1)..((tx + 1) * tile).min(width) {
-                    if y % 2 != 0 {
-                        break;
-                    }
-                    let (l, t, tr, tl) = neighbours(pixels, width, x, y);
-                    let cur = pixels[y * width + x];
-                    if candidates.len() == 14 {
-                        let predictions = predict_all(l, t, tr, tl);
-                        for (c, p) in cost.iter_mut().zip(predictions) {
-                            *c += residual_cost(sub_pixels(cur, p));
-                        }
-                    } else {
-                        for &m in candidates {
-                            cost[m as usize] += residual_cost(sub_pixels(cur, predict(m, l, t, tr, tl)));
+            let xs = (tx * tile).max(1)..((tx + 1) * tile).min(width);
+            for y in ((ty * tile).max(1)..((ty + 1) * tile).min(height)).filter(|y| y % 2 == 0) {
+                let cur = &pixels[y * width..(y + 1) * width];
+                let up = &pixels[(y - 1) * width..y * width];
+                if candidates.len() == 14 {
+                    for x in xs.clone().filter(|x| x % 2 == 0) {
+                        let tr = if x == width - 1 { cur[0] } else { up[x + 1] };
+                        for (c, p) in cost.iter_mut().zip(predict_all(cur[x - 1], up[x], tr, up[x - 1])) {
+                            *c += residual_cost(sub_pixels(cur[x], p));
                         }
                     }
+                    continue;
+                }
+                for &m in candidates {
+                    let xs = xs.clone();
+                    cost[m as usize] += match m {
+                        1 => cost_span(cur, up, xs, |l, _, _, _| l),
+                        2 => cost_span(cur, up, xs, |_, t, _, _| t),
+                        11 => cost_span(cur, up, xs, |l, t, _, tl| select(l, t, tl)),
+                        12 => cost_span(cur, up, xs, |l, t, _, tl| predict(12, l, t, 0, tl)),
+                        _ => cost_span(cur, up, xs, |l, t, tr, tl| predict(m, l, t, tr, tl)),
+                    };
                 }
             }
             let best = (0..14).min_by_key(|&m| (cost[m], m != 1 && m != 2)).unwrap_or(1);
@@ -863,19 +927,30 @@ fn predictor_transform(
     crate::threading::for_each_chunk_mut(&mut residuals, band_rows * width, threads, |n, band| {
         for (r, row) in band.chunks_mut(width).enumerate() {
             let y = n * band_rows + r;
-            for (x, out) in row.iter_mut().enumerate() {
-                let cur = pixels[y * width + x];
-                let predicted = match (x, y) {
-                    (0, 0) => 0xFF00_0000,
-                    (_, 0) => pixels[x - 1],
-                    (0, _) => pixels[(y - 1) * width],
-                    _ => {
-                        let (l, t, tr, tl) = neighbours(pixels, width, x, y);
-                        let mode = (modes[(y >> bits) * tiles_x + (x >> bits)] >> 8) & 15;
-                        predict(mode, l, t, tr, tl)
-                    }
-                };
-                *out = sub_pixels(cur, predicted);
+            let cur_row = &pixels[y * width..(y + 1) * width];
+            if y == 0 {
+                row[0] = sub_pixels(cur_row[0], 0xFF00_0000);
+                for x in 1..width {
+                    row[x] = sub_pixels(cur_row[x], cur_row[x - 1]);
+                }
+                continue;
+            }
+            let up_row = &pixels[(y - 1) * width..y * width];
+            row[0] = sub_pixels(cur_row[0], up_row[0]);
+            let mode_row = &modes[(y >> bits) * tiles_x..];
+            let mut x = 1;
+            while x < width {
+                let end = (((x >> bits) + 1) << bits).min(width);
+                let mode = (mode_row[x >> bits] >> 8) & 15;
+                let span = x..end;
+                match mode {
+                    1 => residual_span(cur_row, up_row, row, span, |l, _, _, _| l),
+                    2 => residual_span(cur_row, up_row, row, span, |_, t, _, _| t),
+                    11 => residual_span(cur_row, up_row, row, span, |l, t, _, tl| select(l, t, tl)),
+                    12 => residual_span(cur_row, up_row, row, span, |l, t, _, tl| predict(12, l, t, 0, tl)),
+                    _ => residual_span(cur_row, up_row, row, span, |l, t, tr, tl| predict(mode, l, t, tr, tl)),
+                }
+                x = end;
             }
         }
     });
