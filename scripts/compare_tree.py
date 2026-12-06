@@ -1,74 +1,107 @@
 #!/usr/bin/env python3
-"""Compares imgalifier's pixels with ImageMagick for the OK rows of a survey TSV (scripts/survey_tree.py), tolerant of 8/16-bit rounding.
+"""Compares imgalifier's pixels with reference decoders (ImageMagick, djxl, oiiotool, heif-convert, avifdec, opj_decompress) for the OK rows of a survey TSV from scripts/survey_tree.py.
 
-Usage: python3 -I scripts/compare_tree.py SURVEY.tsv OUT.tsv
-Build first: cargo build --release --example dump_raw --features all
-Output rows: path, verdict (SAME|CLOSE|DIFF|SIZE|REFFAIL|FLOAT), details."""
+Usage: python3 -I scripts/compare_tree.py SURVEY.tsv OUT.tsv [PATH|@LISTFILE...]   (without paths every OK file is checked)
+Build first: cargo build --release --example dump_png --features all
+Output rows: path, verdict (SAME|CLOSE|DIFF|SIZE|REFFAIL|OURFAIL), details; CLOSE means at most 1/255 of full scale."""
 import concurrent.futures as cf
-import io
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageStat
-
-BIN = Path(__file__).resolve().parent.parent / "target/release/examples/dump_raw"
-MODES = {1: "L", 2: "LA", 3: "RGB", 4: "RGBA"}
+BIN = Path(__file__).resolve().parent.parent / "target/release/examples/dump_png"
+TIMEOUT = 120
 
 
-def ours(path):
-    run = subprocess.run([str(BIN), path], capture_output=True, timeout=120)
-    if run.returncode:
-        return None
-    out = run.stdout
-    nl = out.index(b"\n")
-    w, h, c, b = map(int, out[:nl].split())
-    data = out[nl + 1 :]
-    if b == 16:
-        data = data[1::2]
-    elif b != 8:
-        return (w, h, None, b)
-    if c not in MODES:
-        return (w, h, None, b)
-    return (w, h, Image.frombytes(MODES[c], (w, h), data).convert("RGBA"), b)
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
+
+
+def reference(path, ext, tmp):
+    out = f"{tmp}/ref.png"
+    if ext == "jxl":
+        r = run(["djxl", path, out])
+    elif ext == "exr":
+        r = run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
+    elif ext in ("heic", "heif"):
+        r = run(["heif-convert", path, out])
+        if not Path(out).exists():
+            hits = sorted(Path(tmp).glob("ref-*.png"))
+            return str(hits[0]) if hits else None
+    elif ext == "avif":
+        r = run(["avifdec", "--no-strict", path, out])
+    elif ext in ("j2k", "jp2", "jpf"):
+        r = run(["opj_decompress", "-i", path, "-o", out])
+        if not Path(out).exists():
+            hits = sorted(Path(tmp).glob("ref*.png"))
+            return str(hits[0]) if hits else None
+    else:
+        r = run(["magick", path + "[0]", out])
+    if not Path(out).exists() and ext in ("avif", "heic", "heif"):
+        # the stock decoders reject some valid files and have no HEVC; ffmpeg's own colour conversion differs slightly
+        run(["ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", out])
+        Path(f"{tmp}/rgb_only").touch()
+    return out if Path(out).exists() else None
+
+
+def measure(a, b, rgb_only=False):
+    """Largest and mean difference in 1/255 units over colour and alpha, or the size mismatch."""
+    sizes = []
+    for f in (a, b):
+        sizes.append(run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode())
+    if sizes[0] != sizes[1]:
+        return None, sizes
+    worst = (0.0, 0.0)
+    for prep in ([["-alpha", "off"]] if rgb_only else [["-alpha", "off"], ["-alpha", "extract"]]):
+        r = run(["magick", a + "[0]", b + "[0]", *prep, "-compose", "difference", "-composite",
+                 "-format", "%[fx:maxima*255] %[fx:mean*255]", "info:"])
+        try:
+            mx, mean = map(float, r.stdout.decode().split())
+        except ValueError:
+            continue
+        worst = (max(worst[0], mx), max(worst[1], mean))
+    return worst, sizes
 
 
 def check(path):
+    ext = path.rsplit(".", 1)[-1].lower()
     try:
-        mine = ours(path)
-        if mine is None:
-            return path, "OURFAIL", ""
-        w, h, img, bits = mine
-        ref = subprocess.run(["magick", path + "[0]", "-depth", "8", "png:-"], capture_output=True, timeout=120)
-        if ref.returncode or not ref.stdout:
-            return path, "REFFAIL", ""
-        ref_img = Image.open(io.BytesIO(ref.stdout))
-        ref_img.load()
-        if ref_img.size != (w, h):
-            return path, "SIZE", f"ours {w}x{h} ref {ref_img.size[0]}x{ref_img.size[1]}"
-        if img is None:
-            return path, "FLOAT", f"bits {bits}"
-        ref_img = ref_img.convert("RGBA")
-        diff = ImageChops.difference(img, ref_img)
-        if not diff.getbbox():
-            return path, "SAME", ""
-        mean = sum(ImageStat.Stat(diff).mean) / 4
-        peak = max(hi for _, hi in diff.getextrema())
-        return path, "CLOSE" if mean < 1.0 else "DIFF", f"mean {mean:.2f} max {peak}"
+        with tempfile.TemporaryDirectory() as tmp:
+            ours = f"{tmp}/ours.png"
+            if run([str(BIN), path, ours]).returncode:
+                return path, "OURFAIL", ""
+            ref = reference(path, ext, tmp)
+            if ref is None:
+                return path, "REFFAIL", ""
+            worst, sizes = measure(ours, ref, Path(f"{tmp}/rgb_only").exists())
+            if worst is None:
+                return path, "SIZE", f"ours {sizes[0]} ref {sizes[1]}"
+            mx, mean = worst
+            verdict = "SAME" if mx == 0 else "CLOSE" if mx <= 1.0 else "DIFF"
+            if Path(f"{tmp}/rgb_only").exists() and verdict != "SAME":
+                verdict += "-ffmpeg"
+            return path, verdict, f"max {mx:.2f} mean {mean:.3f}"
     except Exception as e:
         return path, "ERROR", repr(e)[:100]
 
 
 def main():
+    out = sys.argv[2]
     rows = [l.split("\t") for l in Path(sys.argv[1]).read_text().splitlines()]
+    only = set()
+    for arg in sys.argv[3:]:
+        only |= set(Path(arg[1:]).read_text().split("\n")) if arg.startswith("@") else {arg}
     paths = [r[0] for r in rows if len(r) > 1 and r[1] == "OK" and r[2:4] != ["0", "0"] and int(r[2]) * int(r[3]) < 40_000_000]
+    if only:
+        paths = [p for p in paths if p in only]
     results = []
-    with cf.ThreadPoolExecutor(8) as ex, open(sys.argv[2] + ".partial", "w") as partial:
+    with cf.ThreadPoolExecutor(8) as ex, open(out + ".partial", "w") as partial:
         for r in ex.map(check, paths):
             results.append(r)
             partial.write("\t".join(r) + "\n")
             partial.flush()
-    Path(sys.argv[2]).write_text("\n".join("\t".join(r) for r in sorted(results)) + "\n")
+    Path(out).write_text("\n".join("\t".join(r) for r in sorted(results)) + "\n")
     counts = {}
     for _, v, _ in results:
         counts[v] = counts.get(v, 0) + 1
