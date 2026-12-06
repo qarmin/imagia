@@ -1,24 +1,24 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding, with exif and other metadata handling in one crate. No C/C++ dependencies, minimum rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
+Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
 
 This crate addresses several issues I encountered while using `image-rs`:
 
-- **Configuration and fine-grained control:** More specific configuration options, such as globally controlling the number of decoding threads, limiting parallel operations, and fine-tuning resource usage and execution behavior.
+- **Configuration and control:** Threads, limits and panic handling are configured the same way for every format. `Decode::threads` and `Image::encode_threaded` set the threads one picture may use, `Batch` splits one thread budget between many pictures and the work inside each of them, `Limits` are on by default, and the `catch-panics` feature turns a panic inside a codec into an error.
 
-- **Fragmentation of the ecosystem:** `image-rs` is an integration of multiple crates maintained by different developers, often with different release cycles, coding standards, dependencies, and dependency versions. Features such as memory limits, decoding quality, and other configuration options can vary between individual implementations. Keeping everything compatible, consistent, and well-optimized can be challenging. `Imgalifier`, on the other hand, is currently a single, unified crate with consistent code quality, Clippy standards, and development practices.
+- **Fragmentation of the ecosystem:** `image-rs` combines separate crates (`png`, `tiff`, `image-webp`, `zune-jpeg` and others) with different maintainers, release cycles, dependencies and conventions. Limits, decoding quality and other options can therefore differ from format to format, and keeping everything consistent and well optimised is hard. Nearly all codecs of Imgalifier live in one crate with one code style, one set of Clippy rules and one test setup. The exceptions are plain dependencies: `htj2k`, `rawler` (camera RAW) and `fast_image_resize`.
 
-- **Limitations on supported file formats:** Although one of the main goals of `image-rs` is to provide a convenient abstraction over different image-format crates, some formats, such as JPEG XL, have not been integrated for various reasons ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765)). This has understandably frustrated many users. While the developers have provided a straightforward way to add custom format support, which helps mitigate the lack of native support, `Imgalifier` supports virtually every commonly used image format available today.
+- **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imgalifier decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones. Encoding is not complete: there is no AV1 or HEVC encoder, so AVIF cannot be written.
 
-- **Limited codec coverage:** The codecs supported by `image-rs` vary considerably in terms of maturity and feature completeness. Some support nearly every possible encoding and decoding combination, others only cover the most common use cases, while some offer very limited functionality. `Imgalifier` provides support for a much wider range of codecs and their capabilities.
+- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imgalifier aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
 
-I don't want to come across as someone who doesn't appreciate the work of the `image-rs` maintainers, quite the opposite. I've been using their library for a long time and genuinely appreciate both the work that has gone into it and its continued development.
+I do not want to belittle the work of the `image-rs` maintainers, quite the opposite: I have used their library for a long time and appreciate both the work that went into it and its continued development.
 
-However, I eventually reached a point where the limitations I encountered, combined with the growing accessibility of AI-assisted development tools, made it relatively straightforward to build a library that better fits my particular requirements.
+Still, I eventually reached the point where the limitations I ran into, together with the growing accessibility of AI-assisted development tools, made it realistic to build a library that fits my requirements better.
 
-I'm not particularly trying to convince anyone to switch to `Imgalifier`. However, I believe that for many use cases, it can be a better fit than `image-rs`.
+I am not trying to convince anyone to switch to Imgalifier, but I believe it can be a better fit than `image-rs` for many use cases.
 
 ## Codecs and what implements them
 
