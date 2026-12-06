@@ -129,15 +129,17 @@ impl<'a> Decoder<'a> {
             if self.ct == 0 {
                 self.byte_in();
             }
-            self.a <<= 1;
-            self.c <<= 1;
-            self.ct -= 1;
+            let shift = (self.a.leading_zeros() - 16).min(self.ct);
+            self.a <<= shift;
+            self.c <<= shift;
+            self.ct -= shift;
             if self.a & 0x8000 != 0 {
                 break;
             }
         }
     }
 
+    #[inline(always)]
     pub(crate) fn decode(&mut self, states: &mut ContextStates, cx: usize) -> u8 {
         let (qe, nmps, nlps, switch) = STATES[usize::from(states.index[cx])];
         let mps = states.mps[cx];

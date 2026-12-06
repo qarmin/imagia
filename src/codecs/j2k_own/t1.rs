@@ -162,6 +162,8 @@ struct Block<'t> {
     last_plane: Vec<u8>,
     /// Coefficients to encode (sign-magnitude source); `None` while decoding.
     truth: Option<&'t [i32]>,
+    /// Zero coding context for every packed neighbour byte.
+    zero_context: [u8; 256],
 }
 
 impl<'t> Block<'t> {
@@ -182,6 +184,9 @@ impl<'t> Block<'t> {
             magnitude: vec![0; w * h],
             last_plane: vec![0; w * h],
             truth,
+            zero_context: std::array::from_fn(|n| {
+                zero_coding_context(orientation, (n & 3) as u8, ((n >> 2) & 3) as u8, (n >> 4) as u8) as u8
+            }),
         }
     }
 
@@ -260,11 +265,11 @@ impl<'t> Block<'t> {
                     if self.significant[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c);
-                    if h + v + d == 0 {
+                    let n = self.neighbours[c];
+                    if n == 0 {
                         continue;
                     }
-                    let cx = zero_coding_context(self.orientation, h, v, d);
+                    let cx = usize::from(self.zero_context[usize::from(n)]);
                     self.visited[c] = true;
                     if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
                         self.become_significant(io, states, x, y, plane);
@@ -327,8 +332,7 @@ impl<'t> Block<'t> {
                     if self.significant[c] || self.visited[c] {
                         continue;
                     }
-                    let (h, v, d) = self.counts(c);
-                    let cx = zero_coding_context(self.orientation, h, v, d);
+                    let cx = usize::from(self.zero_context[usize::from(self.neighbours[c])]);
                     if io.code(states, cx, self.wanted_bit(x, y, plane)) == 1 {
                         self.become_significant(io, states, x, y, plane);
                     }
