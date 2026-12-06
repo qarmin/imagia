@@ -1,6 +1,5 @@
-//! Own JPEG 2000 (ITU-T T.800) building blocks for the port that will replace openjp2: the MQ arithmetic coder,
-//! tag trees and the 5/3 and 9/7 wavelet transforms. Written without compiling and not used yet; the codestream
-//! parser, tier-2 packets and the code-block style options (bypass, reset, termination, causal) come next (see TODO.md).
+//! Own JPEG 2000 (ITU-T T.800 part 1) codec: codestream and JP2 parsing, tier-1 and tier-2, the 5/3 and 9/7 wavelet transforms,
+//! the MQ coder and tag trees, and the encoders; `openjp2` is only the oracle of the tests.
 
 pub(crate) mod codestream;
 pub(crate) mod decoder;

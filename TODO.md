@@ -1,6 +1,6 @@
 # TODO
 
-Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md`, format status in `FORMATS.md`, decoder comparison in `FORMATS_MATRIX.md`, long plan in `ROADMAP.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
+Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md`, format status in `FORMATS.md`, decoder comparison in `FORMATS_MATRIX.md`, other implementations in `OTHER_IMPLEMENTATIONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
 
@@ -136,6 +136,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Benchmark system gaps: `cjpegli` is not installed (rows are `tool_missing`); ffmpeg decodes our JPEG lossless RGB file differently from imgalifier and libjpeg-turbo 3 (PSNR 13, find out which side is right); `oiiotool` rows of png, sgi, psd and dds report PSNR 11.8 (output handling of the harness or oiiotool, unexplained); fits float32 differs from every tool (PSNR 6, normalisation unclear); no direct `htj2k` crate, `codecsls` or `dcmnorm-jpegls` encoder rows, no direct multi-thread `openjp2` row (it supports threads, the harness leaves them off), no `zenjpeg`, `charls`, libheif/libavif bindings, no RAW (`rawler`) and resize items (`bench-resize` still has its own table); no 16-bit, RGBA or palette encode sources; `oiiotool` writes 8-bit values that differ from every other decoder for several formats (the check shows a low PSNR; find out whether a colour setting is needed).
 
 ## Decoder differences found by `scripts/compare_tree.py` (libheif with HEVC from `scripts/build_heif_reference.sh`)
+- AVIF grids whose `dimg` list mixes colour and alpha tiles (`color_grid_alpha_grid_tile_shared_in_dimg.avif`, `..._shared_tiles.avif`).
 - AVIF `color_grid_alpha_item_shared_in_auxl.avif`: one alpha item shared by two grid tiles; libavif drops the alpha, we apply it.
 - No reference decoder for HEIC with JPEG 2000 payload, brotli/zlib-compressed `unci`, or the cgohlke sequence files.
 
@@ -146,6 +147,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - CI: a matrix refresh job that needs the encoders image; the fuzz smoke job runs 60 seconds per target on an empty corpus (seed it with `just fuzz-seeds`).
 
 ## Docs and housekeeping
-- `LICENSE`: keep checking that every port made later (anything adapted from another project) is in the table and in `THIRD_PARTY.md`; regenerate section 5 from `Cargo.lock` when dependencies change.
+- `THIRD_PARTY.md`: keep checking that every port made later (anything adapted from another project) is in the summary table and in "Origin of every format".
 - `THIRD_PARTY.md`: add each new port and vendored crate with commit, licence text under `licenses/` and patches under `patches/<name>/`.
 - Public module layout: decide whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.

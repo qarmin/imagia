@@ -1,43 +1,45 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and more functions and settings.
+Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
+
+This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
+
+All of it is tested against the reference implementations: many synthetic images are generated with external tools and every change is checked to still decode to the same pixels.
 
 - **More codecs**: besides the usual web and photo formats it reads and writes JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K, JPEG XL, HEIC/HEIF, AVIF, camera RAW, OpenEXR, DPX, FITS, PSD and a long list of older raster formats (see below).
 - **Threads per call**: `Decode::threads(n)` and `Image::encode_threaded(how, n)` set how many threads one image uses (1 = nothing is spawned, 0 = all CPUs); `Batch` splits one budget between many images. There is no global pool and no cargo feature for it.
 - **One feature per format** (`default = []`): you compile only what you use.
-- **Optional safety for untrusted input**: `Limits` are checked from the header before any allocation and a panic inside a codec comes back as `Error::Panic`. Both are off by default; `Decode::limits(Limits::safe())` turns the limits on for one call, the cargo feature `safe-by-default` turns both on everywhere.
+- **Safe for untrusted input by default**: `Limits::default()` (65535 pixels per side, 2^28 pixels, 1 GiB) is checked from the header before any allocation; `Decode::limits(Limits::none())` switches it off. Panics inside a codec can be turned into `Error::Panic` with the cargo feature `catch-panics` (off by default).
 
 ## Codecs and what implements them
 
-"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `THIRD_PARTY.md` lists what our code derives from.
+"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `THIRD_PARTY.md` lists where the code of every format comes from and under which licence.
 
 | format | decode | encode | implementation |
 |---|---|---|---|
-| JPEG | partial (hierarchical and 16-bit unsupported) | yes | own, port of libjpeg-turbo |
-| Lossless JPEG | partial (subsampled components and arithmetic coding unsupported) | yes | own, port of libjpeg-turbo |
+| JPEG | partial (hierarchical and 16-bit unsupported) | yes | own |
+| Lossless JPEG | partial (subsampled components and arithmetic coding unsupported) | yes | own|
 | JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
-| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own decoder (follows libjxl), own encoders (port of zune-jpegxl for lossless, VarDCT for lossy) |
+| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
 | PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
-| TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own, deflate from `miniz_oxide` |
-| WebP | yes | yes | own VP8L; lossy VP8 decoder and encoder vendored (decoder from `image-webp`) |
+| TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
+| WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
 | Camera RAW (DNG, CR2, NEF, ...) | yes | partial (DNG only) | `rawler` crate |
-| OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own, deflate from `miniz_oxide` |
+| OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, MIFF, ICNS, PGX, AVS and others | yes | yes | own |
-| DICOM RLE | yes | yes | own, port of DCMTK |
+| DICOM RLE | yes | yes | own |
 | resizing | | | `fast_image_resize` crate |
 
 Read "partial" as: the listed parts are not supported, the rest is. `FORMATS.md` has the details of every format.
 
 Some rare formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
-
-The other runtime dependencies are `miniz_oxide`, `brotli-decompressor` (compressed `unci` HEIF), `thiserror` and the `dicom-*` crates for transfer syntax helpers; the `image` crate is only used for the optional conversions.
 
 ## Use
 
@@ -47,7 +49,7 @@ let small = imgalifier::decode_scaled(&bytes, imgalifier::Scale::Quarter)?;    /
 let jpeg = image.encode(imgalifier::Encode::Jpeg { quality: 90, subsampling: imgalifier::Subsampling::S420 })?;
 let png = image.to_png()?;
 let thumbnail = imgalifier::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
-let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::default()).run()?;
+let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::none()).run()?;
 let upright = imgalifier::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
 let lossless = imgalifier::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
 let frames = imgalifier::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
@@ -69,7 +71,7 @@ let results = imgalifier::Batch::new().threads(8).per_image(1).decode(&inputs, |
 
 Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
 
-`Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (checked from the header before any allocation) and a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
+`Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
 ### Features
 
@@ -81,8 +83,8 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
 | `raw`, `resize` | camera RAW through `rawler`, `Image::resize` through `fast_image_resize` |
 | `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
-| `safe-by-default` | `Limits::default()` is `Limits::safe()` and codec panics become `Error::Panic` |
-| `all` | everything above except `safe-by-default` |
+| `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
+| `all` | everything above except `catch-panics` |
 
 Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
 
@@ -106,7 +108,7 @@ Speed of the own JPEG 2000 and JPEG XL decoders is the next thing to work on; co
 - `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
 - `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
-- `licenses/`, `LICENSE`, `THIRD_PARTY.md` - licences of the code our ports derive from
+- `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)
 
 ## Tests
 

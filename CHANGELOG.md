@@ -5,7 +5,9 @@
 - JPEG 2000: `Encode::Jpeg2000Lossy { quality, resolutions, codeblock }` writes the irreversible 9/7 transform with the colour transform and dead-zone quantisation (expounded QCD, one step for all bands); tests compare the decoded picture with openjp2 (same PSNR).
 - AVIF: `Decode::frames` decodes image sequences (`avis`): all frames of the first colour track with durations from `stts`, an `auxv` alpha track as alpha, one stateful rav1d decoder; tests/avif_sequence.rs compares with libavif. HEIC sequences still give the first frame only.
 - OpenEXR: DWAA and DWAB (lossy DCT) decode: Huffman or zlib AC data, delta coded DC data, raw and run-length channels, Y/Cb/Cr triples for R, G, B; tests/exr_dwa.rs compares with oiiotool within four half float steps.
-- Features: groups `common`, `professional`, `uncommon` and `retro` replace `dicom`, `photo` and `simple`; `safe-by-default` makes `Limits::safe()` and the codec panic guard the default (`Limits::default()` is `Limits::none()` otherwise).
+- Features: groups `common`, `professional`, `uncommon` and `retro` replace `dicom`, `photo` and `simple`.
+- Limits are on by default: `Limits::default()` is 65535 per side, 2^28 pixels, 1 GiB, `Limits::none()` turns them off and `Limits::safe()` is removed. The cargo feature `safe-by-default` is now `catch-panics` and only makes codec panics return `Error::Panic`; it is off by default.
+- Licences: `LICENSE` is the plain MIT text, `THIRD_PARTY.md` lists the origin and licence of every format, the texts are in `licenses/`, `Cargo.toml` names all licences; `ROADMAP.md` and `OUT` removed.
 - JPEG XL encoder: animations wrote no tone-mapping field after the colour encoding (present whenever `extra_fields` is set), so decoders rejected the header; fixed.
 - JPEG 2000 own port: `j2k_own::encoder`, a reversible encoder (one tile, one layer, LRCP, 5/3, RCT for three or more components) with the tag-tree and packet-header writers; a unit test round-trips it through the own decoder for several sizes, depths and levels. Not compiled yet.
 - JPEG 2000 own port: region of interest (RGN max-shift) in the codestream parser and tile decoder. Not compiled yet.

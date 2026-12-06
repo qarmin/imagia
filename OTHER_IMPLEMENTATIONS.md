@@ -1,6 +1,6 @@
 # Other implementations
 
-Notes on the other decoders, encoders and tools imgalifier was compared with: what they do differently, which bugs and conventions we met, what they offer that we do not (and the reverse). Everything here was observed during the pixel-comparison survey (`scripts/survey_tree.py`, `scripts/compare_tree.py`), the benchmarks (`bench/`, `benchmark-results/`) or while porting code. Statements that were not re-checked against the current version of the other project are marked "unverified". Specifications that decide disputes are listed in `THIRD_PARTY.md`; open differences still to resolve are in `TODO.md`; deliberate choices are in `DECISIONS.md`.
+Notes on the other decoders, encoders and tools imgalifier was compared with: what they do differently, which bugs and conventions we met, what they offer that we do not (and the reverse). Everything here was observed during the pixel-comparison survey (`scripts/survey_tree.py`, `scripts/compare_tree.py`), the benchmarks (`bench/`, `benchmark-results/`) or while porting code. Statements that were not re-checked against the current version of the other project are marked "unverified". Specifications that decide disputes are listed in `doc/standards.md`; open differences still to resolve are in `TODO.md`; deliberate choices are in `DECISIONS.md`.
 
 How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most 1/255 per sample (rounding), DIFF is a real difference, SIZE is a different canvas, REFFAIL is a reference that could not decode the file, a `-ffmpeg` suffix means only RGB was compared.
 
@@ -61,7 +61,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - `scripts/verify_webp_libwebp.py` encodes with `cwebp` under 19 option sets (lossless at several effort levels, near-lossless, lossy quality 30 to 90, sharp YUV, segments, filter strength, alpha quality, `-exact`) and decodes with ours and `dwebp`; it also decodes our three encoders' output with `dwebp`. Everything is bit-identical for small and 2048x1536 RGB and RGBA images and a 1200 px photo, so the lossy path (including fancy upsampling and alpha) equals libwebp.
 
 ### libwebp / image-webp
-- image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8/VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
+- image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8 code and was the reference for our VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
 - Animated WebP: ImageMagick returns all frames, our still decode returns the first; no difference found.
 
 ## JPEG 2000
