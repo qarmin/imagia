@@ -1,8 +1,9 @@
 # Architectural decisions
 
 ## Dependencies that stay
+- Policy: image codecs are written in this repository so they can be modified and optimised freely. Low-level, widely used crates (compression, checksums, SIMD helpers, hashing) may be dependencies, and may be swapped for faster ones when a benchmark shows a gain.
 - `pic-scale`, `fast_image_resize`, `rawler`, `moxcms`, `yuvutils-rs`, `thiserror`, `image` interop: kept as dependencies or adapters; replace one only after a benchmark in `bench/` shows a reason.
-- `miniz_oxide` and `brotli-decompressor`: well tested, not worth porting.
+- `miniz_oxide` and `brotli-decompressor`: well tested, not worth porting. Replacing `miniz_oxide` by a faster popular crate (`fdeflate`, `zlib-rs`, ...) is allowed when a benchmark shows a gain.
 - JPEG XL and JPEG 2000 are decoded by our own code (`src/codecs/jxl_dec/`, `src/codecs/j2k_own/`); jxl-oxide and openjp2 are dev-dependencies, the references of `tests/jxl_own_differential.rs` and `tests/j2k_own_differential.rs` (lossless names pixel exact, lossy within 2/255 or 16/65535). Where jxl-oxide differs from libjxl (it tone maps SDR files with an intensity target above 255, patches and PQ differ by a few steps) the tests accept a match with `djxl`. The own JPEG XL decoder follows libjxl: XYB output is converted to the colour encoding of the header (primaries by matrix with Bradford adaptation, transfer curves, HLG inverse OOTF), the EXIF orientation is always applied, no tone mapping.
 - The own JPEG XL decoder follows `jxl-render` where the spec leaves room: features (patches, splines, noise) are drawn at coded resolution before upsampling, the noise seed counts the visible frames, LF chroma from luma runs before adaptive LF smoothing, unsubsampled channels of subsampled frames are padded to even sizes, and YCbCr frames use the JPEG matrix with the +128/255 offset.
 - `dicom` and `dicom_rs` adapters are kept.

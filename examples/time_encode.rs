@@ -12,6 +12,7 @@ fn main() {
         "webpf" => Encode::WebpFast,
         "tiff" => Encode::Tiff,
         "j2k" => Encode::JPEG2000_DEFAULT,
+        "jpegp" => Encode::JpegProgressive { quality: 90, subsampling: imgalifier::Subsampling::S420 },
         "webpl" => Encode::WebpLossy { quality: 75 },
         other if other.starts_with("jxlq") => Encode::JxlLossy { quality: other[4..].parse().unwrap() },
         other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy { quality: other[4..].parse().unwrap(), resolutions: 6, codeblock: 64 },
