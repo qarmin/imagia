@@ -451,11 +451,13 @@ fn decode_image(
     let mut cache = vec![0u32; cache_size];
     let mut out: Vec<u32> = Vec::with_capacity(total);
     let mut cached_until = 0usize;
-    let (mut group_index, mut group_end) = (0usize, 0usize);
+    let mut group_end = 0usize;
+    let mut group = groups[0].as_ref();
     let decoded: Result<()> = (|| {
         while out.len() < total {
             if out.len() >= group_end {
                 let (x, y) = (out.len() % width, out.len() / width);
+                let group_index;
                 if meta.is_empty() {
                     group_index = 0;
                     group_end = total;
@@ -464,10 +466,9 @@ fn decode_image(
                     group_index = ((tile >> 8) & 0xFFFF) as usize;
                     group_end = out.len() + ((1 << prefix_bits) - (x & ((1 << prefix_bits) - 1))).min(width - x);
                 }
+                group = groups[group_index].as_ref();
             }
-            let group = groups[group_index]
-                .as_ref()
-                .ok_or_else(|| corrupt("bad prefix group"))?;
+            let group = group.ok_or_else(|| corrupt("bad prefix group"))?;
             bits.fill();
             let s = usize::from(group.green.read_filled(bits));
             if s < 256 {
@@ -476,6 +477,10 @@ fn decode_image(
                 let blue = u32::from(group.blue.read_filled(bits));
                 let alpha = u32::from(group.alpha.read_filled(bits));
                 out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
+                if partial {
+                    bits.check()?;
+                }
+                continue;
             } else if s < 280 {
                 let length = prefix_value(s as u32 - 256, bits) as usize;
                 let distance_symbol = u32::from(group.distance.read(bits));
@@ -511,7 +516,7 @@ fn decode_image(
             }
             bits.check()?;
         }
-        Ok(())
+        bits.check()
     })();
     if let Err(e) = decoded {
         if !(partial && !out.is_empty()) {
@@ -533,59 +538,41 @@ fn average2(a: u32, b: u32) -> u32 {
     (((a ^ b) & 0xFEFE_FEFE) >> 1) + (a & b)
 }
 
-fn channels(p: u32) -> [i32; 4] {
-    [
-        (p >> 24) as i32,
-        ((p >> 16) & 255) as i32,
-        ((p >> 8) & 255) as i32,
-        (p & 255) as i32,
-    ]
-}
-
-fn pack(c: [i32; 4]) -> u32 {
-    c.iter().fold(0u32, |a, &v| a << 8 | v.clamp(0, 255) as u32)
-}
-
 fn add_pixels(a: u32, b: u32) -> u32 {
     let alpha_green = (a & 0xFF00_FF00).wrapping_add(b & 0xFF00_FF00) & 0xFF00_FF00;
     let red_blue = (a & 0x00FF_00FF).wrapping_add(b & 0x00FF_00FF) & 0x00FF_00FF;
     alpha_green | red_blue
 }
 
-fn select(l: u32, t: u32, tl: u32) -> u32 {
-    let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
-    let (mut pl, mut pt) = (0, 0);
-    for i in 0..4 {
-        let p = lc[i] + tc[i] - tlc[i];
-        pl += (p - lc[i]).abs();
-        pt += (p - tc[i]).abs();
-    }
-    if pl < pt { l } else { t }
+fn sum_abs_diff(a: u32, b: u32) -> u32 {
+    a.to_le_bytes()
+        .into_iter()
+        .zip(b.to_le_bytes())
+        .map(|(x, y)| u32::from(x.abs_diff(y)))
+        .sum()
 }
 
-fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
-    match mode {
-        1 => l,
-        2 => t,
-        3 => tr,
-        4 => tl,
-        5 => average2(average2(l, tr), t),
-        6 => average2(l, tl),
-        7 => average2(l, t),
-        8 => average2(tl, t),
-        9 => average2(t, tr),
-        10 => average2(average2(l, tl), average2(t, tr)),
-        11 => select(l, t, tl),
-        12 => {
-            let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
-            pack([0, 1, 2, 3].map(|i| lc[i] + tc[i] - tlc[i]))
-        }
-        13 => {
-            let (a, b) = (channels(average2(l, t)), channels(tl));
-            pack([0, 1, 2, 3].map(|i| a[i] + (a[i] - b[i]) / 2))
-        }
-        _ => 0xFF00_0000,
+fn select(l: u32, t: u32, tl: u32) -> u32 {
+    if sum_abs_diff(t, tl) < sum_abs_diff(l, tl) {
+        l
+    } else {
+        t
     }
+}
+
+fn clamped_gradient(l: u32, t: u32, tl: u32) -> u32 {
+    let (l, t, tl) = (l.to_le_bytes(), t.to_le_bytes(), tl.to_le_bytes());
+    u32::from_le_bytes(std::array::from_fn(|i| {
+        (i32::from(l[i]) + i32::from(t[i]) - i32::from(tl[i])).clamp(0, 255) as u8
+    }))
+}
+
+fn clamped_add_subtract_half(avg: u32, tl: u32) -> u32 {
+    let (a, b) = (avg.to_le_bytes(), tl.to_le_bytes());
+    u32::from_le_bytes(std::array::from_fn(|i| {
+        let a = i32::from(a[i]);
+        (a + (a - i32::from(b[i])) / 2).clamp(0, 255) as u8
+    }))
 }
 
 fn delta(t: u32, c: u32) -> i32 {
@@ -692,8 +679,8 @@ fn predict_run(mode: u32, out: &mut [u32], row: usize, width: usize, from: usize
         9 => run!(|_l, t, tr, _tl| average2(t, tr)),
         10 => run!(|l, t, tr, tl| average2(average2(l, tl), average2(t, tr))),
         11 => run!(|l, t, _tr, tl| select(l, t, tl)),
-        12 => run!(|l, t, _tr, tl| predict(12, l, t, 0, tl)),
-        13 => run!(|l, t, _tr, tl| predict(13, l, t, 0, tl)),
+        12 => run!(|l, t, _tr, tl| clamped_gradient(l, t, tl)),
+        13 => run!(|l, t, _tr, tl| clamped_add_subtract_half(average2(l, t), tl)),
         _ => run!(|_l, _t, _tr, _tl| 0xFF00_0000),
     }
 }

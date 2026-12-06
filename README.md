@@ -95,7 +95,7 @@ Without any feature you still get `Image`, colour conversions, windowing from 16
 Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run: faster in 37 comparisons, on par (0.95 to 1.05) in 3, slower in 18. Roughly:
 
 - **Faster**: most simple formats (PNM, farbfeld, ICO, HDR, GIF, TGA, BMP encode, DDS encode), PNG encoding, JPEG XL lossless encoding, and everything that gains from threads.
-- **Slower**: PNG decoding (2.5x the `png` crate), TIFF (2x), JPEG 2000 decoding (2x), JPEG XL decoding (3x libjxl), lossy WebP decoding (1.5x `image-webp`), JPEG decoding (1.2x `zune-jpeg`).
+- **Slower**: JPEG XL decoding (about 3x `djxl` on lossy files, 1.5x `jxl-oxide`), JPEG 2000 decoding (1.2x to 2.2x `hayro-jpeg2000`), TIFF (1.3x to 1.6x the `tiff` crate), lossy and lossless WebP decoding (1.3x to 1.8x `image-webp`), PNG decoding (1.0x to 1.25x the `png` crate), JPEG decoding (1.2x `zune-jpeg`).
 
 Speed of the own JPEG 2000 and JPEG XL decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
 

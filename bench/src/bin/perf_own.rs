@@ -39,6 +39,25 @@ fn main() -> Result<()> {
             let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(&bytes));
             Ok(decoder.decode()?.len())
         }),
+        "png-own" | "tiff-own" | "webp-own" => {
+            Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize))
+        }
+        "png-crate" => Box::new(|| {
+            let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info()?;
+            let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+            Ok(reader.next_frame(&mut buf)?.buffer_size())
+        }),
+        "tiff-crate" => Box::new(|| {
+            let mut decoder = tiff::decoder::Decoder::new(std::io::Cursor::new(&bytes))?;
+            let _ = decoder.read_image()?;
+            Ok(1)
+        }),
+        "webp-image" => Box::new(|| {
+            let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(&bytes))?;
+            let mut buf = vec![0; decoder.output_buffer_size().unwrap_or(0)];
+            decoder.read_image(&mut buf)?;
+            Ok(buf.len())
+        }),
         other => bail!("unknown kind {other}"),
     };
     run()?;

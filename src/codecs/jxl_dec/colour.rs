@@ -184,29 +184,33 @@ impl OutputColour {
             .zip(b.data.chunks_mut(chunk))
             .collect();
         for_each_chunk_mut(&mut bands, 1, threads, |_, band| {
-            crate::avx2::with_avx2(#[inline(always)] || {
-                for ((rs, gs), bs) in band {
-                    for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
-                        let mut rgb = [*r, *g, *b];
-                        if self.gray {
-                            let y =
-                                self.luminances[0] * rgb[0] + self.luminances[1] * rgb[1] + self.luminances[2] * rgb[2];
-                            rgb = [y; 3];
-                        } else if let Some(m) = &self.matrix {
-                            rgb = [
-                                m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2],
-                                m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2],
-                                m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2],
-                            ];
+            crate::avx2::with_avx2(
+                #[inline(always)]
+                || {
+                    for ((rs, gs), bs) in band {
+                        for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
+                            let mut rgb = [*r, *g, *b];
+                            if self.gray {
+                                let y = self.luminances[0] * rgb[0]
+                                    + self.luminances[1] * rgb[1]
+                                    + self.luminances[2] * rgb[2];
+                                rgb = [y; 3];
+                            } else if let Some(m) = &self.matrix {
+                                rgb = [
+                                    m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2],
+                                    m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2],
+                                    m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2],
+                                ];
+                            }
+                            if self.transfer == Transfer::Hlg {
+                                rgb = hlg_inverse_ootf(rgb, self.luminances, self.intensity_target);
+                            }
+                            rgb = rgb.map(|v| self.encode(v));
+                            (*r, *g, *b) = (rgb[0], rgb[1], rgb[2]);
                         }
-                        if self.transfer == Transfer::Hlg {
-                            rgb = hlg_inverse_ootf(rgb, self.luminances, self.intensity_target);
-                        }
-                        rgb = rgb.map(|v| self.encode(v));
-                        (*r, *g, *b) = (rgb[0], rgb[1], rgb[2]);
                     }
-                }
-            })
+                },
+            )
         });
         debug_assert_eq!(len, planes[0].data.len());
     }

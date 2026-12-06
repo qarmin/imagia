@@ -74,33 +74,36 @@ pub(crate) fn gaborish(
         let rows = crate::threading::rows_per_band(height, threads);
         let (data, src) = (&mut plane.data[..height * stride], &src);
         for_each_chunk_mut(data, rows * stride, threads, |band, out| {
-            crate::avx2::with_avx2(#[inline(always)] || {
-                for (row, line) in out.chunks_mut(stride).enumerate() {
-                    let y = band * rows + row;
-                    let (ym, y0, yp) = (mirror(y as isize - 1, height), y, mirror(y as isize + 1, height));
-                    let (above, here, below) = (
-                        &src[ym * stride..][..width],
-                        &src[y0 * stride..][..width],
-                        &src[yp * stride..][..width],
-                    );
-                    let filter = |x: usize, xm: usize, xp: usize| {
-                        let sides = above[x] + below[x] + here[xm] + here[xp];
-                        let corners = above[xm] + above[xp] + below[xm] + below[xp];
-                        (here[x] + side * sides + diag * corners) * norm
-                    };
-                    if width < 3 {
-                        for x in 0..width {
-                            line[x] = filter(x, mirror(x as isize - 1, width), mirror(x as isize + 1, width));
+            crate::avx2::with_avx2(
+                #[inline(always)]
+                || {
+                    for (row, line) in out.chunks_mut(stride).enumerate() {
+                        let y = band * rows + row;
+                        let (ym, y0, yp) = (mirror(y as isize - 1, height), y, mirror(y as isize + 1, height));
+                        let (above, here, below) = (
+                            &src[ym * stride..][..width],
+                            &src[y0 * stride..][..width],
+                            &src[yp * stride..][..width],
+                        );
+                        let filter = |x: usize, xm: usize, xp: usize| {
+                            let sides = above[x] + below[x] + here[xm] + here[xp];
+                            let corners = above[xm] + above[xp] + below[xm] + below[xp];
+                            (here[x] + side * sides + diag * corners) * norm
+                        };
+                        if width < 3 {
+                            for x in 0..width {
+                                line[x] = filter(x, mirror(x as isize - 1, width), mirror(x as isize + 1, width));
+                            }
+                            continue;
                         }
-                        continue;
+                        line[0] = filter(0, 0, 1);
+                        line[width - 1] = filter(width - 1, width - 2, width - 1);
+                        for x in 1..width - 1 {
+                            line[x] = filter(x, x - 1, x + 1);
+                        }
                     }
-                    line[0] = filter(0, 0, 1);
-                    line[width - 1] = filter(width - 1, width - 2, width - 1);
-                    for x in 1..width - 1 {
-                        line[x] = filter(x, x - 1, x + 1);
-                    }
-                }
-            })
+                },
+            )
         });
     }
 }
@@ -190,77 +193,81 @@ fn epf_step(
         .map(|(y, ((a, b), c))| (y, [a, b, c]))
         .collect();
     for_each_chunk_mut(&mut rows, 8, threads, |_, band| {
-        crate::avx2::with_avx2(#[inline(always)] || {
-            let mut sum_weights = vec![0f32; width];
-            let mut dist = vec![0f32; width];
-            let mut acc = vec![0f32; width];
-            let mut neg_inv_sigma = vec![0f32; width];
-            let mut sums: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0f32; width]);
-            for (y, out) in band {
-                let y = *y;
-                let is_y_border = (y + 1) & 0b110 == 0;
-                for (x, n) in neg_inv_sigma.iter_mut().enumerate() {
-                    let sigma_val = sigma
-                        .get((y / 8) * sigma_stride + x / 8)
-                        .copied()
-                        .unwrap_or(params.sigma_for_modular);
-                    *n = if sigma_val < 0.3 {
-                        0.0
-                    } else {
-                        let x_border = x & 7 == 0 || x & 7 == 7;
-                        let sm = if is_y_border || x_border {
-                            step_multiplier * border_sad_mul
+        crate::avx2::with_avx2(
+            #[inline(always)]
+            || {
+                let mut sum_weights = vec![0f32; width];
+                let mut dist = vec![0f32; width];
+                let mut acc = vec![0f32; width];
+                let mut neg_inv_sigma = vec![0f32; width];
+                let mut sums: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0f32; width]);
+                for (y, out) in band {
+                    let y = *y;
+                    let is_y_border = (y + 1) & 0b110 == 0;
+                    for (x, n) in neg_inv_sigma.iter_mut().enumerate() {
+                        let sigma_val = sigma
+                            .get((y / 8) * sigma_stride + x / 8)
+                            .copied()
+                            .unwrap_or(params.sigma_for_modular);
+                        *n = if sigma_val < 0.3 {
+                            0.0
                         } else {
-                            step_multiplier
+                            let x_border = x & 7 == 0 || x & 7 == 7;
+                            let sm = if is_y_border || x_border {
+                                step_multiplier * border_sad_mul
+                            } else {
+                                step_multiplier
+                            };
+                            6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
                         };
-                        6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
-                    };
-                }
-                if neg_inv_sigma.iter().all(|&v| v == 0.0) {
-                    continue;
-                }
-                let row_start = (y + PAD) * pw + PAD;
-                let window = |c: usize, offset: isize| &padded[c][(row_start as isize + offset) as usize..][..width];
-                sum_weights.fill(1.0);
-                for (c, sum) in sums.iter_mut().enumerate() {
-                    sum.copy_from_slice(window(c, 0));
-                }
-                for &koff in &kernel_offsets {
-                    dist.fill(0.0);
-                    for c in 0..3 {
-                        acc.fill(0.0);
-                        for &d in &dist_deltas {
-                            let (shifted, base) = (window(c, koff + d), window(c, d));
-                            for ((a, &p), &q) in acc.iter_mut().zip(shifted).zip(base) {
-                                *a += (p - q).abs();
+                    }
+                    if neg_inv_sigma.iter().all(|&v| v == 0.0) {
+                        continue;
+                    }
+                    let row_start = (y + PAD) * pw + PAD;
+                    let window =
+                        |c: usize, offset: isize| &padded[c][(row_start as isize + offset) as usize..][..width];
+                    sum_weights.fill(1.0);
+                    for (c, sum) in sums.iter_mut().enumerate() {
+                        sum.copy_from_slice(window(c, 0));
+                    }
+                    for &koff in &kernel_offsets {
+                        dist.fill(0.0);
+                        for c in 0..3 {
+                            acc.fill(0.0);
+                            for &d in &dist_deltas {
+                                let (shifted, base) = (window(c, koff + d), window(c, d));
+                                for ((a, &p), &q) in acc.iter_mut().zip(shifted).zip(base) {
+                                    *a += (p - q).abs();
+                                }
+                            }
+                            let scale = params.channel_scale[c];
+                            for (d, &a) in dist.iter_mut().zip(&acc) {
+                                *d += scale * a;
                             }
                         }
-                        let scale = params.channel_scale[c];
-                        for (d, &a) in dist.iter_mut().zip(&acc) {
-                            *d += scale * a;
+                        for ((w, &d), &n) in acc.iter_mut().zip(&dist).zip(&neg_inv_sigma) {
+                            *w = (1.0 + d * n).max(0.0);
+                        }
+                        for (total, &w) in sum_weights.iter_mut().zip(&acc) {
+                            *total += w;
+                        }
+                        for (c, sum) in sums.iter_mut().enumerate() {
+                            for ((v, &w), &p) in sum.iter_mut().zip(&acc).zip(window(c, koff)) {
+                                *v += w * p;
+                            }
                         }
                     }
-                    for ((w, &d), &n) in acc.iter_mut().zip(&dist).zip(&neg_inv_sigma) {
-                        *w = (1.0 + d * n).max(0.0);
-                    }
-                    for (total, &w) in sum_weights.iter_mut().zip(&acc) {
-                        *total += w;
-                    }
-                    for (c, sum) in sums.iter_mut().enumerate() {
-                        for ((v, &w), &p) in sum.iter_mut().zip(&acc).zip(window(c, koff)) {
-                            *v += w * p;
-                        }
-                    }
-                }
-                for c in 0..3 {
-                    for (x, o) in out[c][..width].iter_mut().enumerate() {
-                        if neg_inv_sigma[x] != 0.0 {
-                            *o = sums[c][x] / sum_weights[x];
+                    for c in 0..3 {
+                        for (x, o) in out[c][..width].iter_mut().enumerate() {
+                            if neg_inv_sigma[x] != 0.0 {
+                                *o = sums[c][x] / sum_weights[x];
+                            }
                         }
                     }
                 }
-            }
-        })
+            },
+        )
     });
     dst
 }
