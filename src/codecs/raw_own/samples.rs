@@ -68,15 +68,18 @@ fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<V
     Ok(out)
 }
 
-/// The first frame header marker of a JPEG stream (`0xC3` for lossless, `0xC0`/`0xC1` for DCT based).
-fn frame_marker(raw: &[u8]) -> Option<u8> {
+/// Marker, width, height and component count of the first frame header of a JPEG stream.
+fn frame_header(raw: &[u8]) -> Option<(u8, usize, usize, usize)> {
     let mut at = 2;
     loop {
         let &[0xFF, marker] = raw.get(at..at + 2)? else {
             return None;
         };
         if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
-            return Some(marker);
+            let body = raw.get(at + 4..at + 10)?;
+            let height = usize::from(u16::from_be_bytes([body[1], body[2]]));
+            let width = usize::from(u16::from_be_bytes([body[3], body[4]]));
+            return Some((marker, width, height, usize::from(body[5])));
         }
         if matches!(marker, 0xD9 | 0xDA) {
             return None;
@@ -87,6 +90,13 @@ fn frame_marker(raw: &[u8]) -> Option<u8> {
 }
 
 fn lossless_jpeg(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
+    let (_, fw, fh, fc) = frame_header(raw).ok_or_else(|| corrupt("no JPEG frame header"))?;
+    if fw * fh * fc != width * height * f.spp {
+        return Err(corrupt(format!(
+            "JPEG {fw}x{fh}x{fc} does not hold {width}x{height}x{} samples",
+            f.spp
+        )));
+    }
     let frame = crate::codecs::jpeg_lossless::decode_frame(raw)?;
     let components = frame.planes.len();
     let (fw, fh) = (frame.width as usize, frame.height as usize);
@@ -166,7 +176,7 @@ pub(super) fn decode_chunk(
 ) -> Result<Vec<u16>> {
     let samples = match f.compression {
         1 => uncompressed(raw, width, height, f)?,
-        7 if frame_marker(raw) == Some(0xC3) => lossless_jpeg(raw, width, height, f)?,
+        7 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
         7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
         8 => deflate(raw, width, height, f)?,
         52546 => return Err(unsupported("JPEG XL compressed DNG")),

@@ -427,3 +427,26 @@ fn damaged_dng_files_never_panic() {
         }
     }
 }
+
+#[test]
+fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
+    let mut jpeg = Image::from_u16(4, 8, 12, ColorType::Gray, test_samples(4, 8, 12))
+        .unwrap()
+        .encode(Encode::JPEG_LOSSLESS_SV1)
+        .unwrap();
+    let sof = jpeg.windows(2).position(|w| w == [0xFF, 0xC3]).unwrap();
+    jpeg[sof + 7..sof + 9].copy_from_slice(&[0xFF, 0xFF]);
+    jpeg[sof + 5..sof + 7].copy_from_slice(&[0xFF, 0xFF]);
+    let layout = Layout {
+        width: 4,
+        height: 8,
+        bits: 12,
+        compression: 7,
+        predictor: 1,
+        chunk: (4, 8),
+        tiled: false,
+    };
+    let started = std::time::Instant::now();
+    raw::decode_mosaic(&build_dng(&layout, &[jpeg], Vec::new())).unwrap_err();
+    assert!(started.elapsed().as_secs() < 5);
+}
