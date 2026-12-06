@@ -5,7 +5,7 @@ from collections import Counter
 import os
 import queue
 import signal
-import socket
+import platform
 import sys
 import threading
 import time
@@ -52,6 +52,17 @@ def parse():
     return ap.parse_args()
 
 
+def cpu_model():
+    """The processor name instead of the host name, so results of equal machines share one key and no host is published."""
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return " ".join(line.split(":", 1)[1].split())
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
 def list_impls():
     from benchlib.impls import REGISTRY, version_of
 
@@ -92,7 +103,7 @@ def main():
     if a.command == "run" and not a.dry_run:
         start_log(a.mode)
     ncpu = os.cpu_count() or 1
-    machine = f"{socket.gethostname()}/{ncpu}c"
+    machine = f"{cpu_model()}/{ncpu}c"
     cfg = execute.Config(mode=a.mode, hard_cap_s=a.hard_cap, ncpu=ncpu, machine=machine, **MODES[a.mode])
     if a.limit:
         cfg.limit_s = a.limit

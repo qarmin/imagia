@@ -40,4 +40,4 @@
 - `raw` enables `image` only to name `image::DynamicImage`, the type `rawler` returns; `rawler` depends on `image` anyway, so nothing extra is compiled.
 
 - Benchmark groups compare equal effort: `webp-lossless` (imgalifier `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
-- Benchmark rows of one CSV must come from one machine: the `machine` column is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
+- Benchmark rows of one CSV must come from one machine: the `machine` column (processor model and thread count, no host name) is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
