@@ -39,7 +39,9 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 10; k++) printf("%u ", c->cblack[k]);
     printf("\ncam_mul=%g %g %g %g\npre_mul=%g %g %g %g\n", c->cam_mul[0], c->cam_mul[1], c->cam_mul[2], c->cam_mul[3],
            c->pre_mul[0], c->pre_mul[1], c->pre_mul[2], c->pre_mul[3]);
-    printf("cam_xyz=");
+    printf("cfa6=");
+    for (int r = 0; r < 6; r++) for (int k = 0; k < 6; k++) { int v = libraw_COLOR(raw, r, k); printf("%d ", v == 3 ? 1 : v); }
+    printf("\ncam_xyz=");
     for (int r = 0; r < 4; r++) for (int k = 0; k < 3; k++) printf("%g ", c->cam_xyz[r][k]);
     printf("\n");
     if (raw->rawdata.raw_image) {

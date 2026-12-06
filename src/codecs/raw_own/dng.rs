@@ -1,0 +1,348 @@
+//! DNG 1.7.1.0 reader: finds the raw image directory, decodes its strips or tiles into a [`RawMosaic`] and collects the
+//! levels, geometry and colour tags. Written from Adobe's published specification only.
+
+use super::samples::{self, Format};
+use super::tiff::{Ifd, Tiff};
+use super::{Calibration, Cfa, RawMosaic, corrupt, unsupported};
+use crate::Result;
+use crate::codecs::DecodeOptions;
+
+const DNG_VERSION: u16 = 50706;
+const PHOTOMETRIC_CFA: u64 = 32803;
+const PHOTOMETRIC_LINEAR_RAW: u64 = 34892;
+/// Largest strip or tile, in samples; bounds the memory of one decoding job.
+const MAX_CHUNK_SAMPLES: usize = 1 << 28;
+
+fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
+    ifd.get(tag).and_then(|e| tiff.uints(e).first().copied())
+}
+
+fn uints(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<u64> {
+    ifd.get(tag).map(|e| tiff.uints(e)).unwrap_or_default()
+}
+
+fn floats(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<f64> {
+    ifd.get(tag).map(|e| tiff.floats(e)).unwrap_or_default()
+}
+
+fn text(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> String {
+    ifd.get(tag).map(|e| tiff.text(e)).unwrap_or_default()
+}
+
+/// Number of pixels of a directory that holds a raw image, `None` for previews and other pictures.
+fn raw_area(tiff: &Tiff<'_>, ifd: &Ifd) -> Option<u64> {
+    let photometric = first_uint(tiff, ifd, 262)?;
+    if !matches!(photometric, PHOTOMETRIC_CFA | PHOTOMETRIC_LINEAR_RAW) {
+        return None;
+    }
+    Some(first_uint(tiff, ifd, 256)? * first_uint(tiff, ifd, 257)?)
+}
+
+struct Chunk {
+    offset: usize,
+    len: usize,
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+fn chunks(
+    tiff: &Tiff<'_>,
+    ifd: &Ifd,
+    width: usize,
+    height: usize,
+    spp: usize,
+    bits: u8,
+    compressed: bool,
+) -> Result<Vec<Chunk>> {
+    let offsets_tag;
+    let counts_tag;
+    let tiled;
+    let (cw, ch) = if let (Some(tw), Some(th)) = (first_uint(tiff, ifd, 322), first_uint(tiff, ifd, 323)) {
+        offsets_tag = 324;
+        counts_tag = 325;
+        tiled = true;
+        (usize::try_from(tw).unwrap_or(0), usize::try_from(th).unwrap_or(0))
+    } else {
+        offsets_tag = 273;
+        counts_tag = 279;
+        tiled = false;
+        let rows = first_uint(tiff, ifd, 278).map_or(height, |r| usize::try_from(r).unwrap_or(height));
+        (width, rows.clamp(1, height))
+    };
+    if cw == 0 || ch == 0 || cw.saturating_mul(ch).saturating_mul(spp) > MAX_CHUNK_SAMPLES {
+        return Err(corrupt("strip or tile size"));
+    }
+    let offsets = uints(tiff, ifd, offsets_tag);
+    let counts = uints(tiff, ifd, counts_tag);
+    let across = width.div_ceil(cw);
+    let down = height.div_ceil(ch);
+    let expected = across * down;
+    if offsets.len() != expected {
+        return Err(unsupported(format!(
+            "{} chunk offsets for {expected} chunks (planar or damaged)",
+            offsets.len()
+        )));
+    }
+    let stride = (cw * spp * usize::from(bits)).div_ceil(8);
+    let mut list = Vec::with_capacity(expected);
+    for (i, &offset) in offsets.iter().enumerate() {
+        let (x, y) = ((i % across) * cw, (i / across) * ch);
+        let given = counts.get(i).copied().and_then(|c| usize::try_from(c).ok());
+        let len = match (compressed, given) {
+            (_, Some(len)) => len,
+            (false, None) => stride * if tiled { ch } else { ch.min(height - y) },
+            (true, None) => return Err(corrupt("missing byte counts of compressed data")),
+        };
+        let offset = usize::try_from(offset).map_err(|_| corrupt("chunk offset"))?;
+        if offset.checked_add(len).is_none_or(|end| end > tiff.data.len()) {
+            return Err(corrupt("chunk outside the file"));
+        }
+        list.push(Chunk {
+            offset,
+            len,
+            x,
+            y,
+            width: cw,
+            height: if tiled { ch } else { ch.min(height - y) },
+        });
+    }
+    Ok(list)
+}
+
+fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
+    let Some(pattern) = ifd.get(33422).map(|e| tiff.bytes(e).to_vec()) else {
+        return Ok(None);
+    };
+    let dims = uints(tiff, ifd, 33421);
+    let (rows, cols) = match dims.as_slice() {
+        [r, c] => (usize::try_from(*r).unwrap_or(0), usize::try_from(*c).unwrap_or(0)),
+        _ => return Err(corrupt("CFARepeatPatternDim")),
+    };
+    if rows == 0 || cols == 0 || rows * cols != pattern.len() || rows > 16 || cols > 16 {
+        return Err(corrupt("CFAPattern size"));
+    }
+    Ok(Some(Cfa { rows, cols, pattern }))
+}
+
+/// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
+pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
+    let ifds = tiff.all_ifds()?;
+    let root = ifds
+        .iter()
+        .find(|i| i.get(DNG_VERSION).is_some())
+        .ok_or_else(|| corrupt("no DNGVersion tag"))?;
+    let raw = ifds
+        .iter()
+        .filter_map(|i| raw_area(tiff, i).map(|area| (area, first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA), i)))
+        .max_by_key(|&(area, cfa, _)| (area, cfa))
+        .map(|(_, _, i)| i)
+        .ok_or_else(|| corrupt("no raw image directory"))?;
+    let lookup_floats = |tag| {
+        let own = floats(tiff, raw, tag);
+        if own.is_empty() { floats(tiff, root, tag) } else { own }
+    };
+    let lookup_uints = |tag| {
+        let own = uints(tiff, raw, tag);
+        if own.is_empty() { uints(tiff, root, tag) } else { own }
+    };
+    let dimension = |tag| {
+        first_uint(tiff, raw, tag)
+            .and_then(|v| u32::try_from(v).ok())
+            .filter(|&v| v > 0)
+    };
+    let (width, height) = (dimension(256), dimension(257));
+    let (Some(width), Some(height)) = (width, height) else {
+        return Err(corrupt("image size"));
+    };
+    let spp = usize::try_from(first_uint(tiff, raw, 277).unwrap_or(1)).unwrap_or(0);
+    let bits_list = uints(tiff, raw, 258);
+    let bits = match bits_list.first() {
+        Some(&b) if bits_list.iter().all(|&v| v == b) && (8..=32).contains(&b) => b as u8,
+        _ => return Err(corrupt("BitsPerSample")),
+    };
+    if spp == 0 || spp > 4 || (first_uint(tiff, raw, 284) == Some(2) && spp > 1) {
+        return Err(unsupported("planar or more than four samples per pixel"));
+    }
+    if first_uint(tiff, raw, 339).is_some_and(|f| f != 1) || bits > 16 {
+        return Err(unsupported("floating point or 32-bit integer samples"));
+    }
+    options.limits.check(width, height, spp, 2)?;
+    let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
+    let format = Format {
+        compression,
+        bits,
+        spp,
+        predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
+        little: tiff.little,
+    };
+    let (w, h) = (width as usize, height as usize);
+    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1)?;
+    let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
+        let data = tiff
+            .data
+            .get(c.offset..c.offset + c.len)
+            .ok_or_else(|| corrupt("chunk outside the file"))?;
+        samples::decode_chunk(data, c.width, c.height, &format, options)
+    });
+    let mut pixels = vec![0_u16; w * h * spp];
+    for (chunk, result) in list.iter().zip(decoded) {
+        let data = result?;
+        let copy_width = chunk.width.min(w - chunk.x) * spp;
+        for row in 0..chunk.height.min(h - chunk.y) {
+            let from = row * chunk.width * spp;
+            let to = ((chunk.y + row) * w + chunk.x) * spp;
+            pixels[to..to + copy_width].copy_from_slice(&data[from..from + copy_width]);
+        }
+    }
+
+    let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
+    if !table.is_empty() {
+        let last = table.len() - 1;
+        for v in &mut pixels {
+            *v = table[usize::from(*v).min(last)];
+        }
+    }
+
+    let cfa = if first_uint(tiff, raw, 262) == Some(PHOTOMETRIC_CFA) {
+        build_cfa(tiff, raw)?
+    } else {
+        None
+    };
+    if spp == 1 && first_uint(tiff, raw, 262) == Some(PHOTOMETRIC_CFA) && cfa.is_none() {
+        return Err(corrupt("CFA image without a pattern"));
+    }
+
+    let area = {
+        let a = lookup_uints(50829);
+        match a.as_slice() {
+            [t, l, b, r] if t < b && l < r && *b <= u64::from(height) && *r <= u64::from(width) => {
+                [*t as u32, *l as u32, *b as u32, *r as u32]
+            }
+            _ => [0, 0, height, width],
+        }
+    };
+    let (area_w, area_h) = (area[3] - area[1], area[2] - area[0]);
+    let crop = {
+        let origin = lookup_floats(50719);
+        let size = lookup_floats(50720);
+        match (origin.as_slice(), size.as_slice()) {
+            ([ox, oy], [sw, sh])
+                if *ox >= 0.0
+                    && *oy >= 0.0
+                    && *sw >= 1.0
+                    && *sh >= 1.0
+                    && ox + sw <= f64::from(area_w)
+                    && oy + sh <= f64::from(area_h) =>
+            {
+                [*ox as u32, *oy as u32, *sw as u32, *sh as u32]
+            }
+            _ => [0, 0, area_w, area_h],
+        }
+    };
+
+    let repeat = lookup_uints(50713);
+    let black_repeat = match repeat.as_slice() {
+        [r, c] if *r > 0 && *c > 0 && r * c <= 256 => [*r as usize, *c as usize],
+        _ => [1, 1],
+    };
+    let mut black = lookup_floats(50714);
+    let wanted = black_repeat[0] * black_repeat[1] * spp;
+    if black.len() != wanted {
+        black = match black.as_slice() {
+            [] => vec![0.0; wanted],
+            [only] => vec![*only; wanted],
+            other if other.len() == spp => (0..wanted).map(|i| other[i % spp]).collect(),
+            _ => return Err(corrupt("BlackLevel count")),
+        };
+    }
+    let mut white = lookup_floats(50717);
+    if white.is_empty() {
+        white = vec![f64::from((1_u32 << bits) - 1); spp];
+    } else if white.len() < spp {
+        white = vec![white[0]; spp];
+    }
+
+    let colour_planes = if spp == 1 { cfa.as_ref().map_or(1, |_| 3) } else { spp };
+    let mut calibrations = Vec::new();
+    for (colour, forward, calibration, illuminant) in [(50721, 50964, 50723, 50778), (50722, 50965, 50724, 50779)] {
+        let matrix = lookup_floats(colour);
+        if matrix.len() != colour_planes * 3 {
+            continue;
+        }
+        let optional = |tag, len| Some(lookup_floats(tag)).filter(|m: &Vec<f64>| m.len() == len);
+        calibrations.push(Calibration {
+            illuminant: lookup_uints(illuminant).first().copied().unwrap_or(0) as u16,
+            color_matrix: matrix,
+            forward_matrix: optional(forward, 3 * colour_planes),
+            camera_calibration: optional(calibration, colour_planes * colour_planes),
+        });
+    }
+    let analog = lookup_floats(50727);
+    let make = text(tiff, root, 271);
+    let model = {
+        let unique = text(tiff, root, 50708);
+        if unique.is_empty() {
+            text(tiff, root, 272)
+        } else {
+            unique
+        }
+    };
+    let white_xy = match lookup_floats(50729).as_slice() {
+        [x, y] => Some([*x, *y]),
+        _ => None,
+    };
+    let neutral = lookup_floats(50728);
+    let orientation = first_uint(tiff, root, 274)
+        .and_then(|o| u16::try_from(o).ok())
+        .unwrap_or(1);
+    Ok(RawMosaic {
+        make,
+        model,
+        width,
+        height,
+        planes: spp,
+        bits,
+        samples: pixels,
+        cfa,
+        active_area: area,
+        crop,
+        black_repeat,
+        black,
+        black_delta_h: floats(tiff, raw, 50715),
+        black_delta_v: floats(tiff, raw, 50716),
+        white,
+        calibrations,
+        analog_balance: if analog.len() == colour_planes {
+            analog
+        } else {
+            Vec::new()
+        },
+        as_shot_neutral: if neutral.len() == colour_planes {
+            neutral
+        } else {
+            Vec::new()
+        },
+        as_shot_white_xy: white_xy,
+        orientation,
+    })
+}
+
+/// The largest embedded JPEG preview (full-size rendering or thumbnail) of a DNG, as its bytes.
+pub(super) fn preview_jpeg<'a>(tiff: &Tiff<'a>) -> Option<&'a [u8]> {
+    let ifds = tiff.all_ifds().ok()?;
+    ifds.iter()
+        .filter(|i| raw_area(tiff, i).is_none())
+        .filter(|i| matches!(first_uint(tiff, i, 259), Some(6 | 7)))
+        .filter(|i| uints(tiff, i, 273).len() == 1)
+        .filter_map(|i| {
+            let offset = usize::try_from(first_uint(tiff, i, 273)?).ok()?;
+            let len = usize::try_from(first_uint(tiff, i, 279)?).ok()?;
+            let area = first_uint(tiff, i, 256)? * first_uint(tiff, i, 257)?;
+            let bytes = tiff.data.get(offset..offset.checked_add(len)?)?;
+            bytes.starts_with(&[0xFF, 0xD8]).then_some((area, bytes))
+        })
+        .max_by_key(|&(area, _)| area)
+        .map(|(_, bytes)| bytes)
+}

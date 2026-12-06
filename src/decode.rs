@@ -1,5 +1,18 @@
 use crate::{Error, Format, Image, Limits, Result, codecs};
 
+/// The decoder that reads camera raw files (`Format::Raw`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RawBackend {
+    /// The own decoder when the `raw` feature (rawler) is not compiled in, rawler otherwise, until the own decoder has
+    /// been verified against it and LibRaw for every format.
+    #[default]
+    Auto,
+    /// The clean-room decoder of the `raw-own` feature (DNG only so far; other makers fail as unsupported).
+    Own,
+    /// The `rawler` crate of the `raw` feature.
+    Rawler,
+}
+
 /// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
 /// transformed, much faster than decoding in full); other formats decode in full and are averaged
 /// down by the factor. The result is `ceil(side / factor)`, as libjpeg's scaled decoding.
@@ -125,6 +138,7 @@ pub struct Decode<'a> {
     orient: bool,
     srgb: bool,
     raw_preview: bool,
+    raw_backend: RawBackend,
 }
 
 impl<'a> Decode<'a> {
@@ -140,6 +154,7 @@ impl<'a> Decode<'a> {
             orient: false,
             srgb: false,
             raw_preview: false,
+            raw_backend: RawBackend::Auto,
         }
     }
 
@@ -152,6 +167,7 @@ impl<'a> Decode<'a> {
             strict: self.strict,
             raw_preview: self.raw_preview,
             orient: self.orient,
+            raw_backend: self.raw_backend,
         }
     }
 
@@ -202,6 +218,12 @@ impl<'a> Decode<'a> {
     /// embedded picture are developed as usual.
     pub fn raw_preview(mut self, raw_preview: bool) -> Self {
         self.raw_preview = raw_preview;
+        self
+    }
+
+    /// Camera RAW only: chooses the decoder, see [`RawBackend`].
+    pub fn raw_backend(mut self, raw_backend: RawBackend) -> Self {
+        self.raw_backend = raw_backend;
         self
     }
 

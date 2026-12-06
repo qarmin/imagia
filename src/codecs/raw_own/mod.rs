@@ -1,0 +1,84 @@
+//! Clean-room camera raw decoder, written from published format documents (see `doc/raw_own.md` for the rules and the
+//! document list). Status: DNG (uncompressed, lossless JPEG, Deflate, lossy JPEG linear raw, tiles and strips,
+//! levels, CFA and calibration tags) with bilinear demosaicing and the DNG colour model. Other makers are detected and
+//! reported as unsupported, so the `raw` feature (rawler) can handle them.
+
+mod color;
+mod develop;
+mod dng;
+mod makers;
+mod mosaic;
+mod samples;
+mod tiff;
+
+pub use develop::Tone;
+pub use makers::{Maker, detect};
+pub use mosaic::{Calibration, Cfa, RawMosaic};
+
+use super::DecodeOptions;
+use crate::{Error, Image, Result};
+
+const CODEC: &str = "raw-own";
+
+fn corrupt(message: impl std::fmt::Display) -> Error {
+    Error::corrupt(CODEC, message)
+}
+
+fn unsupported(message: impl std::fmt::Display) -> Error {
+    Error::unsupported(CODEC, message)
+}
+
+fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
+    match detect(bytes) {
+        Some(Maker::Dng) => {}
+        Some(other) => return Err(unsupported(format!("{} is not decoded yet", other.name()))),
+        None => return Err(corrupt("not a camera raw file")),
+    }
+    let tiff = tiff::Tiff::parse(bytes)?;
+    dng::decode(&tiff, options)
+}
+
+/// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.
+pub fn decode_mosaic(bytes: &[u8]) -> Result<RawMosaic> {
+    decode_mosaic_with(bytes, &DecodeOptions::default())
+}
+
+impl RawMosaic {
+    /// Levels, demosaicing, camera colour to sRGB; the result is 16-bit RGB of the default crop.
+    pub fn develop(&self, tone: Tone) -> Result<Image> {
+        develop::develop(self, tone, 0)
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+    if !maker.is_decoded() {
+        return Err(unsupported(format!("{} is not decoded yet", maker.name())));
+    }
+    let tiff = tiff::Tiff::parse(bytes)?;
+    let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
+        Some(o) if options.orient => image.apply_orientation(o),
+        _ => image,
+    };
+    if options.raw_preview
+        && let Some(jpeg) = dng::preview_jpeg(&tiff)
+    {
+        let jpeg_options = DecodeOptions {
+            raw_preview: false,
+            ..*options
+        };
+        if let Ok((image, _)) = super::jpeg::decode(jpeg, &jpeg_options) {
+            let value = tiff
+                .first_ifd()
+                .ok()
+                .and_then(|i| i.get(274).and_then(|e| tiff.uints(e).first().copied()));
+            return Ok(orientation(
+                image,
+                value.and_then(|v| u16::try_from(v).ok()).unwrap_or(1),
+            ));
+        }
+    }
+    let mosaic = dng::decode(&tiff, options)?;
+    let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
+    Ok(orientation(image, mosaic.orientation))
+}

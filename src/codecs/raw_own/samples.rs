@@ -1,0 +1,228 @@
+//! Decoding of one strip or tile of raw samples: uncompressed (packed 8 to 16 bits), lossless JPEG, Deflate with the
+//! horizontal predictors, and lossy JPEG for 8-bit `LinearRaw`. The result is `width * height * samples_per_pixel`
+//! values in row order.
+
+use super::{CODEC, corrupt, unsupported};
+use crate::codecs::DecodeOptions;
+use crate::{Result, Scale};
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Format {
+    pub compression: u16,
+    pub bits: u8,
+    pub spp: usize,
+    pub predictor: u16,
+    pub little: bool,
+}
+
+/// Unpacks `count` samples of `bits` bits (8..=16), most significant bit first, 16-bit values in file byte order.
+fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut Vec<u16>) -> Result<()> {
+    let start = out.len();
+    match bits {
+        8 => out.extend(raw.iter().take(count).map(|&b| u16::from(b))),
+        16 => out.extend(raw.as_chunks::<2>().0.iter().take(count).map(|c| {
+            if little {
+                u16::from_le_bytes([c[0], c[1]])
+            } else {
+                u16::from_be_bytes([c[0], c[1]])
+            }
+        })),
+        9..=15 => {
+            let (mut acc, mut have) = (0_u32, 0_u32);
+            let mask = (1_u32 << bits) - 1;
+            let mut bytes = raw.iter();
+            for _ in 0..count {
+                while have < u32::from(bits) {
+                    let Some(&b) = bytes.next() else {
+                        return Err(corrupt("sample data too short"));
+                    };
+                    acc = (acc << 8) | u32::from(b);
+                    have += 8;
+                }
+                have -= u32::from(bits);
+                out.push(((acc >> have) & mask) as u16);
+                acc &= (1 << have) - 1;
+            }
+        }
+        _ => return Err(unsupported(format!("{bits} bits per sample"))),
+    }
+    if out.len() - start < count {
+        return Err(corrupt("sample data too short"));
+    }
+    Ok(())
+}
+
+fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
+    let row_samples = width * f.spp;
+    let stride = (row_samples * usize::from(f.bits)).div_ceil(8);
+    if raw.len() < stride * height {
+        return Err(corrupt("strip shorter than its rows"));
+    }
+    let mut out = Vec::with_capacity(row_samples * height);
+    for y in 0..height {
+        let row = raw
+            .get(y * stride..(y + 1) * stride)
+            .ok_or_else(|| corrupt("strip shorter than its rows"))?;
+        unpack(row, f.bits, f.little, row_samples, &mut out)?;
+    }
+    Ok(out)
+}
+
+/// The first frame header marker of a JPEG stream (`0xC3` for lossless, `0xC0`/`0xC1` for DCT based).
+fn frame_marker(raw: &[u8]) -> Option<u8> {
+    let mut at = 2;
+    loop {
+        let &[0xFF, marker] = raw.get(at..at + 2)? else {
+            return None;
+        };
+        if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return Some(marker);
+        }
+        if matches!(marker, 0xD9 | 0xDA) {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([*raw.get(at + 2)?, *raw.get(at + 3)?]));
+        at += 2 + len;
+    }
+}
+
+fn lossless_jpeg(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
+    let frame = crate::codecs::jpeg_lossless::decode_frame(raw)?;
+    let components = frame.planes.len();
+    let (fw, fh) = (frame.width as usize, frame.height as usize);
+    if fw * fh * components != width * height * f.spp {
+        return Err(corrupt(format!(
+            "JPEG {fw}x{fh}x{components} does not hold {width}x{height}x{} samples",
+            f.spp
+        )));
+    }
+    if frame.precision != f.bits && !(f.bits > 8 && frame.precision > 8) {
+        return Err(corrupt("JPEG precision differs from BitsPerSample"));
+    }
+    let mut out = vec![0_u16; fw * fh * components];
+    for (c, plane) in frame.planes.iter().enumerate() {
+        for (i, &v) in plane.iter().enumerate() {
+            out[i * components + c] = v;
+        }
+    }
+    Ok(out)
+}
+
+fn deflate(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
+    if !matches!(f.bits, 8 | 16) {
+        return Err(unsupported(format!("Deflate with {} bits per sample", f.bits)));
+    }
+    let row_samples = width * f.spp;
+    let size = row_samples * height * usize::from(f.bits / 8);
+    let inflated =
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(raw, size).map_err(|_| corrupt("bad Deflate data"))?;
+    if inflated.len() < size {
+        return Err(corrupt("Deflate data too short"));
+    }
+    let step = match f.predictor {
+        1 => 0,
+        2 => f.spp,
+        34892 => 2 * f.spp,
+        34893 => 4 * f.spp,
+        p => return Err(unsupported(format!("predictor {p}"))),
+    };
+    let mut out = Vec::with_capacity(row_samples * height);
+    for row in inflated[..size].chunks_exact(row_samples * usize::from(f.bits / 8)) {
+        let start = out.len();
+        unpack(row, f.bits, f.little, row_samples, &mut out)?;
+        if step > 0 {
+            let modulus = if f.bits == 8 { 0xFF } else { 0xFFFF };
+            for i in step..row_samples {
+                out[start + i] = out[start + i].wrapping_add(out[start + i - step]) & modulus;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn lossy_jpeg(raw: &[u8], width: usize, height: usize, f: &Format, options: &DecodeOptions) -> Result<Vec<u16>> {
+    let jpeg_options = DecodeOptions {
+        scale: Scale::Full,
+        threads: 1,
+        partial: false,
+        strict: false,
+        ..*options
+    };
+    let (image, _) = crate::codecs::jpeg::decode(raw, &jpeg_options)?;
+    let samples = image.samples_u16();
+    if samples.len() != width * height * f.spp {
+        return Err(corrupt("lossy JPEG does not hold the tile's samples"));
+    }
+    Ok(samples)
+}
+
+/// Decodes one chunk of `width * height` pixels.
+pub(super) fn decode_chunk(
+    raw: &[u8],
+    width: usize,
+    height: usize,
+    f: &Format,
+    options: &DecodeOptions,
+) -> Result<Vec<u16>> {
+    let samples = match f.compression {
+        1 => uncompressed(raw, width, height, f)?,
+        7 if frame_marker(raw) == Some(0xC3) => lossless_jpeg(raw, width, height, f)?,
+        7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
+        8 => deflate(raw, width, height, f)?,
+        52546 => return Err(unsupported("JPEG XL compressed DNG")),
+        c => return Err(unsupported(format!("compression {c} in {CODEC}"))),
+    };
+    if samples.len() != width * height * f.spp {
+        return Err(corrupt("chunk sample count"));
+    }
+    Ok(samples)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packed_twelve_bit_samples_are_read_most_significant_first() {
+        let mut out = Vec::new();
+        unpack(&[0xAB, 0xCD, 0xEF], 12, true, 2, &mut out).unwrap();
+        assert_eq!(out, [0xABC, 0xDEF]);
+    }
+
+    #[test]
+    fn packed_ten_bit_samples_cross_byte_boundaries() {
+        let mut out = Vec::new();
+        unpack(
+            &[0b1010_1010, 0b1011_1111, 0b1100_0000, 0b0001_0000, 0b0000_0000],
+            10,
+            true,
+            4,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out, [0b10_1010_1010, 0b11_1111_1100, 0b00_0000_0100, 0]);
+    }
+
+    #[test]
+    fn sixteen_bit_samples_follow_the_file_byte_order() {
+        let (mut little, mut big) = (Vec::new(), Vec::new());
+        unpack(&[1, 2, 3, 4], 16, true, 2, &mut little).unwrap();
+        unpack(&[1, 2, 3, 4], 16, false, 2, &mut big).unwrap();
+        assert_eq!(little, [0x0201, 0x0403]);
+        assert_eq!(big, [0x0102, 0x0304]);
+    }
+
+    #[test]
+    fn short_data_is_an_error_not_a_panic() {
+        let mut out = Vec::new();
+        assert!(unpack(&[1], 12, true, 4, &mut out).is_err());
+        let f = Format {
+            compression: 1,
+            bits: 12,
+            spp: 1,
+            predictor: 1,
+            little: true,
+        };
+        decode_chunk(&[0; 5], 4, 4, &f, &DecodeOptions::default()).unwrap_err();
+    }
+}
