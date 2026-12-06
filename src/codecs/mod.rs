@@ -689,11 +689,13 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::TiffTiled { compression, tile } => tiff::encode_tiled(image, compression, usize::from(tile), threads),
         #[cfg(feature = "webp")]
         Encode::Webp => webp::encode(image, threads, false),
+        #[cfg(feature = "webp")]
         Encode::WebpFast => webp::encode(image, threads, true),
         #[cfg(feature = "webp")]
         Encode::WebpLossy { quality } => webp::encode_lossy(image, quality, threads),
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock, threads),
+        #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Lossy {
             quality,
             resolutions,
@@ -703,6 +705,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
+        #[cfg(feature = "jxl")]
         Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality),
         #[cfg(feature = "jxl")]
         Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer, threads),
