@@ -1,0 +1,74 @@
+/* Reference dump of a camera raw file through the public LibRaw API: `libraw_dump <file> <mosaic.pgm> [developed.ppm]`.
+ * stdout: key=value lines (sizes, CFA, levels, white balance, matrices); the mosaic is the unprocessed sensor data
+ * (raw_width x raw_height, 16-bit big-endian PGM, no black subtraction); the optional PPM is LibRaw's own
+ * development (camera white balance, sRGB, 16-bit, linear: no gamma, no auto brightness).
+ * Build: scripts/build_raw_tools.sh. Used by scripts/verify_raw_libraw.py; the output is a test oracle only. */
+#include <libraw/libraw.h>
+#include <stdio.h>
+#include <string.h>
+
+static int write_pgm(const char *path, const unsigned short *data, int w, int h) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return 1;
+    fprintf(f, "P5\n%d %d\n65535\n", w, h);
+    for (long i = 0; i < (long)w * h; i++) {
+        fputc(data[i] >> 8, f);
+        fputc(data[i] & 255, f);
+    }
+    return fclose(f);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "usage: %s file mosaic.pgm [developed.ppm]\n", argv[0]);
+        return 2;
+    }
+    libraw_data_t *raw = libraw_init(0);
+    int err = libraw_open_file(raw, argv[1]);
+    if (err) { printf("error=open %s\n", libraw_strerror(err)); return 1; }
+    err = libraw_unpack(raw);
+    if (err) { printf("error=unpack %s\n", libraw_strerror(err)); return 1; }
+    libraw_iparams_t *i = &raw->idata;
+    libraw_image_sizes_t *s = &raw->sizes;
+    libraw_colordata_t *c = &raw->color;
+    printf("make=%s\nmodel=%s\nraw_width=%d\nraw_height=%d\nwidth=%d\nheight=%d\nleft_margin=%d\ntop_margin=%d\n",
+           i->make, i->model, s->raw_width, s->raw_height, s->width, s->height, s->left_margin, s->top_margin);
+    printf("colors=%d\ncdesc=%s\nfilters=%u\nflip=%d\n", i->colors, i->cdesc, i->filters, s->flip);
+    printf("black=%u\nmaximum=%u\ndata_maximum=%u\n", c->black, c->maximum, c->data_maximum);
+    printf("cblack=");
+    for (int k = 0; k < 10; k++) printf("%u ", c->cblack[k]);
+    printf("\ncam_mul=%g %g %g %g\npre_mul=%g %g %g %g\n", c->cam_mul[0], c->cam_mul[1], c->cam_mul[2], c->cam_mul[3],
+           c->pre_mul[0], c->pre_mul[1], c->pre_mul[2], c->pre_mul[3]);
+    printf("cam_xyz=");
+    for (int r = 0; r < 4; r++) for (int k = 0; k < 3; k++) printf("%g ", c->cam_xyz[r][k]);
+    printf("\n");
+    if (raw->rawdata.raw_image) {
+        if (write_pgm(argv[2], raw->rawdata.raw_image, s->raw_width, s->raw_height)) { printf("error=write mosaic\n"); return 1; }
+        printf("mosaic=raw_image\n");
+    } else if (raw->rawdata.color4_image || raw->rawdata.color3_image) {
+        printf("mosaic=none (%s)\n", raw->rawdata.color3_image ? "color3_image" : "color4_image");
+    } else {
+        printf("mosaic=none\n");
+    }
+    if (argc > 3) {
+        raw->params.output_bps = 16;
+        raw->params.gamm[0] = raw->params.gamm[1] = 1.0;
+        raw->params.no_auto_bright = 1;
+        raw->params.use_camera_wb = 1;
+        raw->params.output_color = 1;
+        raw->params.user_qual = 0;
+        err = libraw_dcraw_process(raw);
+        if (err) { printf("error=process %s\n", libraw_strerror(err)); return 1; }
+        libraw_processed_image_t *img = libraw_dcraw_make_mem_image(raw, &err);
+        if (!img) { printf("error=make_mem_image\n"); return 1; }
+        FILE *f = fopen(argv[3], "wb");
+        fprintf(f, "P6\n%d %d\n65535\n", img->width, img->height);
+        const unsigned short *p = (const unsigned short *)img->data;
+        for (long k = 0; k < (long)img->width * img->height * 3; k++) { fputc(p[k] >> 8, f); fputc(p[k] & 255, f); }
+        fclose(f);
+        printf("developed=%dx%d\n", img->width, img->height);
+        libraw_dcraw_clear_mem(img);
+    }
+    libraw_close(raw);
+    return 0;
+}
