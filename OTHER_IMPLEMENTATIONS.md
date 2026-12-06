@@ -1,0 +1,104 @@
+# Other implementations
+
+Notes on the other decoders, encoders and tools imgalifier was compared with: what they do differently, which bugs and conventions we met, what they offer that we do not (and the reverse). Everything here was observed during the pixel-comparison survey (`scripts/survey_tree.py`, `scripts/compare_tree.py`), the benchmarks (`bench/`, `benchmark-results/`) or while porting code. Statements that were not re-checked against the current version of the other project are marked "unverified". Specifications that decide disputes are listed in `THIRD_PARTY.md`; open differences still to resolve are in `TODO.md`; deliberate choices are in `DECISIONS.md`.
+
+How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most 1/255 per sample (rounding), DIFF is a real difference, SIZE is a different canvas, REFFAIL is a reference that could not decode the file, a `-ffmpeg` suffix means only RGB was compared.
+
+## Comparison tools (not codecs we compete with)
+
+### ImageMagick (`magick`)
+- Used as the default reference for most formats; `compare -metric` run 16-bit aware.
+- Conventions that produce false differences: ignores the BMP alpha masks, reads only the first image of an ICO, reads TGA alpha bits literally (does not honour the attribute-bits field), renders GIF on the logical canvas, flattens animated WebP differently from the frame-by-frame rules, treats float TIFF through its own quantum range.
+- Large differences not yet analysed: animated WebP (`tests/animation/clear.webp`, `keep.webp`), TIFF float RGBA, `hpredict_cmyk.tiff` (see `TODO.md`).
+
+### PIL / Pillow
+- Ignores `tRNS` on grayscale PNG. Low-bit-depth images are expanded to 8 bits, whereas imgalifier keeps the raw range (`bits()` is 1 or 4), so comparisons must scale.
+
+### OpenImageIO (`oiiotool`)
+- Reference for EXR. EXR alpha is premultiplied; compare with `oiio:UnassociatedAlpha` set, otherwise every pixel with alpha < 1 differs.
+
+### ffmpeg
+- Last-resort reference only. Ignores colour range and alpha for several formats, so it produced large false DIFFs; only RGB is compared and the verdict is suffixed `-ffmpeg`.
+
+## JPEG-LS
+
+### codecsls (`~/Projekty/Rust/frey-image`)
+- Our JPEG-LS coder reproduces its streams byte for byte and is at or above its speed on the frey corpus after the rewrite (64-bit bit writer and reader, per-context incremental state, lossless const-generic specialisation, closed-form Golomb parameter).
+- The near-lossless path is the generic one; it is not specialised and not verified against codecsls (unverified).
+
+### dcmnorm-jpegls
+- About 30 percent faster than our generic near-lossless path (measured earlier); a near-lossless specialisation would close the gap.
+
+### CharLS
+- The de-facto reference decoder for T.87. Not part of the survey tooling; byte-identity with codecsls and the differential tests (`tests/jpegls_differential.rs`) are the checks we rely on.
+
+## JPEG
+
+### libjpeg-turbo / zune-jpeg
+- Our decoder falls back to the standard K.3 Huffman tables when a stream has no DHT (MJPEG-style frames), as libjpeg-turbo does. Files like that decoded as errors before.
+- libjpeg-turbo is the source of the vendored SIMD kernels (see `THIRD_PARTY.md`).
+
+## PNG, BMP, TGA, GIF, ICO, PSD
+
+- PNG: compared with ImageMagick / PIL; remaining differences are the conventions above (tRNS on L, low bit depth).
+- BMP: alpha masks and bitfields are honoured by us and ignored by ImageMagick.
+- TGA: attribute-bits alpha handling differs between decoders; the file header is ambiguous for 24-bit files with an alpha channel flag.
+- GIF: logical-screen canvas versus frame size.
+- ICO: several images per file; ImageMagick returns the first only.
+- PSD: a flattened composite is read; layer decoding is not done by us.
+
+## WebP
+
+### libwebp / image-webp
+- image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8/VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
+- Animated WebP: compositing (dispose, blend) differs from ImageMagick's flattening in `clear.webp` and `keep.webp`; not yet decided which is right (the container spec decides, `TODO.md`).
+
+## JPEG 2000
+
+### OpenJPEG (`opj_decompress`, openjp2)
+- Reference for JP2/J2K. Writes subsampled components at their own size, we upsample them to the image grid. `integration_cmyk.jp2` colours differ; the CMYK to RGB conversion rule needs the standard (`TODO.md`).
+
+### hayro-jpeg2000
+- Pure Rust alternative; not used as reference.
+
+## JPEG XL
+
+### libjxl (`djxl`)
+- Reference for pixels. 16-bit-aware comparison used.
+
+### jxl-oxide / zune-jpegxl
+- Vendored pieces, see `THIRD_PARTY.md`.
+
+## AVIF / AV1
+
+### libavif (`avifdec`)
+- `avifdec` ignores `irot` and `clap` when writing PNG, so rotated files must be compared after applying the transform ourselves.
+- A single alpha item shared by two grid tiles (`color_grid_alpha_item_shared_in_auxl.avif`): libavif drops the alpha; we apply it. The AVIF spec is silent about alpha shared across tiles; the MIAF per-tile `auxl` reading supports our behaviour (`TODO.md` keeps the item until decided).
+- The AVIF spec forbids transformative properties on grid input tiles, yet the clap crop for oversized tiles is a HEIF case we handle for both containers (unverified for AVIF grids).
+
+### dav1d / rav1d
+- rav1d is vendored; dav1d is the reference for AV1 pixels in the benchmarks.
+
+## HEIF / HEIC
+
+### libheif 1.23.7 with libde265
+- Built locally by `scripts/build_heif_reference.sh` into `tmp/tools/prefix`; `scripts/compare_tree.py` uses `heif-dec` and picks the primary image index from `heif-info` (heif-dec writes every image of a file).
+- Two real bugs of ours were found with it and fixed: grid tiles coded larger than the grid tile size must be trimmed with their own `clap` (10-bit `grid.heic` now matches), and `unci` items carry RGB, so the `nclx` matrix must not be applied.
+- Open: odd `clap` on 4:2:0 followed by `irot`/`imir` (`transforms-odd.heic`, `transforms-alpha.heic`, mean difference 13/255, probably the order of cropping against chroma upsampling); `C005.heic`, where the primary item is a thumbnail of the other image and libheif returns the main image while we return the 128x72 primary. ISO/IEC 23008-12 only recommends against a thumbnail as primary item, so returning the primary is conformant; libheif's choice is a convenience.
+- Grids: the standard requires equal tile sizes and a canvas covered by `rows*columns` tiles, trimmed right and bottom; cropping oversized tiles by their `clap` is lenient behaviour shared with libheif.
+- Extras libheif has that we lack: HEIC with JPEG 2000 and VVC payloads, HTJ2K, `unci` with brotli/zlib compression, depth and gain-map handling, sequences (`msf1`), encoding.
+
+### imazen-heic / zune-heic
+- Fuzz samples from zune-heic (`transforms-odd`, `transforms-alpha`) are among our open differences.
+
+## TIFF
+
+- Float RGBA (`tests/data/float/rgba.tif`) and `hpredict_cmyk.tiff` differ from ImageMagick by a large amount; the cause is not analysed. The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `THIRD_PARTY.md`).
+
+## EXR
+
+- Alpha is premultiplied by definition. oiiotool unpremultiplies on request. Data window versus display window decides the canvas size; the survey saw SIZE verdicts when readers use the display window.
+
+## Not covered by any reference decoder
+
+- HEIC with JPEG 2000 payload, brotli/zlib-compressed `unci`, the cgohlke sequence files.
