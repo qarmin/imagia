@@ -68,19 +68,19 @@ impl Encoder {
         rx
     }
 
-    fn regular(&mut self, ctx: usize, sign: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
+    #[inline(always)]
+    fn regular(&mut self, q: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
         let p = &self.params;
-        let px = (Params::med(ra, rb, rc) + sign * self.stats.regular[ctx].c).clamp(0, p.maxval);
-        let err = p.modulo_range(p.quantize_error(sign * (x - px)));
-        let rx = p.reconstruct(px, sign * err);
+        let sign = q >> 31;
+        let ctx = ((q ^ sign) - sign) as usize;
+        let reg = self.stats.regular[ctx];
+        let px = (Params::med(ra, rb, rc) + ((reg.c ^ sign) - sign)).clamp(0, p.maxval);
+        let err = p.modulo_range(p.quantize_error(((x - px) ^ sign) - sign));
+        let rx = p.reconstruct(px, (err ^ sign) - sign);
         let k = self.stats.golomb_k(ctx);
-        let special = p.near == 0 && k == 0 && 2 * self.stats.regular[ctx].b <= -self.stats.regular[ctx].n;
-        let mapped = match (special, err >= 0) {
-            (true, true) => 2 * err + 1,
-            (true, false) => -2 * (err + 1),
-            (false, true) => 2 * err,
-            (false, false) => -2 * err - 1,
-        };
+        let special = i32::from(p.near == 0 && k == 0 && 2 * reg.b <= -reg.n);
+        let folded = err ^ -special;
+        let mapped = (folded << 1) ^ (folded >> 31);
         self.w.golomb(mapped as u32, k, p.limit, p.qbpp);
         self.stats.update(ctx, err, &self.params);
         rx
@@ -110,16 +110,15 @@ impl Encoder {
         }
         let mut x = 0;
         while x < width {
-            let mut ctxs = [(0usize, 1i32); 3];
+            let mut qs = [0i32; 3];
             for c in 0..3 {
-                ctxs[c] = self
-                    .params
-                    .context(cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+                let (ra, rb, rc, rd) = (cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+                qs[c] = 81 * self.params.q(rd - rb) + 9 * self.params.q(rb - rc) + self.params.q(rc - ra);
             }
-            if ctxs.iter().any(|&(ctx, _)| ctx != 0) {
+            if qs.iter().any(|&q| q != 0) {
                 for c in 0..3 {
                     let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
-                    cur[c][x + 1] = self.regular(ctxs[c].0, ctxs[c].1, src[c][x], ra, rb, rc);
+                    cur[c][x + 1] = self.regular(qs[c], src[c][x], ra, rb, rc);
                 }
                 x += 1;
                 continue;
@@ -152,12 +151,24 @@ impl Encoder {
         cur[0] = prev[1];
         let mut x = 0;
         while x < width {
-            let (ra, rb, rc, rd) = (cur[x], prev[x + 1], prev[x], prev[x + 2]);
-            let (ctx, sign) = self.params.context(ra, rb, rc, rd);
-            if ctx != 0 {
-                cur[x + 1] = self.regular(ctx, sign, src[x], ra, rb, rc);
+            let mut ra = cur[x];
+            let mut rb = prev[x + 1];
+            let mut rc = prev[x];
+            let mut q2 = self.params.q(rb - rc);
+            loop {
+                let rd = prev[x + 2];
+                let q1 = self.params.q(rd - rb);
+                let q = 81 * q1 + 9 * q2 + self.params.q(rc - ra);
+                if q == 0 {
+                    break;
+                }
+                let sample = self.regular(q, src[x], ra, rb, rc);
+                cur[x + 1] = sample;
+                (ra, rc, rb, q2) = (sample, rb, rd, q1);
                 x += 1;
-                continue;
+                if x == width {
+                    return;
+                }
             }
             let mut run = 0;
             while x + run < width && self.params.is_near(src[x + run], ra) {

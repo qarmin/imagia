@@ -112,17 +112,6 @@ impl Params {
         i32::from(self.quant[(d + self.maxval) as usize])
     }
 
-    /// Sign-folded context number (0 is run mode) and the sign.
-    pub fn context(&self, a: i32, b: i32, c: i32, d: i32) -> (usize, i32) {
-        let q = |v: i32| i32::from(self.quant[(v + self.maxval) as usize]);
-        let (mut q1, mut q2, mut q3) = (q(d - b), q(b - c), q(c - a));
-        let mut sign = 1;
-        if q1 < 0 || (q1 == 0 && (q2 < 0 || (q2 == 0 && q3 < 0))) {
-            (q1, q2, q3, sign) = (-q1, -q2, -q3, -1);
-        }
-        ((81 * q1 + 9 * q2 + q3) as usize, sign)
-    }
-
     pub fn med(a: i32, b: i32, c: i32) -> i32 {
         if c >= a.max(b) {
             a.min(b)
