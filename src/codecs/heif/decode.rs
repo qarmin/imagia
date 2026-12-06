@@ -414,7 +414,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         } else {
             return Err(Error::Unsupported("primary item type"));
         };
-        let nclx = if &item.item_type == b"jpeg" {
+        let nclx = if &item.item_type == b"jpeg" || &item.item_type == b"unci" {
             None
         } else {
             self.container.find_property(item, |p| match p {

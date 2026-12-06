@@ -12,6 +12,7 @@ from pathlib import Path
 
 BIN = Path(__file__).resolve().parent.parent / "target/release/examples/dump_png"
 TIMEOUT = 120
+HEIF_PREFIX = Path(__file__).resolve().parent.parent / "tmp/tools/prefix"
 
 
 def run(cmd):
@@ -25,10 +26,15 @@ def reference(path, ext, tmp):
     elif ext == "exr":
         r = run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
     elif ext in ("heic", "heif"):
-        r = run(["heif-convert", path, out])
-        if not Path(out).exists():
-            hits = sorted(Path(tmp).glob("ref-*.png"))
-            return str(hits[0]) if hits else None
+        # libheif with libde265 built from references/: tmp/tools/prefix (see scripts/build_heif_reference.sh)
+        env = ["env", f"LD_LIBRARY_PATH={HEIF_PREFIX}/lib"]
+        info = run([*env, f"{HEIF_PREFIX}/bin/heif-info", path]).stdout.decode(errors="replace")
+        images = [line for line in info.splitlines() if line.startswith("image:")]
+        primary = next((i for i, line in enumerate(images) if "primary" in line), 0)
+        run([*env, f"{HEIF_PREFIX}/bin/heif-dec", path, out])
+        if len(images) > 1:
+            numbered = Path(tmp) / f"ref-{primary + 1}.png"
+            return str(numbered) if numbered.exists() else None
     elif ext == "avif":
         r = run(["avifdec", "--no-strict", path, out])
     elif ext in ("j2k", "jp2", "jpf"):
