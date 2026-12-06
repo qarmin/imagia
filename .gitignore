@@ -1,4 +1,6 @@
 /target
+/bench/target
+/tests_out
 core.[0-9]*
 /references
 /tmp
@@ -7,3 +9,4 @@ fuzz/target
 fuzz/corpus
 fuzz/artifacts
 fuzz/Cargo.lock
+__pycache__/

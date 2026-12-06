@@ -1,0 +1,305 @@
+//! `embed_metadata`: what `metadata` reads back, and the pixels are untouched.
+#![cfg(all(feature = "jpeg", feature = "png", feature = "webp"))]
+#![allow(clippy::unwrap_used)]
+
+use imgalifier::{ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
+
+fn exif() -> Vec<u8> {
+    let mut v = b"II*\0\x08\0\0\0".to_vec();
+    v.extend_from_slice(&[1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+    v
+}
+
+#[test]
+fn metadata_is_written_into_jpeg_png_and_webp() {
+    let data: Vec<u8> = (0..40 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect();
+    let image = Image::from_u8(40, 24, ColorType::Rgb, data).unwrap();
+    let meta = Metadata {
+        exif: Some(exif()),
+        icc: Some((0..150_000u32).map(|i| (i * 7) as u8).collect()),
+        xmp: Some(b"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>".to_vec()),
+        ..Metadata::default()
+    };
+    let files = [
+        image
+            .encode(Encode::Jpeg {
+                quality: 90,
+                subsampling: Subsampling::S444,
+            })
+            .unwrap(),
+        image.encode(Encode::Png).unwrap(),
+        image.encode(Encode::Webp).unwrap(),
+        image.encode(Encode::WebpLossy { quality: 80 }).unwrap(),
+    ];
+    for (n, file) in files.iter().enumerate() {
+        let small = Metadata {
+            icc: Some(vec![1, 2, 3, 4, 5]),
+            ..meta.clone()
+        };
+        for wanted in [&meta, &small] {
+            let with = embed_metadata(file, wanted).unwrap();
+            let back = metadata(&with).unwrap();
+            assert_eq!(back.exif, wanted.exif, "file {n}");
+            assert_eq!(back.icc, wanted.icc, "file {n}");
+            assert_eq!(back.xmp, wanted.xmp, "file {n}");
+            assert!(back.orientation.is_some(), "file {n}");
+            assert_eq!(decode(&with).unwrap(), decode(file).unwrap(), "file {n}");
+        }
+    }
+}
+
+#[test]
+fn replacing_keeps_one_copy() {
+    let image = Image::from_u8(8, 8, ColorType::Gray, vec![5; 64]).unwrap();
+    let png = image.encode(Encode::Png).unwrap();
+    let once = embed_metadata(
+        &png,
+        &Metadata {
+            exif: Some(exif()),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let twice = embed_metadata(
+        &once,
+        &Metadata {
+            exif: Some(exif()),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(once, twice);
+    embed_metadata(&[1, 2, 3], &Metadata::default()).unwrap_err();
+}
+
+#[test]
+fn encode_with_metadata_is_encode_plus_embed() {
+    let image = Image::from_u8(8, 8, ColorType::Rgb, vec![50; 8 * 8 * 3]).unwrap();
+    let meta = Metadata {
+        exif: Some(exif()),
+        ..Metadata::default()
+    };
+    let bytes = image.encode_with_metadata(Encode::Png, &meta).unwrap();
+    assert_eq!(metadata(&bytes).unwrap().exif, meta.exif);
+    image.encode_with_metadata(Encode::Bmp, &meta).unwrap_err();
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn icc_and_xmp_are_written_into_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    let meta = Metadata {
+        icc: Some(vec![9; 301]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        ..Metadata::default()
+    };
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let back = metadata(&with).unwrap();
+    assert_eq!((back.icc, back.xmp), (meta.icc.clone(), meta.xmp.clone()));
+    assert_eq!(decode(&with).unwrap(), image);
+    let again = embed_metadata(
+        &with,
+        &Metadata {
+            xmp: Some(b"<other/>".to_vec()),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let back = metadata(&again).unwrap();
+    assert_eq!((back.icc, back.xmp), (meta.icc, Some(b"<other/>".to_vec())));
+}
+
+#[cfg(feature = "tiff")]
+fn tiff_exif_block() -> Vec<u8> {
+    let mut block = b"II*\0\x08\0\0\0".to_vec();
+    block.extend_from_slice(&[2, 0]);
+    block.extend_from_slice(&[0x0F, 0x01, 2, 0, 6, 0, 0, 0, 44, 0, 0, 0]);
+    block.extend_from_slice(&[0x69, 0x87, 4, 0, 1, 0, 0, 0, 50, 0, 0, 0]);
+    block.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(block.len(), 38);
+    block.extend_from_slice(&[0; 6]);
+    block.extend_from_slice(b"Maker\0");
+    block.extend_from_slice(&[1, 0]);
+    block.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
+    block.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(block.len(), 68);
+    block
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_is_written_into_tiff_with_rebased_offsets() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    assert_eq!(&tiff[..4], b"II*\0");
+    let block = tiff_exif_block();
+    let meta = Metadata {
+        exif: Some(block),
+        ..Metadata::default()
+    };
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.make(), Some("Maker"));
+    assert_eq!(parsed.iso(), Some(100));
+    assert_eq!(decode(&with).unwrap(), image);
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    let first = tiff_exif_block();
+    let mut second = first.clone();
+    second[60] = 200;
+    let once = embed_metadata(
+        &tiff,
+        &Metadata {
+            exif: Some(first),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let twice = embed_metadata(
+        &once,
+        &Metadata {
+            exif: Some(second),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let parsed = metadata(&twice).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.iso(), Some(200));
+    assert_eq!(decode(&twice).unwrap(), image);
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
+    use imgalifier::TiffCompression;
+
+    let image = Image::from_u8(
+        70,
+        50,
+        ColorType::Rgb,
+        (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect(),
+    )
+    .unwrap();
+    let meta = Metadata {
+        icc: Some(vec![5; 77]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        ..Metadata::default()
+    };
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
+        let files = [
+            image.encode(Encode::TiffWith { compression }).unwrap(),
+            image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),
+        ];
+        for file in files {
+            let with = embed_metadata(&file, &meta).unwrap();
+            let back = metadata(&with).unwrap();
+            assert_eq!(
+                (back.icc, back.xmp),
+                (meta.icc.clone(), meta.xmp.clone()),
+                "{compression:?}"
+            );
+            assert_eq!(decode(&with).unwrap(), image, "{compression:?}");
+        }
+    }
+}
+
+#[test]
+fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
+    let mut tiff = b"II*\0\x08\0\0\0".to_vec();
+    tiff.extend_from_slice(&[2, 0]);
+    tiff.extend_from_slice(&[0x0F, 0x01, 2, 0, 3, 0, 0, 0, b'A', b'B', 0, 0]);
+    tiff.extend_from_slice(&[0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    tiff.extend_from_slice(&[1, 0]);
+    tiff.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
+    tiff.extend_from_slice(&[0, 0, 0, 0]);
+    assert_eq!(tiff.len(), 56);
+    let parsed = metadata(&tiff).unwrap().parsed_exif().unwrap().unwrap();
+    assert_eq!(parsed.make(), Some("AB"));
+    assert_eq!(parsed.iso(), Some(100));
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    assert_eq!(&tiff[..4], b"II*\0");
+    let mut big_endian = tiff_exif_block();
+    big_endian[..4].copy_from_slice(b"MM\0*");
+    let meta = Metadata {
+        exif: Some(big_endian),
+        ..Metadata::default()
+    };
+    embed_metadata(&tiff, &meta).unwrap_err();
+    let meta = Metadata {
+        exif: Some(b"not a tiff header".to_vec()),
+        ..Metadata::default()
+    };
+    embed_metadata(&tiff, &meta).unwrap_err();
+    assert_eq!(decode(&tiff).unwrap(), image);
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn exif_keeps_the_pixels_of_every_tiff_layout() {
+    use imgalifier::TiffCompression;
+
+    let image = Image::from_u8(
+        70,
+        50,
+        ColorType::Rgb,
+        (0..70 * 50 * 3).map(|i| (i * 13 % 247) as u8).collect(),
+    )
+    .unwrap();
+    let meta = Metadata {
+        exif: Some(tiff_exif_block()),
+        ..Metadata::default()
+    };
+    for compression in [
+        TiffCompression::None,
+        TiffCompression::Lzw,
+        TiffCompression::PackBits,
+        TiffCompression::Deflate,
+    ] {
+        let files = [
+            image.encode(Encode::TiffWith { compression }).unwrap(),
+            image.encode(Encode::TiffTiled { compression, tile: 16 }).unwrap(),
+        ];
+        for file in files {
+            let with = embed_metadata(&file, &meta).unwrap();
+            let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
+            assert_eq!(parsed.iso(), Some(100));
+            assert_eq!(decode(&with).unwrap(), image);
+        }
+    }
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn icc_xmp_and_exif_together_survive_in_a_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let tiff = image.encode(Encode::Tiff).unwrap();
+    let meta = Metadata {
+        icc: Some(vec![7; 129]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        exif: Some(tiff_exif_block()),
+        ..Metadata::default()
+    };
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let back = metadata(&with).unwrap();
+    assert_eq!((back.icc.clone(), back.xmp.clone()), (meta.icc, meta.xmp));
+    assert_eq!(back.parsed_exif().unwrap().unwrap().iso(), Some(100));
+    assert_eq!(decode(&with).unwrap(), image);
+}

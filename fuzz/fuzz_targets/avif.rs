@@ -1,6 +1,6 @@
 #![no_main]
 
-use imgalifier_avif::{Av1Backend, Decoder, Limits};
+use imgalifier::codecs::avif::{Av1Backend, Decoder, Limits};
 
 const LIMITS: Limits = Limits { max_items: 256, max_item_bytes: 16 << 20, max_pixels: 1 << 18, max_grid_tiles: 256, max_threads: 1 };
 

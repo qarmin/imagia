@@ -1,0 +1,105 @@
+diff --git a/vendor/rav1d/looprestoration.rs b/vendor/rav1d/looprestoration.rs
+index 2791161..b00c114 100644
+--- a/vendor/rav1d/looprestoration.rs
++++ b/vendor/rav1d/looprestoration.rs
+@@ -353,6 +353,43 @@ fn wiener_rust<BD: BitDepth>(
+ 
+     let filter = &params.filter;
+     let bitdepth = bd.bitdepth().as_::<c_int>();
++    #[cfg(target_arch = "x86_64")]
++    if std::is_x86_feature_detected!("avx2") {
++        use crate::simd::wiener_avx2::{horizontal, vertical, Taps};
++        let mut horizontal_taps = Taps { taps: [0; 7] };
++        let mut vertical_taps = Taps { taps: [0; 7] };
++        for k in 0..7 {
++            horizontal_taps.taps[k] = filter[0][k] as i32;
++            vertical_taps.taps[k] = filter[1][k] as i32;
++        }
++        if BD::BPC == BPC::BPC8 {
++            horizontal_taps.taps[3] += 128;
++        }
++        for (tmp, hor) in tmp
++            .chunks_exact(REST_UNIT_STRIDE)
++            .zip(hor.chunks_exact_mut(REST_UNIT_STRIDE))
++            .take(h + 6)
++        {
++            let mut src = [0u16; REST_UNIT_STRIDE];
++            for (d, s) in src.iter_mut().zip(tmp) {
++                *d = (*s).to::<u16>();
++            }
++            // SAFETY: AVX2 support was just detected.
++            unsafe { horizontal(&src, hor, w, &horizontal_taps, bitdepth) };
++        }
++        let max = bd.bitdepth_max().as_::<c_int>();
++        let mut out = [0u16; REST_UNIT_STRIDE];
++        for j in 0..h {
++            let rows = [0, 1, 2, 3, 4, 5, 6].map(|k| &hor[(j + k) * REST_UNIT_STRIDE..(j + k + 1) * REST_UNIT_STRIDE]);
++            // SAFETY: AVX2 support was just detected.
++            unsafe { vertical(rows, &mut out, w, &vertical_taps, bitdepth, max) };
++            for i in 0..w {
++                let p = p + (j as isize * p.pixel_stride::<BD>()) + i;
++                *p.index_mut::<BD>() = (out[i] as c_int).as_();
++            }
++        }
++        return;
++    }
+     let round_bits_h = 3 + (bitdepth == 12) as c_int * 2;
+     let rounding_off_h = 1 << round_bits_h - 1;
+     let clip_limit = 1 << bitdepth + 1 + 7 - round_bits_h;
+@@ -420,6 +457,7 @@ fn wiener_rust<BD: BitDepth>(
+ /// * i: Pixel summed and stored (between loops)
+ /// * c: Pixel summed not stored
+ /// * x: Pixel not summed not stored
++#[inline(always)]
+ fn boxsum3<BD: BitDepth>(
+     sumsq: &mut [i32; (64 + 2 + 2) * REST_UNIT_STRIDE],
+     sum: &mut [BD::Coef; (64 + 2 + 2) * REST_UNIT_STRIDE],
+@@ -512,6 +550,7 @@ fn boxsum3<BD: BitDepth>(
+ /// * i: Pixel summed and stored (between loops)
+ /// * c: Pixel summed not stored
+ /// * x: Pixel not summed not stored
++#[inline(always)]
+ fn boxsum5<BD: BitDepth>(
+     sumsq: &mut [i32; (64 + 2 + 2) * REST_UNIT_STRIDE],
+     sum: &mut [BD::Coef; (64 + 2 + 2) * REST_UNIT_STRIDE],
+@@ -596,6 +635,40 @@ fn selfguided_filter<BD: BitDepth>(
+     n: c_int,
+     s: c_uint,
+     bd: BD,
++) {
++    #[cfg(target_arch = "x86_64")]
++    if std::is_x86_feature_detected!("avx2") {
++        // SAFETY: AVX2 support was just detected.
++        unsafe { selfguided_filter_avx2::<BD>(dst, src, w, h, n, s, bd) };
++        return;
++    }
++    selfguided_filter_body::<BD>(dst, src, w, h, n, s, bd);
++}
++
++/// The same code compiled with AVX2 enabled so the loops are vectorised with 256-bit registers.
++#[cfg(target_arch = "x86_64")]
++#[target_feature(enable = "avx2")]
++unsafe fn selfguided_filter_avx2<BD: BitDepth>(
++    dst: &mut [BD::Coef; 64 * 384],
++    src: &[BD::Pixel; (64 + 3 + 3) * REST_UNIT_STRIDE],
++    w: usize,
++    h: usize,
++    n: c_int,
++    s: c_uint,
++    bd: BD,
++) {
++    selfguided_filter_body::<BD>(dst, src, w, h, n, s, bd);
++}
++
++#[inline(always)]
++fn selfguided_filter_body<BD: BitDepth>(
++    dst: &mut [BD::Coef; 64 * 384],
++    src: &[BD::Pixel; (64 + 3 + 3) * REST_UNIT_STRIDE],
++    w: usize,
++    h: usize,
++    n: c_int,
++    s: c_uint,
++    bd: BD,
+ ) {
+     let sgr_one_by_x = if n == 25 { 164 } else { 455 };
+ 

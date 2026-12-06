@@ -1,0 +1,322 @@
+//! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
+
+use super::codestream::{self, Siz, corrupt, unsupported};
+use super::jp2;
+use super::tile::{self, Planes};
+use crate::codecs::DecodeOptions;
+use crate::{ColorType, Image, Result};
+
+/// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
+fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
+    if bytes.starts_with(&[0xFF, 0x4F]) {
+        return Ok(bytes);
+    }
+    let mut pos = 0;
+    while pos + 8 <= bytes.len() {
+        let mut length = u32::from_be_bytes(bytes[pos..pos + 4].try_into().expect("4 bytes")) as usize;
+        let kind = &bytes[pos + 4..pos + 8];
+        let mut header = 8;
+        if length == 1 {
+            let large = bytes
+                .get(pos + 8..pos + 16)
+                .ok_or_else(|| corrupt("truncated box header"))?;
+            length = u64::from_be_bytes(large.try_into().expect("8 bytes")) as usize;
+            header = 16;
+        } else if length == 0 {
+            length = bytes.len() - pos;
+        }
+        if length < header {
+            return Err(corrupt("invalid box length"));
+        }
+        let end = pos.saturating_add(length).min(bytes.len());
+        if kind == b"jp2c" {
+            return Ok(&bytes[pos + header..end]);
+        }
+        pos = end;
+    }
+    Err(corrupt("no codestream"))
+}
+
+#[derive(Clone)]
+struct Component {
+    w: usize,
+    h: usize,
+    samples: Vec<i32>,
+}
+
+/// A decoded component or palette column with its subsampling and the shift of signed samples into the unsigned range.
+#[derive(Clone)]
+struct Channel {
+    component: Component,
+    dx: usize,
+    dy: usize,
+    shift: i32,
+    /// Bits per sample of this channel; shallower channels are scaled to the deepest one.
+    depth: u32,
+}
+
+fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
+    let info = &siz.comps[c];
+    let (x0, y0) = (siz.x0.div_ceil(info.dx), siz.y0.div_ceil(info.dy));
+    (x0, y0, siz.x1.div_ceil(info.dx) - x0, siz.y1.div_ceil(info.dy) - y0)
+}
+
+fn round_to_i32(v: f32) -> i32 {
+    v.round_ties_even() as i32
+}
+
+fn inverse_mct(planes: &mut Planes) -> Result<()> {
+    match planes {
+        Planes::Int(p) => {
+            if p.len() < 3 {
+                return Ok(());
+            }
+            if p[0].len() != p[1].len() || p[0].len() != p[2].len() {
+                return Err(corrupt("component transform needs three equally sized components"));
+            }
+            for i in 0..p[0].len() {
+                let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
+                let g = y - ((u + v) >> 2);
+                p[0][i] = v + g;
+                p[1][i] = g;
+                p[2][i] = u + g;
+            }
+        }
+        Planes::Float(p) => {
+            if p.len() < 3 || p[0].len() != p[1].len() || p[0].len() != p[2].len() {
+                return Err(corrupt("component transform needs three equally sized components"));
+            }
+            for i in 0..p[0].len() {
+                let (y, u, v) = (p[0][i], p[1][i], p[2][i]);
+                p[0][i] = y + 1.402 * v;
+                p[1][i] = y - 0.344_13 * u - 0.714_14 * v;
+                p[2][i] = y + 1.772 * u;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let stream = codestream::parse(codestream_bytes(bytes)?)?;
+    let siz = &stream.siz;
+    let jp2 = jp2::parse(bytes)?;
+    let channel_count = if jp2.palette.is_some() {
+        jp2.map.len()
+    } else {
+        siz.comps.len()
+    };
+    let color = match channel_count {
+        1 => ColorType::Gray,
+        2 => ColorType::GrayAlpha,
+        3 => ColorType::Rgb,
+        4 => ColorType::Rgba,
+        n => return Err(unsupported(format!("{n} components"))),
+    };
+    let palette_precision = jp2
+        .palette
+        .as_ref()
+        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
+    let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
+    if !(1..=16).contains(&precision) {
+        return Err(unsupported(format!("{precision}-bit samples")));
+    }
+    let (width, height) = (siz.x1 - siz.x0, siz.y1 - siz.y0);
+    options.limits.check(
+        width as u32,
+        height as u32,
+        color.channels(),
+        if precision <= 8 { 1 } else { 2 },
+    )?;
+    let mut comps: Vec<Component> = (0..siz.comps.len())
+        .map(|c| {
+            let (_, _, w, h) = component_size(siz, c);
+            Component {
+                w,
+                h,
+                samples: vec![0; w * h],
+            }
+        })
+        .collect();
+    let workers = crate::threading::resolve(options.threads);
+    let work: Vec<_> = stream
+        .tiles
+        .iter()
+        .enumerate()
+        .filter_map(|(index, tile)| tile.as_ref().map(|t| (index, t)))
+        .collect();
+    let inner_threads = (workers / work.len().clamp(1, workers.max(1))).max(1);
+    // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
+    for batch in work.chunks(workers.max(1)) {
+        let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
+            let mut decoded = tile::decode_tile(
+                siz,
+                index,
+                &tile.params,
+                &tile.data,
+                tile.packed.as_deref(),
+                tile.truncated,
+                inner_threads,
+            )?;
+            if tile.params.global.mct {
+                inverse_mct(&mut decoded.planes)?;
+            }
+            Ok::<_, crate::Error>(decoded)
+        });
+        for decoded in decoded_tiles {
+            let decoded = decoded?;
+            for (c, info) in siz.comps.iter().enumerate() {
+                let rect = (
+                    decoded.rect.0.div_ceil(info.dx),
+                    decoded.rect.1.div_ceil(info.dy),
+                    decoded.rect.2.div_ceil(info.dx),
+                    decoded.rect.3.div_ceil(info.dy),
+                );
+                let (ox, oy, _, _) = component_size(siz, c);
+                let tw = rect.2 - rect.0;
+                let shift = if info.signed { 0 } else { 1i32 << (info.precision - 1) };
+                let component = &mut comps[c];
+                for y in 0..rect.3 - rect.1 {
+                    for x in 0..tw {
+                        let value = match &decoded.planes {
+                            Planes::Int(p) => p[c][y * tw + x],
+                            Planes::Float(p) => round_to_i32(p[c][y * tw + x]),
+                        };
+                        component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
+                    }
+                }
+            }
+        }
+    }
+    let max = (1i32 << precision) - 1;
+    let mut channels: Vec<Channel> = comps
+        .into_iter()
+        .zip(&siz.comps)
+        .map(|(component, info)| Channel {
+            component,
+            dx: info.dx,
+            dy: info.dy,
+            shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 },
+            depth: info.precision,
+        })
+        .collect();
+    if let Some(palette) = &jp2.palette {
+        channels = jp2
+            .map
+            .iter()
+            .map(|m| {
+                let source = channels
+                    .get(m.component)
+                    .ok_or_else(|| corrupt("cmap component outside the codestream"))?;
+                let Some(column) = m.palette_column else {
+                    return Ok(source.clone());
+                };
+                let &(depth, signed) = palette
+                    .columns
+                    .get(column)
+                    .ok_or_else(|| corrupt("cmap palette column"))?;
+                let samples = source
+                    .component
+                    .samples
+                    .iter()
+                    .map(|&v| {
+                        palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize
+                            * palette.columns.len()
+                            + column]
+                    })
+                    .collect();
+                Ok(Channel {
+                    component: Component {
+                        w: source.component.w,
+                        h: source.component.h,
+                        samples,
+                    },
+                    dx: source.dx,
+                    dy: source.dy,
+                    shift: if signed { 1i32 << (depth - 1) } else { 0 },
+                    depth,
+                })
+            })
+            .collect::<Result<_>>()?;
+    }
+    if !jp2.definitions.is_empty() {
+        let mut order: Vec<usize> = (0..channels.len()).collect();
+        jp2::reorder_channels(&jp2.definitions, &mut order);
+        channels = order.into_iter().map(|i| channels[i].clone()).collect();
+    }
+    let planes = crate::threading::map_parallel(&channels, workers, |channel| {
+        let component = &channel.component;
+        if component.w == 0 || component.h == 0 {
+            return Err(corrupt("empty component"));
+        }
+        let mut plane = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let row = (y / channel.dy).min(component.h - 1) * component.w;
+            for x in 0..width {
+                let v = component.samples[row + (x / channel.dx).min(component.w - 1)] + channel.shift;
+                plane.push(if channel.depth < precision {
+                    let own_max = (1i64 << channel.depth) - 1;
+                    ((i64::from(v).clamp(0, own_max) * i64::from(max) + own_max / 2) / own_max) as u16
+                } else {
+                    v.clamp(0, max) as u16
+                });
+            }
+        }
+        Ok(plane)
+    })
+    .into_iter()
+    .collect::<Result<Vec<Vec<u16>>>>()?;
+    let has_alpha_definition = jp2.definitions.iter().any(|d| d.kind == 1 || d.kind == 2);
+    if jp2.enumerated_colourspace == Some(ENUMCS_CMYK) && planes.len() == 4 && !has_alpha_definition {
+        let rgb = cmyk_to_rgb_planes(&planes, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
+    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
+        let mut cmyk = sycc_to_rgb_planes(&planes[..3], precision, max);
+        for plane in &mut cmyk {
+            for v in plane.iter_mut() {
+                *v = (max - i32::from(*v)) as u16;
+            }
+        }
+        cmyk.push(planes[3].clone());
+        let rgb = cmyk_to_rgb_planes(&cmyk, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
+    if jp2.enumerated_colourspace == Some(ENUMCS_SYCC) && planes.len() == 3 {
+        let rgb = sycc_to_rgb_planes(&planes, precision, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
+    }
+    Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+const ENUMCS_SYCC: u32 = 18;
+const ENUMCS_YCCK: u32 = 13;
+const ENUMCS_CMYK: u32 = 12;
+
+/// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion OpenJPEG's `opj_decompress` applies to CMYK files.
+fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
+    let k = &planes[3];
+    (0..3)
+        .map(|ink| {
+            let inks = planes[ink].iter().zip(k);
+            inks.map(|(&c, &k)| ((max - i32::from(c)) * (max - i32::from(k)) / max) as u16)
+                .collect()
+        })
+        .collect()
+}
+
+/// Full-range YCbCr (JFIF matrix) to RGB with the truncation of OpenJPEG's `sycc_to_rgb`.
+fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
+    let offset = 1i32 << (precision - 1);
+    let mut out: Vec<Vec<u16>> = (0..3).map(|_| Vec::with_capacity(planes[0].len())).collect();
+    for ((&y, &cb), &cr) in planes[0].iter().zip(&planes[1]).zip(&planes[2]) {
+        let (y, cb, cr) = (i32::from(y), i32::from(cb) - offset, i32::from(cr) - offset);
+        let r = y + (1.402 * cr as f32) as i32;
+        let g = y - (0.344 * cb as f32 + 0.714 * cr as f32) as i32;
+        let b = y + (1.772 * cb as f32) as i32;
+        for (plane, v) in out.iter_mut().zip([r, g, b]) {
+            plane.push(v.clamp(0, max) as u16);
+        }
+    }
+    out
+}

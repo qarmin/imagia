@@ -1,0 +1,219 @@
+use crate::{Error, Format, Image, Limits, Result, codecs};
+
+/// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
+/// transformed, much faster than decoding in full); other formats decode in full and are averaged
+/// down by the factor. The result is `ceil(side / factor)`, as libjpeg's scaled decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Scale {
+    #[default]
+    Full,
+    Half,
+    Quarter,
+    Eighth,
+}
+
+impl Scale {
+    pub const fn factor(self) -> u32 {
+        match self {
+            Self::Full => 1,
+            Self::Half => 2,
+            Self::Quarter => 4,
+            Self::Eighth => 8,
+        }
+    }
+
+    /// The strongest scale that keeps both sides at least `min_side` (`Full` if none does).
+    pub fn largest_keeping(width: u32, height: u32, min_side: u32) -> Self {
+        [Self::Eighth, Self::Quarter, Self::Half]
+            .into_iter()
+            .find(|s| width.div_ceil(s.factor()) >= min_side && height.div_ceil(s.factor()) >= min_side)
+            .unwrap_or(Self::Full)
+    }
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Image> {
+    Decode::new(bytes).run()
+}
+
+/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF, BC6H and FITS floats) unclamped;
+/// every other format is converted to 0..1.
+pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
+    Decode::new(bytes).run_float()
+}
+
+pub fn decode_scaled(bytes: &[u8], scale: Scale) -> Result<Image> {
+    Decode::new(bytes).scale(scale).run()
+}
+
+/// Width, height and channel count from the header, without decoding pixels (where the format allows it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Info {
+    pub format: Format,
+    pub width: u32,
+    pub height: u32,
+    pub bits: u8,
+    pub channels: usize,
+}
+
+pub fn info(bytes: &[u8]) -> Result<Info> {
+    let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
+    codecs::info(format, bytes)
+}
+
+/// Decoding with options; `decode` and `decode_scaled` cover the common cases.
+#[derive(Debug, Clone)]
+pub struct Decode<'a> {
+    bytes: &'a [u8],
+    format: Option<Format>,
+    scale: Scale,
+    limits: Limits,
+    threads: usize,
+    partial: bool,
+    orient: bool,
+    srgb: bool,
+}
+
+impl<'a> Decode<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            format: None,
+            scale: Scale::Full,
+            limits: Limits::default(),
+            threads: 0,
+            partial: false,
+            orient: false,
+            srgb: false,
+        }
+    }
+
+    /// Skips detection; needed for `Format::Raw`.
+    pub fn format(mut self, format: Format) -> Self {
+        self.format = Some(format);
+        self
+    }
+
+    pub fn scale(mut self, scale: Scale) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    pub fn limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Upper bound on the threads one picture may use (TIFF strips and tiles, HEIF grids and colour conversion, JPEG 2000 tiles and code-blocks, JPEG progressive output and restart intervals, PNG sample conversion, EXR blocks, AV1 when 2 or more); 0 picks the number of CPUs, 1 decodes on the calling thread without spawning anything. To decode many files at once use [`crate::Batch`], which splits a thread budget between files and the threads inside each.
+    pub fn threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
+        self
+    }
+
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums. Other formats still fail.
+    pub fn partial(mut self, partial: bool) -> Self {
+        self.partial = partial;
+        self
+    }
+
+    /// Applies the EXIF orientation of JPEG, PNG, WebP and TIFF files, so the pixels come out upright. HEIF, AVIF and
+    /// JPEG XL decoders always apply the orientation of the file; other formats have none.
+    pub fn orient(mut self, orient: bool) -> Self {
+        self.orient = orient;
+        self
+    }
+
+    /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
+    /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not
+    /// described by it come out unchanged.
+    #[allow(clippy::wrong_self_convention)]
+    pub fn to_srgb(mut self, srgb: bool) -> Self {
+        self.srgb = srgb;
+        self
+    }
+
+    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); other formats
+    /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
+    pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+        };
+        crate::animation::decode_frames(format, self.bytes, &options)
+    }
+
+    /// Like [`Decode::frames`] as an iterator; JPEG XL, GIF, APNG and WebP animations are rendered frame by frame, other formats
+    /// decode everything up front.
+    pub fn frame_iter(self) -> Result<crate::FrameIter> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+        };
+        crate::animation::frame_iter(format, self.bytes, &options)
+    }
+
+    pub fn run_float(self) -> Result<crate::FloatImage> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: Scale::Full,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+        };
+        codecs::decode_float(format, self.bytes, &options)
+    }
+
+    /// The image together with the EXIF, ICC and XMP bytes of the file (empty for formats that carry none).
+    pub fn run_with_metadata(self) -> Result<(Image, crate::Metadata)> {
+        let metadata = crate::metadata(self.bytes).unwrap_or_default();
+        Ok((self.run()?, metadata))
+    }
+
+    pub fn run(self) -> Result<Image> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        let options = codecs::DecodeOptions {
+            scale: self.scale,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+        };
+        let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
+        let image = if scaled || self.scale == Scale::Full {
+            image
+        } else {
+            crate::ops::downscale_box(&image, self.scale.factor())
+        };
+        let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
+            .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))
+            .flatten();
+        let image = match orientation {
+            Some(o) => image.apply_orientation(o),
+            None => image,
+        };
+        if !self.srgb {
+            return Ok(image);
+        }
+        let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
+        Ok(match icc.map(|icc| crate::to_srgb(&image, &icc)) {
+            Some(Ok(converted)) => converted,
+            _ => image,
+        })
+    }
+}

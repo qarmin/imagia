@@ -1,0 +1,479 @@
+use crate::{Format, Image, Result, codecs};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Subsampling {
+    S444,
+    S422,
+    #[default]
+    S420,
+}
+
+/// Strip compression of the TIFF encoder; LZW and Deflate use the horizontal predictor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TiffCompression {
+    None,
+    Lzw,
+    PackBits,
+    #[default]
+    Deflate,
+    /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
+    CcittG4,
+}
+
+/// Row filter of the PNG encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PngFilter {
+    /// The filter with the smallest sum of absolute residuals, chosen per row.
+    #[default]
+    Adaptive,
+    None,
+    Sub,
+    Up,
+    Average,
+    Paeth,
+}
+
+/// Block compression of a DDS file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockFormat {
+    /// BC1 / DXT1: RGB, or RGB with one-bit alpha.
+    Bc1,
+    /// BC2 / DXT3: RGB with 4-bit explicit alpha.
+    Bc2,
+    /// BC3 / DXT5: RGB with an interpolated alpha block.
+    Bc3,
+    /// BC4: one channel (the first).
+    Bc4,
+    /// BC5: two channels (the first two).
+    Bc5,
+    /// BC7 (DX10 header), written in mode 6 only: one subset, RGBA endpoints of 7 bits plus a shared p-bit, 4-bit indices.
+    Bc7,
+}
+
+/// What to encode to; every variant names its format, never the library behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encode {
+    Jpeg {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Like `Jpeg` with per-image optimal Huffman tables (two passes, smaller file, same pixels).
+    JpegOptimized {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Sequential Huffman JPEG with a restart marker (DRI) every `interval` MCUs, optionally with per-image tables;
+    /// the same pixels as `Jpeg`.
+    JpegRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+        optimize: bool,
+    },
+    /// Progressive Huffman JPEG with a restart marker (DRI) every `interval` MCUs of the DC scans and every `interval`
+    /// blocks of the AC scans; the same pixels as `JpegProgressive`.
+    JpegProgressiveRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+    },
+    /// Arithmetic-coded JPEG (SOF9, or SOF10 with `progressive`) with a restart marker (DRI) every `interval` MCUs;
+    /// the same pixels as `JpegArithmetic` / `JpegArithmeticProgressive`.
+    JpegArithmeticRestart {
+        quality: u8,
+        subsampling: Subsampling,
+        interval: u16,
+        progressive: bool,
+    },
+    /// Sequential arithmetic JPEG with non-default DAC conditioning for every table: DC thresholds 2^`dc_l` and
+    /// 2^`dc_u` (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63); same pixels as `JpegArithmetic`.
+    JpegArithmeticConditioned {
+        quality: u8,
+        subsampling: Subsampling,
+        dc_l: u8,
+        dc_u: u8,
+        ac_kx: u8,
+    },
+    /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
+    Jpeg12 {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Sequential arithmetic-coded JPEG (SOF9, default conditioning, no restart markers); same pixels as `Jpeg`,
+    /// smaller file, but many viewers cannot read it.
+    JpegArithmetic {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Progressive arithmetic-coded JPEG (SOF10); the smallest JPEG we write, support in viewers is rare.
+    JpegArithmeticProgressive {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Progressive JPEG (spectral selection and successive approximation, libjpeg's default scan script) with per-scan
+    /// optimal Huffman tables; the same pixels as `Jpeg`.
+    JpegProgressive {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// T.81 process 14; predictor 1 is DICOM's SV1 (1.2.840.10008.1.2.4.70), 2-7 need 1.2.840.10008.1.2.4.57.
+    JpegLossless {
+        predictor: u8,
+    },
+    JpegLs,
+    /// Near-lossless JPEG-LS: every sample differs from the original by at most `near` (1 to 255, below half the range).
+    /// JPEG-LS with one scan per component (interleave mode none); `near` 0 is lossless.
+    /// JPEG-LS with the three components of an RGB image interleaved sample by sample (interleave mode 2).
+    JpegLsSample {
+        near: u8,
+    },
+    JpegLsSeparate {
+        near: u8,
+    },
+    JpegLsNear {
+        near: u8,
+    },
+    /// JPEG-LS with a restart marker after every `rows` rows (`near` 0 is lossless).
+    JpegLsRestart {
+        near: u8,
+        rows: u16,
+    },
+    /// JPEG-LS of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to 3).
+    JpegLsHp {
+        near: u8,
+        transform: u8,
+    },
+    Png,
+    /// PNG with the deflate level (0 to 10, `Png` uses 4) and a row filter strategy; palette reduction as in `Png`.
+    PngWith {
+        level: u8,
+        filter: PngFilter,
+    },
+    /// PNG with Adam7 interlacing (no palette reduction).
+    PngInterlaced,
+    Tiff,
+    /// Classic TIFF with the chosen strip compression (`Tiff` is Deflate with the predictor).
+    TiffWith {
+        compression: TiffCompression,
+    },
+    /// BigTIFF (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
+    BigTiff {
+        compression: TiffCompression,
+        tile: Option<u16>,
+    },
+    /// TIFF with square tiles of `tile` pixels (a multiple of 16) instead of strips.
+    TiffTiled {
+        compression: TiffCompression,
+        tile: u16,
+    },
+    /// WebP lossless (VP8L).
+    Webp,
+    /// WebP lossless in a fast mode: subtract green and a predictor from four modes, one prefix code, no LZ77, colour cache or cross colour transform; about 10 times faster than `Webp` and a few percent larger.
+    WebpFast,
+    /// WebP lossy (VP8 key frame, alpha as a lossless plane); `quality` is 0 to 100.
+    WebpLossy {
+        quality: u8,
+    },
+    Jpeg2000 {
+        resolutions: u8,
+        codeblock: u8,
+    },
+    /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
+    Jpeg2000Lossy {
+        quality: u8,
+        resolutions: u8,
+        codeblock: u8,
+    },
+    Htj2k {
+        decompositions: u8,
+        rpcl: bool,
+    },
+    Jxl,
+    /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    JxlLossy {
+        quality: u8,
+    },
+    /// JPEG XL whose header names the colour primaries and transfer function by CICP code (primaries 1, 9, 11, 12; transfer 1, 8, 11, 13, 16, 17, 18, other codes fall back to sRGB); the samples are stored unchanged.
+    JxlCicp {
+        primaries: u8,
+        transfer: u8,
+    },
+    Rle,
+    Qoi,
+    Farbfeld,
+    Pnm,
+    /// Plain-text P1, P2 or P3 (gray and RGB; alpha is dropped).
+    PnmAscii,
+    /// Portable float map (32-bit float, samples divided by the maximum of their bit depth).
+    Pfm,
+    Bmp,
+    /// 8-bit gray BMP with BI_RLE8 compression.
+    BmpRle,
+    /// TGA with a colour map (type 1, or 9 with run-length packets) for gray and RGB images with at most 256 colours.
+    TgaPalette {
+        rle: bool,
+    },
+    /// PCX with a 256-entry VGA palette for gray and RGB images with at most 256 colours.
+    PcxPalette,
+    /// BMP with a colour table: 1, 4 or 8 bits per pixel for gray and RGB images with at most 256 colours.
+    BmpPalette,
+    Tga,
+    /// TGA with run-length packets per row (types 10 and 11).
+    TgaRle,
+    Gif,
+    /// GIF of any image: over 256 colours are reduced by median cut, with Floyd-Steinberg dithering when `dither`; alpha below 128 is transparent.
+    GifQuantized {
+        dither: bool,
+    },
+    Ico,
+    /// ICO whose single image is a PNG file (needs the `png` feature too), sides up to 256.
+    IcoPng,
+    /// Windows cursor (DIB payload) with the hotspot at pixel (`x`, `y`).
+    Cur {
+        x: u16,
+        y: u16,
+    },
+    Pcx,
+    /// Photoshop PSD (merged image, PackBits).
+    Psd,
+    Sgi,
+    Sun,
+    /// Sun raster with byte-encoded RLE (type 2); gray and RGB 8-bit, 1-bit gray.
+    SunRle,
+    Wbmp,
+    Xbm,
+    Xpm,
+    Xwd,
+    Miff,
+    /// MIFF with run-length packets (`compression=RLE`).
+    MiffRle,
+    /// MIFF with `compression=Zip`: one length-prefixed piece of a zlib stream per row, as ImageMagick writes it.
+    MiffZip,
+    Icns,
+    Pgx,
+    Hdr,
+    Exr,
+    Fits,
+    Dpx,
+    /// Kodak Cineon (8, 10 or 16-bit gray or RGB, code values as given).
+    Cineon,
+    Dds,
+    /// Uncompressed DDS with a full chain of box-filtered mip levels.
+    DdsMips,
+    /// DDS with block-compressed pixels (BC1 to BC5 or BC7 mode 6).
+    DdsBlock {
+        format: BlockFormat,
+    },
+    Avs,
+    Mtv,
+    /// Khoros VIFF, big-endian, byte bands (gray, RGB, RGBA).
+    Viff,
+    /// HRZ slow-scan television; 256x240 only.
+    Hrz,
+    /// HEIF with the raw samples as an uncompressed `unci` item (lossless, 8 or 16 bits, no HEVC encoder needed).
+    HeifUncompressed,
+    /// DNG with the picture as a 16-bit RGGB mosaic (loses half of the colour samples); needs the `raw` feature.
+    Dng,
+    /// HEIF with the picture stored as a baseline JPEG item (no HEVC encoder); needs the `heif` feature.
+    HeifJpeg {
+        quality: u8,
+        subsampling: Subsampling,
+    },
+    /// Palm OS bitmap: 8-bit with a colour table up to 256 colours, else 16-bit 5-6-5 (lossy).
+    Palm,
+    /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
+    Otb,
+    /// Dr. Halo CUT: 8-bit gray indices, run-length coded rows, up to 65535x65535.
+    Cut,
+    /// X11 cursor (Xcursor): one 8-bit RGBA or RGB image with premultiplied alpha, hotspot at 0,0, up to 32767x32767.
+    Xcursor,
+    /// Softimage PIC: 8-bit RGB or RGBA, mixed RLE, up to 65535x65535.
+    Softimage,
+    /// Wavefront RLA: 8-bit gray, RGB, with optional matte, run-length coded planes, width up to 16000 and height up to 32767.
+    Rla,
+    /// Microsoft Paint MSP version 2: 1-bit gray with run-length coded rows, up to 65535x65535.
+    Msp,
+    /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
+    Ktx,
+    /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
+    Vtf,
+    /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
+    GimpPat,
+    /// GIMP brush (`.gbr`) version 2: 8-bit gray or RGBA.
+    GimpBrush,
+    /// PKM container of an ETC1 texture: 8-bit RGB, lossy, 4x4 blocks of individual mode.
+    Pkm,
+    /// Autodesk Animator FLC: one frame, at most 256 colours, COLOR_256 and BYTE_RUN chunks.
+    Fli,
+    /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis.
+    Nrrd,
+    /// Bio-Rad confocal PIC: 8 or 16-bit gray, first image of a stack.
+    Biorad,
+    /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
+    UtahRle,
+    /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
+    Pix,
+    /// IFF ILBM: 8 planes with a gray map for gray, 24 planes for RGB, 32 for RGBA, ByteRun1.
+    Ilbm,
+    /// DEC Sixel: the exact palette up to 256 colours, else a 6x6x6 colour cube; alpha 0 stays undrawn.
+    Sixel,
+    /// Sony PlayStation TIM: 24-bit, or a 4/8-bit CLUT texture when every colour has a 5-bit level; width padded to whole words.
+    Tim,
+    /// ZX Spectrum screen dump: 256x192, at most two colours of one brightness per 8x8 cell.
+    Scr,
+    /// Commodore 64 Koala multicolour bitmap: 320x200 of pixel pairs, background plus three colours per 4x8 cell.
+    Koala,
+    /// Commodore 64 Art Studio hires bitmap: 320x200, two colours per 8x8 cell.
+    ArtStudio,
+    /// Commodore 64 Doodle hires bitmap: 320x200, two colours per 8x8 cell.
+    Doodle,
+    /// MSX Screen 2 dump (`.sc2`): 256x192, two colours per pixel row of each 8x8 cell.
+    Msx,
+    /// MacPaint: exactly 576x720, 1-bit gray.
+    MacPaint,
+    /// GEM raster: 1-bit gray as a monochrome image, other images with at most 256 colours as XIMG with a palette.
+    Gem,
+    /// Atari ST Degas (PI1-PI3), uncompressed: images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
+    Degas,
+    /// Degas Elite packed (PC1-PC3), same sizes and colour limits.
+    DegasPacked,
+    /// Atari ST NEOchrome (`.neo`): images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
+    Neochrome,
+    /// MATLAB level 5 array of uint8 or uint16 samples.
+    Mat,
+    /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
+    Dcx,
+}
+
+impl Encode {
+    pub const JPEG_DEFAULT: Self = Self::Jpeg {
+        quality: 90,
+        subsampling: Subsampling::S420,
+    };
+    pub const JPEG_LOSSLESS_SV1: Self = Self::JpegLossless { predictor: 1 };
+    pub const JPEG2000_DEFAULT: Self = Self::Jpeg2000 {
+        resolutions: 6,
+        codeblock: 64,
+    };
+    pub const HTJ2K_DEFAULT: Self = Self::Htj2k {
+        decompositions: 5,
+        rpcl: true,
+    };
+
+    pub const fn format(self) -> Format {
+        match self {
+            Self::Jpeg { .. }
+            | Self::JpegOptimized { .. }
+            | Self::JpegRestart { .. }
+            | Self::JpegProgressiveRestart { .. }
+            | Self::JpegArithmeticRestart { .. }
+            | Self::JpegArithmeticConditioned { .. }
+            | Self::Jpeg12 { .. }
+            | Self::JpegProgressive { .. }
+            | Self::JpegArithmetic { .. }
+            | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
+            Self::JpegLossless { .. } => Format::JpegLossless,
+            Self::JpegLs
+            | Self::JpegLsNear { .. }
+            | Self::JpegLsSeparate { .. }
+            | Self::JpegLsSample { .. }
+            | Self::JpegLsRestart { .. }
+            | Self::JpegLsHp { .. } => Format::JpegLs,
+            Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
+            Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
+            Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
+            Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
+            Self::Htj2k { .. } => Format::Htj2k,
+            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
+            Self::Rle => Format::Rle,
+            Self::Qoi => Format::Qoi,
+            Self::Farbfeld => Format::Farbfeld,
+            Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,
+            Self::Bmp | Self::BmpRle | Self::BmpPalette => Format::Bmp,
+            Self::Tga | Self::TgaRle | Self::TgaPalette { .. } => Format::Tga,
+            Self::Gif | Self::GifQuantized { .. } => Format::Gif,
+            Self::Ico | Self::IcoPng | Self::Cur { .. } => Format::Ico,
+            Self::Pcx | Self::PcxPalette => Format::Pcx,
+            Self::Psd => Format::Psd,
+            Self::Sgi => Format::Sgi,
+            Self::Sun | Self::SunRle => Format::Sun,
+            Self::Wbmp => Format::Wbmp,
+            Self::Xbm => Format::Xbm,
+            Self::Xpm => Format::Xpm,
+            Self::Xwd => Format::Xwd,
+            Self::Miff | Self::MiffRle | Self::MiffZip => Format::Miff,
+            Self::Icns => Format::Icns,
+            Self::Pgx => Format::Pgx,
+            Self::Hdr => Format::Hdr,
+            Self::Exr => Format::Exr,
+            Self::Fits => Format::Fits,
+            Self::Dpx => Format::Dpx,
+            Self::Cineon => Format::Cineon,
+            Self::Dds | Self::DdsMips | Self::DdsBlock { .. } => Format::Dds,
+            Self::Avs => Format::Avs,
+            Self::Mtv => Format::Mtv,
+            Self::Viff => Format::Viff,
+            Self::Hrz => Format::Hrz,
+            Self::Dng => Format::Raw,
+            Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
+            Self::Palm => Format::Palm,
+            Self::Otb => Format::Otb,
+            Self::Cut => Format::Cut,
+            Self::Xcursor => Format::Xcursor,
+            Self::Softimage => Format::Softimage,
+            Self::Rla => Format::Rla,
+            Self::Msp => Format::Msp,
+            Self::Ktx => Format::Ktx,
+            Self::Vtf => Format::Vtf,
+            Self::GimpPat => Format::GimpPat,
+            Self::GimpBrush => Format::GimpBrush,
+            Self::Pkm => Format::Pkm,
+            Self::Fli => Format::Fli,
+            Self::Nrrd => Format::Nrrd,
+            Self::Biorad => Format::Biorad,
+            Self::UtahRle => Format::UtahRle,
+            Self::Pix => Format::Pix,
+            Self::Ilbm => Format::Ilbm,
+            Self::Mat => Format::Mat,
+            Self::Sixel => Format::Sixel,
+            Self::Gem => Format::Gem,
+            Self::Scr => Format::Scr,
+            Self::Tim => Format::Tim,
+            Self::Koala => Format::Koala,
+            Self::ArtStudio => Format::ArtStudio,
+            Self::Doodle => Format::Doodle,
+            Self::Msx => Format::Msx,
+            Self::MacPaint => Format::MacPaint,
+            Self::Degas | Self::DegasPacked => Format::Degas,
+            Self::Neochrome => Format::Neochrome,
+            Self::Dcx => Format::Dcx,
+        }
+    }
+}
+
+impl Image {
+    pub fn encode(&self, how: Encode) -> Result<Vec<u8>> {
+        codecs::encode(self, how, 0)
+    }
+
+    /// Like `encode` with an upper bound on the threads one picture may use (PNG filtering and deflate, TIFF strips and tiles, JPEG with restart markers, WebP lossless, JPEG XL groups, DDS blocks); 0 picks the number of CPUs, 1 never spawns a thread.
+    pub fn encode_threaded(&self, how: Encode, threads: usize) -> Result<Vec<u8>> {
+        codecs::encode(self, how, threads)
+    }
+
+    /// `encode` followed by `embed_metadata`: JPEG, PNG and WebP output can carry EXIF, ICC and XMP.
+    pub fn encode_with_metadata(&self, how: Encode, metadata: &crate::Metadata) -> Result<Vec<u8>> {
+        crate::embed_metadata(&self.encode(how)?, metadata)
+    }
+
+    pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>> {
+        self.encode(Encode::Jpeg {
+            quality,
+            subsampling: Subsampling::S420,
+        })
+    }
+
+    pub fn to_png(&self) -> Result<Vec<u8>> {
+        self.encode(Encode::Png)
+    }
+}

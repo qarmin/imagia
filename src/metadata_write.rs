@@ -1,0 +1,447 @@
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF with an EXIF block in the file's byte order, EXIF and XMP only for JPEG XL), without
+//! touching the pixel data. Existing segments of the kinds being written are replaced.
+
+use crate::{Error, Format, Metadata, Result};
+
+const CODEC: &str = "metadata";
+const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const ICC_JPEG: &[u8] = b"ICC_PROFILE\0";
+const MAX_SEGMENT: usize = 65533;
+
+/// Returns `bytes` with the EXIF, ICC profile and XMP packet of `meta` embedded (`None` fields are left as they are
+/// in the file). `exif` starts at the TIFF header, as `metadata` returns it.
+pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    match Format::detect(bytes).ok_or(Error::UnknownFormat)? {
+        Format::Jpeg => jpeg(bytes, meta),
+        #[cfg(feature = "png")]
+        Format::Png => crate::codecs::png_embed_metadata(bytes, meta),
+        Format::Webp => webp(bytes, meta),
+        Format::Tiff => tiff(bytes, meta),
+        Format::Jxl => jxl(bytes, meta),
+        #[cfg(any(feature = "heif", feature = "avif"))]
+        Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
+        other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
+    }
+}
+
+fn corrupt(m: &str) -> Error {
+    Error::corrupt(CODEC, m)
+}
+
+fn app_segment(out: &mut Vec<u8>, marker: u8, prefix: &[u8], payload: &[u8]) -> Result<()> {
+    let len = prefix.len() + payload.len() + 2;
+    if len > MAX_SEGMENT + 2 {
+        return Err(Error::unsupported(CODEC, "payload larger than one JPEG segment"));
+    }
+    out.extend_from_slice(&[0xFF, marker]);
+    out.extend_from_slice(&(len as u16).to_be_bytes());
+    out.extend_from_slice(prefix);
+    out.extend_from_slice(payload);
+    Ok(())
+}
+
+fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    let mut kept: Vec<&[u8]> = Vec::new();
+    let mut at = 2;
+    let mut scan_start = None;
+    while at + 4 <= bytes.len() && bytes[at] == 0xFF {
+        let marker = bytes[at + 1];
+        if marker == 0xFF {
+            at += 1;
+            continue;
+        }
+        if marker == 0xDA {
+            scan_start = Some(at);
+            break;
+        }
+        if marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+            kept.push(&bytes[at..at + 2]);
+            at += 2;
+            continue;
+        }
+        let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        let segment = bytes
+            .get(at..at + 2 + len)
+            .ok_or_else(|| corrupt("truncated segment"))?;
+        let body = &segment[4..];
+        let replaced = (marker == 0xE1 && meta.exif.is_some() && body.starts_with(b"Exif\0\0"))
+            || (marker == 0xE1 && meta.xmp.is_some() && body.starts_with(XMP_JPEG))
+            || (marker == 0xE2 && meta.icc.is_some() && body.starts_with(ICC_JPEG));
+        if !replaced {
+            kept.push(segment);
+        }
+        at += 2 + len;
+    }
+    let scan_start = scan_start.ok_or_else(|| corrupt("no scan"))?;
+    let mut out = vec![0xFF, 0xD8];
+    let jfif = kept.first().is_some_and(|s| s.starts_with(&[0xFF, 0xE0]));
+    if jfif {
+        out.extend_from_slice(kept[0]);
+    }
+    if let Some(exif) = &meta.exif {
+        app_segment(&mut out, 0xE1, b"Exif\0\0", exif)?;
+    }
+    if let Some(xmp) = &meta.xmp {
+        app_segment(&mut out, 0xE1, XMP_JPEG, xmp)?;
+    }
+    if let Some(icc) = &meta.icc {
+        let chunk = MAX_SEGMENT - ICC_JPEG.len() - 2;
+        let count = icc.len().div_ceil(chunk).max(1);
+        if count > 255 {
+            return Err(Error::unsupported(CODEC, "ICC profile above 16 MB"));
+        }
+        for (i, part) in icc.chunks(chunk).enumerate() {
+            let mut payload = vec![i as u8 + 1, count as u8];
+            payload.extend_from_slice(part);
+            app_segment(&mut out, 0xE2, ICC_JPEG, &payload)?;
+        }
+    }
+    for segment in kept.iter().skip(usize::from(jfif)) {
+        out.extend_from_slice(segment);
+    }
+    out.extend_from_slice(&bytes[scan_start..]);
+    Ok(out)
+}
+
+fn push_chunk(out: &mut Vec<u8>, kind: &[u8], body: &[u8]) {
+    out.extend_from_slice(kind);
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(body);
+    if body.len() % 2 == 1 {
+        out.push(0);
+    }
+}
+
+fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if bytes.len() < 20 || &bytes[8..12] != b"WEBP" {
+        return Err(corrupt("not a WebP file"));
+    }
+    let mut chunks: Vec<([u8; 4], &[u8])> = Vec::new();
+    let mut at = 12;
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let body = bytes
+            .get(at + 8..at + 8 + len)
+            .ok_or_else(|| corrupt("truncated chunk"))?;
+        chunks.push(([head[0], head[1], head[2], head[3]], body));
+        at += 8 + len + (len & 1);
+    }
+    let mut vp8x = match chunks.first() {
+        Some((kind, body)) if kind == b"VP8X" && body.len() >= 10 => {
+            let v = body.to_vec();
+            chunks.remove(0);
+            v
+        }
+        Some((kind, body)) if kind == b"VP8L" || kind == b"VP8 " => {
+            let info = crate::info(bytes)?;
+            let alpha = kind == b"VP8L" && body.get(4).is_some_and(|b| b & 0x10 != 0);
+            let mut v = vec![if alpha { 0x10 } else { 0 }, 0, 0, 0];
+            v.extend_from_slice(&(info.width - 1).to_le_bytes()[..3]);
+            v.extend_from_slice(&(info.height - 1).to_le_bytes()[..3]);
+            v
+        }
+        _ => return Err(Error::unsupported(CODEC, "WebP layout")),
+    };
+    chunks.retain(|(kind, _)| {
+        !((meta.icc.is_some() && kind == b"ICCP")
+            || (meta.exif.is_some() && kind == b"EXIF")
+            || (meta.xmp.is_some() && kind == b"XMP "))
+    });
+    if meta.icc.is_some() {
+        vp8x[0] |= 0x20;
+    }
+    if meta.exif.is_some() {
+        vp8x[0] |= 0x08;
+    }
+    if meta.xmp.is_some() {
+        vp8x[0] |= 0x04;
+    }
+    let mut body = b"WEBP".to_vec();
+    push_chunk(&mut body, b"VP8X", &vp8x);
+    if let Some(icc) = &meta.icc {
+        push_chunk(&mut body, b"ICCP", icc);
+    }
+    for (kind, data) in &chunks {
+        if kind != b"ICCP" {
+            push_chunk(&mut body, kind, data);
+        }
+    }
+    if let Some(exif) = &meta.exif {
+        push_chunk(&mut body, b"EXIF", exif);
+    }
+    if let Some(xmp) = &meta.xmp {
+        push_chunk(&mut body, b"XMP ", xmp);
+    }
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
+}
+
+/// Classic TIFF: the first directory is copied to the end of the file with the ICC profile (tag 34675) and XMP packet
+/// (tag 700) added; the image data stays where it is. An EXIF block is appended with its offsets rebased and its
+/// first directory merged into the first directory of the file (same byte order as the file only).
+fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    let little = match bytes.get(..4) {
+        Some(b"II*\0") => true,
+        Some(b"MM\0*") => false,
+        _ => return Err(Error::unsupported(CODEC, "only classic TIFF")),
+    };
+    let u16_at = |at: usize| -> Result<u16> {
+        let b: [u8; 2] = bytes
+            .get(at..at + 2)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| corrupt("truncated IFD"))?;
+        Ok(if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let u32_at = |at: usize| -> Result<u32> {
+        let b: [u8; 4] = bytes
+            .get(at..at + 4)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| corrupt("truncated IFD"))?;
+        Ok(if little {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        })
+    };
+    let put16 = |v: u16| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+    let put32 = |v: u32| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+    let ifd = u32_at(4)? as usize;
+    let count = usize::from(u16_at(ifd)?);
+    let entries_end = ifd + 2 + count * 12;
+    let next = u32_at(entries_end)?;
+    let mut entries: Vec<(u16, [u8; 10])> = Vec::with_capacity(count + 2);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        let tag = u16_at(at)?;
+        let replaced = (tag == 34675 && meta.icc.is_some()) || (tag == 700 && meta.xmp.is_some());
+        if !replaced {
+            let mut rest = [0u8; 10];
+            rest.copy_from_slice(bytes.get(at + 2..at + 12).ok_or_else(|| corrupt("truncated IFD"))?);
+            entries.push((tag, rest));
+        }
+    }
+    let mut out = bytes.to_vec();
+    if let Some(exif) = &meta.exif {
+        let exif_entries = append_exif(&mut out, exif, little)?;
+        entries.retain(|e| !exif_entries.iter().any(|x| x.0 == e.0));
+        entries.extend(exif_entries);
+    }
+    for (tag, kind, data) in [(34675u16, 7u16, &meta.icc), (700, 1, &meta.xmp)] {
+        let Some(data) = data else { continue };
+        let mut rest = [0u8; 10];
+        rest[..2].copy_from_slice(&put16(kind));
+        rest[2..6].copy_from_slice(&put32(data.len() as u32));
+        if data.len() <= 4 {
+            rest[6..6 + data.len()].copy_from_slice(data);
+        } else {
+            out.resize(out.len().next_multiple_of(2), 0);
+            let offset = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;
+            out.extend_from_slice(data);
+            rest[6..].copy_from_slice(&put32(offset));
+        }
+        entries.push((tag, rest));
+    }
+    entries.sort_by_key(|e| e.0);
+    out.resize(out.len().next_multiple_of(2), 0);
+    let new_ifd = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;
+    out.extend_from_slice(&put16(entries.len() as u16));
+    for (tag, rest) in &entries {
+        out.extend_from_slice(&put16(*tag));
+        out.extend_from_slice(rest);
+    }
+    out.extend_from_slice(&put32(next));
+    out[4..8].copy_from_slice(&put32(new_ifd));
+    Ok(out)
+}
+
+fn tiff_type_size(kind: u16) -> usize {
+    match kind {
+        3 | 8 => 2,
+        4 | 9 | 11 => 4,
+        5 | 10 | 12 => 8,
+        _ => 1,
+    }
+}
+
+fn exif_u16(block: &[u8], little: bool, at: usize) -> Result<u16> {
+    let b: [u8; 2] = block
+        .get(at..at + 2)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little {
+        u16::from_le_bytes(b)
+    } else {
+        u16::from_be_bytes(b)
+    })
+}
+
+fn exif_u32(block: &[u8], little: bool, at: usize) -> Result<u32> {
+    let b: [u8; 4] = block
+        .get(at..at + 4)
+        .and_then(|s| s.try_into().ok())
+        .ok_or_else(|| corrupt("truncated EXIF"))?;
+    Ok(if little {
+        u32::from_le_bytes(b)
+    } else {
+        u32::from_be_bytes(b)
+    })
+}
+
+fn exif_put_u32(block: &mut [u8], little: bool, at: usize, value: u32) -> Result<()> {
+    let slot = block.get_mut(at..at + 4).ok_or_else(|| corrupt("truncated EXIF"))?;
+    slot.copy_from_slice(&if little {
+        value.to_le_bytes()
+    } else {
+        value.to_be_bytes()
+    });
+    Ok(())
+}
+
+/// Adds `base` to every out-of-line value offset and sub-directory pointer of the directory at `ifd`, and ends the chain.
+fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth: u8) -> Result<()> {
+    if depth > 3 {
+        return Err(corrupt("EXIF directories nest too deep"));
+    }
+    let count = usize::from(exif_u16(block, little, ifd)?);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        let tag = exif_u16(block, little, at)?;
+        let kind = exif_u16(block, little, at + 2)?;
+        let n = exif_u32(block, little, at + 4)? as usize;
+        let value = at + 8;
+        if matches!(tag, 34665 | 34853 | 40965) && kind == 4 {
+            let sub = exif_u32(block, little, value)?;
+            rebase_exif_ifd(block, little, sub as usize, base, depth + 1)?;
+            exif_put_u32(
+                block,
+                little,
+                value,
+                sub.checked_add(base).ok_or_else(|| corrupt("EXIF offset overflow"))?,
+            )?;
+        } else if tiff_type_size(kind).saturating_mul(n) > 4 {
+            let offset = exif_u32(block, little, value)?;
+            exif_put_u32(
+                block,
+                little,
+                value,
+                offset
+                    .checked_add(base)
+                    .ok_or_else(|| corrupt("EXIF offset overflow"))?,
+            )?;
+        }
+    }
+    exif_put_u32(block, little, ifd + 2 + count * 12, 0)
+}
+
+/// Appends the EXIF block to `out` and returns the entries of its first directory, offsets pointing into `out`.
+fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16, [u8; 10])>> {
+    let exif_little = match exif.get(..4) {
+        Some(b"II*\0") => true,
+        Some(b"MM\0*") => false,
+        _ => return Err(corrupt("EXIF block without a TIFF header")),
+    };
+    if exif_little != little {
+        return Err(Error::unsupported(
+            CODEC,
+            "EXIF in a different byte order than the TIFF file",
+        ));
+    }
+    out.resize(out.len().next_multiple_of(2), 0);
+    let base = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;
+    let mut block = exif.to_vec();
+    let ifd = exif_u32(&block, little, 4)? as usize;
+    rebase_exif_ifd(&mut block, little, ifd, base, 0)?;
+    let count = usize::from(exif_u16(&block, little, ifd)?);
+    let mut entries = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        let tag = exif_u16(&block, little, at)?;
+        let mut rest = [0u8; 10];
+        rest.copy_from_slice(&block[at + 2..at + 12]);
+        entries.push((tag, rest));
+    }
+    out.extend_from_slice(&block);
+    Ok(entries)
+}
+
+const JXL_SIGNATURE: [u8; 12] = [0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+
+fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
+    let size = u32::try_from(body.len() + 8).map_err(|_| Error::unsupported(CODEC, "JPEG XL box above 4 GB"))?;
+    out.extend_from_slice(&size.to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(body);
+    Ok(())
+}
+
+/// EXIF (`Exif` box, with the 4-byte TIFF header offset) and XMP (`xml ` box) go behind `ftyp` of the container; a
+/// bare codestream is wrapped into a container first. The ICC profile of a JPEG XL file is part of its codestream
+/// header, so it cannot be added here.
+fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if meta.icc.is_some() {
+        return Err(Error::unsupported(CODEC, "ICC profile in JPEG XL files"));
+    }
+    let mut boxes: Vec<([u8; 4], &[u8])> = Vec::new();
+    if bytes.starts_with(&JXL_SIGNATURE) {
+        let mut at = JXL_SIGNATURE.len();
+        while let Some(head) = bytes.get(at..at + 8) {
+            let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let kind = [head[4], head[5], head[6], head[7]];
+            let (header, total) = match size {
+                0 => (8, bytes.len() - at),
+                1 => {
+                    let ext = bytes.get(at + 8..at + 16).ok_or_else(|| corrupt("truncated box"))?;
+                    let big = u64::from_be_bytes(ext.try_into().map_err(|_| corrupt("truncated box"))?);
+                    (16, usize::try_from(big).map_err(|_| corrupt("box too large"))?)
+                }
+                n => (8, n),
+            };
+            if total < header {
+                return Err(corrupt("bad box size"));
+            }
+            let body = bytes
+                .get(at + header..at.saturating_add(total))
+                .ok_or_else(|| corrupt("truncated box"))?;
+            boxes.push((kind, body));
+            at += total;
+        }
+    } else if bytes.starts_with(&[0xFF, 0x0A]) {
+        boxes.push((*b"ftyp", b"jxl \0\0\0\0jxl "));
+        boxes.push((*b"jxlc", bytes));
+    } else {
+        return Err(corrupt("not a JPEG XL file"));
+    }
+    let mut out = JXL_SIGNATURE.to_vec();
+    let mut inserted = false;
+    let insert = |out: &mut Vec<u8>| -> Result<()> {
+        if let Some(exif) = &meta.exif {
+            let mut body = vec![0, 0, 0, 0];
+            body.extend_from_slice(exif);
+            push_box(out, *b"Exif", &body)?;
+        }
+        if let Some(xmp) = &meta.xmp {
+            push_box(out, *b"xml ", xmp)?;
+        }
+        Ok(())
+    };
+    for (kind, body) in &boxes {
+        let replaced = (kind == b"Exif" && meta.exif.is_some()) || (kind == b"xml " && meta.xmp.is_some());
+        if !replaced {
+            if !inserted && matches!(kind, b"jxlc" | b"jxlp") {
+                insert(&mut out)?;
+                inserted = true;
+            }
+            push_box(&mut out, *kind, body)?;
+        }
+    }
+    if !inserted {
+        insert(&mut out)?;
+    }
+    Ok(out)
+}

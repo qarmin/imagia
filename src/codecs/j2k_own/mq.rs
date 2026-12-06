@@ -1,0 +1,349 @@
+//! MQ arithmetic coder of JPEG 2000 (T.800 annex C): decoder and encoder.
+
+/// Qe, next state after an MPS, next state after an LPS, MPS switch.
+const STATES: [(u32, u8, u8, bool); 47] = [
+    (0x5601, 1, 1, true),
+    (0x3401, 2, 6, false),
+    (0x1801, 3, 9, false),
+    (0x0AC1, 4, 12, false),
+    (0x0521, 5, 29, false),
+    (0x0221, 38, 33, false),
+    (0x5601, 7, 6, true),
+    (0x5401, 8, 14, false),
+    (0x4801, 9, 14, false),
+    (0x3801, 10, 14, false),
+    (0x3001, 11, 17, false),
+    (0x2401, 12, 18, false),
+    (0x1C01, 13, 20, false),
+    (0x1601, 29, 21, false),
+    (0x5601, 15, 14, true),
+    (0x5401, 16, 14, false),
+    (0x5101, 17, 15, false),
+    (0x4801, 18, 16, false),
+    (0x3801, 19, 17, false),
+    (0x3401, 20, 18, false),
+    (0x3001, 21, 19, false),
+    (0x2801, 22, 19, false),
+    (0x2401, 23, 20, false),
+    (0x2201, 24, 21, false),
+    (0x1C01, 25, 22, false),
+    (0x1801, 26, 23, false),
+    (0x1601, 27, 24, false),
+    (0x1401, 28, 25, false),
+    (0x1201, 29, 26, false),
+    (0x1101, 30, 27, false),
+    (0x0AC1, 31, 28, false),
+    (0x09C1, 32, 29, false),
+    (0x08A1, 33, 30, false),
+    (0x0521, 34, 31, false),
+    (0x0441, 35, 32, false),
+    (0x02A1, 36, 33, false),
+    (0x0221, 37, 34, false),
+    (0x0141, 38, 35, false),
+    (0x0111, 39, 36, false),
+    (0x0085, 40, 37, false),
+    (0x0049, 41, 38, false),
+    (0x0025, 42, 39, false),
+    (0x0015, 43, 40, false),
+    (0x0009, 44, 41, false),
+    (0x0005, 45, 42, false),
+    (0x0001, 45, 43, false),
+    (0x5601, 46, 46, false),
+];
+
+/// Number of contexts of a code block: 0-8 zero coding, 9-13 sign, 14-16 refinement, 17 run length, 18 uniform.
+pub(crate) const CONTEXTS: usize = 19;
+pub(crate) const RUN_CONTEXT: usize = 17;
+pub(crate) const UNIFORM_CONTEXT: usize = 18;
+
+/// Probability state and MPS of every context.
+#[derive(Clone)]
+pub(crate) struct ContextStates {
+    index: [u8; CONTEXTS],
+    mps: [u8; CONTEXTS],
+}
+
+impl ContextStates {
+    /// Initial states of T.800 table D.7: zero coding context 0 starts at state 4, run length at 3, uniform at 46.
+    pub(crate) fn new() -> Self {
+        let mut index = [0u8; CONTEXTS];
+        index[0] = 4;
+        index[RUN_CONTEXT] = 3;
+        index[UNIFORM_CONTEXT] = 46;
+        Self {
+            index,
+            mps: [0; CONTEXTS],
+        }
+    }
+}
+
+pub(crate) struct Decoder<'a> {
+    data: &'a [u8],
+    pos: usize,
+    c: u32,
+    a: u32,
+    ct: u32,
+}
+
+impl<'a> Decoder<'a> {
+    /// Starts decoding `data`; reading past its end behaves as if 0xFF bytes followed.
+    pub(crate) fn new(data: &'a [u8]) -> Self {
+        let mut d = Self {
+            data,
+            pos: 0,
+            c: 0,
+            a: 0,
+            ct: 0,
+        };
+        d.c = u32::from(d.byte(0)) << 16;
+        d.byte_in();
+        d.c <<= 7;
+        d.ct -= 7;
+        d.a = 0x8000;
+        d
+    }
+
+    fn byte(&self, at: usize) -> u8 {
+        self.data.get(at).copied().unwrap_or(0xFF)
+    }
+
+    fn byte_in(&mut self) {
+        if self.byte(self.pos) == 0xFF {
+            if self.byte(self.pos + 1) > 0x8F {
+                self.c += 0xFF00;
+                self.ct = 8;
+            } else {
+                self.pos += 1;
+                self.c += u32::from(self.byte(self.pos)) << 9;
+                self.ct = 7;
+            }
+        } else {
+            self.pos += 1;
+            self.c += u32::from(self.byte(self.pos)) << 8;
+            self.ct = 8;
+        }
+    }
+
+    fn renormalize(&mut self) {
+        loop {
+            if self.ct == 0 {
+                self.byte_in();
+            }
+            let shift = (self.a.leading_zeros() - 16).min(self.ct);
+            self.a <<= shift;
+            self.c <<= shift;
+            self.ct -= shift;
+            if self.a & 0x8000 != 0 {
+                break;
+            }
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn decode(&mut self, states: &mut ContextStates, cx: usize) -> u8 {
+        let (qe, nmps, nlps, switch) = STATES[usize::from(states.index[cx])];
+        let mps = states.mps[cx];
+        self.a -= qe;
+        let bit;
+        if (self.c >> 16) < qe {
+            if self.a < qe {
+                bit = mps;
+                states.index[cx] = nmps;
+            } else {
+                bit = 1 - mps;
+                if switch {
+                    states.mps[cx] = 1 - mps;
+                }
+                states.index[cx] = nlps;
+            }
+            self.a = qe;
+            self.renormalize();
+        } else {
+            self.c -= qe << 16;
+            if self.a & 0x8000 == 0 {
+                if self.a < qe {
+                    bit = 1 - mps;
+                    if switch {
+                        states.mps[cx] = 1 - mps;
+                    }
+                    states.index[cx] = nlps;
+                } else {
+                    bit = mps;
+                    states.index[cx] = nmps;
+                }
+                self.renormalize();
+            } else {
+                bit = mps;
+            }
+        }
+        bit
+    }
+
+    /// Bytes consumed so far (the position of the byte the coder currently works on).
+    pub(crate) fn position(&self) -> usize {
+        self.pos
+    }
+}
+
+pub(crate) struct Encoder {
+    /// `out[0]` is the dummy byte before the first one (BP starts at start - 1).
+    out: Vec<u8>,
+    c: u32,
+    a: u32,
+    ct: u32,
+}
+
+impl Encoder {
+    pub(crate) fn new() -> Self {
+        Self {
+            out: vec![0],
+            c: 0,
+            a: 0x8000,
+            ct: 12,
+        }
+    }
+
+    fn last(&mut self) -> &mut u8 {
+        self.out.last_mut().expect("the dummy byte is always there")
+    }
+
+    fn byte_out(&mut self) {
+        if *self.last() == 0xFF {
+            self.out.push((self.c >> 20) as u8);
+            self.c &= 0xF_FFFF;
+            self.ct = 7;
+        } else if self.c < 0x800_0000 {
+            self.out.push((self.c >> 19) as u8);
+            self.c &= 0x7_FFFF;
+            self.ct = 8;
+        } else {
+            *self.last() += 1;
+            if *self.last() == 0xFF {
+                self.c &= 0x7FF_FFFF;
+                self.out.push((self.c >> 20) as u8);
+                self.c &= 0xF_FFFF;
+                self.ct = 7;
+            } else {
+                self.out.push((self.c >> 19) as u8);
+                self.c &= 0x7_FFFF;
+                self.ct = 8;
+            }
+        }
+    }
+
+    fn renormalize(&mut self) {
+        loop {
+            self.a <<= 1;
+            self.c <<= 1;
+            self.ct -= 1;
+            if self.ct == 0 {
+                self.byte_out();
+            }
+            if self.a & 0x8000 != 0 {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn encode(&mut self, states: &mut ContextStates, cx: usize, bit: u8) {
+        let (qe, nmps, nlps, switch) = STATES[usize::from(states.index[cx])];
+        let mps = states.mps[cx];
+        self.a -= qe;
+        if bit == mps {
+            if self.a & 0x8000 == 0 {
+                if self.a < qe {
+                    self.a = qe;
+                } else {
+                    self.c += qe;
+                }
+                states.index[cx] = nmps;
+                self.renormalize();
+            } else {
+                self.c += qe;
+            }
+        } else {
+            if self.a < qe {
+                self.c += qe;
+            } else {
+                self.a = qe;
+            }
+            if switch {
+                states.mps[cx] = 1 - mps;
+            }
+            states.index[cx] = nlps;
+            self.renormalize();
+        }
+    }
+
+    /// Terminates the stream (T.800 C.2.9) and returns its bytes without the dummy byte and a trailing 0xFF.
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        let temp = self.c + self.a;
+        self.c |= 0xFFFF;
+        if self.c >= temp {
+            self.c -= 0x8000;
+        }
+        self.c <<= self.ct;
+        self.byte_out();
+        self.c <<= self.ct;
+        self.byte_out();
+        if *self.last() == 0xFF {
+            self.out.pop();
+        }
+        self.out.remove(0);
+        self.out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lcg(state: &mut u64) -> u32 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (*state >> 33) as u32
+    }
+
+    #[test]
+    fn decoder_returns_what_the_encoder_coded() {
+        for (seed, skew) in [(1u64, 2u32), (2, 8), (3, 64), (4, 1000)] {
+            let mut s = seed;
+            let symbols: Vec<(usize, u8)> = (0..5000)
+                .map(|_| {
+                    let cx = lcg(&mut s) as usize % CONTEXTS;
+                    let bit = u8::from(lcg(&mut s).is_multiple_of(skew));
+                    (cx, bit)
+                })
+                .collect();
+            let mut enc = Encoder::new();
+            let mut states = ContextStates::new();
+            for &(cx, bit) in &symbols {
+                enc.encode(&mut states, cx, bit);
+            }
+            let bytes = enc.finish();
+            let mut dec = Decoder::new(&bytes);
+            let mut states = ContextStates::new();
+            for (i, &(cx, bit)) in symbols.iter().enumerate() {
+                assert_eq!(dec.decode(&mut states, cx), bit, "symbol {i} skew {skew}");
+            }
+        }
+    }
+
+    #[test]
+    fn empty_and_tiny_streams_round_trip() {
+        for n in 0..40usize {
+            let mut enc = Encoder::new();
+            let mut states = ContextStates::new();
+            for i in 0..n {
+                enc.encode(&mut states, UNIFORM_CONTEXT, (i % 3 == 0) as u8);
+            }
+            let bytes = enc.finish();
+            let mut dec = Decoder::new(&bytes);
+            let mut states = ContextStates::new();
+            for i in 0..n {
+                assert_eq!(dec.decode(&mut states, UNIFORM_CONTEXT), (i % 3 == 0) as u8);
+            }
+        }
+    }
+}

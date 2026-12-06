@@ -1,0 +1,52 @@
+//! Lossy JPEG decoding: the own decoder (`jpeg_dec`, libjpeg-turbo's pixels) for Huffman sequential and progressive
+//! streams, `wide` (clear, slow, any sampling, arithmetic, 12-bit, CMYK and YCCK converted to RGB) for the rest, with
+//! scaled output by a reduced IDCT. Encoding is `jpeg_enc`.
+
+mod arith;
+mod arith_enc;
+pub(crate) mod dec;
+pub(crate) mod enc;
+pub(crate) mod enc12;
+mod prog;
+#[cfg(target_arch = "x86_64")]
+mod simd_x86;
+pub mod transform;
+mod wide;
+
+use super::DecodeOptions;
+use crate::{Error, Image, Result};
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
+    match dec::decode_with(bytes, options.scale, &options.limits, options.partial, options.threads) {
+        Ok(image) => return Ok((image, true)),
+        Err(Error::Unsupported { .. }) => {}
+        Err(e) => return Err(e),
+    }
+    if is_arithmetic(bytes) {
+        let fast = wide::coefficients_with_transform(bytes, &options.limits).and_then(|(coefficients, adobe)| {
+            dec::decode_coefficients(coefficients, adobe, options.scale, &options.limits)
+        });
+        match fast {
+            Ok(image) => return Ok((image, true)),
+            Err(Error::Unsupported { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
+    Ok((image, true))
+}
+
+/// Unconverted component planes at full size, for containers that carry the colour matrix themselves.
+pub(crate) fn decode_planes(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
+    wide::decode_planes(bytes, limits)
+}
+
+/// A cheap scan for an arithmetic SOF marker; a false hit only costs a failed fast attempt.
+fn is_arithmetic(bytes: &[u8]) -> bool {
+    bytes.windows(2).any(|m| m[0] == 0xFF && matches!(m[1], 0xC9..=0xCB))
+}
+
+/// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
+pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
+    wide::decode_cmyk(bytes, limits)
+}
