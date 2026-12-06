@@ -499,7 +499,7 @@ pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> 
     }
     if matches!(Format::detect(bytes), Some(Format::Heif | Format::Avif)) {
         return edit_heif(bytes, Kind::Exif, change, |exif, meta| {
-            meta.exif = Some(exif.into_bytes())
+            meta.exif = Some(exif.into_bytes());
         });
     }
     exif_editor().run(bytes, change)
@@ -526,19 +526,21 @@ fn tiff_is_classic(_: &[u8]) -> bool {
 
 /// HEIF and AVIF: the item is replaced by `embed_metadata` (which rewrites the item tables and offsets), or removed when
 /// the edit left nothing in it.
-pub(crate) trait HeifBlock: Clone + PartialEq {
+#[cfg(any(feature = "heif", feature = "avif"))]
+trait HeifBlock: Clone + PartialEq {
     fn parse_block(bytes: &[u8]) -> Result<Self>;
     fn empty_block() -> Self;
     fn is_empty_block(&self) -> bool;
 }
 
+#[cfg(any(feature = "heif", feature = "avif"))]
 impl HeifBlock for Exif {
     fn parse_block(bytes: &[u8]) -> Result<Self> {
-        Exif::parse(bytes)
+        Self::parse(bytes)
     }
 
     fn empty_block() -> Self {
-        Exif::empty()
+        Self::empty()
     }
 
     fn is_empty_block(&self) -> bool {
@@ -546,13 +548,14 @@ impl HeifBlock for Exif {
     }
 }
 
+#[cfg(any(feature = "heif", feature = "avif"))]
 impl HeifBlock for Xmp {
     fn parse_block(bytes: &[u8]) -> Result<Self> {
-        Xmp::parse(bytes)
+        Self::parse(bytes)
     }
 
     fn empty_block() -> Self {
-        Xmp::default()
+        Self::default()
     }
 
     fn is_empty_block(&self) -> bool {
@@ -577,7 +580,8 @@ fn edit_heif<T: HeifBlock>(
     };
     let before = block.clone();
     change(&mut block)?;
-    if block == before && (existing.is_some() || block.is_empty_block()) {
+    let nothing_to_add = existing.is_some() || block.is_empty_block();
+    if block == before && nothing_to_add {
         return Ok(Cow::Borrowed(bytes));
     }
     if block.is_empty_block() {
@@ -589,7 +593,7 @@ fn edit_heif<T: HeifBlock>(
 }
 
 #[cfg(not(any(feature = "heif", feature = "avif")))]
-fn edit_heif<T: HeifBlock>(
+fn edit_heif<T>(
     _: &[u8],
     _: Kind,
     _: impl FnOnce(&mut T) -> Result<()>,
@@ -681,7 +685,9 @@ pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Re
         );
     }
     if matches!(Format::detect(bytes), Some(Format::Heif | Format::Avif)) {
-        return edit_heif(bytes, Kind::Xmp, change, |xmp, meta| meta.xmp = Some(xmp.into_bytes()));
+        return edit_heif(bytes, Kind::Xmp, change, |xmp, meta| {
+            meta.xmp = Some(xmp.into_bytes());
+        });
     }
     xmp_editor().run(bytes, change)
 }

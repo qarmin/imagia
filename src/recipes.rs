@@ -74,6 +74,7 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
     if max_width == 0 || max_height == 0 {
         return Err(Error::InvalidArgument("thumbnail of zero size".into()));
     }
+    let format = format.or_else(|| Format::detect(bytes));
     let is_raw = format == Some(Format::Raw);
     let mut decode = Decode::new(bytes).orient(true).raw_preview(true);
     if let Some(format) = format {
@@ -84,7 +85,10 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         return fit(image, max_width, max_height);
     }
     let header = info(bytes)?;
-    let orientation = crate::metadata(bytes).ok().and_then(|m| m.orientation);
+    let exif_orients = matches!(format, Some(Format::Jpeg | Format::Png | Format::Webp | Format::Tiff));
+    let orientation = exif_orients
+        .then(|| crate::metadata(bytes).ok().and_then(|m| m.orientation))
+        .flatten();
     let (width, height) = match orientation {
         Some(o) if o.swaps_sides() => (header.height, header.width),
         _ => (header.width, header.height),
