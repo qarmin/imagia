@@ -112,14 +112,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let bps = depth / 8;
     let plane_len = w * h * bps;
     let mut planes = Vec::with_capacity(plane_len * channels.min(5));
-    let used = match mode {
+    let mut used = match mode {
         1 | 2 | 8 => channels.min(2 - usize::from(mode == 2)),
         3 => channels.min(4),
         _ => channels.min(5),
     };
     match compression {
         0 => {
-            let data = r.take(plane_len * channels.min(used))?;
+            let available = bytes.len().saturating_sub(r.at) / plane_len.max(1);
+            used = used.min(available.max(1));
+            let data = r.take(plane_len * used)?;
             planes.extend_from_slice(data);
         }
         1 => {

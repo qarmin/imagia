@@ -9,7 +9,7 @@
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller uses zune-jpeg.
 
-use super::enc::NATURAL_ORDER;
+use super::enc::{self, NATURAL_ORDER};
 use crate::{ColorType, Error, Image, Limits, Result, Scale};
 
 const CODEC: &str = "jpeg";
@@ -366,12 +366,18 @@ struct Stream {
 impl Stream {
     /// The last definition of (`class`, `slot`) among the first `defined` tables.
     fn table(&self, class: u8, slot: usize, defined: usize) -> Result<Huffman> {
-        let t = self.huffman[..defined]
-            .iter()
-            .rev()
-            .find(|t| t.class == class && t.slot == slot)
-            .ok_or_else(|| corrupt("missing Huffman table"))?;
-        Huffman::new(&t.counts, &t.values)
+        let defined_table = self.huffman[..defined].iter().rev().find(|t| t.class == class && t.slot == slot);
+        if let Some(t) = defined_table {
+            return Huffman::new(&t.counts, &t.values);
+        }
+        // Motion-JPEG frames leave the DHT out and rely on the tables of ITU-T T.81 annex K.3
+        match (class, slot) {
+            (0, 0) => Huffman::new(&enc::DC_LUMA_BITS, &enc::DC_VALUES),
+            (0, 1) => Huffman::new(&enc::DC_CHROMA_BITS, &enc::DC_VALUES),
+            (1, 0) => Huffman::new(&enc::AC_LUMA_BITS, &enc::AC_LUMA_VALUES),
+            (1, 1) => Huffman::new(&enc::AC_CHROMA_BITS, &enc::AC_CHROMA_VALUES),
+            _ => Err(corrupt("missing Huffman table")),
+        }
     }
 }
 
