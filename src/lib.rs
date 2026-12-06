@@ -75,7 +75,7 @@ pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
-pub use recipes::{thumbnail, transcode};
+pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};

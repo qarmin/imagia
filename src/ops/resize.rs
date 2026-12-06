@@ -1,4 +1,4 @@
-use fast_image_resize::images::Image as FirImage;
+use fast_image_resize::images::{Image as FirImage, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -46,12 +46,16 @@ impl Image {
         }
         let wide = matches!(self.pixels(), Pixels::U16(_));
         let pt = pixel_type(self.color(), wide);
-        let bytes = match self.pixels() {
-            Pixels::U8(v) => v.clone(),
-            Pixels::U16(v) => v.iter().flat_map(|s| s.to_ne_bytes()).collect(),
+        let widened;
+        let bytes: &[u8] = match self.pixels() {
+            Pixels::U8(v) => v,
+            Pixels::U16(v) => {
+                widened = v.iter().flat_map(|s| s.to_ne_bytes()).collect::<Vec<u8>>();
+                &widened
+            }
         };
-        let src = FirImage::from_vec_u8(self.width(), self.height(), bytes, pt)
-            .map_err(|e| Error::InvalidArgument(e.to_string()))?;
+        let src =
+            ImageRef::new(self.width(), self.height(), bytes, pt).map_err(|e| Error::InvalidArgument(e.to_string()))?;
         let mut dst = FirImage::new(width, height, pt);
         let options = ResizeOptions::new().resize_alg(filter.alg());
         Resizer::new()

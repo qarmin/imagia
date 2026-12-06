@@ -22,6 +22,14 @@ impl Scale {
         }
     }
 
+    /// The strongest scale that still leaves an image of at least `target_width` x `target_height`.
+    pub fn fitting(width: u32, height: u32, target_width: u32, target_height: u32) -> Self {
+        [Self::Eighth, Self::Quarter, Self::Half]
+            .into_iter()
+            .find(|s| width.div_ceil(s.factor()) >= target_width && height.div_ceil(s.factor()) >= target_height)
+            .unwrap_or(Self::Full)
+    }
+
     /// The strongest scale that keeps both sides at least `min_side` (`Full` if none does).
     pub fn largest_keeping(width: u32, height: u32, min_side: u32) -> Self {
         [Self::Eighth, Self::Quarter, Self::Half]

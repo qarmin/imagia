@@ -154,3 +154,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Lossy JPEG XL decoding: 3.5x `djxl` and 1.6x `jxl-oxide` on one thread (2048x1536 d1: 246 ms, `djxl` 69 ms). Left: EPF still copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample, Gaborish clones each plane, whole-plane clones and allocations cost about 20 percent (page faults, memmove); libjxl fuses these into one tiled pass.
 - WebP lossless decoding is 1.8x `image-webp` (45 vs 24 ms on a q100 file): no single hot spot in `vp8l::decode_image`, look at table building for many prefix groups and the per-pixel loop. Lossy WebP shares the VP8 code with image-webp; the extra time is the RGBA intermediate and page faults.
 - JPEG: CMYK/YCCK files take the slow float path (198 ms against 14 ms for zune-jpeg on a 3 MP file).
+- `Decode::strict(true)` for tools that look for damaged files (czkawka broken_files): report truncated data, trailing garbage and checksum errors for every format; today only the `partial` switch exists and several decoders accept slightly damaged files.
+- Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags, so callers do not need a separate EXIF crate; `embed_metadata` only adds.
+- `Image::resize` is not threaded and not alpha-aware (no premultiplied resizing), the 16-bit path still copies the samples to bytes first.
+- Camera RAW: the embedded-picture path (`Decode::raw_preview`) and the orientation of RAW files are only tested against files without an embedded picture; add a sample with a preview.
+

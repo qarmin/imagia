@@ -15,6 +15,14 @@ pub enum Orientation {
 }
 
 impl Orientation {
+    /// True when applying the orientation exchanges width and height.
+    pub const fn swaps_sides(self) -> bool {
+        matches!(
+            self,
+            Self::Transpose | Self::Rotate90 | Self::Transverse | Self::Rotate270
+        )
+    }
+
     pub fn from_exif(value: u16) -> Option<Self> {
         Some(match value {
             1 => Self::Normal,
@@ -89,6 +97,11 @@ impl Image {
     }
 
     /// Turns an image stored with an EXIF orientation into how it should be displayed.
+    /// Applies an EXIF orientation value (1 to 8, as in the `Orientation` tag); other values leave the image as it is.
+    pub fn apply_exif_orientation(&self, value: u16) -> Self {
+        Orientation::from_exif(value).map_or_else(|| self.clone(), |o| self.apply_orientation(o))
+    }
+
     pub fn apply_orientation(&self, orientation: Orientation) -> Self {
         match orientation {
             Orientation::Normal => self.clone(),

@@ -22,11 +22,11 @@ impl Image {
     }
 
     /// 8-bit gray (BT.601 luma for colour images, alpha dropped), one byte per pixel.
-    pub fn to_gray8(&self) -> Image {
+    pub fn to_gray8(&self) -> Self {
         let samples = self.samples8();
         let gray: Vec<u8> = match self.color() {
             ColorType::Gray => samples.into_owned(),
-            ColorType::GrayAlpha => samples.chunks_exact(2).map(|p| p[0]).collect(),
+            ColorType::GrayAlpha => samples.as_chunks::<2>().0.iter().map(|p| p[0]).collect(),
             ColorType::Rgb | ColorType::Rgba => samples
                 .chunks_exact(self.channels())
                 .map(|p| ((299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2]) + 500) / 1000) as u8)
@@ -91,7 +91,12 @@ impl Image {
         let samples = self.samples8();
         match self.color() {
             ColorType::Gray => samples.iter().flat_map(|&g| [g, g, g]).collect(),
-            ColorType::GrayAlpha => samples.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0]]).collect(),
+            ColorType::GrayAlpha => samples
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[0], p[0]])
+                .collect(),
             ColorType::Rgb => samples.into_owned(),
             ColorType::Rgba => samples
                 .as_chunks::<4>()
@@ -170,7 +175,7 @@ mod tests {
         let mut out = [0u8; 4];
         rgb.write_rgba8(&mut out).unwrap();
         assert_eq!(out, [0, 128, 255, 255]);
-        assert!(rgb.write_rgba8(&mut [0u8; 3]).is_err());
+        rgb.write_rgba8(&mut [0u8; 3]).unwrap_err();
     }
 
     #[test]
