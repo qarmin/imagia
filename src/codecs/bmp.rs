@@ -336,8 +336,8 @@ fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, part
     for (y, row) in rows.chunks_exact(stride).enumerate() {
         let dst = &mut out[row_of(y) * w * channels..][..w * channels];
         if info.bpp == 24 {
-            for (d, p) in dst.chunks_exact_mut(3).zip(row.chunks_exact(3)) {
-                d.copy_from_slice(&[p[2], p[1], p[0]]);
+            for (d, p) in dst.as_chunks_mut::<3>().0.iter_mut().zip(row.as_chunks::<3>().0) {
+                *d = [p[2], p[1], p[0]];
             }
             continue;
         }

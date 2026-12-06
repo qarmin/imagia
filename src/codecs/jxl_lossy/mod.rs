@@ -99,7 +99,7 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
             let s = (m[6] * r + m[7] * g + m[8] * b - bias[2]).cbrt() + cbrt_bias[2];
             let at = y * stride + x;
             out[0][at] = (l - mm) * 0.5;
-            out[1][at] = (l + mm) * 0.5;
+            out[1][at] = l.midpoint(mm);
             out[2][at] = s;
         }
     }

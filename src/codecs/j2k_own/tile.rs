@@ -240,19 +240,12 @@ fn packet_order(
     tile: Rect,
     comps: &[TileComponent],
     data_len: usize,
-) -> Result<Vec<(usize, usize, usize, usize)>> {
+) -> Vec<(usize, usize, usize, usize)> {
     // every packet takes a byte and layer `l` follows at least `l` packets, so later layers are unreachable (bounds the list for hostile layer counts)
     let layers = global.layers.min(data_len.max(1));
     let max_res = comps.iter().map(|c| c.levels + 1).max().unwrap_or(0);
     if global.poc.is_empty() {
-        return Ok(volume_order(
-            global.progression,
-            0..max_res,
-            0..comps.len(),
-            layers,
-            tile,
-            comps,
-        ));
+        return volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps);
     }
     let mut seen = std::collections::HashSet::new();
     let mut order = Vec::new();
@@ -267,7 +260,7 @@ fn packet_order(
         );
         order.extend(volume.into_iter().filter(|packet| seen.insert(*packet)));
     }
-    Ok(order)
+    order
 }
 
 /// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
@@ -294,7 +287,7 @@ fn volume_order(
             }
         }
         1 => {
-            for r in res.clone() {
+            for r in res {
                 for l in 0..layers {
                     for c in comp.clone() {
                         if r <= comps[c].levels {
@@ -351,7 +344,7 @@ fn volume_order(
             };
             match progression {
                 2 => {
-                    for r in res.clone() {
+                    for r in res {
                         for &(x, y) in &positions {
                             for c in comp.clone() {
                                 if let Some(k) = start(c, r, x, y) {
@@ -373,7 +366,7 @@ fn volume_order(
                     }
                 }
                 _ => {
-                    for c in comp.clone() {
+                    for c in comp {
                         for &(x, y) in &positions {
                             for r in res.clone() {
                                 if let Some(k) = start(c, r, x, y) {
@@ -649,7 +642,7 @@ pub(super) fn decode_tile(
         )?);
     }
     let reversible = comps.iter().all(|c| c.reversible);
-    let order = packet_order(&params.global, rect, &comps, data.len())?;
+    let order = packet_order(&params.global, rect, &comps, data.len());
     let mut pos = 0;
     let mut header_pos = 0;
     for (layer, r, c, k) in order {

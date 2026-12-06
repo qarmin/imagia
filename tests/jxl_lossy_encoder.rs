@@ -64,7 +64,7 @@ fn samples(image: &Image) -> Vec<f64> {
     match (image.as_u8(), image.as_u16()) {
         (Some(v), _) => v.iter().map(|&x| f64::from(x)).collect(),
         (_, Some(v)) => v.iter().map(|&x| f64::from(x)).collect(),
-        _ => unreachable!(),
+        _ => panic!("unexpected sample layout"),
     }
 }
 

@@ -64,11 +64,7 @@ fn frames(bytes: &[u8]) -> Result<Vec<(Image, u32)>, String> {
         .map(|index| {
             let (frame, duration) = render(&image, index)?;
             let delay = ticks.map_or(0, |(n, d)| {
-                if n == 0 {
-                    0
-                } else {
-                    (u64::from(duration) * 1000 * d / n) as u32
-                }
+                (u64::from(duration) * 1000 * d).checked_div(n).unwrap_or(0) as u32
             });
             Ok((frame, delay))
         })

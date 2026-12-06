@@ -1805,8 +1805,13 @@ impl Output {
             if self.rgb {
                 let (g, b) = (&comps[1].row(y)[..w], &comps[2].row(y)[..w]);
                 let at = (y - self.y_base) * w * 3;
-                for (x, px) in self.pixels[at..at + w * 3].chunks_exact_mut(3).enumerate() {
-                    px.copy_from_slice(&[yrow[x], g[x], b[x]]);
+                for (x, px) in self.pixels[at..at + w * 3]
+                    .as_chunks_mut::<3>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    *px = [yrow[x], g[x], b[x]];
                 }
                 continue;
             }

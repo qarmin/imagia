@@ -614,7 +614,9 @@ pub(super) fn bc6h_mode10_block(pixels: &[[f32; 3]; 16]) -> [u8; 16] {
     }
     if index[0] >= 8 {
         ends.swap(0, 1);
-        index.iter_mut().for_each(|k| *k = 15 - *k);
+        for k in &mut index {
+            *k = 15 - *k;
+        }
     }
     let mut values = [0u32; 12];
     for c in 0..3 {

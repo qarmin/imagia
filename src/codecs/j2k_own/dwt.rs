@@ -376,7 +376,7 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
 pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
     let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
     crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
-        rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0))
+        rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0));
     });
     vertical_blocks(plane, w, h, threads, |buf, bw| vertical_53(buf, bw, parity.1));
 }
@@ -384,7 +384,7 @@ pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usiz
 pub(crate) fn inverse_97_2d(plane: &mut [f32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
     let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
     crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
-        rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0))
+        rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0));
     });
     vertical_blocks(plane, w, h, threads, |buf, bw| vertical_97(buf, bw, parity.1));
 }

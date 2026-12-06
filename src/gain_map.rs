@@ -178,20 +178,16 @@ impl<'a> Cursor<'a> {
 /// The text of the first `hdrgm:name` attribute or element.
 fn xmp_text<'a>(xmp: &'a str, name: &str) -> Option<&'a str> {
     let key = format!("hdrgm:{name}");
-    let mut from = 0;
-    while let Some(found) = xmp[from..].find(&key) {
-        let at = from + found;
-        let after = &xmp[at + key.len()..];
-        from = at + key.len();
-        if after.starts_with(['=']) {
-            let rest = &after[1..];
+    let mut remaining = xmp;
+    while let Some((_, after)) = remaining.split_once(&key) {
+        remaining = after;
+        if let Some(rest) = after.strip_prefix('=') {
             let quote = rest.chars().next().filter(|q| *q == '"' || *q == '\'')?;
-            let end = rest[1..].find(quote)?;
-            return Some(&rest[1..=end]);
+            let (value, _) = rest.strip_prefix(quote)?.split_once(quote)?;
+            return Some(value);
         }
-        if after.starts_with('>') {
-            let end = after.find(&format!("</{key}>"))?;
-            return Some(&after[1..end]);
+        if let Some(content) = after.strip_prefix('>') {
+            return content.split_once(&format!("</{key}>")).map(|(text, _)| text);
         }
     }
     None

@@ -1,6 +1,7 @@
 //! Decode time of the given files with 1, 2, 4 and 8 threads inside one picture, and the same files as a batch with a
 //! budget of 8 threads split between the pictures and the threads of each: `cargo run --release --example
 //! thread_scaling -- a.jpg b.png ...`. Nothing is written to disk.
+#![allow(clippy::print_stdout, clippy::print_stderr)]
 
 use std::time::Instant;
 

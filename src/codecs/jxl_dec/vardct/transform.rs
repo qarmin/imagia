@@ -329,7 +329,9 @@ macro_rules! define_idct_lanes {
             odd[j * lanes + l] = (input[(2 * j + 1) * lanes + l] + input[(2 * j - 1) * lanes + l]) * std::f32::consts::FRAC_1_SQRT_2;
         }
     }
+    // SAFETY: the recursive call needs the same target features as the caller, which the caller already has.
     unsafe { $name(even, even_out, rest, h, lanes) };
+    // SAFETY: as above.
     unsafe { $name(odd, odd_out, rest, h, lanes) };
     let weights = twiddles(n);
     for i in 0..h {

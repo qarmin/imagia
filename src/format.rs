@@ -253,7 +253,7 @@ impl Format {
             Self::Otb => &["otb"],
             Self::Cut => &["cut"],
             Self::Xcursor => &["xcursor"],
-            Self::Softimage => &["pic"],
+            Self::Softimage | Self::Biorad => &["pic"],
             Self::Rla => &["rla"],
             Self::Msp => &["msp"],
             Self::Ktx => &["ktx"],
@@ -263,7 +263,6 @@ impl Format {
             Self::Pkm => &["pkm"],
             Self::Fli => &["fli", "flc"],
             Self::Nrrd => &["nrrd", "nhdr"],
-            Self::Biorad => &["pic"],
             Self::UtahRle => &["urle"],
             Self::Pix => &["pix", "als"],
             Self::Ilbm => &["iff", "ilbm", "lbm"],
@@ -765,6 +764,7 @@ pub(crate) fn is_palm(bytes: &[u8]) -> bool {
 
 pub(crate) const RLA_HEADER: usize = 740;
 
+#[allow(dead_code, reason = "the fields are read only with the rla feature")]
 pub(crate) struct RlaHeader {
     pub width: usize,
     pub height: usize,

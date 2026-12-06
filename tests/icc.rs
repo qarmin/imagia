@@ -28,7 +28,7 @@ fn gamma(g: f64) -> Vec<u8> {
     v
 }
 
-fn profile(space: &[u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut body = Vec::new();
     let mut table = Vec::new();
     let data_start = 128 + 4 + 12 * tags.len();
@@ -42,7 +42,7 @@ fn profile(space: &[u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
         }
     }
     let mut out = vec![0u8; 128];
-    out[16..20].copy_from_slice(space);
+    out[16..20].copy_from_slice(&space);
     out[20..24].copy_from_slice(b"XYZ ");
     out[36..40].copy_from_slice(b"acsp");
     out.extend_from_slice(&(tags.len() as u32).to_be_bytes());
@@ -59,7 +59,7 @@ fn srgb_curve() -> Vec<u8> {
 
 fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
     profile(
-        b"RGB ",
+        *b"RGB ",
         &[
             (b"rXYZ", xyz(r)),
             (b"gXYZ", xyz(g)),
@@ -109,7 +109,7 @@ fn display_p3_keeps_grays_and_clips_red() {
 
 #[test]
 fn gamma_22_gray_and_alpha_are_handled() {
-    let icc = profile(b"GRAY", &[(b"kTRC", gamma(2.2))]);
+    let icc = profile(*b"GRAY", &[(b"kTRC", gamma(2.2))]);
     let image = Image::from_u8(2, 1, ColorType::GrayAlpha, vec![0, 7, 128, 200]).unwrap();
     let out = to_srgb(&image, &icc).unwrap();
     let px = out.as_u8().unwrap();
@@ -188,7 +188,7 @@ fn lut16_linear_srgb() -> Vec<u8> {
 
 #[test]
 fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
-    let icc = profile(b"RGB ", &[(b"A2B0", lut16_linear_srgb())]);
+    let icc = profile(*b"RGB ", &[(b"A2B0", lut16_linear_srgb())]);
     let image = ramp();
     let out = to_srgb(&image, &icc).unwrap();
     let encode = |v: f64| {
@@ -199,7 +199,7 @@ fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
         }
     };
     let (src, dst) = (image.as_u8().unwrap(), out.as_u8().unwrap());
-    for (s, d) in src.as_chunks::<3>().0.iter().zip(dst.chunks_exact(3)) {
+    for (s, d) in src.as_chunks::<3>().0.iter().zip(dst.as_chunks::<3>().0.iter()) {
         for c in 0..3 {
             let expected = (encode(f64::from(s[c]) / 255.0) * 255.0).round();
             assert!(
@@ -214,6 +214,6 @@ fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
 fn truncated_lookup_table_is_an_error() {
     let mut table = lut16_linear_srgb();
     table.truncate(60);
-    let icc = profile(b"RGB ", &[(b"A2B0", table)]);
+    let icc = profile(*b"RGB ", &[(b"A2B0", table)]);
     to_srgb(&ramp(), &icc).unwrap_err();
 }

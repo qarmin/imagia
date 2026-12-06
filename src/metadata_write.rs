@@ -372,10 +372,10 @@ fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16,
 
 const JXL_SIGNATURE: [u8; 12] = [0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A];
 
-fn push_box(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
+fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
     let size = u32::try_from(body.len() + 8).map_err(|_| Error::unsupported(CODEC, "JPEG XL box above 4 GB"))?;
     out.extend_from_slice(&size.to_be_bytes());
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(body);
     Ok(())
 }
@@ -423,10 +423,10 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         if let Some(exif) = &meta.exif {
             let mut body = vec![0, 0, 0, 0];
             body.extend_from_slice(exif);
-            push_box(out, b"Exif", &body)?;
+            push_box(out, *b"Exif", &body)?;
         }
         if let Some(xmp) = &meta.xmp {
-            push_box(out, b"xml ", xmp)?;
+            push_box(out, *b"xml ", xmp)?;
         }
         Ok(())
     };
@@ -437,7 +437,7 @@ fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
                 insert(&mut out)?;
                 inserted = true;
             }
-            push_box(&mut out, kind, body)?;
+            push_box(&mut out, *kind, body)?;
         }
     }
     if !inserted {

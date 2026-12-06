@@ -475,7 +475,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             let mut planes = self.decode_item(item, depth)?;
             // a tile coded larger than its ispe carries a clap that trims it to the grid's tile size
             let clap = self.container.find_property(item, |p| match p {
-                Property::Clap(c) => Some(c.clone()),
+                Property::Clap(c) => Some(*c),
                 _ => None,
             });
             if let Some(clap) = clap {

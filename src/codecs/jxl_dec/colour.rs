@@ -94,6 +94,7 @@ fn primaries_to_xyz(p: &[[f64; 2]; 3], white: [f64; 2]) -> Matrix {
     std::array::from_fn(|i| columns[i] * scale[i % 3])
 }
 
+#[allow(clippy::float_cmp)]
 fn adaptation(from: [f64; 2], to: [f64; 2]) -> Matrix {
     let (from_white, to_white) = (white_xyz(from), white_xyz(to));
     if from_white == to_white {
@@ -210,7 +211,7 @@ impl OutputColour {
                         }
                     }
                 },
-            )
+            );
         });
         debug_assert_eq!(len, planes[0].data.len());
     }

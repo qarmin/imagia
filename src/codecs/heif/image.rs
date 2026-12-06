@@ -70,13 +70,13 @@ impl YuvImage {
     }
 
     /// The `width` x `height` window at (`left`, `top`); `None` when it does not line up with the chroma sampling.
-    pub fn cropped(&self, left: u32, top: u32, width: u32, height: u32) -> Option<YuvImage> {
+    pub fn cropped(&self, left: u32, top: u32, width: u32, height: u32) -> Option<Self> {
         let (sx, sy) = self.chroma.shifts();
-        let aligned = left % (1 << sx) == 0 && top % (1 << sy) == 0;
+        let aligned = left.is_multiple_of(1 << sx) && top.is_multiple_of(1 << sy);
         if !aligned || width == 0 || height == 0 || left + width > self.width || top + height > self.height {
             return None;
         }
-        let mut out = YuvImage::new(width, height, self.bit_depth, self.chroma).ok()?;
+        let mut out = Self::new(width, height, self.bit_depth, self.chroma).ok()?;
         out.color = self.color;
         for p in 0..3 {
             let (sw, _) = self.plane_dims(p);

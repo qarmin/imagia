@@ -147,7 +147,7 @@ fn ictcp_to_rgb(transfer: u16, i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     }
 }
 
-fn is_ictcp(color: &crate::codecs::heif::image::ColorInfo) -> bool {
+fn is_ictcp(color: crate::codecs::heif::image::ColorInfo) -> bool {
     color.matrix == 14 && matches!(color.transfer, 16 | 18)
 }
 
@@ -351,7 +351,7 @@ pub fn yuv_to_rgba16(yuv: &YuvImage, alpha: Option<&YuvImage>) -> RgbaImage16 {
         (16.0 * s, 1.0 / (219.0 * s), 1.0 / (224.0 * s))
     };
     let c_mid = (1u32 << (yuv.bit_depth - 1)) as f32;
-    let ictcp = is_ictcp(&yuv.color);
+    let ictcp = is_ictcp(yuv.color);
     let special = yuv.color.matrix == 16 || yuv.color.matrix == 8 || ictcp;
     let ycc = yuv.chroma != ChromaFormat::Monochrome && !special && matrix.is_some();
     let gbr = yuv.chroma == ChromaFormat::Yuv444 && !special && matrix.is_none();
@@ -449,7 +449,7 @@ fn convert_image(yuv: &YuvImage, alpha: Option<&YuvImage>, threads: usize, force
             (16.0 * s, 1.0 / (219.0 * s))
         }
     });
-    let ictcp = is_ictcp(&yuv.color);
+    let ictcp = is_ictcp(yuv.color);
     let fast_matrix =
         (yuv.chroma != ChromaFormat::Monochrome && yuv.color.matrix != 16 && yuv.color.matrix != 8 && !ictcp)
             .then_some(matrix)

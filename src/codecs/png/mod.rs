@@ -49,8 +49,8 @@ const CRC_TABLES: [[u32; 256]; 8] = {
 fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
     for part in parts {
-        let mut blocks = part.chunks_exact(8);
-        for block in &mut blocks {
+        let (blocks, remainder) = part.as_chunks::<8>();
+        for block in blocks {
             let lo = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ c;
             let hi = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
             c = CRC_TABLES[7][(lo & 0xFF) as usize]
@@ -62,7 +62,7 @@ fn crc32(parts: &[&[u8]]) -> u32 {
                 ^ CRC_TABLES[1][((hi >> 16) & 0xFF) as usize]
                 ^ CRC_TABLES[0][(hi >> 24) as usize];
         }
-        for &b in blocks.remainder() {
+        for &b in remainder {
             c = CRC_TABLES[0][((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8);
         }
     }
@@ -432,7 +432,7 @@ fn expand(info: &Info, samples: &[u16], out: &mut Vec<u16>) {
 fn indexed_row<const OC: usize>(depth: u8, cur: &[u8], lut: &[[u8; 4]], dst: &mut [u8]) {
     let mask = (1usize << depth) - 1;
     let per_byte = 8 / usize::from(depth);
-    let mut pixels = dst.chunks_exact_mut(OC);
+    let mut pixels = dst.as_chunks_mut::<OC>().0.iter_mut();
     'bytes: for &byte in cur {
         for k in 0..per_byte {
             let Some(out) = pixels.next() else { break 'bytes };
@@ -860,7 +860,7 @@ impl Frames {
         u64::from(self.info.width) * u64::from(self.info.height) * 4
     }
 
-    fn compose(&mut self, frame: AnimFrame) -> Result<crate::Frame> {
+    fn compose(&mut self, frame: &AnimFrame) -> Result<crate::Frame> {
         let (w, h) = (self.info.width as usize, self.info.height as usize);
         let data = if frame.uses_idat { &self.idat } else { &frame.data };
         let (fx, fy, fw, fh) = (
@@ -934,7 +934,7 @@ impl Iterator for Frames {
             self.done = true;
             return None;
         };
-        match crate::error::guard("png", || self.compose(frame)) {
+        match crate::error::guard("png", || self.compose(&frame)) {
             Ok(frame) => {
                 self.produced += 1;
                 Some(Ok(frame))

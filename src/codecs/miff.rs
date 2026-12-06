@@ -253,9 +253,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let color = match (cmyk, channels) {
         (false, 1) => ColorType::Gray,
         (false, 2) => ColorType::GrayAlpha,
-        (false, 3) => ColorType::Rgb,
+        (false, 3) | (true, 4) => ColorType::Rgb,
         (false, 4) | (true, 5) => ColorType::Rgba,
-        (true, 4) => ColorType::Rgb,
         _ => return Err(Error::unsupported(CODEC, "channel layout")),
     };
     let wide = match depth {

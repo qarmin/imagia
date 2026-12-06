@@ -24,7 +24,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let backend = crate::codecs::avif::Av1Backend {
         max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
         threads: av1_threads(options),
-        ..Default::default()
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
@@ -54,7 +53,6 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
     let backend = crate::codecs::avif::Av1Backend {
         max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
         threads: av1_threads(options),
-        ..Default::default()
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let (base, gain, payload) = decoder
@@ -78,7 +76,6 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     let backend = crate::codecs::avif::Av1Backend {
         max_pixels: u32::try_from(limits.max_pixels).unwrap_or(u32::MAX),
         threads: av1_threads(options),
-        ..Default::default()
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let Some(frames) = decoder.sequence_frames().map_err(|e| Error::corrupt(CODEC, e))? else {

@@ -103,7 +103,7 @@ pub(crate) fn gaborish(
                         }
                     }
                 },
-            )
+            );
         });
     }
 }
@@ -267,7 +267,7 @@ fn epf_step(
                     }
                 }
             },
-        )
+        );
     });
     dst
 }

@@ -300,7 +300,7 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
         0x5F => {
             let wide = components >= 257;
             let entry = if wide { 9 } else { 7 };
-            if body.is_empty() || body.len() % entry != 0 {
+            if body.is_empty() || !body.len().is_multiple_of(entry) {
                 return Err(corrupt("bad POC"));
             }
             if in_tile && !params.global.poc_in_tile {
@@ -367,10 +367,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
     let mut tiles: Vec<Option<Tile>> = Vec::new();
     let mut ppm: Vec<(u8, Vec<u8>)> = Vec::new();
     let mut part_tiles: Vec<usize> = Vec::new();
-    loop {
-        let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) else {
-            break;
-        };
+    while let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) {
         if marker == 0xD9 {
             break;
         }

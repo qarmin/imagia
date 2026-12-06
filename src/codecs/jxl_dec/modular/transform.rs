@@ -195,7 +195,6 @@ impl Transform {
                 {
                     return Err(bad("RCT channel sizes"));
                 }
-                Ok(())
             }
             Self::Palette {
                 begin_c,
@@ -234,7 +233,6 @@ impl Transform {
                         orig_height: *num_c,
                     },
                 );
-                Ok(())
             }
             Self::Squeeze { params } => {
                 if params.is_empty() {
@@ -243,9 +241,9 @@ impl Transform {
                 for sp in params.iter() {
                     squeeze_info(sp, channels)?;
                 }
-                Ok(())
             }
         }
+        Ok(())
     }
 
     /// Undoes the transform on decoded channels; `wp` is the weighted predictor header of the modular stream (palette deltas).

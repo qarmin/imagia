@@ -93,14 +93,14 @@ fn fixed(d: &[u8], at: usize) -> Result<f64> {
     Ok(f64::from(be32(d, at)? as i32) / 65536.0)
 }
 
-fn tag<'a>(icc: &'a [u8], sig: &[u8; 4]) -> Result<Option<&'a [u8]>> {
+fn tag(icc: &[u8], sig: [u8; 4]) -> Result<Option<&[u8]>> {
     let count = be32(icc, 128)? as usize;
     for i in 0..count.min(1000) {
         let at = 132 + 12 * i;
         let entry = icc
             .get(at..at + 12)
             .ok_or_else(|| Error::corrupt(CODEC, "truncated tag table"))?;
-        if &entry[..4] == sig {
+        if entry[..4] == sig {
             let offset = be32(icc, at + 4)? as usize;
             let size = be32(icc, at + 8)? as usize;
             return icc
@@ -174,10 +174,10 @@ fn parse(icc: &[u8]) -> Result<Profile> {
         b"GRAY" => Ok(Profile {
             gray: true,
             lut: None,
-            curves: vec![curve(tag(icc, b"kTRC")?.ok_or_else(missing)?)?],
+            curves: vec![curve(tag(icc, *b"kTRC")?.ok_or_else(missing)?)?],
             matrix: [[0.0; 3]; 3],
         }),
-        b"RGB " if tag(icc, b"rXYZ")?.is_none() => Ok(Profile {
+        b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
             lut: Some(Lut::parse(icc)?),
             curves: Vec::new(),
@@ -185,15 +185,15 @@ fn parse(icc: &[u8]) -> Result<Profile> {
         }),
         b"RGB " => {
             let mut matrix = [[0.0; 3]; 3];
-            for (column, sig) in [b"rXYZ", b"gXYZ", b"bXYZ"].iter().enumerate() {
-                let d = tag(icc, sig)?.ok_or_else(missing)?;
+            for (column, sig) in [b"rXYZ", b"gXYZ", b"bXYZ"].into_iter().enumerate() {
+                let d = tag(icc, *sig)?.ok_or_else(missing)?;
                 for row in 0..3 {
                     matrix[row][column] = fixed(d, 8 + 4 * row)?;
                 }
             }
             let mut curves = Vec::new();
             for sig in [b"rTRC", b"gTRC", b"bTRC"] {
-                curves.push(curve(tag(icc, sig)?.ok_or_else(missing)?)?);
+                curves.push(curve(tag(icc, *sig)?.ok_or_else(missing)?)?);
             }
             Ok(Profile {
                 gray: false,

@@ -57,6 +57,6 @@ impl BitSink {
                 return;
             }
         }
-        unreachable!("value {value} not representable");
+        panic!("value {value} not representable");
     }
 }

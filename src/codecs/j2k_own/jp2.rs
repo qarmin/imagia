@@ -100,10 +100,12 @@ fn parse_palette(body: &[u8]) -> Result<Palette> {
 }
 
 fn parse_map(body: &[u8]) -> Result<Vec<ComponentMap>> {
-    if body.len() % 4 != 0 {
+    let (entries, rest) = body.as_chunks::<4>();
+    if !rest.is_empty() {
         return Err(corrupt("bad cmap"));
     }
-    body.chunks_exact(4)
+    entries
+        .iter()
         .map(|c| {
             let (component, kind, column) = (usize::from(u16::from_be_bytes([c[0], c[1]])), c[2], usize::from(c[3]));
             match kind {
@@ -128,7 +130,9 @@ fn parse_definitions(body: &[u8]) -> Result<Vec<ChannelDefinition>> {
     ]));
     let rest = body.get(2..2 + count * 6).ok_or_else(|| corrupt("short cdef"))?;
     Ok(rest
-        .chunks_exact(6)
+        .as_chunks::<6>()
+        .0
+        .iter()
         .map(|c| ChannelDefinition {
             channel: usize::from(u16::from_be_bytes([c[0], c[1]])),
             kind: u16::from_be_bytes([c[2], c[3]]),
@@ -138,8 +142,8 @@ fn parse_definitions(body: &[u8]) -> Result<Vec<ChannelDefinition>> {
 }
 
 impl Jp2 {
-    fn apply_box(&mut self, kind: &[u8; 4], data: &[u8], in_header: bool) -> Result<()> {
-        match kind {
+    fn apply_box(&mut self, kind: [u8; 4], data: &[u8], in_header: bool) -> Result<()> {
+        match &kind {
             b"pclr" if in_header || self.palette.is_none() => self.palette = Some(parse_palette(data)?),
             b"cmap" if in_header || self.map.is_empty() => self.map = parse_map(data)?,
             b"cdef" if in_header || self.definitions.is_empty() => self.definitions = parse_definitions(data)?,
@@ -162,11 +166,11 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
         match &kind {
             b"jp2h" => {
                 for (inner, data) in boxes(body)? {
-                    jp2.apply_box(&inner, data, true)?;
+                    jp2.apply_box(inner, data, true)?;
                 }
             }
             // OpenJPEG accepts these boxes outside of the header box with a warning.
-            b"pclr" | b"cmap" | b"cdef" => jp2.apply_box(&kind, body, false)?,
+            b"pclr" | b"cmap" | b"cdef" => jp2.apply_box(kind, body, false)?,
             _ => {}
         }
     }

@@ -217,15 +217,15 @@ fn parse_infe<'a>(raw: &'a [u8], body: &'a [u8]) -> Result<Infe<'a>> {
     })
 }
 
-fn push_box(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) -> Result<()> {
+fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
     let size = u32::try_from(body.len() + 8).map_err(|_| unsupported("box above 4 GB"))?;
     out.extend_from_slice(&size.to_be_bytes());
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(body);
     Ok(())
 }
 
-fn new_infe(id: u32, kind: &[u8; 4], content_type: Option<&[u8]>) -> Result<Vec<u8>> {
+fn new_infe(id: u32, kind: [u8; 4], content_type: Option<&[u8]>) -> Result<Vec<u8>> {
     let mut body = Vec::new();
     if id > 0xFFFF {
         body.extend_from_slice(&[3, 0, 0, 0]);
@@ -235,14 +235,14 @@ fn new_infe(id: u32, kind: &[u8; 4], content_type: Option<&[u8]>) -> Result<Vec<
         body.extend_from_slice(&(id as u16).to_be_bytes());
     }
     body.extend_from_slice(&[0, 0]);
-    body.extend_from_slice(kind);
+    body.extend_from_slice(&kind);
     body.push(0);
     if let Some(t) = content_type {
         body.extend_from_slice(t);
         body.push(0);
     }
     let mut out = Vec::new();
-    push_box(&mut out, b"infe", &body)?;
+    push_box(&mut out, *b"infe", &body)?;
     Ok(out)
 }
 
@@ -348,14 +348,14 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cic
 
     let mut new_ipco = ipco.body.to_vec();
     for colr in &new_colrs {
-        push_box(&mut new_ipco, b"colr", colr)?;
+        push_box(&mut new_ipco, *b"colr", colr)?;
     }
 
     let mut out = Vec::new();
     for k in &kids {
         match &k.kind {
-            b"ipco" => push_box(&mut out, b"ipco", &new_ipco)?,
-            b"ipma" if std::ptr::eq(k.body, ipma.body) => push_box(&mut out, b"ipma", &new_ipma)?,
+            b"ipco" => push_box(&mut out, *b"ipco", &new_ipco)?,
+            b"ipma" if std::ptr::eq(k.body, ipma.body) => push_box(&mut out, *b"ipma", &new_ipma)?,
             _ => out.extend_from_slice(&body[k.start..k.end]),
         }
     }
@@ -492,10 +492,10 @@ fn build_meta(
                 e.extend_from_slice(&1u16.to_be_bytes());
                 e.extend_from_slice(&p.primary.to_be_bytes());
             }
-            push_box(&mut body, b"cdsc", &e)?;
+            push_box(&mut body, *b"cdsc", &e)?;
         }
         let mut out = Vec::new();
-        push_box(&mut out, b"iref", &body)?;
+        push_box(&mut out, *b"iref", &body)?;
         Ok(out)
     };
 
@@ -520,10 +520,10 @@ fn build_meta(
     out.extend_from_slice(p.prefix);
     for c in &p.children {
         match &c.kind {
-            b"iinf" => push_box(&mut out, b"iinf", &iinf)?,
-            b"iloc" => push_box(&mut out, b"iloc", &write_iloc(locs)?)?,
+            b"iinf" => push_box(&mut out, *b"iinf", &iinf)?,
+            b"iloc" => push_box(&mut out, *b"iloc", &write_iloc(locs)?)?,
             b"iref" => out.extend_from_slice(&make_iref()?),
-            b"iprp" if iprp.is_some() => push_box(&mut out, b"iprp", iprp.unwrap_or_default())?,
+            b"iprp" if iprp.is_some() => push_box(&mut out, *b"iprp", iprp.unwrap_or_default())?,
             _ => out.extend_from_slice(&p.children_body[c.start..c.end]),
         }
     }
@@ -579,8 +579,8 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         if existing.is_empty() {
             next_id = next_id.checked_add(1).ok_or_else(|| bad("item ids exhausted"))?;
             new_infes.push(match job {
-                Job::Exif => new_infe(next_id, b"Exif", None)?,
-                Job::Xmp => new_infe(next_id, b"mime", Some(XMP_TYPE))?,
+                Job::Exif => new_infe(next_id, *b"Exif", None)?,
+                Job::Xmp => new_infe(next_id, *b"mime", Some(XMP_TYPE))?,
             });
             new_refs.push(next_id);
             pending.push((next_id, n));
@@ -647,7 +647,7 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     out.extend_from_slice(&bytes[p.meta_end..]);
     let payload: Vec<u8> = jobs.iter().flat_map(|(_, d)| d.iter().copied()).collect();
     if !payload.is_empty() {
-        push_box(&mut out, b"mdat", &payload)?;
+        push_box(&mut out, *b"mdat", &payload)?;
     }
     Ok(out)
 }

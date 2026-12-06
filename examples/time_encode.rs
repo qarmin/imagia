@@ -18,10 +18,10 @@ fn main() {
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
         other if other.starts_with("jxlq") => Encode::JxlLossy {
-            quality: other[4..].parse().unwrap(),
+            quality: other.strip_prefix("jxlq").unwrap().parse().unwrap(),
         },
         other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy {
-            quality: other[4..].parse().unwrap(),
+            quality: other.strip_prefix("j2kq").unwrap().parse().unwrap(),
             resolutions: 6,
             codeblock: 64,
         },

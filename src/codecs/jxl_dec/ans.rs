@@ -166,12 +166,13 @@ fn read_counts(r: &mut BitReader, table_size: usize) -> Result<Vec<u16>> {
             prev = 0;
             continue;
         }
-        let mut value = code;
-        if code > 1 {
+        let value = if code > 1 {
             let zeros = i32::from(code) - 1;
             let bitcount = (shift - ((12 - zeros) >> 1)).clamp(0, zeros);
-            value = (1u16 << zeros) + ((r.read(bitcount as u32)? as u16) << (zeros - bitcount));
-        }
+            (1u16 << zeros) + ((r.read(bitcount as u32)? as u16) << (zeros - bitcount))
+        } else {
+            code
+        };
         dist[idx] = value;
         prev = value;
         acc += u32::from(value);

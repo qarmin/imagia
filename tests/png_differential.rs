@@ -415,14 +415,14 @@ fn empty_idat_chunks_between_data_chunks_are_skipped() {
         match &kind {
             b"IDAT" => idat.extend_from_slice(body),
             b"IEND" => {
-                push_chunk(&mut out, b"IDAT", &[]);
+                push_chunk(&mut out, *b"IDAT", &[]);
                 for part in idat.chunks(50) {
-                    push_chunk(&mut out, b"IDAT", part);
-                    push_chunk(&mut out, b"IDAT", &[]);
+                    push_chunk(&mut out, *b"IDAT", part);
+                    push_chunk(&mut out, *b"IDAT", &[]);
                 }
-                push_chunk(&mut out, b"IEND", &[]);
+                push_chunk(&mut out, *b"IEND", &[]);
             }
-            _ => push_chunk(&mut out, &kind, body),
+            _ => push_chunk(&mut out, kind, body),
         }
     }
     let image = imgalifier::decode(&out).unwrap();
@@ -661,7 +661,7 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+fn push_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
     out.extend_from_slice(&(body.len() as u32).to_be_bytes());
     let mut checked = kind.to_vec();
     checked.extend_from_slice(body);
@@ -682,17 +682,17 @@ fn rechunk(bytes: &[u8], idat_size: usize) -> Vec<u8> {
             b"IDAT" => idat.extend_from_slice(body),
             b"IEND" => {
                 for part in idat.chunks(idat_size) {
-                    push_chunk(&mut out, b"IDAT", part);
+                    push_chunk(&mut out, *b"IDAT", part);
                 }
                 idat.clear();
-                push_chunk(&mut out, b"teSt", b"after the image data");
-                push_chunk(&mut out, b"tEXt", b"Comment\0chunked");
-                push_chunk(&mut out, b"IEND", &[]);
+                push_chunk(&mut out, *b"teSt", b"after the image data");
+                push_chunk(&mut out, *b"tEXt", b"Comment\0chunked");
+                push_chunk(&mut out, *b"IEND", &[]);
             }
             _ => {
-                push_chunk(&mut out, &kind, body);
+                push_chunk(&mut out, kind, body);
                 if &kind == b"IHDR" {
-                    push_chunk(&mut out, b"teSt", b"before the image data");
+                    push_chunk(&mut out, *b"teSt", b"before the image data");
                 }
             }
         }
@@ -772,7 +772,7 @@ fn bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical() {
         .encode(imgalifier::Encode::Png)
         .unwrap();
     let mut text = Vec::new();
-    push_chunk(&mut text, b"tEXt", b"Comment\0hello");
+    push_chunk(&mut text, *b"tEXt", b"Comment\0hello");
     let last = text.len() - 1;
     text[last] ^= 0xFF;
     let mut damaged = bytes[..33].to_vec();
@@ -823,8 +823,8 @@ fn unknown_ancillary_chunks_before_idat_are_skipped() {
         .encode(imgalifier::Encode::Png)
         .unwrap();
     let mut extra = Vec::new();
-    push_chunk(&mut extra, b"teSt", b"private data");
-    push_chunk(&mut extra, b"zzZz", &[]);
+    push_chunk(&mut extra, *b"teSt", b"private data");
+    push_chunk(&mut extra, *b"zzZz", &[]);
     let mut padded = bytes[..33].to_vec();
     padded.extend_from_slice(&extra);
     padded.extend_from_slice(&bytes[33..]);
@@ -844,7 +844,7 @@ fn unknown_ancillary_chunk_between_idat_and_iend_is_skipped() {
         .encode(imgalifier::Encode::Png)
         .unwrap();
     let mut extra = Vec::new();
-    push_chunk(&mut extra, b"teSt", b"after the image data");
+    push_chunk(&mut extra, *b"teSt", b"after the image data");
     let split = bytes.len() - 12;
     let mut padded = bytes[..split].to_vec();
     padded.extend_from_slice(&extra);
@@ -869,7 +869,7 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
         ihdr.extend_from_slice(&bad_h.to_be_bytes());
         ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
         let mut patched = bytes[..8].to_vec();
-        push_chunk(&mut patched, b"IHDR", &ihdr);
+        push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
             imgalifier::decode(&patched).is_err(),
@@ -901,7 +901,7 @@ fn png_without_any_idat_chunk_is_rejected() {
         .encode(imgalifier::Encode::Png)
         .unwrap();
     let mut headerless = bytes[..33].to_vec();
-    push_chunk(&mut headerless, b"IEND", &[]);
+    push_chunk(&mut headerless, *b"IEND", &[]);
     imgalifier::decode(&headerless).unwrap_err();
 }
 
@@ -918,7 +918,7 @@ fn invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected() {
         ihdr.extend_from_slice(&(h as u32).to_be_bytes());
         ihdr.extend_from_slice(&[depth, colour, 0, 0, 0]);
         let mut patched = bytes[..8].to_vec();
-        push_chunk(&mut patched, b"IHDR", &ihdr);
+        push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
             imgalifier::decode(&patched).is_err(),
@@ -940,7 +940,7 @@ fn unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected() {
         ihdr.extend_from_slice(&(h as u32).to_be_bytes());
         ihdr.extend_from_slice(&[8, 2, compression, filter, interlace]);
         let mut patched = bytes[..8].to_vec();
-        push_chunk(&mut patched, b"IHDR", &ihdr);
+        push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
             imgalifier::decode(&patched).is_err(),

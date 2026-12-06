@@ -13,14 +13,14 @@ fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
     }
     let mut pos = 0;
     while pos + 8 <= bytes.len() {
-        let mut length = u32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let mut length = u32::from_be_bytes(bytes[pos..pos + 4].try_into().expect("4 bytes")) as usize;
         let kind = &bytes[pos + 4..pos + 8];
         let mut header = 8;
         if length == 1 {
             let large = bytes
                 .get(pos + 8..pos + 16)
                 .ok_or_else(|| corrupt("truncated box header"))?;
-            length = u64::from_be_bytes(large.try_into().unwrap()) as usize;
+            length = u64::from_be_bytes(large.try_into().expect("8 bytes")) as usize;
             header = 16;
         } else if length == 0 {
             length = bytes.len() - pos;
@@ -308,7 +308,7 @@ fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
 /// Full-range YCbCr (JFIF matrix) to RGB with the truncation of OpenJPEG's `sycc_to_rgb`.
 fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
     let offset = 1i32 << (precision - 1);
-    let mut out = vec![Vec::with_capacity(planes[0].len()); 3];
+    let mut out: Vec<Vec<u16>> = (0..3).map(|_| Vec::with_capacity(planes[0].len())).collect();
     for ((&y, &cb), &cr) in planes[0].iter().zip(&planes[1]).zip(&planes[2]) {
         let (y, cb, cr) = (i32::from(y), i32::from(cb) - offset, i32::from(cr) - offset);
         let r = y + (1.402 * cr as f32) as i32;

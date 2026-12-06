@@ -233,7 +233,7 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
 
 type Bc7Ends = [([u8; 4], u8); 2];
 
-fn bc7_value(q: &([u8; 4], u8), c: usize) -> u32 {
+fn bc7_value(q: ([u8; 4], u8), c: usize) -> u32 {
     u32::from(q.0[c] << 1 | q.1)
 }
 
@@ -243,7 +243,7 @@ fn bc7_assign(rgba: &[[u8; 4]; 16], quant: &Bc7Ends) -> (u64, [usize; 16]) {
     for (k, entry) in palette.iter_mut().enumerate() {
         let w = BC7_WEIGHTS[k];
         for (c, v) in entry.iter_mut().enumerate() {
-            *v = (bc7_value(&quant[0], c) * (64 - w) + bc7_value(&quant[1], c) * w + 32) >> 6;
+            *v = (bc7_value(quant[0], c) * (64 - w) + bc7_value(quant[1], c) * w + 32) >> 6;
         }
     }
     let mut index = [0usize; 16];
@@ -269,7 +269,9 @@ fn bc7_assign(rgba: &[[u8; 4]; 16], quant: &Bc7Ends) -> (u64, [usize; 16]) {
 fn bc7_pack(mut quant: Bc7Ends, mut index: [usize; 16]) -> u128 {
     if index[0] >= 8 {
         quant.swap(0, 1);
-        index.iter_mut().for_each(|k| *k = 15 - *k);
+        for k in &mut index {
+            *k = 15 - *k;
+        }
     }
     let mut bits = 0u128;
     let mut at = 0u32;
@@ -316,6 +318,7 @@ fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) 
                 bx[c] += v * f32::from(p[c]);
             }
         }
+        #[allow(clippy::suspicious_operation_groupings)]
         let det = aa * bb - ab * ab;
         if det.abs() < 1e-6 {
             break;
@@ -455,7 +458,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
 
 /// BC6H (unsigned, mode 10 blocks only) DDS file with a DX10 header from a linear float picture; alpha is dropped and
 /// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
-pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();
@@ -510,5 +513,5 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Result<V
     for row in encoded {
         out.extend_from_slice(&row);
     }
-    Ok(out)
+    out
 }

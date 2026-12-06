@@ -431,15 +431,16 @@ impl<'a> BitReader<'a> {
 
     #[inline(always)]
     fn refill(&mut self) {
-        if !self.after_ff && !self.ended {
-            if let Some(bytes) = self.data.get(self.pos..self.pos + 4) {
-                let word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-                if !has_ff(word) {
-                    self.acc |= u64::from(word) << (32 - self.valid);
-                    self.valid += 32;
-                    self.pos += 4;
-                    return;
-                }
+        if !self.after_ff
+            && !self.ended
+            && let Some(bytes) = self.data.get(self.pos..self.pos + 4)
+        {
+            let word = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            if !has_ff(word) {
+                self.acc |= u64::from(word) << (32 - self.valid);
+                self.valid += 32;
+                self.pos += 4;
+                return;
             }
         }
         self.refill_bytes();

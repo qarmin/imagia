@@ -587,7 +587,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
-        EncodeFloat::DdsBc6h => bcn_enc::encode_bc6h(image, threads),
+        EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads)),
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })

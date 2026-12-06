@@ -99,7 +99,7 @@ fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize,
             for row in data.chunks_exact_mut(row_bytes) {
                 let mut prev = [0u16; 8];
                 for pixel in row.chunks_exact_mut(2 * spc).take(width) {
-                    for (sample, acc) in pixel.chunks_exact_mut(2).zip(&mut prev) {
+                    for (sample, acc) in pixel.as_chunks_mut::<2>().0.iter_mut().zip(&mut prev) {
                         let pair = [sample[0], sample[1]];
                         let value = if g.little {
                             u16::from_le_bytes(pair)
@@ -750,6 +750,7 @@ fn unassociate<T: Copy + Into<u32> + TryFrom<u32>>(samples: &mut [T], spp: usize
 
 /// ReferenceBlackWhite (tag 532) of gray, RGB and CMYK images: each colour sample is rescaled so that its black reference
 /// maps to 0 and its white reference to `max`; the default (0 and `max`) changes nothing.
+#[allow(clippy::float_cmp)]
 fn apply_reference_black_white<T: Copy + Into<f64>>(
     samples: &mut [T],
     spp: usize,
@@ -775,7 +776,7 @@ fn apply_reference_black_white<T: Copy + Into<f64>>(
 /// RGB triplets followed by the sample at index 4 of every `spp`-sample source pixel.
 fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
     let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
-    for (px, src) in rgb.chunks_exact(3).zip(source.chunks_exact(spp)) {
+    for (px, src) in rgb.as_chunks::<3>().0.iter().zip(source.chunks_exact(spp)) {
         out.extend_from_slice(px);
         out.push(src[4]);
     }

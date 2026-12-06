@@ -37,6 +37,8 @@ pub(crate) fn map_parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: imp
     let next = AtomicUsize::new(0);
     let (next_ref, f_ref) = (&next, &f);
     let parts: Vec<Vec<(usize, R)>> = std::thread::scope(|scope| {
+        // every worker has to be spawned before the first join
+        #[allow(clippy::needless_collect)]
         let handles: Vec<_> = (0..workers)
             .map(|_| {
                 scope.spawn(move || {

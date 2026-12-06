@@ -66,9 +66,9 @@ fn identity(count: usize) -> Vec<Curve> {
 
 impl Lut {
     pub(super) fn parse(icc: &[u8]) -> Result<Self> {
-        let d = match tag(icc, b"A2B0")? {
+        let d = match tag(icc, *b"A2B0")? {
             Some(d) => d,
-            None => tag(icc, b"A2B1")?
+            None => tag(icc, *b"A2B1")?
                 .ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?,
         };
         let pcs_is_lab = match icc.get(20..24) {

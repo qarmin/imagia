@@ -82,6 +82,7 @@ impl<'a> Reader<'a> {
 
 /// With `partial`, damaged or truncated data keeps the pixels decoded so far and fills the rest with index 0.
 fn lzw_decode(data: &[u8], min_code: u8, pixels: usize, partial: bool) -> Result<Vec<u8>> {
+    #[allow(clippy::slow_vector_initialization)]
     let mut out = Vec::with_capacity(pixels);
     match lzw_fill(data, min_code, pixels, &mut out) {
         Ok(()) => Ok(out),

@@ -136,14 +136,10 @@ mod sse2 {
                 let mut v = _mm_loadu_si128(cur[i..i + 16].as_ptr().cast());
                 if bpp == 1 {
                     v = _mm_add_epi8(v, _mm_slli_si128::<1>(v));
-                    v = _mm_add_epi8(v, _mm_slli_si128::<2>(v));
-                    v = _mm_add_epi8(v, _mm_slli_si128::<4>(v));
-                    v = _mm_add_epi8(v, _mm_slli_si128::<8>(v));
-                } else {
-                    v = _mm_add_epi8(v, _mm_slli_si128::<2>(v));
-                    v = _mm_add_epi8(v, _mm_slli_si128::<4>(v));
-                    v = _mm_add_epi8(v, _mm_slli_si128::<8>(v));
                 }
+                v = _mm_add_epi8(v, _mm_slli_si128::<2>(v));
+                v = _mm_add_epi8(v, _mm_slli_si128::<4>(v));
+                v = _mm_add_epi8(v, _mm_slli_si128::<8>(v));
                 v = _mm_add_epi8(v, carry);
                 _mm_storeu_si128(cur[i..i + 16].as_mut_ptr().cast(), v);
                 carry = if bpp == 1 {

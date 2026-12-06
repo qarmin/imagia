@@ -103,7 +103,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let rgb = kind == 3;
             let mut out = vec![0u8; w * h * 3];
             for (dst, src) in out.chunks_exact_mut(w * 3).zip(rows.chunks_exact(stride)) {
-                for (d, p) in dst.chunks_exact_mut(3).zip(src.chunks_exact(step)) {
+                for (d, p) in dst.as_chunks_mut::<3>().0.iter_mut().zip(src.chunks_exact(step)) {
                     let px = &p[step - 3..];
                     d.copy_from_slice(&if rgb {
                         [px[0], px[1], px[2]]

@@ -58,7 +58,7 @@ pub(crate) fn write_tree_stream(
                 let id = match predictor {
                     Predictor::Zero => 0,
                     Predictor::Gradient => 5,
-                    _ => unreachable!("only Zero and Gradient are written"),
+                    _ => panic!("only Zero and Gradient are written"),
                 };
                 tree.extend([(1, 0), (2, id), (3, pack_signed(offset)), (4, 0), (5, 0)]);
             }

@@ -159,8 +159,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (color, out_planes) = match (planes, has_alpha, map.len()) {
         (1, false, 0 | 1) => (ColorType::Gray, 1),
         (1, true, 0 | 1) => (ColorType::GrayAlpha, 2),
-        (1, false, _) => (ColorType::Rgb, 3),
-        (1, true, _) => (ColorType::Rgba, 4),
         (_, false, _) => (ColorType::Rgb, 3),
         (_, true, _) => (ColorType::Rgba, 4),
     };
