@@ -12,17 +12,20 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (w, h, depth) = pix_header(bytes).ok_or_else(|| Error::corrupt(CODEC, "missing or inconsistent header"))?;
     let channels = depth / 8;
     options.limits.check(w as u32, h as u32, channels, 1)?;
-    let mut out = Vec::with_capacity(w * h * channels);
+    let mut out = vec![0u8; w * h * channels];
+    let mut filled = 0;
     for run in bytes[10..].chunks_exact(1 + channels) {
-        let pixel = &run[1..];
-        for _ in 0..run[0] {
-            if channels == 1 {
-                out.push(pixel[0]);
-            } else {
-                out.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
-            }
+        let count = usize::from(run[0]).min((out.len() - filled) / channels);
+        let pixel = if channels == 1 { [run[1], 0, 0] } else { [run[3], run[2], run[1]] };
+        for dst in out[filled..filled + count * channels].chunks_exact_mut(channels) {
+            dst.copy_from_slice(&pixel[..channels]);
+        }
+        filled += count * channels;
+        if filled == out.len() {
+            break;
         }
     }
+    out.truncate(filled);
     let color = if channels == 1 { ColorType::Gray } else { ColorType::Rgb };
     Image::new(w as u32, h as u32, 8, color, Pixels::U8(out))
 }
