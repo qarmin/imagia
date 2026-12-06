@@ -125,13 +125,3 @@ Every dependency is optional (`default = []`), a build pulls only the crates of 
 
 The decoders were checked against other implementations by comparing their output on sample files. None of these are copied, linked or redistributed here: libheif and libde265 (LGPL-3.0), libavif (BSD-2-Clause), dav1d and aom (BSD-2-Clause), libwebp (BSD-3-Clause), libjxl (BSD-3-Clause), OpenJPEG (BSD-2-Clause), CharLS (BSD-3-Clause), libjpeg-turbo (IJG and BSD), DCMTK (BSD-3-Clause), ImageMagick (ImageMagick licence), OpenImageIO and OpenEXR (BSD-3-Clause), libtiff, ffmpeg (LGPL-2.1 or GPL), zune-heic and zune-image (MIT OR Apache-2.0 OR Zlib), imazen/heic (AGPL-3.0-only OR commercial), heic-rs and heifer (MIT OR Apache-2.0), hayro-jpeg2000 (MIT OR Apache-2.0). Local checkouts live in the git-ignored `references/` directory and `tmp/`. Where the specification leaves behaviour open, this project sometimes follows the observable behaviour of libheif or another implementation (for example the `clap` rounding and the fallback to BT.601 for unspecified matrix coefficients); the bit layout of the `mini` box was cross-checked against libheif's `mini.cc` (LGPL-3.0). Behaviour is not copyrightable and no source code of those projects is included.
 
-## Licence review
-
-The last full review (every vendored tree, every file header with a foreign origin, `Cargo.toml`, `Cargo.lock`, test data and scripts) found:
-
-- every compiled component is under MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, IJG, Zlib, CC0-1.0, Unicode-3.0 or Unlicense, all compatible with distributing the crate under MIT plus the notices above, except `rawler` (LGPL-2.1, optional, see above);
-- the notices that the BSD, IJG and MIT/Apache licences require are present in `licenses/`, in `vendor/rav1d/COPYING` or in the file headers; binary distributions have to reproduce them (the IJG text and "based in part on the work of the Independent JPEG Group" for JPEG code);
-- the repository contains no source of GPL, LGPL or AGPL projects; GPL and LGPL programs appear only as external tools that produced test data or were run for comparison;
-- much of the code was written with AI assistance; where a file is described as "own" the maintainer has no knowledge of copied code, but the table above cannot prove the absence of coincidental similarity to other projects.
-
-When something is ported, vendored or adapted later, add it to the summary table and to "Origin of every format" in the same commit, put the licence text into `licenses/`, add the notice to the file header and add the licence to `license` in `Cargo.toml` if it is a new one.
