@@ -553,6 +553,7 @@ pub fn decode_gain_map(bytes: &[u8]) -> Result<GainMapImage> {
         limits: crate::Limits::default(),
         threads: 0,
         partial: false,
+        ..Default::default()
     };
     match crate::Format::detect(bytes).ok_or(Error::UnknownFormat)? {
         #[cfg(feature = "jpeg")]

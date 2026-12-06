@@ -222,6 +222,23 @@ pub(crate) struct DecodeOptions {
     pub limits: Limits,
     pub threads: usize,
     pub partial: bool,
+    /// Camera RAW: the embedded JPEG instead of developing the sensor data.
+    pub raw_preview: bool,
+    /// Camera RAW: apply the orientation of the file.
+    pub orient: bool,
+}
+
+impl Default for DecodeOptions {
+    fn default() -> Self {
+        Self {
+            scale: Scale::Full,
+            limits: Limits::default(),
+            threads: 0,
+            partial: false,
+            raw_preview: false,
+            orient: false,
+        }
+    }
 }
 
 #[cfg(feature = "gif")]
@@ -881,6 +898,7 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
         limits: Limits::default(),
         threads: 0,
         partial: false,
+        ..Default::default()
     };
     let (image, _) = decode(format, bytes, &options)?;
     Ok(Info {

@@ -76,8 +76,58 @@ fn check_tiff_entries(bytes: &[u8]) -> Result<()> {
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     check_tiff_entries(bytes)?;
     let source = rawler::rawsource::RawSource::new_from_slice(bytes);
-    let raw =
-        rawler::decode(&source, &rawler::decoders::RawDecodeParams::default()).map_err(|e| Error::corrupt(CODEC, e))?;
+    let params = rawler::decoders::RawDecodeParams::default();
+    let decoder = rawler::get_decoder(&source).map_err(|e| Error::corrupt(CODEC, e))?;
+    let orientation = if options.orient {
+        decoder
+            .raw_metadata(&source, &params)
+            .ok()
+            .and_then(|m| m.exif.orientation)
+            .and_then(crate::ops::Orientation::from_exif)
+    } else {
+        None
+    };
+    let preview = if options.raw_preview {
+        embedded_picture(decoder.as_ref(), &source, &params, options)?
+    } else {
+        None
+    };
+    let image = match preview {
+        Some(image) => image,
+        None => develop(&source, &params, options)?,
+    };
+    Ok(match orientation {
+        Some(o) => image.apply_orientation(o),
+        None => image,
+    })
+}
+
+fn embedded_picture(
+    decoder: &dyn rawler::decoders::Decoder,
+    source: &rawler::rawsource::RawSource,
+    params: &rawler::decoders::RawDecodeParams,
+    options: &DecodeOptions,
+) -> Result<Option<Image>> {
+    let pictures = [
+        decoder.full_image(source, params),
+        decoder.preview_image(source, params),
+        decoder.thumbnail_image(source, params),
+    ];
+    for picture in pictures.into_iter().flatten().flatten() {
+        options.limits.check(picture.width(), picture.height(), 3, 1)?;
+        if let Ok(image) = from_dynamic(picture) {
+            return Ok(Some(image));
+        }
+    }
+    Ok(None)
+}
+
+fn develop(
+    source: &rawler::rawsource::RawSource,
+    params: &rawler::decoders::RawDecodeParams,
+    options: &DecodeOptions,
+) -> Result<Image> {
+    let raw = rawler::decode(source, params).map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(raw.width as u32, raw.height as u32, 3, 2)?;
     let developed = rawler::imgop::develop::RawDevelop::default()
         .develop_intermediate(&raw)
@@ -85,8 +135,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let image = developed
         .to_dynamic_image()
         .ok_or_else(|| Error::corrupt(CODEC, "develop produced no image"))?;
+    from_dynamic(image)
+}
+
+fn from_dynamic(image: image::DynamicImage) -> Result<Image> {
     let (w, h) = (image.width(), image.height());
     match image {
+        image::DynamicImage::ImageLuma8(b) => Image::from_u8(w, h, ColorType::Gray, b.into_raw()),
+        image::DynamicImage::ImageRgb8(b) => Image::from_u8(w, h, ColorType::Rgb, b.into_raw()),
+        image::DynamicImage::ImageRgba8(b) => Image::from_u8(w, h, ColorType::Rgba, b.into_raw()),
         image::DynamicImage::ImageLuma16(b) => Image::from_u16(w, h, 16, ColorType::Gray, b.into_raw()),
         image::DynamicImage::ImageRgb16(b) => Image::from_u16(w, h, 16, ColorType::Rgb, b.into_raw()),
         image::DynamicImage::ImageRgba16(b) => Image::from_u16(w, h, 16, ColorType::Rgba, b.into_raw()),

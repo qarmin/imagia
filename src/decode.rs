@@ -71,6 +71,7 @@ pub struct Decode<'a> {
     partial: bool,
     orient: bool,
     srgb: bool,
+    raw_preview: bool,
 }
 
 impl<'a> Decode<'a> {
@@ -84,6 +85,18 @@ impl<'a> Decode<'a> {
             partial: false,
             orient: false,
             srgb: false,
+            raw_preview: false,
+        }
+    }
+
+    fn options(&self) -> codecs::DecodeOptions {
+        codecs::DecodeOptions {
+            scale: self.scale,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+            raw_preview: self.raw_preview,
+            orient: self.orient,
         }
     }
 
@@ -115,10 +128,19 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Applies the EXIF orientation of JPEG, PNG, WebP and TIFF files, so the pixels come out upright. HEIF, AVIF and
-    /// JPEG XL decoders always apply the orientation of the file; other formats have none.
+    /// Applies the EXIF orientation of JPEG, PNG, WebP, TIFF and camera RAW files, so the pixels come out upright. HEIF, AVIF and
+    /// JPEG XL decoders always apply the orientation of the file; other formats have none. For the orientation of an
+    /// image that is already decoded see [`Image::apply_orientation`] and [`crate::Metadata::orientation`].
     pub fn orient(mut self, orient: bool) -> Self {
         self.orient = orient;
+        self
+    }
+
+    /// Camera RAW only: returns the JPEG preview embedded in the file (full size when the camera stored one, else the
+    /// preview or thumbnail) instead of demosaicing the sensor data, which is several times faster. Files without any
+    /// embedded picture are developed as usual.
+    pub fn raw_preview(mut self, raw_preview: bool) -> Self {
+        self.raw_preview = raw_preview;
         self
     }
 
@@ -140,9 +162,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         crate::animation::decode_frames(format, self.bytes, &options)
     }
@@ -156,9 +176,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         crate::animation::frame_iter(format, self.bytes, &options)
     }
@@ -170,9 +188,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         codecs::decode_float(format, self.bytes, &options)
     }
@@ -188,12 +204,7 @@ impl<'a> Decode<'a> {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
-        let options = codecs::DecodeOptions {
-            scale: self.scale,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
-        };
+        let options = self.options();
         let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
         let image = if scaled || self.scale == Scale::Full {
             image
