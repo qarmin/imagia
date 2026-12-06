@@ -19,8 +19,9 @@ fn corrupt(m: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-const CRC_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
+/// Slicing-by-8 tables: `CRC_TABLES[k][b]` is the CRC of byte `b` followed by `k` zero bytes.
+const CRC_TABLES: [[u32; 256]; 8] = {
+    let mut tables = [[0u32; 256]; 8];
     let mut n = 0;
     while n < 256 {
         let mut c = n as u32;
@@ -29,17 +30,40 @@ const CRC_TABLE: [u32; 256] = {
             c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
             k += 1;
         }
-        table[n] = c;
+        tables[0][n] = c;
         n += 1;
     }
-    table
+    let mut n = 0;
+    while n < 256 {
+        let mut k = 1;
+        while k < 8 {
+            let prev = tables[k - 1][n];
+            tables[k][n] = tables[0][(prev & 0xFF) as usize] ^ (prev >> 8);
+            k += 1;
+        }
+        n += 1;
+    }
+    tables
 };
 
 fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
     for part in parts {
-        for &b in *part {
-            c = CRC_TABLE[((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8);
+        let mut blocks = part.chunks_exact(8);
+        for block in &mut blocks {
+            let lo = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ c;
+            let hi = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
+            c = CRC_TABLES[7][(lo & 0xFF) as usize]
+                ^ CRC_TABLES[6][((lo >> 8) & 0xFF) as usize]
+                ^ CRC_TABLES[5][((lo >> 16) & 0xFF) as usize]
+                ^ CRC_TABLES[4][(lo >> 24) as usize]
+                ^ CRC_TABLES[3][(hi & 0xFF) as usize]
+                ^ CRC_TABLES[2][((hi >> 8) & 0xFF) as usize]
+                ^ CRC_TABLES[1][((hi >> 16) & 0xFF) as usize]
+                ^ CRC_TABLES[0][(hi >> 24) as usize];
+        }
+        for &b in blocks.remainder() {
+            c = CRC_TABLES[0][((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8);
         }
     }
     !c
@@ -562,7 +586,13 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let stride_of = |width: usize| (width * bits).div_ceil(8);
     let plan = passes(info.interlaced, wu, hu);
     let expected: usize = plan.iter().map(|p| p.height * (1 + stride_of(p.width))).sum();
-    let mut raw = match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(zdata, expected) {
+    let mut direct_raw = vec![0u8; expected];
+    let inflated = miniz_oxide::inflate::decompress_slice_iter_to_slice(&mut direct_raw, std::iter::once(zdata), true, false);
+    let fast = inflated.ok().map(|n| {
+        direct_raw.truncate(n);
+        std::mem::take(&mut direct_raw)
+    });
+    let mut raw = match fast.map_or_else(|| miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(zdata, expected), Ok) {
         Ok(v) => v,
         Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
         Err(e) if options.partial && !e.output.is_empty() => e.output,

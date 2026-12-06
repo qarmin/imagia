@@ -1,18 +1,19 @@
-//! Prints the best of 3 decode times of the files given as arguments.
+//! Best of 5 decode time: `time_decode <file>`.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
 use std::time::Instant;
 
+use imgalifier::Decode;
+
 fn main() {
-    for path in std::env::args().skip(1) {
-        let bytes = std::fs::read(&path).unwrap();
-        let best = (0..3)
-            .map(|_| {
-                let start = Instant::now();
-                imgalifier::decode(&bytes).unwrap();
-                start.elapsed()
-            })
-            .min()
-            .unwrap();
-        println!("{path}: {best:?}");
-    }
+    let path = std::env::args().nth(1).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let best = (0..5)
+        .map(|_| {
+            let start = Instant::now();
+            Decode::new(&bytes).run().unwrap();
+            start.elapsed()
+        })
+        .min()
+        .unwrap();
+    println!("{path}: {best:?}");
 }
