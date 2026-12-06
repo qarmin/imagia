@@ -1,4 +1,4 @@
-//! Best of 3 encode time and output size: `time_encode <image> <format> <threads>` (formats as in `encode_to`: webp, webpl, jxlqN, j2kqN).
+//! Best of 3 encode time and output size: `time_encode <image> <format> <threads>` (formats as in `encode_to`: webp, webpl, tiff, jxlqN, j2kqN).
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
 use std::time::Instant;
 
@@ -10,6 +10,7 @@ fn main() {
     let how = match args[2].as_str() {
         "webp" => Encode::Webp,
         "webpf" => Encode::WebpFast,
+        "tiff" => Encode::Tiff,
         "webpl" => Encode::WebpLossy { quality: 75 },
         other if other.starts_with("jxlq") => Encode::JxlLossy { quality: other[4..].parse().unwrap() },
         other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy { quality: other[4..].parse().unwrap(), resolutions: 6, codeblock: 64 },
