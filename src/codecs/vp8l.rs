@@ -153,10 +153,16 @@ impl Code {
 
     #[inline(always)]
     fn read(&self, bits: &mut Bits) -> u16 {
+        bits.fill();
+        self.read_filled(bits)
+    }
+
+    #[inline(always)]
+    fn read_filled(&self, bits: &mut Bits) -> u16 {
         if let Some(s) = self.single {
             return s;
         }
-        let window = bits.peek(15);
+        let window = (bits.acc & 0x7FFF) as u32;
         let (symbol, len) = self.fast[(window & ((1 << FAST_BITS) - 1)) as usize];
         if len != 0 {
             bits.skip(u32::from(len));
@@ -445,21 +451,28 @@ fn decode_image(
     let mut cache = vec![0u32; cache_size];
     let mut out: Vec<u32> = Vec::with_capacity(total);
     let mut cached_until = 0usize;
+    let (mut group_index, mut group_end) = (0usize, 0usize);
     let decoded: Result<()> = (|| {
         while out.len() < total {
-            let index = if meta.is_empty() {
-                0
-            } else {
+            if out.len() >= group_end {
                 let (x, y) = (out.len() % width, out.len() / width);
-                let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
-                ((tile >> 8) & 0xFFFF) as usize
-            };
-            let group = groups[index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
-            let s = usize::from(group.green.read(bits));
+                if meta.is_empty() {
+                    group_index = 0;
+                    group_end = total;
+                } else {
+                    let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
+                    group_index = ((tile >> 8) & 0xFFFF) as usize;
+                    group_end = out.len() + ((1 << prefix_bits) - (x & ((1 << prefix_bits) - 1))).min(width - x);
+                }
+            }
+            let group = groups[group_index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
+            bits.fill();
+            let s = usize::from(group.green.read_filled(bits));
             if s < 256 {
-                let red = u32::from(group.red.read(bits));
-                let blue = u32::from(group.blue.read(bits));
-                let alpha = u32::from(group.alpha.read(bits));
+                let red = u32::from(group.red.read_filled(bits));
+                bits.fill();
+                let blue = u32::from(group.blue.read_filled(bits));
+                let alpha = u32::from(group.alpha.read_filled(bits));
                 out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
             } else if s < 280 {
                 let length = prefix_value(s as u32 - 256, bits) as usize;
