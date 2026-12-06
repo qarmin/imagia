@@ -73,7 +73,7 @@ impl Decoder<'_> {
 
     /// `q` is the signed context: the sign of the first non-zero gradient decides the sign of the correction.
     #[inline(always)]
-    fn regular(&mut self, q: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
+    fn regular<const LL: bool>(&mut self, q: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
         let p = &self.params;
         let sign = q >> 31;
         let ctx = ((q ^ sign) - sign) as usize;
@@ -82,13 +82,14 @@ impl Decoder<'_> {
         let k = self.stats.golomb_k(ctx);
         let mapped = self.r.golomb(k, p.limit, p.qbpp)? as i32;
         let reg = &self.stats.regular[ctx];
-        let special = i32::from(p.near == 0 && k == 0 && 2 * reg.b <= -reg.n);
+        let special = i32::from((LL || p.near == 0) && k == 0 && 2 * reg.b <= -reg.n);
         let err = ((mapped >> 1) ^ -(mapped & 1)) ^ -special;
-        self.stats.update(ctx, err, &self.params);
-        Ok(self.params.reconstruct(px, (err ^ sign) - sign))
+        self.stats.update::<LL>(ctx, err, &self.params);
+        let delta = (err ^ sign) - sign;
+        Ok(if LL { (px + delta) & self.params.mask() } else { self.params.reconstruct(px, delta) })
     }
 
-    fn line(&mut self, comp: usize, prev: &[i32], cur: &mut [i32]) -> Result<()> {
+    fn line<const LL: bool>(&mut self, comp: usize, prev: &[i32], cur: &mut [i32]) -> Result<()> {
         let width = cur.len() - 2;
         cur[0] = prev[1];
         let mut x = 0;
@@ -104,7 +105,7 @@ impl Decoder<'_> {
                 if q == 0 {
                     break;
                 }
-                let sample = self.regular(q, ra, rb, rc)?;
+                let sample = self.regular::<LL>(q, ra, rb, rc)?;
                 cur[x + 1] = sample;
                 (ra, rc, rb, q2) = (sample, rb, rd, q1);
                 x += 1;
@@ -127,7 +128,7 @@ impl Decoder<'_> {
     }
 
     /// Sample-interleaved scan of three components sharing run mode.
-    fn triplet_line(&mut self, prev: &[Vec<i32>], cur: &mut [Vec<i32>]) -> Result<()> {
+    fn triplet_line<const LL: bool>(&mut self, prev: &[Vec<i32>], cur: &mut [Vec<i32>]) -> Result<()> {
         let width = cur[0].len() - 2;
         for c in 0..3 {
             cur[c][0] = prev[c][1];
@@ -142,7 +143,7 @@ impl Decoder<'_> {
             if qs.iter().any(|&q| q != 0) {
                 for c in 0..3 {
                     let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
-                    cur[c][x + 1] = self.regular(qs[c], ra, rb, rc)?;
+                    cur[c][x + 1] = self.regular::<LL>(qs[c], ra, rb, rc)?;
                 }
                 x += 1;
                 continue;
@@ -235,11 +236,19 @@ fn decode_scan(
             for p in &mut prev {
                 p[w + 1] = p[w];
             }
-            dec.triplet_line(&prev, &mut cur)?;
+            if dec.params.lossless() {
+                dec.triplet_line::<true>(&prev, &mut cur)?;
+            } else {
+                dec.triplet_line::<false>(&prev, &mut cur)?;
+            }
         } else {
             for (i, p) in prev.iter_mut().enumerate() {
                 p[w + 1] = p[w];
-                dec.line(i, p, &mut cur[i])?;
+                if dec.params.lossless() {
+                    dec.line::<true>(i, p, &mut cur[i])?;
+                } else {
+                    dec.line::<false>(i, p, &mut cur[i])?;
+                }
             }
         }
         for (i, &comp) in scan.iter().enumerate() {

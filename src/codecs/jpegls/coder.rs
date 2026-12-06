@@ -112,6 +112,17 @@ impl Params {
         i32::from(self.quant[(d + self.maxval) as usize])
     }
 
+    /// Lossless with a power-of-two range: wrapping into range is a mask and the error step is 1.
+    #[inline(always)]
+    pub fn lossless(&self) -> bool {
+        self.low_bits != 0
+    }
+
+    #[inline(always)]
+    pub fn mask(&self) -> i32 {
+        self.low_bits
+    }
+
     #[inline(always)]
     pub fn med(a: i32, b: i32, c: i32) -> i32 {
         (a + b - c).clamp(a.min(b), a.max(b))
@@ -208,9 +219,9 @@ impl Stats {
 
     /// Regular-mode update with the sign-adjusted, modulo-reduced error.
     #[inline(always)]
-    pub fn update(&mut self, ctx: usize, err: i32, params: &Params) {
+    pub fn update<const LL: bool>(&mut self, ctx: usize, err: i32, params: &Params) {
         let r = &mut self.regular[ctx];
-        r.b += err * (2 * params.near + 1);
+        r.b += if LL { err } else { err * (2 * params.near + 1) };
         r.a += err.abs();
         if r.n == params.reset {
             r.a >>= 1;

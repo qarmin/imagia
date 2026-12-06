@@ -69,20 +69,21 @@ impl Encoder {
     }
 
     #[inline(always)]
-    fn regular(&mut self, q: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
+    fn regular<const LL: bool>(&mut self, q: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
         let p = &self.params;
         let sign = q >> 31;
         let ctx = ((q ^ sign) - sign) as usize;
         let reg = self.stats.regular[ctx];
         let px = (Params::med(ra, rb, rc) + ((reg.c ^ sign) - sign)).clamp(0, p.maxval);
-        let err = p.modulo_range(p.quantize_error(((x - px) ^ sign) - sign));
-        let rx = p.reconstruct(px, (err ^ sign) - sign);
+        let diff = ((x - px) ^ sign) - sign;
+        let err = if LL { p.modulo_range(diff) } else { p.modulo_range(p.quantize_error(diff)) };
+        let rx = if LL { x } else { p.reconstruct(px, (err ^ sign) - sign) };
         let k = self.stats.golomb_k(ctx);
-        let special = i32::from(p.near == 0 && k == 0 && 2 * reg.b <= -reg.n);
+        let special = i32::from((LL || p.near == 0) && k == 0 && 2 * reg.b <= -reg.n);
         let folded = err ^ -special;
         let mapped = (folded << 1) ^ (folded >> 31);
         self.w.golomb(mapped as u32, k, p.limit, p.qbpp);
-        self.stats.update(ctx, err, &self.params);
+        self.stats.update::<LL>(ctx, err, &self.params);
         rx
     }
 
@@ -103,7 +104,7 @@ impl Encoder {
     }
 
     /// Three components coded together; `cur` and `prev` have one extra sample on each side.
-    fn triplet_line(&mut self, src: [&[i32]; 3], prev: &[Vec<i32>], cur: &mut [Vec<i32>]) {
+    fn triplet_line<const LL: bool>(&mut self, src: [&[i32]; 3], prev: &[Vec<i32>], cur: &mut [Vec<i32>]) {
         let width = src[0].len();
         for c in 0..3 {
             cur[c][0] = prev[c][1];
@@ -118,7 +119,7 @@ impl Encoder {
             if qs.iter().any(|&q| q != 0) {
                 for c in 0..3 {
                     let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
-                    cur[c][x + 1] = self.regular(qs[c], src[c][x], ra, rb, rc);
+                    cur[c][x + 1] = self.regular::<LL>(qs[c], src[c][x], ra, rb, rc);
                 }
                 x += 1;
                 continue;
@@ -146,7 +147,7 @@ impl Encoder {
     }
 
     /// `cur` and `prev` have one extra sample on each side.
-    fn line(&mut self, comp: usize, src: &[i32], prev: &[i32], cur: &mut [i32]) {
+    fn line<const LL: bool>(&mut self, comp: usize, src: &[i32], prev: &[i32], cur: &mut [i32]) {
         let width = src.len();
         cur[0] = prev[1];
         let mut x = 0;
@@ -162,7 +163,7 @@ impl Encoder {
                 if q == 0 {
                     break;
                 }
-                let sample = self.regular(q, src[x], ra, rb, rc);
+                let sample = self.regular::<LL>(q, src[x], ra, rb, rc);
                 cur[x + 1] = sample;
                 (ra, rc, rb, q2) = (sample, rb, rd, q1);
                 x += 1;
@@ -269,7 +270,11 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
                     prev.fill(0);
                 }
                 prev[w + 1] = prev[w];
-                enc.line(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
+                if enc.params.lossless() {
+                    enc.line::<true>(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
+                } else {
+                    enc.line::<false>(0, &plane[y * w..(y + 1) * w], &prev, &mut cur);
+                }
                 std::mem::swap(&mut prev, &mut cur);
             }
             if enc.w.out.len() > u32::MAX as usize {
@@ -315,14 +320,22 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
                 prev[c][w + 1] = prev[c][w];
             }
             let src = [0, 1, 2].map(|c| &planes[c][y * w..(y + 1) * w]);
-            enc.triplet_line(src, &prev, &mut cur);
+            if enc.params.lossless() {
+                enc.triplet_line::<true>(src, &prev, &mut cur);
+            } else {
+                enc.triplet_line::<false>(src, &prev, &mut cur);
+            }
             std::mem::swap(&mut prev, &mut cur);
             continue;
         }
         for c in 0..nc {
             prev[c][w + 1] = prev[c][w];
             let src = &planes[c][y * w..(y + 1) * w];
-            enc.line(c, src, &prev[c], &mut cur[c]);
+            if enc.params.lossless() {
+                enc.line::<true>(c, src, &prev[c], &mut cur[c]);
+            } else {
+                enc.line::<false>(c, src, &prev[c], &mut cur[c]);
+            }
             std::mem::swap(&mut prev[c], &mut cur[c]);
         }
     }
