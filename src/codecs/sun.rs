@@ -61,12 +61,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .ok_or_else(|| Error::corrupt(CODEC, "truncated colour map"))?;
     let data = &bytes[HEADER + map_len..];
     let stride = (w * depth).div_ceil(16) * 2;
-    let rows = if kind == 2 {
-        rle_decode(data, stride * h)?
+    let rows: std::borrow::Cow<[u8]> = if kind == 2 {
+        rle_decode(data, stride * h)?.into()
     } else {
         data.get(..stride * h)
             .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?
-            .to_vec()
+            .into()
     };
     let (w32, h32) = (w as u32, h as u32);
     let n = map_len / 3;
@@ -91,28 +91,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 Image::from_u8(w32, h32, ColorType::Rgb, out.flat_map(color).collect())
             }
         }
-        8 => Image::from_u8(
-            w32,
-            h32,
-            ColorType::Gray,
-            rows.chunks_exact(stride).flat_map(|r| r[..w].iter().copied()).collect(),
-        ),
+        8 => {
+            let mut out = vec![0u8; w * h];
+            for (dst, src) in out.chunks_exact_mut(w).zip(rows.chunks_exact(stride)) {
+                dst.copy_from_slice(&src[..w]);
+            }
+            Image::from_u8(w32, h32, ColorType::Gray, out)
+        }
         _ => {
             let step = depth / 8;
             let rgb = kind == 3;
-            let out = rows
-                .chunks_exact(stride)
-                .flat_map(|r| {
-                    r[..w * step].chunks_exact(step).flat_map(move |p| {
-                        let px = &p[step - 3..];
-                        if rgb {
-                            [px[0], px[1], px[2]]
-                        } else {
-                            [px[2], px[1], px[0]]
-                        }
-                    })
-                })
-                .collect();
+            let mut out = vec![0u8; w * h * 3];
+            for (dst, src) in out.chunks_exact_mut(w * 3).zip(rows.chunks_exact(stride)) {
+                for (d, p) in dst.chunks_exact_mut(3).zip(src.chunks_exact(step)) {
+                    let px = &p[step - 3..];
+                    d.copy_from_slice(&if rgb { [px[0], px[1], px[2]] } else { [px[2], px[1], px[0]] });
+                }
+            }
             Image::from_u8(w32, h32, ColorType::Rgb, out)
         }
     }

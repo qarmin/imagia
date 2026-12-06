@@ -330,31 +330,38 @@ fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, part
     let bytes_per_pixel = info.bpp as usize / 8;
     let stride = (w * info.bpp as usize).div_ceil(32) * 4;
     let rows = pixel_rows(data, stride, h, partial)?;
-    let mut out = vec![0u8; w * h * 4];
+    let with_alpha_mask = info.masks[3].bits > 0;
+    let channels = if with_alpha_mask { 4 } else { 3 };
+    let mut out = vec![0u8; w * h * channels];
     for (y, row) in rows.chunks_exact(stride).enumerate() {
-        let dst = &mut out[row_of(y) * w * 4..][..w * 4];
-        for x in 0..w {
-            let p = &row[x * bytes_per_pixel..][..bytes_per_pixel];
-            let rgba = if info.bpp == 24 {
-                [p[2], p[1], p[0], 255]
+        let dst = &mut out[row_of(y) * w * channels..][..w * channels];
+        if info.bpp == 24 {
+            for (d, p) in dst.chunks_exact_mut(3).zip(row.chunks_exact(3)) {
+                d.copy_from_slice(&[p[2], p[1], p[0]]);
+            }
+            continue;
+        }
+        for (d, p) in dst.chunks_exact_mut(channels).zip(row.chunks_exact(bytes_per_pixel)) {
+            let v = if info.bpp == 16 {
+                u32::from(u16::from_le_bytes([p[0], p[1]]))
             } else {
-                let v = if info.bpp == 16 {
-                    u32::from(u16::from_le_bytes([p[0], p[1]]))
-                } else {
-                    u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-                };
-                info.masks.map(|m| m.extract(v))
+                u32::from_le_bytes([p[0], p[1], p[2], p[3]])
             };
-            dst[x * 4..x * 4 + 4].copy_from_slice(&rgba);
+            let rgba = info.masks.map(|m| m.extract(v));
+            d.copy_from_slice(&rgba[..channels]);
         }
     }
-    let alpha = info.masks[3].bits > 0 && (!info.alpha_optional || out.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
-    if alpha {
-        Image::from_u8(w as u32, h as u32, ColorType::Rgba, out)
-    } else {
-        let rgb = out.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
-        Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb)
+    if !with_alpha_mask {
+        return Image::from_u8(w as u32, h as u32, ColorType::Rgb, out);
     }
+    if info.alpha_optional && out.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
+        let mut rgb = Vec::with_capacity(w * h * 3);
+        for p in out.as_chunks::<4>().0 {
+            rgb.extend_from_slice(&p[..3]);
+        }
+        return Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb);
+    }
+    Image::from_u8(w as u32, h as u32, ColorType::Rgba, out)
 }
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
