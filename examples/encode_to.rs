@@ -23,6 +23,21 @@ fn main() {
             subsampling: imgalifier::Subsampling::S420,
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
+        other if other.starts_with("jx") => {
+            // jx<kind><subsampling 4|2|0>: a arithmetic, A arithmetic progressive, p progressive, r restart 7, R arithmetic restart 7, P progressive restart 7, c conditioned
+            let b = other.as_bytes();
+            let (quality, subsampling) = (85, match b[3] { b'4' => imgalifier::Subsampling::S444, b'2' => imgalifier::Subsampling::S422, _ => imgalifier::Subsampling::S420 });
+            match b[2] {
+                b'a' => Encode::JpegArithmetic { quality, subsampling },
+                b'A' => Encode::JpegArithmeticProgressive { quality, subsampling },
+                b'p' => Encode::JpegProgressive { quality, subsampling },
+                b'r' => Encode::JpegRestart { quality, subsampling, interval: 7, optimize: true },
+                b'R' => Encode::JpegArithmeticRestart { quality, subsampling, interval: 7, progressive: false },
+                b'P' => Encode::JpegProgressiveRestart { quality, subsampling, interval: 7 },
+                b'c' => Encode::JpegArithmeticConditioned { quality, subsampling, dc_l: 1, dc_u: 3, ac_kx: 8 },
+                _ => panic!("unknown jpeg kind"),
+            }
+        }
         "jls" => Encode::JpegLs,
         "j2kll" => Encode::Jpeg2000 { resolutions: 6, codeblock: 64 },
         "j2kll3" => Encode::Jpeg2000 { resolutions: 3, codeblock: 32 },

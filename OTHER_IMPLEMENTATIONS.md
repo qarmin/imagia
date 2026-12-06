@@ -38,6 +38,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ### libjpeg-turbo / zune-jpeg
 - Our decoder falls back to the standard K.3 Huffman tables when a stream has no DHT (MJPEG-style frames), as libjpeg-turbo does. Files like that decoded as errors before.
+- `scripts/verify_jpeg_libjpeg.py` decodes our arithmetic, arithmetic progressive, progressive, restart-interval, arithmetic restart, progressive restart and conditioned-table streams (4:4:4, 4:2:2, 4:2:0) with `djpeg` (libjpeg-turbo): all pixel-identical to our decoder.
 - libjpeg-turbo is the source of the vendored SIMD kernels (see `THIRD_PARTY.md`).
 
 ### DCMTK (libijg, through `dcmcjpeg` and `dcmdjpeg`)
