@@ -438,6 +438,41 @@ mod edit {
             Some((index, elements))
         }
 
+        /// Packets that were written without any `rdf:Description` get one.
+        fn ensure_description(&mut self) -> Result<()> {
+            let elements = parse(&self.text);
+            if elements.iter().any(|e| e.name == "rdf:Description") {
+                return Ok(());
+            }
+            const DESCRIPTION: &str = "<rdf:Description rdf:about=\"\"></rdf:Description>";
+            const RDF: &str = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"></rdf:Description></rdf:RDF>";
+            if let Some(rdf) = elements.iter().find(|e| e.name == "rdf:RDF") {
+                match &rdf.close {
+                    Some(close) => self.text.insert_str(close.start, DESCRIPTION),
+                    None => {
+                        let end = rdf.open.end;
+                        self.text
+                            .replace_range(end - 2..end, &format!(">{DESCRIPTION}</rdf:RDF>"));
+                    }
+                }
+            } else if let Some(meta) = elements
+                .iter()
+                .find(|e| e.name.ends_with(":xmpmeta") || e.name == "xmpmeta")
+            {
+                match &meta.close {
+                    Some(close) => self.text.insert_str(close.start, RDF),
+                    None => {
+                        let end = meta.open.end;
+                        let name = meta.name.clone();
+                        self.text.replace_range(end - 2..end, &format!(">{RDF}</{name}>"));
+                    }
+                }
+            } else {
+                return Err(Error::corrupt(CODEC, "no rdf:RDF element"));
+            }
+            Ok(())
+        }
+
         fn declare_namespace(&mut self, prefix: &str) -> Result<()> {
             if self.text.contains(&format!("xmlns:{prefix}=")) {
                 return Ok(());
@@ -485,6 +520,7 @@ mod edit {
                 return Err(Error::InvalidArgument(format!("`{name}` cannot be set")));
             }
             let xml = Self::element_xml(name, &value)?;
+            self.ensure_description()?;
             self.declare_namespace(prefix)?;
             let elements = parse(&self.text);
             let existing = self.places().into_iter().find(|(n, _)| n == name).map(|(_, p)| p);
