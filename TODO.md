@@ -68,7 +68,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Corpus: Adobe marker variants (inverted Photoshop CMYK, no Adobe marker), Adobe RGB.
 
 ### JPEG 2000
-- Own J2K decoder gaps against OpenJPEG: PPM/PPT packed packet headers, Part-2 multiple component transforms, partial decoding of truncated codestreams; the bypass and termination code-block styles, tiles, several quality layers, rate control to a target size and precincts in the encoder; the 9/7 path differs by one step from openjp2 in a few lossy files.
+- Own J2K decoder gaps against OpenJPEG: Part-2 multiple component transforms, partial decoding of truncated codestreams; the bypass and termination code-block styles, tiles, several quality layers, rate control to a target size and precincts in the encoder; the 9/7 path differs by one step from openjp2 in a few lossy files.
 
 ### HTJ2K
 - Port of OpenJPH (BSD-2-Clause) replacing `htj2k`, sharing the codestream parts with JPEG 2000.

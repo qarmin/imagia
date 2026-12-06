@@ -100,6 +100,9 @@ pub(super) struct Params {
 pub(super) struct Tile {
     pub params: Params,
     pub data: Vec<u8>,
+    /// Packet headers moved out of the tile data by PPM or PPT markers.
+    pub packed: Option<Vec<u8>>,
+    ppt: Vec<(u8, Vec<u8>)>,
 }
 
 pub(super) struct Codestream {
@@ -315,7 +318,6 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
             }
             params.roi[c] = shift;
         }
-        0x60 | 0x61 => return Err(unsupported("packed packet headers")),
         _ => {}
     }
     Ok(())
@@ -332,6 +334,8 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
     let mut siz: Option<Siz> = None;
     let mut main: Option<Params> = None;
     let mut tiles: Vec<Option<Tile>> = Vec::new();
+    let mut ppm: Vec<(u8, Vec<u8>)> = Vec::new();
+    let mut part_tiles: Vec<usize> = Vec::new();
     loop {
         let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) else {
             break;
@@ -389,9 +393,12 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                 if end > data.len() || end < at + 2 + len {
                     return Err(corrupt("tile-part length"));
                 }
+                part_tiles.push(index);
                 let slot = tiles[index].get_or_insert(Tile {
                     params,
                     data: Vec::new(),
+                    packed: None,
+                    ppt: Vec::new(),
                 });
                 let mut pos = at + 2 + len;
                 loop {
@@ -414,13 +421,22 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                         .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
                         .ok_or_else(|| corrupt("truncated tile-part header"))?;
                     let b = data.get(pos + 4..pos + 2 + l).ok_or_else(|| corrupt("tile-part header past the end"))?;
-                    apply(&mut slot.params, m, b, s.comps.len(), true)?;
+                    if m == 0x61 {
+                        let (&index, rest) = b.split_first().ok_or_else(|| corrupt("empty PPT"))?;
+                        slot.ppt.push((index, rest.to_vec()));
+                    } else {
+                        apply(&mut slot.params, m, b, s.comps.len(), true)?;
+                    }
                     pos += 2 + l;
                 }
                 let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) { end - 2 } else { end };
                 slot.data.extend_from_slice(data.get(pos..stop).ok_or_else(|| corrupt("tile-part data"))?);
                 at = end;
                 continue;
+            }
+            0x60 => {
+                let (&index, rest) = body.split_first().ok_or_else(|| corrupt("empty PPM"))?;
+                ppm.push((index, rest.to_vec()));
             }
             _ => {
                 if let (Some(s), Some(p)) = (siz.as_ref(), main.as_mut()) {
@@ -430,8 +446,40 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
         }
         at += 2 + len;
     }
+    collect_packed_headers(&mut tiles, ppm, &part_tiles)?;
     Ok(Codestream {
         siz: siz.ok_or_else(|| corrupt("no SIZ"))?,
         tiles,
     })
+}
+
+/// Moves the PPT (per tile) and PPM (main header, one run of headers per tile-part in codestream order) packet headers
+/// into `Tile::packed`.
+fn collect_packed_headers(tiles: &mut [Option<Tile>], mut ppm: Vec<(u8, Vec<u8>)>, part_tiles: &[usize]) -> Result<()> {
+    for tile in tiles.iter_mut().flatten() {
+        if !tile.ppt.is_empty() {
+            tile.ppt.sort_by_key(|(index, _)| *index);
+            tile.packed = Some(tile.ppt.drain(..).flat_map(|(_, d)| d).collect());
+        }
+    }
+    if ppm.is_empty() {
+        return Ok(());
+    }
+    ppm.sort_by_key(|(index, _)| *index);
+    let stream: Vec<u8> = ppm.into_iter().flat_map(|(_, d)| d).collect();
+    let mut at = 0;
+    for &index in part_tiles {
+        let length = stream
+            .get(at..at + 4)
+            .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or_else(|| corrupt("PPM runs out before the last tile-part"))?;
+        let run = stream
+            .get(at + 4..at + 4 + length)
+            .ok_or_else(|| corrupt("PPM run past the end"))?;
+        at += 4 + length;
+        if let Some(tile) = tiles[index].as_mut() {
+            tile.packed.get_or_insert_with(Vec::new).extend_from_slice(run);
+        }
+    }
+    Ok(())
 }

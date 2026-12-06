@@ -364,6 +364,7 @@ fn passes_count(bits: &mut HeaderBits<'_>) -> Option<u32> {
 fn read_packet(
     data: &[u8],
     mut pos: usize,
+    packed: Option<(&[u8], &mut usize)>,
     global: &Global,
     layer: usize,
     style: u8,
@@ -372,7 +373,11 @@ fn read_packet(
     if global.sop && data.get(pos..pos + 2) == Some(&[0xFF, 0x91]) {
         pos += 6;
     }
-    let rest = data.get(pos..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
+    let (header_data, header_at) = match &packed {
+        Some((headers, at)) => (*headers, **at),
+        None => (data, pos),
+    };
+    let rest = header_data.get(header_at..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
     let mut bits = HeaderBits::new(rest);
     let truncated = || corrupt("truncated packet header");
     let mut contributions: Vec<(usize, usize, Vec<(usize, usize)>)> = Vec::new();
@@ -428,9 +433,13 @@ fn read_packet(
             }
         }
     }
-    pos += bits.align();
-    if global.eph && data.get(pos..pos + 2) == Some(&[0xFF, 0x92]) {
-        pos += 2;
+    let mut header_end = header_at + bits.align();
+    if global.eph && header_data.get(header_end..header_end + 2) == Some(&[0xFF, 0x92]) {
+        header_end += 2;
+    }
+    match packed {
+        Some((_, at)) => *at = header_end,
+        None => pos = header_end,
     }
     for (b, index, lengths) in contributions {
         let block = &mut precinct.bands[b].blocks[index];
@@ -555,6 +564,7 @@ pub(super) fn decode_tile(
     index: usize,
     params: &Params,
     data: &[u8],
+    packed: Option<&[u8]>,
     threads: usize,
 ) -> Result<DecodedTile> {
     let across = siz.tiles_across();
@@ -579,12 +589,14 @@ pub(super) fn decode_tile(
     let reversible = comps.iter().all(|c| c.reversible);
     let order = packet_order(&params.global, rect, &comps, data.len())?;
     let mut pos = 0;
+    let mut header_pos = 0;
     for (layer, r, c, k) in order {
         if pos >= data.len() {
             break;
         }
         let style = comps[c].style;
-        pos = read_packet(data, pos, &params.global, layer, style, &mut comps[c].resolutions[r].precincts[k])?;
+        let precinct = &mut comps[c].resolutions[r].precincts[k];
+        pos = read_packet(data, pos, packed.map(|p| (p, &mut header_pos)), &params.global, layer, style, precinct)?;
     }
     let outer = crate::threading::resolve(threads).min(comps.len()).max(1);
     let inner = (crate::threading::resolve(threads) / outer).max(1);
