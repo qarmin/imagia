@@ -354,7 +354,13 @@ pub(super) fn preview_jpeg<'a>(tiff: &Tiff<'a>) -> Option<&'a [u8]> {
                 .then(|| slice(first_uint(tiff, i, 273)?, first_uint(tiff, i, 279)?))
                 .flatten();
             let interchange = first_uint(tiff, i, 513).and_then(|o| slice(o, first_uint(tiff, i, 514)?));
-            [strip, interchange]
+            let blob = i
+                .entries()
+                .iter()
+                .filter(|e| e.kind == 7 && e.count > 1024)
+                .map(|e| tiff.bytes(e))
+                .find(|b| b.starts_with(&[0xFF, 0xD8]));
+            [strip, interchange, blob]
         })
         .flatten()
         .filter(|bytes| bytes.starts_with(&[0xFF, 0xD8]))

@@ -6,6 +6,7 @@
 mod bayer;
 mod canon;
 mod color;
+mod cr3;
 mod develop;
 mod dng;
 mod fuji;
@@ -81,15 +82,12 @@ impl RawMosaic {
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
-    if !maker.is_decoded() {
-        return Err(unsupported(format!("{} is not decoded yet", maker.name())));
-    }
     let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
         Some(o) if options.orient => image.apply_orientation(o),
         _ => image,
     };
     if options.raw_preview
-        && let Some((jpeg, value)) = preview(bytes)
+        && let Some((jpeg, value)) = preview(bytes, maker)
     {
         let jpeg_options = DecodeOptions {
             raw_preview: false,
@@ -99,13 +97,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             return Ok(orientation(image, value));
         }
     }
+    if !maker.is_decoded() {
+        return Err(unsupported(format!("{} is not decoded yet", maker.name())));
+    }
     let mosaic = decode_mosaic_with(bytes, options)?;
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))
 }
 
-/// The embedded JPEG rendering of a raw file with the EXIF orientation of the file.
-fn preview(bytes: &[u8]) -> Option<(&[u8], u16)> {
+/// The embedded JPEG rendering of a raw file with the EXIF orientation of the file; found for every TIFF based maker
+/// and for CR3 even where the sensor data is not decoded.
+fn preview(bytes: &[u8], maker: Maker) -> Option<(&[u8], u16)> {
+    match maker {
+        Maker::CanonCr3 => return cr3::preview(bytes),
+        Maker::FujiRaf => return fuji::preview(bytes).map(|jpeg| (jpeg, 1)),
+        _ => {}
+    }
     let tiff = tiff::Tiff::parse(bytes).ok()?;
     let jpeg = dng::preview_jpeg(&tiff)?;
     let value = tiff

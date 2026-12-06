@@ -135,6 +135,15 @@ fn plain_section(section: &[u8], size: Option<(u32, u32)>, options: &DecodeOptio
     })
 }
 
+/// The JPEG rendering the header points at (offset and length at bytes 84 and 88). Its own EXIF holds the orientation,
+/// which the JPEG decoder does not apply here, so the picture is returned as stored.
+pub(super) fn preview(bytes: &[u8]) -> Option<&[u8]> {
+    let (at, len) = (be32(bytes, 84)?, be32(bytes, 88)?);
+    bytes
+        .get(at..at.checked_add(len)?)
+        .filter(|j| j.starts_with(&[0xFF, 0xD8]))
+}
+
 pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
     let offset = |at| be32(bytes, at).ok_or_else(|| corrupt("short RAF header"));
     let (dir_at, dir_len, data_at, data_len) = (offset(92)?, offset(96)?, offset(100)?, offset(104)?);

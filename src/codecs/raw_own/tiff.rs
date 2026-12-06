@@ -73,7 +73,8 @@ impl<'a> Tiff<'a> {
             first: 0,
         };
         match tiff.u16_at(2)? {
-            42 => tiff.first = u64::from(tiff.u32_at(4)?),
+            // 0x4F52 and 0x5352 ("RO", "RS"): Olympus ORF; 0x55: Panasonic RW2
+            42 | 0x4F52 | 0x5352 | 0x55 => tiff.first = u64::from(tiff.u32_at(4)?),
             43 => {
                 if tiff.u16_at(4)? != 8 {
                     return Err(corrupt("BigTIFF offset size"));
