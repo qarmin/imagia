@@ -65,10 +65,29 @@ struct Codec {
     options: DecodeOptions,
 }
 
+fn undo_predictor_8<const N: usize>(data: &mut [u8], row_bytes: usize, width: usize) {
+    for row in data.chunks_exact_mut(row_bytes) {
+        let len = row.len().min(width * N);
+        let mut prev = [0u8; N];
+        for pixel in row[..len].as_chunks_mut::<N>().0 {
+            for (p, acc) in pixel.iter_mut().zip(&mut prev) {
+                *acc = acc.wrapping_add(*p);
+                *p = *acc;
+            }
+        }
+    }
+}
+
 fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize, predictor: u64) -> Result<()> {
     let spc = g.per_chunk;
     match (predictor, g.bits) {
         (1, _) => {}
+        (2, 8) if (1..=4).contains(&spc) => match spc {
+            1 => undo_predictor_8::<1>(data, row_bytes, width),
+            2 => undo_predictor_8::<2>(data, row_bytes, width),
+            3 => undo_predictor_8::<3>(data, row_bytes, width),
+            _ => undo_predictor_8::<4>(data, row_bytes, width),
+        },
         (2, 8) => {
             for row in data.chunks_exact_mut(row_bytes) {
                 for i in spc..(width * spc).min(row.len()) {
