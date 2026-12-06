@@ -11,6 +11,55 @@ fn hash(px: [u8; 4]) -> usize {
     (usize::from(px[0]) * 3 + usize::from(px[1]) * 5 + usize::from(px[2]) * 7 + usize::from(px[3]) * 11) % 64
 }
 
+/// Decodes into `out`; `data` ends with 8 padding bytes so chunk reads need no checks, the caller compares the returned position with the real length.
+fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
+    let real_len = data.len() - 8;
+    let mut index = [[0u8; 4]; 64];
+    let mut px = [0, 0, 0, 255];
+    let mut pos = 0;
+    let mut i = 0;
+    let count = out.len() / CH;
+    while i < count && pos <= real_len {
+        let b = data[pos];
+        pos += 1;
+        let mut run = 0;
+        match b {
+            0xFE => {
+                px = [data[pos], data[pos + 1], data[pos + 2], px[3]];
+                pos += 3;
+            }
+            0xFF => {
+                px = [data[pos], data[pos + 1], data[pos + 2], data[pos + 3]];
+                pos += 4;
+            }
+            _ => match b >> 6 {
+                0 => px = index[usize::from(b)],
+                1 => {
+                    px[0] = px[0].wrapping_add(((b >> 4) & 3).wrapping_sub(2));
+                    px[1] = px[1].wrapping_add(((b >> 2) & 3).wrapping_sub(2));
+                    px[2] = px[2].wrapping_add((b & 3).wrapping_sub(2));
+                }
+                2 => {
+                    let b2 = data[pos];
+                    pos += 1;
+                    let dg = (b & 0x3F).wrapping_sub(32);
+                    px[0] = px[0].wrapping_add(dg).wrapping_add((b2 >> 4).wrapping_sub(8));
+                    px[1] = px[1].wrapping_add(dg);
+                    px[2] = px[2].wrapping_add(dg).wrapping_add((b2 & 0xF).wrapping_sub(8));
+                }
+                _ => run = usize::from(b & 0x3F),
+            },
+        }
+        index[hash(px)] = px;
+        let repeat = (run + 1).min(count - i);
+        for dst in out[i * CH..(i + repeat) * CH].chunks_exact_mut(CH) {
+            dst.copy_from_slice(&px[..CH]);
+        }
+        i += repeat;
+    }
+    if i < count { usize::MAX } else { pos }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < HEADER + END.len() || &bytes[..4] != b"qoif" {
         return Err(Error::corrupt(CODEC, "missing header"));
@@ -29,44 +78,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if pixels / 62 > data.len() {
         return Err(Error::corrupt(CODEC, "data too short for the image size"));
     }
-    let mut out = Vec::with_capacity(pixels * channels);
-    let mut index = [[0u8; 4]; 64];
-    let mut px = [0, 0, 0, 255];
-    let mut pos = 0;
-    let mut run = 0;
-    let mut next = || -> Result<u8> {
-        let b = *data.get(pos).ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
-        pos += 1;
-        Ok(b)
-    };
-    for _ in 0..pixels {
-        if run > 0 {
-            run -= 1;
-        } else {
-            let b = next()?;
-            match b {
-                0xFE => px = [next()?, next()?, next()?, px[3]],
-                0xFF => px = [next()?, next()?, next()?, next()?],
-                _ => match b >> 6 {
-                    0 => px = index[usize::from(b)],
-                    1 => {
-                        px[0] = px[0].wrapping_add(((b >> 4) & 3).wrapping_sub(2));
-                        px[1] = px[1].wrapping_add(((b >> 2) & 3).wrapping_sub(2));
-                        px[2] = px[2].wrapping_add((b & 3).wrapping_sub(2));
-                    }
-                    2 => {
-                        let b2 = next()?;
-                        let dg = (b & 0x3F).wrapping_sub(32);
-                        px[0] = px[0].wrapping_add(dg).wrapping_add((b2 >> 4).wrapping_sub(8));
-                        px[1] = px[1].wrapping_add(dg);
-                        px[2] = px[2].wrapping_add(dg).wrapping_add((b2 & 0xF).wrapping_sub(8));
-                    }
-                    _ => run = b & 0x3F,
-                },
-            }
-            index[hash(px)] = px;
-        }
-        out.extend_from_slice(&px[..channels]);
+    let mut padded = Vec::with_capacity(data.len() + 8);
+    padded.extend_from_slice(data);
+    padded.extend_from_slice(&[0; 8]);
+    let mut out = vec![0u8; pixels * channels];
+    let consumed = if channels == 3 { decode_pixels::<3>(&padded, &mut out) } else { decode_pixels::<4>(&padded, &mut out) };
+    if consumed > data.len() {
+        return Err(Error::corrupt(CODEC, "truncated data"));
     }
     Image::from_u8(width, height, color, out)
 }
