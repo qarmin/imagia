@@ -7,8 +7,8 @@ const MAX_CODE_LENGTH: u8 = 15;
 const MAX_LENGTH: usize = 4096;
 const MIN_MATCH: usize = 3;
 const MAX_DISTANCE: usize = (1 << 20) - 120;
-const HASH_BITS: u32 = 17;
-const MAX_CHAIN: usize = 32;
+const HASH_BITS: u32 = 20;
+const MAX_CHAIN: usize = 4;
 const ALL_MODES: [u32; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 /// Modes tried by the fast encoder: left, top, select and gradient.
 const FAST_MODES: [u32; 4] = [1, 2, 11, 12];
@@ -222,6 +222,14 @@ impl DistanceCodes {
     }
 }
 
+/// Short far copies cost more bits than the literals they replace.
+fn min_length(distance: usize) -> usize {
+    match distance {
+        0..=64 => MIN_MATCH,
+        _ => MIN_MATCH + 1 + (usize::BITS - distance.leading_zeros()) as usize / 5,
+    }
+}
+
 fn lz77(pixels: &[u32], width: usize, max_chain: usize) -> Vec<(u32, u32)> {
     // (length, distance) for each position where a copy is taken, 0 length otherwise
     let n = pixels.len();
@@ -269,7 +277,7 @@ fn lz77(pixels: &[u32], width: usize, max_chain: usize) -> Vec<(u32, u32)> {
                 chain += 1;
             }
         }
-        if best.0 >= MIN_MATCH {
+        if best.0 >= min_length(best.1) {
             found[i] = (best.0 as u32, best.1 as u32);
             for k in i..i + best.0 {
                 insert(&mut head, &mut prev, k);
@@ -705,6 +713,23 @@ fn estimate_best<F: Fn(u32) -> Vec<u8>>(candidates: &[u32], encode: F) -> Vec<u8
         .unwrap_or_default()
 }
 
+/// Order-0 entropy in bits of the red and blue channels (the ones the cross-colour transform changes).
+fn order0_bits(pixels: &[u32]) -> f64 {
+    let mut red = [0u32; 256];
+    let mut blue = [0u32; 256];
+    for &p in pixels {
+        red[((p >> 16) & 255) as usize] += 1;
+        blue[(p & 255) as usize] += 1;
+    }
+    let total = pixels.len().max(1) as f64;
+    [red, blue]
+        .iter()
+        .flatten()
+        .filter(|&&c| c > 0)
+        .map(|&c| f64::from(c) * (total / f64::from(c)).log2())
+        .sum()
+}
+
 fn sub_pixels(a: u32, b: u32) -> u32 {
     let lanes = |a: u32, b: u32| ((a & 0x00FF_00FF) | 0x0100_0100).wrapping_sub(b & 0x00FF_00FF) & 0x00FF_00FF;
     lanes(a >> 8, b >> 8) << 8 | lanes(a, b)
@@ -810,6 +835,9 @@ fn predictor_transform(
             }
             for y in (ty * tile).max(1)..((ty + 1) * tile).min(height) {
                 for x in (tx * tile).max(1)..((tx + 1) * tile).min(width) {
+                    if y % 2 != 0 {
+                        break;
+                    }
                     let (l, t, tr, tl) = neighbours(pixels, width, x, y);
                     let cur = pixels[y * width + x];
                     if candidates.len() == 14 {
@@ -817,7 +845,7 @@ fn predictor_transform(
                         for (c, p) in cost.iter_mut().zip(predictions) {
                             *c += residual_cost(sub_pixels(cur, p));
                         }
-                    } else if y % 2 == 0 {
+                    } else {
                         for &m in candidates {
                             cost[m as usize] += residual_cost(sub_pixels(cur, predict(m, l, t, tr, tl)));
                         }
@@ -885,9 +913,9 @@ fn cross_colour_transform(pixels: &mut [u32], width: usize, height: usize, bits:
     let abs = |v: i32| i32::from((v as i8).unsigned_abs());
     for ty in 0..tiles_y {
         for tx in 0..tiles_x {
-            let mut tile_pixels = Vec::with_capacity(tile * tile);
-            for y in ty * tile..((ty + 1) * tile).min(height) {
-                for x in tx * tile..((tx + 1) * tile).min(width) {
+            let mut tile_pixels = Vec::with_capacity(tile * tile / 4);
+            for y in (ty * tile..((ty + 1) * tile).min(height)).step_by(2) {
+                for x in (tx * tile..((tx + 1) * tile).min(width)).step_by(2) {
                     let c = channels(pixels[y * width + x]);
                     tile_pixels.push((c[1], c[2], c[3]));
                 }
@@ -944,9 +972,11 @@ fn encode_transformed(
     let cross_bits = 5u32;
     let mut crossed = residuals.clone();
     let cross_params = cross_colour_transform(&mut crossed, width, height, cross_bits);
-    let matches = crate::threading::map_parallel(&[0usize, 1], threads, |&which| lz77(if which == 0 { &residuals } else { &crossed }, width, MAX_CHAIN));
-    let build = |pixels: &[u32], cross: Option<&[u32]>, cache_bits: u32, groups: usize| {
-        let shared = &matches[usize::from(cross.is_some())][..];
+    let use_cross = !cross_params.is_empty() && order0_bits(&crossed) < order0_bits(&residuals);
+    let (pixels, cross): (&[u32], Option<&[u32]>) =
+        if use_cross { (&crossed, Some(&cross_params[..])) } else { (&residuals, None) };
+    let matches = lz77(pixels, width, MAX_CHAIN);
+    let build = |cache_bits: u32, groups: usize| {
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);
         w.write(1, 1);
@@ -962,37 +992,16 @@ fn encode_transformed(
             write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8, 1, None);
         }
         w.write(0, 1);
-        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups, Some(shared));
+        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups, Some(&matches));
         finish(w, header)
     };
-    let trials = [(false, 0u32), (false, 10), (true, 0), (true, 10)];
-    let mut built = crate::threading::map_parallel(&trials, threads, |&(cross, cache_bits)| {
-        if cross {
-            build(&crossed, Some(&cross_params[..]), cache_bits, 1)
-        } else {
-            build(&residuals, None, cache_bits, 1)
-        }
-    })
-    .into_iter();
-    let mut pick_cache = || {
-        let (without, with) = (built.next().unwrap_or_default(), built.next().unwrap_or_default());
-        if with.len() < without.len() {
-            (with, 10)
-        } else {
-            (without, 0)
-        }
-    };
-    let (plain, plain_cache) = pick_cache();
-    let (with_cross, cross_cache) = pick_cache();
-    let (best, pixels, cross, cache_bits) = if with_cross.len() < plain.len() {
-        (with_cross, &crossed[..], Some(&cross_params[..]), cross_cache)
-    } else {
-        (plain, &residuals[..], None, plain_cache)
-    };
+    let mut built = crate::threading::map_parallel(&[0u32, 10], threads, |&cache_bits| build(cache_bits, 1)).into_iter();
+    let (without, with) = (built.next().unwrap_or_default(), built.next().unwrap_or_default());
+    let (best, cache_bits) = if with.len() < without.len() { (with, 10) } else { (without, 0) };
     if width * height < 64 * 64 {
         return best;
     }
-    let grouped = build(pixels, cross, cache_bits, 8);
+    let grouped = build(cache_bits, 8);
     if grouped.len() < best.len() { grouped } else { best }
 }
 
