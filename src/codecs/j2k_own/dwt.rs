@@ -52,18 +52,50 @@ pub(crate) fn forward_53(x: &mut [i32], parity: usize) {
         }
         return;
     }
-    let at = |x: &[i32], i: isize| x[mirror(i, n)];
+    let neighbours = |x: &[i32], i: usize| (if i > 0 { x[i - 1] } else { x[1] }, if i + 1 < n { x[i + 1] } else { x[n - 2] });
     let first_even = parity & 1;
     let first_odd = 1 - first_even;
     for i in (first_odd..n).step_by(2) {
-        let i = i as isize;
-        let v = x[i as usize] - ((at(x, i - 1) + at(x, i + 1)) >> 1);
-        x[i as usize] = v;
+        let (l, r) = neighbours(x, i);
+        x[i] -= (l + r) >> 1;
     }
     for i in (first_even..n).step_by(2) {
-        let i = i as isize;
-        let v = x[i as usize] + ((at(x, i - 1) + at(x, i + 1) + 2) >> 2);
-        x[i as usize] = v;
+        let (l, r) = neighbours(x, i);
+        x[i] += (l + r + 2) >> 2;
+    }
+}
+
+/// Forward 5/3 of a plane: the vertical pass lifts whole rows (contiguous, vectorisable), the horizontal pass runs per row.
+pub(crate) fn forward_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize)) {
+    if w == 0 || h == 0 {
+        return;
+    }
+    if h == 1 {
+        if parity.1 == 1 {
+            plane[..w].iter_mut().for_each(|v| *v *= 2);
+        }
+    } else {
+        let first_even = parity.1 & 1;
+        for (start, predict) in [(1 - first_even, true), (first_even, false)] {
+            for i in (start..h).step_by(2) {
+                let (before, rest) = plane.split_at_mut(i * w);
+                let (cur, after) = rest.split_at_mut(w);
+                let prev = if i > 0 { &before[(i - 1) * w..] } else { &after[..w] };
+                let next = if i + 1 < h { &after[..w] } else { &before[(i - 1) * w..] };
+                if predict {
+                    for ((c, &a), &b) in cur.iter_mut().zip(prev).zip(next) {
+                        *c -= (a + b) >> 1;
+                    }
+                } else {
+                    for ((c, &a), &b) in cur.iter_mut().zip(prev).zip(next) {
+                        *c += (a + b + 2) >> 2;
+                    }
+                }
+            }
+        }
+    }
+    for row in plane.chunks_exact_mut(w).take(h) {
+        forward_53(row, parity.0);
     }
 }
 
@@ -225,7 +257,6 @@ macro_rules! plane_forward {
     };
 }
 
-plane_forward!(forward_53_2d, forward_53, i32);
 plane_forward!(forward_97_2d, forward_97, f32);
 
 const COLUMN_BLOCK: usize = 32;
