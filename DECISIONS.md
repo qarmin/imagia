@@ -20,6 +20,8 @@
 
 - TIFF: the `tiff` crate (dev-dependency, used as a reference reader in tests) fails with "no lzw end code found" on tiled LZW files, including ones written by libtiff and ImageMagick, so tiled LZW is checked against libtiff only.
 
+- HEIF `clap`, `irot` and `imir` are applied after the YCbCr to RGB conversion, so chroma stays aligned with luma on odd sizes; libheif transforms the planes first and shifts the chroma by one luma sample there. A HEIF primary item that is a thumbnail is returned as is (libheif returns the main image).
+
 ## Threading
 - Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
 - Two levels: inside one picture (strips and tiles, PNG filter bands and deflate blocks, YUV conversion, grid tiles, rav1d) and across pictures (`Batch::decode` / `Batch::encode`). `Batch::threads(total)` is the whole budget: with N images `min(total, N)` run side by side and every image gets `total / that` threads, so the product never exceeds the budget; `Batch::per_image(k)` fixes the inner count instead (`per_image(1)` is plain one-image-per-thread).
