@@ -92,3 +92,21 @@ pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
     }
     Some(2)
 }
+
+pub(super) fn frame_xmp(xml: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(2 + XMP.len() + xml.len()).ok()?;
+    let mut out = vec![0xFF, 0xE1];
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(XMP);
+    out.extend_from_slice(xml);
+    Some(out)
+}
+
+pub(super) fn frame_iptc(resources: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(2 + PHOTOSHOP.len() + resources.len()).ok()?;
+    let mut out = vec![0xFF, 0xED];
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(PHOTOSHOP);
+    out.extend_from_slice(resources);
+    Some(out)
+}

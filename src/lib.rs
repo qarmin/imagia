@@ -75,7 +75,8 @@ pub use icc::to_srgb;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 pub use meta::{
-    Kind, MetadataKinds, Report, Segment, edit_exif, edit_exif_file, edit_exif_in_place, inspect, read_exif,
+    Kind, MetadataKinds, Report, Segment, edit_exif, edit_exif_file, edit_exif_in_place, edit_iptc, edit_iptc_file,
+    edit_iptc_in_place, edit_xmp, edit_xmp_file, edit_xmp_in_place, inspect, read_exif, read_iptc, read_xmp,
     strip_metadata, strip_metadata_file, strip_metadata_in_place,
 };
 pub use metadata::{Cicp, Metadata, metadata};

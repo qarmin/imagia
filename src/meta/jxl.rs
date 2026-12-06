@@ -77,3 +77,11 @@ pub(super) fn frame_exif(tiff: &[u8]) -> Option<Vec<u8>> {
 pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
     (!bytes.starts_with(&[0xFF, 0x0A])).then_some(bytes.len())
 }
+
+pub(super) fn frame_xmp(xml: &[u8]) -> Option<Vec<u8>> {
+    let size = u32::try_from(xml.len() + 8).ok()?;
+    let mut out = size.to_be_bytes().to_vec();
+    out.extend_from_slice(b"xml ");
+    out.extend_from_slice(xml);
+    Some(out)
+}

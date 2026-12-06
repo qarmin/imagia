@@ -30,7 +30,11 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
             _ => None,
         };
         if let Some((kind, label)) = classified {
-            let payload = if label == "eXIf" { data } else { 0..0 };
+            let payload = match label {
+                "eXIf" => data,
+                "iTXt" if kind == Kind::Xmp => itxt_text(bytes, data).unwrap_or(0..0),
+                _ => 0..0,
+            };
             out.push(Segment {
                 kind,
                 label,
@@ -41,6 +45,19 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
         at = end;
     }
     Ok(())
+}
+
+/// The text of an uncompressed iTXt chunk: behind the keyword, the flags, the language and the translated keyword.
+fn itxt_text(bytes: &[u8], data: std::ops::Range<usize>) -> Option<std::ops::Range<usize>> {
+    let chunk = bytes.get(data.clone())?;
+    let keyword = chunk.iter().position(|&b| b == 0)?;
+    if *chunk.get(keyword + 1)? != 0 {
+        return None;
+    }
+    let language = keyword + 3;
+    let translated = language + chunk.get(language..)?.iter().position(|&b| b == 0)? + 1;
+    let text = translated + chunk.get(translated..)?.iter().position(|&b| b == 0)? + 1;
+    Some(data.start + text..data.end)
 }
 
 fn text_kind(data: &[u8]) -> Kind {
@@ -66,6 +83,21 @@ fn crc32(parts: &[&[u8]]) -> u32 {
         }
     }
     !crc
+}
+
+fn frame_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 12);
+    out.extend_from_slice(&u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&[&kind, data]).to_be_bytes());
+    out
+}
+
+pub(super) fn frame_xmp(xml: &[u8]) -> Vec<u8> {
+    let mut data = b"XML:com.adobe.xmp\0\0\0\0\0".to_vec();
+    data.extend_from_slice(xml);
+    frame_chunk(*b"iTXt", &data)
 }
 
 pub(super) fn frame_exif(tiff: &[u8]) -> Vec<u8> {

@@ -45,11 +45,19 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     })
 }
 
+pub(super) fn frame_xmp(xml: &[u8]) -> Vec<u8> {
+    frame_chunk(*b"XMP ", xml)
+}
+
 pub(super) fn frame_exif(tiff: &[u8]) -> Vec<u8> {
-    let mut out = b"EXIF".to_vec();
-    out.extend_from_slice(&u32::try_from(tiff.len()).unwrap_or(u32::MAX).to_le_bytes());
-    out.extend_from_slice(tiff);
-    if tiff.len() % 2 == 1 {
+    frame_chunk(*b"EXIF", tiff)
+}
+
+fn frame_chunk(tag: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = tag.to_vec();
+    out.extend_from_slice(&u32::try_from(data.len()).unwrap_or(u32::MAX).to_le_bytes());
+    out.extend_from_slice(data);
+    if data.len() % 2 == 1 {
         out.push(0);
     }
     out

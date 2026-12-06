@@ -5,6 +5,7 @@
 mod exif;
 #[cfg(feature = "gif")]
 mod gif;
+mod iptc;
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "jxl")]
@@ -16,6 +17,7 @@ mod tiff_header;
 mod util;
 #[cfg(feature = "webp")]
 mod webp;
+mod xmp;
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -24,7 +26,9 @@ use std::path::Path;
 #[cfg(feature = "metadata")]
 pub use exif::TagInfo;
 pub use exif::{Entry, Exif, Ifd, IntoTag, Tag, Value};
+pub use iptc::{Dataset, Iptc};
 pub use kinds::{Kind, MetadataKinds};
+pub use xmp::{Xmp, XmpValue};
 
 use crate::{Error, Format, Result};
 
@@ -290,35 +294,141 @@ pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
     Exif::parse(&bytes[segment.payload.clone()]).map(Some)
 }
 
-/// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
-/// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
-pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+/// The XMP packet of the file, `None` when it has none.
+pub fn read_xmp(bytes: &[u8]) -> Result<Option<Xmp>> {
     let report = inspect(bytes)?;
-    let existing = report.segments_of(Kind::Exif).find(|s| !s.payload.is_empty());
-    let mut exif = match existing {
-        Some(s) => Exif::parse(&bytes[s.payload.clone()])?,
-        None => Exif::empty(),
+    let Some(segment) = report.segments_of(Kind::Xmp).find(|s| is_xmp_packet(bytes, s)) else {
+        return Ok(None);
     };
-    let before = exif.clone();
-    change(&mut exif)?;
-    if exif == before && (existing.is_some() || exif.entries().is_empty()) {
-        return Ok(Cow::Borrowed(bytes));
-    }
-    let with = frame_exif(report.format, exif.as_bytes())?;
-    let range = match existing {
-        Some(s) => s.range.clone(),
-        None => {
-            let at = insert_position(bytes, report.format)?;
-            at..at
-        }
-    };
-    let out = apply_edits(bytes, report.format, vec![Edit { range, with }])?;
-    Ok(out.map_or(Cow::Borrowed(bytes), Cow::Owned))
+    Xmp::parse(&bytes[segment.payload.clone()]).map(Some)
 }
 
-/// Like [`edit_exif`] in place; returns whether the file changed.
-pub fn edit_exif_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
-    match edit_exif(bytes, change)? {
+/// Extended XMP segments of JPEG files and compressed boxes are not packets.
+fn is_xmp_packet(bytes: &[u8], segment: &Segment) -> bool {
+    bytes
+        .get(segment.payload.clone())
+        .is_some_and(|p| p.trim_ascii_start().starts_with(b"<") || p.starts_with("\u{feff}".as_bytes()))
+}
+
+/// Replaces (or, when the file has none, adds) the one block of `kind` that `select` accepts: `parse` reads it,
+/// `change` edits it, `serialize` and `frame` write it back. Borrowed when the block did not change.
+struct BlockEditor<T> {
+    kind: Kind,
+    select: fn(&[u8], &Segment) -> bool,
+    parse: fn(&[u8]) -> Result<T>,
+    empty: fn() -> T,
+    is_empty: fn(&T) -> bool,
+    serialize: fn(&T) -> Vec<u8>,
+    frame: fn(Format, &[u8]) -> Result<Vec<u8>>,
+}
+
+impl<T: Clone + PartialEq> BlockEditor<T> {
+    fn run<'a>(&self, bytes: &'a [u8], change: impl FnOnce(&mut T) -> Result<()>) -> Result<Cow<'a, [u8]>> {
+        let report = inspect(bytes)?;
+        let existing = report.segments_of(self.kind).find(|s| (self.select)(bytes, s));
+        let mut block = match existing {
+            Some(s) => (self.parse)(&bytes[s.payload.clone()])?,
+            None => (self.empty)(),
+        };
+        let before = block.clone();
+        change(&mut block)?;
+        if block == before && (existing.is_some() || (self.is_empty)(&block)) {
+            return Ok(Cow::Borrowed(bytes));
+        }
+        let with = (self.frame)(report.format, &(self.serialize)(&block))?;
+        let range = match existing {
+            Some(s) => s.range.clone(),
+            None => {
+                let mut at = insert_position(bytes, report.format)?;
+                if report.format == Format::Jpeg {
+                    at = report
+                        .segments
+                        .iter()
+                        .filter(|s| matches!(s.kind, Kind::Exif | Kind::Xmp))
+                        .map(|s| s.range.end)
+                        .fold(at, usize::max);
+                }
+                at..at
+            }
+        };
+        let out = apply_edits(bytes, report.format, vec![Edit { range, with }])?;
+        Ok(out.map_or(Cow::Borrowed(bytes), Cow::Owned))
+    }
+}
+
+fn exif_editor() -> BlockEditor<Exif> {
+    BlockEditor {
+        kind: Kind::Exif,
+        select: |_, s| !s.payload.is_empty(),
+        parse: Exif::parse,
+        empty: Exif::empty,
+        is_empty: |e| e.entries().is_empty(),
+        serialize: |e| e.as_bytes().to_vec(),
+        frame: frame_exif,
+    }
+}
+
+fn xmp_editor() -> BlockEditor<Xmp> {
+    BlockEditor {
+        kind: Kind::Xmp,
+        select: is_xmp_packet,
+        parse: Xmp::parse,
+        empty: Xmp::default,
+        is_empty: |x| x.properties().is_empty(),
+        serialize: |x| x.as_bytes().to_vec(),
+        frame: frame_xmp,
+    }
+}
+
+fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
+    BlockEditor {
+        kind: Kind::Iptc,
+        select: |_, s| !s.payload.is_empty(),
+        parse: iptc::Photoshop::parse,
+        empty: iptc::Photoshop::empty,
+        is_empty: |p| p.iptc.is_empty(),
+        serialize: iptc::Photoshop::to_bytes,
+        frame: frame_iptc,
+    }
+}
+
+/// The IPTC datasets of the file (JPEG), `None` when it has none.
+pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
+    let report = inspect(bytes)?;
+    let Some(segment) = report.segments_of(Kind::Iptc).find(|s| !s.payload.is_empty()) else {
+        return Ok(None);
+    };
+    let block = iptc::Photoshop::parse(&bytes[segment.payload.clone()])?;
+    Ok((!block.iptc.is_empty()).then_some(block.iptc))
+}
+
+/// Like [`edit_exif`] for the IPTC datasets (JPEG files).
+pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    iptc_editor().run(bytes, |block| change(&mut block.iptc))
+}
+
+/// Like [`edit_iptc`] in place; returns whether the file changed.
+pub fn edit_iptc_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<bool> {
+    in_place(bytes, |b| edit_iptc(b, change))
+}
+
+/// Like [`edit_iptc`] on a file, replaced atomically; returns whether it changed.
+pub fn edit_iptc_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<bool> {
+    on_file(path.as_ref(), |bytes| edit_iptc_in_place(bytes, change))
+}
+
+#[cfg_attr(not(feature = "jpeg"), allow(unused_variables, reason = "only JPEG carries IPTC"))]
+fn frame_iptc(format: Format, resources: &[u8]) -> Result<Vec<u8>> {
+    match format {
+        #[cfg(feature = "jpeg")]
+        Format::Jpeg => jpeg::frame_iptc(resources),
+        _ => None,
+    }
+    .ok_or_else(|| Error::unsupported(CODEC, format!("IPTC data in {format:?} files")))
+}
+
+fn in_place(bytes: &mut Vec<u8>, edit: impl FnOnce(&[u8]) -> Result<Cow<'_, [u8]>>) -> Result<bool> {
+    match edit(bytes)? {
         Cow::Borrowed(_) => Ok(false),
         Cow::Owned(out) => {
             *bytes = out;
@@ -327,19 +437,54 @@ pub fn edit_exif_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Exif) ->
     }
 }
 
-/// Like [`edit_exif`] on a file, replaced atomically; returns whether it changed.
-pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
-    let path = path.as_ref();
+fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Result<bool> {
     let mut bytes = crate::read_file(path, u64::MAX)?;
-    let changed = edit_exif_in_place(&mut bytes, change)?;
+    let changed = edit(&mut bytes)?;
     if changed {
         write_atomic(path, &bytes)?;
     }
     Ok(changed)
 }
 
+/// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
+/// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
+pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    exif_editor().run(bytes, change)
+}
+
+/// Like [`edit_exif`] in place; returns whether the file changed.
+pub fn edit_exif_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
+    in_place(bytes, |b| edit_exif(b, change))
+}
+
+/// Like [`edit_exif`] on a file, replaced atomically; returns whether it changed.
+pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
+    on_file(path.as_ref(), |bytes| edit_exif_in_place(bytes, change))
+}
+
+/// Like [`edit_exif`] for the XMP packet.
+pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    xmp_editor().run(bytes, change)
+}
+
+/// Like [`edit_xmp`] in place; returns whether the file changed.
+pub fn edit_xmp_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<bool> {
+    in_place(bytes, |b| edit_xmp(b, change))
+}
+
+/// Like [`edit_xmp`] on a file, replaced atomically; returns whether it changed.
+pub fn edit_xmp_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<bool> {
+    on_file(path.as_ref(), |bytes| edit_xmp_in_place(bytes, change))
+}
+
 #[cfg_attr(
-    not(any(feature = "jpeg", feature = "png", feature = "webp", feature = "jxl")),
+    not(any(
+        feature = "jpeg",
+        feature = "png",
+        feature = "webp",
+        feature = "jxl",
+        feature = "gif"
+    )),
     allow(unused_variables, reason = "only the container features use the arguments")
 )]
 fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
@@ -352,6 +497,8 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
         Format::Webp => webp::insert_position(bytes),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::insert_position(bytes),
+        #[cfg(feature = "gif")]
+        Format::Gif => gif::insert_position(bytes),
         _ => None,
     };
     position.ok_or_else(|| Error::unsupported(CODEC, format!("adding EXIF to this {format:?} file")))
@@ -359,7 +506,13 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
 
 /// The container framing of an EXIF block holding `tiff`.
 #[cfg_attr(
-    not(any(feature = "jpeg", feature = "png", feature = "webp", feature = "jxl")),
+    not(any(
+        feature = "jpeg",
+        feature = "png",
+        feature = "webp",
+        feature = "jxl",
+        feature = "gif"
+    )),
     allow(unused_variables, reason = "only the container features use the arguments")
 )]
 fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
@@ -375,6 +528,34 @@ fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an EXIF block of this size in {format:?} files")))
+}
+
+/// The container framing of an XMP packet.
+#[cfg_attr(
+    not(any(
+        feature = "jpeg",
+        feature = "png",
+        feature = "webp",
+        feature = "jxl",
+        feature = "gif"
+    )),
+    allow(unused_variables, reason = "only the container features use the arguments")
+)]
+fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
+    let framed = match format {
+        #[cfg(feature = "jpeg")]
+        Format::Jpeg => jpeg::frame_xmp(xml),
+        #[cfg(feature = "png")]
+        Format::Png => Some(png::frame_xmp(xml)),
+        #[cfg(feature = "webp")]
+        Format::Webp => Some(webp::frame_xmp(xml)),
+        #[cfg(feature = "jxl")]
+        Format::Jxl => jxl::frame_xmp(xml),
+        #[cfg(feature = "gif")]
+        Format::Gif => Some(gif::frame_xmp(xml)),
+        _ => None,
+    };
+    framed.ok_or_else(|| Error::unsupported(CODEC, format!("an XMP packet of this size in {format:?} files")))
 }
 
 /// Fixes the container headers (sizes, flags) after blocks were cut out.

@@ -3,6 +3,35 @@ use super::{Kind, Segment};
 use crate::Result;
 
 const CODEC: &str = "gif metadata";
+const XMP_ID: &[u8] = b"XMP DataXMP";
+const TRAILER_LEN: usize = 258;
+
+/// The XMP packet of a GIF is raw bytes followed by a trailer that reads as sub-blocks of length 255 down to 0.
+pub(super) fn magic_trailer() -> Vec<u8> {
+    let mut trailer = vec![0x01];
+    trailer.extend((0..=255_u8).rev());
+    trailer.push(0);
+    trailer
+}
+
+fn find_trailer(data: &[u8]) -> Option<usize> {
+    let trailer = magic_trailer();
+    data.windows(trailer.len()).position(|w| w == trailer.as_slice())
+}
+
+pub(super) fn frame_xmp(xml: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x21, 0xFF, 0x0B];
+    out.extend_from_slice(XMP_ID);
+    out.extend_from_slice(xml);
+    out.extend_from_slice(&magic_trailer());
+    out
+}
+
+/// Right behind the logical screen descriptor and the global colour table.
+pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
+    let at = 13 + color_table(*bytes.get(10)?);
+    (at <= bytes.len()).then_some(at)
+}
 
 /// The end of the sub-block chain starting at `at`, including the terminator.
 fn skip_sub_blocks(bytes: &[u8], mut at: usize) -> Result<usize> {
@@ -48,9 +77,16 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
                         let id = bytes
                             .get(at + 3..id_end)
                             .ok_or_else(|| corrupt(CODEC, "truncated extension"))?;
-                        let end = skip_sub_blocks(bytes, id_end)?;
+                        let (end, payload_end) = if id == XMP_ID {
+                            let trailer = find_trailer(&bytes[id_end..])
+                                .ok_or_else(|| corrupt(CODEC, "XMP block without its magic trailer"))?;
+                            (id_end + trailer + TRAILER_LEN, id_end + trailer)
+                        } else {
+                            let end = skip_sub_blocks(bytes, id_end)?;
+                            (end, end)
+                        };
                         let kind = match id {
-                            b"XMP DataXMP" => Some((Kind::Xmp, "XMP DataXMP")),
+                            XMP_ID => Some((Kind::Xmp, "XMP DataXMP")),
                             b"ICCRGBG1012" => Some((Kind::Icc, "ICCRGBG1012")),
                             _ => None,
                         };
@@ -59,7 +95,7 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
                                 kind,
                                 label,
                                 range: at..end,
-                                payload: id_end..end,
+                                payload: id_end..payload_end,
                             });
                         }
                         at = end;
