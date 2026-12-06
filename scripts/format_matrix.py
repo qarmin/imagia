@@ -61,12 +61,17 @@ def load_tsv(path: Path) -> dict[tuple[str, str, str], str]:
     return table
 
 
+# Verified against netpbm and ImageMagick: the image crate inverts PBM (1 is black in PBM) and rescales maxval < 255 files, imgalifier keeps the stored depth.
+KNOWN_DIFFERENCES = {("pnm", "image", re.compile(r"(pbm|maxval)"))}
+
+
 def regressions(old: dict[tuple[str, str, str], str], new: dict[tuple[str, str, str], str]) -> list[str]:
     found = []
     for key, text in sorted(new.items()):
         folder, variant, decoder = key
         before = old.get(key)
-        if decoder != "imgalifier" and folder in LOSSLESS_FOLDERS and is_diff(text):
+        known = any(f == folder and decoder.startswith(d) and r.search(variant) for f, d, r in KNOWN_DIFFERENCES)
+        if decoder != "imgalifier" and folder in LOSSLESS_FOLDERS and is_diff(text) and not known:
             found.append(f"{folder}/{variant}: {decoder} differs from imgalifier on a lossless format ({text})")
         if before is not None and before.startswith("yes") and text == "no":
             found.append(f"{folder}/{variant}: {decoder} was `{before}`, now `no`")

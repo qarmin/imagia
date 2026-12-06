@@ -83,9 +83,9 @@ bmp	rgb24-top-down.bmp	image (bmp)	yes
 bmp	rgb24-top-down.bmp	imgalifier	yes
 bmp	rgb24.bmp	image (bmp)	yes
 bmp	rgb24.bmp	imgalifier	yes
-bmp	rgb555.bmp	image (bmp)	yes (diff1)
+bmp	rgb555.bmp	image (bmp)	yes
 bmp	rgb555.bmp	imgalifier	yes
-bmp	rgb565.bmp	image (bmp)	yes (diff1)
+bmp	rgb565.bmp	image (bmp)	yes
 bmp	rgb565.bmp	imgalifier	yes
 bmp	rgba-v5.bmp	image (bmp)	yes
 bmp	rgba-v5.bmp	imgalifier	yes
