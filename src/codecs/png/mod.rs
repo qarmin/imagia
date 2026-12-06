@@ -148,6 +148,28 @@ impl Info {
         self.channels() * usize::from(self.depth)
     }
 
+    /// Palette (with tRNS) or gray below 8 bits (no colour key) as an 8-bit lookup table: sample value to output channels.
+    fn indexed_lut(&self) -> Option<Vec<[u8; 4]>> {
+        match self.kind {
+            3 => {
+                let entries = 1usize << self.depth;
+                Some(
+                    (0..entries)
+                        .map(|i| {
+                            let [r, g, b] = self.palette.get(i).copied().unwrap_or([0; 3]);
+                            [r, g, b, self.trns.get(i).copied().unwrap_or(255)]
+                        })
+                        .collect(),
+                )
+            }
+            0 if self.depth < 8 && self.trns.len() < 2 => {
+                let scale = 255 / ((1u16 << self.depth) - 1) as u8;
+                Some((0..1u16 << self.depth).map(|i| [i as u8 * scale, 0, 0, 255]).collect())
+            }
+            _ => None,
+        }
+    }
+
     fn out_color(&self) -> ColorType {
         match self.kind {
             0 if self.trns.len() >= 2 => ColorType::GrayAlpha,
@@ -406,11 +428,35 @@ fn expand(info: &Info, samples: &[u16], out: &mut Vec<u16>) {
     }
 }
 
+/// Maps the samples of one row (packed `depth` bits each) through `lut` into `OC` output channels.
+fn indexed_row<const OC: usize>(depth: u8, cur: &[u8], lut: &[[u8; 4]], dst: &mut [u8]) {
+    let mask = (1usize << depth) - 1;
+    let per_byte = 8 / usize::from(depth);
+    let mut pixels = dst.chunks_exact_mut(OC);
+    'bytes: for &byte in cur {
+        for k in 0..per_byte {
+            let Some(out) = pixels.next() else { break 'bytes };
+            let shift = 8 - usize::from(depth) * (k + 1);
+            let entry = lut[(usize::from(byte) >> shift) & mask];
+            out.copy_from_slice(&entry[..OC]);
+        }
+    }
+}
+
+fn convert_indexed_row(oc: usize, depth: u8, cur: &[u8], lut: &[[u8; 4]], dst: &mut [u8]) {
+    match oc {
+        1 => indexed_row::<1>(depth, cur, lut, dst),
+        3 => indexed_row::<3>(depth, cur, lut, dst),
+        _ => indexed_row::<4>(depth, cur, lut, dst),
+    }
+}
+
 /// One unfiltered row of a non-interlaced image into its output row (`dst8` or `dst16`, the other is empty).
 fn store_row(
     info: &Info,
     cur: &[u8],
     direct: bool,
+    lut: Option<&[[u8; 4]]>,
     dst8: &mut [u8],
     dst16: &mut [u16],
     scratch: &mut (Vec<u16>, Vec<u16>),
@@ -425,6 +471,10 @@ fn store_row(
         } else {
             dst8.copy_from_slice(&cur[..oc]);
         }
+        return;
+    }
+    if let (Some(lut), false) = (lut, dst8.is_empty()) {
+        convert_indexed_row(oc / width, info.depth, cur, lut, dst8);
         return;
     }
     let (samples, converted) = scratch;
@@ -542,6 +592,7 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
     let stride = (wu * info.bits_per_pixel()).div_ceil(8);
     let bpp = info.bits_per_pixel().div_ceil(8);
     let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let lut = info.indexed_lut();
     let zeros = vec![0u8; stride];
     for j in 0..hu {
         let start = j * (1 + stride);
@@ -561,7 +612,7 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
         crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
             let mut scratch = (Vec::new(), Vec::new());
             for (r, dst) in band.chunks_mut(row_len).enumerate() {
-                store_row(info, source(n * rows + r), direct, &mut [], dst, &mut scratch);
+                store_row(info, source(n * rows + r), direct, lut.as_deref(), &mut [], dst, &mut scratch);
             }
         });
         Ok(Pixels::U16(out))
@@ -570,7 +621,7 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
         crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
             let mut scratch = (Vec::new(), Vec::new());
             for (r, dst) in band.chunks_mut(row_len).enumerate() {
-                store_row(info, source(n * rows + r), direct, dst, &mut [], &mut scratch);
+                store_row(info, source(n * rows + r), direct, lut.as_deref(), dst, &mut [], &mut scratch);
             }
         });
         Ok(Pixels::U8(out))
@@ -635,6 +686,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let mut out16 = if wide { vec![0u16; wu * hu * oc] } else { Vec::new() };
     let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
     let bpp = bits.div_ceil(8);
+    let lut = info.indexed_lut();
     let (mut samples, mut converted) = (Vec::new(), Vec::new());
     let mut offset = 0;
     for pass in &plan {
@@ -668,6 +720,11 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 } else {
                     out8[dst..dst + count].copy_from_slice(&cur[..count]);
                 }
+                continue;
+            }
+            if let (Some(lut), false, 1) = (&lut, wide, pass.dx) {
+                let dst = (row_base + pass.x0) * oc;
+                convert_indexed_row(oc, info.depth, cur, lut, &mut out8[dst..dst + pass.width * oc]);
                 continue;
             }
             read_samples(cur, info.depth, &mut samples, pass.width * info.channels());
