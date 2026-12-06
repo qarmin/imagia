@@ -180,8 +180,9 @@ impl Stats {
     }
 
     pub fn golomb_k(&self, ctx: usize) -> u32 {
-        let mut k = 0;
-        while (self.n[ctx] << k) < self.a[ctx] {
+        let (n, a) = (self.n[ctx], self.a[ctx]);
+        let mut k = (a.max(1).ilog2()).saturating_sub(n.max(1).ilog2());
+        if (n << k) < a {
             k += 1;
         }
         k
@@ -324,6 +325,20 @@ impl<'a> BitReader<'a> {
     }
 
     fn fill(&mut self) {
+        if !self.prev_ff && self.bits > 0 && self.pos + 8 <= self.data.len() {
+            let bytes = ((64 - self.bits) / 8).min(7);
+            let mut word = [0u8; 8];
+            word.copy_from_slice(&self.data[self.pos..self.pos + 8]);
+            let word = u64::from_be_bytes(word) & (!0u64 << (64 - 8 * bytes));
+            let inverted = !word;
+            let has_ff_byte = (inverted.wrapping_sub(0x0101_0101_0101_0101) & !inverted & 0x8080_8080_8080_8080) != 0;
+            if !has_ff_byte {
+                self.acc = (self.acc << (8 * bytes)) | (word >> (64 - 8 * bytes));
+                self.bits += 8 * bytes;
+                self.pos += bytes as usize;
+                return;
+            }
+        }
         while self.bits <= 48 {
             match self.data.get(self.pos) {
                 Some(&b) if self.prev_ff && b < 0x80 => {
@@ -365,16 +380,22 @@ impl<'a> BitReader<'a> {
     /// Counts zero bits up to and including the next one bit; `None` when the stream ends first.
     pub fn zeros(&mut self, limit: u32) -> Option<u32> {
         let mut count = 0;
-        while count <= limit {
-            if self.bit() {
-                return Some(count);
+        loop {
+            if self.bits == 0 {
+                self.fill();
             }
-            if self.overrun() > 64 {
+            let leading = (self.acc << (64 - self.bits)).leading_zeros();
+            if leading < self.bits {
+                self.bits -= leading + 1;
+                count += leading;
+                return (count <= limit).then_some(count);
+            }
+            count += self.bits;
+            self.bits = 0;
+            if count > limit || self.overrun() > 64 {
                 return None;
             }
-            count += 1;
         }
-        None
     }
 }
 
