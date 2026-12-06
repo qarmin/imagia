@@ -16,16 +16,17 @@ mod icc;
 pub(crate) mod modular;
 mod noise;
 mod patches;
-mod splines;
 mod prefix;
+mod splines;
 pub(crate) mod still;
 mod upsample;
 mod upsample_tables;
 pub(crate) mod vardct;
 
-use crate::Result;
 use bitreader::BitReader;
 use headers::ImageHeader;
+
+use crate::Result;
 
 /// Everything before the first frame: image header and the embedded ICC profile.
 pub(crate) struct Preamble {
@@ -74,7 +75,13 @@ mod tests {
         out
     }
 
-    fn decode_with_own_decoder(data: &[u8], width: usize, height: usize, space: ColorSpace, threads: usize) -> Vec<Channel> {
+    fn decode_with_own_decoder(
+        data: &[u8],
+        width: usize,
+        height: usize,
+        space: ColorSpace,
+        threads: usize,
+    ) -> Vec<Channel> {
         let options = EncoderOptions::new(width, height, space, BitDepth::Eight);
         let mut file = Vec::new();
         JxlSimpleEncoder::new(data, options).encode(&mut file).expect("encode");
@@ -82,9 +89,17 @@ mod tests {
         let body = stream.strip_prefix(&[0xFF, 0x0A]).expect("signature");
         let mut r = BitReader::new(body);
         let preamble = read_preamble(&mut r).expect("preamble");
-        assert_eq!((preamble.header.size.width as usize, preamble.header.size.height as usize), (width, height));
+        assert_eq!(
+            (
+                preamble.header.size.width as usize,
+                preamble.header.size.height as usize
+            ),
+            (width, height)
+        );
         let at = r.bit_position() / 8;
-        frame_decode::decode_modular_frame(body, at, &preamble.header, &crate::Limits::default(), threads).expect("frame").channels
+        frame_decode::decode_modular_frame(body, at, &preamble.header, &crate::Limits::default(), threads)
+            .expect("frame")
+            .channels
     }
 
     use modular::transform::Channel;
@@ -94,7 +109,11 @@ mod tests {
         for (c, channel) in channels.iter().enumerate() {
             assert_eq!((channel.info.width, channel.info.height), (width, height));
             for i in 0..width * height {
-                assert_eq!(channel.data[i], i32::from(data[i * count + c]), "channel {c} sample {i}");
+                assert_eq!(
+                    channel.data[i],
+                    i32::from(data[i * count + c]),
+                    "channel {c} sample {i}"
+                );
             }
         }
     }

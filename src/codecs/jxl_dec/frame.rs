@@ -63,14 +63,21 @@ pub(crate) enum BlendMode {
 
 impl BlendMode {
     fn parse(r: &mut BitReader) -> Result<Self> {
-        Ok(match r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::Val(2), U32Dist::BitsOffset(2, 3)])? {
-            0 => Self::Replace,
-            1 => Self::Add,
-            2 => Self::Blend,
-            3 => Self::MulAdd,
-            4 => Self::Mul,
-            _ => return Err(bad("blend mode")),
-        })
+        Ok(
+            match r.read_u32([
+                U32Dist::Val(0),
+                U32Dist::Val(1),
+                U32Dist::Val(2),
+                U32Dist::BitsOffset(2, 3),
+            ])? {
+                0 => Self::Replace,
+                1 => Self::Add,
+                2 => Self::Blend,
+                3 => Self::MulAdd,
+                4 => Self::Mul,
+                _ => return Err(bad("blend mode")),
+            },
+        )
     }
 
     pub(crate) fn uses_alpha(self) -> bool {
@@ -96,15 +103,30 @@ pub(crate) struct Passes {
 
 impl Passes {
     fn single() -> Self {
-        Self { num_passes: 1, shift: Vec::new(), downsample: Vec::new(), last_pass: Vec::new() }
+        Self {
+            num_passes: 1,
+            shift: Vec::new(),
+            downsample: Vec::new(),
+            last_pass: Vec::new(),
+        }
     }
 
     fn parse(r: &mut BitReader) -> Result<Self> {
-        let num_passes = r.read_u32([U32Dist::Val(1), U32Dist::Val(2), U32Dist::Val(3), U32Dist::BitsOffset(3, 4)])?;
+        let num_passes = r.read_u32([
+            U32Dist::Val(1),
+            U32Dist::Val(2),
+            U32Dist::Val(3),
+            U32Dist::BitsOffset(3, 4),
+        ])?;
         if num_passes == 1 {
             return Ok(Self::single());
         }
-        let num_ds = r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::Val(2), U32Dist::BitsOffset(1, 3)])?;
+        let num_ds = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(1),
+            U32Dist::Val(2),
+            U32Dist::BitsOffset(1, 3),
+        ])?;
         if num_ds >= num_passes {
             return Err(bad("downsampling steps"));
         }
@@ -121,7 +143,12 @@ impl Passes {
         for _ in 0..num_ds {
             last_pass.push(r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::Val(2), U32Dist::Bits(3)])?);
         }
-        Ok(Self { num_passes, shift, downsample, last_pass })
+        Ok(Self {
+            num_passes,
+            shift,
+            downsample,
+            last_pass,
+        })
     }
 }
 
@@ -141,7 +168,16 @@ impl EpfParams {
     fn default_params() -> Self {
         Self {
             iterations: 2,
-            sharp_lut: [0.0, 1.0 / 7.0, 2.0 / 7.0, 3.0 / 7.0, 4.0 / 7.0, 5.0 / 7.0, 6.0 / 7.0, 1.0],
+            sharp_lut: [
+                0.0,
+                1.0 / 7.0,
+                2.0 / 7.0,
+                3.0 / 7.0,
+                4.0 / 7.0,
+                5.0 / 7.0,
+                6.0 / 7.0,
+                1.0,
+            ],
             channel_scale: [40.0, 5.0, 3.5],
             quant_mul: 0.46,
             pass0_sigma_scale: 0.9,
@@ -195,7 +231,10 @@ impl RestorationFilter {
     fn parse(r: &mut BitReader, encoding: Encoding) -> Result<Self> {
         let default_gab = Some([[0.115_169_525, 0.061_248_592]; 3]);
         if r.read_bool()? {
-            return Ok(Self { gaborish: default_gab, epf: Some(EpfParams::default_params()) });
+            return Ok(Self {
+                gaborish: default_gab,
+                epf: Some(EpfParams::default_params()),
+            });
         }
         let gaborish = if r.read_bool()? {
             if r.read_bool()? {
@@ -274,19 +313,47 @@ impl Canvas {
     }
 }
 
-fn parse_blending(r: &mut BitReader, has_extra: bool, main_mode: Option<BlendMode>, canvas: &Canvas) -> Result<BlendingInfo> {
+fn parse_blending(
+    r: &mut BitReader,
+    has_extra: bool,
+    main_mode: Option<BlendMode>,
+    canvas: &Canvas,
+) -> Result<BlendingInfo> {
     let mode = BlendMode::parse(r)?;
     let alpha_channel = if has_extra && mode.uses_alpha() {
-        r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::Val(2), U32Dist::BitsOffset(3, 3)])?
+        r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(1),
+            U32Dist::Val(2),
+            U32Dist::BitsOffset(3, 3),
+        ])?
     } else {
         0
     };
-    let clamp = if (has_extra && mode.uses_alpha()) || mode == BlendMode::Mul { r.read_bool()? } else { false };
-    let source = if canvas.resets(main_mode.unwrap_or(mode)) { 0 } else { r.read(2)? };
-    Ok(BlendingInfo { mode, alpha_channel, clamp, source })
+    let clamp = if (has_extra && mode.uses_alpha()) || mode == BlendMode::Mul {
+        r.read_bool()?
+    } else {
+        false
+    };
+    let source = if canvas.resets(main_mode.unwrap_or(mode)) {
+        0
+    } else {
+        r.read(2)?
+    };
+    Ok(BlendingInfo {
+        mode,
+        alpha_channel,
+        clamp,
+        source,
+    })
 }
 
-const CROP_DIST: [U32Dist; 4] = [U32Dist::Bits(8), U32Dist::BitsOffset(11, 256), U32Dist::BitsOffset(14, 2304), U32Dist::BitsOffset(30, 18688)];
+const CROP_DIST: [U32Dist; 4] = [
+    U32Dist::Bits(8),
+    U32Dist::BitsOffset(11, 256),
+    U32Dist::BitsOffset(14, 2304),
+    U32Dist::BitsOffset(30, 18688),
+];
 
 impl FrameHeader {
     pub(crate) fn parse(r: &mut BitReader, image: &ImageHeader) -> Result<Self> {
@@ -311,15 +378,31 @@ impl FrameHeader {
             y0: 0,
             width: image.size.width,
             height: image.size.height,
-            blending: BlendingInfo { mode: BlendMode::Replace, alpha_channel: 0, clamp: false, source: 0 },
-            ec_blending: vec![BlendingInfo { mode: BlendMode::Replace, alpha_channel: 0, clamp: false, source: 0 }; ec_count],
+            blending: BlendingInfo {
+                mode: BlendMode::Replace,
+                alpha_channel: 0,
+                clamp: false,
+                source: 0,
+            },
+            ec_blending: vec![
+                BlendingInfo {
+                    mode: BlendMode::Replace,
+                    alpha_channel: 0,
+                    clamp: false,
+                    source: 0
+                };
+                ec_count
+            ],
             duration: 0,
             timecode: 0,
             is_last: true,
             save_as_reference: 0,
             save_before_ct: false,
             name: Vec::new(),
-            restoration: RestorationFilter { gaborish: Some([[0.115_169_525, 0.061_248_592]; 3]), epf: Some(EpfParams::default_params()) },
+            restoration: RestorationFilter {
+                gaborish: Some([[0.115_169_525, 0.061_248_592]; 3]),
+                epf: Some(EpfParams::default_params()),
+            },
             encoded_color_channels: 3,
         };
         if r.read_bool()? {
@@ -331,13 +414,20 @@ impl FrameHeader {
             2 => FrameType::ReferenceOnly,
             _ => FrameType::SkipProgressive,
         };
-        h.encoding = if r.read_bool()? { Encoding::Modular } else { Encoding::VarDct };
+        h.encoding = if r.read_bool()? {
+            Encoding::Modular
+        } else {
+            Encoding::VarDct
+        };
         h.flags = FrameFlags(r.read_u64()?);
         if !meta.xyb_encoded {
             h.do_ycbcr = r.read_bool()?;
         }
-        h.encoded_color_channels =
-            if h.encoding == Encoding::Modular && !h.do_ycbcr && !meta.xyb_encoded && grayscale { 1 } else { 3 };
+        h.encoded_color_channels = if h.encoding == Encoding::Modular && !h.do_ycbcr && !meta.xyb_encoded && grayscale {
+            1
+        } else {
+            3
+        };
         let uses_lf_frame = h.flags.use_lf_frame();
         if h.do_ycbcr && !uses_lf_frame {
             for v in &mut h.jpeg_upsampling {
@@ -375,10 +465,20 @@ impl FrameHeader {
             h.width = r.read_u32(CROP_DIST)?;
             h.height = r.read_u32(CROP_DIST)?;
         }
-        if u64::from(h.width) > 1 << 30 || u64::from(h.height) > 1 << 30 || u64::from(h.width) * u64::from(h.height) > 1 << 40 {
+        if u64::from(h.width) > 1 << 30
+            || u64::from(h.height) > 1 << 30
+            || u64::from(h.width) * u64::from(h.height) > 1 << 40
+        {
             return Err(bad("frame size"));
         }
-        let canvas = Canvas { have_crop: h.have_crop, x0: h.x0, y0: h.y0, width: h.width, height: h.height, image: image.size };
+        let canvas = Canvas {
+            have_crop: h.have_crop,
+            x0: h.x0,
+            y0: h.y0,
+            width: h.width,
+            height: h.height,
+            image: image.size,
+        };
         if h.frame_type.is_normal() {
             let has_extra = ec_count > 0;
             h.blending = parse_blending(r, has_extra, None, &canvas)?;
@@ -409,7 +509,12 @@ impl FrameHeader {
         } else {
             !h.frame_type.is_normal()
         };
-        let name_len = r.read_u32([U32Dist::Val(0), U32Dist::Bits(4), U32Dist::BitsOffset(5, 16), U32Dist::BitsOffset(10, 48)])?;
+        let name_len = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Bits(4),
+            U32Dist::BitsOffset(5, 16),
+            U32Dist::BitsOffset(10, 48),
+        ])?;
         for _ in 0..name_len {
             h.name.push(r.read(8)? as u8);
         }
@@ -427,7 +532,9 @@ impl FrameHeader {
         let extra = &image.metadata.extra_channels;
         for info in std::iter::once(&self.blending).chain(&self.ec_blending) {
             if info.mode.uses_alpha() && !extra.is_empty() {
-                let alpha = extra.get(info.alpha_channel as usize).ok_or_else(|| bad("blending alpha channel"))?;
+                let alpha = extra
+                    .get(info.alpha_channel as usize)
+                    .ok_or_else(|| bad("blending alpha channel"))?;
                 if alpha.kind != super::headers::ec_type::ALPHA {
                     return Err(bad("blending channel is not alpha"));
                 }
@@ -540,7 +647,11 @@ impl Toc {
         let num_lf_groups = header.num_lf_groups() as usize;
         let passes = header.passes.num_passes as usize;
         let single = num_groups == 1 && passes == 1;
-        let count = if single { 1 } else { 1 + num_lf_groups + 1 + num_groups * passes };
+        let count = if single {
+            1
+        } else {
+            1 + num_lf_groups + 1 + num_groups * passes
+        };
         if count > 65536 {
             return Err(bad("too many TOC entries"));
         }
@@ -554,7 +665,12 @@ impl Toc {
             None
         };
         r.zero_pad_to_byte()?;
-        let dist = [U32Dist::Bits(10), U32Dist::BitsOffset(14, 1024), U32Dist::BitsOffset(22, 17408), U32Dist::BitsOffset(30, 4_211_712)];
+        let dist = [
+            U32Dist::Bits(10),
+            U32Dist::BitsOffset(14, 1024),
+            U32Dist::BitsOffset(22, 17408),
+            U32Dist::BitsOffset(30, 4_211_712),
+        ];
         let mut sizes = Vec::with_capacity(count);
         for _ in 0..count {
             sizes.push(r.read_u32(dist)? as usize);
@@ -570,7 +686,13 @@ impl Toc {
             Some(p) => p.iter().map(|&at| stored[at]).collect(),
             None => stored,
         };
-        Ok(Self { num_lf_groups, num_groups, single, entries, total_size: offset })
+        Ok(Self {
+            num_lf_groups,
+            num_groups,
+            single,
+            entries,
+            total_size: offset,
+        })
     }
 
     pub(crate) fn entry(&self, section: Section) -> Entry {
@@ -578,7 +700,9 @@ impl Toc {
             Section::All | Section::LfGlobal => 0,
             Section::LfGroup(i) => 1 + i as usize,
             Section::HfGlobal => 1 + self.num_lf_groups,
-            Section::GroupPass { pass, group } => 2 + self.num_lf_groups + pass as usize * self.num_groups + group as usize,
+            Section::GroupPass { pass, group } => {
+                2 + self.num_lf_groups + pass as usize * self.num_groups + group as usize
+            }
         };
         self.entries[index]
     }
@@ -600,7 +724,10 @@ mod tests {
 
     impl Bits {
         fn new() -> Self {
-            Self { bytes: Vec::new(), used: 0 }
+            Self {
+                bytes: Vec::new(),
+                used: 0,
+            }
         }
         fn put(&mut self, n: u32, v: u32) -> &mut Self {
             for i in 0..n {

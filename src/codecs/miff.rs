@@ -284,7 +284,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     if wide {
         let samples: Vec<u16> = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
-        let samples = if cmyk { cmyk_to_rgb(&samples, channels, 65535) } else { samples };
+        let samples = if cmyk {
+            cmyk_to_rgb(&samples, channels, 65535)
+        } else {
+            samples
+        };
         Image::from_samples(width, height, 16, color, samples)
     } else if cmyk {
         let wide: Vec<u16> = data.iter().map(|&v| u16::from(v)).collect();

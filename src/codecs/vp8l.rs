@@ -465,7 +465,9 @@ fn decode_image(
                     group_end = out.len() + ((1 << prefix_bits) - (x & ((1 << prefix_bits) - 1))).min(width - x);
                 }
             }
-            let group = groups[group_index].as_ref().ok_or_else(|| corrupt("bad prefix group"))?;
+            let group = groups[group_index]
+                .as_ref()
+                .ok_or_else(|| corrupt("bad prefix group"))?;
             bits.fill();
             let s = usize::from(group.green.read_filled(bits));
             if s < 256 {

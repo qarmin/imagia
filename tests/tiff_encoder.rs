@@ -176,7 +176,14 @@ fn damaged_page_chains_do_not_panic_or_loop() {
     let first_ifd_end = u32::from_le_bytes(bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].try_into().unwrap());
     assert!(first_ifd_end > 0);
     bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].copy_from_slice(&8u32.to_le_bytes());
-    assert_eq!(Decode::new(&bytes).limits(imgalifier::Limits::default()).frames().unwrap().len(), 1);
+    assert_eq!(
+        Decode::new(&bytes)
+            .limits(imgalifier::Limits::default())
+            .frames()
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]

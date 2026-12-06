@@ -27,7 +27,10 @@ pub(crate) enum Predictor {
 
 impl Predictor {
     pub(crate) fn from_u32(v: u32) -> Result<Self> {
-        use Predictor::{Zero, West, North, AvgWestAndNorth, Select, Gradient, SelfCorrecting, NorthEast, NorthWest, WestWest, AvgWestAndNorthWest, AvgNorthAndNorthWest, AvgNorthAndNorthEast, AvgAll};
+        use Predictor::{
+            AvgAll, AvgNorthAndNorthEast, AvgNorthAndNorthWest, AvgWestAndNorth, AvgWestAndNorthWest, Gradient, North,
+            NorthEast, NorthWest, Select, SelfCorrecting, West, WestWest, Zero,
+        };
         Ok(match v {
             0 => Zero,
             1 => West,
@@ -59,7 +62,12 @@ pub(crate) struct WpHeader {
 
 impl WpHeader {
     pub(crate) fn default_params() -> Self {
-        Self { p1: 16, p2: 10, p3: [7, 7, 7, 0, 0], weights: [13, 12, 12, 12] }
+        Self {
+            p1: 16,
+            p2: 10,
+            p3: [7, 7, 7, 0, 0],
+            weights: [13, 12, 12, 12],
+        }
     }
 
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
@@ -136,18 +144,31 @@ impl Weighted {
 
     pub(crate) fn predict(&self, n: i32, nw: i32, ne: i32, w: i32, nn: i32) -> WpPrediction {
         let h = &self.header;
-        let (te_w, te_nw, te_n, te_ne) =
-            (i64::from(self.true_err_w), i64::from(self.true_err_nw), i64::from(self.true_err_n), i64::from(self.true_err_ne));
-        let (n3, nw3, ne3, w3, nn3) = (i64::from(n) << 3, i64::from(nw) << 3, i64::from(ne) << 3, i64::from(w) << 3, i64::from(nn) << 3);
+        let (te_w, te_nw, te_n, te_ne) = (
+            i64::from(self.true_err_w),
+            i64::from(self.true_err_nw),
+            i64::from(self.true_err_n),
+            i64::from(self.true_err_ne),
+        );
+        let (n3, nw3, ne3, w3, nn3) = (
+            i64::from(n) << 3,
+            i64::from(nw) << 3,
+            i64::from(ne) << 3,
+            i64::from(w) << 3,
+            i64::from(nn) << 3,
+        );
         let subpred = [
             w3 + ne3 - n3,
             n3 - (((te_w + te_n + te_ne) * h.p1) >> 5),
             w3 - (((te_w + te_n + te_nw) * h.p2) >> 5),
-            n3 - ((te_nw * h.p3[0] + te_n * h.p3[1] + te_ne * h.p3[2] + (nn3 - n3) * h.p3[3] + (nw3 - w3) * h.p3[4]) >> 5),
+            n3 - ((te_nw * h.p3[0] + te_n * h.p3[1] + te_ne * h.p3[2] + (nn3 - n3) * h.p3[3] + (nw3 - w3) * h.p3[4])
+                >> 5),
         ];
         let mut weight = [0u32; 4];
         for i in 0..4 {
-            let err_sum = self.err_nw_ww[i].wrapping_add(self.err_n_w[i]).wrapping_add(self.err_ne[i]);
+            let err_sum = self.err_nw_ww[i]
+                .wrapping_add(self.err_n_w[i])
+                .wrapping_add(self.err_ne[i]);
             let shift = ((u64::from(err_sum) + 1) >> 5).checked_ilog2().unwrap_or(0);
             weight[i] = 4 + ((h.weights[i] * DIV_LOOKUP[((err_sum >> shift) as usize + 1).min(64)]) >> shift);
         }
@@ -171,7 +192,11 @@ impl Weighted {
                 max_error = e;
             }
         }
-        WpPrediction { prediction, max_error: max_error as i32, subpred }
+        WpPrediction {
+            prediction,
+            max_error: max_error as i32,
+            subpred,
+        }
     }
 
     pub(crate) fn record(&mut self, p: &WpPrediction, sample: i32) {
@@ -241,11 +266,27 @@ pub(crate) fn neighbours(data: &[i32], width: usize, x: usize, y: usize) -> Neig
     };
     let n = if y > 0 { data[at - width] } else { w };
     let nw = if x > 0 && y > 0 { data[at - width - 1] } else { w };
-    let ne = if y > 0 && x + 1 < width { data[at - width + 1] } else { n };
-    let nee = if y > 0 && x + 2 < width { data[at - width + 2] } else { ne };
+    let ne = if y > 0 && x + 1 < width {
+        data[at - width + 1]
+    } else {
+        n
+    };
+    let nee = if y > 0 && x + 2 < width {
+        data[at - width + 2]
+    } else {
+        ne
+    };
     let ww = if x >= 2 { data[at - 2] } else { w };
     let nn = if y >= 2 { data[at - 2 * width] } else { n };
-    Neighbours { w, n, nw, ne, nee, ww, nn }
+    Neighbours {
+        w,
+        n,
+        nw,
+        ne,
+        nee,
+        ww,
+        nn,
+    }
 }
 
 fn gradient_clamped(n: i32, w: i32, nw: i32) -> i32 {
@@ -277,8 +318,14 @@ pub(crate) fn predict(predictor: Predictor, nb: &Neighbours, weighted: Option<&W
         Predictor::AvgNorthAndNorthWest => avg(n, nw),
         Predictor::AvgNorthAndNorthEast => avg(n, ne),
         Predictor::AvgAll => {
-            let (n, w, nn, ww, nee, ne) =
-                (i64::from(n), i64::from(w), i64::from(nb.nn), i64::from(nb.ww), i64::from(nb.nee), i64::from(ne));
+            let (n, w, nn, ww, nee, ne) = (
+                i64::from(n),
+                i64::from(w),
+                i64::from(nb.nn),
+                i64::from(nb.ww),
+                i64::from(nb.nee),
+                i64::from(ne),
+            );
             ((6 * n - 2 * nn + 7 * w + ww + nee + 3 * ne + 8) / 16) as i32
         }
     }
@@ -309,9 +356,17 @@ fn previous_channel_property(prev: &[i32], width: usize, x: usize, y: usize, kin
                 (0, 0) => 0,
                 (0, y) => prev[(y - 1) * width],
                 (x, 0) => prev[x - 1],
-                (x, y) => gradient_clamped(prev[(y - 1) * width + x], prev[y * width + x - 1], prev[(y - 1) * width + x - 1]),
+                (x, y) => gradient_clamped(
+                    prev[(y - 1) * width + x],
+                    prev[y * width + x - 1],
+                    prev[(y - 1) * width + x - 1],
+                ),
             };
-            if kind == 2 { c.abs_diff(g) as i32 } else { c.wrapping_sub(g) }
+            if kind == 2 {
+                c.abs_diff(g) as i32
+            } else {
+                c.wrapping_sub(g)
+            }
         }
     }
 }
@@ -330,7 +385,9 @@ pub(crate) fn decode_channel(
     channel_index: u32,
     dist_multiplier: u32,
 ) -> Result<()> {
-    let mut weighted = tree.needs_weighted_predictor().then(|| Weighted::new(width, *wp_header));
+    let mut weighted = tree
+        .needs_weighted_predictor()
+        .then(|| Weighted::new(width, *wp_header));
     for y in 0..height {
         let mut prev_grad = 0i32;
         for x in 0..width {
@@ -362,7 +419,9 @@ pub(crate) fn decode_channel(
                 },
             });
             let token = decoder.read_clustered(r, leaf.cluster, dist_multiplier)?;
-            let diff = unpack_signed(token).wrapping_mul(leaf.multiplier as i32).wrapping_add(leaf.offset);
+            let diff = unpack_signed(token)
+                .wrapping_mul(leaf.multiplier as i32)
+                .wrapping_add(leaf.offset);
             let sample = diff.wrapping_add(predict(leaf.predictor, &nb, wp.as_ref()));
             data[y * width + x] = sample;
             if let (Some(state), Some(p)) = (weighted.as_mut(), wp.as_ref()) {
@@ -397,11 +456,22 @@ mod tests {
 
     #[test]
     fn simple_predictors() {
-        let nb = Neighbours { w: 10, n: 20, nw: 12, ne: 30, nee: 40, ww: 8, nn: 18 };
+        let nb = Neighbours {
+            w: 10,
+            n: 20,
+            nw: 12,
+            ne: 30,
+            nee: 40,
+            ww: 8,
+            nn: 18,
+        };
         assert_eq!(predict(Predictor::Gradient, &nb, None), 18);
         assert_eq!(predict(Predictor::AvgWestAndNorth, &nb, None), 15);
         assert_eq!(predict(Predictor::Select, &nb, None), 20);
-        assert_eq!(predict(Predictor::AvgAll, &nb, None), (6 * 20 - 2 * 18 + 7 * 10 + 8 + 40 + 3 * 30 + 8) / 16);
+        assert_eq!(
+            predict(Predictor::AvgAll, &nb, None),
+            (6 * 20 - 2 * 18 + 7 * 10 + 8 + 40 + 3 * 30 + 8) / 16
+        );
     }
 
     #[test]

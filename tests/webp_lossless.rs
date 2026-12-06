@@ -4,7 +4,10 @@ use std::io::Cursor;
 use std::path::Path;
 
 fn corpus_files() -> Vec<std::path::PathBuf> {
-    let dir = std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp"), Into::into);
+    let dir = std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(
+        |_| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp"),
+        Into::into,
+    );
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/webp_anim");
     files.extend(std::fs::read_dir(extra).unwrap().map(|e| e.unwrap().path()));
@@ -447,18 +450,44 @@ fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
 #[test]
 fn fast_mode_is_lossless_and_independent_of_threads() {
     use imgalifier::{ColorType, Encode, Image};
-    for (w, h, color) in [(1u32, 1u32, ColorType::Rgb), (37, 21, ColorType::Rgba), (300, 200, ColorType::Rgb), (700, 400, ColorType::Gray)] {
+    for (w, h, color) in [
+        (1u32, 1u32, ColorType::Rgb),
+        (37, 21, ColorType::Rgba),
+        (300, 200, ColorType::Rgb),
+        (700, 400, ColorType::Gray),
+    ] {
         let planes: Vec<Vec<u16>> = (0..color.channels() as u32)
-            .map(|c| (0..w * h).map(|i| (((i % w) * 3 + (i / w) * 2 + c * 40 + (i.wrapping_mul(2_654_435_761) >> 28)) % 256) as u16).collect())
+            .map(|c| {
+                (0..w * h)
+                    .map(|i| {
+                        (((i % w) * 3 + (i / w) * 2 + c * 40 + (i.wrapping_mul(2_654_435_761) >> 28)) % 256) as u16
+                    })
+                    .collect()
+            })
             .collect();
         let image = Image::from_planes(w, h, 8, color, &planes).unwrap();
         let one = image.encode_threaded(Encode::WebpFast, 1).unwrap();
         assert_eq!(one, image.encode_threaded(Encode::WebpFast, 4).unwrap(), "{w}x{h}");
-        assert!(imgalifier::decode(&one).unwrap().to_color(color) == image, "{w}x{h} {color:?}");
+        assert!(
+            imgalifier::decode(&one).unwrap().to_color(color) == image,
+            "{w}x{h} {color:?}"
+        );
         let mut reference = image_webp::WebPDecoder::new(Cursor::new(&one[..])).unwrap();
         let mut expected = vec![0; reference.output_buffer_size().unwrap()];
         reference.read_image(&mut expected).unwrap();
-        assert_eq!(imgalifier::decode(&one).unwrap().to_color(if reference.has_alpha() { ColorType::Rgba } else { ColorType::Rgb }).as_u8().unwrap(), &expected[..], "image-webp reads {w}x{h}");
+        assert_eq!(
+            imgalifier::decode(&one)
+                .unwrap()
+                .to_color(if reference.has_alpha() {
+                    ColorType::Rgba
+                } else {
+                    ColorType::Rgb
+                })
+                .as_u8()
+                .unwrap(),
+            &expected[..],
+            "image-webp reads {w}x{h}"
+        );
     }
 }
 
@@ -470,13 +499,19 @@ fn lossy_files_match_image_webp() {
         if !bytes.windows(4).any(|w| w == b"VP8 ") || bytes.windows(4).any(|w| w == b"ANMF") {
             continue;
         }
-        let Ok(mut reference) = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])) else { continue };
+        let Ok(mut reference) = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])) else {
+            continue;
+        };
         let mut expected = vec![0; reference.output_buffer_size().unwrap()];
         if reference.read_image(&mut expected).is_err() {
             continue;
         }
         let ours = imgalifier::decode(&bytes).unwrap();
-        let ours = ours.to_color(if reference.has_alpha() { imgalifier::ColorType::Rgba } else { imgalifier::ColorType::Rgb });
+        let ours = ours.to_color(if reference.has_alpha() {
+            imgalifier::ColorType::Rgba
+        } else {
+            imgalifier::ColorType::Rgb
+        });
         assert!(ours.as_u8().unwrap() == &expected[..], "{path:?}");
         checked += 1;
     }

@@ -62,14 +62,23 @@ impl Splines {
                 let previous = current;
                 delta.0 = delta.0.saturating_add(read_signed(&mut decoder, r, 4)?);
                 delta.1 = delta.1.saturating_add(read_signed(&mut decoder, r, 4)?);
-                current.0 = current.0.checked_add(delta.0).ok_or_else(|| Error::corrupt(CODEC, "spline control point overflow"))?;
-                current.1 = current.1.checked_add(delta.1).ok_or_else(|| Error::corrupt(CODEC, "spline control point overflow"))?;
+                current.0 = current
+                    .0
+                    .checked_add(delta.0)
+                    .ok_or_else(|| Error::corrupt(CODEC, "spline control point overflow"))?;
+                current.1 = current
+                    .1
+                    .checked_add(delta.1)
+                    .ok_or_else(|| Error::corrupt(CODEC, "spline control point overflow"))?;
                 if current == previous {
                     return Err(Error::corrupt(CODEC, "repeated spline control point"));
                 }
                 points.push(current);
             }
-            let mut spline = QuantSpline { points, ..QuantSpline::default() };
+            let mut spline = QuantSpline {
+                points,
+                ..QuantSpline::default()
+            };
             for channel in &mut spline.xyb_dct {
                 for v in channel.iter_mut() {
                     *v = unpack_signed(decoder.read(r, 5, 0)?);
@@ -85,7 +94,13 @@ impl Splines {
     }
 
     /// Adds every spline to the XYB planes of a frame of `width` x `height` samples (planes may be wider than the frame).
-    pub(crate) fn render(&self, planes: &mut [SamplePlane; 3], width: usize, height: usize, base_correlation: (f32, f32)) {
+    pub(crate) fn render(
+        &self,
+        planes: &mut [SamplePlane; 3],
+        width: usize,
+        height: usize,
+        base_correlation: (f32, f32),
+    ) {
         for quant in &self.splines {
             let spline = Spline::dequant(quant, self.quant_adjust, base_correlation);
             spline.draw(planes, width, height);
@@ -101,19 +116,31 @@ struct Point {
 
 impl Point {
     fn add(self, o: Self) -> Self {
-        Self { x: self.x + o.x, y: self.y + o.y }
+        Self {
+            x: self.x + o.x,
+            y: self.y + o.y,
+        }
     }
 
     fn sub(self, o: Self) -> Self {
-        Self { x: self.x - o.x, y: self.y - o.y }
+        Self {
+            x: self.x - o.x,
+            y: self.y - o.y,
+        }
     }
 
     fn scale(self, f: f32) -> Self {
-        Self { x: self.x * f, y: self.y * f }
+        Self {
+            x: self.x * f,
+            y: self.y * f,
+        }
     }
 
     fn mirror(self, center: Self) -> Self {
-        Self { x: 2.0 * center.x - self.x, y: 2.0 * center.y - self.y }
+        Self {
+            x: 2.0 * center.x - self.x,
+            y: 2.0 * center.y - self.y,
+        }
     }
 
     fn norm_squared(self) -> f32 {
@@ -138,9 +165,20 @@ struct Spline {
 
 impl Spline {
     fn dequant(quant: &QuantSpline, quant_adjust: i32, base_correlation: (f32, f32)) -> Self {
-        let points = quant.points.iter().map(|&(x, y)| Point { x: x as f32, y: y as f32 }).collect();
+        let points = quant
+            .points
+            .iter()
+            .map(|&(x, y)| Point {
+                x: x as f32,
+                y: y as f32,
+            })
+            .collect();
         let qa = quant_adjust as f32;
-        let inverted_qa = if qa >= 0.0 { 1.0 / (1.0 + qa / 8.0) } else { 1.0 - qa / 8.0 };
+        let inverted_qa = if qa >= 0.0 {
+            1.0 / (1.0 + qa / 8.0)
+        } else {
+            1.0 - qa / 8.0
+        };
         let mut xyb_dct = [[0f32; 32]; 3];
         for (c, channel) in xyb_dct.iter_mut().enumerate() {
             for (i, v) in channel.iter_mut().enumerate() {
@@ -155,7 +193,11 @@ impl Spline {
         for (v, &q) in sigma_dct.iter_mut().zip(&quant.sigma_dct) {
             *v = q as f32 * CHANNEL_WEIGHTS[3] * inverted_qa;
         }
-        Self { points, xyb_dct, sigma_dct }
+        Self {
+            points,
+            xyb_dct,
+            sigma_dct,
+        }
     }
 
     /// Centripetal Catmull-Rom segments sampled 16 times each.
@@ -198,20 +240,29 @@ impl Spline {
         let points = self.upsampled_points();
         let mut current = points[0];
         let mut next_idx = 0;
-        let mut all = vec![SplineArc { point: current, length: 1.0 }];
+        let mut all = vec![SplineArc {
+            point: current,
+            length: 1.0,
+        }];
         while next_idx < points.len() {
             let mut prev = current;
             let mut arclength = 0f32;
             loop {
                 if next_idx >= points.len() {
-                    all.push(SplineArc { point: prev, length: arclength });
+                    all.push(SplineArc {
+                        point: prev,
+                        length: arclength,
+                    });
                     break;
                 }
                 let next = points[next_idx];
                 let to_next = next.sub(prev).norm();
                 if arclength + to_next >= 1.0 {
                     current = prev.add(next.sub(prev).scale((1.0 - arclength) / to_next));
-                    all.push(SplineArc { point: current, length: 1.0 });
+                    all.push(SplineArc {
+                        point: current,
+                        length: 1.0,
+                    });
                     break;
                 }
                 arclength += to_next;
@@ -249,7 +300,8 @@ impl Spline {
                         let dy = y as f32 - arc.point.y;
                         let distance = (dx * dx + dy * dy).sqrt();
                         const SQRT_0125: f32 = 0.353_553_38;
-                        let factor = erf((0.5 * distance + SQRT_0125) * inv_sigma) - erf((0.5 * distance - SQRT_0125) * inv_sigma);
+                        let factor = erf((0.5 * distance + SQRT_0125) * inv_sigma)
+                            - erf((0.5 * distance - SQRT_0125) * inv_sigma);
                         *sample += 0.25 * values[channel] * sigma * factor * factor;
                     }
                 }
@@ -285,7 +337,11 @@ mod tests {
     use super::*;
 
     fn plane(w: usize, h: usize) -> SamplePlane {
-        SamplePlane { width: w, height: h, data: vec![0.0; w * h] }
+        SamplePlane {
+            width: w,
+            height: h,
+            data: vec![0.0; w * h],
+        }
     }
 
     #[test]
@@ -305,10 +361,16 @@ mod tests {
 
     #[test]
     fn single_point_spline_draws_a_blob_around_its_point() {
-        let mut quant = QuantSpline { points: vec![(8, 8)], ..QuantSpline::default() };
+        let mut quant = QuantSpline {
+            points: vec![(8, 8)],
+            ..QuantSpline::default()
+        };
         quant.xyb_dct[1][0] = 100;
         quant.sigma_dct[0] = 12;
-        let splines = Splines { splines: vec![quant], quant_adjust: 0 };
+        let splines = Splines {
+            splines: vec![quant],
+            quant_adjust: 0,
+        };
         let mut planes = [plane(16, 16), plane(16, 16), plane(16, 16)];
         splines.render(&mut planes, 16, 16, (0.0, 1.0));
         let centre = planes[1].data[8 * 16 + 8];
@@ -320,7 +382,11 @@ mod tests {
 
     #[test]
     fn samples_are_unit_spaced_on_a_straight_line() {
-        let spline = Spline { points: vec![Point { x: 0.0, y: 0.0 }, Point { x: 10.0, y: 0.0 }], xyb_dct: [[0.0; 32]; 3], sigma_dct: [0.0; 32] };
+        let spline = Spline {
+            points: vec![Point { x: 0.0, y: 0.0 }, Point { x: 10.0, y: 0.0 }],
+            xyb_dct: [[0.0; 32]; 3],
+            sigma_dct: [0.0; 32],
+        };
         let arcs = spline.samples();
         assert!(arcs.len() >= 11);
         assert!((arcs[1].point.x - 1.0).abs() < 1e-3);
@@ -329,7 +395,10 @@ mod tests {
 
     #[test]
     fn dequant_applies_base_correlation_to_x_and_b() {
-        let mut quant = QuantSpline { points: vec![(0, 0)], ..QuantSpline::default() };
+        let mut quant = QuantSpline {
+            points: vec![(0, 0)],
+            ..QuantSpline::default()
+        };
         quant.xyb_dct[1][0] = 10;
         let spline = Spline::dequant(&quant, 0, (0.5, 1.0));
         let y = 10.0 * CHANNEL_WEIGHTS[1];

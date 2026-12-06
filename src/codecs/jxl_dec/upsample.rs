@@ -28,7 +28,11 @@ pub(crate) fn upsample(
     let (mut w, mut h) = (width, height);
     let mut remaining = factor.max(1);
     while remaining > 1 {
-        let k = if remaining.is_multiple_of(8) { 8 } else { remaining as usize };
+        let k = if remaining.is_multiple_of(8) {
+            8
+        } else {
+            remaining as usize
+        };
         cur = upsample_once(&cur, w, h, k, weights_for(transform, k), threads);
         w *= k;
         h *= k;
@@ -102,7 +106,11 @@ fn upsample_once(src: &[f32], w: usize, h: usize, k: usize, weights: &[f32], thr
                     max = max.max(sample);
                 }
             }
-            row.push(if min.is_finite() && max.is_finite() { sum.clamp(min, max) } else { f32::NAN });
+            row.push(if min.is_finite() && max.is_finite() {
+                sum.clamp(min, max)
+            } else {
+                f32::NAN
+            });
         }
         row
     });

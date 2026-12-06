@@ -81,10 +81,20 @@ impl YuvImage {
         for p in 0..3 {
             let (sw, _) = self.plane_dims(p);
             let (dw, dh) = out.plane_dims(p);
-            let (x0, y0) = if p == 0 { (left as usize, top as usize) } else { ((left >> sx) as usize, (top >> sy) as usize) };
+            let (x0, y0) = if p == 0 {
+                (left as usize, top as usize)
+            } else {
+                ((left >> sx) as usize, (top >> sy) as usize)
+            };
             for row in 0..dh {
-                let src = self.planes.get(p)?.get((y0 + row) * sw + x0..(y0 + row) * sw + x0 + dw)?;
-                out.planes.get_mut(p)?.get_mut(row * dw..(row + 1) * dw)?.copy_from_slice(src);
+                let src = self
+                    .planes
+                    .get(p)?
+                    .get((y0 + row) * sw + x0..(y0 + row) * sw + x0 + dw)?;
+                out.planes
+                    .get_mut(p)?
+                    .get_mut(row * dw..(row + 1) * dw)?
+                    .copy_from_slice(src);
             }
         }
         Some(out)

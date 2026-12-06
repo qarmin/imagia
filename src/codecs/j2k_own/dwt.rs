@@ -28,7 +28,12 @@ pub(crate) fn inverse_53(x: &mut [i32], parity: usize) {
         }
         return;
     }
-    let neighbours = |x: &[i32], i: usize| (if i > 0 { x[i - 1] } else { x[1] }, if i + 1 < n { x[i + 1] } else { x[n - 2] });
+    let neighbours = |x: &[i32], i: usize| {
+        (
+            if i > 0 { x[i - 1] } else { x[1] },
+            if i + 1 < n { x[i + 1] } else { x[n - 2] },
+        )
+    };
     let first_even = parity & 1;
     for i in (first_even..n).step_by(2) {
         let (l, r) = neighbours(x, i);
@@ -52,7 +57,12 @@ pub(crate) fn forward_53(x: &mut [i32], parity: usize) {
         }
         return;
     }
-    let neighbours = |x: &[i32], i: usize| (if i > 0 { x[i - 1] } else { x[1] }, if i + 1 < n { x[i + 1] } else { x[n - 2] });
+    let neighbours = |x: &[i32], i: usize| {
+        (
+            if i > 0 { x[i - 1] } else { x[1] },
+            if i + 1 < n { x[i + 1] } else { x[n - 2] },
+        )
+    };
     let first_even = parity & 1;
     let first_odd = 1 - first_even;
     for i in (first_odd..n).step_by(2) {
@@ -214,10 +224,26 @@ pub(crate) fn deinterleave<T: Copy + Default>(plane: &[T], w: usize, h: usize, p
     let (lw, lrows) = (low_count(w, parity.0), low_count(h, parity.1));
     let (hw, hrows) = (w - lw, h - lrows);
     let mut bands = [
-        Band { w: lw, h: lrows, data: vec![T::default(); lw * lrows] },
-        Band { w: hw, h: lrows, data: vec![T::default(); hw * lrows] },
-        Band { w: lw, h: hrows, data: vec![T::default(); lw * hrows] },
-        Band { w: hw, h: hrows, data: vec![T::default(); hw * hrows] },
+        Band {
+            w: lw,
+            h: lrows,
+            data: vec![T::default(); lw * lrows],
+        },
+        Band {
+            w: hw,
+            h: lrows,
+            data: vec![T::default(); hw * lrows],
+        },
+        Band {
+            w: lw,
+            h: hrows,
+            data: vec![T::default(); lw * hrows],
+        },
+        Band {
+            w: hw,
+            h: hrows,
+            data: vec![T::default(); hw * hrows],
+        },
     ];
     for y in 0..h {
         let row_low = (y + parity.1).is_multiple_of(2);
@@ -262,7 +288,13 @@ plane_forward!(forward_97_2d, forward_97, f32);
 const COLUMN_BLOCK: usize = 32;
 
 /// Runs `lift` on blocks of `COLUMN_BLOCK` neighbouring columns (gathered into a row-major buffer so the vertical steps work on whole rows) and writes them back; blocks go to `threads` threads.
-fn vertical_blocks<T: Copy + Default + Send + Sync>(plane: &mut [T], w: usize, h: usize, threads: usize, lift: impl Fn(&mut [T], usize) + Sync) {
+fn vertical_blocks<T: Copy + Default + Send + Sync>(
+    plane: &mut [T],
+    w: usize,
+    h: usize,
+    threads: usize,
+    lift: impl Fn(&mut [T], usize) + Sync,
+) {
     let starts: Vec<usize> = (0..w).step_by(COLUMN_BLOCK).collect();
     let src: &[T] = plane;
     let blocks = crate::threading::map_parallel(&starts, threads, |&c0| {
@@ -325,7 +357,12 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
     for i in (first_odd..h).step_by(2) {
         buf[i * bw..(i + 1) * bw].iter_mut().for_each(|v| *v *= 1.0 / K);
     }
-    for (first, factor) in [(first_even, -DELTA), (first_odd, -GAMMA), (first_even, -BETA), (first_odd, -ALPHA)] {
+    for (first, factor) in [
+        (first_even, -DELTA),
+        (first_odd, -GAMMA),
+        (first_even, -BETA),
+        (first_odd, -ALPHA),
+    ] {
         for i in (first..h).step_by(2) {
             let (a, b) = (mirror(i as isize - 1, h), mirror(i as isize + 1, h));
             for k in 0..bw {
@@ -338,13 +375,17 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
 /// Inverse of an interleaved plane: rows first, then columns (T.800 2D_SR); `threads` bounds the workers of both passes.
 pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
     let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
-    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0)));
+    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
+        rows.chunks_mut(w.max(1)).for_each(|row| inverse_53(row, parity.0))
+    });
     vertical_blocks(plane, w, h, threads, |buf, bw| vertical_53(buf, bw, parity.1));
 }
 
 pub(crate) fn inverse_97_2d(plane: &mut [f32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
     let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
-    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0)));
+    crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {
+        rows.chunks_mut(w.max(1)).for_each(|row| inverse_97(row, parity.0))
+    });
     vertical_blocks(plane, w, h, threads, |buf, bw| vertical_97(buf, bw, parity.1));
 }
 
@@ -353,7 +394,9 @@ mod tests {
     use super::*;
 
     fn signal(n: usize, seed: i32) -> Vec<i32> {
-        (0..n as i32).map(|i| (i * 37 + seed * 11 + (i * i) % 17) % 255 - 100).collect()
+        (0..n as i32)
+            .map(|i| (i * 37 + seed * 11 + (i * i) % 17) % 255 - 100)
+            .collect()
     }
 
     #[test]

@@ -705,7 +705,9 @@ pub(super) fn coefficients_with_transform(
             quant: quant[c.quant],
             blocks: c
                 .coefs
-                .as_chunks::<64>().0.iter()
+                .as_chunks::<64>()
+                .0
+                .iter()
                 .map(|b| std::array::from_fn(|i| b[i] as i16))
                 .collect(),
         })
@@ -732,7 +734,9 @@ pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Imag
 pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<u8>)> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
     if f.precision != 8 || f.comps.len() != 4 {
-        return Err(unsupported("CMYK output of streams that are not 8-bit with four components"));
+        return Err(unsupported(
+            "CMYK output of streams that are not 8-bit with four components",
+        ));
     }
     let planes = full_planes(&f, &quant, 8);
     let (w, h) = (f.width, f.height);

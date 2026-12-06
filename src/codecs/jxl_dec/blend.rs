@@ -29,7 +29,10 @@ pub(crate) struct ReferenceStore {
 
 impl ReferenceStore {
     pub(crate) fn save(&mut self, slot: u32, planes: Vec<SamplePlane>) -> Result<()> {
-        *self.slots.get_mut(slot as usize).ok_or_else(|| corrupt("reference slot"))? = Some(planes);
+        *self
+            .slots
+            .get_mut(slot as usize)
+            .ok_or_else(|| corrupt("reference slot"))? = Some(planes);
         Ok(())
     }
 
@@ -52,26 +55,53 @@ pub(crate) struct FrameBlend<'a> {
 }
 
 /// Places `frame` (colour channels then extra channels at the frame's own size) onto an image sized canvas that starts as the reference named by each channel's blending source (zeros when that slot is empty).
-pub(crate) fn blend_frame(frame: &[SamplePlane], params: &FrameBlend, store: &ReferenceStore) -> Result<Vec<SamplePlane>> {
+pub(crate) fn blend_frame(
+    frame: &[SamplePlane],
+    params: &FrameBlend,
+    store: &ReferenceStore,
+) -> Result<Vec<SamplePlane>> {
     if frame.len() != params.color_channels + params.extra.len() {
         return Err(corrupt("blend channel count"));
     }
     let (iw, ih) = (params.image_width, params.image_height);
     let mut out = Vec::with_capacity(frame.len());
     for (idx, new) in frame.iter().enumerate() {
-        let info = if idx < params.color_channels { params.color } else { params.extra[idx - params.color_channels] };
-        if matches!(info.mode, BlendMode::Replace) && params.x0 == 0 && params.y0 == 0 && new.width == iw && new.height == ih {
-            out.push(SamplePlane { width: iw, height: ih, data: new.data.clone() });
+        let info = if idx < params.color_channels {
+            params.color
+        } else {
+            params.extra[idx - params.color_channels]
+        };
+        if matches!(info.mode, BlendMode::Replace)
+            && params.x0 == 0
+            && params.y0 == 0
+            && new.width == iw
+            && new.height == ih
+        {
+            out.push(SamplePlane {
+                width: iw,
+                height: ih,
+                data: new.data.clone(),
+            });
             continue;
         }
         let base = store.get(info.source);
         let mut plane = match base.and_then(|b| b.get(idx)) {
-            Some(p) if p.width == iw && p.height == ih => SamplePlane { width: iw, height: ih, data: p.data.clone() },
+            Some(p) if p.width == iw && p.height == ih => SamplePlane {
+                width: iw,
+                height: ih,
+                data: p.data.clone(),
+            },
             Some(_) => return Err(corrupt("reference frame size")),
-            None => SamplePlane { width: iw, height: ih, data: vec![0.0; iw * ih] },
+            None => SamplePlane {
+                width: iw,
+                height: ih,
+                data: vec![0.0; iw * ih],
+            },
         };
         let mode = patch_mode(info.mode);
-        let alpha_idx = mode.uses_alpha().then(|| info.alpha_channel as usize + params.color_channels);
+        let alpha_idx = mode
+            .uses_alpha()
+            .then(|| info.alpha_channel as usize + params.color_channels);
         if alpha_idx.is_some_and(|a| a >= frame.len()) {
             return Err(corrupt("blend alpha channel"));
         }
@@ -112,15 +142,33 @@ mod tests {
     use super::*;
 
     fn plane(w: usize, h: usize, v: f32) -> SamplePlane {
-        SamplePlane { width: w, height: h, data: vec![v; w * h] }
+        SamplePlane {
+            width: w,
+            height: h,
+            data: vec![v; w * h],
+        }
     }
 
     fn info(mode: BlendMode, source: u32) -> BlendingInfo {
-        BlendingInfo { mode, alpha_channel: 0, clamp: false, source }
+        BlendingInfo {
+            mode,
+            alpha_channel: 0,
+            clamp: false,
+            source,
+        }
     }
 
     fn params(x0: i32, y0: i32, color: BlendingInfo) -> FrameBlend<'static> {
-        FrameBlend { x0, y0, image_width: 4, image_height: 4, color_channels: 1, color, extra: &[], alpha_premultiplied: &[] }
+        FrameBlend {
+            x0,
+            y0,
+            image_width: 4,
+            image_height: 4,
+            color_channels: 1,
+            color,
+            extra: &[],
+            alpha_premultiplied: &[],
+        }
     }
 
     #[test]

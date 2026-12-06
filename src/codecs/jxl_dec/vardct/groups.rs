@@ -58,7 +58,12 @@ impl VarDctContext<'_> {
     }
 
     /// Like `read_lf_group`, calling `between` after the LF coefficients; the modular LF group of the extra channels sits there in the bitstream.
-    pub(crate) fn read_lf_group_with(&self, r: &mut BitReader, lf_group: u32, between: impl FnOnce(&mut BitReader) -> Result<()>) -> Result<LfGroupData> {
+    pub(crate) fn read_lf_group_with(
+        &self,
+        r: &mut BitReader,
+        lf_group: u32,
+        between: impl FnOnce(&mut BitReader) -> Result<()>,
+    ) -> Result<LfGroupData> {
         let h = self.header;
         let (lf_w, lf_h) = h.lf_group_size(lf_group);
         let coeff = if h.flags.use_lf_frame() {
@@ -77,7 +82,12 @@ impl VarDctContext<'_> {
             )?)
         };
         between(r)?;
-        let epf = h.restoration.epf.as_ref().filter(|e| e.iterations > 0).map(|e| (e.quant_mul, e.sharp_lut));
+        let epf = h
+            .restoration
+            .epf
+            .as_ref()
+            .filter(|e| e.iterations > 0)
+            .map(|e| (e.quant_mul, e.sharp_lut));
         let meta = HfMetadata::read(
             r,
             &HfMetadataParams {
@@ -92,11 +102,19 @@ impl VarDctContext<'_> {
                 quantizer_global_scale: self.lf_global.quantizer.global_scale,
             },
         )?;
-        Ok(LfGroupData { index: lf_group, coeff, meta })
+        Ok(LfGroupData {
+            index: lf_group,
+            coeff,
+            meta,
+        })
     }
 
     /// Builds the frame wide dequantised LF image from all LF groups (chroma from luma and adaptive smoothing included).
-    pub(crate) fn assemble_lf_image(&self, groups: &[LfGroupData], lf_frame: Option<&[SamplePlane; 3]>) -> Result<LfImage> {
+    pub(crate) fn assemble_lf_image(
+        &self,
+        groups: &[LfGroupData],
+        lf_frame: Option<&[SamplePlane; 3]>,
+    ) -> Result<LfImage> {
         let h = self.header;
         let mut image = LfImage::new(h.coded_width() as usize, h.coded_height() as usize, h.jpeg_upsampling)?;
         if self.header.flags.use_lf_frame() {
@@ -137,7 +155,13 @@ impl VarDctContext<'_> {
     }
 
     /// Decodes one pass group over all passes (`readers[pass]`) and returns its XYB samples; the group sits at `group_origin(group)`.
-    pub(crate) fn decode_pass_group(&self, lf: &LfGroupData, lf_image: &LfImage, group: u32, readers: &mut [&mut BitReader]) -> Result<[SamplePlane; 3]> {
+    pub(crate) fn decode_pass_group(
+        &self,
+        lf: &LfGroupData,
+        lf_image: &LfImage,
+        group: u32,
+        readers: &mut [&mut BitReader],
+    ) -> Result<[SamplePlane; 3]> {
         let h = self.header;
         let hf_global = self.hf_global.ok_or_else(|| bad("HF global section missing"))?;
         if readers.len() != hf_global.passes.len() {
@@ -145,7 +169,10 @@ impl VarDctContext<'_> {
         }
         let (bx, by) = self.group_origin(group);
         let (lf_x0, lf_y0) = self.lf_origin(lf.index);
-        let (ox, oy) = (bx.checked_sub(lf_x0).ok_or_else(|| bad("group outside its LF group"))?, by.checked_sub(lf_y0).ok_or_else(|| bad("group outside its LF group"))?);
+        let (ox, oy) = (
+            bx.checked_sub(lf_x0).ok_or_else(|| bad("group outside its LF group"))?,
+            by.checked_sub(lf_y0).ok_or_else(|| bad("group outside its LF group"))?,
+        );
         let meta = &lf.meta;
         let gd8 = (h.group_dim() / 8) as usize;
         let (gw, gh) = (gd8.min(meta.bw.saturating_sub(ox)), gd8.min(meta.bh.saturating_sub(oy)));
@@ -155,7 +182,9 @@ impl VarDctContext<'_> {
         let block_info = view_at(&meta.block_info, meta.bw, ox, oy)?;
         let shifts = lf_image.shifts;
 
-        let mut coeffs: [CoeffPlane; 3] = std::array::from_fn(|c| CoeffPlane::new(gw.div_ceil(1 << shifts[c].0) * 8, gh.div_ceil(1 << shifts[c].1) * 8));
+        let mut coeffs: [CoeffPlane; 3] = std::array::from_fn(|c| {
+            CoeffPlane::new(gw.div_ceil(1 << shifts[c].0) * 8, gh.div_ceil(1 << shifts[c].1) * 8)
+        });
         // The modular channel order of LfCoeff is Y, X, B.
         let lf_quant = match &lf.coeff {
             Some(coeff) => {
@@ -224,11 +253,21 @@ impl VarDctContext<'_> {
         std::array::from_fn(|c| {
             let p = &lf_image.planes[c];
             let (width, height) = (p.width * 8, p.height * 8);
-            SamplePlane { width, height, data: vec![0.0; width * height] }
+            SamplePlane {
+                width,
+                height,
+                data: vec![0.0; width * height],
+            }
         })
     }
 
-    pub(crate) fn place_group(&self, frame: &mut [SamplePlane; 3], group: u32, planes: &[SamplePlane; 3], shifts: [(u32, u32); 3]) {
+    pub(crate) fn place_group(
+        &self,
+        frame: &mut [SamplePlane; 3],
+        group: u32,
+        planes: &[SamplePlane; 3],
+        shifts: [(u32, u32); 3],
+    ) {
         let (bx, by) = self.group_origin(group);
         for c in 0..3 {
             let (x0, y0) = ((bx * 8) >> shifts[c].0, (by * 8) >> shifts[c].1);

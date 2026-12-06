@@ -344,9 +344,10 @@ mod ultra_hdr {
     fn second_image(bytes: &[u8]) -> Result<&[u8]> {
         if let Some((start, size)) = mpf_second_image(bytes)
             && let Some(slice) = bytes.get(start..start.saturating_add(size).min(bytes.len()))
-                && slice.starts_with(&[0xFF, 0xD8]) {
-                    return Ok(slice);
-                }
+            && slice.starts_with(&[0xFF, 0xD8])
+        {
+            return Ok(slice);
+        }
         bytes
             .windows(5)
             .position(|w| w == [0xFF, 0xD9, 0xFF, 0xD8, 0xFF])

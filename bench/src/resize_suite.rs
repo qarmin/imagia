@@ -19,10 +19,30 @@ struct Kernel {
 }
 
 const KERNELS: [Kernel; 4] = [
-    Kernel { label: "lanczos3", ours: Filter::Lanczos3, fir: FilterType::Lanczos3, pic: ResamplingFunction::Lanczos3 },
-    Kernel { label: "catmull-rom", ours: Filter::CatmullRom, fir: FilterType::CatmullRom, pic: ResamplingFunction::CatmullRom },
-    Kernel { label: "box", ours: Filter::Box, fir: FilterType::Box, pic: ResamplingFunction::Box },
-    Kernel { label: "bilinear", ours: Filter::Bilinear, fir: FilterType::Bilinear, pic: ResamplingFunction::Bilinear },
+    Kernel {
+        label: "lanczos3",
+        ours: Filter::Lanczos3,
+        fir: FilterType::Lanczos3,
+        pic: ResamplingFunction::Lanczos3,
+    },
+    Kernel {
+        label: "catmull-rom",
+        ours: Filter::CatmullRom,
+        fir: FilterType::CatmullRom,
+        pic: ResamplingFunction::CatmullRom,
+    },
+    Kernel {
+        label: "box",
+        ours: Filter::Box,
+        fir: FilterType::Box,
+        pic: ResamplingFunction::Box,
+    },
+    Kernel {
+        label: "bilinear",
+        ours: Filter::Bilinear,
+        fir: FilterType::Bilinear,
+        pic: ResamplingFunction::Bilinear,
+    },
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -115,7 +135,11 @@ fn psnr(a: &[u8], b: &[u8]) -> Option<f64> {
         .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
         .sum::<f64>()
         / a.len() as f64;
-    Some(if mse == 0.0 { 99.0 } else { 10.0 * (65025.0 / mse).log10() })
+    Some(if mse == 0.0 {
+        99.0
+    } else {
+        10.0 * (65025.0 / mse).log10()
+    })
 }
 
 fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)> {
@@ -132,7 +156,9 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
 
 /// Markdown table: time per implementation and PSNR against imgalifier (the reference column), for three filters.
 pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
-    let mut table = String::from("| image | size | target | filter | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|---|\n");
+    let mut table = String::from(
+        "| image | size | target | filter | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|---|\n",
+    );
     let mut rows = 0;
     for (id, image) in sources {
         let Some(p) = plain(image) else { continue };
@@ -140,34 +166,34 @@ pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
             let w = (p.width * num as usize / den as usize).max(1);
             let h = (p.height * num as usize / den as usize).max(1);
             for kernel in KERNELS {
-            let mut reference: Option<Vec<u8>> = None;
-            for imp in Imp::ALL {
-                let (out, seconds) = match best_of(runs, || run(imp, image, &p, w, h, kernel)) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        eprintln!("{id} {} {} {w}x{h}: {e:#}", kernel.label, imp.label());
-                        continue;
+                let mut reference: Option<Vec<u8>> = None;
+                for imp in Imp::ALL {
+                    let (out, seconds) = match best_of(runs, || run(imp, image, &p, w, h, kernel)) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            eprintln!("{id} {} {} {w}x{h}: {e:#}", kernel.label, imp.label());
+                            continue;
+                        }
+                    };
+                    let quality = match &reference {
+                        None => None,
+                        Some(r) => psnr(r, &out),
+                    };
+                    if reference.is_none() {
+                        reference = Some(out);
                     }
-                };
-                let quality = match &reference {
-                    None => None,
-                    Some(r) => psnr(r, &out),
-                };
-                if reference.is_none() {
-                    reference = Some(out);
+                    let quality = quality.map_or_else(|| "-".to_owned(), |q| format!("{q:.2}"));
+                    writeln!(
+                        table,
+                        "| {id} | {}x{} | {w}x{h} | {} | {} | {:.2} | {quality} |",
+                        p.width,
+                        p.height,
+                        kernel.label,
+                        imp.label(),
+                        seconds * 1000.0
+                    )?;
+                    rows += 1;
                 }
-                let quality = quality.map_or_else(|| "-".to_owned(), |q| format!("{q:.2}"));
-                writeln!(
-                    table,
-                    "| {id} | {}x{} | {w}x{h} | {} | {} | {:.2} | {quality} |",
-                    p.width,
-                    p.height,
-                    kernel.label,
-                    imp.label(),
-                    seconds * 1000.0
-                )?;
-                rows += 1;
-            }
             }
         }
     }

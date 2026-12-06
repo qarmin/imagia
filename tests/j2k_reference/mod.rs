@@ -6,8 +6,6 @@ use openjp2::{ColorSpace, CoreImage, CoreImageComp, DecodeParameters, EncodePara
 
 type Result<T> = std::result::Result<T, String>;
 
-
-
 pub fn encode(image: &Image, resolutions: u8, codeblock: u8) -> Result<Vec<u8>> {
     let (w, h, prec) = (image.width(), image.height(), u32::from(image.bits()));
     let mut core = CoreImage::new();
@@ -96,4 +94,3 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
         .collect::<Result<Vec<Vec<u16>>>>()?;
     Image::from_planes(w, h, prec as u8, color, &planes).map_err(|e| e.to_string())
 }
-

@@ -16,11 +16,17 @@ fn frame(n: usize, color: ColorType) -> Frame {
             }
         }
     }
-    Frame { image: Image::from_u8(SIDE, SIDE, color, data).unwrap(), delay_ms: 20 }
+    Frame {
+        image: Image::from_u8(SIDE, SIDE, color, data).unwrap(),
+        delay_ms: 20,
+    }
 }
 
 fn limits_for_three_frames() -> Limits {
-    Limits { max_bytes: u64::from(SIDE * SIDE) * 4 * 3, ..Limits::default() }
+    Limits {
+        max_bytes: u64::from(SIDE * SIDE) * 4 * 3,
+        ..Limits::default()
+    }
 }
 
 fn check(how: Encode, color: ColorType) {
@@ -29,9 +35,15 @@ fn check(how: Encode, color: ColorType) {
     let all = Decode::new(&bytes).frames().unwrap();
     assert_eq!(all.len(), FRAMES, "{how:?}: default limits keep every frame");
     let err = Decode::new(&bytes).limits(limits_for_three_frames()).frames();
-    assert!(matches!(err, Err(Error::LimitExceeded { .. })), "{how:?}: six frames must exceed a three frame budget");
+    assert!(
+        matches!(err, Err(Error::LimitExceeded { .. })),
+        "{how:?}: six frames must exceed a three frame budget"
+    );
     let first = encode_frames(&frames[..1], how, 0).unwrap();
-    assert!(Decode::new(&first).limits(limits_for_three_frames()).frames().is_ok(), "{how:?}: one frame fits");
+    assert!(
+        Decode::new(&first).limits(limits_for_three_frames()).frames().is_ok(),
+        "{how:?}: one frame fits"
+    );
 }
 
 #[test]

@@ -17,7 +17,11 @@ fn corrupt(message: &str) -> Error {
 
 /// Bits needed to store values `0..=x`.
 fn bits_for(x: u32) -> u32 {
-    if x >= 0x8000_0000 { 32 } else { (x + 1).next_power_of_two().trailing_zeros() }
+    if x >= 0x8000_0000 {
+        32
+    } else {
+        (x + 1).next_power_of_two().trailing_zeros()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +50,11 @@ impl IntConfig {
         if msb_in_token + lsb_in_token > split_exponent {
             return Err(corrupt("hybrid integer config"));
         }
-        Ok(Self { split_exponent, msb_in_token, lsb_in_token })
+        Ok(Self {
+            split_exponent,
+            msb_in_token,
+            lsb_in_token,
+        })
     }
 
     fn read(&self, r: &mut BitReader, token: u32) -> u32 {
@@ -59,7 +67,8 @@ impl IntConfig {
         let rest = u64::from(r.peek(n));
         r.consume(n);
         let low = u64::from(token & ((1 << self.lsb_in_token) - 1));
-        let high = u64::from(((token >> self.lsb_in_token) & ((1 << self.msb_in_token) - 1)) | (1 << self.msb_in_token));
+        let high =
+            u64::from(((token >> self.lsb_in_token) & ((1 << self.msb_in_token) - 1)) | (1 << self.msb_in_token));
         ((((high << n) | rest) << self.lsb_in_token) | low) as u32
     }
 }
@@ -97,18 +106,126 @@ pub(crate) struct Decoder {
 }
 
 const SPECIAL_DISTANCES: [[i8; 2]; 120] = [
-    [0, 1], [1, 0], [1, 1], [-1, 1], [0, 2], [2, 0], [1, 2], [-1, 2], [2, 1], [-2, 1],
-    [2, 2], [-2, 2], [0, 3], [3, 0], [1, 3], [-1, 3], [3, 1], [-3, 1], [2, 3], [-2, 3],
-    [3, 2], [-3, 2], [0, 4], [4, 0], [1, 4], [-1, 4], [4, 1], [-4, 1], [3, 3], [-3, 3],
-    [2, 4], [-2, 4], [4, 2], [-4, 2], [0, 5], [3, 4], [-3, 4], [4, 3], [-4, 3], [5, 0],
-    [1, 5], [-1, 5], [5, 1], [-5, 1], [2, 5], [-2, 5], [5, 2], [-5, 2], [4, 4], [-4, 4],
-    [3, 5], [-3, 5], [5, 3], [-5, 3], [0, 6], [6, 0], [1, 6], [-1, 6], [6, 1], [-6, 1],
-    [2, 6], [-2, 6], [6, 2], [-6, 2], [4, 5], [-4, 5], [5, 4], [-5, 4], [3, 6], [-3, 6],
-    [6, 3], [-6, 3], [0, 7], [7, 0], [1, 7], [-1, 7], [5, 5], [-5, 5], [7, 1], [-7, 1],
-    [4, 6], [-4, 6], [6, 4], [-6, 4], [2, 7], [-2, 7], [7, 2], [-7, 2], [3, 7], [-3, 7],
-    [7, 3], [-7, 3], [5, 6], [-5, 6], [6, 5], [-6, 5], [8, 0], [4, 7], [-4, 7], [7, 4],
-    [-7, 4], [8, 1], [8, 2], [6, 6], [-6, 6], [8, 3], [5, 7], [-5, 7], [7, 5], [-7, 5],
-    [8, 4], [6, 7], [-6, 7], [7, 6], [-7, 6], [8, 5], [7, 7], [-7, 7], [8, 6], [8, 7],
+    [0, 1],
+    [1, 0],
+    [1, 1],
+    [-1, 1],
+    [0, 2],
+    [2, 0],
+    [1, 2],
+    [-1, 2],
+    [2, 1],
+    [-2, 1],
+    [2, 2],
+    [-2, 2],
+    [0, 3],
+    [3, 0],
+    [1, 3],
+    [-1, 3],
+    [3, 1],
+    [-3, 1],
+    [2, 3],
+    [-2, 3],
+    [3, 2],
+    [-3, 2],
+    [0, 4],
+    [4, 0],
+    [1, 4],
+    [-1, 4],
+    [4, 1],
+    [-4, 1],
+    [3, 3],
+    [-3, 3],
+    [2, 4],
+    [-2, 4],
+    [4, 2],
+    [-4, 2],
+    [0, 5],
+    [3, 4],
+    [-3, 4],
+    [4, 3],
+    [-4, 3],
+    [5, 0],
+    [1, 5],
+    [-1, 5],
+    [5, 1],
+    [-5, 1],
+    [2, 5],
+    [-2, 5],
+    [5, 2],
+    [-5, 2],
+    [4, 4],
+    [-4, 4],
+    [3, 5],
+    [-3, 5],
+    [5, 3],
+    [-5, 3],
+    [0, 6],
+    [6, 0],
+    [1, 6],
+    [-1, 6],
+    [6, 1],
+    [-6, 1],
+    [2, 6],
+    [-2, 6],
+    [6, 2],
+    [-6, 2],
+    [4, 5],
+    [-4, 5],
+    [5, 4],
+    [-5, 4],
+    [3, 6],
+    [-3, 6],
+    [6, 3],
+    [-6, 3],
+    [0, 7],
+    [7, 0],
+    [1, 7],
+    [-1, 7],
+    [5, 5],
+    [-5, 5],
+    [7, 1],
+    [-7, 1],
+    [4, 6],
+    [-4, 6],
+    [6, 4],
+    [-6, 4],
+    [2, 7],
+    [-2, 7],
+    [7, 2],
+    [-7, 2],
+    [3, 7],
+    [-3, 7],
+    [7, 3],
+    [-7, 3],
+    [5, 6],
+    [-5, 6],
+    [6, 5],
+    [-6, 5],
+    [8, 0],
+    [4, 7],
+    [-4, 7],
+    [7, 4],
+    [-7, 4],
+    [8, 1],
+    [8, 2],
+    [6, 6],
+    [-6, 6],
+    [8, 3],
+    [5, 7],
+    [-5, 7],
+    [7, 5],
+    [-7, 5],
+    [8, 4],
+    [6, 7],
+    [-6, 7],
+    [7, 6],
+    [-7, 6],
+    [8, 5],
+    [7, 7],
+    [-7, 7],
+    [8, 6],
+    [8, 7],
 ];
 
 impl Decoder {
@@ -122,10 +239,24 @@ impl Decoder {
             if !allow_lz77 {
                 return Err(corrupt("LZ77 not allowed here"));
             }
-            let min_symbol = r.read_u32([U32Dist::Val(224), U32Dist::Val(512), U32Dist::Val(4096), U32Dist::BitsOffset(15, 8)])?;
-            let min_length = r.read_u32([U32Dist::Val(3), U32Dist::Val(4), U32Dist::BitsOffset(2, 5), U32Dist::BitsOffset(8, 9)])?;
+            let min_symbol = r.read_u32([
+                U32Dist::Val(224),
+                U32Dist::Val(512),
+                U32Dist::Val(4096),
+                U32Dist::BitsOffset(15, 8),
+            ])?;
+            let min_length = r.read_u32([
+                U32Dist::Val(3),
+                U32Dist::Val(4),
+                U32Dist::BitsOffset(2, 5),
+                U32Dist::BitsOffset(8, 9),
+            ])?;
             let length_config = IntConfig::parse(r, 8)?;
-            Some(Lz77Params { min_symbol, min_length, length_config })
+            Some(Lz77Params {
+                min_symbol,
+                min_length,
+                length_config,
+            })
         } else {
             None
         };
@@ -189,9 +320,10 @@ impl Decoder {
             return Err(corrupt("truncated entropy coded stream"));
         }
         if let Code::Ans(_) = *self.code
-            && self.ans_state != ANS_FINAL_STATE {
-                return Err(corrupt("ANS final state"));
-            }
+            && self.ans_state != ANS_FINAL_STATE
+        {
+            return Err(corrupt("ANS final state"));
+        }
         Ok(())
     }
 
@@ -222,7 +354,10 @@ impl Decoder {
         let c = cluster as usize;
         match &*self.code {
             Code::Prefix(h) => Ok(h.get(c).ok_or_else(|| corrupt("cluster index"))?.read_symbol(r)),
-            Code::Ans(h) => Ok(h.get(c).ok_or_else(|| corrupt("cluster index"))?.read_symbol(r, &mut self.ans_state)),
+            Code::Ans(h) => Ok(h
+                .get(c)
+                .ok_or_else(|| corrupt("cluster index"))?
+                .read_symbol(r, &mut self.ans_state)),
         }
     }
 
@@ -362,7 +497,11 @@ mod tests {
 
     #[test]
     fn hybrid_integer_below_the_split_is_the_token() {
-        let config = IntConfig { split_exponent: 4, msb_in_token: 1, lsb_in_token: 1 };
+        let config = IntConfig {
+            split_exponent: 4,
+            msb_in_token: 1,
+            lsb_in_token: 1,
+        };
         let mut r = BitReader::new(&[0xFF; 4]);
         assert_eq!(config.read(&mut r, 9), 9);
         assert_eq!(r.bit_position(), 0);
@@ -371,7 +510,11 @@ mod tests {
     #[test]
     fn hybrid_integer_above_the_split_reads_extra_bits() {
         // split 16, msb 2, lsb 0: token 20 reads 3 extra bits below the high part 0b100
-        let config = IntConfig { split_exponent: 4, msb_in_token: 2, lsb_in_token: 0 };
+        let config = IntConfig {
+            split_exponent: 4,
+            msb_in_token: 2,
+            lsb_in_token: 0,
+        };
         let mut r = BitReader::new(&[0b101]);
         let token = 16 + 4;
         let n = 4 - 2 + ((token - 16) >> 2);

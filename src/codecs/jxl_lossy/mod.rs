@@ -4,26 +4,28 @@ mod bits;
 mod entropy;
 mod modular;
 
+use bits::BitSink;
+use entropy::{Coder, pack_signed};
+
 use crate::codecs::jxl_dec::headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES};
 use crate::codecs::jxl_dec::modular::predictor::Predictor;
 use crate::codecs::jxl_dec::vardct::dequant::DequantMatrices;
 use crate::codecs::jxl_dec::vardct::hf_pass::natural_order;
 use crate::codecs::jxl_dec::vardct::transform::{TransformType, fdct_2d};
 use crate::{Error, Result};
-use bits::BitSink;
-use entropy::{Coder, pack_signed};
 
 const GROUP_BLOCKS: usize = 32;
 const LF_GROUP_BLOCKS: usize = 256;
 const CONTEXTS: usize = 495 * 3;
 const COEFF_FREQ_CONTEXT: [u32; 63] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23, 23, 23, 24, 24, 24,
-    24, 25, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 27, 28, 28, 28, 28, 29, 29, 29, 29, 30, 30, 30, 30,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
+    23, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 27, 28, 28, 28, 28, 29, 29, 29, 29, 30,
+    30, 30, 30,
 ];
 const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
-    0, 31, 62, 62, 93, 93, 93, 93, 123, 123, 123, 123, 152, 152, 152, 152, 152, 152, 152, 152, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180,
-    180, 180, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
-    206, 206, 206, 206, 206,
+    0, 31, 62, 62, 93, 93, 93, 93, 123, 123, 123, 123, 152, 152, 152, 152, 152, 152, 152, 152, 180, 180, 180, 180, 180,
+    180, 180, 180, 180, 180, 180, 180, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
+    206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
 ];
 const QUANT_SCALE: f32 = 50000.0;
 const MAX_GLOBAL_SCALE: u32 = 60000;
@@ -33,11 +35,19 @@ const B_QM_SCALE: u32 = 2;
 /// Distance (butteraugli style, 1 is visually lossless) for a quality from 0 to 100, as cjxl maps it.
 fn distance(quality: u8) -> f32 {
     let q = f32::from(quality.min(100));
-    if q >= 30.0 { 0.1 + (100.0 - q) * 0.09 } else { 53.0 / 3000.0 * q * q - 23.0 / 20.0 * q + 25.0 }
+    if q >= 30.0 {
+        0.1 + (100.0 - q) * 0.09
+    } else {
+        53.0 / 3000.0 * q * q - 23.0 / 20.0 * q + 25.0
+    }
 }
 
 fn srgb_to_linear(v: f32) -> f32 {
-    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn invert3(m: &[f32; 9]) -> [f32; 9] {
@@ -70,12 +80,20 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
     let m = invert3(&DEFAULT_OPSIN_INVERSE_MATRIX);
     let bias = DEFAULT_OPSIN_BIASES;
     let cbrt_bias = bias.map(f32::cbrt);
-    let mut out = [vec![0f32; stride * rows], vec![0f32; stride * rows], vec![0f32; stride * rows]];
+    let mut out = [
+        vec![0f32; stride * rows],
+        vec![0f32; stride * rows],
+        vec![0f32; stride * rows],
+    ];
     for y in 0..rows {
         let sy = y.min(h - 1);
         for x in 0..stride {
             let i = sy * w + x.min(w - 1);
-            let (r, g, b) = (lut[usize::from(planes[0][i])], lut[usize::from(planes[1][i])], lut[usize::from(planes[2][i])]);
+            let (r, g, b) = (
+                lut[usize::from(planes[0][i])],
+                lut[usize::from(planes[1][i])],
+                lut[usize::from(planes[2][i])],
+            );
             let l = (m[0] * r + m[1] * g + m[2] * b - bias[0]).cbrt() + cbrt_bias[0];
             let mm = (m[3] * r + m[4] * g + m[5] * b - bias[1]).cbrt() + cbrt_bias[1];
             let s = (m[6] * r + m[7] * g + m[8] * b - bias[2]).cbrt() + cbrt_bias[2];
@@ -96,7 +114,11 @@ struct Quantiser {
 impl Quantiser {
     fn new(global_scale: u32, hf_mul: u32) -> Result<Self> {
         let matrices = DequantMatrices::defaults()?;
-        let qm = [0.8f32.powi(X_QM_SCALE as i32 - 2), 1.0, 0.8f32.powi(B_QM_SCALE as i32 - 2)];
+        let qm = [
+            0.8f32.powi(X_QM_SCALE as i32 - 2),
+            1.0,
+            0.8f32.powi(B_QM_SCALE as i32 - 2),
+        ];
         let mut ac_step = [[0f32; 64]; 3];
         for c in 0..3 {
             let weights = matrices.get_transposed(c, TransformType::Dct8);
@@ -115,7 +137,11 @@ const ZERO_THRESHOLD: f32 = 0.62;
 fn dequantise(q: i32, c: usize) -> f32 {
     let bias = DEFAULT_QUANT_BIASES[c];
     let v = q as f32;
-    if q.abs() <= 1 { v * bias } else { v - DEFAULT_QUANT_BIASES[3] / v }
+    if q.abs() <= 1 {
+        v * bias
+    } else {
+        v - DEFAULT_QUANT_BIASES[3] / v
+    }
 }
 
 fn quantise(value: f32, step: f32, c: usize) -> i32 {
@@ -126,7 +152,11 @@ fn quantise(value: f32, step: f32, c: usize) -> i32 {
     let base = a.round() as i32;
     let best = (base - 1..=base + 1)
         .filter(|&q| q >= 1)
-        .min_by(|&p, &q| (a - dequantise(p, c).abs()).abs().total_cmp(&(a - dequantise(q, c).abs()).abs()))
+        .min_by(|&p, &q| {
+            (a - dequantise(p, c).abs())
+                .abs()
+                .total_cmp(&(a - dequantise(q, c).abs()).abs())
+        })
         .unwrap_or(1);
     if value < 0.0 { -best } else { best }
 }
@@ -158,7 +188,10 @@ fn transform_blocks(xyb: &Planes, blocks: (usize, usize), q: &Quantiser) -> Coef
             dc[2][i] = quantise_dc(buf[2][0] - y_dc as f32 * q.lf_step[1], q.lf_step[2]);
             let mut y_deq = [0f32; 64];
             for pos in 1..64 {
-                let (qy, qx) = (quantise(buf[1][pos], q.ac_step[1][pos], 1), quantise(buf[0][pos], q.ac_step[0][pos], 0));
+                let (qy, qx) = (
+                    quantise(buf[1][pos], q.ac_step[1][pos], 1),
+                    quantise(buf[0][pos], q.ac_step[0][pos], 0),
+                );
                 y_deq[pos] = dequantise(qy, 1) * q.ac_step[1][pos];
                 let qb = quantise(buf[2][pos] - y_deq[pos], q.ac_step[2][pos], 2);
                 ac[i][0][pos - 1] = qx;
@@ -259,20 +292,52 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
     }
     let mut out = BitSink::new();
     out.put(2, 0);
-    let channel = |data| modular::Channel { width: w, height: h, data };
-    modular::write_stream(&mut out, &[channel(&planes[1][..]), channel(&planes[0][..]), channel(&planes[2][..])], Predictor::Gradient, false);
+    let channel = |data| modular::Channel {
+        width: w,
+        height: h,
+        data,
+    };
+    modular::write_stream(
+        &mut out,
+        &[
+            channel(&planes[1][..]),
+            channel(&planes[0][..]),
+            channel(&planes[2][..]),
+        ],
+        Predictor::Gradient,
+        false,
+    );
     let nb_bits = (w * h).next_power_of_two().trailing_zeros();
     out.put(nb_bits, (w * h - 1) as u64);
     let zeros = vec![0i32; (w * h * 2).max((w.div_ceil(8)) * (h.div_ceil(8)))];
     let cfl = (w * 8).div_ceil(64) * (h * 8).div_ceil(64);
     let cfl_size = ((w * 8).div_ceil(64), (h * 8).div_ceil(64));
     let meta = [
-        modular::Channel { width: cfl_size.0, height: cfl_size.1, data: &zeros[..cfl] },
-        modular::Channel { width: cfl_size.0, height: cfl_size.1, data: &zeros[..cfl] },
-        modular::Channel { width: w * h, height: 2, data: &zeros[..w * h * 2] },
-        modular::Channel { width: w, height: h, data: &zeros[..w * h] },
+        modular::Channel {
+            width: cfl_size.0,
+            height: cfl_size.1,
+            data: &zeros[..cfl],
+        },
+        modular::Channel {
+            width: cfl_size.0,
+            height: cfl_size.1,
+            data: &zeros[..cfl],
+        },
+        modular::Channel {
+            width: w * h,
+            height: 2,
+            data: &zeros[..w * h * 2],
+        },
+        modular::Channel {
+            width: w,
+            height: h,
+            data: &zeros[..w * h],
+        },
     ];
-    let leaf = |offset| modular::Node::Leaf { predictor: Predictor::Zero, offset };
+    let leaf = |offset| modular::Node::Leaf {
+        predictor: Predictor::Zero,
+        offset,
+    };
     let tree = [
         modular::Node::Decision { property: 0, value: 1 },
         modular::Node::Decision { property: 0, value: 2 },
@@ -363,7 +428,10 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         planes
     };
     if planes.len() != 3 || w == 0 || h == 0 || !(8..=16).contains(&bits) || w > 1 << 24 || h > 1 << 24 {
-        return Err(Error::unsupported("jxl", "lossy encoding needs three colour channels of 8 to 16 bits"));
+        return Err(Error::unsupported(
+            "jxl",
+            "lossy encoding needs three colour channels of 8 to 16 bits",
+        ));
     }
     let blocks = (w.div_ceil(8), h.div_ceil(8));
     let scale = (QUANT_SCALE / distance(quality)).max(1.0);
@@ -375,7 +443,10 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
 
     let groups = (w.div_ceil(256), h.div_ceil(256));
     let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));
-    let streams: Vec<Vec<(u32, u32)>> = (0..groups.1).flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy))).map(|(gx, gy)| group_tokens(&coeffs, blocks, gx, gy)).collect();
+    let streams: Vec<Vec<(u32, u32)>> = (0..groups.1)
+        .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
+        .map(|(gx, gy)| group_tokens(&coeffs, blocks, gx, gy))
+        .collect();
     let coder = Coder::build(CONTEXTS, streams.iter().map(Vec::as_slice));
 
     let mut hf_global = BitSink::new();
@@ -395,7 +466,9 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         .collect();
 
     let global = lf_global(global_scale);
-    let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1).map(|i| lf_group(&coeffs, blocks, i, lf_groups.0, hf_mul)).collect();
+    let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
+        .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0, hf_mul))
+        .collect();
 
     let mut out = image_header(w, h, bits, gray).finish();
     if groups.0 * groups.1 == 1 {
@@ -409,7 +482,12 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         out.extend(frame_header(&[body.len()]).finish());
         out.extend(body);
     } else {
-        let sections: Vec<Vec<u8>> = std::iter::once(global).chain(lf_sections).chain(std::iter::once(hf_global)).chain(group_sections).map(BitSink::finish).collect();
+        let sections: Vec<Vec<u8>> = std::iter::once(global)
+            .chain(lf_sections)
+            .chain(std::iter::once(hf_global))
+            .chain(group_sections)
+            .map(BitSink::finish)
+            .collect();
         out.extend(frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>()).finish());
         for s in sections {
             out.extend(s);

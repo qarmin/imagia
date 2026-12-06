@@ -76,7 +76,9 @@ fn planar_file(
 }
 
 fn gray(w: u32, h: u32, seed: u32) -> Vec<u8> {
-    (0..w * h).map(|i| ((i * 37 + seed * 11 + (i / w) * 5) % 251) as u8).collect()
+    (0..w * h)
+        .map(|i| ((i * 37 + seed * 11 + (i / w) * 5) % 251) as u8)
+        .collect()
 }
 
 fn jpeg_of(w: u32, h: u32, pixels: &[u8]) -> (Vec<u8>, Vec<u8>) {
@@ -88,13 +90,22 @@ fn jpeg_of(w: u32, h: u32, pixels: &[u8]) -> (Vec<u8>, Vec<u8>) {
 
 #[test]
 fn planar_jpeg_planes_decode_like_the_same_planes_uncompressed() {
-    for (w, h, sub) in [(16u32, 16u32, (2u16, 2u16)), (16, 8, (2, 1)), (8, 8, (1, 1)), (18, 10, (2, 2))] {
+    for (w, h, sub) in [
+        (16u32, 16u32, (2u16, 2u16)),
+        (16, 8, (2, 1)),
+        (8, 8, (1, 1)),
+        (18, 10, (2, 2)),
+    ] {
         let (cw, ch) = (w.div_ceil(u32::from(sub.0)), h.div_ceil(u32::from(sub.1)));
         let (yj, yd) = jpeg_of(w, h, &gray(w, h, 1));
         let (bj, bd) = jpeg_of(cw, ch, &gray(cw, ch, 2));
         let (rj, rd) = jpeg_of(cw, ch, &gray(cw, ch, 3));
-        let compressed = Decode::new(&planar_file(w, h, h, sub, 7, [&yj, &bj, &rj])).run().unwrap();
-        let reference = Decode::new(&planar_file(w, h, h, sub, 1, [&yd, &bd, &rd])).run().unwrap();
+        let compressed = Decode::new(&planar_file(w, h, h, sub, 7, [&yj, &bj, &rj]))
+            .run()
+            .unwrap();
+        let reference = Decode::new(&planar_file(w, h, h, sub, 1, [&yd, &bd, &rd]))
+            .run()
+            .unwrap();
         assert_eq!(compressed, reference, "{w}x{h} sampling {sub:?}");
     }
 }
@@ -103,5 +114,7 @@ fn planar_jpeg_planes_decode_like_the_same_planes_uncompressed() {
 fn planar_jpeg_with_mismatching_plane_size_is_an_error() {
     let (yj, _) = jpeg_of(16, 16, &gray(16, 16, 1));
     let (cj, _) = jpeg_of(16, 16, &gray(16, 16, 2));
-    Decode::new(&planar_file(16, 16, 16, (2, 2), 7, [&yj, &cj, &cj])).run().unwrap_err();
+    Decode::new(&planar_file(16, 16, 16, (2, 2), 7, [&yj, &cj, &cj]))
+        .run()
+        .unwrap_err();
 }

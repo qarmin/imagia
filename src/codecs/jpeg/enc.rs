@@ -640,7 +640,9 @@ pub(crate) fn encode_restart_threaded(
 ) -> Result<Vec<u8>> {
     let serial = || encode_restart(image, quality, subsampling, interval, optimize);
     let threads = crate::threading::resolve(threads);
-    let Some(samples) = image.as_u8().filter(|_| image.bits() == 8) else { return serial() };
+    let Some(samples) = image.as_u8().filter(|_| image.bits() == 8) else {
+        return serial();
+    };
     let (w, h) = (image.width() as usize, image.height() as usize);
     let (ymh, ymv) = match (image.color(), subsampling) {
         (ColorType::Gray, _) | (_, Subsampling::S444) => (1, 1),
@@ -669,7 +671,12 @@ pub(crate) fn encode_restart_threaded(
         .collect();
     let row_bytes = w * image.channels();
     let encoded = crate::threading::map_parallel(&bands, threads, |&(y0, y1)| {
-        let part = Image::from_u8(w as u32, (y1 - y0) as u32, image.color(), samples[y0 * row_bytes..y1 * row_bytes].to_vec())?;
+        let part = Image::from_u8(
+            w as u32,
+            (y1 - y0) as u32,
+            image.color(),
+            samples[y0 * row_bytes..y1 * row_bytes].to_vec(),
+        )?;
         encode_restart(&part, quality, subsampling, interval, false)
     });
     let mut files = Vec::with_capacity(encoded.len());
@@ -678,8 +685,11 @@ pub(crate) fn encode_restart_threaded(
     }
     let first_start = scan_start(&files[0]).ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
     let mut out = files[0][..first_start].to_vec();
-    set_frame_height(&mut out, u16::try_from(h).map_err(|_| Error::unsupported(CODEC, "height above 65535"))?)
-        .ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
+    set_frame_height(
+        &mut out,
+        u16::try_from(h).map_err(|_| Error::unsupported(CODEC, "height above 65535"))?,
+    )
+    .ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
     let mut marker = 0_u8;
     for (n, file) in files.iter().enumerate() {
         let start = scan_start(file).ok_or_else(|| Error::unsupported(CODEC, "unexpected JPEG layout"))?;
@@ -1387,15 +1397,21 @@ fn convert_row<const AVX2: bool>(src: &[u8], channels: usize, w: usize, rows: [&
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub fn fuzz_avx2_matches_portable(data: &[u8]) {
-    let [w, h, color, sub, quality, rest @ ..] = data else { return };
+    let [w, h, color, sub, quality, rest @ ..] = data else {
+        return;
+    };
     let (w, h) = (u32::from(*w % 64) + 1, u32::from(*h % 64) + 1);
     let color = [ColorType::Gray, ColorType::Rgb, ColorType::Rgba][usize::from(*color % 3)];
     let sub = [Subsampling::S420, Subsampling::S422, Subsampling::S444][usize::from(*sub % 3)];
     if rest.is_empty() {
         return;
     }
-    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels()).map(|i| rest[i % rest.len()]).collect();
-    let Ok(image) = Image::from_u8(w, h, color, samples) else { return };
+    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels())
+        .map(|i| rest[i % rest.len()])
+        .collect();
+    let Ok(image) = Image::from_u8(w, h, color, samples) else {
+        return;
+    };
     let quality = *quality % 100 + 1;
     assert_eq!(
         encode(&image, quality, sub).ok(),
@@ -1419,7 +1435,15 @@ pub fn fuzz_avx2_fdct_matches_portable(data: &[u8]) {
         let plane: Vec<u8> = (0..stride * 8).map(|i| rest[i % rest.len()]).collect();
         let base = if table % 2 == 0 { &LUMA_QUANT } else { &CHROMA_QUANT };
         let div = divisors(&scaled_table(base, *quality % 100 + 1));
-        let c = Component { h: 1, v: 1, table: 0, width_in_blocks: 3, height_in_blocks: 1, plane, stride };
+        let c = Component {
+            h: 1,
+            v: 1,
+            table: 0,
+            width_in_blocks: 3,
+            height_in_blocks: 1,
+            plane,
+            stride,
+        };
         for bx in 0..3 {
             let (mut fast, mut portable) = ([0_i16; 64], [0_i16; 64]);
             let (mut fast_sizes, mut portable_sizes) = ([0_u8; 64], [0_u8; 64]);
@@ -1602,7 +1626,11 @@ mod tests {
                         + u16::from(s0[2 * x + 1])
                         + u16::from(s1[2 * x])
                         + u16::from(s1[2 * x + 1]);
-                    assert_eq!(out[x], ((sum + 1 + (x & 1) as u16) >> 2) as u8, "h2v2 {outputs} outputs, x {x}");
+                    assert_eq!(
+                        out[x],
+                        ((sum + 1 + (x & 1) as u16) >> 2) as u8,
+                        "h2v2 {outputs} outputs, x {x}"
+                    );
                 }
             }
         }
@@ -1621,7 +1649,10 @@ mod tests {
                 let serial = encode_restart(&image, 80, sub, interval, false).unwrap();
                 for threads in [2, 3, 8] {
                     let threaded = encode_restart_threaded(&image, 80, sub, interval, false, threads).unwrap();
-                    assert!(serial == threaded, "{w}x{h} {color:?} {sub:?} interval {interval} {threads} threads");
+                    assert!(
+                        serial == threaded,
+                        "{w}x{h} {color:?} {sub:?} interval {interval} {threads} threads"
+                    );
                 }
             }
         }

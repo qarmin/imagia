@@ -35,7 +35,10 @@ impl PatchBlendMode {
     }
 
     pub(crate) fn uses_alpha(self) -> bool {
-        matches!(self, Self::BlendAbove | Self::BlendBelow | Self::MulAddAbove | Self::MulAddBelow)
+        matches!(
+            self,
+            Self::BlendAbove | Self::BlendBelow | Self::MulAddAbove | Self::MulAddBelow
+        )
     }
 }
 
@@ -117,7 +120,10 @@ impl Patches {
                     None => {
                         let x = decoder.read(r, 4, 0)?;
                         let y = decoder.read(r, 4, 0)?;
-                        (i32::try_from(x).unwrap_or(i32::MAX), i32::try_from(y).unwrap_or(i32::MAX))
+                        (
+                            i32::try_from(x).unwrap_or(i32::MAX),
+                            i32::try_from(y).unwrap_or(i32::MAX),
+                        )
                     }
                 };
                 prev = Some((x, y));
@@ -134,11 +140,22 @@ impl Patches {
                     if mode.uses_alpha() && alpha_channel as usize >= num_extra {
                         return Err(Error::corrupt(CODEC, "patch alpha channel"));
                     }
-                    blending.push(PatchBlending { mode, alpha_channel, clamp });
+                    blending.push(PatchBlending {
+                        mode,
+                        alpha_channel,
+                        clamp,
+                    });
                 }
                 targets.push(PatchTarget { x, y, blending });
             }
-            refs.push(PatchRef { ref_idx, x0, y0, width, height, targets });
+            refs.push(PatchRef {
+                ref_idx,
+                x0,
+                y0,
+                width,
+                height,
+                targets,
+            });
         }
         decoder.finalize(r)?;
         Ok(Self { refs })
@@ -169,8 +186,11 @@ pub(crate) fn blend_pixel(p: &PixelBlend, base: f32, new: f32, base_alpha: f32, 
                 }
                 return b + n * (1.0 - b);
             }
-            let (bs, ns, ba, mut na) =
-                if swapped { (new, base, new_alpha, base_alpha) } else { (base, new, base_alpha, new_alpha) };
+            let (bs, ns, ba, mut na) = if swapped {
+                (new, base, new_alpha, base_alpha)
+            } else {
+                (base, new, base_alpha, new_alpha)
+            };
             if p.clamp {
                 na = na.clamp(0.0, 1.0);
             }
@@ -187,7 +207,11 @@ pub(crate) fn blend_pixel(p: &PixelBlend, base: f32, new: f32, base_alpha: f32, 
             if p.is_alpha_channel {
                 return if swapped { new } else { base };
             }
-            let (bs, ns, mut na) = if swapped { (new, base, base_alpha) } else { (base, new, new_alpha) };
+            let (bs, ns, mut na) = if swapped {
+                (new, base, base_alpha)
+            } else {
+                (base, new, new_alpha)
+            };
             if p.clamp {
                 na = na.clamp(0.0, 1.0);
             }
@@ -218,7 +242,10 @@ pub(crate) fn apply_patch_ref(
             }
             let (bw, bh) = (base[idx].width as i64, base[idx].height as i64);
             let (rw, rh) = (reference[idx].width as i64, reference[idx].height as i64);
-            let alpha_idx = info.mode.uses_alpha().then(|| info.alpha_channel as usize + color_channels);
+            let alpha_idx = info
+                .mode
+                .uses_alpha()
+                .then(|| info.alpha_channel as usize + color_channels);
             if alpha_idx.is_some_and(|a| a >= base.len()) {
                 return Err(Error::corrupt(CODEC, "patch alpha channel"));
             }
@@ -263,12 +290,27 @@ mod tests {
     use super::*;
 
     fn plane(w: usize, h: usize, v: f32) -> SamplePlane {
-        SamplePlane { width: w, height: h, data: vec![v; w * h] }
+        SamplePlane {
+            width: w,
+            height: h,
+            data: vec![v; w * h],
+        }
     }
 
     fn one_target(mode: PatchBlendMode, x: i32, y: i32) -> PatchRef {
-        let blending = vec![PatchBlending { mode, alpha_channel: 0, clamp: false }];
-        PatchRef { ref_idx: 0, x0: 1, y0: 1, width: 2, height: 2, targets: vec![PatchTarget { x, y, blending }] }
+        let blending = vec![PatchBlending {
+            mode,
+            alpha_channel: 0,
+            clamp: false,
+        }];
+        PatchRef {
+            ref_idx: 0,
+            x0: 1,
+            y0: 1,
+            width: 2,
+            height: 2,
+            targets: vec![PatchTarget { x, y, blending }],
+        }
     }
 
     #[test]
@@ -293,13 +335,23 @@ mod tests {
 
     #[test]
     fn mul_clamps_when_asked() {
-        let p = PixelBlend { mode: PatchBlendMode::Mul, clamp: true, is_alpha_channel: false, premultiplied: false };
+        let p = PixelBlend {
+            mode: PatchBlendMode::Mul,
+            clamp: true,
+            is_alpha_channel: false,
+            premultiplied: false,
+        };
         assert_eq!(blend_pixel(&p, 2.0, 3.0, 0.0, 0.0), 2.0);
     }
 
     #[test]
     fn blend_above_with_opaque_new_alpha_gives_new_sample() {
-        let p = PixelBlend { mode: PatchBlendMode::BlendAbove, clamp: false, is_alpha_channel: false, premultiplied: false };
+        let p = PixelBlend {
+            mode: PatchBlendMode::BlendAbove,
+            clamp: false,
+            is_alpha_channel: false,
+            premultiplied: false,
+        };
         assert!((blend_pixel(&p, 0.2, 0.9, 0.5, 1.0) - 0.9).abs() < 1e-6);
     }
 

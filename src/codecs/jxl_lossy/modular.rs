@@ -8,8 +8,14 @@ use crate::codecs::jxl_dec::modular::predictor::{Predictor, neighbours, predict}
 #[derive(Clone, Copy)]
 pub(crate) enum Node {
     /// Goes to the first child when `property > value`.
-    Decision { property: u32, value: i32 },
-    Leaf { predictor: Predictor, offset: i32 },
+    Decision {
+        property: u32,
+        value: i32,
+    },
+    Leaf {
+        predictor: Predictor,
+        offset: i32,
+    },
 }
 
 pub(crate) struct Channel<'a> {
@@ -21,11 +27,23 @@ pub(crate) struct Channel<'a> {
 /// Writes a complete stream: header, a tree with one leaf (`predictor`), the code and the residuals of all channels in order.
 /// `all_zero` promises that every residual is 0 (then nothing but the code is written).
 pub(crate) fn write_stream(out: &mut BitSink, channels: &[Channel], predictor: Predictor, all_zero: bool) {
-    write_tree_stream(out, channels, &[Node::Leaf { predictor, offset: 0 }], predictor, all_zero);
+    write_tree_stream(
+        out,
+        channels,
+        &[Node::Leaf { predictor, offset: 0 }],
+        predictor,
+        all_zero,
+    );
 }
 
 /// Like `write_stream` with an explicit tree; with `all_zero` every leaf must predict the data exactly. `predictor` is the one residuals are taken against when not `all_zero` (a tree with a single leaf).
-pub(crate) fn write_tree_stream(out: &mut BitSink, channels: &[Channel], tree_nodes: &[Node], predictor: Predictor, all_zero: bool) {
+pub(crate) fn write_tree_stream(
+    out: &mut BitSink,
+    channels: &[Channel],
+    tree_nodes: &[Node],
+    predictor: Predictor,
+    all_zero: bool,
+) {
     out.flag(false);
     out.flag(true);
     out.put(2, 0);

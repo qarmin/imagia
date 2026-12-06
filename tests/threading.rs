@@ -5,7 +5,11 @@ fn picture(w: u32, h: u32, seed: u32) -> Image {
     let data: Vec<u8> = (0..w * h * 3)
         .map(|i| {
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            if i % 4 == 0 { (state >> 24) as u8 } else { ((i / 3) % 251) as u8 }
+            if i % 4 == 0 {
+                (state >> 24) as u8
+            } else {
+                ((i / 3) % 251) as u8
+            }
         })
         .collect();
     Image::from_u8(w, h, ColorType::Rgb, data).unwrap()
@@ -33,7 +37,9 @@ fn png_single_thread_matches_default_encoder_output_for_small_images() {
 #[test]
 fn tiff_encode_threads_round_trip() {
     let image = picture(1200, 1000, 3);
-    let how = Encode::TiffWith { compression: imgalifier::TiffCompression::Deflate };
+    let how = Encode::TiffWith {
+        compression: imgalifier::TiffCompression::Deflate,
+    };
     for threads in [1, 4] {
         let bytes = image.encode_threaded(how, threads).unwrap();
         for decode_threads in [1, 4] {
@@ -48,7 +54,11 @@ fn batch_matches_single_decodes() {
     let images: Vec<Image> = (0..6).map(|n| picture(100 + n * 7, 80, n)).collect();
     let files: Vec<Vec<u8>> = images.iter().map(|i| i.encode(Encode::Png).unwrap()).collect();
     let inputs: Vec<&[u8]> = files.iter().map(Vec::as_slice).collect();
-    for batch in [Batch::new().threads(1), Batch::new().threads(4), Batch::new().threads(8).per_image(2)] {
+    for batch in [
+        Batch::new().threads(1),
+        Batch::new().threads(4),
+        Batch::new().threads(8).per_image(2),
+    ] {
         let out = batch.decode(&inputs, |d| d);
         assert_eq!(out.len(), images.len());
         for (got, want) in out.into_iter().zip(&images) {
@@ -61,7 +71,9 @@ fn batch_matches_single_decodes() {
 fn batch_reports_errors_per_input() {
     let good = picture(10, 10, 9).encode(Encode::Png).unwrap();
     let bad = b"not an image".to_vec();
-    let out = Batch::new().threads(2).decode(&[good.as_slice(), bad.as_slice()], |d| d);
+    let out = Batch::new()
+        .threads(2)
+        .decode(&[good.as_slice(), bad.as_slice()], |d| d);
     out[0].as_ref().unwrap();
     out[1].as_ref().unwrap_err();
 }
@@ -80,7 +92,11 @@ fn batch_encode_keeps_order() {
 #[test]
 fn dds_block_compression_is_identical_for_any_thread_count() {
     let image = picture(1100, 1000, 5);
-    for format in [imgalifier::BlockFormat::Bc1, imgalifier::BlockFormat::Bc3, imgalifier::BlockFormat::Bc7] {
+    for format in [
+        imgalifier::BlockFormat::Bc1,
+        imgalifier::BlockFormat::Bc3,
+        imgalifier::BlockFormat::Bc7,
+    ] {
         let one = image.encode_threaded(Encode::DdsBlock { format }, 1).unwrap();
         let many = image.encode_threaded(Encode::DdsBlock { format }, 4).unwrap();
         assert!(one == many, "{format:?}");
@@ -90,7 +106,9 @@ fn dds_block_compression_is_identical_for_any_thread_count() {
 #[test]
 fn png_decode_bands_match_the_serial_decode() {
     let rgb = picture(1400, 900, 5);
-    let wide_samples: Vec<u16> = (0..1400u32 * 900 * 2).map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as u16).collect();
+    let wide_samples: Vec<u16> = (0..1400u32 * 900 * 2)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as u16)
+        .collect();
     let wide = Image::from_samples(1400, 900, 16, ColorType::GrayAlpha, wide_samples).unwrap();
     for image in [rgb, wide] {
         let bytes = image.encode_threaded(Encode::Png, 1).unwrap();

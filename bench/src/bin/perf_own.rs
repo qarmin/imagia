@@ -16,8 +16,15 @@ fn main() -> Result<()> {
     let run: Box<dyn Fn() -> Result<usize>> = match kind.as_str() {
         "jxl-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jxl-oxide" => Box::new(|| {
-            let pool = if threads == 1 { jxl_oxide::JxlThreadPool::none() } else { jxl_oxide::JxlThreadPool::rayon(Some(threads)) };
-            let image = jxl_oxide::JxlImage::builder().pool(pool).read(std::io::Cursor::new(&bytes)).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let pool = if threads == 1 {
+                jxl_oxide::JxlThreadPool::none()
+            } else {
+                jxl_oxide::JxlThreadPool::rayon(Some(threads))
+            };
+            let image = jxl_oxide::JxlImage::builder()
+                .pool(pool)
+                .read(std::io::Cursor::new(&bytes))
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
             let render = image.render_frame(0).map_err(|e| anyhow::anyhow!("{e}"))?;
             let planes = render.image_all_channels();
             Ok(planes.buf().iter().map(|v| v.to_bits() as usize & 1).sum::<usize>() + planes.width())

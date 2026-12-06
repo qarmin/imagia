@@ -12,11 +12,20 @@ fn main() {
         let max = u32::from(image.max_value());
         let wide = bits > 8;
         let top = if wide { 65535 } else { 255 };
-        let scaled: Vec<u16> = image.samples_u16().iter().map(|&v| ((u32::from(v) * top + max / 2) / max) as u16).collect();
+        let scaled: Vec<u16> = image
+            .samples_u16()
+            .iter()
+            .map(|&v| ((u32::from(v) * top + max / 2) / max) as u16)
+            .collect();
         let out = if wide {
             Image::from_u16(image.width(), image.height(), 16, image.color(), scaled)
         } else {
-            Image::from_u8(image.width(), image.height(), image.color(), scaled.iter().map(|&v| v as u8).collect())
+            Image::from_u8(
+                image.width(),
+                image.height(),
+                image.color(),
+                scaled.iter().map(|&v| v as u8).collect(),
+            )
         };
         out.unwrap().to_png().unwrap()
     };

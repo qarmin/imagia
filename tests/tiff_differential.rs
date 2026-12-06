@@ -312,7 +312,13 @@ fn unassociated(image: &Image) -> Image {
         }
     }
     if image.bits() <= 8 {
-        from_u8(image.width(), image.height(), ColorType::Rgba, samples.iter().map(|&v| v as u8).collect()).unwrap()
+        from_u8(
+            image.width(),
+            image.height(),
+            ColorType::Rgba,
+            samples.iter().map(|&v| v as u8).collect(),
+        )
+        .unwrap()
     } else {
         from_u16(image.width(), image.height(), image.bits(), ColorType::Rgba, samples).unwrap()
     }
@@ -327,7 +333,16 @@ fn corpus_matches_the_tiff_crate() {
         let path = entry.unwrap().path();
         let bytes = std::fs::read(&path).unwrap();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        match (reference(&bytes).map(|r| if name.contains("-associated") { unassociated(&r) } else { r }), ours(&bytes)) {
+        match (
+            reference(&bytes).map(|r| {
+                if name.contains("-associated") {
+                    unassociated(&r)
+                } else {
+                    r
+                }
+            }),
+            ours(&bytes),
+        ) {
             (Ok(a), Ok(b)) if a == b => same += 1,
             (Ok(a), Ok(b)) if name.contains("jpeg") && mean_error(&a, &b) < 4.0 => close += 1,
             (Ok(_), Ok(_)) => problems.push(format!("{name}: pixels differ")),

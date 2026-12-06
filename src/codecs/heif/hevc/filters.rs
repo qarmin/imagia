@@ -109,7 +109,11 @@ struct Params<'a> {
 const MIN_PARALLEL_SAMPLES: u32 = 4 << 20;
 
 fn filter_threads(sps: &Sps, threads: usize) -> usize {
-    if sps.pic_width_in_luma_samples.saturating_mul(sps.pic_height_in_luma_samples) >= MIN_PARALLEL_SAMPLES {
+    if sps
+        .pic_width_in_luma_samples
+        .saturating_mul(sps.pic_height_in_luma_samples)
+        >= MIN_PARALLEL_SAMPLES
+    {
         threads
     } else {
         1
@@ -144,7 +148,12 @@ fn for_each_edge_band<const VERTICAL: bool>(
         let band = crate::threading::rows_per_band((rows as usize).div_ceil(row_group), threads) * row_group;
         crate::threading::for_each_chunk_mut(plane, band * stride, threads, |n, chunk| {
             let first = (n * band) as u32;
-            edges(chunk, n * band * stride, first..(first + band as u32).min(rows), 8..cols);
+            edges(
+                chunk,
+                n * band * stride,
+                first..(first + band as u32).min(rows),
+                8..cols,
+            );
         });
     } else {
         let head = (rows as usize).min(4) * stride;
@@ -193,11 +202,21 @@ fn edge_filtered(
 /// Applies the luma deblocking filter (§8.7.2.4) across vertical (`VERTICAL`) or horizontal
 /// edges.
 fn deblock_luma<const VERTICAL: bool>(params: &Params<'_>, frame: &mut Frame, threads: usize) {
-    let (w, h) = (params.sps.pic_width_in_luma_samples, params.sps.pic_height_in_luma_samples);
+    let (w, h) = (
+        params.sps.pic_width_in_luma_samples,
+        params.sps.pic_height_in_luma_samples,
+    );
     let stride = frame.widths[0] as usize;
-    for_each_edge_band::<VERTICAL>(&mut frame.planes[0], stride, (w, h), 4, threads, |plane, origin, a, b| {
-        luma_edges::<VERTICAL>(params, plane, origin, stride, (a, b));
-    });
+    for_each_edge_band::<VERTICAL>(
+        &mut frame.planes[0],
+        stride,
+        (w, h),
+        4,
+        threads,
+        |plane, origin, a, b| {
+            luma_edges::<VERTICAL>(params, plane, origin, stride, (a, b));
+        },
+    );
 }
 
 /// The luma edge segments at positions `outer` (4 samples apart, along the edge) and `inner` (8 apart, across it);
@@ -310,9 +329,16 @@ fn deblock_chroma<const VERTICAL: bool>(params: &Params<'_>, frame: &mut Frame, 
     let (cw, ch) = (frame.widths[1], frame.heights[1]);
     let stride = cw as usize;
     for c in 1..3 {
-        for_each_edge_band::<VERTICAL>(&mut frame.planes[c], stride, (cw, ch), 1, threads, |plane, origin, a, b| {
-            chroma_edges::<VERTICAL>(params, c, plane, origin, stride, (a, b));
-        });
+        for_each_edge_band::<VERTICAL>(
+            &mut frame.planes[c],
+            stride,
+            (cw, ch),
+            1,
+            threads,
+            |plane, origin, a, b| {
+                chroma_edges::<VERTICAL>(params, c, plane, origin, stride, (a, b));
+            },
+        );
     }
 }
 
@@ -399,7 +425,16 @@ pub fn sao(frame: &mut Frame, info: &FilterInfo, sps: &Sps, pps: &Pps, layout: &
         crate::threading::for_each_chunk_mut(&mut frame.planes[c], chunk_len.max(1), threads, |n, chunk| {
             let first = (n * rows_per_chunk) as u32;
             let last = ((n + 1) * rows_per_chunk).min(ctb_rows) as u32;
-            sao_plane(src, chunk, chunk_len * n, first..last, c, info, (sps, pps, layout), (ctb, pw, ph));
+            sao_plane(
+                src,
+                chunk,
+                chunk_len * n,
+                first..last,
+                c,
+                info,
+                (sps, pps, layout),
+                (ctb, pw, ph),
+            );
         });
     }
 }

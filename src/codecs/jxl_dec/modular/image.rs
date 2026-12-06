@@ -28,7 +28,12 @@ impl ModularHeader {
     fn parse(r: &mut BitReader) -> Result<Self> {
         let use_global_tree = r.read_bool()?;
         let wp = WpHeader::parse(r)?;
-        let count = r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::BitsOffset(4, 2), U32Dist::BitsOffset(8, 18)])?;
+        let count = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(1),
+            U32Dist::BitsOffset(4, 2),
+            U32Dist::BitsOffset(8, 18),
+        ])?;
         if count > MAX_TRANSFORMS {
             return Err(bad("too many modular transforms"));
         }
@@ -36,7 +41,11 @@ impl ModularHeader {
         for _ in 0..count {
             transforms.push(Transform::parse(r)?);
         }
-        Ok(Self { use_global_tree, wp, transforms })
+        Ok(Self {
+            use_global_tree,
+            wp,
+            transforms,
+        })
     }
 }
 
@@ -50,7 +59,10 @@ struct Prepared {
 
 fn prepare(r: &mut BitReader, frame_tree: Option<&MaConfig>, infos: Vec<ChannelInfo>) -> Result<Prepared> {
     let mut header = ModularHeader::parse(r)?;
-    let mut list = ModularChannels { info: infos, nb_meta: 0 };
+    let mut list = ModularChannels {
+        info: infos,
+        nb_meta: 0,
+    };
     for t in &mut header.transforms {
         t.apply_to_info(&mut list)?;
     }
@@ -62,16 +74,29 @@ fn prepare(r: &mut BitReader, frame_tree: Option<&MaConfig>, infos: Vec<ChannelI
         return Err(bad("modular image is too large"));
     }
     let ma = if header.use_global_tree {
-        frame_tree.ok_or_else(|| bad("global MA tree is not available"))?.clone()
+        frame_tree
+            .ok_or_else(|| bad("global MA tree is not available"))?
+            .clone()
     } else {
         MaConfig::parse(r, (1024 + samples).min(1 << 20) as usize)?
     };
     let channels = list.info.iter().map(|&i| Channel::zeroed(i)).collect();
-    Ok(Prepared { header, ma, channels, nb_meta: list.nb_meta })
+    Ok(Prepared {
+        header,
+        ma,
+        channels,
+        nb_meta: list.nb_meta,
+    })
 }
 
 /// Decodes `channels` (all of them, in order) from one entropy coded stream with the given stream index.
-fn decode_channels(r: &mut BitReader, ma: &MaConfig, wp: &WpHeader, channels: &mut [Channel], stream_index: u32) -> Result<()> {
+fn decode_channels(
+    r: &mut BitReader,
+    ma: &MaConfig,
+    wp: &WpHeader,
+    channels: &mut [Channel],
+    stream_index: u32,
+) -> Result<()> {
     let dist_multiplier = channels.iter().map(|c| c.info.width).max().unwrap_or(0) as u32;
     let mut decoder = ma.decoder().clone();
     decoder.begin(r)?;
@@ -81,7 +106,9 @@ fn decode_channels(r: &mut BitReader, ma: &MaConfig, wp: &WpHeader, channels: &m
         if info.width == 0 || info.height == 0 {
             continue;
         }
-        let same = by_shape.entry((info.width, info.height, info.hshift, info.vshift)).or_default();
+        let same = by_shape
+            .entry((info.width, info.height, info.hshift, info.vshift))
+            .or_default();
         let tree = ma.specialize(i as u32, stream_index, same.len() as u32);
         let used = tree.prev_channels_used();
         let (done, rest) = channels.split_at_mut(i);
@@ -177,7 +204,14 @@ impl GlobalModular {
         shifts: BTreeMap<u32, (i32, i32)>,
     ) -> Result<Self> {
         if infos.is_empty() {
-            return Ok(Self { header: None, channels: Vec::new(), n_global: 0, group_dim, bit_depth, shifts });
+            return Ok(Self {
+                header: None,
+                channels: Vec::new(),
+                n_global: 0,
+                group_dim,
+                bit_depth,
+                shifts,
+            });
         }
         let mut p = prepare(r, frame_tree, infos)?;
         let n_global = p
@@ -187,7 +221,14 @@ impl GlobalModular {
             .take_while(|&(i, c)| i < p.nb_meta || (c.info.width <= group_dim && c.info.height <= group_dim))
             .count();
         decode_channels(r, &p.ma, &p.header.wp, &mut p.channels[..n_global], 0)?;
-        Ok(Self { header: Some(p.header), channels: p.channels, n_global, group_dim, bit_depth, shifts })
+        Ok(Self {
+            header: Some(p.header),
+            channels: p.channels,
+            n_global,
+            group_dim,
+            bit_depth,
+            shifts,
+        })
     }
 
     /// Channels (and rectangles of them) that the stream of `kind` carries.
@@ -201,7 +242,9 @@ impl GlobalModular {
             }
             let (hs, vs) = (info.hshift as u32, info.vshift as u32);
             let (cell_w, cell_h, cols, rows, index) = if hs < 3 || vs < 3 {
-                let GroupKind::Pass { pass, group } = kind else { continue };
+                let GroupKind::Pass { pass, group } = kind else {
+                    continue;
+                };
                 let shift = hs.min(vs) as i32;
                 let owner = self
                     .shifts
@@ -212,11 +255,23 @@ impl GlobalModular {
                 if owner != pass {
                     continue;
                 }
-                (dim >> hs, dim >> vs, info.orig_width.div_ceil(dim), info.orig_height.div_ceil(dim), group)
+                (
+                    dim >> hs,
+                    dim >> vs,
+                    info.orig_width.div_ceil(dim),
+                    info.orig_height.div_ceil(dim),
+                    group,
+                )
             } else {
                 let GroupKind::Lf(lf) = kind else { continue };
                 let lf_dim = dim << 3;
-                (dim >> (hs - 3), dim >> (vs - 3), info.orig_width.div_ceil(lf_dim), info.orig_height.div_ceil(lf_dim), lf)
+                (
+                    dim >> (hs - 3),
+                    dim >> (vs - 3),
+                    info.orig_width.div_ceil(lf_dim),
+                    info.orig_height.div_ceil(lf_dim),
+                    lf,
+                )
             };
             if cell_w == 0 || cell_h == 0 {
                 return Err(bad("channel shift too large"));
@@ -264,7 +319,13 @@ impl GlobalModular {
             if got.info.width != info.width || got.info.height != info.height {
                 return Err(bad("group channel shape changed"));
             }
-            pieces.push(Piece { channel, x0, y0, width: info.width, data: got.data });
+            pieces.push(Piece {
+                channel,
+                x0,
+                y0,
+                width: info.width,
+                data: got.data,
+            });
         }
         Ok(pieces)
     }
@@ -304,7 +365,14 @@ mod tests {
 
     fn global(infos: Vec<ChannelInfo>, n_global: usize, shifts: BTreeMap<u32, (i32, i32)>) -> GlobalModular {
         let channels = infos.into_iter().map(Channel::zeroed).collect();
-        GlobalModular { header: None, channels, n_global, group_dim: 128, bit_depth: 8, shifts }
+        GlobalModular {
+            header: None,
+            channels,
+            n_global,
+            group_dim: 128,
+            bit_depth: 8,
+            shifts,
+        }
     }
 
     #[test]
@@ -312,9 +380,15 @@ mod tests {
         let g = global(vec![ChannelInfo::new(300, 130)], 0, pass_shifts(1, &[], &[]));
         let first = g.group_layout(GroupKind::Pass { pass: 0, group: 0 }).unwrap();
         assert_eq!(first.len(), 1);
-        assert_eq!((first[0].1.width, first[0].1.height, first[0].2, first[0].3), (128, 128, 0, 0));
+        assert_eq!(
+            (first[0].1.width, first[0].1.height, first[0].2, first[0].3),
+            (128, 128, 0, 0)
+        );
         let last = g.group_layout(GroupKind::Pass { pass: 0, group: 5 }).unwrap();
-        assert_eq!((last[0].1.width, last[0].1.height, last[0].2, last[0].3), (44, 2, 256, 128));
+        assert_eq!(
+            (last[0].1.width, last[0].1.height, last[0].2, last[0].3),
+            (44, 2, 256, 128)
+        );
         assert!(g.group_layout(GroupKind::Lf(0)).unwrap().is_empty());
     }
 
@@ -326,13 +400,23 @@ mod tests {
         let layout = g.group_layout(GroupKind::Lf(0)).unwrap();
         assert_eq!(layout.len(), 1);
         assert_eq!((layout[0].1.width, layout[0].1.height), (128, 128));
-        assert!(g.group_layout(GroupKind::Pass { pass: 0, group: 0 }).unwrap().is_empty());
+        assert!(
+            g.group_layout(GroupKind::Pass { pass: 0, group: 0 })
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn pieces_are_copied_to_their_rectangle() {
         let mut g = global(vec![ChannelInfo::new(4, 3)], 0, pass_shifts(1, &[], &[]));
-        g.apply(vec![Piece { channel: 0, x0: 2, y0: 1, width: 2, data: vec![1, 2, 3, 4] }]);
+        g.apply(vec![Piece {
+            channel: 0,
+            x0: 2,
+            y0: 1,
+            width: 2,
+            data: vec![1, 2, 3, 4],
+        }]);
         assert_eq!(g.channels[0].data, vec![0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4]);
     }
 }

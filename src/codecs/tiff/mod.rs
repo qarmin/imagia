@@ -82,7 +82,11 @@ fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize,
                 for pixel in row.chunks_exact_mut(2 * spc).take(width) {
                     for (sample, acc) in pixel.chunks_exact_mut(2).zip(&mut prev) {
                         let pair = [sample[0], sample[1]];
-                        let value = if g.little { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) };
+                        let value = if g.little {
+                            u16::from_le_bytes(pair)
+                        } else {
+                            u16::from_be_bytes(pair)
+                        };
                         *acc = acc.wrapping_add(value);
                         sample.copy_from_slice(&if g.little { acc.to_le_bytes() } else { acc.to_be_bytes() });
                     }
@@ -366,7 +370,8 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
         }
         let decode = |job: &ChunkJob| decompress(codec, c.ifd, g, job.data, job.chunk_w, job.chunk_rows);
         let big_enough = jobs.iter().map(|j| j.data.len()).sum::<usize>() >= 1 << 16;
-        let raws: Vec<Result<Vec<u8>>> = crate::threading::map_parallel(&jobs, if big_enough { batch } else { 1 }, decode);
+        let raws: Vec<Result<Vec<u8>>> =
+            crate::threading::map_parallel(&jobs, if big_enough { batch } else { 1 }, decode);
         for (job, raw) in jobs.iter().zip(raws) {
             match raw {
                 Ok(raw) => place_chunk(g, job, &raw, &mut planes[job.plane]),
@@ -517,7 +522,11 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
         for (y, dst) in out.chunks_exact_mut(w * spp).enumerate() {
             let src = &planes[0][y * stride..y * stride + w * spp * 2];
             for (d, s) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
-                *d = if g.little { u16::from_le_bytes(*s) } else { u16::from_be_bytes(*s) };
+                *d = if g.little {
+                    u16::from_le_bytes(*s)
+                } else {
+                    u16::from_be_bytes(*s)
+                };
             }
         }
         return Ok((Buf::U16(out), 16));
@@ -711,7 +720,8 @@ fn unassociate<T: Copy + Into<u32> + TryFrom<u32>>(samples: &mut [T], spp: usize
         }
         for s in &mut px[..spp - 1] {
             let v: u32 = (*s).into();
-            let straight = ((u64::from(v) * u64::from(max) + u64::from(alpha) / 2) / u64::from(alpha)).min(u64::from(max));
+            let straight =
+                ((u64::from(v) * u64::from(max) + u64::from(alpha) / 2) / u64::from(alpha)).min(u64::from(max));
             if let Ok(t) = T::try_from(straight as u32) {
                 *s = t;
             }
@@ -945,9 +955,10 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         (width, rps)
     };
     if let Some((sh, sv)) = planar_subsampling
-        && (size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height)) {
-            return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
-        }
+        && (size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height))
+    {
+        return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
+    }
     let (offsets, counts) = if tiled { (324, 325) } else { (273, 279) };
     let chunks = Chunks {
         offsets: ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?,

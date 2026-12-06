@@ -17,7 +17,12 @@ fn dimension(r: &mut BitReader, div8: bool) -> Result<u32> {
     if div8 {
         return Ok((r.read(5)? + 1) * 8);
     }
-    r.read_u32([U32Dist::BitsOffset(9, 1), U32Dist::BitsOffset(13, 1), U32Dist::BitsOffset(18, 1), U32Dist::BitsOffset(30, 1)])
+    r.read_u32([
+        U32Dist::BitsOffset(9, 1),
+        U32Dist::BitsOffset(13, 1),
+        U32Dist::BitsOffset(18, 1),
+        U32Dist::BitsOffset(30, 1),
+    ])
 }
 
 impl Size {
@@ -37,10 +42,20 @@ impl Size {
 
 fn preview_dimension(r: &mut BitReader, div8: bool) -> Result<u32> {
     if div8 {
-        let v = r.read_u32([U32Dist::Val(16), U32Dist::Val(32), U32Dist::BitsOffset(5, 1), U32Dist::BitsOffset(9, 33)])?;
+        let v = r.read_u32([
+            U32Dist::Val(16),
+            U32Dist::Val(32),
+            U32Dist::BitsOffset(5, 1),
+            U32Dist::BitsOffset(9, 33),
+        ])?;
         return Ok(v * 8);
     }
-    r.read_u32([U32Dist::BitsOffset(6, 1), U32Dist::BitsOffset(8, 65), U32Dist::BitsOffset(10, 321), U32Dist::BitsOffset(12, 1345)])
+    r.read_u32([
+        U32Dist::BitsOffset(6, 1),
+        U32Dist::BitsOffset(8, 65),
+        U32Dist::BitsOffset(10, 321),
+        U32Dist::BitsOffset(12, 1345),
+    ])
 }
 
 fn parse_preview(r: &mut BitReader) -> Result<Size> {
@@ -67,8 +82,18 @@ pub(crate) struct Animation {
 impl Animation {
     fn parse(r: &mut BitReader) -> Result<Self> {
         Ok(Self {
-            tps_numerator: r.read_u32([U32Dist::Val(100), U32Dist::Val(1000), U32Dist::BitsOffset(10, 1), U32Dist::BitsOffset(30, 1)])?,
-            tps_denominator: r.read_u32([U32Dist::Val(1), U32Dist::Val(1001), U32Dist::BitsOffset(8, 1), U32Dist::BitsOffset(10, 1)])?,
+            tps_numerator: r.read_u32([
+                U32Dist::Val(100),
+                U32Dist::Val(1000),
+                U32Dist::BitsOffset(10, 1),
+                U32Dist::BitsOffset(30, 1),
+            ])?,
+            tps_denominator: r.read_u32([
+                U32Dist::Val(1),
+                U32Dist::Val(1001),
+                U32Dist::BitsOffset(8, 1),
+                U32Dist::BitsOffset(10, 1),
+            ])?,
             num_loops: r.read_u32([U32Dist::Val(0), U32Dist::Bits(3), U32Dist::Bits(16), U32Dist::Bits(32)])?,
             have_timecodes: r.read_bool()?,
         })
@@ -83,25 +108,49 @@ pub(crate) struct BitDepth {
 }
 
 impl BitDepth {
-    pub(crate) const EIGHT: Self = Self { float_sample: false, bits_per_sample: 8, exponent_bits: 0 };
+    pub(crate) const EIGHT: Self = Self {
+        float_sample: false,
+        bits_per_sample: 8,
+        exponent_bits: 0,
+    };
 
     fn parse(r: &mut BitReader) -> Result<Self> {
         let float_sample = r.read_bool()?;
         let (bits_per_sample, exponent_bits) = if float_sample {
-            let bits = r.read_u32([U32Dist::Val(32), U32Dist::Val(16), U32Dist::Val(24), U32Dist::BitsOffset(6, 1)])?;
+            let bits = r.read_u32([
+                U32Dist::Val(32),
+                U32Dist::Val(16),
+                U32Dist::Val(24),
+                U32Dist::BitsOffset(6, 1),
+            ])?;
             let exponent = r.read(4)? + 1;
             (bits, exponent)
         } else {
-            (r.read_u32([U32Dist::Val(8), U32Dist::Val(10), U32Dist::Val(12), U32Dist::BitsOffset(6, 1)])?, 0)
+            (
+                r.read_u32([
+                    U32Dist::Val(8),
+                    U32Dist::Val(10),
+                    U32Dist::Val(12),
+                    U32Dist::BitsOffset(6, 1),
+                ])?,
+                0,
+            )
         };
         if float_sample {
-            if !(2..=32).contains(&bits_per_sample) || !(1..=8).contains(&exponent_bits) || exponent_bits + 2 > bits_per_sample {
+            if !(2..=32).contains(&bits_per_sample)
+                || !(1..=8).contains(&exponent_bits)
+                || exponent_bits + 2 > bits_per_sample
+            {
                 return Err(Error::corrupt(CODEC, "float sample format"));
             }
         } else if !(1..=31).contains(&bits_per_sample) {
             return Err(Error::corrupt(CODEC, "bit depth"));
         }
-        Ok(Self { float_sample, bits_per_sample, exponent_bits })
+        Ok(Self {
+            float_sample,
+            bits_per_sample,
+            exponent_bits,
+        })
     }
 }
 
@@ -146,8 +195,18 @@ impl ExtraChannelInfo {
         }
         let kind = r.read_enum()?;
         let bit_depth = BitDepth::parse(r)?;
-        let dim_shift = r.read_u32([U32Dist::Val(0), U32Dist::Val(3), U32Dist::Val(4), U32Dist::BitsOffset(3, 1)])?;
-        let name_len = r.read_u32([U32Dist::Val(0), U32Dist::Bits(4), U32Dist::BitsOffset(5, 16), U32Dist::BitsOffset(10, 48)])?;
+        let dim_shift = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(3),
+            U32Dist::Val(4),
+            U32Dist::BitsOffset(3, 1),
+        ])?;
+        let name_len = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Bits(4),
+            U32Dist::BitsOffset(5, 16),
+            U32Dist::BitsOffset(10, 48),
+        ])?;
         let mut name = Vec::with_capacity(name_len as usize);
         for _ in 0..name_len {
             name.push(r.read(8)? as u8);
@@ -160,11 +219,24 @@ impl ExtraChannelInfo {
             }
         }
         let cfa_channel = if kind == ec_type::CFA {
-            r.read_u32([U32Dist::Val(1), U32Dist::Bits(2), U32Dist::BitsOffset(4, 3), U32Dist::BitsOffset(8, 19)])?
+            r.read_u32([
+                U32Dist::Val(1),
+                U32Dist::Bits(2),
+                U32Dist::BitsOffset(4, 3),
+                U32Dist::BitsOffset(8, 19),
+            ])?
         } else {
             1
         };
-        Ok(Self { kind, bit_depth, dim_shift, name, alpha_associated, spot_colour, cfa_channel })
+        Ok(Self {
+            kind,
+            bit_depth,
+            dim_shift,
+            name,
+            alpha_associated,
+            spot_colour,
+            cfa_channel,
+        })
     }
 }
 
@@ -300,7 +372,12 @@ pub(crate) struct ToneMapping {
 }
 
 impl ToneMapping {
-    const DEFAULT: Self = Self { intensity_target: 255.0, min_nits: 0.0, relative_to_max_display: false, linear_below: 0.0 };
+    const DEFAULT: Self = Self {
+        intensity_target: 255.0,
+        min_nits: 0.0,
+        relative_to_max_display: false,
+        linear_below: 0.0,
+    };
 
     fn parse(r: &mut BitReader) -> Result<Self> {
         if r.read_bool()? {
@@ -335,7 +412,9 @@ pub(crate) fn skip_extensions(r: &mut BitReader) -> Result<()> {
     let mut total = 0u64;
     for i in 0..64 {
         if mask >> i & 1 == 1 {
-            total = total.checked_add(r.read_u64()?).ok_or_else(|| Error::corrupt(CODEC, "extension size"))?;
+            total = total
+                .checked_add(r.read_u64()?)
+                .ok_or_else(|| Error::corrupt(CODEC, "extension size"))?;
         }
     }
     let bits = usize::try_from(total).map_err(|_| Error::corrupt(CODEC, "extension size"))?;
@@ -374,7 +453,12 @@ impl ImageMetadata {
         }
         m.bit_depth = BitDepth::parse(r)?;
         m.modular_16_bit_sufficient = r.read_bool()?;
-        let count = r.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::BitsOffset(4, 2), U32Dist::BitsOffset(12, 1)])?;
+        let count = r.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(1),
+            U32Dist::BitsOffset(4, 2),
+            U32Dist::BitsOffset(12, 1),
+        ])?;
         if count > 4096 {
             return Err(Error::corrupt(CODEC, "too many extra channels"));
         }
@@ -392,7 +476,15 @@ impl ImageMetadata {
 }
 
 pub(crate) const DEFAULT_OPSIN_INVERSE_MATRIX: [f32; 9] = [
-    11.031_567, -9.866_944, -0.164_623, -3.254_147_5, 4.418_770_5, -0.164_623, -3.658_851_4, 2.712_923, 1.945_928_2,
+    11.031_567,
+    -9.866_944,
+    -0.164_623,
+    -3.254_147_5,
+    4.418_770_5,
+    -0.164_623,
+    -3.658_851_4,
+    2.712_923,
+    1.945_928_2,
 ];
 pub(crate) const DEFAULT_OPSIN_BIASES: [f32; 3] = [-0.003_793_073_3; 3];
 pub(crate) const DEFAULT_QUANT_BIASES: [f32; 4] = [0.945_349_9, 0.929_945_5, 0.950_064_9, 0.145];
@@ -460,12 +552,20 @@ impl ImageHeader {
         let size = Size::parse(r)?;
         let metadata = ImageMetadata::parse(r)?;
         let transform = CustomTransformData::parse(r, metadata.xyb_encoded)?;
-        Ok(Self { size, metadata, transform })
+        Ok(Self {
+            size,
+            metadata,
+            transform,
+        })
     }
 
     /// Colour channels of the decoded image: one for gray, else three.
     pub(crate) fn colour_channels(&self) -> usize {
-        if self.metadata.colour.colour_space == colour_space::GRAY { 1 } else { 3 }
+        if self.metadata.colour.colour_space == colour_space::GRAY {
+            1
+        } else {
+            3
+        }
     }
 }
 
@@ -480,7 +580,10 @@ mod tests {
 
     impl Bits {
         fn new() -> Self {
-            Self { bytes: Vec::new(), used: 0 }
+            Self {
+                bytes: Vec::new(),
+                used: 0,
+            }
         }
         fn put(&mut self, n: u32, v: u32) -> &mut Self {
             for i in 0..n {
@@ -508,7 +611,13 @@ mod tests {
         let mut b = Bits::new();
         b.put(1, 0).put(2, 0).put(9, 99).put(3, 0).put(2, 1).put(13, 999);
         let size = Size::parse(&mut BitReader::new(&b.bytes)).unwrap();
-        assert_eq!(size, Size { width: 1000, height: 100 });
+        assert_eq!(
+            size,
+            Size {
+                width: 1000,
+                height: 100
+            }
+        );
     }
 
     #[test]
@@ -539,7 +648,14 @@ mod tests {
         // xyb_encoded false
         b.put(1, 0);
         // colour: not default, no icc, grey, white point D65 (enum 1), gamma false, transfer linear (8), intent 1
-        b.put(1, 0).put(1, 0).put(2, 1).put(2, 1).put(1, 0).put(2, 2).put(4, 8 - 2).put(2, 1);
+        b.put(1, 0)
+            .put(1, 0)
+            .put(2, 1)
+            .put(2, 1)
+            .put(1, 0)
+            .put(2, 2)
+            .put(4, 8 - 2)
+            .put(2, 1);
         // extensions none, transform data all default
         b.put(2, 0).put(1, 1);
         let h = ImageHeader::parse(&mut BitReader::new(&b.bytes)).unwrap();

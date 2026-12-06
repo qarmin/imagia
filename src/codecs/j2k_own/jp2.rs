@@ -42,7 +42,9 @@ fn boxes(data: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
         let kind = [data[pos + 4], data[pos + 5], data[pos + 6], data[pos + 7]];
         let mut header = 8;
         if length == 1 {
-            let large = data.get(pos + 8..pos + 16).ok_or_else(|| corrupt("truncated box header"))?;
+            let large = data
+                .get(pos + 8..pos + 16)
+                .ok_or_else(|| corrupt("truncated box header"))?;
             length = u64::from_be_bytes(large.try_into().map_err(|_| corrupt("box header"))?) as usize;
             header = 16;
         } else if length == 0 {
@@ -63,10 +65,16 @@ fn be(bytes: &[u8]) -> u32 {
 }
 
 fn parse_palette(body: &[u8]) -> Result<Palette> {
-    let entries = usize::from(u16::from_be_bytes([*body.first().ok_or_else(|| corrupt("short pclr"))?, *body.get(1).ok_or_else(|| corrupt("short pclr"))?]));
+    let entries = usize::from(u16::from_be_bytes([
+        *body.first().ok_or_else(|| corrupt("short pclr"))?,
+        *body.get(1).ok_or_else(|| corrupt("short pclr"))?,
+    ]));
     let count = usize::from(*body.get(2).ok_or_else(|| corrupt("short pclr"))?);
     let depths = body.get(3..3 + count).ok_or_else(|| corrupt("short pclr"))?;
-    let columns: Vec<(u32, bool)> = depths.iter().map(|&b| (u32::from(b & 0x7F) + 1, b & 0x80 != 0)).collect();
+    let columns: Vec<(u32, bool)> = depths
+        .iter()
+        .map(|&b| (u32::from(b & 0x7F) + 1, b & 0x80 != 0))
+        .collect();
     if entries == 0 || entries > 1024 || count == 0 || columns.iter().any(|c| c.0 > 16) {
         return Err(corrupt("bad pclr"));
     }
@@ -77,10 +85,18 @@ fn parse_palette(body: &[u8]) -> Result<Palette> {
             let size = depth.div_ceil(8) as usize;
             let raw = be(body.get(at..at + size).ok_or_else(|| corrupt("short pclr"))?) as i32;
             at += size;
-            values.push(if signed && raw >> (depth - 1) & 1 == 1 { raw - (1 << depth) } else { raw });
+            values.push(if signed && raw >> (depth - 1) & 1 == 1 {
+                raw - (1 << depth)
+            } else {
+                raw
+            });
         }
     }
-    Ok(Palette { entries, columns, values })
+    Ok(Palette {
+        entries,
+        columns,
+        values,
+    })
 }
 
 fn parse_map(body: &[u8]) -> Result<Vec<ComponentMap>> {
@@ -91,8 +107,14 @@ fn parse_map(body: &[u8]) -> Result<Vec<ComponentMap>> {
         .map(|c| {
             let (component, kind, column) = (usize::from(u16::from_be_bytes([c[0], c[1]])), c[2], usize::from(c[3]));
             match kind {
-                0 => Ok(ComponentMap { component, palette_column: None }),
-                1 => Ok(ComponentMap { component, palette_column: Some(column) }),
+                0 => Ok(ComponentMap {
+                    component,
+                    palette_column: None,
+                }),
+                1 => Ok(ComponentMap {
+                    component,
+                    palette_column: Some(column),
+                }),
                 _ => Err(corrupt("bad cmap mapping type")),
             }
         })
@@ -100,7 +122,10 @@ fn parse_map(body: &[u8]) -> Result<Vec<ComponentMap>> {
 }
 
 fn parse_definitions(body: &[u8]) -> Result<Vec<ChannelDefinition>> {
-    let count = usize::from(u16::from_be_bytes([*body.first().ok_or_else(|| corrupt("short cdef"))?, *body.get(1).ok_or_else(|| corrupt("short cdef"))?]));
+    let count = usize::from(u16::from_be_bytes([
+        *body.first().ok_or_else(|| corrupt("short cdef"))?,
+        *body.get(1).ok_or_else(|| corrupt("short cdef"))?,
+    ]));
     let rest = body.get(2..2 + count * 6).ok_or_else(|| corrupt("short cdef"))?;
     Ok(rest
         .chunks_exact(6)

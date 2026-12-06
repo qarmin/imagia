@@ -103,7 +103,11 @@ fn leica_header_is_skipped() {
 
 #[test]
 fn samsung_and_old_pentax_are_plain_ifds_named_after_the_make() {
-    for (make, vendor) in [(&b"SAMSUNG\0"[..], "Samsung"), (b"PENTAX Corporation\0", "Pentax"), (b"RICOH IMAGING\0", "Ricoh")] {
+    for (make, vendor) in [
+        (&b"SAMSUNG\0"[..], "Samsung"),
+        (b"PENTAX Corporation\0", "Pentax"),
+        (b"RICOH IMAGING\0", "Ricoh"),
+    ] {
         let mut note = Vec::new();
         ifd(&[(7, 3, 1, 13)], &mut note);
         let note = MakerNote::parse(&exif_with(make, &note)).unwrap();

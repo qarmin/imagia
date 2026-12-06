@@ -25,7 +25,10 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
                     .get(at + 8..at + 16)
                     .ok_or_else(|| Error::corrupt(CODEC, "truncated box header"))?;
                 let size = u64::from_be_bytes(large.try_into().expect("8 bytes"));
-                (16usize, usize::try_from(size).map_err(|_| Error::corrupt(CODEC, "box size"))?)
+                (
+                    16usize,
+                    usize::try_from(size).map_err(|_| Error::corrupt(CODEC, "box size"))?,
+                )
             }
             n => (8usize, n as usize),
         };
@@ -40,7 +43,9 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
                 return Ok(Cow::Borrowed(body));
             }
             b"jxlp" => {
-                let body = body.filter(|b| b.len() >= 4).ok_or_else(|| Error::corrupt(CODEC, "truncated jxlp box"))?;
+                let body = body
+                    .filter(|b| b.len() >= 4)
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated jxlp box"))?;
                 joined.extend_from_slice(&body[4..]);
                 parts += 1;
                 if body[0] & 0x80 != 0 {

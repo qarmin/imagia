@@ -88,9 +88,10 @@ pub(crate) fn read_stream(r: &mut BitReader) -> Result<Vec<u8>> {
             let output_size = head.varint();
             let commands_size = head.varint();
             if let (Ok(output), Ok(commands)) = (output_size, commands_size)
-                && (output > MAX_SIZE || head.pos as u64 + commands > size as u64 || output + 65536 < size as u64) {
-                    return Err(bad("invalid ICC stream header"));
-                }
+                && (output > MAX_SIZE || head.pos as u64 + commands > size as u64 || output + 65536 < size as u64)
+            {
+                return Err(bad("invalid ICC stream header"));
+            }
         }
     }
     decoder.finalize(r)?;
@@ -159,8 +160,8 @@ fn shuffle4(bytes: &[u8]) -> Vec<u8> {
 }
 
 const COMMON_TAGS: [&[u8; 4]; 19] = [
-    b"rTRC", b"rXYZ", b"cprt", b"wtpt", b"bkpt", b"rXYZ", b"gXYZ", b"bXYZ", b"kXYZ", b"rTRC", b"gTRC", b"bTRC", b"kTRC",
-    b"chad", b"desc", b"chrm", b"dmnd", b"dmdd", b"lumi",
+    b"rTRC", b"rXYZ", b"cprt", b"wtpt", b"bkpt", b"rXYZ", b"gXYZ", b"bXYZ", b"kXYZ", b"rTRC", b"gTRC", b"bTRC",
+    b"kTRC", b"chad", b"desc", b"chrm", b"dmnd", b"dmdd", b"lumi",
 ];
 
 const COMMON_DATA: [&[u8; 4]; 8] = [b"XYZ ", b"desc", b"text", b"mluc", b"para", b"curv", b"sf32", b"gbd "];
@@ -215,10 +216,17 @@ pub(crate) fn decode(stream: &[u8]) -> Result<Vec<u8>> {
                 2..=20 => *COMMON_TAGS[usize::from(code - 2)],
                 _ => return Err(bad("invalid ICC tag code")),
             };
-            let start = if command & 64 == 0 { prev_start.wrapping_add(prev_size) } else { commands.varint()? as u32 };
+            let start = if command & 64 == 0 {
+                prev_start.wrapping_add(prev_size)
+            } else {
+                commands.varint()? as u32
+            };
             let size = if command & 128 != 0 {
                 commands.varint()? as u32
-            } else if matches!(&tag, b"rXYZ" | b"gXYZ" | b"bXYZ" | b"kXYZ" | b"wtpt" | b"bkpt" | b"lumi") {
+            } else if matches!(
+                &tag,
+                b"rXYZ" | b"gXYZ" | b"bXYZ" | b"kXYZ" | b"wtpt" | b"bkpt" | b"lumi"
+            ) {
                 20
             } else {
                 prev_size

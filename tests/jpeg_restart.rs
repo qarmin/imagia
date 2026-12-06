@@ -200,7 +200,14 @@ fn arithmetic_conditioning_keeps_the_pixels() {
                     .unwrap(),
             )
             .unwrap();
-            for (dc_l, dc_u, ac_kx) in [(0u8, 1u8, 5u8), (0, 2, 5), (1, 3, 9), (2, 15, 1), (0, 0, 63), (15, 15, 20)] {
+            for (dc_l, dc_u, ac_kx) in [
+                (0u8, 1u8, 5u8),
+                (0, 2, 5),
+                (1, 3, 9),
+                (2, 15, 1),
+                (0, 0, 63),
+                (15, 15, 20),
+            ] {
                 let bytes = image
                     .encode(Encode::JpegArithmeticConditioned {
                         quality: 80,

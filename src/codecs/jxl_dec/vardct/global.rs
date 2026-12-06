@@ -4,10 +4,10 @@ use super::dequant::DequantMatrices;
 use super::hf_pass::HfPass;
 use super::lf::{HfBlockContext, LfChannelCorrelation, LfChannelDequantization, Quantizer};
 use crate::codecs::jxl_dec::bitreader::BitReader;
+use crate::codecs::jxl_dec::modular::ma::MaConfig;
 use crate::codecs::jxl_dec::noise::NoiseParams;
 use crate::codecs::jxl_dec::patches::Patches;
 use crate::codecs::jxl_dec::splines::Splines;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
 use crate::{Error, Result};
 
 /// Parameters of the LF global section that precede the global modular part of a VarDCT frame.
@@ -23,15 +23,45 @@ pub(crate) struct VarDctLfGlobal {
 
 impl VarDctLfGlobal {
     /// `alpha_channels` lists the extra channel indices of alpha channels. `has_noise` is the frame header noise flag. Stops before the global modular tree flag.
-    pub(crate) fn parse(r: &mut BitReader, has_patches: bool, has_splines: bool, has_noise: bool, num_extra: usize, alpha_channels: &[u32], frame_size: (u32, u32)) -> Result<Self> {
-        let patches = if has_patches { Some(Patches::parse(r, num_extra, alpha_channels, frame_size.0, frame_size.1)?) } else { None };
-        let splines = if has_splines { Some(Splines::parse(r, frame_size.0, frame_size.1)?) } else { None };
+    pub(crate) fn parse(
+        r: &mut BitReader,
+        has_patches: bool,
+        has_splines: bool,
+        has_noise: bool,
+        num_extra: usize,
+        alpha_channels: &[u32],
+        frame_size: (u32, u32),
+    ) -> Result<Self> {
+        let patches = if has_patches {
+            Some(Patches::parse(
+                r,
+                num_extra,
+                alpha_channels,
+                frame_size.0,
+                frame_size.1,
+            )?)
+        } else {
+            None
+        };
+        let splines = if has_splines {
+            Some(Splines::parse(r, frame_size.0, frame_size.1)?)
+        } else {
+            None
+        };
         let noise = if has_noise { Some(NoiseParams::read(r)?) } else { None };
         let lf_dequant = LfChannelDequantization::parse(r)?;
         let quantizer = Quantizer::parse(r)?;
         let hf_block_ctx = HfBlockContext::parse(r)?;
         let lf_correlation = LfChannelCorrelation::parse(r)?;
-        Ok(Self { patches, splines, noise, lf_dequant, quantizer, hf_block_ctx, lf_correlation })
+        Ok(Self {
+            patches,
+            splines,
+            noise,
+            lf_dequant,
+            quantizer,
+            hf_block_ctx,
+            lf_correlation,
+        })
     }
 }
 
@@ -66,6 +96,10 @@ impl HfGlobal {
         for _ in 0..num_passes {
             passes.push(HfPass::parse(r, ctx, num_hf_presets)?);
         }
-        Ok(Self { matrices, num_hf_presets, passes })
+        Ok(Self {
+            matrices,
+            num_hf_presets,
+            passes,
+        })
     }
 }

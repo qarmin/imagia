@@ -40,5 +40,10 @@ fn corpus_decoding_does_not_depend_on_threads() {
         checked += 1;
     }
     eprintln!("checked {checked} corpus files");
-    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }

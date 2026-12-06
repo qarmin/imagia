@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 
-use crate::codecs::heif::container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample};
+use crate::codecs::heif::container::{
+    Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample,
+};
 use crate::codecs::heif::convert::{yuv_to_rgba_threaded, yuv_to_rgba16};
 use crate::codecs::heif::error::{Error, Limits, Result};
 use crate::codecs::heif::image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage};
@@ -212,13 +214,28 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     /// The frames of an image sequence one at a time, as RGBA with their duration in units of `timescale`; `None` for
     /// files without a sequence track the backend can decode.
     pub fn sequence_frames(&self) -> Result<Option<SequenceFrames<'_, 'a, B>>> {
-        let Some(sequence) = self.container.sequence.as_ref().filter(|s| self.backend.handles(s.codec)) else {
+        let Some(sequence) = self
+            .container
+            .sequence
+            .as_ref()
+            .filter(|s| self.backend.handles(s.codec))
+        else {
             return Ok(None);
         };
         self.check_size(sequence.width, sequence.height)?;
         let colour = self.backend.sequence_decoder(&sequence.config)?;
-        let alpha = sequence.alpha.as_ref().map(|a| self.backend.sequence_decoder(&a.config)).transpose()?;
-        Ok(Some(SequenceFrames { decoder: self, sequence, colour, alpha, index: 0 }))
+        let alpha = sequence
+            .alpha
+            .as_ref()
+            .map(|a| self.backend.sequence_decoder(&a.config))
+            .transpose()?;
+        Ok(Some(SequenceFrames {
+            decoder: self,
+            sequence,
+            colour,
+            alpha,
+            index: 0,
+        }))
     }
 
     /// First frame of an image sequence (files without a primary item), converted without alpha.
@@ -744,7 +761,11 @@ impl<B: CodecBackend> SequenceFrames<'_, '_, B> {
             }
             _ => None,
         };
-        Ok(yuv_to_rgba_threaded(&yuv, alpha.as_ref(), self.decoder.worker_threads()))
+        Ok(yuv_to_rgba_threaded(
+            &yuv,
+            alpha.as_ref(),
+            self.decoder.worker_threads(),
+        ))
     }
 }
 

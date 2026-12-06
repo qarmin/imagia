@@ -1,9 +1,10 @@
 //! Modular transforms: reversible colour transform (RCT), palette and squeeze, as channel list changes and inverses on decoded channels.
 
+use std::num::Wrapping;
+
 use super::predictor::{Predictor, Weighted, WpHeader, predict_pixel};
 use crate::codecs::jxl_dec::bitreader::{BitReader, U32Dist};
 use crate::{Error, Result};
-use std::num::Wrapping;
 
 const CODEC: &str = "jxl";
 
@@ -24,7 +25,14 @@ pub(crate) struct ChannelInfo {
 
 impl ChannelInfo {
     pub(crate) fn new(width: usize, height: usize) -> Self {
-        Self { width, height, hshift: 0, vshift: 0, orig_width: width, orig_height: height }
+        Self {
+            width,
+            height,
+            hshift: 0,
+            vshift: 0,
+            orig_width: width,
+            orig_height: height,
+        }
     }
 
     /// A channel that is `shift` times subsampled in both directions relative to a `width` by `height` frame.
@@ -49,7 +57,10 @@ pub(crate) struct Channel {
 
 impl Channel {
     pub(crate) fn zeroed(info: ChannelInfo) -> Self {
-        Self { info, data: vec![0; info.width * info.height] }
+        Self {
+            info,
+            data: vec![0; info.width * info.height],
+        }
     }
 }
 
@@ -70,19 +81,40 @@ pub(crate) struct SqueezeParams {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Transform {
-    Rct { begin_c: usize, rct_type: u32 },
-    Palette { begin_c: usize, num_c: usize, nb_colours: usize, nb_deltas: usize, d_pred: Predictor },
-    Squeeze { params: Vec<SqueezeParams> },
+    Rct {
+        begin_c: usize,
+        rct_type: u32,
+    },
+    Palette {
+        begin_c: usize,
+        num_c: usize,
+        nb_colours: usize,
+        nb_deltas: usize,
+        d_pred: Predictor,
+    },
+    Squeeze {
+        params: Vec<SqueezeParams>,
+    },
 }
 
-const BEGIN_DIST: [U32Dist; 4] = [U32Dist::Bits(3), U32Dist::BitsOffset(6, 8), U32Dist::BitsOffset(10, 72), U32Dist::BitsOffset(13, 1096)];
+const BEGIN_DIST: [U32Dist; 4] = [
+    U32Dist::Bits(3),
+    U32Dist::BitsOffset(6, 8),
+    U32Dist::BitsOffset(10, 72),
+    U32Dist::BitsOffset(13, 1096),
+];
 
 impl Transform {
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
         match r.read(2)? {
             0 => {
                 let begin_c = r.read_u32(BEGIN_DIST)? as usize;
-                let rct_type = r.read_u32([U32Dist::Val(6), U32Dist::Bits(2), U32Dist::BitsOffset(4, 2), U32Dist::BitsOffset(6, 10)])?;
+                let rct_type = r.read_u32([
+                    U32Dist::Val(6),
+                    U32Dist::Bits(2),
+                    U32Dist::BitsOffset(4, 2),
+                    U32Dist::BitsOffset(6, 10),
+                ])?;
                 if rct_type >= 42 {
                     return Err(bad("RCT type"));
                 }
@@ -90,23 +122,57 @@ impl Transform {
             }
             1 => {
                 let begin_c = r.read_u32(BEGIN_DIST)? as usize;
-                let num_c = r.read_u32([U32Dist::Val(1), U32Dist::Val(3), U32Dist::Val(4), U32Dist::BitsOffset(13, 1)])? as usize;
-                let nb_colours =
-                    r.read_u32([U32Dist::Bits(8), U32Dist::BitsOffset(10, 256), U32Dist::BitsOffset(12, 1280), U32Dist::BitsOffset(16, 5376)])? as usize;
-                let nb_deltas =
-                    r.read_u32([U32Dist::Val(0), U32Dist::BitsOffset(8, 1), U32Dist::BitsOffset(10, 257), U32Dist::BitsOffset(16, 1281)])? as usize;
+                let num_c = r.read_u32([
+                    U32Dist::Val(1),
+                    U32Dist::Val(3),
+                    U32Dist::Val(4),
+                    U32Dist::BitsOffset(13, 1),
+                ])? as usize;
+                let nb_colours = r.read_u32([
+                    U32Dist::Bits(8),
+                    U32Dist::BitsOffset(10, 256),
+                    U32Dist::BitsOffset(12, 1280),
+                    U32Dist::BitsOffset(16, 5376),
+                ])? as usize;
+                let nb_deltas = r.read_u32([
+                    U32Dist::Val(0),
+                    U32Dist::BitsOffset(8, 1),
+                    U32Dist::BitsOffset(10, 257),
+                    U32Dist::BitsOffset(16, 1281),
+                ])? as usize;
                 let d_pred = Predictor::from_u32(r.read(4)?)?;
-                Ok(Self::Palette { begin_c, num_c, nb_colours, nb_deltas, d_pred })
+                Ok(Self::Palette {
+                    begin_c,
+                    num_c,
+                    nb_colours,
+                    nb_deltas,
+                    d_pred,
+                })
             }
             2 => {
-                let count = r.read_u32([U32Dist::Val(0), U32Dist::BitsOffset(4, 1), U32Dist::BitsOffset(6, 9), U32Dist::BitsOffset(8, 41)])?;
+                let count = r.read_u32([
+                    U32Dist::Val(0),
+                    U32Dist::BitsOffset(4, 1),
+                    U32Dist::BitsOffset(6, 9),
+                    U32Dist::BitsOffset(8, 41),
+                ])?;
                 let mut params = Vec::new();
                 for _ in 0..count {
                     let horizontal = r.read_bool()?;
                     let in_place = r.read_bool()?;
                     let begin_c = r.read_u32(BEGIN_DIST)? as usize;
-                    let num_c = r.read_u32([U32Dist::Val(1), U32Dist::Val(2), U32Dist::Val(3), U32Dist::BitsOffset(4, 4)])? as usize;
-                    params.push(SqueezeParams { horizontal, in_place, begin_c, num_c });
+                    let num_c = r.read_u32([
+                        U32Dist::Val(1),
+                        U32Dist::Val(2),
+                        U32Dist::Val(3),
+                        U32Dist::BitsOffset(4, 4),
+                    ])? as usize;
+                    params.push(SqueezeParams {
+                        horizontal,
+                        in_place,
+                        begin_c,
+                        num_c,
+                    });
                 }
                 Ok(Self::Squeeze { params })
             }
@@ -123,12 +189,20 @@ impl Transform {
                     return Err(bad("RCT channels"));
                 }
                 let first = channels.info[*begin_c];
-                if channels.info[*begin_c + 1..end].iter().any(|c| c.width != first.width || c.height != first.height) {
+                if channels.info[*begin_c + 1..end]
+                    .iter()
+                    .any(|c| c.width != first.width || c.height != first.height)
+                {
                     return Err(bad("RCT channel sizes"));
                 }
                 Ok(())
             }
-            Self::Palette { begin_c, num_c, nb_colours, .. } => {
+            Self::Palette {
+                begin_c,
+                num_c,
+                nb_colours,
+                ..
+            } => {
                 let end = *begin_c + *num_c;
                 if end > channels.info.len() || *num_c == 0 {
                     return Err(bad("palette channels"));
@@ -142,13 +216,23 @@ impl Transform {
                     channels.nb_meta += 1;
                 }
                 let first = channels.info[*begin_c];
-                if channels.info[*begin_c + 1..end].iter().any(|c| c.width != first.width || c.height != first.height) {
+                if channels.info[*begin_c + 1..end]
+                    .iter()
+                    .any(|c| c.width != first.width || c.height != first.height)
+                {
                     return Err(bad("palette channel sizes"));
                 }
                 channels.info.drain(*begin_c + 1..end);
                 channels.info.insert(
                     0,
-                    ChannelInfo { width: *nb_colours, height: *num_c, hshift: -1, vshift: -1, orig_width: *nb_colours, orig_height: *num_c },
+                    ChannelInfo {
+                        width: *nb_colours,
+                        height: *num_c,
+                        hshift: -1,
+                        vshift: -1,
+                        orig_width: *nb_colours,
+                        orig_height: *num_c,
+                    },
                 );
                 Ok(())
             }
@@ -168,9 +252,22 @@ impl Transform {
     pub(crate) fn inverse(&self, channels: &mut Vec<Channel>, bit_depth: u32, wp: &WpHeader) -> Result<()> {
         match self {
             Self::Rct { begin_c, rct_type } => inverse_rct(channels, *begin_c, *rct_type),
-            Self::Palette { begin_c, num_c, nb_colours, nb_deltas, d_pred } => {
-                inverse_palette(channels, *begin_c, *num_c, *nb_colours, *nb_deltas, *d_pred, bit_depth, wp)
-            }
+            Self::Palette {
+                begin_c,
+                num_c,
+                nb_colours,
+                nb_deltas,
+                d_pred,
+            } => inverse_palette(
+                channels,
+                *begin_c,
+                *num_c,
+                *nb_colours,
+                *nb_deltas,
+                *d_pred,
+                bit_depth,
+                wp,
+            ),
             Self::Squeeze { params } => {
                 for sp in params.iter().rev() {
                     inverse_squeeze_step(channels, sp)?;
@@ -191,23 +288,45 @@ fn default_squeeze(channels: &ModularChannels) -> Result<Vec<SqueezeParams>> {
     if channels.info.len() - first >= 3 {
         let next = channels.info[first + 1];
         if next.width == w && next.height == h {
-            let base = SqueezeParams { begin_c: first + 1, num_c: 2, in_place: false, horizontal: false };
-            params.push(SqueezeParams { horizontal: true, ..base });
+            let base = SqueezeParams {
+                begin_c: first + 1,
+                num_c: 2,
+                in_place: false,
+                horizontal: false,
+            };
+            params.push(SqueezeParams {
+                horizontal: true,
+                ..base
+            });
             params.push(base);
         }
     }
-    let base = SqueezeParams { begin_c: first, num_c: channels.info.len() - first, in_place: true, horizontal: false };
+    let base = SqueezeParams {
+        begin_c: first,
+        num_c: channels.info.len() - first,
+        in_place: true,
+        horizontal: false,
+    };
     if h >= w && h > 8 {
-        params.push(SqueezeParams { horizontal: false, ..base });
+        params.push(SqueezeParams {
+            horizontal: false,
+            ..base
+        });
         h = h.div_ceil(2);
     }
     while w > 8 || h > 8 {
         if w > 8 {
-            params.push(SqueezeParams { horizontal: true, ..base });
+            params.push(SqueezeParams {
+                horizontal: true,
+                ..base
+            });
             w = w.div_ceil(2);
         }
         if h > 8 {
-            params.push(SqueezeParams { horizontal: false, ..base });
+            params.push(SqueezeParams {
+                horizontal: false,
+                ..base
+            });
             h = h.div_ceil(2);
         }
     }
@@ -215,7 +334,12 @@ fn default_squeeze(channels: &ModularChannels) -> Result<Vec<SqueezeParams>> {
 }
 
 fn squeeze_info(sp: &SqueezeParams, channels: &mut ModularChannels) -> Result<()> {
-    let SqueezeParams { horizontal, in_place, begin_c, num_c } = *sp;
+    let SqueezeParams {
+        horizontal,
+        in_place,
+        begin_c,
+        num_c,
+    } = *sp;
     let end = begin_c + num_c;
     if end > channels.info.len() {
         return Err(bad("squeeze channels"));
@@ -429,7 +553,14 @@ fn inverse_palette(
 
 fn tendency(a: i32, b: i32, c: i32) -> i32 {
     let (a, b, c) = (Wrapping(a), Wrapping(b), Wrapping(c));
-    let (n1, n2, n3, n4, n6, n12) = (Wrapping(1), Wrapping(2), Wrapping(3), Wrapping(4), Wrapping(6), Wrapping(12));
+    let (n1, n2, n3, n4, n6, n12) = (
+        Wrapping(1),
+        Wrapping(2),
+        Wrapping(3),
+        Wrapping(4),
+        Wrapping(6),
+        Wrapping(12),
+    );
     if a >= b && b >= c {
         let mut x = (n4 * a - n3 * c - b + n6) / n12;
         if x - (x & n1) > n2 * (a - b) {
@@ -509,7 +640,11 @@ fn unsqueeze(avg: &Channel, residual: &Channel, horizontal: bool) -> Result<Chan
         for i in 0..r.height {
             for x in 0..w {
                 let current = avg.data[i * w + x];
-                let next = if i + 1 < a.height { avg.data[(i + 1) * w + x] } else { current };
+                let next = if i + 1 < a.height {
+                    avg.data[(i + 1) * w + x]
+                } else {
+                    current
+                };
                 let left = if i == 0 { current } else { out.data[(2 * i - 1) * w + x] };
                 let diff = residual.data[i * w + x].wrapping_add(tendency(left, current, next));
                 let first = current.wrapping_add(diff / 2);
@@ -553,13 +688,20 @@ mod tests {
     use super::*;
 
     fn channel(width: usize, height: usize, data: Vec<i32>) -> Channel {
-        Channel { info: ChannelInfo::new(width, height), data }
+        Channel {
+            info: ChannelInfo::new(width, height),
+            data,
+        }
     }
 
     #[test]
     fn rct_type_zero_with_permutation_swaps_channels() {
         // type 0 leaves the values, permutation 3 swaps the last two
-        let mut ch = vec![channel(2, 1, vec![1, 2]), channel(2, 1, vec![3, 4]), channel(2, 1, vec![5, 6])];
+        let mut ch = vec![
+            channel(2, 1, vec![1, 2]),
+            channel(2, 1, vec![3, 4]),
+            channel(2, 1, vec![5, 6]),
+        ];
         inverse_rct(&mut ch, 0, 3 * 7).unwrap();
         assert_eq!(ch[0].data, vec![1, 2]);
         assert_eq!(ch[1].data, vec![5, 6]);
@@ -589,8 +731,16 @@ mod tests {
 
     #[test]
     fn squeeze_info_halves_and_appends_residuals() {
-        let mut channels = ModularChannels { info: vec![ChannelInfo::new(5, 3)], nb_meta: 0 };
-        let sp = SqueezeParams { horizontal: true, in_place: true, begin_c: 0, num_c: 1 };
+        let mut channels = ModularChannels {
+            info: vec![ChannelInfo::new(5, 3)],
+            nb_meta: 0,
+        };
+        let sp = SqueezeParams {
+            horizontal: true,
+            in_place: true,
+            begin_c: 0,
+            num_c: 1,
+        };
         squeeze_info(&sp, &mut channels).unwrap();
         assert_eq!(channels.info.len(), 2);
         assert_eq!((channels.info[0].width, channels.info[0].hshift), (3, 1));
@@ -599,7 +749,10 @@ mod tests {
 
     #[test]
     fn default_squeeze_stops_at_eight_samples() {
-        let channels = ModularChannels { info: vec![ChannelInfo::new(32, 16)], nb_meta: 0 };
+        let channels = ModularChannels {
+            info: vec![ChannelInfo::new(32, 16)],
+            nb_meta: 0,
+        };
         let steps = default_squeeze(&channels).unwrap();
         // 32x16 -> 16x8 -> 8x8 needs h>=w false so: horizontal, vertical, horizontal
         assert_eq!(steps.iter().filter(|s| s.horizontal).count(), 2);

@@ -20,12 +20,21 @@ fn render(image: &jxl_oxide::JxlImage, index: usize) -> Result<(Image, u32), Str
         return Err("short render".into());
     }
     let max = (1u32 << bits) - 1;
-    let samples = buf.into_iter().map(|v| ((u32::from(v) * max + 32767) / 65535) as u16).collect();
-    Ok((Image::from_samples(w, h, bits, color, samples).map_err(|e| e.to_string())?, duration))
+    let samples = buf
+        .into_iter()
+        .map(|v| ((u32::from(v) * max + 32767) / 65535) as u16)
+        .collect();
+    Ok((
+        Image::from_samples(w, h, bits, color, samples).map_err(|e| e.to_string())?,
+        duration,
+    ))
 }
 
 fn open(bytes: &[u8]) -> Result<jxl_oxide::JxlImage, String> {
-    jxl_oxide::JxlImage::builder().pool(jxl_oxide::JxlThreadPool::none()).read(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())
+    jxl_oxide::JxlImage::builder()
+        .pool(jxl_oxide::JxlThreadPool::none())
+        .read(std::io::Cursor::new(bytes))
+        .map_err(|e| e.to_string())
 }
 
 /// The first frame.
@@ -45,11 +54,22 @@ pub fn decode_frames(bytes: &[u8]) -> Result<Vec<(Image, u32)>, String> {
 
 fn frames(bytes: &[u8]) -> Result<Vec<(Image, u32)>, String> {
     let image = open(bytes)?;
-    let ticks = image.image_header().metadata.animation.as_ref().map(|a| (u64::from(a.tps_numerator), u64::from(a.tps_denominator)));
+    let ticks = image
+        .image_header()
+        .metadata
+        .animation
+        .as_ref()
+        .map(|a| (u64::from(a.tps_numerator), u64::from(a.tps_denominator)));
     (0..image.num_loaded_keyframes().max(1))
         .map(|index| {
             let (frame, duration) = render(&image, index)?;
-            let delay = ticks.map_or(0, |(n, d)| if n == 0 { 0 } else { (u64::from(duration) * 1000 * d / n) as u32 });
+            let delay = ticks.map_or(0, |(n, d)| {
+                if n == 0 {
+                    0
+                } else {
+                    (u64::from(duration) * 1000 * d / n) as u32
+                }
+            });
             Ok((frame, delay))
         })
         .collect()

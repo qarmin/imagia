@@ -63,8 +63,7 @@ fn bench_conversion(b: &Bench) {
             continue;
         }
         let image = yuv(chroma, depth, matrix, full_range);
-        for threads in [1, available_threads()]
-        {
+        for threads in [1, available_threads()] {
             let label = if threads == 1 { "1 thread" } else { "all threads" };
             b.run(&format!("yuv_to_rgba {name} {SIDE}x{SIDE} {label}"), mp, || {
                 yuv_to_rgba_threaded(&image, None, threads)
@@ -129,8 +128,7 @@ fn hevc_grid(n: u16) -> Vec<u8> {
 #[cfg(feature = "hevc")]
 fn bench_hevc(b: &Bench) {
     use imgalifier::codecs::heif::hevc::HevcBackend;
-    for (n, threads) in [(1u16, 1usize), (16, 1), (16, 0)]
-    {
+    for (n, threads) in [(1u16, 1usize), (16, 1), (16, 0)] {
         let file = hevc_grid(n);
         let side = f64::from(n) * 32.0;
         let label = if threads == 1 { "1 thread" } else { "all threads" };

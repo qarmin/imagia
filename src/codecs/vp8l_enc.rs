@@ -584,8 +584,10 @@ struct GroupCodes {
 impl GroupCodes {
     #[inline(always)]
     fn emit_literal(&self, w: &mut BitWriter, p: u32) {
-        self.green.emit_pair(&self.red, w, ((p >> 8) & 255) as usize, ((p >> 16) & 255) as usize);
-        self.blue.emit_pair(&self.alpha, w, (p & 255) as usize, (p >> 24) as usize);
+        self.green
+            .emit_pair(&self.red, w, ((p >> 8) & 255) as usize, ((p >> 16) & 255) as usize);
+        self.blue
+            .emit_pair(&self.alpha, w, (p & 255) as usize, (p >> 24) as usize);
     }
 }
 
@@ -662,11 +664,17 @@ fn write_image(
         }
         None => &[],
     };
-    let tokens = if literals_only { Vec::new() } else { tokenize(pixels, width, cache_bits, matches) };
+    let tokens = if literals_only {
+        Vec::new()
+    } else {
+        tokenize(pixels, width, cache_bits, matches)
+    };
     let cache_size = if cache_bits > 0 { 1usize << cache_bits } else { 0 };
     let k = plan.as_ref().map_or(1, |p| p.3);
     let group_at = |x: usize, y: usize| -> usize {
-        plan.as_ref().map_or(0, |(bits, tiles_w, tile_group, _)| tile_group[(y >> bits) * tiles_w + (x >> bits)])
+        plan.as_ref().map_or(0, |(bits, tiles_w, tile_group, _)| {
+            tile_group[(y >> bits) * tiles_w + (x >> bits)]
+        })
     };
     let advance = |x: &mut usize, y: &mut usize, n: usize| {
         *x += n;
@@ -797,13 +805,21 @@ fn pack(c: [i32; 4]) -> u32 {
 
 #[inline(always)]
 fn abs_diff_sum(a: u32, b: u32) -> u32 {
-    a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(&x, y)| u32::from(x.abs_diff(y))).sum()
+    a.to_le_bytes()
+        .iter()
+        .zip(b.to_le_bytes())
+        .map(|(&x, y)| u32::from(x.abs_diff(y)))
+        .sum()
 }
 
 /// The left or the top pixel, whichever is closer to the gradient `l + t - tl` (the sum of channel distances to the gradient reduces to these two terms).
 #[inline(always)]
 fn select(l: u32, t: u32, tl: u32) -> u32 {
-    if abs_diff_sum(t, tl) < abs_diff_sum(l, tl) { l } else { t }
+    if abs_diff_sum(t, tl) < abs_diff_sum(l, tl) {
+        l
+    } else {
+        t
+    }
 }
 
 /// `l + t - tl` per channel, clamped to 0..=255, on two 16-bit lanes at a time.
@@ -872,7 +888,12 @@ fn residual_span(
 }
 
 #[inline(always)]
-fn cost_span(cur: &[u32], up: &[u32], span: std::ops::Range<usize>, predict: impl Fn(u32, u32, u32, u32) -> u32) -> u32 {
+fn cost_span(
+    cur: &[u32],
+    up: &[u32],
+    span: std::ops::Range<usize>,
+    predict: impl Fn(u32, u32, u32, u32) -> u32,
+) -> u32 {
     let last = cur.len() - 1;
     let mut total = 0;
     for x in span.filter(|x| x % 2 == 0) {
@@ -1041,7 +1062,11 @@ fn encode_transformed(
     header: bool,
     threads: usize,
 ) -> Vec<u8> {
-    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
+    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 {
+        threads
+    } else {
+        1
+    };
     let mut green_sub: Vec<u32> = argb
         .iter()
         .map(|&p| {
@@ -1057,8 +1082,11 @@ fn encode_transformed(
     let mut crossed = residuals.clone();
     let cross_params = cross_colour_transform(&mut crossed, width, height, cross_bits);
     let use_cross = !cross_params.is_empty() && order0_bits(&crossed) < order0_bits(&residuals);
-    let (pixels, cross): (&[u32], Option<&[u32]>) =
-        if use_cross { (&crossed, Some(&cross_params[..])) } else { (&residuals, None) };
+    let (pixels, cross): (&[u32], Option<&[u32]>) = if use_cross {
+        (&crossed, Some(&cross_params[..]))
+    } else {
+        (&residuals, None)
+    };
     let matches = lz77(pixels, width, MAX_CHAIN);
     let build = |cache_bits: u32, groups: usize| {
         let mut w = BitWriter::default();
@@ -1076,12 +1104,26 @@ fn encode_transformed(
             write_image(&mut w, params, width.div_ceil(1 << cross_bits), false, 0, 8, 1, None);
         }
         w.write(0, 1);
-        write_image(&mut w, pixels, width, true, cache_bits, MAX_CHAIN, groups, Some(&matches));
+        write_image(
+            &mut w,
+            pixels,
+            width,
+            true,
+            cache_bits,
+            MAX_CHAIN,
+            groups,
+            Some(&matches),
+        );
         finish(w, header)
     };
-    let mut built = crate::threading::map_parallel(&[0u32, 10], threads, |&cache_bits| build(cache_bits, 1)).into_iter();
+    let mut built =
+        crate::threading::map_parallel(&[0u32, 10], threads, |&cache_bits| build(cache_bits, 1)).into_iter();
     let (without, with) = (built.next().unwrap_or_default(), built.next().unwrap_or_default());
-    let (best, cache_bits) = if with.len() < without.len() { (with, 10) } else { (without, 0) };
+    let (best, cache_bits) = if with.len() < without.len() {
+        (with, 10)
+    } else {
+        (without, 0)
+    };
     if width * height < 64 * 64 {
         return best;
     }
@@ -1091,7 +1133,11 @@ fn encode_transformed(
 
 /// One pass: subtract green, a predictor from `FAST_MODES`, one prefix code for everything.
 fn encode_fast(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize) -> Vec<u8> {
-    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
+    let threads = if width * height >= crate::threading::MIN_PARALLEL_BYTES / 4 {
+        threads
+    } else {
+        1
+    };
     let green_sub: Vec<u32> = argb
         .iter()
         .map(|&p| {
@@ -1158,13 +1204,29 @@ fn encode_palette(
         w.write(palette.len() as u32 - 1, 8);
         write_image(&mut w, &deltas, palette.len(), false, 0, 0, 1, None);
         w.write(0, 1);
-        write_image(&mut w, &packed, packed_width, true, cache_bits, MAX_CHAIN, 1, Some(&packed_matches));
+        write_image(
+            &mut w,
+            &packed,
+            packed_width,
+            true,
+            cache_bits,
+            MAX_CHAIN,
+            1,
+            Some(&packed_matches),
+        );
         finish(w, header)
     })
 }
 
 /// `argb` holds one `0xAARRGGBB` pixel per entry; returns the VP8L chunk payload.
-pub(crate) fn encode(width: usize, height: usize, argb: &[u32], has_alpha: bool, threads: usize, fast: bool) -> Vec<u8> {
+pub(crate) fn encode(
+    width: usize,
+    height: usize,
+    argb: &[u32],
+    has_alpha: bool,
+    threads: usize,
+    fast: bool,
+) -> Vec<u8> {
     encode_stream(width, height, argb, has_alpha, true, threads, fast)
 }
 
@@ -1174,14 +1236,26 @@ pub(crate) fn encode_alpha_plane(width: usize, height: usize, alpha: &[u8], thre
     encode_stream(width, height, &argb, false, false, threads, false)
 }
 
-fn encode_stream(width: usize, height: usize, argb: &[u32], has_alpha: bool, header: bool, threads: usize, fast: bool) -> Vec<u8> {
+fn encode_stream(
+    width: usize,
+    height: usize,
+    argb: &[u32],
+    has_alpha: bool,
+    header: bool,
+    threads: usize,
+    fast: bool,
+) -> Vec<u8> {
     let mut seen = std::collections::HashSet::new();
     for &p in argb {
         if seen.insert(p) && seen.len() > 256 {
             break;
         }
     }
-    let direct = if fast { encode_fast(width, height, argb, has_alpha, header, threads) } else { encode_transformed(width, height, argb, has_alpha, header, threads) };
+    let direct = if fast {
+        encode_fast(width, height, argb, has_alpha, header, threads)
+    } else {
+        encode_transformed(width, height, argb, has_alpha, header, threads)
+    };
     if seen.len() > 256 || fast {
         return direct;
     }

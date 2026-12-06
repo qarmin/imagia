@@ -396,7 +396,16 @@ pub(super) fn encode_scan(stash: &[Stored], restarts: Restarts) -> Vec<u8> {
         let block = coefficients(b);
         let (ci, t) = (usize::from(b.comp), usize::from(b.table));
         encode_dc(&mut e, &mut stats, &mut dc, ci, t, i32::from(block[0]));
-        encode_ac_first(&mut e, &mut stats, t, usize::from(restarts.cond.ac_kx), &block, 1, 63, 0);
+        encode_ac_first(
+            &mut e,
+            &mut stats,
+            t,
+            usize::from(restarts.cond.ac_kx),
+            &block,
+            1,
+            63,
+            0,
+        );
     }
     done.extend_from_slice(&e.finish());
     done
@@ -429,7 +438,16 @@ pub(super) fn encode_progressive_scan(
                 e.encode(&mut stats, Bin::Fixed, ((i32::from(block[0]) >> al) & 1) as u8);
             }
         } else if ah == 0 {
-            encode_ac_first(&mut e, &mut stats, t, usize::from(restarts.cond.ac_kx), block, ss, se, al);
+            encode_ac_first(
+                &mut e,
+                &mut stats,
+                t,
+                usize::from(restarts.cond.ac_kx),
+                block,
+                ss,
+                se,
+                al,
+            );
         } else {
             encode_ac_refine(&mut e, &mut stats, t, block, ss, se, ah, al);
         }

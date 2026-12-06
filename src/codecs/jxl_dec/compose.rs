@@ -28,8 +28,17 @@ impl Compositor {
             store: ReferenceStore::default(),
             image_width: image.size.width as usize,
             image_height: image.size.height as usize,
-            color_channels: if image.metadata.xyb_encoded { 3 } else { image.colour_channels() },
-            alpha_premultiplied: image.metadata.extra_channels.iter().map(|e| e.alpha_associated).collect(),
+            color_channels: if image.metadata.xyb_encoded {
+                3
+            } else {
+                image.colour_channels()
+            },
+            alpha_premultiplied: image
+                .metadata
+                .extra_channels
+                .iter()
+                .map(|e| e.alpha_associated)
+                .collect(),
         }
     }
 
@@ -57,7 +66,8 @@ impl Compositor {
             return Ok(None);
         }
         let canvas = self.blend(header, &frame.display)?;
-        let saved = header.frame_type == FrameType::ReferenceOnly || (!header.is_last && (header.duration == 0 || header.save_as_reference != 0));
+        let saved = header.frame_type == FrameType::ReferenceOnly
+            || (!header.is_last && (header.duration == 0 || header.save_as_reference != 0));
         if saved {
             let slot = match (&frame.before_ct, header.save_before_ct) {
                 (Some(before), true) => self.blend(header, before)?,

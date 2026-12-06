@@ -21,7 +21,10 @@ fn main() {
             let start = Instant::now();
             let result = Decode::new(bytes).threads(threads).run();
             match result {
-                Ok(_) => line.push_str(&format!("  {threads} thread(s) {:.1} ms", start.elapsed().as_secs_f64() * 1e3)),
+                Ok(_) => line.push_str(&format!(
+                    "  {threads} thread(s) {:.1} ms",
+                    start.elapsed().as_secs_f64() * 1e3
+                )),
                 Err(e) => {
                     line.push_str(&format!("  error {e}"));
                     break;
@@ -38,6 +41,10 @@ fn main() {
     ] {
         let start = Instant::now();
         let ok = batch.decode(&inputs, |d| d).iter().filter(|r| r.is_ok()).count();
-        println!("batch {name}: {ok}/{} decoded in {:.1} ms", inputs.len(), start.elapsed().as_secs_f64() * 1e3);
+        println!(
+            "batch {name}: {ok}/{} decoded in {:.1} ms",
+            inputs.len(),
+            start.elapsed().as_secs_f64() * 1e3
+        );
     }
 }

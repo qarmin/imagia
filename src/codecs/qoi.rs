@@ -82,7 +82,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     padded.extend_from_slice(data);
     padded.extend_from_slice(&[0; 8]);
     let mut out = vec![0u8; pixels * channels];
-    let consumed = if channels == 3 { decode_pixels::<3>(&padded, &mut out) } else { decode_pixels::<4>(&padded, &mut out) };
+    let consumed = if channels == 3 {
+        decode_pixels::<3>(&padded, &mut out)
+    } else {
+        decode_pixels::<4>(&padded, &mut out)
+    };
     if consumed > data.len() {
         return Err(Error::corrupt(CODEC, "truncated data"));
     }

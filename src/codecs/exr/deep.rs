@@ -36,7 +36,14 @@ fn sample(raw: &[u8], channel: &Channel, index: usize) -> f32 {
 
 /// Per-pixel sample counts of a `w` x `h` chunk from its offset table. Scanline chunks store one cumulative row; tile
 /// chunks are read as cumulative over the whole tile, or restarting every row when only that matches the data size.
-fn sample_counts(table: &[u8], w: usize, h: usize, tiled: bool, unpacked: usize, sample_bytes: usize) -> Result<Vec<u32>> {
+fn sample_counts(
+    table: &[u8],
+    w: usize,
+    h: usize,
+    tiled: bool,
+    unpacked: usize,
+    sample_bytes: usize,
+) -> Result<Vec<u32>> {
     let values: Vec<u32> = table
         .as_chunks::<4>()
         .0
@@ -110,7 +117,9 @@ pub(super) fn decode(
     } else {
         (1, height)
     };
-    let blocks = blocks_x.checked_mul(blocks_y).ok_or_else(|| corrupt("bad block count"))?;
+    let blocks = blocks_x
+        .checked_mul(blocks_y)
+        .ok_or_else(|| corrupt("bad block count"))?;
     let mut table = Reader { b: bytes, at: table_at };
     let offsets = table.take(blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
     let sample_bytes: usize = channels.iter().map(Channel::size).sum();

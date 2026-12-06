@@ -36,10 +36,15 @@ pub(crate) enum TransformType {
 }
 
 const ALL: [TransformType; 27] = {
-    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
+    use TransformType::{
+        Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32, Dct32,
+        Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256, Dct256x128,
+        Hornuss,
+    };
     [
-        Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1,
-        Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256,
+        Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8,
+        Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128,
+        Dct128x256,
     ]
 };
 
@@ -50,7 +55,11 @@ impl TransformType {
 
     /// Size in 8x8 blocks as (width, height).
     pub(crate) fn size_in_blocks(self) -> (usize, usize) {
-        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
+        use TransformType::{
+            Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32,
+            Dct32, Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256,
+            Dct256x128, Hornuss,
+        };
         match self {
             Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => (1, 1),
             Dct16 => (2, 2),
@@ -75,7 +84,11 @@ impl TransformType {
 
     /// Index into the 17 dequantisation matrix sets (shared by a transform and its transpose).
     pub(crate) fn dequant_index(self) -> usize {
-        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
+        use TransformType::{
+            Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32,
+            Dct32, Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256,
+            Dct256x128, Hornuss,
+        };
         match self {
             Dct8 => 0,
             Hornuss => 1,
@@ -99,7 +112,11 @@ impl TransformType {
 
     /// Size (width, height) in samples of the dequantisation matrix, the larger side first for rectangular transforms.
     pub(crate) fn dequant_matrix_size(self) -> (usize, usize) {
-        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
+        use TransformType::{
+            Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32,
+            Dct32, Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256,
+            Dct256x128, Hornuss,
+        };
         match self {
             Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => (8, 8),
             Dct16 => (16, 16),
@@ -118,7 +135,11 @@ impl TransformType {
 
     /// Order (coefficient scan) class: transforms of the same class share one natural coefficient order.
     pub(crate) fn order_id(self) -> usize {
-        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct16, Dct32, Dct16x8, Dct8x16, Dct32x8, Dct8x32, Dct32x16, Dct16x32, Dct64, Dct64x32, Dct32x64, Dct128, Dct128x64, Dct64x128, Dct256, Dct256x128, Dct128x256};
+        use TransformType::{
+            Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32,
+            Dct32, Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256,
+            Dct256x128, Hornuss,
+        };
         match self {
             Dct8 => 0,
             Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3 => 1,
@@ -138,8 +159,11 @@ impl TransformType {
 
     /// Whether coefficients of a block are stored transposed (tall or square DCTs of 16 and more).
     pub(crate) fn need_transpose(self) -> bool {
-        use TransformType::{Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
-        if matches!(self, Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3) {
+        use TransformType::{Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8x4, Hornuss};
+        if matches!(
+            self,
+            Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3
+        ) {
             return false;
         }
         let (w, h) = self.size_in_blocks();
@@ -148,8 +172,11 @@ impl TransformType {
 
     /// Whether the block is one 8x8 block whose only LF value is its DC (no larger DCT).
     fn has_single_dc(self) -> bool {
-        use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
-        matches!(self, Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3)
+        use TransformType::{Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Hornuss};
+        matches!(
+            self,
+            Dct8 | Hornuss | Dct2 | Dct4 | Dct4x8 | Dct8x4 | Afv0 | Afv1 | Afv2 | Afv3
+        )
     }
 }
 
@@ -183,7 +210,10 @@ static TWIDDLES: [OnceLock<Vec<f32>>; TWIDDLE_SLOTS] = [EMPTY_TWIDDLES; TWIDDLE_
 fn twiddles(n: usize) -> &'static [f32] {
     TWIDDLES[n.trailing_zeros() as usize].get_or_init(|| {
         (0..n / 2)
-            .map(|i| (1.0 / (std::f64::consts::SQRT_2 * (std::f64::consts::PI * (2 * i + 1) as f64 / (2 * n) as f64).cos())) as f32)
+            .map(|i| {
+                (1.0 / (std::f64::consts::SQRT_2 * (std::f64::consts::PI * (2 * i + 1) as f64 / (2 * n) as f64).cos()))
+                    as f32
+            })
             .collect()
     })
 }
@@ -362,12 +392,38 @@ pub(crate) fn fdct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
 
 #[allow(clippy::excessive_precision)]
 const SCALE_F: [f32; 32] = [
-    1.0000000000000000, 0.9996047255830407, 0.9984194528776054, 0.9964458326264695, 0.9936866130906366, 0.9901456355893141,
-    0.9858278282666936, 0.9807391980963174, 0.9748868211368796, 0.9682788310563117, 0.9609244059440204, 0.9528337534340876,
-    0.9440180941651672, 0.9344896436056892, 0.9242615922757944, 0.9133480844001980, 0.9017641950288744, 0.8895259056651056,
-    0.8766500784429904, 0.8631544288990163, 0.8490574973847023, 0.8343786191696513, 0.8191378932865928, 0.8033561501721485,
-    0.7870549181591013, 0.7702563888779096, 0.7529833816270532, 0.7352593067735488, 0.7171081282466044, 0.6985543251889097,
-    0.6796228528314652, 0.6603391026591464,
+    1.0000000000000000,
+    0.9996047255830407,
+    0.9984194528776054,
+    0.9964458326264695,
+    0.9936866130906366,
+    0.9901456355893141,
+    0.9858278282666936,
+    0.9807391980963174,
+    0.9748868211368796,
+    0.9682788310563117,
+    0.9609244059440204,
+    0.9528337534340876,
+    0.9440180941651672,
+    0.9344896436056892,
+    0.9242615922757944,
+    0.9133480844001980,
+    0.9017641950288744,
+    0.8895259056651056,
+    0.8766500784429904,
+    0.8631544288990163,
+    0.8490574973847023,
+    0.8343786191696513,
+    0.8191378932865928,
+    0.8033561501721485,
+    0.7870549181591013,
+    0.7702563888779096,
+    0.7529833816270532,
+    0.7352593067735488,
+    0.7171081282466044,
+    0.6985543251889097,
+    0.6796228528314652,
+    0.6603391026591464,
 ];
 
 /// Writes the LLF coefficients of a block into the top-left `bw` by `bh` corner of `buf` (stride `stride`): the forward DCT of the block's LF samples `lf(x, y)`, normalised.
@@ -392,14 +448,19 @@ fn write_llf(kind: TransformType, lf: &dyn Fn(usize, usize) -> f32, buf: &mut [f
 }
 
 /// Turns the coefficients of one varblock into samples. `buf` is the `8 * bw` by `8 * bh` block with stride `stride`, the HF coefficients already in place; `lf(x, y)` gives the LF samples of the block's 8x8 cells.
-pub(crate) fn varblock_to_samples(kind: TransformType, lf: &dyn Fn(usize, usize) -> f32, buf: &mut [f32], stride: usize) {
+pub(crate) fn varblock_to_samples(
+    kind: TransformType,
+    lf: &dyn Fn(usize, usize) -> f32,
+    buf: &mut [f32],
+    stride: usize,
+) {
     write_llf(kind, lf, buf, stride);
     inverse_transform(kind, buf, stride);
 }
 
 /// The inverse of the block's transform, in place.
 pub(crate) fn inverse_transform(kind: TransformType, buf: &mut [f32], stride: usize) {
-    use TransformType::{Dct2, Dct4, Hornuss, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3};
+    use TransformType::{Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8x4, Hornuss};
     match kind {
         Dct2 => dct2(buf, stride),
         Dct4 => dct4(buf, stride),

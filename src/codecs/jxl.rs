@@ -1,6 +1,5 @@
 //! JPEG XL: the own fast modular encoder in `jxl_enc` (a port of zune-jpegxl, size close to libjxl effort 1), the own decoder in `jxl_dec` (lossless and lossy files).
 
-
 use super::DecodeOptions;
 use super::jxl_dec::headers::{ImageHeader, primaries, transfer, white_point};
 use super::jxl_dec::still::FrameStream;
@@ -28,7 +27,13 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
     if !matches!(image.color(), ColorType::Rgb | ColorType::Gray) {
         return Err(Error::unsupported(CODEC, "lossy encoding of images with alpha"));
     }
-    super::jxl_lossy::encode(&image.planes(), image.width() as usize, image.height() as usize, image.bits(), quality)
+    super::jxl_lossy::encode(
+        &image.planes(),
+        image.width() as usize,
+        image.height() as usize,
+        image.bits(),
+        quality,
+    )
 }
 
 pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
@@ -94,7 +99,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<crat
     let mut stream = open(bytes, options)?;
     let (w, h) = (stream.header().size.width, stream.header().size.height);
     options.limits.check(w, h, 4, 4)?;
-    stream.next_float()?.ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))
+    stream
+        .next_float()?
+        .ok_or_else(|| Error::corrupt(CODEC, "no visible frame"))
 }
 
 /// The ICC profile embedded in the codestream header (files with an enum colour encoding have none).
@@ -125,7 +132,12 @@ pub(crate) fn original_cicp(bytes: &[u8]) -> Option<crate::Cicp> {
         transfer::HLG => 18,
         _ => return None,
     };
-    Some(crate::Cicp { primaries, transfer, matrix: 0, full_range: true })
+    Some(crate::Cicp {
+        primaries,
+        transfer,
+        matrix: 0,
+        full_range: true,
+    })
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -137,7 +149,8 @@ fn delay_ms(header: &ImageHeader, ticks: u32) -> u32 {
         if a.tps_numerator == 0 {
             0
         } else {
-            u32::try_from(u64::from(ticks) * 1000 * u64::from(a.tps_denominator) / u64::from(a.tps_numerator)).unwrap_or(u32::MAX)
+            u32::try_from(u64::from(ticks) * 1000 * u64::from(a.tps_denominator) / u64::from(a.tps_numerator))
+                .unwrap_or(u32::MAX)
         }
     })
 }
@@ -157,7 +170,10 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
         if frames.is_empty() {
             crate::animation::check_total(count, image.native_len() as u64, options)?;
         }
-        frames.push(crate::Frame { image, delay_ms: delay_ms(stream.header(), ticks) });
+        frames.push(crate::Frame {
+            image,
+            delay_ms: delay_ms(stream.header(), ticks),
+        });
     }
     if frames.is_empty() {
         return Err(Error::corrupt(CODEC, "no visible frame"));
@@ -177,7 +193,12 @@ impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
         let stream = open(bytes, options)?;
         let count = stream.visible_frames().max(1);
-        Ok(Self { stream, options: *options, index: 0, count })
+        Ok(Self {
+            stream,
+            options: *options,
+            index: 0,
+            count,
+        })
     }
 }
 
@@ -191,11 +212,17 @@ impl Iterator for Frames {
         let index = self.index;
         self.index += 1;
         let result = crate::error::guard(CODEC, || {
-            let (image, ticks) = self.stream.next_image()?.ok_or_else(|| Error::corrupt(CODEC, "missing frame"))?;
+            let (image, ticks) = self
+                .stream
+                .next_image()?
+                .ok_or_else(|| Error::corrupt(CODEC, "missing frame"))?;
             if index == 0 {
                 crate::animation::check_total(self.count, image.native_len() as u64, &self.options)?;
             }
-            Ok(crate::Frame { image, delay_ms: delay_ms(self.stream.header(), ticks) })
+            Ok(crate::Frame {
+                image,
+                delay_ms: delay_ms(self.stream.header(), ticks),
+            })
         });
         if result.is_err() {
             self.index = self.count;

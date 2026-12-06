@@ -102,7 +102,11 @@ impl Params {
             qbpp: 32 - ((range - 1) as u32).leading_zeros(),
             limit: 2 * (bpp + bpp.max(8)),
             reset,
-            low_bits: if near == 0 && (maxval + 1).count_ones() == 1 { maxval } else { 0 },
+            low_bits: if near == 0 && (maxval + 1).count_ones() == 1 {
+                maxval
+            } else {
+                0
+            },
             quant,
         })
     }

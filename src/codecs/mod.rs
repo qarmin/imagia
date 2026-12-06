@@ -60,9 +60,6 @@ pub mod heif;
 mod hrz;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
-#[cfg(feature = "jpeg2000")]
-#[allow(dead_code, reason = "building blocks of the own JPEG 2000 port, not wired in yet")]
-pub(crate) mod j2k_own;
 #[cfg(feature = "icns")]
 mod icns;
 #[cfg(feature = "ico")]
@@ -71,6 +68,9 @@ mod ico;
 mod ilbm;
 #[cfg(feature = "jpeg2000")]
 pub(crate) mod j2k;
+#[cfg(feature = "jpeg2000")]
+#[allow(dead_code, reason = "building blocks of the own JPEG 2000 port, not wired in yet")]
+pub(crate) mod j2k_own;
 #[cfg(feature = "jpeg")]
 pub mod jpeg;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
@@ -82,12 +82,12 @@ pub(crate) mod jpegls;
 #[cfg(feature = "jxl")]
 mod jxl;
 #[cfg(feature = "jxl")]
+#[allow(dead_code)]
+pub(crate) mod jxl_dec;
+#[cfg(feature = "jxl")]
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 mod jxl_lossy;
-#[cfg(feature = "jxl")]
-#[allow(dead_code)]
-pub(crate) mod jxl_dec;
 #[cfg(feature = "koala")]
 mod koala;
 #[cfg(feature = "ktx")]
@@ -654,7 +654,13 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "jpeg-ls")]
         Encode::JpegLsSeparate { near } => jpegls::encode_separate_scans(image, near),
         #[cfg(feature = "png")]
-        Encode::Png => Ok(png::encode_with(image, png::Settings { threads, ..png::DEFAULT })),
+        Encode::Png => Ok(png::encode_with(
+            image,
+            png::Settings {
+                threads,
+                ..png::DEFAULT
+            },
+        )),
         #[cfg(feature = "png")]
         Encode::PngWith { level, filter } => Ok(png::encode_with(
             image,
@@ -688,7 +694,11 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::WebpLossy { quality } => webp::encode_lossy(image, quality, threads),
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock, threads),
-        Encode::Jpeg2000Lossy { quality, resolutions, codeblock } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
+        Encode::Jpeg2000Lossy {
+            quality,
+            resolutions,
+            codeblock,
+        } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
         #[cfg(feature = "jxl")]

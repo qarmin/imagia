@@ -29,9 +29,17 @@ pub(crate) struct LfDequant {
 impl LfDequant {
     fn parse(r: &mut BitReader) -> Result<Self> {
         if r.read_bool()? {
-            return Ok(Self { m_x: 1.0 / 32.0, m_y: 1.0 / 4.0, m_b: 1.0 / 2.0 });
+            return Ok(Self {
+                m_x: 1.0 / 32.0,
+                m_y: 1.0 / 4.0,
+                m_b: 1.0 / 2.0,
+            });
         }
-        let p = Self { m_x: r.read_f16()?, m_y: r.read_f16()?, m_b: r.read_f16()? };
+        let p = Self {
+            m_x: r.read_f16()?,
+            m_y: r.read_f16()?,
+            m_b: r.read_f16()?,
+        };
         if [p.m_x, p.m_y, p.m_b].iter().any(|v| v / 128.0 < 1e-8) {
             return Err(bad("modular dequantisation weight is too small"));
         }
@@ -85,7 +93,12 @@ pub(crate) fn decode_modular_frame(
     if header.encoding != Encoding::Modular {
         return Err(Error::unsupported(CODEC, "VarDCT frames"));
     }
-    limits.check(header.width, header.height, header.encoded_color_channels + image.metadata.extra_channels.len(), 4)?;
+    limits.check(
+        header.width,
+        header.height,
+        header.encoded_color_channels + image.metadata.extra_channels.len(),
+        4,
+    )?;
     let toc = Toc::parse(&mut head, &header)?;
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;
@@ -106,15 +119,49 @@ pub(crate) fn decode_modular_frame(
         }
     };
 
-    let alpha_channels: Vec<u32> = image.metadata.extra_channels.iter().enumerate().filter(|(_, e)| e.kind == ec_type::ALPHA).map(|(i, _)| i as u32).collect();
-    let patches = if header.flags.patches() { Some(Patches::parse(global_reader, image.metadata.extra_channels.len(), &alpha_channels, header.width, header.height)?) } else { None };
-    let splines = if header.flags.splines() { Some(Splines::parse(global_reader, header.width, header.height)?) } else { None };
-    let noise = if header.flags.noise() { Some(NoiseParams::read(global_reader)?) } else { None };
+    let alpha_channels: Vec<u32> = image
+        .metadata
+        .extra_channels
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.kind == ec_type::ALPHA)
+        .map(|(i, _)| i as u32)
+        .collect();
+    let patches = if header.flags.patches() {
+        Some(Patches::parse(
+            global_reader,
+            image.metadata.extra_channels.len(),
+            &alpha_channels,
+            header.width,
+            header.height,
+        )?)
+    } else {
+        None
+    };
+    let splines = if header.flags.splines() {
+        Some(Splines::parse(global_reader, header.width, header.height)?)
+    } else {
+        None
+    };
+    let noise = if header.flags.noise() {
+        Some(NoiseParams::read(global_reader)?)
+    } else {
+        None
+    };
     let lf_dequant = LfDequant::parse(global_reader)?;
     let infos = channel_infos(&header, image)?;
-    let node_limit = (1024 + u64::from(header.width) * u64::from(header.height) * infos.len() as u64 / 16).min(1 << 22) as usize;
-    let frame_tree = if global_reader.read_bool()? { Some(MaConfig::parse(global_reader, node_limit)?) } else { None };
-    let shifts = pass_shifts(header.passes.num_passes, &header.passes.downsample, &header.passes.last_pass);
+    let node_limit =
+        (1024 + u64::from(header.width) * u64::from(header.height) * infos.len() as u64 / 16).min(1 << 22) as usize;
+    let frame_tree = if global_reader.read_bool()? {
+        Some(MaConfig::parse(global_reader, node_limit)?)
+    } else {
+        None
+    };
+    let shifts = pass_shifts(
+        header.passes.num_passes,
+        &header.passes.downsample,
+        &header.passes.last_pass,
+    );
     let mut global = GlobalModular::read(
         global_reader,
         frame_tree.as_ref(),
@@ -134,12 +181,20 @@ pub(crate) fn decode_modular_frame(
         pieces.push(global.decode_group(r, tree, GroupKind::Pass { pass: 0, group: 0 }, stream)?);
     } else {
         for lf in 0..num_lf {
-            jobs.push((GroupKind::Lf(lf), 1 + num_lf + lf, section_bytes(data, start, &toc, Section::LfGroup(lf))?));
+            jobs.push((
+                GroupKind::Lf(lf),
+                1 + num_lf + lf,
+                section_bytes(data, start, &toc, Section::LfGroup(lf))?,
+            ));
         }
         for pass in 0..header.passes.num_passes {
             for group in 0..num_groups {
                 let stream = 1 + 3 * num_lf + 17 + pass * num_groups + group;
-                jobs.push((GroupKind::Pass { pass, group }, stream, section_bytes(data, start, &toc, Section::GroupPass { pass, group })?));
+                jobs.push((
+                    GroupKind::Pass { pass, group },
+                    stream,
+                    section_bytes(data, start, &toc, Section::GroupPass { pass, group })?,
+                ));
             }
         }
     }
@@ -154,5 +209,13 @@ pub(crate) fn decode_modular_frame(
         global.apply(p);
     }
     let channels = global.finish()?;
-    Ok(ModularFrame { header, lf_dequant, patches, splines, noise, channels, size })
+    Ok(ModularFrame {
+        header,
+        lf_dequant,
+        patches,
+        splines,
+        noise,
+        channels,
+        size,
+    })
 }

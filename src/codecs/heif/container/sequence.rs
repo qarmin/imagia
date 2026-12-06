@@ -65,10 +65,17 @@ pub(super) fn parse_moov(body: &[u8]) -> Result<Option<Sequence>> {
         }
     }
     let Some(track) = colour else { return Ok(None) };
-    let first = track.samples.first().ok_or(Error::Invalid("empty sample table"))?.extent;
+    let first = track
+        .samples
+        .first()
+        .ok_or(Error::Invalid("empty sample table"))?
+        .extent;
     let alpha = alpha
         .filter(|a| a.samples.len() >= track.samples.len())
-        .map(|a| AlphaTrack { config: a.config, samples: a.samples.iter().map(|s| s.extent).collect() });
+        .map(|a| AlphaTrack {
+            config: a.config,
+            samples: a.samples.iter().map(|s| s.extent).collect(),
+        });
     Ok(Some(Sequence {
         codec: track.codec,
         config: track.config,
@@ -147,12 +154,26 @@ fn parse_trak(body: &[u8]) -> Result<Option<Track>> {
         .into_iter()
         .zip(sizes)
         .zip(durations)
-        .map(|((offset, length), duration)| SequenceSample { extent: Extent { offset, length: u64::from(length) }, duration })
+        .map(|((offset, length), duration)| SequenceSample {
+            extent: Extent {
+                offset,
+                length: u64::from(length),
+            },
+            duration,
+        })
         .collect();
     if samples.is_empty() {
         return Err(Error::Invalid("sample table covers no sample"));
     }
-    Ok(Some(Track { handler, codec: entry.kind, config: config.to_vec(), width, height, timescale, samples }))
+    Ok(Some(Track {
+        handler,
+        codec: entry.kind,
+        config: config.to_vec(),
+        width,
+        height,
+        timescale,
+        samples,
+    }))
 }
 
 fn sample_sizes(stbl: &[u8]) -> Result<Vec<u32>> {
@@ -166,7 +187,9 @@ fn sample_sizes(stbl: &[u8]) -> Result<Vec<u32>> {
     if count > MAX_SAMPLES || (constant == 0 && count > r.remaining() / 4) {
         return Err(Error::LimitExceeded("sequence samples"));
     }
-    (0..count).map(|_| if constant != 0 { Ok(constant) } else { r.u32() }).collect()
+    (0..count)
+        .map(|_| if constant != 0 { Ok(constant) } else { r.u32() })
+        .collect()
 }
 
 fn chunk_offsets(stbl: &[u8]) -> Result<Vec<u64>> {
@@ -213,12 +236,20 @@ fn sample_offsets(stbl: &[u8], sizes: &[u32]) -> Result<Vec<u64>> {
     let mut sample = 0usize;
     for (index, &chunk_offset) in chunks.iter().enumerate() {
         let number = u32::try_from(index + 1).map_err(|_| Error::Invalid("chunk count"))?;
-        let per_chunk = table.iter().rev().find(|(first, _)| *first <= number).map_or(0, |(_, n)| *n);
+        let per_chunk = table
+            .iter()
+            .rev()
+            .find(|(first, _)| *first <= number)
+            .map_or(0, |(_, n)| *n);
         let mut offset = chunk_offset;
         for _ in 0..per_chunk {
-            let Some(&size) = sizes.get(sample) else { return Ok(offsets) };
+            let Some(&size) = sizes.get(sample) else {
+                return Ok(offsets);
+            };
             offsets.push(offset);
-            offset = offset.checked_add(u64::from(size)).ok_or(Error::Invalid("sample offset"))?;
+            offset = offset
+                .checked_add(u64::from(size))
+                .ok_or(Error::Invalid("sample offset"))?;
             sample += 1;
         }
     }

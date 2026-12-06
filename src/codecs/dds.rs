@@ -237,43 +237,43 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 1
             };
             crate::threading::for_each_chunk_mut(&mut rgba, 4 * w, row_threads, |by, rows| {
-              for bx in 0..bw {
-                let block = &blocks[(by * bw + bx) * block_size..][..block_size];
-                let px: [[u8; 4]; 16] = match kind {
-                    Kind::Bc1 => {
-                        let (px, p) = bc1_block(block, false);
-                        if p {
-                            punch.store(true, std::sync::atomic::Ordering::Relaxed);
+                for bx in 0..bw {
+                    let block = &blocks[(by * bw + bx) * block_size..][..block_size];
+                    let px: [[u8; 4]; 16] = match kind {
+                        Kind::Bc1 => {
+                            let (px, p) = bc1_block(block, false);
+                            if p {
+                                punch.store(true, std::sync::atomic::Ordering::Relaxed);
+                            }
+                            px
                         }
-                        px
-                    }
-                    Kind::Bc2 => {
-                        let (mut px, _) = bc1_block(&block[8..], true);
-                        for (i, p) in px.iter_mut().enumerate() {
-                            p[3] = ((block[i / 2] >> (4 * (i % 2))) & 15) * 17;
+                        Kind::Bc2 => {
+                            let (mut px, _) = bc1_block(&block[8..], true);
+                            for (i, p) in px.iter_mut().enumerate() {
+                                p[3] = ((block[i / 2] >> (4 * (i % 2))) & 15) * 17;
+                            }
+                            px
                         }
-                        px
-                    }
-                    Kind::Bc3 => {
-                        let (mut px, _) = bc1_block(&block[8..], true);
-                        let alpha = bc4_block(block);
-                        px.iter_mut().zip(alpha).for_each(|(p, a)| p[3] = a);
-                        px
-                    }
-                    Kind::Bc4 => bc4_block(block).map(|v| [v, v, v, 255]),
-                    Kind::Bc7 => super::bcn::bc7_block(block),
-                    _ => {
-                        let (r, g) = (bc4_block(block), bc4_block(&block[8..]));
-                        std::array::from_fn(|i| [r[i], g[i], 0, 255])
-                    }
-                };
-                for (i, p) in px.iter().enumerate() {
-                    let (x, y) = (bx * 4 + i % 4, i / 4);
-                    if x < w && by * 4 + y < h {
-                        rows[y * w + x] = *p;
+                        Kind::Bc3 => {
+                            let (mut px, _) = bc1_block(&block[8..], true);
+                            let alpha = bc4_block(block);
+                            px.iter_mut().zip(alpha).for_each(|(p, a)| p[3] = a);
+                            px
+                        }
+                        Kind::Bc4 => bc4_block(block).map(|v| [v, v, v, 255]),
+                        Kind::Bc7 => super::bcn::bc7_block(block),
+                        _ => {
+                            let (r, g) = (bc4_block(block), bc4_block(&block[8..]));
+                            std::array::from_fn(|i| [r[i], g[i], 0, 255])
+                        }
+                    };
+                    for (i, p) in px.iter().enumerate() {
+                        let (x, y) = (bx * 4 + i % 4, i / 4);
+                        if x < w && by * 4 + y < h {
+                            rows[y * w + x] = *p;
+                        }
                     }
                 }
-              }
             });
             let punch = punch.load(std::sync::atomic::Ordering::Relaxed);
             match kind {

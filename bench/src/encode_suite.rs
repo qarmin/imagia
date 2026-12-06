@@ -95,10 +95,12 @@ fn png_crate_high(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
 }
 
 fn tiff_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
-    use tiff::encoder::{Compression, TiffEncoder, colortype, compression::DeflateLevel};
+    use tiff::encoder::compression::DeflateLevel;
+    use tiff::encoder::{Compression, TiffEncoder, colortype};
     let mut cursor = Cursor::new(Vec::new());
     {
-        let mut encoder = TiffEncoder::new(&mut cursor)?.with_compression(Compression::Deflate(DeflateLevel::default()));
+        let mut encoder =
+            TiffEncoder::new(&mut cursor)?.with_compression(Compression::Deflate(DeflateLevel::default()));
         match p.channels {
             1 => encoder.write_image::<colortype::Gray8>(p.width, p.height, p.data)?,
             3 => encoder.write_image::<colortype::RGB8>(p.width, p.height, p.data)?,

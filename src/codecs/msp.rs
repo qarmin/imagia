@@ -141,7 +141,9 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out[4..6].copy_from_slice(&(w as u16).to_le_bytes());
     out[6..8].copy_from_slice(&(h as u16).to_le_bytes());
     let checksum = out[..24]
-        .as_chunks::<2>().0.iter()
+        .as_chunks::<2>()
+        .0
+        .iter()
         .fold(0u16, |a, c| a ^ u16::from_le_bytes([c[0], c[1]]));
     out[24..26].copy_from_slice(&checksum.to_le_bytes());
     out.extend_from_slice(&table);

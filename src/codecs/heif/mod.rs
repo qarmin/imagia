@@ -81,8 +81,8 @@ mod uncompressed;
 pub mod hevc;
 
 pub use container::{
-    Clap, Colr, ConstructionMethod, Container, Extent, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample, AlphaTrack,
-    UncC, UncComponent,
+    AlphaTrack, Clap, Colr, ConstructionMethod, Container, Extent, FourCc, GridInfo, Item, OverlayInfo, Property,
+    Sequence, SequenceSample, UncC, UncComponent,
 };
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]

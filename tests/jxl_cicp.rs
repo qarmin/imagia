@@ -32,7 +32,12 @@ fn colour_encoding_is_read_back_and_pixels_are_unchanged() {
 #[test]
 fn gray_keeps_the_transfer_function() {
     let image = picture(ColorType::Gray, 8);
-    let bytes = image.encode(Encode::JxlCicp { primaries: 1, transfer: 16 }).unwrap();
+    let bytes = image
+        .encode(Encode::JxlCicp {
+            primaries: 1,
+            transfer: 16,
+        })
+        .unwrap();
     assert_eq!(metadata(&bytes).unwrap().cicp.map(|c| c.transfer), Some(16));
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
 }
@@ -40,6 +45,11 @@ fn gray_keeps_the_transfer_function() {
 #[test]
 fn unknown_codes_fall_back_to_srgb() {
     let image = picture(ColorType::Rgb, 8);
-    let fallback = image.encode(Encode::JxlCicp { primaries: 200, transfer: 200 }).unwrap();
+    let fallback = image
+        .encode(Encode::JxlCicp {
+            primaries: 200,
+            transfer: 200,
+        })
+        .unwrap();
     assert_eq!(fallback, image.encode(Encode::Jxl).unwrap());
 }

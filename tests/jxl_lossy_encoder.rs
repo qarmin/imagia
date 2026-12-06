@@ -24,7 +24,12 @@ fn picture(w: u32, h: u32) -> Image {
 
 fn psnr(a: &Image, b: &Image) -> f64 {
     let (x, y) = (a.as_u8().unwrap(), b.as_u8().unwrap());
-    let mse = x.iter().zip(y).map(|(&p, &q)| (f64::from(p) - f64::from(q)).powi(2)).sum::<f64>() / x.len() as f64;
+    let mse = x
+        .iter()
+        .zip(y)
+        .map(|(&p, &q)| (f64::from(p) - f64::from(q)).powi(2))
+        .sum::<f64>()
+        / x.len() as f64;
     10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10()
 }
 
@@ -75,7 +80,13 @@ fn djxl(stream: &[u8], name: &str) -> Option<Image> {
     std::fs::create_dir_all(dir).ok()?;
     let (input, output) = (dir.join(format!("{name}.jxl")), dir.join(format!("{name}.png")));
     std::fs::write(&input, stream).ok()?;
-    let ok = std::process::Command::new("djxl").arg(&input).arg(&output).arg("--quiet").status().ok()?.success();
+    let ok = std::process::Command::new("djxl")
+        .arg(&input)
+        .arg(&output)
+        .arg("--quiet")
+        .status()
+        .ok()?
+        .success();
     let image = ok.then(|| decode(&std::fs::read(&output).ok()?).ok()).flatten();
     let _ = (std::fs::remove_file(&input), std::fs::remove_file(&output));
     image
@@ -83,11 +94,20 @@ fn djxl(stream: &[u8], name: &str) -> Option<Image> {
 
 #[test]
 fn gray_and_deep_images_keep_their_type_and_look_alike() {
-    for (color, bits) in [(ColorType::Gray, 8u8), (ColorType::Gray, 16), (ColorType::Rgb, 16), (ColorType::Rgb, 10)] {
+    for (color, bits) in [
+        (ColorType::Gray, 8u8),
+        (ColorType::Gray, 16),
+        (ColorType::Rgb, 16),
+        (ColorType::Rgb, 10),
+    ] {
         let (w, h) = (90u32, 70u32);
         let max = (1u32 << bits) - 1;
         let planes: Vec<Vec<u16>> = (0..color.channels() as u32)
-            .map(|c| (0..w * h).map(|i| (((i % w) * 5 + (i / w) * 3 + c * 20) * max / 600).min(max) as u16).collect())
+            .map(|c| {
+                (0..w * h)
+                    .map(|i| (((i % w) * 5 + (i / w) * 3 + c * 20) * max / 600).min(max) as u16)
+                    .collect()
+            })
             .collect();
         let image = Image::from_planes(w, h, bits, color, &planes).unwrap();
         let stream = image.encode(Encode::JxlLossy { quality: 90 }).unwrap();
@@ -96,8 +116,16 @@ fn gray_and_deep_images_keep_their_type_and_look_alike() {
         assert_eq!((own.color(), own.bits()), (color, bits), "{name}");
         assert!(psnr_of(&image, &own) > 35.0, "{name}: {}", psnr_of(&image, &own));
         if let Some(reference) = djxl(&stream, &format!("{color:?}{bits}")).filter(|_| bits != 10) {
-            assert_eq!((reference.color(), reference.bits()), (color, bits), "libjxl type: {name}");
-            assert!(psnr_of(&image, &reference) > 35.0, "libjxl: {name}: {}", psnr_of(&image, &reference));
+            assert_eq!(
+                (reference.color(), reference.bits()),
+                (color, bits),
+                "libjxl type: {name}"
+            );
+            assert!(
+                psnr_of(&image, &reference) > 35.0,
+                "libjxl: {name}: {}",
+                psnr_of(&image, &reference)
+            );
         }
     }
 }

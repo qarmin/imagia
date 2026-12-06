@@ -350,7 +350,11 @@ pub(super) fn append_scans(
                 if !scan.comps.contains(&usize::from(b.comp)) {
                     continue;
                 }
-                if restart > 0 && seen > 0 && seen.is_multiple_of(blocks_per_mcu) && (seen / blocks_per_mcu).is_multiple_of(restart) {
+                if restart > 0
+                    && seen > 0
+                    && seen.is_multiple_of(blocks_per_mcu)
+                    && (seen / blocks_per_mcu).is_multiple_of(restart)
+                {
                     t.list.push(Token::Restart);
                     last = [0; 3];
                 }

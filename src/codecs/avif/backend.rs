@@ -79,7 +79,9 @@ fn next_picture(decoder: &mut Decoder, payload_len: usize) -> Result<Picture> {
         match decoder.get_picture() {
             Ok(p) => return Ok(p),
             Err(Rav1dError::TryAgain) => {
-                budget = budget.checked_sub(1).ok_or(Error::Invalid("AV1 item holds no picture"))?;
+                budget = budget
+                    .checked_sub(1)
+                    .ok_or(Error::Invalid("AV1 item holds no picture"))?;
                 decoder
                     .send_pending_data()
                     .map_err(|_| Error::Invalid("AV1 item holds no picture"))?;

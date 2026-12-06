@@ -140,8 +140,18 @@ impl Reader<'_> {
 fn parse_siz(body: &[u8]) -> Result<Siz> {
     let mut r = Reader { d: body, at: 0 };
     r.u16()?;
-    let (x1, y1, x0, y0) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
-    let (tile_w, tile_h, tile_x0, tile_y0) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize, r.u32()? as usize);
+    let (x1, y1, x0, y0) = (
+        r.u32()? as usize,
+        r.u32()? as usize,
+        r.u32()? as usize,
+        r.u32()? as usize,
+    );
+    let (tile_w, tile_h, tile_x0, tile_y0) = (
+        r.u32()? as usize,
+        r.u32()? as usize,
+        r.u32()? as usize,
+        r.u32()? as usize,
+    );
     let count = usize::from(r.u16()?);
     if count == 0 || count > 16384 || x1 <= x0 || y1 <= y0 || tile_w == 0 || tile_h == 0 {
         return Err(corrupt("bad SIZ"));
@@ -235,7 +245,11 @@ fn parse_quant(r: &mut Reader<'_>) -> Result<Quant> {
 }
 
 fn component_index(r: &mut Reader<'_>, count: usize) -> Result<usize> {
-    let c = if count < 257 { usize::from(r.u8()?) } else { usize::from(r.u16()?) };
+    let c = if count < 257 {
+        usize::from(r.u8()?)
+    } else {
+        usize::from(r.u16()?)
+    };
     if c >= count {
         return Err(corrupt("component index outside SIZ"));
     }
@@ -295,10 +309,18 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
             params.global.poc_in_tile |= in_tile;
             while r.left() >= entry {
                 let res0 = usize::from(r.u8()?);
-                let comp0 = if wide { usize::from(r.u16()?) } else { usize::from(r.u8()?) };
+                let comp0 = if wide {
+                    usize::from(r.u16()?)
+                } else {
+                    usize::from(r.u8()?)
+                };
                 let layer1 = usize::from(r.u16()?);
                 let res1 = usize::from(r.u8()?);
-                let mut comp1 = if wide { usize::from(r.u16()?) } else { usize::from(r.u8()?) };
+                let mut comp1 = if wide {
+                    usize::from(r.u16()?)
+                } else {
+                    usize::from(r.u8()?)
+                };
                 if comp1 == 0 {
                     comp1 = if wide { 16384 } else { 256 };
                 }
@@ -306,7 +328,14 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
                 if progression > 4 {
                     return Err(corrupt("bad POC progression order"));
                 }
-                params.global.poc.push(ProgressionChange { res0, comp0, layer1, res1, comp1, progression });
+                params.global.poc.push(ProgressionChange {
+                    res0,
+                    comp0,
+                    layer1,
+                    res1,
+                    comp1,
+                    progression,
+                });
             }
         }
         0x5E => {
@@ -359,7 +388,10 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
         match marker {
             0x51 => {
                 let s = parse_siz(body)?;
-                let count = s.tiles_across().checked_mul(s.tiles_down()).ok_or_else(|| corrupt("tile count"))?;
+                let count = s
+                    .tiles_across()
+                    .checked_mul(s.tiles_down())
+                    .ok_or_else(|| corrupt("tile count"))?;
                 if count > 65535 {
                     return Err(corrupt("more than 65535 tiles"));
                 }
@@ -391,7 +423,11 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                 if index >= tiles.len() {
                     return Err(corrupt("tile index outside the grid"));
                 }
-                let declared = if psot == 0 { data.len() } else { at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))? };
+                let declared = if psot == 0 {
+                    data.len()
+                } else {
+                    at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))?
+                };
                 let end = declared.min(data.len());
                 if end < at + 2 + len {
                     return Err(corrupt("tile-part length"));
@@ -426,7 +462,9 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                         .get(pos + 2..pos + 4)
                         .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
                         .ok_or_else(|| corrupt("truncated tile-part header"))?;
-                    let b = data.get(pos + 4..pos + 2 + l).ok_or_else(|| corrupt("tile-part header past the end"))?;
+                    let b = data
+                        .get(pos + 4..pos + 2 + l)
+                        .ok_or_else(|| corrupt("tile-part header past the end"))?;
                     if m == 0x61 {
                         let (&index, rest) = b.split_first().ok_or_else(|| corrupt("empty PPT"))?;
                         slot.ppt.push((index, rest.to_vec()));
@@ -435,8 +473,13 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                     }
                     pos += 2 + l;
                 }
-                let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) { end - 2 } else { end };
-                slot.data.extend_from_slice(data.get(pos..stop).ok_or_else(|| corrupt("tile-part data"))?);
+                let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) {
+                    end - 2
+                } else {
+                    end
+                };
+                slot.data
+                    .extend_from_slice(data.get(pos..stop).ok_or_else(|| corrupt("tile-part data"))?);
                 at = end;
                 continue;
             }

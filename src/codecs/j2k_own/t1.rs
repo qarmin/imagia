@@ -221,7 +221,11 @@ impl<'t> Block<'t> {
         let c = self.cell(x, y);
         let st = self.stride;
         let h = (self.contribution(c - 1) + self.contribution(c + 1)).clamp(-1, 1);
-        let below = if self.hides_below(y) { 0 } else { self.contribution(c + st) };
+        let below = if self.hides_below(y) {
+            0
+        } else {
+            self.contribution(c + st)
+        };
         let v = (self.contribution(c - st) + below).clamp(-1, 1);
         let (cx, xor) = sign_context(h, v);
         let xor = if io.raw() { 0 } else { xor };
@@ -309,7 +313,9 @@ impl<'t> Block<'t> {
                     if io.code(states, RUN_CONTEXT, u8::from(any)) == 0 {
                         continue;
                     }
-                    let first = (y0..y0 + 4).find(|&y| self.wanted_bit(x, y, plane) == 1).map_or(0, |y| y - y0);
+                    let first = (y0..y0 + 4)
+                        .find(|&y| self.wanted_bit(x, y, plane) == 1)
+                        .map_or(0, |y| y - y0);
                     let high = io.code(states, UNIFORM_CONTEXT, (first >> 1) as u8 & 1);
                     let low = io.code(states, UNIFORM_CONTEXT, first as u8 & 1);
                     let at = y0 + usize::from(high << 1 | low);
@@ -368,8 +374,16 @@ impl<'t> Block<'t> {
             .map(|(x, y)| {
                 let i = y * self.w + x;
                 let m = self.magnitude[i];
-                let doubled = if m == 0 { 0 } else { (2 * m + (1 << self.last_plane[i])) as i32 };
-                if self.negative[self.cell(x, y)] { -doubled } else { doubled }
+                let doubled = if m == 0 {
+                    0
+                } else {
+                    (2 * m + (1 << self.last_plane[i])) as i32
+                };
+                if self.negative[self.cell(x, y)] {
+                    -doubled
+                } else {
+                    doubled
+                }
             })
             .collect()
     }
@@ -510,7 +524,11 @@ mod tests {
         (0..w * h)
             .map(|_| {
                 let m = (lcg(&mut s) % (scale + 1)) >> (lcg(&mut s) % 6);
-                if lcg(&mut s).is_multiple_of(2) { m as i32 } else { -(m as i32) }
+                if lcg(&mut s).is_multiple_of(2) {
+                    m as i32
+                } else {
+                    -(m as i32)
+                }
             })
             .collect()
     }

@@ -29,8 +29,15 @@ fn restart_intervals_round_trip() {
             for rows in [1u16, 2, 3, 7, 100] {
                 let image = Image::from_samples(23, 19, bits, color, noisy(23, 19, channels, bits, 5)).unwrap();
                 let bytes = image.encode(Encode::JpegLsRestart { near: 0, rows }).unwrap();
-                assert!(bytes.windows(4).any(|w| w == [0xFF, 0xDD, 0, 4]) || rows > 255, "DRI present");
-                assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{channels} channels {bits} bits rows {rows}");
+                assert!(
+                    bytes.windows(4).any(|w| w == [0xFF, 0xDD, 0, 4]) || rows > 255,
+                    "DRI present"
+                );
+                assert_eq!(
+                    Decode::new(&bytes).run().unwrap(),
+                    image,
+                    "{channels} channels {bits} bits rows {rows}"
+                );
                 let markers = (19 - 1) / usize::from(rows);
                 if markers > 0 {
                     assert!(bytes.windows(2).any(|w| w == [0xFF, 0xD0]), "RST0 present");
@@ -109,8 +116,5 @@ fn sixteen_bit_mapping_table_gives_a_16_bit_image() {
     bytes.splice(sos..sos, lse);
     let decoded = Decode::new(&bytes).run().unwrap();
     assert_eq!(decoded.bits(), 16);
-    assert_eq!(
-        decoded.samples_u16(),
-        [0, 1000, 40000, 65535, 65535, 40000, 1000, 0]
-    );
+    assert_eq!(decoded.samples_u16(), [0, 1000, 40000, 65535, 65535, 40000, 1000, 0]);
 }

@@ -105,7 +105,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             for (dst, src) in out.chunks_exact_mut(w * 3).zip(rows.chunks_exact(stride)) {
                 for (d, p) in dst.chunks_exact_mut(3).zip(src.chunks_exact(step)) {
                     let px = &p[step - 3..];
-                    d.copy_from_slice(&if rgb { [px[0], px[1], px[2]] } else { [px[2], px[1], px[0]] });
+                    d.copy_from_slice(&if rgb {
+                        [px[0], px[1], px[2]]
+                    } else {
+                        [px[2], px[1], px[0]]
+                    });
                 }
             }
             Image::from_u8(w32, h32, ColorType::Rgb, out)

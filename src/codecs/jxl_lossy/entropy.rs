@@ -1,7 +1,8 @@
 //! Prefix coded entropy streams of JPEG XL (no LZ77): clustered contexts, hybrid integers with the fixed configuration (4, 2, 0), canonical Huffman codes up to 15 bits.
 
-use super::bits::BitSink;
 use std::collections::BinaryHeap;
+
+use super::bits::BitSink;
 
 const SPLIT: u32 = 4;
 const MSB: u32 = 2;
@@ -20,7 +21,11 @@ pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
 }
 
 pub(crate) fn pack_signed(v: i32) -> u32 {
-    if v >= 0 { (v as u32) << 1 } else { (((-(v as i64)) as u32) << 1) - 1 }
+    if v >= 0 {
+        (v as u32) << 1
+    } else {
+        (((-(v as i64)) as u32) << 1) - 1
+    }
 }
 
 fn bits_for(x: u32) -> u32 {
@@ -42,10 +47,15 @@ fn code_lengths(counts: &[u64], max_len: u8) -> Vec<u8> {
     let mut weights: Vec<u64> = used.iter().map(|&i| counts[i]).collect();
     loop {
         let mut parent = vec![usize::MAX; used.len() * 2];
-        let mut heap: BinaryHeap<std::cmp::Reverse<(u64, usize)>> = weights.iter().enumerate().map(|(i, &w)| std::cmp::Reverse((w, i))).collect();
+        let mut heap: BinaryHeap<std::cmp::Reverse<(u64, usize)>> = weights
+            .iter()
+            .enumerate()
+            .map(|(i, &w)| std::cmp::Reverse((w, i)))
+            .collect();
         let mut next = used.len();
         while heap.len() > 1 {
-            let (std::cmp::Reverse((wa, a)), std::cmp::Reverse((wb, b))) = (heap.pop().expect("two"), heap.pop().expect("two"));
+            let (std::cmp::Reverse((wa, a)), std::cmp::Reverse((wb, b))) =
+                (heap.pop().expect("two"), heap.pop().expect("two"));
             parent[a] = next;
             parent[b] = next;
             heap.push(std::cmp::Reverse((wa + wb, next)));
@@ -116,12 +126,18 @@ fn entropy_bits(counts: &[u64]) -> f64 {
         return 0.0;
     }
     let t = total as f64;
-    counts.iter().filter(|&&c| c > 0).map(|&c| -(c as f64) * (c as f64 / t).log2()).sum()
+    counts
+        .iter()
+        .filter(|&&c| c > 0)
+        .map(|&c| -(c as f64) * (c as f64 / t).log2())
+        .sum()
 }
 
 fn merged(a: &[u64], b: &[u64]) -> Vec<u64> {
     let n = a.len().max(b.len());
-    (0..n).map(|i| a.get(i).copied().unwrap_or(0) + b.get(i).copied().unwrap_or(0)).collect()
+    (0..n)
+        .map(|i| a.get(i).copied().unwrap_or(0) + b.get(i).copied().unwrap_or(0))
+        .collect()
 }
 
 /// Approximate size in bits of a cluster: its symbols plus the description of its code.
@@ -302,7 +318,10 @@ fn write_prefix_code(out: &mut BitSink, counts: &[u64], lengths: &[u8]) {
     }
     let cl_lengths = code_lengths(&cl_counts, 5);
     let cl_codes = canonical(&cl_lengths);
-    let last_cl = CL_ORDER.iter().rposition(|&s| cl_lengths[s] != 0).expect("two code length symbols");
+    let last_cl = CL_ORDER
+        .iter()
+        .rposition(|&s| cl_lengths[s] != 0)
+        .expect("two code length symbols");
     for &symbol in &CL_ORDER[..=last_cl] {
         let (n, bits) = [(2, 0), (4, 7), (3, 3), (2, 2), (2, 1), (4, 15)][cl_lengths[symbol] as usize];
         out.put(n, bits);

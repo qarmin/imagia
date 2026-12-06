@@ -16,7 +16,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut filled = 0;
     for run in bytes[10..].chunks_exact(1 + channels) {
         let count = usize::from(run[0]).min((out.len() - filled) / channels);
-        let pixel = if channels == 1 { [run[1], 0, 0] } else { [run[3], run[2], run[1]] };
+        let pixel = if channels == 1 {
+            [run[1], 0, 0]
+        } else {
+            [run[3], run[2], run[1]]
+        };
         for dst in out[filled..filled + count * channels].chunks_exact_mut(channels) {
             dst.copy_from_slice(&pixel[..channels]);
         }

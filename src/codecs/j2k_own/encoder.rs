@@ -158,7 +158,11 @@ fn encode_band(
     let (bw, bh) = (1usize << cb_w, 1usize << cb_h);
     let (across, down) = (plane.w.div_ceil(bw), plane.h.div_ceil(bh));
     let positions: Vec<(usize, usize)> = (0..down).flat_map(|by| (0..across).map(move |bx| (bx, by))).collect();
-    let block_threads = if plane.w * plane.h * 4 >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 };
+    let block_threads = if plane.w * plane.h * 4 >= crate::threading::MIN_PARALLEL_BYTES {
+        threads
+    } else {
+        1
+    };
     let encoded = crate::threading::map_parallel(&positions, block_threads, |&(bx, by)| {
         let (x0, y0) = (bx * bw, by * bh);
         let (w, h) = (bw.min(plane.w - x0), bh.min(plane.h - y0));
@@ -168,7 +172,10 @@ fn encode_band(
         }
         let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
         if numbps > max_planes {
-            return Err(Error::unsupported("jpeg2000", "coefficients exceed the quantisation range"));
+            return Err(Error::unsupported(
+                "jpeg2000",
+                "coefficients exceed the quantisation range",
+            ));
         }
         Ok(EncodedBlock {
             data,
@@ -292,7 +299,9 @@ pub(crate) fn encode_with(
     step: Option<f32>,
 ) -> Result<Vec<u8>> {
     if planes.is_empty() || planes.len() > 4 || w == 0 || h == 0 || levels > 32 || !(2..=6).contains(&cb_exp) {
-        return Err(Error::InvalidArgument("unsupported JPEG 2000 encoder parameters".into()));
+        return Err(Error::InvalidArgument(
+            "unsupported JPEG 2000 encoder parameters".into(),
+        ));
     }
     let shift = 1i32 << (precision - 1);
     let mct = planes.len() >= 3;
@@ -305,7 +314,10 @@ pub(crate) fn encode_with(
 
     let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = match step {
         None => {
-            let mut work: Vec<Vec<i32>> = planes.iter().map(|p| p.iter().map(|&v| i32::from(v) - shift).collect()).collect();
+            let mut work: Vec<Vec<i32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
+                .collect();
             if mct {
                 forward_rct(&mut work);
             }
@@ -321,12 +333,22 @@ pub(crate) fn encode_with(
                         ch = ll.h;
                         *plane = ll.data;
                     }
-                    (dwt::Band { w: cw, h: ch, data: std::mem::take(plane) }, details)
+                    (
+                        dwt::Band {
+                            w: cw,
+                            h: ch,
+                            data: std::mem::take(plane),
+                        },
+                        details,
+                    )
                 })
                 .collect()
         }
         Some(_) => {
-            let mut work: Vec<Vec<f32>> = planes.iter().map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect()).collect();
+            let mut work: Vec<Vec<f32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
+                .collect();
             if mct {
                 forward_ict(&mut work);
             }
@@ -334,7 +356,15 @@ pub(crate) fn encode_with(
                 let (e, m) = steps[index];
                 let gain = gains[index];
                 let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
-                dwt::Band { w: band.w, h: band.h, data: band.data.iter().map(|&c| (c.abs() / delta).floor().copysign(c) as i32).collect() }
+                dwt::Band {
+                    w: band.w,
+                    h: band.h,
+                    data: band
+                        .data
+                        .iter()
+                        .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
+                        .collect(),
+                }
             };
             work.iter_mut()
                 .map(|plane| {
@@ -349,7 +379,11 @@ pub(crate) fn encode_with(
                         ch = ll.h;
                         *plane = ll.data;
                     }
-                    let ll = dwt::Band { w: cw, h: ch, data: std::mem::take(plane) };
+                    let ll = dwt::Band {
+                        w: cw,
+                        h: ch,
+                        data: std::mem::take(plane),
+                    };
                     (quantise(ll, 0), details)
                 })
                 .collect()
@@ -360,13 +394,27 @@ pub(crate) fn encode_with(
     for (ll, details) in &decomposed {
         let mut resolutions = Vec::with_capacity(levels + 1);
         let max_planes = |band: usize| GUARD_BITS + band_exponents[band] - 1;
-        resolutions.push(vec![encode_band(ll, Orientation::Ll, max_planes(0), cb_exp, cb_exp, threads)?]);
+        resolutions.push(vec![encode_band(
+            ll,
+            Orientation::Ll,
+            max_planes(0),
+            cb_exp,
+            cb_exp,
+            threads,
+        )?]);
         for (r, bands) in details.iter().rev().enumerate() {
             let first = 1 + 3 * r;
             let orientations = [Orientation::Hl, Orientation::Lh, Orientation::Hh];
             let mut encoded = Vec::new();
             for (k, band) in bands.iter().enumerate() {
-                encoded.push(encode_band(band, orientations[k], max_planes(first + k), cb_exp, cb_exp, threads)?);
+                encoded.push(encode_band(
+                    band,
+                    orientations[k],
+                    max_planes(first + k),
+                    cb_exp,
+                    cb_exp,
+                    threads,
+                )?);
             }
             resolutions.push(encoded);
         }
@@ -390,7 +438,18 @@ pub(crate) fn encode_with(
         siz.extend_from_slice(&[precision - 1, 1, 1]);
     }
     marker(&mut out, 0x51, &siz);
-    let cod = [0, 0, 0, 1, u8::from(mct), levels as u8, cb_exp as u8 - 2, cb_exp as u8 - 2, 0, u8::from(step.is_none())];
+    let cod = [
+        0,
+        0,
+        0,
+        1,
+        u8::from(mct),
+        levels as u8,
+        cb_exp as u8 - 2,
+        cb_exp as u8 - 2,
+        0,
+        u8::from(step.is_none()),
+    ];
     marker(&mut out, 0x52, &cod);
     let mut qcd = vec![((GUARD_BITS as u8) << 5) | if step.is_some() { 2 } else { 0 }];
     if step.is_some() {
@@ -422,7 +481,9 @@ mod tests {
                 (0..w * h)
                     .map(|i| {
                         let (x, y) = ((i % w) as u32, (i / w) as u32);
-                        let noise = (x.wrapping_mul(2654435761u32) ^ y.wrapping_mul(40503) ^ seed).wrapping_mul(2246822519) >> 24;
+                        let noise = (x.wrapping_mul(2654435761u32) ^ y.wrapping_mul(40503) ^ seed)
+                            .wrapping_mul(2246822519)
+                            >> 24;
                         ((x * 7 + y * 3 + c as u32 * 50 + noise % 17) % (max + 1)) as u16
                     })
                     .collect()
@@ -446,7 +507,10 @@ mod tests {
                         let stream = encode(&planes, w, h, precision, levels, 4, 1).unwrap();
                         let decoded = super::super::decoder::decode(&stream, &options).unwrap();
                         let expected = Image::from_planes(w as u32, h as u32, precision, color, &planes).unwrap();
-                        assert_eq!(decoded, expected, "{w}x{h} {channels} channels {precision} bits {levels} levels");
+                        assert_eq!(
+                            decoded, expected,
+                            "{w}x{h} {channels} channels {precision} bits {levels} levels"
+                        );
                     }
                 }
             }

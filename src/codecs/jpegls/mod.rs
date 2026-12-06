@@ -27,7 +27,10 @@ pub(crate) fn encode_restart(image: &Image, near: u8, rows: u16) -> Result<Vec<u
 /// RGB image with the HP1, HP2 or HP3 colour transform (an APP8 `mrfx` segment tells the decoder).
 pub(crate) fn encode_hp(image: &Image, near: u8, transform: u8) -> Result<Vec<u8>> {
     if !(1..=3).contains(&transform) || image.channels() != 3 {
-        return Err(Error::unsupported(CODEC, "HP colour transforms need an RGB image and a transform 1 to 3"));
+        return Err(Error::unsupported(
+            CODEC,
+            "HP colour transforms need an RGB image and a transform 1 to 3",
+        ));
     }
     let extras = encode::Extras {
         hp_transform: transform,

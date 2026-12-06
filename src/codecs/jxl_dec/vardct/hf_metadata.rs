@@ -32,7 +32,10 @@ pub(crate) enum BlockInfo {
     #[default]
     Uninit,
     Occupied,
-    Data { dct_select: TransformType, hf_mul: i32 },
+    Data {
+        dct_select: TransformType,
+        hf_mul: i32,
+    },
 }
 
 impl BlockInfo {
@@ -86,10 +89,13 @@ impl HfMetadata {
         if channels.len() != 4 {
             return Err(bad("HF metadata channel count"));
         }
-        let [x_from_y, b_from_y, raw, sharpness]: [_; 4] = channels.try_into().map_err(|_| bad("HF metadata channel count"))?;
+        let [x_from_y, b_from_y, raw, sharpness]: [_; 4] =
+            channels.try_into().map_err(|_| bad("HF metadata channel count"))?;
         let (x_from_y, b_from_y, raw, sharpness) = (x_from_y.data, b_from_y.data, raw.data, sharpness.data);
 
-        let epf = p.epf.map(|(quant_mul, lut)| (quant_mul * 65536.0 / p.quantizer_global_scale as f32, lut));
+        let epf = p
+            .epf
+            .map(|(quant_mul, lut)| (quant_mul * 65536.0 / p.quantizer_global_scale as f32, lut));
         let mut epf_sigma = vec![0f32; bw * bh];
         let mut block_info = vec![BlockInfo::Uninit; bw * bh];
 
@@ -109,7 +115,9 @@ impl HfMetadata {
                     .ok()
                     .and_then(TransformType::from_u32)
                     .ok_or_else(|| bad("invalid transform type"))?;
-                let hf_mul = raw[nb_blocks + data_idx].checked_add(1).ok_or_else(|| bad("HfMul overflow"))?;
+                let hf_mul = raw[nb_blocks + data_idx]
+                    .checked_add(1)
+                    .ok_or_else(|| bad("HfMul overflow"))?;
                 if hf_mul <= 0 {
                     return Err(bad("non-positive HfMul"));
                 }
@@ -127,7 +135,11 @@ impl HfMetadata {
                         if block_info[idx].is_occupied() {
                             return Err(bad("varblocks overlap"));
                         }
-                        block_info[idx] = if dx == 0 && dy == 0 { BlockInfo::Data { dct_select, hf_mul } } else { BlockInfo::Occupied };
+                        block_info[idx] = if dx == 0 && dy == 0 {
+                            BlockInfo::Data { dct_select, hf_mul }
+                        } else {
+                            BlockInfo::Occupied
+                        };
                         if let Some((sigma, lut)) = sigma_base {
                             let sharp = sharpness[idx];
                             if !(0..8).contains(&sharp) {
@@ -142,6 +154,15 @@ impl HfMetadata {
             }
         }
 
-        Ok(Self { x_from_y, b_from_y, cfl_width, cfl_height, block_info, bw, bh, epf_sigma })
+        Ok(Self {
+            x_from_y,
+            b_from_y,
+            cfl_width,
+            cfl_height,
+            block_info,
+            bw,
+            bh,
+            epf_sigma,
+        })
     }
 }

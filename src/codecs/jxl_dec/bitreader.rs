@@ -128,7 +128,12 @@ impl<'a> BitReader<'a> {
 
     /// Enum field: `U32(Val(0), Val(1), BitsOffset(4, 2), BitsOffset(6, 18))`.
     pub(crate) fn read_enum(&mut self) -> Result<u32> {
-        self.read_u32([U32Dist::Val(0), U32Dist::Val(1), U32Dist::BitsOffset(4, 2), U32Dist::BitsOffset(6, 18)])
+        self.read_u32([
+            U32Dist::Val(0),
+            U32Dist::Val(1),
+            U32Dist::BitsOffset(4, 2),
+            U32Dist::BitsOffset(6, 18),
+        ])
     }
 
     /// Skips to the next byte; the skipped bits must be zero.
@@ -198,7 +203,12 @@ mod tests {
 
     #[test]
     fn u32_distributions() {
-        let dist = [U32Dist::Val(7), U32Dist::Bits(4), U32Dist::BitsOffset(3, 10), U32Dist::BitsOffset(8, 100)];
+        let dist = [
+            U32Dist::Val(7),
+            U32Dist::Bits(4),
+            U32Dist::BitsOffset(3, 10),
+            U32Dist::BitsOffset(8, 100),
+        ];
         assert_eq!(BitReader::new(&[0b00]).read_u32(dist).unwrap(), 7);
         assert_eq!(BitReader::new(&[0b01_0101]).read_u32(dist).unwrap(), 0b0101);
         assert_eq!(BitReader::new(&[0b1_0110]).read_u32(dist).unwrap(), 10 + 0b101);

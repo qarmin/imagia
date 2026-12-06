@@ -26,32 +26,82 @@ fn main() {
         other if other.starts_with("jx") => {
             // jx<kind><subsampling 4|2|0>: a arithmetic, A arithmetic progressive, p progressive, r restart 7, R arithmetic restart 7, P progressive restart 7, c conditioned
             let b = other.as_bytes();
-            let (quality, subsampling) = (85, match b[3] { b'4' => imgalifier::Subsampling::S444, b'2' => imgalifier::Subsampling::S422, _ => imgalifier::Subsampling::S420 });
+            let (quality, subsampling) = (
+                85,
+                match b[3] {
+                    b'4' => imgalifier::Subsampling::S444,
+                    b'2' => imgalifier::Subsampling::S422,
+                    _ => imgalifier::Subsampling::S420,
+                },
+            );
             match b[2] {
                 b'a' => Encode::JpegArithmetic { quality, subsampling },
                 b'A' => Encode::JpegArithmeticProgressive { quality, subsampling },
                 b'p' => Encode::JpegProgressive { quality, subsampling },
-                b'r' => Encode::JpegRestart { quality, subsampling, interval: 7, optimize: true },
-                b'R' => Encode::JpegArithmeticRestart { quality, subsampling, interval: 7, progressive: false },
-                b'P' => Encode::JpegProgressiveRestart { quality, subsampling, interval: 7 },
-                b'c' => Encode::JpegArithmeticConditioned { quality, subsampling, dc_l: 1, dc_u: 3, ac_kx: 8 },
+                b'r' => Encode::JpegRestart {
+                    quality,
+                    subsampling,
+                    interval: 7,
+                    optimize: true,
+                },
+                b'R' => Encode::JpegArithmeticRestart {
+                    quality,
+                    subsampling,
+                    interval: 7,
+                    progressive: false,
+                },
+                b'P' => Encode::JpegProgressiveRestart {
+                    quality,
+                    subsampling,
+                    interval: 7,
+                },
+                b'c' => Encode::JpegArithmeticConditioned {
+                    quality,
+                    subsampling,
+                    dc_l: 1,
+                    dc_u: 3,
+                    ac_kx: 8,
+                },
                 _ => panic!("unknown jpeg kind"),
             }
         }
-        "jpeg12" => Encode::Jpeg12 { quality: 85, subsampling: imgalifier::Subsampling::S444 },
+        "jpeg12" => Encode::Jpeg12 {
+            quality: 85,
+            subsampling: imgalifier::Subsampling::S444,
+        },
         "jls" => Encode::JpegLs,
-        "j2kll" => Encode::Jpeg2000 { resolutions: 6, codeblock: 64 },
-        "j2kll3" => Encode::Jpeg2000 { resolutions: 3, codeblock: 32 },
-        "htj2k" => Encode::Htj2k { decompositions: 5, rpcl: false },
-        "htj2kr" => Encode::Htj2k { decompositions: 3, rpcl: true },
-        other if other.starts_with("jpegll") => Encode::JpegLossless { predictor: other[6..].parse().unwrap() },
+        "j2kll" => Encode::Jpeg2000 {
+            resolutions: 6,
+            codeblock: 64,
+        },
+        "j2kll3" => Encode::Jpeg2000 {
+            resolutions: 3,
+            codeblock: 32,
+        },
+        "htj2k" => Encode::Htj2k {
+            decompositions: 5,
+            rpcl: false,
+        },
+        "htj2kr" => Encode::Htj2k {
+            decompositions: 3,
+            rpcl: true,
+        },
+        other if other.starts_with("jpegll") => Encode::JpegLossless {
+            predictor: other[6..].parse().unwrap(),
+        },
         "jls7" => Encode::JpegLsNear { near: 7 },
         "jlss0" => Encode::JpegLsSample { near: 0 },
         "jlss3" => Encode::JpegLsSample { near: 3 },
         "jlsp3" => Encode::JpegLsSeparate { near: 3 },
         "jls3" => Encode::JpegLsNear { near: 3 },
-        other if other.starts_with("jxlq") => Encode::JxlLossy { quality: other[4..].parse().unwrap() },
-        other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy { quality: other[4..].parse().unwrap(), resolutions: 6, codeblock: 64 },
+        other if other.starts_with("jxlq") => Encode::JxlLossy {
+            quality: other[4..].parse().unwrap(),
+        },
+        other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy {
+            quality: other[4..].parse().unwrap(),
+            resolutions: 6,
+            codeblock: 64,
+        },
         other => panic!("unknown format {other}"),
     };
     std::fs::write(&args[3], image.encode(how).unwrap()).unwrap();

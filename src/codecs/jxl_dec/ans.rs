@@ -205,13 +205,22 @@ impl AnsHistogram {
                 .collect();
             let mut alias_dist = vec![0; table_size];
             alias_dist[single] = TOTAL as u16;
-            return Ok(Self { buckets, alias_dist, log_bucket_size });
+            return Ok(Self {
+                buckets,
+                alias_dist,
+                log_bucket_size,
+            });
         }
 
         let mut buckets: Vec<Bucket> = dist
             .iter()
             .enumerate()
-            .map(|(i, &d)| Bucket { cutoff: d, alias_symbol: i as u16, alias_offset: 0, dist: d })
+            .map(|(i, &d)| Bucket {
+                cutoff: d,
+                alias_symbol: i as u16,
+                alias_offset: 0,
+                dist: d,
+            })
             .collect();
         let mut underfull = Vec::new();
         let mut overfull = Vec::new();
@@ -236,7 +245,11 @@ impl AnsHistogram {
         if !overfull.is_empty() || !underfull.is_empty() {
             return Err(invalid());
         }
-        Ok(Self { buckets, alias_dist: dist, log_bucket_size })
+        Ok(Self {
+            buckets,
+            alias_dist: dist,
+            log_bucket_size,
+        })
     }
 
     /// Decodes one symbol and renormalises the state, pulling 16 bits when it dropped below 2^16.
@@ -248,8 +261,16 @@ impl AnsHistogram {
         let bucket = self.buckets[i];
         let (symbol, offset, dist) = if pos >= u32::from(bucket.cutoff) {
             let s = bucket.alias_symbol as usize;
-            let dist = if bucket.dist as u32 == TOTAL { TOTAL } else { u32::from(self.alias_dist[s]) };
-            (s as u32, u32::from(bucket.alias_offset) + pos - u32::from(bucket.cutoff), dist)
+            let dist = if bucket.dist as u32 == TOTAL {
+                TOTAL
+            } else {
+                u32::from(self.alias_dist[s])
+            };
+            (
+                s as u32,
+                u32::from(bucket.alias_offset) + pos - u32::from(bucket.cutoff),
+                dist,
+            )
         } else {
             (i as u32, pos, u32::from(bucket.dist))
         };

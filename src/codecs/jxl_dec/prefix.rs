@@ -19,7 +19,10 @@ pub(crate) struct PrefixHistogram {
 
 impl PrefixHistogram {
     fn single(symbol: u16) -> Self {
-        Self { table: vec![(symbol, 0)], max_len: 0 }
+        Self {
+            table: vec![(symbol, 0)],
+            max_len: 0,
+        }
     }
 
     fn from_lengths(lengths: &[u8]) -> Result<Self> {
@@ -57,7 +60,10 @@ impl PrefixHistogram {
                 at += 1 << l;
             }
         }
-        Ok(Self { table, max_len: max_len as u32 })
+        Ok(Self {
+            table,
+            max_len: max_len as u32,
+        })
     }
 
     pub(crate) fn parse(r: &mut BitReader, alphabet_size: u32) -> Result<Self> {

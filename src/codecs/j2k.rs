@@ -2,9 +2,9 @@
 //! channel definitions; encoder: lossless reversible 5/3, one layer, MCT for RGB, raw codestreams as DICOM stores them).
 
 use super::DecodeOptions;
-use crate::{Error, Image, Result};
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
+use crate::{Error, Image, Result};
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     super::j2k_own::decoder::decode(bytes, options)
@@ -21,10 +21,18 @@ fn step_for_quality(quality: u8, bits: u8) -> f32 {
 }
 
 /// Lossless when `quality` is `None`, otherwise the irreversible 9/7 codestream.
-pub(crate) fn encode_quality(image: &Image, resolutions: u8, codeblock: u8, threads: usize, quality: Option<u8>) -> Result<Vec<u8>> {
+pub(crate) fn encode_quality(
+    image: &Image,
+    resolutions: u8,
+    codeblock: u8,
+    threads: usize,
+    quality: Option<u8>,
+) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     if !codeblock.is_power_of_two() || !(4..=64).contains(&codeblock) {
-        return Err(Error::InvalidArgument("JPEG 2000 code-block size must be 4, 8, 16, 32 or 64".into()));
+        return Err(Error::InvalidArgument(
+            "JPEG 2000 code-block size must be 4, 8, 16, 32 or 64".into(),
+        ));
     }
     let cb_exp = codeblock.trailing_zeros() as usize;
     let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
@@ -36,14 +44,20 @@ pub(crate) fn encode_quality(image: &Image, resolutions: u8, codeblock: u8, thre
 #[cfg(feature = "fuzzing")]
 #[doc(hidden)]
 pub fn fuzz_own_roundtrip(data: &[u8]) {
-    let [w, h, color, levels, block, rest @ ..] = data else { return };
+    let [w, h, color, levels, block, rest @ ..] = data else {
+        return;
+    };
     let (w, h) = (u32::from(*w % 80) + 1, u32::from(*h % 80) + 1);
     let color = [ColorType::Gray, ColorType::Rgb][usize::from(*color % 2)];
     if rest.is_empty() {
         return;
     }
-    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels()).map(|i| rest[i % rest.len()]).collect();
-    let Ok(image) = Image::from_u8(w, h, color, samples) else { return };
+    let samples: Vec<u8> = (0..w as usize * h as usize * color.channels())
+        .map(|i| rest[i % rest.len()])
+        .collect();
+    let Ok(image) = Image::from_u8(w, h, color, samples) else {
+        return;
+    };
     let (levels, block) = (*levels % 6 + 1, 4_u8 << (*block % 5));
     let (Ok(one), Ok(three)) = (encode(&image, levels, block, 1), encode(&image, levels, block, 3)) else {
         return;
@@ -65,7 +79,11 @@ mod tests {
 
     #[test]
     fn own_encoder_streams_decode_with_openjp2() {
-        for (w, h, color, bits) in [(37u32, 21u32, ColorType::Gray, 8u8), (64, 48, ColorType::Rgb, 8), (50, 33, ColorType::Rgb, 12)] {
+        for (w, h, color, bits) in [
+            (37u32, 21u32, ColorType::Gray, 8u8),
+            (64, 48, ColorType::Rgb, 8),
+            (50, 33, ColorType::Rgb, 12),
+        ] {
             let max = (1u32 << bits) - 1;
             let samples: Vec<u16> = (0..w * h * color.channels() as u32)
                 .map(|i| ((i * 31 + (i / w) * 7) % (max + 1)) as u16)
@@ -81,7 +99,11 @@ mod tests {
                 threads: 0,
                 partial: false,
             };
-            assert_eq!(decode(&stream, &options).unwrap(), image, "{w}x{h} {color:?} {bits} bits");
+            assert_eq!(
+                decode(&stream, &options).unwrap(),
+                image,
+                "{w}x{h} {color:?} {bits} bits"
+            );
         }
     }
 }

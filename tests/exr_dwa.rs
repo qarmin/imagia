@@ -13,7 +13,10 @@ fn decode(path: &Path) -> FloatImage {
 
 /// Distance in half float steps (units in the last place of a 10 bit mantissa) and the number of samples that differ.
 fn compare(ours: &FloatImage, reference: &FloatImage) -> (i64, usize) {
-    assert_eq!((ours.width(), ours.height(), ours.color()), (reference.width(), reference.height(), reference.color()));
+    assert_eq!(
+        (ours.width(), ours.height(), ours.color()),
+        (reference.width(), reference.height(), reference.color())
+    );
     let steps = |a: f32, b: f32| {
         let half = |v: f32| i64::from(f32_to_half_bits(v));
         (half(a) - half(b)).abs()

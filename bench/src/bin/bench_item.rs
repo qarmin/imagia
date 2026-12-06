@@ -29,7 +29,14 @@ struct Opts {
 }
 
 fn parse_opts(args: &[String]) -> Result<Opts> {
-    let mut o = Opts { threads: 1, warmup: 0, iters: 1, limit_ms: f64::MAX, reference: None, fmt: String::new() };
+    let mut o = Opts {
+        threads: 1,
+        warmup: 0,
+        iters: 1,
+        limit_ms: f64::MAX,
+        reference: None,
+        fmt: String::new(),
+    };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let mut value = || it.next().with_context(|| format!("{flag} needs a value"));
@@ -61,7 +68,10 @@ fn measure(o: &Opts, mut f: impl FnMut() -> Result<()>) -> Result<Timing> {
         f()?;
         if spent() > o.limit_ms {
             times_ms.push(t.elapsed().as_secs_f64() * 1000.0);
-            return Ok(Timing { times_ms, limit_hit: true });
+            return Ok(Timing {
+                times_ms,
+                limit_hit: true,
+            });
         }
     }
     for i in 0..o.iters.max(1) {
@@ -69,10 +79,16 @@ fn measure(o: &Opts, mut f: impl FnMut() -> Result<()>) -> Result<Timing> {
         f()?;
         times_ms.push(t.elapsed().as_secs_f64() * 1000.0);
         if spent() > o.limit_ms && i + 1 < o.iters {
-            return Ok(Timing { times_ms, limit_hit: true });
+            return Ok(Timing {
+                times_ms,
+                limit_hit: true,
+            });
         }
     }
-    Ok(Timing { times_ms, limit_hit: false })
+    Ok(Timing {
+        times_ms,
+        limit_hit: false,
+    })
 }
 
 fn timing_json(t: &mut Timing, extra: Value) -> Value {
@@ -94,15 +110,27 @@ fn norm_image(image: &Image) -> Out {
     let shift = image.bits().saturating_sub(8);
     let max = u32::from(image.max_value()).max(1);
     let data = if image.bits() < 8 {
-        image.samples_u16().iter().map(|&v| (u32::from(v) * 255 / max) as u8).collect()
+        image
+            .samples_u16()
+            .iter()
+            .map(|&v| (u32::from(v) * 255 / max) as u8)
+            .collect()
     } else {
         image.samples_u16().iter().map(|&v| (v >> shift) as u8).collect()
     };
-    Out { width: image.width() as usize, height: image.height() as usize, channels: image.channels(), data }
+    Out {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        channels: image.channels(),
+        data,
+    }
 }
 
 fn find_matrix(name: &str) -> Result<ref_decoders::Decoder> {
-    ref_decoders::decoders().into_iter().find(|d| d.name == name).ok_or_else(|| anyhow!("no in-process decoder {name}"))
+    ref_decoders::decoders()
+        .into_iter()
+        .find(|d| d.name == name)
+        .ok_or_else(|| anyhow!("no in-process decoder {name}"))
 }
 
 fn matrix_name(id: &str) -> Result<&'static str> {
@@ -123,8 +151,15 @@ fn matrix_name(id: &str) -> Result<&'static str> {
 }
 
 fn jxl_oxide_render(bytes: &[u8], threads: usize) -> Result<usize> {
-    let pool = if threads == 1 { jxl_oxide::JxlThreadPool::none() } else { jxl_oxide::JxlThreadPool::rayon(Some(threads)) };
-    let image = jxl_oxide::JxlImage::builder().pool(pool).read(std::io::Cursor::new(bytes)).map_err(|e| anyhow!("{e}"))?;
+    let pool = if threads == 1 {
+        jxl_oxide::JxlThreadPool::none()
+    } else {
+        jxl_oxide::JxlThreadPool::rayon(Some(threads))
+    };
+    let image = jxl_oxide::JxlImage::builder()
+        .pool(pool)
+        .read(std::io::Cursor::new(bytes))
+        .map_err(|e| anyhow!("{e}"))?;
     let render = image.render_frame(0).map_err(|e| anyhow!("{e}"))?;
     Ok(render.image_all_channels().width())
 }
@@ -132,7 +167,13 @@ fn jxl_oxide_render(bytes: &[u8], threads: usize) -> Result<usize> {
 /// The timed decode of an implementation, without conversions only needed for comparing.
 fn decode_fn<'a>(id: &str, bytes: &'a [u8], threads: usize) -> Result<Box<dyn FnMut() -> Result<()> + 'a>> {
     Ok(match id {
-        "imgalifier" => Box::new(move || imgalifier::Decode::new(bytes).threads(threads).run().map(drop).map_err(Into::into)),
+        "imgalifier" => Box::new(move || {
+            imgalifier::Decode::new(bytes)
+                .threads(threads)
+                .run()
+                .map(drop)
+                .map_err(Into::into)
+        }),
         "jxl-oxide" => Box::new(move || jxl_oxide_render(bytes, threads).map(drop)),
         other => {
             let d = find_matrix(matrix_name(other)?)?;
@@ -161,9 +202,19 @@ fn rgb(o: &Out) -> Vec<u8> {
 /// `exact`, `psnr <dB>` (8-bit, mismatch below 35 dB) or `size mismatch`; the bool is whether the item is fine.
 fn compare(reference: &Out, other: &Out) -> (String, bool) {
     if (reference.width, reference.height) != (other.width, other.height) {
-        return (format!("size mismatch {}x{} vs {}x{}", other.width, other.height, reference.width, reference.height), false);
+        return (
+            format!(
+                "size mismatch {}x{} vs {}x{}",
+                other.width, other.height, reference.width, reference.height
+            ),
+            false,
+        );
     }
-    let (a, b) = if reference.channels == other.channels { (reference.data.clone(), other.data.clone()) } else { (rgb(reference), rgb(other)) };
+    let (a, b) = if reference.channels == other.channels {
+        (reference.data.clone(), other.data.clone())
+    } else {
+        (rgb(reference), rgb(other))
+    };
     if a.len() != b.len() {
         return ("sample count mismatch".into(), false);
     }
@@ -182,7 +233,13 @@ fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
 fn check_against(reference: &str, bytes: &[u8], other: &Out) -> (String, bool) {
     match guarded(|| decode_norm(reference, bytes, 1)) {
         Ok(r) => compare(&r, other),
-        Err(e) => (format!("reference {reference} failed: {}", e.to_string().chars().take(60).collect::<String>()), true),
+        Err(e) => (
+            format!(
+                "reference {reference} failed: {}",
+                e.to_string().chars().take(60).collect::<String>()
+            ),
+            true,
+        ),
     }
 }
 
@@ -196,7 +253,10 @@ fn run_decode(id: &str, file: &str, o: &Opts) -> Result<Value> {
         Some(r) => check_against(r, &bytes, &normalized),
         None => ("n/a".to_owned(), true),
     };
-    let mut v = timing_json(&mut t, json!({ "width": normalized.width, "height": normalized.height, "check": check }));
+    let mut v = timing_json(
+        &mut t,
+        json!({ "width": normalized.width, "height": normalized.height, "check": check }),
+    );
     if !fine {
         v["status"] = "mismatch".into();
     }
@@ -209,19 +269,38 @@ fn plain(image: &Image) -> Result<(u32, u32, usize, &[u8])> {
         ColorType::Rgb => 3,
         _ => bail!("source must be 8-bit gray or RGB"),
     };
-    Ok((image.width(), image.height(), channels, image.as_u8().context("source must be 8-bit")?))
+    Ok((
+        image.width(),
+        image.height(),
+        channels,
+        image.as_u8().context("source must be 8-bit")?,
+    ))
 }
 
 fn ours_encode(fmt: &str) -> Result<Encode> {
     use imgalifier::{Subsampling, TiffCompression};
     Ok(match fmt {
-        "jpeg" => Encode::Jpeg { quality: 90, subsampling: Subsampling::S420 },
-        "jpeg-optimized" => Encode::JpegOptimized { quality: 90, subsampling: Subsampling::S420 },
-        "jpeg-progressive" => Encode::JpegProgressive { quality: 90, subsampling: Subsampling::S420 },
+        "jpeg" => Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S420,
+        },
+        "jpeg-optimized" => Encode::JpegOptimized {
+            quality: 90,
+            subsampling: Subsampling::S420,
+        },
+        "jpeg-progressive" => Encode::JpegProgressive {
+            quality: 90,
+            subsampling: Subsampling::S420,
+        },
         "png" => Encode::Png,
-        "png-optimized" => Encode::PngWith { level: 10, filter: imgalifier::PngFilter::Adaptive },
+        "png-optimized" => Encode::PngWith {
+            level: 10,
+            filter: imgalifier::PngFilter::Adaptive,
+        },
         "tiff" => Encode::Tiff,
-        "tiff-lzw" => Encode::TiffWith { compression: TiffCompression::Lzw },
+        "tiff-lzw" => Encode::TiffWith {
+            compression: TiffCompression::Lzw,
+        },
         "webp" => Encode::Webp,
         "webp-fast" => Encode::WebpFast,
         "webp-lossy" => Encode::WebpLossy { quality: 75 },
@@ -251,7 +330,11 @@ fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec
         "png" => {
             let mut out = Vec::new();
             let mut e = png::Encoder::new(&mut out, width, height);
-            e.set_color(if channels == 1 { png::ColorType::Grayscale } else { png::ColorType::Rgb });
+            e.set_color(if channels == 1 {
+                png::ColorType::Grayscale
+            } else {
+                png::ColorType::Rgb
+            });
             e.set_depth(png::BitDepth::Eight);
             e.write_header()?.write_image_data(data)?;
             out
@@ -269,26 +352,48 @@ fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec
         }
         "image-webp" => {
             let mut out = Vec::new();
-            let color = if channels == 1 { image_webp::ColorType::L8 } else { image_webp::ColorType::Rgb8 };
+            let color = if channels == 1 {
+                image_webp::ColorType::L8
+            } else {
+                image_webp::ColorType::Rgb8
+            };
             image_webp::WebPEncoder::new(&mut out).encode(data, width, height, color)?;
             out
         }
         "jxl-encoder" => {
             use jxl_encoder::{LosslessConfig, PixelLayout};
-            let layout = if channels == 1 { PixelLayout::Gray8 } else { PixelLayout::Rgb8 };
-            LosslessConfig::new().with_effort(3).with_threads(threads).encode(data, width, height, layout).map_err(|e| anyhow!("{e:?}"))?
+            let layout = if channels == 1 {
+                PixelLayout::Gray8
+            } else {
+                PixelLayout::Rgb8
+            };
+            LosslessConfig::new()
+                .with_effort(3)
+                .with_threads(threads)
+                .encode(data, width, height, layout)
+                .map_err(|e| anyhow!("{e:?}"))?
         }
         "jpeg-encoder" => {
             let mut out = Vec::new();
             let mut e = jpeg_encoder::Encoder::new(&mut out, 90);
             e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
-            let color = if channels == 1 { jpeg_encoder::ColorType::Luma } else { jpeg_encoder::ColorType::Rgb };
+            let color = if channels == 1 {
+                jpeg_encoder::ColorType::Luma
+            } else {
+                jpeg_encoder::ColorType::Rgb
+            };
             e.encode(data, u16::try_from(width)?, u16::try_from(height)?, color)?;
             out
         }
         "mozjpeg-rs" => {
-            let e = mozjpeg_rs::Encoder::new(mozjpeg_rs::Preset::BaselineBalanced).quality(90).subsampling(mozjpeg_rs::Subsampling::S420);
-            let out = if channels == 1 { e.encode_gray(data, width, height) } else { e.encode_rgb(data, width, height) };
+            let e = mozjpeg_rs::Encoder::new(mozjpeg_rs::Preset::BaselineBalanced)
+                .quality(90)
+                .subsampling(mozjpeg_rs::Subsampling::S420);
+            let out = if channels == 1 {
+                e.encode_gray(data, width, height)
+            } else {
+                e.encode_rgb(data, width, height)
+            };
             out.map_err(|e| anyhow!("{e:?}"))?
         }
         other => bail!("unknown in-process encoder {other}"),
@@ -316,7 +421,13 @@ fn run_encode(id: &str, file: &str, o: &Opts) -> Result<Value> {
 fn check_encoded(source: &Image, encoded: &[u8]) -> (String, bool) {
     match guarded(|| imgalifier::decode(encoded).map_err(Into::into)) {
         Ok(back) => compare(&norm_image(source), &norm_image(&back)),
-        Err(e) => (format!("imgalifier cannot decode the output: {}", e.to_string().chars().take(60).collect::<String>()), true),
+        Err(e) => (
+            format!(
+                "imgalifier cannot decode the output: {}",
+                e.to_string().chars().take(60).collect::<String>()
+            ),
+            true,
+        ),
     }
 }
 
@@ -340,7 +451,9 @@ fn read_pnm(path: &str) -> Result<Out> {
         while bytes.get(pos).is_some_and(|b| !b.is_ascii_whitespace()) {
             pos += 1;
         }
-        Ok(String::from_utf8(bytes.get(start..pos).context("truncated header")?.to_vec())?)
+        Ok(String::from_utf8(
+            bytes.get(start..pos).context("truncated header")?.to_vec(),
+        )?)
     };
     let magic = token()?;
     if magic == "P7" {
@@ -361,12 +474,22 @@ fn read_pnm(path: &str) -> Result<Out> {
             let line = body.get(y * row..(y + 1) * row).context("truncated bitmap")?;
             data.extend((0..width).map(|x| if line[x / 8] >> (7 - x % 8) & 1 == 1 { 0 } else { 255 }));
         }
-        return Ok(Out { width, height, channels, data });
+        return Ok(Out {
+            width,
+            height,
+            channels,
+            data,
+        });
     }
     let max: usize = token()?.parse()?;
     let body = &bytes[pos + 1..];
     let data = pnm_samples(body, max);
-    Ok(Out { width, height, channels, data })
+    Ok(Out {
+        width,
+        height,
+        channels,
+        data,
+    })
 }
 
 /// 8-bit samples of a PNM body: 16-bit samples are scaled from `max` (the high byte for the usual 65535).
@@ -374,34 +497,64 @@ fn pnm_samples(body: &[u8], max: usize) -> Vec<u8> {
     match max {
         0..=255 => body.to_vec(),
         65535 => body.chunks_exact(2).map(|c| c[0]).collect(),
-        _ => body.chunks_exact(2).map(|c| ((usize::from(c[0]) << 8 | usize::from(c[1])) * 255 / max).min(255) as u8).collect(),
+        _ => body
+            .chunks_exact(2)
+            .map(|c| ((usize::from(c[0]) << 8 | usize::from(c[1])) * 255 / max).min(255) as u8)
+            .collect(),
     }
 }
 
 fn read_pam(rest: &[u8]) -> Result<Out> {
-    let end = rest.windows(7).position(|w| w == b"ENDHDR\n").context("PAM without ENDHDR")?;
+    let end = rest
+        .windows(7)
+        .position(|w| w == b"ENDHDR\n")
+        .context("PAM without ENDHDR")?;
     let header = std::str::from_utf8(&rest[..end])?;
     let field = |name: &str| -> Result<usize> {
-        let line = header.lines().find_map(|l| l.strip_prefix(name)).with_context(|| format!("PAM without {name}"))?;
+        let line = header
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .with_context(|| format!("PAM without {name}"))?;
         Ok(line.trim().parse()?)
     };
     let (width, height, channels, max) = (field("WIDTH")?, field("HEIGHT")?, field("DEPTH")?, field("MAXVAL")?);
     let body = &rest[end + 7..];
     let data = pnm_samples(body, max);
-    Ok(Out { width, height, channels, data })
+    Ok(Out {
+        width,
+        height,
+        channels,
+        data,
+    })
 }
 
 fn write_pnm(image: &Image, path: &str) -> Result<()> {
     let out = norm_image(image);
-    let out = if out.channels == 1 || out.channels == 3 { out } else { Out { channels: 3, data: rgb(&out), ..out } };
-    let mut bytes = format!("P{}\n{} {}\n255\n", if out.channels == 1 { 5 } else { 6 }, out.width, out.height).into_bytes();
+    let out = if out.channels == 1 || out.channels == 3 {
+        out
+    } else {
+        Out {
+            channels: 3,
+            data: rgb(&out),
+            ..out
+        }
+    };
+    let mut bytes = format!(
+        "P{}\n{} {}\n255\n",
+        if out.channels == 1 { 5 } else { 6 },
+        out.width,
+        out.height
+    )
+    .into_bytes();
     bytes.extend_from_slice(&out.data);
     std::fs::write(path, bytes)?;
     Ok(())
 }
 
 fn real_main(args: &[String]) -> Result<Value> {
-    let [cmd, rest @ ..] = args else { bail!("usage: bench_item decode|encode|check|check-enc|to-pnm ...") };
+    let [cmd, rest @ ..] = args else {
+        bail!("usage: bench_item decode|encode|check|check-enc|to-pnm ...")
+    };
     match (cmd.as_str(), rest) {
         ("decode", [id, file, opts @ ..]) => run_decode(id, file, &parse_opts(opts)?),
         ("encode", [id, file, opts @ ..]) => run_encode(id, file, &parse_opts(opts)?),
@@ -426,7 +579,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let v = match real_main(&args) {
         Ok(v) => v,
-        Err(e) => json!({ "status": "error", "note": e.to_string().replace('\n', " ").chars().take(200).collect::<String>() }),
+        Err(e) => {
+            json!({ "status": "error", "note": e.to_string().replace('\n', " ").chars().take(200).collect::<String>() })
+        }
     };
     println!("{v}");
 }

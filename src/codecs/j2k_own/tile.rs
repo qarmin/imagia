@@ -87,7 +87,9 @@ fn build_component(
 ) -> Result<TileComponent> {
     let levels = coding.levels;
     if coding.reversible != (quant.style == 0) {
-        return Err(unsupported("irreversible transform without quantisation or reversible with it"));
+        return Err(unsupported(
+            "irreversible transform without quantisation or reversible with it",
+        ));
     }
     let mut resolutions = Vec::with_capacity(levels + 1);
     for r in 0..=levels {
@@ -99,13 +101,25 @@ fn build_component(
             ceil_shift(tc.3, shift),
         );
         let (ppx, ppy) = coding.precincts[r];
-        let across = if rect.2 > rect.0 { ceil_shift(rect.2, ppx) - (rect.0 >> ppx) } else { 0 };
-        let down = if rect.3 > rect.1 { ceil_shift(rect.3, ppy) - (rect.1 >> ppy) } else { 0 };
+        let across = if rect.2 > rect.0 {
+            ceil_shift(rect.2, ppx) - (rect.0 >> ppx)
+        } else {
+            0
+        };
+        let down = if rect.3 > rect.1 {
+            ceil_shift(rect.3, ppy) - (rect.1 >> ppy)
+        } else {
+            0
+        };
         let descriptors: Vec<(Orientation, usize, usize, usize)> = if r == 0 {
             vec![(Orientation::Ll, 0, 0, levels)]
         } else {
             let nb = levels - r + 1;
-            vec![(Orientation::Hl, 1, 0, nb), (Orientation::Lh, 0, 1, nb), (Orientation::Hh, 1, 1, nb)]
+            vec![
+                (Orientation::Hl, 1, 0, nb),
+                (Orientation::Lh, 0, 1, nb),
+                (Orientation::Hh, 1, 1, nb),
+            ]
         };
         let mut bands = Vec::new();
         for (k, &(orientation, xob, yob, nb)) in descriptors.iter().enumerate() {
@@ -116,7 +130,10 @@ fn build_component(
                     (e0 as i32 - (levels as i32 - nb as i32), m0)
                 }
                 _ => {
-                    let (e, m) = *quant.steps.get(index).ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
+                    let (e, m) = *quant
+                        .steps
+                        .get(index)
+                        .ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
                     (e as i32, m)
                 }
             };
@@ -139,7 +156,11 @@ fn build_component(
             });
         }
         let mut precincts = Vec::with_capacity(across * down);
-        let (band_ppx, band_ppy) = if r == 0 { (ppx, ppy) } else { (ppx.saturating_sub(1), ppy.saturating_sub(1)) };
+        let (band_ppx, band_ppy) = if r == 0 {
+            (ppx, ppy)
+        } else {
+            (ppx.saturating_sub(1), ppy.saturating_sub(1))
+        };
         for py in 0..down {
             for px in 0..across {
                 let mut precinct_bands = Vec::new();
@@ -214,24 +235,50 @@ fn build_component(
 }
 
 /// The packets of the tile as (layer, resolution, component, precinct): in the order of COD, or volume by volume for progression order changes (a packet is sent once).
-fn packet_order(global: &Global, tile: Rect, comps: &[TileComponent], data_len: usize) -> Result<Vec<(usize, usize, usize, usize)>> {
+fn packet_order(
+    global: &Global,
+    tile: Rect,
+    comps: &[TileComponent],
+    data_len: usize,
+) -> Result<Vec<(usize, usize, usize, usize)>> {
     // every packet takes a byte and layer `l` follows at least `l` packets, so later layers are unreachable (bounds the list for hostile layer counts)
     let layers = global.layers.min(data_len.max(1));
     let max_res = comps.iter().map(|c| c.levels + 1).max().unwrap_or(0);
     if global.poc.is_empty() {
-        return Ok(volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps));
+        return Ok(volume_order(
+            global.progression,
+            0..max_res,
+            0..comps.len(),
+            layers,
+            tile,
+            comps,
+        ));
     }
     let mut seen = std::collections::HashSet::new();
     let mut order = Vec::new();
     for v in &global.poc {
-        let volume = volume_order(v.progression, v.res0..v.res1.min(max_res), v.comp0..v.comp1.min(comps.len()), v.layer1.min(layers), tile, comps);
+        let volume = volume_order(
+            v.progression,
+            v.res0..v.res1.min(max_res),
+            v.comp0..v.comp1.min(comps.len()),
+            v.layer1.min(layers),
+            tile,
+            comps,
+        );
         order.extend(volume.into_iter().filter(|packet| seen.insert(*packet)));
     }
     Ok(order)
 }
 
 /// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
-fn volume_order(progression: u8, res: std::ops::Range<usize>, comp: std::ops::Range<usize>, layers: usize, tile: Rect, comps: &[TileComponent]) -> Vec<(usize, usize, usize, usize)> {
+fn volume_order(
+    progression: u8,
+    res: std::ops::Range<usize>,
+    comp: std::ops::Range<usize>,
+    layers: usize,
+    tile: Rect,
+    comps: &[TileComponent],
+) -> Vec<(usize, usize, usize, usize)> {
     let mut order = Vec::new();
     let count = |c: usize, r: usize| comps[c].resolutions[r].across * comps[c].resolutions[r].down;
     match progression {
@@ -377,7 +424,9 @@ fn read_packet(
         Some((headers, at)) => (*headers, **at),
         None => (data, pos),
     };
-    let rest = header_data.get(header_at..).ok_or_else(|| corrupt("packet past the end of the tile data"))?;
+    let rest = header_data
+        .get(header_at..)
+        .ok_or_else(|| corrupt("packet past the end of the tile data"))?;
     let mut bits = HeaderBits::new(rest);
     let truncated = || corrupt("truncated packet header");
     let mut contributions: Vec<(usize, usize, Vec<(usize, usize)>)> = Vec::new();
@@ -398,7 +447,11 @@ fn read_packet(
                 if !band.blocks[index].included {
                     let mut threshold = 1;
                     loop {
-                        if band.zero_planes.decode(&mut bits, bx, by, threshold).ok_or_else(truncated)? {
+                        if band
+                            .zero_planes
+                            .decode(&mut bits, bx, by, threshold)
+                            .ok_or_else(truncated)?
+                        {
                             break;
                         }
                         threshold += 1;
@@ -585,7 +638,15 @@ pub(super) fn decode_tile(
             ceil_div(rect.3, info.dy),
         );
         let (coding, quant) = (&params.coding[c], &params.quant[c]);
-        comps.push(build_component(tc, info.dx, info.dy, info.precision, coding, quant, params.roi[c])?);
+        comps.push(build_component(
+            tc,
+            info.dx,
+            info.dy,
+            info.precision,
+            coding,
+            quant,
+            params.roi[c],
+        )?);
     }
     let reversible = comps.iter().all(|c| c.reversible);
     let order = packet_order(&params.global, rect, &comps, data.len())?;
@@ -597,7 +658,15 @@ pub(super) fn decode_tile(
         }
         let style = comps[c].style;
         let precinct = &mut comps[c].resolutions[r].precincts[k];
-        match read_packet(data, pos, packed.map(|p| (p, &mut header_pos)), &params.global, layer, style, precinct) {
+        match read_packet(
+            data,
+            pos,
+            packed.map(|p| (p, &mut header_pos)),
+            &params.global,
+            layer,
+            style,
+            precinct,
+        ) {
             Ok(next) => pos = next,
             Err(_) if truncated => break,
             Err(e) => return Err(e),
@@ -606,7 +675,9 @@ pub(super) fn decode_tile(
     let outer = crate::threading::resolve(threads).min(comps.len()).max(1);
     let inner = (crate::threading::resolve(threads) / outer).max(1);
     let planes = if reversible {
-        Planes::Int(crate::threading::map_parallel(&comps, outer, |tc| reconstruct::<i32>(tc, inner)))
+        Planes::Int(crate::threading::map_parallel(&comps, outer, |tc| {
+            reconstruct::<i32>(tc, inner)
+        }))
     } else {
         Planes::Float(crate::threading::map_parallel(&comps, outer, |tc| {
             if tc.reversible {

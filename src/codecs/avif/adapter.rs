@@ -82,11 +82,18 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
     };
     let decoder = crate::codecs::avif::Decoder::new(bytes, backend, limits).map_err(|e| Error::corrupt(CODEC, e))?;
     let Some(frames) = decoder.sequence_frames().map_err(|e| Error::corrupt(CODEC, e))? else {
-        return Ok(vec![crate::Frame { image: decode(bytes, options)?, delay_ms: 0 }]);
+        return Ok(vec![crate::Frame {
+            image: decode(bytes, options)?,
+            delay_ms: 0,
+        }]);
     };
     let info = decoder.info().map_err(|e| Error::corrupt(CODEC, e))?;
     options.limits.check(info.width, info.height, 4, 1)?;
-    crate::animation::check_total(frames.len(), u64::from(info.width) * u64::from(info.height) * 4, options)?;
+    crate::animation::check_total(
+        frames.len(),
+        u64::from(info.width) * u64::from(info.height) * 4,
+        options,
+    )?;
     let (alpha, timescale) = (frames.has_alpha(), u64::from(frames.timescale().max(1)));
     let mut out = Vec::new();
     for frame in frames {
@@ -96,7 +103,10 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
             Err(e) => return Err(Error::corrupt(CODEC, e)),
         };
         let delay_ms = u32::try_from(u64::from(duration) * 1000 / timescale).unwrap_or(u32::MAX);
-        out.push(crate::Frame { image: from_rgba(rgba.width, rgba.height, rgba.data, alpha, false)?, delay_ms });
+        out.push(crate::Frame {
+            image: from_rgba(rgba.width, rgba.height, rgba.data, alpha, false)?,
+            delay_ms,
+        });
     }
     Ok(out)
 }

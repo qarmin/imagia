@@ -106,7 +106,10 @@ impl<'a> Container<'a> {
         let id = self.primary_item.ok_or(Error::Invalid("missing pitm"))?;
         let item = self.item(id).ok_or(Error::Invalid("primary item not found"))?;
         // A primary item that is the thumbnail of another image is replaced by that image, as libheif does.
-        Ok(self.references_from(id, *b"thmb").find_map(|master| self.item(master)).unwrap_or(item))
+        Ok(self
+            .references_from(id, *b"thmb")
+            .find_map(|master| self.item(master))
+            .unwrap_or(item))
     }
 
     /// Resolved (1-based `ipco` index) properties of an item in association order.

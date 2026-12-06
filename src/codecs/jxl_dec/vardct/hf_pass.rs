@@ -10,8 +10,21 @@ use crate::{Error, Result};
 const CODEC: &str = "jxl";
 
 /// Block size in coefficients (width, height) of each order class, indexed by `TransformType::order_id`.
-pub(crate) const BLOCK_SIZES: [(usize, usize); 13] =
-    [(8, 8), (8, 8), (16, 16), (32, 32), (16, 8), (32, 8), (32, 16), (64, 64), (64, 32), (128, 128), (128, 64), (256, 256), (256, 128)];
+pub(crate) const BLOCK_SIZES: [(usize, usize); 13] = [
+    (8, 8),
+    (8, 8),
+    (16, 16),
+    (32, 32),
+    (16, 8),
+    (32, 8),
+    (32, 16),
+    (64, 64),
+    (64, 32),
+    (128, 128),
+    (128, 64),
+    (256, 256),
+    (256, 128),
+];
 
 /// Coefficient positions as (x, y) in zig-zag-like diagonal order, LLF coefficients first.
 pub(crate) fn natural_order(order_id: usize) -> &'static [(u16, u16)] {
@@ -30,7 +43,11 @@ fn compute_natural_order((bw, bh): (usize, usize)) -> Vec<(u16, u16)> {
     for dist in 1..2 * bw {
         let margin = dist.saturating_sub(bw);
         for order in margin..dist - margin {
-            let (x, y) = if dist % 2 == 1 { (order, dist - 1 - order) } else { (dist - 1 - order, order) };
+            let (x, y) = if dist % 2 == 1 {
+                (order, dist - 1 - order)
+            } else {
+                (dist - 1 - order, order)
+            };
             if x < lbw && y < lbw {
                 continue;
             }
@@ -51,10 +68,20 @@ pub(crate) struct HfPass {
 
 impl HfPass {
     pub(crate) fn parse(r: &mut BitReader, ctx: &HfBlockContext, num_hf_presets: u32) -> Result<Self> {
-        let mut used_orders = r.read_u32([U32Dist::Val(0x5F), U32Dist::Val(0x13), U32Dist::Val(0), U32Dist::Bits(13)])?;
-        let mut order_decoder = if used_orders != 0 { Some(Decoder::parse(r, 8)?) } else { None };
+        let mut used_orders = r.read_u32([
+            U32Dist::Val(0x5F),
+            U32Dist::Val(0x13),
+            U32Dist::Val(0),
+            U32Dist::Bits(13),
+        ])?;
+        let mut order_decoder = if used_orders != 0 {
+            Some(Decoder::parse(r, 8)?)
+        } else {
+            None
+        };
 
-        let mut permutation: Vec<[Vec<(u16, u16)>; 3]> = (0..13).map(|_| [Vec::new(), Vec::new(), Vec::new()]).collect();
+        let mut permutation: Vec<[Vec<(u16, u16)>; 3]> =
+            (0..13).map(|_| [Vec::new(), Vec::new(), Vec::new()]).collect();
         if let Some(decoder) = &mut order_decoder {
             for (idx, perms) in permutation.iter_mut().enumerate() {
                 if used_orders & 1 != 0 {
@@ -65,7 +92,11 @@ impl HfPass {
                     for perm_out in perms.iter_mut() {
                         let perm = read_permutation(r, decoder, size, skip)?;
                         for &i in &perm {
-                            perm_out.push(*natural.get(i).ok_or_else(|| Error::corrupt(CODEC, "order permutation index"))?);
+                            perm_out.push(
+                                *natural
+                                    .get(i)
+                                    .ok_or_else(|| Error::corrupt(CODEC, "order permutation index"))?,
+                            );
                         }
                     }
                 }
@@ -89,7 +120,11 @@ impl HfPass {
 
     pub(crate) fn order(&self, order_id: usize, channel: usize) -> &[(u16, u16)] {
         let permuted = &self.permutation[order_id][channel];
-        if permuted.is_empty() { natural_order(order_id) } else { permuted }
+        if permuted.is_empty() {
+            natural_order(order_id)
+        } else {
+            permuted
+        }
     }
 }
 

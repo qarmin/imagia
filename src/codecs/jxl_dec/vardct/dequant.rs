@@ -2,8 +2,8 @@
 
 use super::transform::TransformType;
 use crate::codecs::jxl_dec::bitreader::BitReader;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
 use crate::codecs::jxl_dec::modular::image::decode_stream;
+use crate::codecs::jxl_dec::modular::ma::MaConfig;
 use crate::codecs::jxl_dec::modular::transform::ChannelInfo;
 use crate::{Error, Result};
 
@@ -15,8 +15,14 @@ fn bad(message: &str) -> Error {
 
 /// One transform of each of the 17 matrix classes, in bitstream order.
 const SET_LIST: [TransformType; 17] = {
-    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct8x32, Dct16x32, Dct4x8, Afv0, Dct64, Dct32x64, Dct128, Dct64x128, Dct256, Dct128x256};
-    [Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct8x32, Dct16x32, Dct4x8, Afv0, Dct64, Dct32x64, Dct128, Dct64x128, Dct256, Dct128x256]
+    use TransformType::{
+        Afv0, Dct2, Dct4, Dct4x8, Dct8, Dct8x16, Dct8x32, Dct16, Dct16x32, Dct32, Dct32x64, Dct64, Dct64x128, Dct128,
+        Dct128x256, Dct256, Hornuss,
+    };
+    [
+        Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct8x32, Dct16x32, Dct4x8, Afv0, Dct64, Dct32x64, Dct128,
+        Dct64x128, Dct256, Dct128x256,
+    ]
 };
 
 type Triple<T> = [T; 3];
@@ -24,22 +30,55 @@ type Triple<T> = [T; 3];
 enum Encoding {
     Hornuss(Triple<[f32; 3]>),
     Dct2(Triple<[f32; 6]>),
-    Dct4 { params: Triple<[f32; 2]>, dct: Triple<Vec<f32>> },
-    Dct4x8 { params: Triple<[f32; 1]>, dct: Triple<Vec<f32>> },
-    Afv { params: Triple<[f32; 9]>, dct: Triple<Vec<f32>>, dct4x4: Triple<Vec<f32>> },
+    Dct4 {
+        params: Triple<[f32; 2]>,
+        dct: Triple<Vec<f32>>,
+    },
+    Dct4x8 {
+        params: Triple<[f32; 1]>,
+        dct: Triple<Vec<f32>>,
+    },
+    Afv {
+        params: Triple<[f32; 9]>,
+        dct: Triple<Vec<f32>>,
+        dct4x4: Triple<Vec<f32>>,
+    },
     Dct(Triple<Vec<f32>>),
-    Raw { denominator: f32, channels: Triple<Vec<i32>> },
+    Raw {
+        denominator: f32,
+        channels: Triple<Vec<i32>>,
+    },
 }
 
-const SEQ_A: [f32; 7] = [-1.025, -0.78, -0.65012, -0.19041574, -0.20819396, -0.421064, -0.32733846];
-const SEQ_B: [f32; 7] = [-0.30419582, -0.36330363, -0.3566038, -0.34430745, -0.33699593, -0.30180866, -0.27321684];
+const SEQ_A: [f32; 7] = [
+    -1.025,
+    -0.78,
+    -0.65012,
+    -0.19041574,
+    -0.20819396,
+    -0.421064,
+    -0.32733846,
+];
+const SEQ_B: [f32; 7] = [
+    -0.30419582,
+    -0.36330363,
+    -0.3566038,
+    -0.34430745,
+    -0.33699593,
+    -0.30180866,
+    -0.27321684,
+];
 const SEQ_C: [f32; 7] = [-1.2, -1.2, -0.8, -0.7, -0.7, -0.4, -0.5];
 const DCT4X8_PARAMS: [[f32; 4]; 3] = [
     [2198.0505, -0.96269625, -0.7619425, -0.65511405],
     [764.36554, -0.926302, -0.967523, -0.2784529],
     [527.10754, -1.4594386, -1.4500821, -1.5843723],
 ];
-const DCT4_PARAMS: [[f32; 4]; 3] = [[2200.0, 0.0, 0.0, 0.0], [392.0, 0.0, 0.0, 0.0], [112.0, -0.25, -0.25, -0.5]];
+const DCT4_PARAMS: [[f32; 4]; 3] = [
+    [2200.0, 0.0, 0.0, 0.0],
+    [392.0, 0.0, 0.0, 0.0],
+    [112.0, -0.25, -0.25, -0.5],
+];
 
 fn common_seq(a: f32, b: f32, c: f32) -> Encoding {
     let make = |first: f32, seq: &[f32; 7]| {
@@ -55,7 +94,11 @@ fn vec3(rows: [&[f32]; 3]) -> Triple<Vec<f32>> {
 }
 
 fn default_encoding(kind: TransformType) -> Encoding {
-    use TransformType::{Dct8, Hornuss, Dct2, Dct4, Dct16, Dct32, Dct8x16, Dct16x8, Dct8x32, Dct32x8, Dct16x32, Dct32x16, Dct4x8, Dct8x4, Afv0, Afv1, Afv2, Afv3, Dct64, Dct32x64, Dct64x32, Dct128, Dct64x128, Dct128x64, Dct256, Dct128x256, Dct256x128};
+    use TransformType::{
+        Afv0, Afv1, Afv2, Afv3, Dct2, Dct4, Dct4x8, Dct8, Dct8x4, Dct8x16, Dct8x32, Dct16, Dct16x8, Dct16x32, Dct32,
+        Dct32x8, Dct32x16, Dct32x64, Dct64, Dct64x32, Dct64x128, Dct128, Dct128x64, Dct128x256, Dct256, Dct256x128,
+        Hornuss,
+    };
     match kind {
         Dct8 => Encoding::Dct(vec3([
             &[3150.0, 0.0, -0.4, -0.4, -0.4, -2.0],
@@ -68,16 +111,55 @@ fn default_encoding(kind: TransformType) -> Encoding {
             [960.0, 640.0, 320.0, 180.0, 140.0, 120.0],
             [640.0, 320.0, 128.0, 64.0, 32.0, 16.0],
         ]),
-        Dct4 => Encoding::Dct4 { params: [[1.0; 2]; 3], dct: DCT4_PARAMS.map(|v| v.to_vec()) },
+        Dct4 => Encoding::Dct4 {
+            params: [[1.0; 2]; 3],
+            dct: DCT4_PARAMS.map(|v| v.to_vec()),
+        },
         Dct16 => Encoding::Dct(vec3([
-            &[8996.873, -1.3000778, -0.4942453, -0.43909377, -0.6350102, -0.9017726, -1.6162099],
-            &[3191.4836, -0.67424583, -0.80745816, -0.4492584, -0.3586544, -0.3132239, -0.37615025],
-            &[1157.504, -2.0531423, -1.4, -0.5068713, -0.4270873, -1.4856834, -4.920914],
+            &[
+                8996.873,
+                -1.3000778,
+                -0.4942453,
+                -0.43909377,
+                -0.6350102,
+                -0.9017726,
+                -1.6162099,
+            ],
+            &[
+                3191.4836,
+                -0.67424583,
+                -0.80745816,
+                -0.4492584,
+                -0.3586544,
+                -0.3132239,
+                -0.37615025,
+            ],
+            &[
+                1157.504, -2.0531423, -1.4, -0.5068713, -0.4270873, -1.4856834, -4.920914,
+            ],
         ])),
         Dct32 => Encoding::Dct(vec3([
             &[15718.408, -1.025, -0.98, -0.9012, -0.4, -0.48819396, -0.421064, -0.27],
-            &[7305.7637, -0.8041958, -0.76330364, -0.5566038, -0.49785304, -0.43699592, -0.40180868, -0.27321684],
-            &[3803.5317, -3.0607336, -2.041327, -2.023565, -0.54953897, -0.4, -0.4, -0.3],
+            &[
+                7305.7637,
+                -0.8041958,
+                -0.76330364,
+                -0.5566038,
+                -0.49785304,
+                -0.43699592,
+                -0.40180868,
+                -0.27321684,
+            ],
+            &[
+                3803.5317,
+                -3.0607336,
+                -2.041327,
+                -2.023565,
+                -0.54953897,
+                -0.4,
+                -0.4,
+                -0.3,
+            ],
         ])),
         Dct8x16 | Dct16x8 => Encoding::Dct(vec3([
             &[7240.7734, -0.7, -0.7, -0.2, -0.2, -0.2, -0.5],
@@ -85,16 +167,39 @@ fn default_encoding(kind: TransformType) -> Encoding {
             &[506.85413, -1.4, -0.2, -0.5, -0.5, -1.5, -3.6],
         ])),
         Dct8x32 | Dct32x8 => Encoding::Dct(vec3([
-            &[16283.249, -1.7812846, -1.6309059, -1.0382179, -0.85, -0.7, -0.9, -1.2360638],
+            &[
+                16283.249, -1.7812846, -1.6309059, -1.0382179, -0.85, -0.7, -0.9, -1.2360638,
+            ],
             &[5089.1577, -0.3200494, -0.3536285, -0.3034, -0.61, -0.5, -0.5, -0.6],
-            &[3397.7761, -0.32132736, -0.3450762, -0.7034, -0.9, -1.0, -1.0, -1.1754606],
+            &[
+                3397.7761,
+                -0.32132736,
+                -0.3450762,
+                -0.7034,
+                -0.9,
+                -1.0,
+                -1.0,
+                -1.1754606,
+            ],
         ])),
         Dct16x32 | Dct32x16 => Encoding::Dct(vec3([
             &[13844.971, -0.971138, -0.658, -0.42026, -0.22712, -0.2206, -0.226, -0.6],
-            &[4798.964, -0.6112531, -0.8377079, -0.7901486, -0.26927274, -0.38272768, -0.22924222, -0.20719099],
+            &[
+                4798.964,
+                -0.6112531,
+                -0.8377079,
+                -0.7901486,
+                -0.26927274,
+                -0.38272768,
+                -0.22924222,
+                -0.20719099,
+            ],
             &[1807.2369, -1.2, -1.2, -0.7, -0.7, -0.7, -0.4, -0.5],
         ])),
-        Dct4x8 | Dct8x4 => Encoding::Dct4x8 { params: [[1.0]; 3], dct: DCT4X8_PARAMS.map(|v| v.to_vec()) },
+        Dct4x8 | Dct8x4 => Encoding::Dct4x8 {
+            params: [[1.0]; 3],
+            dct: DCT4X8_PARAMS.map(|v| v.to_vec()),
+        },
         Afv0 | Afv1 | Afv2 | Afv3 => Encoding::Afv {
             params: [
                 [3072.0, 3072.0, 256.0, 256.0, 256.0, 414.0, 0.0, 0.0, 0.0],
@@ -133,7 +238,13 @@ fn read_dct_params(r: &mut BitReader) -> Result<Triple<Vec<f32>>> {
     Ok(params)
 }
 
-fn read_encoding(r: &mut BitReader, kind: TransformType, tree: Option<&MaConfig>, stream_index: u32, bit_depth: u32) -> Result<Encoding> {
+fn read_encoding(
+    r: &mut BitReader,
+    kind: TransformType,
+    tree: Option<&MaConfig>,
+    stream_index: u32,
+    bit_depth: u32,
+) -> Result<Encoding> {
     let mode = r.read(3)?;
     if (1..=5).contains(&mode) && !matches!(kind.dequant_index(), 0 | 1 | 2 | 3 | 9 | 10) {
         return Err(bad("encoding mode not valid for this transform"));
@@ -142,8 +253,14 @@ fn read_encoding(r: &mut BitReader, kind: TransformType, tree: Option<&MaConfig>
         0 => default_encoding(kind),
         1 => Encoding::Hornuss(read_fixed(r)?),
         2 => Encoding::Dct2(read_fixed(r)?),
-        3 => Encoding::Dct4 { params: read_fixed(r)?, dct: read_dct_params(r)? },
-        4 => Encoding::Dct4x8 { params: read_fixed(r)?, dct: read_dct_params(r)? },
+        3 => Encoding::Dct4 {
+            params: read_fixed(r)?,
+            dct: read_dct_params(r)?,
+        },
+        4 => Encoding::Dct4x8 {
+            params: read_fixed(r)?,
+            dct: read_dct_params(r)?,
+        },
         5 => {
             let mut params = read_fixed::<9>(r)?;
             for p in &mut params {
@@ -151,7 +268,11 @@ fn read_encoding(r: &mut BitReader, kind: TransformType, tree: Option<&MaConfig>
                     *v *= 64.0;
                 }
             }
-            Encoding::Afv { params, dct: read_dct_params(r)?, dct4x4: read_dct_params(r)? }
+            Encoding::Afv {
+                params,
+                dct: read_dct_params(r)?,
+                dct4x4: read_dct_params(r)?,
+            }
         }
         6 => Encoding::Dct(read_dct_params(r)?),
         7 => {
@@ -159,8 +280,16 @@ fn read_encoding(r: &mut BitReader, kind: TransformType, tree: Option<&MaConfig>
             let denominator = r.read_f16()?;
             let infos = vec![ChannelInfo::new(width, height); 3];
             let mut channels = decode_stream(r, tree, infos, stream_index, bit_depth)?.into_iter();
-            let mut take = || channels.next().map(|c| c.data).ok_or_else(|| bad("raw dequant matrix lacks channels"));
-            Encoding::Raw { denominator, channels: [take()?, take()?, take()?] }
+            let mut take = || {
+                channels
+                    .next()
+                    .map(|c| c.data)
+                    .ok_or_else(|| bad("raw dequant matrix lacks channels"))
+            };
+            Encoding::Raw {
+                denominator,
+                channels: [take()?, take()?, take()?],
+            }
         }
         _ => return Err(bad("unknown dequant matrix encoding")),
     })
@@ -265,7 +394,10 @@ fn dct4x8_weights(p: [f32; 1], dct: &[f32]) -> Result<Vec<f32>> {
 }
 
 fn afv_weights(p: &[f32; 9], dct: &[f32], dct4x4: &[f32]) -> Result<Vec<f32>> {
-    const FREQS: [f32; 16] = [0.0, 0.0, 0.8517779, 5.3777843, 0.0, 0.0, 4.734748, 5.4492455, 1.659827, 4.0, 7.275749, 10.423227, 2.6629324, 7.6306577, 8.962389, 12.971662];
+    const FREQS: [f32; 16] = [
+        0.0, 0.0, 0.8517779, 5.3777843, 0.0, 0.0, 4.734748, 5.4492455, 1.659827, 4.0, 7.275749, 10.423227, 2.6629324,
+        7.6306577, 8.962389, 12.971662,
+    ];
     const FREQ_LO: f32 = FREQS[2];
     const FREQ_HI: f32 = FREQS[15];
     let weights_4x8 = dct_quant_weights(dct, 8, 4)?;
@@ -301,11 +433,23 @@ fn into_matrix(kind: TransformType, encoding: Encoding) -> Result<Triple<Vec<f32
     let (width, height) = kind.dequant_matrix_size();
     let mut need_recip = true;
     let mut weights: Triple<Vec<f32>> = match encoding {
-        Encoding::Dct(p) => [dct_quant_weights(&p[0], width, height)?, dct_quant_weights(&p[1], width, height)?, dct_quant_weights(&p[2], width, height)?],
+        Encoding::Dct(p) => [
+            dct_quant_weights(&p[0], width, height)?,
+            dct_quant_weights(&p[1], width, height)?,
+            dct_quant_weights(&p[2], width, height)?,
+        ],
         Encoding::Hornuss(p) => p.map(|p| hornuss_weights(&p)),
         Encoding::Dct2(p) => p.map(|p| dct2_weights(&p)),
-        Encoding::Dct4 { params, dct } => [dct4_weights(params[0], &dct[0])?, dct4_weights(params[1], &dct[1])?, dct4_weights(params[2], &dct[2])?],
-        Encoding::Dct4x8 { params, dct } => [dct4x8_weights(params[0], &dct[0])?, dct4x8_weights(params[1], &dct[1])?, dct4x8_weights(params[2], &dct[2])?],
+        Encoding::Dct4 { params, dct } => [
+            dct4_weights(params[0], &dct[0])?,
+            dct4_weights(params[1], &dct[1])?,
+            dct4_weights(params[2], &dct[2])?,
+        ],
+        Encoding::Dct4x8 { params, dct } => [
+            dct4x8_weights(params[0], &dct[0])?,
+            dct4x8_weights(params[1], &dct[1])?,
+            dct4x8_weights(params[2], &dct[2])?,
+        ],
         Encoding::Afv { params, dct, dct4x4 } => [
             afv_weights(&params[0], &dct[0], &dct4x4[0])?,
             afv_weights(&params[1], &dct[1], &dct4x4[1])?,
@@ -347,7 +491,12 @@ impl DequantMatrices {
     }
 
     /// Reads the set from the LF global section; `first_stream_index` is `1 + 3 * num_lf_groups`.
-    pub(crate) fn read(r: &mut BitReader, tree: Option<&MaConfig>, first_stream_index: u32, bit_depth: u32) -> Result<Self> {
+    pub(crate) fn read(
+        r: &mut BitReader,
+        tree: Option<&MaConfig>,
+        first_stream_index: u32,
+        bit_depth: u32,
+    ) -> Result<Self> {
         if r.read_bool()? {
             return Self::defaults();
         }

@@ -76,7 +76,11 @@ impl Encoder {
         let reg = self.stats.regular[ctx];
         let px = (Params::med(ra, rb, rc) + ((reg.c ^ sign) - sign)).clamp(0, p.maxval);
         let diff = ((x - px) ^ sign) - sign;
-        let err = if LL { p.modulo_range(diff) } else { p.modulo_range(p.quantize_error(diff)) };
+        let err = if LL {
+            p.modulo_range(diff)
+        } else {
+            p.modulo_range(p.quantize_error(diff))
+        };
         let rx = if LL { x } else { p.reconstruct(px, (err ^ sign) - sign) };
         let k = self.stats.golomb_k(ctx);
         let special = i32::from((LL || p.near == 0) && k == 0 && 2 * reg.b <= -reg.n);
@@ -226,7 +230,13 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
     }
     if extras.hp_transform != 0 {
         for i in 0..w * h {
-            let [r, g, b] = super::hp_forward(planes[0][i], planes[1][i], planes[2][i], maxval + 1, extras.hp_transform);
+            let [r, g, b] = super::hp_forward(
+                planes[0][i],
+                planes[1][i],
+                planes[2][i],
+                maxval + 1,
+                extras.hp_transform,
+            );
             (planes[0][i], planes[1][i], planes[2][i]) = (r, g, b);
         }
     }

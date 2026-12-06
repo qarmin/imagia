@@ -253,7 +253,9 @@ fn bc7_assign(rgba: &[[u8; 4]; 16], quant: &Bc7Ends) -> (u64, [usize; 16]) {
             .iter()
             .enumerate()
             .map(|(k, entry)| {
-                let e: u64 = (0..4).map(|c| u64::from(entry[c].abs_diff(u32::from(p[c])).pow(2))).sum();
+                let e: u64 = (0..4)
+                    .map(|c| u64::from(entry[c].abs_diff(u32::from(p[c])).pow(2)))
+                    .sum();
                 (k, e)
             })
             .min_by_key(|&(_, e)| e)
@@ -407,7 +409,11 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
         [98, 3, 0, 1, 0].into_iter().for_each(&mut put);
     }
     let block_rows: Vec<usize> = (0..bh).collect();
-    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 { threads } else { 1 };
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 {
+        threads
+    } else {
+        1
+    };
     let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
         let mut out = Vec::with_capacity(bw * block_size);
         for bx in 0..bw {
@@ -488,7 +494,11 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Result<V
         put(&mut out, v);
     }
     let block_rows: Vec<usize> = (0..bh).collect();
-    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 { threads } else { 1 };
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 {
+        threads
+    } else {
+        1
+    };
     let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
         let mut row = Vec::with_capacity(bw * 16);
         for bx in 0..bw {

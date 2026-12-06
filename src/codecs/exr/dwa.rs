@@ -35,7 +35,10 @@ struct Rule {
 fn parse_rules(mut rules: &[u8]) -> Result<Vec<Rule>> {
     let mut out = Vec::new();
     while !rules.is_empty() {
-        let end = rules.iter().position(|&b| b == 0).ok_or_else(|| corrupt("bad DWA channel rule"))?;
+        let end = rules
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or_else(|| corrupt("bad DWA channel rule"))?;
         let suffix = rules[..end].to_vec();
         let [flags, pixel_type, ..] = rules[end + 1..] else {
             return Err(corrupt("bad DWA channel rule"));
@@ -61,19 +64,30 @@ fn classify(channel: &Channel, rules: &[Rule]) -> Class {
     let name = channel.name.as_slice();
     let suffix = name.iter().rposition(|&b| b == b'.').map_or(name, |i| &name[i + 1..]);
     for rule in rules {
-        let same = if rule.case_insensitive { rule.suffix.eq_ignore_ascii_case(suffix) } else { rule.suffix == suffix };
+        let same = if rule.case_insensitive {
+            rule.suffix.eq_ignore_ascii_case(suffix)
+        } else {
+            rule.suffix == suffix
+        };
         if same && i32::from(rule.pixel_type) == channel.kind {
-            return Class { scheme: rule.scheme, csc: rule.csc };
+            return Class {
+                scheme: rule.scheme,
+                csc: rule.csc,
+            };
         }
     }
-    Class { scheme: UNKNOWN, csc: -1 }
+    Class {
+        scheme: UNKNOWN,
+        csc: -1,
+    }
 }
 
 fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>> {
     if size == 0 {
         return Ok(Vec::new());
     }
-    let out = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, size).map_err(|_| corrupt("bad DWA zlib data"))?;
+    let out = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, size)
+        .map_err(|_| corrupt("bad DWA zlib data"))?;
     if out.len() != size {
         return Err(corrupt("DWA stream has the wrong size"));
     }
@@ -82,7 +96,9 @@ fn inflate(data: &[u8], size: usize) -> Result<Vec<u8>> {
 
 fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     let mut sizes = [0usize; HEADER_SIZES];
-    let head = packed.get(..8 * HEADER_SIZES).ok_or_else(|| corrupt("short DWA block"))?;
+    let head = packed
+        .get(..8 * HEADER_SIZES)
+        .ok_or_else(|| corrupt("short DWA block"))?;
     for (slot, bytes) in sizes.iter_mut().zip(head.as_chunks::<8>().0) {
         let value = i64::from_le_bytes(*bytes);
         *slot = usize::try_from(value).map_err(|_| corrupt("negative DWA size"))?;
@@ -111,7 +127,11 @@ fn dct_basis() -> [[f32; 8]; 8] {
     let mut basis = [[0f32; 8]; 8];
     for (x, row) in basis.iter_mut().enumerate() {
         for (u, value) in row.iter_mut().enumerate() {
-            let scale = if u == 0 { 0.5 * std::f64::consts::FRAC_1_SQRT_2 } else { 0.5 };
+            let scale = if u == 0 {
+                0.5 * std::f64::consts::FRAC_1_SQRT_2
+            } else {
+                0.5
+            };
             *value = (scale * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / 16.0).cos()) as f32;
         }
     }
@@ -126,12 +146,20 @@ fn half_to_f32(bits: u16) -> f32 {
 /// Half bits of the nonlinear value to half bits of the linear one, for every half.
 fn linear_table() -> &'static [u16] {
     static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| (0..=u16::MAX).map(|h| super::f32_to_half(nonlinear_to_linear(half_to_f32(h)))).collect())
+    TABLE.get_or_init(|| {
+        (0..=u16::MAX)
+            .map(|h| super::f32_to_half(nonlinear_to_linear(half_to_f32(h))))
+            .collect()
+    })
 }
 
 fn nonlinear_to_linear(x: f32) -> f32 {
     let magnitude = x.abs();
-    let linear = if magnitude <= 1.0 { magnitude.powf(2.2) } else { (2.2 * (magnitude - 1.0)).exp() };
+    let linear = if magnitude <= 1.0 {
+        magnitude.powf(2.2)
+    } else {
+        (2.2 * (magnitude - 1.0)).exp()
+    };
     linear.copysign(x)
 }
 
@@ -163,7 +191,10 @@ impl Planes<'_> {
                 let mut pixels = [[0f32; 64]; 3];
                 for (c, block) in pixels.iter_mut().enumerate().take(components) {
                     let mut zigzag = [0u16; 64];
-                    zigzag[0] = *self.dc.get(dc_at + c * per_component + by * blocks_x + bx).ok_or_else(|| corrupt("short DWA DC data"))?;
+                    zigzag[0] = *self
+                        .dc
+                        .get(dc_at + c * per_component + by * blocks_x + bx)
+                        .ok_or_else(|| corrupt("short DWA DC data"))?;
                     let mut k = 1;
                     while k < 64 {
                         let symbol = *self.ac.get(self.ac_at).ok_or_else(|| corrupt("short DWA AC data"))?;
@@ -195,7 +226,8 @@ impl Planes<'_> {
                 for (c, plane) in planes.iter_mut().enumerate() {
                     for y in 0..8.min(self.h - by * 8) {
                         for x in 0..8.min(self.w - bx * 8) {
-                            plane[(by * 8 + y) * self.w + bx * 8 + x] = lut[usize::from(super::f32_to_half(pixels[c][y * 8 + x]))];
+                            plane[(by * 8 + y) * self.w + bx * 8 + x] =
+                                lut[usize::from(super::f32_to_half(pixels[c][y * 8 + x]))];
                         }
                     }
                 }
@@ -207,12 +239,32 @@ impl Planes<'_> {
 
 pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) -> Result<Vec<u8>> {
     let sizes = read_sizes(packed)?;
-    let [version, unknown_raw, unknown_packed, ac_packed, dc_packed, rle_packed, rle_unpacked, rle_raw, ac_count, dc_count, ac_method] = sizes;
+    let [
+        version,
+        unknown_raw,
+        unknown_packed,
+        ac_packed,
+        dc_packed,
+        rle_packed,
+        rle_unpacked,
+        rle_raw,
+        ac_count,
+        dc_count,
+        ac_method,
+    ] = sizes;
     if version != 2 {
         return Err(crate::Error::unsupported("exr", "DWA block version other than 2"));
     }
-    let plane_bytes: usize = channels.iter().map(|c| c.size()).sum::<usize>().saturating_mul(w).saturating_mul(h);
-    let blocks = w.div_ceil(8).saturating_mul(h.div_ceil(8)).saturating_mul(channels.len());
+    let plane_bytes: usize = channels
+        .iter()
+        .map(|c| c.size())
+        .sum::<usize>()
+        .saturating_mul(w)
+        .saturating_mul(h);
+    let blocks = w
+        .div_ceil(8)
+        .saturating_mul(h.div_ceil(8))
+        .saturating_mul(channels.len());
     // Every stream is bounded by the size of the block it describes
     let plausible = unknown_raw <= plane_bytes
         && rle_raw <= plane_bytes
@@ -224,11 +276,23 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         return Err(corrupt("DWA sizes do not fit the block"));
     }
     let rules_at = 8 * HEADER_SIZES;
-    let rules_size = usize::from(u16::from_le_bytes(packed.get(rules_at..rules_at + 2).ok_or_else(|| corrupt("short DWA block"))?.try_into().map_err(|_| corrupt("short DWA block"))?));
-    let rules = parse_rules(packed.get(rules_at + 2..rules_at + rules_size).ok_or_else(|| corrupt("bad DWA rule size"))?)?;
+    let rules_size = usize::from(u16::from_le_bytes(
+        packed
+            .get(rules_at..rules_at + 2)
+            .ok_or_else(|| corrupt("short DWA block"))?
+            .try_into()
+            .map_err(|_| corrupt("short DWA block"))?,
+    ));
+    let rules = parse_rules(
+        packed
+            .get(rules_at + 2..rules_at + rules_size)
+            .ok_or_else(|| corrupt("bad DWA rule size"))?,
+    )?;
     let mut at = rules_at + rules_size;
     let mut take = |n: usize| -> Result<&[u8]> {
-        let part = packed.get(at..at.checked_add(n).ok_or_else(|| corrupt("bad DWA size"))?).ok_or_else(|| corrupt("truncated DWA block"))?;
+        let part = packed
+            .get(at..at.checked_add(n).ok_or_else(|| corrupt("bad DWA size"))?)
+            .ok_or_else(|| corrupt("truncated DWA block"))?;
         at += n;
         Ok(part)
     };
@@ -252,13 +316,29 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let dc: Vec<u16> = {
         let mut raw = inflate(dc_data, dc_count.checked_mul(2).ok_or_else(|| corrupt("bad DWA size"))?)?;
         undo_predictor(&mut raw);
-        interleave(&raw).as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect()
+        interleave(&raw)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect()
     };
-    let rle = if rle_raw == 0 { Vec::new() } else { rle_decode(&inflate(rle_data, rle_unpacked)?, rle_raw)? };
+    let rle = if rle_raw == 0 {
+        Vec::new()
+    } else {
+        rle_decode(&inflate(rle_data, rle_unpacked)?, rle_raw)?
+    };
 
     let classes: Vec<Class> = channels.iter().map(|c| classify(c, &rules)).collect();
     let line_bytes: usize = channels.iter().map(|c| w * c.size()).sum();
-    let offsets: Vec<usize> = channels.iter().scan(0, |at, c| { let here = *at; *at += w * c.size(); Some(here) }).collect();
+    let offsets: Vec<usize> = channels
+        .iter()
+        .scan(0, |at, c| {
+            let here = *at;
+            *at += w * c.size();
+            Some(here)
+        })
+        .collect();
     let mut out = vec![0u8; line_bytes * h];
     let mut put_plane = |index: usize, plane: &[u8]| {
         let row = w * channels[index].size();
@@ -274,12 +354,19 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         match class.scheme {
             LOSSY_DCT => {}
             RLE => {
-                let planar = rle.get(rle_at..rle_at + size).ok_or_else(|| corrupt("short DWA RLE data"))?;
+                let planar = rle
+                    .get(rle_at..rle_at + size)
+                    .ok_or_else(|| corrupt("short DWA RLE data"))?;
                 put_plane(index, &unplanar(planar, channels[index].size()));
                 rle_at += size;
             }
             _ => {
-                put_plane(index, unknown.get(unknown_at..unknown_at + size).ok_or_else(|| corrupt("short DWA raw data"))?);
+                put_plane(
+                    index,
+                    unknown
+                        .get(unknown_at..unknown_at + size)
+                        .ok_or_else(|| corrupt("short DWA raw data"))?,
+                );
                 unknown_at += size;
             }
         }
@@ -291,7 +378,10 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     for (index, class) in classes.iter().enumerate() {
         if class.scheme == LOSSY_DCT && class.csc >= 0 {
             let name = channels[index].name.as_slice();
-            let prefix = name.iter().rposition(|&b| b == b'.').map_or(&name[..0], |i| &name[..=i]);
+            let prefix = name
+                .iter()
+                .rposition(|&b| b == b'.')
+                .map_or(&name[..0], |i| &name[..=i]);
             if !prefixes.contains(&prefix) {
                 prefixes.push(prefix);
             }
@@ -302,7 +392,10 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         let mut triple = [usize::MAX; 3];
         for (index, class) in classes.iter().enumerate() {
             let name = channels[index].name.as_slice();
-            let own = name.iter().rposition(|&b| b == b'.').map_or(&name[..0], |i| &name[..=i]);
+            let own = name
+                .iter()
+                .rposition(|&b| b == b'.')
+                .map_or(&name[..0], |i| &name[..=i]);
             if class.scheme == LOSSY_DCT && own == prefix && (0..3).contains(&class.csc) {
                 triple[class.csc as usize] = index;
             }
@@ -320,7 +413,14 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         }
     }
 
-    let mut planes = Planes { w, h, dc: &dc, ac: &ac, ac_at: 0, basis: dct_basis() };
+    let mut planes = Planes {
+        w,
+        h,
+        dc: &dc,
+        ac: &ac,
+        ac_at: 0,
+        basis: dct_basis(),
+    };
     let mut dc_at = 0;
     for group in groups {
         let decoded = planes.decode_group(group.len(), dc_at)?;
@@ -343,11 +443,18 @@ mod tests {
 
     #[test]
     fn unknown_channel_is_copied_per_plane() {
-        let d = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/exr_dwa/extra-channel-z.exr")).unwrap();
+        let d = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/exr_dwa/extra-channel-z.exr"
+        ))
+        .unwrap();
         let mut at = 8;
         loop {
             let e = at + d[at..].iter().position(|&b| b == 0).unwrap();
-            if e == at { at += 1; break; }
+            if e == at {
+                at += 1;
+                break;
+            }
             at = e + 1;
             at += d[at..].iter().position(|&b| b == 0).unwrap() + 1;
             let n = i32::from_le_bytes(d[at..at + 4].try_into().unwrap()) as usize;
@@ -356,7 +463,14 @@ mod tests {
         let o = u64::from_le_bytes(d[at..at + 8].try_into().unwrap()) as usize;
         let size = i32::from_le_bytes(d[o + 4..o + 8].try_into().unwrap()) as usize;
         let chunk = &d[o + 8..o + 8 + size];
-        let channels: Vec<Channel> = ["A", "B", "G", "R", "Z"].iter().map(|n| Channel { name: n.as_bytes().to_vec(), kind: 1, linear: false }).collect();
+        let channels: Vec<Channel> = ["A", "B", "G", "R", "Z"]
+            .iter()
+            .map(|n| Channel {
+                name: n.as_bytes().to_vec(),
+                kind: 1,
+                linear: false,
+            })
+            .collect();
         let out = decode(chunk, &channels, 70, 32).unwrap();
         let line = 5 * 70 * 2;
         let z = &out[4 * 70 * 2..5 * 70 * 2];

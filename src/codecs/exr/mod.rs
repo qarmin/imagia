@@ -139,8 +139,7 @@ fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
 }
 
 fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expected: usize) -> Result<Vec<u8>> {
-    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
-        .map_err(|_| corrupt("bad zlib data"))?;
+    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
     let mut out = Vec::with_capacity(expected);
     let mut at = 0;
     for _ in 0..h {
@@ -185,8 +184,7 @@ fn unpack_block(
         return Ok(packed.to_vec());
     }
     let zip = |packed: &[u8]| {
-        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
-            .map_err(|_| corrupt("bad zlib data"))?;
+        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
         undo_predictor(&mut raw);
         Ok(interleave(&raw))
     };
@@ -802,7 +800,10 @@ mod half_tests {
                 _ => sign * (1.0 + frac / 1024.0) * f32::from(exp as i8 - 15).exp2(),
             };
             let got = super::half_to_f32(h);
-            assert!(got.to_bits() == expected.to_bits() || (got.is_nan() && expected.is_nan()), "{h:#06x}: {got} vs {expected}");
+            assert!(
+                got.to_bits() == expected.to_bits() || (got.is_nan() && expected.is_nan()),
+                "{h:#06x}: {got} vs {expected}"
+            );
         }
     }
 }

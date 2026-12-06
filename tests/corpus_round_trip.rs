@@ -109,7 +109,11 @@ fn every_corpus_image_survives_every_lossless_encoder() {
             match Decode::new(&bytes).format(how.format()).run() {
                 Ok(back) if back == image => match back.encode(how) {
                     Ok(again) if again == bytes => {}
-                    Ok(again) => problems.push(format!("{path} {how:?}: encode, decode, encode changed the file ({} against {} bytes)", bytes.len(), again.len())),
+                    Ok(again) => problems.push(format!(
+                        "{path} {how:?}: encode, decode, encode changed the file ({} against {} bytes)",
+                        bytes.len(),
+                        again.len()
+                    )),
                     Err(e) => problems.push(format!("{path} {how:?}: second encode failed: {e}")),
                 },
                 Ok(back) if same_values(&image, &back) || reshapes(how, &image, &back) => {}

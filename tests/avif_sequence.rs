@@ -12,16 +12,25 @@ fn dir() -> std::path::PathBuf {
 
 fn largest_difference(a: &Image, b: &Image) -> u16 {
     assert_eq!((a.width(), a.height(), a.color()), (b.width(), b.height(), b.color()));
-    a.samples_u16().iter().zip(b.samples_u16()).map(|(x, y)| x.abs_diff(y)).max().unwrap()
+    a.samples_u16()
+        .iter()
+        .zip(b.samples_u16())
+        .map(|(x, y)| x.abs_diff(y))
+        .max()
+        .unwrap()
 }
 
 fn check(name: &str, frames: usize, delay_ms: u32, color: ColorType, tolerance: u16) {
-    let got = Decode::new(&std::fs::read(dir().join(format!("{name}.avif"))).unwrap()).frames().unwrap();
+    let got = Decode::new(&std::fs::read(dir().join(format!("{name}.avif"))).unwrap())
+        .frames()
+        .unwrap();
     assert_eq!(got.len(), frames, "{name}: frame count");
     for (index, frame) in got.iter().enumerate() {
         assert_eq!(frame.delay_ms, delay_ms, "{name}: delay of frame {index}");
         assert_eq!(frame.image.color(), color, "{name}: colour type");
-        let reference = Decode::new(&std::fs::read(dir().join(format!("ref-{name}-{index}.png"))).unwrap()).run().unwrap();
+        let reference = Decode::new(&std::fs::read(dir().join(format!("ref-{name}-{index}.png"))).unwrap())
+            .run()
+            .unwrap();
         let reference = if color == ColorType::Rgba && reference.color() == ColorType::Rgb {
             panic!("{name}: reference without alpha");
         } else {

@@ -86,7 +86,11 @@ impl Decoder<'_> {
         let err = ((mapped >> 1) ^ -(mapped & 1)) ^ -special;
         self.stats.update::<LL>(ctx, err, &self.params);
         let delta = (err ^ sign) - sign;
-        Ok(if LL { (px + delta) & self.params.mask() } else { self.params.reconstruct(px, delta) })
+        Ok(if LL {
+            (px + delta) & self.params.mask()
+        } else {
+            self.params.reconstruct(px, delta)
+        })
     }
 
     fn line<const LL: bool>(&mut self, comp: usize, prev: &[i32], cur: &mut [i32]) -> Result<()> {
@@ -276,17 +280,24 @@ fn apply_tables(planes: &mut [Vec<u16>], maps: &[Option<usize>], tables: &[Optio
     }
     let mut out_bits = 8;
     for id in maps.iter().flatten() {
-        let table = tables[*id].as_ref().ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
+        let table = tables[*id]
+            .as_ref()
+            .ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
         if table.width == 2 {
             out_bits = 16;
         }
     }
     if maps.iter().any(Option::is_none) && bits > out_bits {
-        return Err(Error::unsupported(CODEC, "mapped and unmapped components of different depths"));
+        return Err(Error::unsupported(
+            CODEC,
+            "mapped and unmapped components of different depths",
+        ));
     }
     for (plane, map) in planes.iter_mut().zip(maps) {
         let Some(id) = map else { continue };
-        let table = tables[*id].as_ref().ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
+        let table = tables[*id]
+            .as_ref()
+            .ok_or_else(|| corrupt("scan refers to a missing mapping table"))?;
         for v in plane.iter_mut() {
             *v = *table
                 .entries
@@ -410,7 +421,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 if shift != 0 || ilv > 2 || (ilv == 2 && ns != 3) || (ilv == 0 && ns != 1) {
                     return Err(Error::unsupported(CODEC, "scan parameters"));
                 }
-                let last = decode_scan(bytes, segment_end, f, &scan, near, ilv, preset, restart_rows, &mut planes)?;
+                let last = decode_scan(
+                    bytes,
+                    segment_end,
+                    f,
+                    &scan,
+                    near,
+                    ilv,
+                    preset,
+                    restart_rows,
+                    &mut planes,
+                )?;
                 for &c in &scan {
                     done[c] = true;
                 }

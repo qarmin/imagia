@@ -286,4 +286,3 @@ pub fn decoders() -> Vec<Decoder> {
         d("image (farbfeld)", &["farbfeld"], always, image_crate),
     ]
 }
-

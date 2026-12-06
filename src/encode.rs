@@ -378,9 +378,7 @@ impl Encode {
             | Self::JpegLsSeparate { .. }
             | Self::JpegLsSample { .. }
             | Self::JpegLsRestart { .. }
-            | Self::JpegLsHp { .. } => {
-                Format::JpegLs
-            }
+            | Self::JpegLsHp { .. } => Format::JpegLs,
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,

@@ -366,7 +366,10 @@ struct Stream {
 impl Stream {
     /// The last definition of (`class`, `slot`) among the first `defined` tables.
     fn table(&self, class: u8, slot: usize, defined: usize) -> Result<Huffman> {
-        let defined_table = self.huffman[..defined].iter().rev().find(|t| t.class == class && t.slot == slot);
+        let defined_table = self.huffman[..defined]
+            .iter()
+            .rev()
+            .find(|t| t.class == class && t.slot == slot);
         if let Some(t) = defined_table {
             return Huffman::new(&t.counts, &t.values);
         }
@@ -1090,7 +1093,9 @@ fn decode_sequential_banded<const AVX2: bool>(
     if intervals < 2 || per_band >= geo.mcus_y || 2 * step_rows > per_band {
         return Ok(None);
     }
-    let Some(markers) = restart_offsets(data, scan.start) else { return Ok(None) };
+    let Some(markers) = restart_offsets(data, scan.start) else {
+        return Ok(None);
+    };
     if markers.len() + 1 < intervals {
         return Ok(None);
     }
@@ -1110,7 +1115,11 @@ fn decode_sequential_banded<const AVX2: bool>(
     let done = crate::threading::map_parallel(&bands, threads, |&(m0, m1)| -> Result<(usize, Vec<u8>)> {
         let first_row = if m0 == 0 { 0 } else { m0 - step_rows };
         let interval = first_row * geo.mcus_x / restart;
-        let at = if interval == 0 { scan.start } else { markers[interval - 1] };
+        let at = if interval == 0 {
+            scan.start
+        } else {
+            markers[interval - 1]
+        };
         let mut bits = Bits {
             data,
             at,
@@ -1302,7 +1311,13 @@ fn emit_buffered<const AVX2: bool>(
     let threads = crate::threading::resolve(threads);
     let big = out.width * out.height >= crate::threading::MIN_PARALLEL_BYTES / 3;
     if threads < 2 || !big || geo.mcus_y < 2 * threads {
-        emit_band::<AVX2>(&mut frame.comps, geo, (coefs, quants, widths, zigzag), out, 0..geo.mcus_y);
+        emit_band::<AVX2>(
+            &mut frame.comps,
+            geo,
+            (coefs, quants, widths, zigzag),
+            out,
+            0..geo.mcus_y,
+        );
         return;
     }
     let per_band = geo.mcus_y.div_ceil(threads);
@@ -1317,7 +1332,13 @@ fn emit_buffered<const AVX2: bool>(
         let (first_y, last_y) = (band.start * strip, (band.end * strip).min(shared_out.height));
         let mut local = shared_out.band(first_y, last_y);
         let mut local_comps = comps.clone();
-        emit_band::<AVX2>(&mut local_comps, geo, (coefs, quants, widths, zigzag), &mut local, band.clone());
+        emit_band::<AVX2>(
+            &mut local_comps,
+            geo,
+            (coefs, quants, widths, zigzag),
+            &mut local,
+            band.clone(),
+        );
         (first_y, local.pixels)
     });
     let channels = if out.gray { 1 } else { 3 };

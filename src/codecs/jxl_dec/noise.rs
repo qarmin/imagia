@@ -2,8 +2,8 @@
 
 use super::bitreader::BitReader;
 use super::vardct::hf_dequant::SamplePlane;
-use crate::threading::map_parallel;
 use crate::Result;
+use crate::threading::map_parallel;
 
 const LANES: usize = 8;
 
@@ -212,7 +212,11 @@ mod tests {
 
     #[test]
     fn zero_lut_adds_nothing() {
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| SamplePlane { width: 2, height: 2, data: vec![0.5; 4] });
+        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| SamplePlane {
+            width: 2,
+            height: 2,
+            data: vec![0.5; 4],
+        });
         let noise = [vec![1.5f32; 4], vec![1.5; 4], vec![1.5; 4]];
         add_noise(&mut planes, &noise, &NoiseParams { lut: [0.0; 8] }, (0.0, 1.0));
         assert!(planes.iter().all(|p| p.data.iter().all(|&v| (v - 0.5).abs() < 1e-6)));

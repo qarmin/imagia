@@ -1,7 +1,7 @@
 //! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
 
-use super::jp2;
 use super::codestream::{self, Siz, corrupt, unsupported};
+use super::jp2;
 use super::tile::{self, Planes};
 use crate::codecs::DecodeOptions;
 use crate::{ColorType, Image, Result};
@@ -17,7 +17,9 @@ fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {
         let kind = &bytes[pos + 4..pos + 8];
         let mut header = 8;
         if length == 1 {
-            let large = bytes.get(pos + 8..pos + 16).ok_or_else(|| corrupt("truncated box header"))?;
+            let large = bytes
+                .get(pos + 8..pos + 16)
+                .ok_or_else(|| corrupt("truncated box header"))?;
             length = u64::from_be_bytes(large.try_into().unwrap()) as usize;
             header = 16;
         } else if length == 0 {
@@ -99,7 +101,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let stream = codestream::parse(codestream_bytes(bytes)?)?;
     let siz = &stream.siz;
     let jp2 = jp2::parse(bytes)?;
-    let channel_count = if jp2.palette.is_some() { jp2.map.len() } else { siz.comps.len() };
+    let channel_count = if jp2.palette.is_some() {
+        jp2.map.len()
+    } else {
+        siz.comps.len()
+    };
     let color = match channel_count {
         1 => ColorType::Gray,
         2 => ColorType::GrayAlpha,
@@ -107,19 +113,29 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         4 => ColorType::Rgba,
         n => return Err(unsupported(format!("{n} components"))),
     };
-    let palette_precision = jp2.palette.as_ref().map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
+    let palette_precision = jp2
+        .palette
+        .as_ref()
+        .map(|p| p.columns.iter().map(|c| c.0).max().unwrap_or(0));
     let precision = palette_precision.unwrap_or_else(|| siz.comps.iter().map(|c| c.precision).max().unwrap_or(0));
     if !(1..=16).contains(&precision) {
         return Err(unsupported(format!("{precision}-bit samples")));
     }
     let (width, height) = (siz.x1 - siz.x0, siz.y1 - siz.y0);
-    options
-        .limits
-        .check(width as u32, height as u32, color.channels(), if precision <= 8 { 1 } else { 2 })?;
+    options.limits.check(
+        width as u32,
+        height as u32,
+        color.channels(),
+        if precision <= 8 { 1 } else { 2 },
+    )?;
     let mut comps: Vec<Component> = (0..siz.comps.len())
         .map(|c| {
             let (_, _, w, h) = component_size(siz, c);
-            Component { w, h, samples: vec![0; w * h] }
+            Component {
+                w,
+                h,
+                samples: vec![0; w * h],
+            }
         })
         .collect();
     let workers = crate::threading::resolve(options.threads);
@@ -133,35 +149,43 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
     for batch in work.chunks(workers.max(1)) {
         let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
-            let mut decoded = tile::decode_tile(siz, index, &tile.params, &tile.data, tile.packed.as_deref(), tile.truncated, inner_threads)?;
+            let mut decoded = tile::decode_tile(
+                siz,
+                index,
+                &tile.params,
+                &tile.data,
+                tile.packed.as_deref(),
+                tile.truncated,
+                inner_threads,
+            )?;
             if tile.params.global.mct {
                 inverse_mct(&mut decoded.planes)?;
             }
             Ok::<_, crate::Error>(decoded)
         });
         for decoded in decoded_tiles {
-        let decoded = decoded?;
-        for (c, info) in siz.comps.iter().enumerate() {
-            let rect = (
-                decoded.rect.0.div_ceil(info.dx),
-                decoded.rect.1.div_ceil(info.dy),
-                decoded.rect.2.div_ceil(info.dx),
-                decoded.rect.3.div_ceil(info.dy),
-            );
-            let (ox, oy, _, _) = component_size(siz, c);
-            let tw = rect.2 - rect.0;
-            let shift = if info.signed { 0 } else { 1i32 << (info.precision - 1) };
-            let component = &mut comps[c];
-            for y in 0..rect.3 - rect.1 {
-                for x in 0..tw {
-                    let value = match &decoded.planes {
-                        Planes::Int(p) => p[c][y * tw + x],
-                        Planes::Float(p) => round_to_i32(p[c][y * tw + x]),
-                    };
-                    component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
+            let decoded = decoded?;
+            for (c, info) in siz.comps.iter().enumerate() {
+                let rect = (
+                    decoded.rect.0.div_ceil(info.dx),
+                    decoded.rect.1.div_ceil(info.dy),
+                    decoded.rect.2.div_ceil(info.dx),
+                    decoded.rect.3.div_ceil(info.dy),
+                );
+                let (ox, oy, _, _) = component_size(siz, c);
+                let tw = rect.2 - rect.0;
+                let shift = if info.signed { 0 } else { 1i32 << (info.precision - 1) };
+                let component = &mut comps[c];
+                for y in 0..rect.3 - rect.1 {
+                    for x in 0..tw {
+                        let value = match &decoded.planes {
+                            Planes::Int(p) => p[c][y * tw + x],
+                            Planes::Float(p) => round_to_i32(p[c][y * tw + x]),
+                        };
+                        component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
+                    }
                 }
             }
-        }
         }
     }
     let max = (1i32 << precision) - 1;
@@ -181,19 +205,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .map
             .iter()
             .map(|m| {
-                let source = channels.get(m.component).ok_or_else(|| corrupt("cmap component outside the codestream"))?;
+                let source = channels
+                    .get(m.component)
+                    .ok_or_else(|| corrupt("cmap component outside the codestream"))?;
                 let Some(column) = m.palette_column else {
                     return Ok(source.clone());
                 };
-                let &(depth, signed) = palette.columns.get(column).ok_or_else(|| corrupt("cmap palette column"))?;
+                let &(depth, signed) = palette
+                    .columns
+                    .get(column)
+                    .ok_or_else(|| corrupt("cmap palette column"))?;
                 let samples = source
                     .component
                     .samples
                     .iter()
-                    .map(|&v| palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize * palette.columns.len() + column])
+                    .map(|&v| {
+                        palette.values[(v + source.shift).clamp(0, palette.entries as i32 - 1) as usize
+                            * palette.columns.len()
+                            + column]
+                    })
                     .collect();
                 Ok(Channel {
-                    component: Component { w: source.component.w, h: source.component.h, samples },
+                    component: Component {
+                        w: source.component.w,
+                        h: source.component.h,
+                        samples,
+                    },
                     dx: source.dx,
                     dy: source.dy,
                     shift: if signed { 1i32 << (depth - 1) } else { 0 },
@@ -262,7 +299,8 @@ fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
     (0..3)
         .map(|ink| {
             let inks = planes[ink].iter().zip(k);
-            inks.map(|(&c, &k)| ((max - i32::from(c)) * (max - i32::from(k)) / max) as u16).collect()
+            inks.map(|(&c, &k)| ((max - i32::from(c)) * (max - i32::from(k)) / max) as u16)
+                .collect()
         })
         .collect()
 }

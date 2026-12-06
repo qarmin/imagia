@@ -1,5 +1,10 @@
 //! QOI, farbfeld, PNM, BMP and TGA: encode/decode round trips, the corpus against each other, damaged input.
-#![cfg(all(feature = "common", feature = "professional", feature = "uncommon", feature = "retro"))]
+#![cfg(all(
+    feature = "common",
+    feature = "professional",
+    feature = "uncommon",
+    feature = "retro"
+))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
@@ -875,13 +880,24 @@ fn bc7_mode_6_is_near_exact_on_smooth_pictures() {
     let mut data = Vec::new();
     for y in 0..h {
         for x in 0..w {
-            data.extend_from_slice(&[(x * 3 + y) as u8, (x + y * 4) as u8, (60 + x + y) as u8, (200 - x * 2) as u8]);
+            data.extend_from_slice(&[
+                (x * 3 + y) as u8,
+                (x + y * 4) as u8,
+                (60 + x + y) as u8,
+                (200 - x * 2) as u8,
+            ]);
         }
     }
     let image = Image::from_u8(w, h, ColorType::Rgba, data).unwrap();
-    let back = Decode::new(&image.encode(Encode::DdsBlock { format: BlockFormat::Bc7 }).unwrap())
-        .run()
-        .unwrap();
+    let back = Decode::new(
+        &image
+            .encode(Encode::DdsBlock {
+                format: BlockFormat::Bc7,
+            })
+            .unwrap(),
+    )
+    .run()
+    .unwrap();
     let db = psnr(image.as_u8().unwrap(), back.as_u8().unwrap());
     assert!(db > 40.0, "{db} dB");
 }
@@ -2083,9 +2099,10 @@ fn utah_rle_matches_imagemagick() {
         .arg(&path)
         .args(["-depth", "8", "rgb:-"])
         .output()
-        && out.status.success() {
-            assert_eq!(out.stdout, image.as_u8().unwrap());
-        }
+        && out.status.success()
+    {
+        assert_eq!(out.stdout, image.as_u8().unwrap());
+    }
 }
 
 #[test]
@@ -2503,20 +2520,44 @@ fn vtf_decodes_dxt_formats() {
     dxt1.extend_from_slice(&red_block);
     let image = Decode::new(&dxt1).run().unwrap();
     assert_eq!((image.width(), image.height(), image.color()), (4, 4, ColorType::Rgb));
-    assert!(image.as_u8().unwrap().as_chunks::<3>().0.iter().all(|p| *p == [255, 0, 0]));
+    assert!(
+        image
+            .as_u8()
+            .unwrap()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|p| *p == [255, 0, 0])
+    );
 
     let mut dxt5 = vtf_header_71(4, 4, 15);
     dxt5.extend_from_slice(&[128, 0, 0, 0, 0, 0, 0, 0]);
     dxt5.extend_from_slice(&red_block);
     let image = Decode::new(&dxt5).run().unwrap();
     assert_eq!(image.color(), ColorType::Rgba);
-    assert!(image.as_u8().unwrap().as_chunks::<4>().0.iter().all(|p| *p == [255, 0, 0, 128]));
+    assert!(
+        image
+            .as_u8()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [255, 0, 0, 128])
+    );
 
     let mut dxt3 = vtf_header_71(4, 4, 14);
     dxt3.extend_from_slice(&[0xFF; 8]);
     dxt3.extend_from_slice(&red_block);
     let image = Decode::new(&dxt3).run().unwrap();
-    assert!(image.as_u8().unwrap().as_chunks::<4>().0.iter().all(|p| *p == [255, 0, 0, 255]));
+    assert!(
+        image
+            .as_u8()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [255, 0, 0, 255])
+    );
 
     Decode::new(&dxt5[..dxt5.len() - 1]).run().unwrap_err();
 }

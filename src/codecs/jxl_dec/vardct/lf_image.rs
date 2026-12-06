@@ -41,10 +41,23 @@ pub(crate) fn channel_shifts(jpeg_upsampling: [u32; 3]) -> Result<[(u32, u32); 3
 }
 
 /// Size of channel `c` of an LF image of `width` x `height` blocks: unsubsampled channels of a subsampled frame are padded to even sizes.
-pub(crate) fn channel_size(jpeg_upsampling: [u32; 3], shifts: (u32, u32), width: usize, height: usize) -> (usize, usize) {
+pub(crate) fn channel_size(
+    jpeg_upsampling: [u32; 3],
+    shifts: (u32, u32),
+    width: usize,
+    height: usize,
+) -> (usize, usize) {
     let hscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 2);
     let vscale = jpeg_upsampling.iter().any(|&v| v == 1 || v == 3);
-    let pad = |size: usize, scaled: bool, shifted: bool| if !scaled { size } else if shifted { size.div_ceil(2) } else { size.div_ceil(2) * 2 };
+    let pad = |size: usize, scaled: bool, shifted: bool| {
+        if !scaled {
+            size
+        } else if shifted {
+            size.div_ceil(2)
+        } else {
+            size.div_ceil(2) * 2
+        }
+    };
     (pad(width, hscale, shifts.0 > 0), pad(height, vscale, shifts.1 > 0))
 }
 
@@ -62,7 +75,11 @@ impl LfImage {
         let (bw, bh) = (width.div_ceil(8), height.div_ceil(8));
         let planes = std::array::from_fn(|c| {
             let (w, h) = channel_size(jpeg_upsampling, shifts[c], bw, bh);
-            LfPlane { width: w, height: h, data: vec![0.0; w * h] }
+            LfPlane {
+                width: w,
+                height: h,
+                data: vec![0.0; w * h],
+            }
         });
         Ok(Self { planes, shifts })
     }
@@ -95,7 +112,8 @@ impl LfImage {
             return Err(bad("invalid LF extra precision"));
         }
         // Modular channel order is Y, X, B.
-        let sources: [(usize, usize, f32); 3] = [(1, 0, dequant.m_x_lf), (0, 1, dequant.m_y_lf), (2, 2, dequant.m_b_lf)];
+        let sources: [(usize, usize, f32); 3] =
+            [(1, 0, dequant.m_x_lf), (0, 1, dequant.m_y_lf), (2, 2, dequant.m_b_lf)];
         for (src, dst, m_lf) in sources {
             let channel: &Channel = coeff.channels.get(src).ok_or_else(|| bad("missing LF channel"))?;
             let scale = lf_scale(quantizer, m_lf, coeff.extra_precision);
@@ -144,7 +162,8 @@ impl LfImage {
             return;
         }
         let scale_inv = u64::from(quantizer.global_scale) * u64::from(quantizer.quant_lf);
-        let inv = [dequant.m_x_lf, dequant.m_y_lf, dequant.m_b_lf].map(|m| (512.0 * f64::from(m) / scale_inv as f64) as f32);
+        let inv =
+            [dequant.m_x_lf, dequant.m_y_lf, dequant.m_b_lf].map(|m| (512.0 * f64::from(m) / scale_inv as f64) as f32);
 
         // Source copies keep the unsmoothed values so the filter reads original samples only.
         let src: [Vec<f32>; 3] = std::array::from_fn(|c| self.planes[c].data.clone());
@@ -177,11 +196,18 @@ mod tests {
     use crate::codecs::jxl_dec::modular::transform::ChannelInfo;
 
     fn quantizer() -> Quantizer {
-        Quantizer { global_scale: 4096, quant_lf: 64 }
+        Quantizer {
+            global_scale: 4096,
+            quant_lf: 64,
+        }
     }
 
     fn dequant() -> LfChannelDequantization {
-        LfChannelDequantization { m_x_lf: 1.0 / 32.0, m_y_lf: 1.0 / 4.0, m_b_lf: 1.0 / 2.0 }
+        LfChannelDequantization {
+            m_x_lf: 1.0 / 32.0,
+            m_y_lf: 1.0 / 4.0,
+            m_b_lf: 1.0 / 2.0,
+        }
     }
 
     #[test]
@@ -200,11 +226,23 @@ mod tests {
         let mut img = LfImage::new(16, 8, [0, 0, 0]).unwrap();
         let info = ChannelInfo::new(2, 1);
         let channels = vec![
-            Channel { info, data: vec![10, 20] },
-            Channel { info, data: vec![30, 40] },
-            Channel { info, data: vec![50, 60] },
+            Channel {
+                info,
+                data: vec![10, 20],
+            },
+            Channel {
+                info,
+                data: vec![30, 40],
+            },
+            Channel {
+                info,
+                data: vec![50, 60],
+            },
         ];
-        let coeff = LfCoeff { extra_precision: 0, channels };
+        let coeff = LfCoeff {
+            extra_precision: 0,
+            channels,
+        };
         img.insert_group(&coeff, 0, 0, &quantizer(), &dequant()).unwrap();
         let scale_y = lf_scale(&quantizer(), 0.25, 0);
         assert!((img.planes[1].data[0] - 10.0 * scale_y).abs() < 1e-6);
@@ -217,7 +255,13 @@ mod tests {
         let mut img = LfImage::new(8, 8, [0, 0, 0]).unwrap();
         img.planes[1].data[0] = 2.0;
         img.planes[2].data[0] = 1.0;
-        let corr = LfChannelCorrelation { colour_factor: 84, base_correlation_x: 0.0, base_correlation_b: 1.0, x_factor_lf: 128, b_factor_lf: 128 };
+        let corr = LfChannelCorrelation {
+            colour_factor: 84,
+            base_correlation_x: 0.0,
+            base_correlation_b: 1.0,
+            x_factor_lf: 128,
+            b_factor_lf: 128,
+        };
         img.chroma_from_luma(&corr);
         assert_eq!(img.planes[0].data[0], 0.0);
         assert_eq!(img.planes[2].data[0], 3.0);

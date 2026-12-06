@@ -36,5 +36,9 @@ fn main() {
         dec_total += dec.as_secs_f64();
         mp_total += mp;
     }
-    println!("TOTAL enc {:.1} MP/s dec {:.1} MP/s", mp_total / enc_total, mp_total / dec_total);
+    println!(
+        "TOTAL enc {:.1} MP/s dec {:.1} MP/s",
+        mp_total / enc_total,
+        mp_total / dec_total
+    );
 }

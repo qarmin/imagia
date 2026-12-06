@@ -25,9 +25,9 @@ mod metadata;
 mod metadata_write;
 pub mod ops;
 mod recipes;
-mod threading;
 #[cfg(feature = "avif")]
 mod simd;
+mod threading;
 
 #[cfg(feature = "avif")]
 #[path = "../vendor/rav1d/mod.rs"]
@@ -36,8 +36,29 @@ mod rav1d;
 
 pub use animation::{Frame, FrameIter, animation_loops, encode_frames};
 pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
+#[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
+#[doc(hidden)]
+pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::jpeg::enc::fuzz_avx2_fdct_matches_portable as fuzz_jpeg_fdct_avx2;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::jpeg::enc::fuzz_avx2_matches_portable as fuzz_jpeg_avx2;
+#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub use codecs::jpeg::enc::fuzz_avx2_ycc_matches_portable as fuzz_jpeg_ycc_avx2;
 #[cfg(feature = "jpeg")]
 pub use codecs::jpeg::transform::{auto_orient_jpeg, crop_jpeg, transform_jpeg, transform_jpeg_trimmed};
+#[cfg(all(feature = "fuzzing", feature = "png"))]
+#[doc(hidden)]
+pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
+#[cfg(all(feature = "fuzzing", feature = "png"))]
+#[doc(hidden)]
+pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
 pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
@@ -53,32 +74,10 @@ pub use limits::Limits;
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{thumbnail, transcode};
-pub use threading::Batch;
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
-#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
-#[doc(hidden)]
-pub use codecs::jpeg::enc::fuzz_avx2_matches_portable as fuzz_jpeg_avx2;
-#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
-#[doc(hidden)]
-pub use codecs::jpeg::enc::fuzz_avx2_fdct_matches_portable as fuzz_jpeg_fdct_avx2;
-#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
-#[doc(hidden)]
-pub use codecs::jpeg::enc::fuzz_avx2_ycc_matches_portable as fuzz_jpeg_ycc_avx2;
-#[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
-#[doc(hidden)]
-pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;
-#[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
-#[doc(hidden)]
-pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
-#[cfg(all(feature = "fuzzing", feature = "png"))]
-#[doc(hidden)]
-pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
-
-#[cfg(all(feature = "fuzzing", feature = "png"))]
-#[doc(hidden)]
-pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
+pub use threading::Batch;
 
 /// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
 /// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.

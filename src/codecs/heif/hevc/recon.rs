@@ -386,8 +386,22 @@ impl<'a> Reconstructor<'a> {
     /// uncropped (see [`Frame::cropped`]).
     pub fn finish(mut self, skip_filters: bool, threads: usize) -> Frame {
         if !skip_filters {
-            filters::deblock(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout, threads);
-            filters::sao(&mut self.frame, &self.filter_info, self.sps, self.pps, &self.layout, threads);
+            filters::deblock(
+                &mut self.frame,
+                &self.filter_info,
+                self.sps,
+                self.pps,
+                &self.layout,
+                threads,
+            );
+            filters::sao(
+                &mut self.frame,
+                &self.filter_info,
+                self.sps,
+                self.pps,
+                &self.layout,
+                threads,
+            );
         }
         self.frame
     }

@@ -25,13 +25,15 @@ fn extras(bytes: &[u8]) -> Result<(Vec<Image>, Vec<AuxiliaryImage>)> {
                 max_threads: 1,
                 ..Default::default()
             };
-            let decoder =
-                crate::codecs::heif::Decoder::new(
+            let decoder = crate::codecs::heif::Decoder::new(
                 bytes,
-                crate::codecs::heif::hevc::HevcBackend { threads: 1, ..Default::default() },
+                crate::codecs::heif::hevc::HevcBackend {
+                    threads: 1,
+                    ..Default::default()
+                },
                 limits,
             )
-                    .map_err(|e| Error::corrupt("heif", e))?;
+            .map_err(|e| Error::corrupt("heif", e))?;
             crate::codecs::heif::extras_of(&decoder, &options)
         }
         #[cfg(feature = "avif")]

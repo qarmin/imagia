@@ -5,9 +5,9 @@
 mod deflate;
 mod filter;
 #[cfg(feature = "fuzzing")]
-pub use filter::fuzz_filters_match_scalar;
-#[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
+#[cfg(feature = "fuzzing")]
+pub use filter::fuzz_filters_match_scalar;
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -496,7 +496,11 @@ fn unfilter_pass(pass: &mut [u8], bpp: usize, stride: usize, height: usize) -> b
         let start = j * (1 + stride);
         let (head, tail) = pass.split_at_mut(start + 1);
         let kind = head[start];
-        let prev = if j == 0 { &zeros[..] } else { &head[start - stride..start] };
+        let prev = if j == 0 {
+            &zeros[..]
+        } else {
+            &head[start - stride..start]
+        };
         if !filter::unfilter(kind, bpp, &mut tail[..stride], prev) {
             return false;
         }
@@ -525,7 +529,11 @@ fn scatter_band(
     let mut offset = 0;
     for pass in plan {
         let stride = (pass.width * bits).div_ceil(8);
-        let first = if y_start > pass.y0 { (y_start - pass.y0).div_ceil(pass.dy) } else { 0 };
+        let first = if y_start > pass.y0 {
+            (y_start - pass.y0).div_ceil(pass.dy)
+        } else {
+            0
+        };
         for j in first..pass.height {
             let y = pass.y0 + j * pass.dy;
             if y >= y_end {
@@ -579,7 +587,11 @@ fn unfilter_passes_parallel(raw: &mut [u8], plan: &[Pass], bits: usize, threads:
         let mut guard = cell.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         unfilter_pass(&mut guard, bpp, *stride, *height)
     });
-    if ok.iter().all(|&ok| ok) { Ok(()) } else { Err(corrupt("unknown filter")) }
+    if ok.iter().all(|&ok| ok) {
+        Ok(())
+    } else {
+        Err(corrupt("unknown filter"))
+    }
 }
 
 /// Non-interlaced decode: the inverse filters run serially (every row needs the one above), the conversion of the
@@ -598,7 +610,11 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
         let start = j * (1 + stride);
         let (head, tail) = raw.split_at_mut(start + 1);
         let kind = head[start];
-        let prev = if j == 0 { &zeros[..] } else { &head[start - stride..start] };
+        let prev = if j == 0 {
+            &zeros[..]
+        } else {
+            &head[start - stride..start]
+        };
         if !filter::unfilter(kind, bpp, &mut tail[..stride], prev) {
             return Err(corrupt(format!("unknown filter {kind}")));
         }
@@ -612,7 +628,15 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
         crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
             let mut scratch = (Vec::new(), Vec::new());
             for (r, dst) in band.chunks_mut(row_len).enumerate() {
-                store_row(info, source(n * rows + r), direct, lut.as_deref(), &mut [], dst, &mut scratch);
+                store_row(
+                    info,
+                    source(n * rows + r),
+                    direct,
+                    lut.as_deref(),
+                    &mut [],
+                    dst,
+                    &mut scratch,
+                );
             }
         });
         Ok(Pixels::U16(out))
@@ -621,7 +645,15 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
         crate::threading::for_each_chunk_mut(&mut out, rows * row_len, threads, |n, band| {
             let mut scratch = (Vec::new(), Vec::new());
             for (r, dst) in band.chunks_mut(row_len).enumerate() {
-                store_row(info, source(n * rows + r), direct, lut.as_deref(), dst, &mut [], &mut scratch);
+                store_row(
+                    info,
+                    source(n * rows + r),
+                    direct,
+                    lut.as_deref(),
+                    dst,
+                    &mut [],
+                    &mut scratch,
+                );
             }
         });
         Ok(Pixels::U8(out))
@@ -1026,11 +1058,23 @@ fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp
     }
 }
 
-fn filter_rows(filtered: &mut Vec<u8>, data: &[u8], h: usize, stride: usize, bpp: usize, filter: Option<u8>, threads: usize) {
+fn filter_rows(
+    filtered: &mut Vec<u8>,
+    data: &[u8],
+    h: usize,
+    stride: usize,
+    bpp: usize,
+    filter: Option<u8>,
+    threads: usize,
+) {
     let start = filtered.len();
     filtered.resize(start + h * (1 + stride), 0);
     let out = &mut filtered[start..];
-    let threads = if h * stride >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 };
+    let threads = if h * stride >= crate::threading::MIN_PARALLEL_BYTES {
+        threads
+    } else {
+        1
+    };
     if crate::threading::resolve(threads) > 1 {
         let rows = crate::threading::rows_per_band(h, threads);
         crate::threading::for_each_chunk_mut(out, rows * (1 + stride), threads, |n, band| {

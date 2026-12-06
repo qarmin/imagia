@@ -6,12 +6,28 @@ use super::vardct::hf_dequant::SamplePlane;
 use crate::threading::for_each_chunk_mut;
 use crate::{Error, Result};
 
-const SRGB_PRIMARIES: [[f64; 2]; 3] = [[0.639_998_686, 0.330_010_138], [0.300_003_784, 0.600_003_357], [0.150_002_046, 0.059_997_204]];
+const SRGB_PRIMARIES: [[f64; 2]; 3] = [
+    [0.639_998_686, 0.330_010_138],
+    [0.300_003_784, 0.600_003_357],
+    [0.150_002_046, 0.059_997_204],
+];
 const D65: [f64; 2] = [0.3127, 0.329];
 const BT2100_PRIMARIES: [[f64; 2]; 3] = [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]];
 const P3_PRIMARIES: [[f64; 2]; 3] = [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]];
-const BRADFORD: [f64; 9] = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
-const BRADFORD_INVERSE: [f64; 9] = [0.986_992_9, -0.147_054_3, 0.159_962_7, 0.432_305_3, 0.518_360_3, 0.049_291_2, -0.008_528_7, 0.040_042_8, 0.968_486_7];
+const BRADFORD: [f64; 9] = [
+    0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296,
+];
+const BRADFORD_INVERSE: [f64; 9] = [
+    0.986_992_9,
+    -0.147_054_3,
+    0.159_962_7,
+    0.432_305_3,
+    0.518_360_3,
+    0.049_291_2,
+    -0.008_528_7,
+    0.040_042_8,
+    0.968_486_7,
+];
 
 type Matrix = [f64; 9];
 
@@ -43,7 +59,8 @@ fn apply(a: &Matrix, v: [f64; 3]) -> [f64; 3] {
 }
 
 fn inverse(m: &Matrix) -> Matrix {
-    let det = m[0] * (m[4] * m[8] - m[5] * m[7]) + m[1] * (m[5] * m[6] - m[3] * m[8]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    let det =
+        m[0] * (m[4] * m[8] - m[5] * m[7]) + m[1] * (m[5] * m[6] - m[3] * m[8]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
     [
         (m[4] * m[8] - m[5] * m[7]) / det,
         (m[7] * m[2] - m[8] * m[1]) / det,
@@ -62,7 +79,17 @@ fn white_xyz(xy: [f64; 2]) -> [f64; 3] {
 }
 
 fn primaries_to_xyz(p: &[[f64; 2]; 3], white: [f64; 2]) -> Matrix {
-    let columns = [p[0][0], p[1][0], p[2][0], p[0][1], p[1][1], p[2][1], 1.0 - p[0][0] - p[0][1], 1.0 - p[1][0] - p[1][1], 1.0 - p[2][0] - p[2][1]];
+    let columns = [
+        p[0][0],
+        p[1][0],
+        p[2][0],
+        p[0][1],
+        p[1][1],
+        p[2][1],
+        1.0 - p[0][0] - p[0][1],
+        1.0 - p[1][0] - p[1][1],
+        1.0 - p[2][0] - p[2][1],
+    ];
     let scale = apply(&inverse(&columns), white_xyz(white));
     std::array::from_fn(|i| columns[i] * scale[i % 3])
 }
@@ -128,11 +155,21 @@ impl OutputColour {
             None
         } else {
             let srgb_to_xyz = primaries_to_xyz(&SRGB_PRIMARIES, D65);
-            let adapt = if colour.rendering_intent == 3 { adaptation(D65, D65) } else { adaptation(D65, white) };
+            let adapt = if colour.rendering_intent == 3 {
+                adaptation(D65, D65)
+            } else {
+                adaptation(D65, white)
+            };
             let xyz_to_target = inverse(&to_xyz);
             Some(multiply(&xyz_to_target, &multiply(&adapt, &srgb_to_xyz)).map(|v| v as f32))
         };
-        Ok(Self { matrix, transfer, luminances, intensity_target, gray })
+        Ok(Self {
+            matrix,
+            transfer,
+            luminances,
+            intensity_target,
+            gray,
+        })
     }
 
     /// Converts `planes` (linear sRGB, 1.0 = `intensity_target` nits) in place.
@@ -140,7 +177,12 @@ impl OutputColour {
         let len = planes[0].data.len();
         let [r, g, b] = planes;
         let chunk = 16_384;
-        let mut bands: Vec<_> = r.data.chunks_mut(chunk).zip(g.data.chunks_mut(chunk)).zip(b.data.chunks_mut(chunk)).collect();
+        let mut bands: Vec<_> = r
+            .data
+            .chunks_mut(chunk)
+            .zip(g.data.chunks_mut(chunk))
+            .zip(b.data.chunks_mut(chunk))
+            .collect();
         for_each_chunk_mut(&mut bands, 1, threads, |_, band| {
             for ((rs, gs), bs) in band {
                 for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
@@ -149,7 +191,11 @@ impl OutputColour {
                         let y = self.luminances[0] * rgb[0] + self.luminances[1] * rgb[1] + self.luminances[2] * rgb[2];
                         rgb = [y; 3];
                     } else if let Some(m) = &self.matrix {
-                        rgb = [m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2], m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2], m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2]];
+                        rgb = [
+                            m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2],
+                            m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2],
+                            m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2],
+                        ];
                     }
                     if self.transfer == Transfer::Hlg {
                         rgb = hlg_inverse_ootf(rgb, self.luminances, self.intensity_target);
@@ -168,10 +214,19 @@ impl OutputColour {
             Transfer::Srgb => srgb_encode(v),
             Transfer::Bt709 => {
                 let a = v.abs();
-                (if a <= 0.018 { 4.5 * a } else { 1.099 * a.powf(0.45) - 0.099 }).copysign(v)
+                (if a <= 0.018 {
+                    4.5 * a
+                } else {
+                    1.099 * a.powf(0.45) - 0.099
+                })
+                .copysign(v)
             }
             Transfer::Gamma(exponent) => {
-                if v <= 1e-7 { 0.0 } else { v.powf(exponent) }
+                if v <= 1e-7 {
+                    0.0
+                } else {
+                    v.powf(exponent)
+                }
             }
             Transfer::Pq => {
                 const M1: f32 = 2610.0 / 16384.0;
@@ -187,7 +242,12 @@ impl OutputColour {
                 const B: f32 = 0.284_668_92;
                 const C: f32 = 0.559_910_7;
                 let a = v.abs();
-                (if a <= 1.0 / 12.0 { (3.0 * a).sqrt() } else { A * (12.0 * a - B).ln() + C }).copysign(v)
+                (if a <= 1.0 / 12.0 {
+                    (3.0 * a).sqrt()
+                } else {
+                    A * (12.0 * a - B).ln() + C
+                })
+                .copysign(v)
             }
         }
     }
@@ -196,13 +256,21 @@ impl OutputColour {
 const SRGB_TABLE_SIZE: usize = 1 << 14;
 
 fn srgb_exact(a: f32) -> f32 {
-    if a <= 0.003_130_8 { 12.92 * a } else { 1.055 * a.powf(1.0 / 2.4) - 0.055 }
+    if a <= 0.003_130_8 {
+        12.92 * a
+    } else {
+        1.055 * a.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 /// Linear to sRGB; between 0 and 1 a linearly interpolated table (error below 2e-6, far under one 16-bit step) replaces `powf`.
 fn srgb_encode(v: f32) -> f32 {
     static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| (0..=SRGB_TABLE_SIZE).map(|i| srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32)).collect());
+    let table = TABLE.get_or_init(|| {
+        (0..=SRGB_TABLE_SIZE)
+            .map(|i| srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32))
+            .collect()
+    });
     let a = v.abs();
     if a <= 0.003_130_8 || a >= 1.0 {
         return srgb_exact(a).copysign(v);

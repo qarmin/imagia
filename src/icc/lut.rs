@@ -38,16 +38,23 @@ fn table_curve(values: impl Iterator<Item = f32>) -> Curve {
 fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<Curve>> {
     let mut curves = Vec::with_capacity(count);
     for _ in 0..count {
-        let body = d.get(at..).ok_or_else(|| Error::corrupt(CODEC, "curve outside the tag"))?;
+        let body = d
+            .get(at..)
+            .ok_or_else(|| Error::corrupt(CODEC, "curve outside the tag"))?;
         let len = match body.get(..4) {
             Some(b"curv") => 12 + 2 * be32(body, 8)? as usize,
             Some(b"para") => {
                 let kind = short(body, 8)?;
-                12 + 4 * [1, 3, 4, 5, 7].get(usize::from(kind)).copied().ok_or_else(|| Error::unsupported(CODEC, "parametric curve type"))?
+                12 + 4 * [1, 3, 4, 5, 7]
+                    .get(usize::from(kind))
+                    .copied()
+                    .ok_or_else(|| Error::unsupported(CODEC, "parametric curve type"))?
             }
             _ => return Err(Error::unsupported(CODEC, "tone curve type")),
         };
-        curves.push(curve(body.get(..len).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?)?);
+        curves.push(curve(
+            body.get(..len).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?,
+        )?);
         at += len.div_ceil(4) * 4;
     }
     Ok(curves)
@@ -61,7 +68,8 @@ impl Lut {
     pub(super) fn parse(icc: &[u8]) -> Result<Self> {
         let d = match tag(icc, b"A2B0")? {
             Some(d) => d,
-            None => tag(icc, b"A2B1")?.ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?,
+            None => tag(icc, b"A2B1")?
+                .ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?,
         };
         let pcs_is_lab = match icc.get(20..24) {
             Some(b"Lab ") => true,
@@ -82,7 +90,10 @@ impl Lut {
         let wide = d.starts_with(b"mft2");
         let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
         if inputs != 3 || outputs != 3 || grid < 2 {
-            return Err(Error::unsupported(CODEC, "lookup table with other than three input and output channels"));
+            return Err(Error::unsupported(
+                CODEC,
+                "lookup table with other than three input and output channels",
+            ));
         }
         let (in_entries, out_entries, mut at) = if wide {
             (usize::from(short(d, 48)?), usize::from(short(d, 50)?), 52)
@@ -99,7 +110,11 @@ impl Lut {
                 .ok_or_else(|| Error::corrupt(CODEC, "lookup table outside the tag"))?;
             *at += count * size;
             Ok(if wide {
-                raw.as_chunks::<2>().0.iter().map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect()
+                raw.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0)
+                    .collect()
             } else {
                 raw.iter().map(|&b| f32::from(b) / 255.0).collect()
             })
@@ -111,8 +126,14 @@ impl Lut {
             .ok_or_else(|| Error::corrupt(CODEC, "lookup table grid"))?;
         let clut = read(clut_count, &mut at)?;
         let output = read(3 * out_entries, &mut at)?;
-        let a_curves = input.chunks(in_entries).map(|c| table_curve(c.iter().copied())).collect();
-        let b_curves = output.chunks(out_entries).map(|c| table_curve(c.iter().copied())).collect();
+        let a_curves = input
+            .chunks(in_entries)
+            .map(|c| table_curve(c.iter().copied()))
+            .collect();
+        let b_curves = output
+            .chunks(out_entries)
+            .map(|c| table_curve(c.iter().copied()))
+            .collect();
         let pcs = match (pcs_is_lab, wide) {
             (true, true) => Pcs::LabLegacy16,
             (true, false) => Pcs::Lab,
@@ -131,9 +152,15 @@ impl Lut {
     }
 
     fn parse_mab(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
-        let (inputs, outputs) = (usize::from(*d.get(8).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?), usize::from(*d.get(9).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?));
+        let (inputs, outputs) = (
+            usize::from(*d.get(8).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
+            usize::from(*d.get(9).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
+        );
         if inputs != 3 || outputs != 3 {
-            return Err(Error::unsupported(CODEC, "lookup table with other than three input and output channels"));
+            return Err(Error::unsupported(
+                CODEC,
+                "lookup table with other than three input and output channels",
+            ));
         }
         let offset = |at: usize| -> Result<usize> { Ok(be32(d, at)? as usize) };
         let (b_at, matrix_at, m_at, clut_at, a_at) = (offset(12)?, offset(16)?, offset(20)?, offset(24)?, offset(28)?);
@@ -150,10 +177,20 @@ impl Lut {
         } else {
             None
         };
-        let m_curves = if m_at != 0 { read_curves(d, m_at, 3)? } else { Vec::new() };
-        let a_curves = if a_at != 0 { read_curves(d, a_at, 3)? } else { identity(3) };
+        let m_curves = if m_at != 0 {
+            read_curves(d, m_at, 3)?
+        } else {
+            Vec::new()
+        };
+        let a_curves = if a_at != 0 {
+            read_curves(d, a_at, 3)?
+        } else {
+            identity(3)
+        };
         let (grid, clut) = if clut_at != 0 {
-            let points = d.get(clut_at..clut_at + 20).ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
+            let points = d
+                .get(clut_at..clut_at + 20)
+                .ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
             let grid = [usize::from(points[0]), usize::from(points[1]), usize::from(points[2])];
             if grid.iter().any(|&g| g < 2) {
                 return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
@@ -169,7 +206,12 @@ impl Lut {
                 .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
             let clut = match precision {
                 1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
-                2 => raw.as_chunks::<2>().0.iter().map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0).collect(),
+                2 => raw
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0)
+                    .collect(),
                 _ => return Err(Error::unsupported(CODEC, "CLUT precision")),
             };
             (grid, clut)
@@ -231,14 +273,19 @@ impl Lut {
             v = [0, 1, 2].map(|i| self.m_curves[i].eval(v[i]));
         }
         if let Some(m) = &self.matrix {
-            v = [0, 1, 2].map(|r| (m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2] + m[9 + r]).clamp(0.0, 1.0));
+            v = [0, 1, 2]
+                .map(|r| (m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2] + m[9 + r]).clamp(0.0, 1.0));
         }
         v = [0, 1, 2].map(|i| self.b_curves[i].eval(v[i]).clamp(0.0, 1.0));
         match self.pcs {
             Pcs::Xyz => v.map(|c| c * 65535.0 / 32768.0),
             Pcs::Lab | Pcs::LabLegacy16 => {
                 let (l, a, b) = match self.pcs {
-                    Pcs::LabLegacy16 => (v[0] * 65535.0 / 65280.0 * 100.0, v[1] * 65535.0 / 256.0 - 128.0, v[2] * 65535.0 / 256.0 - 128.0),
+                    Pcs::LabLegacy16 => (
+                        v[0] * 65535.0 / 65280.0 * 100.0,
+                        v[1] * 65535.0 / 256.0 - 128.0,
+                        v[2] * 65535.0 / 256.0 - 128.0,
+                    ),
                     _ => (v[0] * 100.0, v[1] * 255.0 - 128.0, v[2] * 255.0 - 128.0),
                 };
                 lab_to_xyz_d50(l, a, b)

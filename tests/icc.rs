@@ -157,7 +157,6 @@ fn decode_applies_the_embedded_profile_on_request() {
     assert_eq!(Decode::new(&png).to_srgb(true).run().unwrap(), image);
 }
 
-
 /// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants (not compiled yet).
 fn lut16_linear_srgb() -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
@@ -193,13 +192,20 @@ fn lut16_profile_with_linear_clut_gives_the_srgb_curve() {
     let image = ramp();
     let out = to_srgb(&image, &icc).unwrap();
     let encode = |v: f64| {
-        if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+        if v <= 0.003_130_8 {
+            12.92 * v
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        }
     };
     let (src, dst) = (image.as_u8().unwrap(), out.as_u8().unwrap());
     for (s, d) in src.as_chunks::<3>().0.iter().zip(dst.chunks_exact(3)) {
         for c in 0..3 {
             let expected = (encode(f64::from(s[c]) / 255.0) * 255.0).round();
-            assert!((f64::from(d[c]) - expected).abs() <= 2.0, "{s:?} -> {d:?}, channel {c} expected {expected}");
+            assert!(
+                (f64::from(d[c]) - expected).abs() <= 2.0,
+                "{s:?} -> {d:?}, channel {c} expected {expected}"
+            );
         }
     }
 }

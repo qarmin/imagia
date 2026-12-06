@@ -212,11 +212,21 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::GrayAlpha => (IA88, samples.clone()),
         ColorType::Rgb => (
             BGR888,
-            samples.as_chunks::<3>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect(),
+            samples
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[2], p[1], p[0]])
+                .collect(),
         ),
         ColorType::Rgba => (
             BGRA8888,
-            samples.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
+            samples
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[2], p[1], p[0], p[3]])
+                .collect(),
         ),
     };
     let mut out = Vec::with_capacity(80 + data.len());

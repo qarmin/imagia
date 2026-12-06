@@ -21,7 +21,11 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         return true;
     }
     #[cfg(target_arch = "x86_64")]
-    if matches!(kind, 1 | 3 | 4) && matches!(bpp, 3 | 4 | 6 | 8) && cur.len().is_multiple_of(bpp) && prev.len() >= cur.len() {
+    if matches!(kind, 1 | 3 | 4)
+        && matches!(bpp, 3 | 4 | 6 | 8)
+        && cur.len().is_multiple_of(bpp)
+        && prev.len() >= cur.len()
+    {
         macro_rules! run {
             ($bpp:literal) => {
                 match kind {
@@ -82,7 +86,12 @@ fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
 #[cfg(target_arch = "x86_64")]
 #[allow(unused_unsafe)]
 mod sse2 {
-    use std::arch::x86_64::{__m128i, _mm_cvtsi64_si128, _mm_cvtsi128_si64, _mm_unpacklo_epi8, _mm_setzero_si128, _mm_add_epi8, _mm_loadu_si128, _mm_slli_si128, _mm_storeu_si128, _mm_set1_epi8, _mm_set1_epi16, _mm_srli_epi16, _mm_add_epi16, _mm_and_si128, _mm_packus_epi16, _mm_max_epi16, _mm_sub_epi16, _mm_or_si128, _mm_cmpgt_epi16, _mm_andnot_si128};
+    use std::arch::x86_64::{
+        __m128i, _mm_add_epi8, _mm_add_epi16, _mm_and_si128, _mm_andnot_si128, _mm_cmpgt_epi16, _mm_cvtsi64_si128,
+        _mm_cvtsi128_si64, _mm_loadu_si128, _mm_max_epi16, _mm_or_si128, _mm_packus_epi16, _mm_set1_epi8,
+        _mm_set1_epi16, _mm_setzero_si128, _mm_slli_si128, _mm_srli_epi16, _mm_storeu_si128, _mm_sub_epi16,
+        _mm_unpacklo_epi8,
+    };
 
     fn load<const BPP: usize>(row: &[u8], at: usize) -> __m128i {
         let mut bytes = [0u8; 8];
@@ -303,7 +312,10 @@ pub fn fuzz_filters_match_scalar(data: &[u8]) {
     let cur: Vec<u8> = (0..len).map(byte).collect();
     let mut fast = cur.clone();
     let mut slow = cur.clone();
-    assert_eq!(unfilter(kind, bpp, &mut fast, &prev), unfilter_scalar(kind, bpp, &mut slow, &prev));
+    assert_eq!(
+        unfilter(kind, bpp, &mut fast, &prev),
+        unfilter_scalar(kind, bpp, &mut slow, &prev)
+    );
     assert_eq!(fast, slow, "unfilter kind {kind} bpp {bpp} len {len}");
     let mut filtered = vec![0; len];
     filter(kind, bpp, &cur, &prev, &mut filtered);

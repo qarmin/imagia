@@ -23,9 +23,17 @@ pub(crate) struct LfChannelDequantization {
 impl LfChannelDequantization {
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
         if r.read_bool()? {
-            return Ok(Self { m_x_lf: 1.0 / 32.0, m_y_lf: 1.0 / 4.0, m_b_lf: 1.0 / 2.0 });
+            return Ok(Self {
+                m_x_lf: 1.0 / 32.0,
+                m_y_lf: 1.0 / 4.0,
+                m_b_lf: 1.0 / 2.0,
+            });
         }
-        Ok(Self { m_x_lf: r.read_f16()?, m_y_lf: r.read_f16()?, m_b_lf: r.read_f16()? })
+        Ok(Self {
+            m_x_lf: r.read_f16()?,
+            m_y_lf: r.read_f16()?,
+            m_b_lf: r.read_f16()?,
+        })
     }
 
     pub(crate) fn m_x_lf_unscaled(&self) -> f32 {
@@ -49,8 +57,18 @@ pub(crate) struct Quantizer {
 
 impl Quantizer {
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
-        let global_scale = r.read_u32([U32Dist::BitsOffset(11, 1), U32Dist::BitsOffset(11, 2049), U32Dist::BitsOffset(12, 4097), U32Dist::BitsOffset(16, 8193)])?;
-        let quant_lf = r.read_u32([U32Dist::Val(16), U32Dist::BitsOffset(5, 1), U32Dist::BitsOffset(8, 1), U32Dist::BitsOffset(16, 1)])?;
+        let global_scale = r.read_u32([
+            U32Dist::BitsOffset(11, 1),
+            U32Dist::BitsOffset(11, 2049),
+            U32Dist::BitsOffset(12, 4097),
+            U32Dist::BitsOffset(16, 8193),
+        ])?;
+        let quant_lf = r.read_u32([
+            U32Dist::Val(16),
+            U32Dist::BitsOffset(5, 1),
+            U32Dist::BitsOffset(8, 1),
+            U32Dist::BitsOffset(16, 1),
+        ])?;
         Ok(Self { global_scale, quant_lf })
     }
 }
@@ -67,14 +85,31 @@ pub(crate) struct LfChannelCorrelation {
 impl LfChannelCorrelation {
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
         if r.read_bool()? {
-            return Ok(Self { colour_factor: 84, base_correlation_x: 0.0, base_correlation_b: 1.0, x_factor_lf: 128, b_factor_lf: 128 });
+            return Ok(Self {
+                colour_factor: 84,
+                base_correlation_x: 0.0,
+                base_correlation_b: 1.0,
+                x_factor_lf: 128,
+                b_factor_lf: 128,
+            });
         }
-        let colour_factor = r.read_u32([U32Dist::Val(84), U32Dist::Val(256), U32Dist::BitsOffset(8, 2), U32Dist::BitsOffset(16, 258)])?;
+        let colour_factor = r.read_u32([
+            U32Dist::Val(84),
+            U32Dist::Val(256),
+            U32Dist::BitsOffset(8, 2),
+            U32Dist::BitsOffset(16, 258),
+        ])?;
         let base_correlation_x = r.read_f16()?;
         let base_correlation_b = r.read_f16()?;
         let x_factor_lf = r.read(8)?;
         let b_factor_lf = r.read(8)?;
-        Ok(Self { colour_factor, base_correlation_x, base_correlation_b, x_factor_lf, b_factor_lf })
+        Ok(Self {
+            colour_factor,
+            base_correlation_x,
+            base_correlation_b,
+            x_factor_lf,
+            b_factor_lf,
+        })
     }
 }
 
@@ -87,13 +122,19 @@ pub(crate) struct HfBlockContext {
     pub num_block_clusters: usize,
 }
 
-const DEFAULT_BLOCK_CTX_MAP: [u8; 39] =
-    [0, 1, 2, 2, 3, 3, 4, 5, 6, 6, 6, 6, 6, 7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14];
+const DEFAULT_BLOCK_CTX_MAP: [u8; 39] = [
+    0, 1, 2, 2, 3, 3, 4, 5, 6, 6, 6, 6, 6, 7, 8, 9, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 7, 8, 9, 9, 10, 11, 12, 13,
+    14, 14, 14, 14, 14,
+];
 
 impl HfBlockContext {
     pub(crate) fn parse(r: &mut BitReader) -> Result<Self> {
         if r.read_bool()? {
-            return Ok(Self { block_ctx_map: DEFAULT_BLOCK_CTX_MAP.to_vec(), num_block_clusters: 15, ..Self::default() });
+            return Ok(Self {
+                block_ctx_map: DEFAULT_BLOCK_CTX_MAP.to_vec(),
+                num_block_clusters: 15,
+                ..Self::default()
+            });
         }
         let mut lf_thresholds: [Vec<i32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         let mut size = 1usize;
@@ -101,7 +142,12 @@ impl HfBlockContext {
             let count = r.read(4)? as usize;
             size *= count + 1;
             for _ in 0..count {
-                let t = r.read_u32([U32Dist::Bits(4), U32Dist::BitsOffset(8, 16), U32Dist::BitsOffset(16, 272), U32Dist::BitsOffset(32, 65808)])?;
+                let t = r.read_u32([
+                    U32Dist::Bits(4),
+                    U32Dist::BitsOffset(8, 16),
+                    U32Dist::BitsOffset(16, 272),
+                    U32Dist::BitsOffset(32, 65808),
+                ])?;
                 thresholds.push(unpack_signed(t));
             }
         }
@@ -109,7 +155,12 @@ impl HfBlockContext {
         size *= count + 1;
         let mut qf_thresholds = Vec::new();
         for _ in 0..count {
-            let t = r.read_u32([U32Dist::Bits(2), U32Dist::BitsOffset(3, 4), U32Dist::BitsOffset(5, 12), U32Dist::BitsOffset(8, 44)])?;
+            let t = r.read_u32([
+                U32Dist::Bits(2),
+                U32Dist::BitsOffset(3, 4),
+                U32Dist::BitsOffset(5, 12),
+                U32Dist::BitsOffset(8, 44),
+            ])?;
             qf_thresholds.push(t.checked_add(1).ok_or_else(|| bad("qf threshold overflow"))?);
         }
         if size > 64 {
@@ -119,7 +170,12 @@ impl HfBlockContext {
         if num_block_clusters > 16 {
             return Err(bad("too many HF block clusters"));
         }
-        Ok(Self { qf_thresholds, lf_thresholds, block_ctx_map, num_block_clusters })
+        Ok(Self {
+            qf_thresholds,
+            lf_thresholds,
+            block_ctx_map,
+            num_block_clusters,
+        })
     }
 }
 
@@ -161,7 +217,8 @@ impl LfCoeff {
         let mut infos = Vec::new();
         for idx in [1usize, 0, 2] {
             let (hs, vs) = upsampling_shifts(p.jpeg_upsampling, idx)?;
-            let (channel_width, channel_height) = super::lf_image::channel_size(p.jpeg_upsampling, (hs as u32, vs as u32), width, height);
+            let (channel_width, channel_height) =
+                super::lf_image::channel_size(p.jpeg_upsampling, (hs as u32, vs as u32), width, height);
             infos.push(ChannelInfo {
                 width: channel_width,
                 height: channel_height,
@@ -175,6 +232,9 @@ impl LfCoeff {
         if channels.len() != 3 {
             return Err(bad("LF coefficient channel count"));
         }
-        Ok(Self { extra_precision, channels })
+        Ok(Self {
+            extra_precision,
+            channels,
+        })
     }
 }

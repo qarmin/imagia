@@ -26,7 +26,11 @@ fn feature_table_equals_the_readme_table() {
     let docs = std::fs::read_to_string(root.join("doc/features.md")).unwrap();
     let table = |text: &str| -> Vec<String> {
         let after = text.split_once("| feature | what |").unwrap().1;
-        after.lines().take_while(|l| l.starts_with('|')).map(str::to_owned).collect()
+        after
+            .lines()
+            .take_while(|l| l.starts_with('|'))
+            .map(str::to_owned)
+            .collect()
     };
     assert_eq!(table(&readme), table(&docs));
 }

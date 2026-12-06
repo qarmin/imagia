@@ -126,7 +126,11 @@ fn packbits_encode(data: &[u8]) -> Vec<u8> {
 }
 
 fn strip_threads(total_bytes: usize, threads: usize) -> usize {
-    if total_bytes >= crate::threading::MIN_PARALLEL_BYTES { threads } else { 1 }
+    if total_bytes >= crate::threading::MIN_PARALLEL_BYTES {
+        threads
+    } else {
+        1
+    }
 }
 
 fn compress_strip(

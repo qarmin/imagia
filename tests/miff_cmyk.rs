@@ -24,7 +24,11 @@ fn cmyk_8_bit_becomes_rgb() {
 #[test]
 fn cmyka_16_bit_keeps_alpha() {
     let mut file = header(5, 16, true);
-    for px in [[0u16, 0, 0, 0, 40000], [65535, 65535, 65535, 0, 1], [0, 0, 0, 65535, 65535]] {
+    for px in [
+        [0u16, 0, 0, 0, 40000],
+        [65535, 65535, 65535, 0, 1],
+        [0, 0, 0, 65535, 65535],
+    ] {
         for v in px {
             file.extend_from_slice(&v.to_be_bytes());
         }

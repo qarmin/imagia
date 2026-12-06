@@ -1135,7 +1135,11 @@ impl<'a> JxlSimpleEncoder<'a> {
     /// - data: Raw pixel data
     /// - options: Encoder options for the raw pixels, this include the width, height colorspace, depth etc
     pub(crate) fn new(data: &'a [u8], options: EncoderOptions) -> JxlSimpleEncoder<'a> {
-        JxlSimpleEncoder { data, options, threads: 1 }
+        JxlSimpleEncoder {
+            data,
+            options,
+            threads: 1,
+        }
     }
 
     /// Upper bound of the threads that encode the 256x256 groups (0 = all CPUs, 1 = the calling thread only).
@@ -1248,7 +1252,8 @@ impl<'a> JxlSimpleEncoder<'a> {
 
         let one_group = num_groups_x == 1 && num_groups_y == 1;
 
-        let group_threads = if width * height * num_components * depth.size_of() >= crate::threading::MIN_PARALLEL_BYTES {
+        let group_threads = if width * height * num_components * depth.size_of() >= crate::threading::MIN_PARALLEL_BYTES
+        {
             self.threads
         } else {
             1

@@ -1,13 +1,18 @@
 //! XYB to linear RGB, the Gaborish smoothing filter and the edge preserving filter (EPF) on frame sized planes.
 
 use super::hf_dequant::SamplePlane;
-use crate::codecs::jxl_dec::headers::CustomTransformData;
 use crate::codecs::jxl_dec::frame::EpfParams;
+use crate::codecs::jxl_dec::headers::CustomTransformData;
 use crate::threading::{for_each_chunk_mut, resolve};
 use crate::{Error, Result};
 
 /// Converts XYB samples to linear RGB in place; `intensity_target` is the tone mapping value of the image metadata.
-pub(crate) fn xyb_to_linear_rgb(planes: &mut [SamplePlane; 3], transform: &CustomTransformData, intensity_target: f32, threads: usize) -> Result<()> {
+pub(crate) fn xyb_to_linear_rgb(
+    planes: &mut [SamplePlane; 3],
+    transform: &CustomTransformData,
+    intensity_target: f32,
+    threads: usize,
+) -> Result<()> {
     let len = planes[0].data.len();
     if planes.iter().any(|p| p.data.len() != len) {
         return Err(Error::unsupported("jxl", "XYB to RGB with subsampled channels"));
@@ -18,7 +23,12 @@ pub(crate) fn xyb_to_linear_rgb(planes: &mut [SamplePlane; 3], transform: &Custo
     let m = transform.inverse_matrix.map(|v| v * scale);
     let [px, py, pb] = planes;
     let chunk = len.div_ceil(resolve(threads) * 4).max(4096);
-    let mut bands: Vec<_> = px.data.chunks_mut(chunk).zip(py.data.chunks_mut(chunk)).zip(pb.data.chunks_mut(chunk)).collect();
+    let mut bands: Vec<_> = px
+        .data
+        .chunks_mut(chunk)
+        .zip(py.data.chunks_mut(chunk))
+        .zip(pb.data.chunks_mut(chunk))
+        .collect();
     for_each_chunk_mut(&mut bands, 1, threads, |_, band| {
         for ((xs, ys), bs) in band {
             for ((x, y), b) in xs.iter_mut().zip(ys.iter_mut()).zip(bs.iter_mut()) {
@@ -38,7 +48,13 @@ pub(crate) fn xyb_to_linear_rgb(planes: &mut [SamplePlane; 3], transform: &Custo
 }
 
 /// Applies the Gaborish 3x3 filter (`weights` are side and diagonal weight per channel) to the top left `width` by `height` samples of each plane, mirroring at the edges.
-pub(crate) fn gaborish(planes: &mut [SamplePlane; 3], weights: &[[f32; 2]; 3], width: usize, height: usize, threads: usize) {
+pub(crate) fn gaborish(
+    planes: &mut [SamplePlane; 3],
+    weights: &[[f32; 2]; 3],
+    width: usize,
+    height: usize,
+    threads: usize,
+) {
     for (plane, w) in planes.iter_mut().zip(weights) {
         if width == 0 || height == 0 || plane.width < width || plane.height < height {
             continue;
@@ -61,7 +77,11 @@ pub(crate) fn gaborish(planes: &mut [SamplePlane; 3], weights: &[[f32; 2]; 3], w
             for (row, line) in out.chunks_mut(stride).enumerate() {
                 let y = band * rows + row;
                 let (ym, y0, yp) = (mirror(y as isize - 1, height), y, mirror(y as isize + 1, height));
-                let (above, here, below) = (&src[ym * stride..][..width], &src[y0 * stride..][..width], &src[yp * stride..][..width]);
+                let (above, here, below) = (
+                    &src[ym * stride..][..width],
+                    &src[y0 * stride..][..width],
+                    &src[yp * stride..][..width],
+                );
                 let filter = |x: usize, xm: usize, xp: usize| {
                     let sides = above[x] + below[x] + here[xm] + here[xp];
                     let corners = above[xm] + above[xp] + below[xm] + below[xp];
@@ -84,7 +104,20 @@ pub(crate) fn gaborish(planes: &mut [SamplePlane; 3], weights: &[[f32; 2]; 3], w
 }
 
 const EPF_KERNEL_PLUS: [(isize, isize); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
-const EPF_KERNEL_DIAMOND: [(isize, isize); 12] = [(0, -2), (-1, -1), (0, -1), (1, -1), (-2, 0), (-1, 0), (1, 0), (2, 0), (-1, 1), (0, 1), (1, 1), (0, 2)];
+const EPF_KERNEL_DIAMOND: [(isize, isize); 12] = [
+    (0, -2),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-2, 0),
+    (-1, 0),
+    (1, 0),
+    (2, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+    (0, 2),
+];
 const EPF_DIST_STEP0: [(isize, isize); 5] = [(0, -1), (1, 0), (0, 0), (-1, 0), (0, 1)];
 const EPF_DIST_STEP1: [(isize, isize); 5] = [(0, -1), (0, 0), (0, 1), (-1, 0), (1, 0)];
 const EPF_DIST_STEP2: [(isize, isize); 1] = [(0, 0)];
@@ -103,7 +136,16 @@ fn mirror(mut offset: isize, len: usize) -> usize {
 
 /// One EPF pass over the top left `width` by `height` samples; `sigma` holds one value per 8x8 block, rows of `sigma_stride`.
 #[allow(clippy::too_many_arguments)]
-fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f32], sigma_stride: usize, width: usize, height: usize, threads: usize) -> [SamplePlane; 3] {
+fn epf_step(
+    step: usize,
+    src: &[SamplePlane; 3],
+    params: &EpfParams,
+    sigma: &[f32],
+    sigma_stride: usize,
+    width: usize,
+    height: usize,
+    threads: usize,
+) -> [SamplePlane; 3] {
     let (kernel, dist_offsets): (&[(isize, isize)], &[(isize, isize)]) = match step {
         0 => (&EPF_KERNEL_DIAMOND, &EPF_DIST_STEP0),
         1 => (&EPF_KERNEL_PLUS, &EPF_DIST_STEP1),
@@ -130,7 +172,11 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
     let stride = pw as isize;
     let kernel_offsets: Vec<isize> = kernel.iter().map(|&(kx, ky)| ky * stride + kx).collect();
     let dist_deltas: Vec<isize> = dist_offsets.iter().map(|&(ix, iy)| iy * stride + ix).collect();
-    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane { width: src[c].width, height: src[c].height, data: src[c].data.clone() });
+    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane {
+        width: src[c].width,
+        height: src[c].height,
+        data: src[c].data.clone(),
+    });
     let [d0, d1, d2] = &mut dst;
     let mut rows: Vec<(usize, [&mut [f32]; 3])> = d0
         .data
@@ -151,12 +197,19 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
             let y = *y;
             let is_y_border = (y + 1) & 0b110 == 0;
             for (x, n) in neg_inv_sigma.iter_mut().enumerate() {
-                let sigma_val = sigma.get((y / 8) * sigma_stride + x / 8).copied().unwrap_or(params.sigma_for_modular);
+                let sigma_val = sigma
+                    .get((y / 8) * sigma_stride + x / 8)
+                    .copied()
+                    .unwrap_or(params.sigma_for_modular);
                 *n = if sigma_val < 0.3 {
                     0.0
                 } else {
                     let x_border = x & 7 == 0 || x & 7 == 7;
-                    let sm = if is_y_border || x_border { step_multiplier * border_sad_mul } else { step_multiplier };
+                    let sm = if is_y_border || x_border {
+                        step_multiplier * border_sad_mul
+                    } else {
+                        step_multiplier
+                    };
                     6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
                 };
             }
@@ -210,7 +263,15 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
 
 /// Runs the EPF passes selected by `params.iterations` on the top left `width` by `height` samples.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn epf(planes: &mut [SamplePlane; 3], params: &EpfParams, sigma: &[f32], sigma_stride: usize, width: usize, height: usize, threads: usize) {
+pub(crate) fn epf(
+    planes: &mut [SamplePlane; 3],
+    params: &EpfParams,
+    sigma: &[f32],
+    sigma_stride: usize,
+    width: usize,
+    height: usize,
+    threads: usize,
+) {
     if width == 0 || height == 0 || planes.iter().any(|p| p.width < width || p.height < height) {
         return;
     }
@@ -242,7 +303,11 @@ mod tests {
 
     #[test]
     fn gaborish_keeps_a_flat_plane() {
-        let mut planes = [plane(5, 4, |_, _| 2.0), plane(5, 4, |_, _| -1.0), plane(5, 4, |_, _| 0.5)];
+        let mut planes = [
+            plane(5, 4, |_, _| 2.0),
+            plane(5, 4, |_, _| -1.0),
+            plane(5, 4, |_, _| 0.5),
+        ];
         gaborish(&mut planes, &[[0.115_169_525, 0.061_248_592]; 3], 5, 4, 1);
         assert!(planes[0].data.iter().all(|&v| (v - 2.0).abs() < 1e-5));
         assert!(planes[1].data.iter().all(|&v| (v + 1.0).abs() < 1e-5));
@@ -250,7 +315,8 @@ mod tests {
 
     #[test]
     fn gaborish_spreads_an_impulse_normalised() {
-        let mut planes: [SamplePlane; 3] = std::array::from_fn(|_| plane(5, 5, |x, y| if (x, y) == (2, 2) { 1.0 } else { 0.0 }));
+        let mut planes: [SamplePlane; 3] =
+            std::array::from_fn(|_| plane(5, 5, |x, y| if (x, y) == (2, 2) { 1.0 } else { 0.0 }));
         gaborish(&mut planes, &[[0.1, 0.05]; 3], 5, 5, 1);
         let norm = 1.0 / 1.6;
         assert!((planes[0].data[2 * 5 + 2] - norm).abs() < 1e-6);

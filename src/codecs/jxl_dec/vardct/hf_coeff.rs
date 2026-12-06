@@ -13,14 +13,15 @@ fn bad(message: &str) -> Error {
 }
 
 const COEFF_FREQ_CONTEXT: [u32; 63] = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22, 23, 23, 23, 23, 24, 24, 24,
-    24, 25, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 27, 28, 28, 28, 28, 29, 29, 29, 29, 30, 30, 30, 30,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 15, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
+    23, 23, 23, 23, 24, 24, 24, 24, 25, 25, 25, 25, 26, 26, 26, 26, 27, 27, 27, 27, 28, 28, 28, 28, 29, 29, 29, 29, 30,
+    30, 30, 30,
 ];
 
 const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
-    0, 31, 62, 62, 93, 93, 93, 93, 123, 123, 123, 123, 152, 152, 152, 152, 152, 152, 152, 152, 180, 180, 180, 180, 180, 180, 180, 180, 180, 180,
-    180, 180, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
-    206, 206, 206, 206, 206,
+    0, 31, 62, 62, 93, 93, 93, 93, 123, 123, 123, 123, 152, 152, 152, 152, 152, 152, 152, 152, 180, 180, 180, 180, 180,
+    180, 180, 180, 180, 180, 180, 180, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
+    206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206, 206,
 ];
 
 /// Coefficients of one channel of a group: `width` by `height` samples, 8x8 coefficients per (subsampled) block.
@@ -32,7 +33,11 @@ pub(crate) struct CoeffPlane {
 
 impl CoeffPlane {
     pub(crate) fn new(width: usize, height: usize) -> Self {
-        Self { width, height, data: vec![0; width * height] }
+        Self {
+            width,
+            height,
+            data: vec![0; width * height],
+        }
     }
 }
 
@@ -87,7 +92,8 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
     let ctx = p.hf_block_ctx;
     let mut dist = p.hf_pass.clone_decoder();
     let clusters = ctx.num_block_clusters;
-    let lf_idx_mul = (ctx.lf_thresholds[0].len() + 1) * (ctx.lf_thresholds[1].len() + 1) * (ctx.lf_thresholds[2].len() + 1);
+    let lf_idx_mul =
+        (ctx.lf_thresholds[0].len() + 1) * (ctx.lf_thresholds[1].len() + 1) * (ctx.lf_thresholds[2].len() + 1);
     let hf_idx_mul = ctx.qf_thresholds.len() + 1;
     let (hshifts, vshifts) = shifts(p.jpeg_upsampling)?;
 
@@ -122,7 +128,9 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
                 for c in [0usize, 2, 1] {
                     let thresholds = &ctx.lf_thresholds[c];
                     lf_idx *= thresholds.len() + 1;
-                    let q = lf_quant[c].get(x >> hshifts[c], y >> vshifts[c]).ok_or_else(|| bad("LF quant out of range"))?;
+                    let q = lf_quant[c]
+                        .get(x >> hshifts[c], y >> vshifts[c])
+                        .ok_or_else(|| bad("LF quant out of range"))?;
                     lf_idx += thresholds.iter().filter(|&&t| q > t).count();
                 }
             }
@@ -143,7 +151,10 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
                 }
 
                 let idx = (ch_idx * hf_idx_mul + hf_idx) * lf_idx_mul + lf_idx;
-                let block_ctx = *ctx.block_ctx_map.get(idx).ok_or_else(|| bad("block context out of range"))? as usize;
+                let block_ctx = *ctx
+                    .block_ctx_map
+                    .get(idx)
+                    .ok_or_else(|| bad("block context out of range"))? as usize;
                 let row = &mut non_zeros_row[c];
                 let predicted = if sy == 0 {
                     if sx == 0 { 32 } else { row[sx - 1] }
@@ -156,7 +167,9 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
                 let ctx_idx = if predicted >= 8 { 4 + predicted / 2 } else { predicted };
                 let non_zeros_ctx = block_ctx + ctx_idx * clusters;
 
-                let cluster = *cluster_map.get(non_zeros_ctx).ok_or_else(|| bad("non zeros context out of range"))?;
+                let cluster = *cluster_map
+                    .get(non_zeros_ctx)
+                    .ok_or_else(|| bad("non zeros context out of range"))?;
                 let mut non_zeros = dist.read_clustered(r, cluster, 0)?;
                 if non_zeros > (63u32 << num_blocks_log) {
                     return Err(bad("non_zeros too large"));
@@ -176,12 +189,18 @@ pub(crate) fn read_hf_coeff(r: &mut BitReader, p: &HfCoeffParams, out: &mut [Coe
                 let mut prev_nonzero = (non_zeros <= num_blocks * 4) as usize;
                 let order = p.hf_pass.order(order_id, c);
                 let coeff_ctx_base = block_ctx * 458 + 37 * clusters;
-                let coeff_clusters = cluster_map.get(coeff_ctx_base..).and_then(|m| m.get(..458)).ok_or_else(|| bad("coefficient context out of range"))?;
+                let coeff_clusters = cluster_map
+                    .get(coeff_ctx_base..)
+                    .and_then(|m| m.get(..458))
+                    .ok_or_else(|| bad("coefficient context out of range"))?;
                 for (i, &(cx, cy)) in order[num_blocks as usize..].iter().enumerate() {
                     let nz = ((non_zeros - 1) >> num_blocks_log) as usize;
                     let freq = i >> num_blocks_log;
-                    let coeff_ctx = (COEFF_NUM_NONZERO_CONTEXT[nz] + COEFF_FREQ_CONTEXT[freq]) as usize * 2 + prev_nonzero;
-                    let cluster = *coeff_clusters.get(coeff_ctx).ok_or_else(|| bad("too many zeros in varblock HF coefficient"))?;
+                    let coeff_ctx =
+                        (COEFF_NUM_NONZERO_CONTEXT[nz] + COEFF_FREQ_CONTEXT[freq]) as usize * 2 + prev_nonzero;
+                    let cluster = *coeff_clusters
+                        .get(coeff_ctx)
+                        .ok_or_else(|| bad("too many zeros in varblock HF coefficient"))?;
                     let ucoeff = dist.read_clustered(r, cluster, 0)?;
                     if ucoeff == 0 {
                         prev_nonzero = 0;

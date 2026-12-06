@@ -2,7 +2,9 @@
 //! its own thread without the dictionary of the previous one and ends on a byte boundary, so the pieces concatenate to
 //! one valid stream. The cost is a slightly larger file (matches do not cross blocks).
 
-use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params};
+use miniz_oxide::deflate::core::{
+    CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
+};
 
 use crate::threading;
 
@@ -37,7 +39,9 @@ fn deflate_block(piece: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
         done += used_in;
         match status {
             TDEFLStatus::Done => return Some(out),
-            TDEFLStatus::Okay if !last && done == piece.len() && used_out < buf.len() && out.ends_with(&SYNC_MARKER) => {
+            TDEFLStatus::Okay
+                if !last && done == piece.len() && used_out < buf.len() && out.ends_with(&SYNC_MARKER) =>
+            {
                 return Some(out);
             }
             TDEFLStatus::Okay => {}
@@ -71,14 +75,18 @@ pub(super) fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
 /// Parallel deflate blocks must inflate to the input for any thread count and level.
 #[cfg(feature = "fuzzing")]
 pub fn fuzz_parallel_deflate_roundtrip(data: &[u8]) {
-    let [level, threads, len_blocks, rest @ ..] = data else { return };
+    let [level, threads, len_blocks, rest @ ..] = data else {
+        return;
+    };
     if rest.is_empty() {
         return;
     }
     let level = *level % 10;
     let threads = 2 + usize::from(*threads) % 4;
     let len = usize::from(*len_blocks % 4) * BLOCK + usize::from(*len_blocks) * 31 + 2 * BLOCK;
-    let input: Vec<u8> = (0..len).map(|i| rest[i % rest.len()].wrapping_add((i / rest.len() / 3) as u8)).collect();
+    let input: Vec<u8> = (0..len)
+        .map(|i| rest[i % rest.len()].wrapping_add((i / rest.len() / 3) as u8))
+        .collect();
     let z = compress_zlib(&input, level, threads);
     let back = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream");
     assert!(back == input, "level {level} threads {threads} len {len}");
@@ -102,10 +110,12 @@ mod tests {
     fn blocks_inflate_to_the_input() {
         for len in [2 * BLOCK, 3 * BLOCK + 17, 5 * BLOCK - 1] {
             let data = sample(len);
-            for threads in [2, 4] { for level in [1u8, 4, 9] {
-                let z = compress_zlib(&data, level, threads);
-                let back = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream");
-                assert!(back == data, "len {len} threads {threads} level {level}"); }
+            for threads in [2, 4] {
+                for level in [1u8, 4, 9] {
+                    let z = compress_zlib(&data, level, threads);
+                    let back = miniz_oxide::inflate::decompress_to_vec_zlib(&z).expect("valid zlib stream");
+                    assert!(back == data, "len {len} threads {threads} level {level}");
+                }
             }
         }
     }
@@ -128,7 +138,10 @@ mod tests {
     #[test]
     fn one_thread_is_the_plain_stream() {
         let data = sample(3 * BLOCK);
-        assert_eq!(compress_zlib(&data, 4, 1), miniz_oxide::deflate::compress_to_vec_zlib(&data, 4));
+        assert_eq!(
+            compress_zlib(&data, 4, 1),
+            miniz_oxide::deflate::compress_to_vec_zlib(&data, 4)
+        );
     }
 
     #[test]

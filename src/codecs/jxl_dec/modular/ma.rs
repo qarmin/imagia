@@ -26,7 +26,12 @@ pub(crate) struct Leaf {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Node {
     /// Taken to `left` when the property is greater than `value`, else to `right`.
-    Decision { property: u32, value: i32, left: u32, right: u32 },
+    Decision {
+        property: u32,
+        value: i32,
+        left: u32,
+        right: u32,
+    },
     Leaf(Leaf),
 }
 
@@ -41,7 +46,12 @@ impl Tree {
         let mut at = 0usize;
         loop {
             match &self.nodes[at] {
-                Node::Decision { property, value, left, right } => {
+                Node::Decision {
+                    property,
+                    value,
+                    left,
+                    right,
+                } => {
                     at = (if get(*property) > *value { *left } else { *right }) as usize;
                 }
                 Node::Leaf(leaf) => return leaf,
@@ -69,9 +79,10 @@ impl Tree {
         let mut used = 0usize;
         for n in &self.nodes {
             if let Node::Decision { property, .. } = n
-                && let Some(p) = property.checked_sub(16) {
-                    used = used.max(p as usize / 4 + 1);
-                }
+                && let Some(p) = property.checked_sub(16)
+            {
+                used = used.max(p as usize / 4 + 1);
+            }
         }
         used
     }
@@ -93,7 +104,13 @@ impl MaConfig {
         let nodes = &self.tree.nodes;
         let resolve = |mut at: usize| -> usize {
             loop {
-                let Node::Decision { property, value, left, right } = nodes[at] else {
+                let Node::Decision {
+                    property,
+                    value,
+                    left,
+                    right,
+                } = nodes[at]
+                else {
                     return at;
                 };
                 let go_left = match property {
@@ -111,9 +128,19 @@ impl MaConfig {
         while let Some(old) = queue.pop_front() {
             match nodes[old] {
                 Node::Leaf(leaf) => out.push(Node::Leaf(leaf)),
-                Node::Decision { property, value, left, right } => {
+                Node::Decision {
+                    property,
+                    value,
+                    left,
+                    right,
+                } => {
                     let base = (out.len() + 1 + queue.len()) as u32;
-                    out.push(Node::Decision { property, value, left: base, right: base + 1 });
+                    out.push(Node::Decision {
+                        property,
+                        value,
+                        left: base,
+                        right: base + 1,
+                    });
                     queue.push_back(resolve(left as usize));
                     queue.push_back(resolve(right as usize));
                 }
@@ -141,7 +168,12 @@ impl MaConfig {
             let property = tree_decoder.read(r, 1, 0)?;
             if property > 0 {
                 let value = unpack_signed(tree_decoder.read(r, 0, 0)?);
-                nodes.push(Node::Decision { property: property - 1, value, left: 0, right: 0 });
+                nodes.push(Node::Decision {
+                    property: property - 1,
+                    value,
+                    left: 0,
+                    right: 0,
+                });
                 pending += 2;
             } else {
                 let predictor = Predictor::from_u32(tree_decoder.read(r, 2, 0)?)?;
@@ -156,7 +188,12 @@ impl MaConfig {
                 }
                 let multiplier = (mul_bits + 1) << mul_log;
                 leaf_contexts.push((nodes.len(), predictor, offset, multiplier));
-                nodes.push(Node::Leaf(Leaf { cluster: 0, predictor, offset, multiplier }));
+                nodes.push(Node::Leaf(Leaf {
+                    cluster: 0,
+                    predictor,
+                    offset,
+                    multiplier,
+                }));
             }
             if r.overrun() {
                 return Err(bad("truncated MA tree"));
@@ -166,7 +203,12 @@ impl MaConfig {
         let decoder = Decoder::parse(r, leaf_contexts.len())?;
         let clusters = decoder.cluster_map();
         for (ctx, &(at, predictor, offset, multiplier)) in leaf_contexts.iter().enumerate() {
-            nodes[at] = Node::Leaf(Leaf { cluster: clusters[ctx], predictor, offset, multiplier });
+            nodes[at] = Node::Leaf(Leaf {
+                cluster: clusters[ctx],
+                predictor,
+                offset,
+                multiplier,
+            });
         }
         let mut next = 1u32;
         let mut depth = vec![0usize; nodes.len()];
@@ -183,7 +225,10 @@ impl MaConfig {
                 depth[*right as usize] = d;
             }
         }
-        Ok(Self { tree: Arc::new(Tree { nodes }), decoder })
+        Ok(Self {
+            tree: Arc::new(Tree { nodes }),
+            decoder,
+        })
     }
 }
 
@@ -192,19 +237,36 @@ mod tests {
     use super::*;
 
     fn leaf(cluster: u8) -> Node {
-        Node::Leaf(Leaf { cluster, predictor: Predictor::Zero, offset: 0, multiplier: 1 })
+        Node::Leaf(Leaf {
+            cluster,
+            predictor: Predictor::Zero,
+            offset: 0,
+            multiplier: 1,
+        })
     }
 
     fn config(nodes: Vec<Node>) -> MaConfig {
         let mut bits = BitReader::new(&[0, 0, 0, 0]);
         let decoder = Decoder::parse(&mut bits, 1).unwrap_or_else(|_| panic!("a trivial decoder is needed"));
-        MaConfig { tree: Arc::new(Tree { nodes }), decoder }
+        MaConfig {
+            tree: Arc::new(Tree { nodes }),
+            decoder,
+        }
     }
 
     #[test]
     fn evaluation_follows_greater_than_to_the_left() {
         let tree = Tree {
-            nodes: vec![Node::Decision { property: 3, value: 5, left: 1, right: 2 }, leaf(1), leaf(2)],
+            nodes: vec![
+                Node::Decision {
+                    property: 3,
+                    value: 5,
+                    left: 1,
+                    right: 2,
+                },
+                leaf(1),
+                leaf(2),
+            ],
         };
         assert_eq!(tree.leaf(|_| 6).cluster, 1);
         assert_eq!(tree.leaf(|_| 5).cluster, 2);
@@ -215,8 +277,18 @@ mod tests {
     fn specialising_resolves_channel_and_missing_previous_channel_decisions() {
         // root: channel > 0 ? (prop 16 > 0 ? leaf 1 : leaf 2) : leaf 3
         let nodes = vec![
-            Node::Decision { property: 0, value: 0, left: 1, right: 2 },
-            Node::Decision { property: 16, value: 0, left: 3, right: 4 },
+            Node::Decision {
+                property: 0,
+                value: 0,
+                left: 1,
+                right: 2,
+            },
+            Node::Decision {
+                property: 16,
+                value: 0,
+                left: 3,
+                right: 4,
+            },
             leaf(3),
             leaf(1),
             leaf(2),
