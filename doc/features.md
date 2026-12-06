@@ -10,6 +10,7 @@ Every format and operation is behind its own Cargo feature (`default = []`).
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
 | `raw`, `resize` | camera RAW through `rawler`, `Image::resize` through `fast_image_resize` |
 | `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
 | `all` | everything above except `catch-panics` |
 

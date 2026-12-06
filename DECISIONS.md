@@ -10,6 +10,14 @@
 - `zune-jpeg` and `zune-core` are git dev-dependencies used only as test oracles; no runtime dependency may come from a git revision.
 - Third-party code is vendored with patches only when we change it, as with rav1d (`patches/<name>/` with a README like `patches/rav1d/README.md`).
 
+## Metadata
+- Metadata is edited by byte ranges: a container scanner lists the blocks, the output is the input with ranges cut out or replaced, unknown blocks are copied byte for byte. Edits of EXIF never move existing data (MakerNotes hold offsets of their own): changed values are appended, grown directories are copied to the end, what was replaced is zeroed. `Exif::compact` drops the MakerNote and the holes.
+- The MakerNote is opaque (raw bytes); there are no per-vendor MakerNote parsers.
+- Tags that describe the image data (strip and tile layout, size, compression) cannot be set or removed; the Exif, GPS and interoperability pointers can be removed, which removes the directory.
+- Stripping EXIF keeps the orientation unless `MetadataKinds::ORIENTATION` is given; the ICC profile stays unless `MetadataKinds::ICC` is given (`privacy()` keeps both).
+- TIFF stripping zeroes removed values in place (offsets of the image data do not change); HEIF and AVIF stripping recomputes the `iloc` offsets.
+- `embed_metadata` stays the writer of EXIF, ICC and XMP for finished files of every container that carries them (including HEIF, AVIF and ICC, which the editors do not write).
+
 ## Conventions
 - Every new codec is behind its own feature (`default = []`), has a corpus folder, a row in `FORMATS.md`, differential tests against the crate or C tool it replaces, fuzz coverage through the `decode` target, and keeps `just check-no-c` green. Ports keep the original licence notice in the file header, in `licenses/` and in `THIRD_PARTY.md`.
 - `vendor/rav1d` is not formatted with rustfmt (`#[rustfmt::skip]` on the module, `scripts/vendor_rav1d.sh`); new vendored trees do the same.

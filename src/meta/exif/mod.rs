@@ -147,8 +147,9 @@ fn corrupt(message: &str) -> Error {
 }
 
 impl Exif {
-    /// Reads an EXIF block that starts at the TIFF header (`II*\0` or `MM\0*`), without the `Exif\0\0` prefix.
+    /// Reads an EXIF block that starts at the TIFF header (`II*\0` or `MM\0*`); an `Exif\0\0` prefix is skipped.
     pub fn parse(tiff: &[u8]) -> Result<Self> {
+        let tiff = tiff.strip_prefix(b"Exif\0\0").unwrap_or(tiff);
         let little = match tiff.get(..4) {
             Some(b"II*\0") => true,
             Some(b"MM\0*") => false,
@@ -309,6 +310,60 @@ impl Exif {
         let table = tables.iter().find(|t| t.ifd == tag.ifd)?;
         let raw = table.entries.iter().find(|r| r.tag == tag.id)?;
         self.value_of(raw)
+    }
+
+    fn text(&self, tag: Tag) -> Option<String> {
+        match self.get(tag)? {
+            Value::Ascii(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub fn make(&self) -> Option<String> {
+        self.text(Tag::MAKE)
+    }
+
+    pub fn model(&self) -> Option<String> {
+        self.text(Tag::MODEL)
+    }
+
+    pub fn date_time_original(&self) -> Option<String> {
+        self.text(Tag::DATE_TIME_ORIGINAL)
+    }
+
+    /// Exposure time in seconds.
+    pub fn exposure_time(&self) -> Option<f64> {
+        self.get(Tag {
+            ifd: Ifd::Exif,
+            id: 0x829A,
+        })?
+        .as_f64()
+    }
+
+    pub fn f_number(&self) -> Option<f64> {
+        self.get(Tag {
+            ifd: Ifd::Exif,
+            id: 0x829D,
+        })?
+        .as_f64()
+    }
+
+    /// The ISO speed (`ISOSpeedRatings`).
+    pub fn iso(&self) -> Option<u32> {
+        self.get(Tag {
+            ifd: Ifd::Exif,
+            id: 0x8827,
+        })?
+        .as_u32()
+    }
+
+    /// Focal length in millimetres.
+    pub fn focal_length(&self) -> Option<f64> {
+        self.get(Tag {
+            ifd: Ifd::Exif,
+            id: 0x920A,
+        })?
+        .as_f64()
     }
 
     /// The orientation (1..=8).

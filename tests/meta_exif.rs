@@ -445,3 +445,32 @@ fn removable_matches_what_remove_accepts() {
     }
     assert!(!Tag::by_name("ImageWidth").unwrap().is_editable());
 }
+
+#[test]
+fn metadata_after_a_transform_describes_the_new_pixels() {
+    let mut exif = sample();
+    exif.set("Software", "x").unwrap();
+    let jpeg = image()
+        .encode(Encode::Jpeg {
+            quality: 50,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let block = exif_with_thumbnail(&exif, &jpeg);
+    let mut xmp = imgalifier::meta::Xmp::new();
+    xmp.set("tiff:Orientation", "6").unwrap();
+    let meta = Metadata {
+        exif: Some(block),
+        xmp: Some(xmp.into_bytes()),
+        orientation: Some(imgalifier::ops::Orientation::Rotate90),
+        ..Metadata::default()
+    };
+    let after = meta.after_transform();
+    let exif = Exif::parse(after.exif.as_deref().unwrap()).unwrap();
+    assert_eq!(exif.orientation(), Some(1));
+    assert!(exif.thumbnail().is_none());
+    assert_eq!(exif.get("Make").unwrap().as_str(), Some("ACME"));
+    let xmp = imgalifier::meta::Xmp::parse(after.xmp.as_deref().unwrap()).unwrap();
+    assert_eq!(xmp.get("tiff:Orientation").unwrap().as_text(), Some("1"));
+    assert_eq!(after.orientation, Some(imgalifier::ops::Orientation::Normal));
+}

@@ -2,7 +2,9 @@
 #![cfg(all(feature = "jpeg", feature = "png", feature = "webp"))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
+use imgalifier::{
+    ColorType, Encode, EncodeOptions, Image, Metadata, Subsampling, decode, embed_metadata, metadata, read_exif,
+};
 
 fn exif() -> Vec<u8> {
     let mut v = b"II*\0\x08\0\0\0".to_vec();
@@ -79,9 +81,18 @@ fn encode_with_metadata_is_encode_plus_embed() {
         exif: Some(exif()),
         ..Metadata::default()
     };
-    let bytes = image.encode_with_metadata(Encode::Png, &meta).unwrap();
+    let bytes = image
+        .encode_with(
+            Encode::Png,
+            &EncodeOptions {
+                metadata: Some(meta.clone()),
+            },
+        )
+        .unwrap();
     assert_eq!(metadata(&bytes).unwrap().exif, meta.exif);
-    image.encode_with_metadata(Encode::Bmp, &meta).unwrap_err();
+    image
+        .encode_with(Encode::Bmp, &EncodeOptions { metadata: Some(meta) })
+        .unwrap_err();
 }
 
 #[cfg(feature = "tiff")]
@@ -139,8 +150,8 @@ fn exif_is_written_into_tiff_with_rebased_offsets() {
         ..Metadata::default()
     };
     let with = embed_metadata(&tiff, &meta).unwrap();
-    let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
-    assert_eq!(parsed.make(), Some("Maker"));
+    let parsed = read_exif(&with).unwrap().unwrap();
+    assert_eq!(parsed.make().as_deref(), Some("Maker"));
     assert_eq!(parsed.iso(), Some(100));
     assert_eq!(decode(&with).unwrap(), image);
 }
@@ -169,7 +180,7 @@ fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
         },
     )
     .unwrap();
-    let parsed = metadata(&twice).unwrap().parsed_exif().unwrap().unwrap();
+    let parsed = read_exif(&twice).unwrap().unwrap();
     assert_eq!(parsed.iso(), Some(200));
     assert_eq!(decode(&twice).unwrap(), image);
 }
@@ -215,7 +226,7 @@ fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
 }
 
 #[test]
-fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
+fn the_tags_of_a_tiff_are_read_with_read_exif() {
     let mut tiff = b"II*\0\x08\0\0\0".to_vec();
     tiff.extend_from_slice(&[2, 0]);
     tiff.extend_from_slice(&[0x0F, 0x01, 2, 0, 3, 0, 0, 0, b'A', b'B', 0, 0]);
@@ -225,8 +236,8 @@ fn tiff_exif_directories_are_read_as_a_compact_exif_block() {
     tiff.extend_from_slice(&[0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
     tiff.extend_from_slice(&[0, 0, 0, 0]);
     assert_eq!(tiff.len(), 56);
-    let parsed = metadata(&tiff).unwrap().parsed_exif().unwrap().unwrap();
-    assert_eq!(parsed.make(), Some("AB"));
+    let parsed = read_exif(&tiff).unwrap().unwrap();
+    assert_eq!(parsed.make().as_deref(), Some("AB"));
     assert_eq!(parsed.iso(), Some(100));
 }
 
@@ -279,7 +290,7 @@ fn exif_keeps_the_pixels_of_every_tiff_layout() {
         ];
         for file in files {
             let with = embed_metadata(&file, &meta).unwrap();
-            let parsed = metadata(&with).unwrap().parsed_exif().unwrap().unwrap();
+            let parsed = read_exif(&with).unwrap().unwrap();
             assert_eq!(parsed.iso(), Some(100));
             assert_eq!(decode(&with).unwrap(), image);
         }
@@ -299,7 +310,7 @@ fn icc_xmp_and_exif_together_survive_in_a_tiff() {
     };
     let with = embed_metadata(&tiff, &meta).unwrap();
     let back = metadata(&with).unwrap();
-    assert_eq!((back.icc.clone(), back.xmp.clone()), (meta.icc, meta.xmp));
-    assert_eq!(back.parsed_exif().unwrap().unwrap().iso(), Some(100));
+    assert_eq!((back.icc.clone(), back.xmp), (meta.icc, meta.xmp));
+    assert_eq!(read_exif(&with).unwrap().unwrap().iso(), Some(100));
     assert_eq!(decode(&with).unwrap(), image);
 }

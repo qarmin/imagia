@@ -33,13 +33,37 @@ pub struct Metadata {
 
 impl Metadata {
     /// The EXIF block parsed into typed entries; `None` when the file carries no EXIF.
-    pub fn parsed_exif(&self) -> Option<Result<crate::Exif>> {
-        self.exif.as_deref().map(crate::Exif::parse)
+    pub fn parsed_exif(&self) -> Option<Result<crate::meta::Exif>> {
+        self.exif.as_deref().map(crate::meta::Exif::parse)
     }
 
-    /// The MakerNote of the EXIF block when it has one in a layout of a known vendor (or a plain IFD).
-    pub fn maker_note(&self) -> Option<crate::MakerNote> {
-        crate::MakerNote::parse(self.exif.as_deref()?)
+    /// The metadata of a file after its picture was rotated by `orientation`, to go with the new pixels (for example into
+    /// `EncodeOptions::metadata`): the EXIF and XMP orientation becomes 1 and the EXIF thumbnail, which shows the old
+    /// rotation, is dropped. Metadata that does not parse is kept as it is.
+    #[cfg(feature = "metadata")]
+    #[must_use]
+    pub fn after_transform(mut self) -> Self {
+        use crate::meta::{Tag, Xmp};
+        if let Some(mut exif) = self.exif.as_deref().and_then(|e| crate::meta::Exif::parse(e).ok()) {
+            if exif.get(Tag::ORIENTATION).is_some() {
+                let _ = exif.set(Tag::ORIENTATION, 1_u16);
+            }
+            exif.remove_thumbnail();
+            self.exif = Some(exif.into_bytes());
+        }
+        if let Some(mut xmp) = self.xmp.as_deref().and_then(|x| Xmp::parse(x).ok())
+            && xmp.get("tiff:Orientation").is_some()
+        {
+            let _ = xmp.set("tiff:Orientation", "1");
+            self.xmp = Some(xmp.into_bytes());
+        }
+        self.orientation = self.orientation.map(|_| Orientation::Normal);
+        self
+    }
+
+    /// The raw MakerNote of the EXIF block; its layout depends on the camera maker.
+    pub fn maker_note(&self) -> Option<Vec<u8>> {
+        crate::meta::Exif::parse(self.exif.as_deref()?).ok()?.maker_note()
     }
 }
 
@@ -126,22 +150,6 @@ fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
     Orientation::from_exif(r.u16(entry.3)?)
 }
 
-const TIFF_DESCRIPTIVE_TAGS: [u16; 7] = [0x010F, 0x0110, 0x0112, 0x0131, 0x0132, 0x013B, 0x8298];
-
-/// Rebuilds a compact EXIF block from the camera tags of IFD0 and the Exif, GPS and interoperability directories; the structural tags (strip offsets, sizes) stay behind because the offsets only make sense inside the file.
-fn tiff_exif(r: &Reader) -> Option<Vec<u8>> {
-    if !ifd0_entries(r).iter().any(|e| e.0 == 0x8769 || e.0 == 0x8825) {
-        return None;
-    }
-    let mut exif = crate::Exif::parse(r.data).ok()?;
-    exif.entries.retain(|e| match e.ifd {
-        crate::exif::Ifd::Primary => TIFF_DESCRIPTIVE_TAGS.contains(&e.tag),
-        crate::exif::Ifd::Thumbnail => false,
-        _ => true,
-    });
-    (!exif.entries.is_empty()).then(|| exif.to_bytes())
-}
-
 fn tiff(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let Some(r) = tiff_reader(bytes) else { return meta };
@@ -162,7 +170,6 @@ fn tiff(bytes: &[u8]) -> Metadata {
             _ => {}
         }
     }
-    meta.exif = tiff_exif(&r);
     meta.orientation = ifd0_entries(&r)
         .into_iter()
         .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)

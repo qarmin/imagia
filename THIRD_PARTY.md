@@ -104,6 +104,10 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 - Origin: https://github.com/tirr-c/jxl-oxide (Copyright Wonwoo Choi): `jxl-render` 0.12.4, `jxl-frame` 0.13, `jxl-modular` 0.11, `jxl-vardct` 0.11, `jxl-coding` 1.0.1, `jxl-color` 0.11 and `jxl-image` 0.13; texts in `licenses/jxl-oxide-LICENSE-*`.
 - Where: `src/codecs/jxl_dec/`, our own decoder written against those crates' behaviour (structure and several tables copied, see the table above); `jxl.rs` calls only this decoder, jxl-oxide itself is a dev-dependency used as the reference of the tests.
 
+## Metadata
+
+- The EXIF tag table (`src/meta/exif/tags.rs`: names, types and directories of the TIFF 6.0, Exif 3.0 and GPS tags, plus the Windows XP tags), the IPTC-IIM dataset names (`src/meta/iptc.rs`) and the XMP namespace table (`src/meta/xmp.rs`) are written from the specifications (TIFF 6.0, CIPA DC-008 Exif, IPTC-NAA IIM 4.2, Adobe XMP specification). Nothing was copied from exiftool, little_exif, kamadak-exif or other projects; exiftool is only used by the tests (when installed) as a second opinion.
+
 ## Test data
 
 - `corpuss/` holds photographs of the maintainer with all metadata removed (`scripts/sanitize_corpus.py`). `tests/corpus/`, `tests/corpus_broken/` and `tests/data/` are generated from them by `scripts/make_corpus.py` and similar scripts, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg, DCMTK, OpenImageIO and the other tools named in the scripts, with invented alpha channels and widened bit depths. The encoders are tools only: nothing of them is distributed, and the output of an encoder is not a derivative of it.

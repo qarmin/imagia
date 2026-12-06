@@ -1,6 +1,7 @@
 ## Version 0.2.0 - ??.??.????r
 
 - Added decoders and encoders for JPEG, lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, JPEG XL, PNG, APNG, GIF, WebP, TIFF, BigTIFF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun raster, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI, HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint, HDR, OpenEXR, DDS, DPX, Cineon, FITS, PSD, MIFF, NRRD, MATLAB MAT, Bio-Rad, PGX, DICOM RLE, HEIF/HEIC, AVIF and camera RAW
+- Reading, listing, changing and removing metadata (EXIF tags by name, XMP properties, IPTC datasets, comments, ICC) of JPEG, PNG, APNG, WebP, GIF, JPEG XL, TIFF, BigTIFF, HEIF and AVIF files without touching the pixel data, as `Cow` results, in place or on files
 - One common interface for all formats (`decode`, `Decode`, `Encode`, `Image`, `Limits`, `Batch`, metadata, orientation, scaling) instead of a separate crate with its own API for each one; every format is behind its own cargo feature
 
 ## Version 0.1.0 - 03.11.2026r

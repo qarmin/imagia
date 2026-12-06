@@ -29,7 +29,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, DDS | yes | yes |
 | OpenEXR, Radiance HDR | yes, also as float images (`decode_float`) | yes |
 | PSD, FITS, DPX, Cineon, MIFF, PCX, SGI, Sun, XBM, XPM, XWD, ICNS and about 40 older formats | yes (see `FORMATS.md`) | no |
-| Metadata (EXIF, ICC, XMP, CICP, MakerNote) read and write | yes (`metadata`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
+| Metadata (EXIF, ICC, XMP, CICP, MakerNote) read and write | yes (`metadata`, `inspect`, `strip_metadata`, `edit_exif`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
 | HDR gain maps (Ultra HDR, HEIC/AVIF `tmap`) | decode | no |
 
 ## Speed against the crates image-rs is built on

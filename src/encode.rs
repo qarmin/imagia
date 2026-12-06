@@ -50,6 +50,12 @@ pub enum BlockFormat {
     Bc7,
 }
 
+/// What `Image::encode_with` adds to the encoded file.
+#[derive(Debug, Clone, Default)]
+pub struct EncodeOptions {
+    pub metadata: Option<crate::Metadata>,
+}
+
 /// What to encode to; every variant names its format, never the library behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encode {
@@ -461,9 +467,14 @@ impl Image {
         codecs::encode(self, how, threads)
     }
 
-    /// `encode` followed by `embed_metadata`: JPEG, PNG and WebP output can carry EXIF, ICC and XMP.
-    pub fn encode_with_metadata(&self, how: Encode, metadata: &crate::Metadata) -> Result<Vec<u8>> {
-        crate::embed_metadata(&self.encode(how)?, metadata)
+    /// `encode` followed by `embed_metadata` for the metadata of `options`: the formats that carry EXIF, ICC and XMP
+    /// (JPEG, PNG, WebP, TIFF, JPEG XL, HEIF and AVIF) get them written into the output.
+    pub fn encode_with(&self, how: Encode, options: &EncodeOptions) -> Result<Vec<u8>> {
+        let bytes = self.encode(how)?;
+        match &options.metadata {
+            Some(metadata) => crate::embed_metadata(&bytes, metadata),
+            None => Ok(bytes),
+        }
     }
 
     pub fn to_jpeg(&self, quality: u8) -> Result<Vec<u8>> {

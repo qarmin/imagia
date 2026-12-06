@@ -164,6 +164,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 - Orientation stored in PNG `Raw profile type exif` text chunks (ImageMagick) and Brotli-compressed JXL `brob` boxes is lost when EXIF is stripped, as those blocks are not decoded.
 - Adding EXIF to a WebP without VP8X chunk, to a bare JXL codestream and to GIF is refused (`Error::Unsupported`); WebP needs a VP8X chunk built from the VP8/VP8L header, JXL needs the codestream wrapped in a container.
-- Name clash at the crate root: the old read-only `Exif`, `Ifd`, `ExifValue`, `ExifEntry`, `MakerNote` and the new editable `meta::{Exif, Ifd, Tag, Value}` coexist until stage 6 replaces the old ones.
 - Setting tags, XMP and IPTC in BigTIFF files is refused (`Error::Unsupported`); only listing and stripping work there. Stripping a TIFF zeroes the removed values instead of shrinking the file (apart from values at its end).
 - HEIF and AVIF: setting EXIF and XMP is refused (only listing and stripping work); the ICC profile (`colr`) is not removed; image sequences (`moov`) are refused; items stored in `idat` are zeroed instead of cut out.
+- Metadata of RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS files is not listed or edited (`Error::Unsupported`); XMP editing is a property editor, not a full RDF model (structures cannot be written).
+- Removing the ICC profile works for JPEG, PNG, WebP, GIF and TIFF only: in JPEG XL it is part of the codestream, in HEIF and AVIF a `colr` property referenced by index.
