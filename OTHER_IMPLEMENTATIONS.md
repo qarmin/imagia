@@ -77,9 +77,8 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ## JPEG XL
 
-### libjxl (`djxl`)
-- Reference for pixels. 16-bit-aware comparison used.
-
+### libjxl (`cjxl`, `djxl`)
+- `scripts/verify_jxl_libjxl.py` encodes with `cjxl` under 38 option sets (lossless at effort 1 to 9, modular with predictors, group sizes, squeeze, palette, patches, progressive modes, faster decoding; lossy distance 0.5 to 8, effort 3 to 7, EPF, gaborish, noise, photon noise, dots, resampling, group order) and decodes with ours and `djxl`. Lossless files are identical; lossy files differ by at most 1/255 (mean 0.26), for small RGB, RGBA and a 1200 px photo.
 ### jxl-oxide / zune-jpegxl
 - Vendored pieces, see `THIRD_PARTY.md`.
 
