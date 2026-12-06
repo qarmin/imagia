@@ -577,7 +577,7 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
         2 => 3,
         _ => 0,
     };
-    if base > 0 && spp > base + 1 && !(photometric == 2 && spp == 4) {
+    if base > 0 && spp > base + 1 {
         let alpha = ifd
             .ints(338)
             .and_then(|e| e.first().copied())
@@ -661,9 +661,11 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     let max = (1u32 << bits) - 1;
     let color_channels = color.channels() - usize::from(color.has_alpha());
     let associated = color.has_alpha() && ifd.ints(338).and_then(|e| e.first().copied()) == Some(1);
+    // The JPEG decoder already returned RGB for YCbCr data, which its references describe
+    let jpeg_ycbcr = ifd.int_or(259, 1) == 7 && ifd.int_or(262, 1) == 6;
     let references = ifd
         .rationals(532)
-        .filter(|r| r.len() >= 2 * color_channels && r.iter().all(|v| v.is_finite()));
+        .filter(|r| !jpeg_ycbcr && r.len() >= 2 * color_channels && r.iter().all(|v| v.is_finite()));
     match buf {
         Buf::U8(mut v) => {
             if let Some(r) = &references {
