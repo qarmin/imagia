@@ -138,6 +138,8 @@ impl Table {
 pub struct Exif {
     data: Vec<u8>,
     endian: Endian,
+    /// The block is a whole TIFF file: its second directory is the next page, not a thumbnail.
+    whole_file: bool,
 }
 
 fn corrupt(message: &str) -> Error {
@@ -155,8 +157,24 @@ impl Exif {
         let exif = Self {
             data: tiff.to_vec(),
             endian: Endian { little },
+            whole_file: false,
         };
         exif.tables().map(|_| exif)
+    }
+
+    /// Reads a classic TIFF file as an EXIF block (the tags of its first directory).
+    pub(crate) fn parse_file(file: &[u8]) -> Result<Self> {
+        let mut exif = Self::parse(file)?;
+        exif.whole_file = true;
+        Ok(exif)
+    }
+
+    /// The bytes of a value whatever its type.
+    pub(crate) fn raw_value(&self, tag: Tag) -> Option<Vec<u8>> {
+        let tables = self.tables().ok()?;
+        let table = tables.iter().find(|t| t.ifd == tag.ifd)?;
+        let raw = table.entries.iter().find(|r| r.tag == tag.id)?;
+        Some(self.data[self.span(raw)?].to_vec())
     }
 
     /// A block without any tags.
@@ -164,6 +182,7 @@ impl Exif {
         Self {
             data: b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec(),
             endian: Endian { little: true },
+            whole_file: false,
         }
     }
 

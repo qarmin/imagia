@@ -13,6 +13,8 @@ mod jxl;
 mod kinds;
 #[cfg(feature = "png")]
 mod png;
+#[cfg(feature = "tiff")]
+mod tiff;
 mod tiff_header;
 mod util;
 #[cfg(feature = "webp")]
@@ -103,6 +105,12 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             #[cfg(not(feature = "jxl"))]
             return Err(disabled("jxl"));
         }
+        Format::Tiff => {
+            #[cfg(feature = "tiff")]
+            tiff::scan(bytes, &mut segments)?;
+            #[cfg(not(feature = "tiff"))]
+            return Err(disabled("tiff"));
+        }
         f if has_no_metadata(f) => {}
         f => return Err(Error::unsupported(CODEC, format!("metadata of {f:?} files"))),
     }
@@ -114,7 +122,8 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
     feature = "png",
     feature = "webp",
     feature = "gif",
-    feature = "jxl"
+    feature = "jxl",
+    feature = "tiff"
 )))]
 fn disabled(feature: &'static str) -> Error {
     Error::FeatureDisabled {
@@ -227,6 +236,10 @@ fn apply_edits(bytes: &[u8], format: Format, mut edits: Vec<Edit>) -> Result<Opt
 }
 
 fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
+    #[cfg(feature = "tiff")]
+    if report.format == Format::Tiff {
+        return tiff::strip(bytes, kinds);
+    }
     let keep_orientation = kinds.contains(MetadataKinds::EXIF) && !kinds.contains(MetadataKinds::ORIENTATION);
     let orientation = if keep_orientation {
         report
@@ -288,6 +301,9 @@ fn remove_thumbnail(_: &[u8], _: Format, _: &Segment) -> Result<Option<Edit>> {
 /// The EXIF block of the file, `None` when it has none.
 pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
     let report = inspect(bytes)?;
+    if report.format == Format::Tiff {
+        return tiff_exif(bytes).map(Some);
+    }
     let Some(segment) = report.segments_of(Kind::Exif).find(|s| !s.payload.is_empty()) else {
         return Ok(None);
     };
@@ -398,12 +414,28 @@ pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
     let Some(segment) = report.segments_of(Kind::Iptc).find(|s| !s.payload.is_empty()) else {
         return Ok(None);
     };
-    let block = iptc::Photoshop::parse(&bytes[segment.payload.clone()])?;
-    Ok((!block.iptc.is_empty()).then_some(block.iptc))
+    let data = &bytes[segment.payload.clone()];
+    let iptc = if segment.label == "IPTC-NAA" {
+        Iptc::parse(data)?
+    } else {
+        iptc::Photoshop::parse(data)?.iptc
+    };
+    Ok((!iptc.is_empty()).then_some(iptc))
 }
 
 /// Like [`edit_exif`] for the IPTC datasets (JPEG files).
 pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    if Format::detect(bytes) == Some(Format::Tiff) {
+        return edit_tiff_block(
+            bytes,
+            0x83BB,
+            Iptc::parse,
+            Iptc::default,
+            Iptc::is_empty,
+            Iptc::to_bytes,
+            change,
+        );
+    }
     iptc_editor().run(bytes, |block| change(&mut block.iptc))
 }
 
@@ -449,7 +481,88 @@ fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Resu
 /// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
 /// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
 pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    if Format::detect(bytes) == Some(Format::Tiff) {
+        return edit_tiff(bytes, |exif| change(exif));
+    }
     exif_editor().run(bytes, change)
+}
+
+/// For TIFF files the EXIF block is the file itself: tags of the first directory (the Exif and GPS directories hang off
+/// it) are changed in place, the image data stays where it is.
+fn tiff_exif(bytes: &[u8]) -> Result<Exif> {
+    if !tiff_is_classic(bytes) {
+        return Err(Error::unsupported(CODEC, "reading the tags of a BigTIFF file"));
+    }
+    Exif::parse_file(bytes)
+}
+
+#[cfg(feature = "tiff")]
+fn tiff_is_classic(bytes: &[u8]) -> bool {
+    tiff::is_classic(bytes)
+}
+
+#[cfg(not(feature = "tiff"))]
+fn tiff_is_classic(_: &[u8]) -> bool {
+    false
+}
+
+fn edit_tiff(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    let mut exif = tiff_exif(bytes)?;
+    let before = exif.clone();
+    change(&mut exif)?;
+    Ok(if exif == before {
+        Cow::Borrowed(bytes)
+    } else {
+        Cow::Owned(exif.into_bytes())
+    })
+}
+
+#[cfg(not(feature = "metadata"))]
+fn edit_tiff_block<T>(
+    _: &[u8],
+    _: u16,
+    _: fn(&[u8]) -> Result<T>,
+    _: fn() -> T,
+    _: fn(&T) -> bool,
+    _: fn(&T) -> Vec<u8>,
+    _: impl FnOnce(&mut T) -> Result<()>,
+) -> Result<Cow<'_, [u8]>> {
+    Err(Error::FeatureDisabled {
+        what: "changing XMP and IPTC of TIFF files",
+        feature: "metadata",
+    })
+}
+
+/// Changes the block stored in the tag `id` of a TIFF file.
+#[cfg(feature = "metadata")]
+fn edit_tiff_block<T: Clone + PartialEq>(
+    bytes: &[u8],
+    id: u16,
+    parse: fn(&[u8]) -> Result<T>,
+    empty: fn() -> T,
+    is_empty: fn(&T) -> bool,
+    serialize: fn(&T) -> Vec<u8>,
+    change: impl FnOnce(&mut T) -> Result<()>,
+) -> Result<Cow<'_, [u8]>> {
+    edit_tiff(bytes, |exif| {
+        let tag = Tag { ifd: Ifd::Primary, id };
+        let mut block = match exif.raw_value(tag) {
+            Some(raw) => parse(&raw)?,
+            None => empty(),
+        };
+        let before = block.clone();
+        change(&mut block)?;
+        if block == before {
+            return Ok(());
+        }
+        if is_empty(&block) {
+            exif.remove(tag).map(drop)
+        } else if id == 0x02BC {
+            exif.set(tag, Value::Byte(serialize(&block)))
+        } else {
+            exif.set(tag, Value::Undefined(serialize(&block)))
+        }
+    })
 }
 
 /// Like [`edit_exif`] in place; returns whether the file changed.
@@ -464,6 +577,17 @@ pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> 
 
 /// Like [`edit_exif`] for the XMP packet.
 pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    if Format::detect(bytes) == Some(Format::Tiff) {
+        return edit_tiff_block(
+            bytes,
+            0x02BC,
+            Xmp::parse,
+            Xmp::default,
+            |x| x.properties().is_empty(),
+            |x| x.as_bytes().to_vec(),
+            change,
+        );
+    }
     xmp_editor().run(bytes, change)
 }
 

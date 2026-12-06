@@ -1,15 +1,10 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding, with exif and other metadata handling in one crate - in one crate. No C/C++ dependencies, minimum. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
+Pure-Rust image decoding and encoding, with exif and other metadata handling in one crate. No C/C++ dependencies, minimum rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
 
 This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
 
 All of it is tested against the reference implementations: many synthetic images are generated with external tools and every change is checked to still decode to the same pixels.
-
-- **More codecs**: besides the usual web and photo formats it reads and writes JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K, JPEG XL, HEIC/HEIF, AVIF, camera RAW, OpenEXR, DPX, FITS, PSD and a long list of older raster formats (see below).
-- **Threads per call**: `Decode::threads(n)` and `Image::encode_threaded(how, n)` set how many threads one image uses (1 = nothing is spawned, 0 = all CPUs); `Batch` splits one budget between many images. There is no global pool and no cargo feature for it.
-- **One feature per format** (`default = []`): you compile only what you use.
-- **Safe for untrusted input by default**: `Limits::default()` (65535 pixels per side, 2^28 pixels, 1 GiB) is checked from the header before any allocation; `Decode::limits(Limits::none())` switches it off. Panics inside a codec can be turned into `Error::Panic` with the cargo feature `catch-panics` (off by default).
 
 ## Codecs and what implements them
 

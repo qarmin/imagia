@@ -327,6 +327,9 @@ impl Exif {
 
     /// Rewrites the block without the MakerNote, the thumbnail and the holes left by earlier edits.
     pub fn compact(&mut self) -> Result<()> {
+        if self.whole_file {
+            return Err(Error::InvalidArgument("a TIFF file cannot be compacted".into()));
+        }
         let e = self.e();
         let tables = self.tables()?;
         let mut kept: Vec<(Ifd, Vec<(u16, u16, usize, Vec<u8>)>)> = Vec::new();
