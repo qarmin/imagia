@@ -69,6 +69,27 @@ impl YuvImage {
         })
     }
 
+    /// The `width` x `height` window at (`left`, `top`); `None` when it does not line up with the chroma sampling.
+    pub fn cropped(&self, left: u32, top: u32, width: u32, height: u32) -> Option<YuvImage> {
+        let (sx, sy) = self.chroma.shifts();
+        let aligned = left % (1 << sx) == 0 && top % (1 << sy) == 0;
+        if !aligned || width == 0 || height == 0 || left + width > self.width || top + height > self.height {
+            return None;
+        }
+        let mut out = YuvImage::new(width, height, self.bit_depth, self.chroma).ok()?;
+        out.color = self.color;
+        for p in 0..3 {
+            let (sw, _) = self.plane_dims(p);
+            let (dw, dh) = out.plane_dims(p);
+            let (x0, y0) = if p == 0 { (left as usize, top as usize) } else { ((left >> sx) as usize, (top >> sy) as usize) };
+            for row in 0..dh {
+                let src = self.planes.get(p)?.get((y0 + row) * sw + x0..(y0 + row) * sw + x0 + dw)?;
+                out.planes.get_mut(p)?.get_mut(row * dw..(row + 1) * dw)?.copy_from_slice(src);
+            }
+        }
+        Some(out)
+    }
+
     /// Width and height of plane `idx` (0 = luma).
     pub fn plane_dims(&self, idx: usize) -> (usize, usize) {
         if idx == 0 || self.chroma == ChromaFormat::Monochrome {

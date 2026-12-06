@@ -25,21 +25,27 @@ fn ratio(n: u32, d: u32) -> Result<f64> {
     Ok(f64::from(n) / f64::from(d))
 }
 
-fn crop(img: &RgbaImage, c: &Clap) -> Result<RgbaImage> {
+/// The aperture of `c` inside a `width` x `height` picture as (left, top, width, height).
+pub fn clap_rect(width: u32, height: u32, c: &Clap) -> Result<(u32, u32, u32, u32)> {
     let cw = ratio(c.width.0, c.width.1)?.round();
     let ch = ratio(c.height.0, c.height.1)?.round();
     let h_off = f64::from(c.h_off.0) / f64::from(c.h_off.1.max(1));
     let v_off = f64::from(c.v_off.0) / f64::from(c.v_off.1.max(1));
     // The spec leaves half-pixel apertures open; libheif truncates the left edge but rounds the top edge half up.
-    let left = (h_off + f64::from(img.width - 1) / 2.0 - (cw - 1.0) / 2.0).trunc();
-    let top = (v_off + f64::from(img.height - 1) / 2.0 - (ch - 1.0) / 2.0 + 0.5).floor();
+    let left = (h_off + f64::from(width - 1) / 2.0 - (cw - 1.0) / 2.0).trunc();
+    let top = (v_off + f64::from(height - 1) / 2.0 - (ch - 1.0) / 2.0 + 0.5).floor();
     if cw < 1.0 || ch < 1.0 || left < 0.0 || top < 0.0 {
         return Err(Error::Invalid("clap outside of the image"));
     }
     let (left, top, cw, ch) = (left as u32, top as u32, cw as u32, ch as u32);
-    if left + cw > img.width || top + ch > img.height {
+    if left + cw > width || top + ch > height {
         return Err(Error::Invalid("clap outside of the image"));
     }
+    Ok((left, top, cw, ch))
+}
+
+fn crop(img: &RgbaImage, c: &Clap) -> Result<RgbaImage> {
+    let (left, top, cw, ch) = clap_rect(img.width, img.height, c)?;
     let mut data = Vec::with_capacity(cw as usize * ch as usize * 4);
     for y in top..top + ch {
         let start = (y as usize * img.width as usize + left as usize) * 4;

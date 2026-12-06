@@ -8,7 +8,7 @@ use crate::codecs::heif::convert::{yuv_to_rgba_threaded, yuv_to_rgba16};
 use crate::codecs::heif::error::{Error, Limits, Result};
 use crate::codecs::heif::image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage};
 use crate::codecs::heif::overlay;
-use crate::codecs::heif::transform::apply_transformative_properties;
+use crate::codecs::heif::transform::{apply_transformative_properties, clap_rect};
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
 pub trait CodecBackend: Sync {
@@ -455,7 +455,20 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 .container
                 .item(id)
                 .ok_or(Error::Invalid("missing grid tile item"))?;
-            self.decode_item(item, depth)
+            let mut planes = self.decode_item(item, depth)?;
+            // a tile coded larger than its ispe carries a clap that trims it to the grid's tile size
+            let clap = self.container.find_property(item, |p| match p {
+                Property::Clap(c) => Some(c.clone()),
+                _ => None,
+            });
+            if let Some(clap) = clap {
+                let (left, top, w, h) = clap_rect(planes.yuv.width, planes.yuv.height, &clap)?;
+                if let Some(yuv) = planes.yuv.cropped(left, top, w, h) {
+                    planes.yuv = yuv;
+                    planes.alpha = planes.alpha.as_ref().and_then(|a| a.cropped(left, top, w, h));
+                }
+            }
+            Ok(planes)
         };
         let workers = self.worker_threads().min(ids.len());
         if workers <= 1 {
