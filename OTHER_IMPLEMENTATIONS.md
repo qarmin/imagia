@@ -55,6 +55,9 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ## WebP
 
+### libwebp (`cwebp`, `dwebp`)
+- `scripts/verify_webp_libwebp.py` encodes with `cwebp` under 19 option sets (lossless at several effort levels, near-lossless, lossy quality 30 to 90, sharp YUV, segments, filter strength, alpha quality, `-exact`) and decodes with ours and `dwebp`; it also decodes our three encoders' output with `dwebp`. Everything is bit-identical for small and 2048x1536 RGB and RGBA images and a 1200 px photo, so the lossy path (including fancy upsampling and alpha) equals libwebp.
+
 ### libwebp / image-webp
 - image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8/VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
 - Animated WebP: ImageMagick returns all frames, our still decode returns the first; no difference found.

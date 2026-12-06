@@ -13,6 +13,7 @@ fn main() {
         "exr" => Encode::Exr,
         "gif" => Encode::Gif,
         "webp" => Encode::Webp,
+        "webpf" => Encode::WebpFast,
         "jpegn" => Encode::Jpeg {
             quality: 80,
             subsampling: imgalifier::Subsampling::S420,
