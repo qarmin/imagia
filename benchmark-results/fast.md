@@ -8,15 +8,15 @@ Ratio = time of imgalifier divided by the time of the fastest other implementati
 
 ### imgalifier, 1 thread
 
-- **Faster** (39): pnm encode 0.06 (magick), bmp encode 0.06 (ppmtobmp), dds encode 0.09 (magick), tga encode 0.10 (ppmtotga), miff encode 0.11 (magick), psd encode 0.12 (magick), mtv decode 0.12 (mtvtoppm), viff decode 0.14 (magick), jxl-lossless encode 0.17 (jxl-encoder), avs decode 0.17 (magick), webp-lossy encode-lossy 0.24 (cwebp -q 75), sun encode 0.25 (pnmtorast), tga decode 0.28 (ffmpeg), psd decode 0.33 (magick), webp-lossless encode 0.35 (cwebp -lossless), dpx decode 0.36 (magick), pcx encode 0.39 (ppmtopcx), dcx decode 0.40 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.44 (magick), miff decode 0.45 (magick), farbfeld encode 0.47 (magick), farbfeld decode 0.49 (image), sun decode 0.54 (rasttopnm), ico decode 0.56 (image), pnm decode 0.59 (image), sgi encode 0.64 (pnmtosgi), jpeg-ls-lossless encode 0.72 (ffmpeg), jpeg-optimized encode-lossy 0.75 (cjpeg -optimize), pcx decode 0.75 (pcxtoppm), png-optimized encode 0.76 (oxipng), wbmp decode 0.78 (wbmptopbm), qoi encode 0.82 (pamtoqoi), hdr decode 0.82 (image), heif decode 0.86 (magick), avif decode 0.88 (magick), png encode 0.88 (png), xbm decode 0.89 (xbmtopbm), bmp decode 0.94 (image)
-- **On par** (4): gif decode 0.95 (image), sgi decode 0.99 (sgitopnm), xwd decode 1.00 (xwdtopnm), dds decode 1.05 (image)
-- **Slower** (16): exr decode 1.06 (magick), pix decode 1.13 (magick), qoi decode 1.15 (image), jpeg-lossless decode 1.15 (djpeg (libjpeg-turbo 3)), xpm decode 1.19 (xpmtoppm), jpeg decode 1.21 (zune-jpeg), webp decode 1.26 (image-webp), jpeg2000-lossless encode 1.36 (magick), tiff-deflate encode 1.39 (tiff), png decode 1.46 (png), jpeg-progressive encode-lossy 1.56 (cjpeg -progressive), tiff decode 1.69 (tiff), jpeg-ls decode 1.86 (codecsls), jpeg2000 decode 2.21 (hayro-jpeg2000), jxl decode 2.84 (djxl), webp-lossless-fast encode 2.93 (image-webp)
+- **Faster** (39): pnm encode 0.06 (magick), bmp encode 0.06 (ppmtobmp), dds encode 0.09 (magick), tga encode 0.10 (ppmtotga), miff encode 0.11 (magick), psd encode 0.12 (magick), mtv decode 0.12 (mtvtoppm), viff decode 0.14 (magick), jxl-lossless encode 0.17 (jxl-encoder), avs decode 0.17 (magick), webp-lossy encode-lossy 0.24 (cwebp -q 75), sun encode 0.25 (pnmtorast), tga decode 0.28 (ffmpeg), psd decode 0.33 (magick), webp-lossless encode 0.35 (cwebp -lossless), dpx decode 0.36 (magick), pcx encode 0.39 (ppmtopcx), dcx decode 0.40 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.44 (magick), miff decode 0.45 (magick), farbfeld encode 0.47 (magick), farbfeld decode 0.49 (image), sun decode 0.54 (rasttopnm), ico decode 0.56 (image), pnm decode 0.59 (image), sgi encode 0.64 (pnmtosgi), jpeg-ls-lossless encode 0.72 (ffmpeg), png-optimized encode 0.75 (oxipng), jpeg-optimized encode-lossy 0.75 (cjpeg -optimize), pcx decode 0.75 (pcxtoppm), wbmp decode 0.78 (wbmptopbm), qoi encode 0.82 (pamtoqoi), hdr decode 0.82 (image), heif decode 0.86 (magick), png encode 0.88 (png), avif decode 0.88 (magick), xbm decode 0.89 (xbmtopbm), bmp decode 0.94 (image)
+- **On par** (5): gif decode 0.95 (image), sgi decode 0.99 (sgitopnm), xwd decode 1.00 (xwdtopnm), exr decode 1.02 (magick), dds decode 1.05 (image)
+- **Slower** (15): pix decode 1.13 (magick), qoi decode 1.15 (image), jpeg-lossless decode 1.15 (djpeg (libjpeg-turbo 3)), xpm decode 1.19 (xpmtoppm), jpeg decode 1.21 (zune-jpeg), png decode 1.25 (png), webp decode 1.26 (image-webp), jpeg2000-lossless encode 1.36 (magick), tiff-deflate encode 1.40 (tiff), jpeg-progressive encode-lossy 1.56 (cjpeg -progressive), tiff decode 1.62 (tiff), jpeg-ls decode 1.86 (codecsls), jpeg2000 decode 2.21 (hayro-jpeg2000), jxl decode 2.84 (djxl), webp-lossless-fast encode 2.93 (image-webp)
 
 ### imgalifier, 4 threads
 
-- **Faster** (29): mtv decode 0.12 (mtvtoppm), jxl-lossless encode 0.12 (cjxl -e 3), viff decode 0.14 (magick), avs decode 0.18 (magick), tga decode 0.30 (ffmpeg), png encode 0.30 (png), webp-lossless encode 0.31 (cwebp -lossless), psd decode 0.32 (magick), png-optimized encode 0.33 (oxipng), dpx decode 0.37 (magick), tiff-deflate encode 0.40 (tiff), dcx decode 0.41 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.45 (magick), miff decode 0.46 (magick), farbfeld decode 0.49 (image), sun decode 0.52 (rasttopnm), pnm decode 0.59 (image), avif decode 0.60 (magick), ico decode 0.67 (image), jpeg2000-lossless encode 0.71 (magick), dds decode 0.74 (image), pcx decode 0.77 (pcxtoppm), wbmp decode 0.79 (wbmptopbm), jpeg-optimized encode-lossy 0.79 (cjpeg -optimize), hdr decode 0.84 (image), heif decode 0.87 (magick), exr decode 0.87 (magick), xbm decode 0.88 (xbmtopbm)
+- **Faster** (29): mtv decode 0.12 (mtvtoppm), jxl-lossless encode 0.12 (cjxl -e 3), viff decode 0.14 (magick), avs decode 0.18 (magick), tga decode 0.30 (ffmpeg), png encode 0.31 (png), webp-lossless encode 0.31 (cwebp -lossless), psd decode 0.32 (magick), png-optimized encode 0.33 (oxipng), dpx decode 0.37 (magick), tiff-deflate encode 0.40 (tiff), dcx decode 0.41 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.45 (magick), miff decode 0.46 (magick), farbfeld decode 0.49 (image), sun decode 0.52 (rasttopnm), pnm decode 0.59 (image), avif decode 0.60 (magick), ico decode 0.67 (image), jpeg2000-lossless encode 0.71 (magick), dds decode 0.74 (image), pcx decode 0.77 (pcxtoppm), wbmp decode 0.79 (wbmptopbm), jpeg-optimized encode-lossy 0.79 (cjpeg -optimize), hdr decode 0.84 (image), exr decode 0.85 (magick), heif decode 0.87 (magick), xbm decode 0.88 (xbmtopbm)
 - **On par** (4): bmp decode 0.95 (image), gif decode 0.96 (image), xwd decode 0.97 (xwdtopnm), sgi decode 0.99 (sgitopnm)
-- **Slower** (13): pix decode 1.10 (magick), qoi decode 1.16 (image), jpeg-lossless decode 1.17 (djpeg (libjpeg-turbo 3)), jpeg2000 decode 1.20 (hayro-jpeg2000), xpm decode 1.20 (xpmtoppm), jpeg decode 1.22 (zune-jpeg), webp decode 1.24 (image-webp), png decode 1.26 (png), tiff decode 1.36 (tiff), jpeg-progressive encode-lossy 1.55 (cjpeg -progressive), jpeg-ls decode 1.85 (codecsls), webp-lossless-fast encode 2.03 (image-webp), jxl decode 3.04 (djxl)
+- **Slower** (13): png decode 1.06 (png), pix decode 1.10 (magick), qoi decode 1.16 (image), jpeg-lossless decode 1.17 (djpeg (libjpeg-turbo 3)), jpeg2000 decode 1.20 (hayro-jpeg2000), xpm decode 1.20 (xpmtoppm), jpeg decode 1.22 (zune-jpeg), webp decode 1.24 (image-webp), tiff decode 1.32 (tiff), jpeg-progressive encode-lossy 1.55 (cjpeg -progressive), jpeg-ls decode 1.85 (codecsls), webp-lossless-fast encode 2.03 (image-webp), jxl decode 3.04 (djxl)
 
 Without any other implementation with a result: cineon decode, htj2k decode, htj2k-lossless encode.
 
@@ -140,13 +140,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 28 | 81.9 | 1.00 | 1.00 | - | - | exact 14, psnr>=51.6 12 | - |
-| ffmpeg | external | yes | 1 | 28 | 110.1 | 1.34 | 1.00 | - | - | psnr>=51.9 26 | - |
-| image | external | no | 1 | 26 | 100.1 | 1.14 | 1.00 | - | - | - | error 2 |
-| magick | external | partial | 1 | 27 | 80.6 | 0.96 | 0.98 | - | - | exact 6, psnr>=50.1 20 | error 1 |
-| imgalifier | own | partial | 4 | 28 | 66.2 | 0.81 | 1.42 | - | - | exact 14, psnr>=51.6 12 | - |
-| ffmpeg | external | yes | 4 | 28 | 93.6 | 1.14 | 1.21 | - | - | psnr>=51.9 26 | - |
-| magick | external | partial | 4 | 27 | 79.4 | 0.95 | 1.00 | - | - | exact 6, psnr>=50.1 20 | error 1 |
+| imgalifier | own | partial | 1 | 28 | 78.3 | 1.00 | 1.00 | - | - | exact 14, psnr>=51.6 12 | - |
+| ffmpeg | external | yes | 1 | 28 | 110.1 | 1.41 | 1.00 | - | - | psnr>=51.9 26 | - |
+| image | external | no | 1 | 26 | 100.1 | 1.19 | 1.00 | - | - | - | error 2 |
+| magick | external | partial | 1 | 27 | 80.6 | 1.00 | 0.98 | - | - | exact 6, psnr>=50.1 20 | error 1 |
+| imgalifier | own | partial | 4 | 28 | 64.7 | 0.83 | 1.38 | - | - | exact 14, psnr>=51.6 12 | - |
+| ffmpeg | external | yes | 4 | 28 | 93.6 | 1.20 | 1.21 | - | - | psnr>=51.9 26 | - |
+| magick | external | partial | 4 | 27 | 79.4 | 0.99 | 1.00 | - | - | exact 6, psnr>=50.1 20 | error 1 |
 
 ### farbfeld decode
 
@@ -474,13 +474,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 42 | 22.4 | 1.00 | 1.00 | - | - | exact 42 | - |
-| ffmpeg | external | yes | 1 | 42 | 90.2 | 4.02 | 1.00 | - | - | exact 30, psnr>=52.2 12 | - |
-| magick | external | partial | 1 | 42 | 57.7 | 2.57 | 1.00 | - | - | exact 42 | - |
-| png | external | no | 1 | 42 | 15.3 | 0.68 | 0.99 | - | - | - | - |
-| imgalifier | own | partial | 4 | 42 | 19.3 | 0.86 | 1.13 | - | - | exact 42 | - |
-| ffmpeg | external | yes | 4 | 42 | 86.6 | 3.86 | 1.06 | - | - | exact 30, psnr>=52.2 12 | - |
-| magick | external | partial | 4 | 42 | 57.7 | 2.57 | 1.00 | - | - | exact 42 | - |
+| imgalifier | own | partial | 1 | 42 | 19.2 | 1.00 | 1.00 | - | - | exact 42 | - |
+| ffmpeg | external | yes | 1 | 42 | 90.2 | 4.69 | 1.00 | - | - | exact 30, psnr>=52.2 12 | - |
+| magick | external | partial | 1 | 42 | 57.7 | 3.00 | 1.00 | - | - | exact 42 | - |
+| png | external | no | 1 | 42 | 15.3 | 0.80 | 0.99 | - | - | - | - |
+| imgalifier | own | partial | 4 | 42 | 16.2 | 0.84 | 1.14 | - | - | exact 42 | - |
+| ffmpeg | external | yes | 4 | 42 | 86.6 | 4.51 | 1.06 | - | - | exact 30, psnr>=52.2 12 | - |
+| magick | external | partial | 4 | 42 | 57.7 | 3.00 | 1.00 | - | - | exact 42 | - |
 
 ### png encode (png-default)
 
@@ -488,13 +488,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 190.6 | 1.00 | 1.00 | 3686 | 1.000 | exact 3 | - |
-| ffmpeg | external | yes | 1 | 3 | 663.4 | 3.48 | 1.00 | 3551 | 0.963 | exact 3 | - |
-| magick | external | partial | 1 | 3 | 1373 | 7.21 | 1.00 | 3293 | 0.893 | exact 3 | - |
+| imgalifier | own | yes | 1 | 3 | 189.5 | 1.00 | 1.00 | 3686 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 663.4 | 3.50 | 1.00 | 3551 | 0.963 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 1373 | 7.25 | 1.00 | 3293 | 0.893 | exact 3 | - |
 | png | external | no | 1 | 3 | 216.3 | 1.14 | 1.00 | 3304 | 0.896 | exact 3 | - |
-| imgalifier | own | yes | 4 | 3 | 65.8 | 0.35 | 2.22 | 3689 | 1.001 | exact 3 | - |
-| ffmpeg | external | yes | 4 | 3 | 658.6 | 3.46 | 1.00 | 3551 | 0.963 | exact 3 | - |
-| magick | external | partial | 4 | 3 | 1325 | 6.96 | 1.00 | 3293 | 0.893 | exact 3 | - |
+| imgalifier | own | yes | 4 | 3 | 66.2 | 0.35 | 2.29 | 3689 | 1.001 | exact 3 | - |
+| ffmpeg | external | yes | 4 | 3 | 658.6 | 3.47 | 1.00 | 3551 | 0.963 | exact 3 | - |
+| magick | external | partial | 4 | 3 | 1325 | 6.99 | 1.00 | 3293 | 0.893 | exact 3 | - |
 
 ### png encode (png-optimized)
 
@@ -502,11 +502,11 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 1953 | 1.00 | 1.00 | 3278 | 1.000 | exact 3 | - |
-| optipng -o2 | external | no | 1 | 3 | 7990 | 4.09 | 1.00 | 3114 | 0.950 | exact 3 | - |
-| oxipng | external | yes | 1 | 3 | 2585 | 1.32 | 1.00 | 2995 | 0.914 | exact 3 | - |
-| imgalifier | own | yes | 4 | 3 | 527.4 | 0.27 | 3.42 | 3288 | 1.003 | exact 3 | - |
-| oxipng | external | yes | 4 | 3 | 1606 | 0.82 | 1.50 | 2995 | 0.914 | exact 3 | - |
+| imgalifier | own | yes | 1 | 3 | 1936 | 1.00 | 1.00 | 3278 | 1.000 | exact 3 | - |
+| optipng -o2 | external | no | 1 | 3 | 7990 | 4.13 | 1.00 | 3114 | 0.950 | exact 3 | - |
+| oxipng | external | yes | 1 | 3 | 2585 | 1.33 | 1.00 | 2995 | 0.914 | exact 3 | - |
+| imgalifier | own | yes | 4 | 3 | 529.5 | 0.27 | 3.42 | 3288 | 1.003 | exact 3 | - |
+| oxipng | external | yes | 4 | 3 | 1606 | 0.83 | 1.50 | 2995 | 0.914 | exact 3 | - |
 
 ### pnm decode
 
@@ -670,13 +670,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 44 | 25.4 | 1.00 | 1.00 | - | - | exact 27, psnr>=7.1 4 | mismatch 6 |
-| ffmpeg | external | yes | 1 | 37 | 55.0 | 2.23 | 1.00 | - | - | exact 18, psnr>=6.6 11 | error 7, mismatch 10 |
-| magick | external | partial | 1 | 44 | 42.7 | 1.68 | 0.99 | - | - | exact 26, psnr>=3.9 5 | mismatch 7 |
-| tiff | external | no | 1 | 35 | 11.7 | 0.48 | 0.99 | - | - | - | error 9 |
-| imgalifier | own | partial | 4 | 44 | 20.6 | 0.81 | 1.33 | - | - | exact 27, psnr>=7.1 4 | mismatch 6 |
-| ffmpeg | external | yes | 4 | 37 | 52.7 | 2.13 | 1.06 | - | - | exact 18, psnr>=6.6 11 | error 7, mismatch 10 |
-| magick | external | partial | 4 | 44 | 43.1 | 1.69 | 1.00 | - | - | exact 26, psnr>=3.9 5 | mismatch 7 |
+| imgalifier | own | partial | 1 | 44 | 24.4 | 1.00 | 1.00 | - | - | exact 27, psnr>=7.1 4 | mismatch 6 |
+| ffmpeg | external | yes | 1 | 37 | 55.0 | 2.34 | 1.00 | - | - | exact 18, psnr>=6.6 11 | error 7, mismatch 10 |
+| magick | external | partial | 1 | 44 | 42.7 | 1.75 | 0.99 | - | - | exact 26, psnr>=3.9 5 | mismatch 7 |
+| tiff | external | no | 1 | 35 | 11.7 | 0.51 | 0.99 | - | - | - | error 9 |
+| imgalifier | own | partial | 4 | 44 | 19.9 | 0.82 | 1.31 | - | - | exact 27, psnr>=7.1 4 | mismatch 6 |
+| ffmpeg | external | yes | 4 | 37 | 52.7 | 2.24 | 1.06 | - | - | exact 18, psnr>=6.6 11 | error 7, mismatch 10 |
+| magick | external | partial | 4 | 44 | 43.1 | 1.77 | 1.00 | - | - | exact 26, psnr>=3.9 5 | mismatch 7 |
 
 ### tiff encode (tiff-deflate)
 
@@ -684,13 +684,13 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | yes | 1 | 3 | 142.3 | 1.00 | 1.00 | 3739 | 1.000 | exact 3 | - |
-| ffmpeg | external | yes | 1 | 3 | 345.3 | 2.43 | 1.00 | 5234 | 1.400 | exact 3 | - |
-| magick | external | partial | 1 | 3 | 825.9 | 5.80 | 1.00 | 3531 | 0.944 | exact 3 | - |
-| tiff | external | no | 1 | 3 | 102.5 | 0.72 | 1.00 | 5561 | 1.487 | exact 3 | - |
-| imgalifier | own | yes | 4 | 3 | 41.3 | 0.29 | 2.52 | 3739 | 1.000 | exact 3 | - |
-| ffmpeg | external | yes | 4 | 3 | 345.4 | 2.43 | 1.01 | 5234 | 1.400 | exact 3 | - |
-| magick | external | partial | 4 | 3 | 813.7 | 5.72 | 1.00 | 3531 | 0.944 | exact 3 | - |
+| imgalifier | own | yes | 1 | 3 | 143.9 | 1.00 | 1.00 | 3739 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 345.3 | 2.40 | 1.00 | 5234 | 1.400 | exact 3 | - |
+| magick | external | partial | 1 | 3 | 825.9 | 5.74 | 1.00 | 3531 | 0.944 | exact 3 | - |
+| tiff | external | no | 1 | 3 | 102.5 | 0.71 | 1.00 | 5561 | 1.487 | exact 3 | - |
+| imgalifier | own | yes | 4 | 3 | 41.0 | 0.28 | 2.62 | 3739 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 4 | 3 | 345.4 | 2.40 | 1.01 | 5234 | 1.400 | exact 3 | - |
+| magick | external | partial | 4 | 3 | 813.7 | 5.65 | 1.00 | 3531 | 0.944 | exact 3 | - |
 
 ### viff decode
 
