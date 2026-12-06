@@ -123,6 +123,12 @@ fn half_to_f32(bits: u16) -> f32 {
     super::half_to_f32(bits)
 }
 
+/// Half bits of the nonlinear value to half bits of the linear one, for every half.
+fn linear_table() -> &'static [u16] {
+    static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| (0..=u16::MAX).map(|h| super::f32_to_half(nonlinear_to_linear(half_to_f32(h)))).collect())
+}
+
 fn nonlinear_to_linear(x: f32) -> f32 {
     let magnitude = x.abs();
     let linear = if magnitude <= 1.0 { magnitude.powf(2.2) } else { (2.2 * (magnitude - 1.0)).exp() };
@@ -148,6 +154,7 @@ impl Planes<'_> {
     /// Decodes the lossy channels of one group (a Y, Cb, Cr triple or a single channel) into `out` planes of linear
     /// half values, `dc_at` being the first DC coefficient of the group.
     fn decode_group(&mut self, components: usize, dc_at: usize) -> Result<Vec<Vec<u16>>> {
+        let lut = linear_table();
         let (blocks_x, blocks_y) = (self.w.div_ceil(8), self.h.div_ceil(8));
         let per_component = blocks_x * blocks_y;
         let mut planes = vec![vec![0u16; self.w * self.h]; components];
@@ -188,8 +195,7 @@ impl Planes<'_> {
                 for (c, plane) in planes.iter_mut().enumerate() {
                     for y in 0..8.min(self.h - by * 8) {
                         for x in 0..8.min(self.w - bx * 8) {
-                            let linear = nonlinear_to_linear(half_to_f32(super::f32_to_half(pixels[c][y * 8 + x])));
-                            plane[(by * 8 + y) * self.w + bx * 8 + x] = super::f32_to_half(linear);
+                            plane[(by * 8 + y) * self.w + bx * 8 + x] = lut[usize::from(super::f32_to_half(pixels[c][y * 8 + x]))];
                         }
                     }
                 }

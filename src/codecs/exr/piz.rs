@@ -102,6 +102,23 @@ fn build_code(lengths: &[u8]) -> Result<Code> {
     })
 }
 
+const LUT_BITS: u32 = 12;
+
+/// `symbol << 8 | length` for every code of at most `LUT_BITS` bits, indexed by the next `LUT_BITS` bits; 0 for longer codes.
+fn build_lut(code: &Code) -> Vec<u32> {
+    let mut lut = vec![0u32; 1 << LUT_BITS];
+    for l in 1..=(LUT_BITS as usize).min(MAX_CODE_LEN) {
+        for i in 0..code.count[l] {
+            let value = (code.first[l] + i as u64) << (LUT_BITS as usize - l);
+            let entry = code.symbols[code.offset[l] + i] << 8 | l as u32;
+            for slot in lut.iter_mut().skip(value as usize).take(1 << (LUT_BITS as usize - l)) {
+                *slot = entry;
+            }
+        }
+    }
+    lut
+}
+
 pub(super) fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
     if data.len() < 20 {
         return Err(corrupt("short Huffman header"));
@@ -132,10 +149,24 @@ pub(super) fn huffman_decode(data: &[u8], n_raw: usize) -> Result<Vec<u16>> {
     };
     let mut out: Vec<u16> = Vec::with_capacity(n_raw);
     let run_symbol = max as u32;
+    let lut = build_lut(&code);
     while out.len() < n_raw {
+        while bits.count < 32 && bits.at < bits.data.len() {
+            bits.buffer = (bits.buffer << 8) | u64::from(bits.data[bits.at]);
+            bits.at += 1;
+            bits.count += 8;
+        }
+        let mut fast = None;
+        if bits.count >= LUT_BITS {
+            let entry = lut[((bits.buffer >> (bits.count - LUT_BITS)) & ((1 << LUT_BITS) - 1)) as usize];
+            if entry != 0 {
+                bits.count -= entry & 0xFF;
+                fast = Some(entry >> 8);
+            }
+        }
         let mut value = 0u64;
-        let mut symbol = None;
-        for l in 1..=MAX_CODE_LEN {
+        let mut symbol = fast;
+        for l in 1..=if fast.is_some() { 0 } else { MAX_CODE_LEN } {
             value = (value << 1) | bits.get(1)?;
             if code.count[l] > 0 && value >= code.first[l] && value - code.first[l] < code.count[l] as u64 {
                 symbol = Some(code.symbols[code.offset[l] + (value - code.first[l]) as usize]);
