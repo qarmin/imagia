@@ -450,3 +450,335 @@ fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
     raw::decode_mosaic(&build_dng(&layout, &[jpeg], Vec::new())).unwrap_err();
     assert!(started.elapsed().as_secs() < 5);
 }
+
+/// A little-endian TIFF with one directory; `prefix` replaces the start of the 8-byte header area (CR2 adds 8 more
+/// bytes), StripOffsets (273) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
+fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
+    tags.sort_by_key(|t| t.tag);
+    let ifd_at = header.len();
+    let ifd_len = 2 + 12 * tags.len() + 4;
+    let mut data_at = ifd_at + ifd_len;
+    let mut values_at = Vec::new();
+    for t in &tags {
+        values_at.push(data_at);
+        if t.data.len() > 4 {
+            data_at += t.data.len() + t.data.len() % 2;
+        }
+    }
+    let payload_at = data_at as u32;
+    for t in &mut tags {
+        if t.tag == 273 {
+            t.data = payload_at.to_le_bytes().to_vec();
+        }
+    }
+    let mut out = header.to_vec();
+    out[4..8].copy_from_slice(&(ifd_at as u32).to_le_bytes());
+    out.extend((tags.len() as u16).to_le_bytes());
+    for (t, &at) in tags.iter().zip(&values_at) {
+        out.extend(t.tag.to_le_bytes());
+        out.extend(t.kind.to_le_bytes());
+        out.extend(t.count.to_le_bytes());
+        if t.data.len() <= 4 {
+            let mut field = t.data.clone();
+            field.resize(4, 0);
+            out.extend(field);
+        } else {
+            out.extend((at as u32).to_le_bytes());
+        }
+    }
+    out.extend(0_u32.to_le_bytes());
+    for t in &tags {
+        if t.data.len() > 4 {
+            out.extend(&t.data);
+            if t.data.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+    }
+    assert_eq!(out.len(), payload_at as usize);
+    out.extend(payload);
+    save_seed(&out);
+    out
+}
+
+fn ascii(tag: u16, text: &str) -> Tag {
+    let mut data = text.as_bytes().to_vec();
+    data.push(0);
+    Tag {
+        tag,
+        kind: 2,
+        count: data.len() as u32,
+        data,
+    }
+}
+
+fn undefined(tag: u16, data: Vec<u8>) -> Tag {
+    Tag {
+        tag,
+        kind: 7,
+        count: data.len() as u32,
+        data,
+    }
+}
+
+#[test]
+fn canon_cr2_slices_are_put_back_side_by_side() {
+    let (w, h) = (24_u32, 10_u32);
+    let mosaic = test_samples(w, h, 14);
+    let half = (w / 2) as usize;
+    let mut stream = Vec::new();
+    for slice in 0..2 {
+        for y in 0..h as usize {
+            stream.extend_from_slice(&mosaic[y * w as usize + slice * half..y * w as usize + (slice + 1) * half]);
+        }
+    }
+    let jpeg = Image::from_u16(w, h, 14, ColorType::Gray, stream)
+        .unwrap()
+        .encode(Encode::JPEG_LOSSLESS_SV1)
+        .unwrap();
+    let header = b"II*\0\x10\0\0\0CR\x02\0\0\0\0\0";
+    let tags = vec![
+        ascii(271, "Canon"),
+        ascii(272, "Canon EOS Test"),
+        shorts(259, &[6]),
+        longs(273, &[0]),
+        longs(279, &[jpeg.len() as u32]),
+        shorts(0xC640, &[1, half as u16, half as u16]),
+    ];
+    let file = build_tiff(header, tags, &jpeg);
+    assert_eq!(raw::detect(&file), Some(raw::Maker::CanonCr2));
+    let decoded = raw::decode_mosaic(&file).unwrap();
+    assert_eq!((decoded.width, decoded.height, decoded.bits), (w, h, 14));
+    assert_eq!(decoded.samples, mosaic);
+    assert_eq!(decoded.make, "Canon");
+}
+
+fn sony_file(w: u32, h: u32, bits: u16, payload: &[u8], extra: Vec<Tag>) -> Vec<u8> {
+    let mut tags = vec![
+        ascii(271, "SONY"),
+        ascii(272, "ILCE-TEST"),
+        longs(256, &[w]),
+        longs(257, &[h]),
+        shorts(258, &[bits]),
+        shorts(259, &[32767]),
+        shorts(262, &[32803]),
+        longs(273, &[0]),
+        longs(279, &[payload.len() as u32]),
+        shorts(33421, &[2, 2]),
+        bytes(33422, &[0, 1, 1, 2]),
+        shorts(0x7310, &[512, 512, 512, 512]),
+        shorts(0x7313, &[2048, 1024, 1024, 1536]),
+        shorts(50717, &[16000]),
+    ];
+    tags.extend(extra);
+    build_tiff(b"II*\0\0\0\0\0", tags, payload)
+}
+
+#[test]
+fn sony_arw_sixteen_bit_and_levels() {
+    let (w, h) = (16, 6);
+    let samples = test_samples(w, h, 14);
+    let payload: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = sony_file(w, h, 14, &payload, Vec::new());
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.black, [512.0; 4]);
+    assert_eq!(mosaic.white, [16000.0]);
+    assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 1024.0 / 1536.0]);
+    mosaic.develop(Tone::Srgb).unwrap();
+}
+
+#[test]
+fn sony_compressed_blocks_follow_the_curve() {
+    let (w, h) = (32_u32, 2_u32);
+    let mut block: u128 = 1000 | (900 << 11) | (3 << 22) | (5 << 26);
+    for k in 0..14_u128 {
+        block |= k << (30 + 7 * k);
+    }
+    let mut payload = Vec::new();
+    for _ in 0..2 * h {
+        payload.extend(block.to_le_bytes());
+    }
+    let knots = shorts(0x7010, &[8000, 10400, 12900, 14100]);
+    let file = sony_file(w, h, 12, &payload, vec![knots]);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    // 11-bit 900 is 1800 on the 12-bit axis, below the first knot (2000) where the curve is the identity
+    assert_eq!(&mosaic.samples[..4], &[1800, 1800, 1802, 1802]);
+    // the maximum 1000 doubles to 2000, the first knot
+    assert_eq!(mosaic.samples[6], 2000);
+}
+
+/// Codes a mosaic the way NEF and PEF compressed streams do: per sample the category (bit length of the difference)
+/// as a prefix code, then the difference bits; prediction from two columns to the left or the same-parity column above.
+fn huffman_stream(samples: &[u16], width: usize, codes: &[(u32, u32)], start: [[i32; 2]; 2]) -> Vec<u8> {
+    let mut bits: Vec<bool> = Vec::new();
+    let mut put = |value: u32, len: u32| {
+        for i in (0..len).rev() {
+            bits.push((value >> i) & 1 == 1);
+        }
+    };
+    let mut vertical = start;
+    for (y, row) in samples.chunks(width).enumerate() {
+        for x in 0..width {
+            let value = i32::from(row[x]);
+            let predicted = if x < 2 {
+                vertical[y & 1][x]
+            } else {
+                i32::from(row[x - 2])
+            };
+            if x < 2 {
+                vertical[y & 1][x] = value;
+            }
+            let diff = value - predicted;
+            let category = 32 - diff.unsigned_abs().leading_zeros();
+            let (code, len) = codes[category as usize];
+            put(code, len);
+            if category > 0 {
+                let extra = if diff < 0 { diff + (1 << category) - 1 } else { diff };
+                put(extra as u32, category);
+            }
+        }
+    }
+    bits.chunks(8)
+        .map(|c| {
+            c.iter()
+                .enumerate()
+                .fold(0_u8, |b, (i, &v)| b | (u8::from(v) << (7 - i)))
+        })
+        .chain([0; 8])
+        .collect()
+}
+
+#[test]
+fn nikon_compressed_nef_round_trips() {
+    let (w, h) = (20_u32, 8_u32);
+    let samples: Vec<u16> = test_samples(w, h, 12).iter().map(|v| 300 + v % 400).collect();
+    // categories 0 to 9 with the codes recovered from sample files (doc/raw_own.md)
+    let codes = [
+        (0b11110, 5),
+        (0b1110, 4),
+        (0b101, 3),
+        (0b011, 3),
+        (0b010, 3),
+        (0b00, 2),
+        (0b100, 3),
+        (0b110, 3),
+        (0b111110, 6),
+        (0b1111110, 7),
+    ];
+    let start = [[328, 328], [328, 328]];
+    let stream = huffman_stream(&samples, w as usize, &codes, start);
+    let mut table = vec![0x44, 0x20];
+    for _ in 0..4 {
+        table.extend(328_u16.to_le_bytes());
+    }
+    table.extend(257_u16.to_le_bytes());
+    for i in 0..257_u32 {
+        table.extend(((i * 16).min(4095) as u16).to_le_bytes());
+    }
+    let mut note = b"Nikon\0\x02\x10\0\0".to_vec();
+    let entries: [(u16, u16, u32, u32); 2] = [(0x0C, 5, 4, 38), (0x96, 7, table.len() as u32, 38 + 32)];
+    note.extend(b"II*\0\x08\0\0\0");
+    note.extend(2_u16.to_le_bytes());
+    for (tag, kind, count, at) in entries {
+        note.extend(tag.to_le_bytes());
+        note.extend(kind.to_le_bytes());
+        note.extend(count.to_le_bytes());
+        note.extend(at.to_le_bytes());
+    }
+    note.extend(0_u32.to_le_bytes());
+    for (n, d) in [(512_u32, 256_u32), (384, 256), (256, 256), (256, 256)] {
+        note.extend(n.to_le_bytes());
+        note.extend(d.to_le_bytes());
+    }
+    note.extend(&table);
+    let tags = vec![
+        ascii(271, "NIKON CORPORATION"),
+        ascii(272, "NIKON TEST"),
+        longs(256, &[w]),
+        longs(257, &[h]),
+        shorts(258, &[12]),
+        shorts(259, &[34713]),
+        shorts(262, &[32803]),
+        longs(273, &[0]),
+        longs(279, &[stream.len() as u32]),
+        shorts(33421, &[2, 2]),
+        bytes(33422, &[0, 1, 1, 2]),
+        undefined(37500, note),
+    ];
+    let file = build_tiff(b"II*\0\0\0\0\0", tags, &stream);
+    assert_eq!(raw::detect(&file), Some(raw::Maker::NikonNef));
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 1.0 / 1.5]);
+}
+
+#[test]
+fn pentax_compressed_pef_round_trips_with_its_own_table() {
+    let (w, h) = (18_u32, 6_u32);
+    let samples = test_samples(w, h, 12);
+    let lengths = [5_u32, 3, 3, 2, 2, 3, 4, 6, 7, 8, 9, 10, 10];
+    let codes12 = [
+        0xF00_u32, 0xC00, 0x800, 0x000, 0x400, 0xA00, 0xE00, 0xF80, 0xFC0, 0xFE0, 0xFF0, 0xFF8, 0xFFC,
+    ];
+    let codes: Vec<(u32, u32)> = codes12.iter().zip(lengths).map(|(&c, l)| (c >> (12 - l), l)).collect();
+    let stream = huffman_stream(&samples, w as usize, &codes, [[0, 0], [0, 0]]);
+    let mut table = vec![0_u8; 14];
+    for c in codes12 {
+        table.extend((c as u16).to_le_bytes());
+    }
+    table.extend(lengths.map(|l| l as u8));
+    let mut note = b"PENTAX \0II".to_vec();
+    note.extend(1_u16.to_le_bytes());
+    note.extend(0x0220_u16.to_le_bytes());
+    note.extend(7_u16.to_le_bytes());
+    note.extend((table.len() as u32).to_le_bytes());
+    note.extend(28_u32.to_le_bytes());
+    note.extend(0_u32.to_le_bytes());
+    note.extend(&table);
+    let tags = vec![
+        ascii(271, "PENTAX"),
+        ascii(272, "PENTAX TEST"),
+        longs(256, &[w]),
+        longs(257, &[h]),
+        shorts(258, &[12]),
+        shorts(259, &[65535]),
+        longs(273, &[0]),
+        longs(279, &[stream.len() as u32]),
+        undefined(37500, note),
+        undefined(0xA302, vec![0, 2, 0, 2, 2, 1, 1, 0]),
+    ];
+    let file = build_tiff(b"II*\0\0\0\0\0", tags, &stream);
+    assert_eq!(raw::detect(&file), Some(raw::Maker::PentaxPef));
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.cfa.unwrap().pattern, [2, 1, 1, 0]);
+}
+
+#[test]
+fn minolta_mrw_packed_twelve_bit() {
+    let (w, h) = (10_u16, 4_u16);
+    let samples = test_samples(u32::from(w), u32::from(h), 12);
+    let mut prd = b"21810002".to_vec();
+    for v in [h, w, h, w] {
+        prd.extend(v.to_be_bytes());
+    }
+    prd.extend([12, 12, 0x59, 0, 0, 0, 0, 1]);
+    let mut wbg = vec![2, 2, 2, 2];
+    for v in [512_u16, 256, 256, 384] {
+        wbg.extend(v.to_be_bytes());
+    }
+    let mut blocks = Vec::new();
+    for (name, body) in [(b"\0PRD", &prd), (b"\0WBG", &wbg)] {
+        blocks.extend(name);
+        blocks.extend((body.len() as u32).to_be_bytes());
+        blocks.extend(body);
+    }
+    let mut file = b"\0MRM".to_vec();
+    file.extend((blocks.len() as u32).to_be_bytes());
+    file.extend(blocks);
+    file.extend(pack_bits(&samples, 12, usize::from(w)));
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 256.0 / 384.0]);
+}

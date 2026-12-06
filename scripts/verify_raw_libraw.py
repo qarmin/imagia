@@ -102,6 +102,9 @@ def compare_mosaic(ours_path, ref_path):
     biggest = max(abs(ours[i] - ref[i]) for i in diff)
     first = diff[0]
     text = f"{len(diff)} of {len(ours)} samples differ (max {biggest}), first at ({first % ow},{first // ow}): ours {ours[first]} libraw {ref[first]}"
+    zero_rows = {i // ow for i in diff}
+    if all(not any(ref[r * ow : (r + 1) * ow]) for r in zero_rows):
+        return "same", f"only in {len(zero_rows)} rows LibRaw leaves zero"
     near = len(diff) <= len(ours) * 0.005 and biggest <= 700
     return ("near" if near else "differs"), text
 
@@ -134,7 +137,7 @@ def check(path, args, summary):
                 summary["mosaic_near"] += 1
                 lines.append(f"mosaic near (DCT rounding): {text}")
             else:
-                lines.append("mosaic identical")
+                lines.append(f"mosaic identical {text}".rstrip())
         else:
             lines.append(f"mosaic not compared (libraw: {ref.get('mosaic')})")
         if ref.get("cfa6") and own.get("cfa6") and ref["cfa6"].split() != shifted_grid(own, ref):

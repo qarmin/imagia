@@ -9,7 +9,10 @@ mod color;
 mod develop;
 mod dng;
 mod makers;
+mod minolta;
 mod mosaic;
+mod nikon;
+mod pentax;
 mod samples;
 mod sony;
 mod tiff;
@@ -37,6 +40,9 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         Maker::Dng => dng::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::CanonCr2 => canon::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::SonyArw => sony::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::NikonNef => nikon::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::MinoltaMrw => minolta::decode(bytes, options),
+        Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
         other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
     }
 }

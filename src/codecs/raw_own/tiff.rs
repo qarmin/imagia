@@ -86,6 +86,16 @@ impl<'a> Tiff<'a> {
         Ok(tiff)
     }
 
+    /// A view of maker note data that has directories but no TIFF header of its own.
+    pub fn with_order(data: &'a [u8], little: bool) -> Self {
+        Self {
+            data,
+            little,
+            big: false,
+            first: 0,
+        }
+    }
+
     pub fn u16_at(&self, at: usize) -> Result<u16> {
         let b: [u8; 2] = self.slice(at, 2)?.try_into().map_err(|_| corrupt("short read"))?;
         Ok(if self.little {
