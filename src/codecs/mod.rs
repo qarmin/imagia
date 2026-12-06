@@ -249,19 +249,33 @@ impl Default for DecodeOptions {
     }
 }
 
-/// Picks the camera raw decoder: `Auto` keeps rawler for everything while the own decoder is verified, and uses the own
-/// one only when rawler is not compiled in.
+/// Picks the camera raw decoder. `Auto` takes the own decoder for DNG (verified against LibRaw, and the file carries
+/// its colour matrices) with rawler as the fallback for what the own one does not support, rawler for the maker formats
+/// (the own decoder has no colour matrices for them yet), and the own decoder for everything when rawler is not compiled
+/// in.
 #[cfg(any(feature = "raw", feature = "raw-own"))]
 fn decode_raw(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     use crate::RawBackend;
+    #[cfg(feature = "raw-own")]
+    let dng = raw_own::detect(bytes) == Some(raw_own::Maker::Dng);
+    #[cfg(not(feature = "raw-own"))]
+    let dng = false;
     let own = match options.raw_backend {
         RawBackend::Own => true,
         RawBackend::Rawler => false,
-        RawBackend::Auto => !cfg!(feature = "raw"),
+        RawBackend::Auto => !cfg!(feature = "raw") || dng,
     };
     if own {
         #[cfg(feature = "raw-own")]
-        return raw_own::decode(bytes, options);
+        {
+            let result = raw_own::decode(bytes, options);
+            let fall_back = cfg!(feature = "raw")
+                && options.raw_backend == RawBackend::Auto
+                && matches!(result, Err(Error::Unsupported { .. }));
+            if !fall_back {
+                return result;
+            }
+        }
         #[cfg(not(feature = "raw-own"))]
         return Err(Error::FeatureDisabled {
             what: "the own camera raw decoder",

@@ -91,15 +91,6 @@ pub(super) fn identity(tiff: &Tiff<'_>, ifd0: &Ifd) -> (String, String, u16) {
     (text(tiff, ifd0, 271), text(tiff, ifd0, 272), orientation)
 }
 
-/// Shifts a pattern whose origin is at `(0, 0)` of the stored image to the active area origin `(left, top)`.
-pub(super) fn shift_pattern(pattern: Pattern, left: u32, top: u32) -> Pattern {
-    let (dx, dy) = ((left & 1) as usize, (top & 1) as usize);
-    std::array::from_fn(|i| {
-        let (x, y) = (i % 2, i / 2);
-        pattern[((y + dy) % 2) * 2 + (x + dx) % 2]
-    })
-}
-
 /// A 2x2 TIFF/EP `CFAPattern` (codes 0 red, 1 green, 2 blue).
 pub(super) fn tiff_pattern(tiff: &Tiff<'_>, ifd: &Ifd) -> Option<Pattern> {
     let dims = super::tiff::uints(tiff, ifd, 33421);
@@ -183,22 +174,6 @@ pub(super) fn black_by_colour(pattern: Pattern, rggb: [f64; 4]) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shifting_by_one_column_swaps_the_columns() {
-        assert_eq!(
-            shift_pattern([RED, GREEN, GREEN, BLUE], 1, 0),
-            [GREEN, RED, BLUE, GREEN]
-        );
-        assert_eq!(
-            shift_pattern([RED, GREEN, GREEN, BLUE], 1, 1),
-            [BLUE, GREEN, GREEN, RED]
-        );
-        assert_eq!(
-            shift_pattern([RED, GREEN, GREEN, BLUE], 2, 4),
-            [RED, GREEN, GREEN, BLUE]
-        );
-    }
 
     #[test]
     fn greens_are_found_from_a_synthetic_picture() {

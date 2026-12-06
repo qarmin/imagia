@@ -399,6 +399,8 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
         .run()
         .unwrap();
     assert_eq!(through_decode, mosaic.develop(Tone::Srgb).unwrap());
+    let auto = Decode::new(&bytes).format(Format::Raw).run().unwrap();
+    assert_eq!(auto, through_decode, "Auto takes the own decoder for DNG");
     let mean = through_decode.samples_u16().iter().map(|&v| u64::from(v)).sum::<u64>() / u64::from(w * h * 3);
     assert!(mean > 8000 && mean < 60000, "mean {mean}");
 }

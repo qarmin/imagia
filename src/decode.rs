@@ -3,11 +3,11 @@ use crate::{Error, Format, Image, Limits, Result, codecs};
 /// The decoder that reads camera raw files (`Format::Raw`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RawBackend {
-    /// The own decoder when the `raw` feature (rawler) is not compiled in, rawler otherwise, until the own decoder has
-    /// been verified against it and LibRaw for every format.
+    /// The own decoder for DNG (rawler when the own one reports the file as unsupported) and rawler for the maker
+    /// formats when the `raw` feature is compiled in; the own decoder for everything otherwise.
     #[default]
     Auto,
-    /// The clean-room decoder of the `raw-own` feature (DNG only so far; other makers fail as unsupported).
+    /// The clean-room decoder of the `raw-own` feature (`doc/raw_own.md` lists the formats; others fail as unsupported).
     Own,
     /// The `rawler` crate of the `raw` feature.
     Rawler,
