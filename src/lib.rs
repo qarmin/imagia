@@ -23,6 +23,7 @@ mod gain_map;
 mod icc;
 mod image;
 mod limits;
+mod meta;
 mod metadata;
 mod metadata_write;
 pub mod ops;
@@ -73,6 +74,9 @@ pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with
 pub use icc::to_srgb;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
+pub use meta::{
+    Kind, MetadataKinds, Report, Segment, inspect, strip_metadata, strip_metadata_file, strip_metadata_in_place,
+};
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};

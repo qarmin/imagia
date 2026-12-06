@@ -1,0 +1,74 @@
+use super::util::{be32, corrupt};
+use super::{Kind, Segment};
+use crate::Result;
+
+const CODEC: &str = "jxl metadata";
+
+pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
+    if bytes.starts_with(&[0xFF, 0x0A]) {
+        return Ok(());
+    }
+    let mut at = 0;
+    while at < bytes.len() {
+        let size = be32(bytes, at).ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+        let tag: [u8; 4] = bytes
+            .get(at + 4..at + 8)
+            .and_then(|t| t.try_into().ok())
+            .ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+        let (header, total) = match size {
+            0 => (8, bytes.len() - at),
+            1 => {
+                let wide = bytes
+                    .get(at + 8..at + 16)
+                    .and_then(|w| w.try_into().ok())
+                    .map(u64::from_be_bytes)
+                    .and_then(|w| usize::try_from(w).ok())
+                    .ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+                (16, wide)
+            }
+            n => (8, n),
+        };
+        let end = at.checked_add(total).filter(|&e| total >= header && e <= bytes.len());
+        let end = end.ok_or_else(|| corrupt(CODEC, "box size out of range"))?;
+        let data = at + header..end;
+        let (kind, label, payload) = match &tag {
+            b"Exif" => {
+                let offset = be32(bytes, data.start).unwrap_or(usize::MAX);
+                let start = data.start.saturating_add(4).saturating_add(offset).min(end);
+                (Kind::Exif, "Exif", start..end)
+            }
+            b"xml " => (Kind::Xmp, "xml ", data),
+            b"jumb" => (Kind::Other, "jumb", data),
+            b"brob" => match bytes.get(data).and_then(|d| d.get(..4)) {
+                Some(b"Exif") => (Kind::Exif, "brob", 0..0),
+                Some(b"xml ") => (Kind::Xmp, "brob", 0..0),
+                Some(b"jumb") => (Kind::Other, "brob", 0..0),
+                _ => {
+                    at = end;
+                    continue;
+                }
+            },
+            _ => {
+                at = end;
+                continue;
+            }
+        };
+        out.push(Segment {
+            kind,
+            label,
+            range: at..end,
+            payload,
+        });
+        at = end;
+    }
+    Ok(())
+}
+
+/// `None` for a codestream without container: it has nowhere to put EXIF.
+pub(super) fn frame_exif(tiff: &[u8]) -> Option<Vec<u8>> {
+    let size = u32::try_from(tiff.len() + 12).ok()?;
+    let mut out = size.to_be_bytes().to_vec();
+    out.extend_from_slice(b"Exif\0\0\0\0");
+    out.extend_from_slice(tiff);
+    Some(out)
+}

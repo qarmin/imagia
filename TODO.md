@@ -159,3 +159,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `Image::resize` is not threaded and not alpha-aware (no premultiplied resizing), the 16-bit path still copies the samples to bytes first.
 - Camera RAW: the embedded-picture path (`Decode::raw_preview`) and the orientation of RAW files are only tested against files without an embedded picture; add a sample with a preview.
 
+
+## Metadata
+
+- Orientation stored in PNG `Raw profile type exif` text chunks (ImageMagick) and Brotli-compressed JXL `brob` boxes is lost when EXIF is stripped, as those blocks are not decoded.
