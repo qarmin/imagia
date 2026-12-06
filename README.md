@@ -4,7 +4,15 @@ Pure-Rust image decoding and encoding, with exif and other metadata handling in 
 
 This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
 
-All of it is tested against the reference implementations: many synthetic images are generated with external tools and every change is checked to still decode to the same pixels.
+Ten crate odpowiada na problemy jakie miałem z image-rs:
+- 
+- rozdrobnienie cratów - image-rs to jest połączenie różnych cratów, od różnych dostwawców, króżnych wersji, zależności jakości - który
+- limitowanie wspieranych kodeków - w przeciwieńwti
+- ograniczona ilość wspieranych kodeków - 
+
+nie chcę brzmieć tutaj na kogoś kto nie szanuje pracy maintainerów image-rs, bo jest dokładnie odwrotnie i korzystam z inh bibliotki od dawna i bardzo sobie ją chwalę, lecz dotarłem do momentu, gdzie jej limity w połączeniu z bardzo dużą dostępnścią AI, spowodowały, że stworzenie biblioteki lepiej dostsosowanej do mocih potrzeb stało się bardzo proste.
+
+Nie namawiam szególnie zbytnio nikogo na przechodzenie na tą bibliotekę, lecz 
 
 ## Codecs and what implements them
 

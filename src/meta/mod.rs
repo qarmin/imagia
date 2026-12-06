@@ -6,6 +6,8 @@ mod exif;
 #[cfg(feature = "gif")]
 mod gif;
 mod iptc;
+#[cfg(any(feature = "heif", feature = "avif"))]
+mod isobmff;
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "jxl")]
@@ -111,6 +113,12 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             #[cfg(not(feature = "tiff"))]
             return Err(disabled("tiff"));
         }
+        Format::Heif | Format::Avif => {
+            #[cfg(any(feature = "heif", feature = "avif"))]
+            isobmff::scan(bytes, &mut segments)?;
+            #[cfg(not(any(feature = "heif", feature = "avif")))]
+            return Err(disabled("heif"));
+        }
         f if has_no_metadata(f) => {}
         f => return Err(Error::unsupported(CODEC, format!("metadata of {f:?} files"))),
     }
@@ -123,7 +131,8 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
     feature = "webp",
     feature = "gif",
     feature = "jxl",
-    feature = "tiff"
+    feature = "tiff",
+    any(feature = "heif", feature = "avif")
 )))]
 fn disabled(feature: &'static str) -> Error {
     Error::FeatureDisabled {
@@ -239,6 +248,10 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     #[cfg(feature = "tiff")]
     if report.format == Format::Tiff {
         return tiff::strip(bytes, kinds);
+    }
+    #[cfg(any(feature = "heif", feature = "avif"))]
+    if matches!(report.format, Format::Heif | Format::Avif) {
+        return isobmff::strip(bytes, kinds);
     }
     let keep_orientation = kinds.contains(MetadataKinds::EXIF) && !kinds.contains(MetadataKinds::ORIENTATION);
     let orientation = if keep_orientation {
