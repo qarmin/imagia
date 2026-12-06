@@ -85,6 +85,8 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 ## AVIF / AV1
 
 ### libavif (`avifdec`)
+- `scripts/verify_avif_libavif.py` encodes with `avifenc` under 25 option sets (lossless, quality, speed, 4:4:4/4:2:2/4:2:0/4:0:0, 8/10/12 bit, limited range, several CICP triples, grid, tiles, tune, sharp YUV, alpha quality, irot, imir) and compares ours with `avifdec`. 4:4:4 and 4:0:0 files and the lossless ones are identical or within 1/255 (the YUV to RGB rounding); `irot`/`imir` differences are avifdec ignoring the transforms.
+- Chroma upsampling: libavif's default (`-u automatic`) is bilinear, we replicate the chroma samples (nearest), as libheif does for HEIC. Against `avifdec -u nearest` we are within 1/255; against the default 4:2:0 and 4:2:2 photos differ by up to 8/255 (mean 0.2). Both are allowed by the specifications; bilinear would need libyuv's exact kernels to match bit for bit.
 - `avifdec` ignores `irot` and `clap` when writing PNG, so rotated files must be compared after applying the transform ourselves.
 - A single alpha item shared by two grid tiles (`color_grid_alpha_item_shared_in_auxl.avif`): libavif drops the alpha; we apply it. The AVIF spec is silent about alpha shared across tiles; the MIAF per-tile `auxl` reading supports our behaviour (`TODO.md` keeps the item until decided).
 - The AVIF spec forbids transformative properties on grid input tiles, yet the clap crop for oversized tiles is a HEIF case we handle for both containers (unverified for AVIF grids).

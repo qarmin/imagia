@@ -22,6 +22,8 @@
 
 - HEIF `clap`, `irot` and `imir` are applied after the YCbCr to RGB conversion, so chroma stays aligned with luma on odd sizes; libheif transforms the planes first and shifts the chroma by one luma sample there. A primary item that is the `thmb` thumbnail of another image (`C005.heic`, Pillow's `invalid_id.heic`) is replaced by that image, as libheif does, although ISO/IEC 23008-12 only recommends against such files.
 
+- HEIF and AVIF upsample chroma by replication (nearest), which is what libheif does; libavif's default is bilinear and differs by up to 8/255 on 4:2:0 photos (`avifdec -u nearest` matches).
+
 ## Threading
 - Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
 - Two levels: inside one picture (strips and tiles, PNG filter bands and deflate blocks, YUV conversion, grid tiles, rav1d) and across pictures (`Batch::decode` / `Batch::encode`). `Batch::threads(total)` is the whole budget: with N images `min(total, N)` run side by side and every image gets `total / that` threads, so the product never exceeds the budget; `Batch::per_image(k)` fixes the inner count instead (`per_image(1)` is plain one-image-per-thread).
