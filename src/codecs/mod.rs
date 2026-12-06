@@ -22,6 +22,7 @@ mod biorad;
 mod bmp;
 #[cfg(feature = "miff")]
 mod bzip2;
+mod strict;
 #[cfg(feature = "cineon")]
 mod cineon;
 #[cfg(feature = "cut")]
@@ -222,6 +223,7 @@ pub(crate) struct DecodeOptions {
     pub limits: Limits,
     pub threads: usize,
     pub partial: bool,
+    pub strict: bool,
     /// Camera RAW: the embedded JPEG instead of developing the sensor data.
     pub raw_preview: bool,
     /// Camera RAW: apply the orientation of the file.
@@ -235,6 +237,7 @@ impl Default for DecodeOptions {
             limits: Limits::default(),
             threads: 0,
             partial: false,
+            strict: false,
             raw_preview: false,
             orient: false,
         }
@@ -395,6 +398,9 @@ fn disabled<T>(format: Format, what: &'static str) -> Result<T> {
 pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     let codec = format.feature();
     guard(codec, || {
+        if options.strict {
+            strict::check(format, bytes)?;
+        }
         let full = |image: Result<Image>| image.map(|i| (i, false));
         match format {
             #[cfg(feature = "jpeg")]

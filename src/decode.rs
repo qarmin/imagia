@@ -121,6 +121,7 @@ pub struct Decode<'a> {
     limits: Limits,
     threads: usize,
     partial: bool,
+    strict: bool,
     orient: bool,
     srgb: bool,
     raw_preview: bool,
@@ -135,6 +136,7 @@ impl<'a> Decode<'a> {
             limits: Limits::default(),
             threads: 0,
             partial: false,
+            strict: false,
             orient: false,
             srgb: false,
             raw_preview: false,
@@ -147,6 +149,7 @@ impl<'a> Decode<'a> {
             limits: self.limits,
             threads: self.threads,
             partial: self.partial,
+            strict: self.strict,
             raw_preview: self.raw_preview,
             orient: self.orient,
         }
@@ -177,6 +180,12 @@ impl<'a> Decode<'a> {
     /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums. Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
+        self
+    }
+
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
+    pub fn strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
         self
     }
 
