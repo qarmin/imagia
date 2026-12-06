@@ -61,7 +61,7 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
-pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
+pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
 pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
 pub use exif::{Exif, ExifEntry, ExifValue, Ifd, MakerNote};

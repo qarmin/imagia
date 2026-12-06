@@ -23,6 +23,10 @@ fn raw_preview_and_orient_fall_back_to_developing_without_an_embedded_picture() 
     let image = Image::from_u8(32, 24, ColorType::Rgb, vec![90; 32 * 24 * 3]).unwrap();
     let bytes = image.encode(Encode::Dng).unwrap();
     let plain = imgalifier::decode(&bytes).unwrap();
-    let with_options = imgalifier::Decode::new(&bytes).raw_preview(true).orient(true).run().unwrap();
+    let with_options = imgalifier::Decode::new(&bytes)
+        .raw_preview(true)
+        .orient(true)
+        .run()
+        .unwrap();
     assert_eq!(plain, with_options);
 }

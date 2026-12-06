@@ -41,6 +41,50 @@ pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
     Decode::new(bytes).run_float()
 }
 
+/// Reads a file of at most `max_bytes` bytes; the size is checked before anything is read and errors name the path.
+pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let path = path.as_ref();
+    let file_error = |e: std::io::Error| Error::File {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    };
+    let file = std::fs::File::open(path).map_err(file_error)?;
+    let size = file.metadata().map_err(file_error)?.len();
+    if size > max_bytes {
+        return Err(Error::LimitExceeded {
+            what: "file size",
+            value: size,
+            limit: max_bytes,
+        });
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(max_bytes).read_to_end(&mut bytes).map_err(file_error)?;
+    Ok(bytes)
+}
+
+/// The format of `bytes`, or when the content does not say (camera RAW files other than DNG have no usable magic
+/// bytes) the one the extension of `path` stands for.
+fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
+    Format::detect(bytes).or_else(|| Format::from_extension(path.extension()?.to_str()?))
+}
+
+/// Decodes a file with the default options; the format comes from the content, camera RAW files also from the
+/// extension. Files above `Limits::default().max_bytes` are refused and errors name the path. For options use
+/// [`read_file`] and [`Decode`] (with [`Decode::format`]).
+pub fn decode_file(path: impl AsRef<std::path::Path>) -> Result<Image> {
+    let path = path.as_ref();
+    let bytes = read_file(path, Limits::default().max_bytes)?;
+    let mut decode = Decode::new(&bytes);
+    if let Some(format) = detect_for_path(&bytes, path) {
+        decode = decode.format(format);
+    }
+    decode.run().map_err(|e| Error::File {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    })
+}
+
 pub fn decode_scaled(bytes: &[u8], scale: Scale) -> Result<Image> {
     Decode::new(bytes).scale(scale).run()
 }
