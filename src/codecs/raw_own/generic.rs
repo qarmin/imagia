@@ -5,13 +5,15 @@
 
 use super::bayer::{self, BLUE, Bayer, GREEN, RED};
 use super::tiff::{Ifd, Tiff, first_uint, floats, uints};
-use super::{RawMosaic, corrupt, dng, samples, unsupported};
+use super::{Maker, RawMosaic, corrupt, dng, samples, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
 const PHOTOMETRIC_CFA: u64 = 32803;
 const EPSON_PACKED: u64 = 32769;
 const LEAF_LOSSLESS_JPEG: u64 = 99;
+/// Samsung's codes; their directories claim three samples per pixel.
+const SAMSUNG: [u64; 4] = [32769, 32770, 32772, 32773];
 
 /// The CFA directory, or else (Leaf MOS) a single-sample directory coded as lossless JPEG (`99`).
 fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
@@ -21,8 +23,10 @@ fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
         .max_by_key(area)
         .or_else(|| {
             ifds.iter()
-                .filter(|i| {
-                    first_uint(tiff, i, 259) == Some(LEAF_LOSSLESS_JPEG) && first_uint(tiff, i, 277).unwrap_or(1) == 1
+                .filter(|i| match first_uint(tiff, i, 259) {
+                    Some(LEAF_LOSSLESS_JPEG) => first_uint(tiff, i, 277).unwrap_or(1) == 1,
+                    Some(c) => SAMSUNG.contains(&c),
+                    None => false,
                 })
                 .max_by_key(area)
         })
@@ -47,7 +51,7 @@ fn strip_bytes(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
+pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifd0 = tiff.first_ifd()?;
     let ifds = tiff.all_ifds()?;
     let raw = raw_ifd(tiff, &ifds).ok_or_else(|| unsupported("TIFF raw without a CFA directory"))?;
@@ -62,8 +66,24 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     options.limits.check(width as u32, height as u32, 1, 2)?;
     let bits = first_uint(tiff, raw, 258).map_or(12, |b| b.clamp(8, 16) as u8);
     let pixels = width * height;
-    let samples = match first_uint(tiff, raw, 259).unwrap_or(1) {
-        1 => {
+    let compression = first_uint(tiff, raw, 259).unwrap_or(1);
+    let total: u64 = uints(tiff, raw, 279).iter().sum();
+    let samples = match (maker, compression) {
+        (Maker::SamsungSrw, 32769) if total >= (pixels * 2) as u64 => {
+            let data = strip_bytes(tiff, raw)?;
+            data.as_chunks::<2>().0[..pixels]
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
+                .collect()
+        }
+        (Maker::SamsungSrw, 32770) if bits == 12 && total >= (pixels * 3 / 2) as u64 => {
+            let data = strip_bytes(tiff, raw)?;
+            let mut out = Vec::with_capacity(pixels);
+            samples::unpack(&data, 12, false, pixels, &mut out)?;
+            out
+        }
+        (Maker::SamsungSrw, c) => return Err(unsupported(format!("Samsung compressed SRW ({c})"))),
+        (_, 1) => {
             let total: u64 = uints(tiff, raw, 279).iter().sum();
             if bits > 8 && total >= (pixels * 2) as u64 {
                 let data = strip_bytes(tiff, raw)?;
@@ -81,7 +101,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 dng::read_cfa_image(tiff, raw, width, height, bits, options)?
             }
         }
-        EPSON_PACKED => {
+        (_, EPSON_PACKED) => {
             if bits != 12 {
                 return Err(unsupported(format!("Epson packing with {bits} bits")));
             }
@@ -102,8 +122,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             }
             out
         }
-        7 | LEAF_LOSSLESS_JPEG => dng::read_cfa_image(tiff, raw, width, height, bits, options)?,
-        c => return Err(unsupported(format!("raw compression {c}"))),
+        (_, 7 | LEAF_LOSSLESS_JPEG) => dng::read_cfa_image(tiff, raw, width, height, bits, options)?,
+        (_, c) => return Err(unsupported(format!("raw compression {c}"))),
     };
     let (make, model, orientation) = bayer::identity(tiff, &ifd0);
     let pattern = bayer::tiff_pattern(tiff, raw).unwrap_or([RED, GREEN, GREEN, BLUE]);

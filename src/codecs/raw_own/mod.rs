@@ -46,9 +46,12 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         Maker::MinoltaMrw => minolta::decode(bytes, options),
         Maker::FujiRaf => fuji::decode(bytes, options),
         Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
-        Maker::MamiyaMef | Maker::Hasselblad3fr | Maker::EpsonErf | Maker::LeafMos | Maker::OtherTiff => {
-            generic::decode(&tiff::Tiff::parse(bytes)?, options)
-        }
+        Maker::MamiyaMef
+        | Maker::Hasselblad3fr
+        | Maker::EpsonErf
+        | Maker::LeafMos
+        | Maker::SamsungSrw
+        | Maker::OtherTiff => generic::decode(&tiff::Tiff::parse(bytes)?, maker, options),
         other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
     }
 }

@@ -68,6 +68,7 @@ impl Maker {
                 | Self::Hasselblad3fr
                 | Self::EpsonErf
                 | Self::LeafMos
+                | Self::SamsungSrw
                 | Self::OtherTiff
         )
     }
