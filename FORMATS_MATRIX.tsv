@@ -1,0 +1,1240 @@
+folder	variant	decoder	cell
+avif	avifenc-12bit.avif	imagia	yes
+avif	avifenc-400-10bit.avif	imagia	yes
+avif	avifenc-420-12bit.avif	imagia	yes
+avif	avifenc-420-q60.avif	imagia	yes
+avif	avifenc-422-10bit.avif	imagia	yes
+avif	avifenc-444-10bit.avif	imagia	yes
+avif	avifenc-444-lossless.avif	imagia	yes
+avif	avifenc-alpha-premultiplied.avif	imagia	yes
+avif	avifenc-alpha.avif	imagia	yes
+avif	avifenc-bt2020-pq-10bit.avif	imagia	yes
+avif	avifenc-bt709-limited.avif	imagia	yes
+avif	avifenc-clap.avif	imagia	yes
+avif	avifenc-film-grain.avif	imagia	yes
+avif	avifenc-gray-yuv400.avif	imagia	yes
+avif	avifenc-grid-1x2.avif	imagia	yes
+avif	avifenc-grid-2x2.avif	imagia	yes
+avif	avifenc-hlg-10bit.avif	imagia	yes
+avif	avifenc-icc-profile.avif	imagia	yes
+avif	avifenc-irot-imir.avif	imagia	yes
+avif	avifenc-matrix-identity.avif	imagia	yes
+avif	avifenc-sequence-two-frames.avif	imagia	yes
+avif	avifenc-speed0-q20.avif	imagia	yes
+avif	avifenc-tool-intrabc-screen-content.avif	imagia	yes
+avif	avifenc-tool-no-cdef.avif	imagia	yes
+avif	avifenc-tool-no-cfl.avif	imagia	yes
+avif	avifenc-tool-no-restoration.avif	imagia	yes
+avif	avifenc-tool-palette-screen-content.avif	imagia	yes
+avif	avifenc-tool-restoration-only.avif	imagia	yes
+avif	avifenc-tool-smooth-intra-off.avif	imagia	yes
+avif	avifenc-tool-speed0-aq.avif	imagia	yes
+avif	avifenc-tool-tiles-2x2.avif	imagia	yes
+avif	avifenc-tool-tx64-off.avif	imagia	yes
+avif	avifenc-tune-ssim-tiles.avif	imagia	yes
+avif	libaom-420-10bit.avif	imagia	yes
+avif	libaom-420-8bit.avif	imagia	yes
+avif	libaom-444-8bit.avif	imagia	yes
+avif	libaom-alpha.avif	imagia	yes
+avif	rav1e-420.avif	imagia	yes
+avs	rgb.avs	imagia	yes
+avs	rgba.avs	imagia	yes
+bmp	argb4444.bmp	image (bmp)	yes
+bmp	argb4444.bmp	imagia	yes
+bmp	bitfields-rgb888.bmp	image (bmp)	yes
+bmp	bitfields-rgb888.bmp	imagia	yes
+bmp	bitfields32-argb-top-down.bmp	image (bmp)	yes
+bmp	bitfields32-argb-top-down.bmp	imagia	yes
+bmp	bitfields32-rgb888-header40.bmp	image (bmp)	yes
+bmp	bitfields32-rgb888-header40.bmp	imagia	yes
+bmp	bmp2-os2.bmp	image (bmp)	yes
+bmp	bmp2-os2.bmp	imagia	yes
+bmp	bmp3.bmp	image (bmp)	yes
+bmp	bmp3.bmp	imagia	yes
+bmp	bmp4-rgba.bmp	image (bmp)	yes
+bmp	bmp4-rgba.bmp	imagia	yes
+bmp	embedded-jpeg.bmp	image (bmp)	no
+bmp	embedded-jpeg.bmp	imagia	yes
+bmp	embedded-png.bmp	image (bmp)	no
+bmp	embedded-png.bmp	imagia	yes
+bmp	gray8-palette.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	gray8-palette.bmp	imagia	yes
+bmp	mono-1bit.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	mono-1bit.bmp	imagia	yes
+bmp	palette-1bit.bmp	image (bmp)	yes
+bmp	palette-1bit.bmp	imagia	yes
+bmp	palette-4bit.bmp	image (bmp)	yes
+bmp	palette-4bit.bmp	imagia	yes
+bmp	palette-8bit-few-entries.bmp	image (bmp)	yes
+bmp	palette-8bit-few-entries.bmp	imagia	yes
+bmp	palette-rle4.bmp	image (bmp)	yes
+bmp	palette-rle4.bmp	imagia	yes
+bmp	palette-rle8.bmp	image (bmp)	yes
+bmp	palette-rle8.bmp	imagia	yes
+bmp	rgb-bitfields565.bmp	image (bmp)	yes
+bmp	rgb-bitfields565.bmp	imagia	yes
+bmp	rgb-bmp3.bmp	image (bmp)	yes
+bmp	rgb-bmp3.bmp	imagia	yes
+bmp	rgb-rle4.bmp	image (bmp)	yes
+bmp	rgb-rle4.bmp	imagia	yes
+bmp	rgb-rle8.bmp	image (bmp)	yes
+bmp	rgb-rle8.bmp	imagia	yes
+bmp	rgb24-top-down.bmp	image (bmp)	yes
+bmp	rgb24-top-down.bmp	imagia	yes
+bmp	rgb24.bmp	image (bmp)	yes
+bmp	rgb24.bmp	imagia	yes
+bmp	rgb555.bmp	image (bmp)	yes
+bmp	rgb555.bmp	imagia	yes
+bmp	rgb565.bmp	image (bmp)	yes
+bmp	rgb565.bmp	imagia	yes
+bmp	rgba-v5.bmp	image (bmp)	yes
+bmp	rgba-v5.bmp	imagia	yes
+bmp	rgba32.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	rgba32.bmp	imagia	yes
+cineon	gray10.cin	imagia	yes
+cineon	gray8.cin	imagia	yes
+cineon	rgb10.cin	imagia	yes
+cineon	rgb12-le.cin	imagia	yes
+cineon	rgb12.cin	imagia	yes
+cineon	rgb16.cin	imagia	yes
+cineon	rgb8.cin	imagia	yes
+dcx	two-pages.dcx	imagia	yes
+dds	dxt1-cubemap.dds	image (dds)	no / yes (diff1)
+dds	dxt1-cubemap.dds	imagia	yes
+dds	dxt1-mipmaps.dds	image (dds)	no / yes (diff1)
+dds	dxt1-mipmaps.dds	imagia	yes
+dds	dxt1.dds	image (dds)	no / yes (diff1)
+dds	dxt1.dds	imagia	yes
+dds	dxt3.dds	image (dds)	no / yes (diff1)
+dds	dxt3.dds	imagia	yes
+dds	dxt5-mipmaps.dds	image (dds)	no / yes (diff1)
+dds	dxt5-mipmaps.dds	imagia	yes
+dds	dxt5.dds	image (dds)	no / yes (diff1)
+dds	dxt5.dds	imagia	yes
+dds	pillow-bc2.dds	image (dds)	no / yes (diff1)
+dds	pillow-bc2.dds	imagia	yes
+dds	pillow-bc3.dds	image (dds)	no / yes (diff1)
+dds	pillow-bc3.dds	imagia	yes
+dds	pillow-bc5.dds	image (dds)	no
+dds	pillow-bc5.dds	imagia	yes
+dds	rgb-uncompressed.dds	image (dds)	no
+dds	rgb-uncompressed.dds	imagia	yes
+dds	uncompressed-mipmaps.dds	image (dds)	no
+dds	uncompressed-mipmaps.dds	imagia	yes
+dds	uncompressed-rgb.dds	image (dds)	no
+dds	uncompressed-rgb.dds	imagia	yes
+dpx	gray16.dpx	imagia	yes
+dpx	gray8.dpx	imagia	yes
+dpx	rgb10-ffmpeg.dpx	imagia	yes
+dpx	rgb10-pack-method-a.dpx	imagia	yes
+dpx	rgb10-pack-method-b.dpx	imagia	yes
+dpx	rgb10.dpx	imagia	yes
+dpx	rgb12-lsb.dpx	imagia	yes
+dpx	rgb12.dpx	imagia	yes
+dpx	rgb16.dpx	imagia	yes
+dpx	rgb8.dpx	imagia	yes
+dpx	rgba-10bit.dpx	imagia	yes
+dpx	rgba8.dpx	imagia	yes
+exr	float-rgb-zip16.exr	image (exr)	yes (diff1)
+exr	float-rgb-zip16.exr	imagia	yes
+exr	float-rgba-rle.exr	image (exr)	yes (diff1)
+exr	float-rgba-rle.exr	imagia	yes
+exr	half-rgb-none.exr	image (exr)	yes (diff1)
+exr	half-rgb-none.exr	imagia	yes
+exr	half-rgb-zip1.exr	image (exr)	yes (diff1)
+exr	half-rgb-zip1.exr	imagia	yes
+exr	half-rgb.exr	image (exr)	yes (diff1)
+exr	half-rgb.exr	imagia	yes
+exr	half-rgba-rle.exr	image (exr)	yes (diff1)
+exr	half-rgba-rle.exr	imagia	yes
+exr	maketx-mipmapped.exr	image (exr)	yes
+exr	maketx-mipmapped.exr	imagia	yes
+exr	oiio-float-gray-tiled-b44.exr	image (exr)	no
+exr	oiio-float-gray-tiled-b44.exr	imagia	yes
+exr	oiio-float-rgb-dwaa.exr	image (exr)	yes (diff1)
+exr	oiio-float-rgb-dwaa.exr	imagia	yes
+exr	oiio-float-rgb-dwab.exr	image (exr)	yes (diff1)
+exr	oiio-float-rgb-dwab.exr	imagia	yes
+exr	oiio-float-rgb-none.exr	image (exr)	yes
+exr	oiio-float-rgb-none.exr	imagia	yes
+exr	oiio-float-rgb-piz.exr	image (exr)	yes
+exr	oiio-float-rgb-piz.exr	imagia	yes
+exr	oiio-float-rgb-pxr24.exr	image (exr)	yes
+exr	oiio-float-rgb-pxr24.exr	imagia	yes
+exr	oiio-float-rgb-rle.exr	image (exr)	yes
+exr	oiio-float-rgb-rle.exr	imagia	yes
+exr	oiio-float-rgb-zip.exr	image (exr)	yes
+exr	oiio-float-rgb-zip.exr	imagia	yes
+exr	oiio-float-rgb-zips.exr	image (exr)	yes
+exr	oiio-float-rgb-zips.exr	imagia	yes
+exr	oiio-half-rgb-b44.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-b44.exr	imagia	yes
+exr	oiio-half-rgb-b44a.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-b44a.exr	imagia	yes
+exr	oiio-half-rgb-dwaa.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-dwaa.exr	imagia	yes
+exr	oiio-half-rgb-dwab.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-dwab.exr	imagia	yes
+exr	oiio-half-rgb-none.exr	image (exr)	yes
+exr	oiio-half-rgb-none.exr	imagia	yes
+exr	oiio-half-rgb-piz.exr	image (exr)	yes
+exr	oiio-half-rgb-piz.exr	imagia	yes
+exr	oiio-half-rgb-pxr24.exr	image (exr)	yes
+exr	oiio-half-rgb-pxr24.exr	imagia	yes
+exr	oiio-half-rgb-rle.exr	image (exr)	yes
+exr	oiio-half-rgb-rle.exr	imagia	yes
+exr	oiio-half-rgb-tiled32.exr	image (exr)	yes
+exr	oiio-half-rgb-tiled32.exr	imagia	yes
+exr	oiio-half-rgb-zip.exr	image (exr)	yes
+exr	oiio-half-rgb-zip.exr	imagia	yes
+exr	oiio-half-rgb-zips.exr	image (exr)	yes
+exr	oiio-half-rgb-zips.exr	imagia	yes
+exr	oiio-half-rgba-piz.exr	image (exr)	yes
+exr	oiio-half-rgba-piz.exr	imagia	yes
+exr	oiio-uint32-gray.exr	image (exr)	no
+exr	oiio-uint32-gray.exr	imagia	yes
+exr	oiiotool-multipart.exr	image (exr)	yes
+exr	oiiotool-multipart.exr	imagia	yes
+farbfeld	rgb16.ff	image (farbfeld)	yes
+farbfeld	rgb16.ff	imagia	yes
+farbfeld	rgba16.ff	image (farbfeld)	yes
+farbfeld	rgba16.ff	imagia	yes
+fits	float32.fits	imagia	yes
+fits	float64.fits	imagia	yes
+fits	gray-ffmpeg.fits	imagia	yes
+fits	gray16.fits	imagia	yes
+fits	gray32.fits	imagia	yes
+fits	gray8.fits	imagia	yes
+gif	comment-extension.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	comment-extension.gif	imagia	yes
+gif	gif87.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gif87.gif	imagia	yes
+gif	gifsicle-animated-delay.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-animated-delay.gif	imagia	yes
+gif	gifsicle-disposal-background.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-disposal-background.gif	imagia	yes
+gif	gifsicle-interlaced-transparent.gif	image (gif)	yes
+gif	gifsicle-interlaced-transparent.gif	imagia	yes
+gif	gifsicle-optimized-frames.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-optimized-frames.gif	imagia	yes
+gif	gray.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gray.gif	imagia	yes
+gif	local-palettes.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	local-palettes.gif	imagia	yes
+gif	magick-17-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-17-colours.gif	imagia	yes
+gif	magick-3-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-3-colours.gif	imagia	yes
+gif	magick-5-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-5-colours.gif	imagia	yes
+gif	magick-7-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-7-colours.gif	imagia	yes
+gif	palette.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	palette.gif	imagia	yes
+gif	rgb-interlaced.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	rgb-interlaced.gif	imagia	yes
+gif	rgba-transparent.gif	image (gif)	yes
+gif	rgba-transparent.gif	imagia	yes
+hdr	flat-rgbe.hdr	image (hdr)	yes
+hdr	flat-rgbe.hdr	imagia	yes
+hdr	flat-xyze.hdr	image (hdr)	no
+hdr	flat-xyze.hdr	imagia	yes
+hdr	radiance-ffmpeg.hdr	image (hdr)	yes (diff1)
+hdr	radiance-ffmpeg.hdr	imagia	yes
+hdr	rgb-float.hdr	image (hdr)	yes (diff1)
+hdr	rgb-float.hdr	imagia	yes
+hdr	rgb-radiance.hdr	image (hdr)	yes (diff1)
+hdr	rgb-radiance.hdr	imagia	yes
+heif	heif-enc-422-12bit.heic	imagia	yes
+heif	heif-enc-444.heic	imagia	yes
+heif	heif-enc-alpha-premultiplied.heic	imagia	yes
+heif	heif-enc-gray-10bit.heic	imagia	yes
+heif	heif-enc-hevc-10bit.heic	imagia	yes
+heif	heif-enc-hevc-420.heic	imagia	yes
+heif	heif-enc-hevc-alpha.heic	imagia	yes
+heif	heif-enc-hevc-gray.heic	imagia	yes
+heif	heif-enc-hevc-lossless.heic	imagia	yes
+heif	heif-enc-jpeg-payload.heic	imagia	yes
+heif	heif-enc-jpeg2000-payload.heic	imagia	yes
+heif	heif-enc-matrix-identity-lossless.heic	imagia	yes
+heif	heif-enc-no-thumbnail.heic	imagia	yes
+heif	heif-enc-thumbnail.heic	imagia	yes
+heif	heif-enc-unci-brotli.heic	imagia	yes
+heif	heif-enc-unci-deflate.heic	imagia	yes
+heif	heif-enc-unci-none.heic	imagia	yes
+heif	heif-enc-unci-rgba.heic	imagia	yes
+heif	heif-enc-unci-zlib.heic	imagia	yes
+htj2k	ojph-gray-16bit.j2c	imagia	yes
+htj2k	ojph-gray-lossless.j2c	imagia	yes
+htj2k	ojph-lossless-rpcl.j2c	imagia	yes
+htj2k	ojph-lossless.j2c	imagia	yes
+htj2k	ojph-lossy-qstep.j2c	imagia	yes
+htj2k	ojph-precincts-layers.j2c	imagia	yes
+htj2k	ojph-rgb16.j2c	imagia	yes
+htj2k	ojph-tiles.j2c	imagia	yes
+htj2k	opj-ht-lossless.j2k	imagia	yes
+htj2k	opj-ht-lossy-r20.j2k	imagia	yes
+htj2k	opj-ht-rgb16.j2k	imagia	yes
+ico	cur-hotspot.cur	image (ico)	no
+ico	cur-hotspot.cur	imagia	yes
+ico	multi-size.ico	image (ico)	yes
+ico	multi-size.ico	imagia	yes
+ico	palette-1bit.ico	image (ico)	yes (layout 61x37x4) / yes (layout 64x48x4)
+ico	palette-1bit.ico	imagia	yes
+ico	palette-4bit.ico	image (ico)	yes (layout 61x37x4) / yes (layout 64x48x4)
+ico	palette-4bit.ico	imagia	yes
+ico	png-256.ico	image (ico)	yes
+ico	png-256.ico	imagia	yes
+ico	rgba.ico	image (ico)	yes
+ico	rgba.ico	imagia	yes
+ilbm	ppmtoilbm-ham.iff	imagia	yes
+ilbm	ppmtoilbm-palette.iff	imagia	yes
+ilbm	ppmtoilbm-rgb24.iff	imagia	yes
+jpeg	420-q10-qtables-standard.jpg	image (jpeg)	yes (diff1)
+jpeg	420-q10-qtables-standard.jpg	imagia	yes
+jpeg	420-q10-qtables-standard.jpg	jpeg-decoder	yes (diff1)
+jpeg	420-q10-qtables-standard.jpg	zune-jpeg	yes
+jpeg	420-q50-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q50-progressive.jpg	imagia	yes
+jpeg	420-q50-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-q50-progressive.jpg	zune-jpeg	yes
+jpeg	420-q90.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q90.jpg	imagia	yes
+jpeg	420-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-q90.jpg	zune-jpeg	yes
+jpeg	420-restart-rows.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	420-restart-rows.jpg	imagia	yes
+jpeg	420-restart-rows.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-restart-rows.jpg	zune-jpeg	yes
+jpeg	422-q90.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	422-q90.jpg	imagia	yes
+jpeg	422-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	422-q90.jpg	zune-jpeg	yes
+jpeg	444-q100.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	444-q100.jpg	imagia	yes
+jpeg	444-q100.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	444-q100.jpg	zune-jpeg	yes
+jpeg	444-q90.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q90.jpg	imagia	yes
+jpeg	444-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	444-q90.jpg	zune-jpeg	yes
+jpeg	444-q95-progressive-optimized.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q95-progressive-optimized.jpg	imagia	yes
+jpeg	444-q95-progressive-optimized.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	444-q95-progressive-optimized.jpg	zune-jpeg	yes
+jpeg	cjpeg-12bit-422.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-422.jpg	imagia	yes
+jpeg	cjpeg-12bit-422.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-422.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-444-q100.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-444-q100.jpg	imagia	yes
+jpeg	cjpeg-12bit-444-q100.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-444-q100.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-gray.jpg	imagia	yes
+jpeg	cjpeg-12bit-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-progressive.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-progressive.jpg	imagia	yes
+jpeg	cjpeg-12bit-progressive.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-progressive.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-restart.jpg	imagia	yes
+jpeg	cjpeg-12bit-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit.jpg	imagia	yes
+jpeg	cjpeg-12bit.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit.jpg	zune-jpeg	no
+jpeg	cjpeg-16bit-qtables.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-16bit-qtables.jpg	imagia	yes
+jpeg	cjpeg-16bit-qtables.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-16bit-qtables.jpg	zune-jpeg	yes
+jpeg	cjpeg-420-dct-float-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-420-dct-float-progressive.jpg	imagia	yes
+jpeg	cjpeg-420-dct-float-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-420-dct-float-progressive.jpg	zune-jpeg	yes
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-12bit.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-12bit.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-420-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-gray.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-progressive.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-progressive.jpg	imagia	yes
+jpeg	cjpeg-arithmetic-progressive.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-progressive.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic.jpg	imagia	yes
+jpeg	cjpeg-arithmetic.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic.jpg	zune-jpeg	no
+jpeg	cjpeg-gray-restart1.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-gray-restart1.jpg	imagia	yes
+jpeg	cjpeg-gray-restart1.jpg	jpeg-decoder	yes (diff1)
+jpeg	cjpeg-gray-restart1.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	cjpeg-q30-optimize.jpg	image (jpeg)	yes (diff2)
+jpeg	cjpeg-q30-optimize.jpg	imagia	yes
+jpeg	cjpeg-q30-optimize.jpg	jpeg-decoder	yes (diff2)
+jpeg	cjpeg-q30-optimize.jpg	zune-jpeg	yes
+jpeg	cjpeg-q75-optimize.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-q75-optimize.jpg	imagia	yes
+jpeg	cjpeg-q75-optimize.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-q75-optimize.jpg	zune-jpeg	yes
+jpeg	cjpeg-quality100-444-noopt.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-quality100-444-noopt.jpg	imagia	yes
+jpeg	cjpeg-quality100-444-noopt.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	cjpeg-quality100-444-noopt.jpg	zune-jpeg	yes
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	imagia	yes
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	zune-jpeg	yes
+jpeg	cjpeg-rgb-adobe.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-rgb-adobe.jpg	imagia	yes
+jpeg	cjpeg-rgb-adobe.jpg	jpeg-decoder	yes (diff1)
+jpeg	cjpeg-rgb-adobe.jpg	zune-jpeg	yes
+jpeg	cjpeg-sampling-1x2-440.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-sampling-1x2-440.jpg	imagia	yes
+jpeg	cjpeg-sampling-1x2-440.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-1x2-440.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-sampling-2x4.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-2x4.jpg	imagia	yes
+jpeg	cjpeg-sampling-2x4.jpg	jpeg-decoder	yes (diff2)
+jpeg	cjpeg-sampling-2x4.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-sampling-4x1-411.jpg	image (jpeg)	yes (diff2)
+jpeg	cjpeg-sampling-4x1-411.jpg	imagia	yes
+jpeg	cjpeg-sampling-4x1-411.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-4x1-411.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	image (jpeg)	yes (diff240) / yes (diff241)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	imagia	yes
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	zune-jpeg	yes
+jpeg	cjpeg-scans-spectral-successive.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-scans-spectral-successive.jpg	imagia	yes
+jpeg	cjpeg-scans-spectral-successive.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-scans-spectral-successive.jpg	zune-jpeg	yes
+jpeg	cmyk.jpg	image (jpeg)	yes (diff1)
+jpeg	cmyk.jpg	imagia	yes
+jpeg	cmyk.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	cmyk.jpg	zune-jpeg	yes (diff1)
+jpeg	dcmtk-baseline.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-baseline.jpg	imagia	yes
+jpeg	dcmtk-baseline.jpg	jpeg-decoder	yes (diff3)
+jpeg	dcmtk-baseline.jpg	zune-jpeg	yes
+jpeg	dcmtk-progressive.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-progressive.jpg	imagia	yes
+jpeg	dcmtk-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	dcmtk-progressive.jpg	zune-jpeg	yes
+jpeg	exif-orientation1.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation1.jpg	imagia	yes
+jpeg	exif-orientation1.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation1.jpg	zune-jpeg	yes
+jpeg	exif-orientation2.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation2.jpg	imagia	yes
+jpeg	exif-orientation2.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation2.jpg	zune-jpeg	yes
+jpeg	exif-orientation3.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation3.jpg	imagia	yes
+jpeg	exif-orientation3.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation3.jpg	zune-jpeg	yes
+jpeg	exif-orientation4.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation4.jpg	imagia	yes
+jpeg	exif-orientation4.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation4.jpg	zune-jpeg	yes
+jpeg	exif-orientation5.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation5.jpg	imagia	yes
+jpeg	exif-orientation5.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation5.jpg	zune-jpeg	yes
+jpeg	exif-orientation6.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation6.jpg	imagia	yes
+jpeg	exif-orientation6.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation6.jpg	zune-jpeg	yes
+jpeg	exif-orientation7.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation7.jpg	imagia	yes
+jpeg	exif-orientation7.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation7.jpg	zune-jpeg	yes
+jpeg	exif-orientation8.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation8.jpg	imagia	yes
+jpeg	exif-orientation8.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation8.jpg	zune-jpeg	yes
+jpeg	gray-progressive.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-progressive.jpg	imagia	yes
+jpeg	gray-progressive.jpg	jpeg-decoder	yes (diff1)
+jpeg	gray-progressive.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	gray-q90.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-q90.jpg	imagia	yes
+jpeg	gray-q90.jpg	jpeg-decoder	yes (diff1)
+jpeg	gray-q90.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	magick-ycck.jpg	image (jpeg)	yes (diff2)
+jpeg	magick-ycck.jpg	imagia	yes
+jpeg	magick-ycck.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	magick-ycck.jpg	zune-jpeg	yes (diff2)
+jpeg	pillow-cmyk-adobe.jpg	image (jpeg)	yes (diff1)
+jpeg	pillow-cmyk-adobe.jpg	imagia	yes
+jpeg	pillow-cmyk-adobe.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	pillow-cmyk-adobe.jpg	zune-jpeg	yes (diff1)
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	jpeg-decoder	yes (diff190)
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	jpeg-decoder	yes (diff211) / yes (diff226)
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	jpeg-decoder	yes (layout 61x37x2) / yes (layout 64x48x2)
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	jpeg-decoder	yes (layout 61x37x2) / yes (layout 64x48x2)
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	jpeg-decoder	yes (diff240)
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	zune-jpeg	yes
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	jpeg-decoder	yes (diff230) / yes (diff223)
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv1.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv1.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv1.jpg	zune-jpeg	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv3.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv3.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv3.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	jpeg-decoder	yes (diff234) / yes (diff236)
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv5.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv5.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv5.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv6.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv6.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv6.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	imagia	yes
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	zune-jpeg	no
+jpeg-lossless	dcmtk-sv1.jpg	imagia	yes
+jpeg-lossless	dcmtk-sv1.jpg	jpeg-decoder	yes
+jpeg-lossless	dcmtk-sv1.jpg	zune-jpeg	yes (diff125) / yes (diff126)
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	imagia	yes
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	jpeg-decoder	yes (layout 61x37x6) / yes (layout 64x48x6)
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	zune-jpeg	no
+jpeg-ls	dcmtk-lossless.jls	codecsls	no / yes
+jpeg-ls	dcmtk-lossless.jls	dcmnorm-jpegls	yes
+jpeg-ls	dcmtk-lossless.jls	imagia	yes
+jpeg-ls	dcmtk-lossless.jls	jpeg-decoder	no
+jpeg-ls	dcmtk-lossless.jls	zune-jpeg	no
+jpeg-ls	dcmtk-near-lossless-2.jls	codecsls	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	dcmnorm-jpegls	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	imagia	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	jpeg-decoder	no
+jpeg-ls	dcmtk-near-lossless-2.jls	zune-jpeg	no
+jpeg-ls	ffmpeg-lossless-rgb.jls	codecsls	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	dcmnorm-jpegls	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	imagia	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	jpeg-decoder	no
+jpeg-ls	ffmpeg-lossless-rgb.jls	zune-jpeg	no
+jpeg-ls	ffmpeg-near-lossless-gray.jls	codecsls	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	dcmnorm-jpegls	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	imagia	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	jpeg-decoder	no
+jpeg-ls	ffmpeg-near-lossless-gray.jls	zune-jpeg	no
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	imagia	yes
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	openjp2	yes
+jpeg2000	gray-lossless.j2k	hayro-jpeg2000	yes
+jpeg2000	gray-lossless.j2k	imagia	yes
+jpeg2000	gray-lossless.j2k	openjp2	yes
+jpeg2000	opj-codeblock-8x8.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-codeblock-8x8.j2k	imagia	yes
+jpeg2000	opj-codeblock-8x8.j2k	openjp2	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	imagia	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	openjp2	yes
+jpeg2000	opj-gray-16bit-lossless.j2k	hayro-jpeg2000	yes (diff239) / yes (diff240)
+jpeg2000	opj-gray-16bit-lossless.j2k	imagia	yes
+jpeg2000	opj-gray-16bit-lossless.j2k	openjp2	yes
+jpeg2000	opj-gray-precincts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-gray-precincts.j2k	imagia	yes
+jpeg2000	opj-gray-precincts.j2k	openjp2	yes
+jpeg2000	opj-irreversible-q40.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-irreversible-q40.j2k	imagia	yes
+jpeg2000	opj-irreversible-q40.j2k	openjp2	yes
+jpeg2000	opj-jp2-icc-profile.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-jp2-icc-profile.jp2	imagia	yes
+jpeg2000	opj-jp2-icc-profile.jp2	openjp2	yes
+jpeg2000	opj-jp2-rgb.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-jp2-rgb.jp2	imagia	yes
+jpeg2000	opj-jp2-rgb.jp2	openjp2	yes
+jpeg2000	opj-lossy-r5.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lossy-r5.j2k	imagia	yes
+jpeg2000	opj-lossy-r5.j2k	openjp2	yes
+jpeg2000	opj-lossy-r50-mct.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lossy-r50-mct.j2k	imagia	yes
+jpeg2000	opj-lossy-r50-mct.j2k	openjp2	yes (diff1)
+jpeg2000	opj-lrcp-layers.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lrcp-layers.j2k	imagia	yes
+jpeg2000	opj-lrcp-layers.j2k	openjp2	yes
+jpeg2000	opj-pcrl-precincts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-pcrl-precincts.j2k	imagia	yes
+jpeg2000	opj-pcrl-precincts.j2k	openjp2	yes
+jpeg2000	opj-reset-termall-segsym.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-reset-termall-segsym.j2k	imagia	yes
+jpeg2000	opj-reset-termall-segsym.j2k	openjp2	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	imagia	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	openjp2	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	imagia	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	openjp2	yes (diff1)
+jpeg2000	opj-rgb16-lossless.j2k	hayro-jpeg2000	yes (diff242)
+jpeg2000	opj-rgb16-lossless.j2k	imagia	yes
+jpeg2000	opj-rgb16-lossless.j2k	openjp2	yes
+jpeg2000	opj-rgb16-lossy.jp2	hayro-jpeg2000	yes (diff249) / yes (diff244)
+jpeg2000	opj-rgb16-lossy.jp2	imagia	yes
+jpeg2000	opj-rgb16-lossy.jp2	openjp2	yes
+jpeg2000	opj-rlcp.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-rlcp.j2k	imagia	yes
+jpeg2000	opj-rlcp.j2k	openjp2	yes
+jpeg2000	opj-roi.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-roi.j2k	imagia	yes
+jpeg2000	opj-roi.j2k	openjp2	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	imagia	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	openjp2	yes
+jpeg2000	opj-signed-gray.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-signed-gray.j2k	imagia	yes
+jpeg2000	opj-signed-gray.j2k	openjp2	yes
+jpeg2000	opj-sop.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-sop.j2k	imagia	yes
+jpeg2000	opj-sop.j2k	openjp2	yes
+jpeg2000	opj-subsampled-420.j2k	hayro-jpeg2000	yes (diff255) / yes (diff119)
+jpeg2000	opj-subsampled-420.j2k	imagia	yes
+jpeg2000	opj-subsampled-420.j2k	openjp2	yes (diff135)
+jpeg2000	opj-subsampled-422.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-subsampled-422.j2k	imagia	yes
+jpeg2000	opj-subsampled-422.j2k	openjp2	yes
+jpeg2000	opj-tiles-eph-sop.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-tiles-eph-sop.j2k	imagia	yes
+jpeg2000	opj-tiles-eph-sop.j2k	openjp2	yes
+jpeg2000	rgb-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-lossless.jp2	imagia	yes
+jpeg2000	rgb-lossless.jp2	openjp2	yes
+jpeg2000	rgb-lossy.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-lossy.jp2	imagia	yes
+jpeg2000	rgb-lossy.jp2	openjp2	yes
+jpeg2000	rgb-tiles-layers.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-tiles-layers.jp2	imagia	yes
+jpeg2000	rgb-tiles-layers.jp2	openjp2	yes
+jpeg2000	rgba-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	rgba-lossless.jp2	imagia	yes
+jpeg2000	rgba-lossless.jp2	openjp2	yes
+jxl	cjxl-16bit-lossless.jxl	imagia	yes
+jxl	cjxl-16bit-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-animation-from-gif.jxl	imagia	yes
+jxl	cjxl-animation-from-gif.jxl	jxl-oxide	yes
+jxl	cjxl-d1-e9.jxl	imagia	yes
+jxl	cjxl-d1-e9.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-effort1.jxl	imagia	yes
+jxl	cjxl-effort1.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-effort3-lossless.jxl	imagia	yes
+jxl	cjxl-effort3-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-effort7-modular-lossy.jxl	imagia	yes
+jxl	cjxl-effort7-modular-lossy.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-faster-decoding.jxl	imagia	yes
+jxl	cjxl-faster-decoding.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-gray-alpha-lossless.jxl	imagia	yes
+jxl	cjxl-gray-alpha-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-gray.jxl	imagia	yes
+jxl	cjxl-gray.jxl	jxl-oxide	yes
+jxl	cjxl-icc-profile.jxl	imagia	yes
+jxl	cjxl-icc-profile.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-jpeg-recompression-1x1.jxl	imagia	yes
+jxl	cjxl-jpeg-recompression-1x1.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-1x2.jxl	imagia	yes
+jxl	cjxl-jpeg-recompression-1x2.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-2x1.jxl	imagia	yes
+jxl	cjxl-jpeg-recompression-2x1.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-2x2.jxl	imagia	yes
+jxl	cjxl-jpeg-recompression-2x2.jxl	jxl-oxide	yes
+jxl	cjxl-lossless-jpeg-recompress.jxl	imagia	yes
+jxl	cjxl-lossless-jpeg-recompress.jxl	jxl-oxide	yes
+jxl	cjxl-lossless.jxl	imagia	yes
+jxl	cjxl-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-modular-alpha.jxl	imagia	yes
+jxl	cjxl-modular-alpha.jxl	jxl-oxide	yes
+jxl	cjxl-noise-patches.jxl	imagia	yes
+jxl	cjxl-noise-patches.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-progressive-dc.jxl	imagia	yes
+jxl	cjxl-progressive-dc.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-resampling2.jxl	imagia	yes
+jxl	cjxl-resampling2.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-rgb16-lossless.jxl	imagia	yes
+jxl	cjxl-rgb16-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-rgb16-lossy.jxl	imagia	yes
+jxl	cjxl-rgb16-lossy.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-rgba-vardct.jxl	imagia	yes
+jxl	cjxl-rgba-vardct.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-squeeze-responsive.jxl	imagia	yes
+jxl	cjxl-squeeze-responsive.jxl	jxl-oxide	yes
+jxl	cjxl-vardct-d2-progressive.jxl	imagia	yes
+jxl	cjxl-vardct-d2-progressive.jxl	jxl-oxide	yes (diff1)
+jxl	gray-lossless.jxl	imagia	yes
+jxl	gray-lossless.jxl	jxl-oxide	yes
+jxl	lossless-16bit.jxl	imagia	yes
+jxl	lossless-16bit.jxl	jxl-oxide	yes
+jxl	lossless-alpha.jxl	imagia	yes
+jxl	lossless-alpha.jxl	jxl-oxide	yes
+jxl	lossless.jxl	imagia	yes
+jxl	lossless.jxl	jxl-oxide	yes
+jxl	lossy-d1.jxl	imagia	yes
+jxl	lossy-d1.jxl	jxl-oxide	yes (diff1)
+jxl	lossy-d3-effort3.jxl	imagia	yes
+jxl	lossy-d3-effort3.jxl	jxl-oxide	yes (diff1)
+miff	gray-zip.miff	imagia	yes
+miff	palette-256.miff	imagia	yes
+miff	palette-zip.miff	imagia	yes
+miff	rgb-rle.miff	imagia	yes
+miff	rgb-zip.miff	imagia	yes
+miff	rgb16.miff	imagia	yes
+miff	rgba16-zip.miff	imagia	yes
+miff	rgba8.miff	imagia	yes
+mtv	rgb.mtv	imagia	yes
+pcx	four-planes-16-colour.pcx	imagia	yes
+pcx	gray.pcx	imagia	yes
+pcx	mono.pcx	imagia	yes
+pcx	palette-4bit.pcx	imagia	yes
+pcx	palette16.pcx	imagia	yes
+pcx	rgb.pcx	imagia	yes
+pcx	rgba.pcx	imagia	yes
+pix	rgb.pix	imagia	yes
+pix	rgb.pix	png	yes
+png	explicit-gray16.png	image (png)	yes
+png	explicit-gray16.png	imagia	yes
+png	explicit-gray16.png	png	yes
+png	explicit-graya16.png	image (png)	yes
+png	explicit-graya16.png	imagia	yes
+png	explicit-graya16.png	png	yes
+png	explicit-graya8.png	image (png)	yes
+png	explicit-graya8.png	imagia	yes
+png	explicit-graya8.png	png	yes
+png	explicit-rgb8.png	image (png)	yes
+png	explicit-rgb8.png	imagia	yes
+png	explicit-rgb8.png	png	yes
+png	explicit-rgba8.png	image (png)	yes
+png	explicit-rgba8.png	imagia	yes
+png	explicit-rgba8.png	png	yes
+png	ffmpeg-apng-two-frames.png	image (png)	yes
+png	ffmpeg-apng-two-frames.png	imagia	yes
+png	ffmpeg-apng-two-frames.png	png	yes
+png	gray.png	image (png)	yes
+png	gray.png	imagia	yes
+png	gray.png	png	yes
+png	gray16-interlaced.png	image (png)	yes
+png	gray16-interlaced.png	imagia	yes
+png	gray16-interlaced.png	png	yes
+png	gray16-sbit-gama.png	image (png)	yes
+png	gray16-sbit-gama.png	imagia	yes
+png	gray16-sbit-gama.png	png	yes
+png	gray16-trns.png	image (png)	yes
+png	gray16-trns.png	imagia	yes
+png	gray16-trns.png	png	yes
+png	gray16.png	image (png)	yes
+png	gray16.png	imagia	yes
+png	gray16.png	png	yes
+png	gray1bit.png	image (png)	yes
+png	gray1bit.png	imagia	yes
+png	gray1bit.png	png	yes
+png	gray2bit.png	image (png)	yes
+png	gray2bit.png	imagia	yes
+png	gray2bit.png	png	yes
+png	gray4bit.png	image (png)	yes
+png	gray4bit.png	imagia	yes
+png	gray4bit.png	png	yes
+png	graya.png	image (png)	yes
+png	graya.png	imagia	yes
+png	graya.png	png	yes
+png	icc-profile.png	image (png)	yes
+png	icc-profile.png	imagia	yes
+png	icc-profile.png	png	yes
+png	palette-hist.png	image (png)	yes
+png	palette-hist.png	imagia	yes
+png	palette-hist.png	png	yes
+png	palette-transparent.png	image (png)	yes
+png	palette-transparent.png	imagia	yes
+png	palette-transparent.png	png	yes
+png	palette-trns.png	image (png)	yes
+png	palette-trns.png	imagia	yes
+png	palette-trns.png	png	yes
+png	palette.png	image (png)	yes
+png	palette.png	imagia	yes
+png	palette.png	png	yes
+png	palette4bit.png	image (png)	yes
+png	palette4bit.png	imagia	yes
+png	palette4bit.png	png	yes
+png	pnmtopng-gamma-bkgd-trns.png	image (png)	yes
+png	pnmtopng-gamma-bkgd-trns.png	imagia	yes
+png	pnmtopng-gamma-bkgd-trns.png	png	yes
+png	pnmtopng-gray-trns.png	image (png)	yes
+png	pnmtopng-gray-trns.png	imagia	yes
+png	pnmtopng-gray-trns.png	png	yes
+png	pnmtopng-interlaced-rgb.png	image (png)	yes
+png	pnmtopng-interlaced-rgb.png	imagia	yes
+png	pnmtopng-interlaced-rgb.png	png	yes
+png	rgb-filter-1.png	image (png)	yes
+png	rgb-filter-1.png	imagia	yes
+png	rgb-filter-1.png	png	yes
+png	rgb-filter-2.png	image (png)	yes
+png	rgb-filter-2.png	imagia	yes
+png	rgb-filter-2.png	png	yes
+png	rgb-filter-3.png	image (png)	yes
+png	rgb-filter-3.png	imagia	yes
+png	rgb-filter-3.png	png	yes
+png	rgb-filter-mixed-level9.png	image (png)	yes
+png	rgb-filter-mixed-level9.png	imagia	yes
+png	rgb-filter-mixed-level9.png	png	yes
+png	rgb-filter-none.png	image (png)	yes
+png	rgb-filter-none.png	imagia	yes
+png	rgb-filter-none.png	png	yes
+png	rgb-filter-paeth.png	image (png)	yes
+png	rgb-filter-paeth.png	imagia	yes
+png	rgb-filter-paeth.png	png	yes
+png	rgb-idat-split.png	image (png)	yes
+png	rgb-idat-split.png	imagia	yes
+png	rgb-idat-split.png	png	yes
+png	rgb-interlaced.png	image (png)	yes
+png	rgb-interlaced.png	imagia	yes
+png	rgb-interlaced.png	png	yes
+png	rgb-optimized.png	image (png)	yes
+png	rgb-optimized.png	imagia	yes
+png	rgb-optimized.png	png	yes
+png	rgb-trns.png	image (png)	yes
+png	rgb-trns.png	imagia	yes
+png	rgb-trns.png	png	yes
+png	rgb.png	image (png)	yes
+png	rgb.png	imagia	yes
+png	rgb.png	png	yes
+png	rgb16-chrm-srgb-phys.png	image (png)	yes
+png	rgb16-chrm-srgb-phys.png	imagia	yes
+png	rgb16-chrm-srgb-phys.png	png	yes
+png	rgb16-sbit.png	image (png)	yes
+png	rgb16-sbit.png	imagia	yes
+png	rgb16-sbit.png	png	yes
+png	rgb16-trns.png	image (png)	yes
+png	rgb16-trns.png	imagia	yes
+png	rgb16-trns.png	png	yes
+png	rgb16.png	image (png)	yes
+png	rgb16.png	imagia	yes
+png	rgb16.png	png	yes
+png	rgba.png	image (png)	yes
+png	rgba.png	imagia	yes
+png	rgba.png	png	yes
+png	rgba16-interlaced.png	image (png)	yes
+png	rgba16-interlaced.png	imagia	yes
+png	rgba16-interlaced.png	png	yes
+png	rgba16.png	image (png)	yes
+png	rgba16.png	imagia	yes
+png	rgba16.png	png	yes
+pnm	p1-ascii.pbm	image (pnm)	yes (diff254)
+pnm	p1-ascii.pbm	imagia	yes
+pnm	p2-ascii.pgm	image (pnm)	yes
+pnm	p2-ascii.pgm	imagia	yes
+pnm	p3-ascii.ppm	image (pnm)	yes
+pnm	p3-ascii.ppm	imagia	yes
+pnm	p5-16bit.pgm	image (pnm)	yes
+pnm	p5-16bit.pgm	imagia	yes
+pnm	p6-16bit.ppm	image (pnm)	yes
+pnm	p6-16bit.ppm	imagia	yes
+pnm	p6-maxval100.ppm	image (pnm)	yes (diff108) / yes (diff107)
+pnm	p6-maxval100.ppm	imagia	yes
+pnm	pam-gray-alpha.pam	image (pnm)	yes
+pnm	pam-gray-alpha.pam	imagia	yes
+pnm	pam-rgba.pam	image (pnm)	yes
+pnm	pam-rgba.pam	imagia	yes
+pnm	pbm-ascii.pbm	image (pnm)	yes (diff254)
+pnm	pbm-ascii.pbm	imagia	yes
+pnm	pbm-binary.pbm	image (pnm)	yes (diff254)
+pnm	pbm-binary.pbm	imagia	yes
+pnm	pfm-gray-float.pfm	image (pnm)	no
+pnm	pfm-gray-float.pfm	imagia	yes
+pnm	pfm-gray.pfm	image (pnm)	no
+pnm	pfm-gray.pfm	imagia	yes
+pnm	pfm-rgb-bigendian.pfm	image (pnm)	no
+pnm	pfm-rgb-bigendian.pfm	imagia	yes
+pnm	pfm-rgb-float.pfm	image (pnm)	no
+pnm	pfm-rgb-float.pfm	imagia	yes
+pnm	pfm-rgb-scale-0p5-be.pfm	image (pnm)	no
+pnm	pfm-rgb-scale-0p5-be.pfm	imagia	yes
+pnm	pfm-rgb-scale-2p5-le.pfm	image (pnm)	no
+pnm	pfm-rgb-scale-2p5-le.pfm	imagia	yes
+pnm	pgm-16bit.pgm	image (pnm)	yes
+pnm	pgm-16bit.pgm	imagia	yes
+pnm	pgm-ascii-row-comments.pgm	image (pnm)	no
+pnm	pgm-ascii-row-comments.pgm	imagia	yes
+pnm	pgm-ascii.pgm	image (pnm)	yes
+pnm	pgm-ascii.pgm	imagia	yes
+pnm	pgm-binary.pgm	image (pnm)	yes
+pnm	pgm-binary.pgm	imagia	yes
+pnm	pgm-header-comments.pgm	image (pnm)	yes
+pnm	pgm-header-comments.pgm	imagia	yes
+pnm	ppm-16bit.ppm	image (pnm)	yes
+pnm	ppm-16bit.ppm	imagia	yes
+pnm	ppm-ascii.ppm	image (pnm)	yes
+pnm	ppm-ascii.ppm	imagia	yes
+pnm	ppm-binary.ppm	image (pnm)	yes
+pnm	ppm-binary.ppm	imagia	yes
+pnm	ppm-header-comments.ppm	image (pnm)	yes
+pnm	ppm-header-comments.ppm	imagia	yes
+pnm	ppm-maxval-100.ppm	image (pnm)	yes (diff108) / yes (diff107)
+pnm	ppm-maxval-100.ppm	imagia	yes
+psd	cmyk.psd	imagia	yes
+psd	gray-rle.psd	imagia	yes
+psd	gray.psd	imagia	yes
+psd	layers.psd	imagia	yes
+psd	magick-lab.psd	imagia	yes
+psd	rgb.psd	imagia	yes
+psd	rgb16.psd	imagia	yes
+psd	rgba.psd	imagia	yes
+qoi	ffmpeg-rgba.qoi	image (qoi)	yes
+qoi	ffmpeg-rgba.qoi	imagia	yes
+qoi	gray.qoi	image (qoi)	yes
+qoi	gray.qoi	imagia	yes
+qoi	rgb.qoi	image (qoi)	yes
+qoi	rgb.qoi	imagia	yes
+qoi	rgba.qoi	image (qoi)	yes
+qoi	rgba.qoi	imagia	yes
+sgi	gray.sgi	imagia	yes
+sgi	gray16.sgi	imagia	yes
+sgi	rgb-ffmpeg.sgi	imagia	yes
+sgi	rgb-rle.sgi	imagia	yes
+sgi	rgba-16bit.sgi	imagia	yes
+sgi	rgba-uncompressed.sgi	imagia	yes
+sun	gray.sun	imagia	yes
+sun	mono.ras	imagia	yes
+sun	palette.ras	imagia	yes
+sun	rgb-rasterfile.ras	imagia	yes
+sun	rgb-rle.ras	imagia	yes
+sun	rgb-rle.sun	imagia	yes
+tga	colormapped.tga	image (tga)	no
+tga	colormapped.tga	imagia	yes
+tga	gray-rle.tga	image (tga)	no
+tga	gray-rle.tga	imagia	yes
+tga	gray.tga	image (tga)	no
+tga	gray.tga	imagia	yes
+tga	origin-top.tga	image (tga)	no
+tga	origin-top.tga	imagia	yes
+tga	palette.tga	image (tga)	no
+tga	palette.tga	imagia	yes
+tga	rgb-15bit.tga	image (tga)	no
+tga	rgb-15bit.tga	imagia	yes
+tga	rgb-extension-area.tga	image (tga)	no
+tga	rgb-extension-area.tga	imagia	yes
+tga	rgb-rle.tga	image (tga)	no
+tga	rgb-rle.tga	imagia	yes
+tga	rgba-extension-alpha.tga	image (tga)	no
+tga	rgba-extension-alpha.tga	imagia	yes
+tga	rgba-rle.tga	image (tga)	no
+tga	rgba-rle.tga	imagia	yes
+tga	rgba.tga	image (tga)	no
+tga	rgba.tga	imagia	yes
+tga	uncompressed-rgb.tga	image (tga)	no
+tga	uncompressed-rgb.tga	imagia	yes
+tiff	cmyk-lzw.tif	image (tiff)	yes (diff1)
+tiff	cmyk-lzw.tif	imagia	yes
+tiff	cmyk-lzw.tif	tiff	yes (layout 61x37x4) / yes (layout 64x48x4)
+tiff	gray-1bit.tif	image (tiff)	yes (diff254)
+tiff	gray-1bit.tif	imagia	yes
+tiff	gray-1bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-32bit.tif	image (tiff)	no
+tiff	gray-32bit.tif	imagia	yes
+tiff	gray-32bit.tif	tiff	no
+tiff	gray-4bit.tif	image (tiff)	no
+tiff	gray-4bit.tif	imagia	yes
+tiff	gray-4bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-float16.tif	image (tiff)	no
+tiff	gray-float16.tif	imagia	yes
+tiff	gray-float16.tif	tiff	no
+tiff	gray-float32-predictor3.tif	image (tiff)	no
+tiff	gray-float32-predictor3.tif	imagia	yes
+tiff	gray-float32-predictor3.tif	tiff	no
+tiff	gray-float32.tif	image (tiff)	no
+tiff	gray-float32.tif	imagia	yes
+tiff	gray-float32.tif	tiff	no
+tiff	gray-g3.tif	image (tiff)	no
+tiff	gray-g3.tif	imagia	yes
+tiff	gray-g3.tif	tiff	no
+tiff	gray-g4.tif	image (tiff)	yes (diff254)
+tiff	gray-g4.tif	imagia	yes
+tiff	gray-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-lzw.tif	image (tiff)	yes
+tiff	gray-lzw.tif	imagia	yes
+tiff	gray-lzw.tif	tiff	yes
+tiff	gray-packbits.tif	image (tiff)	yes
+tiff	gray-packbits.tif	imagia	yes
+tiff	gray-packbits.tif	tiff	yes
+tiff	gray-predictor.tif	image (tiff)	yes
+tiff	gray-predictor.tif	imagia	yes
+tiff	gray-predictor.tif	tiff	yes
+tiff	gray-signed16.tif	image (tiff)	no
+tiff	gray-signed16.tif	imagia	yes
+tiff	gray-signed16.tif	tiff	no
+tiff	gray12-packed.tif	image (tiff)	no
+tiff	gray12-packed.tif	imagia	yes
+tiff	gray12-packed.tif	tiff	no
+tiff	gray16-lzw.tif	image (tiff)	yes
+tiff	gray16-lzw.tif	imagia	yes
+tiff	gray16-lzw.tif	tiff	yes
+tiff	gray1bit-ccitt-g4.tif	image (tiff)	yes (diff254)
+tiff	gray1bit-ccitt-g4.tif	imagia	yes
+tiff	gray1bit-ccitt-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	multipage.tif	image (tiff)	yes
+tiff	multipage.tif	imagia	yes
+tiff	multipage.tif	tiff	yes
+tiff	palette.tif	image (tiff)	no
+tiff	palette.tif	imagia	yes
+tiff	palette.tif	tiff	no
+tiff	rgb-alpha-unassociated.tif	image (tiff)	yes
+tiff	rgb-alpha-unassociated.tif	imagia	yes
+tiff	rgb-alpha-unassociated.tif	tiff	yes
+tiff	rgb-bigendian-bigtiff.tif	image (tiff)	no
+tiff	rgb-bigendian-bigtiff.tif	imagia	yes
+tiff	rgb-bigendian-bigtiff.tif	tiff	yes
+tiff	rgb-bigtiff.tif	image (tiff)	no
+tiff	rgb-bigtiff.tif	imagia	yes
+tiff	rgb-bigtiff.tif	tiff	yes
+tiff	rgb-deflate-predictor.tif	image (tiff)	yes
+tiff	rgb-deflate-predictor.tif	imagia	yes
+tiff	rgb-deflate-predictor.tif	tiff	yes
+tiff	rgb-float64.tif	image (tiff)	no
+tiff	rgb-float64.tif	imagia	yes
+tiff	rgb-float64.tif	tiff	no
+tiff	rgb-jpeg-ycbcr.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg-ycbcr.tif	imagia	yes
+tiff	rgb-jpeg-ycbcr.tif	tiff	yes (diff1)
+tiff	rgb-jpeg.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg.tif	imagia	yes
+tiff	rgb-jpeg.tif	tiff	yes (diff1)
+tiff	rgb-lab.tif	image (tiff)	no
+tiff	rgb-lab.tif	imagia	yes
+tiff	rgb-lab.tif	tiff	no
+tiff	rgb-little-endian.tif	image (tiff)	yes
+tiff	rgb-little-endian.tif	imagia	yes
+tiff	rgb-little-endian.tif	tiff	yes
+tiff	rgb-lzw-bigendian16.tif	image (tiff)	yes
+tiff	rgb-lzw-bigendian16.tif	imagia	yes
+tiff	rgb-lzw-bigendian16.tif	tiff	yes
+tiff	rgb-lzw-lsb-fill-order.tif	image (tiff)	yes
+tiff	rgb-lzw-lsb-fill-order.tif	imagia	yes
+tiff	rgb-lzw-lsb-fill-order.tif	tiff	yes
+tiff	rgb-odd-tiles.tif	image (tiff)	yes
+tiff	rgb-odd-tiles.tif	imagia	yes
+tiff	rgb-odd-tiles.tif	tiff	yes
+tiff	rgb-packbits.tif	image (tiff)	yes
+tiff	rgb-packbits.tif	imagia	yes
+tiff	rgb-packbits.tif	tiff	yes
+tiff	rgb-planar.tif	image (tiff)	no
+tiff	rgb-planar.tif	imagia	yes
+tiff	rgb-planar.tif	tiff	yes (layout 61x37x1) / yes (layout 64x48x1)
+tiff	rgb-raw.tif	image (tiff)	yes
+tiff	rgb-raw.tif	imagia	yes
+tiff	rgb-raw.tif	tiff	yes
+tiff	rgb-strips-rows1.tif	image (tiff)	yes
+tiff	rgb-strips-rows1.tif	imagia	yes
+tiff	rgb-strips-rows1.tif	tiff	yes
+tiff	rgb-tiff_adobe_deflate.tif	image (tiff)	yes
+tiff	rgb-tiff_adobe_deflate.tif	imagia	yes
+tiff	rgb-tiff_adobe_deflate.tif	tiff	yes
+tiff	rgb-tiff_deflate.tif	image (tiff)	yes
+tiff	rgb-tiff_deflate.tif	imagia	yes
+tiff	rgb-tiff_deflate.tif	tiff	yes
+tiff	rgb-tiff_lzw.tif	image (tiff)	yes
+tiff	rgb-tiff_lzw.tif	imagia	yes
+tiff	rgb-tiff_lzw.tif	tiff	yes
+tiff	rgb-tiled-deflate.tif	image (tiff)	yes
+tiff	rgb-tiled-deflate.tif	imagia	yes
+tiff	rgb-tiled-deflate.tif	tiff	yes
+tiff	rgb-two-extra-samples.tif	image (tiff)	no
+tiff	rgb-two-extra-samples.tif	imagia	yes
+tiff	rgb-two-extra-samples.tif	tiff	yes
+tiff	rgb-zip-predictor.tif	image (tiff)	yes
+tiff	rgb-zip-predictor.tif	imagia	yes
+tiff	rgb-zip-predictor.tif	tiff	yes
+tiff	rgb12-packed.tif	image (tiff)	no
+tiff	rgb12-packed.tif	imagia	yes
+tiff	rgb12-packed.tif	tiff	no
+tiff	rgb16-deflate-predictor.tif	image (tiff)	yes
+tiff	rgb16-deflate-predictor.tif	imagia	yes
+tiff	rgb16-deflate-predictor.tif	tiff	yes
+tiff	rgb16-lzw.tif	image (tiff)	yes
+tiff	rgb16-lzw.tif	imagia	yes
+tiff	rgb16-lzw.tif	tiff	yes
+tiff	rgb16-zip-predictor.tif	image (tiff)	yes
+tiff	rgb16-zip-predictor.tif	imagia	yes
+tiff	rgb16-zip-predictor.tif	tiff	yes
+tiff	rgba-assoc-alpha.tif	image (tiff)	yes
+tiff	rgba-assoc-alpha.tif	imagia	yes
+tiff	rgba-assoc-alpha.tif	tiff	yes
+tiff	rgba-associated.tif	image (tiff)	yes (diff254)
+tiff	rgba-associated.tif	imagia	yes
+tiff	rgba-associated.tif	tiff	yes (diff254)
+tiff	rgba-lzw.tif	image (tiff)	yes
+tiff	rgba-lzw.tif	imagia	yes
+tiff	rgba-lzw.tif	tiff	yes
+tiff	rgba-unassociated.tif	image (tiff)	yes
+tiff	rgba-unassociated.tif	imagia	yes
+tiff	rgba-unassociated.tif	tiff	yes
+tiff	ycbcr-444-bt709.tif	image (tiff)	no
+tiff	ycbcr-444-bt709.tif	imagia	yes
+tiff	ycbcr-444-bt709.tif	tiff	yes (diff119)
+tiff	ycbcr-444-default.tif	image (tiff)	no
+tiff	ycbcr-444-default.tif	imagia	yes
+tiff	ycbcr-444-default.tif	tiff	yes (diff119)
+tiff	ycbcr-444-studio-range.tif	image (tiff)	no
+tiff	ycbcr-444-studio-range.tif	imagia	yes
+tiff	ycbcr-444-studio-range.tif	tiff	yes (diff119)
+viff	palette.xv	imagia	yes
+viff	rgb.xv	imagia	yes
+viff	rgba.xv	imagia	yes
+wbmp	mono.wbmp	imagia	yes
+webp	cwebp-lossless-alpha-noexact.webp	image (webp)	yes
+webp	cwebp-lossless-alpha-noexact.webp	image-webp	yes
+webp	cwebp-lossless-alpha-noexact.webp	imagia	yes
+webp	cwebp-lossless-exact-alpha.webp	image (webp)	yes
+webp	cwebp-lossless-exact-alpha.webp	image-webp	yes
+webp	cwebp-lossless-exact-alpha.webp	imagia	yes
+webp	cwebp-lossless-gray.webp	image (webp)	yes
+webp	cwebp-lossless-gray.webp	image-webp	yes
+webp	cwebp-lossless-gray.webp	imagia	yes
+webp	cwebp-lossless-hint-graph.webp	image (webp)	yes
+webp	cwebp-lossless-hint-graph.webp	image-webp	yes
+webp	cwebp-lossless-hint-graph.webp	imagia	yes
+webp	cwebp-lossless-hint-photo.webp	image (webp)	yes
+webp	cwebp-lossless-hint-photo.webp	image-webp	yes
+webp	cwebp-lossless-hint-photo.webp	imagia	yes
+webp	cwebp-lossless-multithread.webp	image (webp)	yes
+webp	cwebp-lossless-multithread.webp	image-webp	yes
+webp	cwebp-lossless-multithread.webp	imagia	yes
+webp	cwebp-lossless-palette.webp	image (webp)	yes
+webp	cwebp-lossless-palette.webp	image-webp	yes
+webp	cwebp-lossless-palette.webp	imagia	yes
+webp	cwebp-lossless-q100.webp	image (webp)	yes
+webp	cwebp-lossless-q100.webp	image-webp	yes
+webp	cwebp-lossless-q100.webp	imagia	yes
+webp	cwebp-lossless-z0.webp	image (webp)	yes
+webp	cwebp-lossless-z0.webp	image-webp	yes
+webp	cwebp-lossless-z0.webp	imagia	yes
+webp	cwebp-lossless-z9-m6.webp	image (webp)	yes
+webp	cwebp-lossless-z9-m6.webp	image-webp	yes
+webp	cwebp-lossless-z9-m6.webp	imagia	yes
+webp	cwebp-lossy-alpha-filter-best.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-filter-best.webp	image-webp	yes
+webp	cwebp-lossy-alpha-filter-best.webp	imagia	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	image-webp	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	imagia	yes
+webp	cwebp-lossy-alpha-q.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-q.webp	image-webp	yes
+webp	cwebp-lossy-alpha-q.webp	imagia	yes
+webp	cwebp-lossy-filter0.webp	image (webp)	yes
+webp	cwebp-lossy-filter0.webp	image-webp	yes
+webp	cwebp-lossy-filter0.webp	imagia	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	image (webp)	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	image-webp	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	imagia	yes
+webp	cwebp-lossy-m0.webp	image (webp)	yes
+webp	cwebp-lossy-m0.webp	image-webp	yes
+webp	cwebp-lossy-m0.webp	imagia	yes
+webp	cwebp-lossy-m6-sns100.webp	image (webp)	yes
+webp	cwebp-lossy-m6-sns100.webp	image-webp	yes
+webp	cwebp-lossy-m6-sns100.webp	imagia	yes
+webp	cwebp-lossy-partitions3.webp	image (webp)	yes
+webp	cwebp-lossy-partitions3.webp	image-webp	yes
+webp	cwebp-lossy-partitions3.webp	imagia	yes
+webp	cwebp-lossy-q1.webp	image (webp)	yes
+webp	cwebp-lossy-q1.webp	image-webp	yes
+webp	cwebp-lossy-q1.webp	imagia	yes
+webp	cwebp-lossy-q100.webp	image (webp)	yes
+webp	cwebp-lossy-q100.webp	image-webp	yes
+webp	cwebp-lossy-q100.webp	imagia	yes
+webp	cwebp-lossy-q50.webp	image (webp)	yes
+webp	cwebp-lossy-q50.webp	image-webp	yes
+webp	cwebp-lossy-q50.webp	imagia	yes
+webp	cwebp-lossy-segments1-nostrong.webp	image (webp)	yes
+webp	cwebp-lossy-segments1-nostrong.webp	image-webp	yes
+webp	cwebp-lossy-segments1-nostrong.webp	imagia	yes
+webp	cwebp-near-lossless.webp	image (webp)	yes
+webp	cwebp-near-lossless.webp	image-webp	yes
+webp	cwebp-near-lossless.webp	imagia	yes
+webp	cwebp-sharp-yuv.webp	image (webp)	yes
+webp	cwebp-sharp-yuv.webp	image-webp	yes
+webp	cwebp-sharp-yuv.webp	imagia	yes
+webp	edge-16383x1-lossless.webp	image (webp)	yes
+webp	edge-16383x1-lossless.webp	image-webp	yes
+webp	edge-16383x1-lossless.webp	imagia	yes
+webp	ffmpeg-lossless-alpha.webp	image (webp)	yes
+webp	ffmpeg-lossless-alpha.webp	image-webp	yes
+webp	ffmpeg-lossless-alpha.webp	imagia	yes
+webp	ffmpeg-lossy.webp	image (webp)	yes
+webp	ffmpeg-lossy.webp	image-webp	yes
+webp	ffmpeg-lossy.webp	imagia	yes
+webp	icc-profile.webp	image (webp)	yes
+webp	icc-profile.webp	image-webp	yes
+webp	icc-profile.webp	imagia	yes
+webp	img2webp-lossless-two-frames.webp	image (webp)	yes
+webp	img2webp-lossless-two-frames.webp	image-webp	yes
+webp	img2webp-lossless-two-frames.webp	imagia	yes
+webp	img2webp-lossy-two-frames.webp	image (webp)	yes
+webp	img2webp-lossy-two-frames.webp	image-webp	yes
+webp	img2webp-lossy-two-frames.webp	imagia	yes
+webp	lossless-alpha.webp	image (webp)	yes
+webp	lossless-alpha.webp	image-webp	yes
+webp	lossless-alpha.webp	imagia	yes
+webp	lossless.webp	image (webp)	yes
+webp	lossless.webp	image-webp	yes
+webp	lossless.webp	imagia	yes
+webp	lossy-alpha.webp	image (webp)	yes
+webp	lossy-alpha.webp	image-webp	yes
+webp	lossy-alpha.webp	imagia	yes
+webp	lossy-gray-as-rgb.webp	image (webp)	yes
+webp	lossy-gray-as-rgb.webp	image-webp	yes
+webp	lossy-gray-as-rgb.webp	imagia	yes
+webp	lossy-q80.webp	image (webp)	yes
+webp	lossy-q80.webp	image-webp	yes
+webp	lossy-q80.webp	imagia	yes
+webp	webpmux-anmf-blend-dispose-none.webp	image (webp)	yes
+webp	webpmux-anmf-blend-dispose-none.webp	image-webp	yes
+webp	webpmux-anmf-blend-dispose-none.webp	imagia	yes
+webp	webpmux-anmf-mixed.webp	image (webp)	yes
+webp	webpmux-anmf-mixed.webp	image-webp	yes
+webp	webpmux-anmf-mixed.webp	imagia	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	image (webp)	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	image-webp	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	imagia	yes
+webp	webpmux-lossy-alpha-blend.webp	image (webp)	yes
+webp	webpmux-lossy-alpha-blend.webp	image-webp	yes
+webp	webpmux-lossy-alpha-blend.webp	imagia	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	image (webp)	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	image-webp	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	imagia	yes
+xbm	mono.xbm	imagia	yes
+xbm	x10-short.xbm	imagia	yes
+xpm	colors256.xpm	imagia	yes
+xpm	palette-64.xpm	imagia	yes
+xpm	palette.xpm	imagia	yes
+xpm	rgba-transparent.xpm	imagia	yes
+xwd	gray-magick.xwd	imagia	yes
+xwd	palette-magick.xwd	imagia	yes
+xwd	rgb-magick.xwd	imagia	yes
+xwd	rgb.xwd	imagia	yes

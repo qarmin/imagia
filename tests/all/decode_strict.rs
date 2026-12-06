@@ -1,0 +1,269 @@
+//! `Decode::strict` reports damage that the default decode tolerates; every committed file of the checked formats passes it untouched.
+#![cfg(all(
+    feature = "png",
+    feature = "jpeg",
+    feature = "gif",
+    feature = "webp",
+    feature = "bmp",
+    feature = "tiff"
+))]
+#![allow(clippy::unwrap_used)]
+
+use std::path::Path;
+
+use imagia::Decode;
+
+fn files(dir: &str, extension: &str) -> Vec<(String, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == extension) {
+            out.push((path.display().to_string(), std::fs::read(&path).unwrap()));
+        }
+    }
+    assert!(!out.is_empty(), "{dir}");
+    out
+}
+
+fn strict_ok(bytes: &[u8]) -> bool {
+    Decode::new(bytes).strict(true).run().is_ok()
+}
+
+fn corpus(dir: &str, extension: &str) -> Vec<(String, Vec<u8>)> {
+    files(&format!("tests/corpus/{dir}"), extension)
+}
+
+#[test]
+fn untouched_corpus_files_pass() {
+    for (dir, extension) in [("png", "png"), ("jpeg", "jpg"), ("gif", "gif"), ("webp", "webp")] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_ok() {
+                assert!(strict_ok(&bytes), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn trailing_garbage_is_reported() {
+    for (dir, extension) in [("png", "png"), ("jpeg", "jpg"), ("gif", "gif"), ("webp", "webp")] {
+        let (name, bytes) = corpus(dir, extension).into_iter().find(|(_, b)| strict_ok(b)).unwrap();
+        let mut padded = bytes;
+        padded.extend_from_slice(b"garbage!!");
+        assert!(Decode::new(&padded).run().is_ok() || dir == "webp", "{name}");
+        assert!(!strict_ok(&padded), "{name}");
+    }
+}
+
+#[test]
+fn truncated_files_are_reported() {
+    for (dir, extension) in [("png", "png"), ("jpeg", "jpg"), ("gif", "gif"), ("webp", "webp")] {
+        for (name, bytes) in corpus(dir, extension).into_iter().filter(|(_, b)| strict_ok(b)) {
+            for cut in [1, 2, 4] {
+                assert!(!strict_ok(&bytes[..bytes.len() - cut]), "{name} cut by {cut}");
+            }
+        }
+    }
+}
+
+#[test]
+fn png_bad_crc_is_reported() {
+    let (name, mut bytes) = corpus("png", "png").into_iter().find(|(_, b)| strict_ok(b)).unwrap();
+    let ihdr_crc = 8 + 8 + 13;
+    bytes[ihdr_crc] ^= 0xFF;
+    assert!(!strict_ok(&bytes), "{name}");
+}
+
+#[test]
+fn bmp_size_field_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("bmp", "bmp") {
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        let mut padded = bytes.clone();
+        padded.extend_from_slice(b"garbage!!");
+        assert!(!strict_ok(&padded), "{name}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 5);
+}
+
+#[test]
+fn tiff_ifd_chain_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("tiff", "tif") {
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 5);
+    let mut looped = vec![b'I', b'I', 42, 0, 8, 0, 0, 0, 0, 0, 8, 0, 0, 0];
+    assert!(!strict_ok(&looped));
+    looped.truncate(9);
+    assert!(!strict_ok(&looped));
+}
+
+#[test]
+fn tiff_strips_and_tiles_must_lie_inside_the_file() {
+    let mut checked = 0;
+    for (_, bytes) in corpus("tiff", "tif") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        checked += usize::from(!strict_ok(&bytes[..bytes.len() - 1]));
+    }
+    assert!(checked > 3, "{checked}");
+}
+
+#[test]
+fn box_containers_are_checked() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic"), ("jxl", "jxl"), ("jpeg2000", "jp2")] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            assert!(strict_ok(&bytes), "{name}");
+            let mut padded = bytes.clone();
+            padded.extend_from_slice(b"garbage!!");
+            let is_box_file = !bytes.starts_with(&[0xFF, 0x0A]);
+            if is_box_file {
+                assert!(!strict_ok(&padded), "{name}");
+                assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
+
+#[test]
+fn nested_boxes_are_checked() {
+    let mut checked = 0;
+    for (dir, extension, parent) in [
+        ("avif", "avif", b"ipco"),
+        ("heif", "heic", b"ipco"),
+        ("jpeg2000", "jp2", b"jp2h"),
+    ] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            let Some(at) = bytes.windows(4).position(|w| w == parent) else {
+                continue;
+            };
+            let child = at + 4;
+            let mut grown = bytes.clone();
+            grown[child..child + 4].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
+            assert!(!strict_ok(&grown), "{name}");
+            let mut tiny = bytes;
+            tiny[child..child + 4].copy_from_slice(&4u32.to_be_bytes());
+            assert!(!strict_ok(&tiny), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 3, "{checked}");
+}
+
+#[test]
+fn jpeg_restart_markers_must_count_in_order() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg", "jpg") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        let Some(at) = bytes.windows(2).position(|w| w[0] == 0xFF && w[1] == 0xD0) else {
+            continue;
+        };
+        let mut swapped = bytes;
+        swapped[at + 1] = 0xD3;
+        assert!(!strict_ok(&swapped), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 2, "{checked}");
+}
+
+#[test]
+fn jpeg_restart_count_must_match_the_interval() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg", "jpg") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        let Some(at) = bytes.windows(2).position(|w| w[0] == 0xFF && w[1] == 0xDD) else {
+            continue;
+        };
+        let interval = u16::from_be_bytes([bytes[at + 4], bytes[at + 5]]);
+        if interval == 0 {
+            continue;
+        }
+        let mut changed = bytes;
+        let other = if interval == 1 { 2u16 } else { 1 };
+        changed[at + 4..at + 6].copy_from_slice(&other.to_be_bytes());
+        assert!(!strict_ok(&changed), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 2, "{checked}");
+}
+
+#[cfg(feature = "jxl")]
+fn split_into_jxlp(bytes: &[u8], indices: [u32; 2]) -> Option<Vec<u8>> {
+    let mut at = 12;
+    while at < bytes.len() {
+        let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        if &bytes[at + 4..at + 8] == b"jxlc" {
+            let stream = &bytes[at + 8..at + size];
+            let (first, second) = stream.split_at(stream.len() / 2);
+            let mut out = bytes[..at].to_vec();
+            for (part, index) in [first, second].into_iter().zip(indices) {
+                out.extend(((part.len() + 12) as u32).to_be_bytes());
+                out.extend(b"jxlp");
+                out.extend(index.to_be_bytes());
+                out.extend(part);
+            }
+            out.extend(&bytes[at + size..]);
+            return Some(out);
+        }
+        at += size;
+    }
+    None
+}
+
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_container_boxes_are_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jxl", "jxl") {
+        if !bytes.starts_with(&[0, 0, 0, 12]) || Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        let mut signature = bytes.clone();
+        signature[8] = b'K';
+        assert!(!strict_ok(&signature), "{name} signature");
+        let mut brand = bytes.clone();
+        brand[12 + 8] = b'x';
+        assert!(!strict_ok(&brand), "{name} brand");
+        let Some(split) = split_into_jxlp(&bytes, [0, 0x8000_0001]) else {
+            continue;
+        };
+        assert!(strict_ok(&split), "{name} jxlp");
+        assert_eq!(
+            Decode::new(&split).run().unwrap().width(),
+            Decode::new(&bytes).run().unwrap().width(),
+            "{name}"
+        );
+        for indices in [[0, 1], [1, 0x8000_0000], [0, 0x8000_0002]] {
+            let broken = split_into_jxlp(&bytes, indices).unwrap();
+            assert!(!strict_ok(&broken), "{name} {indices:?}");
+        }
+        checked += 1;
+    }
+    assert!(checked >= 3, "{checked}");
+}

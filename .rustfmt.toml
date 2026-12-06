@@ -1,6 +1,6 @@
 newline_style = "Unix"
 max_width = 120
 
-# Nightly-only — applied via: cargo +nightly fmt
+# Nightly-only (stable ignores them with a warning): `just fix` runs nightly fmt for them, then stable fmt, which CI checks
 imports_granularity = "Module"
 group_imports = "StdExternalCrate"

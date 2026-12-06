@@ -1,0 +1,69 @@
+# path<TAB>reason; files the decoders cannot handle yet, or decode to another channel count or bit depth than the manifest says (output is always 8-bit RGB for HEIF/AVIF, CMYK JPEG becomes RGB, 1-bit becomes 8-bit; ffmpeg ljpeg RGB declares 9 bits in SOF3). A file that decodes exactly must be removed from here.
+avif/src00-61x37-libaom-alpha.avif	3 channels instead of 4
+avif/src00-64x48-libaom-alpha.avif	3 channels instead of 4
+jpeg-lossless/src00-61x37-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
+jpeg-lossless/src00-64x48-ffmpeg-ljpeg-rgb.ljpg	9-bit instead of 8-bit
+jpeg/src00-61x37-cmyk.jpg	3 channels instead of 4
+jpeg/src00-64x48-cmyk.jpg	3 channels instead of 4
+png/src00-61x37-gray1bit.png	8-bit instead of 1-bit
+png/src00-64x48-gray1bit.png	8-bit instead of 1-bit
+tiff/src00-61x37-cmyk-lzw.tif	3 channels instead of 4
+tiff/src00-64x48-cmyk-lzw.tif	3 channels instead of 4
+tiff/src00-61x37-gray-32bit.tif	16-bit instead of 32-bit
+tiff/src00-64x48-gray-32bit.tif	16-bit instead of 32-bit
+png/src00-61x37-gray2bit.png	8-bit instead of 2-bit
+png/src00-64x48-gray2bit.png	8-bit instead of 2-bit
+png/src00-61x37-gray4bit.png	8-bit instead of 4-bit
+png/src00-64x48-gray4bit.png	8-bit instead of 4-bit
+pnm/src00-61x37-pfm-gray-float.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-float.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-gray-float.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-float.pfm	16-bit instead of 32-bit
+tiff/src00-61x37-gray-float32.tif	16-bit instead of 32-bit
+tiff/src00-64x48-gray-float32.tif	16-bit instead of 32-bit
+hdr/src00-61x37-radiance-ffmpeg.hdr	16-bit instead of 32-bit
+hdr/src00-61x37-rgb-radiance.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-radiance-ffmpeg.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-rgb-radiance.hdr	16-bit instead of 32-bit
+exr/src00-61x37-float-rgb-zip16.exr	16-bit instead of 32-bit
+exr/src00-64x48-float-rgb-zip16.exr	16-bit instead of 32-bit
+exr/src00-61x37-float-rgba-rle.exr	16-bit instead of 32-bit
+exr/src00-64x48-float-rgba-rle.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-none.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-piz.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-pxr24.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-rle.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-zip.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-zips.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-none.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-piz.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-pxr24.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-rle.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-zip.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-zips.exr	16-bit instead of 32-bit
+fits/src00-61x37-float32.fits	16-bit instead of 32-bit
+fits/src00-61x37-float64.fits	16-bit instead of 64-bit
+fits/src00-64x48-float32.fits	16-bit instead of 32-bit
+fits/src00-64x48-float64.fits	16-bit instead of 64-bit
+hdr/src00-61x37-rgb-float.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-rgb-float.hdr	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-gray.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-bigendian.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-gray.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-bigendian.pfm	16-bit instead of 32-bit
+tiff/src00-61x37-gray-float32-predictor3.tif	16-bit instead of 32-bit
+tiff/src00-61x37-rgb-float64.tif	16-bit instead of 64-bit
+tiff/src00-64x48-gray-float32-predictor3.tif	16-bit instead of 32-bit
+tiff/src00-64x48-rgb-float64.tif	16-bit instead of 64-bit
+pnm/src00-61x37-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
+pnm/src00-61x37-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-scale-0p5-be.pfm	16-bit instead of 32-bit
+pnm/src00-64x48-pfm-rgb-scale-2p5-le.pfm	16-bit instead of 32-bit
+hdr/src00-61x37-flat-rgbe.hdr	16-bit instead of 32-bit
+hdr/src00-61x37-flat-xyze.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-flat-rgbe.hdr	16-bit instead of 32-bit
+hdr/src00-64x48-flat-xyze.hdr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-dwaa.exr	16-bit instead of 32-bit
+exr/src00-61x37-oiio-float-rgb-dwab.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-dwaa.exr	16-bit instead of 32-bit
+exr/src00-64x48-oiio-float-rgb-dwab.exr	16-bit instead of 32-bit

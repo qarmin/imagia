@@ -1,7 +1,8 @@
 [package]
-name = "imgalifier-fuzz"
+name = "imagia-fuzz"
 version = "0.0.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.99"
 publish = false
 
 [package.metadata]
@@ -9,28 +10,123 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-imgalifier-heif = { path = "../crates/heif" }
-imgalifier-avif = { path = "../crates/avif" }
+imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs", "fuzzing"] }
 
 [workspace]
 
 [[bin]]
-name = "heic"
-path = "fuzz_targets/heic.rs"
+name = "cdef_avx2"
+path = "fuzz_targets/cdef_avx2.rs"
 test = false
 doc = false
 
 [[bin]]
-name = "avif"
-path = "fuzz_targets/avif.rs"
+name = "convert"
+path = "fuzz_targets/convert.rs"
 test = false
 doc = false
 
 [[bin]]
-name = "container"
-path = "fuzz_targets/container.rs"
+name = "transform"
+path = "fuzz_targets/transform.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "wiener_avx2"
+path = "fuzz_targets/wiener_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "metadata"
+path = "fuzz_targets/metadata.rs"
 test = false
 doc = false
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "j2k_own"
+path = "fuzz_targets/j2k_own.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "png_deflate"
+path = "fuzz_targets/png_deflate.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "png_filters"
+path = "fuzz_targets/png_filters.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "jpeg_avx2"
+path = "fuzz_targets/jpeg_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "jpeg_fdct_avx2"
+path = "fuzz_targets/jpeg_fdct_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "jpeg_ycc_avx2"
+path = "fuzz_targets/jpeg_ycc_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "jpeg_idct_avx2"
+path = "fuzz_targets/jpeg_idct_avx2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "threads"
+path = "fuzz_targets/threads.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "raw_own"
+path = "fuzz_targets/raw_own.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "by_format"
+path = "fuzz_targets/by_format.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "encode_threads"
+path = "fuzz_targets/encode_threads.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "dicom_frame"
+path = "fuzz_targets/dicom_frame.rs"
+test = false
+doc = false

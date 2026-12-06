@@ -1,25 +1,158 @@
-# imgalifier
+# imagia
 
-Pure-Rust, MIT-licensed HEIC/HEIF and AVIF decoders with zero C/C++ dependencies, meant to replace the native `libheif`/`libavif` features in Czkawka.
+Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-| crate | purpose |
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d in `vendor/`, patched), Rust code copied into the tree and modified (heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
+
+This crate addresses several issues I encountered while using `image-rs`:
+
+- **Configuration and control:** `image-rs` has no setting for how many threads a decode or encode may use; each wrapped crate decides on its own. A program that handles many pictures at once cannot bound its total CPU use, and one that wants a single thread per picture has nothing to ask for. Limits and panic handling depend on the individual decoders too, so a damaged or hostile file can still allocate a lot or panic inside a codec and take the caller down. Imagia makes these choices explicit and the same for every format: `Decode::threads` and `Image::encode_threaded` cap the threads of one picture (1 never spawns a thread), `Batch` splits one thread budget between many pictures and the work inside each of them, `Limits` on side, pixel count and memory are on by default, and the `catch-panics` feature turns a panic inside a codec into `Error::Panic`.
+
+- **Fragmentation of the ecosystem:** `image-rs` combines separate crates (`png`, `tiff`, `image-webp`, `zune-jpeg` and others) with different maintainers, release cycles, dependencies and conventions. Limits, decoding quality and other options can therefore differ from format to format, and keeping everything consistent and well optimised is hard. Nearly all codecs of Imagia live in one crate with one code style, one set of Clippy rules and one test setup. The exceptions are plain dependencies: `htj2k` and `fast_image_resize`.
+
+- **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imagia decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones.
+
+- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imagia aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
+
+I do not want to belittle the work of the `image-rs` maintainers, quite the opposite: I have used their library for a long time and appreciate both the work that went into it and its continued development.
+
+Still, I eventually reached the point where the limitations I ran into, together with the growing accessibility of AI-assisted development tools, made it realistic to build a library that fits my requirements better.
+
+I am not trying to convince anyone to switch to Imagia, but I believe it can be a better fit than `image-rs` for many use cases.
+
+## Codecs and what implements them
+
+"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `THIRD_PARTY.md` lists where the code of every format comes from and under which licence.
+
+| format | decode | encode | implementation |
+|---|---|---|---|
+| JPEG | yes (8 and 12 bit, also hierarchical) | yes | own |
+| Lossless JPEG | yes (also arithmetic, subsampled and hierarchical) | yes | own|
+| JPEG-LS | yes | yes | own |
+| JPEG 2000 (J2K, JP2) | partial (of Part 2 only the array decorrelation and dependency transforms) | yes (also lossy 9/7 with one quality layer) | own |
+| HTJ2K | yes | yes | own (port of OpenJPH block coder) |
+| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
+| PNG / APNG | yes | yes | own |
+| TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
+| WebP | yes | yes | own |
+| AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
+| OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
+| Radiance HDR, PFM, DPX, FITS | yes | yes | own |
+| DDS | partial (lower mips and volumes unsupported) | yes | own |
+| PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
+| GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, MIFF, ICNS, PGX, AVS and others | yes | yes | own |
+| DICOM RLE | yes | yes | own |
+| resizing | | | `fast_image_resize` crate |
+
+Read "partial" as: the listed parts are not supported, the rest is. `FORMATS.md` has the details of every format.
+
+Some rare formats (Amiga, C64, MSX, Atari and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
+
+## Use
+
+```rust
+let image = imagia::decode(&bytes)?;                                       // format from the header
+let small = imagia::decode_scaled(&bytes, imagia::Scale::Quarter)?;    // JPEG: in the DCT, others: averaging
+let jpeg = image.encode(imagia::Encode::Jpeg { quality: 90, subsampling: imagia::Subsampling::S420 })?;
+let png = image.to_png()?;
+let thumbnail = imagia::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
+let image = imagia::Decode::new(&bytes).limits(imagia::Limits::none()).run()?;
+let upright = imagia::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
+let photo = imagia::decode_file("photo.cr2")?;                             // reads the file with a size limit, RAW by extension
+let thumb = imagia::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
+let rgba = thumb.image.into_rgba8();                                           // plain RGBA bytes, e.g. for a GUI buffer
+let lossless = imagia::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
+let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
+let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
+let meta = imagia::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, comments
+let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, HEIF, AVIF
+let report = imagia::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
+let clean = imagia::strip_metadata(&bytes, imagia::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
+let edited = imagia::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
+let srgb = imagia::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
+let hdr = imagia::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
+```
+
+Threads are chosen per call, never by a cargo feature: `Decode::threads(n)` and `Image::encode_threaded(how, n)` parallelise inside one picture (1 = no thread is spawned, 0 = all CPUs), `Batch` runs many pictures side by side and splits one budget between the two levels:
+
+```rust
+let single = imagia::Decode::new(&bytes).threads(1).run()?;                // one thread, nothing spawned
+let results = imagia::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 workers shared by all images
+let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
+```
+
+Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
+
+`Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imagia::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
+
+### Features
+
+| feature | what |
 |---|---|
-| `imgalifier-heif` (`crates/heif`) | HEIF/HEIC: ISOBMFF container, grids, overlays, alpha, `clap`/`irot`/`imir`, image sequences (first frame), uncompressed HEIF (`unci`), HEVC intra decoder, YUV to RGBA conversion, resource limits, `image` crate hooks |
-| `imgalifier-avif` (`crates/avif`) | AVIF: AV1 backend (vendored rav1d, no assembly) plugged into the `heif` pipeline, `image` crate hooks |
+| `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF |
+| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
+| `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
+| `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
+| `raw`, `resize` | the own clean-room camera RAW decoder (DNG, CR2, CR3, ARW, NEF, PEF, RAF, RW2, ORF, KDC, DCR, 3FR/FFF, IIQ, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
+| `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
+| `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
+| `all` | everything above except `catch-panics` |
 
-Both crates share one pipeline: a codec only implements `CodecBackend` (`handles` + `decode` returning a `YuvImage`), everything else (items, grids, alpha, colour conversion, transforms, size limits) lives once in `imgalifier-heif`. See `ROADMAP.md` for known gaps and ideas, `THIRD_PARTY.md` for vendored code.
+Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
+
+Without any feature you still get `Image`, colour conversions, windowing from 16 to 8 bit, crop, rotation, mirroring, EXIF orientation and box scaling.
+
+## Performance
+
+Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run (1 thread): faster in 46 comparisons, on par (0.95 to 1.05) in 6, slower in 7. Roughly:
+
+- **Faster**: most simple formats (PNM, farbfeld, ICO, GIF, TGA, BMP, XWD, XPM, DDS encode), PNG encoding, JPEG XL lossless encoding, lossless JPEG and JPEG 2000 lossless encoding, TIFF deflate encoding, and everything that gains from threads.
+- **On par**: HDR, PNG decoding, WebP decoding, WebP lossless fast encoding, SGI, DDS decoding.
+- **Slower**: JPEG XL decoding (about 2.4x `djxl`), JPEG 2000 decoding (1.3x `hayro-jpeg2000`), progressive JPEG lossy encoding (1.3x `cjpeg -progressive`), lossless JPEG-LS decoding (1.2x `dcmnorm-jpegls`), JPEG decoding (1.2x `zune-jpeg`, mostly CMYK files), TIFF decoding (1.15x the `tiff` crate), QOI decoding (1.07x `image`).
+
+Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
+
+## What to check before integrating
+
+The gaps most likely to matter in an application (the full list is in `TODO.md`, per format in `FORMATS.md`):
+
+- **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
+- **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
+- **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no ICC profile, HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
+- **No encoders for AVIF and for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
+- **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS is not implemented.
+- **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode or a repair writer yet.
+- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`, 3D ASTC, Basis Universal KTX2.
+- **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
+- **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
+- **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
+- **API stability**: the crate is pre-1.0; the module layout of `codecs::*` (for example `codecs::heif::container` and `codecs::jpeg`) may still change.
+
+## Crate structure
+
+Right now the whole project is one monolithic crate: every codec lives in `src/codecs/<format>/` and shares the `Image` type, `Limits`, the threading helpers and the SIMD kernels. Cargo features keep unused formats out of the build, but you cannot depend on a single codec on its own.
+
+If users need it, I can split part or all of the codecs into separate crates (for example JPEG, PNG, WebP, JPEG XL, JPEG 2000, the camera RAW decoder, the HEVC and AV1 decoders) so they can be reused independently, with the shared types in a small core crate. Open an issue with the codec you want to reuse and why.
+
+## Compared with image-rs
+
+`doc/comparison.md` lists the differences in formats, threads, limits and speed.
 
 ## Layout
 
-- `crates/heif`, `crates/avif` - the two crates (examples: `inspect`, `compare`, `bench`, `to_png`)
-- `fuzz/` - cargo-fuzz targets `heic`, `avif`, `container`
-- `justfile` - `just test`, `just clippy`, `just compare-heic <samples> <refs>`, `just fuzz <target> <corpus>`; the sample sets used for comparisons are not part of the repository
-- `scripts/vendor_rav1d.sh` - regenerates the vendored rav1d sources in `crates/avif/src/rav1d`
+- `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
+- `cli/` - the `imagia` command (`imagia-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
+- `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
+- `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
+- `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)
 
-## Using it in Czkawka
+## Tests
 
-Czkawka decodes through the `image` crate hooks, so the swap is one line per format: replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier_heif::register_decoding_hooks()` (feature `image`), and add `imgalifier_avif::register_decoding_hooks()` instead of the native `image/avif-native` feature. Orientation (`irot`/`imir`) is already applied, like with libheif. Run the decoders on as many files in parallel as you like: tile and colour conversion threads default to all cores, set `Limits::max_threads` to 1 when the caller already parallelises over files.
+`just test` runs everything; no external files are needed (fixtures and the corpus are committed). Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
 
-## Created with AI
+## AI
 
-This project was created with the help of AI (Claude, by Anthropic), working under human direction: the code and the tests were written by the AI. The decoders were checked against libheif, libavif and sample files, and fuzzed, but they have not had the long production use of the libraries they are meant to replace. Review the code and test it on your own data before relying on it.
+This project uses AI.

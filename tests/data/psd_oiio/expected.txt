@@ -1,0 +1,5 @@
+imagemagick_graya8.psd 37 23 2 e5183fcbba65dce2
+imagemagick_rgba8.psd 37 23 4 978acded6d547535
+psd_123.psd 257 126 4 2957e819a1f5e1af
+psd_bitmap.psd 320 240 3 2e60051c4149fe6b
+psd_indexed_trans.psd 320 240 4 b9ea0195dd55e373

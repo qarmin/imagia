@@ -1,0 +1,11 @@
+--- a/vendor/rav1d/decode.rs
++++ b/vendor/rav1d/decode.rs
+@@ -547,7 +547,7 @@
+ fn findoddzero(buf: &[u8]) -> bool {
+     buf.iter()
+         .enumerate()
+-        .find(|(i, &e)| i & 1 == 1 && e == 0)
++        .find(|&(i, &e)| i & 1 == 1 && e == 0)
+         .is_some()
+ }
+ 

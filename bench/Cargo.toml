@@ -1,0 +1,59 @@
+[package]
+name = "imagia-bench"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+default-run = "imagia-bench"
+
+[features]
+default = []
+# C/C++ reference implementations, for comparison only (imagia itself never links C).
+c-reference = ["dep:charls", "dep:openjpeg-sys", "dep:jpegxl-rs", "dep:turbojpeg-sys", "dep:turbojpeg", "dep:cc"]
+
+[dependencies]
+imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs"] }
+codecsls = "=0.1.0"
+dcmnorm-jpegls = "0.26"
+openjp2 = { version = "=0.7.2", default-features = false }
+hayro-jpeg2000 = "0.6"
+htj2k = "0.1"
+jxl-encoder = { version = "0.3", default-features = false, features = ["std"] }
+jxl-oxide = { version = "0.12", default-features = false, features = ["rayon"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
+zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+zenjpeg = "0.8"
+enough = "0.4"
+mozjpeg-rs = "0.9"
+fast_image_resize = "6"
+pic-scale-safe = "0.1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+dicom-object = "0.10"
+dicom-encoding = "0.10"
+dicom-pixeldata = { version = "0.10", default-features = false, features = ["native"] }
+png = "0.18"
+tiff = "0.11"
+image-webp = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "gif", "ico", "tga", "pnm", "qoi", "hdr", "exr", "dds", "tiff", "webp", "ff"] }
+ssimulacra2 = "0.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+charls = { version = "0.4", optional = true }
+openjpeg-sys = { version = "1", optional = true }
+jpegxl-rs = { version = "0.17", features = ["vendored"], optional = true }
+turbojpeg-sys = { version = "1", optional = true }
+turbojpeg = { version = "1", features = ["image"], optional = true }
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[lints.clippy]
+# developer tool: prints its results and indexes known-size buffers
+print_stdout = "allow"
+print_stderr = "allow"
+unreachable = "allow"
+indexing_slicing = "allow"
+unwrap_used = "allow"
