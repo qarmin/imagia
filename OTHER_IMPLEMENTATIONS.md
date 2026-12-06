@@ -40,6 +40,10 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - Our decoder falls back to the standard K.3 Huffman tables when a stream has no DHT (MJPEG-style frames), as libjpeg-turbo does. Files like that decoded as errors before.
 - libjpeg-turbo is the source of the vendored SIMD kernels (see `THIRD_PARTY.md`).
 
+### DCMTK (libijg, through `dcmcjpeg` and `dcmdjpeg`)
+- `scripts/verify_jpeg_dcmtk.py` wraps streams in DICOM and cross-checks both directions: lossless predictors 1 to 7, baseline 4:2:2 and 4:4:4, extended and progressive (DCMTK to ours), baseline, optimised Huffman and lossless 1 to 7 (ours to DCMTK). Every case is bit-identical, also for a 2048x1536 image, so the lossy IDCT and chroma upsampling equal libijg's. Only 8-bit gray and RGB are covered.
+- The wrapper helpers are in `scripts/dicom_wrap.py`; `scripts/verify_jpegls_charls.py` uses them for JPEG-LS.
+
 ## PNG, BMP, TGA, GIF, ICO, PSD
 
 - PNG: compared with ImageMagick / PIL; remaining differences are the conventions above (tRNS on L, low bit depth).

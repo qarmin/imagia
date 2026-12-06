@@ -23,6 +23,7 @@ fn main() {
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
         "jls" => Encode::JpegLs,
+        other if other.starts_with("jpegll") => Encode::JpegLossless { predictor: other[6..].parse().unwrap() },
         "jls7" => Encode::JpegLsNear { near: 7 },
         "jlss0" => Encode::JpegLsSample { near: 0 },
         "jlss3" => Encode::JpegLsSample { near: 3 },
