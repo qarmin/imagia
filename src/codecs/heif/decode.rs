@@ -302,13 +302,14 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             Property::Pixi { bits_per_channel } => bits_per_channel.first().copied(),
             _ => None,
         });
-        let has_alpha = self.container.referrers(item.id, *b"auxl").into_iter().any(|id| {
-            self.container.item(id).is_some_and(|aux| {
-                self.container
-                    .item_properties(aux)
-                    .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)))
-            })
-        });
+        let has_alpha = self.has_alpha_item(item)
+            || (&item.item_type == b"grid"
+                && self
+                    .container
+                    .references_from(item.id, *b"dimg")
+                    .next()
+                    .and_then(|tile| self.container.item(tile))
+                    .is_some_and(|tile| self.has_alpha_item(tile)));
         Ok(ImageInfo {
             width,
             height,
@@ -334,6 +335,16 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 _ => None,
             })
             .unwrap_or(false)
+    }
+
+    fn has_alpha_item(&self, item: &Item) -> bool {
+        self.container.referrers(item.id, *b"auxl").into_iter().any(|id| {
+            self.container.item(id).is_some_and(|aux| {
+                self.container
+                    .item_properties(aux)
+                    .any(|(p, _)| matches!(p, Property::AuxC { aux_type } if is_alpha_urn(aux_type)))
+            })
+        })
     }
 
     /// An `unci` item with an alpha component of its own (component type 7).
