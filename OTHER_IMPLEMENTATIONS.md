@@ -62,7 +62,9 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - sYCC (EnumCS 18) is converted by `opj_decompress` with `r = y + 1.402 cr`, `g = y - 0.344 cb - 0.714 cr`, `b = y + 1.772 cb` truncated; we do the same and match the `jp2_colr_sycc_*` files.
 
 ### hayro-jpeg2000
-- Pure Rust alternative; not used as reference.
+- Pure Rust decoder whose test suite (`tests/streams`, `tests/references`) was generated with OpenJPEG; `scripts/compare_hayro_j2k.py <tests dir>` runs our decoder over it (157 streams equal, the rest differ by lossy rounding, subsampled outputs at component size, or are the PPM/PPT and truncated-stream gaps listed in `TODO.md`).
+- Found with it and fixed in our decoder: reserved markers 0xFF30-0xFF3F without a length, tile-parts holding only an SOT, MCT on fewer than three components (ignored), components mixing reversible and irreversible transforms, channels of different bit depths (shallower ones are scaled to the deepest, `jp2_bpcc`), pclr/cmap/cdef boxes outside jp2h, YCCK (EnumCS 13).
+- It does not apply ICC profiles and leaves CIELab untouched; `opj_decompress` applies ICC through lcms and also guesses sYCC for raw three-component codestreams with subsampled chroma (a command line convention, not in T.800), which we do not.
 
 ## JPEG XL
 
@@ -99,6 +101,9 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 - ExtraSamples 1 (associated, premultiplied alpha, what OpenImageIO and Photoshop write): the `tiff` crate and libtiff hand the stored samples out; ImageMagick and oiiotool `--unpremult` divide by alpha. We now divide too (our `Image` alpha is straight). The `tiff` crate based differential test unassociates its reference for the `-associated` corpus files.
 - CMYK with an unassociated alpha sample (`hpredict_cmyk.tiff`): ImageMagick returns RGBA, we used to drop the alpha and now return RGBA. Associated alpha on CMYK is still dropped.
+- RGB with four samples and no ExtraSamples tag: libtiff and ImageMagick treat the fourth sample as unspecified, not alpha (`cropping - uncropped original.exr.tiff` has zeros in it); we now drop it.
+- JPEG-compressed YCbCr: libtiff converts to RGB inside libjpeg and ignores ReferenceBlackWhite; we did apply it to the converted RGB (fixed). Other YCbCr files match `tiff2rgba` within 2/255; ImageMagick ignores the luma coefficients, so `-bt709` files differ from it.
+- CIELab: `tiff2rgba` differs from us by up to 27/255, ImageMagick by up to 4/255; the whitepoint and the transfer function are not specified by TIFF, so neither is wrong.
 - 32-bit float: the float API keeps the stored values (premultiplied for ExtraSamples 1); the integer API reduces to 16 bit and unassociates.
 - The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `THIRD_PARTY.md`).
 
