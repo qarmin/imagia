@@ -62,7 +62,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - sYCC (EnumCS 18) is converted by `opj_decompress` with `r = y + 1.402 cr`, `g = y - 0.344 cb - 0.714 cr`, `b = y + 1.772 cb` truncated; we do the same and match the `jp2_colr_sycc_*` files.
 
 ### hayro-jpeg2000
-- Pure Rust decoder whose test suite (`tests/streams`, `tests/references`) was generated with OpenJPEG; `scripts/compare_hayro_j2k.py <tests dir>` runs our decoder over it (157 streams equal, the rest differ by lossy rounding, subsampled outputs at component size, or are the truncated-stream gap listed in `TODO.md`; PPM and PPT now decode).
+- Pure Rust decoder whose test suite (`tests/streams`, `tests/references`) was generated with OpenJPEG; `scripts/compare_hayro_j2k.py <tests dir>` runs our decoder over it (all but the deliberately corrupt `packets_invalid_stuff_bit` equal, the rest differ by lossy rounding, subsampled outputs at component size,).
 - Found with it and fixed in our decoder: reserved markers 0xFF30-0xFF3F without a length, tile-parts holding only an SOT, MCT on fewer than three components (ignored), components mixing reversible and irreversible transforms, channels of different bit depths (shallower ones are scaled to the deepest, `jp2_bpcc`), pclr/cmap/cdef boxes outside jp2h, YCCK (EnumCS 13).
 - It does not apply ICC profiles and leaves CIELab untouched; `opj_decompress` applies ICC through lcms and also guesses sYCC for raw three-component codestreams with subsampled chroma (a command line convention, not in T.800), which we do not.
 

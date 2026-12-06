@@ -103,6 +103,8 @@ pub(super) struct Tile {
     /// Packet headers moved out of the tile data by PPM or PPT markers.
     pub packed: Option<Vec<u8>>,
     ppt: Vec<(u8, Vec<u8>)>,
+    /// The file ends inside a tile-part: the packets that are complete are decoded and the rest is dropped.
+    pub truncated: bool,
 }
 
 pub(super) struct Codestream {
@@ -389,17 +391,21 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                 if index >= tiles.len() {
                     return Err(corrupt("tile index outside the grid"));
                 }
-                let end = if psot == 0 { data.len() } else { at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))? };
-                if end > data.len() || end < at + 2 + len {
+                let declared = if psot == 0 { data.len() } else { at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))? };
+                let end = declared.min(data.len());
+                if end < at + 2 + len {
                     return Err(corrupt("tile-part length"));
                 }
                 part_tiles.push(index);
+                let cut_short = declared > data.len();
                 let slot = tiles[index].get_or_insert(Tile {
                     params,
                     data: Vec::new(),
                     packed: None,
                     ppt: Vec::new(),
+                    truncated: false,
                 });
+                slot.truncated |= cut_short;
                 let mut pos = at + 2 + len;
                 loop {
                     if psot != 0 && pos >= end {

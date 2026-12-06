@@ -565,6 +565,7 @@ pub(super) fn decode_tile(
     params: &Params,
     data: &[u8],
     packed: Option<&[u8]>,
+    truncated: bool,
     threads: usize,
 ) -> Result<DecodedTile> {
     let across = siz.tiles_across();
@@ -596,7 +597,11 @@ pub(super) fn decode_tile(
         }
         let style = comps[c].style;
         let precinct = &mut comps[c].resolutions[r].precincts[k];
-        pos = read_packet(data, pos, packed.map(|p| (p, &mut header_pos)), &params.global, layer, style, precinct)?;
+        match read_packet(data, pos, packed.map(|p| (p, &mut header_pos)), &params.global, layer, style, precinct) {
+            Ok(next) => pos = next,
+            Err(_) if truncated => break,
+            Err(e) => return Err(e),
+        }
     }
     let outer = crate::threading::resolve(threads).min(comps.len()).max(1);
     let inner = (crate::threading::resolve(threads) / outer).max(1);
