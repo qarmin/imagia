@@ -34,6 +34,8 @@ default = []
 slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
+# editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
+metadata = []
 # `register_decoding_hooks()` and conversions for the `image` crate
 image = ["dep:image"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
@@ -135,7 +137,7 @@ common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
 uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
 retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
-all = ["common", "professional", "uncommon", "retro", "raw", "resize", "image", "dicom-rs"]
+all = ["common", "professional", "uncommon", "retro", "raw", "resize", "image", "dicom-rs", "metadata"]
 
 # --- adapters ---
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]

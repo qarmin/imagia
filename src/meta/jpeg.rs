@@ -75,11 +75,20 @@ fn app_label(marker: u8) -> &'static str {
     LABELS[usize::from(marker - 0xE3)]
 }
 
-pub(super) fn frame_exif(tiff: &[u8]) -> Vec<u8> {
-    let len = u16::try_from(2 + EXIF.len() + tiff.len()).unwrap_or(u16::MAX);
+pub(super) fn frame_exif(tiff: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(2 + EXIF.len() + tiff.len()).ok()?;
     let mut out = vec![0xFF, 0xE1];
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(EXIF);
     out.extend_from_slice(tiff);
-    out
+    Some(out)
+}
+
+/// After the JFIF segment when the file starts with one, else right behind SOI.
+pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
+    if bytes.get(2..4) == Some(&[0xFF, 0xE0]) {
+        let end = 4 + be16(bytes, 4)?;
+        return (end <= bytes.len()).then_some(end);
+    }
+    Some(2)
 }

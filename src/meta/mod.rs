@@ -2,6 +2,7 @@
 //! touching the pixel data. Every container is scanned into a list of byte ranges; the output is the input with the
 //! unwanted ranges cut out, so everything not understood is copied byte for byte.
 
+mod exif;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "jpeg")]
@@ -20,6 +21,9 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
 
+#[cfg(feature = "metadata")]
+pub use exif::TagInfo;
+pub use exif::{Entry, Exif, Ifd, IntoTag, Tag, Value};
 pub use kinds::{Kind, MetadataKinds};
 
 use crate::{Error, Format, Result};
@@ -194,6 +198,30 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+struct Edit {
+    range: Range<usize>,
+    with: Vec<u8>,
+}
+
+fn apply_edits(bytes: &[u8], format: Format, mut edits: Vec<Edit>) -> Result<Option<Vec<u8>>> {
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    edits.sort_by_key(|e| e.range.start);
+    let removed: usize = edits.iter().map(|e| e.range.len()).sum();
+    let added: usize = edits.iter().map(|e| e.with.len()).sum();
+    let mut out = Vec::with_capacity(bytes.len() - removed + added);
+    let mut at = 0;
+    for edit in edits {
+        out.extend_from_slice(&bytes[at..edit.range.start]);
+        out.extend_from_slice(&edit.with);
+        at = edit.range.end;
+    }
+    out.extend_from_slice(&bytes[at..]);
+    finish(format, &mut out)?;
+    Ok(Some(out))
+}
+
 fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let keep_orientation = kinds.contains(MetadataKinds::EXIF) && !kinds.contains(MetadataKinds::ORIENTATION);
     let orientation = if keep_orientation {
@@ -204,57 +232,149 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     } else {
         None
     };
-    let mut replacement = orientation.and_then(|o| frame_exif(report.format, &tiff_header::minimal_exif(o)));
-    let mut selected = Vec::new();
+    let mut replacement = orientation.and_then(|o| frame_exif(report.format, &tiff_header::minimal_exif(o)).ok());
+    let mut edits = Vec::new();
     for segment in &report.segments {
-        if !kinds.contains(segment.kind.flag()) {
-            continue;
-        }
-        if segment.kind == Kind::Exif
-            && let Some(new) = replacement.take()
-        {
-            if bytes[segment.range.clone()] == new[..] {
-                continue;
+        if kinds.contains(segment.kind.flag()) {
+            let with = match (segment.kind == Kind::Exif).then(|| replacement.take()).flatten() {
+                Some(new) if bytes[segment.range.clone()] == new[..] => continue,
+                Some(new) => new,
+                None => Vec::new(),
+            };
+            edits.push(Edit {
+                range: segment.range.clone(),
+                with,
+            });
+        } else if segment.kind == Kind::Exif && kinds.contains(MetadataKinds::THUMBNAIL) {
+            if let Some(edit) = remove_thumbnail(bytes, report.format, segment)? {
+                edits.push(edit);
             }
-            selected.push((segment, Some(new)));
-            continue;
+            replacement = None;
         }
-        selected.push((segment, None));
     }
-    if selected.is_empty() {
-        return Ok(None);
-    }
-    let removed: usize = selected.iter().map(|(s, _)| s.range.len()).sum();
-    let mut out = Vec::with_capacity(bytes.len() - removed + 64);
-    let mut at = 0;
-    for (segment, new) in selected {
-        out.extend_from_slice(&bytes[at..segment.range.start]);
-        if let Some(new) = new {
-            out.extend_from_slice(&new);
-        }
-        at = segment.range.end;
-    }
-    out.extend_from_slice(&bytes[at..]);
-    finish(report.format, &mut out)?;
-    Ok(Some(out))
+    apply_edits(bytes, report.format, edits)
 }
 
-/// The container framing of an EXIF block holding `tiff`; `None` when the format has no EXIF block.
-fn frame_exif(format: Format, tiff: &[u8]) -> Option<Vec<u8>> {
-    match format {
+#[cfg(feature = "metadata")]
+fn remove_thumbnail(bytes: &[u8], format: Format, segment: &Segment) -> Result<Option<Edit>> {
+    let Some(tiff) = bytes.get(segment.payload.clone()) else {
+        return Ok(None);
+    };
+    let Ok(mut exif) = Exif::parse(tiff) else {
+        return Ok(None);
+    };
+    if !exif.remove_thumbnail() {
+        return Ok(None);
+    }
+    let with = frame_exif(format, exif.as_bytes())?;
+    Ok(Some(Edit {
+        range: segment.range.clone(),
+        with,
+    }))
+}
+
+#[cfg(not(feature = "metadata"))]
+fn remove_thumbnail(_: &[u8], _: Format, _: &Segment) -> Result<Option<Edit>> {
+    Err(Error::FeatureDisabled {
+        what: "removing the EXIF thumbnail alone",
+        feature: "metadata",
+    })
+}
+
+/// The EXIF block of the file, `None` when it has none.
+pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
+    let report = inspect(bytes)?;
+    let Some(segment) = report.segments_of(Kind::Exif).find(|s| !s.payload.is_empty()) else {
+        return Ok(None);
+    };
+    Exif::parse(&bytes[segment.payload.clone()]).map(Some)
+}
+
+/// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
+/// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
+pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    let report = inspect(bytes)?;
+    let existing = report.segments_of(Kind::Exif).find(|s| !s.payload.is_empty());
+    let mut exif = match existing {
+        Some(s) => Exif::parse(&bytes[s.payload.clone()])?,
+        None => Exif::empty(),
+    };
+    let before = exif.clone();
+    change(&mut exif)?;
+    if exif == before && (existing.is_some() || exif.entries().is_empty()) {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let with = frame_exif(report.format, exif.as_bytes())?;
+    let range = match existing {
+        Some(s) => s.range.clone(),
+        None => {
+            let at = insert_position(bytes, report.format)?;
+            at..at
+        }
+    };
+    let out = apply_edits(bytes, report.format, vec![Edit { range, with }])?;
+    Ok(out.map_or(Cow::Borrowed(bytes), Cow::Owned))
+}
+
+/// Like [`edit_exif`] in place; returns whether the file changed.
+pub fn edit_exif_in_place(bytes: &mut Vec<u8>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
+    match edit_exif(bytes, change)? {
+        Cow::Borrowed(_) => Ok(false),
+        Cow::Owned(out) => {
+            *bytes = out;
+            Ok(true)
+        }
+    }
+}
+
+/// Like [`edit_exif`] on a file, replaced atomically; returns whether it changed.
+pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<bool> {
+    let path = path.as_ref();
+    let mut bytes = crate::read_file(path, u64::MAX)?;
+    let changed = edit_exif_in_place(&mut bytes, change)?;
+    if changed {
+        write_atomic(path, &bytes)?;
+    }
+    Ok(changed)
+}
+
+#[cfg_attr(
+    not(any(feature = "jpeg", feature = "png", feature = "webp", feature = "jxl")),
+    allow(unused_variables, reason = "only the container features use the arguments")
+)]
+fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
+    let position = match format {
         #[cfg(feature = "jpeg")]
-        Format::Jpeg => Some(jpeg::frame_exif(tiff)),
+        Format::Jpeg => jpeg::insert_position(bytes),
+        #[cfg(feature = "png")]
+        Format::Png => png::insert_position(bytes),
+        #[cfg(feature = "webp")]
+        Format::Webp => webp::insert_position(bytes),
+        #[cfg(feature = "jxl")]
+        Format::Jxl => jxl::insert_position(bytes),
+        _ => None,
+    };
+    position.ok_or_else(|| Error::unsupported(CODEC, format!("adding EXIF to this {format:?} file")))
+}
+
+/// The container framing of an EXIF block holding `tiff`.
+#[cfg_attr(
+    not(any(feature = "jpeg", feature = "png", feature = "webp", feature = "jxl")),
+    allow(unused_variables, reason = "only the container features use the arguments")
+)]
+fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
+    let framed = match format {
+        #[cfg(feature = "jpeg")]
+        Format::Jpeg => jpeg::frame_exif(tiff),
         #[cfg(feature = "png")]
         Format::Png => Some(png::frame_exif(tiff)),
         #[cfg(feature = "webp")]
         Format::Webp => Some(webp::frame_exif(tiff)),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::frame_exif(tiff),
-        _ => {
-            let _ = tiff;
-            None
-        }
-    }
+        _ => None,
+    };
+    framed.ok_or_else(|| Error::unsupported(CODEC, format!("an EXIF block of this size in {format:?} files")))
 }
 
 /// Fixes the container headers (sizes, flags) after blocks were cut out.

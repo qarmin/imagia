@@ -163,3 +163,5 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Metadata
 
 - Orientation stored in PNG `Raw profile type exif` text chunks (ImageMagick) and Brotli-compressed JXL `brob` boxes is lost when EXIF is stripped, as those blocks are not decoded.
+- Adding EXIF to a WebP without VP8X chunk, to a bare JXL codestream and to GIF is refused (`Error::Unsupported`); WebP needs a VP8X chunk built from the VP8/VP8L header, JXL needs the codestream wrapped in a container.
+- Name clash at the crate root: the old read-only `Exif`, `Ifd`, `ExifValue`, `ExifEntry`, `MakerNote` and the new editable `meta::{Exif, Ifd, Tag, Value}` coexist until stage 6 replaces the old ones.

@@ -23,7 +23,7 @@ mod gain_map;
 mod icc;
 mod image;
 mod limits;
-mod meta;
+pub mod meta;
 mod metadata;
 mod metadata_write;
 pub mod ops;
@@ -75,7 +75,8 @@ pub use icc::to_srgb;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 pub use meta::{
-    Kind, MetadataKinds, Report, Segment, inspect, strip_metadata, strip_metadata_file, strip_metadata_in_place,
+    Kind, MetadataKinds, Report, Segment, edit_exif, edit_exif_file, edit_exif_in_place, inspect, read_exif,
+    strip_metadata, strip_metadata_file, strip_metadata_in_place,
 };
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;

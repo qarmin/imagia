@@ -1,6 +1,6 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
+Pure-Rust image decoding and encoding, with exif and other metadata handling in one crate - in one crate. No C/C++ dependencies, minimum. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
 
 This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
 
@@ -23,7 +23,7 @@ All of it is tested against the reference implementations: many synthetic images
 | JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
-| PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
+| PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |

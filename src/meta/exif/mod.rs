@@ -1,0 +1,354 @@
+//! EXIF blocks: classic TIFF structure (header, directories, values). Reading is always available; changing needs the
+//! `metadata` feature. Edits never move existing data (MakerNotes contain offsets of their own): changed values are
+//! appended, directories that grow are copied to the end, and what was replaced is overwritten with zeros.
+#![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
+
+#[cfg(feature = "metadata")]
+mod edit;
+#[cfg(feature = "metadata")]
+pub(crate) mod tags;
+mod value;
+
+#[cfg(feature = "metadata")]
+pub use tags::TagInfo;
+pub use value::Value;
+use value::{Endian, type_size};
+
+use crate::{Error, Result};
+
+const CODEC: &str = "exif";
+const EXIF_IFD: u16 = 0x8769;
+const GPS_IFD: u16 = 0x8825;
+const INTEROP_IFD: u16 = 0xA005;
+
+/// The directories of an EXIF block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Ifd {
+    Primary,
+    Exif,
+    Gps,
+    Interop,
+    /// The directory of the embedded thumbnail picture.
+    Thumbnail,
+}
+
+/// A tag of a directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Tag {
+    pub ifd: Ifd,
+    pub id: u16,
+}
+
+impl Tag {
+    pub const ORIENTATION: Self = Self::primary(0x0112);
+    pub const MAKE: Self = Self::primary(0x010F);
+    pub const MODEL: Self = Self::primary(0x0110);
+    pub const SOFTWARE: Self = Self::primary(0x0131);
+    pub const DATE_TIME: Self = Self::primary(0x0132);
+    pub const ARTIST: Self = Self::primary(0x013B);
+    pub const COPYRIGHT: Self = Self::primary(0x8298);
+    pub const IMAGE_DESCRIPTION: Self = Self::primary(0x010E);
+    pub const DATE_TIME_ORIGINAL: Self = Self {
+        ifd: Ifd::Exif,
+        id: 0x9003,
+    };
+    pub const USER_COMMENT: Self = Self {
+        ifd: Ifd::Exif,
+        id: 0x9286,
+    };
+    pub const MAKER_NOTE: Self = Self {
+        ifd: Ifd::Exif,
+        id: 0x927C,
+    };
+    pub const GPS_LATITUDE: Self = Self {
+        ifd: Ifd::Gps,
+        id: 0x0002,
+    };
+    pub const GPS_LONGITUDE: Self = Self {
+        ifd: Ifd::Gps,
+        id: 0x0004,
+    };
+
+    const fn primary(id: u16) -> Self {
+        Self { ifd: Ifd::Primary, id }
+    }
+}
+
+/// Anything that names a tag: a [`Tag`], or with the `metadata` feature a name such as `"Make"` or `"GPS:GPSLatitude"`.
+pub trait IntoTag {
+    fn into_tag(self) -> Result<Tag>;
+}
+
+impl IntoTag for Tag {
+    fn into_tag(self) -> Result<Tag> {
+        Ok(self)
+    }
+}
+
+/// One tag of an EXIF block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub tag: Tag,
+    pub value: Value,
+}
+
+impl Entry {
+    /// Whether `Exif::remove` accepts this tag (false for the tags describing the image data).
+    #[cfg(feature = "metadata")]
+    pub fn removable(&self) -> bool {
+        self.tag.is_editable()
+    }
+
+    /// The name from the specifications; `None` for tags not in the table.
+    #[cfg(feature = "metadata")]
+    pub fn name(&self) -> Option<&'static str> {
+        tags::info(self.tag.ifd, self.tag.id).map(|t| t.name)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RawEntry {
+    tag: u16,
+    type_id: u16,
+    count: u32,
+    /// Offset of the 12-byte entry.
+    at: usize,
+}
+
+struct Table {
+    ifd: Ifd,
+    offset: usize,
+    entries: Vec<RawEntry>,
+    /// Where the offset of this directory is stored (header, parent entry value or previous directory's link).
+    pointer_field: usize,
+}
+
+impl Table {
+    fn next_field(&self) -> usize {
+        self.offset + 2 + 12 * self.entries.len()
+    }
+
+    fn byte_len(&self) -> usize {
+        2 + 12 * self.entries.len() + 4
+    }
+}
+
+/// An EXIF block (the TIFF structure without any container framing).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Exif {
+    data: Vec<u8>,
+    endian: Endian,
+}
+
+fn corrupt(message: &str) -> Error {
+    Error::corrupt(CODEC, message)
+}
+
+impl Exif {
+    /// Reads an EXIF block that starts at the TIFF header (`II*\0` or `MM\0*`), without the `Exif\0\0` prefix.
+    pub fn parse(tiff: &[u8]) -> Result<Self> {
+        let little = match tiff.get(..4) {
+            Some(b"II*\0") => true,
+            Some(b"MM\0*") => false,
+            _ => return Err(corrupt("not a TIFF header")),
+        };
+        let exif = Self {
+            data: tiff.to_vec(),
+            endian: Endian { little },
+        };
+        exif.tables().map(|_| exif)
+    }
+
+    /// A block without any tags.
+    pub fn empty() -> Self {
+        Self {
+            data: b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec(),
+            endian: Endian { little: true },
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.data
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.data
+    }
+
+    fn e(&self) -> Endian {
+        self.endian
+    }
+
+    fn read_table(&self, ifd: Ifd, offset: usize, pointer_field: usize) -> Result<Table> {
+        let e = self.e();
+        let count = usize::from(
+            e.u16(&self.data, offset)
+                .ok_or_else(|| corrupt("directory out of range"))?,
+        );
+        let end = offset + 2 + count * 12 + 4;
+        if end > self.data.len() {
+            return Err(corrupt("directory out of range"));
+        }
+        let entries = (0..count)
+            .map(|i| {
+                let at = offset + 2 + i * 12;
+                RawEntry {
+                    tag: e.u16(&self.data, at).unwrap_or(0),
+                    type_id: e.u16(&self.data, at + 2).unwrap_or(0),
+                    count: e.u32(&self.data, at + 4).unwrap_or(0),
+                    at,
+                }
+            })
+            .collect();
+        Ok(Table {
+            ifd,
+            offset,
+            entries,
+            pointer_field,
+        })
+    }
+
+    /// The directories in the order primary, thumbnail, Exif, GPS, interoperability; broken sub-directories are skipped.
+    fn tables(&self) -> Result<Vec<Table>> {
+        let e = self.e();
+        let offset = e.u32(&self.data, 4).ok_or_else(|| corrupt("truncated header"))? as usize;
+        let primary = self.read_table(Ifd::Primary, offset, 4)?;
+        let mut tables = Vec::new();
+        let next_field = primary.next_field();
+        let next = e.u32(&self.data, next_field).unwrap_or(0) as usize;
+        let mut children = Vec::new();
+        for (tag, ifd) in [(EXIF_IFD, Ifd::Exif), (GPS_IFD, Ifd::Gps)] {
+            if let Some(entry) = primary.entries.iter().find(|r| r.tag == tag)
+                && let Some(table) = self.pointed_table(ifd, entry)
+            {
+                children.push(table);
+            }
+        }
+        if let Some(exif) = children.iter().find(|t| t.ifd == Ifd::Exif)
+            && let Some(entry) = exif.entries.iter().find(|r| r.tag == INTEROP_IFD)
+            && let Some(table) = self.pointed_table(Ifd::Interop, entry)
+        {
+            children.push(table);
+        }
+        tables.push(primary);
+        if next != 0
+            && next != offset
+            && let Ok(thumb) = self.read_table(Ifd::Thumbnail, next, next_field)
+        {
+            tables.push(thumb);
+        }
+        tables.extend(children);
+        Ok(tables)
+    }
+
+    fn pointed_table(&self, ifd: Ifd, entry: &RawEntry) -> Option<Table> {
+        let offset = self.e().u32(&self.data, entry.at + 8)? as usize;
+        self.read_table(ifd, offset, entry.at + 8).ok()
+    }
+
+    fn span(&self, entry: &RawEntry) -> Option<std::ops::Range<usize>> {
+        let size = type_size(entry.type_id)
+            .unwrap_or(1)
+            .checked_mul(entry.count as usize)?;
+        let start = if size <= 4 {
+            entry.at + 8
+        } else {
+            self.e().u32(&self.data, entry.at + 8)? as usize
+        };
+        let end = start.checked_add(size)?;
+        (end <= self.data.len()).then_some(start..end)
+    }
+
+    fn value_of(&self, entry: &RawEntry) -> Option<Value> {
+        let span = self.span(entry)?;
+        Value::decode(entry.type_id, entry.count as usize, &self.data[span], self.e())
+    }
+
+    /// Every tag of every directory (the thumbnail's included).
+    pub fn entries(&self) -> Vec<Entry> {
+        let Ok(tables) = self.tables() else { return Vec::new() };
+        tables
+            .iter()
+            .flat_map(|table| {
+                table.entries.iter().filter_map(|raw| {
+                    Some(Entry {
+                        tag: Tag {
+                            ifd: table.ifd,
+                            id: raw.tag,
+                        },
+                        value: self.value_of(raw)?,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    /// The value of a tag; `None` when absent or when a name does not exist.
+    pub fn get(&self, key: impl IntoTag) -> Option<Value> {
+        let tag = key.into_tag().ok()?;
+        let tables = self.tables().ok()?;
+        let table = tables.iter().find(|t| t.ifd == tag.ifd)?;
+        let raw = table.entries.iter().find(|r| r.tag == tag.id)?;
+        self.value_of(raw)
+    }
+
+    /// The orientation (1..=8).
+    pub fn orientation(&self) -> Option<u16> {
+        u16::try_from(self.get(Tag::ORIENTATION)?.as_u32()?)
+            .ok()
+            .filter(|v| (1..=8).contains(v))
+    }
+
+    fn thumbnail_range(&self) -> Option<std::ops::Range<usize>> {
+        let tables = self.tables().ok()?;
+        let table = tables.iter().find(|t| t.ifd == Ifd::Thumbnail)?;
+        let find = |id| {
+            let raw = table.entries.iter().find(|r| r.tag == id)?;
+            self.value_of(raw)?.as_u32()
+        };
+        let start = find(0x0201)? as usize;
+        let end = start.checked_add(find(0x0202)? as usize)?;
+        (end <= self.data.len()).then_some(start..end)
+    }
+
+    /// The embedded JPEG thumbnail.
+    pub fn thumbnail(&self) -> Option<&[u8]> {
+        self.data.get(self.thumbnail_range()?)
+    }
+
+    /// The raw bytes of the MakerNote, whose layout depends on the camera maker.
+    pub fn maker_note(&self) -> Option<Vec<u8>> {
+        match self.get(Tag::MAKER_NOTE)? {
+            Value::Undefined(v) | Value::Byte(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// The GPS position in degrees (south and west are negative).
+    pub fn gps_position(&self) -> Option<(f64, f64)> {
+        let degrees = |tag: Tag, reference: u16, negative: &str| {
+            let Value::Rational(parts) = self.get(tag)? else {
+                return None;
+            };
+            let part = |i: usize| {
+                parts
+                    .get(i)
+                    .and_then(|&(n, d)| (d != 0).then(|| f64::from(n) / f64::from(d)))
+            };
+            let value = part(0)? + part(1).unwrap_or(0.0) / 60.0 + part(2).unwrap_or(0.0) / 3600.0;
+            let reference = self.get(Tag {
+                ifd: Ifd::Gps,
+                id: reference,
+            })?;
+            Some(if reference.as_str()?.starts_with(negative) {
+                -value
+            } else {
+                value
+            })
+        };
+        Some((
+            degrees(Tag::GPS_LATITUDE, 1, "S")?,
+            degrees(Tag::GPS_LONGITUDE, 3, "W")?,
+        ))
+    }
+}

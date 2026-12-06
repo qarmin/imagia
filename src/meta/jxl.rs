@@ -72,3 +72,8 @@ pub(super) fn frame_exif(tiff: &[u8]) -> Option<Vec<u8>> {
     out.extend_from_slice(tiff);
     Some(out)
 }
+
+/// The end of the file; a bare codestream has no boxes.
+pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
+    (!bytes.starts_with(&[0xFF, 0x0A])).then_some(bytes.len())
+}

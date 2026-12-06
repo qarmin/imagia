@@ -76,3 +76,8 @@ pub(super) fn frame_exif(tiff: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&crc32(&[b"eXIf", tiff]).to_be_bytes());
     out
 }
+
+/// Right behind IHDR.
+pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
+    (bytes.get(12..16) == Some(b"IHDR") && bytes.len() >= 33).then_some(33)
+}

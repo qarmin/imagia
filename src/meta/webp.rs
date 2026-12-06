@@ -75,3 +75,8 @@ pub(super) fn finish(out: &mut [u8]) -> Result<()> {
     out[4..8].copy_from_slice(&size.to_le_bytes());
     Ok(())
 }
+
+/// The end of the file; only extended files (VP8X) can carry EXIF.
+pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
+    (bytes.get(12..16) == Some(b"VP8X")).then_some(bytes.len())
+}
