@@ -69,6 +69,12 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130 repai
 - Tests and corpus: a damage generator (`scripts/damage_corpus.py`: truncate at every N bytes, flip bytes, zero a range, delete a chunk, swap the header) over `tests/corpus`, checking that `partial` never panics or hangs, that the report extent is correct (pixels inside the valid area equal the intact decode) and that the amount recovered does not drop below a recorded baseline per format; a fuzz target for `partial` and the report (valid area must match the intact decode).
 - Integration notes for czkawka: it needs a cheap check-only mode (validate without allocating the full image, header and container walk plus decode into a discarded row buffer), thread-count control per call (exists: `Decode::threads`, `Batch`), and stable error kinds to group results (`Error` variants for truncated, bad checksum, bad header, unsupported).
 
+## Format and extension lists for file finders (czkawka)
+- `Format::ALL` (public `const` slice of every format, now a local `ALL` array in `Format::from_extension`, which should use it) and `Format::is_enabled()` / `Format::enabled()` (formats compiled in with the current features), so a tool derives its extension lists from `Format::ALL`, `extensions()` and the compiled features instead of keeping hand-written lists in sync (`extensions()` returns extensions regardless of features). A test must check every `Format` is in `ALL`, `ALL` has no duplicates, `from_extension` finds every extension of every format, and `enabled()` agrees with the feature flags.
+- `Format::Raw::extensions()` lists 10 extensions (dng cr2 cr3 nef arw orf rw2 raf pef srw), `rawler` also reads 3fr, iiq, mos, mef, mrw, kdc, dcs, dcr, srf, sr2, erf, crw, ari, nrw and more: take the list from `rawler` (or check each against it with a sample file) and add the extensions that decode; `.jpg` is shared by `Jpeg` and `JpegLossless`, document which one `from_extension("jpg")` returns.
+- Extension aliases to check against real files: `dib` (BMP), `cur` (ICO), `icb vda vst` (TGA), `ppm pgm pbm pnm pam pfm` (PNM), `psb` (PSD), `ico`/`cur` frame handling, and the extensions of the professional (jp2 j2k j2c jpc jpx jph jhc jls fits dpx cin psd miff nrrd mat), uncommon (pcx sgi ras xbm xpm xwd icns ktx vtf pkm) and retro groups, so the lists match what the decoders accept.
+- A grouping on `Format` (common, professional, uncommon, retro, matching the Cargo feature groups) so a tool can offer "common formats only" without knowing the features.
+
 ## Formats
 
 ### JPEG
