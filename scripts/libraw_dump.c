@@ -1,4 +1,5 @@
-/* Reference dump of a camera raw file through the public LibRaw API: `libraw_dump <file> <mosaic.pgm> [developed.ppm]`.
+/* Reference dump of a camera raw file through the public LibRaw API: `libraw_dump <file> <mosaic.pgm> [developed.ppm]`
+ * (`libraw_dump --time file...` times open and unpack instead).
  * stdout: key=value lines (sizes, CFA, levels, white balance, matrices); the mosaic is the unprocessed sensor data
  * (raw_width x raw_height, 16-bit big-endian PGM, no black subtraction); the optional PPM is LibRaw's own
  * development (camera white balance, sRGB, 16-bit, linear: no gamma, no auto brightness).
@@ -6,6 +7,32 @@
 #include <libraw/libraw.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+
+static double now_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/* `libraw_dump --time file...`: best of five open+unpack runs per file in milliseconds, nothing written. */
+static int time_files(int argc, char **argv) {
+    for (int f = 2; f < argc; f++) {
+        double best = 1e30;
+        for (int run = 0; run < 5; run++) {
+            libraw_data_t *raw = libraw_init(0);
+            double start = now_ms();
+            int err = libraw_open_file(raw, argv[f]);
+            if (!err) err = libraw_unpack(raw);
+            double took = now_ms() - start;
+            libraw_close(raw);
+            if (err) { printf("%s\terror %s\n", argv[f], libraw_strerror(err)); best = -1; break; }
+            if (took < best) best = took;
+        }
+        if (best >= 0) printf("%s\tunpack %.1f ms\n", argv[f], best);
+    }
+    return 0;
+}
 
 static int write_pgm(const char *path, const unsigned short *data, int w, int h) {
     FILE *f = fopen(path, "wb");
@@ -19,6 +46,7 @@ static int write_pgm(const char *path, const unsigned short *data, int w, int h)
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "--time")) return time_files(argc, argv);
     if (argc < 3) {
         fprintf(stderr, "usage: %s file mosaic.pgm [developed.ppm]\n", argv[0]);
         return 2;
