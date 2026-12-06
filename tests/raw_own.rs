@@ -146,7 +146,21 @@ fn build_dng(layout: &Layout, chunks: &[Vec<u8>], extra: Vec<Tag>) -> Vec<u8> {
     for c in chunks {
         out.extend(c);
     }
+    save_seed(&out);
     out
+}
+
+/// With `IMGALIFIER_SAVE_SEEDS` set, the built files go to `tmp/test_out/raw_own_seeds/` as fuzzer seeds (`just fuzz-seeds`).
+fn save_seed(file: &[u8]) {
+    if std::env::var_os("IMGALIFIER_SAVE_SEEDS").is_none() {
+        return;
+    }
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/raw_own_seeds");
+    std::fs::create_dir_all(&dir).unwrap();
+    let hash = file.iter().fold(0_u64, |h, &b| {
+        h.wrapping_mul(1_099_511_628_211).wrapping_add(u64::from(b))
+    });
+    std::fs::write(dir.join(format!("{hash:016x}.dng")), file).unwrap();
 }
 
 fn test_samples(width: u32, height: u32, bits: u16) -> Vec<u16> {
