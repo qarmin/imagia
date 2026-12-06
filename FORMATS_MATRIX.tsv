@@ -1,0 +1,1240 @@
+folder	variant	decoder	cell
+avif	avifenc-12bit.avif	imgalifier	yes
+avif	avifenc-400-10bit.avif	imgalifier	yes
+avif	avifenc-420-12bit.avif	imgalifier	yes
+avif	avifenc-420-q60.avif	imgalifier	yes
+avif	avifenc-422-10bit.avif	imgalifier	yes
+avif	avifenc-444-10bit.avif	imgalifier	yes
+avif	avifenc-444-lossless.avif	imgalifier	yes
+avif	avifenc-alpha-premultiplied.avif	imgalifier	yes
+avif	avifenc-alpha.avif	imgalifier	yes
+avif	avifenc-bt2020-pq-10bit.avif	imgalifier	yes
+avif	avifenc-bt709-limited.avif	imgalifier	yes
+avif	avifenc-clap.avif	imgalifier	yes
+avif	avifenc-film-grain.avif	imgalifier	yes
+avif	avifenc-gray-yuv400.avif	imgalifier	yes
+avif	avifenc-grid-1x2.avif	imgalifier	yes
+avif	avifenc-grid-2x2.avif	imgalifier	yes
+avif	avifenc-hlg-10bit.avif	imgalifier	yes
+avif	avifenc-icc-profile.avif	imgalifier	yes
+avif	avifenc-irot-imir.avif	imgalifier	yes
+avif	avifenc-matrix-identity.avif	imgalifier	yes
+avif	avifenc-sequence-two-frames.avif	imgalifier	yes
+avif	avifenc-speed0-q20.avif	imgalifier	yes
+avif	avifenc-tool-intrabc-screen-content.avif	imgalifier	yes
+avif	avifenc-tool-no-cdef.avif	imgalifier	yes
+avif	avifenc-tool-no-cfl.avif	imgalifier	yes
+avif	avifenc-tool-no-restoration.avif	imgalifier	yes
+avif	avifenc-tool-palette-screen-content.avif	imgalifier	yes
+avif	avifenc-tool-restoration-only.avif	imgalifier	yes
+avif	avifenc-tool-smooth-intra-off.avif	imgalifier	yes
+avif	avifenc-tool-speed0-aq.avif	imgalifier	yes
+avif	avifenc-tool-tiles-2x2.avif	imgalifier	yes
+avif	avifenc-tool-tx64-off.avif	imgalifier	yes
+avif	avifenc-tune-ssim-tiles.avif	imgalifier	yes
+avif	libaom-420-10bit.avif	imgalifier	yes
+avif	libaom-420-8bit.avif	imgalifier	yes
+avif	libaom-444-8bit.avif	imgalifier	yes
+avif	libaom-alpha.avif	imgalifier	yes
+avif	rav1e-420.avif	imgalifier	yes
+avs	rgb.avs	imgalifier	yes
+avs	rgba.avs	imgalifier	yes
+bmp	argb4444.bmp	image (bmp)	yes
+bmp	argb4444.bmp	imgalifier	yes
+bmp	bitfields-rgb888.bmp	image (bmp)	yes
+bmp	bitfields-rgb888.bmp	imgalifier	yes
+bmp	bitfields32-argb-top-down.bmp	image (bmp)	yes
+bmp	bitfields32-argb-top-down.bmp	imgalifier	yes
+bmp	bitfields32-rgb888-header40.bmp	image (bmp)	yes
+bmp	bitfields32-rgb888-header40.bmp	imgalifier	yes
+bmp	bmp2-os2.bmp	image (bmp)	yes
+bmp	bmp2-os2.bmp	imgalifier	yes
+bmp	bmp3.bmp	image (bmp)	yes
+bmp	bmp3.bmp	imgalifier	yes
+bmp	bmp4-rgba.bmp	image (bmp)	yes
+bmp	bmp4-rgba.bmp	imgalifier	yes
+bmp	embedded-jpeg.bmp	image (bmp)	no
+bmp	embedded-jpeg.bmp	imgalifier	yes
+bmp	embedded-png.bmp	image (bmp)	no
+bmp	embedded-png.bmp	imgalifier	yes
+bmp	gray8-palette.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	gray8-palette.bmp	imgalifier	yes
+bmp	mono-1bit.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	mono-1bit.bmp	imgalifier	yes
+bmp	palette-1bit.bmp	image (bmp)	yes
+bmp	palette-1bit.bmp	imgalifier	yes
+bmp	palette-4bit.bmp	image (bmp)	yes
+bmp	palette-4bit.bmp	imgalifier	yes
+bmp	palette-8bit-few-entries.bmp	image (bmp)	yes
+bmp	palette-8bit-few-entries.bmp	imgalifier	yes
+bmp	palette-rle4.bmp	image (bmp)	yes
+bmp	palette-rle4.bmp	imgalifier	yes
+bmp	palette-rle8.bmp	image (bmp)	yes
+bmp	palette-rle8.bmp	imgalifier	yes
+bmp	rgb-bitfields565.bmp	image (bmp)	yes
+bmp	rgb-bitfields565.bmp	imgalifier	yes
+bmp	rgb-bmp3.bmp	image (bmp)	yes
+bmp	rgb-bmp3.bmp	imgalifier	yes
+bmp	rgb-rle4.bmp	image (bmp)	yes
+bmp	rgb-rle4.bmp	imgalifier	yes
+bmp	rgb-rle8.bmp	image (bmp)	yes
+bmp	rgb-rle8.bmp	imgalifier	yes
+bmp	rgb24-top-down.bmp	image (bmp)	yes
+bmp	rgb24-top-down.bmp	imgalifier	yes
+bmp	rgb24.bmp	image (bmp)	yes
+bmp	rgb24.bmp	imgalifier	yes
+bmp	rgb555.bmp	image (bmp)	yes (diff1)
+bmp	rgb555.bmp	imgalifier	yes
+bmp	rgb565.bmp	image (bmp)	yes (diff1)
+bmp	rgb565.bmp	imgalifier	yes
+bmp	rgba-v5.bmp	image (bmp)	yes
+bmp	rgba-v5.bmp	imgalifier	yes
+bmp	rgba32.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
+bmp	rgba32.bmp	imgalifier	yes
+cineon	gray10.cin	imgalifier	yes
+cineon	gray8.cin	imgalifier	yes
+cineon	rgb10.cin	imgalifier	yes
+cineon	rgb12-le.cin	imgalifier	yes
+cineon	rgb12.cin	imgalifier	yes
+cineon	rgb16.cin	imgalifier	yes
+cineon	rgb8.cin	imgalifier	yes
+dcx	two-pages.dcx	imgalifier	yes
+dds	dxt1-cubemap.dds	image (dds)	no / yes (diff1)
+dds	dxt1-cubemap.dds	imgalifier	yes
+dds	dxt1-mipmaps.dds	image (dds)	no / yes (diff1)
+dds	dxt1-mipmaps.dds	imgalifier	yes
+dds	dxt1.dds	image (dds)	no / yes (diff1)
+dds	dxt1.dds	imgalifier	yes
+dds	dxt3.dds	image (dds)	no / yes (diff1)
+dds	dxt3.dds	imgalifier	yes
+dds	dxt5-mipmaps.dds	image (dds)	no / yes (diff1)
+dds	dxt5-mipmaps.dds	imgalifier	yes
+dds	dxt5.dds	image (dds)	no / yes (diff1)
+dds	dxt5.dds	imgalifier	yes
+dds	pillow-bc2.dds	image (dds)	no / yes (diff1)
+dds	pillow-bc2.dds	imgalifier	yes
+dds	pillow-bc3.dds	image (dds)	no / yes (diff1)
+dds	pillow-bc3.dds	imgalifier	yes
+dds	pillow-bc5.dds	image (dds)	no
+dds	pillow-bc5.dds	imgalifier	yes
+dds	rgb-uncompressed.dds	image (dds)	no
+dds	rgb-uncompressed.dds	imgalifier	yes
+dds	uncompressed-mipmaps.dds	image (dds)	no
+dds	uncompressed-mipmaps.dds	imgalifier	yes
+dds	uncompressed-rgb.dds	image (dds)	no
+dds	uncompressed-rgb.dds	imgalifier	yes
+dpx	gray16.dpx	imgalifier	yes
+dpx	gray8.dpx	imgalifier	yes
+dpx	rgb10-ffmpeg.dpx	imgalifier	yes
+dpx	rgb10-pack-method-a.dpx	imgalifier	yes
+dpx	rgb10-pack-method-b.dpx	imgalifier	yes
+dpx	rgb10.dpx	imgalifier	yes
+dpx	rgb12-lsb.dpx	imgalifier	yes
+dpx	rgb12.dpx	imgalifier	yes
+dpx	rgb16.dpx	imgalifier	yes
+dpx	rgb8.dpx	imgalifier	yes
+dpx	rgba-10bit.dpx	imgalifier	yes
+dpx	rgba8.dpx	imgalifier	yes
+exr	float-rgb-zip16.exr	image (exr)	yes (diff1)
+exr	float-rgb-zip16.exr	imgalifier	yes
+exr	float-rgba-rle.exr	image (exr)	yes (diff1)
+exr	float-rgba-rle.exr	imgalifier	yes
+exr	half-rgb-none.exr	image (exr)	yes (diff1)
+exr	half-rgb-none.exr	imgalifier	yes
+exr	half-rgb-zip1.exr	image (exr)	yes (diff1)
+exr	half-rgb-zip1.exr	imgalifier	yes
+exr	half-rgb.exr	image (exr)	yes (diff1)
+exr	half-rgb.exr	imgalifier	yes
+exr	half-rgba-rle.exr	image (exr)	yes (diff1)
+exr	half-rgba-rle.exr	imgalifier	yes
+exr	maketx-mipmapped.exr	image (exr)	yes
+exr	maketx-mipmapped.exr	imgalifier	yes
+exr	oiio-float-gray-tiled-b44.exr	image (exr)	no
+exr	oiio-float-gray-tiled-b44.exr	imgalifier	yes
+exr	oiio-float-rgb-dwaa.exr	image (exr)	yes (diff1)
+exr	oiio-float-rgb-dwaa.exr	imgalifier	yes
+exr	oiio-float-rgb-dwab.exr	image (exr)	yes (diff1)
+exr	oiio-float-rgb-dwab.exr	imgalifier	yes
+exr	oiio-float-rgb-none.exr	image (exr)	yes
+exr	oiio-float-rgb-none.exr	imgalifier	yes
+exr	oiio-float-rgb-piz.exr	image (exr)	yes
+exr	oiio-float-rgb-piz.exr	imgalifier	yes
+exr	oiio-float-rgb-pxr24.exr	image (exr)	yes
+exr	oiio-float-rgb-pxr24.exr	imgalifier	yes
+exr	oiio-float-rgb-rle.exr	image (exr)	yes
+exr	oiio-float-rgb-rle.exr	imgalifier	yes
+exr	oiio-float-rgb-zip.exr	image (exr)	yes
+exr	oiio-float-rgb-zip.exr	imgalifier	yes
+exr	oiio-float-rgb-zips.exr	image (exr)	yes
+exr	oiio-float-rgb-zips.exr	imgalifier	yes
+exr	oiio-half-rgb-b44.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-b44.exr	imgalifier	yes
+exr	oiio-half-rgb-b44a.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-b44a.exr	imgalifier	yes
+exr	oiio-half-rgb-dwaa.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-dwaa.exr	imgalifier	yes
+exr	oiio-half-rgb-dwab.exr	image (exr)	yes (diff1)
+exr	oiio-half-rgb-dwab.exr	imgalifier	yes
+exr	oiio-half-rgb-none.exr	image (exr)	yes
+exr	oiio-half-rgb-none.exr	imgalifier	yes
+exr	oiio-half-rgb-piz.exr	image (exr)	yes
+exr	oiio-half-rgb-piz.exr	imgalifier	yes
+exr	oiio-half-rgb-pxr24.exr	image (exr)	yes
+exr	oiio-half-rgb-pxr24.exr	imgalifier	yes
+exr	oiio-half-rgb-rle.exr	image (exr)	yes
+exr	oiio-half-rgb-rle.exr	imgalifier	yes
+exr	oiio-half-rgb-tiled32.exr	image (exr)	yes
+exr	oiio-half-rgb-tiled32.exr	imgalifier	yes
+exr	oiio-half-rgb-zip.exr	image (exr)	yes
+exr	oiio-half-rgb-zip.exr	imgalifier	yes
+exr	oiio-half-rgb-zips.exr	image (exr)	yes
+exr	oiio-half-rgb-zips.exr	imgalifier	yes
+exr	oiio-half-rgba-piz.exr	image (exr)	yes
+exr	oiio-half-rgba-piz.exr	imgalifier	yes
+exr	oiio-uint32-gray.exr	image (exr)	no
+exr	oiio-uint32-gray.exr	imgalifier	yes
+exr	oiiotool-multipart.exr	image (exr)	yes
+exr	oiiotool-multipart.exr	imgalifier	yes
+farbfeld	rgb16.ff	image (farbfeld)	yes
+farbfeld	rgb16.ff	imgalifier	yes
+farbfeld	rgba16.ff	image (farbfeld)	yes
+farbfeld	rgba16.ff	imgalifier	yes
+fits	float32.fits	imgalifier	yes
+fits	float64.fits	imgalifier	yes
+fits	gray-ffmpeg.fits	imgalifier	yes
+fits	gray16.fits	imgalifier	yes
+fits	gray32.fits	imgalifier	yes
+fits	gray8.fits	imgalifier	yes
+gif	comment-extension.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	comment-extension.gif	imgalifier	yes
+gif	gif87.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gif87.gif	imgalifier	yes
+gif	gifsicle-animated-delay.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-animated-delay.gif	imgalifier	yes
+gif	gifsicle-disposal-background.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-disposal-background.gif	imgalifier	yes
+gif	gifsicle-interlaced-transparent.gif	image (gif)	yes
+gif	gifsicle-interlaced-transparent.gif	imgalifier	yes
+gif	gifsicle-optimized-frames.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gifsicle-optimized-frames.gif	imgalifier	yes
+gif	gray.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	gray.gif	imgalifier	yes
+gif	local-palettes.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	local-palettes.gif	imgalifier	yes
+gif	magick-17-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-17-colours.gif	imgalifier	yes
+gif	magick-3-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-3-colours.gif	imgalifier	yes
+gif	magick-5-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-5-colours.gif	imgalifier	yes
+gif	magick-7-colours.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	magick-7-colours.gif	imgalifier	yes
+gif	palette.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	palette.gif	imgalifier	yes
+gif	rgb-interlaced.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
+gif	rgb-interlaced.gif	imgalifier	yes
+gif	rgba-transparent.gif	image (gif)	yes
+gif	rgba-transparent.gif	imgalifier	yes
+hdr	flat-rgbe.hdr	image (hdr)	yes
+hdr	flat-rgbe.hdr	imgalifier	yes
+hdr	flat-xyze.hdr	image (hdr)	no
+hdr	flat-xyze.hdr	imgalifier	yes
+hdr	radiance-ffmpeg.hdr	image (hdr)	yes (diff1)
+hdr	radiance-ffmpeg.hdr	imgalifier	yes
+hdr	rgb-float.hdr	image (hdr)	yes (diff1)
+hdr	rgb-float.hdr	imgalifier	yes
+hdr	rgb-radiance.hdr	image (hdr)	yes (diff1)
+hdr	rgb-radiance.hdr	imgalifier	yes
+heif	heif-enc-422-12bit.heic	imgalifier	yes
+heif	heif-enc-444.heic	imgalifier	yes
+heif	heif-enc-alpha-premultiplied.heic	imgalifier	yes
+heif	heif-enc-gray-10bit.heic	imgalifier	yes
+heif	heif-enc-hevc-10bit.heic	imgalifier	yes
+heif	heif-enc-hevc-420.heic	imgalifier	yes
+heif	heif-enc-hevc-alpha.heic	imgalifier	yes
+heif	heif-enc-hevc-gray.heic	imgalifier	yes
+heif	heif-enc-hevc-lossless.heic	imgalifier	yes
+heif	heif-enc-jpeg-payload.heic	imgalifier	yes
+heif	heif-enc-jpeg2000-payload.heic	imgalifier	yes
+heif	heif-enc-matrix-identity-lossless.heic	imgalifier	yes
+heif	heif-enc-no-thumbnail.heic	imgalifier	yes
+heif	heif-enc-thumbnail.heic	imgalifier	yes
+heif	heif-enc-unci-brotli.heic	imgalifier	yes
+heif	heif-enc-unci-deflate.heic	imgalifier	yes
+heif	heif-enc-unci-none.heic	imgalifier	yes
+heif	heif-enc-unci-rgba.heic	imgalifier	yes
+heif	heif-enc-unci-zlib.heic	imgalifier	yes
+htj2k	ojph-gray-16bit.j2c	imgalifier	yes
+htj2k	ojph-gray-lossless.j2c	imgalifier	yes
+htj2k	ojph-lossless-rpcl.j2c	imgalifier	yes
+htj2k	ojph-lossless.j2c	imgalifier	yes
+htj2k	ojph-lossy-qstep.j2c	imgalifier	yes
+htj2k	ojph-precincts-layers.j2c	imgalifier	yes
+htj2k	ojph-rgb16.j2c	imgalifier	yes
+htj2k	ojph-tiles.j2c	imgalifier	yes
+htj2k	opj-ht-lossless.j2k	imgalifier	yes
+htj2k	opj-ht-lossy-r20.j2k	imgalifier	yes
+htj2k	opj-ht-rgb16.j2k	imgalifier	yes
+ico	cur-hotspot.cur	image (ico)	no
+ico	cur-hotspot.cur	imgalifier	yes
+ico	multi-size.ico	image (ico)	yes
+ico	multi-size.ico	imgalifier	yes
+ico	palette-1bit.ico	image (ico)	yes (layout 61x37x4) / yes (layout 64x48x4)
+ico	palette-1bit.ico	imgalifier	yes
+ico	palette-4bit.ico	image (ico)	yes (layout 61x37x4) / yes (layout 64x48x4)
+ico	palette-4bit.ico	imgalifier	yes
+ico	png-256.ico	image (ico)	yes
+ico	png-256.ico	imgalifier	yes
+ico	rgba.ico	image (ico)	yes
+ico	rgba.ico	imgalifier	yes
+ilbm	ppmtoilbm-ham.iff	imgalifier	yes
+ilbm	ppmtoilbm-palette.iff	imgalifier	yes
+ilbm	ppmtoilbm-rgb24.iff	imgalifier	yes
+jpeg	420-q10-qtables-standard.jpg	image (jpeg)	yes (diff1)
+jpeg	420-q10-qtables-standard.jpg	imgalifier	yes
+jpeg	420-q10-qtables-standard.jpg	jpeg-decoder	yes (diff1)
+jpeg	420-q10-qtables-standard.jpg	zune-jpeg	yes
+jpeg	420-q50-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q50-progressive.jpg	imgalifier	yes
+jpeg	420-q50-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-q50-progressive.jpg	zune-jpeg	yes
+jpeg	420-q90.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q90.jpg	imgalifier	yes
+jpeg	420-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-q90.jpg	zune-jpeg	yes
+jpeg	420-restart-rows.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	420-restart-rows.jpg	imgalifier	yes
+jpeg	420-restart-rows.jpg	jpeg-decoder	yes (diff3)
+jpeg	420-restart-rows.jpg	zune-jpeg	yes
+jpeg	422-q90.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	422-q90.jpg	imgalifier	yes
+jpeg	422-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	422-q90.jpg	zune-jpeg	yes
+jpeg	444-q100.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	444-q100.jpg	imgalifier	yes
+jpeg	444-q100.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	444-q100.jpg	zune-jpeg	yes
+jpeg	444-q90.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q90.jpg	imgalifier	yes
+jpeg	444-q90.jpg	jpeg-decoder	yes (diff3)
+jpeg	444-q90.jpg	zune-jpeg	yes
+jpeg	444-q95-progressive-optimized.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q95-progressive-optimized.jpg	imgalifier	yes
+jpeg	444-q95-progressive-optimized.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	444-q95-progressive-optimized.jpg	zune-jpeg	yes
+jpeg	cjpeg-12bit-422.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-422.jpg	imgalifier	yes
+jpeg	cjpeg-12bit-422.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-422.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-444-q100.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-444-q100.jpg	imgalifier	yes
+jpeg	cjpeg-12bit-444-q100.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-444-q100.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-gray.jpg	imgalifier	yes
+jpeg	cjpeg-12bit-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-progressive.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-progressive.jpg	imgalifier	yes
+jpeg	cjpeg-12bit-progressive.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-progressive.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit-restart.jpg	imgalifier	yes
+jpeg	cjpeg-12bit-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-12bit.jpg	image (jpeg)	no
+jpeg	cjpeg-12bit.jpg	imgalifier	yes
+jpeg	cjpeg-12bit.jpg	jpeg-decoder	no
+jpeg	cjpeg-12bit.jpg	zune-jpeg	no
+jpeg	cjpeg-16bit-qtables.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-16bit-qtables.jpg	imgalifier	yes
+jpeg	cjpeg-16bit-qtables.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-16bit-qtables.jpg	zune-jpeg	yes
+jpeg	cjpeg-420-dct-float-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-420-dct-float-progressive.jpg	imgalifier	yes
+jpeg	cjpeg-420-dct-float-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-420-dct-float-progressive.jpg	zune-jpeg	yes
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit-progressive-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-12bit.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-12bit.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-12bit.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-12bit.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-420-restart.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-420-restart.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-gray.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-gray.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-gray.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-gray.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic-progressive.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic-progressive.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic-progressive.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic-progressive.jpg	zune-jpeg	no
+jpeg	cjpeg-arithmetic.jpg	image (jpeg)	no
+jpeg	cjpeg-arithmetic.jpg	imgalifier	yes
+jpeg	cjpeg-arithmetic.jpg	jpeg-decoder	no
+jpeg	cjpeg-arithmetic.jpg	zune-jpeg	no
+jpeg	cjpeg-gray-restart1.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-gray-restart1.jpg	imgalifier	yes
+jpeg	cjpeg-gray-restart1.jpg	jpeg-decoder	yes (diff1)
+jpeg	cjpeg-gray-restart1.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	cjpeg-q30-optimize.jpg	image (jpeg)	yes (diff2)
+jpeg	cjpeg-q30-optimize.jpg	imgalifier	yes
+jpeg	cjpeg-q30-optimize.jpg	jpeg-decoder	yes (diff2)
+jpeg	cjpeg-q30-optimize.jpg	zune-jpeg	yes
+jpeg	cjpeg-q75-optimize.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-q75-optimize.jpg	imgalifier	yes
+jpeg	cjpeg-q75-optimize.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-q75-optimize.jpg	zune-jpeg	yes
+jpeg	cjpeg-quality100-444-noopt.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-quality100-444-noopt.jpg	imgalifier	yes
+jpeg	cjpeg-quality100-444-noopt.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
+jpeg	cjpeg-quality100-444-noopt.jpg	zune-jpeg	yes
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	imgalifier	yes
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	zune-jpeg	yes
+jpeg	cjpeg-rgb-adobe.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-rgb-adobe.jpg	imgalifier	yes
+jpeg	cjpeg-rgb-adobe.jpg	jpeg-decoder	yes (diff1)
+jpeg	cjpeg-rgb-adobe.jpg	zune-jpeg	yes
+jpeg	cjpeg-sampling-1x2-440.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-sampling-1x2-440.jpg	imgalifier	yes
+jpeg	cjpeg-sampling-1x2-440.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-1x2-440.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-sampling-2x4.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-2x4.jpg	imgalifier	yes
+jpeg	cjpeg-sampling-2x4.jpg	jpeg-decoder	yes (diff2)
+jpeg	cjpeg-sampling-2x4.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-sampling-4x1-411.jpg	image (jpeg)	yes (diff2)
+jpeg	cjpeg-sampling-4x1-411.jpg	imgalifier	yes
+jpeg	cjpeg-sampling-4x1-411.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-4x1-411.jpg	zune-jpeg	yes (diff2)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	image (jpeg)	yes (diff240) / yes (diff241)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	imgalifier	yes
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	zune-jpeg	yes
+jpeg	cjpeg-scans-spectral-successive.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-scans-spectral-successive.jpg	imgalifier	yes
+jpeg	cjpeg-scans-spectral-successive.jpg	jpeg-decoder	yes (diff3)
+jpeg	cjpeg-scans-spectral-successive.jpg	zune-jpeg	yes
+jpeg	cmyk.jpg	image (jpeg)	yes (diff1)
+jpeg	cmyk.jpg	imgalifier	yes
+jpeg	cmyk.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	cmyk.jpg	zune-jpeg	yes (diff1)
+jpeg	dcmtk-baseline.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-baseline.jpg	imgalifier	yes
+jpeg	dcmtk-baseline.jpg	jpeg-decoder	yes (diff3)
+jpeg	dcmtk-baseline.jpg	zune-jpeg	yes
+jpeg	dcmtk-progressive.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-progressive.jpg	imgalifier	yes
+jpeg	dcmtk-progressive.jpg	jpeg-decoder	yes (diff3)
+jpeg	dcmtk-progressive.jpg	zune-jpeg	yes
+jpeg	exif-orientation1.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation1.jpg	imgalifier	yes
+jpeg	exif-orientation1.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation1.jpg	zune-jpeg	yes
+jpeg	exif-orientation2.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation2.jpg	imgalifier	yes
+jpeg	exif-orientation2.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation2.jpg	zune-jpeg	yes
+jpeg	exif-orientation3.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation3.jpg	imgalifier	yes
+jpeg	exif-orientation3.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation3.jpg	zune-jpeg	yes
+jpeg	exif-orientation4.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation4.jpg	imgalifier	yes
+jpeg	exif-orientation4.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation4.jpg	zune-jpeg	yes
+jpeg	exif-orientation5.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation5.jpg	imgalifier	yes
+jpeg	exif-orientation5.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation5.jpg	zune-jpeg	yes
+jpeg	exif-orientation6.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation6.jpg	imgalifier	yes
+jpeg	exif-orientation6.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation6.jpg	zune-jpeg	yes
+jpeg	exif-orientation7.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation7.jpg	imgalifier	yes
+jpeg	exif-orientation7.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation7.jpg	zune-jpeg	yes
+jpeg	exif-orientation8.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation8.jpg	imgalifier	yes
+jpeg	exif-orientation8.jpg	jpeg-decoder	yes (diff3)
+jpeg	exif-orientation8.jpg	zune-jpeg	yes
+jpeg	gray-progressive.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-progressive.jpg	imgalifier	yes
+jpeg	gray-progressive.jpg	jpeg-decoder	yes (diff1)
+jpeg	gray-progressive.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	gray-q90.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-q90.jpg	imgalifier	yes
+jpeg	gray-q90.jpg	jpeg-decoder	yes (diff1)
+jpeg	gray-q90.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg	magick-ycck.jpg	image (jpeg)	yes (diff2)
+jpeg	magick-ycck.jpg	imgalifier	yes
+jpeg	magick-ycck.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	magick-ycck.jpg	zune-jpeg	yes (diff2)
+jpeg	pillow-cmyk-adobe.jpg	image (jpeg)	yes (diff1)
+jpeg	pillow-cmyk-adobe.jpg	imgalifier	yes
+jpeg	pillow-cmyk-adobe.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
+jpeg	pillow-cmyk-adobe.jpg	zune-jpeg	yes (diff1)
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	jpeg-decoder	yes (diff190)
+jpeg-lossless	cjpeg-lossless-10bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	jpeg-decoder	yes (diff211) / yes (diff226)
+jpeg-lossless	cjpeg-lossless-12bit-psv7.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	jpeg-decoder	yes (layout 61x37x2) / yes (layout 64x48x2)
+jpeg-lossless	cjpeg-lossless-2bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	jpeg-decoder	yes (layout 61x37x2) / yes (layout 64x48x2)
+jpeg-lossless	cjpeg-lossless-5bit-psv1.jpg	zune-jpeg	no
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	jpeg-decoder	yes (diff240)
+jpeg-lossless	cjpeg-lossless-psv1-pt3-rgb.jpg	zune-jpeg	yes
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	jpeg-decoder	yes (diff230) / yes (diff223)
+jpeg-lossless	cjpeg-lossless-psv1-restart.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv1.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv1.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv1.jpg	zune-jpeg	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv2.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv3.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv3.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv3.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	jpeg-decoder	yes (diff234) / yes (diff236)
+jpeg-lossless	cjpeg-lossless-psv4-pt1.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv5.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv5.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv5.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv6.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv6.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv6.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	imgalifier	yes
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	jpeg-decoder	yes
+jpeg-lossless	cjpeg-lossless-psv7-16bit.jpg	zune-jpeg	no
+jpeg-lossless	dcmtk-sv1.jpg	imgalifier	yes
+jpeg-lossless	dcmtk-sv1.jpg	jpeg-decoder	yes
+jpeg-lossless	dcmtk-sv1.jpg	zune-jpeg	yes (diff125) / yes (diff126)
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	imgalifier	yes
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	jpeg-decoder	yes (layout 61x37x6) / yes (layout 64x48x6)
+jpeg-lossless	ffmpeg-ljpeg-rgb.ljpg	zune-jpeg	no
+jpeg-ls	dcmtk-lossless.jls	codecsls	no / yes
+jpeg-ls	dcmtk-lossless.jls	dcmnorm-jpegls	yes
+jpeg-ls	dcmtk-lossless.jls	imgalifier	yes
+jpeg-ls	dcmtk-lossless.jls	jpeg-decoder	no
+jpeg-ls	dcmtk-lossless.jls	zune-jpeg	no
+jpeg-ls	dcmtk-near-lossless-2.jls	codecsls	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	dcmnorm-jpegls	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	imgalifier	yes
+jpeg-ls	dcmtk-near-lossless-2.jls	jpeg-decoder	no
+jpeg-ls	dcmtk-near-lossless-2.jls	zune-jpeg	no
+jpeg-ls	ffmpeg-lossless-rgb.jls	codecsls	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	dcmnorm-jpegls	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	imgalifier	yes
+jpeg-ls	ffmpeg-lossless-rgb.jls	jpeg-decoder	no
+jpeg-ls	ffmpeg-lossless-rgb.jls	zune-jpeg	no
+jpeg-ls	ffmpeg-near-lossless-gray.jls	codecsls	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	dcmnorm-jpegls	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	imgalifier	yes
+jpeg-ls	ffmpeg-near-lossless-gray.jls	jpeg-decoder	no
+jpeg-ls	ffmpeg-near-lossless-gray.jls	zune-jpeg	no
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	imgalifier	yes
+jpeg2000	ffmpeg-jpeg2000-lossless.jp2	openjp2	yes
+jpeg2000	gray-lossless.j2k	hayro-jpeg2000	yes
+jpeg2000	gray-lossless.j2k	imgalifier	yes
+jpeg2000	gray-lossless.j2k	openjp2	yes
+jpeg2000	opj-codeblock-8x8.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-codeblock-8x8.j2k	imgalifier	yes
+jpeg2000	opj-codeblock-8x8.j2k	openjp2	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	imgalifier	yes
+jpeg2000	opj-cprl-tiles-parts.j2k	openjp2	yes
+jpeg2000	opj-gray-16bit-lossless.j2k	hayro-jpeg2000	yes (diff239) / yes (diff240)
+jpeg2000	opj-gray-16bit-lossless.j2k	imgalifier	yes
+jpeg2000	opj-gray-16bit-lossless.j2k	openjp2	yes
+jpeg2000	opj-gray-precincts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-gray-precincts.j2k	imgalifier	yes
+jpeg2000	opj-gray-precincts.j2k	openjp2	yes
+jpeg2000	opj-irreversible-q40.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-irreversible-q40.j2k	imgalifier	yes
+jpeg2000	opj-irreversible-q40.j2k	openjp2	yes
+jpeg2000	opj-jp2-icc-profile.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-jp2-icc-profile.jp2	imgalifier	yes
+jpeg2000	opj-jp2-icc-profile.jp2	openjp2	yes
+jpeg2000	opj-jp2-rgb.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-jp2-rgb.jp2	imgalifier	yes
+jpeg2000	opj-jp2-rgb.jp2	openjp2	yes
+jpeg2000	opj-lossy-r5.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lossy-r5.j2k	imgalifier	yes
+jpeg2000	opj-lossy-r5.j2k	openjp2	yes
+jpeg2000	opj-lossy-r50-mct.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lossy-r50-mct.j2k	imgalifier	yes
+jpeg2000	opj-lossy-r50-mct.j2k	openjp2	yes (diff1)
+jpeg2000	opj-lrcp-layers.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-lrcp-layers.j2k	imgalifier	yes
+jpeg2000	opj-lrcp-layers.j2k	openjp2	yes
+jpeg2000	opj-pcrl-precincts.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-pcrl-precincts.j2k	imgalifier	yes
+jpeg2000	opj-pcrl-precincts.j2k	openjp2	yes
+jpeg2000	opj-reset-termall-segsym.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-reset-termall-segsym.j2k	imgalifier	yes
+jpeg2000	opj-reset-termall-segsym.j2k	openjp2	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	imgalifier	yes
+jpeg2000	opj-rgb-lossless-rpcl.j2k	openjp2	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	hayro-jpeg2000	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	imgalifier	yes
+jpeg2000	opj-rgb-lossy-r30-mct.jp2	openjp2	yes (diff1)
+jpeg2000	opj-rgb16-lossless.j2k	hayro-jpeg2000	yes (diff242)
+jpeg2000	opj-rgb16-lossless.j2k	imgalifier	yes
+jpeg2000	opj-rgb16-lossless.j2k	openjp2	yes
+jpeg2000	opj-rgb16-lossy.jp2	hayro-jpeg2000	yes (diff249) / yes (diff244)
+jpeg2000	opj-rgb16-lossy.jp2	imgalifier	yes
+jpeg2000	opj-rgb16-lossy.jp2	openjp2	yes
+jpeg2000	opj-rlcp.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-rlcp.j2k	imgalifier	yes
+jpeg2000	opj-rlcp.j2k	openjp2	yes
+jpeg2000	opj-roi.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-roi.j2k	imgalifier	yes
+jpeg2000	opj-roi.j2k	openjp2	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	imgalifier	yes
+jpeg2000	opj-selective-arithmetic-bypass.j2k	openjp2	yes
+jpeg2000	opj-signed-gray.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-signed-gray.j2k	imgalifier	yes
+jpeg2000	opj-signed-gray.j2k	openjp2	yes
+jpeg2000	opj-sop.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-sop.j2k	imgalifier	yes
+jpeg2000	opj-sop.j2k	openjp2	yes
+jpeg2000	opj-subsampled-420.j2k	hayro-jpeg2000	yes (diff255) / yes (diff119)
+jpeg2000	opj-subsampled-420.j2k	imgalifier	yes
+jpeg2000	opj-subsampled-420.j2k	openjp2	yes (diff135)
+jpeg2000	opj-subsampled-422.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-subsampled-422.j2k	imgalifier	yes
+jpeg2000	opj-subsampled-422.j2k	openjp2	yes
+jpeg2000	opj-tiles-eph-sop.j2k	hayro-jpeg2000	yes
+jpeg2000	opj-tiles-eph-sop.j2k	imgalifier	yes
+jpeg2000	opj-tiles-eph-sop.j2k	openjp2	yes
+jpeg2000	rgb-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-lossless.jp2	imgalifier	yes
+jpeg2000	rgb-lossless.jp2	openjp2	yes
+jpeg2000	rgb-lossy.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-lossy.jp2	imgalifier	yes
+jpeg2000	rgb-lossy.jp2	openjp2	yes
+jpeg2000	rgb-tiles-layers.jp2	hayro-jpeg2000	yes
+jpeg2000	rgb-tiles-layers.jp2	imgalifier	yes
+jpeg2000	rgb-tiles-layers.jp2	openjp2	yes
+jpeg2000	rgba-lossless.jp2	hayro-jpeg2000	yes
+jpeg2000	rgba-lossless.jp2	imgalifier	yes
+jpeg2000	rgba-lossless.jp2	openjp2	yes
+jxl	cjxl-16bit-lossless.jxl	imgalifier	yes
+jxl	cjxl-16bit-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-animation-from-gif.jxl	imgalifier	yes
+jxl	cjxl-animation-from-gif.jxl	jxl-oxide	yes
+jxl	cjxl-d1-e9.jxl	imgalifier	yes
+jxl	cjxl-d1-e9.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-effort1.jxl	imgalifier	yes
+jxl	cjxl-effort1.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-effort3-lossless.jxl	imgalifier	yes
+jxl	cjxl-effort3-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-effort7-modular-lossy.jxl	imgalifier	yes
+jxl	cjxl-effort7-modular-lossy.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-faster-decoding.jxl	imgalifier	yes
+jxl	cjxl-faster-decoding.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-gray-alpha-lossless.jxl	imgalifier	yes
+jxl	cjxl-gray-alpha-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-gray.jxl	imgalifier	yes
+jxl	cjxl-gray.jxl	jxl-oxide	yes
+jxl	cjxl-icc-profile.jxl	imgalifier	yes
+jxl	cjxl-icc-profile.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-jpeg-recompression-1x1.jxl	imgalifier	yes
+jxl	cjxl-jpeg-recompression-1x1.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-1x2.jxl	imgalifier	yes
+jxl	cjxl-jpeg-recompression-1x2.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-2x1.jxl	imgalifier	yes
+jxl	cjxl-jpeg-recompression-2x1.jxl	jxl-oxide	yes
+jxl	cjxl-jpeg-recompression-2x2.jxl	imgalifier	yes
+jxl	cjxl-jpeg-recompression-2x2.jxl	jxl-oxide	yes
+jxl	cjxl-lossless-jpeg-recompress.jxl	imgalifier	yes
+jxl	cjxl-lossless-jpeg-recompress.jxl	jxl-oxide	yes
+jxl	cjxl-lossless.jxl	imgalifier	yes
+jxl	cjxl-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-modular-alpha.jxl	imgalifier	yes
+jxl	cjxl-modular-alpha.jxl	jxl-oxide	yes
+jxl	cjxl-noise-patches.jxl	imgalifier	yes
+jxl	cjxl-noise-patches.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-progressive-dc.jxl	imgalifier	yes
+jxl	cjxl-progressive-dc.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-resampling2.jxl	imgalifier	yes
+jxl	cjxl-resampling2.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-rgb16-lossless.jxl	imgalifier	yes
+jxl	cjxl-rgb16-lossless.jxl	jxl-oxide	yes
+jxl	cjxl-rgb16-lossy.jxl	imgalifier	yes
+jxl	cjxl-rgb16-lossy.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-rgba-vardct.jxl	imgalifier	yes
+jxl	cjxl-rgba-vardct.jxl	jxl-oxide	yes (diff1)
+jxl	cjxl-squeeze-responsive.jxl	imgalifier	yes
+jxl	cjxl-squeeze-responsive.jxl	jxl-oxide	yes
+jxl	cjxl-vardct-d2-progressive.jxl	imgalifier	yes
+jxl	cjxl-vardct-d2-progressive.jxl	jxl-oxide	yes (diff1)
+jxl	gray-lossless.jxl	imgalifier	yes
+jxl	gray-lossless.jxl	jxl-oxide	yes
+jxl	lossless-16bit.jxl	imgalifier	yes
+jxl	lossless-16bit.jxl	jxl-oxide	yes
+jxl	lossless-alpha.jxl	imgalifier	yes
+jxl	lossless-alpha.jxl	jxl-oxide	yes
+jxl	lossless.jxl	imgalifier	yes
+jxl	lossless.jxl	jxl-oxide	yes
+jxl	lossy-d1.jxl	imgalifier	yes
+jxl	lossy-d1.jxl	jxl-oxide	yes (diff1)
+jxl	lossy-d3-effort3.jxl	imgalifier	yes
+jxl	lossy-d3-effort3.jxl	jxl-oxide	yes (diff1)
+miff	gray-zip.miff	imgalifier	yes
+miff	palette-256.miff	imgalifier	yes
+miff	palette-zip.miff	imgalifier	yes
+miff	rgb-rle.miff	imgalifier	yes
+miff	rgb-zip.miff	imgalifier	yes
+miff	rgb16.miff	imgalifier	yes
+miff	rgba16-zip.miff	imgalifier	yes
+miff	rgba8.miff	imgalifier	yes
+mtv	rgb.mtv	imgalifier	yes
+pcx	four-planes-16-colour.pcx	imgalifier	yes
+pcx	gray.pcx	imgalifier	yes
+pcx	mono.pcx	imgalifier	yes
+pcx	palette-4bit.pcx	imgalifier	yes
+pcx	palette16.pcx	imgalifier	yes
+pcx	rgb.pcx	imgalifier	yes
+pcx	rgba.pcx	imgalifier	yes
+pix	rgb.pix	imgalifier	yes
+pix	rgb.pix	png	yes
+png	explicit-gray16.png	image (png)	yes
+png	explicit-gray16.png	imgalifier	yes
+png	explicit-gray16.png	png	yes
+png	explicit-graya16.png	image (png)	yes
+png	explicit-graya16.png	imgalifier	yes
+png	explicit-graya16.png	png	yes
+png	explicit-graya8.png	image (png)	yes
+png	explicit-graya8.png	imgalifier	yes
+png	explicit-graya8.png	png	yes
+png	explicit-rgb8.png	image (png)	yes
+png	explicit-rgb8.png	imgalifier	yes
+png	explicit-rgb8.png	png	yes
+png	explicit-rgba8.png	image (png)	yes
+png	explicit-rgba8.png	imgalifier	yes
+png	explicit-rgba8.png	png	yes
+png	ffmpeg-apng-two-frames.png	image (png)	yes
+png	ffmpeg-apng-two-frames.png	imgalifier	yes
+png	ffmpeg-apng-two-frames.png	png	yes
+png	gray.png	image (png)	yes
+png	gray.png	imgalifier	yes
+png	gray.png	png	yes
+png	gray16-interlaced.png	image (png)	yes
+png	gray16-interlaced.png	imgalifier	yes
+png	gray16-interlaced.png	png	yes
+png	gray16-sbit-gama.png	image (png)	yes
+png	gray16-sbit-gama.png	imgalifier	yes
+png	gray16-sbit-gama.png	png	yes
+png	gray16-trns.png	image (png)	yes
+png	gray16-trns.png	imgalifier	yes
+png	gray16-trns.png	png	yes
+png	gray16.png	image (png)	yes
+png	gray16.png	imgalifier	yes
+png	gray16.png	png	yes
+png	gray1bit.png	image (png)	yes
+png	gray1bit.png	imgalifier	yes
+png	gray1bit.png	png	yes
+png	gray2bit.png	image (png)	yes
+png	gray2bit.png	imgalifier	yes
+png	gray2bit.png	png	yes
+png	gray4bit.png	image (png)	yes
+png	gray4bit.png	imgalifier	yes
+png	gray4bit.png	png	yes
+png	graya.png	image (png)	yes
+png	graya.png	imgalifier	yes
+png	graya.png	png	yes
+png	icc-profile.png	image (png)	yes
+png	icc-profile.png	imgalifier	yes
+png	icc-profile.png	png	yes
+png	palette-hist.png	image (png)	yes
+png	palette-hist.png	imgalifier	yes
+png	palette-hist.png	png	yes
+png	palette-transparent.png	image (png)	yes
+png	palette-transparent.png	imgalifier	yes
+png	palette-transparent.png	png	yes
+png	palette-trns.png	image (png)	yes
+png	palette-trns.png	imgalifier	yes
+png	palette-trns.png	png	yes
+png	palette.png	image (png)	yes
+png	palette.png	imgalifier	yes
+png	palette.png	png	yes
+png	palette4bit.png	image (png)	yes
+png	palette4bit.png	imgalifier	yes
+png	palette4bit.png	png	yes
+png	pnmtopng-gamma-bkgd-trns.png	image (png)	yes
+png	pnmtopng-gamma-bkgd-trns.png	imgalifier	yes
+png	pnmtopng-gamma-bkgd-trns.png	png	yes
+png	pnmtopng-gray-trns.png	image (png)	yes
+png	pnmtopng-gray-trns.png	imgalifier	yes
+png	pnmtopng-gray-trns.png	png	yes
+png	pnmtopng-interlaced-rgb.png	image (png)	yes
+png	pnmtopng-interlaced-rgb.png	imgalifier	yes
+png	pnmtopng-interlaced-rgb.png	png	yes
+png	rgb-filter-1.png	image (png)	yes
+png	rgb-filter-1.png	imgalifier	yes
+png	rgb-filter-1.png	png	yes
+png	rgb-filter-2.png	image (png)	yes
+png	rgb-filter-2.png	imgalifier	yes
+png	rgb-filter-2.png	png	yes
+png	rgb-filter-3.png	image (png)	yes
+png	rgb-filter-3.png	imgalifier	yes
+png	rgb-filter-3.png	png	yes
+png	rgb-filter-mixed-level9.png	image (png)	yes
+png	rgb-filter-mixed-level9.png	imgalifier	yes
+png	rgb-filter-mixed-level9.png	png	yes
+png	rgb-filter-none.png	image (png)	yes
+png	rgb-filter-none.png	imgalifier	yes
+png	rgb-filter-none.png	png	yes
+png	rgb-filter-paeth.png	image (png)	yes
+png	rgb-filter-paeth.png	imgalifier	yes
+png	rgb-filter-paeth.png	png	yes
+png	rgb-idat-split.png	image (png)	yes
+png	rgb-idat-split.png	imgalifier	yes
+png	rgb-idat-split.png	png	yes
+png	rgb-interlaced.png	image (png)	yes
+png	rgb-interlaced.png	imgalifier	yes
+png	rgb-interlaced.png	png	yes
+png	rgb-optimized.png	image (png)	yes
+png	rgb-optimized.png	imgalifier	yes
+png	rgb-optimized.png	png	yes
+png	rgb-trns.png	image (png)	yes
+png	rgb-trns.png	imgalifier	yes
+png	rgb-trns.png	png	yes
+png	rgb.png	image (png)	yes
+png	rgb.png	imgalifier	yes
+png	rgb.png	png	yes
+png	rgb16-chrm-srgb-phys.png	image (png)	yes
+png	rgb16-chrm-srgb-phys.png	imgalifier	yes
+png	rgb16-chrm-srgb-phys.png	png	yes
+png	rgb16-sbit.png	image (png)	yes
+png	rgb16-sbit.png	imgalifier	yes
+png	rgb16-sbit.png	png	yes
+png	rgb16-trns.png	image (png)	yes
+png	rgb16-trns.png	imgalifier	yes
+png	rgb16-trns.png	png	yes
+png	rgb16.png	image (png)	yes
+png	rgb16.png	imgalifier	yes
+png	rgb16.png	png	yes
+png	rgba.png	image (png)	yes
+png	rgba.png	imgalifier	yes
+png	rgba.png	png	yes
+png	rgba16-interlaced.png	image (png)	yes
+png	rgba16-interlaced.png	imgalifier	yes
+png	rgba16-interlaced.png	png	yes
+png	rgba16.png	image (png)	yes
+png	rgba16.png	imgalifier	yes
+png	rgba16.png	png	yes
+pnm	p1-ascii.pbm	image (pnm)	yes (diff254)
+pnm	p1-ascii.pbm	imgalifier	yes
+pnm	p2-ascii.pgm	image (pnm)	yes
+pnm	p2-ascii.pgm	imgalifier	yes
+pnm	p3-ascii.ppm	image (pnm)	yes
+pnm	p3-ascii.ppm	imgalifier	yes
+pnm	p5-16bit.pgm	image (pnm)	yes
+pnm	p5-16bit.pgm	imgalifier	yes
+pnm	p6-16bit.ppm	image (pnm)	yes
+pnm	p6-16bit.ppm	imgalifier	yes
+pnm	p6-maxval100.ppm	image (pnm)	yes (diff108) / yes (diff107)
+pnm	p6-maxval100.ppm	imgalifier	yes
+pnm	pam-gray-alpha.pam	image (pnm)	yes
+pnm	pam-gray-alpha.pam	imgalifier	yes
+pnm	pam-rgba.pam	image (pnm)	yes
+pnm	pam-rgba.pam	imgalifier	yes
+pnm	pbm-ascii.pbm	image (pnm)	yes (diff254)
+pnm	pbm-ascii.pbm	imgalifier	yes
+pnm	pbm-binary.pbm	image (pnm)	yes (diff254)
+pnm	pbm-binary.pbm	imgalifier	yes
+pnm	pfm-gray-float.pfm	image (pnm)	no
+pnm	pfm-gray-float.pfm	imgalifier	yes
+pnm	pfm-gray.pfm	image (pnm)	no
+pnm	pfm-gray.pfm	imgalifier	yes
+pnm	pfm-rgb-bigendian.pfm	image (pnm)	no
+pnm	pfm-rgb-bigendian.pfm	imgalifier	yes
+pnm	pfm-rgb-float.pfm	image (pnm)	no
+pnm	pfm-rgb-float.pfm	imgalifier	yes
+pnm	pfm-rgb-scale-0p5-be.pfm	image (pnm)	no
+pnm	pfm-rgb-scale-0p5-be.pfm	imgalifier	yes
+pnm	pfm-rgb-scale-2p5-le.pfm	image (pnm)	no
+pnm	pfm-rgb-scale-2p5-le.pfm	imgalifier	yes
+pnm	pgm-16bit.pgm	image (pnm)	yes
+pnm	pgm-16bit.pgm	imgalifier	yes
+pnm	pgm-ascii-row-comments.pgm	image (pnm)	no
+pnm	pgm-ascii-row-comments.pgm	imgalifier	yes
+pnm	pgm-ascii.pgm	image (pnm)	yes
+pnm	pgm-ascii.pgm	imgalifier	yes
+pnm	pgm-binary.pgm	image (pnm)	yes
+pnm	pgm-binary.pgm	imgalifier	yes
+pnm	pgm-header-comments.pgm	image (pnm)	yes
+pnm	pgm-header-comments.pgm	imgalifier	yes
+pnm	ppm-16bit.ppm	image (pnm)	yes
+pnm	ppm-16bit.ppm	imgalifier	yes
+pnm	ppm-ascii.ppm	image (pnm)	yes
+pnm	ppm-ascii.ppm	imgalifier	yes
+pnm	ppm-binary.ppm	image (pnm)	yes
+pnm	ppm-binary.ppm	imgalifier	yes
+pnm	ppm-header-comments.ppm	image (pnm)	yes
+pnm	ppm-header-comments.ppm	imgalifier	yes
+pnm	ppm-maxval-100.ppm	image (pnm)	yes (diff108) / yes (diff107)
+pnm	ppm-maxval-100.ppm	imgalifier	yes
+psd	cmyk.psd	imgalifier	yes
+psd	gray-rle.psd	imgalifier	yes
+psd	gray.psd	imgalifier	yes
+psd	layers.psd	imgalifier	yes
+psd	magick-lab.psd	imgalifier	yes
+psd	rgb.psd	imgalifier	yes
+psd	rgb16.psd	imgalifier	yes
+psd	rgba.psd	imgalifier	yes
+qoi	ffmpeg-rgba.qoi	image (qoi)	yes
+qoi	ffmpeg-rgba.qoi	imgalifier	yes
+qoi	gray.qoi	image (qoi)	yes
+qoi	gray.qoi	imgalifier	yes
+qoi	rgb.qoi	image (qoi)	yes
+qoi	rgb.qoi	imgalifier	yes
+qoi	rgba.qoi	image (qoi)	yes
+qoi	rgba.qoi	imgalifier	yes
+sgi	gray.sgi	imgalifier	yes
+sgi	gray16.sgi	imgalifier	yes
+sgi	rgb-ffmpeg.sgi	imgalifier	yes
+sgi	rgb-rle.sgi	imgalifier	yes
+sgi	rgba-16bit.sgi	imgalifier	yes
+sgi	rgba-uncompressed.sgi	imgalifier	yes
+sun	gray.sun	imgalifier	yes
+sun	mono.ras	imgalifier	yes
+sun	palette.ras	imgalifier	yes
+sun	rgb-rasterfile.ras	imgalifier	yes
+sun	rgb-rle.ras	imgalifier	yes
+sun	rgb-rle.sun	imgalifier	yes
+tga	colormapped.tga	image (tga)	no
+tga	colormapped.tga	imgalifier	yes
+tga	gray-rle.tga	image (tga)	no
+tga	gray-rle.tga	imgalifier	yes
+tga	gray.tga	image (tga)	no
+tga	gray.tga	imgalifier	yes
+tga	origin-top.tga	image (tga)	no
+tga	origin-top.tga	imgalifier	yes
+tga	palette.tga	image (tga)	no
+tga	palette.tga	imgalifier	yes
+tga	rgb-15bit.tga	image (tga)	no
+tga	rgb-15bit.tga	imgalifier	yes
+tga	rgb-extension-area.tga	image (tga)	no
+tga	rgb-extension-area.tga	imgalifier	yes
+tga	rgb-rle.tga	image (tga)	no
+tga	rgb-rle.tga	imgalifier	yes
+tga	rgba-extension-alpha.tga	image (tga)	no
+tga	rgba-extension-alpha.tga	imgalifier	yes
+tga	rgba-rle.tga	image (tga)	no
+tga	rgba-rle.tga	imgalifier	yes
+tga	rgba.tga	image (tga)	no
+tga	rgba.tga	imgalifier	yes
+tga	uncompressed-rgb.tga	image (tga)	no
+tga	uncompressed-rgb.tga	imgalifier	yes
+tiff	cmyk-lzw.tif	image (tiff)	yes (diff1)
+tiff	cmyk-lzw.tif	imgalifier	yes
+tiff	cmyk-lzw.tif	tiff	yes (layout 61x37x4) / yes (layout 64x48x4)
+tiff	gray-1bit.tif	image (tiff)	yes (diff254)
+tiff	gray-1bit.tif	imgalifier	yes
+tiff	gray-1bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-32bit.tif	image (tiff)	no
+tiff	gray-32bit.tif	imgalifier	yes
+tiff	gray-32bit.tif	tiff	no
+tiff	gray-4bit.tif	image (tiff)	no
+tiff	gray-4bit.tif	imgalifier	yes
+tiff	gray-4bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-float16.tif	image (tiff)	no
+tiff	gray-float16.tif	imgalifier	yes
+tiff	gray-float16.tif	tiff	no
+tiff	gray-float32-predictor3.tif	image (tiff)	no
+tiff	gray-float32-predictor3.tif	imgalifier	yes
+tiff	gray-float32-predictor3.tif	tiff	no
+tiff	gray-float32.tif	image (tiff)	no
+tiff	gray-float32.tif	imgalifier	yes
+tiff	gray-float32.tif	tiff	no
+tiff	gray-g3.tif	image (tiff)	no
+tiff	gray-g3.tif	imgalifier	yes
+tiff	gray-g3.tif	tiff	no
+tiff	gray-g4.tif	image (tiff)	yes (diff254)
+tiff	gray-g4.tif	imgalifier	yes
+tiff	gray-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-lzw.tif	image (tiff)	yes
+tiff	gray-lzw.tif	imgalifier	yes
+tiff	gray-lzw.tif	tiff	yes
+tiff	gray-packbits.tif	image (tiff)	yes
+tiff	gray-packbits.tif	imgalifier	yes
+tiff	gray-packbits.tif	tiff	yes
+tiff	gray-predictor.tif	image (tiff)	yes
+tiff	gray-predictor.tif	imgalifier	yes
+tiff	gray-predictor.tif	tiff	yes
+tiff	gray-signed16.tif	image (tiff)	no
+tiff	gray-signed16.tif	imgalifier	yes
+tiff	gray-signed16.tif	tiff	no
+tiff	gray12-packed.tif	image (tiff)	no
+tiff	gray12-packed.tif	imgalifier	yes
+tiff	gray12-packed.tif	tiff	no
+tiff	gray16-lzw.tif	image (tiff)	yes
+tiff	gray16-lzw.tif	imgalifier	yes
+tiff	gray16-lzw.tif	tiff	yes
+tiff	gray1bit-ccitt-g4.tif	image (tiff)	yes (diff254)
+tiff	gray1bit-ccitt-g4.tif	imgalifier	yes
+tiff	gray1bit-ccitt-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	multipage.tif	image (tiff)	yes
+tiff	multipage.tif	imgalifier	yes
+tiff	multipage.tif	tiff	yes
+tiff	palette.tif	image (tiff)	no
+tiff	palette.tif	imgalifier	yes
+tiff	palette.tif	tiff	no
+tiff	rgb-alpha-unassociated.tif	image (tiff)	yes
+tiff	rgb-alpha-unassociated.tif	imgalifier	yes
+tiff	rgb-alpha-unassociated.tif	tiff	yes
+tiff	rgb-bigendian-bigtiff.tif	image (tiff)	no
+tiff	rgb-bigendian-bigtiff.tif	imgalifier	yes
+tiff	rgb-bigendian-bigtiff.tif	tiff	yes
+tiff	rgb-bigtiff.tif	image (tiff)	no
+tiff	rgb-bigtiff.tif	imgalifier	yes
+tiff	rgb-bigtiff.tif	tiff	yes
+tiff	rgb-deflate-predictor.tif	image (tiff)	yes
+tiff	rgb-deflate-predictor.tif	imgalifier	yes
+tiff	rgb-deflate-predictor.tif	tiff	yes
+tiff	rgb-float64.tif	image (tiff)	no
+tiff	rgb-float64.tif	imgalifier	yes
+tiff	rgb-float64.tif	tiff	no
+tiff	rgb-jpeg-ycbcr.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg-ycbcr.tif	imgalifier	yes
+tiff	rgb-jpeg-ycbcr.tif	tiff	yes (diff1)
+tiff	rgb-jpeg.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg.tif	imgalifier	yes
+tiff	rgb-jpeg.tif	tiff	yes (diff1)
+tiff	rgb-lab.tif	image (tiff)	no
+tiff	rgb-lab.tif	imgalifier	yes
+tiff	rgb-lab.tif	tiff	no
+tiff	rgb-little-endian.tif	image (tiff)	yes
+tiff	rgb-little-endian.tif	imgalifier	yes
+tiff	rgb-little-endian.tif	tiff	yes
+tiff	rgb-lzw-bigendian16.tif	image (tiff)	yes
+tiff	rgb-lzw-bigendian16.tif	imgalifier	yes
+tiff	rgb-lzw-bigendian16.tif	tiff	yes
+tiff	rgb-lzw-lsb-fill-order.tif	image (tiff)	yes
+tiff	rgb-lzw-lsb-fill-order.tif	imgalifier	yes
+tiff	rgb-lzw-lsb-fill-order.tif	tiff	yes
+tiff	rgb-odd-tiles.tif	image (tiff)	yes
+tiff	rgb-odd-tiles.tif	imgalifier	yes
+tiff	rgb-odd-tiles.tif	tiff	yes
+tiff	rgb-packbits.tif	image (tiff)	yes
+tiff	rgb-packbits.tif	imgalifier	yes
+tiff	rgb-packbits.tif	tiff	yes
+tiff	rgb-planar.tif	image (tiff)	no
+tiff	rgb-planar.tif	imgalifier	yes
+tiff	rgb-planar.tif	tiff	yes (layout 61x37x1) / yes (layout 64x48x1)
+tiff	rgb-raw.tif	image (tiff)	yes
+tiff	rgb-raw.tif	imgalifier	yes
+tiff	rgb-raw.tif	tiff	yes
+tiff	rgb-strips-rows1.tif	image (tiff)	yes
+tiff	rgb-strips-rows1.tif	imgalifier	yes
+tiff	rgb-strips-rows1.tif	tiff	yes
+tiff	rgb-tiff_adobe_deflate.tif	image (tiff)	yes
+tiff	rgb-tiff_adobe_deflate.tif	imgalifier	yes
+tiff	rgb-tiff_adobe_deflate.tif	tiff	yes
+tiff	rgb-tiff_deflate.tif	image (tiff)	yes
+tiff	rgb-tiff_deflate.tif	imgalifier	yes
+tiff	rgb-tiff_deflate.tif	tiff	yes
+tiff	rgb-tiff_lzw.tif	image (tiff)	yes
+tiff	rgb-tiff_lzw.tif	imgalifier	yes
+tiff	rgb-tiff_lzw.tif	tiff	yes
+tiff	rgb-tiled-deflate.tif	image (tiff)	yes
+tiff	rgb-tiled-deflate.tif	imgalifier	yes
+tiff	rgb-tiled-deflate.tif	tiff	yes
+tiff	rgb-two-extra-samples.tif	image (tiff)	no
+tiff	rgb-two-extra-samples.tif	imgalifier	yes
+tiff	rgb-two-extra-samples.tif	tiff	yes
+tiff	rgb-zip-predictor.tif	image (tiff)	yes
+tiff	rgb-zip-predictor.tif	imgalifier	yes
+tiff	rgb-zip-predictor.tif	tiff	yes
+tiff	rgb12-packed.tif	image (tiff)	no
+tiff	rgb12-packed.tif	imgalifier	yes
+tiff	rgb12-packed.tif	tiff	no
+tiff	rgb16-deflate-predictor.tif	image (tiff)	yes
+tiff	rgb16-deflate-predictor.tif	imgalifier	yes
+tiff	rgb16-deflate-predictor.tif	tiff	yes
+tiff	rgb16-lzw.tif	image (tiff)	yes
+tiff	rgb16-lzw.tif	imgalifier	yes
+tiff	rgb16-lzw.tif	tiff	yes
+tiff	rgb16-zip-predictor.tif	image (tiff)	yes
+tiff	rgb16-zip-predictor.tif	imgalifier	yes
+tiff	rgb16-zip-predictor.tif	tiff	yes
+tiff	rgba-assoc-alpha.tif	image (tiff)	yes
+tiff	rgba-assoc-alpha.tif	imgalifier	yes
+tiff	rgba-assoc-alpha.tif	tiff	yes
+tiff	rgba-associated.tif	image (tiff)	yes (diff254)
+tiff	rgba-associated.tif	imgalifier	yes
+tiff	rgba-associated.tif	tiff	yes (diff254)
+tiff	rgba-lzw.tif	image (tiff)	yes
+tiff	rgba-lzw.tif	imgalifier	yes
+tiff	rgba-lzw.tif	tiff	yes
+tiff	rgba-unassociated.tif	image (tiff)	yes
+tiff	rgba-unassociated.tif	imgalifier	yes
+tiff	rgba-unassociated.tif	tiff	yes
+tiff	ycbcr-444-bt709.tif	image (tiff)	no
+tiff	ycbcr-444-bt709.tif	imgalifier	yes
+tiff	ycbcr-444-bt709.tif	tiff	yes (diff119)
+tiff	ycbcr-444-default.tif	image (tiff)	no
+tiff	ycbcr-444-default.tif	imgalifier	yes
+tiff	ycbcr-444-default.tif	tiff	yes (diff119)
+tiff	ycbcr-444-studio-range.tif	image (tiff)	no
+tiff	ycbcr-444-studio-range.tif	imgalifier	yes
+tiff	ycbcr-444-studio-range.tif	tiff	yes (diff119)
+viff	palette.xv	imgalifier	yes
+viff	rgb.xv	imgalifier	yes
+viff	rgba.xv	imgalifier	yes
+wbmp	mono.wbmp	imgalifier	yes
+webp	cwebp-lossless-alpha-noexact.webp	image (webp)	yes
+webp	cwebp-lossless-alpha-noexact.webp	image-webp	yes
+webp	cwebp-lossless-alpha-noexact.webp	imgalifier	yes
+webp	cwebp-lossless-exact-alpha.webp	image (webp)	yes
+webp	cwebp-lossless-exact-alpha.webp	image-webp	yes
+webp	cwebp-lossless-exact-alpha.webp	imgalifier	yes
+webp	cwebp-lossless-gray.webp	image (webp)	yes
+webp	cwebp-lossless-gray.webp	image-webp	yes
+webp	cwebp-lossless-gray.webp	imgalifier	yes
+webp	cwebp-lossless-hint-graph.webp	image (webp)	yes
+webp	cwebp-lossless-hint-graph.webp	image-webp	yes
+webp	cwebp-lossless-hint-graph.webp	imgalifier	yes
+webp	cwebp-lossless-hint-photo.webp	image (webp)	yes
+webp	cwebp-lossless-hint-photo.webp	image-webp	yes
+webp	cwebp-lossless-hint-photo.webp	imgalifier	yes
+webp	cwebp-lossless-multithread.webp	image (webp)	yes
+webp	cwebp-lossless-multithread.webp	image-webp	yes
+webp	cwebp-lossless-multithread.webp	imgalifier	yes
+webp	cwebp-lossless-palette.webp	image (webp)	yes
+webp	cwebp-lossless-palette.webp	image-webp	yes
+webp	cwebp-lossless-palette.webp	imgalifier	yes
+webp	cwebp-lossless-q100.webp	image (webp)	yes
+webp	cwebp-lossless-q100.webp	image-webp	yes
+webp	cwebp-lossless-q100.webp	imgalifier	yes
+webp	cwebp-lossless-z0.webp	image (webp)	yes
+webp	cwebp-lossless-z0.webp	image-webp	yes
+webp	cwebp-lossless-z0.webp	imgalifier	yes
+webp	cwebp-lossless-z9-m6.webp	image (webp)	yes
+webp	cwebp-lossless-z9-m6.webp	image-webp	yes
+webp	cwebp-lossless-z9-m6.webp	imgalifier	yes
+webp	cwebp-lossy-alpha-filter-best.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-filter-best.webp	image-webp	yes
+webp	cwebp-lossy-alpha-filter-best.webp	imgalifier	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	image-webp	yes
+webp	cwebp-lossy-alpha-nofilter-method0.webp	imgalifier	yes
+webp	cwebp-lossy-alpha-q.webp	image (webp)	yes
+webp	cwebp-lossy-alpha-q.webp	image-webp	yes
+webp	cwebp-lossy-alpha-q.webp	imgalifier	yes
+webp	cwebp-lossy-filter0.webp	image (webp)	yes
+webp	cwebp-lossy-filter0.webp	image-webp	yes
+webp	cwebp-lossy-filter0.webp	imgalifier	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	image (webp)	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	image-webp	yes
+webp	cwebp-lossy-filter100-sharpness7.webp	imgalifier	yes
+webp	cwebp-lossy-m0.webp	image (webp)	yes
+webp	cwebp-lossy-m0.webp	image-webp	yes
+webp	cwebp-lossy-m0.webp	imgalifier	yes
+webp	cwebp-lossy-m6-sns100.webp	image (webp)	yes
+webp	cwebp-lossy-m6-sns100.webp	image-webp	yes
+webp	cwebp-lossy-m6-sns100.webp	imgalifier	yes
+webp	cwebp-lossy-partitions3.webp	image (webp)	yes
+webp	cwebp-lossy-partitions3.webp	image-webp	yes
+webp	cwebp-lossy-partitions3.webp	imgalifier	yes
+webp	cwebp-lossy-q1.webp	image (webp)	yes
+webp	cwebp-lossy-q1.webp	image-webp	yes
+webp	cwebp-lossy-q1.webp	imgalifier	yes
+webp	cwebp-lossy-q100.webp	image (webp)	yes
+webp	cwebp-lossy-q100.webp	image-webp	yes
+webp	cwebp-lossy-q100.webp	imgalifier	yes
+webp	cwebp-lossy-q50.webp	image (webp)	yes
+webp	cwebp-lossy-q50.webp	image-webp	yes
+webp	cwebp-lossy-q50.webp	imgalifier	yes
+webp	cwebp-lossy-segments1-nostrong.webp	image (webp)	yes
+webp	cwebp-lossy-segments1-nostrong.webp	image-webp	yes
+webp	cwebp-lossy-segments1-nostrong.webp	imgalifier	yes
+webp	cwebp-near-lossless.webp	image (webp)	yes
+webp	cwebp-near-lossless.webp	image-webp	yes
+webp	cwebp-near-lossless.webp	imgalifier	yes
+webp	cwebp-sharp-yuv.webp	image (webp)	yes
+webp	cwebp-sharp-yuv.webp	image-webp	yes
+webp	cwebp-sharp-yuv.webp	imgalifier	yes
+webp	edge-16383x1-lossless.webp	image (webp)	yes
+webp	edge-16383x1-lossless.webp	image-webp	yes
+webp	edge-16383x1-lossless.webp	imgalifier	yes
+webp	ffmpeg-lossless-alpha.webp	image (webp)	yes
+webp	ffmpeg-lossless-alpha.webp	image-webp	yes
+webp	ffmpeg-lossless-alpha.webp	imgalifier	yes
+webp	ffmpeg-lossy.webp	image (webp)	yes
+webp	ffmpeg-lossy.webp	image-webp	yes
+webp	ffmpeg-lossy.webp	imgalifier	yes
+webp	icc-profile.webp	image (webp)	yes
+webp	icc-profile.webp	image-webp	yes
+webp	icc-profile.webp	imgalifier	yes
+webp	img2webp-lossless-two-frames.webp	image (webp)	yes
+webp	img2webp-lossless-two-frames.webp	image-webp	yes
+webp	img2webp-lossless-two-frames.webp	imgalifier	yes
+webp	img2webp-lossy-two-frames.webp	image (webp)	yes
+webp	img2webp-lossy-two-frames.webp	image-webp	yes
+webp	img2webp-lossy-two-frames.webp	imgalifier	yes
+webp	lossless-alpha.webp	image (webp)	yes
+webp	lossless-alpha.webp	image-webp	yes
+webp	lossless-alpha.webp	imgalifier	yes
+webp	lossless.webp	image (webp)	yes
+webp	lossless.webp	image-webp	yes
+webp	lossless.webp	imgalifier	yes
+webp	lossy-alpha.webp	image (webp)	yes
+webp	lossy-alpha.webp	image-webp	yes
+webp	lossy-alpha.webp	imgalifier	yes
+webp	lossy-gray-as-rgb.webp	image (webp)	yes
+webp	lossy-gray-as-rgb.webp	image-webp	yes
+webp	lossy-gray-as-rgb.webp	imgalifier	yes
+webp	lossy-q80.webp	image (webp)	yes
+webp	lossy-q80.webp	image-webp	yes
+webp	lossy-q80.webp	imgalifier	yes
+webp	webpmux-anmf-blend-dispose-none.webp	image (webp)	yes
+webp	webpmux-anmf-blend-dispose-none.webp	image-webp	yes
+webp	webpmux-anmf-blend-dispose-none.webp	imgalifier	yes
+webp	webpmux-anmf-mixed.webp	image (webp)	yes
+webp	webpmux-anmf-mixed.webp	image-webp	yes
+webp	webpmux-anmf-mixed.webp	imgalifier	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	image (webp)	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	image-webp	yes
+webp	webpmux-anmf-noblend-dispose-bg.webp	imgalifier	yes
+webp	webpmux-lossy-alpha-blend.webp	image (webp)	yes
+webp	webpmux-lossy-alpha-blend.webp	image-webp	yes
+webp	webpmux-lossy-alpha-blend.webp	imgalifier	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	image (webp)	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	image-webp	yes
+webp	webpmux-lossy-alpha-noblend-bg.webp	imgalifier	yes
+xbm	mono.xbm	imgalifier	yes
+xbm	x10-short.xbm	imgalifier	yes
+xpm	colors256.xpm	imgalifier	yes
+xpm	palette-64.xpm	imgalifier	yes
+xpm	palette.xpm	imgalifier	yes
+xpm	rgba-transparent.xpm	imgalifier	yes
+xwd	gray-magick.xwd	imgalifier	yes
+xwd	palette-magick.xwd	imgalifier	yes
+xwd	rgb-magick.xwd	imgalifier	yes
+xwd	rgb.xwd	imgalifier	yes
