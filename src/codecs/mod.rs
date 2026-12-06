@@ -910,15 +910,26 @@ pub(crate) fn jpeg_family_info(format: Format, bytes: &[u8]) -> Result<Info> {
     Err(Error::corrupt("jpeg", "no SOF segment"))
 }
 
-/// `decompress_to_vec_zlib_with_limit` that inflates straight into a buffer of the expected size (the library's vector grows by doubling and copies).
+/// `decompress_to_vec_zlib_with_limit` through `fdeflate` into a buffer of the expected size; `miniz_oxide` handles what it rejects (and gives the partial output of damaged streams).
 #[cfg(any(feature = "png", feature = "tiff", feature = "exr"))]
 pub(crate) fn inflate_zlib_with_limit(
     data: &[u8],
     expected: usize,
 ) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
     let mut out = vec![0u8; expected];
-    if let Ok(n) = miniz_oxide::inflate::decompress_slice_iter_to_slice(&mut out, std::iter::once(data), true, false) {
-        out.truncate(n);
+    let mut decoder = fdeflate::Decompressor::new();
+    let (mut consumed, mut produced) = (0, 0);
+    while !decoder.is_done() && produced < expected {
+        match decoder.read(&data[consumed..], &mut out, produced, true) {
+            Ok((used, made)) if used > 0 || made > 0 => {
+                consumed += used;
+                produced += made;
+            }
+            _ => break,
+        }
+    }
+    if decoder.is_done() {
+        out.truncate(produced);
         return Ok(out);
     }
     miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected)

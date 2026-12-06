@@ -1027,6 +1027,7 @@ dependencies = [
  "dicom-core",
  "dicom-encoding",
  "fast_image_resize",
+ "fdeflate",
  "htj2k",
  "image",
  "image-webp",

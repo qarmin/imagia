@@ -56,17 +56,17 @@ avif = [
 # --- codecs ---
 # common: formats found everywhere
 jpeg = []
-png = ["dep:miniz_oxide"]
+png = ["dep:miniz_oxide", "dep:fdeflate"]
 gif = []
 webp = []
-tiff = ["dep:miniz_oxide"]
+tiff = ["dep:miniz_oxide", "dep:fdeflate"]
 bmp = []
 ico = ["bmp"]
 tga = []
 qoi = []
 pnm = []
 hdr = []
-exr = ["dep:miniz_oxide"]
+exr = ["dep:miniz_oxide", "dep:fdeflate"]
 dds = []
 jxl = []
 # professional: medical, scientific, cinema and print imaging
@@ -159,6 +159,7 @@ fast_image_resize = { version = "6", optional = true }
 dicom-encoding = { version = "0.10", optional = true }
 dicom-core = { version = "0.10", optional = true }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"], optional = true }
+fdeflate = { version = "0.3", optional = true }
 brotli-decompressor = { version = "5", default-features = false, features = ["std"], optional = true }
 image = { version = "0.25", default-features = false, optional = true }
 # dependencies of the vendored rav1d (all pure Rust)
