@@ -8,15 +8,15 @@ Ratio = time of imgalifier divided by the time of the fastest other implementati
 
 ### imgalifier, 1 thread
 
-- **Faster** (40): pnm encode 0.06 (magick), bmp encode 0.06 (ppmtobmp), dds encode 0.09 (magick), tga encode 0.10 (ppmtotga), miff encode 0.11 (magick), psd encode 0.12 (magick), mtv decode 0.12 (mtvtoppm), viff decode 0.14 (magick), jxl-lossless encode 0.17 (jxl-encoder), avs decode 0.17 (magick), webp-lossy encode-lossy 0.24 (cwebp -q 75), sun encode 0.25 (pnmtorast), tga decode 0.28 (ffmpeg), psd decode 0.33 (magick), webp-lossless encode 0.35 (cwebp -lossless), dpx decode 0.36 (magick), pcx encode 0.39 (ppmtopcx), dcx decode 0.40 (magick), pix decode 0.40 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.44 (magick), miff decode 0.45 (magick), farbfeld encode 0.47 (magick), farbfeld decode 0.49 (image), sun decode 0.54 (rasttopnm), ico decode 0.56 (image), pnm decode 0.59 (image), sgi encode 0.64 (pnmtosgi), jpeg-ls-lossless encode 0.70 (ffmpeg), png-optimized encode 0.75 (oxipng), jpeg-optimized encode-lossy 0.75 (cjpeg -optimize), pcx decode 0.75 (pcxtoppm), wbmp decode 0.78 (wbmptopbm), qoi encode 0.82 (pamtoqoi), hdr decode 0.82 (image), heif decode 0.86 (magick), png encode 0.88 (png), avif decode 0.88 (magick), xbm decode 0.89 (xbmtopbm), bmp decode 0.94 (image)
+- **Faster** (40): pnm encode 0.06 (magick), bmp encode 0.06 (ppmtobmp), dds encode 0.09 (magick), tga encode 0.10 (ppmtotga), miff encode 0.11 (magick), psd encode 0.12 (magick), mtv decode 0.12 (mtvtoppm), viff decode 0.14 (magick), jxl-lossless encode 0.17 (jxl-encoder), avs decode 0.17 (magick), webp-lossy encode-lossy 0.24 (cwebp -q 75), sun encode 0.25 (pnmtorast), tga decode 0.28 (ffmpeg), psd decode 0.33 (magick), webp-lossless encode 0.35 (cwebp -lossless), dpx decode 0.36 (magick), pcx encode 0.39 (ppmtopcx), jpeg-ls-lossless encode 0.39 (ffmpeg), dcx decode 0.40 (magick), pix decode 0.40 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.44 (magick), miff decode 0.45 (magick), farbfeld encode 0.47 (magick), farbfeld decode 0.49 (image), sun decode 0.54 (rasttopnm), ico decode 0.56 (image), pnm decode 0.59 (image), sgi encode 0.64 (pnmtosgi), png-optimized encode 0.75 (oxipng), jpeg-optimized encode-lossy 0.75 (cjpeg -optimize), pcx decode 0.75 (pcxtoppm), wbmp decode 0.78 (wbmptopbm), qoi encode 0.82 (pamtoqoi), hdr decode 0.82 (image), heif decode 0.86 (magick), png encode 0.88 (png), avif decode 0.88 (magick), xbm decode 0.89 (xbmtopbm), bmp decode 0.94 (image)
 - **On par** (5): gif decode 0.95 (image), sgi decode 0.99 (sgitopnm), xwd decode 1.00 (xwdtopnm), exr decode 1.02 (magick), dds decode 1.05 (image)
-- **Slower** (14): qoi decode 1.15 (image), jpeg-lossless decode 1.15 (djpeg (libjpeg-turbo 3)), xpm decode 1.19 (xpmtoppm), jpeg decode 1.21 (zune-jpeg), png decode 1.25 (png), webp decode 1.27 (image-webp), jpeg2000-lossless encode 1.36 (magick), tiff-deflate encode 1.40 (tiff), jpeg-progressive encode-lossy 1.56 (cjpeg -progressive), tiff decode 1.62 (tiff), jpeg-ls decode 2.06 (codecsls), jpeg2000 decode 2.21 (hayro-jpeg2000), jxl decode 2.84 (djxl), webp-lossless-fast encode 2.96 (image-webp)
+- **Slower** (14): qoi decode 1.15 (image), jpeg-lossless decode 1.15 (djpeg (libjpeg-turbo 3)), xpm decode 1.19 (xpmtoppm), jpeg decode 1.21 (zune-jpeg), png decode 1.25 (png), webp decode 1.27 (image-webp), jpeg2000-lossless encode 1.36 (magick), tiff-deflate encode 1.40 (tiff), jpeg-ls decode 1.55 (codecsls), jpeg-progressive encode-lossy 1.56 (cjpeg -progressive), tiff decode 1.62 (tiff), jpeg2000 decode 2.21 (hayro-jpeg2000), jxl decode 2.84 (djxl), webp-lossless-fast encode 2.96 (image-webp)
 
 ### imgalifier, 4 threads
 
 - **Faster** (30): mtv decode 0.12 (mtvtoppm), jxl-lossless encode 0.12 (cjxl -e 3), viff decode 0.14 (magick), avs decode 0.18 (magick), tga decode 0.30 (ffmpeg), png encode 0.31 (png), webp-lossless encode 0.31 (cwebp -lossless), psd decode 0.32 (magick), png-optimized encode 0.33 (oxipng), pix decode 0.37 (magick), dpx decode 0.37 (magick), tiff-deflate encode 0.40 (tiff), dcx decode 0.41 (magick), jpeg-baseline encode-lossy 0.43 (cjpeg), fits decode 0.45 (magick), miff decode 0.46 (magick), farbfeld decode 0.49 (image), sun decode 0.52 (rasttopnm), pnm decode 0.59 (image), avif decode 0.60 (magick), ico decode 0.67 (image), jpeg2000-lossless encode 0.71 (magick), dds decode 0.74 (image), pcx decode 0.77 (pcxtoppm), wbmp decode 0.79 (wbmptopbm), jpeg-optimized encode-lossy 0.79 (cjpeg -optimize), hdr decode 0.84 (image), exr decode 0.85 (magick), heif decode 0.87 (magick), xbm decode 0.88 (xbmtopbm)
 - **On par** (4): bmp decode 0.95 (image), gif decode 0.96 (image), xwd decode 0.97 (xwdtopnm), sgi decode 0.99 (sgitopnm)
-- **Slower** (12): png decode 1.06 (png), qoi decode 1.16 (image), jpeg-lossless decode 1.17 (djpeg (libjpeg-turbo 3)), jpeg2000 decode 1.20 (hayro-jpeg2000), xpm decode 1.20 (xpmtoppm), jpeg decode 1.22 (zune-jpeg), webp decode 1.26 (image-webp), tiff decode 1.32 (tiff), jpeg-progressive encode-lossy 1.55 (cjpeg -progressive), jpeg-ls decode 1.83 (codecsls), webp-lossless-fast encode 1.96 (image-webp), jxl decode 3.04 (djxl)
+- **Slower** (12): png decode 1.06 (png), qoi decode 1.16 (image), jpeg-lossless decode 1.17 (djpeg (libjpeg-turbo 3)), jpeg2000 decode 1.20 (hayro-jpeg2000), xpm decode 1.20 (xpmtoppm), jpeg decode 1.22 (zune-jpeg), webp decode 1.26 (image-webp), tiff decode 1.32 (tiff), jpeg-progressive encode-lossy 1.55 (cjpeg -progressive), jpeg-ls decode 1.57 (codecsls), webp-lossless-fast encode 1.96 (image-webp), jxl decode 3.04 (djxl)
 
 Without any other implementation with a result: cineon decode, htj2k decode, htj2k-lossless encode.
 
@@ -323,12 +323,12 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | partial | 1 | 2 | 93.8 | 1.00 | 1.00 | - | - | exact 2 | - |
-| codecsls | external | no | 1 | 2 | 51.4 | 0.55 | 1.00 | - | - | - | - |
-| dcmnorm-jpegls | external | no | 1 | 2 | 47.1 | 0.50 | 1.00 | - | - | exact 2 | - |
-| ffmpeg | external | yes | 1 | 2 | 211.5 | 2.25 | 1.00 | - | - | exact 2 | - |
-| imgalifier | own | partial | 4 | 2 | 83.1 | 0.89 | 1.00 | - | - | exact 2 | - |
-| ffmpeg | external | yes | 4 | 2 | 206.8 | 2.20 | 1.01 | - | - | exact 2 | - |
+| imgalifier | own | partial | 1 | 2 | 70.7 | 1.00 | 1.00 | - | - | exact 2 | - |
+| codecsls | external | no | 1 | 2 | 51.4 | 0.73 | 1.00 | - | - | - | - |
+| dcmnorm-jpegls | external | no | 1 | 2 | 47.1 | 0.67 | 1.00 | - | - | exact 2 | - |
+| ffmpeg | external | yes | 1 | 2 | 211.5 | 2.99 | 1.00 | - | - | exact 2 | - |
+| imgalifier | own | partial | 4 | 2 | 71.3 | 1.01 | 1.00 | - | - | exact 2 | - |
+| ffmpeg | external | yes | 4 | 2 | 206.8 | 2.93 | 1.01 | - | - | exact 2 | - |
 
 ### jpeg-ls encode (jpeg-ls-lossless)
 
@@ -336,9 +336,9 @@ Scale: imgalifier with 1 thread = 1.00, below 1 is faster than it, above 1 slowe
 
 | implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| imgalifier | own | no | 1 | 3 | 273.3 | 1.00 | 1.00 | 4063 | 1.000 | exact 3 | - |
-| ffmpeg | external | yes | 1 | 3 | 388.6 | 1.42 | 1.00 | 5852 | 1.440 | exact 3 | - |
-| ffmpeg | external | yes | 4 | 3 | 384.8 | 1.41 | 1.01 | 5852 | 1.440 | exact 3 | - |
+| imgalifier | own | no | 1 | 3 | 153.4 | 1.00 | 1.00 | 4063 | 1.000 | exact 3 | - |
+| ffmpeg | external | yes | 1 | 3 | 388.6 | 2.53 | 1.00 | 5852 | 1.440 | exact 3 | - |
+| ffmpeg | external | yes | 4 | 3 | 384.8 | 2.51 | 1.01 | 5852 | 1.440 | exact 3 | - |
 
 ### jpeg2000 decode
 
