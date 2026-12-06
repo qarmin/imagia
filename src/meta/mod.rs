@@ -643,13 +643,7 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
 
 /// The container framing of an EXIF block holding `tiff`.
 #[cfg_attr(
-    not(any(
-        feature = "jpeg",
-        feature = "png",
-        feature = "webp",
-        feature = "jxl",
-        feature = "gif"
-    )),
+    not(any(feature = "jpeg", feature = "png", feature = "webp", feature = "jxl")),
     allow(unused_variables, reason = "only the container features use the arguments")
 )]
 fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
