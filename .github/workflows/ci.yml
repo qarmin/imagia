@@ -162,7 +162,7 @@ jobs:
           - professional
           - uncommon
           - retro
-          - safe-by-default
+          - catch-panics
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

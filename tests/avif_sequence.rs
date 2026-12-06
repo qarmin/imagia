@@ -46,7 +46,7 @@ fn animated_avif_with_an_alpha_track_matches_libavif() {
 #[test]
 fn damaged_sequences_never_panic() {
     let bytes = std::fs::read(dir().join("anim.avif")).unwrap();
-    let limits = imgalifier::Limits::safe();
+    let limits = imgalifier::Limits::default();
     for len in (0..bytes.len()).step_by(7) {
         let _ = Decode::new(&bytes[..len]).limits(limits).frames();
     }

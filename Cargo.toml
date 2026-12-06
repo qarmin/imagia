@@ -6,7 +6,7 @@ keywords = ["image", "heic", "avif", "jpeg", "decoder"]
 categories = ["multimedia::images", "multimedia::encoding"]
 version = "0.1.0"
 edition = "2024"
-license = "MIT AND BSD-2-Clause"
+license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG"
 authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
 repository = "https://github.com/qarmin/imgalifier"
 rust-version = "1.92"
@@ -141,8 +141,8 @@ all = ["common", "professional", "uncommon", "retro", "raw", "resize", "image", 
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
 
 # --- behaviour ---
-# Limits::default() becomes Limits::safe() and a panic inside a codec comes back as Error::Panic; without it neither is on
-safe-by-default = []
+# A panic inside a codec comes back as Error::Panic instead of unwinding into the caller (off by default)
+catch-panics = []
 
 # internal switches
 pipeline = []

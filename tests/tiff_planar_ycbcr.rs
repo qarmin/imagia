@@ -206,13 +206,13 @@ fn damaged_planar_files_never_panic() {
     ];
     for file in &files {
         for len in 0..file.len() {
-            let _ = Decode::new(&file[..len]).limits(imgalifier::Limits::safe()).run();
+            let _ = Decode::new(&file[..len]).limits(imgalifier::Limits::default()).run();
         }
         for at in 0..file.len() {
             for value in [0u8, 0xFF] {
                 let mut damaged = file.clone();
                 damaged[at] = value;
-                let _ = Decode::new(&damaged).limits(imgalifier::Limits::safe()).run();
+                let _ = Decode::new(&damaged).limits(imgalifier::Limits::default()).run();
             }
         }
     }

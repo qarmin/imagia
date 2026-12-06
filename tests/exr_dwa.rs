@@ -82,7 +82,7 @@ fn dwa_corpus_files_match_openexr() {
 fn damaged_dwa_files_never_panic() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(root.join("tests/data/exr_dwa/half-rgba-dwaa.exr")).unwrap();
-    let limits = imgalifier::Limits::safe();
+    let limits = imgalifier::Limits::default();
     for at in (0..bytes.len()).step_by(3) {
         for value in [0u8, 0xFF] {
             let mut damaged = bytes.clone();
