@@ -7,6 +7,8 @@
 
 mod animation;
 mod auxiliary;
+#[allow(dead_code)]
+mod avx2;
 pub mod codecs;
 mod decode;
 pub mod dicom;
