@@ -4,6 +4,8 @@ import threading
 from collections import Counter, defaultdict
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+
 COLUMNS = ["timestamp", "mode", "machine", "format", "file", "size", "operation", "group", "implementation", "kind", "version", "mt_capable",
            "threads_requested", "threads_effective", "cpu_wall_ratio", "iterations", "median_ms", "min_ms", "status", "output_bytes", "check", "note"]
 RETRY_STATUSES = {"error", "limit_hit", "timeout", "tool_missing"}
@@ -49,6 +51,7 @@ class Writer:
                 csv.writer(f, lineterminator="\n").writerow(COLUMNS)
 
     def append(self, row):
+        row = {k: v.replace(str(ROOT) + "/", "").replace(str(Path.home()), "~") if isinstance(v, str) else v for k, v in row.items()}
         with self.lock, self.path.open("a", newline="") as f:
             csv.DictWriter(f, COLUMNS, extrasaction="ignore", lineterminator="\n").writerow(row)
             f.flush()
