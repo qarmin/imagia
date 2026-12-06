@@ -192,7 +192,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
         } else {
             max / (points.len() - 1)
         };
-        (0..(points.len() - 1) * step.max(1) + 1)
+        (0..=(points.len() - 1) * step.max(1))
             .map(|i| {
                 let (a, r) = (i / step.max(1), i % step.max(1));
                 match (points.get(a), points.get(a + 1)) {

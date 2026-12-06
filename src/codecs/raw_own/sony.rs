@@ -47,7 +47,7 @@ fn craw(data: &[u8], width: usize, height: usize, curve: &[u16]) -> Result<Vec<u
     }
     let mut out = vec![0_u16; width * height];
     for (row_in, row_out) in data.chunks_exact(width).zip(out.chunks_exact_mut(width)) {
-        for (group, pixels) in row_in.chunks_exact(32).zip(row_out.chunks_exact_mut(32)) {
+        for (group, pixels) in row_in.as_chunks::<32>().0.iter().zip(row_out.as_chunks_mut::<32>().0) {
             for half in 0..2 {
                 let block: [u8; 16] = group[half * 16..half * 16 + 16].try_into().unwrap_or([0; 16]);
                 let bits = u128::from_le_bytes(block);

@@ -84,7 +84,7 @@ fn color_data(words: &[u16], bits: u8, measured: Option<f64>) -> ColorData {
     let (wb_at, candidates) = layout(first as i16, words.len());
     let wb = wb_at.and_then(|i| words.get(i..i + 4)).and_then(|l| {
         let [r, g1, g2, b] = [l[0], l[1], l[2], l[3]].map(|v| f64::from(v as i16));
-        (r > 0.0 && g1 > 0.0 && g2 > 0.0 && b > 0.0).then(|| [r, (g1 + g2) / 2.0, b])
+        (r > 0.0 && g1 > 0.0 && g2 > 0.0 && b > 0.0).then(|| [r, f64::midpoint(g1, g2), b])
     });
     let max = f64::from((1_u32 << bits) - 1);
     let levels = candidates.iter().find_map(|&(black_at, white_at)| {
@@ -194,10 +194,9 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         None
     };
     let measured_mean = masked.map(|m| m.iter().sum::<f64>() / 4.0);
-    let colour = maker_note
-        .as_ref()
-        .map(|n| color_data(&words(tiff, n, COLOR_DATA), bits, measured_mean))
-        .unwrap_or(ColorData { wb: None, levels: None });
+    let colour = maker_note.as_ref().map_or(ColorData { wb: None, levels: None }, |n| {
+        color_data(&words(tiff, n, COLOR_DATA), bits, measured_mean)
+    });
     let max = f64::from((1_u32 << bits) - 1);
     let pattern: Pattern =
         bayer::pattern_red_in_even_columns(bayer::greens_on_main_diagonal(&samples, width, active), active[1]);

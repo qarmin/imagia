@@ -69,7 +69,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
             b"\0WBG" => {
                 let gains: Option<Vec<u16>> = (0..4).map(|i| be16(body, 4 + 2 * i)).collect();
                 if let Some([r, g1, g2, b]) = gains.as_deref().and_then(|g| <[u16; 4]>::try_from(g).ok()) {
-                    wb = Some([f64::from(r), (f64::from(g1) + f64::from(g2)) / 2.0, f64::from(b)]);
+                    wb = Some([f64::from(r), f64::midpoint(f64::from(g1), f64::from(g2)), f64::from(b)]);
                 }
             }
             b"\0TTW" => ttw = Some(body),

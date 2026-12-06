@@ -2,7 +2,7 @@
 //! and of `develop` (linear) in milliseconds, and the size and time of the embedded preview (`raw_preview`). Writes
 //! nothing. Compare with `libraw_dump --time` from
 //! `scripts/libraw_dump.c`.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
 use std::time::Instant;
 

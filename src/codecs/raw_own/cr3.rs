@@ -12,7 +12,6 @@ const CANON_UUID: [u8; 16] = [
 const PREVIEW_UUID: [u8; 16] = [
     0xEA, 0xF4, 0x2B, 0x5E, 0x1C, 0x98, 0x4B, 0x88, 0xB9, 0xFB, 0xB7, 0xDC, 0x40, 0x6E, 0x4D, 0x16,
 ];
-const MAX_DEPTH: usize = 8;
 
 /// The boxes directly inside `data` as (type, body) pairs; stops at the first malformed header.
 fn boxes(data: &[u8]) -> Vec<([u8; 4], &[u8])> {
@@ -44,8 +43,8 @@ fn boxes(data: &[u8]) -> Vec<([u8; 4], &[u8])> {
     out
 }
 
-fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
-    boxes(data).into_iter().find(|(k, _)| k == kind).map(|(_, b)| b)
+fn child(data: &[u8], kind: [u8; 4]) -> Option<&[u8]> {
+    boxes(data).into_iter().find(|(k, _)| *k == kind).map(|(_, b)| b)
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
@@ -54,18 +53,16 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
 
 /// Offset and size of the first sample of a track.
 fn first_sample(trak: &[u8]) -> Option<(usize, usize)> {
-    let stbl = [b"mdia", b"minf", b"stbl"]
-        .iter()
-        .try_fold(trak, |data, kind| child(data, kind))?;
-    let stsz = child(stbl, b"stsz")?;
+    let stbl = [*b"mdia", *b"minf", *b"stbl"].into_iter().try_fold(trak, child)?;
+    let stsz = child(stbl, *b"stsz")?;
     let size = match be32(stsz, 4)? {
         0 => be32(stsz, 12)?,
         s => s,
     } as usize;
-    let offset = if let Some(co64) = child(stbl, b"co64") {
+    let offset = if let Some(co64) = child(stbl, *b"co64") {
         usize::try_from(u64::from_be_bytes(co64.get(8..16)?.try_into().ok()?)).ok()?
     } else {
-        be32(child(stbl, b"stco")?, 8)? as usize
+        be32(child(stbl, *b"stco")?, 8)? as usize
     };
     Some((offset, size))
 }
@@ -79,28 +76,25 @@ fn jpeg_area(jpeg: &[u8]) -> Option<usize> {
 pub(super) fn preview(bytes: &[u8]) -> Option<(&[u8], u16)> {
     let top = boxes(bytes);
     let moov = top.iter().find(|(k, _)| k == b"moov").map(|(_, b)| *b)?;
-    let mut candidates: Vec<&[u8]> = boxes(moov)
+    let tracks = boxes(moov)
         .into_iter()
         .filter(|(k, _)| k == b"trak")
         .filter_map(|(_, trak)| {
             let (offset, size) = first_sample(trak)?;
             bytes.get(offset..offset.checked_add(size)?)
-        })
-        .collect();
-    for (kind, body) in &top {
-        if kind == b"uuid" && body.get(..16) == Some(&PREVIEW_UUID[..]) {
-            let inner = body.get(16..).unwrap_or(&[]);
-            if let Some(at) = inner.windows(4).take(64).position(|w| w == b"PRVW") {
-                let prvw = &inner[at + 4..];
-                let len = be32(prvw, 12).unwrap_or(0) as usize;
-                if let Some(jpeg) = prvw.get(16..16 + len) {
-                    candidates.push(jpeg);
-                }
-            }
-        }
-    }
-    let jpeg = candidates
-        .into_iter()
+        });
+    let previews = top
+        .iter()
+        .filter(|(kind, body)| kind == b"uuid" && body.get(..16) == Some(&PREVIEW_UUID[..]))
+        .filter_map(|(_, body)| {
+            let inner = body.get(16..)?;
+            let at = inner.windows(4).take(64).position(|w| w == b"PRVW")?;
+            let prvw = &inner[at + 4..];
+            let len = be32(prvw, 12)? as usize;
+            prvw.get(16..16 + len)
+        });
+    let jpeg = tracks
+        .chain(previews)
         .filter_map(|j| jpeg_area(j).map(|a| (a, j)))
         .max_by_key(|&(a, _)| a)
         .map(|(_, j)| j)?;
@@ -112,7 +106,7 @@ fn orientation(moov: &[u8]) -> Option<u16> {
         .into_iter()
         .find(|(k, b)| k == b"uuid" && b.get(..16) == Some(&CANON_UUID[..]))
         .map(|(_, b)| &b[16..])?;
-    let cmt1 = child(canon, b"CMT1")?;
+    let cmt1 = child(canon, *b"CMT1")?;
     let tiff = Tiff::parse(cmt1).ok()?;
     let ifd0 = tiff.first_ifd().ok()?;
     first_uint(&tiff, &ifd0, 274)
@@ -124,7 +118,7 @@ fn orientation(moov: &[u8]) -> Option<u16> {
 mod tests {
     use super::*;
 
-    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
         let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
         out.extend(kind);
         out.extend(body);
@@ -133,11 +127,11 @@ mod tests {
 
     #[test]
     fn nested_boxes_are_walked_and_bad_sizes_stop_the_walk() {
-        let inner = boxed(b"stsz", &[0; 12]);
-        let outer = boxed(b"stbl", &inner);
+        let inner = boxed(*b"stsz", &[0; 12]);
+        let outer = boxed(*b"stbl", &inner);
         let list = boxes(&outer);
         assert_eq!(list.len(), 1);
-        assert_eq!(child(list[0].1, b"stsz").map(<[u8]>::len), Some(12));
+        assert_eq!(child(list[0].1, *b"stsz").map(<[u8]>::len), Some(12));
         assert!(boxes(&[0, 0, 0, 4, b'b', b'a', b'd', b'!']).is_empty());
         assert!(boxes(&[0, 0, 0, 200, b'b', b'i', b'g', b'!']).is_empty());
     }
