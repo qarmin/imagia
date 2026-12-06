@@ -30,7 +30,7 @@ impl Decoder<'_> {
             if index == remaining {
                 break;
             }
-            if self.r.overrun() > 64 {
+            if self.r.overrun() {
                 return Err(corrupt("truncated scan"));
             }
         }
@@ -51,7 +51,7 @@ impl Decoder<'_> {
         let temp = mapped + ri as i32;
         let map = temp & 1 == 1;
         let abs = (temp + 1) >> 1;
-        let half_ok = 2 * self.stats.nn[ri] >= self.stats.n[365 + ri];
+        let half_ok = 2 * self.stats.nn[ri] >= self.stats.run_n(ri);
         let err = if (k != 0 || half_ok) == map { -abs } else { abs };
         self.stats.update_run(ri, err, mapped, &self.params);
         Ok(err)
@@ -71,21 +71,21 @@ impl Decoder<'_> {
         Ok(rx)
     }
 
+    /// `q` is the signed context: the sign of the first non-zero gradient decides the sign of the correction.
     #[inline(always)]
-    fn regular(&mut self, ctx: usize, sign: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
+    fn regular(&mut self, q: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
         let p = &self.params;
-        let px = (Params::med(ra, rb, rc) + sign * self.stats.c[ctx]).clamp(0, p.maxval);
+        let sign = q >> 31;
+        let ctx = ((q ^ sign) - sign) as usize;
+        let c = self.stats.regular[ctx].c;
+        let px = (Params::med(ra, rb, rc) + ((c ^ sign) - sign)).clamp(0, p.maxval);
         let k = self.stats.golomb_k(ctx);
         let mapped = self.r.golomb(k, p.limit, p.qbpp)? as i32;
-        let special = p.near == 0 && k == 0 && 2 * self.stats.b[ctx] <= -self.stats.n[ctx];
-        let err = match (special, mapped & 1 == 1) {
-            (true, true) => (mapped - 1) / 2,
-            (true, false) => -(mapped / 2) - 1,
-            (false, false) => mapped / 2,
-            (false, true) => -(mapped + 1) / 2,
-        };
+        let reg = &self.stats.regular[ctx];
+        let special = i32::from(p.near == 0 && k == 0 && 2 * reg.b <= -reg.n);
+        let err = ((mapped >> 1) ^ -(mapped & 1)) ^ -special;
         self.stats.update(ctx, err, &self.params);
-        Ok(self.params.reconstruct(px, sign * err))
+        Ok(self.params.reconstruct(px, (err ^ sign) - sign))
     }
 
     fn line(&mut self, comp: usize, prev: &[i32], cur: &mut [i32]) -> Result<()> {
@@ -93,12 +93,24 @@ impl Decoder<'_> {
         cur[0] = prev[1];
         let mut x = 0;
         while x < width {
-            let (ra, rb, rc, rd) = (cur[x], prev[x + 1], prev[x], prev[x + 2]);
-            let (ctx, sign) = self.params.context(ra, rb, rc, rd);
-            if ctx != 0 {
-                cur[x + 1] = self.regular(ctx, sign, ra, rb, rc)?;
+            let mut ra = cur[x];
+            let mut rb = prev[x + 1];
+            let mut rc = prev[x];
+            let mut q2 = self.params.q(rb - rc);
+            loop {
+                let rd = prev[x + 2];
+                let q1 = self.params.q(rd - rb);
+                let q = 81 * q1 + 9 * q2 + self.params.q(rc - ra);
+                if q == 0 {
+                    break;
+                }
+                let sample = self.regular(q, ra, rb, rc)?;
+                cur[x + 1] = sample;
+                (ra, rc, rb, q2) = (sample, rb, rd, q1);
                 x += 1;
-                continue;
+                if x == width {
+                    return Ok(());
+                }
             }
             let run = self.run_length(comp, width - x)?;
             cur[x + 1..x + 1 + run].fill(ra);
@@ -107,7 +119,7 @@ impl Decoder<'_> {
                 cur[x + 1] = self.interruption(comp, ra, prev[x + 1])?;
                 x += 1;
             }
-            if self.r.overrun() > 64 {
+            if self.r.overrun() {
                 return Err(corrupt("truncated scan"));
             }
         }
@@ -122,16 +134,15 @@ impl Decoder<'_> {
         }
         let mut x = 0;
         while x < width {
-            let mut ctxs = [(0usize, 1i32); 3];
+            let mut qs = [0i32; 3];
             for c in 0..3 {
-                ctxs[c] = self
-                    .params
-                    .context(cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+                let (ra, rb, rc, rd) = (cur[c][x], prev[c][x + 1], prev[c][x], prev[c][x + 2]);
+                qs[c] = 81 * self.params.q(rd - rb) + 9 * self.params.q(rb - rc) + self.params.q(rc - ra);
             }
-            if ctxs.iter().any(|&(ctx, _)| ctx != 0) {
+            if qs.iter().any(|&q| q != 0) {
                 for c in 0..3 {
                     let (ra, rb, rc) = (cur[c][x], prev[c][x + 1], prev[c][x]);
-                    cur[c][x + 1] = self.regular(ctxs[c].0, ctxs[c].1, ra, rb, rc)?;
+                    cur[c][x + 1] = self.regular(qs[c], ra, rb, rc)?;
                 }
                 x += 1;
                 continue;
@@ -153,7 +164,7 @@ impl Decoder<'_> {
                 }
                 x += 1;
             }
-            if self.r.overrun() > 64 {
+            if self.r.overrun() {
                 return Err(corrupt("truncated scan"));
             }
         }
@@ -205,7 +216,7 @@ fn decode_scan(
     let mut interval_start = start;
     for y in 0..h {
         if restart_rows != 0 && y > 0 && y % restart_rows == 0 {
-            if dec.r.overrun() > 0 {
+            if dec.r.overrun() {
                 return Err(corrupt("restart interval ended early"));
             }
             let marker = next_marker(bytes, interval_start);
@@ -238,7 +249,7 @@ fn decode_scan(
         }
         std::mem::swap(&mut prev, &mut cur);
     }
-    if dec.r.overrun() > 0 {
+    if dec.r.overrun() {
         return Err(corrupt("scan ended early"));
     }
     Ok(interval_start)

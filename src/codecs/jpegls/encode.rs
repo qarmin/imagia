@@ -70,11 +70,11 @@ impl Encoder {
 
     fn regular(&mut self, ctx: usize, sign: i32, x: i32, ra: i32, rb: i32, rc: i32) -> i32 {
         let p = &self.params;
-        let px = (Params::med(ra, rb, rc) + sign * self.stats.c[ctx]).clamp(0, p.maxval);
+        let px = (Params::med(ra, rb, rc) + sign * self.stats.regular[ctx].c).clamp(0, p.maxval);
         let err = p.modulo_range(p.quantize_error(sign * (x - px)));
         let rx = p.reconstruct(px, sign * err);
         let k = self.stats.golomb_k(ctx);
-        let special = p.near == 0 && k == 0 && 2 * self.stats.b[ctx] <= -self.stats.n[ctx];
+        let special = p.near == 0 && k == 0 && 2 * self.stats.regular[ctx].b <= -self.stats.regular[ctx].n;
         let mapped = match (special, err >= 0) {
             (true, true) => 2 * err + 1,
             (true, false) => -2 * (err + 1),
