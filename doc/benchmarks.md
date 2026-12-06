@@ -24,7 +24,7 @@ just bench-report                    # markdown tables of benchmark-results/*.cs
 python3 -I scripts/bench_run.py list # implementation table with versions
 ```
 
-Other options: `--limit <s>` per-item limit, `--hard-cap <s>` (default 120) after which a process group is killed, `--iters N`, `--rerun failed` (redo error, limit_hit, timeout and tool_missing rows) or `--rerun all`, `--dry-run`, `--summary-every N`. Send `kill -USR1 <pid>` (the pid is printed at the start) for a summary at any time.
+Other options: `--limit <s>` per-item limit, `--hard-cap <s>` (default 120) after which a process group is killed, `--iters N`, `--rerun failed` (redo error, limit_hit, timeout and tool_missing rows) or `--rerun all` (deletes the old rows first, so nothing stale such as removed thread counts or old versions stays; with `--format/--file/--impl/--op` only the matching rows are replaced), `--dry-run`, `--summary-every N`. Send `kill -USR1 <pid>` (the pid is printed at the start) for a summary at any time.
 
 Progress line per finished item:
 

@@ -26,6 +26,13 @@ def read_rows(path):
     return list(latest.values())
 
 
+def rewrite(path, rows):
+    with Path(path).open("w", newline="") as f:
+        w = csv.DictWriter(f, COLUMNS, extrasaction="ignore", lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+
+
 class Writer:
     def __init__(self, path):
         self.path = Path(path)
