@@ -76,6 +76,19 @@ fn undo_predictor(data: &mut [u8], g: &Geometry, row_bytes: usize, width: usize,
                 }
             }
         }
+        (2, 16) if spc <= 8 => {
+            for row in data.chunks_exact_mut(row_bytes) {
+                let mut prev = [0u16; 8];
+                for pixel in row.chunks_exact_mut(2 * spc).take(width) {
+                    for (sample, acc) in pixel.chunks_exact_mut(2).zip(&mut prev) {
+                        let pair = [sample[0], sample[1]];
+                        let value = if g.little { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) };
+                        *acc = acc.wrapping_add(value);
+                        sample.copy_from_slice(&if g.little { acc.to_le_bytes() } else { acc.to_be_bytes() });
+                    }
+                }
+            }
+        }
         (2, 16 | 32 | 64) => {
             let size = g.bits / 8;
             for row in data.chunks_exact_mut(row_bytes) {
@@ -500,6 +513,15 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     }
     let out_bits = if float || bits > 16 { 16 } else { bits as u8 };
     let mut out = vec![0u16; w * h * spp];
+    if bits == 16 && g.format == 1 && planes.len() == 1 {
+        for (y, dst) in out.chunks_exact_mut(w * spp).enumerate() {
+            let src = &planes[0][y * stride..y * stride + w * spp * 2];
+            for (d, s) in dst.iter_mut().zip(src.as_chunks::<2>().0) {
+                *d = if g.little { u16::from_le_bytes(*s) } else { u16::from_be_bytes(*s) };
+            }
+        }
+        return Ok((Buf::U16(out), 16));
+    }
     for y in 0..h {
         for x in 0..w {
             for c in 0..spp {
