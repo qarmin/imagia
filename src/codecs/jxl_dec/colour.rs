@@ -165,10 +165,7 @@ impl OutputColour {
     fn encode(&self, v: f32) -> f32 {
         match self.transfer {
             Transfer::Linear => v,
-            Transfer::Srgb => {
-                let a = v.abs();
-                (if a <= 0.003_130_8 { 12.92 * a } else { 1.055 * a.powf(1.0 / 2.4) - 0.055 }).copysign(v)
-            }
+            Transfer::Srgb => srgb_encode(v),
             Transfer::Bt709 => {
                 let a = v.abs();
                 (if a <= 0.018 { 4.5 * a } else { 1.099 * a.powf(0.45) - 0.099 }).copysign(v)
@@ -194,6 +191,26 @@ impl OutputColour {
             }
         }
     }
+}
+
+const SRGB_TABLE_SIZE: usize = 1 << 14;
+
+fn srgb_exact(a: f32) -> f32 {
+    if a <= 0.003_130_8 { 12.92 * a } else { 1.055 * a.powf(1.0 / 2.4) - 0.055 }
+}
+
+/// Linear to sRGB; between 0 and 1 a linearly interpolated table (error below 2e-6, far under one 16-bit step) replaces `powf`.
+fn srgb_encode(v: f32) -> f32 {
+    static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| (0..=SRGB_TABLE_SIZE).map(|i| srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32)).collect());
+    let a = v.abs();
+    if a <= 0.003_130_8 || a >= 1.0 {
+        return srgb_exact(a).copysign(v);
+    }
+    let scaled = a * SRGB_TABLE_SIZE as f32;
+    let index = scaled as usize;
+    let frac = scaled - index as f32;
+    (table[index] + (table[index + 1] - table[index]) * frac).copysign(v)
 }
 
 /// Display light to scene light for HLG (skipped near the 300 nit system gamma of 1).

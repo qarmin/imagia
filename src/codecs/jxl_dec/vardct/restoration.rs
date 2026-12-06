@@ -3,7 +3,7 @@
 use super::hf_dequant::SamplePlane;
 use crate::codecs::jxl_dec::headers::CustomTransformData;
 use crate::codecs::jxl_dec::frame::EpfParams;
-use crate::threading::{for_each_chunk_mut, map_parallel, resolve};
+use crate::threading::{for_each_chunk_mut, resolve};
 use crate::{Error, Result};
 
 /// Converts XYB samples to linear RGB in place; `intensity_target` is the tone mapping value of the image metadata.
@@ -61,12 +61,22 @@ pub(crate) fn gaborish(planes: &mut [SamplePlane; 3], weights: &[[f32; 2]; 3], w
             for (row, line) in out.chunks_mut(stride).enumerate() {
                 let y = band * rows + row;
                 let (ym, y0, yp) = (mirror(y as isize - 1, height), y, mirror(y as isize + 1, height));
-                for x in 0..width {
-                    let (xm, xp) = (mirror(x as isize - 1, width), mirror(x as isize + 1, width));
-                    let at = |yy: usize, xx: usize| src[yy * stride + xx];
-                    let sides = at(ym, x) + at(yp, x) + at(y0, xm) + at(y0, xp);
-                    let corners = at(ym, xm) + at(ym, xp) + at(yp, xm) + at(yp, xp);
-                    line[x] = (at(y0, x) + side * sides + diag * corners) * norm;
+                let (above, here, below) = (&src[ym * stride..][..width], &src[y0 * stride..][..width], &src[yp * stride..][..width]);
+                let filter = |x: usize, xm: usize, xp: usize| {
+                    let sides = above[x] + below[x] + here[xm] + here[xp];
+                    let corners = above[xm] + above[xp] + below[xm] + below[xp];
+                    (here[x] + side * sides + diag * corners) * norm
+                };
+                if width < 3 {
+                    for x in 0..width {
+                        line[x] = filter(x, mirror(x as isize - 1, width), mirror(x as isize + 1, width));
+                    }
+                    continue;
+                }
+                line[0] = filter(0, 0, 1);
+                line[width - 1] = filter(width - 1, width - 2, width - 1);
+                for x in 1..width - 1 {
+                    line[x] = filter(x, x - 1, x + 1);
                 }
             }
         });
@@ -111,57 +121,90 @@ fn epf_step(step: usize, src: &[SamplePlane; 3], params: &EpfParams, sigma: &[f3
         let mut data = Vec::with_capacity(pw * ph);
         for py in 0..ph {
             let row = mirror(py as isize - PAD as isize, height) * src[c].width;
-            data.extend((0..pw).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
+            data.extend((0..PAD).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
+            data.extend_from_slice(&src[c].data[row..row + width]);
+            data.extend((width + PAD..pw).map(|px| src[c].data[row + mirror(px as isize - PAD as isize, width)]));
         }
         data
     });
     let stride = pw as isize;
     let kernel_offsets: Vec<isize> = kernel.iter().map(|&(kx, ky)| ky * stride + kx).collect();
     let dist_deltas: Vec<isize> = dist_offsets.iter().map(|&(ix, iy)| iy * stride + ix).collect();
-    let rows: Vec<usize> = (0..height).collect();
-    let results = map_parallel(&rows, threads, |&y| -> [Vec<f32>; 3] {
-        let is_y_border = (y + 1) & 0b110 == 0;
-        let mut out: [Vec<f32>; 3] = std::array::from_fn(|c| src[c].data[y * src[c].width..y * src[c].width + width].to_vec());
-        for x in 0..width {
-            let sigma_val = sigma.get((y / 8) * sigma_stride + x / 8).copied().unwrap_or(params.sigma_for_modular);
-            if sigma_val < 0.3 {
+    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane { width: src[c].width, height: src[c].height, data: src[c].data.clone() });
+    let [d0, d1, d2] = &mut dst;
+    let mut rows: Vec<(usize, [&mut [f32]; 3])> = d0
+        .data
+        .chunks_mut(src[0].width)
+        .zip(d1.data.chunks_mut(src[1].width))
+        .zip(d2.data.chunks_mut(src[2].width))
+        .take(height)
+        .enumerate()
+        .map(|(y, ((a, b), c))| (y, [a, b, c]))
+        .collect();
+    for_each_chunk_mut(&mut rows, 8, threads, |_, band| {
+        let mut sum_weights = vec![0f32; width];
+        let mut dist = vec![0f32; width];
+        let mut acc = vec![0f32; width];
+        let mut neg_inv_sigma = vec![0f32; width];
+        let mut sums: [Vec<f32>; 3] = std::array::from_fn(|_| vec![0f32; width]);
+        for (y, out) in band {
+            let y = *y;
+            let is_y_border = (y + 1) & 0b110 == 0;
+            for (x, n) in neg_inv_sigma.iter_mut().enumerate() {
+                let sigma_val = sigma.get((y / 8) * sigma_stride + x / 8).copied().unwrap_or(params.sigma_for_modular);
+                *n = if sigma_val < 0.3 {
+                    0.0
+                } else {
+                    let x_border = x & 7 == 0 || x & 7 == 7;
+                    let sm = if is_y_border || x_border { step_multiplier * border_sad_mul } else { step_multiplier };
+                    6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm
+                };
+            }
+            if neg_inv_sigma.iter().all(|&v| v == 0.0) {
                 continue;
             }
-            let x_border = x & 7 == 0 || x & 7 == 7;
-            let sm = if is_y_border || x_border { step_multiplier * border_sad_mul } else { step_multiplier };
-            let neg_inv_sigma = 6.6 * (std::f32::consts::FRAC_1_SQRT_2 - 1.0) / sigma_val * sm;
-            let centre = ((y + PAD) * pw + x + PAD) as isize;
-            let at = |c: usize, offset: isize| padded[c][(centre + offset) as usize];
-            let mut sum_weights = 1.0f32;
-            let mut sums: [f32; 3] = std::array::from_fn(|c| at(c, 0));
+            let row_start = (y + PAD) * pw + PAD;
+            let window = |c: usize, offset: isize| &padded[c][(row_start as isize + offset) as usize..][..width];
+            sum_weights.fill(1.0);
+            for (c, sum) in sums.iter_mut().enumerate() {
+                sum.copy_from_slice(window(c, 0));
+            }
             for &koff in &kernel_offsets {
-                let mut dist = 0f32;
+                dist.fill(0.0);
                 for c in 0..3 {
-                    let mut acc = 0f32;
+                    acc.fill(0.0);
                     for &d in &dist_deltas {
-                        acc += (at(c, koff + d) - at(c, d)).abs();
+                        let (shifted, base) = (window(c, koff + d), window(c, d));
+                        for ((a, &p), &q) in acc.iter_mut().zip(shifted).zip(base) {
+                            *a += (p - q).abs();
+                        }
                     }
-                    dist += params.channel_scale[c] * acc;
+                    let scale = params.channel_scale[c];
+                    for (d, &a) in dist.iter_mut().zip(&acc) {
+                        *d += scale * a;
+                    }
                 }
-                let weight = (1.0 + dist * neg_inv_sigma).max(0.0);
-                sum_weights += weight;
+                for ((w, &d), &n) in acc.iter_mut().zip(&dist).zip(&neg_inv_sigma) {
+                    *w = (1.0 + d * n).max(0.0);
+                }
+                for (total, &w) in sum_weights.iter_mut().zip(&acc) {
+                    *total += w;
+                }
                 for (c, sum) in sums.iter_mut().enumerate() {
-                    *sum += weight * at(c, koff);
+                    for ((v, &w), &p) in sum.iter_mut().zip(&acc).zip(window(c, koff)) {
+                        *v += w * p;
+                    }
                 }
             }
             for c in 0..3 {
-                out[c][x] = sums[c] / sum_weights;
+                for (x, o) in out[c][..width].iter_mut().enumerate() {
+                    if neg_inv_sigma[x] != 0.0 {
+                        *o = sums[c][x] / sum_weights[x];
+                    }
+                }
             }
         }
-        out
     });
-    let mut dst: [SamplePlane; 3] = std::array::from_fn(|c| SamplePlane { width: src[c].width, height: src[c].height, data: src[c].data.clone() });
-    for (y, row) in results.into_iter().enumerate() {
-        for (c, values) in row.iter().enumerate() {
-            let start = y * dst[c].width;
-            dst[c].data[start..start + width].copy_from_slice(values);
-        }
-    }
     dst
 }
 

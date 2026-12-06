@@ -263,9 +263,75 @@ fn separable(buf: &mut [f32], stride: usize, w: usize, h: usize, one_d: fn(&[f32
     }
 }
 
+/// `idct_1d` applied to `lanes` independent signals at once: element `k` of every signal is the contiguous run `input[k * lanes..(k + 1) * lanes]`, so the inner loops vectorise.
+/// `scratch` needs `4 * n * lanes` floats.
+fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lanes: usize) {
+    if n <= 8 {
+        let m = matrix(n);
+        for i in 0..n {
+            let target = &mut out[i * lanes..(i + 1) * lanes];
+            target.fill(0.0);
+            for k in 0..n {
+                let weight = m[i * n + k];
+                for (o, &x) in target.iter_mut().zip(&input[k * lanes..(k + 1) * lanes]) {
+                    *o += weight * x;
+                }
+            }
+        }
+        return;
+    }
+    let h = n / 2;
+    let half = h * lanes;
+    let (even, rest) = scratch.split_at_mut(half);
+    let (odd, rest) = rest.split_at_mut(half);
+    let (even_out, rest) = rest.split_at_mut(half);
+    let (odd_out, rest) = rest.split_at_mut(half);
+    for j in 0..h {
+        even[j * lanes..(j + 1) * lanes].copy_from_slice(&input[2 * j * lanes..(2 * j + 1) * lanes]);
+    }
+    odd[..lanes].copy_from_slice(&input[lanes..2 * lanes]);
+    for j in 1..h {
+        for l in 0..lanes {
+            odd[j * lanes + l] = (input[(2 * j + 1) * lanes + l] + input[(2 * j - 1) * lanes + l]) * std::f32::consts::FRAC_1_SQRT_2;
+        }
+    }
+    idct_lanes(even, even_out, rest, h, lanes);
+    idct_lanes(odd, odd_out, rest, h, lanes);
+    let weights = twiddles(n);
+    for i in 0..h {
+        for l in 0..lanes {
+            let o = odd_out[i * lanes + l] * weights[i];
+            let e = even_out[i * lanes + l];
+            out[i * lanes + l] = e + o;
+            out[(n - 1 - i) * lanes + l] = e - o;
+        }
+    }
+}
+
 /// In-place 2D inverse DCT of the `w` by `h` region at the top-left of `buf`.
 pub(crate) fn idct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
-    separable(buf, stride, w, h, idct_1d);
+    if !(w.is_power_of_two() && h.is_power_of_two() && w <= 256 && h <= 256) {
+        separable(buf, stride, w, h, idct_1d);
+        return;
+    }
+    let mut a = vec![0f32; w * h];
+    let mut b = vec![0f32; w * h];
+    let mut scratch = vec![0f32; 4 * w.max(h) * w.max(h)];
+    for y in 0..h {
+        for x in 0..w {
+            a[x * h + y] = buf[y * stride + x];
+        }
+    }
+    idct_lanes(&a, &mut b, &mut scratch, w, h);
+    for y in 0..h {
+        for x in 0..w {
+            a[y * w + x] = b[x * h + y];
+        }
+    }
+    idct_lanes(&a, &mut b, &mut scratch, h, w);
+    for y in 0..h {
+        buf[y * stride..y * stride + w].copy_from_slice(&b[y * w..(y + 1) * w]);
+    }
 }
 
 /// In-place 2D forward DCT (the exact inverse of `idct_2d`).
