@@ -264,8 +264,12 @@ fn separable(buf: &mut [f32], stride: usize, w: usize, h: usize, one_d: fn(&[f32
 }
 
 /// `idct_1d` applied to `lanes` independent signals at once: element `k` of every signal is the contiguous run `input[k * lanes..(k + 1) * lanes]`, so the inner loops vectorise.
-/// `scratch` needs `4 * n * lanes` floats.
-fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lanes: usize) {
+/// `scratch` needs `4 * n * lanes` floats. Defined twice: for the baseline and for AVX2 with FMA contraction off (same results).
+macro_rules! define_idct_lanes {
+    ($name:ident $(, #[$attr:meta])*) => {
+        $(#[$attr])*
+        #[allow(unused_unsafe)]
+        unsafe fn $name(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lanes: usize) {
     if n <= 8 {
         let m = matrix(n);
         for i in 0..n {
@@ -295,8 +299,8 @@ fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lan
             odd[j * lanes + l] = (input[(2 * j + 1) * lanes + l] + input[(2 * j - 1) * lanes + l]) * std::f32::consts::FRAC_1_SQRT_2;
         }
     }
-    idct_lanes(even, even_out, rest, h, lanes);
-    idct_lanes(odd, odd_out, rest, h, lanes);
+    unsafe { $name(even, even_out, rest, h, lanes) };
+    unsafe { $name(odd, odd_out, rest, h, lanes) };
     let weights = twiddles(n);
     for i in 0..h {
         for l in 0..lanes {
@@ -306,6 +310,23 @@ fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lan
             out[(n - 1 - i) * lanes + l] = e - o;
         }
     }
+        }
+    };
+}
+
+define_idct_lanes!(idct_lanes_baseline);
+#[cfg(target_arch = "x86_64")]
+define_idct_lanes!(idct_lanes_avx2, #[target_feature(enable = "avx2")]);
+
+fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lanes: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was detected on this CPU.
+        unsafe { idct_lanes_avx2(input, out, scratch, n, lanes) };
+        return;
+    }
+    // SAFETY: the baseline variant has no requirements.
+    unsafe { idct_lanes_baseline(input, out, scratch, n, lanes) };
 }
 
 /// In-place 2D inverse DCT of the `w` by `h` region at the top-left of `buf`.
