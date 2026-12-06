@@ -321,6 +321,9 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
     Ok(())
 }
 
+/// Markers 0xFF30 to 0xFF3F are reserved and have no length field (T.800 table A.2).
+const RESERVED_WITHOUT_SEGMENT: std::ops::RangeInclusive<u8> = 0x30..=0x3F;
+
 pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
     if !data.starts_with(&[0xFF, 0x4F]) {
         return Err(corrupt("no SOC marker"));
@@ -335,6 +338,10 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
         };
         if marker == 0xD9 {
             break;
+        }
+        if RESERVED_WITHOUT_SEGMENT.contains(&marker) {
+            at += 2;
+            continue;
         }
         let len = data
             .get(at + 2..at + 4)
@@ -388,12 +395,19 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                 });
                 let mut pos = at + 2 + len;
                 loop {
+                    if psot != 0 && pos >= end {
+                        break;
+                    }
                     let (Some(&0xFF), Some(&m)) = (data.get(pos), data.get(pos + 1)) else {
                         return Err(corrupt("tile-part header without SOD"));
                     };
                     if m == 0x93 {
                         pos += 2;
                         break;
+                    }
+                    if RESERVED_WITHOUT_SEGMENT.contains(&m) {
+                        pos += 2;
+                        continue;
                     }
                     let l = data
                         .get(pos + 2..pos + 4)

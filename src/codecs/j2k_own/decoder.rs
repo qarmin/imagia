@@ -49,6 +49,8 @@ struct Channel {
     dx: usize,
     dy: usize,
     shift: i32,
+    /// Bits per sample of this channel; shallower channels are scaled to the deepest one.
+    depth: u32,
 }
 
 fn component_size(siz: &Siz, c: usize) -> (usize, usize, usize, usize) {
@@ -64,7 +66,10 @@ fn round_to_i32(v: f32) -> i32 {
 fn inverse_mct(planes: &mut Planes) -> Result<()> {
     match planes {
         Planes::Int(p) => {
-            if p.len() < 3 || p[0].len() != p[1].len() || p[0].len() != p[2].len() {
+            if p.len() < 3 {
+                return Ok(());
+            }
+            if p[0].len() != p[1].len() || p[0].len() != p[2].len() {
                 return Err(corrupt("component transform needs three equally sized components"));
             }
             for i in 0..p[0].len() {
@@ -163,7 +168,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut channels: Vec<Channel> = comps
         .into_iter()
         .zip(&siz.comps)
-        .map(|(component, info)| Channel { component, dx: info.dx, dy: info.dy, shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 } })
+        .map(|(component, info)| Channel {
+            component,
+            dx: info.dx,
+            dy: info.dy,
+            shift: if info.signed { 1i32 << (info.precision - 1) } else { 0 },
+            depth: info.precision,
+        })
         .collect();
     if let Some(palette) = &jp2.palette {
         channels = jp2
@@ -186,6 +197,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     dx: source.dx,
                     dy: source.dy,
                     shift: if signed { 1i32 << (depth - 1) } else { 0 },
+                    depth,
                 })
             })
             .collect::<Result<_>>()?;
@@ -205,7 +217,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             let row = (y / channel.dy).min(component.h - 1) * component.w;
             for x in 0..width {
                 let v = component.samples[row + (x / channel.dx).min(component.w - 1)] + channel.shift;
-                plane.push(v.clamp(0, max) as u16);
+                plane.push(if channel.depth < precision {
+                    let own_max = (1i64 << channel.depth) - 1;
+                    ((i64::from(v).clamp(0, own_max) * i64::from(max) + own_max / 2) / own_max) as u16
+                } else {
+                    v.clamp(0, max) as u16
+                });
             }
         }
         Ok(plane)
@@ -217,9 +234,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let rgb = cmyk_to_rgb_planes(&planes, max);
         return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
     }
+    if jp2.enumerated_colourspace == Some(ENUMCS_SYCC) && planes.len() == 3 {
+        let rgb = sycc_to_rgb_planes(&planes, precision, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
+    }
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
 }
 
+const ENUMCS_SYCC: u32 = 18;
 const ENUMCS_CMYK: u32 = 12;
 
 /// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion OpenJPEG's `opj_decompress` applies to CMYK files.
@@ -231,4 +253,20 @@ fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
             inks.map(|(&c, &k)| ((max - i32::from(c)) * (max - i32::from(k)) / max) as u16).collect()
         })
         .collect()
+}
+
+/// Full-range YCbCr (JFIF matrix) to RGB with the truncation of OpenJPEG's `sycc_to_rgb`.
+fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
+    let offset = 1i32 << (precision - 1);
+    let mut out = vec![Vec::with_capacity(planes[0].len()); 3];
+    for ((&y, &cb), &cr) in planes[0].iter().zip(&planes[1]).zip(&planes[2]) {
+        let (y, cb, cr) = (i32::from(y), i32::from(cb) - offset, i32::from(cr) - offset);
+        let r = y + (1.402 * cr as f32) as i32;
+        let g = y - (0.344 * cb as f32 + 0.714 * cr as f32) as i32;
+        let b = y + (1.772 * cb as f32) as i32;
+        for (plane, v) in out.iter_mut().zip([r, g, b]) {
+            plane.push(v.clamp(0, max) as u16);
+        }
+    }
+    out
 }

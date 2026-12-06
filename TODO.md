@@ -137,7 +137,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Decoder differences found by `scripts/compare_tree.py` (libheif with HEVC from `scripts/build_heif_reference.sh`)
 - AVIF `color_grid_alpha_item_shared_in_auxl.avif`: one alpha item shared by two grid tiles; libavif drops the alpha, we apply it.
-- JPEG 2000 sYCC (JP2 colr EnumCS 18): `opj_decompress` converts it to RGB, we return the stored channels; no sample file yet to check it against.
 - No reference decoder for HEIC with JPEG 2000 payload, brotli/zlib-compressed `unci`, or the cgohlke sequence files.
 
 ## Tests, fuzzing, CI

@@ -577,9 +577,6 @@ pub(super) fn decode_tile(
         comps.push(build_component(tc, info.dx, info.dy, info.precision, coding, quant, params.roi[c])?);
     }
     let reversible = comps.iter().all(|c| c.reversible);
-    if !reversible && comps.iter().any(|c| c.reversible) {
-        return Err(unsupported("components mixing the reversible and irreversible transforms"));
-    }
     let order = packet_order(&params.global, rect, &comps, data.len())?;
     let mut pos = 0;
     for (layer, r, c, k) in order {
@@ -594,7 +591,13 @@ pub(super) fn decode_tile(
     let planes = if reversible {
         Planes::Int(crate::threading::map_parallel(&comps, outer, |tc| reconstruct::<i32>(tc, inner)))
     } else {
-        Planes::Float(crate::threading::map_parallel(&comps, outer, |tc| reconstruct::<f32>(tc, inner)))
+        Planes::Float(crate::threading::map_parallel(&comps, outer, |tc| {
+            if tc.reversible {
+                reconstruct::<i32>(tc, inner).into_iter().map(|v| v as f32).collect()
+            } else {
+                reconstruct::<f32>(tc, inner)
+            }
+        }))
     };
     Ok(DecodedTile { rect, planes })
 }
