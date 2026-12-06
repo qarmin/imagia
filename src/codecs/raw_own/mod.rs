@@ -3,12 +3,15 @@
 //! levels, CFA and calibration tags) with bilinear demosaicing and the DNG colour model. Other makers are detected and
 //! reported as unsupported, so the `raw` feature (rawler) can handle them.
 
+mod bayer;
+mod canon;
 mod color;
 mod develop;
 mod dng;
 mod makers;
 mod mosaic;
 mod samples;
+mod sony;
 mod tiff;
 
 pub use develop::Tone;
@@ -29,13 +32,13 @@ fn unsupported(message: impl std::fmt::Display) -> Error {
 }
 
 fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
-    match detect(bytes) {
-        Some(Maker::Dng) => {}
-        Some(other) => return Err(unsupported(format!("{} is not decoded yet", other.name()))),
-        None => return Err(corrupt("not a camera raw file")),
+    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+    match maker {
+        Maker::Dng => dng::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::CanonCr2 => canon::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::SonyArw => sony::decode(&tiff::Tiff::parse(bytes)?, options),
+        other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
     }
-    let tiff = tiff::Tiff::parse(bytes)?;
-    dng::decode(&tiff, options)
 }
 
 /// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.
@@ -66,30 +69,33 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !maker.is_decoded() {
         return Err(unsupported(format!("{} is not decoded yet", maker.name())));
     }
-    let tiff = tiff::Tiff::parse(bytes)?;
     let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
         Some(o) if options.orient => image.apply_orientation(o),
         _ => image,
     };
     if options.raw_preview
-        && let Some(jpeg) = dng::preview_jpeg(&tiff)
+        && let Some((jpeg, value)) = preview(bytes)
     {
         let jpeg_options = DecodeOptions {
             raw_preview: false,
             ..*options
         };
         if let Ok((image, _)) = super::jpeg::decode(jpeg, &jpeg_options) {
-            let value = tiff
-                .first_ifd()
-                .ok()
-                .and_then(|i| i.get(274).and_then(|e| tiff.uints(e).first().copied()));
-            return Ok(orientation(
-                image,
-                value.and_then(|v| u16::try_from(v).ok()).unwrap_or(1),
-            ));
+            return Ok(orientation(image, value));
         }
     }
-    let mosaic = dng::decode(&tiff, options)?;
+    let mosaic = decode_mosaic_with(bytes, options)?;
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))
+}
+
+/// The embedded JPEG rendering of a raw file with the EXIF orientation of the file.
+fn preview(bytes: &[u8]) -> Option<(&[u8], u16)> {
+    let tiff = tiff::Tiff::parse(bytes).ok()?;
+    let jpeg = dng::preview_jpeg(&tiff)?;
+    let value = tiff
+        .first_ifd()
+        .ok()
+        .and_then(|i| i.get(274).and_then(|e| tiff.uints(e).first().copied()));
+    Some((jpeg, value.and_then(|v| u16::try_from(v).ok()).unwrap_or(1)))
 }

@@ -2,7 +2,7 @@
 //! levels, geometry and colour tags. Written from Adobe's published specification only.
 
 use super::samples::{self, Format};
-use super::tiff::{Ifd, Tiff};
+use super::tiff::{Ifd, Tiff, first_uint, floats, text, uints};
 use super::{Calibration, Cfa, RawMosaic, corrupt, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
@@ -12,22 +12,6 @@ const PHOTOMETRIC_CFA: u64 = 32803;
 const PHOTOMETRIC_LINEAR_RAW: u64 = 34892;
 /// Largest strip or tile, in samples; bounds the memory of one decoding job.
 const MAX_CHUNK_SAMPLES: usize = 1 << 28;
-
-fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
-    ifd.get(tag).and_then(|e| tiff.uints(e).first().copied())
-}
-
-fn uints(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<u64> {
-    ifd.get(tag).map(|e| tiff.uints(e)).unwrap_or_default()
-}
-
-fn floats(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<f64> {
-    ifd.get(tag).map(|e| tiff.floats(e)).unwrap_or_default()
-}
-
-fn text(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> String {
-    ifd.get(tag).map(|e| tiff.text(e)).unwrap_or_default()
-}
 
 /// Number of pixels of a directory that holds a raw image, `None` for previews and other pictures.
 fn raw_area(tiff: &Tiff<'_>, ifd: &Ifd) -> Option<u64> {
@@ -126,6 +110,57 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
     Ok(Some(Cfa { rows, cols, pattern }))
 }
 
+/// The strips or tiles of a raw directory decoded into one `w * h * spp` sample buffer.
+pub(super) fn read_image(
+    tiff: &Tiff<'_>,
+    raw: &Ifd,
+    w: usize,
+    h: usize,
+    spp: usize,
+    bits: u8,
+    options: &DecodeOptions,
+) -> Result<Vec<u16>> {
+    let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
+    let format = Format {
+        compression,
+        bits,
+        spp,
+        predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
+        little: tiff.little,
+    };
+    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1)?;
+    let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
+        let data = tiff
+            .data
+            .get(c.offset..c.offset + c.len)
+            .ok_or_else(|| corrupt("chunk outside the file"))?;
+        samples::decode_chunk(data, c.width, c.height, &format, options)
+    });
+    let mut pixels = vec![0_u16; w * h * spp];
+    for (chunk, result) in list.iter().zip(decoded) {
+        let data = result?;
+        let copy_width = chunk.width.min(w - chunk.x) * spp;
+        for row in 0..chunk.height.min(h - chunk.y) {
+            let from = row * chunk.width * spp;
+            let to = ((chunk.y + row) * w + chunk.x) * spp;
+            pixels[to..to + copy_width].copy_from_slice(&data[from..from + copy_width]);
+        }
+    }
+    Ok(pixels)
+}
+
+/// A single-plane CFA image stored as in DNG (strips or tiles, uncompressed or lossless JPEG).
+pub(super) fn read_cfa_image(
+    tiff: &Tiff<'_>,
+    raw: &Ifd,
+    w: usize,
+    h: usize,
+    bits: u8,
+    options: &DecodeOptions,
+) -> Result<Vec<u16>> {
+    read_image(tiff, raw, w, h, 1, bits, options)
+}
+
 /// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
 pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifds = tiff.all_ifds()?;
@@ -169,33 +204,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         return Err(unsupported("floating point or 32-bit integer samples"));
     }
     options.limits.check(width, height, spp, 2)?;
-    let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
-    let format = Format {
-        compression,
-        bits,
-        spp,
-        predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
-        little: tiff.little,
-    };
     let (w, h) = (width as usize, height as usize);
-    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1)?;
-    let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
-        let data = tiff
-            .data
-            .get(c.offset..c.offset + c.len)
-            .ok_or_else(|| corrupt("chunk outside the file"))?;
-        samples::decode_chunk(data, c.width, c.height, &format, options)
-    });
-    let mut pixels = vec![0_u16; w * h * spp];
-    for (chunk, result) in list.iter().zip(decoded) {
-        let data = result?;
-        let copy_width = chunk.width.min(w - chunk.x) * spp;
-        for row in 0..chunk.height.min(h - chunk.y) {
-            let from = row * chunk.width * spp;
-            let to = ((chunk.y + row) * w + chunk.x) * spp;
-            pixels[to..to + copy_width].copy_from_slice(&data[from..from + copy_width]);
-        }
-    }
+    let mut pixels = read_image(tiff, raw, w, h, spp, bits, options)?;
 
     let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
     if !table.is_empty() {
@@ -329,19 +339,28 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     })
 }
 
-/// The largest embedded JPEG preview (full-size rendering or thumbnail) of a DNG, as its bytes.
+/// The largest embedded JPEG preview (full-size rendering or thumbnail) of a TIFF based raw file, as its bytes: single
+/// strip JPEG directories and `JPEGInterchangeFormat` pointers, without lossless JPEG sensor data.
 pub(super) fn preview_jpeg<'a>(tiff: &Tiff<'a>) -> Option<&'a [u8]> {
     let ifds = tiff.all_ifds().ok()?;
+    let slice = |offset: u64, len: u64| {
+        let offset = usize::try_from(offset).ok()?;
+        tiff.data.get(offset..offset.checked_add(usize::try_from(len).ok()?)?)
+    };
     ifds.iter()
         .filter(|i| raw_area(tiff, i).is_none())
-        .filter(|i| matches!(first_uint(tiff, i, 259), Some(6 | 7)))
-        .filter(|i| uints(tiff, i, 273).len() == 1)
-        .filter_map(|i| {
-            let offset = usize::try_from(first_uint(tiff, i, 273)?).ok()?;
-            let len = usize::try_from(first_uint(tiff, i, 279)?).ok()?;
-            let area = first_uint(tiff, i, 256)? * first_uint(tiff, i, 257)?;
-            let bytes = tiff.data.get(offset..offset.checked_add(len)?)?;
-            bytes.starts_with(&[0xFF, 0xD8]).then_some((area, bytes))
+        .flat_map(|i| {
+            let strip = (matches!(first_uint(tiff, i, 259), Some(6 | 7)) && uints(tiff, i, 273).len() == 1)
+                .then(|| slice(first_uint(tiff, i, 273)?, first_uint(tiff, i, 279)?))
+                .flatten();
+            let interchange = first_uint(tiff, i, 513).and_then(|o| slice(o, first_uint(tiff, i, 514)?));
+            [strip, interchange]
+        })
+        .flatten()
+        .filter(|bytes| bytes.starts_with(&[0xFF, 0xD8]))
+        .filter_map(|bytes| {
+            let (marker, w, h, _) = samples::frame_header(bytes)?;
+            (marker != 0xC3).then_some((w * h, bytes))
         })
         .max_by_key(|&(area, _)| area)
         .map(|(_, bytes)| bytes)

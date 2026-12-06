@@ -33,6 +33,17 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=600)
 
 
+def shifted_grid(own, ref):
+    """Our 6x6 colour grid (origin at our active area) moved to LibRaw's origin (its left and top margins)."""
+    grid = own["cfa6"].split()
+    try:
+        top, left = (int(v) for v in own.get("active_area", "0 0").split()[:2])
+        dx, dy = int(ref.get("left_margin", 0)) - left, int(ref.get("top_margin", 0)) - top
+    except ValueError:
+        return grid
+    return [grid[((y + dy) % 6) * 6 + (x + dx) % 6] for y in range(6) for x in range(6)]
+
+
 def parse_report(text):
     fields = {}
     for line in text.splitlines():
@@ -126,7 +137,7 @@ def check(path, args, summary):
                 lines.append("mosaic identical")
         else:
             lines.append(f"mosaic not compared (libraw: {ref.get('mosaic')})")
-        if ref.get("cfa6") and own.get("cfa6") and ref["cfa6"].split() != own["cfa6"].split():
+        if ref.get("cfa6") and own.get("cfa6") and ref["cfa6"].split() != shifted_grid(own, ref):
             summary["cfa_diff"] += 1
             lines.append(f"cfa differs: ours {own['cfa6']} libraw {ref['cfa6']}")
         lines.append(f"levels: ours black {own.get('black')} white {own.get('white')} | libraw black {ref.get('black')} cblack {ref.get('cblack')} maximum {ref.get('maximum')}")

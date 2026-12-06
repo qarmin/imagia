@@ -19,6 +19,12 @@ pub(super) struct Entry {
     at: usize,
 }
 
+impl Entry {
+    pub fn value_offset(&self) -> usize {
+        self.at
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Ifd {
     pub offset: usize,
@@ -113,7 +119,7 @@ impl<'a> Tiff<'a> {
             .ok_or_else(|| corrupt("offset outside the file"))
     }
 
-    fn ifd_at(&self, offset: u64) -> Result<Ifd> {
+    pub fn ifd_at(&self, offset: u64) -> Result<Ifd> {
         let offset = usize::try_from(offset).map_err(|_| corrupt("IFD offset"))?;
         let (count, header, entry_size) = if self.big {
             (self.u64_at(offset)?, 8, 20)
@@ -292,4 +298,38 @@ impl<'a> Tiff<'a> {
         let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         String::from_utf8_lossy(&raw[..end]).trim().to_owned()
     }
+}
+
+pub(super) fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
+    ifd.get(tag).and_then(|e| tiff.uints(e).first().copied())
+}
+
+pub(super) fn uints(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<u64> {
+    ifd.get(tag).map(|e| tiff.uints(e)).unwrap_or_default()
+}
+
+pub(super) fn floats(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<f64> {
+    ifd.get(tag).map(|e| tiff.floats(e)).unwrap_or_default()
+}
+
+pub(super) fn text(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> String {
+    ifd.get(tag).map(|e| tiff.text(e)).unwrap_or_default()
+}
+
+/// The value bytes of a tag read as 16-bit words in file byte order, whatever its declared type (maker blobs are often
+/// `UNDEFINED`).
+pub(super) fn words(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<u16> {
+    let Some(entry) = ifd.get(tag) else { return Vec::new() };
+    tiff.bytes(entry)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| {
+            if tiff.little {
+                u16::from_le_bytes(*c)
+            } else {
+                u16::from_be_bytes(*c)
+            }
+        })
+        .collect()
 }

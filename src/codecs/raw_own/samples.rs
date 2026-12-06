@@ -69,7 +69,7 @@ fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<V
 }
 
 /// Marker, width, height and component count of the first frame header of a JPEG stream.
-fn frame_header(raw: &[u8]) -> Option<(u8, usize, usize, usize)> {
+pub(super) fn frame_header(raw: &[u8]) -> Option<(u8, usize, usize, usize)> {
     let mut at = 2;
     loop {
         let &[0xFF, marker] = raw.get(at..at + 2)? else {

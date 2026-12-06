@@ -55,7 +55,7 @@ impl Maker {
 
     /// True for the formats the own decoder reads.
     pub const fn is_decoded(self) -> bool {
-        matches!(self, Self::Dng)
+        matches!(self, Self::Dng | Self::CanonCr2 | Self::SonyArw)
     }
 }
 

@@ -35,7 +35,9 @@ fn png(bytes: &[u8]) -> Result<()> {
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = &head[4..8];
         let body = bytes.get(at + 8..at + 8 + len).ok_or_else(|| bad("truncated chunk"))?;
-        let crc = bytes.get(at + 8 + len..at + 12 + len).ok_or_else(|| bad("truncated chunk"))?;
+        let crc = bytes
+            .get(at + 8 + len..at + 12 + len)
+            .ok_or_else(|| bad("truncated chunk"))?;
         if u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != super::png::crc32(&[kind, body]) {
             return Err(bad(&format!("bad CRC in {}", String::from_utf8_lossy(kind))));
         }
@@ -63,7 +65,11 @@ fn jpeg(bytes: &[u8]) -> Result<()> {
             at += 1;
         }
         if bytes.get(at) != Some(&0xFF) {
-            return Err(bad(if at >= bytes.len() { "missing EOI marker" } else { "garbage between markers" }));
+            return Err(bad(if at >= bytes.len() {
+                "missing EOI marker"
+            } else {
+                "garbage between markers"
+            }));
         }
         let marker = *bytes.get(at + 1).ok_or_else(|| bad("missing EOI marker"))?;
         at += 2;
