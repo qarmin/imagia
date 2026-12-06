@@ -626,8 +626,8 @@ fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
             if c[1..].iter().any(|c| (c.h, c.v) != (1, 1)) || !matches!((c[0].h, c[0].v), (1 | 2, 1) | (2, 2)) {
                 return Err(unsupported("sampling factors"));
             }
-            if adobe_transform == Some(0) {
-                return Err(unsupported("RGB JPEG (Adobe transform 0)"));
+            if adobe_transform == Some(0) && (c[0].h, c[0].v) != (1, 1) {
+                return Err(unsupported("subsampled RGB JPEG (Adobe transform 0)"));
             }
             Ok(())
         }
@@ -681,7 +681,7 @@ impl Geometry {
 }
 
 /// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale`.
-fn prepare(frame: &mut Frame, scale: Scale) -> (Geometry, Output) {
+fn prepare(frame: &mut Frame, scale: Scale, rgb: bool) -> (Geometry, Output) {
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
@@ -731,6 +731,7 @@ fn prepare(frame: &mut Frame, scale: Scale) -> (Geometry, Output) {
         width: out_w,
         height: out_h,
         gray,
+        rgb,
         do_fancy: min_ss > 1,
         expand,
         pixels: vec![0; out_w * out_h * if gray { 1 } else { 3 }],
@@ -755,7 +756,8 @@ fn decode_impl<const AVX2: bool>(
     let threads = crate::threading::resolve(threads);
     let (mut frame, mut parser, first) = read_header(data)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
-    let (geo, mut out) = prepare(&mut frame, scale);
+    let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
+    let (geo, mut out) = prepare(&mut frame, scale, rgb);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
         let banded = !partial
@@ -941,7 +943,8 @@ fn coefficients_impl<const AVX2: bool>(
     };
     check_layout_of(&frame, adobe_transform)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
-    let (geo, mut out) = prepare(&mut frame, scale);
+    let rgb = adobe_transform == Some(0) && frame.comps.len() == 3;
+    let (geo, mut out) = prepare(&mut frame, scale, rgb);
     let mut widths = Vec::with_capacity(frame.comps.len());
     let mut planes = Vec::with_capacity(frame.comps.len());
     let mut quants = Vec::with_capacity(frame.comps.len());
@@ -1733,6 +1736,8 @@ struct Output {
     width: usize,
     height: usize,
     gray: bool,
+    /// Three components stored as RGB (Adobe transform 0): copied, not converted.
+    rgb: bool,
     do_fancy: bool,
     expand: [(usize, usize); 3],
     pixels: Vec<u8>,
@@ -1748,6 +1753,7 @@ impl Output {
             width: self.width,
             height: self.height,
             gray: self.gray,
+            rgb: self.rgb,
             do_fancy: self.do_fancy,
             expand: self.expand,
             pixels: vec![0; (last_y - first_y) * self.width * if self.gray { 1 } else { 3 }],
@@ -1767,6 +1773,14 @@ impl Output {
             if self.gray {
                 let at = (y - self.y_base) * w;
                 self.pixels[at..at + w].copy_from_slice(yrow);
+                continue;
+            }
+            if self.rgb {
+                let (g, b) = (&comps[1].row(y)[..w], &comps[2].row(y)[..w]);
+                let at = (y - self.y_base) * w * 3;
+                for (x, px) in self.pixels[at..at + w * 3].chunks_exact_mut(3).enumerate() {
+                    px.copy_from_slice(&[yrow[x], g[x], b[x]]);
+                }
                 continue;
             }
             for k in 0..2 {
