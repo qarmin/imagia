@@ -4,15 +4,21 @@ Pure-Rust image decoding and encoding, with exif and other metadata handling in 
 
 This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
 
-Ten crate odpowiada na problemy jakie miałem z image-rs:
-- 
-- rozdrobnienie cratów - image-rs to jest połączenie różnych cratów, od różnych dostwawców, króżnych wersji, zależności jakości - który
-- limitowanie wspieranych kodeków - w przeciwieńwti
-- ograniczona ilość wspieranych kodeków - 
+This crate addresses several issues I encountered while using `image-rs`:
 
-nie chcę brzmieć tutaj na kogoś kto nie szanuje pracy maintainerów image-rs, bo jest dokładnie odwrotnie i korzystam z inh bibliotki od dawna i bardzo sobie ją chwalę, lecz dotarłem do momentu, gdzie jej limity w połączeniu z bardzo dużą dostępnścią AI, spowodowały, że stworzenie biblioteki lepiej dostsosowanej do mocih potrzeb stało się bardzo proste.
+- **Configuration and fine-grained control:** More specific configuration options, such as globally controlling the number of decoding threads, limiting parallel operations, and fine-tuning resource usage and execution behavior.
 
-Nie namawiam szególnie zbytnio nikogo na przechodzenie na tą bibliotekę, lecz 
+- **Fragmentation of the ecosystem:** `image-rs` is an integration of multiple crates maintained by different developers, often with different release cycles, coding standards, dependencies, and dependency versions. Features such as memory limits, decoding quality, and other configuration options can vary between individual implementations. Keeping everything compatible, consistent, and well-optimized can be challenging. `Imgalifier`, on the other hand, is currently a single, unified crate with consistent code quality, Clippy standards, and development practices.
+
+- **Limitations on supported file formats:** Although one of the main goals of `image-rs` is to provide a convenient abstraction over different image-format crates, some formats, such as JPEG XL, have not been integrated for various reasons ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765)). This has understandably frustrated many users. While the developers have provided a straightforward way to add custom format support, which helps mitigate the lack of native support, `Imgalifier` supports virtually every commonly used image format available today.
+
+- **Limited codec coverage:** The codecs supported by `image-rs` vary considerably in terms of maturity and feature completeness. Some support nearly every possible encoding and decoding combination, others only cover the most common use cases, while some offer very limited functionality. `Imgalifier` provides support for a much wider range of codecs and their capabilities.
+
+I don't want to come across as someone who doesn't appreciate the work of the `image-rs` maintainers, quite the opposite. I've been using their library for a long time and genuinely appreciate both the work that has gone into it and its continued development.
+
+However, I eventually reached a point where the limitations I encountered, combined with the growing accessibility of AI-assisted development tools, made it relatively straightforward to build a library that better fits my particular requirements.
+
+I'm not particularly trying to convince anyone to switch to `Imgalifier`. However, I believe that for many use cases, it can be a better fit than `image-rs`.
 
 ## Codecs and what implements them
 

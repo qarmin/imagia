@@ -5,6 +5,26 @@ use std::borrow::Cow;
 
 use crate::{ColorType, Error, Image, Pixels, Result};
 
+/// The weights that turn RGB into gray.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Luma {
+    /// BT.601 (0.299, 0.587, 0.114), rounded to nearest.
+    #[default]
+    Bt601,
+    /// Rec. 709 (0.2126, 0.7152, 0.0722), truncated, as the `image` crate does it.
+    Bt709,
+}
+
+impl Luma {
+    fn weigh(self, r: u8, g: u8, b: u8) -> u8 {
+        let (r, g, b) = (u32::from(r), u32::from(g), u32::from(b));
+        match self {
+            Self::Bt601 => ((299 * r + 587 * g + 114 * b + 500) / 1000) as u8,
+            Self::Bt709 => ((2126 * r + 7152 * g + 722 * b) / 10000) as u8,
+        }
+    }
+}
+
 impl Image {
     /// The samples as 8 bits, interleaved as stored; deeper samples are scaled to the full 0..=255 range with rounding.
     fn samples8(&self) -> Cow<'_, [u8]> {
@@ -23,13 +43,18 @@ impl Image {
 
     /// 8-bit gray (BT.601 luma for colour images, alpha dropped), one byte per pixel.
     pub fn to_gray8(&self) -> Self {
+        self.to_gray8_with(Luma::Bt601)
+    }
+
+    /// Like [`Image::to_gray8`] with the luma weights of `luma`.
+    pub fn to_gray8_with(&self, luma: Luma) -> Self {
         let samples = self.samples8();
         let gray: Vec<u8> = match self.color() {
             ColorType::Gray => samples.into_owned(),
             ColorType::GrayAlpha => samples.as_chunks::<2>().0.iter().map(|p| p[0]).collect(),
             ColorType::Rgb | ColorType::Rgba => samples
                 .chunks_exact(self.channels())
-                .map(|p| ((299 * u32::from(p[0]) + 587 * u32::from(p[1]) + 114 * u32::from(p[2]) + 500) / 1000) as u8)
+                .map(|p| luma.weigh(p[0], p[1], p[2]))
                 .collect(),
         };
         Self::from_u8(self.width(), self.height(), ColorType::Gray, gray).unwrap_or_else(|_| self.clone())
@@ -188,6 +213,7 @@ mod tests {
         let mut seen = Vec::new();
         rgb.foreach_pixel8(|x, y, p| seen.push((x, y, p.to_vec())));
         assert_eq!(seen, [(0, 0, vec![255, 0, 0]), (1, 0, vec![0, 0, 255])]);
+        assert_eq!(rgb.to_gray8_with(Luma::Bt709).as_u8().unwrap(), [54, 18]);
         assert_eq!(rgb.to_rgb8(), [255, 0, 0, 0, 0, 255]);
     }
 
