@@ -234,6 +234,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let rgb = cmyk_to_rgb_planes(&planes, max);
         return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
     }
+    if jp2.enumerated_colourspace == Some(ENUMCS_YCCK) && planes.len() == 4 && !has_alpha_definition {
+        let mut cmyk = sycc_to_rgb_planes(&planes[..3], precision, max);
+        for plane in &mut cmyk {
+            for v in plane.iter_mut() {
+                *v = (max - i32::from(*v)) as u16;
+            }
+        }
+        cmyk.push(planes[3].clone());
+        let rgb = cmyk_to_rgb_planes(&cmyk, max);
+        return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
+    }
     if jp2.enumerated_colourspace == Some(ENUMCS_SYCC) && planes.len() == 3 {
         let rgb = sycc_to_rgb_planes(&planes, precision, max);
         return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
@@ -242,6 +253,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 const ENUMCS_SYCC: u32 = 18;
+const ENUMCS_YCCK: u32 = 13;
 const ENUMCS_CMYK: u32 = 12;
 
 /// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion OpenJPEG's `opj_decompress` applies to CMYK files.

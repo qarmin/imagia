@@ -112,6 +112,21 @@ fn parse_definitions(body: &[u8]) -> Result<Vec<ChannelDefinition>> {
         .collect())
 }
 
+impl Jp2 {
+    fn apply_box(&mut self, kind: &[u8; 4], data: &[u8], in_header: bool) -> Result<()> {
+        match kind {
+            b"pclr" if in_header || self.palette.is_none() => self.palette = Some(parse_palette(data)?),
+            b"cmap" if in_header || self.map.is_empty() => self.map = parse_map(data)?,
+            b"cdef" if in_header || self.definitions.is_empty() => self.definitions = parse_definitions(data)?,
+            b"colr" if self.enumerated_colourspace.is_none() && data.len() >= 7 && data[0] == 1 => {
+                self.enumerated_colourspace = Some(be(&data[3..7]));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 /// The palette, component mapping and channel definition boxes of the JP2 header of `bytes` (nothing for a bare codestream).
 pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
     let mut jp2 = Jp2::default();
@@ -119,19 +134,15 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
         return Ok(jp2);
     }
     for (kind, body) in boxes(bytes)? {
-        if &kind != b"jp2h" {
-            continue;
-        }
-        for (inner, data) in boxes(body)? {
-            match &inner {
-                b"pclr" => jp2.palette = Some(parse_palette(data)?),
-                b"cmap" => jp2.map = parse_map(data)?,
-                b"cdef" => jp2.definitions = parse_definitions(data)?,
-                b"colr" if jp2.enumerated_colourspace.is_none() && data.len() >= 7 && data[0] == 1 => {
-                    jp2.enumerated_colourspace = Some(be(&data[3..7]));
+        match &kind {
+            b"jp2h" => {
+                for (inner, data) in boxes(body)? {
+                    jp2.apply_box(&inner, data, true)?;
                 }
-                _ => {}
             }
+            // OpenJPEG accepts these boxes outside of the header box with a warning.
+            b"pclr" | b"cmap" | b"cdef" => jp2.apply_box(&kind, body, false)?,
+            _ => {}
         }
     }
     if jp2.palette.is_some() != !jp2.map.is_empty() {
