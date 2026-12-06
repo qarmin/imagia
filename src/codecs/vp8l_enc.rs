@@ -796,15 +796,27 @@ fn pack(c: [i32; 4]) -> u32 {
 }
 
 #[inline(always)]
+fn abs_diff_sum(a: u32, b: u32) -> u32 {
+    a.to_le_bytes().iter().zip(b.to_le_bytes()).map(|(&x, y)| u32::from(x.abs_diff(y))).sum()
+}
+
+/// The left or the top pixel, whichever is closer to the gradient `l + t - tl` (the sum of channel distances to the gradient reduces to these two terms).
+#[inline(always)]
 fn select(l: u32, t: u32, tl: u32) -> u32 {
-    let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
-    let (mut pl, mut pt) = (0, 0);
-    for i in 0..4 {
-        let p = lc[i] + tc[i] - tlc[i];
-        pl += (p - lc[i]).abs();
-        pt += (p - tc[i]).abs();
-    }
-    if pl < pt { l } else { t }
+    if abs_diff_sum(t, tl) < abs_diff_sum(l, tl) { l } else { t }
+}
+
+/// `l + t - tl` per channel, clamped to 0..=255, on two 16-bit lanes at a time.
+#[inline(always)]
+fn gradient(l: u32, t: u32, tl: u32) -> u32 {
+    let lanes = |l: u32, t: u32, tl: u32| {
+        let biased = (l + t + 0x0100_0100) - tl;
+        let in_range = ((biased >> 8) & 0x0001_0001) * 0xFF;
+        let over = ((biased >> 9) & 0x0001_0001) * 0xFF;
+        ((biased & 0x00FF_00FF) & in_range) | over
+    };
+    let m = 0x00FF_00FF;
+    lanes(l & m, t & m, tl & m) | lanes((l >> 8) & m, (t >> 8) & m, (tl >> 8) & m) << 8
 }
 
 #[inline(always)]
@@ -822,10 +834,7 @@ fn predict(mode: u32, l: u32, t: u32, tr: u32, tl: u32) -> u32 {
         9 => average2(t, tr),
         10 => average2(average2(l, tl), average2(t, tr)),
         11 => select(l, t, tl),
-        12 => {
-            let (lc, tc, tlc) = (channels(l), channels(t), channels(tl));
-            pack([0, 1, 2, 3].map(|i| lc[i] + tc[i] - tlc[i]))
-        }
+        12 => gradient(l, t, tl),
         _ => {
             let (a, b) = (channels(average2(l, t)), channels(tl));
             pack([0, 1, 2, 3].map(|i| a[i] + (a[i] - b[i]) / 2))
