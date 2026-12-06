@@ -299,6 +299,25 @@ fn mean_error(a: &Image, b: &Image) -> f64 {
     a.iter().zip(&b).map(|(&x, &y)| f64::from(x.abs_diff(y))).sum::<f64>() / a.len() as f64
 }
 
+/// The tiff crate returns premultiplied samples as they are stored; we divide them by alpha.
+fn unassociated(image: &Image) -> Image {
+    let max = (1u32 << image.bits()) - 1;
+    let mut samples = image.samples_u16();
+    for px in samples.chunks_exact_mut(4) {
+        let alpha = u32::from(px[3]);
+        if alpha != 0 && alpha < max {
+            for s in &mut px[..3] {
+                *s = ((u32::from(*s) * max + alpha / 2) / alpha).min(max) as u16;
+            }
+        }
+    }
+    if image.bits() <= 8 {
+        from_u8(image.width(), image.height(), ColorType::Rgba, samples.iter().map(|&v| v as u8).collect()).unwrap()
+    } else {
+        from_u16(image.width(), image.height(), image.bits(), ColorType::Rgba, samples).unwrap()
+    }
+}
+
 #[test]
 fn corpus_matches_the_tiff_crate() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/tiff");
@@ -308,7 +327,7 @@ fn corpus_matches_the_tiff_crate() {
         let path = entry.unwrap().path();
         let bytes = std::fs::read(&path).unwrap();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        match (reference(&bytes), ours(&bytes)) {
+        match (reference(&bytes).map(|r| if name.contains("-associated") { unassociated(&r) } else { r }), ours(&bytes)) {
             (Ok(a), Ok(b)) if a == b => same += 1,
             (Ok(a), Ok(b)) if name.contains("jpeg") && mean_error(&a, &b) < 4.0 => close += 1,
             (Ok(_), Ok(_)) => problems.push(format!("{name}: pixels differ")),

@@ -9,7 +9,8 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 ### ImageMagick (`magick`)
 - Used as the default reference for most formats; `compare -metric` run 16-bit aware.
 - Conventions that produce false differences: ignores the BMP alpha masks, reads only the first image of an ICO, reads TGA alpha bits literally (does not honour the attribute-bits field), renders GIF on the logical canvas, flattens animated WebP differently from the frame-by-frame rules, treats float TIFF through its own quantum range.
-- Large differences not yet analysed: animated WebP (`tests/animation/clear.webp`, `keep.webp`), TIFF float RGBA, `hpredict_cmyk.tiff` (see `TODO.md`).
+- Returns every frame of an animated file, so comparing a still against it flags animated WebP (`tests/animation/clear.webp`, `keep.webp`); our first frame equals frame 0 of the reference PNGs next to them.
+- Unassociates TIFF premultiplied alpha (ExtraSamples 1) and keeps CMYK+alpha as RGBA; the TIFF decoder had neither (fixed, see TIFF below).
 
 ### PIL / Pillow
 - Ignores `tRNS` on grayscale PNG. Low-bit-depth images are expanded to 8 bits, whereas imgalifier keeps the raw range (`bits()` is 1 or 4), so comparisons must scale.
@@ -51,7 +52,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ### libwebp / image-webp
 - image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8/VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
-- Animated WebP: compositing (dispose, blend) differs from ImageMagick's flattening in `clear.webp` and `keep.webp`; not yet decided which is right (the container spec decides, `TODO.md`).
+- Animated WebP: ImageMagick returns all frames, our still decode returns the first; no difference found.
 
 ## JPEG 2000
 
@@ -94,7 +95,10 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 
 ## TIFF
 
-- Float RGBA (`tests/data/float/rgba.tif`) and `hpredict_cmyk.tiff` differ from ImageMagick by a large amount; the cause is not analysed. The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `THIRD_PARTY.md`).
+- ExtraSamples 1 (associated, premultiplied alpha, what OpenImageIO and Photoshop write): the `tiff` crate and libtiff hand the stored samples out; ImageMagick and oiiotool `--unpremult` divide by alpha. We now divide too (our `Image` alpha is straight). The `tiff` crate based differential test unassociates its reference for the `-associated` corpus files.
+- CMYK with an unassociated alpha sample (`hpredict_cmyk.tiff`): ImageMagick returns RGBA, we used to drop the alpha and now return RGBA. Associated alpha on CMYK is still dropped.
+- 32-bit float: the float API keeps the stored values (premultiplied for ExtraSamples 1); the integer API reduces to 16 bit and unassociates.
+- The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `THIRD_PARTY.md`).
 
 ## EXR
 

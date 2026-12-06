@@ -621,24 +621,24 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             let references = ifd
                 .rationals(532)
                 .filter(|r| r.len() >= 8 && r.iter().all(|v| v.is_finite()));
+            let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
+            let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
             return match buf {
                 Buf::U8(mut v) if bits == 8 => {
                     if let Some(r) = &references {
                         apply_reference_black_white(&mut v, spp, 4, r, 255.0, |x| x as u8);
                     }
-                    Image::from_u8(w32, h32, ColorType::Rgb, cmyk_to_rgb(&strip_extra(&v, spp, 4), 255))
+                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 255);
+                    let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
+                    Image::from_u8(w32, h32, color, data)
                 }
                 Buf::U16(mut v) if bits == 16 => {
                     if let Some(r) = &references {
                         apply_reference_black_white(&mut v, spp, 4, r, 65535.0, |x| x as u16);
                     }
-                    Image::from_u16(
-                        w32,
-                        h32,
-                        16,
-                        ColorType::Rgb,
-                        cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535),
-                    )
+                    let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535);
+                    let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
+                    Image::from_u16(w32, h32, 16, color, data)
                 }
                 _ => Err(Error::unsupported(CODEC, "CMYK other than 8 or 16 bits")),
             };
@@ -660,6 +660,7 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     let invert = photometric == 0;
     let max = (1u32 << bits) - 1;
     let color_channels = color.channels() - usize::from(color.has_alpha());
+    let associated = color.has_alpha() && ifd.ints(338).and_then(|e| e.first().copied()) == Some(1);
     let references = ifd
         .rationals(532)
         .filter(|r| r.len() >= 2 * color_channels && r.iter().all(|v| v.is_finite()));
@@ -675,6 +676,9 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
                     }
                 }
             }
+            if associated {
+                unassociate(&mut v, spp, max);
+            }
             Image::new(w32, h32, bits, color, Pixels::U8(v))
         }
         Buf::U16(mut v) => {
@@ -688,7 +692,27 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
                     }
                 }
             }
+            if associated {
+                unassociate(&mut v, spp, max);
+            }
             Image::new(w32, h32, bits, color, Pixels::U16(v))
+        }
+    }
+}
+
+/// Divides the colour samples of premultiplied pixels (ExtraSamples 1) by their alpha; `max` is the sample maximum.
+fn unassociate<T: Copy + Into<u32> + TryFrom<u32>>(samples: &mut [T], spp: usize, max: u32) {
+    for px in samples.chunks_exact_mut(spp) {
+        let alpha: u32 = px[spp - 1].into();
+        if alpha == 0 || alpha >= max {
+            continue;
+        }
+        for s in &mut px[..spp - 1] {
+            let v: u32 = (*s).into();
+            let straight = ((u64::from(v) * u64::from(max) + u64::from(alpha) / 2) / u64::from(alpha)).min(u64::from(max));
+            if let Ok(t) = T::try_from(straight as u32) {
+                *s = t;
+            }
         }
     }
 }
@@ -715,6 +739,16 @@ fn apply_reference_black_white<T: Copy + Into<f64>>(
             *s = back(((v - black) * max / (white - black)).round().clamp(0.0, max));
         }
     }
+}
+
+/// RGB triplets followed by the sample at index 4 of every `spp`-sample source pixel.
+fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
+    let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
+    for (px, src) in rgb.chunks_exact(3).zip(source.chunks_exact(spp)) {
+        out.extend_from_slice(px);
+        out.push(src[4]);
+    }
+    out
 }
 
 fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
