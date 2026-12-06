@@ -189,6 +189,7 @@ impl Stats {
     }
 
     /// Regular-mode update with the sign-adjusted, modulo-reduced error.
+    #[inline(always)]
     pub fn update(&mut self, ctx: usize, err: i32, params: &Params) {
         self.b[ctx] += err * (2 * params.near + 1);
         self.a[ctx] += err.abs();
@@ -362,6 +363,7 @@ impl<'a> BitReader<'a> {
         }
     }
 
+    #[inline(always)]
     pub fn read(&mut self, n: u32) -> u32 {
         if n == 0 {
             return 0;
@@ -423,6 +425,7 @@ impl BitWriter {
 }
 
 impl BitReader<'_> {
+    #[inline(always)]
     pub fn golomb(&mut self, k: u32, limit: u32, qbpp: u32) -> Result<u32> {
         let high = self.zeros(limit).ok_or_else(|| corrupt("bad Golomb code"))?;
         if high >= limit - qbpp - 1 {

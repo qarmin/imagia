@@ -71,6 +71,7 @@ impl Decoder<'_> {
         Ok(rx)
     }
 
+    #[inline(always)]
     fn regular(&mut self, ctx: usize, sign: i32, ra: i32, rb: i32, rc: i32) -> Result<i32> {
         let p = &self.params;
         let px = (Params::med(ra, rb, rc) + sign * self.stats.c[ctx]).clamp(0, p.maxval);
