@@ -9,6 +9,7 @@ pub enum Filter {
     Box,
     Bilinear,
     CatmullRom,
+    Gaussian,
     #[default]
     Lanczos3,
 }
@@ -20,6 +21,7 @@ impl Filter {
             Self::Box => ResizeAlg::Convolution(FilterType::Box),
             Self::Bilinear => ResizeAlg::Convolution(FilterType::Bilinear),
             Self::CatmullRom => ResizeAlg::Convolution(FilterType::CatmullRom),
+            Self::Gaussian => ResizeAlg::Convolution(FilterType::Gaussian),
             Self::Lanczos3 => ResizeAlg::Convolution(FilterType::Lanczos3),
         }
     }
@@ -87,5 +89,26 @@ impl Image {
         let w = ((f64::from(self.width()) * scale).round() as u32).max(1);
         let h = ((f64::from(self.height()) * scale).round() as u32).max(1);
         self.resize(w, h, filter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_filter_keeps_a_flat_picture_flat() {
+        let image = Image::from_u8(16, 16, ColorType::Gray, vec![77; 256]).unwrap();
+        for filter in [
+            Filter::Nearest,
+            Filter::Box,
+            Filter::Bilinear,
+            Filter::CatmullRom,
+            Filter::Gaussian,
+            Filter::Lanczos3,
+        ] {
+            let small = image.resize(5, 3, filter).unwrap();
+            assert!(small.as_u8().unwrap().iter().all(|&v| v == 77), "{filter:?}");
+        }
     }
 }
