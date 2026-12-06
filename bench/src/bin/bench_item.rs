@@ -223,6 +223,7 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "tiff" => Encode::Tiff,
         "tiff-lzw" => Encode::TiffWith { compression: TiffCompression::Lzw },
         "webp" => Encode::Webp,
+        "webp-fast" => Encode::WebpFast,
         "webp-lossy" => Encode::WebpLossy { quality: 75 },
         "jxl" => Encode::Jxl,
         "jpeg2000" => Encode::JPEG2000_DEFAULT,

@@ -117,14 +117,15 @@ MAGICK_ENC_ARGS = {
     "png": [],
     "tiff": ["-compress", "zip"],
     "webp": ["-define", "webp:lossless=true"],
+    "webp-fast": ["-define", "webp:lossless=true", "-define", "webp:method=0"],
     "webp-lossy": ["-quality", "75"],
     "jpeg2000": ["-define", "jp2:quality=100"],
 }
-ENC_EXT = {"jpeg": "jpg", "png": "png", "tiff": "tif", "webp": "webp", "webp-lossy": "webp", "jxl": "jxl", "jpeg2000": "j2k", "htj2k": "j2c", "jpeg-ls": "jls", "qoi": "qoi", "bmp": "bmp", "tga": "tga", "pnm": "ppm", "farbfeld": "ff", "psd": "psd", "sgi": "sgi", "sun": "ras", "miff": "miff", "dds": "dds", "pcx": "pcx"}
+ENC_EXT = {"jpeg": "jpg", "png": "png", "tiff": "tif", "webp": "webp", "webp-fast": "webp", "webp-lossy": "webp", "jxl": "jxl", "jpeg2000": "j2k", "htj2k": "j2c", "jpeg-ls": "jls", "qoi": "qoi", "bmp": "bmp", "tga": "tga", "pnm": "ppm", "farbfeld": "ff", "psd": "psd", "sgi": "sgi", "sun": "ras", "miff": "miff", "dds": "dds", "pcx": "pcx"}
 
 
 def real_format(variant):
-    return "webp" if variant == "webp-lossy" else variant
+    return "webp" if variant in ("webp-lossy", "webp-fast") else variant
 
 
 def magick_enc(fmt):
@@ -216,6 +217,7 @@ OURS_ENCODERS = [
     ("png-optimized", "encode", "png-optimized", "png", "own", "yes"),
     ("tiff", "encode", "tiff-deflate", "tiff", "own", "yes"),
     ("webp", "encode", "webp-lossless", "webp", "own", "partial"),
+    ("webp-fast", "encode", "webp-lossless-fast", "webp", "own", "partial"),
     ("webp-lossy", "encode-lossy", "webp-lossy", "webp", "own", "no"),
     ("jxl", "encode", "jxl-lossless", "jxl", "own", "yes"),
     ("jpeg2000", "encode", "jpeg2000-lossless", "jpeg2000", "wrapper", "partial"),
@@ -272,7 +274,7 @@ def build_registry():
     r += [
         crate("png", "encode", "png-default", "png", "no"),
         crate("tiff", "encode", "tiff-deflate", "tiff", "no"),
-        crate("image-webp", "encode", "webp-lossless", "webp", "no", kind="dependency"),
+        crate("image-webp", "encode", "webp-lossless-fast", "webp", "no", kind="dependency"),
         crate("jxl-encoder", "encode", "jxl-lossless", "jxl", "yes", "LosslessConfig::with_threads(N), effort 3"),
         crate("jpeg-encoder", "encode-lossy", "jpeg-baseline", "jpeg", "no"),
         crate("mozjpeg-rs", "encode-lossy", "jpeg-baseline", "jpeg", "no"),
@@ -294,14 +296,14 @@ def build_registry():
     ]
     for tool_name, fmt in [("pnmtorast", "sun"), ("ppmtopcx", "pcx"), ("pnmtosgi", "sgi"), ("ppmtobmp", "bmp"), ("ppmtotga", "tga"), ("pamtoqoi", "qoi")]:
         r.append(tool(tool_name, tool_name, "encode", fmt + "-default", fmt, "no", b_piped(tool_name), "no thread option (Netpbm)"))
-    for fmt, op, group in [("jpeg", "encode-lossy", "jpeg-baseline"), ("png", "encode", "png-default"), ("tiff", "encode", "tiff-deflate"), ("webp", "encode", "webp-lossless"),
+    for fmt, op, group in [("jpeg", "encode-lossy", "jpeg-baseline"), ("png", "encode", "png-default"), ("tiff", "encode", "tiff-deflate"), ("webp", "encode", "webp-lossless"), ("webp-fast", "encode", "webp-lossless-fast"),
                            ("webp-lossy", "encode-lossy", "webp-lossy"), ("jpeg2000", "encode", "jpeg2000-lossless")] + [(f, "encode", f + "-default") for f in SIMPLE_ENC]:
         r.append(tool("magick", "magick", op, group, fmt, "partial", magick_enc(fmt), "-limit thread N, MAGICK_THREAD_LIMIT, OMP_NUM_THREADS"))
-    ff = {"png": ["-c", "png"], "tiff": ["-c", "tiff", "-compression_algo", "deflate"], "webp": ["-c", "libwebp", "-lossless", "1"], "webp-lossy": ["-c", "libwebp", "-quality", "75"],
+    ff = {"png": ["-c", "png"], "tiff": ["-c", "tiff", "-compression_algo", "deflate"], "webp": ["-c", "libwebp", "-lossless", "1"], "webp-fast": ["-c", "libwebp", "-lossless", "1", "-compression_level", "0"], "webp-lossy": ["-c", "libwebp", "-quality", "75"],
           "jpeg2000": ["-c", "jpeg2000", "-pred", "1"], "qoi": [], "bmp": [], "tga": [], "pnm": ["-pix_fmt", "rgb24"], "sgi": [], "pcx": [], "sun": ["-c", "sunrast"], "jpeg-ls": ["-c", "jpegls", "-pix_fmt", "rgb24"]}
     for fmt, args in ff.items():
         op = "encode-lossy" if fmt == "webp-lossy" else "encode"
-        group = {"png": "png-default", "tiff": "tiff-deflate", "webp": "webp-lossless", "webp-lossy": "webp-lossy", "jpeg2000": "jpeg2000-lossless", "jpeg-ls": "jpeg-ls-lossless"}.get(fmt, fmt + "-default")
+        group = {"png": "png-default", "tiff": "tiff-deflate", "webp": "webp-lossless", "webp-fast": "webp-lossless-fast", "webp-lossy": "webp-lossy", "jpeg2000": "jpeg2000-lossless", "jpeg-ls": "jpeg-ls-lossless"}.get(fmt, fmt + "-default")
         r.append(tool("ffmpeg", "ffmpeg", op, group, fmt, "yes", ffmpeg_enc(*args), "-threads N"))
     return r
 

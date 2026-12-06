@@ -43,7 +43,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 | timestamp, mode, machine | when, which mode, `hostname/logical cores` |
 | format, file, size | corpus folder name (target format for encoders), path below `tmp/`, `WxH` |
 | operation | `decode`, `encode` (lossless target) or `encode-lossy` |
-| group | what can be compared: `decode`, or the encoder setting (`jpeg-baseline`, `png-default`, `webp-lossless`, `webp-lossy`, `jxl-lossless`, ...); lossless and lossy rows of one format never share a group |
+| group | what can be compared: `decode`, or the encoder setting (`jpeg-baseline`, `png-default`, `webp-lossless`, `webp-lossless-fast`, `webp-lossy`, `jxl-lossless`, ...); lossless and lossy rows of one format never share a group |
 | implementation, kind, version | see below; crate versions come from `Cargo.lock`, tool versions from the tool |
 | mt_capable | `yes`, `partial` (only some stages, formats or modes) or `no`: the capability of the implementation, from its documentation |
 | threads_requested | 1 (single-thread variant) or the multi-thread count (4 by default) |

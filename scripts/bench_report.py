@@ -68,7 +68,7 @@ def section(title, rows):
         return out + ["No implementation produced a result.", ""], no_result
     out += [f"Scale: {base_name} with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files)." if base
             else "No imgalifier single-thread result in this group, no scale.", "",
-            "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | size ratio | check | not ok |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+            "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for k in shown:
         name, kind, mt, t = k
         rs = groups[k]
@@ -79,7 +79,8 @@ def section(title, rows):
         own_sizes = sizes_of(rs)
         size_ratios = [own_sizes[f] / base_sizes[f] for f in own_sizes if f in base_sizes]
         size = f"{geomean(size_ratios):.3f}" if size_ratios else "-"
-        out.append(f"| {name} | {kind} | {mt} | {t} | {len(times[k])} | {fmt_ms(geomean(list(times[k].values())))} | {ratio} | {f'{sum(cpu) / len(cpu):.2f}' if cpu else '-'} | {size} | {check_summary(rs)} | "
+        kb = f"{geomean(list(own_sizes.values())) / 1024:.0f}" if own_sizes else "-"
+        out.append(f"| {name} | {kind} | {mt} | {t} | {len(times[k])} | {fmt_ms(geomean(list(times[k].values())))} | {ratio} | {f'{sum(cpu) / len(cpu):.2f}' if cpu else '-'} | {kb} | {size} | {check_summary(rs)} | "
                    f"{', '.join(f'{s} {c}' for s, c in sorted(bad.items())) or '-'} |")
     if len({k[0] for k in shown}) == 1:
         out += ["", "Only one implementation has results in this group, nothing to compare with."]
