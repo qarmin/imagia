@@ -101,11 +101,7 @@ impl RawMosaic {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    decode_checked(bytes, options, false)
-}
-
-/// [`decode`]; with `need_colour`, a maker file without a colour matrix and without a usable embedded JPEG to estimate
+/// Decodes and develops a raw file (or returns its embedded JPEG with `raw_preview`); with `need_colour`, a maker file without a colour matrix and without a usable embedded JPEG to estimate
 /// one from is reported as unsupported, so `RawBackend::Auto` can hand it to `rawler`.
 pub(crate) fn decode_checked(bytes: &[u8], options: &DecodeOptions, need_colour: bool) -> Result<Image> {
     let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
