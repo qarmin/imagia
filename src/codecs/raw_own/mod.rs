@@ -19,6 +19,7 @@ mod mosaic;
 mod nikon;
 mod olympus;
 mod opcodes;
+mod kodak;
 mod panasonic;
 mod panasonic_v8;
 mod pentax;
@@ -58,6 +59,13 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         Maker::PanasonicRw2 => panasonic::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::OlympusOrf => olympus::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::CanonCr3 => cr3::decode(bytes, options),
+        Maker::KodakDcr => {
+            let tiff = tiff::Tiff::parse(bytes)?;
+            kodak::decode(&tiff, options).or_else(|e| match e {
+                crate::Error::Unsupported { .. } => generic::decode(&tiff, maker, options).map_err(|_| e),
+                other => Err(other),
+            })
+        }
         Maker::MamiyaMef
         | Maker::Hasselblad3fr
         | Maker::EpsonErf

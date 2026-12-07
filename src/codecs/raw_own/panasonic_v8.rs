@@ -147,7 +147,11 @@ fn stripes(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<Stripe>> {
 pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, partial: bool) -> Result<Vec<u16>> {
     let table = lookup(tiff, ifd)?;
     let mut samples = vec![0_u16; width * height];
-    for stripe in stripes(tiff, ifd)? {
+    let stripes = stripes(tiff, ifd)?;
+    if stripes.iter().map(|s| s.width * s.height).sum::<usize>() > width * height {
+        return Err(corrupt("RW2 stripes overlap"));
+    }
+    for stripe in stripes {
         let Stripe { offset, left, width: columns, height: rows, bits } = stripe;
         if columns < 2 || rows < 2 || rows % 2 != 0 || left + columns > width || rows > height {
             return Err(corrupt("RW2 stripe geometry"));

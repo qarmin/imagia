@@ -145,7 +145,7 @@ pub fn detect(bytes: &[u8]) -> Option<Maker> {
         Maker::PentaxPef
     } else if make_matches(&make, &["SAMSUNG"]) {
         Maker::SamsungSrw
-    } else if make_matches(&make, &["KODAK"]) {
+    } else if make_matches(&make, &["KODAK", "EASTMAN KODAK"]) {
         Maker::KodakDcr
     } else if make_matches(&make, &["HASSELBLAD"]) {
         Maker::Hasselblad3fr
