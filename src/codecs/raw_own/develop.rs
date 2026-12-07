@@ -1,5 +1,6 @@
 //! Raw samples to a 16-bit RGB picture: levels, demosaicing (Malvar-He-Cutler for 2x2 Bayer, bilinear green and colour
-//! differences for any other repeat pattern of red, green and blue filters), camera colour to sRGB, optional gamma. Written from the DNG processing model.
+//! differences for any other repeat pattern of red, green and blue filters), camera colour to sRGB, optional gamma.
+//! Written from the DNG processing model.
 
 use super::color::{self, Matrix};
 use super::opcodes;
