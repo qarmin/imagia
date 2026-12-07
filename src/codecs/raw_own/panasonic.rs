@@ -4,7 +4,7 @@
 //! `RawFormat` `0x002D` and the data offset `0x0118`.
 //!
 //! `RawFormat` 4 with 12 bits stores 14 samples in every 16 bytes, `RawFormat` 5 with 14 bits nine plain samples
-//! (least significant bits first). The data is cut into 0x4000-byte chunks whose bytes
+//! (least significant bits first), `RawFormat` 6 (12 and 14 bits) 14 or 11 coded samples in every 16 bytes (`decode_v6`). The data is cut into 0x4000-byte chunks whose bytes
 //! are rotated: a chunk's stream starts at its byte 0x1FF8 and wraps around to its byte 0. Each 16-byte block of that
 //! stream is a 128-bit little-endian number read from the most significant bit down: 14 values of 8 bits for alternating
 //! even and odd columns, a 2-bit scale code before the 3rd, 6th, 9th and 12th. Each value updates the last sample of the
@@ -40,6 +40,7 @@ const BLOCK_BYTES: usize = 16;
 /// For `RawFormat` 4 LibRaw's black level is the stated one plus 15 on all 14 sample files (also where the stated level
 /// is 0), and the darkest samples of dark scenes sit above that; the other formats state the full level.
 const BLACK_MARGIN: f64 = 15.0;
+const V6_OFFSET: u32 = 15;
 
 fn tag(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
     first_uint(tiff, ifd, tag)
@@ -92,6 +93,38 @@ fn decode_delta12(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
     }
 }
 
+/// `RawFormat` 6: a block is a 128-bit little-endian number read from the least significant bit. It starts with `SKIP`
+/// unused bits, then `GROUPS` groups of three `FIELD`-bit values (the lowest bits of a group) followed by a 2-bit scale
+/// code, then the first odd and first even sample as literals of `FIELD + 4` bits (12 bits with 8-bit fields: 14
+/// samples per block, 14 bits with 10-bit fields: 11 samples). The groups from the highest down and the three values of
+/// a group from the highest down give the samples 2 upwards in order, each from the sample two before it: scale 3
+/// stores the value times 16 as the sample, scales 0 to 2 (factor 1, 2, 4) add `(value - 2^(FIELD - 1)) * factor` to
+/// that sample, which is raised to `2^(FIELD - 1) * factor` first. Every sample is 15 above the value LibRaw outputs.
+fn decode_v6<const FIELD: u32, const GROUPS: u32, const SKIP: u32>(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
+    let bits = u128::from_le_bytes(*block);
+    let stride = 3 * FIELD + 2;
+    let literal_bits = FIELD + 4;
+    let literal = |at: u32| ((bits >> at) & ((1 << literal_bits) - 1)) as u32;
+    let mut level = [0_u32; 14];
+    level[1] = literal(SKIP + GROUPS * stride);
+    level[0] = literal(SKIP + GROUPS * stride + literal_bits);
+    for step in 0..GROUPS * 3 {
+        let group = GROUPS - 1 - step / 3;
+        let at = SKIP + group * stride;
+        let value = ((bits >> (at + FIELD * (2 - step % 3))) & ((1 << FIELD) - 1)) as u32;
+        let code = ((bits >> (at + 3 * FIELD)) & 3) as u32;
+        let centre = 1_u32 << (FIELD - 1);
+        level[step as usize + 2] = if code == 3 {
+            value << 4
+        } else {
+            level[step as usize].max(centre << code) + (value << code) - (centre << code)
+        };
+    }
+    for (slot, &v) in out.iter_mut().zip(&level) {
+        *slot = v.saturating_sub(V6_OFFSET).min(65535) as u16;
+    }
+}
+
 /// Nine 14-bit samples in the low 126 bits of a block, least significant first (`RawFormat` 5).
 fn decode_plain14(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
     let bits = u128::from_le_bytes(*block);
@@ -129,6 +162,26 @@ fn decode_blocks(
     Ok(samples)
 }
 
+/// Like `decode_blocks`, for data stored without the chunk rotation.
+fn decode_linear_blocks(
+    data: &[u8],
+    pixels: usize,
+    per_block: usize,
+    partial: bool,
+    block: fn(&[u8; BLOCK_BYTES], &mut [u16]),
+) -> Result<Vec<u16>> {
+    let blocks = pixels.div_ceil(per_block);
+    if data.len() < blocks * BLOCK_BYTES && !partial {
+        return Err(corrupt("RW2 data too short"));
+    }
+    let mut samples = vec![0_u16; blocks * per_block];
+    for (bytes, dest) in data.as_chunks::<BLOCK_BYTES>().0.iter().zip(samples.chunks_exact_mut(per_block)) {
+        block(bytes, dest);
+    }
+    samples.truncate(pixels);
+    Ok(samples)
+}
+
 pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifd = tiff.first_ifd()?;
     let size = |t| {
@@ -149,6 +202,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let data = &tiff.data[offset..];
     let samples = match (format, bits) {
         (4, 12) => decode_blocks(data, width * height, 14, options.partial, decode_delta12)?,
+        (6, 12) => decode_linear_blocks(data, width * height, 14, options.partial, decode_v6::<8, 4, 0>)?,
+        (6, 14) => decode_linear_blocks(data, width * height, 11, options.partial, decode_v6::<10, 3, 4>)?,
         (5, 14) => decode_blocks(data, width * height, 9, options.partial, decode_plain14)?,
         _ => return Err(unsupported(format!("Panasonic RawFormat {format} with {bits} bits"))),
     };
@@ -177,9 +232,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
         _ => [0.0; 4],
     };
-    let max = f64::from((1_u32 << bits) - 1);
+    let lowered = if format == 6 { f64::from(V6_OFFSET) } else { 0.0 };
+    let max = f64::from((1_u32 << bits) - 1) - lowered;
     let white = tag(tiff, &ifd, WHITE_GREEN)
-        .map(|w| w as f64)
+        .map(|w| w as f64 - lowered)
         .filter(|&w| w > black[0] && w <= max)
         .unwrap_or_else(|| saturation(&samples, width, active, max));
     let wb = match WB_RGB.map(|t| tag(tiff, &ifd, t)) {
@@ -245,5 +301,22 @@ mod tests {
         let mut out = [0_u16; 14];
         decode_delta12(&encode(&fields), &mut out);
         assert_eq!(out, [0, 70, 0, 130, 261, 130, 262, 130, 262, 131, 262, 131, 263, 131]);
+    }
+
+    #[test]
+    fn v6_block_chains_deltas_and_floors_the_prediction() {
+        let mut bits = (600_u128 + 15) << 116 | (1200_u128 + 15) << 104;
+        for group in 0..4 {
+            bits |= 0x80_8080 << (group * 26);
+        }
+        bits &= !(0xFF_FFFF_u128 << (3 * 26));
+        bits |= (133 << 16 | 125 << 8 | 129) << (3 * 26);
+        bits |= 2_u128 << (2 * 26 + 24);
+        bits &= !(0xFF_u128 << (2 * 26));
+        bits |= 60 << (2 * 26);
+        let mut out = [0_u16; 14];
+        decode_v6::<8, 4, 0>(&bits.to_le_bytes(), &mut out);
+        assert_eq!(&out[..5], &[600, 1200, 605, 1197, 606]);
+        assert_eq!(out[7], 925);
     }
 }
