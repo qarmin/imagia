@@ -45,7 +45,7 @@ What each reader relies on, how it was found and how far it is checked. "Black b
 
 ## Verification
 
-- `just verify-raw` (or the commands in `scripts/verify_raw_libraw.py`): builds the LibRaw dump tool and the `raw_inspect` example, runs both over `tmp/raw_samples/`, and compares the unprocessed mosaic (exact; lossy DCT data may differ in rare samples), the CFA grid, levels and crop (informational), the linear development against LibRaw (PSNR after a per-channel gain fit) and the sRGB development against `rawler`.
+- `just verify-raw` (or the commands in `scripts/verify_raw_libraw.py`): builds the LibRaw dump tool and the `raw_inspect` example, runs both over `tmp/raw_samples/`, and compares the unprocessed mosaic (exact; lossy DCT data may differ in rare samples), the CFA grid, levels and crop (informational), the linear development against LibRaw (PSNR after a per-channel gain fit; LibRaw demosaics bilinearly unless `LIBRAW_QUALITY=3` asks for AHD) and the sRGB development against `rawler`.
 - `tests/raw_own.rs`: hand-built DNGs for every sample coding (packed 12-bit, 16-bit both byte orders, lossless JPEG tiles with padding and a different JPEG shape, Deflate with predictor, linearization table), a neutral-scene colour check, round trip with `Encode::Dng`, damaged files.
 - `fuzz/fuzz_targets/raw_own.rs` (`just fuzz raw_own`): `decode_mosaic_limited`, `develop` and the `Decode` entry with the own backend on arbitrary bytes.
 - `tests/corpus_*`/`decode` fuzz targets skip `Format::Raw` because `rawler` panics on malformed input; the `raw_own` target covers the own decoder instead.

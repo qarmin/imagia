@@ -2,10 +2,12 @@
  * (`libraw_dump --time file...` times open and unpack instead).
  * stdout: key=value lines (sizes, CFA, levels, white balance, matrices); the mosaic is the unprocessed sensor data
  * (raw_width x raw_height, 16-bit big-endian PGM, no black subtraction); the optional PPM is LibRaw's own
- * development (camera white balance, sRGB, 16-bit, linear: no gamma, no auto brightness).
+ * development (camera white balance, sRGB, 16-bit, linear: no gamma, no auto brightness; demosaicing by
+ * `LIBRAW_QUALITY`, default 0 = bilinear, 3 = AHD).
  * Build: scripts/build_raw_tools.sh. Used by scripts/verify_raw_libraw.py; the output is a test oracle only. */
 #include <libraw/libraw.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -86,7 +88,8 @@ int main(int argc, char **argv) {
         raw->params.no_auto_bright = 1;
         raw->params.use_camera_wb = 1;
         raw->params.output_color = 1;
-        raw->params.user_qual = 0;
+        const char *qual = getenv("LIBRAW_QUALITY");
+        raw->params.user_qual = qual ? atoi(qual) : 0;
         err = libraw_dcraw_process(raw);
         if (err) { printf("error=process %s\n", libraw_strerror(err)); return 1; }
         libraw_processed_image_t *img = libraw_dcraw_make_mem_image(raw, &err);

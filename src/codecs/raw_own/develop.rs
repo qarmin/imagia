@@ -114,6 +114,21 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
             }
             let matrix = color::camera_to_srgb(mosaic)?;
             let (plane, aw, ah) = normalise_mosaic(mosaic, threads);
+            if let Some(bayer) = Bayer::of(cfa)
+                && aw >= 3
+                && ah >= 3
+            {
+                crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
+                    for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
+                        let y = cy + band * 32 + r;
+                        for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                            let rgb = bayer.interpolate(&plane, aw, ah, cx + x, y);
+                            write_pixel(px, &matrix, rgb, &table);
+                        }
+                    }
+                });
+                return Image::from_u16(cw as u32, ch as u32, 16, ColorType::Rgb, out);
+            }
             let taps = taps(cfa);
             crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
                 for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
@@ -172,6 +187,65 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
     Image::from_u16(cw as u32, ch as u32, 16, ColorType::Rgb, out)
 }
 
+/// A 2x2 red, green, green, blue pattern, demosaiced with the gradient-corrected linear filters of Malvar, He and Cutler
+/// ("High-quality linear interpolation for demosaicing of Bayer-patterned color images", ICASSP 2004).
+struct Bayer {
+    pattern: [u8; 4],
+}
+
+impl Bayer {
+    fn of(cfa: &Cfa) -> Option<Self> {
+        let pattern: [u8; 4] = cfa.pattern.as_slice().try_into().ok()?;
+        let count = |c| pattern.iter().filter(|&&p| p == c).count();
+        (cfa.rows == 2 && cfa.cols == 2 && count(0) == 1 && count(1) == 2 && count(2) == 1).then_some(Self { pattern })
+    }
+
+    fn colour(&self, x: usize, y: usize) -> u8 {
+        self.pattern[(y % 2) * 2 + x % 2]
+    }
+
+    /// Red, green and blue at `(x, y)` of the plane; outside samples are mirrored, which keeps their colour.
+    fn interpolate(&self, plane: &[f32], w: usize, h: usize, x: usize, y: usize) -> [f64; 3] {
+        let colour = self.colour(x, y);
+        let row_colour = self.colour(x + 1, y);
+        if x >= 2 && y >= 2 && x + 2 < w && y + 2 < h {
+            let at = |dx: i32, dy: i32| f64::from(plane[(y as i32 + dy) as usize * w + (x as i32 + dx) as usize]);
+            Self::filters(at, colour, row_colour)
+        } else {
+            let mirror = |v: i32, n: usize| {
+                let n = n as i32;
+                let v = v.abs();
+                (if v >= n { 2 * (n - 1) - v } else { v }).clamp(0, n - 1) as usize
+            };
+            let at = |dx: i32, dy: i32| f64::from(plane[mirror(y as i32 + dy, h) * w + mirror(x as i32 + dx, w)]);
+            Self::filters(at, colour, row_colour)
+        }
+    }
+
+    #[inline(always)]
+    fn filters(at: impl Fn(i32, i32) -> f64, colour: u8, row_colour: u8) -> [f64; 3] {
+        let centre = at(0, 0);
+        let diagonal = || at(-1, -1) + at(1, -1) + at(-1, 1) + at(1, 1);
+        let (row_near, row_far) = (at(-1, 0) + at(1, 0), at(-2, 0) + at(2, 0));
+        let (column_near, column_far) = (at(0, -1) + at(0, 1), at(0, -2) + at(0, 2));
+        let mut rgb = [0.0; 3];
+        if colour == 1 {
+            let d = diagonal();
+            let row_colour = usize::from(row_colour);
+            rgb[1] = centre;
+            rgb[row_colour] = (5.0 * centre + 4.0 * row_near - d - row_far + 0.5 * column_far) / 8.0;
+            rgb[2 - row_colour] = (5.0 * centre + 4.0 * column_near - d - column_far + 0.5 * row_far) / 8.0;
+        } else {
+            let c = usize::from(colour);
+            let far = row_far + column_far;
+            rgb[c] = centre;
+            rgb[1] = (4.0 * centre + 2.0 * (row_near + column_near) - far) / 8.0;
+            rgb[2 - c] = (6.0 * centre + 2.0 * diagonal() - 1.5 * far) / 8.0;
+        }
+        rgb
+    }
+}
+
 fn write_pixel(px: &mut [u16], matrix: &Matrix, rgb: [f64; 3], table: &[u16]) {
     for (c, out) in px.iter_mut().enumerate() {
         let v: f64 = (0..3).map(|k| matrix[c][k] * rgb[k]).sum();
@@ -210,6 +284,75 @@ mod tests {
             ],
         };
         assert!(taps(&cfa).iter().all(|t| !t.is_empty()));
+    }
+
+    #[test]
+    fn malvar_filters_reproduce_a_grey_ramp_exactly() {
+        let (w, h) = (16, 12);
+        let plane: Vec<f32> = (0..w * h).map(|i| ((i % w) * 3 + (i / w) * 5) as f32 / 200.0).collect();
+        for pattern in [[0, 1, 1, 2], [1, 0, 2, 1], [2, 1, 1, 0], [1, 2, 0, 1]] {
+            let bayer = Bayer::of(&Cfa {
+                rows: 2,
+                cols: 2,
+                pattern: pattern.to_vec(),
+            })
+            .unwrap();
+            for y in 2..h - 2 {
+                for x in 2..w - 2 {
+                    let expected = f64::from(plane[y * w + x]);
+                    let rgb = bayer.interpolate(&plane, w, h, x, y);
+                    assert!(
+                        rgb.iter().all(|v| (v - expected).abs() < 1e-6),
+                        "{pattern:?} {x},{y}: {rgb:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn malvar_beats_bilinear_on_a_smooth_colour_picture() {
+        let (w, h) = (96, 96);
+        let truth = |x: usize, y: usize| -> [f64; 3] {
+            let (fx, fy) = (x as f64, y as f64);
+            let base = 0.5 + 0.3 * ((fx * 0.35).sin() * (fy * 0.21).cos());
+            [
+                base * 0.9 + 0.05 * (fy * 0.1).sin(),
+                base,
+                base * 0.8 + 0.1 * (fx * 0.05).cos(),
+            ]
+        };
+        for pattern in [[0u8, 1, 1, 2], [1, 0, 2, 1]] {
+            let cfa = Cfa {
+                rows: 2,
+                cols: 2,
+                pattern: pattern.to_vec(),
+            };
+            let plane: Vec<f32> = (0..w * h)
+                .map(|i| truth(i % w, i / w)[usize::from(pattern[(i / w % 2) * 2 + i % w % 2])] as f32)
+                .collect();
+            let bayer = Bayer::of(&cfa).unwrap();
+            let t = taps(&cfa);
+            let (mut e_m, mut e_b) = (0.0, 0.0);
+            for y in 4..h - 4 {
+                for x in 4..w - 4 {
+                    let tr = truth(x, y);
+                    let m = bayer.interpolate(&plane, w, h, x, y);
+                    let pos = (y % 2) * 2 + x % 2;
+                    for c in 0..3 {
+                        let list = &t[pos * 3 + c];
+                        let b: f64 = list
+                            .iter()
+                            .map(|&(dx, dy)| f64::from(plane[(y as i32 + dy) as usize * w + (x as i32 + dx) as usize]))
+                            .sum::<f64>()
+                            / list.len() as f64;
+                        e_m += (m[c] - tr[c]).powi(2);
+                        e_b += (b - tr[c]).powi(2);
+                    }
+                }
+            }
+            assert!(e_m < 0.5 * e_b, "{pattern:?}: {e_m} against {e_b}");
+        }
     }
 
     #[test]
