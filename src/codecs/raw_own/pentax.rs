@@ -157,6 +157,19 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             decompress(data, width, height, &lookup, options.partial)?
         }
         Some(1) => dng::read_cfa_image(tiff, &ifd0, width, height, bits, options)?,
+        // K100D: PackBits by the tag, plain packed 12-bit rows by size.
+        Some(32773) if bits == 12 && uints(tiff, &ifd0, 279).iter().sum::<u64>() == (width * height * 3 / 2) as u64 => {
+            let offset = first_uint(tiff, &ifd0, 273)
+                .and_then(|o| usize::try_from(o).ok())
+                .unwrap_or(usize::MAX);
+            let data = tiff
+                .data
+                .get(offset..offset.saturating_add(width * height * 3 / 2))
+                .ok_or_else(|| corrupt("PEF strip outside the file"))?;
+            let mut out = Vec::with_capacity(width * height);
+            super::samples::unpack(data, 12, false, width * height, &mut out)?;
+            out
+        }
         c => return Err(unsupported(format!("PEF compression {c:?}"))),
     };
     let (make, model, orientation) = bayer::identity(tiff, &ifd0);
