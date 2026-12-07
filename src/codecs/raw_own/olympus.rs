@@ -234,11 +234,16 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let (rows, mut samples_out) = read_rows(tiff, start, width, height, layout, options.partial)?;
     let bits = match layout {
         Layout::Words => {
-            let shift = samples_out
-                .iter()
-                .fold(0_u16, |acc, &v| acc | v)
-                .trailing_zeros()
-                .min(8);
+            // The words are left aligned; a few stray low bits (E-10, E-400) do not count against the shift.
+            let mut zeros = [0_usize; 17];
+            for &v in &samples_out {
+                zeros[v.trailing_zeros() as usize] += 1;
+            }
+            let allowed = samples_out.len() / 1000;
+            let shift = (0..=8_u32)
+                .rev()
+                .find(|&k| zeros[..k as usize].iter().sum::<usize>() <= allowed)
+                .unwrap_or(0);
             for v in &mut samples_out {
                 *v >>= shift;
             }
