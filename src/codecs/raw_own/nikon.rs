@@ -431,6 +431,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         _ => ([0.0; 4], None),
     };
     let max = f64::from((1_u32 << bits) - 1);
+    let white = bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max);
     Bayer {
         make,
         model,
@@ -442,7 +443,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         active: [0, 0, height as u32, width as u32],
         crop: None,
         black,
-        white: max,
+        white,
         wb,
         orientation,
     }

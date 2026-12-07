@@ -147,7 +147,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         _ => [0.0; 4],
     };
     let max = f64::from((1_u32 << bits) - 1);
-    let white = first_uint(tiff, raw, WHITE).map_or(max, |w| w as f64);
+    let white = first_uint(tiff, raw, WHITE).map_or_else(
+        || bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max),
+        |w| w as f64,
+    );
     let wb = match (
         words(tiff, raw, WB_RGGB).as_slice(),
         words(tiff, raw, WB_GRBG).as_slice(),

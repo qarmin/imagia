@@ -175,7 +175,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let white = first_uint(view, i, WHITE_LEVEL)
                 .map(|w| w as f64)
                 .filter(|&w| w > 0.0 && w <= max)
-                .unwrap_or(max);
+                .unwrap_or_else(|| bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max));
             let wb = match uints(view, i, WHITE_POINT).as_slice() {
                 [r, g1, g2, b] if *r > 0 && *b > 0 && g1 + g2 > 0 => {
                     Some([*r as f64, (g1 + g2) as f64 / 2.0, *b as f64])

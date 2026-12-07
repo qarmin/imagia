@@ -94,6 +94,27 @@ pub(super) fn identity(tiff: &Tiff<'_>, ifd0: &Ifd) -> (String, String, u16) {
     (text(tiff, ifd0, 271), text(tiff, ifd0, 272), orientation)
 }
 
+/// The white level for files that do not state one: the largest sample of the active area when at least one in 2000
+/// samples sits at it (the sensor clipped there, often below the bit depth maximum), else `default`.
+pub(super) fn saturation(samples: &[u16], width: usize, active: [u32; 4], default: f64) -> f64 {
+    let [top, left, bottom, right] = active.map(|v| v as usize);
+    let mut max = 0_u16;
+    let mut at_max = 0_usize;
+    let mut total = 0_usize;
+    for y in top..bottom {
+        for &v in &samples[y * width + left..y * width + right] {
+            if v > max {
+                max = v;
+                at_max = 0;
+            }
+            at_max += usize::from(v == max);
+        }
+        total += right - left;
+    }
+    let clipped = at_max * 2000 >= total && f64::from(max) > default / 4.0;
+    if clipped { f64::from(max).min(default) } else { default }
+}
+
 /// A 2x2 TIFF/EP `CFAPattern` (codes 0 red, 1 green, 2 blue).
 pub(super) fn tiff_pattern(tiff: &Tiff<'_>, ifd: &Ifd) -> Option<Pattern> {
     let dims = super::tiff::uints(tiff, ifd, 33421);
@@ -177,6 +198,18 @@ pub(super) fn black_by_colour(pattern: Pattern, rggb: [f64; 4]) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saturation_is_where_many_samples_pile_up() {
+        let mut samples = vec![100_u16; 100 * 100];
+        assert_eq!(saturation(&samples, 100, [0, 0, 100, 100], 4095.0), 4095.0);
+        for v in samples.iter_mut().take(50) {
+            *v = 3900;
+        }
+        assert_eq!(saturation(&samples, 100, [0, 0, 100, 100], 4095.0), 3900.0);
+        samples[60] = 4000;
+        assert_eq!(saturation(&samples, 100, [0, 0, 100, 100], 4095.0), 4095.0);
+    }
 
     #[test]
     fn greens_are_found_from_a_synthetic_picture() {

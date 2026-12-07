@@ -120,6 +120,12 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         None => (String::from("Minolta"), String::new(), 1),
     };
     let bits = prd.used_bits.clamp(8, 16);
+    let white = bayer::saturation(
+        &samples,
+        width,
+        [0, 0, height as u32, width as u32],
+        f64::from((1_u32 << bits) - 1),
+    );
     Bayer {
         make,
         model,
@@ -136,7 +142,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
             prd.image_height.min(height as u32),
         ]),
         black: [0.0; 4],
-        white: f64::from((1_u32 << bits) - 1),
+        white,
         wb,
         orientation,
     }

@@ -205,6 +205,9 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         (None, Some((rggb, _))) => bayer::black_by_colour(pattern, rggb),
         (None, None) => [0.0; 4],
     };
+    let white = colour
+        .levels
+        .map_or_else(|| bayer::saturation(&samples, width, active, max), |(_, w)| w);
     Bayer {
         make,
         model,
@@ -216,7 +219,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         active,
         crop: None,
         black,
-        white: colour.levels.map_or(max, |(_, w)| w),
+        white,
         wb: colour.wb,
         orientation,
     }

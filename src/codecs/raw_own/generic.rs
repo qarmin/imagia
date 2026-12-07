@@ -133,7 +133,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
         _ => [0.0; 4],
     };
     let max = f64::from((1_u32 << bits) - 1);
-    let white = floats(tiff, raw, 50717).first().copied().unwrap_or(max);
+    let white = match floats(tiff, raw, 50717).first() {
+        Some(&w) => w,
+        None => bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max),
+    };
     Bayer {
         make,
         model,
