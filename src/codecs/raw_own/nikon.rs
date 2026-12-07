@@ -255,10 +255,10 @@ fn decompress(data: &[u8], width: usize, height: usize, bits: u8, lin: &Lineariz
             };
             let value = if x < 2 {
                 let p = &mut vertical[y & 1][x];
-                *p += diff;
+                *p = p.wrapping_add(diff);
                 *p
             } else {
-                row_values[x - 2] + diff
+                row_values[x - 2].wrapping_add(diff)
             };
             row_values[x] = value;
             row[x] = lin.curve[value.clamp(0, last as i32) as usize];

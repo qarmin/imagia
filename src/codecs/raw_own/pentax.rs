@@ -99,10 +99,10 @@ fn decompress(data: &[u8], width: usize, height: usize, lookup: &[(u8, u8)]) -> 
             };
             let value = if x < 2 {
                 let p = &mut vertical[y & 1][x];
-                *p += diff;
+                *p = p.wrapping_add(diff);
                 *p
             } else {
-                values[x - 2] + diff
+                values[x - 2].wrapping_add(diff)
             };
             values[x] = value;
             row[x] = value.clamp(0, 65535) as u16;
