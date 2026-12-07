@@ -86,10 +86,69 @@ fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
         .max_by_key(|i| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0))
 }
 
+/// DSLR-A100: no CFA directory; IFD0 tag 330 holds the offset of the data (not of a directory) and a Minolta style
+/// `\0PRD` block (little-endian here) in the maker note gives the sensor size, followed by `\0WBG` with the gains. The
+/// stream has one column more than the sensor is wide; the last row is not stored by LibRaw.
+fn decode_a100(tiff: &Tiff<'_>, ifd0: &Ifd, options: &DecodeOptions) -> Result<RawMosaic> {
+    let unsupported_file = || unsupported("Sony raw without a CFA directory (SR2) or A100 data");
+    let offset = first_uint(tiff, ifd0, 330).ok_or_else(unsupported_file)?;
+    let offset = usize::try_from(offset).map_err(|_| corrupt("A100 data offset"))?;
+    let prd_at = tiff
+        .data
+        .windows(4)
+        .position(|w| w == b"\0PRD")
+        .ok_or_else(unsupported_file)?;
+    let le16 = |at: usize| -> Result<usize> {
+        let b = tiff
+            .data
+            .get(prd_at + at..prd_at + at + 2)
+            .ok_or_else(|| corrupt("short PRD block"))?;
+        Ok(usize::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let (sensor_height, sensor_width) = (le16(16)?, le16(18)?);
+    if sensor_width == 0 || sensor_height < 2 || offset >= tiff.data.len() {
+        return Err(corrupt("A100 sensor size"));
+    }
+    let (width, height) = (sensor_width + 1, sensor_height);
+    options.limits.check(width as u32, height as u32, 1, 2)?;
+    let samples = sony_arw1::decode(&tiff.data[offset..], width, height)?;
+    let wb = {
+        let gains: Option<Vec<f64>> = tiff.data.windows(4).position(|w| w == b"\0WBG").map(|at| {
+            (0..4)
+                .filter_map(|i| tiff.data.get(at + 12 + 2 * i..at + 14 + 2 * i))
+                .map(|b| f64::from(u16::from_le_bytes([b[0], b[1]])))
+                .collect()
+        });
+        gains
+            .filter(|g| g.len() == 4 && g.iter().all(|&v| v > 0.0))
+            .map(|g| [g[0], f64::midpoint(g[1], g[2]), g[3]])
+    };
+    let (make, model, orientation) = bayer::identity(tiff, ifd0);
+    let active = [0, 0, (height - 1) as u32, sensor_width as u32];
+    Bayer {
+        make,
+        model,
+        width,
+        height,
+        bits: 12,
+        white: bayer::saturation(&samples, width, active, 4095.0),
+        samples,
+        pattern: [GREEN, RED, bayer::BLUE, GREEN],
+        active,
+        crop: None,
+        black: [0.0; 4],
+        wb,
+        orientation,
+    }
+    .into_mosaic()
+}
+
 pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifd0 = tiff.first_ifd()?;
     let ifds = tiff.all_ifds()?;
-    let raw = raw_ifd(tiff, &ifds).ok_or_else(|| unsupported("Sony raw without a CFA directory (old ARW or SR2)"))?;
+    let Some(raw) = raw_ifd(tiff, &ifds) else {
+        return decode_a100(tiff, &ifd0, options);
+    };
     let dimension = |tag| {
         first_uint(tiff, raw, tag)
             .and_then(|v| usize::try_from(v).ok())
