@@ -850,6 +850,58 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     assert_eq!((image.width(), image.height()), (8, 4));
 }
 
+#[test]
+fn fujifilm_raf_twelve_bit_packed_with_a_two_by_two_layout() {
+    let (w, h) = (8_u32, 4_u32);
+    let samples = test_samples(w, h, 12);
+    let mut records = Vec::new();
+    for (tag, value) in [(0x0100_u16, vec![0, h as u8, 0, w as u8]), (0x0130, vec![8, 9, 11, 10])] {
+        records.extend(tag.to_be_bytes());
+        records.extend((value.len() as u16).to_be_bytes());
+        records.extend(value);
+    }
+    let mut directory = vec![0, 0, 0, 2];
+    directory.extend(records);
+    let data_at = 512_u32;
+    let packed: Vec<u8> = samples
+        .chunks(2)
+        .flat_map(|p| [p[0] as u8, (p[0] >> 8) as u8 | ((p[1] & 15) << 4) as u8, (p[1] >> 4) as u8])
+        .collect();
+    let mut section = b"II*\0\x08\0\0\0\x01\0\x00\xF0\x0D\0\x01\0\0\0\x1A\0\0\0\0\0\0\0".to_vec();
+    let entries: [(u16, u16, u32, u32); 5] = [
+        (0xF001, 4, 1, w),
+        (0xF002, 4, 1, h),
+        (0xF003, 4, 1, 12),
+        (0xF007, 4, 1, data_at),
+        (0xF008, 4, 1, packed.len() as u32),
+    ];
+    section.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        section.extend(tag.to_le_bytes());
+        section.extend(kind.to_le_bytes());
+        section.extend(count.to_le_bytes());
+        section.extend(value.to_le_bytes());
+    }
+    section.extend(0_u32.to_le_bytes());
+    section.resize(data_at as usize, 0);
+    section.extend(&packed);
+    let mut file = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
+    file.extend(b"X-TEST");
+    file.resize(84, 0);
+    let dir_at = 120_u32;
+    let section_at = dir_at + directory.len() as u32;
+    for v in [0, 0, dir_at, directory.len() as u32, section_at, section.len() as u32] {
+        file.extend(v.to_be_bytes());
+    }
+    file.resize(dir_at as usize, 0);
+    file.extend(directory);
+    file.extend(section);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    let cfa = mosaic.cfa.clone().unwrap();
+    assert_eq!((cfa.rows, cfa.cols, cfa.pattern), (2, 2, vec![2, 1, 1, 0]));
+}
+
 #[cfg(feature = "jxl")]
 #[test]
 fn linear_raw_with_jpeg_xl_tiles_decodes_exactly() {
