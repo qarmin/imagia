@@ -77,9 +77,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
     let samples = match (maker, compression) {
         (Maker::SamsungSrw, 32769) if total >= (pixels * 2) as u64 => {
             let data = strip_bytes(tiff, raw)?;
+            let mask = u16::MAX >> (16 - u32::from(bits));
             data.as_chunks::<2>().0[..pixels]
                 .iter()
-                .map(|c| u16::from_le_bytes(*c))
+                .map(|c| u16::from_le_bytes(*c) & mask)
                 .collect()
         }
         (Maker::SamsungSrw, 32770) if bits == 12 && total >= (pixels * 3 / 2) as u64 => {
