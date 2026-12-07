@@ -134,6 +134,11 @@ impl<'a> Bits<'a> {
         (q << k) | self.bits(k)
     }
 
+    /// Number of bits read so far.
+    pub(super) fn consumed_bits(&self) -> usize {
+        (self.at * 8).saturating_sub(self.have as usize)
+    }
+
     pub(super) fn exhausted(&self) -> bool {
         self.at.saturating_sub(self.have as usize / 8) > self.data.len()
     }
@@ -179,11 +184,24 @@ pub(super) fn decode_plane(data: &[u8], width: usize, height: usize, bits: u8) -
     decode_signed_plane(data, width, height, bits).map(to_u16).map_err(to_u16)
 }
 
+/// A plane may read this many bits past its data (the last symbols of the last row) and still be complete.
+pub(super) const END_SLACK_BITS: usize = 64;
+
 /// The same with the samples not limited to 16 bits (the low-pass band of a wavelet can leave the range of the sensor).
 pub(super) fn decode_signed_plane(data: &[u8], width: usize, height: usize, bits: u8) -> Result<Vec<i32>, Vec<i32>> {
+    decode_signed_plane_measured(data, width, height, bits).0
+}
+
+/// Also returns the number of bits read, to tell a plane of the right width from one decoded with a wrong width.
+pub(super) fn decode_signed_plane_measured(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> (Result<Vec<i32>, Vec<i32>>, usize) {
     let mut out = vec![0_i32; width * height];
     if width == 0 {
-        return Ok(out);
+        return (Ok(out), 0);
     }
     let mut reader = Bits::new(data);
     let mut up = vec![1_i32 << (bits.clamp(1, 16) - 1); width];
@@ -264,12 +282,13 @@ pub(super) fn decode_signed_plane(data: &[u8], width: usize, height: usize, bits
             up_symbols[i] = symbol(row[i] - row[i - 1]);
         }
         std::mem::swap(&mut up, &mut row);
-        if reader.exhausted() {
+        if y + 1 < height && reader.exhausted() {
             out[(y + 1) * width..].fill(0);
-            return Err(out);
+            return (Err(out), reader.consumed_bits());
         }
     }
-    Ok(out)
+    let used = reader.consumed_bits();
+    (if used > data.len() * 8 + END_SLACK_BITS { Err(out) } else { Ok(out) }, used)
 }
 
 #[cfg(test)]

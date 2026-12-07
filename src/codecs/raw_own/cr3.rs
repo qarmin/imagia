@@ -8,6 +8,7 @@
 //! files).
 
 use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
+use super::crx_wavelet::Tile;
 use super::canon::COLOR_DATA;
 use super::tiff::{Tiff, first_uint};
 use super::{RawMosaic, corrupt, unsupported};
@@ -221,8 +222,8 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .get(..header.header_len)
         .ok_or_else(|| corrupt("CR3 sample header"))?;
     let tiles_x = width.div_ceil(tw);
-    if header.levels > 0 && (tiles_x > 1 || height > th) {
-        return Err(unsupported("CR3 compact raw (wavelet) with several tiles"));
+    if header.levels > 0 && height > th {
+        return Err(unsupported("CR3 compact raw (wavelet) with several tile rows"));
     }
     if header.levels > 0 && !quantisation_known(head) {
         return Err(unsupported("CR3 compact raw (wavelet) with other quantisation"));
@@ -263,11 +264,12 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         return Err(corrupt("CR3 tile and plane count"));
     }
     let levels = usize::from(header.levels);
-    let decoded = crate::threading::map_parallel(&jobs, options.threads, |(_, _, w, h, _, data, bands)| {
+    let decoded = crate::threading::map_parallel(&jobs, options.threads, |(x0, _, w, h, _, data, bands)| {
         if levels == 0 {
             super::crx::decode_plane(data, w / 2, h / 2, header.bits)
         } else {
-            super::crx_wavelet::decode_plane_wavelet(data, bands, w / 2, h / 2, header.bits, levels)
+            let tile = if tiles_x > 1 { Tile::Tiled { left_neighbour: *x0 > 0 } } else { Tile::Alone };
+            super::crx_wavelet::decode_plane_wavelet(data, bands, w / 2, h / 2, header.bits, levels, tile)
         }
     });
     let damaged = decoded.iter().any(|p| p.is_err());
