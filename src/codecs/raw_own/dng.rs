@@ -81,9 +81,10 @@ fn chunks(
             (true, None) => return Err(corrupt("missing byte counts of compressed data")),
         };
         let offset = usize::try_from(offset).map_err(|_| corrupt("chunk offset"))?;
+        // Hasselblad 3FR state the uncompressed size as the byte count of their one JPEG strip.
         let len = match offset.checked_add(len) {
             Some(end) if end <= tiff.data.len() => len,
-            _ if partial => tiff.data.len().saturating_sub(offset),
+            _ if partial || (compressed && expected == 1) => tiff.data.len().saturating_sub(offset),
             _ => return Err(corrupt("chunk outside the file")),
         };
         list.push(Chunk {
