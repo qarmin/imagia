@@ -16,6 +16,7 @@ mod minolta;
 mod mosaic;
 mod nikon;
 mod pentax;
+mod preview_fit;
 mod samples;
 mod sony;
 mod tiff;
@@ -37,8 +38,7 @@ fn unsupported(message: impl std::fmt::Display) -> Error {
     Error::unsupported(CODEC, message)
 }
 
-fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
-    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<RawMosaic> {
     match maker {
         Maker::Dng => dng::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::CanonCr2 => canon::decode(&tiff::Tiff::parse(bytes)?, options),
@@ -55,6 +55,23 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         | Maker::OtherTiff => generic::decode(&tiff::Tiff::parse(bytes)?, maker, options),
         other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
     }
+}
+
+fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
+    let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
+    let mut mosaic = decode_sensor(bytes, maker, options)?;
+    if mosaic.calibrations.is_empty() {
+        let candidates = match maker {
+            Maker::FujiRaf => fuji::preview(bytes).into_iter().collect(),
+            _ => tiff::Tiff::parse(bytes)
+                .map(|t| dng::preview_jpegs(&t))
+                .unwrap_or_default(),
+        };
+        mosaic.preview_matrix = candidates
+            .into_iter()
+            .find_map(|jpeg| preview_fit::estimate(&mosaic, jpeg));
+    }
+    Ok(mosaic)
 }
 
 /// Decodes the sensor data of a camera raw file without developing it. Only DNG is supported so far.

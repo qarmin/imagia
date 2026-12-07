@@ -220,6 +220,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         analog_balance: Vec::new(),
         as_shot_neutral,
         as_shot_white_xy: None,
+        preview_matrix: None,
         orientation: 1,
     })
 }

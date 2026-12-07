@@ -335,6 +335,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             Vec::new()
         },
         as_shot_white_xy: white_xy,
+        preview_matrix: None,
         orientation,
     })
 }
@@ -342,12 +343,20 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
 /// The largest embedded JPEG preview (full-size rendering or thumbnail) of a TIFF based raw file, as its bytes: single
 /// strip JPEG directories and `JPEGInterchangeFormat` pointers, without lossless JPEG sensor data.
 pub(super) fn preview_jpeg<'a>(tiff: &Tiff<'a>) -> Option<&'a [u8]> {
-    let ifds = tiff.all_ifds().ok()?;
+    preview_jpegs(tiff).into_iter().next()
+}
+
+/// Every embedded JPEG of [`preview_jpeg`], largest first.
+pub(super) fn preview_jpegs<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
+    let Ok(ifds) = tiff.all_ifds() else {
+        return Vec::new();
+    };
     let slice = |offset: u64, len: u64| {
         let offset = usize::try_from(offset).ok()?;
         tiff.data.get(offset..offset.checked_add(usize::try_from(len).ok()?)?)
     };
-    ifds.iter()
+    let mut found: Vec<(usize, &[u8])> = ifds
+        .iter()
         .filter(|i| raw_area(tiff, i).is_none())
         .flat_map(|i| {
             let strip = (matches!(first_uint(tiff, i, 259), Some(6 | 7)) && uints(tiff, i, 273).len() == 1)
@@ -368,6 +377,8 @@ pub(super) fn preview_jpeg<'a>(tiff: &Tiff<'a>) -> Option<&'a [u8]> {
             let (marker, w, h, _) = samples::frame_header(bytes)?;
             (marker != 0xC3).then_some((w * h, bytes))
         })
-        .max_by_key(|&(area, _)| area)
-        .map(|(_, bytes)| bytes)
+        .collect();
+    found.sort_by_key(|&(area, _)| std::cmp::Reverse(area));
+    found.dedup_by_key(|(_, bytes)| bytes.as_ptr());
+    found.into_iter().map(|(_, bytes)| bytes).collect()
 }

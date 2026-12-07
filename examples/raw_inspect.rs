@@ -58,6 +58,9 @@ fn main() {
                 "as_shot_neutral={:?}\norientation={}",
                 m.as_shot_neutral, m.orientation
             );
+            if let Some(matrix) = &m.preview_matrix {
+                let _ = writeln!(report, "preview_matrix={matrix:?}");
+            }
             for c in &m.calibrations {
                 let _ = writeln!(report, "color_matrix[{}]={:?}", c.illuminant, c.color_matrix);
             }

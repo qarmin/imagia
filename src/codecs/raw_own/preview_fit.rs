@@ -1,0 +1,259 @@
+//! A colour matrix for maker formats that carry none, estimated from the file itself: the camera's own JPEG rendering
+//! of the same exposure is compared cell by cell with the white balanced sensor data, and the 3x3 matrix whose rows
+//! sum to one (neutral stays neutral) that best maps the camera chromaticities to the linearised JPEG chromaticities is
+//! fitted by iteratively reweighted least squares. Fitting chromaticities keeps the camera's tone curve out of the
+//! estimate; its saturation choices stay in, so the result is blended half way with the identity. Files whose preview
+//! does not cover the same frame (aspect, brightness correlation), has too few usable cells or gives an implausible
+//! matrix get no estimate.
+
+use super::color::Matrix;
+use super::{RawMosaic, corrupt};
+use crate::codecs::DecodeOptions;
+use crate::{Result, Scale};
+
+const GRID: usize = 48;
+const MIN_CELLS: usize = 200;
+/// Share of the fitted matrix in the result, the rest is the identity: the camera renderings are more saturated than
+/// a colorimetric conversion, and half way is closest to LibRaw's colour on the CC0 samples (median hue angle 1.0
+/// degrees against 2.6 for the full fit and 4.3 for no matrix on 48 files, none worse than no matrix).
+const CAMERA_LOOK: f64 = 0.5;
+
+/// Mean linear red, green, blue per grid cell, `None` for cells with clipped or too dark content.
+type Cells = Vec<Option<[f64; 3]>>;
+
+fn srgb_to_linear(v: f64) -> f64 {
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn usable(c: [f64; 3]) -> Option<[f64; 3]> {
+    let sum: f64 = c.iter().sum();
+    (c.iter().all(|&v| v < 0.9) && sum > 0.03).then_some(c)
+}
+
+/// Cells over the crop, or over its centred band of `aspect` (width / height) when that is wider.
+fn mosaic_cells(m: &RawMosaic, grid_w: usize, grid_h: usize, aspect: f64) -> Option<Cells> {
+    let cfa = m.cfa.as_ref()?;
+    let [top, left, ..] = m.active_area.map(|v| v as usize);
+    let [cx, cy, cw, ch] = m.crop.map(|v| v as usize);
+    let band = ((cw as f64 / aspect).round() as usize).clamp(1, ch);
+    let (cy, ch) = (cy + (ch - band) / 2, band);
+    let neutral = match m.as_shot_neutral.as_slice() {
+        [r, g, b] if *r > 0.0 && *g > 0.0 && *b > 0.0 => [*r, *g, *b],
+        _ => [1.0; 3],
+    };
+    let white = m.white.first().copied().unwrap_or(65535.0);
+    let mut sums = vec![[0.0_f64; 3]; grid_w * grid_h];
+    let mut counts = vec![[0_u32; 3]; grid_w * grid_h];
+    let mut clipped = vec![false; grid_w * grid_h];
+    for y in (0..ch).step_by(1) {
+        let gy = y * grid_h / ch;
+        let sy = top + cy + y;
+        let row = &m.samples[sy * m.width as usize..(sy + 1) * m.width as usize];
+        for x in 0..cw {
+            let sx = left + cx + x;
+            let colour = usize::from(cfa.colour_at(cx + x, cy + y));
+            if colour > 2 {
+                return None;
+            }
+            let black = m.black_at(sx, sy, 0);
+            let v = (f64::from(row[sx]) - black) / (white - black);
+            let cell = gy * grid_w + x * grid_w / cw;
+            clipped[cell] |= v > 0.95;
+            sums[cell][colour] += v;
+            counts[cell][colour] += 1;
+        }
+    }
+    Some(
+        sums.iter()
+            .zip(&counts)
+            .zip(&clipped)
+            .map(|((s, n), &clip)| {
+                if clip || n.contains(&0) {
+                    return None;
+                }
+                usable([0, 1, 2].map(|c| s[c] / f64::from(n[c]) / neutral[c]))
+            })
+            .collect(),
+    )
+}
+
+fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize) -> Result<(Cells, f64)> {
+    let options = DecodeOptions {
+        scale: Scale::Eighth,
+        ..DecodeOptions::default()
+    };
+    let (image, _) = crate::codecs::jpeg::decode(jpeg, &options)?;
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    if w < grid_w || h < grid_h {
+        return Err(corrupt("preview too small"));
+    }
+    let samples = image.samples_u16();
+    let channels = samples.len() / (w * h);
+    if channels < 3 {
+        return Err(corrupt("grey preview"));
+    }
+    let max = f64::from(crate::max_value(image.bits()));
+    let table: Vec<f64> = (0..=max as usize).map(|v| srgb_to_linear(v as f64 / max)).collect();
+    let mut sums = vec![[0.0_f64; 3]; grid_w * grid_h];
+    let mut counts = vec![0_u32; grid_w * grid_h];
+    for y in 0..h {
+        for x in 0..w {
+            let cell = (y * grid_h / h) * grid_w + x * grid_w / w;
+            let at = (y * w + x) * channels;
+            for c in 0..3 {
+                sums[cell][c] += table[usize::from(samples[at + c]).min(table.len() - 1)];
+            }
+            counts[cell] += 1;
+        }
+    }
+    let cells = sums
+        .iter()
+        .zip(&counts)
+        .map(|(s, &n)| usable(s.map(|v| v / f64::from(n.max(1)))))
+        .collect();
+    Ok((cells, w as f64 / h as f64))
+}
+
+/// Rows summing to one (`row = [a, b, 1 - a - b]`) so neutral stays neutral; minimises `|M c - k t|` over the
+/// chromaticities `c` and `t` of the cells with a free brightness `k` per cell, alternating between the matrix (weighted
+/// least squares) and the scales, with weights that damp outliers.
+fn fit(camera: &[[f64; 3]], target: &[[f64; 3]]) -> Option<Matrix> {
+    let normalise = |c: &[f64; 3]| {
+        let s: f64 = c.iter().sum();
+        c.map(|v| v / s)
+    };
+    let cn: Vec<[f64; 3]> = camera.iter().map(normalise).collect();
+    let tn: Vec<[f64; 3]> = target.iter().map(normalise).collect();
+    let mut weights = vec![1.0_f64; cn.len()];
+    let mut scales = vec![1.0_f64; cn.len()];
+    let mut m = [[0.0; 3]; 3];
+    let apply = |m: &Matrix, c: &[f64; 3]| [0, 1, 2].map(|r| m[r].iter().zip(c).map(|(k, v)| k * v).sum::<f64>());
+    for _ in 0..80 {
+        for (row, out) in m.iter_mut().enumerate() {
+            let (mut s00, mut s01, mut s11, mut r0, mut r1) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for (((c, t), &w), &k) in cn.iter().zip(&tn).zip(&weights).zip(&scales) {
+                let (a, b, y) = (c[0] - c[2], c[1] - c[2], k * t[row] - c[2]);
+                s00 += w * a * a;
+                s01 += w * a * b;
+                s11 += w * b * b;
+                r0 += w * a * y;
+                r1 += w * b * y;
+            }
+            let det = s00 * s11 - s01.powi(2);
+            if det.abs() < 1e-12 {
+                return None;
+            }
+            let a = (r0 * s11 - r1 * s01) / det;
+            let b = (s00 * r1 - s01 * r0) / det;
+            *out = [a, b, 1.0 - a - b];
+        }
+        let mut residuals = Vec::with_capacity(cn.len());
+        for ((c, t), k) in cn.iter().zip(&tn).zip(&mut scales) {
+            let p = apply(&m, c);
+            let tt: f64 = t.iter().map(|v| v * v).sum();
+            *k = p.iter().zip(t).map(|(a, b)| a * b).sum::<f64>() / tt;
+            residuals.push(p.iter().zip(t).map(|(a, b)| (a - *k * b).powi(2)).sum::<f64>().sqrt());
+        }
+        let mut sorted = residuals.clone();
+        sorted.sort_by(f64::total_cmp);
+        let median = sorted[sorted.len() / 2].max(1e-4);
+        for (w, r) in weights.iter_mut().zip(&residuals) {
+            *w = 1.0 / r.max(median);
+        }
+    }
+    let plausible = (0..3).all(|i| {
+        (0..3).all(|j| {
+            let v = m[i][j];
+            if i == j {
+                (0.6..=3.0).contains(&v)
+            } else {
+                (-1.6..=0.8).contains(&v)
+            }
+        })
+    });
+    plausible.then_some(m)
+}
+
+/// White balanced camera RGB to linear sRGB, estimated from the embedded JPEG; `None` when the estimate is not
+/// trustworthy.
+pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
+    let (w, h) = jpeg_size(jpeg)?;
+    let preview_aspect = w as f64 / h as f64;
+    let [_, _, cw, ch] = mosaic.crop.map(f64::from);
+    if preview_aspect < cw / ch * 0.97 {
+        return None;
+    }
+    let grid_w = GRID;
+    let grid_h = ((GRID as f64 / preview_aspect).round() as usize).clamp(8, 4 * GRID);
+    let (preview, _) = preview_cells(jpeg, grid_w, grid_h).ok()?;
+    let camera = mosaic_cells(mosaic, grid_w, grid_h, preview_aspect)?;
+    let (c, t): (Vec<[f64; 3]>, Vec<[f64; 3]>) = camera
+        .iter()
+        .zip(&preview)
+        .filter_map(|(c, t)| Some(((*c)?, (*t)?)))
+        .unzip();
+    if c.len() < MIN_CELLS || brightness_correlation(&c, &t) < 0.9 {
+        return None;
+    }
+    let fitted = fit(&c, &t)?;
+    Some(std::array::from_fn(|i| {
+        std::array::from_fn(|j| CAMERA_LOOK * fitted[i][j] + (1.0 - CAMERA_LOOK) * f64::from(u8::from(i == j)))
+    }))
+}
+
+fn jpeg_size(jpeg: &[u8]) -> Option<(usize, usize)> {
+    let (_, w, h, _) = super::samples::frame_header(jpeg)?;
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// Pearson correlation of the cell brightness (cube root, close to perceptual) of both pictures: low when the preview
+/// shows another frame or orientation.
+fn brightness_correlation(camera: &[[f64; 3]], target: &[[f64; 3]]) -> f64 {
+    let a: Vec<f64> = camera.iter().map(|c| c.iter().sum::<f64>().cbrt()).collect();
+    let b: Vec<f64> = target.iter().map(|c| c.iter().sum::<f64>().cbrt()).collect();
+    let n = a.len() as f64;
+    let (ma, mb) = (a.iter().sum::<f64>() / n, b.iter().sum::<f64>() / n);
+    let (mut sab, mut saa, mut sbb) = (0.0, 0.0, 0.0);
+    for (x, y) in a.iter().zip(&b) {
+        sab += (x - ma) * (y - mb);
+        saa += (x - ma) * (x - ma);
+        sbb += (y - mb) * (y - mb);
+    }
+    if saa <= 0.0 || sbb <= 0.0 {
+        0.0
+    } else {
+        sab / (saa * sbb).sqrt()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_known_matrix_is_recovered_from_chromaticities() {
+        let truth: Matrix = [[1.6, -0.5, -0.1], [-0.2, 1.5, -0.3], [0.0, -0.4, 1.4]];
+        let mut camera = Vec::new();
+        let mut target = Vec::new();
+        for i in 0..300 {
+            let c = [
+                0.1 + (i % 7) as f64 * 0.05,
+                0.15 + (i % 11) as f64 * 0.03,
+                0.1 + (i % 13) as f64 * 0.04,
+            ];
+            let t = [0, 1, 2].map(|r| (0..3).map(|k| truth[r][k] * c[k]).sum::<f64>() * (0.5 + (i % 5) as f64 * 0.1));
+            camera.push(c);
+            target.push(t);
+        }
+        let m = fit(&camera, &target).unwrap();
+        for r in 0..3 {
+            for k in 0..3 {
+                assert!((m[r][k] - truth[r][k]).abs() < 1e-2, "{m:?}");
+            }
+        }
+    }
+}

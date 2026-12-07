@@ -65,6 +65,9 @@ pub struct RawMosaic {
     pub analog_balance: Vec<f64>,
     pub as_shot_neutral: Vec<f64>,
     pub as_shot_white_xy: Option<[f64; 2]>,
+    /// White balanced camera RGB to linear sRGB estimated from the file's embedded JPEG, for maker formats whose
+    /// files carry no colour matrix (`calibrations` empty).
+    pub preview_matrix: Option<[[f64; 3]; 3]>,
     /// EXIF orientation of the main image (1 when absent).
     pub orientation: u16,
 }

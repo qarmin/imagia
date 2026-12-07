@@ -206,8 +206,11 @@ pub(super) fn camera_to_srgb(mosaic: &RawMosaic) -> Result<Matrix> {
     };
     let list = ordered(&mosaic.calibrations);
     if list.is_empty() {
-        let n = neutral.unwrap_or([1.0; 3]);
-        return Ok(diagonal(n.map(|v| 1.0 / v)));
+        let balance = diagonal(neutral.unwrap_or([1.0; 3]).map(|v| 1.0 / v));
+        return Ok(match &mosaic.preview_matrix {
+            Some(m) => multiply(m, &balance),
+            None => balance,
+        });
     }
     let to_camera = |cct: f64| -> Option<(Interpolated, Matrix)> {
         let p = interpolate(&list, cct)?;
