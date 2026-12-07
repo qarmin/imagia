@@ -437,14 +437,27 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         return Err(unsupported("NEF small raw (YCbCr) is not decoded yet"));
     }
     let mut stored_width = width;
-    let samples = match first_uint(tiff, raw, 259) {
+    let table = note
+        .as_ref()
+        .zip(note_ifd.as_ref())
+        .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
+    let mut compression = first_uint(tiff, raw, 259);
+    let mut disguised = false;
+    if compression == Some(NIKON_COMPRESSED) && table.is_none() {
+        let (offsets, counts) = (uints(tiff, raw, 273), uints(tiff, raw, 279));
+        let d100 = (width.div_ceil(10) * 16 * height) as u64;
+        if let (&[_], &[len]) = (offsets.as_slice(), counts.as_slice())
+            && len != d100
+            && len >= ((width * height * 3).div_ceil(2)) as u64
+        {
+            disguised = true;
+            compression = Some(1);
+        }
+    }
+    let samples = match compression {
         Some(NIKON_COMPRESSED) => {
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
-            let table = note
-                .as_ref()
-                .zip(note_ifd.as_ref())
-                .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
             match table {
                 None => {
                     // D100: plain 12-bit rows, ten samples in 15 bytes and a padding byte, under the compressed tag.
@@ -484,6 +497,24 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     }
                     decompress(data, width, height, bits, &lin, options.partial)?
                 }
+            }
+        }
+        Some(1) if disguised => {
+            // Coolpix NRW (P330, P340, P7700, P7800): rows under the compressed tag, 16-bit big-endian words
+            // holding 12-bit values shifted left by 4 (LibRaw leaves the shift in the P7700 and P7800), or packed 12-bit values most
+            // significant bit first.
+            let (offsets, counts) = (uints(tiff, raw, 273), uints(tiff, raw, 279));
+            let (offset, len) = (usize::try_from(offsets[0]).unwrap_or(0), usize::try_from(counts[0]).unwrap_or(0));
+            let data = offset
+                .checked_add(len)
+                .and_then(|end| tiff.data.get(offset..end))
+                .ok_or_else(|| corrupt("strip outside the file"))?;
+            if len >= width * height * 2 {
+                data.as_chunks::<2>().0.iter().take(width * height).map(|c| u16::from_be_bytes(*c) >> 4).collect()
+            } else {
+                let mut out = Vec::with_capacity(width * height);
+                samples::unpack(data, 12, false, width * height, &mut out)?;
+                out
             }
         }
         Some(1) => {
