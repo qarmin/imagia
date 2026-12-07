@@ -127,6 +127,8 @@ struct Bits<'a> {
     acc: u64,
     count: u32,
     marker: Option<u8>,
+    /// Every byte is data (Hasselblad scans have no stuffing and no markers inside).
+    unstuffed: bool,
 }
 
 impl<'a> Bits<'a> {
@@ -137,6 +139,7 @@ impl<'a> Bits<'a> {
             acc: 0,
             count: 0,
             marker: None,
+            unstuffed: false,
         }
     }
 
@@ -146,7 +149,7 @@ impl<'a> Bits<'a> {
             let mut byte = 0_u8;
             if self.marker.is_none() {
                 match self.data.get(self.at) {
-                    Some(&0xFF) => match self.data.get(self.at + 1) {
+                    Some(&0xFF) if !self.unstuffed => match self.data.get(self.at + 1) {
                         Some(&0x00) => {
                             byte = 0xFF;
                             self.at += 2;
@@ -385,7 +388,7 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                     .get(1 + 2 * ns..1 + 2 * ns + 3)
                     .ok_or_else(|| corrupt("short SOS"))?;
                 let (predictor, point_transform) = (tail[0], tail[2] & 0x0F);
-                if !(1..=7).contains(&predictor) || point_transform >= precision {
+                if !(1..=8).contains(&predictor) || point_transform >= precision {
                     return Err(corrupt("SOS predictor or point transform"));
                 }
                 let mut scan = Vec::with_capacity(ns);
@@ -420,6 +423,9 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                 )?;
                 for (i, _) in &scan {
                     done[*i] = true;
+                }
+                if predictor == 8 {
+                    break;
                 }
                 at = end;
                 continue;
@@ -460,6 +466,13 @@ fn decode_scan(
     let restart_rows = restart_interval / mcus_per_row.max(1);
     let initial = 1_i32 << (precision - pt - 1);
     let mut bits = Bits::new(data, start);
+    if predictor == 8 {
+        if scan.len() != 1 || restart_interval != 0 || pt != 0 || precision != 16 {
+            return Err(unsupported("Hasselblad scan layout"));
+        }
+        decode_two_apart(&data[start..], &scan[0].1, &mut planes[scan[0].0], w, h)?;
+        return Ok(data.len());
+    }
     let mut rows: Vec<Vec<i32>> = vec![vec![0; w]; scan.len()];
     let mut prev: Vec<Vec<i32>> = vec![vec![0; w]; scan.len()];
     let mut next_rst = 0_u8;
@@ -527,6 +540,59 @@ fn decode_scan(
         first_row = false;
     }
     Ok(bits.end())
+}
+
+/// Hasselblad 3FR and FFF scans (predictor 8, a value that T.81 does not define). The entropy-coded data has no byte
+/// stuffing and is read as 32-bit little endian words, most significant bit first. Pixels come in pairs: the two Huffman
+/// symbols (bit counts) of the pair, then the two difference fields. A difference is the JPEG form, 65535 meaning
+/// -32768; the sample is the one two columns to the left plus the difference (modulo 65536), in the first two columns
+/// of every row 32768 plus it.
+fn decode_two_apart(
+    data: &[u8],
+    table: &Huffman,
+    plane: &mut [u16],
+    w: usize,
+    h: usize,
+) -> Result<()> {
+    let words: Vec<u8> = data
+        .chunks(4)
+        .flat_map(|c| {
+            let mut word = [0_u8; 4];
+            word[..c.len()].copy_from_slice(c);
+            word.reverse();
+            word
+        })
+        .collect();
+    let mut bits = Bits::new(&words, 0);
+    bits.unstuffed = true;
+    for y in 0..h {
+        for x in (0..w).step_by(2) {
+            let lengths = [u32::from(bits.symbol(table)?), u32::from(bits.symbol(table)?)];
+            for (k, &length) in lengths.iter().enumerate().take(w - x) {
+                let diff = match length {
+                    0 => 0,
+                    _ => {
+                        let v = bits.receive(length) as i32;
+                        if v == 65535 {
+                            -32768
+                        } else if v >> (length - 1) == 0 {
+                            v - ((1 << length) - 1)
+                        } else {
+                            v
+                        }
+                    }
+                };
+                let column = x + k;
+                let base = if column >= 2 {
+                    i32::from(plane[y * w + column - 2])
+                } else {
+                    32768
+                };
+                plane[y * w + column] = ((base + diff) & 0xFFFF) as u16;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The samples of an interleaved scan with sampling factors, in stream order (see [`decode_interleaved`]).
