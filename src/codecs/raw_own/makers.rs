@@ -44,7 +44,7 @@ impl Maker {
             Self::SamsungSrw => "Samsung SRW",
             Self::MinoltaMrw => "Minolta MRW",
             Self::KodakDcr => "Kodak DCR/KDC",
-            Self::Hasselblad3fr => "Hasselblad 3FR",
+            Self::Hasselblad3fr => "Hasselblad 3FR/FFF",
             Self::PhaseOneIiq => "Phase One IIQ",
             Self::EpsonErf => "Epson ERF",
             Self::MamiyaMef => "Mamiya MEF",
@@ -97,6 +97,7 @@ impl Maker {
                 | Self::MamiyaMef
                 | Self::EpsonErf
                 | Self::LeafMos
+                | Self::Hasselblad3fr
         )
     }
 }
