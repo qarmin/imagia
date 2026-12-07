@@ -385,6 +385,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     {
         return Err(unsupported("NEF small raw (YCbCr) is not decoded yet"));
     }
+    let mut stored_width = width;
     let samples = match first_uint(tiff, raw, 259) {
         Some(NIKON_COMPRESSED) => {
             let offsets = uints(tiff, raw, 273);
@@ -394,7 +395,27 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 .zip(note_ifd.as_ref())
                 .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
             match table {
-                None => return Err(unsupported("NEF marked compressed without its linearization tag")),
+                None => {
+                    // D100: plain 12-bit rows, ten samples in 15 bytes and a padding byte, under the compressed tag.
+                    let padded = width.div_ceil(10) * 16;
+                    let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
+                        return Err(unsupported("NEF marked compressed without its linearization tag"));
+                    };
+                    if bits != 12 || len != (padded * height) as u64 {
+                        return Err(unsupported("NEF marked compressed without its linearization tag"));
+                    }
+                    let offset = usize::try_from(offset).map_err(|_| corrupt("strip offset"))?;
+                    let data = tiff
+                        .data
+                        .get(offset..offset + padded * height)
+                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                    stored_width = width.div_ceil(10) * 10;
+                    let mut out = Vec::with_capacity(stored_width * height);
+                    for group in data.as_chunks::<16>().0 {
+                        samples::unpack(&group[..15], 12, false, 10, &mut out)?;
+                    }
+                    out
+                }
                 Some((table, little)) => {
                     let lin = linearization(table, little, bits)?;
                     let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
@@ -449,11 +470,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         _ => ([0.0; 4], None),
     };
     let max = f64::from((1_u32 << bits) - 1);
-    let white = bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max);
+    let white = bayer::saturation(&samples, stored_width, [0, 0, height as u32, width as u32], max);
     Bayer {
         make,
         model,
-        width,
+        width: stored_width,
         height,
         bits,
         samples,
