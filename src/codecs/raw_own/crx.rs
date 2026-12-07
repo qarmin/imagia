@@ -175,7 +175,13 @@ fn median(a: i32, b: i32, c: i32) -> i32 {
 /// Decodes one lossless plane of `width * height` samples; `Err` with the samples decoded so far when the data ends
 /// before the plane does.
 pub(super) fn decode_plane(data: &[u8], width: usize, height: usize, bits: u8) -> Result<Vec<u16>, Vec<u16>> {
-    let mut out = vec![0_u16; width * height];
+    let to_u16 = |plane: Vec<i32>| plane.into_iter().map(|v| v.clamp(0, i32::from(u16::MAX)) as u16).collect();
+    decode_signed_plane(data, width, height, bits).map(to_u16).map_err(to_u16)
+}
+
+/// The same with the samples not limited to 16 bits (the low-pass band of a wavelet can leave the range of the sensor).
+pub(super) fn decode_signed_plane(data: &[u8], width: usize, height: usize, bits: u8) -> Result<Vec<i32>, Vec<i32>> {
+    let mut out = vec![0_i32; width * height];
     if width == 0 {
         return Ok(out);
     }
@@ -252,9 +258,7 @@ pub(super) fn decode_plane(data: &[u8], width: usize, height: usize, bits: u8) -
             last = s;
             x += 1;
         }
-        for (o, &v) in out[y * width..(y + 1) * width].iter_mut().zip(&row) {
-            *o = v.clamp(0, i32::from(u16::MAX)) as u16;
-        }
+        out[y * width..(y + 1) * width].copy_from_slice(&row);
         up_symbols[0] = 0;
         for i in 1..width {
             up_symbols[i] = symbol(row[i] - row[i - 1]);

@@ -10,7 +10,7 @@
 //! symbol of the row before) and rises by one more when the `k` used for the sample at the upper right (past the last
 //! column the first sample of the row itself) is two or more above it; the first sample of a row has no such rise.
 
-use super::crx::{Bits, RUN_BITS, VALUE_LIMIT, decode_plane, error, next_k};
+use super::crx::{Bits, RUN_BITS, VALUE_LIMIT, decode_signed_plane, error, next_k};
 
 /// The sample the run ends with is never 0: `s` stands for 1, -1, 2, -2 ... counted from the other side than a normal error.
 fn after_run(symbol: u32) -> i32 {
@@ -53,7 +53,12 @@ fn decode_band(data: &[u8], width: usize, height: usize) -> Result<Vec<i32>, Vec
             let above_right = if x + 1 < width { up[x + 1] } else { above };
             let predicted = if x == 0 { last } else { symbols[x - 1] };
             let mut next = if x > 0 || skip_row != y { next_k(k, predicted) } else { k };
-            next = rise(next, y > 0 && x > 0, if x + 1 < width { up_k[x + 1] } else { row_k[0] });
+            let reference = match x + 1 < width {
+                true => up_k[x + 1],
+                false if up_k[x] >= 0 => row_k[0],
+                false => -1,
+            };
+            next = rise(next, y > 0 && x > 0, reference);
             if x + 1 < width && left == 0 && above == 0 && above_right == 0 {
                 let mut n = 0;
                 if reader.bit() {
@@ -79,19 +84,20 @@ fn decode_band(data: &[u8], width: usize, height: usize) -> Result<Vec<i32>, Vec
                 row[x..x + n].fill(0);
                 symbols[x..x + n].fill(0);
                 row_k[x..x + n].fill(-1);
+                if n > 0 {
+                    row_k[x] = next as i32;
+                }
                 k = next;
                 x += n;
                 if x >= width {
                     skip_row = y + 1;
                     break;
                 }
-                let used = rise(k, y > 0 && x > 0, if x + 1 < width { up_k[x + 1] } else { row_k[0] });
-                let s = reader.rice(used);
+                let s = reader.rice(k);
                 row[x] = after_run(s).clamp(-VALUE_LIMIT, VALUE_LIMIT);
                 symbols[x] = s;
-                row_k[x] = used as i32;
+                row_k[x] = if n == 0 { k as i32 } else { -1 };
                 last = s;
-                k = used;
                 x += 1;
                 continue;
             }
@@ -212,11 +218,11 @@ pub(super) fn decode_plane_wavelet(
         return Err(vec![0; width * height]);
     }
     let &(ll_width, ll_height) = sizes.last().unwrap_or(&(0, 0));
-    let mut image: Vec<i32> = match decode_plane(parts[0], ll_width, ll_height, bits) {
-        Ok(plane) => plane.iter().map(|&v| i32::from(v)).collect(),
+    let mut image = match decode_signed_plane(parts[0], ll_width, ll_height, bits) {
+        Ok(plane) => plane,
         Err(plane) => {
             damaged = true;
-            plane.iter().map(|&v| i32::from(v)).collect()
+            plane
         }
     };
     for level in (1..=levels).rev() {
@@ -238,7 +244,8 @@ pub(super) fn decode_plane_wavelet(
         }
         image = synthesize([&image, &bands[0], &bands[1], &bands[2]], w, h);
     }
-    let plane = image.iter().map(|&v| v.clamp(0, i32::from(u16::MAX)) as u16).collect();
+    let top = (1_i32 << bits.clamp(1, 16)) - 1;
+    let plane = image.iter().map(|&v| v.clamp(0, top) as u16).collect();
     if damaged { Err(plane) } else { Ok(plane) }
 }
 
