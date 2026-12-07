@@ -65,6 +65,7 @@ impl Maker {
                 | Self::FujiRaf
                 | Self::PentaxPef
                 | Self::PanasonicRw2
+                | Self::OlympusOrf
                 | Self::MamiyaMef
                 | Self::Hasselblad3fr
                 | Self::EpsonErf
@@ -89,6 +90,7 @@ impl Maker {
                 | Self::FujiRaf
                 | Self::PentaxPef
                 | Self::PanasonicRw2
+                | Self::OlympusOrf
                 | Self::SamsungSrw
                 | Self::MamiyaMef
                 | Self::EpsonErf

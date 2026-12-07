@@ -37,7 +37,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
-| Camera RAW (DNG, CR2, NEF, ...) | yes (`rawler` crate; DNG, CR2, ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, MRW, ERF, MEF and MOS also by the own clean-room decoder, `raw-own`) | partial (DNG only) | `rawler` crate, own decoder in progress |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (`rawler` crate; DNG, CR2, ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, ORF (uncompressed), MRW, ERF, MEF and MOS also by the own clean-room decoder, `raw-own`) | partial (DNG only) | `rawler` crate, own decoder in progress |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
@@ -95,7 +95,7 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
 | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
-| `raw`, `raw-own`, `resize` | camera RAW through `rawler`; the own clean-room camera RAW decoder (DNG, CR2, ARW, NEF, PEF, RAF, RW2, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
+| `raw`, `raw-own`, `resize` | camera RAW through `rawler`; the own clean-room camera RAW decoder (DNG, CR2, ARW, NEF, PEF, RAF, RW2, ORF, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
 | `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |

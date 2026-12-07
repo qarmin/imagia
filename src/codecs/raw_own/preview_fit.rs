@@ -83,8 +83,13 @@ fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, asp
 }
 
 fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize) -> Result<(Cells, f64)> {
+    let (full_w, full_h) = jpeg_size(jpeg).ok_or_else(|| corrupt("preview size"))?;
+    let scale = [(Scale::Eighth, 8), (Scale::Quarter, 4), (Scale::Half, 2)]
+        .into_iter()
+        .find(|&(_, f)| full_w / f >= 2 * grid_w && full_h / f >= 2 * grid_h)
+        .map_or(Scale::Full, |(s, _)| s);
     let options = DecodeOptions {
-        scale: Scale::Eighth,
+        scale,
         ..DecodeOptions::default()
     };
     let (image, _) = crate::codecs::jpeg::decode(jpeg, &options)?;
@@ -179,9 +184,9 @@ fn fit(camera: &[[f64; 3]], target: &[[f64; 3]]) -> Option<Matrix> {
     plausible.then_some(m)
 }
 
-/// White balanced camera RGB to linear sRGB, estimated from the embedded JPEG; `None` when the estimate is not
-/// trustworthy.
-pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
+/// Usable cells of the white balanced sensor data and of the linearised JPEG on a grid `grid_w` wide, paired; `None`
+/// when the preview does not show the same frame.
+fn paired_cells(mosaic: &RawMosaic, jpeg: &[u8], grid_w: usize) -> Option<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
     let (w, h) = jpeg_size(jpeg)?;
     let preview_aspect = w as f64 / h as f64;
     let [top, left, bottom, right] = mosaic.active_area;
@@ -191,8 +196,7 @@ pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
     let rect = [mosaic.crop, active]
         .into_iter()
         .find(|&r| preview_aspect >= aspect(r) * 0.97)?;
-    let grid_w = GRID;
-    let grid_h = ((GRID as f64 / preview_aspect).round() as usize).clamp(8, 4 * GRID);
+    let grid_h = ((grid_w as f64 / preview_aspect).round() as usize).clamp(4, 4 * grid_w);
     let (preview, _) = preview_cells(jpeg, grid_w, grid_h).ok()?;
     let camera = mosaic_cells(mosaic, rect, grid_w, grid_h, preview_aspect)?;
     let (c, t): (Vec<[f64; 3]>, Vec<[f64; 3]>) = camera
@@ -200,13 +204,41 @@ pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
         .zip(&preview)
         .filter_map(|(c, t)| Some(((*c)?, (*t)?)))
         .unzip();
-    if c.len() < MIN_CELLS || brightness_correlation(&c, &t) < 0.9 {
+    (brightness_correlation(&c, &t) >= 0.9).then_some((c, t))
+}
+
+/// White balanced camera RGB to linear sRGB, estimated from the embedded JPEG; `None` when the estimate is not
+/// trustworthy.
+pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
+    let (c, t) = paired_cells(mosaic, jpeg, GRID)?;
+    if c.len() < MIN_CELLS {
         return None;
     }
     let fitted = fit(&c, &t)?;
     Some(std::array::from_fn(|i| {
         std::array::from_fn(|j| CAMERA_LOOK * fitted[i][j] + (1.0 - CAMERA_LOOK) * f64::from(u8::from(i == j)))
     }))
+}
+
+/// Median angle (degrees) between the colours of the sensor data through `matrix` and of the embedded JPEG on a coarse
+/// grid that tolerates a preview with lens corrections; for telling apart Bayer phases the file does not store.
+pub(super) fn colour_error(mosaic: &RawMosaic, jpeg: &[u8], matrix: &Matrix) -> Option<f64> {
+    let (c, t) = paired_cells(mosaic, jpeg, 12)?;
+    let mut angles: Vec<f64> = c
+        .iter()
+        .zip(&t)
+        .map(|(c, t)| {
+            let p = matrix.map(|row| row.iter().zip(c).map(|(k, v)| k * v).sum::<f64>());
+            let dot: f64 = p.iter().zip(t).map(|(a, b)| a * b).sum();
+            let norm = (p.iter().map(|v| v * v).sum::<f64>() * t.iter().map(|v| v * v).sum::<f64>()).sqrt();
+            (dot / norm.max(1e-12)).clamp(-1.0, 1.0).acos().to_degrees()
+        })
+        .collect();
+    if angles.len() < 20 {
+        return None;
+    }
+    angles.sort_by(f64::total_cmp);
+    Some(angles[angles.len() / 2])
 }
 
 fn jpeg_size(jpeg: &[u8]) -> Option<(usize, usize)> {

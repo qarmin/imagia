@@ -15,6 +15,7 @@ mod makers;
 mod minolta;
 mod mosaic;
 mod nikon;
+mod olympus;
 mod opcodes;
 mod panasonic;
 mod pentax;
@@ -51,6 +52,7 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         Maker::FujiRaf => fuji::decode(bytes, options),
         Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::PanasonicRw2 => panasonic::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::OlympusOrf => olympus::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::MamiyaMef
         | Maker::Hasselblad3fr
         | Maker::EpsonErf
@@ -64,9 +66,12 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
 fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic> {
     let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
     let mut mosaic = decode_sensor(bytes, maker, options)?;
-    if mosaic.calibrations.is_empty() {
+    if mosaic.calibrations.is_empty() && mosaic.preview_matrix.is_none() {
         let candidates = match maker {
             Maker::FujiRaf => fuji::preview(bytes).into_iter().collect(),
+            Maker::OlympusOrf => tiff::Tiff::parse(bytes)
+                .map(|t| olympus::previews(&t))
+                .unwrap_or_default(),
             _ => tiff::Tiff::parse(bytes)
                 .map(|t| dng::preview_jpegs(&t))
                 .unwrap_or_default(),
@@ -140,7 +145,10 @@ fn preview(bytes: &[u8], maker: Maker) -> Option<(&[u8], u16)> {
         _ => {}
     }
     let tiff = tiff::Tiff::parse(bytes).ok()?;
-    let jpeg = dng::preview_jpeg(&tiff)?;
+    let jpeg = match maker {
+        Maker::OlympusOrf => olympus::previews(&tiff).into_iter().next()?,
+        _ => dng::preview_jpeg(&tiff)?,
+    };
     let value = tiff
         .first_ifd()
         .ok()

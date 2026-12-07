@@ -407,8 +407,8 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
 
 #[test]
 fn other_makers_are_named_and_reported_as_unsupported() {
-    let err = raw::decode_mosaic(b"IIRO\x08\0\0\0\0\0").unwrap_err();
-    assert!(err.to_string().contains("Olympus ORF"), "{err}");
+    let err = raw::decode_mosaic(b"\0\0\0\x18ftypcrx \0\0\0\0").unwrap_err();
+    assert!(err.to_string().contains("Canon CR3"), "{err}");
     raw::decode_mosaic(b"FUJIFILMCCD-RAW 0201FF383501").unwrap_err();
     raw::decode_mosaic(b"hello").unwrap_err();
 }
@@ -1040,4 +1040,112 @@ fn panasonic_delta_blocks_with_two_chunks() {
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(mosaic.samples, samples);
     assert_eq!(mosaic.black, [115.0; 4]);
+}
+
+/// An `OLYMPUS\0II` maker note (offsets from its start) with the given (tag, type, count, value bytes) entries.
+fn olympus_note(entries: &[(u16, u16, u32, Vec<u8>)]) -> Vec<u8> {
+    let mut note = b"OLYMPUS\0II\x03\0".to_vec();
+    let ifd_len = 2 + 12 * entries.len() + 4;
+    let mut data_at = note.len() + ifd_len;
+    let mut data: Vec<u8> = Vec::new();
+    note.extend((entries.len() as u16).to_le_bytes());
+    for (tag, kind, count, value) in entries {
+        note.extend(tag.to_le_bytes());
+        note.extend(kind.to_le_bytes());
+        note.extend(count.to_le_bytes());
+        if value.len() <= 4 {
+            let mut field = value.clone();
+            field.resize(4, 0);
+            note.extend(field);
+        } else {
+            note.extend((data_at as u32).to_le_bytes());
+            data.extend(value);
+            data_at += value.len();
+        }
+    }
+    note.extend(0_u32.to_le_bytes());
+    note.extend(data);
+    note
+}
+
+#[test]
+fn olympus_interlaced_rows_and_the_phase_from_the_thumbnail() {
+    let (w, h) = (64_usize, 48_usize);
+    let patch = |x: usize, y: usize| -> [f64; 3] {
+        let k = x / 16 + (y / 12) * 4;
+        [
+            0.1 + 0.8 * ((k * 5) % 7) as f64 / 6.0,
+            0.1 + 0.8 * ((k * 3) % 5) as f64 / 4.0,
+            0.1 + 0.8 * ((k * 2) % 3) as f64 / 2.0,
+        ]
+    };
+    let mut mosaic = vec![0_u16; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let channel = match (y % 2, x % 2) {
+                (0, 0) => 2,
+                (1, 1) => 0,
+                _ => 1,
+            };
+            mosaic[y * w + x] = (patch(x, y)[channel] * 1000.0) as u16;
+        }
+    }
+    let rgb: Vec<u8> = (0..w * h)
+        .flat_map(|i| patch(i % w, i / w).map(|v| (255.0 * v.powf(1.0 / 2.4)).round() as u8))
+        .collect();
+    let thumbnail = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb)
+        .unwrap()
+        .encode(Encode::Jpeg {
+            quality: 95,
+            subsampling: imgalifier::Subsampling::S444,
+        })
+        .unwrap();
+    let identity: Vec<u8> = [256_i16, 0, 0, 0, 256, 0, 0, 0, 256]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let note = olympus_note(&[
+        (0x0100, 7, thumbnail.len() as u32, thumbnail),
+        (0x1011, 3, 9, identity),
+        (0x1017, 3, 2, vec![0, 1, 0, 0]),
+        (0x1018, 3, 2, vec![0, 1, 0, 0]),
+    ]);
+    let stride = w * 3 / 2;
+    let rows = |parity: usize| -> Vec<u8> {
+        let picked: Vec<u16> = (parity..h)
+            .step_by(2)
+            .flat_map(|y| mosaic[y * w..(y + 1) * w].to_vec())
+            .collect();
+        pack_bits(&picked, 12, w)
+    };
+    let file_with = |payload: &[u8]| {
+        let tags = vec![
+            ascii(271, "OLYMPUS IMAGING CORP."),
+            ascii(272, "TEST"),
+            longs(256, &[w as u32]),
+            longs(257, &[h as u32]),
+            shorts(258, &[12]),
+            shorts(259, &[1]),
+            longs(273, &[0]),
+            longs(279, &[(stride * h) as u32]),
+            undefined(37500, note.clone()),
+        ];
+        build_tiff(b"IIRO\0\0\0\0", tags, payload)
+    };
+    let probe = file_with(&[]);
+    let payload_at = probe.len();
+    let mut payload = rows(0);
+    payload.resize((payload_at + payload.len()).next_multiple_of(4096) - payload_at, 0);
+    payload.extend(rows(1));
+    let file = file_with(&payload);
+    assert_eq!(raw::detect(&file), Some(raw::Maker::OlympusOrf));
+    let decoded = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(decoded.samples, mosaic);
+    assert_eq!(decoded.cfa.as_ref().unwrap().pattern, [2, 1, 1, 0]);
+    assert_eq!(
+        decoded.preview_matrix,
+        Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    );
+    let preview = Decode::new(&file).format(Format::Raw).raw_preview(true).run().unwrap();
+    assert_eq!((preview.width(), preview.height()), (w as u32, h as u32));
 }
