@@ -98,19 +98,10 @@ pub(super) fn identity(tiff: &Tiff<'_>, ifd0: &Ifd) -> (String, String, u16) {
 /// samples sits at it (the sensor clipped there, often below the bit depth maximum), else `default`.
 pub(super) fn saturation(samples: &[u16], width: usize, active: [u32; 4], default: f64) -> f64 {
     let [top, left, bottom, right] = active.map(|v| v as usize);
-    let mut max = 0_u16;
-    let mut at_max = 0_usize;
-    let mut total = 0_usize;
-    for y in top..bottom {
-        for &v in &samples[y * width + left..y * width + right] {
-            if v > max {
-                max = v;
-                at_max = 0;
-            }
-            at_max += usize::from(v == max);
-        }
-        total += right - left;
-    }
+    let rows = || (top..bottom).map(|y| &samples[y * width + left..y * width + right]);
+    let max = rows().filter_map(|row| row.iter().copied().max()).max().unwrap_or(0);
+    let at_max: usize = rows().map(|row| row.iter().filter(|&&v| v == max).count()).sum();
+    let total = (bottom - top) * (right - left);
     let clipped = at_max * 2000 >= total && f64::from(max) > default / 4.0;
     if clipped { f64::from(max).min(default) } else { default }
 }

@@ -1,10 +1,9 @@
 //! DNG 1.7.1.0 reader: finds the raw image directory, decodes its strips or tiles into a [`RawMosaic`] and collects the
 //! levels, geometry and colour tags. Written from Adobe's published specification only.
 
-use super::opcodes;
 use super::samples::{self, Format};
 use super::tiff::{Ifd, Tiff, first_uint, floats, text, uints};
-use super::{Calibration, Cfa, RawMosaic, corrupt, unsupported};
+use super::{Calibration, Cfa, RawMosaic, corrupt, opcodes, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 

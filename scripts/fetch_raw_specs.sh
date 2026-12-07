@@ -15,6 +15,7 @@ get tiff6.pdf https://download.osgeo.org/libtiff/doc/TIFF6.pdf
 get t81.pdf https://www.w3.org/Graphics/JPEG/itu-t81.pdf
 get canon_cr3.md https://raw.githubusercontent.com/lclevy/canon_cr3/master/readme.md
 get canon_cr2.html http://lclevy.free.fr/cr2/
+get us20160323602a1.html https://patents.google.com/patent/US20160323602A1/en
 for maker in DNG Canon Nikon Sony Olympus Panasonic Pentax Samsung FujiFilm; do
     get "tags_$maker.html" "https://exiftool.org/TagNames/$maker.html"
 done

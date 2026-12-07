@@ -59,6 +59,7 @@ impl Maker {
             self,
             Self::Dng
                 | Self::CanonCr2
+                | Self::CanonCr3
                 | Self::SonyArw
                 | Self::NikonNef
                 | Self::MinoltaMrw
@@ -84,6 +85,7 @@ impl Maker {
             self,
             Self::Dng
                 | Self::CanonCr2
+                | Self::CanonCr3
                 | Self::SonyArw
                 | Self::NikonNef
                 | Self::MinoltaMrw

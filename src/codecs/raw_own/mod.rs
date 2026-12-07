@@ -7,6 +7,7 @@ mod bayer;
 mod canon;
 mod color;
 mod cr3;
+mod crx;
 mod develop;
 mod dng;
 mod fuji;
@@ -53,6 +54,7 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::PanasonicRw2 => panasonic::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::OlympusOrf => olympus::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::CanonCr3 => cr3::decode(bytes, options),
         Maker::MamiyaMef
         | Maker::Hasselblad3fr
         | Maker::EpsonErf
@@ -69,6 +71,7 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
     if mosaic.calibrations.is_empty() && mosaic.preview_matrix.is_none() {
         let candidates = match maker {
             Maker::FujiRaf => fuji::preview(bytes).into_iter().collect(),
+            Maker::CanonCr3 => cr3::jpegs(bytes),
             Maker::OlympusOrf => tiff::Tiff::parse(bytes)
                 .map(|t| olympus::previews(&t))
                 .unwrap_or_default(),

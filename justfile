@@ -226,6 +226,7 @@ fuzz-seeds:
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/raw_own
     IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --test raw_own
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --lib lossless_crx_tracks_decode
     cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;

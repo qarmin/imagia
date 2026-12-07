@@ -3,8 +3,7 @@
 //! Written from the DNG processing model.
 
 use super::color::{self, Matrix};
-use super::opcodes;
-use super::{Cfa, RawMosaic, unsupported};
+use super::{Cfa, RawMosaic, opcodes, unsupported};
 use crate::{ColorType, Image, Result};
 
 /// How the developed picture is encoded.

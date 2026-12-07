@@ -13,7 +13,7 @@ use crate::codecs::DecodeOptions;
 
 const MAKER_NOTE: u16 = 37500;
 const SENSOR_INFO: u16 = 0x00E0;
-const COLOR_DATA: u16 = 0x4001;
+pub(super) const COLOR_DATA: u16 = 0x4001;
 const SLICES: u16 = 0xC640;
 
 /// Strip offset and length of a directory with a single strip.
@@ -168,10 +168,48 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         .iter()
         .find_map(|i| i.get(MAKER_NOTE))
         .and_then(|e| tiff.ifd_at(e.value_offset() as u64).ok());
-    let sensor = maker_note
-        .as_ref()
-        .map(|n| words(tiff, n, SENSOR_INFO))
-        .unwrap_or_default();
+    let note = maker_note.as_ref().map(|n| (tiff, n));
+    let finish = finish(note, note, &samples, width, height, bits, None);
+    Bayer {
+        make,
+        model,
+        width,
+        height,
+        bits,
+        samples,
+        pattern: finish.pattern,
+        active: finish.active,
+        crop: None,
+        black: finish.black,
+        white: finish.white,
+        wb: finish.wb,
+        orientation,
+    }
+    .into_mosaic()
+}
+
+/// What the Canon maker note and the masked sensor borders give for a decoded sensor dump.
+pub(super) struct Finish {
+    pub active: [u32; 4],
+    pub pattern: Pattern,
+    pub black: [f64; 4],
+    pub white: f64,
+    pub wb: Option<[f64; 3]>,
+}
+
+/// Active area from `SensorInfo` of `note`, black from the masked borders (else `ColorData`), white and as-shot white
+/// balance from `ColorData` of `colour_note`; `pattern_at_origin` is the 2x2 pattern at the top-left sample of the stored image when the file
+/// states it, else the pattern is found from the picture.
+pub(super) fn finish(
+    note: Option<(&Tiff<'_>, &Ifd)>,
+    colour_note: Option<(&Tiff<'_>, &Ifd)>,
+    samples: &[u16],
+    width: usize,
+    height: usize,
+    bits: u8,
+    pattern_at_origin: Option<Pattern>,
+) -> Finish {
+    let sensor = note.map(|(t, n)| words(t, n, SENSOR_INFO)).unwrap_or_default();
     let active = match sensor.get(5..9) {
         Some(&[left, top, right, bottom])
             if left < right && top < bottom && usize::from(right) < width && usize::from(bottom) < height =>
@@ -187,19 +225,21 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     };
     let [top, left, bottom, right] = active.map(|v| v as usize);
     let masked = if left >= 8 {
-        bayer::masked_black(&samples, width, [top, left / 4, bottom, left / 2], (left, top))
+        bayer::masked_black(samples, width, [top, left / 4, bottom, left / 2], (left, top))
     } else if top >= 8 {
-        bayer::masked_black(&samples, width, [top / 4, left, top / 2, right], (left, top))
+        bayer::masked_black(samples, width, [top / 4, left, top / 2, right], (left, top))
     } else {
         None
     };
     let measured_mean = masked.map(|m| m.iter().sum::<f64>() / 4.0);
-    let colour = maker_note.as_ref().map_or(ColorData { wb: None, levels: None }, |n| {
-        color_data(&words(tiff, n, COLOR_DATA), bits, measured_mean)
+    let colour = colour_note.map_or(ColorData { wb: None, levels: None }, |(t, n)| {
+        color_data(&words(t, n, COLOR_DATA), bits, measured_mean)
     });
     let max = f64::from((1_u32 << bits) - 1);
-    let pattern: Pattern =
-        bayer::pattern_red_in_even_columns(bayer::greens_on_main_diagonal(&samples, width, active), active[1]);
+    let pattern: Pattern = match pattern_at_origin {
+        Some(p) => std::array::from_fn(|i| p[((i / 2 + top) % 2) * 2 + (i % 2 + left) % 2]),
+        None => bayer::pattern_red_in_even_columns(bayer::greens_on_main_diagonal(samples, width, active), active[1]),
+    };
     let black = match (masked, colour.levels) {
         (Some(m), _) => m,
         (None, Some((rggb, _))) => bayer::black_by_colour(pattern, rggb),
@@ -207,21 +247,12 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     };
     let white = colour
         .levels
-        .map_or_else(|| bayer::saturation(&samples, width, active, max), |(_, w)| w);
-    Bayer {
-        make,
-        model,
-        width,
-        height,
-        bits,
-        samples,
-        pattern,
+        .map_or_else(|| bayer::saturation(samples, width, active, max), |(_, w)| w);
+    Finish {
         active,
-        crop: None,
+        pattern,
         black,
         white,
         wb: colour.wb,
-        orientation,
     }
-    .into_mosaic()
 }
