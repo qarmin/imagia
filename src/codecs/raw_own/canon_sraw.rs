@@ -1,11 +1,13 @@
-//! Canon sRAW and sRAW2 of CR2 files: a lossless JPEG with three components, Y at 2x1 sampling and Cb and Cr at 1x1,
-//! 15 bits. The scan delivers `[Y1 Y2 Cb Cr]` per pair of pixels; its samples are cut into vertical slices (`0xC640`,
-//! widths in samples) as for the full raw. Cb and Cr belong to the even pixel; the odd pixel takes the mean of its
-//! two neighbours (the last one repeats its left). Colour is `R = Y + Cr`, `B = Y + Cb`, `G = Y - (778 Cb + 2048 Cr) / 4096`
+//! Canon sRAW and sRAW2 (Y at 2x1 sampling) and mRAW/sRAW1 (2x2) of CR2 files: a lossless JPEG with three components,
+//! Cb and Cr at 1x1, 15 bits. The scan delivers `[Y1 Y2 Cb Cr]` per pair of pixels (`[Y00 Y10 Y01 Y11 Cb Cr]` per 2x2
+//! block); its samples are cut into vertical slices (`0xC640`, widths in samples, one JPEG row of MCUs per slice row)
+//! as for the full raw. Cb and Cr belong to the top left pixel of the MCU; the pixel to its right takes the mean of
+//! its two horizontal neighbours (the last one repeats its left), the row below the mean of the rows above and below
+//! (the last repeats), rounding up at every step. Colour is `R = Y + Cr`, `B = Y + Cb`, `G = Y - (778 Cb + 2048 Cr) / 4096`
 //! with Cb and Cr centred on half the range. All of it was fitted to LibRaw's RGB of 16 files (residual below one
 //! step on the even pixels); LibRaw then scales the channels by gains of its own that the files do not state (the
 //! green one is the same on every file, the others follow the white balance), so the result keeps the camera's white
-//! balance and the picture is developed with unit multipliers. The sampling 2x2 (mRAW) is not decoded.
+//! balance and the picture is developed with unit multipliers. Older bodies use other constants (see `rgb`).
 
 use super::bayer;
 use super::tiff::{Ifd, Tiff, uints};
@@ -15,13 +17,20 @@ use crate::codecs::DecodeOptions;
 use crate::codecs::jpeg_lossless::decode_interleaved;
 
 const SLICES: u16 = 0xC640;
-const PIXELS_PER_MCU: usize = 2;
-const SAMPLES_PER_MCU: usize = 4;
 
-/// RGB of one pixel from its luma and the (already interpolated) chroma, centred.
+/// RGB of one pixel from its luma and the (already interpolated) chroma, centred. Bodies of the ColorData versions 4
+/// to 9 (Digic 4: 50D, 5D Mark II, 7D, 60D, 1D Mark IV) store the chroma at a quarter of the amplitude of the others.
 #[inline]
-fn rgb(y: i32, cb: i32, cr: i32) -> [i32; 3] {
-    [y + cr, y - ((778 * cb + 2048 * cr) >> 12), y + cb]
+fn rgb(y: i32, cb: i32, cr: i32, legacy: bool) -> [i32; 3] {
+    if legacy {
+        [
+            y + ((22929 * cr) >> 12),
+            y + ((-5640 * cb - 11751 * cr) >> 12),
+            y + ((29040 * cb) >> 12),
+        ]
+    } else {
+        [y + cr, y - ((778 * cb + 2048 * cr) >> 12), y + cb]
+    }
 }
 
 pub(super) fn decode(
@@ -29,12 +38,15 @@ pub(super) fn decode(
     ifd0: &Ifd,
     raw: &Ifd,
     stream: &[u8],
+    legacy: bool,
     options: &DecodeOptions,
 ) -> Result<RawMosaic> {
     let frame = decode_interleaved(stream)?;
-    if frame.factors != [(2, 1), (1, 1), (1, 1)] {
-        return Err(unsupported("Canon mRAW (vertically subsampled chroma)"));
-    }
+    let rows_per_mcu = match frame.factors.as_slice() {
+        [(2, v @ (1 | 2)), (1, 1), (1, 1)] => *v,
+        _ => return Err(unsupported("Canon sRAW with sampling factors other than 2x1 and 2x2")),
+    };
+    let samples_per_mcu = 2 * rows_per_mcu + 2;
     let total = frame.samples.len();
     let slices: Vec<usize> = match uints(tiff, raw, SLICES).as_slice() {
         [n, w, last] if *w > 0 && *last > 0 && *n < 64 => {
@@ -42,19 +54,20 @@ pub(super) fn decode(
             list.push(*last as usize);
             list
         }
-        _ => vec![frame.mcu_cols * SAMPLES_PER_MCU],
+        _ => vec![frame.mcu_cols * samples_per_mcu],
     };
     let row_samples: usize = slices.iter().sum();
-    if row_samples == 0 || !row_samples.is_multiple_of(SAMPLES_PER_MCU) || !total.is_multiple_of(row_samples) {
+    if row_samples == 0 || !row_samples.is_multiple_of(samples_per_mcu) || !total.is_multiple_of(row_samples) {
         return Err(corrupt("sRAW slices do not divide the JPEG frame"));
     }
-    let (width, height) = (row_samples / SAMPLES_PER_MCU * PIXELS_PER_MCU, total / row_samples);
+    let (mcu_cols, mcu_rows) = (row_samples / samples_per_mcu, total / row_samples);
+    let (width, height) = (mcu_cols * 2, mcu_rows * rows_per_mcu);
     options.limits.check(width as u32, height as u32, 3, 2)?;
 
     let mut raster = vec![0_u16; total];
     let (mut stream_at, mut x0) = (0, 0);
     for &sw in &slices {
-        for y in 0..height {
+        for y in 0..mcu_rows {
             raster[y * row_samples + x0..y * row_samples + x0 + sw]
                 .copy_from_slice(&frame.samples[stream_at..stream_at + sw]);
             stream_at += sw;
@@ -63,23 +76,44 @@ pub(super) fn decode(
     }
 
     let centre = 1_i32 << (frame.precision - 1);
+    let chroma_at = |mcu: &[u16]| {
+        let [cb, cr] = [mcu[samples_per_mcu - 2], mcu[samples_per_mcu - 1]].map(|v| i32::from(v) - centre);
+        [cb, cr]
+    };
+    // Chroma of every pixel column on the top pixel row of each MCU row.
+    let mut top = vec![[0_i32; 2]; width * mcu_rows];
+    for (row, out) in raster.chunks_exact(row_samples).zip(top.chunks_exact_mut(width)) {
+        let mcus: Vec<&[u16]> = row.chunks_exact(samples_per_mcu).collect();
+        for (m, mcu) in mcus.iter().enumerate() {
+            let here = chroma_at(mcu);
+            let next = mcus.get(m + 1).map_or(here, |n| chroma_at(n));
+            out[2 * m] = here;
+            out[2 * m + 1] = [0, 1].map(|c| (here[c] + next[c] + 1) >> 1);
+        }
+    }
+
     let max_value = (1_i32 << 16) - 1;
     let mut samples = vec![0_u16; width * height * 3];
-    for (row, out) in raster
-        .chunks_exact(row_samples)
-        .zip(samples.chunks_exact_mut(width * 3))
-    {
-        let mcus = row.as_chunks::<SAMPLES_PER_MCU>().0;
-        for (m, &[y1, y2, cb, cr]) in mcus.iter().enumerate() {
-            let (cb, cr) = (i32::from(cb) - centre, i32::from(cr) - centre);
-            let (next_cb, next_cr) = mcus
-                .get(m + 1)
-                .map_or((cb, cr), |n| (i32::from(n[2]) - centre, i32::from(n[3]) - centre));
-            let odd = ((cb + next_cb + 1) >> 1, (cr + next_cr + 1) >> 1);
-            for (x, (luma, (cb, cr))) in [(y1, (cb, cr)), (y2, odd)].into_iter().enumerate() {
-                let px = &mut out[(m * PIXELS_PER_MCU + x) * 3..][..3];
-                for (o, v) in px.iter_mut().zip(rgb(i32::from(luma), cb, cr)) {
-                    *o = v.clamp(0, max_value) as u16;
+    for (j, row) in raster.chunks_exact(row_samples).enumerate() {
+        for (m, mcu) in row.chunks_exact(samples_per_mcu).enumerate() {
+            for dy in 0..rows_per_mcu {
+                for dx in 0..2 {
+                    let x = 2 * m + dx;
+                    let chroma = if dy == 0 {
+                        top[j * width + x]
+                    } else {
+                        let below = top[(j + 1).min(mcu_rows - 1) * width + x];
+                        let above = top[j * width + x];
+                        [0, 1].map(|c| (above[c] + below[c] + 1) >> 1)
+                    };
+                    let luma = i32::from(mcu[dy * 2 + dx]);
+                    let at = ((j * rows_per_mcu + dy) * width + x) * 3;
+                    for (o, v) in samples[at..at + 3]
+                        .iter_mut()
+                        .zip(rgb(luma, chroma[0], chroma[1], legacy))
+                    {
+                        *o = v.clamp(0, max_value) as u16;
+                    }
                 }
             }
         }

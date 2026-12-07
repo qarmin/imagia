@@ -120,7 +120,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let (raw, stream) = raw_ifd(tiff, &ifds).ok_or_else(|| corrupt("no lossless JPEG sensor data"))?;
     let (_, fw, fh, fc) = frame_header(stream).ok_or_else(|| corrupt("no JPEG frame header"))?;
     if subsampled(stream) {
-        return super::canon_sraw::decode(tiff, &ifd0, raw, stream, options);
+        let version = ifds
+            .iter()
+            .find_map(|i| i.get(MAKER_NOTE))
+            .and_then(|e| tiff.ifd_at(e.value_offset() as u64).ok())
+            .and_then(|note| words(tiff, &note, COLOR_DATA).first().map(|&v| v as i16));
+        let legacy = version.is_some_and(|v| (4..=9).contains(&v));
+        return super::canon_sraw::decode(tiff, &ifd0, raw, stream, legacy, options);
     }
     let total = fw * fh * fc;
     let slices: Vec<usize> = match uints(tiff, raw, SLICES).as_slice() {

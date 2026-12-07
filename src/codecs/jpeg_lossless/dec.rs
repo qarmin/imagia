@@ -543,7 +543,9 @@ pub(crate) struct Interleaved {
 /// Lossless JPEG with subsampled components in one interleaved scan, predictor 1, no restarts (Canon sRAW: Y with
 /// 2x1 sampling, Cb and Cr 1x1). Returns the samples as the scan delivers them, MCU after MCU and, inside an MCU,
 /// component after component with `h * v` samples each; the caller decides what they mean. A component's predictor is
-/// its left neighbour in its own plane, the sample above for the first column and the initial value on the first row.
+/// its previous sample in scan order; at the start of each MCU row it is the first sample of the row before (the
+/// initial value on the first row). Found on Canon's 2x1 and 2x2 files, where it differs from the planar neighbours of
+/// T.81 for 2x2 (and for the row start of 2x1 it is the sample above, as in T.81).
 pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("no SOI"));
@@ -659,34 +661,26 @@ fn decode_interleaved_scan(
     }
     let initial = 1_i32 << (precision - 1);
     let max = i32::from(crate::max_value(precision));
-    let mut planes: Vec<Vec<i32>> = factors
-        .iter()
-        .map(|&(h, v)| vec![0; mcu_cols * h * mcu_rows * v])
-        .collect();
     let mut samples = Vec::with_capacity(total);
     let mut bits = Bits::new(data, start);
-    for my in 0..mcu_rows {
-        for mx in 0..mcu_cols {
+    let mut previous = vec![initial; factors.len()];
+    for _ in 0..mcu_rows {
+        let mut first_of_row = vec![None; factors.len()];
+        for _ in 0..mcu_cols {
             for (c, &(h, v)) in factors.iter().enumerate() {
-                let stride = mcu_cols * h;
-                for dy in 0..v {
-                    for dx in 0..h {
-                        let (x, y) = (mx * h + dx, my * v + dy);
-                        let plane = &mut planes[c];
-                        let predictor = match (x, y) {
-                            (0, 0) => initial,
-                            (0, _) => plane[(y - 1) * stride],
-                            _ => plane[y * stride + x - 1],
-                        };
-                        let value = (bits.difference(&tables[c])? + predictor) & 0xFFFF;
-                        if value > max {
-                            return Err(corrupt("sample above the frame precision"));
-                        }
-                        plane[y * stride + x] = value;
-                        samples.push(value as u16);
+                for _ in 0..h * v {
+                    let value = (bits.difference(&tables[c])? + previous[c]) & 0xFFFF;
+                    if value > max {
+                        return Err(corrupt("sample above the frame precision"));
                     }
+                    previous[c] = value;
+                    first_of_row[c].get_or_insert(value);
+                    samples.push(value as u16);
                 }
             }
+        }
+        for (p, first) in previous.iter_mut().zip(first_of_row) {
+            *p = first.unwrap_or(*p);
         }
     }
     Ok(Interleaved {
