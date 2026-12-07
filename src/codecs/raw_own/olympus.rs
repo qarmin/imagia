@@ -119,7 +119,7 @@ pub(super) fn previews<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
 
 /// True when the two rows hold the same colours in the same columns (two rows apart in the Bayer pattern) rather than
 /// shifted by one column (neighbouring rows).
-fn same_colour_rows(rows: [&[u8]; 2], width: usize) -> bool {
+pub(super) fn same_colour_rows(rows: [&[u8]; 2], width: usize) -> bool {
     let mut unpacked = [Vec::new(), Vec::new()];
     for (row, out) in rows.iter().zip(&mut unpacked) {
         if samples::unpack(row, 12, false, width, out).is_err() {

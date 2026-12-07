@@ -318,6 +318,57 @@ fn sixteen_bit_words(
 }
 
 /// Packed samples of little-endian files: most significant bit first inside 32-bit little-endian words.
+/// Coolpix E8800: one strip of 12-bit samples most significant bit first, the even rows first and then the odd rows.
+/// Told apart from the 32-bit word packing by a smoother first row and by its first two stored rows holding the same
+/// colours per column.
+fn interlaced_msb12(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> Option<Vec<u16>> {
+    let stride = width * 3 / 2;
+    let (&[offset], &[len]) = (offsets, counts) else {
+        return None;
+    };
+    if bits != 12 || !width.is_multiple_of(2) || len != (stride * height) as u64 {
+        return None;
+    }
+    let data = tiff.data.get(usize::try_from(offset).ok()?..)?.get(..stride * height)?;
+    let roughness = |row: &[u16]| -> u64 { row.windows(3).map(|w| u64::from(w[0].abs_diff(w[2]))).sum() };
+    let mut plain = Vec::with_capacity(width);
+    samples::unpack(&data[..stride], 12, false, width, &mut plain).ok()?;
+    let swapped: Vec<u8> = data[..stride]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|w| u32::from_le_bytes(*w).to_be_bytes())
+        .collect();
+    let mut in_words = Vec::with_capacity(width);
+    samples::unpack(&swapped, 12, false, width.min(swapped.len() * 2 / 3), &mut in_words).ok()?;
+    if roughness(&plain) >= roughness(&in_words)
+        || !super::olympus::same_colour_rows([&data[..stride], &data[stride..2 * stride]], width)
+    {
+        return None;
+    }
+    let even_rows = height.div_ceil(2);
+    let mut out = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let stored = if y % 2 == 0 { y / 2 } else { even_rows + y / 2 };
+        samples::unpack(
+            &data[stored * stride..(stored + 1) * stride],
+            12,
+            false,
+            width,
+            &mut out,
+        )
+        .ok()?;
+    }
+    Some(out)
+}
+
 fn packed_in_little_words(
     tiff: &Tiff<'_>,
     offsets: &[u64],
@@ -441,6 +492,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let whole_words = counts.iter().sum::<u64>() >= (width * height * 2) as u64;
             if whole_words && bits > 8 && offsets.len() == counts.len() {
                 sixteen_bit_words(tiff, &offsets, &counts, width, height)?
+            } else if let Some(rows) = interlaced_msb12(tiff, &offsets, &counts, width, height, bits) {
+                rows
             } else if tiff.little && bits < 16 && offsets.len() == counts.len() {
                 packed_in_little_words(tiff, &offsets, &counts, width, height, bits)?
             } else {
