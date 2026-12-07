@@ -1,6 +1,6 @@
 //! Times the own raw decoder on files: `raw_bench file...` prints, per file, the best of five runs of `decode_mosaic`
-//! and of `develop` (linear) in milliseconds, and the size and time of the embedded preview (`raw_preview`). Writes
-//! nothing. Compare with `libraw_dump --time` from
+//! and of `develop` (linear) in milliseconds, the size and time of the embedded preview (`raw_preview`) and what
+//! `metadata` finds. Writes nothing. Compare with `libraw_dump --time` from
 //! `scripts/libraw_dump.c`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
@@ -37,10 +37,14 @@ fn main() {
                 .raw_preview(true)
                 .run()
         });
-        let preview = match preview {
+        let mut preview = match preview {
             Ok(image) => format!("preview {}x{} {preview_ms:.1} ms", image.width(), image.height()),
             Err(e) => format!("preview error {e}"),
         };
+        if let Ok(meta) = imgalifier::metadata(&bytes) {
+            let exif = meta.exif.as_ref().map_or(0, Vec::len);
+            preview.push_str(&format!("\texif {exif} bytes, orientation {:?}", meta.orientation));
+        }
         match mosaic {
             Ok(m) => {
                 let (develop_ms, _) = best_of(3, || m.develop(Tone::Linear));

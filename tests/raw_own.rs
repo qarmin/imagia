@@ -886,3 +886,32 @@ fn linear_raw_with_jpeg_xl_tiles_decodes_exactly() {
     assert_eq!(mosaic.planes, 3);
     assert_eq!(mosaic.samples, samples);
 }
+
+#[test]
+fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
+    let tiff = build_tiff(b"II*\0\0\0\0\0", vec![shorts(274, &[6]), ascii(271, "Canon")], &[]);
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend(kind);
+        out.extend(body);
+        out
+    };
+    let mut canon = vec![
+        0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,
+    ];
+    canon.extend(boxed(b"CMT1", &tiff));
+    let mut cr3 = boxed(b"ftyp", b"crx \0\0\0\x01crx isom");
+    cr3.extend(boxed(b"moov", &boxed(b"uuid", &canon)));
+    let meta = imgalifier::metadata(&cr3).unwrap();
+    assert_eq!(meta.exif.as_deref(), Some(&tiff[..]));
+    assert_eq!(meta.orientation, Some(imgalifier::ops::Orientation::Rotate90));
+
+    let mut mrw = b"\0MRM".to_vec();
+    let mut blocks = b"\0TTW".to_vec();
+    blocks.extend((tiff.len() as u32).to_be_bytes());
+    blocks.extend(&tiff);
+    mrw.extend((blocks.len() as u32).to_be_bytes());
+    mrw.extend(blocks);
+    let meta = imgalifier::metadata(&mrw).unwrap();
+    assert_eq!(meta.orientation, Some(imgalifier::ops::Orientation::Rotate90));
+}
