@@ -47,27 +47,67 @@ fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, asp
         _ => [1.0; 3],
     };
     let white = m.white.first().copied().unwrap_or(65535.0);
-    let mut sums = vec![[0.0_f64; 3]; grid_w * grid_h];
+    if !cfa.is_rgb() || cfa.rows == 0 || cfa.cols == 0 {
+        return None;
+    }
+    let cell_x: Vec<usize> = (0..cw).map(|x| x * grid_w / cw).collect();
+    let colours: Vec<Vec<usize>> = (0..cfa.rows)
+        .map(|r| (0..cw).map(|x| usize::from(cfa.colour_at(cx + x, r))).collect())
+        .collect();
+    let [black_rows, black_cols] = m.black_repeat.map(|v| v.max(1));
+    let black_base: Vec<Vec<f64>> = (0..black_rows)
+        .map(|r| {
+            (0..cw)
+                .map(|x| {
+                    let ax = cx + x;
+                    let base = m
+                        .black
+                        .get((r * black_cols + ax % black_cols) * m.planes)
+                        .copied()
+                        .unwrap_or(0.0);
+                    base + m.black_delta_h.get(ax).copied().unwrap_or(0.0)
+                })
+                .collect()
+        })
+        .collect();
+    let mut raw_sums = vec![[0_u64; 3]; grid_w * grid_h];
+    let mut black_sums = vec![[0.0_f64; 3]; grid_w * grid_h];
     let mut counts = vec![[0_u32; 3]; grid_w * grid_h];
     let mut clipped = vec![false; grid_w * grid_h];
-    for y in (0..ch).step_by(1) {
+    // Every other period of pattern rows is enough for cell means and halves the time.
+    for y in (0..ch).filter(|y| (y / cfa.rows).is_multiple_of(2)) {
         let gy = y * grid_h / ch;
-        let sy = top + cy + y;
-        let row = &m.samples[sy * m.width as usize..(sy + 1) * m.width as usize];
+        let (ay, sy) = (cy + y, top + cy + y);
+        let row = &m.samples[sy * m.width as usize + left + cx..sy * m.width as usize + left + cx + cw];
+        let colour_row = &colours[ay % cfa.rows];
+        let delta_v = m.black_delta_v.get(ay).copied().unwrap_or(0.0);
+        let black_row = &black_base[ay % black_rows];
+        let span = gy * grid_w..(gy + 1) * grid_w;
+        let (raws, blacks) = (&mut raw_sums[span.clone()], &mut black_sums[span.clone()]);
+        let (cell_counts, cell_clipped) = (&mut counts[span.clone()], &mut clipped[span]);
+        let clip_at: Vec<u16> = black_row
+            .iter()
+            .map(|&b| (b + delta_v + 0.95 * (white - b - delta_v)).clamp(0.0, 65535.0) as u16)
+            .collect();
         for x in 0..cw {
-            let sx = left + cx + x;
-            let colour = usize::from(cfa.colour_at(cx + x, cy + y));
-            if colour > 2 {
-                return None;
-            }
-            let black = m.black_at(sx, sy, 0);
-            let v = (f64::from(row[sx]) - black) / (white - black);
-            let cell = gy * grid_w + x * grid_w / cw;
-            clipped[cell] |= v > 0.95;
-            sums[cell][colour] += v;
-            counts[cell][colour] += 1;
+            let (cell, colour) = (cell_x[x], colour_row[x]);
+            cell_clipped[cell] |= row[x] > clip_at[x];
+            raws[cell][colour] += u64::from(row[x]);
+            blacks[cell][colour] += black_row[x] + delta_v;
+            cell_counts[cell][colour] += 1;
         }
     }
+    let sums: Vec<[f64; 3]> = raw_sums
+        .iter()
+        .zip(&black_sums)
+        .zip(&counts)
+        .map(|((r, b), n)| {
+            std::array::from_fn(|c| {
+                let black = b[c] / f64::from(n[c].max(1));
+                (r[c] as f64 - b[c]) / (white - black)
+            })
+        })
+        .collect();
     Some(
         sums.iter()
             .zip(&counts)
@@ -239,6 +279,16 @@ pub(super) fn colour_error(mosaic: &RawMosaic, jpeg: &[u8], matrix: &Matrix) -> 
     }
     angles.sort_by(f64::total_cmp);
     Some(angles[angles.len() / 2])
+}
+
+/// Puts the previews in the order worth trying: the smallest one at least 384 pixels wide first (cells need little
+/// resolution and decoding a full-size JPEG costs more than the raw data), then the larger ones, the tiny ones last.
+pub(super) fn order_candidates(candidates: &mut [&[u8]]) {
+    candidates.sort_by_key(|jpeg| match jpeg_size(jpeg) {
+        Some((w, h)) if w >= 384 => (0, w * h),
+        Some((w, h)) => (1, usize::MAX - w * h),
+        None => (2, 0),
+    });
 }
 
 fn jpeg_size(jpeg: &[u8]) -> Option<(usize, usize)> {

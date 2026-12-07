@@ -27,6 +27,17 @@ pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut
                 u16::from_be_bytes([c[0], c[1]])
             }
         })),
+        12 if raw.len() >= (count * 3).div_ceil(2) => {
+            let (pairs, _) = raw.as_chunks::<3>();
+            for &[a, b, c] in pairs.iter().take(count / 2) {
+                out.push((u16::from(a) << 4) | u16::from(b >> 4));
+                out.push((u16::from(b & 0x0F) << 8) | u16::from(c));
+            }
+            if count % 2 == 1 {
+                let at = count / 2 * 3;
+                out.push((u16::from(raw[at]) << 4) | u16::from(raw[at + 1] >> 4));
+            }
+        }
         9..=15 => {
             let (mut acc, mut have) = (0_u32, 0_u32);
             let mask = (1_u32 << bits) - 1;

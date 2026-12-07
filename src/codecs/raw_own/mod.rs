@@ -76,6 +76,8 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
                 .map(|t| dng::preview_jpegs(&t))
                 .unwrap_or_default(),
         };
+        let mut candidates: Vec<&[u8]> = candidates;
+        preview_fit::order_candidates(&mut candidates);
         mosaic.preview_matrix = candidates
             .into_iter()
             .find_map(|jpeg| preview_fit::estimate(&mosaic, jpeg));
