@@ -175,7 +175,8 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
         .collect::<Option<_>>()
         .ok_or_else(|| corrupt("short NEF linearization tag"))?;
     let max = 1_usize << bits;
-    let split = word(562).unwrap_or(0);
+    let curve_end = 12 + 2 * usize::from(word(10).unwrap_or(0));
+    let split = if curve_end <= 562 { word(562).unwrap_or(0) } else { 0 };
     if version == 0x44 && split != 0 {
         return Err(unsupported(format!("NEF with a second code table from row {split}")));
     }
@@ -189,6 +190,8 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
     let curve = if points.len() >= 2 {
         let step = if data.get(1) == Some(&0x40) {
             4
+        } else if data.get(1) == Some(&0x10) {
+            1
         } else {
             max / (points.len() - 1)
         };
