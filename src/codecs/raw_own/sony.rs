@@ -9,7 +9,7 @@
 
 use super::bayer::{self, Bayer, GREEN, RED};
 use super::tiff::{Ifd, Tiff, first_uint, uints, words};
-use super::{RawMosaic, corrupt, dng, unsupported};
+use super::{RawMosaic, corrupt, dng, sony_arw1, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
@@ -19,6 +19,7 @@ const BLACK: u16 = 0x7310;
 const WB_RGGB: u16 = 0x7313;
 const WB_GRBG: u16 = 0x7303;
 const WHITE: u16 = 50717;
+const ARW1_EXTRA_ROWS: usize = 8;
 
 /// The 4096-entry curve from 12-bit positions to sample values.
 fn tone_curve(knots: &[u16]) -> Vec<u16> {
@@ -100,6 +101,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     options.limits.check(width as u32, height as u32, 1, 2)?;
     let bits = first_uint(tiff, raw, 258).map_or(12, |b| b.clamp(8, 16) as u8);
     let compression = first_uint(tiff, raw, 259).unwrap_or(1);
+    let mut height = height;
     let samples = match compression {
         32767 => {
             let offsets = uints(tiff, raw, 273);
@@ -119,11 +121,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     .iter()
                     .map(|c| u16::from_le_bytes(*c))
                     .collect()
-            } else if len >= pixels {
+            } else if len >= pixels && width.is_multiple_of(32) {
                 let curve = tone_curve(&words(tiff, raw, CURVE));
                 craw(data, width, height, &curve)?
             } else {
-                return Err(unsupported("Sony ARW1 or packed raw data"));
+                height += ARW1_EXTRA_ROWS;
+                options.limits.check(width as u32, height as u32, 1, 2)?;
+                sony_arw1::decode(data, width, height)?
             }
         }
         1 | 7 => dng::read_cfa_image(tiff, raw, width, height, bits, options)?,

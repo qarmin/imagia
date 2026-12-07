@@ -23,6 +23,7 @@ mod pentax;
 mod preview_fit;
 mod samples;
 mod sony;
+mod sony_arw1;
 mod tiff;
 
 pub use develop::Tone;
