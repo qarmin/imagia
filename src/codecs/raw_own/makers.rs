@@ -75,6 +75,27 @@ impl Maker {
     }
 }
 
+impl Maker {
+    /// True for the formats `RawBackend::Auto` gives to the own decoder when `rawler` is compiled in too: mosaics
+    /// identical to LibRaw on the CC0 samples (`doc/raw_own.md`). Samsung SRW and unknown TIFF makers stay with rawler.
+    pub const fn auto_own(self) -> bool {
+        matches!(
+            self,
+            Self::Dng
+                | Self::CanonCr2
+                | Self::SonyArw
+                | Self::NikonNef
+                | Self::MinoltaMrw
+                | Self::FujiRaf
+                | Self::PentaxPef
+                | Self::PanasonicRw2
+                | Self::MamiyaMef
+                | Self::EpsonErf
+                | Self::LeafMos
+        )
+    }
+}
+
 fn make_matches(make: &str, names: &[&str]) -> bool {
     let make = make.to_ascii_uppercase();
     names.iter().any(|n| make.starts_with(n))

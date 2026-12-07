@@ -2,7 +2,7 @@
 
 A decoder for camera raw files written in this repository, as a replacement for the `rawler` dependency (LGPL-2.1, panics on malformed TIFF structures, `rawloader` heritage). The code lives in `src/codecs/raw_own/`, the public surface in `imgalifier::raw` (`decode_mosaic`, `RawMosaic`, `Tone`, `Maker`) and `Decode::raw_backend(RawBackend::Own)`.
 
-Status: DNG, Canon CR2, Sony ARW, Nikon NEF/NRW, Pentax PEF, Fujifilm RAF (uncompressed), Panasonic RW2, Minolta MRW, Epson ERF, Mamiya MEF, Leaf MOS and plain TIFF CFA files (see `FORMATS.md` and the format notes below); every other maker is detected (`raw::detect`) and fails with `Error::Unsupported` naming it. `RawBackend::Auto` keeps using `rawler` when the `raw` feature is compiled in; switching the default is an open item in `TODO.md` that needs the verification below to pass for the format.
+Status: DNG, Canon CR2, Sony ARW, Nikon NEF/NRW, Pentax PEF, Fujifilm RAF (uncompressed), Panasonic RW2, Minolta MRW, Epson ERF, Mamiya MEF, Leaf MOS and plain TIFF CFA files (see `FORMATS.md` and the format notes below); every other maker is detected (`raw::detect`) and fails with `Error::Unsupported` naming it. With the `raw` feature compiled in too, `RawBackend::Auto` uses the own decoder for DNG and the maker formats that passed the verification below (`Maker::auto_own`) and `rawler` for the rest and as the fallback (`DECISIONS.md`).
 
 ## Clean-room rules
 

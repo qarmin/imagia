@@ -249,29 +249,28 @@ impl Default for DecodeOptions {
     }
 }
 
-/// Picks the camera raw decoder. `Auto` takes the own decoder for DNG (verified against LibRaw, and the file carries
-/// its colour matrices) with rawler as the fallback for what the own one does not support, rawler for the maker formats
-/// (the own decoder has no colour matrices for them yet), and the own decoder for everything when rawler is not compiled
-/// in.
+/// Picks the camera raw decoder. `Auto` takes the own decoder for DNG and the maker formats verified against LibRaw
+/// ([`raw_own::Maker::auto_own`]) with rawler as the fallback for what the own one does not support or cannot colour
+/// (maker files without an embedded JPEG to estimate a matrix from), rawler for the other makers, and the own decoder
+/// for everything when rawler is not compiled in.
 #[cfg(any(feature = "raw", feature = "raw-own"))]
 fn decode_raw(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     use crate::RawBackend;
     #[cfg(feature = "raw-own")]
-    let dng = raw_own::detect(bytes) == Some(raw_own::Maker::Dng);
+    let verified = raw_own::detect(bytes).is_some_and(raw_own::Maker::auto_own);
     #[cfg(not(feature = "raw-own"))]
-    let dng = false;
+    let verified = false;
     let own = match options.raw_backend {
         RawBackend::Own => true,
         RawBackend::Rawler => false,
-        RawBackend::Auto => !cfg!(feature = "raw") || dng,
+        RawBackend::Auto => !cfg!(feature = "raw") || verified,
     };
     if own {
         #[cfg(feature = "raw-own")]
         {
-            let result = raw_own::decode(bytes, options);
-            let fall_back = cfg!(feature = "raw")
-                && options.raw_backend == RawBackend::Auto
-                && matches!(result, Err(Error::Unsupported { .. }));
+            let auto_with_rawler = cfg!(feature = "raw") && options.raw_backend == RawBackend::Auto;
+            let result = raw_own::decode_checked(bytes, options, auto_with_rawler);
+            let fall_back = auto_with_rawler && matches!(result, Err(Error::Unsupported { .. }));
             if !fall_back {
                 return result;
             }

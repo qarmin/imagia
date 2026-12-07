@@ -102,6 +102,12 @@ impl RawMosaic {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    decode_checked(bytes, options, false)
+}
+
+/// [`decode`]; with `need_colour`, a maker file without a colour matrix and without a usable embedded JPEG to estimate
+/// one from is reported as unsupported, so `RawBackend::Auto` can hand it to `rawler`.
+pub(crate) fn decode_checked(bytes: &[u8], options: &DecodeOptions, need_colour: bool) -> Result<Image> {
     let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
     let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
         Some(o) if options.orient => image.apply_orientation(o),
@@ -122,6 +128,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         return Err(unsupported(format!("{} is not decoded yet", maker.name())));
     }
     let mosaic = decode_mosaic_with(bytes, options)?;
+    if need_colour && mosaic.calibrations.is_empty() && mosaic.preview_matrix.is_none() {
+        return Err(unsupported(format!("{} file without colour data", maker.name())));
+    }
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))
 }
