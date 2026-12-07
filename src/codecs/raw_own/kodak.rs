@@ -60,7 +60,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     // The last count can be -64 (a last strip of no rows).
     let counts: Vec<usize> = counts.iter().map(|&c| (c as u32).wrapping_add(SHIFT as u32) as usize).collect();
     let row_bytes = counts[0] / rows_per_strip;
-    if row_bytes == 0 || row_bytes % 3 != 0 {
+    if row_bytes == 0 || !row_bytes.is_multiple_of(3) {
         return Err(corrupt("KDC row length"));
     }
     let width = row_bytes / 3 * 2;

@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn differences_run_down_the_columns_even_rows_first() {
         let mut stream = Vec::new();
-        let mut push = |code: (u16, u8), extra: Option<(u32, u32)>, bits: &mut Vec<bool>| {
+        let push = |code: (u16, u8), extra: Option<(u32, u32)>, bits: &mut Vec<bool>| {
             for i in (0..code.1).rev() {
                 bits.push(code.0 >> i & 1 == 1);
             }
