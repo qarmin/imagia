@@ -51,6 +51,12 @@ fn strip_bytes(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// Mean absolute step between samples two apart over the first rows: the wrong bit order of packed samples is noisy.
+fn roughness(samples: &[u16]) -> u64 {
+    let head = &samples[..samples.len().min(1 << 16)];
+    head.windows(3).map(|w| u64::from(w[0].abs_diff(w[2]))).sum()
+}
+
 pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifd0 = tiff.first_ifd()?;
     let ifds = tiff.all_ifds()?;
@@ -80,7 +86,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
             let data = strip_bytes(tiff, raw)?;
             let mut out = Vec::with_capacity(pixels);
             samples::unpack(&data, 12, false, pixels, &mut out)?;
-            out
+            let mut low_first = Vec::with_capacity(pixels);
+            samples::unpack_low_first(&data, pixels, &mut low_first);
+            if roughness(&low_first) < roughness(&out) {
+                low_first
+            } else {
+                out
+            }
         }
         (Maker::SamsungSrw, c) => return Err(unsupported(format!("Samsung compressed SRW ({c})"))),
         (_, 1) => {

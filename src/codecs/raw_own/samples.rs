@@ -15,6 +15,16 @@ pub(super) struct Format {
     pub little: bool,
 }
 
+/// 12-bit samples packed least significant bits first: two samples in three bytes, the first in byte 0 and the low
+/// nibble of byte 1.
+pub(super) fn unpack_low_first(raw: &[u8], count: usize, out: &mut Vec<u16>) {
+    for &[a, b, c] in raw.as_chunks::<3>().0.iter().take(count.div_ceil(2)) {
+        out.push((u16::from(b & 0x0F) << 8) | u16::from(a));
+        out.push((u16::from(c) << 4) | u16::from(b >> 4));
+    }
+    out.truncate(count);
+}
+
 /// Unpacks `count` samples of `bits` bits (8..=16), most significant bit first, 16-bit values in file byte order.
 pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut Vec<u16>) -> Result<()> {
     let start = out.len();
@@ -297,5 +307,17 @@ mod tests {
             little: true,
         };
         decode_chunk(&[0; 5], 4, 4, &f, &DecodeOptions::default()).unwrap_err();
+    }
+}
+
+#[cfg(test)]
+mod low_first_tests {
+    use super::unpack_low_first;
+
+    #[test]
+    fn low_first_packing_puts_the_low_nibble_of_the_middle_byte_in_the_first_sample() {
+        let mut out = Vec::new();
+        unpack_low_first(&[0x34, 0xA2, 0x56, 0x01, 0xB0, 0x00], 3, &mut out);
+        assert_eq!(out, [0x234, 0x56A, 0x001]);
     }
 }
