@@ -52,7 +52,7 @@ impl Image {
         self.convolve(&vec![1.0; size * size], size, (size * size) as f32)
     }
 
-    /// Separable Gaussian blur with the kernel cut at three standard deviations.
+    /// Separable Gaussian blur with the kernel cut at three standard deviations. The alpha channel is left as it is.
     pub fn gaussian_blur(&self, sigma: f32) -> Result<Self> {
         if sigma <= 0.0 || sigma.is_nan() {
             return Err(invalid("sigma must be positive"));

@@ -10,6 +10,10 @@
 
 mod dec;
 
+#[cfg(feature = "raw-own")]
+pub(crate) use dec::decode as decode_frame;
+pub(crate) use dec::decode_interleaved;
+
 use super::{DecodeOptions, jpeg_family_info};
 use crate::{ColorType, Error, Format, Image, Result};
 

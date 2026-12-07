@@ -856,6 +856,7 @@ mod tests {
             limits: Limits::default(),
             threads: 1,
             partial: false,
+            ..Default::default()
         };
         let image = decode_still(&file, &options).unwrap();
         assert_eq!((image.width() as usize, image.height() as usize), (w, h));

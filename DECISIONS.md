@@ -10,6 +10,14 @@
 - `zune-jpeg` and `zune-core` are git dev-dependencies used only as test oracles; no runtime dependency may come from a git revision.
 - Third-party code is vendored with patches only when we change it, as with rav1d (`patches/<name>/` with a README like `patches/rav1d/README.md`).
 
+## Metadata
+- Metadata is edited by byte ranges: a container scanner lists the blocks, the output is the input with ranges cut out or replaced, unknown blocks are copied byte for byte. Edits of EXIF never move existing data (MakerNotes hold offsets of their own): changed values are appended, grown directories are copied to the end, what was replaced is zeroed. `Exif::compact` drops the MakerNote and the holes.
+- The MakerNote is opaque (raw bytes); there are no per-vendor MakerNote parsers.
+- Tags that describe the image data (strip and tile layout, size, compression) cannot be set or removed; the Exif, GPS and interoperability pointers can be removed, which removes the directory.
+- Stripping EXIF keeps the orientation unless `MetadataKinds::ORIENTATION` is given; the ICC profile stays unless `MetadataKinds::ICC` is given (`privacy()` keeps both).
+- TIFF stripping zeroes removed values in place (offsets of the image data do not change); HEIF and AVIF stripping recomputes the `iloc` offsets.
+- `embed_metadata` stays the writer of EXIF, ICC and XMP for finished files of every container that carries them (including HEIF, AVIF and ICC); `edit_exif` and `edit_xmp` of HEIF and AVIF files go through it.
+
 ## Conventions
 - Every new codec is behind its own feature (`default = []`), has a corpus folder, a row in `FORMATS.md`, differential tests against the crate or C tool it replaces, fuzz coverage through the `decode` target, and keeps `just check-no-c` green. Ports keep the original licence notice in the file header, in `licenses/` and in `THIRD_PARTY.md`.
 - `vendor/rav1d` is not formatted with rustfmt (`#[rustfmt::skip]` on the module, `scripts/vendor_rav1d.sh`); new vendored trees do the same.
@@ -23,6 +31,10 @@
 - HEIF `clap`, `irot` and `imir` are applied after the YCbCr to RGB conversion, so chroma stays aligned with luma on odd sizes; libheif transforms the planes first and shifts the chroma by one luma sample there. A primary item that is the `thmb` thumbnail of another image (`C005.heic`, Pillow's `invalid_id.heic`) is replaced by that image, as libheif does, although ISO/IEC 23008-12 only recommends against such files.
 
 - HEIF and AVIF upsample chroma by replication (nearest), which is what libheif does; libavif's default is bilinear and differs by up to 8/255 on 4:2:0 photos (`avifdec -u nearest` matches).
+
+## Strict decoding
+
+`Decode::strict` is a container check in `codecs/strict.rs` that runs before the decoder (PNG, JPEG, GIF, WebP), not a flag threaded through every decoder; other formats are as strict as the default decode, which already fails on truncated pixel data.
 
 ## Threading
 - Threads are a runtime choice, never a cargo feature (the `threads` feature is gone): the same build decodes one picture with or without threads. Every call carries its own bound: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Limits::max_threads` for the HEIF/AVIF pipeline. 0 means all CPUs, 1 means no thread is ever spawned.
@@ -46,3 +58,10 @@
 
 - Benchmark groups compare equal effort: `webp-lossless` (imgalifier `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
 - Benchmark rows of one CSV must come from one machine: the `machine` column (processor model and thread count, no host name) is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
+
+## Camera raw
+- `RawBackend::Auto` uses the own clean-room decoder (feature `raw-own`, `src/codecs/raw_own/`) for DNG and for the maker formats whose mosaics are identical to LibRaw on the CC0 samples (`Maker::auto_own`: CR2, CR3, ARW, NEF/NRW, PEF, RAF, RW2, ORF, SRW, MRW, ERF, MEF, MOS), verified with `scripts/verify_raw_libraw.py`, and falls back to `rawler` (feature `raw`) when the own decoder reports the file as unsupported (sRAW, compact CR3, compressed RAF, other RW2 formats...) or a maker file has neither a colour matrix nor an embedded JPEG to estimate one from. The estimated matrix is enough: against LibRaw's development (its own per-camera matrices) the median hue angle over 32 maker files is 2.0 degrees for the own decoder and 3.8 for rawler, the own one closer on 19 of them (`scripts/raw_hue_compare.py`, December 2026); unknown TIFF makers stay with rawler. Builds with `raw-own` only use the own decoder. `Decode::raw_backend` picks one explicitly. Rules (no reading of other raw decoders' code, black-box comparison only) and documents are in `doc/raw_own.md`.
+- Maker format data the files do not carry is not filled in from other projects' tables: no colour matrices, no black or white level presets. Colour comes from the file where a maker note has a matrix (Olympus `ColorMatrix`), else from a matrix estimated per file against its own embedded JPEG (`preview_fit.rs`, half way to the identity), or white balanced camera RGB when there is none. Where a file has no level, black is measured on its masked area (Canon) or left at 0 and white is the bit depth maximum; the Bayer phase is read from the file or, for Canon CR2 which does not store it, found from the picture (`doc/raw_own.md`).
+- The own decoder follows the DNG specification for geometry: the developed picture is the `DefaultCrop` rectangle inside `ActiveArea` (LibRaw crops differently for some cameras, so sizes can differ), levels follow DNG chapter 5 (`BlackLevel` pattern plus deltas, per-plane scale `1 / (white - max black)`), colour follows chapter 6 (forward matrices when present, else `ColorMatrix` with Bradford adaptation, calibrations interpolated by inverse correlated colour temperature), `BaselineExposure` is not applied and output is sRGB encoded unless `Tone::Linear` is asked for.
+- Lossless JPEG tiles and strips take the sample count from the file, not the JPEG frame size (DNG 1.7.1 chapter 3); a frame with a DCT marker under `Compression` 7 goes to the DCT JPEG decoder (Blackmagic 12-bit files).
+- `Decode` fuzz targets skip `Format::Raw` (rawler panics on malformed input); the `raw_own` fuzz target covers the own decoder.

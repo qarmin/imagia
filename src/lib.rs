@@ -16,16 +16,24 @@ pub mod dicom;
 pub mod dicom_rs;
 mod encode;
 mod error;
-mod exif;
 mod float_image;
 mod format;
 mod gain_map;
 mod icc;
 mod image;
 mod limits;
+pub mod meta;
 mod metadata;
 mod metadata_write;
 pub mod ops;
+#[cfg(feature = "raw-own")]
+pub mod raw {
+    //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).
+    pub use crate::codecs::raw_own::{
+        Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, Tone, decode_mosaic, decode_mosaic_limited,
+        detect,
+    };
+}
 mod recipes;
 #[cfg(feature = "avif")]
 mod simd;
@@ -61,10 +69,9 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
-pub use decode::{Decode, Info, Scale, decode, decode_float, decode_scaled, info};
-pub use encode::{BlockFormat, Encode, PngFilter, Subsampling, TiffCompression};
+pub use decode::{Decode, Info, RawBackend, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
+pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
-pub use exif::{Exif, ExifEntry, ExifValue, Ifd, MakerNote};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::Format;
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
@@ -73,9 +80,17 @@ pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with
 pub use icc::to_srgb;
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
+#[cfg(feature = "metadata")]
+pub use meta::TagInfo;
+pub use meta::{
+    Dataset, Entry, Exif, Ifd, IntoTag, Iptc, Kind, MetadataKinds, Report, Segment, Tag, Value, Xmp, XmpValue,
+    edit_exif, edit_exif_file, edit_exif_in_place, edit_iptc, edit_iptc_file, edit_iptc_in_place, edit_xmp,
+    edit_xmp_file, edit_xmp_in_place, inspect, read_exif, read_iptc, read_xmp, strip_metadata, strip_metadata_file,
+    strip_metadata_in_place,
+};
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
-pub use recipes::{thumbnail, transcode};
+pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};

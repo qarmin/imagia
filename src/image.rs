@@ -185,6 +185,13 @@ impl Image {
         }
     }
 
+    pub fn as_u8_mut(&mut self) -> Option<&mut [u8]> {
+        match &mut self.pixels {
+            Pixels::U8(v) => Some(v),
+            Pixels::U16(_) => None,
+        }
+    }
+
     pub fn as_u16(&self) -> Option<&[u16]> {
         match &self.pixels {
             Pixels::U16(v) => Some(v),

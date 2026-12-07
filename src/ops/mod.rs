@@ -6,6 +6,8 @@ mod convert;
 mod filter;
 #[cfg(feature = "image")]
 mod image_rs;
+mod pixels;
+pub use pixels::Luma;
 #[cfg(feature = "resize")]
 mod resize;
 mod transform;

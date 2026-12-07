@@ -54,7 +54,8 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | AVIF | `src/codecs/avif/`, `vendor/rav1d/` | vendored rav1d (a Rust port of dav1d) with patches; own container and pipeline (`src/codecs/heif/`) | BSD-2-Clause |
 | HEIF / HEIC container, grids, overlays, `unci`, `mini`, transforms | `src/codecs/heif/` | own (ISO/IEC 14496-12, 23008-12, 23000-22, 23001-17); behaviour checked against libheif (LGPL-3.0), no code taken | - |
 | HEVC intra decoder | `src/codecs/heif/hevc/` | vendored heifer-hevc-dec | MIT OR Apache-2.0 |
-| Camera RAW | `src/codecs/raw.rs` | dependency `rawler` | LGPL-2.1 |
+| Camera RAW | `src/codecs/raw.rs` | dependency `rawler` (feature `raw`) | LGPL-2.1 |
+| Camera RAW, own decoder | `src/codecs/raw_own/` | own, clean room (Adobe DNG Specification 1.7.1.0, TIFF 6.0, ITU-T T.81); no code or tables of rawler, rawloader, LibRaw, dcraw, RawSpeed or the DNG SDK were read; LibRaw and rawler are only run as black boxes to compare output, rules in `doc/raw_own.md` | - |
 | DNG writer | `src/codecs/dng.rs` | own | - |
 | DICOM RLE | `src/codecs/rle.rs`, `src/dicom.rs` | the encoder is a port of DCMTK 3.6.9 `DcmRLEEncoder`; the decoder and `dicom.rs` are own; the optional `dicom-rs` feature uses `dicom-encoding` and `dicom-core` | BSD-3-Clause; MIT OR Apache-2.0 |
 | OpenEXR | `src/codecs/exr/` | own (OpenEXR file layout and compression descriptions: RLE, ZIP, PIZ, PXR24, B44, DWA, deep scanlines), compared with oiiotool; deflate from `miniz_oxide` | - |
@@ -103,6 +104,10 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 - Origin: https://github.com/tirr-c/jxl-oxide (Copyright Wonwoo Choi): `jxl-render` 0.12.4, `jxl-frame` 0.13, `jxl-modular` 0.11, `jxl-vardct` 0.11, `jxl-coding` 1.0.1, `jxl-color` 0.11 and `jxl-image` 0.13; texts in `licenses/jxl-oxide-LICENSE-*`.
 - Where: `src/codecs/jxl_dec/`, our own decoder written against those crates' behaviour (structure and several tables copied, see the table above); `jxl.rs` calls only this decoder, jxl-oxide itself is a dev-dependency used as the reference of the tests.
+
+## Metadata
+
+- The EXIF tag table (`src/meta/exif/tags.rs`: names, types and directories of the TIFF 6.0, Exif 3.0 and GPS tags, plus the Windows XP tags), the IPTC-IIM dataset names (`src/meta/iptc.rs`) and the XMP namespace table (`src/meta/xmp.rs`) are written from the specifications (TIFF 6.0, CIPA DC-008 Exif, IPTC-NAA IIM 4.2, Adobe XMP specification). Nothing was copied from exiftool, little_exif, kamadak-exif or other projects; exiftool is only used by the tests (when installed) as a second opinion.
 
 ## Test data
 

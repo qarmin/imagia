@@ -389,12 +389,17 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                     return Err(corrupt("SOS predictor or point transform"));
                 }
                 let mut scan = Vec::with_capacity(ns);
+                // Leaf MOS files number the scan components one above the frame: then they are taken in scan order.
+                let by_order =
+                    ns == components.len() && (0..ns).any(|k| !components.iter().any(|c| c.id == seg[1 + 2 * k]));
                 for k in 0..ns {
                     let (id, td) = (seg[1 + 2 * k], usize::from(seg[2 + 2 * k] >> 4));
-                    let index = components
-                        .iter()
-                        .position(|c| c.id == id)
-                        .ok_or_else(|| corrupt("SOS names an unknown component"))?;
+                    let index = if by_order {
+                        Some(k)
+                    } else {
+                        components.iter().position(|c| c.id == id)
+                    }
+                    .ok_or_else(|| corrupt("SOS names an unknown component"))?;
                     let table = tables
                         .get(td)
                         .and_then(Option::as_ref)
@@ -522,4 +527,209 @@ fn decode_scan(
         first_row = false;
     }
     Ok(bits.end())
+}
+
+/// The samples of an interleaved scan with sampling factors, in stream order (see [`decode_interleaved`]).
+pub(crate) struct Interleaved {
+    pub precision: u8,
+    /// Sampling factors (horizontal, vertical) of each component.
+    pub factors: Vec<(usize, usize)>,
+    pub mcu_cols: usize,
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub mcu_rows: usize,
+    pub samples: Vec<u16>,
+}
+
+/// Lossless JPEG with subsampled components in one interleaved scan, predictor 1, no restarts (Canon sRAW: Y with
+/// 2x1 sampling, Cb and Cr 1x1). Returns the samples as the scan delivers them, MCU after MCU and, inside an MCU,
+/// component after component with `h * v` samples each; the caller decides what they mean. A component's predictor is
+/// its previous sample in scan order; at the start of each MCU row it is the first sample of the row before (the
+/// initial value on the first row). Found on Canon's 2x1 and 2x2 files, where it differs from the planar neighbours of
+/// T.81 for 2x2 (and for the row start of 2x1 it is the sample above, as in T.81).
+pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
+    if !data.starts_with(&[0xFF, 0xD8]) {
+        return Err(corrupt("no SOI"));
+    }
+    let mut tables: [Option<Huffman>; 4] = [None, None, None, None];
+    let mut frame: Option<(u8, usize, usize, Vec<(usize, usize)>)> = None;
+    let mut at = 2;
+    loop {
+        while data.get(at) == Some(&0xFF) && data.get(at + 1) == Some(&0xFF) {
+            at += 1;
+        }
+        let marker = match data.get(at..at + 2) {
+            Some([0xFF, m]) => *m,
+            _ => return Err(corrupt("expected a marker")),
+        };
+        let len = usize::from(u16::from_be_bytes([
+            *data.get(at + 2).ok_or_else(|| corrupt("short"))?,
+            *data.get(at + 3).ok_or_else(|| corrupt("short"))?,
+        ]));
+        let seg = data
+            .get(at + 4..at + 2 + len)
+            .ok_or_else(|| corrupt("segment past the end"))?;
+        match marker {
+            0xC3 => {
+                if seg.len() < 6 {
+                    return Err(corrupt("short SOF3"));
+                }
+                let precision = seg[0];
+                let height = usize::from(u16::from_be_bytes([seg[1], seg[2]]));
+                let width = usize::from(u16::from_be_bytes([seg[3], seg[4]]));
+                let n = usize::from(seg[5]);
+                if !(2..=16).contains(&precision) || width == 0 || height == 0 || n == 0 || seg.len() < 6 + 3 * n {
+                    return Err(corrupt("SOF3 values"));
+                }
+                let factors: Vec<(usize, usize)> = (0..n)
+                    .map(|c| (usize::from(seg[7 + 3 * c] >> 4), usize::from(seg[7 + 3 * c] & 15)))
+                    .collect();
+                if factors
+                    .iter()
+                    .any(|&(h, v)| !(1..=4).contains(&h) || !(1..=4).contains(&v))
+                {
+                    return Err(corrupt("sampling factors"));
+                }
+                frame = Some((precision, width, height, factors));
+            }
+            0xC4 => {
+                let mut p = 0;
+                while p < seg.len() {
+                    let (class, slot) = (seg[p] >> 4, usize::from(seg[p] & 0x0F));
+                    let bits: [u8; 16] = seg
+                        .get(p + 1..p + 17)
+                        .and_then(|b| b.try_into().ok())
+                        .ok_or_else(|| corrupt("short DHT"))?;
+                    let n: usize = bits.iter().map(|&b| usize::from(b)).sum();
+                    let values = seg.get(p + 17..p + 17 + n).ok_or_else(|| corrupt("short DHT"))?;
+                    if class == 0 && slot < 4 {
+                        tables[slot] = Some(Huffman::new(&bits, values)?);
+                    }
+                    p += 17 + n;
+                }
+            }
+            0xDD if seg.get(..2) != Some(&[0, 0]) => {
+                return Err(unsupported("restart intervals with sampling factors"));
+            }
+            0xDA => {
+                let (precision, width, height, factors) = frame.ok_or_else(|| corrupt("SOS before SOF3"))?;
+                let n = factors.len();
+                let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+                let tail = seg
+                    .get(1 + 2 * ns..1 + 2 * ns + 3)
+                    .ok_or_else(|| corrupt("short SOS"))?;
+                if ns != n || tail[0] != 1 || tail[2] & 0x0F != 0 {
+                    return Err(unsupported(
+                        "scan other than all components, predictor 1, no point transform",
+                    ));
+                }
+                let scan_tables: Vec<Huffman> = (0..n)
+                    .map(|k| {
+                        tables
+                            .get(usize::from(seg[2 + 2 * k] >> 4))
+                            .and_then(Option::as_ref)
+                            .cloned()
+                            .ok_or_else(|| corrupt("SOS uses an undefined table"))
+                    })
+                    .collect::<Result<_>>()?;
+                return decode_interleaved_scan(data, at + 2 + len, &scan_tables, precision, width, height, factors);
+            }
+            _ => {}
+        }
+        at += 2 + len;
+    }
+}
+
+fn decode_interleaved_scan(
+    data: &[u8],
+    start: usize,
+    tables: &[Huffman],
+    precision: u8,
+    width: usize,
+    height: usize,
+    factors: Vec<(usize, usize)>,
+) -> Result<Interleaved> {
+    let h_max = factors.iter().map(|f| f.0).max().unwrap_or(1);
+    let v_max = factors.iter().map(|f| f.1).max().unwrap_or(1);
+    let (mcu_cols, mcu_rows) = (width.div_ceil(h_max), height.div_ceil(v_max));
+    let per_mcu: usize = factors.iter().map(|f| f.0 * f.1).sum();
+    let total = mcu_cols
+        .checked_mul(mcu_rows)
+        .and_then(|m| m.checked_mul(per_mcu))
+        .ok_or_else(|| corrupt("frame size"))?;
+    if total > data.len().saturating_mul(8) {
+        return Err(corrupt("JPEG frame larger than its data"));
+    }
+    let initial = 1_i32 << (precision - 1);
+    let max = i32::from(crate::max_value(precision));
+    let mut samples = Vec::with_capacity(total);
+    let mut bits = Bits::new(data, start);
+    let mut previous = vec![initial; factors.len()];
+    for _ in 0..mcu_rows {
+        let mut first_of_row = vec![None; factors.len()];
+        for _ in 0..mcu_cols {
+            for (c, &(h, v)) in factors.iter().enumerate() {
+                for _ in 0..h * v {
+                    let value = (bits.difference(&tables[c])? + previous[c]) & 0xFFFF;
+                    if value > max {
+                        return Err(corrupt("sample above the frame precision"));
+                    }
+                    previous[c] = value;
+                    first_of_row[c].get_or_insert(value);
+                    samples.push(value as u16);
+                }
+            }
+        }
+        for (p, first) in previous.iter_mut().zip(first_of_row) {
+            *p = first.unwrap_or(*p);
+        }
+    }
+    Ok(Interleaved {
+        precision,
+        factors,
+        mcu_cols,
+        mcu_rows,
+        samples,
+    })
+}
+
+#[cfg(test)]
+mod interleaved_tests {
+    use super::*;
+
+    fn bits_of(differences: &[i32]) -> Vec<u8> {
+        let mut bits = Vec::new();
+        for &d in differences {
+            let s = 32 - d.unsigned_abs().leading_zeros();
+            for i in (0..2).rev() {
+                bits.push((s >> i) & 1 == 1);
+            }
+            let extra = if d < 0 { d + (1 << s) - 1 } else { d };
+            for i in (0..s).rev() {
+                bits.push((extra >> i) & 1 == 1);
+            }
+        }
+        while bits.len() % 8 != 0 {
+            bits.push(true);
+        }
+        bits.chunks(8)
+            .map(|c| c.iter().fold(0_u8, |a, &b| a << 1 | u8::from(b)))
+            .collect()
+    }
+
+    #[test]
+    fn two_by_one_luma_with_chroma_comes_out_in_scan_order() {
+        let mut jpeg = vec![
+            0xFF, 0xD8, 0xFF, 0xC3, 0, 17, 8, 0, 1, 0, 4, 3, 1, 0x21, 0, 2, 0x11, 0, 3, 0x11, 0,
+        ];
+        jpeg.extend([
+            0xFF, 0xC4, 0, 23, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3,
+        ]);
+        jpeg.extend([0xFF, 0xDA, 0, 12, 3, 1, 0, 2, 0, 3, 0, 1, 0, 0]);
+        jpeg.extend(bits_of(&[1, 0, 0, 2, 2, 0, -1, 0]));
+        jpeg.extend([0xFF, 0xD9]);
+        let frame = decode_interleaved(&jpeg).unwrap();
+        assert_eq!(frame.factors, [(2, 1), (1, 1), (1, 1)]);
+        assert_eq!((frame.mcu_cols, frame.mcu_rows), (2, 1));
+        assert_eq!(frame.samples, [129, 129, 128, 130, 131, 131, 127, 130]);
+    }
 }

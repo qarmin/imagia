@@ -13,6 +13,8 @@ pub enum Error {
     LimitExceeded { what: &'static str, value: u64, limit: u64 },
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
+    #[error("{path}: {message}")]
+    File { path: String, message: String },
     #[error("{codec}: internal error (panic caught): {message}")]
     Panic { codec: &'static str, message: String },
 }

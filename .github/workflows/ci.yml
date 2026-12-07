@@ -35,6 +35,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Install exiftool for the metadata tests
+        run: sudo apt-get install -y libimage-exiftool-perl
+
       - name: Run tests
         run: |
           cargo test --all-features

@@ -1,0 +1,148 @@
+//! IPTC datasets in JPEG files, checked against exiftool.
+#![cfg(all(feature = "jpeg", feature = "png", feature = "metadata"))]
+#![allow(clippy::unwrap_used, clippy::print_stderr)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use imgalifier::meta::Iptc;
+use imgalifier::{
+    ColorType, Encode, Image, Kind, MetadataKinds, Subsampling, decode, edit_exif, edit_iptc, edit_iptc_file, edit_xmp,
+    inspect, read_iptc, strip_metadata,
+};
+
+fn jpeg() -> Vec<u8> {
+    let data: Vec<u8> = (0..40 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect();
+    Image::from_u8(40, 24, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap()
+}
+
+#[test]
+fn datasets_are_set_read_and_removed() {
+    let mut iptc = Iptc::default();
+    iptc.set("Keywords", &["red", "zielony"]).unwrap();
+    iptc.set("By-line", &["Ann"]).unwrap();
+    iptc.set("City", &["Łódź"]).unwrap();
+    iptc.set("ObjectName", &["x"]).unwrap();
+    iptc.set("City", &["Gdynia"]).unwrap();
+    iptc.set("Keywords", &["a", "b"]).unwrap();
+    iptc.set("City", &["a", "b"]).unwrap_err();
+    iptc.set("Nonsense", &["a"]).unwrap_err();
+    let back = Iptc::parse(&iptc.to_bytes()).unwrap();
+    assert_eq!(back.get("Keywords"), ["a", "b"]);
+    assert_eq!(back.get("City"), ["Gdynia"]);
+    assert_eq!(back.get("2:80"), ["Ann"]);
+    assert_eq!(back.datasets()[0].record, 1, "character set first");
+    assert!(
+        back.datasets()
+            .windows(2)
+            .all(|w| (w[0].record, w[0].number) <= (w[1].record, w[1].number))
+    );
+    let mut back = back;
+    assert!(back.remove("By-line").unwrap());
+    assert!(!back.remove("By-line").unwrap());
+    assert!(back.get("By-line").is_empty());
+    Iptc::parse(&[0x1C, 2, 5, 0, 9, b'x']).unwrap_err();
+    Iptc::parse(b"junk").unwrap_err();
+}
+
+#[test]
+fn jpeg_gets_iptc_next_to_exif_and_xmp() {
+    let file = jpeg();
+    let pixels = decode(&file).unwrap();
+    let with_exif = edit_exif(&file, |e| e.set("Make", "ACME")).unwrap();
+    let with_xmp = edit_xmp(&with_exif, |x| x.set("dc:creator", ["Me"].as_slice())).unwrap();
+    let edited = edit_iptc(&with_xmp, |i| i.set("Keywords", &["one", "two"])).unwrap();
+    let report = inspect(&edited).unwrap();
+    let kinds: Vec<_> = report.segments.iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [Kind::Exif, Kind::Xmp, Kind::Iptc]);
+    assert_eq!(read_iptc(&edited).unwrap().unwrap().get("Keywords"), ["one", "two"]);
+    assert_eq!(decode(&edited).unwrap(), pixels);
+    let again = edit_iptc(&edited, |i| i.set("Keywords", &["one", "two"])).unwrap();
+    assert!(matches!(again, std::borrow::Cow::Borrowed(_)));
+    let cleared = edit_iptc(&edited, |i| {
+        i.clear();
+        Ok(())
+    })
+    .unwrap();
+    assert!(read_iptc(&cleared).unwrap().is_none());
+    let stripped = strip_metadata(&edited, MetadataKinds::IPTC).unwrap();
+    assert!(read_iptc(&stripped).unwrap().is_none());
+    assert_eq!(decode(&stripped).unwrap(), pixels);
+    edit_iptc(&[], |_| Ok(())).unwrap_err();
+}
+
+#[test]
+fn png_has_no_iptc_block() {
+    let data: Vec<u8> = vec![5; 8 * 8];
+    let png = Image::from_u8(8, 8, ColorType::Gray, data)
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    edit_iptc(&png, |i| i.set("Keywords", &["x"])).unwrap_err();
+    assert!(matches!(
+        edit_iptc(&png, |_| Ok(())).unwrap(),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+fn test_dir(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tmp/test_out/meta_iptc")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn exiftool_reads_and_writes_the_same_datasets() {
+    if Command::new("exiftool").arg("-ver").output().is_err() {
+        eprintln!("exiftool not installed, skipped");
+        return;
+    }
+    let dir = test_dir("exiftool");
+    let path = dir.join("a.jpg");
+    std::fs::write(&path, jpeg()).unwrap();
+    let status = Command::new("exiftool")
+        .args([
+            "-q",
+            "-overwrite_original",
+            "-IPTC:Keywords=red",
+            "-IPTC:Keywords=green",
+            "-IPTC:By-line=Alice",
+            "-IPTC:City=Warsaw",
+        ])
+        .arg(&path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let original = std::fs::read(&path).unwrap();
+    let iptc = read_iptc(&original).unwrap().unwrap();
+    assert_eq!(iptc.get("Keywords"), ["red", "green"]);
+    assert_eq!(iptc.get("By-line"), ["Alice"]);
+
+    edit_iptc_file(&path, |i| {
+        i.set("Keywords", &["blue"])?;
+        i.set("City", &["Łódź"])?;
+        i.remove("By-line").map(drop)
+    })
+    .unwrap();
+    let out = Command::new("exiftool")
+        .args(["-a", "-G1", "-s", "-IPTC:all", "-charset", "iptc=UTF8"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    let listing = String::from_utf8_lossy(&out.stdout);
+    assert!(listing.contains("blue") && listing.contains("Łódź"), "{listing}");
+    assert!(!listing.contains("green") && !listing.contains("Alice"), "{listing}");
+    assert_eq!(
+        decode(&std::fs::read(&path).unwrap()).unwrap(),
+        decode(&original).unwrap()
+    );
+}

@@ -1,15 +1,24 @@
 # imgalifier
 
-Pure-Rust image decoding and encoding in one crate, with no C/C++ dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with functions and settings that users often had to write themselves (limits, panic catching, threads per call, metadata, orientation, scaling in one place).
+Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-This crate is a combination of many external projects integrated into one crate: ports of C libraries (libjpeg-turbo, DCMTK, libjxl), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. Every origin, the licence of each part, which files are ported and where the licence texts are is listed in [THIRD_PARTY.md](THIRD_PARTY.md); the code written here is MIT.
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
 
-All of it is tested against the reference implementations: many synthetic images are generated with external tools and every change is checked to still decode to the same pixels.
+This crate addresses several issues I encountered while using `image-rs`:
 
-- **More codecs**: besides the usual web and photo formats it reads and writes JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K, JPEG XL, HEIC/HEIF, AVIF, camera RAW, OpenEXR, DPX, FITS, PSD and a long list of older raster formats (see below).
-- **Threads per call**: `Decode::threads(n)` and `Image::encode_threaded(how, n)` set how many threads one image uses (1 = nothing is spawned, 0 = all CPUs); `Batch` splits one budget between many images. There is no global pool and no cargo feature for it.
-- **One feature per format** (`default = []`): you compile only what you use.
-- **Safe for untrusted input by default**: `Limits::default()` (65535 pixels per side, 2^28 pixels, 1 GiB) is checked from the header before any allocation; `Decode::limits(Limits::none())` switches it off. Panics inside a codec can be turned into `Error::Panic` with the cargo feature `catch-panics` (off by default).
+- **Configuration and control:** `image-rs` has no setting for how many threads a decode or encode may use; each wrapped crate decides on its own. A program that handles many pictures at once cannot bound its total CPU use, and one that wants a single thread per picture has nothing to ask for. Limits and panic handling depend on the individual decoders too, so a damaged or hostile file can still allocate a lot or panic inside a codec and take the caller down. Imgalifier makes these choices explicit and the same for every format: `Decode::threads` and `Image::encode_threaded` cap the threads of one picture (1 never spawns a thread), `Batch` splits one thread budget between many pictures and the work inside each of them, `Limits` on side, pixel count and memory are on by default, and the `catch-panics` feature turns a panic inside a codec into `Error::Panic`.
+
+- **Fragmentation of the ecosystem:** `image-rs` combines separate crates (`png`, `tiff`, `image-webp`, `zune-jpeg` and others) with different maintainers, release cycles, dependencies and conventions. Limits, decoding quality and other options can therefore differ from format to format, and keeping everything consistent and well optimised is hard. Nearly all codecs of Imgalifier live in one crate with one code style, one set of Clippy rules and one test setup. The exceptions are plain dependencies: `htj2k`, `rawler` (camera RAW) and `fast_image_resize`.
+
+- **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imgalifier decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones.
+
+- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imgalifier aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
+
+I do not want to belittle the work of the `image-rs` maintainers, quite the opposite: I have used their library for a long time and appreciate both the work that went into it and its continued development.
+
+Still, I eventually reached the point where the limitations I ran into, together with the growing accessibility of AI-assisted development tools, made it realistic to build a library that fits my requirements better.
+
+I am not trying to convince anyone to switch to Imgalifier, but I believe it can be a better fit than `image-rs` for many use cases.
 
 ## Codecs and what implements them
 
@@ -23,12 +32,12 @@ All of it is tested against the reference implementations: many synthetic images
 | JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
-| PNG / APNG | yes | yes | own, deflate from `miniz_oxide` |
+| PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
-| Camera RAW (DNG, CR2, NEF, ...) | yes | partial (DNG only) | `rawler` crate |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (`rawler` crate; DNG, CR2, CR3 (lossless), ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, ORF (uncompressed), MRW, ERF, MEF and MOS also by the own clean-room decoder, `raw-own`) | partial (DNG only) | `rawler` crate, own decoder in progress |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
@@ -51,12 +60,17 @@ let png = image.to_png()?;
 let thumbnail = imgalifier::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
 let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::none()).run()?;
 let upright = imgalifier::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
+let photo = imgalifier::decode_file("photo.cr2")?;                             // reads the file with a size limit, RAW by extension
+let thumb = imgalifier::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
+let rgba = thumb.image.into_rgba8();                                           // plain RGBA bytes, e.g. for a GUI buffer
 let lossless = imgalifier::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
 let frames = imgalifier::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
 let animation = imgalifier::encode_frames(&frames, imgalifier::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
 let meta = imgalifier::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, comments
 let tagged = imgalifier::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, HEIF, AVIF
-let note = meta.maker_note();                                                   // camera MakerNote entries (Nikon, Canon, Sony, ...)
+let report = imgalifier::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
+let clean = imgalifier::strip_metadata(&bytes, imgalifier::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
+let edited = imgalifier::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
 let srgb = imgalifier::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
 let hdr = imgalifier::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
 ```
@@ -81,8 +95,9 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
 | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
-| `raw`, `resize` | camera RAW through `rawler`, `Image::resize` through `fast_image_resize` |
+| `raw`, `raw-own`, `resize` | camera RAW through `rawler`; the own clean-room camera RAW decoder (DNG, CR2, CR3, ARW, NEF, PEF, RAF, RW2, ORF, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
 | `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
 | `all` | everything above except `catch-panics` |
 

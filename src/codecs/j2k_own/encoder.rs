@@ -498,6 +498,7 @@ mod tests {
             limits: Limits::default(),
             threads: 0,
             partial: false,
+            ..Default::default()
         };
         for (w, h) in [(1usize, 1usize), (7, 5), (33, 17), (64, 64), (100, 37), (130, 70)] {
             for (channels, color) in [(1, ColorType::Gray), (3, ColorType::Rgb)] {

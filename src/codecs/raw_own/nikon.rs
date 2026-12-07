@@ -1,0 +1,563 @@
+//! Nikon NEF/NRW: a TIFF with the sensor data in a CFA sub-directory, uncompressed or compressed (`34713`). The
+//! compressed stream codes every sample like lossless JPEG (a prefix code for the bit length of the difference, then
+//! that many bits, negative values offset as in T.81) against the sample two columns to the left, or for the first two
+//! columns against the last value of that column and row parity, starting from four predictors stored in the maker
+//! note tag `0x96`; the decoded values index the curve of the same tag. Nothing of this is published: the layout of
+//! `0x96` comes from hex analysis of sample files and the prefix codes were recovered by matching the bit stream of
+//! sample files against LibRaw's decoded output (`doc/raw_own.md`). Codes of categories never seen in a sample are
+//! assumed to continue the canonical order and are listed in `TODO.md` as unverified.
+
+use super::bayer::{self, BLUE, Bayer, GREEN, RED};
+use super::tiff::{Ifd, Tiff, first_uint, floats, uints, words};
+use super::{RawMosaic, corrupt, dng, samples, unsupported};
+use crate::Result;
+use crate::codecs::DecodeOptions;
+
+const PHOTOMETRIC_CFA: u64 = 32803;
+const NIKON_COMPRESSED: u64 = 34713;
+const MAKER_NOTE: u16 = 37500;
+const LINEARIZATION: u16 = 0x96;
+const WB_RB_LEVELS: u16 = 0x0C;
+const BLACK_LEVEL: u16 = 0x3D;
+const NEF_COMPRESSION: u16 = 0x93;
+
+/// Code lengths 1 to 16 with the categories of each length in code order (canonical prefix code).
+type CodeTable = [&'static [u8]; 16];
+
+const LOSSY_12: CodeTable = [
+    &[],
+    &[5],
+    &[4, 3, 6, 2, 7],
+    &[1],
+    &[0],
+    &[8],
+    &[9],
+    &[11],
+    &[10, 12],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+const LOSSY_14: CodeTable = [
+    &[],
+    &[5],
+    &[6, 4, 7, 8],
+    &[3, 9, 2],
+    &[1],
+    &[0],
+    &[10],
+    &[11],
+    &[12],
+    &[13, 14],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+const LOSSLESS_12: CodeTable = [
+    &[],
+    &[5],
+    &[4, 6, 3, 7],
+    &[2, 8],
+    &[1, 9, 0],
+    &[10],
+    &[11, 12],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+const LOSSLESS_14: CodeTable = [
+    &[],
+    &[7],
+    &[6, 8, 5, 9],
+    &[4, 10],
+    &[3, 11],
+    &[12, 2, 0],
+    &[1],
+    &[13, 14],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+struct Decoder {
+    /// (category, code length) for every `MAX_BITS`-bit prefix.
+    lookup: Vec<(u8, u8)>,
+}
+
+const MAX_BITS: u32 = 16;
+
+impl Decoder {
+    fn new(table: &CodeTable) -> Self {
+        let mut lookup = vec![(0_u8, 0_u8); 1 << MAX_BITS];
+        let mut code = 0_u32;
+        for (i, symbols) in table.iter().enumerate() {
+            let len = i as u32 + 1;
+            for &s in *symbols {
+                let shift = MAX_BITS - len;
+                let start = (code << shift) as usize;
+                for slot in &mut lookup[start..start + (1 << shift)] {
+                    *slot = (s, len as u8);
+                }
+                code += 1;
+            }
+            code <<= 1;
+        }
+        Self { lookup }
+    }
+}
+
+/// Most significant bit first reader without byte stuffing; reads past the end as zeros.
+struct Bits<'a> {
+    data: &'a [u8],
+    at: usize,
+    acc: u64,
+    count: u32,
+}
+
+impl Bits<'_> {
+    #[inline]
+    fn peek(&mut self, n: u32) -> u32 {
+        while self.count < n {
+            let byte = self.data.get(self.at).copied().unwrap_or(0);
+            self.at += 1;
+            self.acc = (self.acc << 8) | u64::from(byte);
+            self.count += 8;
+        }
+        ((self.acc >> (self.count - n)) & ((1 << n) - 1)) as u32
+    }
+
+    #[inline]
+    fn consume(&mut self, n: u32) {
+        self.count -= n;
+        self.acc &= (1 << self.count) - 1;
+    }
+}
+
+struct Linearization {
+    predictors: [[i32; 2]; 2],
+    curve: Vec<u16>,
+    lossless: bool,
+}
+
+fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
+    let word = |at: usize| -> Option<u16> {
+        let b = [*data.get(at)?, *data.get(at + 1)?];
+        Some(if little {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let version = *data.first().ok_or_else(|| corrupt("empty NEF linearization tag"))?;
+    let p: Vec<i32> = (0..4)
+        .map(|i| word(2 + 2 * i).map(i32::from))
+        .collect::<Option<_>>()
+        .ok_or_else(|| corrupt("short NEF linearization tag"))?;
+    let max = 1_usize << bits;
+    let curve_end = 12 + 2 * usize::from(word(10).unwrap_or(0));
+    let split = if curve_end <= 562 { word(562).unwrap_or(0) } else { 0 };
+    if version == 0x44 && split != 0 {
+        return Err(unsupported(format!("NEF with a second code table from row {split}")));
+    }
+    let points: Vec<u16> = match (version, word(10)) {
+        (0x44, Some(n)) if (2..=1025).contains(&n) => (0..usize::from(n))
+            .map(|i| word(12 + 2 * i))
+            .collect::<Option<_>>()
+            .ok_or_else(|| corrupt("short NEF curve"))?,
+        _ => Vec::new(),
+    };
+    let curve = if points.len() >= 2 {
+        let step = if data.get(1) == Some(&0x40) {
+            4
+        } else if data.get(1) == Some(&0x10) {
+            1
+        } else {
+            max / (points.len() - 1)
+        };
+        (0..=(points.len() - 1) * step.max(1))
+            .map(|i| {
+                let (a, r) = (i / step.max(1), i % step.max(1));
+                match (points.get(a), points.get(a + 1)) {
+                    (Some(&x), Some(&y)) => {
+                        (i64::from(x) + (i64::from(y) - i64::from(x)) * r as i64 / step.max(1) as i64) as u16
+                    }
+                    (Some(&x), None) => x,
+                    _ => points[points.len() - 1],
+                }
+            })
+            .collect()
+    } else {
+        (0..max).map(|i| i as u16).collect()
+    };
+    Ok(Linearization {
+        predictors: [[p[0], p[1]], [p[2], p[3]]],
+        curve,
+        lossless: version == 0x46,
+    })
+}
+
+/// With `partial`, a damaged stream ends the decoding and the rows from there on stay zero.
+fn decompress(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    bits: u8,
+    lin: &Linearization,
+    partial: bool,
+) -> Result<Vec<u16>> {
+    let table = match (bits, lin.lossless) {
+        (12, false) => &LOSSY_12,
+        (14, false) => &LOSSY_14,
+        (12, true) => &LOSSLESS_12,
+        (14, true) => &LOSSLESS_14,
+        (b, lossless) => {
+            return Err(unsupported(format!(
+                "NEF {} compression with {b} bits",
+                if lossless { "lossless" } else { "lossy" }
+            )));
+        }
+    };
+    let decoder = Decoder::new(table);
+    let last = lin.curve.len() - 1;
+    let mut reader = Bits {
+        data,
+        at: 0,
+        acc: 0,
+        count: 0,
+    };
+    let mut vertical = lin.predictors;
+    let mut out = vec![0_u16; width * height];
+    let mut row_values = vec![0_i32; width];
+    for (y, row) in out.chunks_exact_mut(width).enumerate() {
+        for x in 0..width {
+            let (category, len) = decoder.lookup[reader.peek(MAX_BITS) as usize];
+            if len == 0 {
+                if partial {
+                    return Ok(out);
+                }
+                return Err(corrupt("invalid NEF prefix code"));
+            }
+            reader.consume(u32::from(len));
+            let s = u32::from(category);
+            let diff = if s == 0 {
+                0
+            } else {
+                let v = reader.peek(s) as i32;
+                reader.consume(s);
+                if v < 1 << (s - 1) { v - (1 << s) + 1 } else { v }
+            };
+            let value = if x < 2 {
+                let p = &mut vertical[y & 1][x];
+                *p = p.wrapping_add(diff);
+                *p
+            } else {
+                row_values[x - 2].wrapping_add(diff)
+            };
+            row_values[x] = value;
+            row[x] = lin.curve[value.clamp(0, last as i32) as usize];
+        }
+        if reader.at > data.len() + 8 {
+            if partial {
+                return Ok(out);
+            }
+            return Err(corrupt("NEF stream ends early"));
+        }
+    }
+    Ok(out)
+}
+
+/// One 16-bit word per sample in the byte order of the file, over all strips.
+fn sixteen_bit_words(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+) -> Result<Vec<u16>> {
+    let mut out = Vec::with_capacity(width * height);
+    for (&offset, &len) in offsets.iter().zip(counts) {
+        let data = usize::try_from(offset)
+            .ok()
+            .zip(usize::try_from(len).ok())
+            .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
+            .ok_or_else(|| corrupt("strip outside the file"))?;
+        out.extend(data.as_chunks::<2>().0.iter().map(|c| {
+            if tiff.little {
+                u16::from_le_bytes(*c)
+            } else {
+                u16::from_be_bytes(*c)
+            }
+        }));
+    }
+    if out.len() < width * height {
+        return Err(corrupt("NEF strips shorter than the image"));
+    }
+    out.truncate(width * height);
+    Ok(out)
+}
+
+/// Packed samples of little-endian files: most significant bit first inside 32-bit little-endian words.
+/// Coolpix E8800: one strip of 12-bit samples most significant bit first, the even rows first and then the odd rows.
+/// Told apart from the 32-bit word packing by a smoother first row and by its first two stored rows holding the same
+/// colours per column.
+fn interlaced_msb12(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> Option<Vec<u16>> {
+    let stride = width * 3 / 2;
+    let (&[offset], &[len]) = (offsets, counts) else {
+        return None;
+    };
+    if bits != 12 || !width.is_multiple_of(2) || len != (stride * height) as u64 {
+        return None;
+    }
+    let data = tiff.data.get(usize::try_from(offset).ok()?..)?.get(..stride * height)?;
+    let roughness = |row: &[u16]| -> u64 { row.windows(3).map(|w| u64::from(w[0].abs_diff(w[2]))).sum() };
+    let mut plain = Vec::with_capacity(width);
+    samples::unpack(&data[..stride], 12, false, width, &mut plain).ok()?;
+    let swapped: Vec<u8> = data[..stride]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|w| u32::from_le_bytes(*w).to_be_bytes())
+        .collect();
+    let mut in_words = Vec::with_capacity(width);
+    samples::unpack(&swapped, 12, false, width.min(swapped.len() * 2 / 3), &mut in_words).ok()?;
+    if roughness(&plain) >= roughness(&in_words)
+        || !super::olympus::same_colour_rows([&data[..stride], &data[stride..2 * stride]], width)
+    {
+        return None;
+    }
+    let even_rows = height.div_ceil(2);
+    let mut out = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let stored = if y % 2 == 0 { y / 2 } else { even_rows + y / 2 };
+        samples::unpack(
+            &data[stored * stride..(stored + 1) * stride],
+            12,
+            false,
+            width,
+            &mut out,
+        )
+        .ok()?;
+    }
+    Some(out)
+}
+
+fn packed_in_little_words(
+    tiff: &Tiff<'_>,
+    offsets: &[u64],
+    counts: &[u64],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> Result<Vec<u16>> {
+    let mut data = Vec::new();
+    for (&offset, &len) in offsets.iter().zip(counts) {
+        let strip = usize::try_from(offset)
+            .ok()
+            .zip(usize::try_from(len).ok())
+            .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
+            .ok_or_else(|| corrupt("strip outside the file"))?;
+        data.extend_from_slice(strip);
+    }
+    let stride = (width * usize::from(bits)).div_ceil(8);
+    if data.len() < stride * height {
+        return Err(corrupt("NEF strips shorter than the image"));
+    }
+    for word in data.as_chunks_mut::<4>().0 {
+        word.reverse();
+    }
+    let mut out = Vec::with_capacity(width * height);
+    samples::unpack(&data[..stride * height], bits, false, width * height, &mut out)?;
+    Ok(out)
+}
+
+fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
+    ifds.iter()
+        .filter(|i| first_uint(tiff, i, 262) == Some(PHOTOMETRIC_CFA))
+        .max_by_key(|i| first_uint(tiff, i, 256).unwrap_or(0) * first_uint(tiff, i, 257).unwrap_or(0))
+}
+
+/// The TIFF structure embedded in the maker note after the `Nikon\0` header.
+fn maker_note<'a>(tiff: &Tiff<'a>, ifds: &[Ifd]) -> Option<Tiff<'a>> {
+    let entry = ifds.iter().find_map(|i| i.get(MAKER_NOTE))?;
+    let note = tiff.bytes(entry);
+    if !note.starts_with(b"Nikon\0") {
+        return None;
+    }
+    let start = entry.value_offset() + 10;
+    Tiff::parse(tiff.data.get(start..)?).ok()
+}
+
+pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
+    let ifd0 = tiff.first_ifd()?;
+    let ifds = tiff.all_ifds()?;
+    let raw = raw_ifd(tiff, &ifds).ok_or_else(|| unsupported("NEF without a CFA directory"))?;
+    let dimension = |tag| {
+        first_uint(tiff, raw, tag)
+            .and_then(|v| usize::try_from(v).ok())
+            .filter(|&v| v > 0 && v <= 65535)
+    };
+    let (Some(width), Some(height)) = (dimension(256), dimension(257)) else {
+        return Err(corrupt("image size"));
+    };
+    options.limits.check(width as u32, height as u32, 1, 2)?;
+    let bits = first_uint(tiff, raw, 258).map_or(12, |b| b.clamp(8, 16) as u8);
+    let note = maker_note(tiff, &ifds);
+    let note_ifd = note.as_ref().and_then(|n| n.first_ifd().ok());
+    if let (Some(n), Some(i)) = (&note, &note_ifd)
+        && first_uint(n, i, NEF_COMPRESSION) == Some(8)
+    {
+        return Err(unsupported("NEF small raw (YCbCr) is not decoded yet"));
+    }
+    let mut stored_width = width;
+    let samples = match first_uint(tiff, raw, 259) {
+        Some(NIKON_COMPRESSED) => {
+            let offsets = uints(tiff, raw, 273);
+            let counts = uints(tiff, raw, 279);
+            let table = note
+                .as_ref()
+                .zip(note_ifd.as_ref())
+                .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
+            match table {
+                None => {
+                    // D100: plain 12-bit rows, ten samples in 15 bytes and a padding byte, under the compressed tag.
+                    let padded = width.div_ceil(10) * 16;
+                    let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
+                        return Err(unsupported("NEF marked compressed without its linearization tag"));
+                    };
+                    if bits != 12 || len != (padded * height) as u64 {
+                        return Err(unsupported("NEF marked compressed without its linearization tag"));
+                    }
+                    let offset = usize::try_from(offset).map_err(|_| corrupt("strip offset"))?;
+                    let data = tiff
+                        .data
+                        .get(offset..offset + padded * height)
+                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                    stored_width = width.div_ceil(10) * 10;
+                    let mut out = Vec::with_capacity(stored_width * height);
+                    for group in data.as_chunks::<16>().0 {
+                        samples::unpack(&group[..15], 12, false, 10, &mut out)?;
+                    }
+                    out
+                }
+                Some((table, little)) => {
+                    let lin = linearization(table, little, bits)?;
+                    let (&[offset], &[len]) = (offsets.as_slice(), counts.as_slice()) else {
+                        return Err(unsupported("compressed NEF in several strips"));
+                    };
+                    let offset = usize::try_from(offset).map_err(|_| corrupt("strip offset"))?;
+                    let len = usize::try_from(len).map_err(|_| corrupt("strip length"))?;
+                    let data = offset
+                        .checked_add(len)
+                        .map(|end| if options.partial { end.min(tiff.data.len()) } else { end })
+                        .and_then(|end| tiff.data.get(offset..end))
+                        .ok_or_else(|| corrupt("strip outside the file"))?;
+                    if width * height > len.saturating_mul(4) {
+                        return Err(corrupt("NEF stream too short for its size"));
+                    }
+                    decompress(data, width, height, bits, &lin, options.partial)?
+                }
+            }
+        }
+        Some(1) => {
+            let offsets = uints(tiff, raw, 273);
+            let counts = uints(tiff, raw, 279);
+            let whole_words = counts.iter().sum::<u64>() >= (width * height * 2) as u64;
+            if whole_words && bits > 8 && offsets.len() == counts.len() {
+                sixteen_bit_words(tiff, &offsets, &counts, width, height)?
+            } else if let Some(rows) = interlaced_msb12(tiff, &offsets, &counts, width, height, bits) {
+                rows
+            } else if tiff.little && bits < 16 && offsets.len() == counts.len() {
+                packed_in_little_words(tiff, &offsets, &counts, width, height, bits)?
+            } else {
+                dng::read_cfa_image(tiff, raw, width, height, bits, options)?
+            }
+        }
+        c => return Err(unsupported(format!("NEF compression {c:?}"))),
+    };
+
+    let (make, model, orientation) = bayer::identity(tiff, &ifd0);
+    let pattern = bayer::tiff_pattern(tiff, raw).unwrap_or([RED, GREEN, GREEN, BLUE]);
+    let (black, wb) = match (&note, &note_ifd) {
+        (Some(n), Some(i)) => {
+            let black = match words(n, i, BLACK_LEVEL).as_slice() {
+                [a, b, c, d, ..] => {
+                    let scale = f64::from(1_u32 << 14u8.saturating_sub(bits).min(6));
+                    bayer::black_by_colour(pattern, [*a, *b, *c, *d].map(|v| f64::from(v) / scale))
+                }
+                _ => [0.0; 4],
+            };
+            let wb = match floats(n, i, WB_RB_LEVELS).as_slice() {
+                [r, b, ..] if *r > 0.0 && *b > 0.0 => Some([*r, 1.0, *b]),
+                _ => None,
+            };
+            (black, wb)
+        }
+        _ => ([0.0; 4], None),
+    };
+    let max = f64::from((1_u32 << bits) - 1);
+    let white = bayer::saturation(&samples, stored_width, [0, 0, height as u32, width as u32], max);
+    Bayer {
+        make,
+        model,
+        width: stored_width,
+        height,
+        bits,
+        samples,
+        pattern,
+        active: [0, 0, height as u32, width as u32],
+        crop: None,
+        black,
+        white,
+        wb,
+        orientation,
+    }
+    .into_mosaic()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_codes_follow_the_table() {
+        let decoder = Decoder::new(&LOSSY_12);
+        let code = |bits: &str| {
+            let v = u32::from_str_radix(bits, 2).unwrap() << (MAX_BITS - bits.len() as u32);
+            decoder.lookup[v as usize]
+        };
+        assert_eq!(code("00"), (5, 2));
+        assert_eq!(code("010"), (4, 3));
+        assert_eq!(code("101"), (2, 3));
+        assert_eq!(code("1110"), (1, 4));
+        assert_eq!(code("11110"), (0, 5));
+        assert_eq!(code("111110"), (8, 6));
+    }
+}

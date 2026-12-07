@@ -42,6 +42,13 @@ test-differential:
 clippy:
     cargo clippy --all-targets --all-features
 
+# Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
+[group('test')]
+verify-raw *args:
+    scripts/build_raw_tools.sh
+    cargo build --release --features raw-own,raw --example raw_inspect
+    python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/*
+
 ## bench
 # Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one
 # JSON line per case, `IMGALIFIER_BENCH_DIR` adds real files, `filter` is a substring of the case name.
@@ -217,6 +224,10 @@ bench-codecs *args: corpus-bench
 fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
+    mkdir -p fuzz/corpus/raw_own
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --test raw_own
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --lib lossless_crx_tracks_decode
+    cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;
     mkdir -p fuzz/corpus/threads

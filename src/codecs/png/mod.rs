@@ -46,7 +46,7 @@ const CRC_TABLES: [[u32; 256]; 8] = {
     tables
 };
 
-fn crc32(parts: &[&[u8]]) -> u32 {
+pub(super) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
     for part in parts {
         let (blocks, remainder) = part.as_chunks::<8>();

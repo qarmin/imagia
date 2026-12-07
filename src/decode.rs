@@ -1,5 +1,19 @@
 use crate::{Error, Format, Image, Limits, Result, codecs};
 
+/// The decoder that reads camera raw files (`Format::Raw`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RawBackend {
+    /// With the `raw` feature compiled in: the own decoder for DNG and the maker formats whose mosaics match LibRaw
+    /// (`imgalifier::raw::Maker::auto_own`; rawler when the own one reports the file as unsupported or a maker file has
+    /// no embedded JPEG to estimate its colours from), rawler for the rest. The own decoder for everything otherwise.
+    #[default]
+    Auto,
+    /// The clean-room decoder of the `raw-own` feature (`doc/raw_own.md` lists the formats; others fail as unsupported).
+    Own,
+    /// The `rawler` crate of the `raw` feature.
+    Rawler,
+}
+
 /// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
 /// transformed, much faster than decoding in full); other formats decode in full and are averaged
 /// down by the factor. The result is `ceil(side / factor)`, as libjpeg's scaled decoding.
@@ -22,6 +36,14 @@ impl Scale {
         }
     }
 
+    /// The strongest scale that still leaves an image of at least `target_width` x `target_height`.
+    pub fn fitting(width: u32, height: u32, target_width: u32, target_height: u32) -> Self {
+        [Self::Eighth, Self::Quarter, Self::Half]
+            .into_iter()
+            .find(|s| width.div_ceil(s.factor()) >= target_width && height.div_ceil(s.factor()) >= target_height)
+            .unwrap_or(Self::Full)
+    }
+
     /// The strongest scale that keeps both sides at least `min_side` (`Full` if none does).
     pub fn largest_keeping(width: u32, height: u32, min_side: u32) -> Self {
         [Self::Eighth, Self::Quarter, Self::Half]
@@ -39,6 +61,50 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
 /// every other format is converted to 0..1.
 pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
     Decode::new(bytes).run_float()
+}
+
+/// Reads a file of at most `max_bytes` bytes; the size is checked before anything is read and errors name the path.
+pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let path = path.as_ref();
+    let file_error = |e: std::io::Error| Error::File {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    };
+    let file = std::fs::File::open(path).map_err(file_error)?;
+    let size = file.metadata().map_err(file_error)?.len();
+    if size > max_bytes {
+        return Err(Error::LimitExceeded {
+            what: "file size",
+            value: size,
+            limit: max_bytes,
+        });
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(max_bytes).read_to_end(&mut bytes).map_err(file_error)?;
+    Ok(bytes)
+}
+
+/// The format of `bytes`, or when the content does not say (camera RAW files other than DNG have no usable magic
+/// bytes) the one the extension of `path` stands for.
+fn detect_for_path(bytes: &[u8], path: &std::path::Path) -> Option<Format> {
+    Format::detect(bytes).or_else(|| Format::from_extension(path.extension()?.to_str()?))
+}
+
+/// Decodes a file with the default options; the format comes from the content, camera RAW files also from the
+/// extension. Files above `Limits::default().max_bytes` are refused and errors name the path. For options use
+/// [`read_file`] and [`Decode`] (with [`Decode::format`]).
+pub fn decode_file(path: impl AsRef<std::path::Path>) -> Result<Image> {
+    let path = path.as_ref();
+    let bytes = read_file(path, Limits::default().max_bytes)?;
+    let mut decode = Decode::new(&bytes);
+    if let Some(format) = detect_for_path(&bytes, path) {
+        decode = decode.format(format);
+    }
+    decode.run().map_err(|e| Error::File {
+        path: path.display().to_string(),
+        message: e.to_string(),
+    })
 }
 
 pub fn decode_scaled(bytes: &[u8], scale: Scale) -> Result<Image> {
@@ -69,8 +135,11 @@ pub struct Decode<'a> {
     limits: Limits,
     threads: usize,
     partial: bool,
+    strict: bool,
     orient: bool,
     srgb: bool,
+    raw_preview: bool,
+    raw_backend: RawBackend,
 }
 
 impl<'a> Decode<'a> {
@@ -82,8 +151,24 @@ impl<'a> Decode<'a> {
             limits: Limits::default(),
             threads: 0,
             partial: false,
+            strict: false,
             orient: false,
             srgb: false,
+            raw_preview: false,
+            raw_backend: RawBackend::Auto,
+        }
+    }
+
+    fn options(&self) -> codecs::DecodeOptions {
+        codecs::DecodeOptions {
+            scale: self.scale,
+            limits: self.limits,
+            threads: self.threads,
+            partial: self.partial,
+            strict: self.strict,
+            raw_preview: self.raw_preview,
+            orient: self.orient,
+            raw_backend: self.raw_backend,
         }
     }
 
@@ -109,16 +194,37 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums. Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data. Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
     }
 
-    /// Applies the EXIF orientation of JPEG, PNG, WebP and TIFF files, so the pixels come out upright. HEIF, AVIF and
-    /// JPEG XL decoders always apply the orientation of the file; other formats have none.
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
+    pub fn strict(mut self, strict: bool) -> Self {
+        self.strict = strict;
+        self
+    }
+
+    /// Applies the EXIF orientation of JPEG, PNG, WebP, TIFF and camera RAW files, so the pixels come out upright. HEIF, AVIF and
+    /// JPEG XL decoders always apply the orientation of the file; other formats have none. For the orientation of an
+    /// image that is already decoded see [`Image::apply_orientation`] and [`crate::Metadata::orientation`].
     pub fn orient(mut self, orient: bool) -> Self {
         self.orient = orient;
+        self
+    }
+
+    /// Camera RAW only: returns the JPEG preview embedded in the file (full size when the camera stored one, else the
+    /// preview or thumbnail) instead of demosaicing the sensor data, which is several times faster. Files without any
+    /// embedded picture are developed as usual.
+    pub fn raw_preview(mut self, raw_preview: bool) -> Self {
+        self.raw_preview = raw_preview;
+        self
+    }
+
+    /// Camera RAW only: chooses the decoder, see [`RawBackend`].
+    pub fn raw_backend(mut self, raw_backend: RawBackend) -> Self {
+        self.raw_backend = raw_backend;
         self
     }
 
@@ -140,9 +246,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         crate::animation::decode_frames(format, self.bytes, &options)
     }
@@ -156,9 +260,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         crate::animation::frame_iter(format, self.bytes, &options)
     }
@@ -170,9 +272,7 @@ impl<'a> Decode<'a> {
         };
         let options = codecs::DecodeOptions {
             scale: Scale::Full,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
+            ..self.options()
         };
         codecs::decode_float(format, self.bytes, &options)
     }
@@ -188,12 +288,7 @@ impl<'a> Decode<'a> {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
-        let options = codecs::DecodeOptions {
-            scale: self.scale,
-            limits: self.limits,
-            threads: self.threads,
-            partial: self.partial,
-        };
+        let options = self.options();
         let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
         let image = if scaled || self.scale == Scale::Full {
             image

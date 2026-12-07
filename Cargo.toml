@@ -34,6 +34,8 @@ default = []
 slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
+# editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
+metadata = []
 # `register_decoding_hooks()` and conversions for the `image` crate
 image = ["dep:image"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
@@ -128,6 +130,8 @@ msx = []
 macpaint = []
 # crates that do the work (not our own code)
 raw = ["dep:rawler", "dep:image"]
+# clean-room camera raw decoder (DNG so far), see doc/raw_own.md
+raw-own = ["jpeg", "jpeg-lossless", "dep:miniz_oxide"]
 resize = ["dep:fast_image_resize"]
 
 # --- groups ---
@@ -135,7 +139,7 @@ common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
 uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
 retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
-all = ["common", "professional", "uncommon", "retro", "raw", "resize", "image", "dicom-rs"]
+all = ["common", "professional", "uncommon", "retro", "raw", "raw-own", "resize", "image", "dicom-rs", "metadata"]
 
 # --- adapters ---
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
@@ -365,6 +369,16 @@ required-features = ["avif"]
 name = "avif_regressions"
 path = "tests/avif_regressions.rs"
 required-features = ["avif"]
+
+[[example]]
+name = "rawler_dump"
+path = "examples/rawler_dump.rs"
+required-features = ["raw"]
+
+[[example]]
+name = "raw_inspect"
+path = "examples/raw_inspect.rs"
+required-features = ["raw-own"]
 
 [[example]]
 name = "heif_bench"

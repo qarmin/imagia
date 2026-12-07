@@ -68,6 +68,7 @@ pub fn fuzz_own_roundtrip(data: &[u8]) {
         limits: crate::Limits::default(),
         threads: 1,
         partial: false,
+        ..Default::default()
     };
     let decoded = super::j2k_own::decoder::decode(&one, &options).expect("own stream must decode");
     assert!(decoded == image, "{w}x{h} {color:?} levels {levels} block {block}");
@@ -98,6 +99,7 @@ mod tests {
                 limits: crate::Limits::default(),
                 threads: 0,
                 partial: false,
+                ..Default::default()
             };
             assert_eq!(
                 decode(&stream, &options).unwrap(),

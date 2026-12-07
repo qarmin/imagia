@@ -1,7 +1,7 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
 //! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
-//! orientation from IFD0), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
+//! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
 
 use crate::ops::Orientation;
 use crate::{Error, Format, Result};
@@ -33,13 +33,37 @@ pub struct Metadata {
 
 impl Metadata {
     /// The EXIF block parsed into typed entries; `None` when the file carries no EXIF.
-    pub fn parsed_exif(&self) -> Option<Result<crate::Exif>> {
-        self.exif.as_deref().map(crate::Exif::parse)
+    pub fn parsed_exif(&self) -> Option<Result<crate::meta::Exif>> {
+        self.exif.as_deref().map(crate::meta::Exif::parse)
     }
 
-    /// The MakerNote of the EXIF block when it has one in a layout of a known vendor (or a plain IFD).
-    pub fn maker_note(&self) -> Option<crate::MakerNote> {
-        crate::MakerNote::parse(self.exif.as_deref()?)
+    /// The metadata of a file after its picture was rotated by `orientation`, to go with the new pixels (for example into
+    /// `EncodeOptions::metadata`): the EXIF and XMP orientation becomes 1 and the EXIF thumbnail, which shows the old
+    /// rotation, is dropped. Metadata that does not parse is kept as it is.
+    #[cfg(feature = "metadata")]
+    #[must_use]
+    pub fn after_transform(mut self) -> Self {
+        use crate::meta::{Tag, Xmp};
+        if let Some(mut exif) = self.exif.as_deref().and_then(|e| crate::meta::Exif::parse(e).ok()) {
+            if exif.get(Tag::ORIENTATION).is_some() {
+                let _ = exif.set(Tag::ORIENTATION, 1_u16);
+            }
+            exif.remove_thumbnail();
+            self.exif = Some(exif.into_bytes());
+        }
+        if let Some(mut xmp) = self.xmp.as_deref().and_then(|x| Xmp::parse(x).ok())
+            && xmp.get("tiff:Orientation").is_some()
+        {
+            let _ = xmp.set("tiff:Orientation", "1");
+            self.xmp = Some(xmp.into_bytes());
+        }
+        self.orientation = self.orientation.map(|_| Orientation::Normal);
+        self
+    }
+
+    /// The raw MakerNote of the EXIF block; its layout depends on the camera maker.
+    pub fn maker_note(&self) -> Option<Vec<u8>> {
+        crate::meta::Exif::parse(self.exif.as_deref()?).ok()?.maker_note()
     }
 }
 
@@ -50,7 +74,8 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Jpeg | Format::JpegLossless => jpeg(bytes),
         Format::Png => png(bytes),
         Format::Webp => webp(bytes),
-        Format::Tiff | Format::Raw => tiff(bytes),
+        Format::Tiff => tiff(bytes),
+        Format::Raw => camera_raw(bytes),
         Format::Jxl => jxl(bytes),
         Format::Psd => psd(bytes),
         Format::Jpeg2000 | Format::Htj2k => jp2(bytes),
@@ -126,22 +151,6 @@ fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
     Orientation::from_exif(r.u16(entry.3)?)
 }
 
-const TIFF_DESCRIPTIVE_TAGS: [u16; 7] = [0x010F, 0x0110, 0x0112, 0x0131, 0x0132, 0x013B, 0x8298];
-
-/// Rebuilds a compact EXIF block from the camera tags of IFD0 and the Exif, GPS and interoperability directories; the structural tags (strip offsets, sizes) stay behind because the offsets only make sense inside the file.
-fn tiff_exif(r: &Reader) -> Option<Vec<u8>> {
-    if !ifd0_entries(r).iter().any(|e| e.0 == 0x8769 || e.0 == 0x8825) {
-        return None;
-    }
-    let mut exif = crate::Exif::parse(r.data).ok()?;
-    exif.entries.retain(|e| match e.ifd {
-        crate::exif::Ifd::Primary => TIFF_DESCRIPTIVE_TAGS.contains(&e.tag),
-        crate::exif::Ifd::Thumbnail => false,
-        _ => true,
-    });
-    (!exif.entries.is_empty()).then(|| exif.to_bytes())
-}
-
 fn tiff(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let Some(r) = tiff_reader(bytes) else { return meta };
@@ -162,13 +171,97 @@ fn tiff(bytes: &[u8]) -> Metadata {
             _ => {}
         }
     }
-    meta.exif = tiff_exif(&r);
     meta.orientation = ifd0_entries(&r)
         .into_iter()
         .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)
         .and_then(|e| r.u16(e.3))
         .and_then(Orientation::from_exif);
     meta
+}
+
+fn be32(bytes: &[u8], at: usize) -> Option<usize> {
+    Some(u32::from_be_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+}
+
+/// Camera raw containers that are not plain TIFF: Fujifilm RAF (the EXIF of the JPEG the header points at), Minolta
+/// MRW (the `TTW` block is a TIFF), Canon CR3 (`CMT1` in the Canon box of `moov` is a TIFF with IFD0), Panasonic RW2
+/// (the EXIF of the `JpgFromRaw` JPEG, tag `0x2E`); TIFF based raws as TIFF.
+fn camera_raw(bytes: &[u8]) -> Metadata {
+    if bytes.starts_with(b"FUJIFILMCCD-RAW") {
+        let jpeg_bytes = be32(bytes, 84)
+            .zip(be32(bytes, 88))
+            .and_then(|(at, len)| bytes.get(at..at.checked_add(len)?));
+        return jpeg_bytes.map(jpeg).unwrap_or_default();
+    }
+    if bytes.starts_with(b"\0MRM") {
+        let end = be32(bytes, 4).map_or(0, |l| l.saturating_add(8)).min(bytes.len());
+        let mut at = 8;
+        while at + 8 <= end {
+            let len = be32(bytes, at + 4).unwrap_or(usize::MAX);
+            let Some(body) = bytes.get(at + 8..at.saturating_add(8).saturating_add(len)) else {
+                break;
+            };
+            if &bytes[at..at + 4] == b"\0TTW" {
+                return Metadata {
+                    exif: Some(body.to_vec()),
+                    ..tiff(body)
+                };
+            }
+            at += 8 + len;
+        }
+        return Metadata::default();
+    }
+    if bytes.get(4..12) == Some(b"ftypcrx ") {
+        return cr3_cmt1(bytes)
+            .map(|t| Metadata {
+                exif: Some(t.to_vec()),
+                ..tiff(t)
+            })
+            .unwrap_or_default();
+    }
+    if bytes.starts_with(b"IIU\0") {
+        let r = Reader {
+            data: bytes,
+            little: true,
+        };
+        let blob = ifd0_entries(&r)
+            .into_iter()
+            .find(|e| e.0 == 0x2E && e.1 == 7)
+            .and_then(|(_, _, count, field)| {
+                let at = r.u32(field)? as usize;
+                bytes.get(at..at.checked_add(count as usize)?)
+            });
+        return blob.map(jpeg).unwrap_or_default();
+    }
+    tiff(bytes)
+}
+
+/// The `CMT1` box of a CR3 file: `moov`, then the `uuid` box `85c0b687-820f-11e0-8111-f4ce462b6a48`.
+fn cr3_cmt1(bytes: &[u8]) -> Option<&[u8]> {
+    const CANON: [u8; 16] = [
+        0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,
+    ];
+    let find = |data: &'_ [u8], kind: &[u8; 4], uuid: Option<&[u8; 16]>| -> Option<(usize, usize)> {
+        let mut at = 0;
+        while at + 8 <= data.len() {
+            let size = be32(data, at)?;
+            if size < 8 || at.checked_add(size)? > data.len() {
+                return None;
+            }
+            let body = (at + 8, at + size);
+            if &data[at + 4..at + 8] == kind && uuid.is_none_or(|u| data.get(at + 8..at + 24) == Some(&u[..])) {
+                return Some(body);
+            }
+            at += size;
+        }
+        None
+    };
+    let (ms, me) = find(bytes, b"moov", None)?;
+    let moov = &bytes[ms..me];
+    let (us, ue) = find(moov, b"uuid", Some(&CANON))?;
+    let canon = moov.get(us + 16..ue)?;
+    let (cs, ce) = find(canon, b"CMT1", None)?;
+    canon.get(cs..ce)
 }
 
 const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
