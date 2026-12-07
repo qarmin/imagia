@@ -132,6 +132,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
         [a, b, c, d] => [*a, *b, *c, *d],
         _ => [0.0; 4],
     };
+    // Samsung EX2F states 12 bits but fills 16-bit words (LibRaw shifts them down by one).
+    let stated_max = (1_u32 << bits) - 1;
+    let bits = if samples.iter().any(|&v| u32::from(v) > stated_max) {
+        16
+    } else {
+        bits
+    };
     let max = f64::from((1_u32 << bits) - 1);
     let white = match floats(tiff, raw, 50717).first() {
         Some(&w) => w,

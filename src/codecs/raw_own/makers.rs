@@ -77,7 +77,7 @@ impl Maker {
 
 impl Maker {
     /// True for the formats `RawBackend::Auto` gives to the own decoder when `rawler` is compiled in too: mosaics
-    /// identical to LibRaw on the CC0 samples (`doc/raw_own.md`). Samsung SRW and unknown TIFF makers stay with rawler.
+    /// identical to LibRaw on the CC0 samples (`doc/raw_own.md`). Unknown TIFF makers stay with rawler.
     pub const fn auto_own(self) -> bool {
         matches!(
             self,
@@ -89,6 +89,7 @@ impl Maker {
                 | Self::FujiRaf
                 | Self::PentaxPef
                 | Self::PanasonicRw2
+                | Self::SamsungSrw
                 | Self::MamiyaMef
                 | Self::EpsonErf
                 | Self::LeafMos

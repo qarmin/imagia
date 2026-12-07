@@ -47,7 +47,7 @@ What each reader relies on, how it was found and how far it is checked. "Black b
 
 ## Status on the CC0 samples
 
-`just verify-raw` over 158 files (December 2026; mosaic compared with LibRaw): ARW 18 of 19 identical plus 2 lossless files, CR2 13 of 14 non-sRAW, NEF 31 of 33, NRW 5 of 6, PEF 6/6, MRW 6/6, RAF 5 uncompressed files identical (12 compressed unsupported), SRW 3 of 6 (EX2F differs by a factor of two that LibRaw applies, two compressed unsupported), ERF 3/3, MEF 1/1, MOS 1/1, DNG 5 of 6 identical and the lossy one within DCT rounding; unsupported: CR3 sensor data, ORF, DCR/KDC, IIQ, 3FR. RW2 (17 files): 15 identical, `RawFormat` 6 and 8 unsupported (2). The mosaic decodes faster than LibRaw's unpack on every decoded maker (`examples/raw_bench.rs`, `libraw_dump --time`). The `raw_own` fuzz target found one panic (Sony block with one position for maximum and minimum), fixed.
+`just verify-raw` over 158 files (December 2026; mosaic compared with LibRaw): ARW 18 of 19 identical plus 2 lossless files, CR2 13 of 14 non-sRAW, NEF 31 of 33, NRW 5 of 6, PEF 6/6, MRW 6/6, RAF 5 uncompressed files identical (12 compressed unsupported), SRW 3 of 6 (EX2F stores 16-bit words under a 12-bit tag; we keep 16 bits, LibRaw shifts them down by one; two compressed unsupported), ERF 3/3, MEF 1/1, MOS 1/1, DNG 5 of 6 identical and the lossy one within DCT rounding; unsupported: CR3 sensor data, ORF, DCR/KDC, IIQ, 3FR. RW2 (17 files): 15 identical, `RawFormat` 6 and 8 unsupported (2). The mosaic decodes faster than LibRaw's unpack on every decoded maker (`examples/raw_bench.rs`, `libraw_dump --time`). The `raw_own` fuzz target found one panic (Sony block with one position for maximum and minimum), fixed.
 
 ## Verification
 
