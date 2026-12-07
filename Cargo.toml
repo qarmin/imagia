@@ -371,6 +371,11 @@ path = "tests/avif_regressions.rs"
 required-features = ["avif"]
 
 [[example]]
+name = "rawler_dump"
+path = "examples/rawler_dump.rs"
+required-features = ["raw"]
+
+[[example]]
 name = "raw_inspect"
 path = "examples/raw_inspect.rs"
 required-features = ["raw-own"]

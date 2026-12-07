@@ -4,7 +4,8 @@
 //! `RawFormat` `0x002D` and the data offset `0x0118`.
 //!
 //! `RawFormat` 4 with 12 bits stores 14 samples in every 16 bytes, `RawFormat` 5 with 14 bits nine plain samples
-//! (least significant bits first), `RawFormat` 6 (12 and 14 bits) 14 or 11 coded samples in every 16 bytes (`decode_v6`). The data is cut into 0x4000-byte chunks whose bytes
+//! (least significant bits first), `RawFormat` 6 (12 and 14 bits) 14 or 11 coded samples in every 16 bytes (`decode_v6`), `RawFormat` 8 two
+//! Huffman coded stripes (`panasonic_v8.rs`). The data is cut into 0x4000-byte chunks whose bytes
 //! are rotated: a chunk's stream starts at its byte 0x1FF8 and wraps around to its byte 0. Each 16-byte block of that
 //! stream is a 128-bit little-endian number read from the most significant bit down: 14 values of 8 bits for alternating
 //! even and odd columns, a 2-bit scale code before the 3rd, 6th, 9th and 12th. Each value updates the last sample of the
@@ -204,6 +205,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         (4, 12) => decode_blocks(data, width * height, 14, options.partial, decode_delta12)?,
         (6, 12) => decode_linear_blocks(data, width * height, 14, options.partial, decode_v6::<8, 4, 0>)?,
         (6, 14) => decode_linear_blocks(data, width * height, 11, options.partial, decode_v6::<10, 3, 4>)?,
+        (8, 14 | 16) => super::panasonic_v8::decode(tiff, &ifd, width, height, options.partial)?,
         (5, 14) => decode_blocks(data, width * height, 9, options.partial, decode_plain14)?,
         _ => return Err(unsupported(format!("Panasonic RawFormat {format} with {bits} bits"))),
     };

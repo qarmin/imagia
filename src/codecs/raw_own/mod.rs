@@ -20,6 +20,7 @@ mod nikon;
 mod olympus;
 mod opcodes;
 mod panasonic;
+mod panasonic_v8;
 mod pentax;
 mod preview_fit;
 mod samples;

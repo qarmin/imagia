@@ -2,7 +2,8 @@
 """Compares the own raw decoder (`examples/raw_inspect`) with LibRaw (`scripts/libraw_dump.c`) and with rawler.
 
 Usage: python3 -I scripts/verify_raw_libraw.py [--stride N] [--no-rawler] FILE_OR_DIR...
-Build first: scripts/build_raw_tools.sh and cargo build --release --features raw-own,raw --example raw_inspect
+Build first: scripts/build_raw_tools.sh and cargo build --release --features raw-own,raw --example raw_inspect --example rawler_dump
+(a mosaic that differs from LibRaw's is compared with rawler's too, for files LibRaw cannot read)
 Samples: scripts/fetch_raw_samples.py (CC0 files from raw.pixls.us into tmp/raw_samples/).
 
 Per file it checks, in order of strictness:
@@ -27,6 +28,7 @@ import sys as _sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIBRAW = os.path.join(ROOT, "tmp/tools/bin/libraw_dump")
 INSPECT = os.path.join(ROOT, "target/release/examples/raw_inspect")
+RAWLER_DUMP = os.path.join(ROOT, "target/release/examples/rawler_dump")
 WORK = os.path.join(ROOT, "tmp/test_out/raw_verify", str(os.getpid()))
 
 
@@ -130,7 +132,14 @@ def check(path, args, summary):
     else:
         if ref.get("mosaic") == "raw_image":
             verdict, text = compare_mosaic(mosaic_own, mosaic_ref)
-            if verdict == "differs":
+            if verdict == "differs" and os.path.exists(RAWLER_DUMP):
+                rawler_mosaic = os.path.join(WORK, "rawler_mosaic.pgm")
+                run([RAWLER_DUMP, path, rawler_mosaic])
+                if os.path.exists(rawler_mosaic) and compare_mosaic(mosaic_own, rawler_mosaic)[0] == "same":
+                    verdict, text = "rawler", text
+            if verdict == "rawler":
+                lines.append(f"mosaic identical to rawler's (LibRaw differs: {text})")
+            elif verdict == "differs":
                 summary["mosaic_diff"] += 1
                 status = "FAIL"
                 lines.append(f"mosaic differs: {text}")
