@@ -799,3 +799,28 @@ mod interleaved_tests {
         assert_eq!(frame.samples, [129, 129, 128, 130, 131, 131, 127, 130]);
     }
 }
+
+#[cfg(test)]
+mod hasselblad_tests {
+    use super::*;
+
+    #[test]
+    fn pairs_come_as_two_bit_counts_then_two_differences_in_swapped_words() {
+        let mut counts = [0_u8; 16];
+        counts[..3].copy_from_slice(&[1, 1, 1]);
+        let table = Huffman::new(&counts, &[0, 16, 3]).unwrap();
+        // codes 0 -> bit count 0, 10 -> 16, 110 -> 3: the pair (16, 0) with the field of sixteen ones (-32768), then
+        // the pair (3, 0) with the field 111 (7)
+        let bits = "1001111111111111111".to_owned() + "11001" + "11";
+        let mut stream = vec![0_u8; 8];
+        for (i, c) in bits.chars().enumerate() {
+            if c == '1' {
+                stream[i / 8] |= 0x80 >> (i % 8);
+            }
+        }
+        let swapped: Vec<u8> = stream.chunks(4).flat_map(|w| w.iter().rev().copied()).collect();
+        let mut plane = vec![0_u16; 4];
+        decode_two_apart(&swapped, &table, &mut plane, 4, 1).unwrap();
+        assert_eq!(plane, [0, 32768, 7, 32768]);
+    }
+}
