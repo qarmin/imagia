@@ -16,6 +16,11 @@ use crate::codecs::DecodeOptions;
 const PHOTOMETRIC_CFA: u64 = 32803;
 const CURVE: u16 = 0x7010;
 const BLACK: u16 = 0x7310;
+/// Black level of the files without `0x7310`, all of them on a 14-bit scale (the tone curve expands 12-bit codes to it); the
+/// same 512 as LibRaw gives them, and about where the masked pixels sit.
+const DEFAULT_BLACK: f64 = 512.0;
+/// The one-inch compacts (RX0, RX10, RX100 series) sit at 800 (the masked pixels of the samples agree).
+const RX_BLACK: f64 = 800.0;
 const WB_RGGB: u16 = 0x7313;
 const WB_GRBG: u16 = 0x7303;
 const WHITE: u16 = 50717;
@@ -161,6 +166,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let bits = first_uint(tiff, raw, 258).map_or(12, |b| b.clamp(8, 16) as u8);
     let compression = first_uint(tiff, raw, 259).unwrap_or(1);
     let mut height = height;
+    let mut arw1 = false;
     let samples = match compression {
         32767 => {
             let offsets = uints(tiff, raw, 273);
@@ -184,6 +190,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 let curve = tone_curve(&words(tiff, raw, CURVE));
                 craw(data, width, height, &curve)?
             } else {
+                arw1 = true;
                 height += ARW1_EXTRA_ROWS;
                 options.limits.check(width as u32, height as u32, 1, 2)?;
                 sony_arw1::decode(data, width, height)?
@@ -207,9 +214,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let pattern = sensor_pattern;
     let black = match words(tiff, raw, BLACK).as_slice() {
         [a, b, c, d, ..] => bayer::black_by_colour(pattern, [*a, *b, *c, *d].map(f64::from)),
-        _ => [0.0; 4],
+        _ if arw1 => [0.0; 4],
+        _ => [if model.starts_with("DSC-RX0") || model.starts_with("DSC-RX10") { RX_BLACK } else { DEFAULT_BLACK }; 4],
     };
-    let max = f64::from((1_u32 << bits) - 1);
+    let max = f64::from((1_u32 << if arw1 { bits } else { bits.max(14) }) - 1);
     let white = first_uint(tiff, raw, WHITE).map_or_else(
         || bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max),
         |w| w as f64,
