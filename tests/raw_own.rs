@@ -781,6 +781,7 @@ fn minolta_mrw_packed_twelve_bit() {
     file.extend((blocks.len() as u32).to_be_bytes());
     file.extend(blocks);
     file.extend(pack_bits(&samples, 12, usize::from(w)));
+    save_seed(&file);
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(mosaic.samples, samples);
     assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 256.0 / 384.0]);
@@ -838,6 +839,7 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     file.resize(dir_at as usize, 0);
     file.extend(directory);
     file.extend(section);
+    save_seed(&file);
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(mosaic.samples, samples);
     assert_eq!(mosaic.model, "X-TEST");
@@ -846,4 +848,41 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     assert_eq!(mosaic.crop, [2, 1, 8, 4]);
     let image = mosaic.develop(Tone::Srgb).unwrap();
     assert_eq!((image.width(), image.height()), (8, 4));
+}
+
+#[cfg(feature = "jxl")]
+#[test]
+fn linear_raw_with_jpeg_xl_tiles_decodes_exactly() {
+    let (w, h, t) = (40_u32, 24_u32, 32_u32);
+    let samples = test_samples(w * 3, h, 16);
+    let mut tiles = Vec::new();
+    for ty in 0..h.div_ceil(t) {
+        for tx in 0..w.div_ceil(t) {
+            let mut tile = vec![0_u16; (t * t * 3) as usize];
+            for y in 0..t.min(h - ty * t) {
+                for x in 0..t.min(w - tx * t) {
+                    for c in 0..3 {
+                        tile[((y * t + x) * 3 + c) as usize] =
+                            samples[(((ty * t + y) * w + tx * t + x) * 3 + c) as usize];
+                    }
+                }
+            }
+            let image = Image::from_u16(t, t, 16, ColorType::Rgb, tile).unwrap();
+            tiles.push(image.encode(Encode::Jxl).unwrap());
+        }
+    }
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 52546,
+        predictor: 1,
+        chunk: (t, t),
+        tiled: true,
+    };
+    let extra = vec![shorts(262, &[34892]), shorts(277, &[3]), shorts(258, &[16, 16, 16])];
+    let file = build_dng(&layout, &tiles, extra);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.planes, 3);
+    assert_eq!(mosaic.samples, samples);
 }

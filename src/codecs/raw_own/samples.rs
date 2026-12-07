@@ -166,6 +166,27 @@ fn lossy_jpeg(raw: &[u8], width: usize, height: usize, f: &Format, options: &Dec
     Ok(samples)
 }
 
+/// DNG 1.7 JPEG XL tiles (allowed for linear raw, not CFA data), decoded by the own JPEG XL decoder of the `jxl`
+/// feature.
+#[cfg(feature = "jxl")]
+fn jpeg_xl(raw: &[u8], width: usize, height: usize, f: &Format, options: &DecodeOptions) -> Result<Vec<u16>> {
+    let jxl_options = DecodeOptions {
+        scale: Scale::Full,
+        threads: 1,
+        ..*options
+    };
+    let image = crate::codecs::jxl::decode(raw, &jxl_options)?;
+    if image.width() as usize != width || image.height() as usize != height || image.channels() != f.spp {
+        return Err(corrupt("JPEG XL tile does not hold the tile's samples"));
+    }
+    Ok(image.samples_u16())
+}
+
+#[cfg(not(feature = "jxl"))]
+fn jpeg_xl(_: &[u8], _: usize, _: usize, _: &Format, _: &DecodeOptions) -> Result<Vec<u16>> {
+    Err(unsupported("JPEG XL compressed DNG needs the jxl feature"))
+}
+
 /// Decodes one chunk of `width * height` pixels.
 pub(super) fn decode_chunk(
     raw: &[u8],
@@ -179,7 +200,7 @@ pub(super) fn decode_chunk(
         7 | 99 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
         7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
         8 => deflate(raw, width, height, f)?,
-        52546 => return Err(unsupported("JPEG XL compressed DNG")),
+        52546 => jpeg_xl(raw, width, height, f, options)?,
         c => return Err(unsupported(format!("compression {c} in {CODEC}"))),
     };
     if samples.len() != width * height * f.spp {
