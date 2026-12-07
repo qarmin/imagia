@@ -49,6 +49,13 @@ verify-raw *args:
     cargo build --release --features raw-own,raw --example raw_inspect
     python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/*
 
+# The same over every sample, `JOBS` files at a time (default 12), report in tmp/test_out/verify_raw_all.txt.
+[group('test')]
+verify-raw-parallel:
+    scripts/build_raw_tools.sh
+    cargo build --release --features raw-own,raw --example raw_inspect --example rawler_dump
+    scripts/verify_raw_parallel.sh
+
 ## bench
 # Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one
 # JSON line per case, `IMGALIFIER_BENCH_DIR` adds real files, `filter` is a substring of the case name.
