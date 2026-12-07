@@ -157,7 +157,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
         Some(&w) => w,
         None => bayer::saturation(&samples, width, [0, 0, height as u32, width as u32], max),
     };
-    Bayer {
+    let mut mosaic = Bayer {
         make,
         model,
         width,
@@ -172,5 +172,21 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
         wb: None,
         orientation,
     }
-    .into_mosaic()
+    .into_mosaic()?;
+    let colour = dng::colour_tags(tiff, raw, &ifd0, 3);
+    mosaic.calibrations = colour.calibrations;
+    mosaic.analog_balance = colour.analog_balance;
+    mosaic.as_shot_neutral = colour.as_shot_neutral;
+    mosaic.as_shot_white_xy = colour.as_shot_white_xy;
+    if let ([ox, oy], [sw, sh]) = (floats(tiff, raw, 50719).as_slice(), floats(tiff, raw, 50720).as_slice())
+        && *ox >= 0.0
+        && *oy >= 0.0
+        && *sw >= 1.0
+        && *sh >= 1.0
+        && ox + sw <= width as f64
+        && oy + sh <= height as f64
+    {
+        mosaic.crop = [*ox as u32, *oy as u32, *sw as u32, *sh as u32];
+    }
+    Ok(mosaic)
 }
