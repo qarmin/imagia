@@ -64,6 +64,7 @@ impl Maker {
                 | Self::MinoltaMrw
                 | Self::FujiRaf
                 | Self::PentaxPef
+                | Self::PanasonicRw2
                 | Self::MamiyaMef
                 | Self::Hasselblad3fr
                 | Self::EpsonErf

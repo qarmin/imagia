@@ -16,6 +16,7 @@ mod minolta;
 mod mosaic;
 mod nikon;
 mod opcodes;
+mod panasonic;
 mod pentax;
 mod preview_fit;
 mod samples;
@@ -49,6 +50,7 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         Maker::MinoltaMrw => minolta::decode(bytes, options),
         Maker::FujiRaf => fuji::decode(bytes, options),
         Maker::PentaxPef => pentax::decode(&tiff::Tiff::parse(bytes)?, options),
+        Maker::PanasonicRw2 => panasonic::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::MamiyaMef
         | Maker::Hasselblad3fr
         | Maker::EpsonErf

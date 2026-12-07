@@ -407,8 +407,8 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
 
 #[test]
 fn other_makers_are_named_and_reported_as_unsupported() {
-    let err = raw::decode_mosaic(b"IIU\0\x18\0\0\0").unwrap_err();
-    assert!(err.to_string().contains("Panasonic RW2"), "{err}");
+    let err = raw::decode_mosaic(b"IIRO\x08\0\0\0\0\0").unwrap_err();
+    assert!(err.to_string().contains("Olympus ORF"), "{err}");
     raw::decode_mosaic(b"FUJIFILMCCD-RAW 0201FF383501").unwrap_err();
     raw::decode_mosaic(b"hello").unwrap_err();
 }
@@ -943,4 +943,101 @@ fn partial_decoding_keeps_what_a_truncated_file_holds() {
         .run()
         .unwrap();
     assert_eq!((image.width(), image.height()), (w, h));
+}
+
+/// A Panasonic RW2 with the given `RawFormat` whose data is `blocks` (16 bytes each) in the chunk order of the format:
+/// every 0x4000-byte chunk starts its stream at byte 0x1FF8.
+fn panasonic_file(w: u16, h: u16, bits: u16, format: u16, blocks: &[[u8; 16]]) -> Vec<u8> {
+    let mut stream: Vec<u8> = blocks.iter().flatten().copied().collect();
+    stream.resize(stream.len().div_ceil(0x4000) * 0x4000, 0);
+    let mut payload = Vec::new();
+    for chunk in stream.as_chunks_mut::<0x4000>().0 {
+        chunk.rotate_right(0x1FF8);
+        payload.extend_from_slice(chunk);
+    }
+    let tags = |offset: u32| {
+        vec![
+            ascii(271, "Panasonic"),
+            ascii(272, "DC-TEST"),
+            shorts(0x02, &[w]),
+            shorts(0x03, &[h]),
+            shorts(0x04, &[2]),
+            shorts(0x05, &[2]),
+            shorts(0x06, &[h]),
+            shorts(0x07, &[w]),
+            shorts(0x09, &[3]),
+            shorts(0x0A, &[bits]),
+            shorts(0x1C, &[100]),
+            shorts(0x1D, &[100]),
+            shorts(0x1E, &[100]),
+            shorts(0x24, &[512]),
+            shorts(0x25, &[256]),
+            shorts(0x26, &[384]),
+            shorts(0x2D, &[format]),
+            longs(0x118, &[offset]),
+        ]
+    };
+    let probe = build_tiff(b"IIU\0\0\0\0\0", tags(0), &payload);
+    build_tiff(b"IIU\0\0\0\0\0", tags((probe.len() - payload.len()) as u32), &payload)
+}
+
+#[test]
+fn panasonic_plain_fourteen_bit_blocks_skip_the_chunk_rotation() {
+    let (w, h) = (18_u16, 4_u16);
+    let samples = test_samples(u32::from(w), u32::from(h), 14);
+    let blocks: Vec<[u8; 16]> = samples
+        .chunks(9)
+        .map(|nine| {
+            let bits = nine.iter().rev().fold(0_u128, |acc, &s| (acc << 14) | u128::from(s));
+            bits.to_le_bytes()
+        })
+        .collect();
+    let file = panasonic_file(w, h, 14, 5, &blocks);
+    assert_eq!(raw::detect(&file), Some(raw::Maker::PanasonicRw2));
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(
+        (mosaic.width, mosaic.height, mosaic.bits),
+        (u32::from(w), u32::from(h), 14)
+    );
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.active_area, [2, 2, u32::from(h), u32::from(w)]);
+    assert_eq!(mosaic.black, [100.0; 4]);
+    assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 256.0 / 384.0]);
+    assert_eq!(mosaic.cfa.as_ref().unwrap().pattern, [1, 2, 0, 1]);
+    mosaic.develop(Tone::Srgb).unwrap();
+}
+
+#[test]
+fn panasonic_delta_blocks_with_two_chunks() {
+    let (w, h) = (28_u16, 600_u16);
+    let samples: Vec<u16> = (0..u32::from(w) * u32::from(h))
+        .map(|i| (1500 + (i * 7919 % 121) as i32 - 60) as u16)
+        .collect();
+    let blocks: Vec<[u8; 16]> = samples
+        .chunks(14)
+        .map(|px| {
+            let mut fields = vec![(u32::from(px[0]), 12), (u32::from(px[1]), 12)];
+            for group in 0..4 {
+                fields.push((0, 2));
+                for i in 0..3 {
+                    let k = 2 + group * 3 + i;
+                    let delta = i32::from(px[k]) - i32::from(px[k - 2]) + 128;
+                    assert!((1..=255).contains(&delta));
+                    fields.push((delta as u32, 8));
+                }
+            }
+            let mut bits = 0_u128;
+            let mut used = 0;
+            for (value, width) in fields {
+                used += width;
+                bits |= u128::from(value) << (128 - used);
+            }
+            bits.to_le_bytes()
+        })
+        .collect();
+    assert!(blocks.len() * 16 > 0x4000);
+    let file = panasonic_file(w, h, 12, 4, &blocks);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.samples, samples);
+    assert_eq!(mosaic.black, [115.0; 4]);
 }
