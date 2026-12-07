@@ -245,7 +245,10 @@ pub(super) fn decode_plane_wavelet(
         image = synthesize([&image, &bands[0], &bands[1], &bands[2]], w, h);
     }
     let top = (1_i32 << bits.clamp(1, 16)) - 1;
-    let plane = image.iter().map(|&v| v.clamp(0, top) as u16).collect();
+    let plane = image
+        .iter()
+        .map(|&v| v.clamp(0, top) as u16)
+        .collect();
     if damaged { Err(plane) } else { Ok(plane) }
 }
 

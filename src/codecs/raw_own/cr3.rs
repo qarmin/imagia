@@ -196,6 +196,12 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .get(..header.header_len)
         .ok_or_else(|| corrupt("CR3 sample header"))?;
     let tiles_x = width.div_ceil(tw);
+    if header.levels > 0 && (tiles_x > 1 || height > th) {
+        return Err(unsupported("CR3 compact raw (wavelet) with several tiles"));
+    }
+    if header.levels > 0 && head.get(1).is_some_and(|k| k & 0x10 != 0) {
+        return Err(unsupported("CR3 compact raw (wavelet) with long band records"));
+    }
     let mut jobs = Vec::new();
     let mut data_at = header.header_len;
     let mut tile = None::<usize>;
