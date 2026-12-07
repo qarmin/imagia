@@ -67,7 +67,8 @@ fn code_table(table: &[u8], little: bool) -> Result<Vec<(u8, u8)>> {
     Ok(lookup)
 }
 
-fn decompress(data: &[u8], width: usize, height: usize, lookup: &[(u8, u8)]) -> Result<Vec<u16>> {
+/// With `partial`, a damaged stream ends the decoding and the rest stays zero.
+fn decompress(data: &[u8], width: usize, height: usize, lookup: &[(u8, u8)], partial: bool) -> Result<Vec<u16>> {
     let (mut acc, mut count, mut at) = (0_u64, 0_u32, 0_usize);
     let mut peek = |n: u32, acc: &mut u64, count: &mut u32| {
         while *count < n {
@@ -84,6 +85,9 @@ fn decompress(data: &[u8], width: usize, height: usize, lookup: &[(u8, u8)]) -> 
         for x in 0..width {
             let (category, len) = lookup[peek(CODE_BITS, &mut acc, &mut count) as usize];
             if len == 0 {
+                if partial {
+                    return Ok(out);
+                }
                 return Err(corrupt("invalid PEF prefix code"));
             }
             count -= u32::from(len);
@@ -144,12 +148,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let len = usize::try_from(len).map_err(|_| corrupt("strip length"))?;
             let data = offset
                 .checked_add(len)
+                .map(|end| if options.partial { end.min(tiff.data.len()) } else { end })
                 .and_then(|end| tiff.data.get(offset..end))
                 .ok_or_else(|| corrupt("strip outside the file"))?;
             if width * height > len.saturating_mul(8) {
                 return Err(corrupt("PEF stream too short for its size"));
             }
-            decompress(data, width, height, &lookup)?
+            decompress(data, width, height, &lookup, options.partial)?
         }
         Some(1) => dng::read_cfa_image(tiff, &ifd0, width, height, bits, options)?,
         c => return Err(unsupported(format!("PEF compression {c:?}"))),

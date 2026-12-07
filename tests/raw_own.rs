@@ -915,3 +915,32 @@ fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
     let meta = imgalifier::metadata(&mrw).unwrap();
     assert_eq!(meta.orientation, Some(imgalifier::ops::Orientation::Rotate90));
 }
+
+#[test]
+fn partial_decoding_keeps_what_a_truncated_file_holds() {
+    let (w, h) = (16_u32, 32_u32);
+    let samples = test_samples(w, h, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, 8),
+        tiled: false,
+    };
+    let chunks: Vec<Vec<u8>> = samples
+        .chunks((w * 8) as usize)
+        .map(|rows| rows.iter().flat_map(|s| s.to_le_bytes()).collect())
+        .collect();
+    let file = build_dng(&layout, &chunks, Vec::new());
+    let cut = &file[..file.len() - (w * 12 * 2) as usize];
+    raw::decode_mosaic(cut).unwrap_err();
+    let image = Decode::new(cut)
+        .format(Format::Raw)
+        .raw_backend(RawBackend::Own)
+        .partial(true)
+        .run()
+        .unwrap();
+    assert_eq!((image.width(), image.height()), (w, h));
+}

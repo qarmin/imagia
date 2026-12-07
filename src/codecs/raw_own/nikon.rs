@@ -214,7 +214,15 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
     })
 }
 
-fn decompress(data: &[u8], width: usize, height: usize, bits: u8, lin: &Linearization) -> Result<Vec<u16>> {
+/// With `partial`, a damaged stream ends the decoding and the rows from there on stay zero.
+fn decompress(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    bits: u8,
+    lin: &Linearization,
+    partial: bool,
+) -> Result<Vec<u16>> {
     let table = match (bits, lin.lossless) {
         (12, false) => &LOSSY_12,
         (14, false) => &LOSSY_14,
@@ -242,6 +250,9 @@ fn decompress(data: &[u8], width: usize, height: usize, bits: u8, lin: &Lineariz
         for x in 0..width {
             let (category, len) = decoder.lookup[reader.peek(MAX_BITS) as usize];
             if len == 0 {
+                if partial {
+                    return Ok(out);
+                }
                 return Err(corrupt("invalid NEF prefix code"));
             }
             reader.consume(u32::from(len));
@@ -264,6 +275,9 @@ fn decompress(data: &[u8], width: usize, height: usize, bits: u8, lin: &Lineariz
             row[x] = lin.curve[value.clamp(0, last as i32) as usize];
         }
         if reader.at > data.len() + 8 {
+            if partial {
+                return Ok(out);
+            }
             return Err(corrupt("NEF stream ends early"));
         }
     }
@@ -387,12 +401,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     let len = usize::try_from(len).map_err(|_| corrupt("strip length"))?;
                     let data = offset
                         .checked_add(len)
+                        .map(|end| if options.partial { end.min(tiff.data.len()) } else { end })
                         .and_then(|end| tiff.data.get(offset..end))
                         .ok_or_else(|| corrupt("strip outside the file"))?;
                     if width * height > len.saturating_mul(4) {
                         return Err(corrupt("NEF stream too short for its size"));
                     }
-                    decompress(data, width, height, bits, &lin)?
+                    decompress(data, width, height, bits, &lin, options.partial)?
                 }
             }
         }

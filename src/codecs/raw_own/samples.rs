@@ -52,12 +52,18 @@ pub(super) fn unpack(raw: &[u8], bits: u8, little: bool, count: usize, out: &mut
     Ok(())
 }
 
-fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
+fn uncompressed(raw: &[u8], width: usize, height: usize, f: &Format, partial: bool) -> Result<Vec<u16>> {
     let row_samples = width * f.spp;
     let stride = (row_samples * usize::from(f.bits)).div_ceil(8);
-    if raw.len() < stride * height {
+    let padded;
+    let raw = if raw.len() >= stride * height {
+        raw
+    } else if partial {
+        padded = [raw, &vec![0; stride * height - raw.len()]].concat();
+        &padded
+    } else {
         return Err(corrupt("strip shorter than its rows"));
-    }
+    };
     let mut out = Vec::with_capacity(row_samples * height);
     for y in 0..height {
         let row = raw
@@ -213,7 +219,7 @@ pub(super) fn decode_chunk(
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
     let samples = match f.compression {
-        1 => uncompressed(raw, width, height, f)?,
+        1 => uncompressed(raw, width, height, f, options.partial)?,
         7 | 99 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
         7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
         8 => deflate(raw, width, height, f)?,

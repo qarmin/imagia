@@ -40,6 +40,7 @@ fn chunks(
     spp: usize,
     bits: u8,
     compressed: bool,
+    partial: bool,
 ) -> Result<Vec<Chunk>> {
     let offsets_tag;
     let counts_tag;
@@ -81,9 +82,11 @@ fn chunks(
             (true, None) => return Err(corrupt("missing byte counts of compressed data")),
         };
         let offset = usize::try_from(offset).map_err(|_| corrupt("chunk offset"))?;
-        if offset.checked_add(len).is_none_or(|end| end > tiff.data.len()) {
-            return Err(corrupt("chunk outside the file"));
-        }
+        let len = match offset.checked_add(len) {
+            Some(end) if end <= tiff.data.len() => len,
+            _ if partial => tiff.data.len().saturating_sub(offset),
+            _ => return Err(corrupt("chunk outside the file")),
+        };
         list.push(Chunk {
             offset,
             len,
@@ -129,7 +132,7 @@ pub(super) fn read_image(
         predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
         little: tiff.little,
     };
-    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1)?;
+    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1, options.partial)?;
     let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
         let data = tiff
             .data
@@ -139,7 +142,11 @@ pub(super) fn read_image(
     });
     let mut pixels = vec![0_u16; w * h * spp];
     for (chunk, result) in list.iter().zip(decoded) {
-        let data = result?;
+        let data = match result {
+            Ok(data) => data,
+            Err(_) if options.partial => continue,
+            Err(e) => return Err(e),
+        };
         let copy_width = chunk.width.min(w - chunk.x) * spp;
         for row in 0..chunk.height.min(h - chunk.y) {
             let from = row * chunk.width * spp;
