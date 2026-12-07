@@ -112,7 +112,7 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
             if !cfa.is_rgb() {
                 return Err(unsupported("colour filters other than red, green and blue"));
             }
-            let matrix = color::camera_to_srgb(mosaic)?;
+            let matrix = Colour::new(mosaic)?;
             let (plane, aw, ah) = normalise_mosaic(mosaic, threads);
             if let Some(bayer) = Bayer::of(cfa)
                 && aw >= 3
@@ -154,7 +154,7 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
             });
         }
         (3, _) => {
-            let matrix = color::camera_to_srgb(mosaic)?;
+            let matrix = Colour::new(mosaic)?;
             let scales = [0, 1, 2].map(|p| plane_scale(mosaic, p));
             crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
                 for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
@@ -246,9 +246,33 @@ impl Bayer {
     }
 }
 
-fn write_pixel(px: &mut [u16], matrix: &Matrix, rgb: [f64; 3], table: &[u16]) {
+/// Camera to sRGB split into the white balance and the rest, so white balanced values can be clipped at the sensor
+/// saturation before the matrix: clipped highlights stay white instead of turning magenta.
+struct Colour {
+    balance: [f64; 3],
+    matrix: Matrix,
+}
+
+impl Colour {
+    fn new(mosaic: &RawMosaic) -> Result<Self> {
+        let full = color::camera_to_srgb(mosaic)?;
+        let neutral = match mosaic.as_shot_neutral.as_slice() {
+            [r, g, b] if *r > 0.0 && *g > 0.0 && *b > 0.0 => [*r, *g, *b],
+            _ => [1.0; 3],
+        };
+        let highest = neutral.iter().copied().fold(0.0, f64::max);
+        let neutral = neutral.map(|n| n / highest);
+        Ok(Self {
+            balance: neutral.map(|n| 1.0 / n),
+            matrix: full.map(|row| [0, 1, 2].map(|k| row[k] * neutral[k])),
+        })
+    }
+}
+
+fn write_pixel(px: &mut [u16], colour: &Colour, rgb: [f64; 3], table: &[u16]) {
+    let balanced: [f64; 3] = std::array::from_fn(|k| (rgb[k] * colour.balance[k]).min(1.0));
     for (c, out) in px.iter_mut().enumerate() {
-        let v: f64 = (0..3).map(|k| matrix[c][k] * rgb[k]).sum();
+        let v: f64 = (0..3).map(|k| colour.matrix[c][k] * balanced[k]).sum();
         *out = table[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize];
     }
 }
@@ -353,6 +377,43 @@ mod tests {
             }
             assert!(e_m < 0.5 * e_b, "{pattern:?}: {e_m} against {e_b}");
         }
+    }
+
+    #[test]
+    fn saturated_samples_stay_white_after_white_balance() {
+        let mosaic = RawMosaic {
+            make: String::new(),
+            model: String::new(),
+            width: 4,
+            height: 4,
+            planes: 1,
+            bits: 12,
+            samples: vec![4095; 16],
+            cfa: Some(Cfa {
+                rows: 2,
+                cols: 2,
+                pattern: vec![0, 1, 1, 2],
+            }),
+            active_area: [0, 0, 4, 4],
+            crop: [0, 0, 4, 4],
+            black_repeat: [1, 1],
+            black: vec![0.0],
+            black_delta_h: Vec::new(),
+            black_delta_v: Vec::new(),
+            white: vec![4095.0],
+            calibrations: Vec::new(),
+            analog_balance: Vec::new(),
+            as_shot_neutral: vec![0.5, 1.0, 0.6],
+            as_shot_white_xy: None,
+            preview_matrix: Some([[1.6, -0.4, -0.2], [-0.2, 1.4, -0.2], [0.0, -0.5, 1.5]]),
+            orientation: 1,
+        };
+        let image = develop(&mosaic, Tone::Linear, 1).unwrap();
+        assert!(
+            image.samples_u16().iter().all(|&v| v == 65535),
+            "{:?}",
+            &image.samples_u16()[..6]
+        );
     }
 
     #[test]
