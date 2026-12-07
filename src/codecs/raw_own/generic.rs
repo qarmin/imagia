@@ -83,7 +83,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
                 .map(|c| u16::from_le_bytes(*c) & mask)
                 .collect()
         }
-        (Maker::SamsungSrw, 32770) if bits == 12 && total >= (pixels * 3 / 2) as u64 => {
+        (Maker::SamsungSrw, 32770 | 32773) if bits == 12 && total >= (pixels * 3 / 2) as u64 => {
             let data = strip_bytes(tiff, raw)?;
             let mut out = Vec::with_capacity(pixels);
             samples::unpack(&data, 12, false, pixels, &mut out)?;
