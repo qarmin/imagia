@@ -1,6 +1,6 @@
-# Own camera raw decoder (`raw-own`)
+# Camera raw decoder (`raw`)
 
-A decoder for camera raw files written in this repository, as a replacement for the `rawler` dependency (LGPL-2.1, panics on malformed TIFF structures, `rawloader` heritage). The code lives in `src/codecs/raw_own/`, the public surface in `imgalifier::raw` (`decode_mosaic`, `RawMosaic`, `Tone`, `Maker`) and `Decode::raw_backend(RawBackend::Own)`.
+The camera raw decoder of the crate, written in this repository (it replaced the `rawler` dependency, which is now only a verification reference, see below). The code lives in `src/codecs/raw_own/`, the public surface in `imgalifier::raw` (`decode_mosaic`, `RawMosaic`, `Tone`, `Maker`) and `Format::Raw` of `Decode`.
 
 Status: DNG, Canon CR2, Canon CR3 (lossless CRX), Sony ARW, Nikon NEF/NRW, Pentax PEF, Fujifilm RAF (uncompressed), Panasonic RW2, Olympus ORF (uncompressed), Kodak KDC (EasyShare Z and P series), Hasselblad 3FR and FFF, Minolta MRW, Epson ERF, Mamiya MEF, Leaf MOS and plain TIFF CFA files (see `FORMATS.md` and the format notes below); every other maker is detected (`raw::detect`) and fails with `Error::Unsupported` naming it. With the `raw` feature compiled in too, `RawBackend::Auto` uses the own decoder for DNG and the maker formats that passed the verification below (`Maker::auto_own`) and `rawler` for the rest and as the fallback (`DECISIONS.md`).
 
@@ -55,4 +55,4 @@ What each reader relies on, how it was found and how far it is checked. "Black b
 - `just verify-raw` (or the commands in `scripts/verify_raw_libraw.py`): builds the LibRaw dump tool and the `raw_inspect` example, runs both over `tmp/raw_samples/`, and compares the unprocessed mosaic (exact; lossy DCT data may differ in rare samples), the CFA grid, levels and crop (informational), the linear development against LibRaw (PSNR after a per-channel gain fit; LibRaw demosaics bilinearly unless `LIBRAW_QUALITY=3` asks for AHD) and the sRGB development against `rawler`.
 - `tests/raw_own.rs`: hand-built DNGs for every sample coding (packed 12-bit, 16-bit both byte orders, lossless JPEG tiles with padding and a different JPEG shape, Deflate with predictor, linearization table), a neutral-scene colour check, round trip with `Encode::Dng`, damaged files.
 - `fuzz/fuzz_targets/raw_own.rs` (`just fuzz raw_own`): `decode_mosaic_limited`, `develop` and the `Decode` entry with the own backend on arbitrary bytes.
-- `tests/corpus_*`/`decode` fuzz targets skip `Format::Raw` because `rawler` panics on malformed input; the `raw_own` target covers the own decoder instead.
+- `tests/corpus_*`/`decode` fuzz targets skip `Format::Raw`; the `raw_own` target covers the decoder instead.

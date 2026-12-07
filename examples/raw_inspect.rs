@@ -1,5 +1,5 @@
 //! Dumps what the own raw decoder reads from a file in the format of `scripts/libraw_dump.c`, for
-//! `scripts/verify_raw_libraw.py`: `raw_inspect <file> <mosaic.pgm> [developed.ppm [linear|srgb [own|rawler]]]`.
+//! `scripts/verify_raw_libraw.py`: `raw_inspect <file> <mosaic.pgm> [developed.ppm [linear|srgb]]`.
 //! Output goes only to the paths given (below `tmp/` when run by the script).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -7,7 +7,6 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use imgalifier::raw::{self, Tone};
-use imgalifier::{Decode, Format, RawBackend};
 
 fn write_pgm(path: &str, width: u32, height: u32, samples: &[u16]) -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
@@ -31,7 +30,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     assert!(
         args.len() >= 3,
-        "usage: raw_inspect file mosaic.pgm [developed.ppm [linear|srgb [own|rawler]]]"
+        "usage: raw_inspect file mosaic.pgm [developed.ppm [linear|srgb]]"
     );
     let bytes = std::fs::read(&args[1]).expect("read file");
     let mut report = String::new();
@@ -72,24 +71,14 @@ fn main() {
                 } else {
                     Tone::Linear
                 };
-                match args.get(5).map(String::as_str) {
-                    Some("rawler") => {
-                        let image = Decode::new(&bytes)
-                            .format(Format::Raw)
-                            .raw_backend(RawBackend::Rawler)
-                            .run()
-                            .expect("rawler decode");
+                match m.develop(tone) {
+                    Ok(image) => {
                         write_ppm(path, &image).expect("write ppm");
+                        let _ = writeln!(report, "developed={}x{}", image.width(), image.height());
                     }
-                    _ => match m.develop(tone) {
-                        Ok(image) => {
-                            write_ppm(path, &image).expect("write ppm");
-                            let _ = writeln!(report, "developed={}x{}", image.width(), image.height());
-                        }
-                        Err(e) => {
-                            let _ = writeln!(report, "error=develop {e}");
-                        }
-                    },
+                    Err(e) => {
+                        let _ = writeln!(report, "error=develop {e}");
+                    }
                 }
             }
         }

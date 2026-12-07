@@ -2,7 +2,7 @@
 """Compares the own raw decoder (`examples/raw_inspect`) with LibRaw (`scripts/libraw_dump.c`) and with rawler.
 
 Usage: python3 -I scripts/verify_raw_libraw.py [--stride N] [--no-rawler] FILE_OR_DIR...
-Build first: scripts/build_raw_tools.sh and cargo build --release --features raw-own,raw --example raw_inspect --example rawler_dump
+Build first: scripts/build_raw_tools.sh and cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
 (a mosaic that differs from LibRaw's is compared with rawler's too, for files LibRaw cannot read)
 Samples: scripts/fetch_raw_samples.py (CC0 files from raw.pixls.us into tmp/raw_samples/).
 
@@ -163,7 +163,7 @@ def check(path, args, summary):
             lines.append(f"develop vs libraw: {quality:.1f} dB (gain fit {gains[0]:.3f} {gains[1]:.3f} {gains[2]:.3f})")
         if not args.no_rawler:
             rawler_dev = os.path.join(WORK, "rawler.ppm")
-            out = run([INSPECT, path, mosaic_own, rawler_dev, "linear", "rawler"])
+            out = run([RAWLER_DUMP, path, os.path.join(WORK, "rawler_dev_mosaic.pgm"), rawler_dev])
             if os.path.exists(rawler_dev) and out.returncode == 0:
                 srgb = os.path.join(WORK, "own_srgb.ppm")
                 run([INSPECT, path, mosaic_own, srgb, "srgb"])

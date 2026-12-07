@@ -314,7 +314,9 @@ pub(super) fn decode_plane_wavelet(
         damaged |= band.is_err() || used > parts[first + 2].len() * 8 + 64;
             let mut bands = [horizontal, vertical, band.unwrap_or_else(|rows| rows)];
         for (band, step) in bands.iter_mut().zip(STEPS[level - 1]) {
-            band.iter_mut().for_each(|v| *v = v.saturating_mul(step));
+            for v in band.iter_mut() {
+                *v = v.saturating_mul(step);
+            }
         }
         geometry.push(Columns { low: low_w, high: high_w, high_before });
         level_bands.push(bands);

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs scripts/verify_raw_libraw.py on every file below tmp/raw_samples, JOBS (default 12) files at a time, and writes
 # the concatenated report to tmp/test_out/verify_raw_all.txt (one report per file in tmp/test_out/verify_raw/).
-# Build the examples first: cargo build --release --features raw-own,raw --example raw_inspect --example rawler_dump
+# Build the examples first: cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
 set -eu
 cd "$(dirname "$0")/.."
 jobs="${JOBS:-12}"

@@ -1,10 +1,10 @@
 //! The clean-room raw decoder on DNG files built here (one per sample coding) and on the files our own DNG encoder writes.
 //! Real-camera files are checked against LibRaw and rawler by `scripts/verify_raw_libraw.py`.
-#![cfg(feature = "raw-own")]
+#![cfg(feature = "raw")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use imgalifier::raw::{self, Tone};
-use imgalifier::{ColorType, Decode, Encode, Format, Image, RawBackend};
+use imgalifier::{ColorType, Decode, Encode, Format, Image};
 
 struct Tag {
     tag: u16,
@@ -393,11 +393,7 @@ fn dng_written_by_our_encoder_reads_back_through_both_entry_points() {
     assert_eq!(raw::detect(&bytes), Some(raw::Maker::Dng));
     let mosaic = raw::decode_mosaic(&bytes).unwrap();
     assert_eq!((mosaic.width, mosaic.height), (w, h));
-    let through_decode = Decode::new(&bytes)
-        .format(Format::Raw)
-        .raw_backend(RawBackend::Own)
-        .run()
-        .unwrap();
+    let through_decode = Decode::new(&bytes).format(Format::Raw).run().unwrap();
     assert_eq!(through_decode, mosaic.develop(Tone::Srgb).unwrap());
     let auto = Decode::new(&bytes).format(Format::Raw).run().unwrap();
     assert_eq!(auto, through_decode, "Auto takes the own decoder for DNG");
@@ -865,7 +861,13 @@ fn fujifilm_raf_twelve_bit_packed_with_a_two_by_two_layout() {
     let data_at = 512_u32;
     let packed: Vec<u8> = samples
         .chunks(2)
-        .flat_map(|p| [p[0] as u8, (p[0] >> 8) as u8 | ((p[1] & 15) << 4) as u8, (p[1] >> 4) as u8])
+        .flat_map(|p| {
+            [
+                p[0] as u8,
+                (p[0] >> 8) as u8 | ((p[1] & 15) << 4) as u8,
+                (p[1] >> 4) as u8,
+            ]
+        })
         .collect();
     let mut section = b"II*\0\x08\0\0\0\x01\0\x00\xF0\x0D\0\x01\0\0\0\x1A\0\0\0\0\0\0\0".to_vec();
     let entries: [(u16, u16, u32, u32); 5] = [
@@ -988,12 +990,7 @@ fn partial_decoding_keeps_what_a_truncated_file_holds() {
     let file = build_dng(&layout, &chunks, Vec::new());
     let cut = &file[..file.len() - (w * 12 * 2) as usize];
     raw::decode_mosaic(cut).unwrap_err();
-    let image = Decode::new(cut)
-        .format(Format::Raw)
-        .raw_backend(RawBackend::Own)
-        .partial(true)
-        .run()
-        .unwrap();
+    let image = Decode::new(cut).format(Format::Raw).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (w, h));
 }
 

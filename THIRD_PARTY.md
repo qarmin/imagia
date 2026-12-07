@@ -2,7 +2,7 @@
 
 imgalifier brings many separate projects together in one crate: vendored source trees, Rust ports of C libraries, ports of other Rust crates, code adapted from them, and plain Cargo dependencies. This file lists every one of them: where it came from, what was changed, which licence applies and where the licence text is. The MIT licence in `LICENSE` covers the code written for this repository; everything listed here keeps its own licence, the texts are in `licenses/` (or next to the code, where stated).
 
-Nothing in the repository or in the published crate is under a copyleft licence and no C or C++ source is included. The one copyleft licence reachable from the crate is the optional `raw` feature, which depends on `rawler` (LGPL-2.1), see "Optional dependencies" below.
+Nothing in the repository or in the published crate is under a copyleft licence and no C or C++ source is included. The only copyleft crate that can be built with the repository is `rawler` (LGPL-2.1) behind the `raw-reference` feature, used by one verification example and never by the library.
 
 ## How to read this file
 
@@ -54,8 +54,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | AVIF | `src/codecs/avif/`, `vendor/rav1d/` | vendored rav1d (a Rust port of dav1d) with patches; own container and pipeline (`src/codecs/heif/`) | BSD-2-Clause |
 | HEIF / HEIC container, grids, overlays, `unci`, `mini`, transforms | `src/codecs/heif/` | own (ISO/IEC 14496-12, 23008-12, 23000-22, 23001-17); behaviour checked against libheif (LGPL-3.0), no code taken | - |
 | HEVC intra decoder | `src/codecs/heif/hevc/` | vendored heifer-hevc-dec | MIT OR Apache-2.0 |
-| Camera RAW | `src/codecs/raw.rs` | dependency `rawler` (feature `raw`) | LGPL-2.1 |
-| Camera RAW, own decoder | `src/codecs/raw_own/` | own, clean room (Adobe DNG Specification 1.7.1.0, TIFF 6.0, ITU-T T.81); no code or tables of rawler, rawloader, LibRaw, dcraw, RawSpeed or the DNG SDK were read; LibRaw and rawler are only run as black boxes to compare output, rules in `doc/raw_own.md` | - |
+| Camera RAW | `src/codecs/raw_own/` | own, clean room (Adobe DNG Specification 1.7.1.0, TIFF 6.0, ITU-T T.81); no code or tables of rawler, rawloader, LibRaw, dcraw, RawSpeed or the DNG SDK were read; LibRaw and rawler are only run as black boxes to compare output, rules in `doc/raw_own.md` | - |
 | DNG writer | `src/codecs/dng.rs` | own | - |
 | DICOM RLE | `src/codecs/rle.rs`, `src/dicom.rs` | the encoder is a port of DCMTK 3.6.9 `DcmRLEEncoder`; the decoder and `dicom.rs` are own; the optional `dicom-rs` feature uses `dicom-encoding` and `dicom-core` | BSD-3-Clause; MIT OR Apache-2.0 |
 | OpenEXR | `src/codecs/exr/` | own (OpenEXR file layout and compression descriptions: RLE, ZIP, PIZ, PXR24, B44, DWA, deep scanlines), compared with oiiotool; deflate from `miniz_oxide` | - |
@@ -124,7 +123,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Optional dependencies
 
-Every dependency is optional (`default = []`), a build pulls only the crates of the features it enables, and all of them are permissively licensed (MIT, Apache-2.0, BSD, Zlib, CC0) with one exception: the `raw` feature (included in `all`) pulls `rawler`, which is LGPL-2.1. A build with `raw` is subject to that licence for that part; builds without the feature are not. Binaries that include `brotli-decompressor` (BSD-3-Clause) must reproduce its copyright notice. Dependencies are not vendored and not listed here one by one, see `Cargo.toml` and each crate's package.
+Every dependency is optional (`default = []`), a build pulls only the crates of the features it enables, and all of them are permissively licensed (MIT, Apache-2.0, BSD, Zlib, CC0) with one exception: the `raw-reference` feature (not in `all`, only for `examples/rawler_dump.rs`) pulls `rawler`, which is LGPL-2.1; no library build enables it. Binaries that include `brotli-decompressor` (BSD-3-Clause) must reproduce its copyright notice. Dependencies are not vendored and not listed here one by one, see `Cargo.toml` and each crate's package.
 
 ## Software used only for comparison
 

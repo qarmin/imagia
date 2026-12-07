@@ -26,7 +26,7 @@ pub mod meta;
 mod metadata;
 mod metadata_write;
 pub mod ops;
-#[cfg(feature = "raw-own")]
+#[cfg(feature = "raw")]
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).
     pub use crate::codecs::raw_own::{
@@ -69,7 +69,7 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
-pub use decode::{Decode, Info, RawBackend, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
+pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
 pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};

@@ -10,7 +10,7 @@
 
 mod dec;
 
-#[cfg(feature = "raw-own")]
+#[cfg(feature = "raw")]
 pub(crate) use dec::decode as decode_frame;
 pub(crate) use dec::decode_interleaved;
 

@@ -25,7 +25,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | WebP | lossy and lossless decode, lossless encode, lossy encode, animation | decode lossy and lossless, lossless encode (`image-webp`) |
 | AVIF | decode (pure Rust `rav1d`), no encoder | encode (`ravif`), decode only with C `dav1d` |
 | HEIC / HEIF | decode, uncompressed and JPEG item encode | no |
-| Camera RAW | decode through `rawler`, DNG encode | no |
+| Camera RAW | own decoder (`doc/raw_own.md`), DNG encode | no |
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, DDS | yes | yes |
 | OpenEXR, Radiance HDR | yes, also as float images (`decode_float`) | yes |
 | PSD, FITS, DPX, Cineon, MIFF, PCX, SGI, Sun, XBM, XPM, XWD, ICNS and about 40 older formats | yes (see `FORMATS.md`) | no |
