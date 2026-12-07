@@ -34,11 +34,12 @@ fn usable(c: [f64; 3]) -> Option<[f64; 3]> {
     (c.iter().all(|&v| v < 0.9) && sum > 0.03).then_some(c)
 }
 
-/// Cells over the crop, or over its centred band of `aspect` (width / height) when that is wider.
-fn mosaic_cells(m: &RawMosaic, grid_w: usize, grid_h: usize, aspect: f64) -> Option<Cells> {
+/// Cells over `rect` (x, y, width, height in the active area), or over its centred band of `aspect` (width / height)
+/// when that is wider.
+fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, aspect: f64) -> Option<Cells> {
     let cfa = m.cfa.as_ref()?;
     let [top, left, ..] = m.active_area.map(|v| v as usize);
-    let [cx, cy, cw, ch] = m.crop.map(|v| v as usize);
+    let [cx, cy, cw, ch] = rect.map(|v| v as usize);
     let band = ((cw as f64 / aspect).round() as usize).clamp(1, ch);
     let (cy, ch) = (cy + (ch - band) / 2, band);
     let neutral = match m.as_shot_neutral.as_slice() {
@@ -183,14 +184,17 @@ fn fit(camera: &[[f64; 3]], target: &[[f64; 3]]) -> Option<Matrix> {
 pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
     let (w, h) = jpeg_size(jpeg)?;
     let preview_aspect = w as f64 / h as f64;
-    let [_, _, cw, ch] = mosaic.crop.map(f64::from);
-    if preview_aspect < cw / ch * 0.97 {
-        return None;
-    }
+    let [top, left, bottom, right] = mosaic.active_area;
+    let active = [0, 0, right - left, bottom - top];
+    let aspect = |r: [u32; 4]| f64::from(r[2]) / f64::from(r[3]).max(1.0);
+    // Some cameras show the whole sensor area in the preview when the crop is a narrower aspect ratio (Panasonic 3:2).
+    let rect = [mosaic.crop, active]
+        .into_iter()
+        .find(|&r| preview_aspect >= aspect(r) * 0.97)?;
     let grid_w = GRID;
     let grid_h = ((GRID as f64 / preview_aspect).round() as usize).clamp(8, 4 * GRID);
     let (preview, _) = preview_cells(jpeg, grid_w, grid_h).ok()?;
-    let camera = mosaic_cells(mosaic, grid_w, grid_h, preview_aspect)?;
+    let camera = mosaic_cells(mosaic, rect, grid_w, grid_h, preview_aspect)?;
     let (c, t): (Vec<[f64; 3]>, Vec<[f64; 3]>) = camera
         .iter()
         .zip(&preview)
