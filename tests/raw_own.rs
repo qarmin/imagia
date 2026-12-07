@@ -1132,10 +1132,8 @@ fn olympus_interlaced_rows_and_the_phase_from_the_thumbnail() {
         ];
         build_tiff(b"IIRO\0\0\0\0", tags, payload)
     };
-    let probe = file_with(&[]);
-    let payload_at = probe.len();
     let mut payload = rows(0);
-    payload.resize((payload_at + payload.len()).next_multiple_of(4096) - payload_at, 0);
+    payload.resize(payload.len().next_multiple_of(2048), 0);
     payload.extend(rows(1));
     let file = file_with(&payload);
     assert_eq!(raw::detect(&file), Some(raw::Maker::OlympusOrf));
