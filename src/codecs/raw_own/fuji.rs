@@ -20,6 +20,7 @@ const BAYER_LAYOUT: u16 = 0x0130;
 /// Plain sections are 14-bit; the S200EXR stores little-endian words, the others big-endian, told apart by which order
 /// leaves fewer samples above 14 bits.
 const MAX_14_BIT: u16 = 16383;
+const ROUGH_DISTANCE: u64 = 400;
 const OLD_WB: u16 = 0x2FF0;
 
 fn be32(b: &[u8], at: usize) -> Option<usize> {
@@ -66,6 +67,15 @@ struct Section {
     wb: Option<[f64; 3]>,
 }
 
+/// The S1, SL1000 and HS10 have the same length as packed data but hold something else: next to the packed samples of the
+/// other bodies (mean distance to the same colour two columns left 14 to 90) theirs come out at over 1100.
+fn is_rough(samples: &[u16], width: usize, height: usize) -> bool {
+    let start = height / 2 * width;
+    let rows = &samples[start..(start + 128 * width).min(samples.len())];
+    let total: u64 = rows.windows(3).map(|w| u64::from(w[0].abs_diff(w[2]))).sum();
+    total > rows.len() as u64 * ROUGH_DISTANCE
+}
+
 fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
     let tiff = Tiff::parse(section)?;
     let ifd0 = tiff.first_ifd()?;
@@ -98,6 +108,9 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
             .ok_or_else(|| corrupt("RAF data outside the file"))?;
         let mut samples = Vec::with_capacity(width * height);
         samples::unpack_low_first(data, width * height, &mut samples);
+        if is_rough(&samples, width, height) {
+            return Err(unsupported("Fujifilm compressed RAF is not decoded yet"));
+        }
         return Ok(Section {
             width,
             height,
@@ -258,4 +271,17 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         opcode_list3: Vec::new(),
         orientation: 1,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_samples_are_packed_data_and_noise_is_not() {
+        let smooth: Vec<u16> = (0..64 * 256).map(|i| 1000 + (i % 7) as u16 * 10).collect();
+        assert!(!is_rough(&smooth, 64, 256));
+        let noise: Vec<u16> = (0..64 * 256_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 20) as u16 & 0xFFF).collect();
+        assert!(is_rough(&noise, 64, 256));
+    }
 }
