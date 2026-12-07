@@ -2,6 +2,8 @@
 //! everything the file says about levels, colour and geometry. Layout and field meaning follow the DNG specification;
 //! decoders of other container formats fill the same fields.
 
+use super::opcodes::Opcode;
+
 /// The repeating colour filter pattern; origin is the top-left corner of the active area.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cfa {
@@ -68,6 +70,10 @@ pub struct RawMosaic {
     /// White balanced camera RGB to linear sRGB estimated from the file's embedded JPEG, for maker formats whose
     /// files carry no colour matrix (`calibrations` empty).
     pub preview_matrix: Option<[[f64; 3]; 3]>,
+    /// DNG `OpcodeList2`: value changes on the raw planes after levels (active area coordinates).
+    pub opcode_list2: Vec<Opcode>,
+    /// DNG `OpcodeList3`: value changes on the demosaiced picture.
+    pub opcode_list3: Vec<Opcode>,
     /// EXIF orientation of the main image (1 when absent).
     pub orientation: u16,
 }

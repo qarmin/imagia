@@ -2,6 +2,7 @@
 //! filters, camera colour to sRGB, optional gamma. Written from the DNG processing model.
 
 use super::color::{self, Matrix};
+use super::opcodes;
 use super::{Cfa, RawMosaic, unsupported};
 use crate::{ColorType, Image, Result};
 
@@ -95,7 +96,12 @@ fn normalise_mosaic(mosaic: &RawMosaic, threads: usize) -> (Vec<f32>, usize, usi
             let y = top + band * 64 + r;
             let source = &mosaic.samples[y * mosaic.width as usize + left..y * mosaic.width as usize + right];
             for (x, (o, &s)) in row.iter_mut().zip(source).enumerate() {
-                *o = ((f64::from(s) - mosaic.black_at(left + x, y, 0)) * scale) as f32;
+                let v = (f64::from(s) - mosaic.black_at(left + x, y, 0)) * scale;
+                *o = if mosaic.opcode_list2.is_empty() {
+                    v as f32
+                } else {
+                    opcodes::apply(&mosaic.opcode_list2, x, y - top, w, h, 0, v) as f32
+                };
             }
         }
     });
@@ -123,6 +129,7 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
                         let y = cy + band * 32 + r;
                         for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                             let rgb = bayer.interpolate(&plane, aw, ah, cx + x, y);
+                            let rgb = demosaiced_opcodes(mosaic, rgb, cx + x, y, aw, ah);
                             write_pixel(px, &matrix, rgb, &table);
                         }
                     }
@@ -148,6 +155,7 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
                             }
                             *v = if n > 0 { f64::from(sum) / f64::from(n) } else { 0.0 };
                         }
+                        let rgb = demosaiced_opcodes(mosaic, rgb, x, y, aw, ah);
                         write_pixel(px, &matrix, rgb, &table);
                     }
                 }
@@ -156,14 +164,24 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
         (3, _) => {
             let matrix = Colour::new(mosaic)?;
             let scales = [0, 1, 2].map(|p| plane_scale(mosaic, p));
+            let [_, _, bottom, right] = mosaic.active_area.map(|v| v as usize);
+            let (aw, ah) = (right - left, bottom - top);
             crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
                 for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
                     let y = top + cy + band * 32 + r;
                     for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                         let x = left + cx + x;
                         let base = (y * mosaic.width as usize + x) * 3;
-                        let rgb = [0, 1, 2]
-                            .map(|p| (f64::from(mosaic.samples[base + p]) - mosaic.black_at(x, y, p)) * scales[p]);
+                        let (ax, ay) = (x - left, y - top);
+                        let rgb = [0, 1, 2].map(|p| {
+                            let v = (f64::from(mosaic.samples[base + p]) - mosaic.black_at(x, y, p)) * scales[p];
+                            if mosaic.opcode_list2.is_empty() {
+                                v
+                            } else {
+                                opcodes::apply(&mosaic.opcode_list2, ax, ay, aw, ah, p, v)
+                            }
+                        });
+                        let rgb = demosaiced_opcodes(mosaic, rgb, ax, ay, aw, ah);
                         write_pixel(px, &matrix, rgb, &table);
                     }
                 }
@@ -244,6 +262,14 @@ impl Bayer {
         }
         rgb
     }
+}
+
+/// OpcodeList3 on one demosaiced pixel at `(x, y)` of the active area.
+fn demosaiced_opcodes(mosaic: &RawMosaic, rgb: [f64; 3], x: usize, y: usize, w: usize, h: usize) -> [f64; 3] {
+    if mosaic.opcode_list3.is_empty() {
+        return rgb;
+    }
+    std::array::from_fn(|p| opcodes::apply(&mosaic.opcode_list3, x, y, w, h, p, rgb[p]))
 }
 
 /// Camera to sRGB split into the white balance and the rest, so white balanced values can be clipped at the sensor
@@ -406,6 +432,8 @@ mod tests {
             as_shot_neutral: vec![0.5, 1.0, 0.6],
             as_shot_white_xy: None,
             preview_matrix: Some([[1.6, -0.4, -0.2], [-0.2, 1.4, -0.2], [0.0, -0.5, 1.5]]),
+            opcode_list2: Vec::new(),
+            opcode_list3: Vec::new(),
             orientation: 1,
         };
         let image = develop(&mosaic, Tone::Linear, 1).unwrap();

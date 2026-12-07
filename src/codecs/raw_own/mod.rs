@@ -15,6 +15,7 @@ mod makers;
 mod minolta;
 mod mosaic;
 mod nikon;
+mod opcodes;
 mod pentax;
 mod preview_fit;
 mod samples;
@@ -24,6 +25,7 @@ mod tiff;
 pub use develop::Tone;
 pub use makers::{Maker, detect};
 pub use mosaic::{Calibration, Cfa, RawMosaic};
+pub use opcodes::{GainGrid, Opcode, OpcodeArea};
 
 use super::DecodeOptions;
 use crate::{Error, Image, Limits, Result};

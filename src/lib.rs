@@ -30,7 +30,8 @@ pub mod ops;
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).
     pub use crate::codecs::raw_own::{
-        Calibration, Cfa, Maker, RawMosaic, Tone, decode_mosaic, decode_mosaic_limited, detect,
+        Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, Tone, decode_mosaic, decode_mosaic_limited,
+        detect,
     };
 }
 mod recipes;
