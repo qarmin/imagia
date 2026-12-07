@@ -2,13 +2,24 @@
 //! `1 + 3 * levels` subbands, stored one after the other in the order LL, then for the coarsest level to the finest the
 //! band that is high-pass horizontally only, the one that is high-pass vertically only and the diagonal one. The plane
 //! is the reversible 5/3 wavelet (lifting with `d = odd - ((even + even') >> 1)` and `s = even + ((d' + d + 2) >> 2)`,
-//! the vertical pass first, the borders mirrored) of the sensor samples of one colour. The LL band is coded like a
-//! lossless plane (`crx.rs`). The other bands use the same Golomb-Rice coder with these differences, found by decoding
-//! against the forward transform of LibRaw's mosaic: the coefficients are not predicted (a coefficient is the error),
-//! the run mode starts when the left, upper and upper right coefficients are all 0 and its first sample cannot be 0
-//! (the symbols count -1, 1, -2, 2, ...), `k` follows the left symbol alone (for the first sample of a row the last
-//! symbol of the row before) and rises by one more when the `k` used for the sample at the upper right (past the last
-//! column the first sample of the row itself) is two or more above it; the first sample of a row has no such rise.
+//! the vertical pass first, the borders mirrored) of the sensor samples of one colour; the stored values of the high
+//! bands are the coefficients divided by `STEPS`. The LL band is coded like a lossless plane (`crx.rs`, its values can
+//! leave the range of the sensor). The other bands use the same Golomb-Rice coder with these differences, found by
+//! decoding against the forward transform of LibRaw's mosaic of the EOS RP sample:
+//! - a coefficient is the error itself (no prediction); the first sample after a run is never 0 (`after_run`);
+//! - the run mode starts when the left, upper and upper right coefficients are all 0;
+//! - `k` follows the left symbol alone (for the first sample of a row the last symbol of the row before, unchanged
+//!   when that row ended in a run) and then rises by one when the `k` kept for the sample at the upper right is two or
+//!   more above it (not at the first column; past the last column the reference is the first sample of the row itself,
+//!   but only when the sample above is not a run position). This rise also applies to the `k` a run starts with, and
+//!   the sample that ends the run keeps that `k`;
+//! - what is kept as `k` of a sample for the row below: the `k` used, except for run positions (-1, only the first one
+//!   keeps the `k` the run started with) and for the sample ending a run of length 1 or more (-1); a sample after a
+//!   run of length 0 keeps its `k`.
+//!
+//! The sample plane of the EOS RP (one tile, short subband records) is identical to LibRaw's; files with several tiles
+//! (the coefficient arrays of a tile hold extra columns of the neighbouring tile) or with long subband records (codec
+//! version 2) are not decoded.
 
 use super::crx::{Bits, RUN_BITS, VALUE_LIMIT, decode_signed_plane, error, next_k};
 

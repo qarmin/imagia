@@ -4,7 +4,8 @@
 //! of `moov` is a TIFF with the first EXIF directory (make, model, orientation) and `CMT3` the maker note (sensor
 //! borders, colour data). The sensor track's sample entry has a `CMP1` box (image and tile size, bit depth, plane count,
 //! CFA layout, wavelet levels, header length); its sample starts with tile (`FF01`/`FF11`), plane (`FF02`/`FF12`) and
-//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`).
+//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`, and `crx_wavelet.rs` for the compact
+//! files).
 
 use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
 use super::canon::COLOR_DATA;
@@ -132,6 +133,30 @@ fn parts(header: &[u8]) -> Vec<(Part, usize)> {
     out
 }
 
+/// The quantisation byte (the second one after the length) of subbands 0 to 8 of a plane in the subband headers: the
+/// steps of `crx_wavelet` were measured on files with these, other values mean other steps.
+const KNOWN_QUANTISATION: [u8; 9] = [0x20, 0x20, 0x20, 0x20, 0x80, 0x80, 0xB0, 0xD0, 0xD0];
+
+fn quantisation_known(header: &[u8]) -> bool {
+    let mut at = 0;
+    let mut band = 0;
+    while let Some(&[0xFF, kind, hi, lo]) = header.get(at..at + 4) {
+        let size = usize::from(u16::from_be_bytes([hi, lo]));
+        match kind {
+            0x02 | 0x12 => band = 0,
+            0x03 | 0x13 => {
+                if band < KNOWN_QUANTISATION.len() && header.get(at + 9) != Some(&KNOWN_QUANTISATION[band]) {
+                    return false;
+                }
+                band += 1;
+            }
+            _ => {}
+        }
+        at += 4 + size;
+    }
+    true
+}
+
 fn cfa_pattern(code: u8) -> Option<Pattern> {
     Some(match code {
         0 => [RED, GREEN, GREEN, BLUE],
@@ -198,6 +223,9 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     let tiles_x = width.div_ceil(tw);
     if header.levels > 0 && (tiles_x > 1 || height > th) {
         return Err(unsupported("CR3 compact raw (wavelet) with several tiles"));
+    }
+    if header.levels > 0 && !quantisation_known(head) {
+        return Err(unsupported("CR3 compact raw (wavelet) with other quantisation"));
     }
     if header.levels > 0 && head.get(1).is_some_and(|k| k & 0x10 != 0) {
         return Err(unsupported("CR3 compact raw (wavelet) with long band records"));

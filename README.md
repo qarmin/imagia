@@ -37,7 +37,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
-| Camera RAW (DNG, CR2, NEF, ...) | yes (`rawler` crate; DNG, CR2, CR3 (lossless), ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS and Hasselblad 3FR/FFF also by the own clean-room decoder, `raw-own`) | partial (DNG only) | `rawler` crate, own decoder in progress |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (`rawler` crate; DNG, CR2, CR3 (lossless and compact of one tile), ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS and Hasselblad 3FR/FFF also by the own clean-room decoder, `raw-own`) | partial (DNG only) | `rawler` crate, own decoder in progress |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
