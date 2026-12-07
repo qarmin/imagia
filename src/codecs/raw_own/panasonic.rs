@@ -6,11 +6,14 @@
 //! `RawFormat` 4 with 12 bits stores 14 samples in every 16 bytes, `RawFormat` 5 with 14 bits nine plain samples
 //! (least significant bits first). The data is cut into 0x4000-byte chunks whose bytes
 //! are rotated: a chunk's stream starts at its byte 0x1FF8 and wraps around to its byte 0. Each 16-byte block of that
-//! stream is a 128-bit little-endian number read from the most significant bit down: two 12-bit samples (an even and an
-//! odd column), then four groups of a 2-bit scale code and three 8-bit values. Each value updates the last sample of the
-//! same column parity: code 0..2 scales by 1, 2 or 4, code 3 by 16; a zero value keeps the sample; else
-//! the sample minus 128 times the scale plus value times the scale, where a negative difference or code 3 keeps only the
-//! low bits below the scale of the old sample. The blocks run through the whole raster in row order. Derived from hex
+//! stream is a 128-bit little-endian number read from the most significant bit down: 14 values of 8 bits for alternating
+//! even and odd columns, a 2-bit scale code before the 3rd, 6th, 9th and 12th. Each value updates the last sample of the
+//! same column parity (both start at 0 in every block). While that sample is 0, the 8 bits are the top of a 12-bit
+//! literal whose low 4 bits follow (for the first 12 values a zero byte keeps 0 and has no low bits, the last two always
+//! have them, which fills the block to 128 bits); this also codes the first two samples.
+//! Otherwise code 0..2 scales by 1, 2 or 4, code 3 by 16; a zero value keeps the sample; else the sample minus 128
+//! times the scale plus value times the scale, where a negative difference or code 3 keeps only the low bits below the
+//! scale of the old sample. The blocks run through the whole raster in row order. Derived from hex
 //! analysis of sample files, checked against LibRaw output.
 
 use super::bayer::{BLUE, Bayer, GREEN, Pattern, RED, black_by_colour, identity, saturation};
@@ -56,30 +59,36 @@ fn decode_delta12(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
     let bits = u128::from_le_bytes(*block);
     let mut left = 128_u32;
     let mut take = |n: u32| {
-        left -= n;
-        ((bits >> left) & ((1 << n) - 1)) as u32
+        let value = if n <= left {
+            (bits >> (left - n)) & ((1 << n) - 1)
+        } else {
+            (bits & ((1 << left) - 1)) << (n - left)
+        };
+        left = left.saturating_sub(n);
+        value as u32
     };
-    let mut last = [take(12), take(12)];
-    out[0] = last[0] as u16;
-    out[1] = last[1] as u16;
-    let mut i = 2;
-    for _ in 0..4 {
-        let code = take(2);
-        let shift = if code == 3 { 4 } else { code };
-        for _ in 0..3 {
-            let value = take(8);
-            let previous = &mut last[i % 2];
-            if value != 0 {
-                let low = *previous & ((1 << shift) - 1);
-                let base = match previous.checked_sub(128 << shift) {
-                    Some(b) if code != 3 => b,
-                    _ => low,
-                };
-                *previous = base + (value << shift);
-            }
-            out[i] = (*previous).min(65535) as u16;
-            i += 1;
+    let mut last = [0_u32; 2];
+    let mut code = 0;
+    for (i, slot) in out.iter_mut().enumerate().take(14) {
+        if i % 3 == 2 {
+            code = take(2);
         }
+        let shift = if code == 3 { 4 } else { code };
+        let value = take(8);
+        let previous = &mut last[i % 2];
+        if *previous == 0 {
+            if value != 0 || i >= 12 {
+                *previous = (value << 4) | take(4);
+            }
+        } else if value != 0 {
+            let low = *previous & ((1 << shift) - 1);
+            let base = match previous.checked_sub(128 << shift) {
+                Some(b) if code != 3 => b,
+                _ => low,
+            };
+            *previous = base + (value << shift);
+        }
+        *slot = (*previous).min(65535) as u16;
     }
 }
 
@@ -224,5 +233,17 @@ mod tests {
             out,
             [1000, 200, 1002, 192, 1002, 192, 946, 258, 162, 18, 34, 518, 510, 526]
         );
+    }
+
+    #[test]
+    fn zero_samples_switch_to_literals() {
+        let mut fields = vec![(0, 8), (4, 8), (6, 4)];
+        fields.extend([(0, 2), (0, 8), (130, 8), (0x10, 8), (5, 4)]);
+        for _ in 0..3 {
+            fields.extend([(0, 2), (128, 8), (129, 8), (128, 8)]);
+        }
+        let mut out = [0_u16; 14];
+        decode_delta12(&encode(&fields), &mut out);
+        assert_eq!(out, [0, 70, 0, 130, 261, 130, 262, 130, 262, 131, 262, 131, 263, 131]);
     }
 }
