@@ -8,7 +8,7 @@
 //! compressed variants are not decoded.
 
 use super::tiff::{Tiff, first_uint, uints};
-use super::{Cfa, RawMosaic, corrupt, unsupported};
+use super::{Cfa, RawMosaic, corrupt, samples, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
@@ -16,6 +16,10 @@ const RAW_SIZE: u16 = 0x0100;
 const CROP_ORIGIN: u16 = 0x0110;
 const CROP_SIZE: u16 = 0x0111;
 const PATTERN: u16 = 0x0131;
+const BAYER_LAYOUT: u16 = 0x0130;
+/// Plain sections are 14-bit; the S200EXR stores little-endian words, the others big-endian, told apart by which order
+/// leaves fewer samples above 14 bits.
+const MAX_14_BIT: u16 = 16383;
 const OLD_WB: u16 = 0x2FF0;
 
 fn be32(b: &[u8], at: usize) -> Option<usize> {
@@ -81,6 +85,28 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
     let bits = value(0xF003).unwrap_or(14).clamp(8, 16) as u8;
     let offset = value(0xF007).ok_or_else(|| corrupt("RAF data offset"))?;
     let len = value(0xF008).ok_or_else(|| corrupt("RAF data length"))?;
+    let black = uints(&tiff, &ifd, 0xF00A).iter().map(|&v| v as f64).collect();
+    let wb = match uints(&tiff, &ifd, 0xF00E).as_slice() {
+        [g, r, b, ..] if *g > 0 && *r > 0 && *b > 0 => Some([*r as f64, *g as f64, *b as f64]),
+        _ => None,
+    };
+    let packed = (width * height * 3).div_ceil(2);
+    if bits == 12 && (packed..width * height * 2).contains(&len) {
+        let data = offset
+            .checked_add(packed)
+            .and_then(|end| section.get(offset..end))
+            .ok_or_else(|| corrupt("RAF data outside the file"))?;
+        let mut samples = Vec::with_capacity(width * height);
+        samples::unpack_low_first(data, width * height, &mut samples);
+        return Ok(Section {
+            width,
+            height,
+            bits,
+            samples,
+            black,
+            wb,
+        });
+    }
     if len < width * height * 2 {
         return Err(unsupported("Fujifilm compressed RAF is not decoded yet"));
     }
@@ -100,11 +126,6 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
             }
         })
         .collect();
-    let black = uints(&tiff, &ifd, 0xF00A).iter().map(|&v| v as f64).collect();
-    let wb = match uints(&tiff, &ifd, 0xF00E).as_slice() {
-        [g, r, b, ..] if *g > 0 && *r > 0 && *b > 0 => Some([*r as f64, *g as f64, *b as f64]),
-        _ => None,
-    };
     Ok(Section {
         width,
         height,
@@ -125,11 +146,18 @@ fn plain_section(section: &[u8], size: Option<(u32, u32)>, options: &DecodeOptio
     let data = section
         .get(..width * height * 2)
         .ok_or_else(|| unsupported("Fujifilm RAF with packed or compressed data"))?;
+    let words = data.as_chunks::<2>().0;
+    let above = |order: fn([u8; 2]) -> u16| words.iter().step_by(7).filter(|&&c| order(c) > MAX_14_BIT).count();
+    let word = if above(u16::from_le_bytes) < above(u16::from_be_bytes) {
+        u16::from_le_bytes
+    } else {
+        u16::from_be_bytes
+    };
     Ok(Section {
         width,
         height,
         bits: 14,
-        samples: data.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect(),
+        samples: data.as_chunks::<2>().0.iter().map(|c| word(*c)).collect(),
         black: Vec::new(),
         wb: None,
     })
@@ -157,14 +185,19 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     } else {
         plain_section(section, record(RAW_SIZE).and_then(be16_pair), options)?
     };
-    let pattern: Vec<u8> = match record(PATTERN) {
-        Some(p) if p.len() == 36 && p.iter().all(|&c| c <= 2) => p.iter().rev().copied().collect(),
-        _ => return Err(unsupported("RAF without a 6x6 colour pattern record")),
-    };
-    let (rows, cols, pattern) = if (0..36).all(|i| pattern[i] == pattern[(i / 6 % 2) * 6 + i % 2]) {
-        (2, 2, vec![pattern[0], pattern[1], pattern[6], pattern[7]])
-    } else {
-        (6, 6, pattern)
+    let (rows, cols, pattern) = match (record(PATTERN), record(BAYER_LAYOUT)) {
+        (Some(p), _) if p.len() == 36 && p.iter().all(|&c| c <= 2) => {
+            let pattern: Vec<u8> = p.iter().rev().copied().collect();
+            if (0..36).all(|i| pattern[i] == pattern[(i / 6 % 2) * 6 + i % 2]) {
+                (2, 2, vec![pattern[0], pattern[1], pattern[6], pattern[7]])
+            } else {
+                (6, 6, pattern)
+            }
+        }
+        (None, Some(&[a, b, c, d])) if [a, b, c, d].iter().all(|v| (8..=11).contains(v)) => {
+            (2, 2, [a, b, c, d].map(|v| [2, 1, 0, 1][usize::from(v - 8)]).to_vec())
+        }
+        _ => return Err(unsupported("RAF without a colour pattern record")),
     };
     let max = f64::from((1_u32 << s.bits) - 1);
     let (black_repeat, black) = match s.black.len() {
