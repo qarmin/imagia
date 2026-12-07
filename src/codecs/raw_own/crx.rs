@@ -19,15 +19,15 @@
 //!   run, `k` is adapted at the run's first position; after a run reaching the row end the next row starts without
 //!   adapting.
 
-const RUN_BITS: [u32; 32] = [
+pub(super) const RUN_BITS: [u32; 32] = [
     0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
 const ESCAPE_ZEROS: u32 = 41;
 const ESCAPE_BITS: u32 = 21;
 /// Bound for decoded values, far outside every valid sample, so damaged streams cannot overflow the arithmetic.
-const VALUE_LIMIT: i32 = 1 << 20;
+pub(super) const VALUE_LIMIT: i32 = 1 << 20;
 
-struct Bits<'a> {
+pub(super) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
     acc: u64,
@@ -36,7 +36,7 @@ struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    fn new(data: &'a [u8]) -> Self {
+    pub(super) fn new(data: &'a [u8]) -> Self {
         Self {
             data,
             at: 0,
@@ -79,7 +79,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn bits(&mut self, n: u32) -> u32 {
+    pub(super) fn bits(&mut self, n: u32) -> u32 {
         if n == 0 {
             return 0;
         }
@@ -90,7 +90,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn bit(&mut self) -> bool {
+    pub(super) fn bit(&mut self) -> bool {
         self.bits(1) == 1
     }
 
@@ -113,7 +113,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn rice(&mut self, k: u32) -> u32 {
+    pub(super) fn rice(&mut self, k: u32) -> u32 {
         self.refill();
         let lead = self.acc.leading_zeros();
         if lead < ESCAPE_ZEROS && lead + 1 + k <= self.have {
@@ -134,13 +134,13 @@ impl<'a> Bits<'a> {
         (q << k) | self.bits(k)
     }
 
-    fn exhausted(&self) -> bool {
+    pub(super) fn exhausted(&self) -> bool {
         self.at.saturating_sub(self.have as usize / 8) > self.data.len()
     }
 }
 
 #[inline(always)]
-fn next_k(k: u32, predicted: u32) -> u32 {
+pub(super) fn next_k(k: u32, predicted: u32) -> u32 {
     if predicted >> k == 0 {
         return if k > 0 && 2 * predicted < (1 << k) { k - 1 } else { k };
     }
@@ -159,7 +159,7 @@ fn symbol(error: i32) -> u32 {
     }
 }
 
-fn error(symbol: u32) -> i32 {
+pub(super) fn error(symbol: u32) -> i32 {
     if symbol & 1 == 0 {
         (symbol >> 1) as i32
     } else {

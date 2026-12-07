@@ -164,10 +164,8 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .filter_map(|(_, trak)| Some((cmp1(trak)?, first_sample(trak)?)))
         .max_by_key(|(c, _)| c.width * c.height)
         .ok_or_else(|| corrupt("Canon CR3 without a CRX track"))?;
-    if header.levels != 0 {
-        return Err(unsupported(
-            "Canon CR3 compact raw (CRAW, wavelet coded) is not decoded yet",
-        ));
+    if header.levels > 3 {
+        return Err(unsupported(format!("CR3 CRX with {} wavelet levels", header.levels)));
     }
     if header.encoding != 0 || header.planes != 4 || header.bits != 14 {
         return Err(unsupported(format!(
@@ -218,16 +216,25 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
                     return Err(corrupt("CR3 tile or plane index"));
                 }
                 let (w, h) = (tw.min(width - x0), th.min(height - y0));
-                jobs.push((x0, y0, w, h, index, data));
+                jobs.push((x0, y0, w, h, index, data, Vec::new()));
             }
-            Part::Subband => {}
+            Part::Subband => {
+                if let Some(job) = jobs.last_mut() {
+                    job.6.push(len);
+                }
+            }
         }
     }
     if jobs.len() != tiles_x * height.div_ceil(th) * 4 {
         return Err(corrupt("CR3 tile and plane count"));
     }
-    let decoded = crate::threading::map_parallel(&jobs, options.threads, |&(_, _, w, h, _, data)| {
-        super::crx::decode_plane(data, w / 2, h / 2, header.bits)
+    let levels = usize::from(header.levels);
+    let decoded = crate::threading::map_parallel(&jobs, options.threads, |(_, _, w, h, _, data, bands)| {
+        if levels == 0 {
+            super::crx::decode_plane(data, w / 2, h / 2, header.bits)
+        } else {
+            super::crx_wavelet::decode_plane_wavelet(data, bands, w / 2, h / 2, header.bits, levels)
+        }
     });
     let damaged = decoded.iter().any(|p| p.is_err());
     let planes: Vec<&[u16]> = decoded
@@ -236,7 +243,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .collect();
     let mut samples = vec![0_u16; width * height];
     crate::threading::for_each_chunk_mut(&mut samples, width, options.threads, |y, line| {
-        for (&(x0, y0, w, h, index, _), plane) in jobs.iter().zip(&planes) {
+        for (&(x0, y0, w, h, index, _, _), plane) in jobs.iter().zip(&planes) {
             let (dy, dx) = (usize::from(index) / 2, usize::from(index) % 2);
             if y < y0 || y >= y0 + h || (y - y0) % 2 != dy {
                 continue;

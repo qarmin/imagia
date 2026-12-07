@@ -9,6 +9,7 @@ mod canon_sraw;
 mod color;
 mod cr3;
 mod crx;
+mod crx_wavelet;
 mod develop;
 mod dng;
 mod fuji;
