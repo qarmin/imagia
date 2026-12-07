@@ -455,7 +455,7 @@ fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
 }
 
 /// A little-endian TIFF with one directory; `prefix` replaces the start of the 8-byte header area (CR2 adds 8 more
-/// bytes), StripOffsets (273) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
+/// bytes), StripOffsets (273) or TileOffsets (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
 fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     tags.sort_by_key(|t| t.tag);
     let ifd_at = header.len();
@@ -470,7 +470,7 @@ fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     }
     let payload_at = data_at as u32;
     for t in &mut tags {
-        if t.tag == 273 {
+        if t.tag == 273 || t.tag == 324 {
             t.data = payload_at.to_le_bytes().to_vec();
         }
     }

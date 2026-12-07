@@ -109,13 +109,30 @@ fn lossless_jpeg(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<
     if frame.precision != f.bits && !(f.bits > 8 && frame.precision > 8) {
         return Err(corrupt("JPEG precision differs from BitsPerSample"));
     }
+    Ok(interleave(&frame.planes, fw, fh, width, f.spp))
+}
+
+/// The JPEG planes as tile samples: one component after the other in row order (DNG), or, for four components in a
+/// frame of half the tile's width and height, each JPEG pixel as a 2x2 block of top left, top right, bottom left and
+/// bottom right samples (Sony lossless ARW).
+fn interleave(planes: &[Vec<u16>], fw: usize, fh: usize, width: usize, spp: usize) -> Vec<u16> {
+    let components = planes.len();
     let mut out = vec![0_u16; fw * fh * components];
-    for (c, plane) in frame.planes.iter().enumerate() {
+    if components == 4 && spp == 1 && fw * 2 == width {
+        for (c, plane) in planes.iter().enumerate() {
+            let (dx, dy) = (c % 2, c / 2);
+            for (i, &v) in plane.iter().enumerate() {
+                out[(i / fw * 2 + dy) * width + i % fw * 2 + dx] = v;
+            }
+        }
+        return out;
+    }
+    for (c, plane) in planes.iter().enumerate() {
         for (i, &v) in plane.iter().enumerate() {
             out[i * components + c] = v;
         }
     }
-    Ok(out)
+    out
 }
 
 fn deflate(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u16>> {
@@ -241,6 +258,14 @@ mod tests {
         unpack(&[1, 2, 3, 4], 16, false, 2, &mut big).unwrap();
         assert_eq!(little, [0x0201, 0x0403]);
         assert_eq!(big, [0x0102, 0x0304]);
+    }
+
+    #[test]
+    fn four_components_in_a_half_size_frame_are_two_by_two_blocks() {
+        let planes: Vec<Vec<u16>> = (0..4).map(|c| vec![c, 10 + c]).collect();
+        assert_eq!(interleave(&planes, 2, 1, 4, 1), [0, 1, 10, 11, 2, 3, 12, 13]);
+        let planes: Vec<Vec<u16>> = (0..3).map(|c| vec![c, 10 + c]).collect();
+        assert_eq!(interleave(&planes, 2, 1, 6, 1), [0, 1, 2, 10, 11, 12]);
     }
 
     #[test]

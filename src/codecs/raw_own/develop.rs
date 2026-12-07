@@ -1,5 +1,5 @@
-//! Raw samples to a 16-bit RGB picture: levels, bilinear demosaicing for any repeat pattern of red, green and blue
-//! filters, camera colour to sRGB, optional gamma. Written from the DNG processing model.
+//! Raw samples to a 16-bit RGB picture: levels, demosaicing (Malvar-He-Cutler for 2x2 Bayer, bilinear green and colour
+//! differences for any other repeat pattern of red, green and blue filters), camera colour to sRGB, optional gamma. Written from the DNG processing model.
 
 use super::color::{self, Matrix};
 use super::opcodes;
@@ -137,24 +137,13 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
                 return Image::from_u16(cw as u32, ch as u32, 16, ColorType::Rgb, out);
             }
             let taps = taps(cfa);
+            let green = green_plane(&plane, aw, ah, cfa, &taps, threads);
             crate::threading::for_each_chunk_mut(&mut out, cw * 3 * 32, threads, |band, rows| {
                 for (r, row) in rows.chunks_exact_mut(cw * 3).enumerate() {
                     let y = cy + band * 32 + r;
                     for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                         let x = cx + x;
-                        let position = (y % cfa.rows) * cfa.cols + x % cfa.cols;
-                        let mut rgb = [0.0_f64; 3];
-                        for (colour, v) in rgb.iter_mut().enumerate() {
-                            let (mut sum, mut n) = (0.0_f32, 0_u32);
-                            for &(dx, dy) in &taps[position * 3 + colour] {
-                                let (sx, sy) = (x as i32 + dx, y as i32 + dy);
-                                if sx >= 0 && sy >= 0 && (sx as usize) < aw && (sy as usize) < ah {
-                                    sum += plane[sy as usize * aw + sx as usize];
-                                    n += 1;
-                                }
-                            }
-                            *v = if n > 0 { f64::from(sum) / f64::from(n) } else { 0.0 };
-                        }
+                        let rgb = colour_difference(&plane, &green, aw, ah, cfa, &taps, x, y);
                         let rgb = demosaiced_opcodes(mosaic, rgb, x, y, aw, ah);
                         write_pixel(px, &matrix, rgb, &table);
                     }
@@ -262,6 +251,53 @@ impl Bayer {
         }
         rgb
     }
+}
+
+/// Mean of `value` over the taps of `colour` at `(x, y)` that lie inside the `w x h` plane.
+fn tap_mean(taps: &[(i32, i32)], w: usize, h: usize, x: usize, y: usize, value: impl Fn(usize) -> f32) -> f64 {
+    let (mut sum, mut n) = (0.0_f32, 0_u32);
+    for &(dx, dy) in taps {
+        let (sx, sy) = (x as i32 + dx, y as i32 + dy);
+        if sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
+            sum += value(sy as usize * w + sx as usize);
+            n += 1;
+        }
+    }
+    if n > 0 { f64::from(sum) / f64::from(n) } else { 0.0 }
+}
+
+/// Green everywhere: the sample at green sites, the mean of the nearest greens elsewhere.
+fn green_plane(plane: &[f32], w: usize, h: usize, cfa: &Cfa, taps: &[Vec<(i32, i32)>], threads: usize) -> Vec<f32> {
+    let mut green = vec![0.0_f32; w * h];
+    crate::threading::for_each_chunk_mut(&mut green, w * 64, threads, |band, rows| {
+        for (r, row) in rows.chunks_exact_mut(w).enumerate() {
+            let y = band * 64 + r;
+            for (x, g) in row.iter_mut().enumerate() {
+                let position = (y % cfa.rows) * cfa.cols + x % cfa.cols;
+                *g = tap_mean(&taps[position * 3 + 1], w, h, x, y, |i| plane[i]) as f32;
+            }
+        }
+    });
+    green
+}
+
+/// Red and blue by interpolating their difference to green (smoother than the colours themselves, so edges keep
+/// less false colour than plain bilinear), green from the green plane; for patterns other than 2x2 Bayer (X-Trans).
+#[expect(clippy::too_many_arguments)]
+fn colour_difference(
+    plane: &[f32],
+    green: &[f32],
+    w: usize,
+    h: usize,
+    cfa: &Cfa,
+    taps: &[Vec<(i32, i32)>],
+    x: usize,
+    y: usize,
+) -> [f64; 3] {
+    let position = (y % cfa.rows) * cfa.cols + x % cfa.cols;
+    let g = f64::from(green[y * w + x]);
+    let difference = |colour: usize| tap_mean(&taps[position * 3 + colour], w, h, x, y, |i| plane[i] - green[i]);
+    [g + difference(0), g, g + difference(2)]
 }
 
 /// OpcodeList3 on one demosaiced pixel at `(x, y)` of the active area.
@@ -442,6 +478,47 @@ mod tests {
             "{:?}",
             &image.samples_u16()[..6]
         );
+    }
+
+    #[test]
+    fn colour_differences_beat_bilinear_on_an_x_trans_pattern() {
+        let (w, h) = (96, 96);
+        let truth = |x: usize, y: usize| -> [f64; 3] {
+            let (fx, fy) = (x as f64, y as f64);
+            let base = 0.5 + 0.3 * ((fx * 0.35).sin() * (fy * 0.21).cos());
+            [
+                base * 0.9 + 0.05 * (fy * 0.1).sin(),
+                base,
+                base * 0.8 + 0.1 * (fx * 0.05).cos(),
+            ]
+        };
+        let cfa = Cfa {
+            rows: 6,
+            cols: 6,
+            pattern: vec![
+                1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 2,
+                1, 2,
+            ],
+        };
+        let plane: Vec<f32> = (0..w * h)
+            .map(|i| truth(i % w, i / w)[usize::from(cfa.colour_at(i % w, i / w))] as f32)
+            .collect();
+        let t = taps(&cfa);
+        let green = green_plane(&plane, w, h, &cfa, &t, 1);
+        let (mut e_d, mut e_b) = (0.0, 0.0);
+        for y in 6..h - 6 {
+            for x in 6..w - 6 {
+                let tr = truth(x, y);
+                let d = colour_difference(&plane, &green, w, h, &cfa, &t, x, y);
+                let position = (y % 6) * 6 + x % 6;
+                for c in 0..3 {
+                    let b = tap_mean(&t[position * 3 + c], w, h, x, y, |i| plane[i]);
+                    e_d += (d[c] - tr[c]).powi(2);
+                    e_b += (b - tr[c]).powi(2);
+                }
+            }
+        }
+        assert!(e_d < 0.6 * e_b, "{e_d} against {e_b}");
     }
 
     #[test]
