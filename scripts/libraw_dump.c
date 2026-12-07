@@ -1,5 +1,6 @@
 /* Reference dump of a camera raw file through the public LibRaw API: `libraw_dump <file> <mosaic.pgm> [developed.ppm]`
- * (`libraw_dump --time file...` times open and unpack instead).
+ * (`libraw_dump --time file...` times open and unpack instead). For sRAW/mRAW files (no mosaic) the environment
+ * variable `LIBRAW_RGB_OUT=file.ppm` receives the decoded 16-bit RGB image (raw_width x raw_height).
  * stdout: key=value lines (sizes, CFA, levels, white balance, matrices); the mosaic is the unprocessed sensor data
  * (raw_width x raw_height, 16-bit big-endian PGM, no black subtraction); the optional PPM is LibRaw's own
  * development (camera white balance, sRGB, 16-bit, linear: no gamma, no auto brightness; demosaicing by
@@ -79,6 +80,18 @@ int main(int argc, char **argv) {
         printf("mosaic=raw_image\n");
     } else if (raw->rawdata.color4_image || raw->rawdata.color3_image) {
         printf("mosaic=none (%s)\n", raw->rawdata.color3_image ? "color3_image" : "color4_image");
+        const char *rgb_path = getenv("LIBRAW_RGB_OUT");
+        if (rgb_path) {
+            FILE *f = fopen(rgb_path, "wb");
+            fprintf(f, "P6\n%d %d\n65535\n", s->raw_width, s->raw_height);
+            for (long k = 0; k < (long)s->raw_width * s->raw_height; k++) {
+                for (int ch = 0; ch < 3; ch++) {
+                    unsigned short v = raw->rawdata.color3_image ? raw->rawdata.color3_image[k][ch] : raw->rawdata.color4_image[k][ch];
+                    fputc(v >> 8, f); fputc(v & 255, f);
+                }
+            }
+            fclose(f);
+        }
     } else {
         printf("mosaic=none\n");
     }

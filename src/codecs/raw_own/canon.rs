@@ -7,7 +7,7 @@
 use super::bayer::{self, Bayer, Pattern};
 use super::samples::frame_header;
 use super::tiff::{Ifd, Tiff, uints, words};
-use super::{RawMosaic, corrupt, unsupported};
+use super::{RawMosaic, corrupt};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
@@ -120,7 +120,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let (raw, stream) = raw_ifd(tiff, &ifds).ok_or_else(|| corrupt("no lossless JPEG sensor data"))?;
     let (_, fw, fh, fc) = frame_header(stream).ok_or_else(|| corrupt("no JPEG frame header"))?;
     if subsampled(stream) {
-        return Err(unsupported("Canon sRAW/mRAW (YCbCr) is not decoded yet"));
+        return super::canon_sraw::decode(tiff, &ifd0, raw, stream, options);
     }
     let total = fw * fh * fc;
     let slices: Vec<usize> = match uints(tiff, raw, SLICES).as_slice() {

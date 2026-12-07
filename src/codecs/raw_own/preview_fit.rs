@@ -37,6 +37,9 @@ fn usable(c: [f64; 3]) -> Option<[f64; 3]> {
 /// Cells over `rect` (x, y, width, height in the active area), or over its centred band of `aspect` (width / height)
 /// when that is wider.
 fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, aspect: f64) -> Option<Cells> {
+    if m.planes == 3 && m.cfa.is_none() {
+        return Some(plane_cells(m, rect, grid_w, grid_h, aspect));
+    }
     let cfa = m.cfa.as_ref()?;
     let [top, left, ..] = m.active_area.map(|v| v as usize);
     let [cx, cy, cw, ch] = rect.map(|v| v as usize);
@@ -120,6 +123,46 @@ fn mosaic_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, asp
             })
             .collect(),
     )
+}
+
+/// [`mosaic_cells`] for three-plane data (Canon sRAW): the mean of each plane per cell.
+fn plane_cells(m: &RawMosaic, rect: [u32; 4], grid_w: usize, grid_h: usize, aspect: f64) -> Cells {
+    let [top, left, ..] = m.active_area.map(|v| v as usize);
+    let [cx, cy, cw, ch] = rect.map(|v| v as usize);
+    let band = ((cw as f64 / aspect).round() as usize).clamp(1, ch);
+    let (cy, ch) = (cy + (ch - band) / 2, band);
+    let neutral = match m.as_shot_neutral.as_slice() {
+        [r, g, b] if *r > 0.0 && *g > 0.0 && *b > 0.0 => [*r, *g, *b],
+        _ => [1.0; 3],
+    };
+    let black: [f64; 3] = std::array::from_fn(|p| m.black.get(p).copied().unwrap_or(0.0));
+    let range: [f64; 3] = std::array::from_fn(|p| (m.white.get(p).copied().unwrap_or(65535.0) - black[p]).max(1.0));
+    let mut sums = vec![[0.0_f64; 3]; grid_w * grid_h];
+    let mut counts = vec![0_u32; grid_w * grid_h];
+    let mut clipped = vec![false; grid_w * grid_h];
+    for y in (0..ch).step_by(2) {
+        let gy = y * grid_h / ch;
+        let row = (top + cy + y) * m.width as usize + left + cx;
+        for x in 0..cw {
+            let cell = gy * grid_w + x * grid_w / cw;
+            for p in 0..3 {
+                let v = f64::from(m.samples[(row + x) * 3 + p]);
+                clipped[cell] |= v > black[p] + 0.95 * range[p];
+                sums[cell][p] += (v - black[p]) / range[p];
+            }
+            counts[cell] += 1;
+        }
+    }
+    sums.iter()
+        .zip(&counts)
+        .zip(&clipped)
+        .map(|((s, &n), &clip)| {
+            if clip || n == 0 {
+                return None;
+            }
+            usable([0, 1, 2].map(|c| s[c] / f64::from(n) / neutral[c]))
+        })
+        .collect()
 }
 
 fn preview_cells(jpeg: &[u8], grid_w: usize, grid_h: usize) -> Result<(Cells, f64)> {

@@ -5,6 +5,7 @@
 
 mod bayer;
 mod canon;
+mod canon_sraw;
 mod color;
 mod cr3;
 mod crx;
