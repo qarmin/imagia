@@ -19,6 +19,10 @@ const MAKER_NOTE: u16 = 37500;
 const LINEARIZATION: u16 = 0x96;
 const WB_RB_LEVELS: u16 = 0x0C;
 const BLACK_LEVEL: u16 = 0x3D;
+/// Coolpix NRW data block: `NRW 0104` at byte 0 and a 16-bit black level at byte 32 (P950, P1000, P1100).
+const NRW_DATA: u16 = 0x14;
+const NRW_BLACK_AT: usize = 0x20;
+const COOLPIX_PLAIN_BLACK: f64 = 200.0;
 const NEF_COMPRESSION: u16 = 0x93;
 
 /// Code lengths 1 to 16 with the categories of each length in code order (canonical prefix code).
@@ -543,7 +547,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     let scale = f64::from(1_u32 << 14u8.saturating_sub(bits).min(6));
                     bayer::black_by_colour(pattern, [*a, *b, *c, *d].map(|v| f64::from(v) / scale))
                 }
-                _ => [0.0; 4],
+                _ => match i.get(NRW_DATA).map(|e| n.bytes(e)) {
+                    Some(block) if block.starts_with(b"NRW 0104") && block.len() >= NRW_BLACK_AT + 2 => {
+                        let raw = [block[NRW_BLACK_AT], block[NRW_BLACK_AT + 1]];
+                        [f64::from(if n.little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) }); 4]
+                    }
+                    _ => [0.0; 4],
+                },
             };
             let wb = match floats(n, i, WB_RB_LEVELS).as_slice() {
                 [r, b, ..] if *r > 0.0 && *b > 0.0 => Some([*r, 1.0, *b]),
@@ -553,6 +563,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
         _ => ([0.0; 4], None),
     };
+    // No tag says so: LibRaw's black level of the four Coolpix NRW that store plain rows (12-bit scale).
+    let black = if disguised && black == [0.0; 4] { [COOLPIX_PLAIN_BLACK; 4] } else { black };
     let max = f64::from((1_u32 << bits) - 1);
     let white = bayer::saturation(&samples, stored_width, [0, 0, height as u32, width as u32], max);
     Bayer {
