@@ -66,7 +66,8 @@ fn craw(data: &[u8], width: usize, height: usize, curve: &[u16]) -> Result<Vec<u
                     } else if i == at_min {
                         min
                     } else {
-                        let q = ((bits >> next) & 0x7F) as u32;
+                        // a block naming the same position for maximum and minimum has one offset too few
+                        let q = bits.checked_shr(next).map_or(0, |b| (b & 0x7F) as u32);
                         next += 7;
                         ((q << shift) + min).min(0x7FF)
                     };
@@ -183,6 +184,15 @@ mod tests {
         assert_eq!(curve[2014], 2028);
         assert_eq!(curve[2602], 3208);
         assert_eq!(curve[4030], 16180);
+    }
+
+    #[test]
+    fn a_block_with_one_position_for_maximum_and_minimum_does_not_panic() {
+        let bits: u128 = 1000 | (900 << 11) | (4 << 22) | (4 << 26) | (u128::MAX << 30);
+        let mut row = [0_u8; 32];
+        row[..16].copy_from_slice(&bits.to_le_bytes());
+        let identity: Vec<u16> = (0..4096).collect();
+        craw(&row, 32, 1, &identity).unwrap();
     }
 
     #[test]
