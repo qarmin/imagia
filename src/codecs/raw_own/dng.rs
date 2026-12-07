@@ -81,9 +81,10 @@ fn chunks(
             (true, None) => return Err(corrupt("missing byte counts of compressed data")),
         };
         let offset = usize::try_from(offset).map_err(|_| corrupt("chunk offset"))?;
+        // Hasselblad 3FR state the uncompressed size as the byte count of their one JPEG strip.
         let len = match offset.checked_add(len) {
             Some(end) if end <= tiff.data.len() => len,
-            _ if partial => tiff.data.len().saturating_sub(offset),
+            _ if partial || (compressed && expected == 1) => tiff.data.len().saturating_sub(offset),
             _ => return Err(corrupt("chunk outside the file")),
         };
         list.push(Chunk {
@@ -169,6 +170,51 @@ pub(super) fn read_cfa_image(
 }
 
 /// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
+/// The colour description of a DNG or of a DNG-like TIFF (Hasselblad 3FR and FFF): calibrations, analog balance, the
+/// as-shot neutral and its chromaticity, each looked up in the raw directory first and then in the root.
+pub(super) struct ColourTags {
+    pub calibrations: Vec<Calibration>,
+    pub analog_balance: Vec<f64>,
+    pub as_shot_neutral: Vec<f64>,
+    pub as_shot_white_xy: Option<[f64; 2]>,
+}
+
+pub(super) fn colour_tags(tiff: &Tiff<'_>, raw: &Ifd, root: &Ifd, colour_planes: usize) -> ColourTags {
+    let lookup_floats = |tag| {
+        let own = floats(tiff, raw, tag);
+        if own.is_empty() { floats(tiff, root, tag) } else { own }
+    };
+    let lookup_uints = |tag| {
+        let own = uints(tiff, raw, tag);
+        if own.is_empty() { uints(tiff, root, tag) } else { own }
+    };
+    let mut calibrations = Vec::new();
+    for (colour, forward, calibration, illuminant) in [(50721, 50964, 50723, 50778), (50722, 50965, 50724, 50779)] {
+        let matrix = lookup_floats(colour);
+        if matrix.len() != colour_planes * 3 {
+            continue;
+        }
+        let optional = |tag, len| Some(lookup_floats(tag)).filter(|m: &Vec<f64>| m.len() == len);
+        calibrations.push(Calibration {
+            illuminant: lookup_uints(illuminant).first().copied().unwrap_or(0) as u16,
+            color_matrix: matrix,
+            forward_matrix: optional(forward, 3 * colour_planes),
+            camera_calibration: optional(calibration, colour_planes * colour_planes),
+        });
+    }
+    let analog = lookup_floats(50727);
+    let neutral = lookup_floats(50728);
+    ColourTags {
+        calibrations,
+        analog_balance: if analog.len() == colour_planes { analog } else { Vec::new() },
+        as_shot_neutral: if neutral.len() == colour_planes { neutral } else { Vec::new() },
+        as_shot_white_xy: match lookup_floats(50729).as_slice() {
+            [x, y] => Some([*x, *y]),
+            _ => None,
+        },
+    }
+}
+
 pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
     let ifds = tiff.all_ifds()?;
     let root = ifds
@@ -282,21 +328,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     }
 
     let colour_planes = if spp == 1 { cfa.as_ref().map_or(1, |_| 3) } else { spp };
-    let mut calibrations = Vec::new();
-    for (colour, forward, calibration, illuminant) in [(50721, 50964, 50723, 50778), (50722, 50965, 50724, 50779)] {
-        let matrix = lookup_floats(colour);
-        if matrix.len() != colour_planes * 3 {
-            continue;
-        }
-        let optional = |tag, len| Some(lookup_floats(tag)).filter(|m: &Vec<f64>| m.len() == len);
-        calibrations.push(Calibration {
-            illuminant: lookup_uints(illuminant).first().copied().unwrap_or(0) as u16,
-            color_matrix: matrix,
-            forward_matrix: optional(forward, 3 * colour_planes),
-            camera_calibration: optional(calibration, colour_planes * colour_planes),
-        });
-    }
-    let analog = lookup_floats(50727);
+    let colour = colour_tags(tiff, raw, root, colour_planes);
     let make = text(tiff, root, 271);
     let model = {
         let unique = text(tiff, root, 50708);
@@ -306,11 +338,6 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             unique
         }
     };
-    let white_xy = match lookup_floats(50729).as_slice() {
-        [x, y] => Some([*x, *y]),
-        _ => None,
-    };
-    let neutral = lookup_floats(50728);
     let orientation = first_uint(tiff, root, 274)
         .and_then(|o| u16::try_from(o).ok())
         .unwrap_or(1);
@@ -330,18 +357,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         black_delta_h: floats(tiff, raw, 50715),
         black_delta_v: floats(tiff, raw, 50716),
         white,
-        calibrations,
-        analog_balance: if analog.len() == colour_planes {
-            analog
-        } else {
-            Vec::new()
-        },
-        as_shot_neutral: if neutral.len() == colour_planes {
-            neutral
-        } else {
-            Vec::new()
-        },
-        as_shot_white_xy: white_xy,
+        calibrations: colour.calibrations,
+        analog_balance: colour.analog_balance,
+        as_shot_neutral: colour.as_shot_neutral,
+        as_shot_white_xy: colour.as_shot_white_xy,
         preview_matrix: None,
         opcode_list2: raw
             .get(51009)

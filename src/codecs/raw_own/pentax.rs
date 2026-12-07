@@ -156,7 +156,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             }
             decompress(data, width, height, &lookup, options.partial)?
         }
-        Some(1) => dng::read_cfa_image(tiff, &ifd0, width, height, bits, options)?,
+        Some(1) => {
+            // *ist D: a stated 12 bits but 16-bit words.
+            let words = uints(tiff, &ifd0, 279).iter().sum::<u64>() >= (width * height * 2) as u64;
+            dng::read_cfa_image(tiff, &ifd0, width, height, if words { 16 } else { bits }, options)?
+        }
         // K100D: PackBits by the tag, plain packed 12-bit rows by size.
         Some(32773) if bits == 12 && uints(tiff, &ifd0, 279).iter().sum::<u64>() == (width * height * 3 / 2) as u64 => {
             let offset = first_uint(tiff, &ifd0, 273)

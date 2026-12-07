@@ -46,8 +46,15 @@ clippy:
 [group('test')]
 verify-raw *args:
     scripts/build_raw_tools.sh
-    cargo build --release --features raw-own,raw --example raw_inspect
+    cargo build --release --features raw,raw-reference --example raw_inspect
     python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/*
+
+# The same over every sample, `JOBS` files at a time (default 12), report in tmp/test_out/verify_raw_all.txt.
+[group('test')]
+verify-raw-parallel:
+    scripts/build_raw_tools.sh
+    cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
+    scripts/verify_raw_parallel.sh
 
 ## bench
 # Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one
@@ -225,8 +232,8 @@ fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/raw_own
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --test raw_own
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw-own --lib lossless_crx_tracks_decode
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --test raw_own
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --lib lossless_crx_tracks_decode
     cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;

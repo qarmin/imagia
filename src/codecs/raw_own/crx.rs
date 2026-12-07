@@ -19,15 +19,15 @@
 //!   run, `k` is adapted at the run's first position; after a run reaching the row end the next row starts without
 //!   adapting.
 
-const RUN_BITS: [u32; 32] = [
+pub(super) const RUN_BITS: [u32; 32] = [
     0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 ];
 const ESCAPE_ZEROS: u32 = 41;
 const ESCAPE_BITS: u32 = 21;
 /// Bound for decoded values, far outside every valid sample, so damaged streams cannot overflow the arithmetic.
-const VALUE_LIMIT: i32 = 1 << 20;
+pub(super) const VALUE_LIMIT: i32 = 1 << 20;
 
-struct Bits<'a> {
+pub(super) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
     acc: u64,
@@ -36,7 +36,7 @@ struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    fn new(data: &'a [u8]) -> Self {
+    pub(super) fn new(data: &'a [u8]) -> Self {
         Self {
             data,
             at: 0,
@@ -79,7 +79,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn bits(&mut self, n: u32) -> u32 {
+    pub(super) fn bits(&mut self, n: u32) -> u32 {
         if n == 0 {
             return 0;
         }
@@ -90,7 +90,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn bit(&mut self) -> bool {
+    pub(super) fn bit(&mut self) -> bool {
         self.bits(1) == 1
     }
 
@@ -113,7 +113,7 @@ impl<'a> Bits<'a> {
     }
 
     #[inline(always)]
-    fn rice(&mut self, k: u32) -> u32 {
+    pub(super) fn rice(&mut self, k: u32) -> u32 {
         self.refill();
         let lead = self.acc.leading_zeros();
         if lead < ESCAPE_ZEROS && lead + 1 + k <= self.have {
@@ -134,13 +134,18 @@ impl<'a> Bits<'a> {
         (q << k) | self.bits(k)
     }
 
-    fn exhausted(&self) -> bool {
+    /// Number of bits read so far.
+    pub(super) fn consumed_bits(&self) -> usize {
+        (self.at * 8).saturating_sub(self.have as usize)
+    }
+
+    pub(super) fn exhausted(&self) -> bool {
         self.at.saturating_sub(self.have as usize / 8) > self.data.len()
     }
 }
 
 #[inline(always)]
-fn next_k(k: u32, predicted: u32) -> u32 {
+pub(super) fn next_k(k: u32, predicted: u32) -> u32 {
     if predicted >> k == 0 {
         return if k > 0 && 2 * predicted < (1 << k) { k - 1 } else { k };
     }
@@ -159,7 +164,7 @@ fn symbol(error: i32) -> u32 {
     }
 }
 
-fn error(symbol: u32) -> i32 {
+pub(super) fn error(symbol: u32) -> i32 {
     if symbol & 1 == 0 {
         (symbol >> 1) as i32
     } else {
@@ -175,9 +180,28 @@ fn median(a: i32, b: i32, c: i32) -> i32 {
 /// Decodes one lossless plane of `width * height` samples; `Err` with the samples decoded so far when the data ends
 /// before the plane does.
 pub(super) fn decode_plane(data: &[u8], width: usize, height: usize, bits: u8) -> Result<Vec<u16>, Vec<u16>> {
-    let mut out = vec![0_u16; width * height];
+    let to_u16 = |plane: Vec<i32>| plane.into_iter().map(|v| v.clamp(0, i32::from(u16::MAX)) as u16).collect();
+    decode_signed_plane(data, width, height, bits).map(to_u16).map_err(to_u16)
+}
+
+/// A plane may read this many bits past its data (the last symbols of the last row) and still be complete.
+pub(super) const END_SLACK_BITS: usize = 64;
+
+/// The same with the samples not limited to 16 bits (the low-pass band of a wavelet can leave the range of the sensor).
+pub(super) fn decode_signed_plane(data: &[u8], width: usize, height: usize, bits: u8) -> Result<Vec<i32>, Vec<i32>> {
+    decode_signed_plane_measured(data, width, height, bits).0
+}
+
+/// Also returns the number of bits read, to tell a plane of the right width from one decoded with a wrong width.
+pub(super) fn decode_signed_plane_measured(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    bits: u8,
+) -> (Result<Vec<i32>, Vec<i32>>, usize) {
+    let mut out = vec![0_i32; width * height];
     if width == 0 {
-        return Ok(out);
+        return (Ok(out), 0);
     }
     let mut reader = Bits::new(data);
     let mut up = vec![1_i32 << (bits.clamp(1, 16) - 1); width];
@@ -252,20 +276,19 @@ pub(super) fn decode_plane(data: &[u8], width: usize, height: usize, bits: u8) -
             last = s;
             x += 1;
         }
-        for (o, &v) in out[y * width..(y + 1) * width].iter_mut().zip(&row) {
-            *o = v.clamp(0, i32::from(u16::MAX)) as u16;
-        }
+        out[y * width..(y + 1) * width].copy_from_slice(&row);
         up_symbols[0] = 0;
         for i in 1..width {
             up_symbols[i] = symbol(row[i] - row[i - 1]);
         }
         std::mem::swap(&mut up, &mut row);
-        if reader.exhausted() {
+        if y + 1 < height && reader.exhausted() {
             out[(y + 1) * width..].fill(0);
-            return Err(out);
+            return (Err(out), reader.consumed_bits());
         }
     }
-    Ok(out)
+    let used = reader.consumed_bits();
+    (if used > data.len() * 8 + END_SLACK_BITS { Err(out) } else { Ok(out) }, used)
 }
 
 #[cfg(test)]

@@ -89,7 +89,8 @@ def extra(diff, s):
 cats = [abs(dd).bit_length() for dd in diffs]
 # backtracking search
 SPLIT = int(sys.argv[4]) if len(sys.argv) > 4 else 0
-known = {0:'11110',1:'1110',2:'101',3:'011',4:'010',5:'00',6:'100',7:'110',8:'111110',9:'1111110',10:'111111110'}
+import os, json
+known = {int(k): v for k, v in json.loads(os.environ.get('KNOWN', '{}')).items()} or {0:'11110',1:'1110',2:'101',3:'011',4:'010',5:'00',6:'100',7:'110',8:'111110',9:'1111110',10:'111111110'}
 start_i, start_pos = 0, 0
 if SPLIT:
     for k in range(SPLIT * W):
@@ -127,10 +128,18 @@ while stack:
             nc = dict(codes); nc[s] = c; stack.append((i, pos, nc))
         codes = dict(codes); codes[s] = cands[0]
     if i > best:
-        best = i; bestc = codes
+        best = i; bestc = codes; bestpos = pos
     if i == len(diffs):
         print('SOLVED', NPIX, 'pixels, bits used', pos)
         for s in sorted(codes): print('  s=%2d code=%s' % (s, codes[s]))
         break
 else:
     print('no solution; best reached', best, bestc)
+if os.environ.get('SHOW') and SPLIT:
+    print('bits:', bits[start_pos:start_pos+260])
+    print('diffs:', diffs[start_i:start_i+25])
+    print('cats:', cats[start_i:start_i+25])
+    print('vals:', [U(x, SPLIT) for x in range(12)], [U(x, SPLIT-1) for x in range(12)], [U(x, SPLIT-2) for x in range(4)])
+if os.environ.get('SHOW') and best < len(diffs):
+    print('stuck at pixel', best, 'row/col', divmod(best, W), 'bit', bestpos, 'cat', cats[best], 'diff', diffs[best])
+    print('bits:', bits[bestpos-40:bestpos], '|', bits[bestpos:bestpos+60])

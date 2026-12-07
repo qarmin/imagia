@@ -6,7 +6,7 @@ use imgalifier::{Decode, Limits};
 const LIMITS: Limits = Limits { max_side: 4096, max_pixels: 1 << 22, max_bytes: 1 << 26 };
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
-    // rawler panics on malformed TIFF structures; `decode` turns that into `Error::Panic`, but libFuzzer aborts on it
+    // covered by the raw_own target
     if imgalifier::Format::detect(data) == Some(imgalifier::Format::Raw) {
         return;
     }

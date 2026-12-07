@@ -4,9 +4,11 @@
 //! of `moov` is a TIFF with the first EXIF directory (make, model, orientation) and `CMT3` the maker note (sensor
 //! borders, colour data). The sensor track's sample entry has a `CMP1` box (image and tile size, bit depth, plane count,
 //! CFA layout, wavelet levels, header length); its sample starts with tile (`FF01`/`FF11`), plane (`FF02`/`FF12`) and
-//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`).
+//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`, and `crx_wavelet.rs` for the compact
+//! files).
 
 use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
+use super::crx_wavelet::Tile;
 use super::canon::COLOR_DATA;
 use super::tiff::{Tiff, first_uint};
 use super::{RawMosaic, corrupt, unsupported};
@@ -132,6 +134,30 @@ fn parts(header: &[u8]) -> Vec<(Part, usize)> {
     out
 }
 
+/// The quantisation byte (the second one after the length) of subbands 0 to 8 of a plane in the subband headers: the
+/// steps of `crx_wavelet` were measured on files with these, other values mean other steps.
+const KNOWN_QUANTISATION: [u8; 9] = [0x20, 0x20, 0x20, 0x20, 0x80, 0x80, 0xB0, 0xD0, 0xD0];
+
+fn quantisation_known(header: &[u8]) -> bool {
+    let mut at = 0;
+    let mut band = 0;
+    while let Some(&[0xFF, kind, hi, lo]) = header.get(at..at + 4) {
+        let size = usize::from(u16::from_be_bytes([hi, lo]));
+        match kind {
+            0x02 | 0x12 => band = 0,
+            0x03 | 0x13 => {
+                if band < KNOWN_QUANTISATION.len() && header.get(at + 9) != Some(&KNOWN_QUANTISATION[band]) {
+                    return false;
+                }
+                band += 1;
+            }
+            _ => {}
+        }
+        at += 4 + size;
+    }
+    true
+}
+
 fn cfa_pattern(code: u8) -> Option<Pattern> {
     Some(match code {
         0 => [RED, GREEN, GREEN, BLUE],
@@ -164,10 +190,8 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .filter_map(|(_, trak)| Some((cmp1(trak)?, first_sample(trak)?)))
         .max_by_key(|(c, _)| c.width * c.height)
         .ok_or_else(|| corrupt("Canon CR3 without a CRX track"))?;
-    if header.levels != 0 {
-        return Err(unsupported(
-            "Canon CR3 compact raw (CRAW, wavelet coded) is not decoded yet",
-        ));
+    if header.levels > 3 {
+        return Err(unsupported(format!("CR3 CRX with {} wavelet levels", header.levels)));
     }
     if header.encoding != 0 || header.planes != 4 || header.bits != 14 {
         return Err(unsupported(format!(
@@ -198,6 +222,15 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .get(..header.header_len)
         .ok_or_else(|| corrupt("CR3 sample header"))?;
     let tiles_x = width.div_ceil(tw);
+    if header.levels > 0 && height > th {
+        return Err(unsupported("CR3 compact raw (wavelet) with several tile rows"));
+    }
+    if header.levels > 0 && !quantisation_known(head) {
+        return Err(unsupported("CR3 compact raw (wavelet) with other quantisation"));
+    }
+    if header.levels > 0 && head.get(1).is_some_and(|k| k & 0x10 != 0) {
+        return Err(unsupported("CR3 compact raw (wavelet) with long band records"));
+    }
     let mut jobs = Vec::new();
     let mut data_at = header.header_len;
     let mut tile = None::<usize>;
@@ -218,16 +251,26 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
                     return Err(corrupt("CR3 tile or plane index"));
                 }
                 let (w, h) = (tw.min(width - x0), th.min(height - y0));
-                jobs.push((x0, y0, w, h, index, data));
+                jobs.push((x0, y0, w, h, index, data, Vec::new()));
             }
-            Part::Subband => {}
+            Part::Subband => {
+                if let Some(job) = jobs.last_mut() {
+                    job.6.push(len);
+                }
+            }
         }
     }
     if jobs.len() != tiles_x * height.div_ceil(th) * 4 {
         return Err(corrupt("CR3 tile and plane count"));
     }
-    let decoded = crate::threading::map_parallel(&jobs, options.threads, |&(_, _, w, h, _, data)| {
-        super::crx::decode_plane(data, w / 2, h / 2, header.bits)
+    let levels = usize::from(header.levels);
+    let decoded = crate::threading::map_parallel(&jobs, options.threads, |(x0, _, w, h, _, data, bands)| {
+        if levels == 0 {
+            super::crx::decode_plane(data, w / 2, h / 2, header.bits)
+        } else {
+            let tile = if tiles_x > 1 { Tile::Tiled { left_neighbour: *x0 > 0 } } else { Tile::Alone };
+            super::crx_wavelet::decode_plane_wavelet(data, bands, w / 2, h / 2, header.bits, levels, tile)
+        }
     });
     let damaged = decoded.iter().any(|p| p.is_err());
     let planes: Vec<&[u16]> = decoded
@@ -236,7 +279,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .collect();
     let mut samples = vec![0_u16; width * height];
     crate::threading::for_each_chunk_mut(&mut samples, width, options.threads, |y, line| {
-        for (&(x0, y0, w, h, index, _), plane) in jobs.iter().zip(&planes) {
+        for (&(x0, y0, w, h, index, _, _), plane) in jobs.iter().zip(&planes) {
             let (dy, dx) = (usize::from(index) / 2, usize::from(index) % 2);
             if y < y0 || y >= y0 + h || (y - y0) % 2 != dy {
                 continue;

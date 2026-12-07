@@ -1,5 +1,5 @@
-//! Container and maker detection for camera raw files. Only DNG is decoded so far; every other maker is named in the
-//! error so a caller can fall back to another decoder. `doc/raw_own.md` lists the documents each maker format is
+//! Container and maker detection for camera raw files. Makers that are not decoded are named in the
+//! unsupported error. `doc/raw_own.md` lists the documents each maker format is
 //! written from (clean-room rules included).
 
 use super::tiff::Tiff;
@@ -44,7 +44,7 @@ impl Maker {
             Self::SamsungSrw => "Samsung SRW",
             Self::MinoltaMrw => "Minolta MRW",
             Self::KodakDcr => "Kodak DCR/KDC",
-            Self::Hasselblad3fr => "Hasselblad 3FR",
+            Self::Hasselblad3fr => "Hasselblad 3FR/FFF",
             Self::PhaseOneIiq => "Phase One IIQ",
             Self::EpsonErf => "Epson ERF",
             Self::MamiyaMef => "Mamiya MEF",
@@ -73,30 +73,6 @@ impl Maker {
                 | Self::LeafMos
                 | Self::SamsungSrw
                 | Self::OtherTiff
-        )
-    }
-}
-
-impl Maker {
-    /// True for the formats `RawBackend::Auto` gives to the own decoder when `rawler` is compiled in too: mosaics
-    /// identical to LibRaw on the CC0 samples (`doc/raw_own.md`). Unknown TIFF makers stay with rawler.
-    pub const fn auto_own(self) -> bool {
-        matches!(
-            self,
-            Self::Dng
-                | Self::CanonCr2
-                | Self::CanonCr3
-                | Self::SonyArw
-                | Self::NikonNef
-                | Self::MinoltaMrw
-                | Self::FujiRaf
-                | Self::PentaxPef
-                | Self::PanasonicRw2
-                | Self::OlympusOrf
-                | Self::SamsungSrw
-                | Self::MamiyaMef
-                | Self::EpsonErf
-                | Self::LeafMos
         )
     }
 }

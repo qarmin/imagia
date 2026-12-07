@@ -1,7 +1,6 @@
 //! Clean-room camera raw decoder, written from published format documents (see `doc/raw_own.md` for the rules and the
-//! document list). Status: DNG (uncompressed, lossless JPEG, Deflate, lossy JPEG linear raw, tiles and strips,
-//! levels, CFA and calibration tags) with bilinear demosaicing and the DNG colour model. Other makers are detected and
-//! reported as unsupported, so the `raw` feature (rawler) can handle them.
+//! document list). DNG and the maker formats listed there are decoded and developed (bilinear or Malvar-He-Cutler
+//! demosaicing, the DNG colour model); makers and variants that are not decoded yet are reported as unsupported.
 
 mod bayer;
 mod canon;
@@ -9,6 +8,7 @@ mod canon_sraw;
 mod color;
 mod cr3;
 mod crx;
+mod crx_wavelet;
 mod develop;
 mod dng;
 mod fuji;
@@ -37,7 +37,7 @@ pub use opcodes::{GainGrid, Opcode, OpcodeArea};
 use super::DecodeOptions;
 use crate::{Error, Image, Limits, Result};
 
-const CODEC: &str = "raw-own";
+const CODEC: &str = "raw";
 
 fn corrupt(message: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, message)
@@ -122,9 +122,8 @@ impl RawMosaic {
     }
 }
 
-/// Decodes and develops a raw file (or returns its embedded JPEG with `raw_preview`); with `need_colour`, a maker file without a colour matrix and without a usable embedded JPEG to estimate
-/// one from is reported as unsupported, so `RawBackend::Auto` can hand it to `rawler`.
-pub(crate) fn decode_checked(bytes: &[u8], options: &DecodeOptions, need_colour: bool) -> Result<Image> {
+/// Decodes and develops a raw file (or returns its embedded JPEG with `raw_preview`).
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let maker = detect(bytes).ok_or_else(|| corrupt("not a camera raw file"))?;
     let orientation = |image: Image, value: u16| match crate::ops::Orientation::from_exif(value) {
         Some(o) if options.orient => image.apply_orientation(o),
@@ -145,9 +144,6 @@ pub(crate) fn decode_checked(bytes: &[u8], options: &DecodeOptions, need_colour:
         return Err(unsupported(format!("{} is not decoded yet", maker.name())));
     }
     let mosaic = decode_mosaic_with(bytes, options)?;
-    if need_colour && mosaic.calibrations.is_empty() && mosaic.preview_matrix.is_none() {
-        return Err(unsupported(format!("{} file without colour data", maker.name())));
-    }
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))
 }

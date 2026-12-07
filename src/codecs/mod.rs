@@ -30,7 +30,7 @@ mod cut;
 mod dds;
 #[cfg(feature = "degas")]
 mod degas;
-#[cfg(any(feature = "raw", feature = "raw-own"))]
+#[cfg(feature = "raw")]
 mod dng;
 #[cfg(feature = "doodle")]
 mod doodle;
@@ -131,8 +131,6 @@ mod psd;
 #[cfg(feature = "qoi")]
 mod qoi;
 #[cfg(feature = "raw")]
-mod raw;
-#[cfg(feature = "raw-own")]
 pub mod raw_own;
 #[cfg(feature = "rla")]
 mod rla;
@@ -230,8 +228,6 @@ pub(crate) struct DecodeOptions {
     pub raw_preview: bool,
     /// Camera RAW: apply the orientation of the file.
     pub orient: bool,
-    /// Camera RAW: which decoder reads the file.
-    pub raw_backend: crate::RawBackend,
 }
 
 impl Default for DecodeOptions {
@@ -244,50 +240,8 @@ impl Default for DecodeOptions {
             strict: false,
             raw_preview: false,
             orient: false,
-            raw_backend: crate::RawBackend::Auto,
         }
     }
-}
-
-/// Picks the camera raw decoder. `Auto` takes the own decoder for DNG and the maker formats verified against LibRaw
-/// ([`raw_own::Maker::auto_own`]) with rawler as the fallback for what the own one does not support or cannot colour
-/// (maker files without an embedded JPEG to estimate a matrix from), rawler for the other makers, and the own decoder
-/// for everything when rawler is not compiled in.
-#[cfg(any(feature = "raw", feature = "raw-own"))]
-fn decode_raw(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    use crate::RawBackend;
-    #[cfg(feature = "raw-own")]
-    let verified = raw_own::detect(bytes).is_some_and(raw_own::Maker::auto_own);
-    #[cfg(not(feature = "raw-own"))]
-    let verified = false;
-    let own = match options.raw_backend {
-        RawBackend::Own => true,
-        RawBackend::Rawler => false,
-        RawBackend::Auto => !cfg!(feature = "raw") || verified,
-    };
-    if own {
-        #[cfg(feature = "raw-own")]
-        {
-            let auto_with_rawler = cfg!(feature = "raw") && options.raw_backend == RawBackend::Auto;
-            let result = raw_own::decode_checked(bytes, options, auto_with_rawler);
-            let fall_back = auto_with_rawler && matches!(result, Err(Error::Unsupported { .. }));
-            if !fall_back {
-                return result;
-            }
-        }
-        #[cfg(not(feature = "raw-own"))]
-        return Err(Error::FeatureDisabled {
-            what: "the own camera raw decoder",
-            feature: "raw-own",
-        });
-    }
-    #[cfg(feature = "raw")]
-    return raw::decode(bytes, options);
-    #[cfg(not(feature = "raw"))]
-    Err(Error::FeatureDisabled {
-        what: "the rawler camera raw decoder",
-        feature: "raw",
-    })
 }
 
 #[cfg(feature = "gif")]
@@ -471,8 +425,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Avif => full(avif::adapter::decode(bytes, options)),
             #[cfg(feature = "heif")]
             Format::Heif => full(heif::adapter::decode(bytes, options)),
-            #[cfg(any(feature = "raw", feature = "raw-own"))]
-            Format::Raw => full(decode_raw(bytes, options)),
+            #[cfg(feature = "raw")]
+            Format::Raw => full(raw_own::decode(bytes, options)),
             #[cfg(feature = "qoi")]
             Format::Qoi => full(qoi::decode(bytes, options)),
             #[cfg(feature = "farbfeld")]
@@ -888,7 +842,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
         #[cfg(feature = "heif")]
         Encode::HeifUncompressed => Ok(heif::encode::encode_uncompressed(image)),
-        #[cfg(any(feature = "raw", feature = "raw-own"))]
+        #[cfg(feature = "raw")]
         Encode::Dng => dng::encode(image),
         #[cfg(feature = "hrz")]
         Encode::Hrz => hrz::encode(image),

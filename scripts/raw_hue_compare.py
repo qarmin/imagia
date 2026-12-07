@@ -3,7 +3,7 @@ means of the linear developments after a per-channel gain fit (so white balance 
 colour matrix does).
 
 Usage: uv run --no-project --with numpy python -I scripts/raw_hue_compare.py FILE...
-Build first: scripts/build_raw_tools.sh and cargo build --release --features raw-own,raw --example raw_inspect
+Build first: scripts/build_raw_tools.sh and cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
 Writes only below tmp/test_out/hue/.
 """
 import os
@@ -13,7 +13,7 @@ import sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIB=ROOT+'/tmp/tools/bin/libraw_dump'; INS=ROOT+'/target/release/examples/raw_inspect'
+LIB=ROOT+'/tmp/tools/bin/libraw_dump'; INS=ROOT+'/target/release/examples/raw_inspect'; RAWLER_DUMP=ROOT+'/target/release/examples/rawler_dump'
 W=ROOT+'/tmp/test_out/hue'
 os.makedirs(W, exist_ok=True)
 def pnm(p):
@@ -42,7 +42,7 @@ for f in sys.argv[1:]:
         if os.path.exists(p): os.remove(p)
     subprocess.run([LIB,f,W+'/m.pgm',lib],capture_output=True)
     subprocess.run([INS,f,W+'/m2.pgm',own,'linear','own'],capture_output=True)
-    subprocess.run([INS,f,W+'/m2.pgm',rw,'linear','rawler'],capture_output=True)
+    subprocess.run([RAWLER_DUMP,f,W+'/m3.pgm',rw],capture_output=True)
     if not (os.path.exists(lib) and os.path.exists(own)):
         print(n[:44],'missing'); continue
     L=pnm(lib); O=pnm(own)

@@ -1,19 +1,5 @@
 use crate::{Error, Format, Image, Limits, Result, codecs};
 
-/// The decoder that reads camera raw files (`Format::Raw`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RawBackend {
-    /// With the `raw` feature compiled in: the own decoder for DNG and the maker formats whose mosaics match LibRaw
-    /// (`imgalifier::raw::Maker::auto_own`; rawler when the own one reports the file as unsupported or a maker file has
-    /// no embedded JPEG to estimate its colours from), rawler for the rest. The own decoder for everything otherwise.
-    #[default]
-    Auto,
-    /// The clean-room decoder of the `raw-own` feature (`doc/raw_own.md` lists the formats; others fail as unsupported).
-    Own,
-    /// The `rawler` crate of the `raw` feature.
-    Rawler,
-}
-
 /// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
 /// transformed, much faster than decoding in full); other formats decode in full and are averaged
 /// down by the factor. The result is `ceil(side / factor)`, as libjpeg's scaled decoding.
@@ -139,7 +125,6 @@ pub struct Decode<'a> {
     orient: bool,
     srgb: bool,
     raw_preview: bool,
-    raw_backend: RawBackend,
 }
 
 impl<'a> Decode<'a> {
@@ -155,7 +140,6 @@ impl<'a> Decode<'a> {
             orient: false,
             srgb: false,
             raw_preview: false,
-            raw_backend: RawBackend::Auto,
         }
     }
 
@@ -168,7 +152,6 @@ impl<'a> Decode<'a> {
             strict: self.strict,
             raw_preview: self.raw_preview,
             orient: self.orient,
-            raw_backend: self.raw_backend,
         }
     }
 
@@ -222,11 +205,6 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Camera RAW only: chooses the decoder, see [`RawBackend`].
-    pub fn raw_backend(mut self, raw_backend: RawBackend) -> Self {
-        self.raw_backend = raw_backend;
-        self
-    }
 
     /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
     /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not

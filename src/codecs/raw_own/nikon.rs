@@ -19,6 +19,10 @@ const MAKER_NOTE: u16 = 37500;
 const LINEARIZATION: u16 = 0x96;
 const WB_RB_LEVELS: u16 = 0x0C;
 const BLACK_LEVEL: u16 = 0x3D;
+/// Coolpix NRW data block: `NRW 0104` at byte 0 and a 16-bit black level at byte 32 (P950, P1000, P1100).
+const NRW_DATA: u16 = 0x14;
+const NRW_BLACK_AT: usize = 0x20;
+const COOLPIX_PLAIN_BLACK: f64 = 200.0;
 const NEF_COMPRESSION: u16 = 0x93;
 
 /// Code lengths 1 to 16 with the categories of each length in code order (canonical prefix code).
@@ -437,14 +441,27 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         return Err(unsupported("NEF small raw (YCbCr) is not decoded yet"));
     }
     let mut stored_width = width;
-    let samples = match first_uint(tiff, raw, 259) {
+    let table = note
+        .as_ref()
+        .zip(note_ifd.as_ref())
+        .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
+    let mut compression = first_uint(tiff, raw, 259);
+    let mut disguised = false;
+    if compression == Some(NIKON_COMPRESSED) && table.is_none() {
+        let (offsets, counts) = (uints(tiff, raw, 273), uints(tiff, raw, 279));
+        let d100 = (width.div_ceil(10) * 16 * height) as u64;
+        if let (&[_], &[len]) = (offsets.as_slice(), counts.as_slice())
+            && len != d100
+            && len >= ((width * height * 3).div_ceil(2)) as u64
+        {
+            disguised = true;
+            compression = Some(1);
+        }
+    }
+    let samples = match compression {
         Some(NIKON_COMPRESSED) => {
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
-            let table = note
-                .as_ref()
-                .zip(note_ifd.as_ref())
-                .and_then(|(n, i)| i.get(LINEARIZATION).map(|e| (n.bytes(e), n.little)));
             match table {
                 None => {
                     // D100: plain 12-bit rows, ten samples in 15 bytes and a padding byte, under the compressed tag.
@@ -486,6 +503,24 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 }
             }
         }
+        Some(1) if disguised => {
+            // Coolpix NRW (P330, P340, P7700, P7800): rows under the compressed tag, 16-bit big-endian words
+            // holding 12-bit values shifted left by 4 (LibRaw leaves the shift in the P7700 and P7800), or packed 12-bit values most
+            // significant bit first.
+            let (offsets, counts) = (uints(tiff, raw, 273), uints(tiff, raw, 279));
+            let (offset, len) = (usize::try_from(offsets[0]).unwrap_or(0), usize::try_from(counts[0]).unwrap_or(0));
+            let data = offset
+                .checked_add(len)
+                .and_then(|end| tiff.data.get(offset..end))
+                .ok_or_else(|| corrupt("strip outside the file"))?;
+            if len >= width * height * 2 {
+                data.as_chunks::<2>().0.iter().take(width * height).map(|c| u16::from_be_bytes(*c) >> 4).collect()
+            } else {
+                let mut out = Vec::with_capacity(width * height);
+                samples::unpack(data, 12, false, width * height, &mut out)?;
+                out
+            }
+        }
         Some(1) => {
             let offsets = uints(tiff, raw, 273);
             let counts = uints(tiff, raw, 279);
@@ -512,7 +547,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                     let scale = f64::from(1_u32 << 14u8.saturating_sub(bits).min(6));
                     bayer::black_by_colour(pattern, [*a, *b, *c, *d].map(|v| f64::from(v) / scale))
                 }
-                _ => [0.0; 4],
+                _ => match i.get(NRW_DATA).map(|e| n.bytes(e)) {
+                    Some(block) if block.starts_with(b"NRW 0104") && block.len() >= NRW_BLACK_AT + 2 => {
+                        let raw = [block[NRW_BLACK_AT], block[NRW_BLACK_AT + 1]];
+                        [f64::from(if n.little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) }); 4]
+                    }
+                    _ => [0.0; 4],
+                },
             };
             let wb = match floats(n, i, WB_RB_LEVELS).as_slice() {
                 [r, b, ..] if *r > 0.0 && *b > 0.0 => Some([*r, 1.0, *b]),
@@ -522,6 +563,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
         _ => ([0.0; 4], None),
     };
+    // No tag says so: LibRaw's black level of the four Coolpix NRW that store plain rows (12-bit scale).
+    let black = if disguised && black == [0.0; 4] { [COOLPIX_PLAIN_BLACK; 4] } else { black };
     let max = f64::from((1_u32 << bits) - 1);
     let white = bayer::saturation(&samples, stored_width, [0, 0, height as u32, width as u32], max);
     Bayer {

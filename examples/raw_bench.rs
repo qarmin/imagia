@@ -7,7 +7,7 @@
 use std::time::Instant;
 
 use imgalifier::raw::{self, Tone};
-use imgalifier::{Decode, Format, RawBackend};
+use imgalifier::{Decode, Format};
 
 fn best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
     let mut best = f64::MAX;
@@ -30,13 +30,7 @@ fn main() {
             .to_string_lossy()
             .into_owned();
         let (decode_ms, mosaic) = best_of(5, || raw::decode_mosaic(&bytes));
-        let (preview_ms, preview) = best_of(3, || {
-            Decode::new(&bytes)
-                .format(Format::Raw)
-                .raw_backend(RawBackend::Own)
-                .raw_preview(true)
-                .run()
-        });
+        let (preview_ms, preview) = best_of(3, || Decode::new(&bytes).format(Format::Raw).raw_preview(true).run());
         let mut preview = match preview {
             Ok(image) => format!("preview {}x{} {preview_ms:.1} ms", image.width(), image.height()),
             Err(e) => format!("preview error {e}"),
