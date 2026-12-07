@@ -4,10 +4,12 @@
 //! of the `CameraSettings` directory (`0x2020`), or `PreviewImageData` (`0x0081`), `PreviewImageStart`/`Length`
 //! (`0x0088`, `0x0089`) and `ThumbnailImage` (`0x0100`) of the note itself (ExifTool Olympus tables).
 //!
-//! Sensor data: only the uncompressed 12-bit layout of older compact cameras is decoded. The rows are packed most
-//! significant bit first, the even rows one after the other from the strip offset, the odd rows from the first
-//! 4096-byte boundary of the file after them (found by locating LibRaw's rows in the SP-550 UZ file); a file whose
-//! rows follow each other is told apart by its first two stored rows, which then hold different colours per column. Levels and white
+//! Sensor data: the uncompressed layouts of older cameras are decoded (found by locating LibRaw's rows in sample
+//! files). Compact cameras pack 12-bit rows most significant bit first, the even rows one after the other from the
+//! strip offset, the odd rows from the next multiple of 2048 bytes after the strip offset; a file whose rows follow
+//! each other is told apart by its first two stored rows, which then hold different colours per column. The E-1,
+//! E-10 and E-20 store left aligned 16-bit words (shifted down by the zero low bits they all share), the E-300 and
+//! E-330 12-bit samples least significant bits first with a padding byte after every 15 bytes. Levels and white
 //! balance come from the old-style note: `BlackLevel` (`0x1012`), `RedBalance`/`BlueBalance` (`0x1017`, `0x1018`,
 //! 256 = 1) and `ColorMatrix` (`0x1011`, white balanced camera RGB to sRGB, rows summing to 256). The Bayer phase is
 //! not stored: the greens are found from the picture and red is told from blue by which of the two choices gives
@@ -31,7 +33,7 @@ const COLOR_MATRIX: u16 = 0x1011;
 const BLACK_LEVEL: u16 = 0x1012;
 const RED_BALANCE: u16 = 0x1017;
 const BLUE_BALANCE: u16 = 0x1018;
-const ODD_ROWS_ALIGN: usize = 4096;
+const ODD_ROWS_ALIGN: usize = 2048;
 
 /// The maker note as a TIFF view (offsets relative to its base) and its directory.
 struct MakerNote<'a> {
@@ -129,35 +131,36 @@ fn same_colour_rows(rows: [&[u8]; 2], width: usize) -> bool {
     distance(0) < distance(1)
 }
 
-pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
-    let ifd0 = tiff.first_ifd()?;
-    let size = |tag| {
-        first_uint(tiff, &ifd0, tag)
-            .and_then(|v| usize::try_from(v).ok())
-            .filter(|&v| v > 1 && v <= 65535)
-    };
-    let (Some(width), Some(height)) = (size(256), size(257)) else {
-        return Err(corrupt("ORF image size"));
-    };
-    let bits = first_uint(tiff, &ifd0, 258).unwrap_or(0);
-    let offsets = uints(tiff, &ifd0, 273);
-    let counts = uints(tiff, &ifd0, 279);
-    let pixels = (width * height) as u64;
-    let total: u64 = counts.iter().sum();
-    if bits != 12 || !width.is_multiple_of(2) || total < pixels * 3 / 2 {
-        return Err(unsupported("Olympus compressed ORF"));
-    }
-    options.limits.check(width as u32, height as u32, 1, 2)?;
-    let start = offsets
-        .first()
-        .and_then(|&o| usize::try_from(o).ok())
-        .ok_or_else(|| corrupt("ORF strip offset"))?;
-    let stride = width * 3 / 2;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// 16-bit words in file byte order, the samples left aligned (E-1, E-10, E-20).
+    Words,
+    /// 12-bit samples least significant bits first, 15 bytes for 10 samples and one padding byte (E-300, E-330).
+    Padded12,
+    /// 12-bit samples most significant bits first, rows either in order or even rows first (compact cameras).
+    Packed12,
+}
+
+/// The stored rows as samples; the row count can exceed `height` by one for interlaced files that hold it.
+fn read_rows(
+    tiff: &Tiff<'_>,
+    start: usize,
+    width: usize,
+    height: usize,
+    layout: Layout,
+    partial: bool,
+) -> Result<(usize, Vec<u16>)> {
     let data = tiff.data;
+    let stride = match layout {
+        Layout::Words => width * 2,
+        Layout::Padded12 => width / 10 * 16,
+        Layout::Packed12 => width * 3 / 2,
+    };
     let row_at = |at: usize| data.get(at..at.checked_add(stride)?);
     let even_rows = height.div_ceil(2);
-    let odd_start = (start + even_rows * stride).next_multiple_of(ODD_ROWS_ALIGN);
-    let interlaced = row_at(odd_start).is_some()
+    let odd_start = start + (even_rows * stride).next_multiple_of(ODD_ROWS_ALIGN);
+    let interlaced = layout == Layout::Packed12
+        && row_at(odd_start).is_some()
         && matches!((row_at(start), row_at(start + stride)), (Some(a), Some(b)) if same_colour_rows([a, b], width));
     let rows = if interlaced && odd_start + even_rows * stride <= data.len() {
         even_rows * 2
@@ -169,17 +172,80 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         (true, 0) => start + y / 2 * stride,
         (true, _) => odd_start + y / 2 * stride,
     };
-    let mut samples_out = Vec::with_capacity(width * rows);
+    let mut out = Vec::with_capacity(width * rows);
     for y in 0..rows {
-        match row_at(locate(y)) {
-            Some(row) => samples::unpack(row, 12, false, width, &mut samples_out)?,
-            None if options.partial => samples_out.resize(width * rows, 0),
-            None => return Err(corrupt("ORF data too short")),
-        }
-        if samples_out.len() == width * rows {
-            break;
+        let Some(row) = row_at(locate(y)) else {
+            if partial {
+                out.resize(width * rows, 0);
+                break;
+            }
+            return Err(corrupt("ORF data too short"));
+        };
+        match layout {
+            Layout::Words => out.extend(row.as_chunks::<2>().0.iter().map(|&c| {
+                if tiff.little {
+                    u16::from_le_bytes(c)
+                } else {
+                    u16::from_be_bytes(c)
+                }
+            })),
+            Layout::Padded12 => {
+                for group in row.as_chunks::<16>().0 {
+                    for t in group[..15].as_chunks::<3>().0 {
+                        out.push(u16::from(t[0]) | (u16::from(t[1] & 0x0F) << 8));
+                        out.push(u16::from(t[1] >> 4) | (u16::from(t[2]) << 4));
+                    }
+                }
+            }
+            Layout::Packed12 => samples::unpack(row, 12, false, width, &mut out)?,
         }
     }
+    Ok((rows, out))
+}
+
+pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosaic> {
+    let ifd0 = tiff.first_ifd()?;
+    let size = |tag| {
+        first_uint(tiff, &ifd0, tag)
+            .and_then(|v| usize::try_from(v).ok())
+            .filter(|&v| v > 1 && v <= 65535)
+    };
+    let (Some(width), Some(height)) = (size(256), size(257)) else {
+        return Err(corrupt("ORF image size"));
+    };
+    let offsets = uints(tiff, &ifd0, 273);
+    let counts = uints(tiff, &ifd0, 279);
+    let pixels = width * height;
+    let total = usize::try_from(counts.iter().sum::<u64>()).unwrap_or(usize::MAX);
+    let start = offsets
+        .first()
+        .and_then(|&o| usize::try_from(o).ok())
+        .ok_or_else(|| corrupt("ORF strip offset"))?;
+    let layout = if total >= pixels * 2 {
+        Layout::Words
+    } else if width.is_multiple_of(10) && total >= pixels / 10 * 16 {
+        Layout::Padded12
+    } else if width.is_multiple_of(2) && total >= pixels * 3 / 2 {
+        Layout::Packed12
+    } else {
+        return Err(unsupported("Olympus compressed ORF"));
+    };
+    options.limits.check(width as u32, height as u32, 1, 2)?;
+    let (rows, mut samples_out) = read_rows(tiff, start, width, height, layout, options.partial)?;
+    let bits = match layout {
+        Layout::Words => {
+            let shift = samples_out
+                .iter()
+                .fold(0_u16, |acc, &v| acc | v)
+                .trailing_zeros()
+                .min(8);
+            for v in &mut samples_out {
+                *v >>= shift;
+            }
+            16 - shift as u8
+        }
+        Layout::Padded12 | Layout::Packed12 => 12,
+    };
 
     let note = MakerNote::find(tiff);
     let black = note
@@ -202,14 +268,14 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let active = [0, 0, rows as u32, width as u32];
     let greens_main = bayer::greens_on_main_diagonal(&samples_out, width, active);
     let pattern = bayer::pattern_red_in_even_columns(greens_main, 0);
-    let white = bayer::saturation(&samples_out, width, active, 4095.0);
+    let white = bayer::saturation(&samples_out, width, active, f64::from((1_u32 << bits) - 1));
     let (make, model, orientation) = bayer::identity(tiff, &ifd0);
     let mut mosaic = Bayer {
         make,
         model,
         width,
         height: rows,
-        bits: 12,
+        bits,
         samples: samples_out,
         pattern,
         active,

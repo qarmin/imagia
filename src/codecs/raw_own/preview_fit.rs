@@ -225,8 +225,13 @@ fn fit(camera: &[[f64; 3]], target: &[[f64; 3]]) -> Option<Matrix> {
 }
 
 /// Usable cells of the white balanced sensor data and of the linearised JPEG on a grid `grid_w` wide, paired; `None`
-/// when the preview does not show the same frame.
-fn paired_cells(mosaic: &RawMosaic, jpeg: &[u8], grid_w: usize) -> Option<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
+/// when the preview does not show the same frame (brightness correlation below `min_correlation`).
+fn paired_cells(
+    mosaic: &RawMosaic,
+    jpeg: &[u8],
+    grid_w: usize,
+    min_correlation: f64,
+) -> Option<(Vec<[f64; 3]>, Vec<[f64; 3]>)> {
     let (w, h) = jpeg_size(jpeg)?;
     let preview_aspect = w as f64 / h as f64;
     let [top, left, bottom, right] = mosaic.active_area;
@@ -244,13 +249,13 @@ fn paired_cells(mosaic: &RawMosaic, jpeg: &[u8], grid_w: usize) -> Option<(Vec<[
         .zip(&preview)
         .filter_map(|(c, t)| Some(((*c)?, (*t)?)))
         .unzip();
-    (brightness_correlation(&c, &t) >= 0.9).then_some((c, t))
+    (brightness_correlation(&c, &t) >= min_correlation).then_some((c, t))
 }
 
 /// White balanced camera RGB to linear sRGB, estimated from the embedded JPEG; `None` when the estimate is not
 /// trustworthy.
 pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
-    let (c, t) = paired_cells(mosaic, jpeg, GRID)?;
+    let (c, t) = paired_cells(mosaic, jpeg, GRID, 0.9)?;
     if c.len() < MIN_CELLS {
         return None;
     }
@@ -263,7 +268,8 @@ pub(super) fn estimate(mosaic: &RawMosaic, jpeg: &[u8]) -> Option<Matrix> {
 /// Median angle (degrees) between the colours of the sensor data through `matrix` and of the embedded JPEG on a coarse
 /// grid that tolerates a preview with lens corrections; for telling apart Bayer phases the file does not store.
 pub(super) fn colour_error(mosaic: &RawMosaic, jpeg: &[u8], matrix: &Matrix) -> Option<f64> {
-    let (c, t) = paired_cells(mosaic, jpeg, 12)?;
+    // Only compares two candidates, so a loosely matching thumbnail still helps.
+    let (c, t) = paired_cells(mosaic, jpeg, 12, 0.5)?;
     let mut angles: Vec<f64> = c
         .iter()
         .zip(&t)
