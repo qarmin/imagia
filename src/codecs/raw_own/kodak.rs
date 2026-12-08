@@ -33,7 +33,11 @@ fn list(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<Vec<usize>> {
             .0
             .iter()
             .map(|c| {
-                let v = if tiff.little { u32::from_le_bytes(*c) } else { u32::from_be_bytes(*c) };
+                let v = if tiff.little {
+                    u32::from_le_bytes(*c)
+                } else {
+                    u32::from_be_bytes(*c)
+                };
                 v as usize
             })
             .collect(),
@@ -58,7 +62,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         return Err(corrupt("KDC strip lists"));
     }
     // The last count can be -64 (a last strip of no rows).
-    let counts: Vec<usize> = counts.iter().map(|&c| (c as u32).wrapping_add(SHIFT as u32) as usize).collect();
+    let counts: Vec<usize> = counts
+        .iter()
+        .map(|&c| (c as u32).wrapping_add(SHIFT as u32) as usize)
+        .collect();
     let row_bytes = counts[0] / rows_per_strip;
     if row_bytes == 0 || !row_bytes.is_multiple_of(3) {
         return Err(corrupt("KDC row length"));

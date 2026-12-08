@@ -144,7 +144,8 @@ pub enum Encode {
         near: u8,
         rows: u16,
     },
-    /// JPEG-LS of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to 3).
+    /// Lossless JPEG-LS (`near` must be 0) of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to
+    /// 3), the CharLS extension outside T.87; CharLS reads it for 8 and 16 bits.
     JpegLsHp {
         near: u8,
         transform: u8,
@@ -194,12 +195,18 @@ pub enum Encode {
         decompositions: u8,
         rpcl: bool,
     },
+    /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
+    /// 100 with the step sizes of `Jpeg2000Lossy`.
+    Htj2kLossy {
+        quality: u8,
+        decompositions: u8,
+    },
     Jxl,
     /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
-    /// JPEG XL whose header names the colour primaries and transfer function by CICP code (primaries 1, 9, 11, 12; transfer 1, 8, 11, 13, 16, 17, 18, other codes fall back to sRGB); the samples are stored unchanged.
+    /// JPEG XL whose header names the colour primaries and transfer function by CICP code (primaries 1, 9, 11, 12; transfer 1, 8, 13, 16, 17, 18, the codes JPEG XL has; other codes fall back to sRGB); the samples are stored unchanged.
     JxlCicp {
         primaries: u8,
         transfer: u8,
@@ -295,7 +302,8 @@ pub enum Encode {
     Xcursor,
     /// Softimage PIC: 8-bit RGB or RGBA, mixed RLE, up to 65535x65535.
     Softimage,
-    /// Wavefront RLA: 8-bit gray, RGB, with optional matte, run-length coded planes, width up to 16000 and height up to 32767.
+    /// Wavefront RLA: gray or RGB with optional matte, 8-bit byte or deeper word channels, run-length coded planes, width up
+    /// to 16000 and height up to 32767.
     Rla,
     /// Microsoft Paint MSP version 2: 1-bit gray with run-length coded rows, up to 65535x65535.
     Msp,
@@ -311,7 +319,7 @@ pub enum Encode {
     Pkm,
     /// Autodesk Animator FLC: one frame, at most 256 colours, COLOR_256 and BYTE_RUN chunks.
     Fli,
-    /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis.
+    /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis, `kinds` naming them.
     Nrrd,
     /// Bio-Rad confocal PIC: 8 or 16-bit gray, first image of a stack.
     Biorad,
@@ -389,7 +397,7 @@ impl Encode {
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } => Format::Htj2k,
+            Self::Htj2k { .. } | Self::Htj2kLossy { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,

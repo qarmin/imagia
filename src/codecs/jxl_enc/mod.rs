@@ -1496,11 +1496,11 @@ fn put_enum(output: &mut BitWriter, value: u64) {
 }
 
 /// The colour encoding of the image header: sRGB by default, otherwise the enum primaries and transfer function that
-/// match the CICP codes (primaries 1, 9, 11, 12, transfer 1, 8, 11, 13, 16, 17, 18; anything else is written as sRGB).
+/// match the CICP codes (primaries 1, 9, 11, 12, transfer 1, 8, 13, 16, 17, 18; anything else is written as sRGB).
 fn put_color_encoding(output: &mut BitWriter, colorspace: ColorSpace, cicp: Option<(u8, u8)>) {
     let gray = colorspace.num_components() <= 2;
     let (primaries, transfer) = cicp.unwrap_or((1, 13));
-    let known_transfer = matches!(transfer, 1 | 8 | 11 | 13 | 16 | 17 | 18);
+    let known_transfer = matches!(transfer, 1 | 8 | 13 | 16 | 17 | 18);
     let transfer = if known_transfer { transfer } else { 13 };
     // CICP 12 is P3 primaries with a D65 white point, 11 the DCI white point, JPEG XL calls the primaries 11
     let (primaries_enum, white_enum) = match primaries {

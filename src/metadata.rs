@@ -212,12 +212,15 @@ fn camera_raw(bytes: &[u8]) -> Metadata {
         return Metadata::default();
     }
     if bytes.get(4..12) == Some(b"ftypcrx ") {
-        return cr3_cmt1(bytes)
-            .map(|t| Metadata {
-                exif: Some(t.to_vec()),
-                ..tiff(t)
-            })
-            .unwrap_or_default();
+        return match cr3_cmt(bytes) {
+            Some([Some(ifd0), exif, gps]) => Metadata {
+                exif: crate::meta::Exif::joined(ifd0, exif, gps)
+                    .ok()
+                    .or_else(|| Some(ifd0.to_vec())),
+                ..tiff(ifd0)
+            },
+            _ => Metadata::default(),
+        };
     }
     if bytes.starts_with(b"IIU\0") {
         let r = Reader {
@@ -233,11 +236,15 @@ fn camera_raw(bytes: &[u8]) -> Metadata {
             });
         return blob.map(jpeg).unwrap_or_default();
     }
-    tiff(bytes)
+    Metadata {
+        exif: crate::meta::Exif::standalone_from_file(bytes).ok(),
+        ..tiff(bytes)
+    }
 }
 
-/// The `CMT1` box of a CR3 file: `moov`, then the `uuid` box `85c0b687-820f-11e0-8111-f4ce462b6a48`.
-fn cr3_cmt1(bytes: &[u8]) -> Option<&[u8]> {
+/// The `CMT1` (IFD0), `CMT2` (Exif) and `CMT4` (GPS) boxes of a CR3 file: `moov`, then the `uuid` box
+/// `85c0b687-820f-11e0-8111-f4ce462b6a48`.
+fn cr3_cmt(bytes: &[u8]) -> Option<[Option<&[u8]>; 3]> {
     const CANON: [u8; 16] = [
         0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,
     ];
@@ -260,8 +267,7 @@ fn cr3_cmt1(bytes: &[u8]) -> Option<&[u8]> {
     let moov = &bytes[ms..me];
     let (us, ue) = find(moov, b"uuid", Some(&CANON))?;
     let canon = moov.get(us + 16..ue)?;
-    let (cs, ce) = find(canon, b"CMT1", None)?;
-    canon.get(cs..ce)
+    Some([b"CMT1", b"CMT2", b"CMT4"].map(|kind| find(canon, kind, None).and_then(|(cs, ce)| canon.get(cs..ce))))
 }
 
 const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";

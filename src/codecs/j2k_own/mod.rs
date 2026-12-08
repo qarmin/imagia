@@ -6,6 +6,7 @@ pub(crate) mod decoder;
 pub(crate) mod dwt;
 pub(crate) mod encoder;
 pub(crate) mod jp2;
+pub(crate) mod mct;
 pub(crate) mod mq;
 pub(crate) mod t1;
 pub(crate) mod tagtree;

@@ -1,0 +1,90 @@
+//! KTX 1.1 (both byte orders) and KTX 2.0 (stored, Zstandard, zlib) files with random BCn, ETC2 and EAC blocks decode
+//! to the samples of texture2ddecoder (`.t2d`, RGBA, transparent punch-through pixels black); 16-bit EAC is compared
+//! in its top 8 bits, signed EAC through texture2ddecoder's `(v + 1023) >> 3`. Uncompressed files with bottom-up
+//! rows and half floats are checked against the samples they were written from (`tmp/scratch/python/ktx/testdata.py`).
+#![cfg(feature = "ktx")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use imgalifier::{ColorType, Decode, decode_float};
+
+fn read(name: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/tests/data/ktx/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+fn check(name: &str, color: ColorType, compared: usize) {
+    let image = Decode::new(&read(name)).run().unwrap();
+    assert_eq!(image.color(), color, "{name}");
+    let reference = read(&format!("{name}.t2d"));
+    let signed = name.contains("signed");
+    let ours: Vec<u8> = match image.as_u8() {
+        Some(samples) => samples.to_vec(),
+        None => image
+            .as_u16()
+            .expect("8 or 16-bit")
+            .iter()
+            .map(|&v| {
+                if signed {
+                    (((u32::from(v) * 2046 + 32767) / 65535) >> 3) as u8
+                } else {
+                    (v >> 8) as u8
+                }
+            })
+            .collect(),
+    };
+    let channels = image.channels();
+    assert_eq!(ours.len() / channels, reference.len() / 4, "{name}");
+    for (i, (o, r)) in ours.chunks(channels).zip(reference.chunks(4)).enumerate() {
+        assert_eq!(o[..compared], r[..compared], "{name} pixel {i}");
+    }
+}
+
+#[test]
+fn ktx1_blocks_in_both_byte_orders() {
+    check("bc1_be.ktx", ColorType::Rgb, 3);
+    check("bc4_le.ktx", ColorType::Gray, 1);
+    check("bc5_be.ktx", ColorType::Rgb, 2);
+    check("bc7_le.ktx", ColorType::Rgba, 4);
+    check("etc2_rgba8_le.ktx", ColorType::Rgba, 4);
+}
+
+#[test]
+fn ktx2_blocks_stored_and_supercompressed() {
+    check("bc1a_zstd.ktx2", ColorType::Rgba, 3);
+    check("bc3_zlib.ktx2", ColorType::Rgba, 4);
+    check("etc2_stored.ktx2", ColorType::Rgb, 3);
+    check("etc2a1_zstd.ktx2", ColorType::Rgba, 4);
+    check("r11_zlib.ktx2", ColorType::Gray, 1);
+    check("rg11_signed_zstd.ktx2", ColorType::Rgb, 2);
+}
+
+#[test]
+fn bottom_up_rows_are_flipped() {
+    check("bgra8_up.ktx2", ColorType::Rgba, 4);
+    let image = Decode::new(&read("rgb16_be_up.ktx")).run().unwrap();
+    let expected: Vec<u16> = read("rgb16_be_up.ktx.u16")
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
+        .collect();
+    assert_eq!(image.as_u16().unwrap(), expected);
+}
+
+#[test]
+fn half_floats_keep_their_range() {
+    let bytes = read("rgba16f_zstd.ktx2");
+    let float = decode_float(&bytes).unwrap();
+    let expected: Vec<f32> = read("rgba16f_zstd.ktx2.f32")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| f32::from_le_bytes(c))
+        .collect();
+    assert_eq!(float.data(), expected);
+    let image = Decode::new(&bytes).run().unwrap();
+    let clamped: Vec<u16> = expected
+        .iter()
+        .map(|&v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
+        .collect();
+    assert_eq!(image.as_u16().unwrap(), clamped);
+}

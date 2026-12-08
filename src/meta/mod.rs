@@ -313,6 +313,9 @@ fn remove_thumbnail(_: &[u8], _: Format, _: &Segment) -> Result<Option<Edit>> {
 
 /// The EXIF block of the file, `None` when it has none.
 pub fn read_exif(bytes: &[u8]) -> Result<Option<Exif>> {
+    if Format::detect(bytes) == Some(Format::Raw) {
+        return crate::metadata(bytes)?.exif.map(|e| Exif::parse(&e)).transpose();
+    }
     let report = inspect(bytes)?;
     if report.format == Format::Tiff {
         return tiff_exif(bytes).map(Some);

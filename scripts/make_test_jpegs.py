@@ -1,4 +1,4 @@
-"""Generates the JPEG fixtures of tests/heif_jpeg_items.rs (synthetic images, no third-party content).
+"""Generates the JPEG fixtures of tests/all/heif_jpeg_items.rs (synthetic images, no third-party content).
 
 Usage: python3 -I scripts/make_test_jpegs.py tests/heif_fixtures
 """

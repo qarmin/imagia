@@ -106,36 +106,84 @@ fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     Ok(sizes)
 }
 
-/// Inverse of the orthonormal 8x8 DCT.
-fn inverse_dct(coefficients: &[f32; 64], basis: &[[f32; 8]; 8]) -> [f32; 64] {
-    let mut rows = [0f32; 64];
-    for v in 0..8 {
-        for x in 0..8 {
-            rows[v * 8 + x] = (0..8).map(|u| basis[x][u] * coefficients[v * 8 + u]).sum();
-        }
-    }
-    let mut out = [0f32; 64];
-    for y in 0..8 {
-        for x in 0..8 {
-            out[y * 8 + x] = (0..8).map(|v| basis[y][v] * rows[v * 8 + x]).sum();
-        }
-    }
-    out
+/// Factors of the 8x8 inverse DCT; OpenEXR computes them with pi as 3.14159, which shifts its output by up to a
+/// half ulp, so they are kept to decode the same halves.
+struct DctFactors {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    e: f32,
+    f: f32,
+    g: f32,
 }
 
-fn dct_basis() -> [[f32; 8]; 8] {
-    let mut basis = [[0f32; 8]; 8];
-    for (x, row) in basis.iter_mut().enumerate() {
-        for (u, value) in row.iter_mut().enumerate() {
-            let scale = if u == 0 {
-                0.5 * std::f64::consts::FRAC_1_SQRT_2
-            } else {
-                0.5
-            };
-            *value = (scale * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / 16.0).cos()) as f32;
+impl DctFactors {
+    fn new() -> Self {
+        #[allow(clippy::approx_constant)]
+        const OPENEXR_PI: f32 = 3.14159;
+        let factor = |n: f32, k: f32| 0.5 * (n * OPENEXR_PI / k).cos();
+        Self {
+            a: factor(1.0, 4.0),
+            b: factor(1.0, 16.0),
+            c: factor(1.0, 8.0),
+            d: factor(3.0, 16.0),
+            e: factor(5.0, 16.0),
+            f: factor(3.0, 8.0),
+            g: factor(7.0, 16.0),
         }
     }
-    basis
+
+    /// One 8-point inverse transform, in OpenEXR's order of operations.
+    fn pass(&self, x: [f32; 8]) -> [f32; 8] {
+        let Self { a, b, c, d, e, f, g } = *self;
+        let alpha = [c * x[2], f * x[2], c * x[6], f * x[6]];
+        let beta = [
+            b * x[1] + d * x[3] + e * x[5] + g * x[7],
+            d * x[1] - g * x[3] - b * x[5] - e * x[7],
+            e * x[1] - b * x[3] + g * x[5] + d * x[7],
+            g * x[1] - e * x[3] + d * x[5] - b * x[7],
+        ];
+        let theta = [
+            a * (x[0] + x[4]),
+            alpha[0] + alpha[3],
+            alpha[1] - alpha[2],
+            a * (x[0] - x[4]),
+        ];
+        let gamma = [
+            theta[0] + theta[1],
+            theta[3] + theta[2],
+            theta[3] - theta[2],
+            theta[0] - theta[1],
+        ];
+        [
+            gamma[0] + beta[0],
+            gamma[1] + beta[1],
+            gamma[2] + beta[2],
+            gamma[3] + beta[3],
+            gamma[3] - beta[3],
+            gamma[2] - beta[2],
+            gamma[1] - beta[1],
+            gamma[0] - beta[0],
+        ]
+    }
+
+    fn inverse(&self, coefficients: &[f32; 64], dc_only: bool) -> [f32; 64] {
+        if dc_only {
+            return [coefficients[0] * 3.535_536e-1 * 3.535_536e-1; 64];
+        }
+        let mut data = *coefficients;
+        for row in data.as_chunks_mut::<8>().0 {
+            *row = self.pass(*row);
+        }
+        for column in 0..8 {
+            let out = self.pass(std::array::from_fn(|i| data[i * 8 + column]));
+            for (i, value) in out.into_iter().enumerate() {
+                data[i * 8 + column] = value;
+            }
+        }
+        data
+    }
 }
 
 /// Half float bits to f32.
@@ -148,7 +196,13 @@ fn linear_table() -> &'static [u16] {
     static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         (0..=u16::MAX)
-            .map(|h| super::f32_to_half(nonlinear_to_linear(half_to_f32(h))))
+            .map(|h| {
+                if h & 0x7C00 == 0x7C00 {
+                    0
+                } else {
+                    super::f32_to_half(nonlinear_to_linear(half_to_f32(h)))
+                }
+            })
             .collect()
     })
 }
@@ -158,7 +212,7 @@ fn nonlinear_to_linear(x: f32) -> f32 {
     let linear = if magnitude <= 1.0 {
         magnitude.powf(2.2)
     } else {
-        (2.2 * (magnitude - 1.0)).exp()
+        9.025_013_f32.powf(magnitude - 1.0)
     };
     linear.copysign(x)
 }
@@ -175,7 +229,7 @@ struct Planes<'a> {
     dc: &'a [u16],
     ac: &'a [u16],
     ac_at: usize,
-    basis: [[f32; 8]; 8],
+    dct: DctFactors,
 }
 
 impl Planes<'_> {
@@ -213,7 +267,9 @@ impl Planes<'_> {
                     for (i, &bits) in zigzag.iter().enumerate() {
                         coefficients[ZIGZAG[i]] = half_to_f32(bits);
                     }
-                    *block = inverse_dct(&coefficients, &self.basis);
+                    *block = self
+                        .dct
+                        .inverse(&coefficients, zigzag[1..].iter().all(|&bits| bits == 0));
                 }
                 if components == 3 {
                     for i in 0..64 {
@@ -419,7 +475,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         dc: &dc,
         ac: &ac,
         ac_at: 0,
-        basis: dct_basis(),
+        dct: DctFactors::new(),
     };
     let mut dc_at = 0;
     for group in groups {

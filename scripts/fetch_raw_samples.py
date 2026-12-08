@@ -2,6 +2,8 @@
 """Downloads camera raw samples from raw.pixls.us (CC0, https://raw.pixls.us/) into tmp/raw_samples/<ext>/.
 
 Usage: scripts/fetch_raw_samples.py [--ext dng] [--max-bytes 16000000] [--per-model 1] [--limit 40] [--make Apple ...] [--model regex]
+       scripts/fetch_raw_samples.py --url https://raw.pixls.us/data/<make>/<model>/<file> ...
+       scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' doc/raw_unsupported_samples.md)
 
 The files are test inputs for the clean-room raw decoder (`src/codecs/raw_own/`) and never committed.
 """
@@ -25,6 +27,21 @@ def listing(url):
         yield name, int(float(number.group(1)) * UNITS[number.group(2)]) if number else 0
 
 
+def local_name(make, model, name):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{make}_{model}") + "__" + re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+
+
+def fetch_urls(urls, out_root):
+    for url in urls:
+        make, model, name = (urllib.parse.unquote(p) for p in url.removeprefix(BASE).split("/"))
+        out = out_root / name.rsplit(".", 1)[1].lower()
+        out.mkdir(parents=True, exist_ok=True)
+        target = out / local_name(make, model, name)
+        if not target.exists():
+            print(target, flush=True)
+            urllib.request.urlretrieve(url, target)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ext", default="dng")
@@ -34,7 +51,11 @@ def main():
     parser.add_argument("--make", nargs="*", help="only these makes (default: all)")
     parser.add_argument("--model", help="regular expression the model folder name must match")
     parser.add_argument("--out", default="tmp/raw_samples")
+    parser.add_argument("--url", nargs="*", help="download exactly these raw.pixls.us files")
     args = parser.parse_args()
+    if args.url:
+        fetch_urls(args.url, Path(args.out))
+        return
     out = Path(args.out) / args.ext
     out.mkdir(parents=True, exist_ok=True)
     wanted = args.ext.lower()
@@ -49,7 +70,7 @@ def main():
             url = BASE + urllib.parse.quote(make) + "/" + model
             files = [(n, s) for n, s in listing(url) if n.lower().endswith("." + wanted) and 0 < s <= args.max_bytes]
             for name, size in sorted(files, key=lambda f: f[1])[: args.per_model]:
-                target = out / (re.sub(r"[^A-Za-z0-9._-]+", "_", f"{make}_{urllib.parse.unquote(model.rstrip('/'))}") + "__" + re.sub(r"[^A-Za-z0-9._-]+", "_", urllib.parse.unquote(name)))
+                target = out / local_name(make, urllib.parse.unquote(model.rstrip("/")), urllib.parse.unquote(name))
                 if not target.exists():
                     print(f"{target.name} ({size} bytes)", flush=True)
                     urllib.request.urlretrieve(url + name, target)

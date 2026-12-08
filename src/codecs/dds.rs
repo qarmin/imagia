@@ -3,6 +3,7 @@
 //! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 
 use super::DecodeOptions;
+use super::bcn::{bc1_block, bc4_block};
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
@@ -17,6 +18,8 @@ enum Kind {
     Bc1,
     Bc2,
     Bc3,
+    /// DXT5 with red in the alpha block (Doom 3 normal maps).
+    Rxgb,
     Bc4,
     Bc5,
     Bc6h {
@@ -29,74 +32,6 @@ enum Kind {
         luminance: bool,
     },
     Rgba16,
-}
-
-fn expand565(v: u16) -> [u8; 3] {
-    let (r, g, b) = ((v >> 11) & 31, (v >> 5) & 63, v & 31);
-    [
-        ((r << 3) | (r >> 2)) as u8,
-        ((g << 2) | (g >> 4)) as u8,
-        ((b << 3) | (b >> 2)) as u8,
-    ]
-}
-
-pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
-    let (c0, c1) = (
-        u16::from_le_bytes([block[0], block[1]]),
-        u16::from_le_bytes([block[2], block[3]]),
-    );
-    let (a, b) = (expand565(c0), expand565(c1));
-    let mix = |wa: u32, wb: u32, div: u32| -> [u8; 3] {
-        std::array::from_fn(|i| ((wa * u32::from(a[i]) + wb * u32::from(b[i])) / div) as u8)
-    };
-    let four = c0 > c1 || force_opaque;
-    let palette = [
-        [a[0], a[1], a[2], 255],
-        [b[0], b[1], b[2], 255],
-        if four {
-            let m = mix(2, 1, 3);
-            [m[0], m[1], m[2], 255]
-        } else {
-            let m = mix(1, 1, 2);
-            [m[0], m[1], m[2], 255]
-        },
-        if four {
-            let m = mix(1, 2, 3);
-            [m[0], m[1], m[2], 255]
-        } else {
-            [0, 0, 0, 0]
-        },
-    ];
-    let bits = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
-    let mut out = [[0; 4]; 16];
-    let mut punch = false;
-    for (i, px) in out.iter_mut().enumerate() {
-        let index = (bits >> (2 * i)) & 3;
-        *px = palette[index as usize];
-        punch |= px[3] == 0;
-    }
-    (out, punch)
-}
-
-pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
-    let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
-    let palette: [u8; 8] = if a0 > a1 {
-        std::array::from_fn(|i| match i {
-            0 => a0 as u8,
-            1 => a1 as u8,
-            k => (((8 - k as u32) * a0 + (k as u32 - 1) * a1) / 7) as u8,
-        })
-    } else {
-        std::array::from_fn(|i| match i {
-            0 => a0 as u8,
-            1 => a1 as u8,
-            6 => 0,
-            7 => 255,
-            k => (((6 - k as u32) * a0 + (k as u32 - 1) * a1) / 5) as u8,
-        })
-    };
-    let bits = block[2..8].iter().rev().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
-    std::array::from_fn(|i| palette[((bits >> (3 * i)) & 7) as usize])
 }
 
 fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
@@ -120,6 +55,7 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
         b"DXT1" => Kind::Bc1,
         b"DXT2" | b"DXT3" => Kind::Bc2,
         b"DXT4" | b"DXT5" => Kind::Bc3,
+        b"RXGB" => Kind::Rxgb,
         b"ATI1" | b"BC4U" => Kind::Bc4,
         b"ATI2" | b"BC5U" => Kind::Bc5,
         b"DX10" => {
@@ -142,8 +78,9 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
                 96 => Kind::Bc6h { signed: true },
                 97..=99 => Kind::Bc7,
                 28 | 29 => bgra(32, [0xFF, 0xFF00, 0xFF_0000, 0xFF00_0000]),
-                87 | 91 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
-                88 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0]),
+                87 | 90 | 91 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
+                88 | 92 | 93 => bgra(32, [0xFF_0000, 0xFF00, 0xFF, 0]),
+                24 | 25 => bgra(32, [0x3FF, 0xF_FC00, 0x3FF0_0000, 0xC000_0000]),
                 85 => bgra(16, [0xF800, 0x07E0, 0x001F, 0]),
                 61 => Kind::Masks {
                     bits: 8,
@@ -225,7 +162,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let truncated = || Error::corrupt(CODEC, "truncated data");
     let (w32, h32) = (w as u32, h as u32);
     match kind {
-        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Bc4 | Kind::Bc5 | Kind::Bc7 => {
+        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc4 | Kind::Bc5 | Kind::Bc7 => {
             let block_size = if matches!(kind, Kind::Bc1 | Kind::Bc4) { 8 } else { 16 };
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * block_size).ok_or_else(truncated)?;
@@ -254,10 +191,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                             }
                             px
                         }
-                        Kind::Bc3 => {
+                        Kind::Bc3 | Kind::Rxgb => {
                             let (mut px, _) = bc1_block(&block[8..], true);
                             let alpha = bc4_block(block);
                             px.iter_mut().zip(alpha).for_each(|(p, a)| p[3] = a);
+                            if kind == Kind::Rxgb {
+                                for p in &mut px {
+                                    *p = [p[3], p[1], p[2], 255];
+                                }
+                            }
                             px
                         }
                         Kind::Bc4 => bc4_block(block).map(|v| [v, v, v, 255]),
@@ -284,7 +226,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     ColorType::Rgb,
                     rgba.iter().flat_map(|p| [p[0], p[1], p[2]]).collect(),
                 ),
-                Kind::Bc1 if !punch => Image::from_u8(
+                Kind::Bc1 | Kind::Rxgb if kind == Kind::Rxgb || !punch => Image::from_u8(
                     w32,
                     h32,
                     ColorType::Rgb,

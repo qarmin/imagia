@@ -42,7 +42,7 @@ fn parse() -> Result<(String, Args)> {
     let command = it.next().unwrap_or_else(|| "help".into());
     let mut a = Args {
         manifest: PathBuf::from("corpus.tsv"),
-        out: PathBuf::from("results/latest"),
+        out: PathBuf::from("tmp/bench/latest"),
         frames: 2,
         runs: 3,
         jobs: 1,

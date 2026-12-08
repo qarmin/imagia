@@ -66,8 +66,6 @@ mod convert;
 mod decode;
 mod error;
 mod image;
-#[cfg(feature = "image")]
-pub mod image_support;
 #[cfg(feature = "jpeg2000")]
 mod j2k;
 #[cfg(feature = "jpeg")]
@@ -103,35 +101,6 @@ pub fn decode_heic(data: &[u8]) -> Result<RgbaImage> {
 #[cfg(feature = "hevc")]
 pub fn heic_info(data: &[u8]) -> Result<ImageInfo> {
     Decoder::new(data, hevc::HevcBackend::default(), Limits::default())?.info()
-}
-
-/// Registers the HEIC/HEIF decoder with the `image` crate for the `heic`, `heif` and `hif` extensions.
-/// Returns false when another decoder already claimed one of them.
-#[cfg(all(feature = "hevc", feature = "image"))]
-pub fn register_decoding_hooks() -> bool {
-    register_decoding_hooks_with(Limits::default())
-}
-
-/// Like [`register_decoding_hooks`] with custom limits, e.g. `max_threads: 1` when the caller already decodes many
-/// files in parallel. The decoders are lazy: size and colour type come from the header, pixels are decoded in
-/// `read_image` after `image::Limits` were applied. Files without an `ftyp` box (a JPEG named `.heic`) are passed to
-/// the other decoders registered with `image`.
-#[cfg(all(feature = "hevc", feature = "image"))]
-pub fn register_decoding_hooks_with(limits: Limits) -> bool {
-    fn info(data: &[u8], limits: Limits) -> Result<ImageInfo> {
-        Decoder::new(data, hevc::HevcBackend::default(), limits)?.info()
-    }
-    fn decode(data: &[u8], limits: Limits) -> Result<RgbaImage> {
-        Decoder::new(data, hevc::HevcBackend::default(), limits)?.decode_primary()
-    }
-    image_support::register(image_support::Format {
-        name: "heic",
-        extensions: &["heic", "heif", "hif"],
-        brands: &[b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"],
-        limits,
-        info,
-        decode,
-    })
 }
 
 /// Thumbnails and auxiliary pictures of a decoder's file as RGB `Image`s.

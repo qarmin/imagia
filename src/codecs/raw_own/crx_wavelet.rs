@@ -1,101 +1,135 @@
-//! Wavelet coded planes of Canon's CRX codec (compact raw, CR3 with `CMP1` wavelet levels 1 to 3). A plane is cut into
-//! `1 + 3 * levels` subbands, stored one after the other in the order LL, then for the coarsest level to the finest the
-//! band that is high-pass horizontally only, the one that is high-pass vertically only and the diagonal one. The plane
-//! is the reversible 5/3 wavelet (lifting with `d = odd - ((even + even') >> 1)` and `s = even + ((d' + d + 2) >> 2)`,
-//! the vertical pass first, the borders mirrored) of the sensor samples of one colour; the stored values of the high
-//! bands are the coefficients divided by `STEPS`. The LL band is coded like a lossless plane (`crx.rs`, its values can
-//! leave the range of the sensor). The other bands use the same Golomb-Rice coder with these differences, found by
-//! decoding against the forward transform of LibRaw's mosaic of the EOS RP sample:
-//! - a coefficient is the error itself (no prediction); the first sample after a run is never 0 (`after_run`);
-//! - the run mode starts when the left, upper and upper right coefficients are all 0;
-//! - `k` follows the left symbol alone (for the first sample of a row the last symbol of the row before, unchanged
-//!   when that row ended in a run) and then rises by one when the `k` kept for the sample at the upper right is two or
-//!   more above it (not at the first column; past the last column the reference is the first sample of the row itself,
-//!   but when that first sample is a run position it only counts if the sample above is not a run position). This
-//!   rise also applies to the `k` a run starts with, and the sample that ends the run keeps that `k`;
-//! - what is kept as `k` of a sample for the row below: the `k` used, except for run positions (-1, only the first one
-//!   keeps the `k` the run started with) and for the sample ending a run of length 1 or more (-1); a sample after a
-//!   run of length 0 keeps its `k`.
+//! Wavelet planes of Canon's CRX codec (CR3 compact raw, `CMP1` wavelet levels 1 to 3), after Canon's patent
+//! US 2016/0323602 (second and third embodiments) and the sample files, checked against LibRaw's mosaic:
 //!
-//! Tiles: the coefficient arrays of a tile hold the coefficients of its neighbours that the inverse transform needs at
-//! the shared border (found on the G7X III, whose left tile has 705, 353 and 177 columns of every band at the three
-//! levels for 704, 352 and 176 real ones, while the right tile has the real number of low columns and one more high
-//! column that comes before its first sample); the widths are searched around the real ones (the data of a band is
-//! used up only with the right width) and `synthesize_row` mirrors only at the borders of the image. The rows are not
-//! tiled in the samples seen. Mosaics are identical to LibRaw's on the EOS RP, M200, R100, M50, R, G5X II, G7X III,
-//! SX70 and 250D; the 90D, M6 Mark II and Rebel SL3 fail in one or two bands, and files with long subband records
-//! (16 bytes) are not decoded.
+//! - A plane of a tile is split by the reversible 5/3 lifting wavelet (ITU-T T.800 Annex F, symmetric extension at
+//!   the tile edges) into `LL` of the coarsest level and `HL`, `LH`, `HH` per level, coarsest first; each subband is
+//!   a separate stream. Synthesis runs horizontally on each subband row, then vertically.
+//! - `LL` is coded like a lossless plane (`crx.rs`) starting from 0. The other subbands have no prediction: run mode
+//!   when the left, upper and upper right coefficients are all 0 (never at the last column), the coefficient ending a
+//!   run is coded without the value 0 (symbol `s` stands for the error of `s + 1`); `k` follows the last symbol (the
+//!   lossless rule, at most 15) and grows by one when the `k` stored for the next column of the row above is more
+//!   than one larger (run samples store 0).
+//! - Coefficients are multiplied by a quantisation step: `step(q) = [40, 45, 51, 57, 64, 72][q % 6] * 2^(q / 6) / 64`
+//!   (the H.265 level scale), `q` from the `FF03` subband header, or for `FF13` headers `base + step(q) * mult / 8`
+//!   with `q` from a per-tile table coded at the start of the tile (one value per 8 plane columns and 2 rows, MED
+//!   predicted, Golomb-Rice with `k` from the symbol and the gradient above, plus 4; coarser levels average 2 or 4
+//!   table rows).
+//! - A tile with a neighbour on the left carries one more high-pass coefficient at the start of each `HL` and `HH`
+//!   row; one with a neighbour on the right carries the coefficients its edge needs, and sometimes one more, so the
+//!   subband width is found by the stream ending exactly at its stated length.
+//! - Samples are the synthesised values plus `2^(bits - 1)`, clipped to `bits`.
 
-use super::crx::{Bits, END_SLACK_BITS, RUN_BITS, VALUE_LIMIT, decode_signed_plane_measured, error, next_k};
+use super::crx::{self, Bits, RUN_BITS, error, next_k};
 
-/// The sample the run ends with is never 0: `s` stands for 1, -1, 2, -2 ... counted from the other side than a normal error.
-fn after_run(symbol: u32) -> i32 {
-    if symbol & 1 == 1 {
-        ((symbol + 1) >> 1) as i32
-    } else {
-        -((symbol >> 1) as i32) - 1
-    }
+const K_LIMIT: u32 = 15;
+const QP_ESCAPE_ZEROS: u32 = 23;
+const QP_ESCAPE_BITS: u32 = 8;
+const QP_K_LIMIT: u32 = 7;
+const QP_OFFSET: i32 = 4;
+const STEP_TABLE: [i64; 6] = [40, 45, 51, 57, 64, 72];
+/// Bound for dequantised coefficients, far outside valid data (20 bits for 14-bit samples), so lifting cannot overflow.
+const COEFFICIENT_LIMIT: i32 = 1 << 26;
+const STEP_LIMIT: i64 = 1 << 20;
+
+/// How the coefficients of a subband are scaled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Quant {
+    /// One quantisation parameter for the subband (`FF03` header).
+    Fixed(i32),
+    /// `base + step(q) * mult / 8` with `q` from the tile's table (`FF13` header).
+    Table { base: i32, mult: i32 },
 }
 
-/// Multiplier of the coefficients of the three high-pass bands of each level (finest first, the diagonal band last):
-/// the stored values are the coefficients divided by it. Measured as the ratio of the decoded bands to the forward
-/// transform of LibRaw's mosaic on the EOS RP and 90D samples (every coefficient was an exact multiple).
-const STEPS: [[i32; 3]; 3] = [[12, 12, 25], [4, 4, 8], [1, 1, 1]];
-
-/// `k` rises by one when the `k` of the sample at the upper right is two or more above it (not for the first sample of a row).
-fn rise(k: u32, has_context: bool, reference: i32) -> u32 {
-    if has_context && reference >= k as i32 + 2 { k + 1 } else { k }
+/// One coded subband: its stream (without padding) and scale.
+#[derive(Clone, Copy)]
+pub(super) struct Subband<'a> {
+    pub data: &'a [u8],
+    pub quant: Quant,
 }
 
-/// One high-pass band; `Err` with the rows decoded so far (the rest 0) when the data ends before the band does.
-#[cfg(test)]
-fn decode_band(data: &[u8], width: usize, height: usize) -> Result<Vec<i32>, Vec<i32>> {
-    decode_band_measured(data, width, height).0
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Ll,
+    Hl,
+    Lh,
+    Hh,
 }
 
-/// Also returns the number of bits read, to tell a band of the right width from one decoded with a wrong width.
-fn decode_band_measured(data: &[u8], width: usize, height: usize) -> (Result<Vec<i32>, Vec<i32>>, usize) {
-    let mut out = vec![0_i32; width * height];
-    if width == 0 {
-        return (Ok(out), 0);
-    }
-    let mut reader = Bits::new(data);
-    let mut up = vec![0_i32; width];
-    let mut row = vec![0_i32; width];
-    let mut symbols = vec![0_u32; width];
-    let mut up_k = vec![-1_i32; width];
-    let mut row_k = vec![-1_i32; width];
-    let (mut k, mut run_index, mut last) = (0_u32, 0_usize, 0_u32);
-    let mut skip_row = usize::MAX;
-    for y in 0..height {
-        let mut x = 0;
-        let mut run_at_start = false;
-        while x < width {
-            let above = up[x];
-            let left = if x > 0 { row[x - 1] } else { above };
-            let above_right = if x + 1 < width { up[x + 1] } else { above };
-            let predicted = if x == 0 { last } else { symbols[x - 1] };
-            let mut next = if x > 0 || skip_row != y { next_k(k, predicted) } else { k };
-            let reference = match x + 1 < width {
-                true => up_k[x + 1],
-                false if up_k[x] >= 0 || !run_at_start => row_k[0],
-                false => -1,
+/// Size and neighbours of one tile's plane, in plane samples.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Geometry {
+    pub width: usize,
+    pub height: usize,
+    pub levels: usize,
+    pub left: bool,
+    pub right: bool,
+}
+
+/// The per-tile quantisation table of `FF13` tiles.
+pub(super) struct QpTable {
+    pub values: Vec<i32>,
+    pub width: usize,
+    pub height: usize,
+}
+
+/// Width of a band in a tile with a right neighbour: enough coefficients to synthesise `n` samples exactly.
+fn needed(n: usize) -> usize {
+    if n % 2 == 1 { n.div_ceil(2) } else { n / 2 + 1 }
+}
+
+/// The (low, high) widths and heights per level, finest first; widths before the right edge search and left extra.
+fn level_sizes(g: Geometry) -> Vec<((usize, usize), (usize, usize))> {
+    let (mut w, mut h) = (g.width, g.height);
+    (0..g.levels)
+        .map(|_| {
+            let widths = if g.right {
+                (needed(w), needed(w))
+            } else {
+                (w.div_ceil(2), w / 2)
             };
-            next = rise(next, y > 0 && x > 0, reference);
-            if x + 1 < width && left == 0 && above == 0 && above_right == 0 {
+            let heights = (h.div_ceil(2), h / 2);
+            w = widths.0;
+            h = heights.0;
+            (widths, heights)
+        })
+        .collect()
+}
+
+pub(super) struct Band {
+    values: Vec<i32>,
+    width: usize,
+    height: usize,
+}
+
+/// The coefficients of a high-pass subband, `None` when the stream does not end exactly at its length.
+fn decode_high(data: &[u8], width: usize, height: usize) -> Option<Vec<i32>> {
+    let mut out = vec![0_i32; width * height];
+    if width == 0 || height == 0 {
+        return data.is_empty().then_some(out);
+    }
+    let mut r = Bits::new(data);
+    let mut up = vec![0_i32; width + 1];
+    let mut up_k = vec![0_u32; width + 1];
+    let mut ks = vec![0_u32; width + 1];
+    let (mut k, mut run_index) = (0_u32, 0_usize);
+    for row in out.chunks_exact_mut(width) {
+        let mut x = 0;
+        while x < width {
+            let left = if x > 0 { row[x - 1] } else { 0 };
+            let interrupted = if x + 1 < width && left == 0 && up[x] == 0 && up[x + 1] == 0 {
                 let mut n = 0;
-                if reader.bit() {
+                if r.bit() {
                     n = 1;
                     while x + n < width {
                         let block = RUN_BITS[run_index];
-                        if reader.bit() {
+                        if r.bit() {
                             let full = x + n + (1 << block) <= width;
                             n = (n + (1 << block)).min(width - x);
                             if full {
                                 run_index = (run_index + 1).min(RUN_BITS.len() - 1);
                             }
                         } else {
-                            n += reader.bits(block) as usize;
+                            n += r.bits(block) as usize;
                             break;
                         }
                     }
@@ -104,310 +138,604 @@ fn decode_band_measured(data: &[u8], width: usize, height: usize) -> (Result<Vec
                         run_index = run_index.saturating_sub(1);
                     }
                 }
-                row[x..x + n].fill(0);
-                symbols[x..x + n].fill(0);
-                row_k[x..x + n].fill(-1);
-                if n > 0 {
-                    row_k[x] = next as i32;
-                    run_at_start |= x == 0;
-                }
-                k = next;
+                ks[x..x + n].fill(0);
                 x += n;
                 if x >= width {
-                    skip_row = y + 1;
                     break;
                 }
-                let s = reader.rice(k);
-                row[x] = after_run(s).clamp(-VALUE_LIMIT, VALUE_LIMIT);
-                symbols[x] = s;
-                row_k[x] = if n == 0 { k as i32 } else { -1 };
-                last = s;
-                x += 1;
-                continue;
+                true
+            } else {
+                false
+            };
+            let s = r.rice(k);
+            row[x] = if interrupted {
+                error(s.saturating_add(1))
+            } else {
+                error(s)
+            };
+            k = next_k(k, s).min(K_LIMIT);
+            if up_k[x + 1] > k + 1 {
+                k += 1;
             }
-            let s = reader.rice(next);
-            row[x] = error(s).clamp(-VALUE_LIMIT, VALUE_LIMIT);
-            symbols[x] = s;
-            row_k[x] = next as i32;
-            last = s;
-            k = next;
+            ks[x] = k;
             x += 1;
         }
-        out[y * width..(y + 1) * width].copy_from_slice(&row);
-        std::mem::swap(&mut up, &mut row);
-        std::mem::swap(&mut up_k, &mut row_k);
-        if y + 1 < height && reader.exhausted() {
-            return (Err(out), reader.consumed_bits());
+        up[..width].copy_from_slice(row);
+        std::mem::swap(&mut up_k, &mut ks);
+        if r.exhausted() {
+            return None;
         }
     }
-    let used = reader.consumed_bits();
-    (if used > data.len() * 8 + END_SLACK_BITS { Err(out) } else { Ok(out) }, used)
+    (r.consumed_bits().div_ceil(8) == data.len()).then_some(out)
 }
 
-/// Contribution of the neighbouring high-pass samples to an even sample, with the border samples mirrored.
-fn update(high_before: i32, high: i32) -> i32 {
-    (high_before + high + 2) >> 2
-}
-
-/// Inverse of the horizontal 5/3 step for one row of `out.len()` samples. `high` starts `high_before` coefficients
-/// before the first odd sample (the extra coefficient a tile has of its left neighbour); coefficients and samples
-/// beyond the ends are mirrored.
-fn synthesize_row(low: &[i32], high: &[i32], high_before: usize, out: &mut [i32]) {
-    let high_at = |k: isize| -> i32 {
-        let i = k + high_before as isize;
-        let i = if i < 0 { -i - 1 } else { i } as usize;
-        high.get(i.min(high.len().saturating_sub(1))).copied().unwrap_or(0)
-    };
-    let evens: Vec<i32> = low.iter().enumerate().map(|(i, &s)| s - update(high_at(i as isize - 1), high_at(i as isize))).collect();
-    let last = evens.len().saturating_sub(1);
-    for (position, sample) in out.iter_mut().enumerate() {
-        let k = position / 2;
-        *sample = if position % 2 == 0 {
-            evens.get(k).copied().unwrap_or(0)
-        } else {
-            high_at(k as isize) + ((evens[k.min(last)] + evens[(k + 1).min(last)]) >> 1)
-        };
-    }
-}
-
-/// Column counts of the bands of one level: the low bands (LL and the vertical high band) and the horizontal high
-/// bands have `low` and `high` columns; `high_before` is the number of high columns before the first sample.
-#[derive(Clone, Copy)]
-struct Columns {
-    low: usize,
-    high: usize,
-    high_before: usize,
-}
-
-/// One level of the inverse transform; `out` is `width * height`, the bands have the sizes the forward step gives.
-fn synthesize(bands: [&[i32]; 4], width: usize, height: usize, columns: Columns) -> Vec<i32> {
-    let [ll, horizontal, vertical, diagonal] = bands;
-    let Columns { low: low_width, high: high_width, high_before } = columns;
-    let (low_height, high_height) = (height.div_ceil(2), height / 2);
-    let mut low_rows = vec![0_i32; low_height * width];
-    for (y, row) in low_rows.chunks_exact_mut(width.max(1)).enumerate() {
-        synthesize_row(&ll[y * low_width..][..low_width], &horizontal[y * high_width..][..high_width], high_before, row);
-    }
-    let mut high_rows = vec![0_i32; high_height * width];
-    for (y, row) in high_rows.chunks_exact_mut(width.max(1)).enumerate() {
-        synthesize_row(&vertical[y * low_width..][..low_width], &diagonal[y * high_width..][..high_width], high_before, row);
-    }
+fn decode_low(data: &[u8], width: usize, height: usize) -> Option<Vec<i32>> {
     let mut out = vec![0_i32; width * height];
-    let high_at = |i: isize| -> &[i32] {
-        let i = if i < 0 { -i - 1 } else { i } as usize;
-        let i = i.min(high_height.saturating_sub(1));
-        &high_rows[i * width..][..width]
-    };
-    for i in 0..low_height {
-        let (before, here) = (high_at(i as isize - 1), high_at(i as isize));
-        let target = &mut out[2 * i * width..][..width];
-        let low = &low_rows[i * width..][..width];
-        if high_height == 0 {
-            target.copy_from_slice(low);
-            continue;
-        }
-        for x in 0..width {
-            target[x] = low[x] - update(before[x], here[x]);
-        }
-    }
-    for i in 0..high_height {
-        let (head, tail) = out.split_at_mut((2 * i + 1) * width);
-        let even_before = &head[2 * i * width..];
-        let (row, rest) = tail.split_at_mut(width);
-        let even_after: &[i32] = if 2 * i + 2 < height { &rest[..width] } else { &even_before[..width.min(even_before.len())] };
-        let high = &high_rows[i * width..][..width];
-        for x in 0..width {
-            row[x] = high[x] + ((even_before[x] + even_after[x]) >> 1);
-        }
-    }
-    out
+    let bits = crx::decode_rows(data, width, height, 0, |y, row| {
+        out[y * width..(y + 1) * width].copy_from_slice(row);
+    })?;
+    (bits.div_ceil(8) == data.len()).then_some(out)
 }
 
-/// Sizes of the image at each level, level 0 first.
-fn level_sizes(width: usize, height: usize, levels: usize) -> Vec<(usize, usize)> {
-    let mut sizes = vec![(width, height)];
-    for _ in 0..levels {
-        let &(w, h) = sizes.last().unwrap_or(&(0, 0));
-        sizes.push((w.div_ceil(2), h.div_ceil(2)));
+/// The quantisation table at the start of an `FF13` tile: `width x height` values.
+pub(super) fn decode_qp_table(data: &[u8], width: usize, height: usize) -> Option<QpTable> {
+    let mut values = vec![0_i32; width * height];
+    if width == 0 || height == 0 {
+        return None;
     }
-    sizes
-}
-
-/// Where a plane's tile sits in the image: the coefficient arrays of a tile that has neighbours hold extra columns
-/// of them, so the band widths are searched in a small range around the real ones instead of computed.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Tile {
-    Alone,
-    Tiled { left_neighbour: bool },
-}
-
-/// The band of the width (among `widths`) after which the data is used up best.
-fn best_band(data: &[u8], widths: std::ops::Range<usize>, height: usize) -> (usize, Vec<i32>, bool) {
-    let total = data.len() * 8;
-    let mut best = None::<(usize, usize, Vec<i32>, bool)>;
-    for width in widths {
-        let (band, used) = decode_band_measured(data, width, height);
-        let damaged = band.is_err();
-        let distance = used.abs_diff(total) + if damaged { total } else { 0 };
-        if best.as_ref().is_none_or(|b| distance < b.0) {
-            best = Some((distance, width, band.unwrap_or_else(|rows| rows), damaged));
-        }
-    }
-    best.map_or((0, Vec::new(), true), |(_, width, band, damaged)| (width, band, damaged))
-}
-
-/// Decodes one plane of `width * height` samples from its `1 + 3 * levels` subbands (`lengths` are their byte counts);
-/// `Err` with the plane as far as it could be decoded when a band ends early.
-pub(super) fn decode_plane_wavelet(
-    data: &[u8],
-    lengths: &[usize],
-    width: usize,
-    height: usize,
-    bits: u8,
-    levels: usize,
-    tile: Tile,
-) -> Result<Vec<u16>, Vec<u16>> {
-    let sizes = level_sizes(width, height, levels);
-    let mut parts = Vec::with_capacity(lengths.len());
-    let mut at = 0_usize;
-    for &len in lengths {
-        let end = at.saturating_add(len);
-        parts.push(data.get(at.min(data.len())..end.min(data.len())).unwrap_or_default());
-        at = end;
-    }
-    let mut damaged = lengths.len() != 1 + 3 * levels;
-    if damaged {
-        return Err(vec![0; width * height]);
-    }
-    let spread = if tile == Tile::Alone { 1 } else { 3 };
-    let high_before = usize::from(tile == Tile::Tiled { left_neighbour: true });
-    let &(ll_width, ll_height) = sizes.last().unwrap_or(&(0, 0));
-    let mut ll = None::<(usize, Vec<i32>, bool)>;
-    let mut best_distance = usize::MAX;
-    for candidate in ll_width..ll_width + spread {
-        let (plane, used) = decode_signed_plane_measured(parts[0], candidate, ll_height, bits);
-        let distance = used.abs_diff(parts[0].len() * 8) + if plane.is_err() { parts[0].len() * 8 } else { 0 };
-        if distance < best_distance {
-            best_distance = distance;
-            let bad = plane.is_err();
-            ll = Some((candidate, plane.unwrap_or_else(|rows| rows), bad));
-        }
-    }
-    let (ll_columns, mut image, ll_bad) = ll.unwrap_or_default();
-    damaged |= ll_bad;
-    let mut geometry = Vec::with_capacity(levels);
-    let mut level_bands = Vec::with_capacity(levels);
-    for level in 1..=levels {
-        let (w, h) = sizes[level - 1];
-        let (low_h, high_h) = (h.div_ceil(2), h / 2);
-        let first = 1 + 3 * (levels - level);
-        let (high_w, horizontal, bad) = best_band(parts[first], w / 2..w / 2 + spread, low_h);
-        damaged |= bad;
-            let (low_w, vertical, bad) = if level == levels && spread == 1 {
-            let (band, used) = decode_band_measured(parts[first + 1], ll_columns, high_h);
-            (ll_columns, band.unwrap_or_else(|rows| rows), used > parts[first + 1].len() * 8 + 64)
+    let mut r = Bits::new(data);
+    let mut k = 0_u32;
+    let mut up = vec![0_i32; width + 2];
+    let mut row = vec![0_i32; width + 2];
+    let read = |r: &mut Bits, k: u32| {
+        let q = r.zeros();
+        if q >= QP_ESCAPE_ZEROS {
+            r.bits(QP_ESCAPE_BITS)
         } else {
-            best_band(parts[first + 1], w.div_ceil(2)..w.div_ceil(2) + spread, high_h)
-        };
-        damaged |= bad;
-            let (band, used) = decode_band_measured(parts[first + 2], high_w, high_h);
-        damaged |= band.is_err() || used > parts[first + 2].len() * 8 + 64;
-            let mut bands = [horizontal, vertical, band.unwrap_or_else(|rows| rows)];
-        for (band, step) in bands.iter_mut().zip(STEPS[level - 1]) {
-            for v in band.iter_mut() {
-                *v = v.saturating_mul(step);
+            (q << k) | r.bits(k)
+        }
+    };
+    for (y, out) in values.chunks_exact_mut(width).enumerate() {
+        row[0] = if y == 0 { 0 } else { up[1] };
+        for x in 0..width {
+            let s = read(&mut r, k);
+            let predicted = if y == 0 {
+                row[x]
+            } else {
+                let (a, b, c) = (row[x], up[x + 1], up[x]);
+                (a + b - c).clamp(a.min(b), a.max(b))
+            };
+            row[x + 1] = (predicted + error(s)).clamp(-crx::VALUE_LIMIT, crx::VALUE_LIMIT);
+            let context = if y > 0 && x + 1 < width {
+                u32::midpoint(s, 2 * (up[x + 2] - up[x + 1]).unsigned_abs())
+            } else {
+                s
+            };
+            k = next_k(k, context).min(QP_K_LIMIT);
+        }
+        row[width + 1] = row[width] + 1;
+        for (v, &q) in out.iter_mut().zip(&row[1..]) {
+            *v = q + QP_OFFSET;
+        }
+        std::mem::swap(&mut up, &mut row);
+        if r.exhausted() {
+            return None;
+        }
+    }
+    Some(QpTable { values, width, height })
+}
+
+fn step(q: i32) -> i64 {
+    let q = q.max(0);
+    let (base, shift) = (STEP_TABLE[(q % 6) as usize], q / 6);
+    if shift >= 6 {
+        base << (shift - 6).min(20)
+    } else {
+        base >> (6 - shift)
+    }
+}
+
+fn scale(values: &mut [i32], s: i32) {
+    if s != 1 {
+        for v in values {
+            *v = v.saturating_mul(s).clamp(-COEFFICIENT_LIMIT, COEFFICIENT_LIMIT);
+        }
+    }
+}
+
+/// Multiplies the coefficients of a band at `level` (1 finest) by their quantisation step.
+fn dequantise(band: &mut Band, quant: Quant, level: usize, extra_left: bool, qp: Option<&QpTable>) {
+    let clamp = |v: i64| v.clamp(1, STEP_LIMIT) as i32;
+    match (quant, qp) {
+        (Quant::Fixed(q), _) => scale(&mut band.values, clamp(step(q))),
+        (Quant::Table { base, mult: 0 }, _) | (Quant::Table { base, .. }, None) => {
+            scale(&mut band.values, clamp(i64::from(base)));
+        }
+        (Quant::Table { base, mult }, Some(t)) => {
+            let rows = 1_usize << (level - 1);
+            let shift = 3_usize.saturating_sub(level);
+            let mut steps = vec![0_i32; t.width];
+            for (y, values) in band.values.chunks_exact_mut(band.width).enumerate() {
+                for (c, s) in steps.iter_mut().enumerate() {
+                    let sum: i32 = (0..rows)
+                        .map(|i| t.values[(y * rows + i).min(t.height - 1) * t.width + c])
+                        .sum();
+                    let q = sum / rows as i32;
+                    *s = clamp(i64::from(base) + ((step(q) * i64::from(mult)) >> 3));
+                }
+                for (x, v) in values.iter_mut().enumerate() {
+                    let col = (x.saturating_sub(usize::from(extra_left)) >> shift).min(t.width - 1);
+                    *v = v
+                        .saturating_mul(steps[col])
+                        .clamp(-COEFFICIENT_LIMIT, COEFFICIENT_LIMIT);
+                }
             }
         }
-        geometry.push(Columns { low: low_w, high: high_w, high_before });
-        level_bands.push(bands);
     }
-    for level in (1..=levels).rev() {
-        let columns = geometry[level - 1];
-        if image.len() != columns.low * sizes[level].1 {
-            return Err(vec![0; width * height]);
+}
+
+/// One-dimensional 5/3 synthesis of `low` and `high` (as long as `low` or one shorter) into `out` (both lengths
+/// together); `left` is the high-pass coefficient before the first one, mirrored when absent.
+fn synth(low: &[i32], high: &[i32], left: Option<i32>, out: &mut [i32]) {
+    let h = high.len();
+    if h == 0 {
+        out.copy_from_slice(&low[..out.len()]);
+        return;
+    }
+    let mut even = low[0] - ((left.unwrap_or(high[0]) + high[0] + 2) >> 2);
+    for ((pair, &l), w) in out
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(&low[1..h])
+        .zip(high.windows(2))
+    {
+        let next = l - ((w[0] + w[1] + 2) >> 2);
+        pair[0] = even;
+        pair[1] = w[0] + ((even + next) >> 1);
+        even = next;
+    }
+    let last = high[h - 1];
+    out[2 * h - 2] = even;
+    if let Some(&l) = low.get(h) {
+        let next = l - ((last + last + 2) >> 2);
+        out[2 * h - 1] = last + ((even + next) >> 1);
+        out[2 * h] = next;
+    } else {
+        out[2 * h - 1] = last + even;
+    }
+}
+
+/// Horizontal synthesis of one row of a low and a high band into `out`.
+fn synth_row(low: &[i32], high: &[i32], extra_left: bool, out: &mut [i32]) {
+    let (left, high) = match high.split_first() {
+        Some((&first, rest)) if extra_left => (Some(first), rest),
+        _ => (None, high),
+    };
+    synth(&low[..out.len() - high.len()], high, left, out);
+}
+
+/// One inverse level, `lh.width + hl.width` (without the left extra) columns by `ll.height + lh.height` rows, handed
+/// to `emit` row by row from the top; `None` when the band sizes do not fit together.
+fn inverse_level(
+    ll: &Band,
+    hl: &Band,
+    lh: &Band,
+    hh: &Band,
+    extra_left: bool,
+    mut emit: impl FnMut(&[i32]),
+) -> Option<(usize, usize)> {
+    let high_width = hl.width.checked_sub(usize::from(extra_left))?;
+    let width = lh.width + high_width;
+    let height = ll.height + lh.height;
+    if ll.width < lh.width
+        || lh.width < high_width
+        || lh.width > high_width + 1
+        || hh.width != hl.width
+        || hl.height != ll.height
+        || hh.height != lh.height
+        || ll.height < lh.height
+        || ll.height > lh.height + 1
+    {
+        return None;
+    }
+    let low_row = |r: usize, out: &mut [i32]| {
+        synth_row(
+            &ll.values[r * ll.width..][..ll.width],
+            &hl.values[r * hl.width..][..hl.width],
+            extra_left,
+            out,
+        );
+    };
+    let high_row = |r: usize, out: &mut [i32]| {
+        synth_row(
+            &lh.values[r * lh.width..][..lh.width],
+            &hh.values[r * hh.width..][..hh.width],
+            extra_left,
+            out,
+        );
+    };
+    let mut even = vec![0_i32; width];
+    if lh.height == 0 {
+        for r in 0..ll.height {
+            low_row(r, &mut even);
+            emit(&even);
         }
-        let target = if level == 1 { width } else { geometry[level - 2].low };
-        let bands = &level_bands[level - 1];
-        image = synthesize([&image, &bands[0], &bands[1], &bands[2]], target, sizes[level - 1].1, columns);
+        return Some((width, height));
     }
-    let top = (1_i32 << bits.clamp(1, 16)) - 1;
-    let plane = image.iter().map(|&v| v.clamp(0, top) as u16).collect();
-    if damaged { Err(plane) } else { Ok(plane) }
+    let mut high = vec![0_i32; width];
+    let mut high_next = vec![0_i32; width];
+    let mut even_next = vec![0_i32; width];
+    let mut odd = vec![0_i32; width];
+    high_row(0, &mut high);
+    low_row(0, &mut even);
+    for (e, &h) in even.iter_mut().zip(&high) {
+        *e -= (h + h + 2) >> 2;
+    }
+    for i in 0..ll.height {
+        emit(&even);
+        if i >= lh.height {
+            break;
+        }
+        if i + 1 < ll.height {
+            if i + 1 < lh.height {
+                high_row(i + 1, &mut high_next);
+            } else {
+                high_next.copy_from_slice(&high);
+            }
+            low_row(i + 1, &mut even_next);
+            for ((e, &a), &b) in even_next.iter_mut().zip(&high).zip(&high_next) {
+                *e -= (a + b + 2) >> 2;
+            }
+            for (((o, &h), &a), &b) in odd.iter_mut().zip(&high).zip(&even).zip(&even_next) {
+                *o = h + ((a + b) >> 1);
+            }
+        } else {
+            for ((o, &h), &a) in odd.iter_mut().zip(&high).zip(&even) {
+                *o = h + a;
+            }
+        }
+        emit(&odd);
+        std::mem::swap(&mut even, &mut even_next);
+        std::mem::swap(&mut high, &mut high_next);
+    }
+    Some((width, height))
+}
+
+/// Decodes and dequantises subband `index` of a tile plane (`LL`, then `HL`, `LH`, `HH` per level, coarsest first);
+/// `None` when it does not decode to its stated length.
+pub(super) fn decode_subband(index: usize, sub: &Subband, g: Geometry, qp: Option<&QpTable>) -> Option<Band> {
+    if g.levels == 0 || index > 3 * g.levels || g.width == 0 || g.height == 0 {
+        return None;
+    }
+    let (kind, level) = if index == 0 {
+        (Kind::Ll, g.levels)
+    } else {
+        (
+            [Kind::Hl, Kind::Lh, Kind::Hh][(index - 1) % 3],
+            g.levels - (index - 1) / 3,
+        )
+    };
+    let ((low_w, high_w), (low_h, high_h)) = level_sizes(g)[level - 1];
+    let high_horizontal = matches!(kind, Kind::Hl | Kind::Hh);
+    let extra_left = high_horizontal && g.left;
+    let width = if high_horizontal { high_w } else { low_w } + usize::from(extra_left);
+    let height = if matches!(kind, Kind::Ll | Kind::Hl) {
+        low_h
+    } else {
+        high_h
+    };
+    let candidates = if g.right { 0..3 } else { 0..1 };
+    let mut band = candidates.into_iter().find_map(|extra| {
+        let w = width + extra;
+        let values = if kind == Kind::Ll {
+            decode_low(sub.data, w, height)
+        } else {
+            decode_high(sub.data, w, height)
+        }?;
+        Some(Band {
+            values,
+            width: w,
+            height,
+        })
+    })?;
+    dequantise(&mut band, sub.quant, level, extra_left, qp);
+    Some(band)
+}
+
+/// Synthesises the decoded subbands of a tile plane into `width x height` samples of `bits` bits.
+pub(super) fn synthesise(bands: &[Band], g: Geometry, bits: u8) -> Option<Vec<u16>> {
+    if g.levels == 0 || bands.len() != 1 + 3 * g.levels {
+        return None;
+    }
+    let (coarse, finest) = bands[1..].split_at(3 * (g.levels - 1));
+    let mut ll: Option<Band> = None;
+    for level in coarse.as_chunks::<3>().0 {
+        let low = ll.as_ref().unwrap_or(&bands[0]);
+        let mut values = Vec::new();
+        let (width, height) = inverse_level(low, &level[0], &level[1], &level[2], g.left, |row| {
+            values.extend_from_slice(row);
+        })?;
+        ll = Some(Band { values, width, height });
+    }
+    let bits = bits.clamp(1, 16);
+    let (median, max) = (1_i32 << (bits - 1), (1_i32 << bits) - 1);
+    let mut out = Vec::with_capacity(g.width * g.height);
+    let low = ll.as_ref().unwrap_or(&bands[0]);
+    let (width, height) = inverse_level(low, &finest[0], &finest[1], &finest[2], g.left, |row| {
+        if let Some(row) = row.get(..g.width) {
+            out.extend(row.iter().map(|&v| (v + median).clamp(0, max) as u16));
+        }
+    })?;
+    (width >= g.width && height == g.height).then_some(out)
 }
 
 #[cfg(test)]
-mod tests {
+fn decode_plane(subbands: &[Subband], g: Geometry, bits: u8, qp: Option<&QpTable>) -> Option<Vec<u16>> {
+    let bands = subbands
+        .iter()
+        .enumerate()
+        .map(|(i, sub)| decode_subband(i, sub, g, qp))
+        .collect::<Option<Vec<_>>>()?;
+    synthesise(&bands, g, bits)
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::super::crx::symbol;
+    use super::super::crx::tests::{Writer, encode_plane};
     use super::*;
 
-    fn analyse_1d(x: &[i32]) -> (Vec<i32>, Vec<i32>) {
-        let n = x.len();
-        let at = |i: usize| x[if i >= n { 2 * (n - 1) - i } else { i }];
-        let high: Vec<i32> = (0..n / 2).map(|i| x[2 * i + 1] - ((at(2 * i) + at(2 * i + 2)) >> 1)).collect();
-        let d = |i: isize| high[(if i < 0 { -i - 1 } else { i } as usize).min(high.len() - 1)];
-        let low = (0..n.div_ceil(2)).map(|i| x[2 * i] + update(d(i as isize - 1), d(i as isize))).collect();
+    /// The encoder side of the high-pass subband rules.
+    fn encode_high(values: &[i32], width: usize, height: usize) -> Vec<u8> {
+        let mut w = Writer::default();
+        let mut up = vec![0_i32; width + 1];
+        let mut up_k = vec![0_u32; width + 1];
+        let mut ks = vec![0_u32; width + 1];
+        let (mut k, mut run_index) = (0_u32, 0_usize);
+        for row in values.chunks_exact(width).take(height) {
+            let mut x = 0;
+            while x < width {
+                let left = if x > 0 { row[x - 1] } else { 0 };
+                let interrupted = if x + 1 < width && left == 0 && up[x] == 0 && up[x + 1] == 0 {
+                    let n = row[x..].iter().take_while(|&&v| v == 0).count();
+                    if n == 0 {
+                        w.put(0, 1);
+                    } else {
+                        w.put(1, 1);
+                        let mut covered = 1;
+                        while x + covered < width {
+                            let block = 1 << RUN_BITS[run_index];
+                            if n - covered >= block {
+                                w.put(1, 1);
+                                covered += block;
+                                run_index = (run_index + 1).min(RUN_BITS.len() - 1);
+                            } else if x + n == width {
+                                w.put(1, 1);
+                                break;
+                            } else {
+                                w.put(0, 1);
+                                w.put((n - covered) as u32, RUN_BITS[run_index]);
+                                break;
+                            }
+                        }
+                        if x + n < width {
+                            run_index = run_index.saturating_sub(1);
+                        }
+                    }
+                    ks[x..x + n].fill(0);
+                    x += n;
+                    if x >= width {
+                        break;
+                    }
+                    true
+                } else {
+                    false
+                };
+                let s = symbol(row[x]) - u32::from(interrupted);
+                w.rice(k, s);
+                k = next_k(k, s).min(K_LIMIT);
+                if up_k[x + 1] > k + 1 {
+                    k += 1;
+                }
+                ks[x] = k;
+                x += 1;
+            }
+            up[..width].copy_from_slice(row);
+            std::mem::swap(&mut up_k, &mut ks);
+        }
+        w.finish()
+    }
+
+    /// Forward 5/3 lifting of one line with symmetric extension: (low, high).
+    fn analyse_line(signal: &[i32]) -> (Vec<i32>, Vec<i32>) {
+        let n = signal.len();
+        let high: Vec<i32> = (0..n / 2)
+            .map(|i| {
+                let right = if 2 * i + 2 < n {
+                    signal[2 * i + 2]
+                } else {
+                    signal[2 * i]
+                };
+                signal[2 * i + 1] - ((signal[2 * i] + right) >> 1)
+            })
+            .collect();
+        let low = (0..n.div_ceil(2))
+            .map(|i| {
+                if high.is_empty() {
+                    return signal[0];
+                }
+                let last = high.len() - 1;
+                signal[2 * i] + ((high[i.saturating_sub(1).min(last)] + high[i.min(last)] + 2) >> 2)
+            })
+            .collect();
         (low, high)
     }
 
-    #[test]
-    fn rows_round_trip() {
-        for n in [2_usize, 4, 5, 8, 13, 16] {
-            let x: Vec<i32> = (0..n as i32).map(|i| (i * 977 + 13) % 400 - 150).collect();
-            let (low, high) = analyse_1d(&x);
-            let mut out = vec![0; n];
-            synthesize_row(&low, &high, 0, &mut out);
-            assert_eq!(out, x, "{n}");
-        }
-    }
-
-    #[test]
-    fn tiles_restore_their_columns_from_the_coefficients_of_the_neighbours() {
-        let x: Vec<i32> = (0..40_i32).map(|i| (i * 977 + 13) % 400 - 150).collect();
-        let (low, high) = analyse_1d(&x);
-        let mut left = vec![0; 16];
-        synthesize_row(&low[..9], &high[..9], 0, &mut left);
-        assert_eq!(left, x[..16]);
-        let mut right = vec![0; 24];
-        synthesize_row(&low[8..], &high[7..], 1, &mut right);
-        assert_eq!(right, x[16..]);
-    }
-
-    #[test]
-    fn levels_round_trip() {
-        let (w, h) = (16, 12);
-        let image: Vec<i32> = (0..w * h).map(|i| ((i * 31 + i / w * 7) % 251) as i32).collect();
-        let columns: Vec<(Vec<i32>, Vec<i32>)> =
-            (0..w).map(|x| analyse_1d(&(0..h).map(|y| image[y * w + x]).collect::<Vec<_>>())).collect();
-        let (lw, hw, lh, hh) = (w.div_ceil(2), w / 2, h.div_ceil(2), h / 2);
-        let pass = |rows: Vec<Vec<i32>>| -> (Vec<i32>, Vec<i32>) {
-            let (mut low, mut high) = (Vec::new(), Vec::new());
-            for row in rows {
-                let (l, hi) = analyse_1d(&row);
-                low.extend(l);
-                high.extend(hi);
+    /// One forward level (columns, then rows): `LL`, `HL`, `LH`, `HH` with their widths.
+    fn analyse(plane: &[i32], width: usize, height: usize) -> [(Vec<i32>, usize); 4] {
+        let mut low_rows = vec![Vec::new(); height.div_ceil(2)];
+        let mut high_rows = vec![Vec::new(); height / 2];
+        for x in 0..width {
+            let column: Vec<i32> = (0..height).map(|y| plane[y * width + x]).collect();
+            let (low, high) = analyse_line(&column);
+            for (r, v) in low.into_iter().enumerate() {
+                low_rows[r].push(v);
             }
-            (low, high)
-        };
-        let low_rows: Vec<Vec<i32>> = (0..lh).map(|y| columns.iter().map(|c| c.0[y]).collect()).collect();
-        let high_rows: Vec<Vec<i32>> = (0..hh).map(|y| columns.iter().map(|c| c.1[y]).collect()).collect();
-        let (ll, horizontal) = pass(low_rows);
-        let (vertical, diagonal) = pass(high_rows);
-        assert_eq!((ll.len(), horizontal.len(), vertical.len(), diagonal.len()), (lw * lh, hw * lh, lw * hh, hw * hh));
-        assert_eq!(synthesize([&ll, &horizontal, &vertical, &diagonal], w, h, Columns { low: lw, high: hw, high_before: 0 }), image);
-    }
-
-    #[test]
-    fn runs_end_with_a_nonzero_sample() {
-        assert_eq!([0, 1, 2, 3].map(after_run), [-1, 1, -2, 2]);
-    }
-
-    #[test]
-    fn garbage_ends_without_panicking() {
-        for len in [0, 1, 7, 64] {
-            let data: Vec<u8> = (0..len).map(|i| (i * 37 + 11) as u8).collect();
-            let _ = decode_band(&data, 33, 9);
-            let _ = decode_plane_wavelet(&data, &[3, 5, 5, 5, 9, 9, 9, 20, 20, 20], 64, 40, 14, 3, Tile::Alone);
-            let _ = decode_plane_wavelet(&data, &[3, 5, 5, 5, 9, 9, 9, 20, 20, 20], 64, 40, 14, 3, Tile::Tiled { left_neighbour: true });
+            for (r, v) in high.into_iter().enumerate() {
+                high_rows[r].push(v);
+            }
         }
-        decode_band(&[], 4, 4).unwrap_err();
+        let split = |rows: &[Vec<i32>]| {
+            let (mut l, mut h) = (Vec::new(), Vec::new());
+            for row in rows {
+                let (a, b) = analyse_line(row);
+                l.extend(a);
+                h.extend(b);
+            }
+            (l, h)
+        };
+        let (ll, hl) = split(&low_rows);
+        let (lh, hh) = split(&high_rows);
+        [
+            (ll, width.div_ceil(2)),
+            (hl, width / 2),
+            (lh, width.div_ceil(2)),
+            (hh, width / 2),
+        ]
+    }
+
+    /// Losslessly coded subband streams (quantisation step 1) of a single-tile plane, `LL` first.
+    pub(in super::super) fn encode_wavelet_plane(
+        samples: &[u16],
+        width: usize,
+        height: usize,
+        levels: usize,
+    ) -> Vec<Vec<u8>> {
+        let median = 1_i32 << 13;
+        let mut plane: Vec<i32> = samples.iter().map(|&v| i32::from(v) - median).collect();
+        let (mut w, mut h) = (width, height);
+        let mut levels_out = Vec::new();
+        for _ in 0..levels {
+            let [ll, hl, lh, hh] = analyse(&plane, w, h);
+            let (lw, lh_rows) = (w.div_ceil(2), h.div_ceil(2));
+            levels_out.push([(hl.0, hl.1, lh_rows), (lh.0, lh.1, h / 2), (hh.0, hh.1, h / 2)]);
+            plane = ll.0;
+            w = lw;
+            h = lh_rows;
+        }
+        let low: Vec<u16> = plane
+            .iter()
+            .map(|&v| u16::try_from(v + 32768).expect("LL in range"))
+            .collect();
+        let mut streams = vec![encode_plane(&low, w, h, 16)];
+        for level in levels_out.iter().rev() {
+            for (values, bw, bh) in level {
+                streams.push(encode_high(values, *bw, *bh));
+            }
+        }
+        streams
+    }
+
+    #[test]
+    fn high_bands_round_trip() {
+        for (width, height) in [(1, 1), (2, 3), (9, 4), (40, 7), (130, 5)] {
+            let values: Vec<i32> = (0..width * height)
+                .map(|i| match (i * 7919) % 23 {
+                    0..=13 => 0,
+                    14 => 300 - (i % 600) as i32,
+                    n => n as i32 - 18,
+                })
+                .collect();
+            let data = encode_high(&values, width, height);
+            assert_eq!(decode_high(&data, width, height), Some(values), "{width}x{height}");
+        }
+        let zeros = vec![0; 64 * 3];
+        let data = encode_high(&zeros, 64, 3);
+        assert_eq!(decode_high(&data, 64, 3), Some(zeros));
+    }
+
+    #[test]
+    fn single_tile_planes_round_trip() {
+        for (width, height, levels) in [(37, 21, 3), (64, 16, 3), (9, 9, 1), (20, 13, 2)] {
+            let plane = super::super::crx::tests::test_plane(width, height, (width * height) as u32);
+            let streams = encode_wavelet_plane(&plane, width, height, levels);
+            let subbands: Vec<Subband> = streams
+                .iter()
+                .map(|data| Subband {
+                    data,
+                    quant: Quant::Fixed(4),
+                })
+                .collect();
+            let g = Geometry {
+                width,
+                height,
+                levels,
+                left: false,
+                right: false,
+            };
+            assert_eq!(decode_plane(&subbands, g, 14, None), Some(plane), "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn synthesis_inverts_the_forward_lifting() {
+        for n in 1..12 {
+            let signal: Vec<i32> = (0..n).map(|i| (i * 37 % 11) as i32 - 5).collect();
+            let (low, high) = analyse_line(&signal);
+            let mut out = vec![0; n];
+            synth(&low, &high, None, &mut out);
+            assert_eq!(out, signal, "{n}");
+        }
+    }
+
+    #[test]
+    fn steps_follow_the_level_scale() {
+        assert_eq!(step(4), 1);
+        assert_eq!(step(10), 2);
+        assert_eq!(step(26), 12);
+        assert_eq!(step(32), 25);
+        assert_eq!(step(36), 40);
+        assert_eq!(step(40), 64);
+        assert_eq!(step(-3), 0);
+    }
+
+    #[test]
+    fn needed_widths_cover_the_edge() {
+        assert_eq!(needed(1572), 787);
+        assert_eq!(needed(787), 394);
+        assert_eq!(needed(394), 198);
+        assert_eq!(needed(1782), 892);
+        assert_eq!(needed(893), 447);
+    }
+
+    #[test]
+    fn garbage_fails_without_panicking() {
+        let data: Vec<u8> = (0..300).map(|i| (i * 91 + 7) as u8).collect();
+        let subbands: Vec<Subband> = (0..10)
+            .map(|i| Subband {
+                data: &data[i * 30..(i + 1) * 30],
+                quant: Quant::Fixed(20),
+            })
+            .collect();
+        for (left, right) in [(false, false), (true, false), (false, true), (true, true)] {
+            let g = Geometry {
+                width: 37,
+                height: 21,
+                levels: 3,
+                left,
+                right,
+            };
+            let _ = decode_plane(&subbands, g, 14, None);
+        }
+        let _ = decode_qp_table(&data, 5, 9);
+        let g = Geometry {
+            width: 8,
+            height: 8,
+            levels: 3,
+            left: false,
+            right: false,
+        };
+        assert!(decode_plane(&subbands[..4], g, 14, None).is_none());
     }
 }

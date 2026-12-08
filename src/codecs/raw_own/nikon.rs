@@ -5,7 +5,8 @@
 //! note tag `0x96`; the decoded values index the curve of the same tag. Nothing of this is published: the layout of
 //! `0x96` comes from hex analysis of sample files and the prefix codes were recovered by matching the bit stream of
 //! sample files against LibRaw's decoded output (`doc/raw_own.md`). Codes of categories never seen in a sample are
-//! assumed to continue the canonical order and are listed in `TODO.md` as unverified.
+//! assumed to continue the canonical order and are listed in `TODO.md` as unverified. From the split row of `0x96` on,
+//! 12-bit lossy files switch to a second code whose large categories drop low bits of the difference.
 
 use super::bayer::{self, BLUE, Bayer, GREEN, RED};
 use super::tiff::{Ifd, Tiff, first_uint, floats, uints, words};
@@ -46,6 +47,31 @@ const LOSSY_12: CodeTable = [
     &[],
     &[],
 ];
+
+/// Lossy 12-bit rows from the split row of `0x96` on; categories from 6 up carry `quantised_shift` fewer bits.
+const LOSSY_12_SPLIT: CodeTable = [
+    &[],
+    &[9],
+    &[10, 8, 7, 6, 5],
+    &[4],
+    &[3],
+    &[2],
+    &[1],
+    &[0],
+    &[11, 12],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+    &[],
+];
+
+/// Low bits of the difference dropped by the split table: the decoder puts back the half step `1 << (shift - 1)`.
+fn quantised_shift(category: u32) -> u32 {
+    category.saturating_sub(5).min(3)
+}
 
 const LOSSY_14: CodeTable = [
     &[],
@@ -162,6 +188,7 @@ struct Linearization {
     predictors: [[i32; 2]; 2],
     curve: Vec<u16>,
     lossless: bool,
+    split_row: Option<usize>,
 }
 
 fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
@@ -181,8 +208,11 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
     let max = 1_usize << bits;
     let curve_end = 12 + 2 * usize::from(word(10).unwrap_or(0));
     let split = if curve_end <= 562 { word(562).unwrap_or(0) } else { 0 };
-    if version == 0x44 && split != 0 {
-        return Err(unsupported(format!("NEF with a second code table from row {split}")));
+    let split_row = (version == 0x44 && split != 0).then_some(usize::from(split));
+    if split_row.is_some() && bits != 12 {
+        return Err(unsupported(format!(
+            "{bits}-bit NEF with a second code table from row {split}"
+        )));
     }
     let points: Vec<u16> = match (version, word(10)) {
         (0x44, Some(n)) if (2..=1025).contains(&n) => (0..usize::from(n))
@@ -218,6 +248,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
         predictors: [[p[0], p[1]], [p[2], p[3]]],
         curve,
         lossless: version == 0x46,
+        split_row,
     })
 }
 
@@ -242,7 +273,8 @@ fn decompress(
             )));
         }
     };
-    let decoder = Decoder::new(table);
+    let mut decoder = Decoder::new(table);
+    let mut quantised = false;
     let last = lin.curve.len() - 1;
     let mut reader = Bits {
         data,
@@ -254,6 +286,10 @@ fn decompress(
     let mut out = vec![0_u16; width * height];
     let mut row_values = vec![0_i32; width];
     for (y, row) in out.chunks_exact_mut(width).enumerate() {
+        if lin.split_row == Some(y) {
+            decoder = Decoder::new(&LOSSY_12_SPLIT);
+            quantised = true;
+        }
         for x in 0..width {
             let (category, len) = decoder.lookup[reader.peek(MAX_BITS) as usize];
             if len == 0 {
@@ -264,12 +300,24 @@ fn decompress(
             }
             reader.consume(u32::from(len));
             let s = u32::from(category);
+            let shift = if quantised { quantised_shift(s) } else { 0 };
+            let n = s - shift;
             let diff = if s == 0 {
                 0
             } else {
-                let v = reader.peek(s) as i32;
-                reader.consume(s);
-                if v < 1 << (s - 1) { v - (1 << s) + 1 } else { v }
+                let v = reader.peek(n) as i32;
+                reader.consume(n);
+                let coarse = if v < 1 << (n - 1) { v - (1 << n) + 1 } else { v };
+                if shift == 0 {
+                    coarse
+                } else {
+                    let half = 1 << (shift - 1);
+                    if coarse < 0 {
+                        (coarse << shift) - half
+                    } else {
+                        (coarse << shift) + half
+                    }
+                }
             };
             let value = if x < 2 {
                 let p = &mut vertical[y & 1][x];
@@ -508,13 +556,21 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             // holding 12-bit values shifted left by 4 (LibRaw leaves the shift in the P7700 and P7800), or packed 12-bit values most
             // significant bit first.
             let (offsets, counts) = (uints(tiff, raw, 273), uints(tiff, raw, 279));
-            let (offset, len) = (usize::try_from(offsets[0]).unwrap_or(0), usize::try_from(counts[0]).unwrap_or(0));
+            let (offset, len) = (
+                usize::try_from(offsets[0]).unwrap_or(0),
+                usize::try_from(counts[0]).unwrap_or(0),
+            );
             let data = offset
                 .checked_add(len)
                 .and_then(|end| tiff.data.get(offset..end))
                 .ok_or_else(|| corrupt("strip outside the file"))?;
             if len >= width * height * 2 {
-                data.as_chunks::<2>().0.iter().take(width * height).map(|c| u16::from_be_bytes(*c) >> 4).collect()
+                data.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .take(width * height)
+                    .map(|c| u16::from_be_bytes(*c) >> 4)
+                    .collect()
             } else {
                 let mut out = Vec::with_capacity(width * height);
                 samples::unpack(data, 12, false, width * height, &mut out)?;
@@ -550,7 +606,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
                 _ => match i.get(NRW_DATA).map(|e| n.bytes(e)) {
                     Some(block) if block.starts_with(b"NRW 0104") && block.len() >= NRW_BLACK_AT + 2 => {
                         let raw = [block[NRW_BLACK_AT], block[NRW_BLACK_AT + 1]];
-                        [f64::from(if n.little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) }); 4]
+                        [f64::from(if n.little {
+                            u16::from_le_bytes(raw)
+                        } else {
+                            u16::from_be_bytes(raw)
+                        }); 4]
                     }
                     _ => [0.0; 4],
                 },
@@ -564,7 +624,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         _ => ([0.0; 4], None),
     };
     // No tag says so: LibRaw's black level of the four Coolpix NRW that store plain rows (12-bit scale).
-    let black = if disguised && black == [0.0; 4] { [COOLPIX_PLAIN_BLACK; 4] } else { black };
+    let black = if disguised && black == [0.0; 4] {
+        [COOLPIX_PLAIN_BLACK; 4]
+    } else {
+        black
+    };
     let max = f64::from((1_u32 << bits) - 1);
     let white = bayer::saturation(&samples, stored_width, [0, 0, height as u32, width as u32], max);
     Bayer {
@@ -602,5 +666,35 @@ mod tests {
         assert_eq!(code("1110"), (1, 4));
         assert_eq!(code("11110"), (0, 5));
         assert_eq!(code("111110"), (8, 6));
+    }
+
+    #[test]
+    fn split_table_drops_low_bits_of_large_differences() {
+        let bits = [
+            "11110".repeat(4),
+            "101".to_owned() + "10100",
+            "100".to_owned() + "01101",
+            "11111110".to_owned(),
+            "111110".to_owned() + "11",
+        ]
+        .concat();
+        let mut data: Vec<u8> = bits
+            .as_bytes()
+            .chunks(8)
+            .map(|c| {
+                c.iter()
+                    .enumerate()
+                    .fold(0, |b, (i, &v)| b | (u8::from(v == b'1') << (7 - i)))
+            })
+            .collect();
+        data.extend([0; 8]);
+        let lin = Linearization {
+            predictors: [[1000; 2]; 2],
+            curve: (0..4096).collect(),
+            lossless: false,
+            split_row: Some(1),
+        };
+        let out = decompress(&data, 4, 2, 12, &lin, false).unwrap();
+        assert_eq!(out, [1000, 1000, 1000, 1000, 1041, 926, 1041, 929]);
     }
 }

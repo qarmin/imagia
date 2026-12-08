@@ -1,6 +1,6 @@
 //! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
 
-use super::codestream::{self, Siz, corrupt, unsupported};
+use super::codestream::{self, Mct, Siz, corrupt, unsupported};
 use super::jp2;
 use super::tile::{self, Planes};
 use crate::codecs::DecodeOptions;
@@ -158,13 +158,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 tile.truncated,
                 inner_threads,
             )?;
-            if tile.params.global.mct {
-                inverse_mct(&mut decoded.planes)?;
+            let array = tile.params.global.mct == Mct::Array && tile.params.multi.has_stages();
+            match tile.params.global.mct {
+                Mct::Part1 => inverse_mct(&mut decoded.planes)?,
+                Mct::Array if array => tile.params.multi.inverse(&mut decoded.planes)?,
+                _ => {}
             }
-            Ok::<_, crate::Error>(decoded)
+            Ok::<_, crate::Error>((decoded, array))
         });
         for decoded in decoded_tiles {
-            let decoded = decoded?;
+            // An array transform brings its own offsets instead of the DC level shift (as OpenJPEG decodes it).
+            let (decoded, array) = decoded?;
             for (c, info) in siz.comps.iter().enumerate() {
                 let rect = (
                     decoded.rect.0.div_ceil(info.dx),
@@ -174,7 +178,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 );
                 let (ox, oy, _, _) = component_size(siz, c);
                 let tw = rect.2 - rect.0;
-                let shift = if info.signed { 0 } else { 1i32 << (info.precision - 1) };
+                let shift = if info.signed || array {
+                    0
+                } else {
+                    1i32 << (info.precision - 1)
+                };
                 let component = &mut comps[c];
                 for y in 0..rect.3 - rect.1 {
                     for x in 0..tw {

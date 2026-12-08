@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-encodes corpus TIFFs with tiffcp into tests/data/tiff/<name>.tif; tests/tiff_variants.rs checks that each variant
+# Re-encodes corpus TIFFs with tiffcp into tests/data/tiff/<name>.tif; tests/all/tiff_variants.rs checks that each variant
 # decodes to the same pixels as the corpus file named in `base` (needs tiffcp from libtiff-tools).
 set -euo pipefail
 cd "$(dirname "$0")/.."

@@ -206,9 +206,10 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
     if !(2..=16).contains(&bits) {
         return Err(Error::unsupported(CODEC, "precision outside 2 to 16 bits"));
     }
-    if w == 0 || h == 0 || w > 65535 || h > 65535 {
-        return Err(Error::unsupported(CODEC, "sides must be 1..=65535"));
+    if w == 0 || h == 0 {
+        return Err(Error::unsupported(CODEC, "empty image"));
     }
+    let oversize = w > 65535 || h > 65535;
     let maxval = (1i32 << bits) - 1;
     let params = Params::new(Preset::default_for(maxval, near), near)
         .map_err(|_| Error::unsupported(CODEC, "near value out of range"))?;
@@ -245,11 +246,22 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
         marker(&mut out, 0xE8, &[b'm', b'r', b'f', b'x', extras.hp_transform]);
     }
     let dri = (extras.restart_rows as u16).to_be_bytes();
-    let mut sof = vec![bits, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, nc as u8];
+    let mut sof = if oversize {
+        vec![bits, 0, 0, 0, 0, nc as u8]
+    } else {
+        vec![bits, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, nc as u8]
+    };
     for c in 0..nc {
         sof.extend_from_slice(&[c as u8 + 1, 0x11, 0]);
     }
     marker(&mut out, 0xF7, &sof);
+    if oversize {
+        // LSE type 4 with 4-byte sides, as CharLS writes it
+        let mut lse = vec![4, 4];
+        lse.extend_from_slice(&(h as u32).to_be_bytes());
+        lse.extend_from_slice(&(w as u32).to_be_bytes());
+        marker(&mut out, 0xF8, &lse);
+    }
     if bits > 12 {
         let p = Preset::default_for(maxval, near);
         let mut lse = vec![1];

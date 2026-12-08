@@ -19,12 +19,13 @@ Everything here is run from the repository root. Python scripts run with `python
 - `make_tiff_variants.sh` - corpus TIFFs re-encoded by tiffcp.
 - `make_psd_zip_fixtures.py` - PSD files with raw, ZIP and ZIP-with-prediction image data.
 - `make_metadata_fixtures.py` - tiny images with EXIF, ICC and XMP in `tests/metadata`.
-- `make_test_hevc.py` (ffmpeg with libx265), `make_test_avifs.py` (ffmpeg with libaom), `make_test_jpegs.py` - the HEIF/AVIF fixtures of `tests/heif_encoded_hevc.rs`, `tests/avif_encoded.rs` and `tests/heif_jpeg_items.rs`; synthetic content, rerun only to change them. They stay separate from `make_corpus.py` because their output is a few hand-picked items, not a per-format corpus with a manifest.
+- `charls_jlsenc.cpp`, `charls_jlsdec.cpp` - CharLS encoder (near, interleave, HP transform, mapping table) and decoder on its C++ API, for `tests/data/jpegls/charls_*` and checking our JPEG-LS writer: build CharLS (github team-charls/charls, `cmake -DBUILD_SHARED_LIBS=OFF`) in `tmp/tools/src/charls`, then `g++ -O2 -std=c++17 -DCHARLS_STATIC -I tmp/tools/src/charls/include scripts/charls_jlsenc.cpp tmp/tools/src/charls/build/libcharls.a -o tmp/tools/bin/charls_jlsenc`. The `thorfdbg_*` JPEG-LS, `tests/data/jpeg_lossless/` and `tests/data/jpeg_hierarchical/` files come from Thomas Richter's libjpeg (github thorfdbg/libjpeg, `make final`; `-p` needs `Tables::QuantizationTableIndexOf` to return 0 or 1 instead of throwing when there is no DQT), commands in the test files.
+- `make_test_hevc.py` (ffmpeg with libx265), `make_test_avifs.py` (ffmpeg with libaom), `make_test_jpegs.py` - the HEIF/AVIF fixtures of `tests/all/heif_encoded_hevc.rs`, `tests/all/avif_encoded.rs` and `tests/all/heif_jpeg_items.rs`; synthetic content, rerun only to change them. They stay separate from `make_corpus.py` because their output is a few hand-picked items, not a per-format corpus with a manifest.
 
 ## Comparison and reports
 
 - `format_matrix.py` - `FORMATS_MATRIX.md` (`just matrix`).
+- `verify_dicom_pydicom.py` - every encapsulated frame of the pydicom test files decoded by `dicom::decode_frame` and by pydicom (pylibjpeg plugins); see its docstring.
 - `compare_with_pil.py`, `compare_frames.py` - pixels and animation frames against Pillow (use the `dump_raw` and `dump_frames` examples).
-- `bench_compare.py` - two `BENCH_JSON` runs side by side.
 - `bench_run.py`, `bench_report.py`, `benchlib/` - the slow, fast and ultrafast benchmark of every format and implementation with resumable CSV results, status and report (`just bench-slow`, `bench-fast`, `bench-ultrafast`, `bench-status`, `bench-report`; `doc/benchmarks.md`). `perf_own.sh` and `perf_own_corpus.sh` are the older preliminary table of the own JXL/J2K/JPEG decoders.
 - `vendor_rav1d.sh` - refreshes `vendor/rav1d`.

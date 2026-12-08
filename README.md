@@ -26,10 +26,10 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 
 | format | decode | encode | implementation |
 |---|---|---|---|
-| JPEG | partial (hierarchical and 16-bit unsupported) | yes | own |
-| Lossless JPEG | partial (subsampled components and arithmetic coding unsupported) | yes | own|
+| JPEG | yes (8 and 12 bit, also hierarchical) | yes | own |
+| Lossless JPEG | yes (also arithmetic, subsampled and hierarchical) | yes | own|
 | JPEG-LS | yes | yes | own |
-| JPEG 2000 (J2K, JP2) | partial (PPM/PPT packed headers and Part 2 unsupported) | yes (also lossy 9/7 with one quality layer) | own |
+| JPEG 2000 (J2K, JP2) | partial (of Part 2 only the array decorrelation and dependency transforms) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | `htj2k` crate |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
 | PNG / APNG | yes | yes | own |
@@ -37,7 +37,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
-| Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and most compact), ARW, NEF/NRW, PEF, RAF (uncompressed), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, KDC and Hasselblad 3FR/FFF; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
@@ -48,7 +48,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 
 Read "partial" as: the listed parts are not supported, the rest is. `FORMATS.md` has the details of every format.
 
-Some rare formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
+Some rare formats (Amiga, C64, MSX, Atari and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
 
 ## Use
 
@@ -95,7 +95,7 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
 | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
-| `raw`, `resize` | the own clean-room camera RAW decoder (DNG, CR2, CR3, ARW, NEF, PEF, RAF, RW2, ORF, KDC, 3FR/FFF, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
+| `raw`, `resize` | the own clean-room camera RAW decoder (DNG, CR2, CR3, ARW, NEF, PEF, RAF, RW2, ORF, KDC, DCR, 3FR/FFF, IIQ, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
 | `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |

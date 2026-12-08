@@ -30,8 +30,8 @@ pub mod ops;
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).
     pub use crate::codecs::raw_own::{
-        Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, Tone, decode_mosaic, decode_mosaic_limited,
-        detect,
+        Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, SensorLayout, Tone, decode_mosaic,
+        decode_mosaic_limited, detect,
     };
 }
 mod recipes;
@@ -73,7 +73,7 @@ pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_
 pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Subsampling, TiffCompression};
 pub use error::{Error, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
-pub use format::Format;
+pub use format::{Format, FormatGroup};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 #[cfg(feature = "jpeg")]
 pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with};

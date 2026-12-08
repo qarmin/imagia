@@ -35,8 +35,12 @@ struct Stripe {
 fn list<const UNIT: usize>(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Result<Vec<usize>> {
     let entry = ifd.get(tag).ok_or_else(|| unsupported("RW2 stripe tags"))?;
     let bytes = tiff.bytes(entry);
-    let count = bytes.get(..2).map_or(0, |c| usize::from(u16::from_le_bytes([c[0], c[1]])));
-    let values = bytes.get(2..2 + count * UNIT).ok_or_else(|| corrupt("RW2 stripe tag"))?;
+    let count = bytes
+        .get(..2)
+        .map_or(0, |c| usize::from(u16::from_le_bytes([c[0], c[1]])));
+    let values = bytes
+        .get(2..2 + count * UNIT)
+        .ok_or_else(|| corrupt("RW2 stripe tag"))?;
     Ok(values
         .as_chunks::<UNIT>()
         .0
@@ -51,7 +55,9 @@ fn list<const UNIT: usize>(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Result<Vec<u
 fn lookup(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<(u8, u8)>> {
     let entry = ifd.get(HUFFMAN).ok_or_else(|| unsupported("RW2 Huffman table"))?;
     let bytes = tiff.bytes(entry);
-    let count = bytes.get(..2).map_or(0, |c| usize::from(u16::from_le_bytes([c[0], c[1]])));
+    let count = bytes
+        .get(..2)
+        .map_or(0, |c| usize::from(u16::from_le_bytes([c[0], c[1]])));
     if count != SYMBOLS || bytes.len() < 2 + count * 4 {
         return Err(unsupported("RW2 Huffman table size"));
     }
@@ -60,7 +66,12 @@ fn lookup(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<(u8, u8)>> {
         .0
         .iter()
         .take(count)
-        .map(|p| (u32::from(u16::from_le_bytes([p[0], p[1]])), u32::from(u16::from_le_bytes([p[2], p[3]]))))
+        .map(|p| {
+            (
+                u32::from(u16::from_le_bytes([p[0], p[1]])),
+                u32::from(u16::from_le_bytes([p[2], p[3]])),
+            )
+        })
         .collect();
     build_lookup(&pairs)
 }
@@ -94,7 +105,13 @@ struct Bits<'a> {
 
 impl<'a> Bits<'a> {
     fn new(data: &'a [u8]) -> Self {
-        Bits { data, next: 0, window: 0, held: 0, used: 0 }
+        Bits {
+            data,
+            next: 0,
+            window: 0,
+            held: 0,
+            used: 0,
+        }
     }
 
     fn peek(&mut self, count: u32) -> u32 {
@@ -125,7 +142,11 @@ impl<'a> Bits<'a> {
         }
         let value = (self.peek(count).reverse_bits() >> (32 - count)) as i32;
         self.skip(count);
-        Ok(if value >> (count - 1) == 0 { value - ((1 << count) - 1) } else { value })
+        Ok(if value >> (count - 1) == 0 {
+            value - ((1 << count) - 1)
+        } else {
+            value
+        })
     }
 }
 
@@ -136,11 +157,21 @@ fn stripes(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<Stripe>> {
     let widths = list::<2>(tiff, ifd, WIDTHS)?;
     let heights = list::<2>(tiff, ifd, HEIGHTS)?;
     let count = offsets.len();
-    if count == 0 || [lefts.len(), bits.len(), widths.len(), heights.len()].iter().any(|&n| n != count) {
+    if count == 0
+        || [lefts.len(), bits.len(), widths.len(), heights.len()]
+            .iter()
+            .any(|&n| n != count)
+    {
         return Err(corrupt("RW2 stripe tags"));
     }
     Ok((0..count)
-        .map(|i| Stripe { offset: offsets[i], left: lefts[i], width: widths[i], height: heights[i], bits: bits[i] })
+        .map(|i| Stripe {
+            offset: offsets[i],
+            left: lefts[i],
+            width: widths[i],
+            height: heights[i],
+            bits: bits[i],
+        })
         .collect())
 }
 
@@ -152,12 +183,20 @@ pub(super) fn decode(tiff: &Tiff<'_>, ifd: &Ifd, width: usize, height: usize, pa
         return Err(corrupt("RW2 stripes overlap"));
     }
     for stripe in stripes {
-        let Stripe { offset, left, width: columns, height: rows, bits } = stripe;
+        let Stripe {
+            offset,
+            left,
+            width: columns,
+            height: rows,
+            bits,
+        } = stripe;
         if columns < 2 || rows < 2 || rows % 2 != 0 || left + columns > width || rows > height {
             return Err(corrupt("RW2 stripe geometry"));
         }
         let end = offset.saturating_add(bits.div_ceil(8)).min(tiff.data.len());
-        let Some(data) = tiff.data.get(offset..end) else { return Err(corrupt("RW2 stripe offset")) };
+        let Some(data) = tiff.data.get(offset..end) else {
+            return Err(corrupt("RW2 stripe offset"));
+        };
         if data.len() < bits.div_ceil(8) && !partial {
             return Err(corrupt("RW2 data too short"));
         }

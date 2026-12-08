@@ -1,8 +1,9 @@
 //! Autodesk Animator FLI and FLC: a 128-byte header (size, magic `0xAF11` for FLI or `0xAF12` for FLC, frame count,
 //! width, height, depth 8), then frames of `size:u32 0xF1FA chunks:u16 8 reserved bytes` holding chunks of
 //! `size:u32 type:u16 data`. Only the first frame is decoded, from the chunks COLOR_256 (4), COLOR_64 (11), BLACK
-//! (13), BYTE_RUN (15) and COPY (16); the result is the palette expanded to RGB. Writing needs at most 256 colours
-//! and stores one FLC frame (COLOR_256 plus BYTE_RUN).
+//! (13), BYTE_RUN (15) and COPY (16); the result is the palette expanded to RGB (6-bit COLOR_64 entries by bit
+//! replication) and a frame or chunk running past the end of the file is read from the bytes present, as ffmpeg does.
+//! Writing needs at most 256 colours and stores one FLC frame (COLOR_256 plus BYTE_RUN).
 
 use std::collections::HashMap;
 
@@ -44,13 +45,7 @@ fn read_palette(data: &[u8], six_bit: bool, palette: &mut [[u8; 3]; 256]) -> Res
             let slot = palette
                 .get_mut(index)
                 .ok_or_else(|| corrupt("palette index above 255"))?;
-            *slot = colour.map(|v| {
-                if six_bit {
-                    (u32::from(v & 63) * 255 / 63) as u8
-                } else {
-                    v
-                }
-            });
+            *slot = colour.map(|v| if six_bit { ((v & 63) << 2) | ((v & 63) >> 4) } else { v });
             index += 1;
         }
     }
@@ -94,7 +89,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let chunk_count = usize::from(u16::from_le_bytes([frame[6], frame[7]]));
     let frame_size = u32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
     let frame = frame
-        .get(FRAME_HEADER..frame_size.max(FRAME_HEADER))
+        .get(FRAME_HEADER..frame_size.max(FRAME_HEADER).min(frame.len()))
         .ok_or_else(|| corrupt("truncated frame"))?;
 
     let mut palette = [[0u8; 3]; 256];
@@ -105,7 +100,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let size = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
         let kind = u16::from_le_bytes([header[4], header[5]]);
         let data = frame
-            .get(at + 6..at + size.max(6))
+            .get(at + 6..(at + size.max(6)).min(frame.len()))
             .ok_or_else(|| corrupt("truncated chunk"))?;
         match kind {
             COLOR_256 => read_palette(data, false, &mut palette)?,

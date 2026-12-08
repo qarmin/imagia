@@ -7,6 +7,7 @@ mod arith_enc;
 pub(crate) mod dec;
 pub(crate) mod enc;
 pub(crate) mod enc12;
+mod hierarchical;
 mod prog;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
@@ -17,6 +18,9 @@ use super::DecodeOptions;
 use crate::{Error, Image, Result};
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
+    if super::jpeg_hierarchy::is_hierarchical(bytes) {
+        return Ok((hierarchical::decode(bytes, &options.limits)?, false));
+    }
     match dec::decode_with(bytes, options.scale, &options.limits, options.partial, options.threads) {
         Ok(image) => return Ok((image, true)),
         Err(Error::Unsupported { .. }) => {}
@@ -37,6 +41,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
 }
 
 /// Unconverted component planes at full size, for containers that carry the colour matrix themselves.
+#[cfg(feature = "heif")]
 pub(crate) fn decode_planes(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     wide::decode_planes(bytes, limits)
 }

@@ -205,7 +205,6 @@ impl<'a> Decode<'a> {
         self
     }
 
-
     /// Converts the pixels to sRGB with the ICC profile embedded in the file ([`crate::to_srgb`]); files without a
     /// profile, with a profile this crate cannot apply (lookup tables, other colour spaces) or whose pixels are not
     /// described by it come out unchanged.

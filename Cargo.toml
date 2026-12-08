@@ -11,12 +11,14 @@ authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
 repository = "https://github.com/qarmin/imgalifier"
 rust-version = "1.92"
 exclude = [
-    "/references",
     "/corpuss",
     "/tmp",
     "/scripts",
     "/fuzz",
     "/bench",
+    "/benchmark-results",
+    "/patches",
+    "/.github",
     "/justfile",
     "/tests/corpus",
     "/tests/corpus_broken",
@@ -36,7 +38,7 @@ slow-tests = []
 fuzzing = []
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
 metadata = []
-# `register_decoding_hooks()` and conversions for the `image` crate
+# conversions between `Image` and `image::DynamicImage`
 image = ["dep:image"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
 heif = ["pipeline", "hevc", "unci-compression", "jpeg"]
@@ -103,9 +105,10 @@ rla = []
 softimage = []
 utahrle = []
 pix = []
-ktx = []
+ktx = ["dep:miniz_oxide"]
 vtf = ["dds"]
 pkm = []
+astc = []
 palm = []
 otb = []
 cut = []
@@ -138,12 +141,12 @@ resize = ["dep:fast_image_resize"]
 # --- groups ---
 common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "heif"]
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
-uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
+uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "astc", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
 retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
 all = ["common", "professional", "uncommon", "retro", "raw", "resize", "image", "dicom-rs", "metadata"]
 
 # --- adapters ---
-dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
+dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
 
 # --- behaviour ---
 # A panic inside a codec comes back as Error::Panic instead of unwinding into the caller (off by default)
@@ -187,189 +190,20 @@ codecsls = "=0.1.0"
 tiff = "0.11"
 jpeg-encoder = "0.7"
 proptest = "1"
-image = { version = "0.25", default-features = false, features = ["bmp"] }
 zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
 zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
 
 [lints]
 workspace = true
 
-[[bench]]
-name = "heif_pipeline"
-path = "benches/heif_pipeline.rs"
-harness = false
-required-features = ["heif"]
-
-[[bench]]
-name = "avif_decode"
-path = "benches/avif_decode.rs"
-harness = false
-required-features = ["avif"]
-
 [[test]]
-name = "corpus"
-path = "tests/corpus.rs"
-required-features = ["all"]
-
-[[test]]
-name = "webp_lossless"
-path = "tests/webp_lossless.rs"
-required-features = ["webp"]
-
-[[test]]
-name = "animation"
-path = "tests/animation.rs"
-required-features = ["gif", "png", "webp"]
-
-[[test]]
-name = "gif_local_palettes"
-path = "tests/gif_local_palettes.rs"
-required-features = ["gif"]
-
-[[test]]
-name = "png_differential"
-path = "tests/png_differential.rs"
-required-features = ["png"]
-
-[[test]]
-name = "metadata"
-path = "tests/metadata.rs"
-required-features = ["png"]
-
-[[test]]
-name = "simple_formats"
-path = "tests/simple_formats.rs"
-required-features = ["common", "professional", "uncommon", "retro"]
-
-[[test]]
-name = "round_trip_large"
-path = "tests/round_trip_large.rs"
-required-features = ["all", "slow-tests"]
-
-[[test]]
-name = "corpus_round_trip"
-path = "tests/corpus_round_trip.rs"
-required-features = ["all"]
-
-[[test]]
-name = "tiff_encoder"
-path = "tests/tiff_encoder.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "tiff_variants"
-path = "tests/tiff_variants.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "tiff_reference_black_white"
-path = "tests/tiff_reference_black_white.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "tiff_planar_ycbcr"
-path = "tests/tiff_planar_ycbcr.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "tiff_damaged_files"
-path = "tests/tiff_damaged_files.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "raster_damaged_files"
-path = "tests/raster_damaged_files.rs"
-required-features = ["png", "gif", "webp", "bmp"]
-
-[[test]]
-name = "modern_damaged_files"
-path = "tests/modern_damaged_files.rs"
-required-features = ["avif", "heif", "jpeg2000", "htj2k", "jxl"]
-
-[[test]]
-name = "jpeg_damaged_files"
-path = "tests/jpeg_damaged_files.rs"
-required-features = ["jpeg", "jpeg-lossless", "jpeg-ls"]
-
-[[test]]
-name = "tiff_differential"
-path = "tests/tiff_differential.rs"
-required-features = ["tiff"]
-
-[[test]]
-name = "jpegls_differential"
-path = "tests/jpegls_differential.rs"
-required-features = ["jpeg-ls"]
-
-[[test]]
-name = "float_images"
-path = "tests/float_images.rs"
-required-features = ["exr", "pnm", "fits", "hdr", "tiff", "dds"]
+name = "all"
+path = "tests/all/main.rs"
 
 [[test]]
 name = "corpus_alloc"
 path = "tests/corpus_alloc.rs"
 required-features = ["all"]
-
-[[test]]
-name = "corpus_hostile"
-path = "tests/corpus_hostile.rs"
-required-features = ["all"]
-
-[[test]]
-name = "jpeg_12bit"
-path = "tests/jpeg_12bit.rs"
-required-features = ["jpeg", "png"]
-
-[[test]]
-name = "codecs"
-path = "tests/codecs.rs"
-required-features = ["all"]
-
-[[test]]
-name = "heif_encoded_hevc"
-path = "tests/heif_encoded_hevc.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "heif_image_hooks"
-path = "tests/heif_image_hooks.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "heif_jpeg_items"
-path = "tests/heif_jpeg_items.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "heif_mini"
-path = "tests/heif_mini.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "heif_pipeline"
-path = "tests/heif_pipeline.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "heif_unci_compression"
-path = "tests/heif_unci_compression.rs"
-required-features = ["heif"]
-
-[[test]]
-name = "avif_encoded"
-path = "tests/avif_encoded.rs"
-required-features = ["avif"]
-
-[[test]]
-name = "avif_image_hooks"
-path = "tests/avif_image_hooks.rs"
-required-features = ["avif"]
-
-[[test]]
-name = "avif_regressions"
-path = "tests/avif_regressions.rs"
-required-features = ["avif"]
 
 [[example]]
 name = "rawler_dump"
@@ -377,8 +211,18 @@ path = "examples/rawler_dump.rs"
 required-features = ["raw-reference"]
 
 [[example]]
+name = "dicom_frame"
+path = "examples/dicom_frame.rs"
+required-features = ["jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle"]
+
+[[example]]
 name = "raw_inspect"
 path = "examples/raw_inspect.rs"
+required-features = ["raw"]
+
+[[example]]
+name = "raw_bench"
+path = "examples/raw_bench.rs"
 required-features = ["raw"]
 
 [[example]]
@@ -392,38 +236,13 @@ path = "examples/heif_compare.rs"
 required-features = ["heif"]
 
 [[example]]
-name = "heif_hevc_debug"
-path = "examples/heif_hevc_debug.rs"
-required-features = ["heif"]
-
-[[example]]
 name = "heif_inspect"
 path = "examples/heif_inspect.rs"
 required-features = ["heif"]
 
 [[example]]
-name = "heif_to_png"
-path = "examples/heif_to_png.rs"
-required-features = ["heif"]
-
-[[example]]
-name = "heif_unci_debug"
-path = "examples/heif_unci_debug.rs"
-required-features = ["heif"]
-
-[[example]]
-name = "avif_bench"
-path = "examples/avif_bench.rs"
-required-features = ["avif"]
-
-[[example]]
 name = "avif_compare_avif"
 path = "examples/avif_compare_avif.rs"
-required-features = ["avif"]
-
-[[example]]
-name = "avif_to_png_avif"
-path = "examples/avif_to_png_avif.rs"
 required-features = ["avif"]
 
 [workspace]
@@ -580,36 +399,6 @@ useless_let_if_seq = "warn"
 use_self = "warn"
 verbose_file_reads = "warn"
 wildcard_imports = "warn"
-
-[[test]]
-name = "threading"
-path = "tests/threading.rs"
-required-features = ["png", "tiff"]
-
-[[test]]
-name = "threading_float"
-path = "tests/threading_float.rs"
-required-features = ["exr", "dds"]
-
-[[test]]
-name = "threading_webp"
-path = "tests/threading_webp.rs"
-required-features = ["webp"]
-
-[[test]]
-name = "threading_jxl"
-path = "tests/threading_jxl.rs"
-required-features = ["jxl"]
-
-[[test]]
-name = "threading_jpeg"
-path = "tests/threading_jpeg.rs"
-required-features = ["jpeg"]
-
-[[test]]
-name = "threading_heif"
-path = "tests/threading_heif.rs"
-required-features = ["heif"]
 
 [[example]]
 name = "thread_scaling"

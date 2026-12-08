@@ -6,7 +6,9 @@ REFERENCE.pgm is the unprocessed mosaic of the same file from `tmp/tools/bin/lib
 number of samples walked (0 = all). The script computes each sample's difference against the predictor (two columns to
 the left, or the previous value of the column and row parity for the first two columns, starting at the predictors of
 maker note tag 0x96), takes its bit length as the category, and walks the bit stream with a backtracking search for a
-prefix-free code per category whose following bits equal the difference. Prints the code of every category seen. Used
+prefix-free code per category whose following bits equal the difference. With SPLIT_ROW the rows before it are walked
+with the lossy 12-bit code and the search starts there, dropping the low `min(category - 5, 3)` bits of the difference
+(D5000). Prints the code of every category seen. Used
 to write the tables in `src/codecs/raw_own/nikon.rs` (see `doc/raw_own.md`).
 """
 import sys, struct
@@ -82,10 +84,10 @@ for k in range(NPIX):
     else:
         pred = U(x-2, y)
     diffs.append(val - pred)
-def extra(diff, s):
+def extra(diff, s, shift=0):
     if s == 0: return ''
     v = diff if diff >= 0 else diff + (1 << s) - 1
-    return format(v, '0%db' % s)
+    return format(v, '0%db' % s)[:s - shift]
 cats = [abs(dd).bit_length() for dd in diffs]
 # backtracking search
 SPLIT = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -112,16 +114,16 @@ best = 0
 while stack:
     i, pos, codes = stack.pop()
     while i < len(diffs):
-        s = cats[i]; ex = extra(diffs[i], s)
+        s = cats[i]; ex = extra(diffs[i], s, min(max(s - 5, 0), 3) if SPLIT else 0)
         if s in codes:
             c = codes[s]
-            if bits[pos:pos+len(c)] != c or bits[pos+len(c):pos+len(c)+s] != ex: break
-            pos += len(c) + s; i += 1; continue
+            if bits[pos:pos+len(c)] != c or bits[pos+len(c):pos+len(c)+len(ex)] != ex: break
+            pos += len(c) + len(ex); i += 1; continue
         cands = []
         for L in range(1, 17):
             c = bits[pos:pos+L]
             if any(c.startswith(o) or o.startswith(c) for o in codes.values()): continue
-            if bits[pos+L:pos+L+s] != ex: continue
+            if bits[pos+L:pos+L+len(ex)] != ex: continue
             cands.append(c)
         if not cands: break
         for c in cands[1:]:

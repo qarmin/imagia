@@ -8,11 +8,13 @@
 
 #[cfg(feature = "artstudio")]
 mod artstudio;
+#[cfg(any(feature = "astc", feature = "ktx"))]
+mod astc;
 #[cfg(feature = "avif")]
 pub mod avif;
 #[cfg(feature = "avs")]
 mod avs;
-#[cfg(feature = "dds")]
+#[cfg(any(feature = "dds", feature = "ktx"))]
 mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
@@ -20,7 +22,7 @@ mod bcn_enc;
 mod biorad;
 #[cfg(feature = "bmp")]
 mod bmp;
-#[cfg(feature = "miff")]
+#[cfg(any(feature = "miff", feature = "nrrd"))]
 mod bzip2;
 #[cfg(feature = "cineon")]
 mod cineon;
@@ -36,6 +38,8 @@ mod dng;
 mod doodle;
 #[cfg(feature = "dpx")]
 mod dpx;
+#[cfg(any(feature = "pkm", feature = "ktx"))]
+mod etc;
 #[cfg(feature = "exr")]
 mod exr;
 #[cfg(feature = "farbfeld")]
@@ -74,6 +78,10 @@ pub(crate) mod j2k_own;
 #[cfg(feature = "jpeg")]
 pub mod jpeg;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
+mod jpeg_arith;
+#[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
+mod jpeg_hierarchy;
+#[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
 mod jpeg_huffman;
 #[cfg(feature = "jpeg-lossless")]
 pub(crate) mod jpeg_lossless;
@@ -92,6 +100,8 @@ mod jxl_lossy;
 mod koala;
 #[cfg(feature = "ktx")]
 mod ktx;
+#[cfg(any(feature = "miff", feature = "tiff"))]
+mod lzma;
 #[cfg(feature = "macpaint")]
 mod macpaint;
 #[cfg(feature = "mat")]
@@ -110,7 +120,15 @@ mod neochrome;
 mod nrrd;
 #[cfg(feature = "otb")]
 mod otb;
-#[cfg(any(feature = "bmp", feature = "tga", feature = "gem", feature = "pcx", feature = "tim"))]
+#[cfg(any(
+    feature = "bmp",
+    feature = "tga",
+    feature = "gem",
+    feature = "pcx",
+    feature = "tim",
+    feature = "degas",
+    feature = "neochrome"
+))]
 mod palette;
 #[cfg(feature = "palm")]
 mod palm;
@@ -147,6 +165,8 @@ mod softimage;
 mod strict;
 #[cfg(feature = "sun")]
 mod sun;
+#[cfg(feature = "ktx")]
+mod texture;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
@@ -169,6 +189,8 @@ mod wbmp;
 mod webp;
 #[cfg(feature = "xcursor")]
 mod xcursor;
+#[cfg(any(feature = "tiff", feature = "ktx"))]
+mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;
@@ -465,6 +487,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::GimpBrush => full(gimpbrush::decode(bytes, options)),
             #[cfg(feature = "pkm")]
             Format::Pkm => full(pkm::decode(bytes, options)),
+            #[cfg(feature = "astc")]
+            Format::Astc => full(astc::decode(bytes, options)),
             #[cfg(feature = "fli")]
             Format::Fli => full(fli::decode(bytes, options)),
             #[cfg(feature = "nrrd")]
@@ -545,6 +569,7 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
             Format::Tga => full(tga::decode(bytes, options)),
+            #[cfg(feature = "rle")]
             Format::Rle => Err(Error::InvalidArgument(
                 "RLE has no header: use imgalifier::dicom::decode_frame".into(),
             )),
@@ -573,6 +598,16 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
         Format::Dds => dds::decode_float(bytes, options),
         #[cfg(feature = "fits")]
         Format::Fits => fits::decode_float(bytes, options),
+        #[cfg(feature = "nrrd")]
+        Format::Nrrd => nrrd::decode_float(bytes, options),
+        #[cfg(feature = "rla")]
+        Format::Rla => rla::decode_float(bytes, options),
+        #[cfg(feature = "psd")]
+        Format::Psd => psd::decode_float(bytes, options),
+        #[cfg(feature = "ktx")]
+        Format::Ktx => ktx::decode_float(bytes, options),
+        #[cfg(feature = "astc")]
+        Format::Astc => astc::decode_float(bytes, options),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::decode_float(bytes, options),
         _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
@@ -617,7 +652,47 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
 }
 
 #[allow(unused_variables, reason = "only some codecs read the thread count")]
+/// Encoders whose format has no sample depth below 8 bits (or whose decoders return 8 bits): images of 1 to 7 bits
+/// are scaled to the full 8-bit range for them; PNG then packs 1, 2 and 4-bit gray levels back into rows of that depth.
+const fn scales_low_depth(how: Encode) -> bool {
+    matches!(
+        how,
+        Encode::Png
+            | Encode::PngWith { .. }
+            | Encode::PngInterlaced
+            | Encode::Jxl
+            | Encode::JxlLossy { .. }
+            | Encode::JxlCicp { .. }
+            | Encode::Jpeg { .. }
+            | Encode::JpegOptimized { .. }
+            | Encode::JpegRestart { .. }
+            | Encode::JpegProgressive { .. }
+            | Encode::JpegProgressiveRestart { .. }
+            | Encode::JpegArithmetic { .. }
+            | Encode::JpegArithmeticProgressive { .. }
+            | Encode::JpegArithmeticRestart { .. }
+            | Encode::JpegArithmeticConditioned { .. }
+            | Encode::Webp
+            | Encode::WebpFast
+            | Encode::WebpLossy { .. }
+            | Encode::Qoi
+            | Encode::Tga
+            | Encode::TgaRle
+            | Encode::Gif
+            | Encode::GifQuantized { .. }
+            | Encode::HeifJpeg { .. }
+            | Encode::HeifUncompressed
+    )
+}
+
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
+    let scaled;
+    let image = if image.bits() < 8 && scales_low_depth(how) {
+        scaled = crate::ops::to_8bit(image);
+        &scaled
+    } else {
+        image
+    };
     let format = how.format();
     guard(format.feature(), || match how {
         #[cfg(feature = "jpeg")]
@@ -725,7 +800,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             codeblock,
         } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
         #[cfg(feature = "htj2k")]
-        Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl),
+        Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kLossy {
+            quality,
+            decompositions,
+        } => htj2k::encode(image, decompositions, false, Some(quality)),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
@@ -929,22 +1009,52 @@ pub(crate) fn jpeg_family_info(format: Format, bytes: &[u8]) -> Result<Info> {
             continue;
         }
         let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
-        let is_sof = matches!(marker, 0xC0..=0xCF | 0xF7) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
+        let is_sof = matches!(marker, 0xC0..=0xCF | 0xDE | 0xF7) && !matches!(marker, 0xC4 | 0xC8 | 0xCC);
         if is_sof {
             let s = bytes
                 .get(at + 4..at + 10)
                 .ok_or_else(|| Error::corrupt("jpeg", "short SOF"))?;
+            let (mut height, mut width) = (
+                u32::from(u16::from_be_bytes([s[1], s[2]])),
+                u32::from(u16::from_be_bytes([s[3], s[4]])),
+            );
+            if format == Format::JpegLs
+                && (height == 0 || width == 0)
+                && let Some((h, w)) = jpegls_oversize_dimensions(bytes, at + 2 + len)
+            {
+                (height, width) = (h, w);
+            }
             return Ok(Info {
                 format,
                 bits: s[0],
-                height: u32::from(u16::from_be_bytes([s[1], s[2]])),
-                width: u32::from(u16::from_be_bytes([s[3], s[4]])),
+                height,
+                width,
                 channels: usize::from(s[5]),
             });
         }
         at += 2 + len;
     }
     Err(Error::corrupt("jpeg", "no SOF segment"))
+}
+
+/// Height and width of a JPEG-LS oversize image dimension segment (LSE type 4) among the segments from `at` on.
+fn jpegls_oversize_dimensions(bytes: &[u8], mut at: usize) -> Option<(u32, u32)> {
+    while let Some(&[0xFF, marker, a, b]) = bytes.get(at..at + 4) {
+        let len = usize::from(u16::from_be_bytes([a, b]));
+        if marker == 0xDA {
+            return None;
+        }
+        if marker == 0xF8 && bytes.get(at + 4) == Some(&4) {
+            let wxy = usize::from(*bytes.get(at + 5)?);
+            let field = |i: usize| {
+                let b = bytes.get(at + 6 + i * wxy..at + 6 + (i + 1) * wxy)?;
+                u32::try_from(b.iter().fold(0_u64, |v, &x| (v << 8) | u64::from(x))).ok()
+            };
+            return (2..=4).contains(&wxy).then(|| Some((field(0)?, field(1)?))).flatten();
+        }
+        at += 2 + len;
+    }
+    None
 }
 
 /// `decompress_to_vec_zlib_with_limit` through `fdeflate` into a buffer of the expected size; `miniz_oxide` handles what it rejects (and gives the partial output of damaged streams).

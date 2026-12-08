@@ -170,6 +170,175 @@ impl Exif {
         Ok(exif)
     }
 
+    /// The primary, Exif and GPS directories of a TIFF based file (camera raw) as a standalone EXIF block, without the
+    /// image data pointers, sub-directories and MakerNote, whose offsets point into the file. Olympus ORF (`IIRO`, `IIRS`, `MMOR`) is read as the TIFF it is.
+    pub(crate) fn standalone_from_file(file: &[u8]) -> Result<Vec<u8>> {
+        const FILE_OFFSETS: [u16; 10] = [
+            273,
+            279,
+            324,
+            325,
+            330,
+            513,
+            514,
+            KODAK_IFD,
+            KODAK_KDC_IFD,
+            SONY_SR2_SUB_IFD,
+        ];
+        const KODAK_IFD: u16 = 0x8290;
+        const KODAK_KDC_IFD: u16 = 0xFE00;
+        const SONY_SR2_SUB_IFD: u16 = 0x7200;
+        let mut data = file.to_vec();
+        match data.get(..4) {
+            Some(b"IIRO" | b"IIRS") => data[..4].copy_from_slice(b"II*\0"),
+            Some(b"MMOR") => data[..4].copy_from_slice(b"MM\0*"),
+            _ => {}
+        }
+        Self::parse(&data)?.rebuilt(|ifd, tag| !FILE_OFFSETS.contains(&tag) && !(ifd == Ifd::Exif && tag == 0x927C))
+    }
+
+    /// A standalone block of the primary, Exif, GPS and interoperability directories with the entries `keep` accepts
+    /// (directory pointers are rebuilt, the thumbnail directory is left out).
+    fn rebuilt(&self, keep: impl Fn(Ifd, u16) -> bool) -> Result<Vec<u8>> {
+        let kept = self.kept_entries(keep)?;
+        Ok(self.assemble(&kept))
+    }
+
+    /// The entries of the primary, Exif, GPS and interoperability directories that `keep` accepts, directory pointers
+    /// left out.
+    fn kept_entries(&self, keep: impl Fn(Ifd, u16) -> bool) -> Result<Vec<(Ifd, Vec<KeptEntry>)>> {
+        let tables = self.tables()?;
+        let mut kept = Vec::new();
+        for ifd in [Ifd::Primary, Ifd::Exif, Ifd::Gps, Ifd::Interop] {
+            let Some(table) = tables.iter().find(|t| t.ifd == ifd) else {
+                continue;
+            };
+            let entries = table
+                .entries
+                .iter()
+                .filter(|r| pointer_tag_id(r.tag).is_none() && keep(ifd, r.tag))
+                .filter_map(|r| {
+                    let span = self.span(r)?;
+                    Some((r.tag, r.type_id, r.count as usize, self.data[span].to_vec()))
+                })
+                .collect::<Vec<_>>();
+            kept.push((ifd, entries));
+        }
+        Ok(kept)
+    }
+
+    /// A block in this block's byte order holding `kept`, with the directory pointers rebuilt.
+    fn assemble(&self, kept: &[(Ifd, Vec<KeptEntry>)]) -> Vec<u8> {
+        let e = self.e();
+        let has = |ifd| kept.iter().any(|(i, v)| *i == ifd && !v.is_empty());
+        let children = [Ifd::Exif, Ifd::Gps, Ifd::Interop].map(has);
+        let mut sizes = Vec::new();
+        for (ifd, entries) in kept {
+            let pointers = match ifd {
+                Ifd::Primary => usize::from(children[0]) + usize::from(children[1]),
+                Ifd::Exif => usize::from(children[2]),
+                _ => 0,
+            };
+            sizes.push((*ifd, 2 + 12 * (entries.len() + pointers) + 4));
+        }
+        let mut offsets = std::collections::HashMap::new();
+        let mut at = 8;
+        for &(ifd, size) in &sizes {
+            if ifd == Ifd::Primary || has(ifd) {
+                offsets.insert(ifd, at);
+                at += size;
+            }
+        }
+        let mut out = self.data[..4].to_vec();
+        out.extend_from_slice(&e.put_u32(8));
+        let mut values = Vec::new();
+        let mut tables_out = Vec::new();
+        for (ifd, entries) in kept {
+            let Some(&table_at) = offsets.get(ifd) else { continue };
+            let mut rows: Vec<(u16, [u8; 12])> = Vec::new();
+            let mut push = |tag: u16, type_id: u16, count: usize, bytes: &[u8], values: &mut Vec<u8>| {
+                let mut row = [0_u8; 12];
+                row[..2].copy_from_slice(&e.put_u16(tag));
+                row[2..4].copy_from_slice(&e.put_u16(type_id));
+                row[4..8].copy_from_slice(&e.put_u32(count as u32));
+                if bytes.len() <= 4 {
+                    row[8..8 + bytes.len()].copy_from_slice(bytes);
+                } else {
+                    let offset = (at + values.len()) as u32;
+                    row[8..].copy_from_slice(&e.put_u32(offset));
+                    values.extend_from_slice(bytes);
+                    if values.len() % 2 == 1 {
+                        values.push(0);
+                    }
+                }
+                rows.push((tag, row));
+            };
+            for (tag, type_id, count, bytes) in entries {
+                push(*tag, *type_id, *count, bytes, &mut values);
+            }
+            let child = |ifd: Ifd, tag: u16, rows_push: &mut dyn FnMut(u16, u16, usize, &[u8])| {
+                if let Some(&child_at) = offsets.get(&ifd) {
+                    rows_push(tag, 4, 1, &e.put_u32(child_at as u32));
+                }
+            };
+            let mut extra: Vec<(u16, u16, usize, Vec<u8>)> = Vec::new();
+            let mut collect = |tag, type_id, count, bytes: &[u8]| extra.push((tag, type_id, count, bytes.to_vec()));
+            match ifd {
+                Ifd::Primary => {
+                    child(Ifd::Exif, EXIF_IFD, &mut collect);
+                    child(Ifd::Gps, GPS_IFD, &mut collect);
+                }
+                Ifd::Exif => child(Ifd::Interop, INTEROP_IFD, &mut collect),
+                _ => {}
+            }
+            for (tag, type_id, count, bytes) in extra {
+                push(tag, type_id, count, &bytes, &mut values);
+            }
+            rows.sort_by_key(|r| r.0);
+            let mut table = e.put_u16(rows.len() as u16).to_vec();
+            for (_, row) in &rows {
+                table.extend_from_slice(row);
+            }
+            table.extend_from_slice(&[0; 4]);
+            tables_out.push((table_at, table));
+        }
+        tables_out.sort_by_key(|t| t.0);
+        for (_, table) in tables_out {
+            out.extend_from_slice(&table);
+        }
+        out.extend_from_slice(&values);
+        out
+    }
+
+    /// Canon CR3 keeps IFD0 (`CMT1`), the Exif directory (`CMT2`) and the GPS directory (`CMT4`) in separate TIFF
+    /// blocks; this joins them into one block (the second and third only when they share the first one's byte order).
+    pub(crate) fn joined(ifd0: &[u8], exif: Option<&[u8]>, gps: Option<&[u8]>) -> Result<Vec<u8>> {
+        let base = Self::parse(ifd0)?;
+        let mut kept = base.kept_entries(|_, _| true)?;
+        for (block, ifd) in [(exif, Ifd::Exif), (gps, Ifd::Gps)] {
+            let Some(other) = block.and_then(|b| Self::parse(b).ok()) else {
+                continue;
+            };
+            if other.endian.little != base.endian.little {
+                continue;
+            }
+            let entries = other
+                .kept_entries(|_, _| true)?
+                .into_iter()
+                .find(|(i, _)| *i == Ifd::Primary)
+                .map(|(_, v)| v)
+                .unwrap_or_default();
+            kept.retain(|(i, _)| *i != ifd);
+            kept.push((ifd, entries));
+        }
+        kept.sort_by_key(|(i, _)| {
+            [Ifd::Primary, Ifd::Exif, Ifd::Gps, Ifd::Interop]
+                .iter()
+                .position(|x| x == i)
+        });
+        Ok(base.assemble(&kept))
+    }
+
     /// The bytes of a value whatever its type.
     pub(crate) fn raw_value(&self, tag: Tag) -> Option<Vec<u8>> {
         let tables = self.tables().ok()?;
@@ -424,5 +593,40 @@ impl Exif {
             degrees(Tag::GPS_LATITUDE, 1, "S")?,
             degrees(Tag::GPS_LONGITUDE, 3, "W")?,
         ))
+    }
+}
+
+/// Tag, type, count and value bytes of an entry copied into a rebuilt block.
+type KeptEntry = (u16, u16, usize, Vec<u8>);
+
+pub(crate) fn pointer_tag_id(id: u16) -> Option<Ifd> {
+    match id {
+        EXIF_IFD => Some(Ifd::Exif),
+        GPS_IFD => Some(Ifd::Gps),
+        INTEROP_IFD => Some(Ifd::Interop),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(entry: [u8; 12]) -> Vec<u8> {
+        let mut t = b"II*\0\x08\0\0\0\x01\0".to_vec();
+        t.extend_from_slice(&entry);
+        t.extend_from_slice(&[0; 4]);
+        t
+    }
+
+    #[test]
+    fn separate_ifd0_and_exif_blocks_are_joined() {
+        let ifd0 = block([0x0F, 0x01, 2, 0, 3, 0, 0, 0, b'A', b'B', 0, 0]);
+        let exif = block([0x27, 0x88, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0]);
+        let joined = Exif::parse(&Exif::joined(&ifd0, Some(&exif), None).unwrap()).unwrap();
+        assert_eq!(joined.make().as_deref(), Some("AB"));
+        assert_eq!(joined.iso(), Some(100));
+        let only = Exif::parse(&Exif::joined(&ifd0, None, None).unwrap()).unwrap();
+        assert_eq!(only.iso(), None);
     }
 }

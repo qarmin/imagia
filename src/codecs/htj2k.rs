@@ -13,7 +13,8 @@ fn err(e: htj2k::Error) -> Error {
     Error::corrupt(CODEC, e)
 }
 
-pub(crate) fn encode(image: &Image, decompositions: u8, rpcl: bool) -> Result<Vec<u8>> {
+/// Lossless when `quality` is `None`, otherwise irreversible with the quantisation step of `j2k::step_for_quality`.
+pub(crate) fn encode(image: &Image, decompositions: u8, rpcl: bool, quality: Option<u8>) -> Result<Vec<u8>> {
     let comps = image.channels();
     let width = image.width() as usize;
     let mut enc = Encoder::new();
@@ -25,13 +26,18 @@ pub(crate) fn encode(image: &Image, decompositions: u8, rpcl: bool) -> Result<Ve
             .map_err(err)?;
     }
     let cod = enc.access_cod_mut().map_err(err)?;
-    cod.set_reversible(true);
+    cod.set_reversible(quality.is_none());
     cod.set_color_transform(comps >= 3);
     cod.set_block_dims(64, 64).map_err(err)?;
     cod.set_num_decomposition(u32::from(decompositions).min(image.width().min(image.height()).ilog2()))
         .map_err(err)?;
     cod.set_progression_order(if rpcl { "RPCL" } else { "LRCP" })
         .map_err(err)?;
+    if let Some(quality) = quality {
+        // OpenJPH's step is relative to the sample range: 0.5 sample units at quality 100, doubling every 15 points
+        let step = 0.5 * 2f32.powf(f32::from(100 - quality.min(100)) / 15.0) / 256.0;
+        enc.access_qcd_mut().map_err(err)?.set_irrev_quant(step);
+    }
     enc.set_planar(false).map_err(err)?;
     enc.set_version_comment(None).map_err(err)?;
     let samples = image.samples_u16();
@@ -60,9 +66,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let offset = siz.get_image_offset();
     let (w, h) = (extent.x - offset.x, extent.y - offset.y);
     let bits = siz.get_bit_depth(0);
-    if siz.is_signed(0) || !(1..=16).contains(&bits) {
-        return Err(Error::unsupported(CODEC, format!("signed or {bits}-bit samples")));
+    if !(1..=16).contains(&bits) {
+        return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
     }
+    let signed = siz.is_signed(0);
+    if (1..comps as u32).any(|c| siz.is_signed(c) != signed || siz.get_bit_depth(c) != bits) {
+        return Err(Error::unsupported(
+            CODEC,
+            "components of different depths or signedness",
+        ));
+    }
+    // Signed samples are shifted into the unsigned range, as the JPEG 2000 decoder does.
+    let shift = if signed { 1_i32 << (bits - 1) } else { 0 };
     let color = match comps {
         1 => ColorType::Gray,
         2 => ColorType::GrayAlpha,
@@ -83,7 +98,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
         let start = rows[c] * width * comps + c;
         for (x, &v) in line.i32().iter().take(width).enumerate() {
-            samples[start + x * comps] = v.clamp(0, max) as u16;
+            samples[start + x * comps] = (v + shift).clamp(0, max) as u16;
         }
         rows[c] += 1;
     }

@@ -1,10 +1,9 @@
 #![no_main]
 
 use imgalifier::ops::Orientation;
-use imgalifier::{ColorType, Image, Metadata, MakerNote};
+use imgalifier::{ColorType, Image, Metadata};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
-    let _ = MakerNote::parse(data);
     let _ = imgalifier::decode_gain_map(data);
     if let Ok(meta) = imgalifier::metadata(data) {
         let _ = meta.maker_note();

@@ -26,10 +26,10 @@ pub(crate) fn encode_restart(image: &Image, near: u8, rows: u16) -> Result<Vec<u
 
 /// RGB image with the HP1, HP2 or HP3 colour transform (an APP8 `mrfx` segment tells the decoder).
 pub(crate) fn encode_hp(image: &Image, near: u8, transform: u8) -> Result<Vec<u8>> {
-    if !(1..=3).contains(&transform) || image.channels() != 3 {
+    if !(1..=3).contains(&transform) || image.channels() != 3 || near != 0 {
         return Err(Error::unsupported(
             CODEC,
-            "HP colour transforms need an RGB image and a transform 1 to 3",
+            "HP colour transforms need a lossless RGB image and a transform 1 to 3",
         ));
     }
     let extras = encode::Extras {
@@ -53,30 +53,33 @@ fn corrupt(m: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-/// HP colour transforms (HP1 to HP3) of the three components, modulo `m` = maxval + 1.
+/// HP colour transforms (HP1 to HP3, as CharLS and HP's LOCO-I write them) modulo `m` = 2^bits, the differences
+/// biased by `m / 2`; HP3 stores (G + (B' + R') / 4 - m / 4, B', R').
 pub(super) fn hp_forward(r: i32, g: i32, b: i32, m: i32, transform: u8) -> [i32; 3] {
     let md = |v: i32| v.rem_euclid(m);
+    let bias = m / 2;
     match transform {
-        1 => [md(r - g), g, md(b - g)],
-        2 => [md(r - g), g, md(b - ((r + g) >> 1))],
+        1 => [md(r - g + bias), g, md(b - g + bias)],
+        2 => [md(r - g + bias), g, md(b - ((r + g) >> 1) + bias)],
         _ => {
-            let (rr, bb) = (md(r - g), md(b - g));
-            [rr, md(g + ((rr + bb) >> 2)), bb]
+            let (v2, v3) = (md(b - g + bias), md(r - g + bias));
+            [md(g + ((v2 + v3) >> 2) - m / 4), v2, v3]
         }
     }
 }
 
-pub(super) fn hp_inverse(r: i32, g: i32, b: i32, m: i32, transform: u8) -> [i32; 3] {
+pub(super) fn hp_inverse(v1: i32, v2: i32, v3: i32, m: i32, transform: u8) -> [i32; 3] {
     let md = |v: i32| v.rem_euclid(m);
+    let bias = m / 2;
     match transform {
-        1 => [md(r + g), g, md(b + g)],
+        1 => [md(v1 + v2 - bias), v2, md(v3 + v2 - bias)],
         2 => {
-            let rr = md(r + g);
-            [rr, g, md(b + ((rr + g) >> 1))]
+            let r = md(v1 + v2 - bias);
+            [r, v2, md(v3 + ((r + v2) >> 1) - bias)]
         }
         _ => {
-            let gg = md(g - ((r + b) >> 2));
-            [md(r + gg), gg, md(b + gg)]
+            let g = md(v1 - ((v3 + v2) >> 2) + m / 4);
+            [md(v3 + g - bias), g, md(v2 + g - bias)]
         }
     }
 }

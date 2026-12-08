@@ -153,3 +153,9 @@ name = "encode_threads"
 path = "fuzz_targets/encode_threads.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "dicom_frame"
+path = "fuzz_targets/dicom_frame.rs"
+test = false
+doc = false

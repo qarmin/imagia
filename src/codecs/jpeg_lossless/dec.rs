@@ -4,8 +4,9 @@
 
 //! Lossless JPEG decoder (T.81 process 14, Huffman): libjpeg-turbo's `jdlhuff.c` + `jdlossls.c` in Rust.
 //! Any predictor, point transform, 2-16 bits, any number of components with 1x1 sampling, interleaved or
-//! one scan per component, restart intervals of whole rows. Anything else is `Unsupported`.
+//! one scan per component, restart intervals of whole rows. Sampling factors and arithmetic coding go to `general`.
 
+use super::general;
 use crate::{Error, Result};
 
 const CODEC: &str = "jpeg-lossless";
@@ -18,16 +19,16 @@ pub(crate) struct Frame {
     pub planes: Vec<Vec<u16>>,
 }
 
-fn corrupt(m: impl std::fmt::Display) -> Error {
+pub(super) fn corrupt(m: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-fn unsupported(m: impl std::fmt::Display) -> Error {
+pub(super) fn unsupported(m: impl std::fmt::Display) -> Error {
     Error::unsupported(CODEC, m)
 }
 
 #[derive(Clone)]
-struct Huffman {
+pub(super) struct Huffman {
     /// (symbol, code length) for every 9-bit prefix; length 0 = longer code, use the slow path.
     fast: Box<[(u8, u8); 1 << FAST_BITS]>,
     /// (difference, code + extra bit length) for every `DIFF_BITS` prefix holding a whole code and its extra
@@ -121,7 +122,7 @@ impl Huffman {
 
 /// MSB-first reader over entropy-coded data: removes stuffed zeros, stops at a marker and then supplies zeros
 /// (as libjpeg does, so a truncated stream decodes to something instead of failing mid-row).
-struct Bits<'a> {
+pub(super) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
     acc: u64,
@@ -132,7 +133,7 @@ struct Bits<'a> {
 }
 
 impl<'a> Bits<'a> {
-    fn new(data: &'a [u8], at: usize) -> Self {
+    pub(super) fn new(data: &'a [u8], at: usize) -> Self {
         Self {
             data,
             at,
@@ -219,7 +220,7 @@ impl<'a> Bits<'a> {
 
     /// Difference of one sample (T.81 H.1.2.2): category, then that many extra bits.
     #[inline]
-    fn difference(&mut self, h: &Huffman) -> Result<i32> {
+    pub(super) fn difference(&mut self, h: &Huffman) -> Result<i32> {
         let (d, len) = h.diff[self.peek(DIFF_BITS) as usize];
         if len > 0 {
             self.consume(u32::from(len));
@@ -235,7 +236,7 @@ impl<'a> Bits<'a> {
     }
 
     /// Skips to the restart marker that must follow; the bit buffer starts afresh after it.
-    fn restart(&mut self, expected: u8) -> Result<()> {
+    pub(super) fn restart(&mut self, expected: u8) -> Result<()> {
         self.acc = 0;
         self.count = 0;
         let marker = match self.marker.take() {
@@ -256,7 +257,7 @@ impl<'a> Bits<'a> {
     }
 
     /// Byte offset of the marker that ended the scan.
-    fn end(&self) -> usize {
+    pub(super) fn end(&self) -> usize {
         let mut at = self.at;
         while at + 1 < self.data.len()
             && !(self.data[at] == 0xFF && self.data[at + 1] != 0 && self.data[at + 1] != 0xFF)
@@ -299,11 +300,53 @@ fn row_pred(
     Ok(())
 }
 
-struct Component {
-    id: u8,
+pub(crate) struct Component {
+    pub id: u8,
+    pub h: usize,
+    pub v: usize,
+}
+
+/// The components of one frame at their own sizes; a differential frame (hierarchical SOF7 or SOF15) holds its
+/// differences modulo 2^16.
+pub(crate) struct Components {
+    pub width: u32,
+    pub height: u32,
+    pub precision: u8,
+    pub comps: Vec<Component>,
+    pub planes: Vec<Vec<u16>>,
+    pub max_factors: (usize, usize),
+}
+
+impl Components {
+    pub fn size_of(&self, c: &Component) -> (usize, usize) {
+        component_size(self.width, self.height, c, self.max_factors)
+    }
 }
 
 pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
+    if super::super::jpeg_hierarchy::is_hierarchical(data) {
+        return super::hierarchical::decode(data);
+    }
+    let c = decode_components(data, false)?;
+    let planes = if c.max_factors == (1, 1) {
+        c.planes
+    } else {
+        c.comps
+            .iter()
+            .zip(&c.planes)
+            .map(|(comp, plane)| replicate(plane, c.width, c.height, comp, c.max_factors))
+            .collect()
+    };
+    Ok(Frame {
+        width: c.width,
+        height: c.height,
+        precision: c.precision,
+        planes,
+    })
+}
+
+/// Decodes one frame; `differential_ok` lets the frames of a hierarchical file through.
+pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Components> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("no SOI"));
     }
@@ -313,6 +356,10 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
     let mut planes: Vec<Vec<u16>> = Vec::new();
     let mut restart_interval = 0_usize;
     let mut done: Vec<bool> = Vec::new();
+    let mut arithmetic = false;
+    let mut bounds = [(0_u8, 1_u8); 4];
+    let mut max_factors = (1, 1);
+    let mut differential = false;
     let mut at = 2;
     loop {
         while data.get(at) == Some(&0xFF) && data.get(at + 1) == Some(&0xFF) {
@@ -333,10 +380,15 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
             .get(at + 4..at + 2 + len)
             .ok_or_else(|| corrupt("segment past the end"))?;
         match marker {
-            0xC3 => {
+            0xC3 | 0xCB | 0xC7 | 0xCF if differential_ok || matches!(marker, 0xC3 | 0xCB) => {
+                if !planes.is_empty() {
+                    return Err(corrupt("second frame"));
+                }
                 if seg.len() < 6 {
                     return Err(corrupt("short SOF3"));
                 }
+                arithmetic = marker >= 0xC8;
+                differential = matches!(marker, 0xC7 | 0xCF);
                 precision = seg[0];
                 height = u32::from(u16::from_be_bytes([seg[1], seg[2]]));
                 width = u32::from(u16::from_be_bytes([seg[3], seg[4]]));
@@ -346,13 +398,36 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                 }
                 for c in 0..n {
                     let (id, sampling) = (seg[6 + 3 * c], seg[7 + 3 * c]);
-                    if sampling != 0x11 {
-                        return Err(unsupported("subsampled component"));
+                    let (h, v) = (usize::from(sampling >> 4), usize::from(sampling & 15));
+                    if !(1..=4).contains(&h) || !(1..=4).contains(&v) {
+                        return Err(corrupt("sampling factors outside 1..=4"));
                     }
-                    components.push(Component { id });
+                    components.push(Component { id, h, v });
                 }
-                planes = vec![vec![0_u16; width as usize * height as usize]; n];
+                let hmax = components.iter().map(|c| c.h).max().unwrap_or(1);
+                let vmax = components.iter().map(|c| c.v).max().unwrap_or(1);
+                max_factors = (hmax, vmax);
+                planes = components
+                    .iter()
+                    .map(|c| {
+                        let (cw, ch) = component_size(width, height, c, max_factors);
+                        vec![0_u16; cw * ch]
+                    })
+                    .collect();
                 done = vec![false; n];
+            }
+            0xDE => return Err(unsupported("hierarchical frames (DHP)")),
+            0xCC => {
+                for d in seg.as_chunks::<2>().0 {
+                    let (class, slot) = (d[0] >> 4, usize::from(d[0] & 3));
+                    if class == 0 {
+                        let (l, u) = (d[1] & 15, d[1] >> 4);
+                        if l > u {
+                            return Err(corrupt("DAC lower bound above the upper one"));
+                        }
+                        bounds[slot] = (l, u);
+                    }
+                }
             }
             0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => {
                 return Err(unsupported(format!("SOF{}", marker - 0xC0)));
@@ -384,17 +459,21 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                     return Err(corrupt("SOS before SOF3"));
                 }
                 let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+                if ns == 0 || ns > components.len() {
+                    return Err(corrupt("SOS component count"));
+                }
                 let tail = seg
                     .get(1 + 2 * ns..1 + 2 * ns + 3)
                     .ok_or_else(|| corrupt("short SOS"))?;
                 let (predictor, point_transform) = (tail[0], tail[2] & 0x0F);
-                if !(1..=8).contains(&predictor) || point_transform >= precision {
+                let predictors = if differential { 0..=0 } else { 1..=8 };
+                if !predictors.contains(&predictor) || point_transform >= precision {
                     return Err(corrupt("SOS predictor or point transform"));
                 }
-                let mut scan = Vec::with_capacity(ns);
                 // Leaf MOS files number the scan components one above the frame: then they are taken in scan order.
                 let by_order =
                     ns == components.len() && (0..ns).any(|k| !components.iter().any(|c| c.id == seg[1 + 2 * k]));
+                let mut scan: Vec<(usize, usize)> = Vec::with_capacity(ns);
                 for k in 0..ns {
                     let (id, td) = (seg[1 + 2 * k], usize::from(seg[2 + 2 * k] >> 4));
                     let index = if by_order {
@@ -403,24 +482,81 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
                         components.iter().position(|c| c.id == id)
                     }
                     .ok_or_else(|| corrupt("SOS names an unknown component"))?;
-                    let table = tables
-                        .get(td)
-                        .and_then(Option::as_ref)
-                        .ok_or_else(|| corrupt("SOS uses an undefined table"))?;
-                    scan.push((index, table.clone()));
+                    if td > 3 {
+                        return Err(corrupt("SOS table selector"));
+                    }
+                    if scan.iter().any(|&(i, _)| i == index) {
+                        return Err(corrupt("SOS names a component twice"));
+                    }
+                    scan.push((index, td));
                 }
-                let end = decode_scan(
-                    data,
-                    at + 2 + len,
-                    &scan,
-                    &mut planes,
-                    width,
-                    height,
-                    precision,
-                    predictor,
-                    point_transform,
-                    restart_interval,
-                )?;
+                let huffman = |td: usize| tables[td].clone().ok_or_else(|| corrupt("SOS uses an undefined table"));
+                let end = if !arithmetic && !differential && max_factors == (1, 1) {
+                    let scan = scan
+                        .iter()
+                        .map(|&(index, td)| Ok((index, huffman(td)?)))
+                        .collect::<Result<Vec<_>>>()?;
+                    decode_scan(
+                        data,
+                        at + 2 + len,
+                        &scan,
+                        &mut planes,
+                        width,
+                        height,
+                        precision,
+                        predictor,
+                        point_transform,
+                        restart_interval,
+                    )?
+                } else {
+                    let entropy = if arithmetic {
+                        general::Entropy::Arithmetic {
+                            tables: scan.iter().map(|&(_, td)| td).collect(),
+                            bounds,
+                        }
+                    } else {
+                        general::Entropy::Huffman(scan.iter().map(|&(_, td)| huffman(td)).collect::<Result<_>>()?)
+                    };
+                    let interleaved = scan.len() > 1;
+                    let comps: Vec<general::ScanComponent> = scan
+                        .iter()
+                        .map(|&(index, _)| {
+                            let c = &components[index];
+                            let (cw, ch) = component_size(width, height, c, max_factors);
+                            let (h, v) = if interleaved { (c.h, c.v) } else { (1, 1) };
+                            general::ScanComponent {
+                                plane: index,
+                                h,
+                                v,
+                                width: cw,
+                                height: ch,
+                            }
+                        })
+                        .collect();
+                    let mcus = if interleaved {
+                        (
+                            (width as usize).div_ceil(max_factors.0),
+                            (height as usize).div_ceil(max_factors.1),
+                        )
+                    } else {
+                        (comps[0].width, comps[0].height)
+                    };
+                    general::decode_scan(
+                        data,
+                        at + 2 + len,
+                        &comps,
+                        &entropy,
+                        &mut planes,
+                        &general::ScanParams {
+                            precision,
+                            predictor,
+                            point_transform,
+                            restart_interval,
+                            mcus,
+                            differential,
+                        },
+                    )?
+                };
                 for (i, _) in &scan {
                     done[*i] = true;
                 }
@@ -437,12 +573,34 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
     if planes.is_empty() || done.iter().any(|d| !d) {
         return Err(corrupt("components without a scan"));
     }
-    Ok(Frame {
+    Ok(Components {
         width,
         height,
         precision,
+        comps: components,
         planes,
+        max_factors,
     })
+}
+
+/// Samples across and down of a component (T.81 A.1.1).
+fn component_size(width: u32, height: u32, c: &Component, (hmax, vmax): (usize, usize)) -> (usize, usize) {
+    (
+        (width as usize * c.h).div_ceil(hmax),
+        (height as usize * c.v).div_ceil(vmax),
+    )
+}
+
+/// A subsampled component brought to the frame size by repeating samples (lossless samples stay exact).
+pub(super) fn replicate(plane: &[u16], width: u32, height: u32, c: &Component, max: (usize, usize)) -> Vec<u16> {
+    let (cw, _) = component_size(width, height, c, max);
+    let (w, h) = (width as usize, height as usize);
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let row = &plane[y * c.v / max.1 * cw..];
+        out.extend((0..w).map(|x| row[x * c.h / max.0]));
+    }
+    out
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -547,13 +705,7 @@ fn decode_scan(
 /// symbols (bit counts) of the pair, then the two difference fields. A difference is the JPEG form, 65535 meaning
 /// -32768; the sample is the one two columns to the left plus the difference (modulo 65536), in the first two columns
 /// of every row 32768 plus it.
-fn decode_two_apart(
-    data: &[u8],
-    table: &Huffman,
-    plane: &mut [u16],
-    w: usize,
-    h: usize,
-) -> Result<()> {
+fn decode_two_apart(data: &[u8], table: &Huffman, plane: &mut [u16], w: usize, h: usize) -> Result<()> {
     let words: Vec<u8> = data
         .chunks(4)
         .flat_map(|c| {
@@ -595,8 +747,10 @@ fn decode_two_apart(
     Ok(())
 }
 
+#[cfg(any(feature = "raw", test))]
 /// The samples of an interleaved scan with sampling factors, in stream order (see [`decode_interleaved`]).
 pub(crate) struct Interleaved {
+    #[cfg_attr(not(feature = "raw"), expect(dead_code))]
     pub precision: u8,
     /// Sampling factors (horizontal, vertical) of each component.
     pub factors: Vec<(usize, usize)>,
@@ -606,6 +760,7 @@ pub(crate) struct Interleaved {
     pub samples: Vec<u16>,
 }
 
+#[cfg(any(feature = "raw", test))]
 /// Lossless JPEG with subsampled components in one interleaved scan, predictor 1, no restarts (Canon sRAW: Y with
 /// 2x1 sampling, Cb and Cr 1x1). Returns the samples as the scan delivers them, MCU after MCU and, inside an MCU,
 /// component after component with `h * v` samples each; the caller decides what they mean. A component's predictor is
@@ -705,6 +860,7 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
     }
 }
 
+#[cfg(any(feature = "raw", test))]
 fn decode_interleaved_scan(
     data: &[u8],
     start: usize,
@@ -812,7 +968,7 @@ mod hasselblad_tests {
         // codes 0 -> bit count 0, 10 -> 16, 110 -> 3: the pair (16, 0) with the field of sixteen ones (-32768), then
         // the pair (3, 0) with the field 111 (7)
         let bits = "1001111111111111111".to_owned() + "11001" + "11";
-        let mut stream = vec![0_u8; 8];
+        let mut stream = [0_u8; 8];
         for (i, c) in bits.chars().enumerate() {
             if c == '1' {
                 stream[i / 8] |= 0x80 >> (i % 8);
