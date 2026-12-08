@@ -47,5 +47,6 @@ What was checked against which reference, measured numbers and background for th
 ## Raw sample sources
 
 - `scripts/fetch_raw_samples.py` reads only https://raw.pixls.us/ (CC0).
+- `doc/raw_unsupported_samples.md` lists the exact URLs of the samples the own decoder does not decode yet, by reason, with the command that fetches them.
 - https://rawdb.dnglab.org/ (the dnglab sample database) has cameras missing there; its page is script driven, the download API is not worked out and the licence of each file has to be checked before use (do not assume CC0; never commit such files).
 - Documents for the maker formats (TIFF/EP, CIPA DC-008, maker or reverse-engineering write-ups) are listed in `doc/raw_own.md` and fetched by `scripts/fetch_raw_specs.sh`.
