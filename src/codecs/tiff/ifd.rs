@@ -183,7 +183,11 @@ impl<'a> Ifd<'a> {
     pub fn rationals(&self, tag: u16) -> Option<Vec<f64>> {
         let e = self.entries.get(&tag)?;
         if !matches!(e.kind, 5 | 10) {
-            return None;
+            // Integer types are accepted as libtiff does (zackthecat.tif stores ReferenceBlackWhite as LONG)
+            return matches!(e.kind, 1 | 3 | 4)
+                .then(|| self.ints(tag))
+                .flatten()
+                .map(|v| v.into_iter().take(64).map(|n| n as f64).collect());
         }
         (0..e.count.min(64) as usize)
             .map(|i| {

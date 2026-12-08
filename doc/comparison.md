@@ -11,7 +11,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | Threads | per call: `Decode::threads(n)`, `Image::encode_threaded(how, n)`, `Batch` | no per-call setting; the default `rayon` feature uses rayon's global pool (AVIF and EXR encoders, some image operations) |
 | Features | one per format, `default = []` | one per format group, a default set of 15 formats is on |
 | Untrusted input | `Limits` checked from the header before allocation, panics become `Error::Panic` | `Limits` for decoders that support them |
-| Interface to `image` | `image` feature: conversions and decoding hooks | - |
+| Interface to `image` | `image` feature: conversions to and from `DynamicImage` | - |
 
 ## Formats
 

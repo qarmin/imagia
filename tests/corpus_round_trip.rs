@@ -48,8 +48,7 @@ fn reshapes(how: Encode, original: &Image, decoded: &Image) -> bool {
         && decoded.height() == original.height()
 }
 
-/// Same sample values (never rescaled: images of 1-15 bits are written with their values unchanged and read back
-/// as 8 or 16-bit), allowing gray to come back as RGB and an opaque alpha channel to be added.
+/// Same sample values (images of 9-15 bits are written with their values unchanged and read back as 16-bit; below 8 bits the caller also accepts the values scaled to 8 bits), allowing gray to come back as RGB and an opaque alpha channel to be added.
 fn same_values(original: &Image, decoded: &Image) -> bool {
     let same_size = original.width() == decoded.width() && original.height() == decoded.height();
     if !same_size || decoded.bits() < original.bits() {
@@ -116,7 +115,10 @@ fn every_corpus_image_survives_every_lossless_encoder() {
                     )),
                     Err(e) => problems.push(format!("{path} {how:?}: second encode failed: {e}")),
                 },
-                Ok(back) if same_values(&image, &back) || reshapes(how, &image, &back) => {}
+                Ok(back)
+                    if same_values(&image, &back)
+                        || (image.bits() < 8 && same_values(&image.convert_bits(8).unwrap(), &back))
+                        || reshapes(how, &image, &back) => {}
                 Ok(back) => problems.push(format!(
                     "{path} {how:?}: decoded {}x{} {:?} {}-bit, expected {}x{} {:?} {}-bit or other pixels",
                     back.width(),

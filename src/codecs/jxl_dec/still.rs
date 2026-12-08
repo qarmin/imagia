@@ -559,7 +559,7 @@ fn render_vardct_frame(
                 image,
                 &options.limits,
                 options.threads,
-                lf_frames[probe.lf_level as usize].as_ref(),
+                lf_frames.get(probe.lf_level as usize).and_then(Option::as_ref),
             )?;
             let lf = f.lf_global;
             XybFrame {

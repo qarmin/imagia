@@ -1,5 +1,5 @@
 use super::tags::{self, TagInfo};
-use super::{EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt};
+use super::{EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt, pointer_tag_id};
 use crate::{Error, Result};
 
 const MAKER_NOTE: u16 = 0x927C;
@@ -330,113 +330,7 @@ impl Exif {
         if self.whole_file {
             return Err(Error::InvalidArgument("a TIFF file cannot be compacted".into()));
         }
-        let e = self.e();
-        let tables = self.tables()?;
-        let mut kept: Vec<(Ifd, Vec<(u16, u16, usize, Vec<u8>)>)> = Vec::new();
-        for ifd in [Ifd::Primary, Ifd::Exif, Ifd::Gps, Ifd::Interop] {
-            let Some(table) = tables.iter().find(|t| t.ifd == ifd) else {
-                continue;
-            };
-            let entries = table
-                .entries
-                .iter()
-                .filter(|r| {
-                    pointer_tag_id(r.tag).is_none() && !(ifd == Ifd::Exif && r.tag == MAKER_NOTE) && r.tag != 0x014A
-                })
-                .filter_map(|r| {
-                    let span = self.span(r)?;
-                    Some((r.tag, r.type_id, r.count as usize, self.data[span].to_vec()))
-                })
-                .collect::<Vec<_>>();
-            kept.push((ifd, entries));
-        }
-        let has = |ifd| kept.iter().any(|(i, v)| *i == ifd && !v.is_empty());
-        let children = [Ifd::Exif, Ifd::Gps, Ifd::Interop].map(has);
-        let mut sizes = Vec::new();
-        for (ifd, entries) in &kept {
-            let pointers = match ifd {
-                Ifd::Primary => usize::from(children[0]) + usize::from(children[1]),
-                Ifd::Exif => usize::from(children[2]),
-                _ => 0,
-            };
-            sizes.push((*ifd, 2 + 12 * (entries.len() + pointers) + 4));
-        }
-        let mut offsets = std::collections::HashMap::new();
-        let mut at = 8;
-        for &(ifd, size) in &sizes {
-            if ifd == Ifd::Primary || has(ifd) {
-                offsets.insert(ifd, at);
-                at += size;
-            }
-        }
-        let mut out = self.data[..4].to_vec();
-        out.extend_from_slice(&e.put_u32(8));
-        let mut values = Vec::new();
-        let mut tables_out = Vec::new();
-        for (ifd, entries) in &kept {
-            let Some(&table_at) = offsets.get(ifd) else { continue };
-            let mut rows: Vec<(u16, [u8; 12])> = Vec::new();
-            let mut push = |tag: u16, type_id: u16, count: usize, bytes: &[u8], values: &mut Vec<u8>| {
-                let mut row = [0_u8; 12];
-                row[..2].copy_from_slice(&e.put_u16(tag));
-                row[2..4].copy_from_slice(&e.put_u16(type_id));
-                row[4..8].copy_from_slice(&e.put_u32(count as u32));
-                if bytes.len() <= 4 {
-                    row[8..8 + bytes.len()].copy_from_slice(bytes);
-                } else {
-                    let offset = (at + values.len()) as u32;
-                    row[8..].copy_from_slice(&e.put_u32(offset));
-                    values.extend_from_slice(bytes);
-                    if values.len() % 2 == 1 {
-                        values.push(0);
-                    }
-                }
-                rows.push((tag, row));
-            };
-            for (tag, type_id, count, bytes) in entries {
-                push(*tag, *type_id, *count, bytes, &mut values);
-            }
-            let child = |ifd: Ifd, tag: u16, rows_push: &mut dyn FnMut(u16, u16, usize, &[u8])| {
-                if let Some(&child_at) = offsets.get(&ifd) {
-                    rows_push(tag, 4, 1, &e.put_u32(child_at as u32));
-                }
-            };
-            let mut extra: Vec<(u16, u16, usize, Vec<u8>)> = Vec::new();
-            let mut collect = |tag, type_id, count, bytes: &[u8]| extra.push((tag, type_id, count, bytes.to_vec()));
-            match ifd {
-                Ifd::Primary => {
-                    child(Ifd::Exif, EXIF_IFD, &mut collect);
-                    child(Ifd::Gps, GPS_IFD, &mut collect);
-                }
-                Ifd::Exif => child(Ifd::Interop, INTEROP_IFD, &mut collect),
-                _ => {}
-            }
-            for (tag, type_id, count, bytes) in extra {
-                push(tag, type_id, count, &bytes, &mut values);
-            }
-            rows.sort_by_key(|r| r.0);
-            let mut table = e.put_u16(rows.len() as u16).to_vec();
-            for (_, row) in &rows {
-                table.extend_from_slice(row);
-            }
-            table.extend_from_slice(&[0; 4]);
-            tables_out.push((table_at, table));
-        }
-        tables_out.sort_by_key(|t| t.0);
-        for (_, table) in tables_out {
-            out.extend_from_slice(&table);
-        }
-        out.extend_from_slice(&values);
-        self.data = out;
+        self.data = self.rebuilt(|ifd, tag| !(ifd == Ifd::Exif && tag == MAKER_NOTE) && tag != 0x014A)?;
         Ok(())
-    }
-}
-
-fn pointer_tag_id(id: u16) -> Option<Ifd> {
-    match id {
-        EXIF_IFD => Some(Ifd::Exif),
-        GPS_IFD => Some(Ifd::Gps),
-        INTEROP_IFD => Some(Ifd::Interop),
-        _ => None,
     }
 }

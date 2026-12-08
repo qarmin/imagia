@@ -1,5 +1,5 @@
 //! `embed_metadata`: what `metadata` reads back, and the pixels are untouched.
-#![cfg(all(feature = "jpeg", feature = "png", feature = "webp"))]
+#![cfg(all(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
 #![allow(clippy::unwrap_used)]
 
 use imgalifier::{
@@ -243,23 +243,35 @@ fn the_tags_of_a_tiff_are_read_with_read_exif() {
 
 #[cfg(feature = "tiff")]
 #[test]
-fn exif_in_a_different_byte_order_or_without_a_header_is_refused_for_tiff() {
+fn big_endian_exif_is_turned_little_endian_and_a_block_without_a_header_is_refused_for_tiff() {
     let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
     let tiff = image.encode(Encode::Tiff).unwrap();
     assert_eq!(&tiff[..4], b"II*\0");
-    let mut big_endian = tiff_exif_block();
-    big_endian[..4].copy_from_slice(b"MM\0*");
+    let mut big_endian = b"MM\0*\0\0\0\x08".to_vec();
+    big_endian.extend_from_slice(&[0, 2]);
+    big_endian.extend_from_slice(&[0x01, 0x0F, 0, 2, 0, 0, 0, 6, 0, 0, 0, 44]);
+    big_endian.extend_from_slice(&[0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 50]);
+    big_endian.extend_from_slice(&[0; 10]);
+    big_endian.extend_from_slice(b"Maker\0");
+    big_endian.extend_from_slice(&[0, 2]);
+    big_endian.extend_from_slice(&[0x88, 0x27, 0, 3, 0, 0, 0, 1, 0x01, 0x90, 0, 0]);
+    big_endian.extend_from_slice(&[0x82, 0x9A, 0, 5, 0, 0, 0, 1, 0, 0, 0, 80]);
+    big_endian.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 100]);
     let meta = Metadata {
         exif: Some(big_endian),
         ..Metadata::default()
     };
-    embed_metadata(&tiff, &meta).unwrap_err();
+    let with = embed_metadata(&tiff, &meta).unwrap();
+    let parsed = read_exif(&with).unwrap().unwrap();
+    assert_eq!(parsed.make().as_deref(), Some("Maker"));
+    assert_eq!(parsed.iso(), Some(400));
+    assert_eq!(parsed.exposure_time(), Some(0.01));
+    assert_eq!(decode(&with).unwrap(), image);
     let meta = Metadata {
         exif: Some(b"not a tiff header".to_vec()),
         ..Metadata::default()
     };
     embed_metadata(&tiff, &meta).unwrap_err();
-    assert_eq!(decode(&tiff).unwrap(), image);
 }
 
 #[cfg(feature = "tiff")]
@@ -313,4 +325,14 @@ fn icc_xmp_and_exif_together_survive_in_a_tiff() {
     assert_eq!((back.icc.clone(), back.xmp), (meta.icc, meta.xmp));
     assert_eq!(read_exif(&with).unwrap().unwrap().iso(), Some(100));
     assert_eq!(decode(&with).unwrap(), image);
+}
+
+/// Fuzz find: a JPEG segment length below 2 sliced past the segment.
+#[test]
+fn jpeg_segment_length_below_two_is_an_error() {
+    let meta = imgalifier::Metadata {
+        xmp: Some(b"<x/>".to_vec()),
+        ..imgalifier::Metadata::default()
+    };
+    imgalifier::embed_metadata(&[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, 0xD9, 0, 0], &meta).unwrap_err();
 }

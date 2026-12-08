@@ -5,13 +5,16 @@
 //! Lossless JPEG (T.81 process 14), predictors 1-7, 2-16 bits, gray and RGB. The encoder is a port of
 //! libjpeg-turbo's `jclossls.c`, `jclhuff.c` and `jchuff.c` `jpeg_gen_optimal_table`: its entropy-coded
 //! data is byte-identical to libjpeg-turbo's (checked by imgalifier-bench). RGB shares one Huffman table, as
-//! libjpeg-turbo does for `JCS_RGB`. The decoder takes every stream libjpeg-turbo does; subsampled components, arithmetic
-//! coding and restart intervals that are not whole rows are refused.
+//! libjpeg-turbo does for `JCS_RGB`. The decoder takes every stream libjpeg-turbo does, plus arithmetic coding (SOF11)
+//! and subsampled components (`general`, repeated to the frame size) and hierarchical files (`hierarchical`).
 
 mod dec;
+mod general;
+mod hierarchical;
 
 #[cfg(feature = "raw")]
 pub(crate) use dec::decode as decode_frame;
+#[cfg(feature = "raw")]
 pub(crate) use dec::decode_interleaved;
 
 use super::{DecodeOptions, jpeg_family_info};
@@ -19,6 +22,24 @@ use crate::{ColorType, Error, Format, Image, Result};
 
 const CODEC: &str = "jpeg-lossless";
 const CATEGORIES: usize = 17;
+
+/// One frame of a hierarchical file: precision and the components at their own sizes (differential frames hold their
+/// differences modulo 2^16).
+#[cfg(feature = "jpeg")]
+pub(crate) fn hierarchical_frame(stream: &[u8]) -> Result<(u8, Vec<(u8, super::jpeg_hierarchy::Plane)>)> {
+    let c = dec::decode_components(stream, true)?;
+    let comps = c
+        .comps
+        .iter()
+        .zip(&c.planes)
+        .map(|(comp, samples)| {
+            let (width, height) = c.size_of(comp);
+            let samples = samples.iter().map(|&v| i32::from(v)).collect();
+            (comp.id, super::jpeg_hierarchy::Plane { width, height, samples })
+        })
+        .collect();
+    Ok((c.precision, comps))
+}
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let info = jpeg_family_info(Format::JpegLossless, bytes)?;

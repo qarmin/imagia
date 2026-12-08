@@ -14,7 +14,15 @@ fn equal_energy_white_stays_white() {
     let xyze = imgalifier::decode_float(&file("32-bit_rle_xyze", [128, 128, 128, 129])).unwrap();
     assert_eq!(rgbe.data(), [1.0, 1.0, 1.0]);
     for (v, w) in xyze.data().iter().zip([1.0f32, 1.0, 1.0]) {
-        assert!((v - w).abs() < 0.02, "{v}");
+        assert!((v - w).abs() < 1e-5, "{v}");
+    }
+}
+
+#[test]
+fn pure_x_gives_the_first_column_of_radiance_xyz2rgbmat() {
+    let x = imgalifier::decode_float(&file("32-bit_rle_xyze", [128, 0, 0, 129])).unwrap();
+    for (v, w) in x.data().iter().zip([2.565313f32, -1.022108, 0.074724]) {
+        assert!((v - w).abs() < 1e-5, "{v} vs {w}");
     }
 }
 

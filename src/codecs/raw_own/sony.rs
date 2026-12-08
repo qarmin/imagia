@@ -215,7 +215,13 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let black = match words(tiff, raw, BLACK).as_slice() {
         [a, b, c, d, ..] => bayer::black_by_colour(pattern, [*a, *b, *c, *d].map(f64::from)),
         _ if arw1 => [0.0; 4],
-        _ => [if model.starts_with("DSC-RX0") || model.starts_with("DSC-RX10") { RX_BLACK } else { DEFAULT_BLACK }; 4],
+        _ => {
+            [if model.starts_with("DSC-RX0") || model.starts_with("DSC-RX10") {
+                RX_BLACK
+            } else {
+                DEFAULT_BLACK
+            }; 4]
+        }
     };
     let max = f64::from((1_u32 << if arw1 { bits } else { bits.max(14) }) - 1);
     let white = first_uint(tiff, raw, WHITE).map_or_else(

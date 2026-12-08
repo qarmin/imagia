@@ -342,12 +342,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     return Err(corrupt("bad frame header"));
                 }
                 let (bits, height, width, nc) = (body[0], be16(body, 1)?, be16(body, 3)?, usize::from(body[5]));
-                if !(2..=16).contains(&bits)
-                    || width == 0
-                    || height == 0
-                    || !(1..=4).contains(&nc)
-                    || body.len() < 6 + 3 * nc
-                {
+                if !(2..=16).contains(&bits) || !(1..=4).contains(&nc) || body.len() < 6 + 3 * nc {
                     return Err(Error::unsupported(CODEC, "frame parameters"));
                 }
                 let mut ids = Vec::new();
@@ -358,8 +353,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     }
                     ids.push(comp[0]);
                 }
-                options.limits.check(width as u32, height as u32, nc, 2)?;
-                planes = vec![vec![0u16; width * height]; nc];
                 done = vec![false; nc];
                 maps = vec![None; nc];
                 frame = Some(Frame {
@@ -380,24 +373,61 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     });
                 }
                 Some(1) => return Err(corrupt("short preset segment")),
-                Some(2) if body.len() >= 3 => {
+                // Type 3 continues the table of type 2 with the same id (T.87 C.2.4.1.3).
+                Some(&kind @ (2 | 3)) if body.len() >= 3 => {
                     let (id, width) = (usize::from(body[1]), body[2]);
                     if id == 0 || !(1..=2).contains(&width) {
                         return Err(corrupt("bad mapping table header"));
                     }
                     let entries = body[3..]
                         .chunks_exact(usize::from(width))
-                        .map(|e| e.iter().fold(0u16, |acc, &b| (acc << 8) | u16::from(b)))
-                        .collect();
-                    tables[id] = Some(MapTable { width, entries });
+                        .map(|e| e.iter().fold(0u16, |acc, &b| (acc << 8) | u16::from(b)));
+                    match (kind, &mut tables[id]) {
+                        (2, table) => {
+                            *table = Some(MapTable {
+                                width,
+                                entries: entries.collect(),
+                            });
+                        }
+                        (_, Some(table)) if table.width == width => table.entries.extend(entries),
+                        _ => return Err(corrupt("mapping table continuation without a matching table")),
+                    }
                 }
-                Some(2) => return Err(corrupt("short mapping table segment")),
+                Some(2 | 3) => return Err(corrupt("short mapping table segment")),
+                // Oversize image dimension (T.87 C.2.4.1.4): the frame header holds zeros when a side exceeds 65535.
+                Some(4) => {
+                    let f = frame
+                        .as_mut()
+                        .ok_or_else(|| corrupt("image dimension segment before the frame header"))?;
+                    let wxy = usize::from(*body.get(1).ok_or_else(|| corrupt("short image dimension segment"))?);
+                    let field = |i: usize| -> Result<usize> {
+                        let b = body
+                            .get(2 + i * wxy..2 + (i + 1) * wxy)
+                            .ok_or_else(|| corrupt("short image dimension segment"))?;
+                        Ok(b.iter().fold(0, |v, &x| (v << 8) | usize::from(x)))
+                    };
+                    if !(2..=4).contains(&wxy) || !planes.is_empty() {
+                        return Err(corrupt("bad image dimension segment"));
+                    }
+                    (f.height, f.width) = (field(0)?, field(1)?);
+                }
                 _ => return Err(Error::unsupported(CODEC, "preset segment type")),
             },
             0xDD => restart_rows = be16(body, 0)?,
             0xE8 if body.starts_with(b"mrfx") && body.len() >= 5 => hp_transform = body[4],
             0xDA => {
                 let f = frame.as_ref().ok_or_else(|| corrupt("scan before the frame header"))?;
+                if planes.is_empty() {
+                    if f.width == 0 || f.height == 0 {
+                        return Err(corrupt("image size missing"));
+                    }
+                    let (w, h) = (
+                        u32::try_from(f.width).map_err(|_| corrupt("image width"))?,
+                        u32::try_from(f.height).map_err(|_| corrupt("image height"))?,
+                    );
+                    options.limits.check(w, h, f.ids.len(), 2)?;
+                    planes = vec![vec![0u16; f.width * f.height]; f.ids.len()];
+                }
                 let ns = usize::from(*body.first().ok_or_else(|| corrupt("short scan header"))?);
                 if ns == 0 || ns > f.ids.len() || body.len() < 1 + 2 * ns + 3 {
                     return Err(corrupt("bad scan header"));

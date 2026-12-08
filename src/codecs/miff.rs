@@ -1,6 +1,6 @@
 //! ImageMagick MIFF: a text header of `key=value` pairs ended by `:` and Ctrl-Z, then uncompressed DirectClass
-//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA; CMYK(A) is converted to RGB(A)), optionally RLE, Zip or BZip (via `bzip2.rs`), and PseudoClass colour-mapped images. LZMA
-//! and multi-image files are refused. Encodes 8 and 16-bit images the same way.
+//! samples (8 or 16 bit, big-endian, interleaved gray, gray-alpha, RGB or RGBA; CMYK(A) is converted to RGB(A)), optionally RLE, Zip, BZip (via `bzip2.rs`) or LZMA (xz, via `lzma.rs`), and PseudoClass colour-mapped images.
+//! Multi-image files are refused. Encodes 8 and 16-bit images the same way.
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -109,6 +109,56 @@ fn bunzip_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// LZMA: length-prefixed pieces of one xz stream.
+fn unxz_pieces(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let stream = join_pieces(data)?;
+    let mut out = super::lzma::decompress(&stream, size).map_err(corrupt)?;
+    if out.len() < size {
+        return Err(corrupt("compressed data ends early"));
+    }
+    out.truncate(size);
+    Ok(out)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stored {
+    Plain,
+    Rle,
+    Zip,
+    BZip,
+    Lzma,
+}
+
+impl Stored {
+    fn parse(compression: Option<&str>) -> Result<Self> {
+        Ok(match compression {
+            None | Some("None") => Self::Plain,
+            Some("RLE" | "RunlengthEncoded") => Self::Rle,
+            Some("Zip") => Self::Zip,
+            Some("BZip") => Self::BZip,
+            Some("LZMA") => Self::Lzma,
+            Some(_) => {
+                return Err(Error::unsupported(
+                    CODEC,
+                    "compression other than RLE, Zip, BZip and LZMA",
+                ));
+            }
+        })
+    }
+
+    /// The `size` bytes of pixel data of `pixels` pixels of `pixel_bytes` each.
+    fn expand(self, data: &[u8], pixels: usize, pixel_bytes: usize) -> Result<std::borrow::Cow<'_, [u8]>> {
+        let size = pixels * pixel_bytes;
+        Ok(match self {
+            Self::Plain => data.get(..size).ok_or_else(|| corrupt("truncated pixel data"))?.into(),
+            Self::Rle => expand_runs(data, pixels, pixel_bytes)?.into(),
+            Self::Zip => inflate_pieces(data, size)?.into(),
+            Self::BZip => bunzip_pieces(data, size)?.into(),
+            Self::Lzma => unxz_pieces(data, size)?.into(),
+        })
+    }
+}
+
 fn join_pieces(data: &[u8]) -> Result<Vec<u8>> {
     let mut stream = Vec::new();
     let mut at = 0;
@@ -132,13 +182,11 @@ struct Pseudo {
     depth: u32,
     colors: u32,
     matte: bool,
-    rle: bool,
-    zip: bool,
-    bzip: bool,
+    stored: Stored,
 }
 
-/// PseudoClass: a colour map of `colors` RGB entries, then one index per pixel (one byte up to 256 colours, else
-/// two) followed by an alpha sample when there is a matte channel.
+/// PseudoClass: a colour map of `colors` RGB entries, then one index per pixel of `depth` bits (as ImageMagick reads
+/// it, whatever the number of colours) followed by an alpha sample when there is a matte channel.
 fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Image> {
     let sample_bytes = match p.depth {
         8 => 1,
@@ -151,26 +199,12 @@ fn decode_pseudo(data: &[u8], p: &Pseudo, options: &DecodeOptions) -> Result<Ima
     let channels = 3 + usize::from(p.matte);
     options.limits.check(p.width, p.height, channels, sample_bytes)?;
     let colors = p.colors as usize;
-    let index_bytes = if colors <= 256 { 1 } else { 2 };
+    let index_bytes = sample_bytes;
     let map_bytes = colors * 3 * sample_bytes;
     let map = data.get(..map_bytes).ok_or_else(|| corrupt("truncated colour map"))?;
     let pixels = p.width as usize * p.height as usize;
     let pixel_bytes = index_bytes + if p.matte { sample_bytes } else { 0 };
-    let expanded;
-    let packed = if p.zip {
-        expanded = inflate_pieces(&data[map_bytes..], pixels * pixel_bytes)?;
-        &expanded[..]
-    } else if p.bzip {
-        expanded = bunzip_pieces(&data[map_bytes..], pixels * pixel_bytes)?;
-        &expanded[..]
-    } else if p.rle {
-        expanded = expand_runs(&data[map_bytes..], pixels, pixel_bytes)?;
-        &expanded[..]
-    } else {
-        data[map_bytes..]
-            .get(..pixels * pixel_bytes)
-            .ok_or_else(|| corrupt("truncated pixel data"))?
-    };
+    let packed = p.stored.expand(&data[map_bytes..], pixels, pixel_bytes)?;
     let sample = |bytes: &[u8]| -> u16 {
         if sample_bytes == 1 {
             u16::from(bytes[0])
@@ -221,12 +255,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if width == 0 || height == 0 {
         return Err(corrupt("empty image"));
     }
-    let rle = get("compression").is_some_and(|c| c == "RLE" || c == "RunlengthEncoded");
-    let zip = get("compression").is_some_and(|c| c == "Zip");
-    let bzip = get("compression").is_some_and(|c| c == "BZip");
-    if !rle && !zip && !bzip && get("compression").is_some_and(|c| c != "None") {
-        return Err(Error::unsupported(CODEC, "compression other than RLE, Zip and BZip"));
-    }
+    let stored = Stored::parse(get("compression").as_deref())?;
     if get("class").is_some_and(|c| c == "PseudoClass") {
         let matte = get("matte").is_some_and(|m| m == "True")
             || get("alpha-trait").is_some_and(|a| a == "Blend" || a == "True");
@@ -236,9 +265,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             depth,
             colors: number("colors")?,
             matte,
-            rle,
-            zip,
-            bzip,
+            stored,
         };
         return decode_pseudo(&bytes[end..], &layout, options);
     }
@@ -264,23 +291,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     options.limits.check(width, height, channels, 1 + usize::from(wide))?;
     let count = width as usize * height as usize * channels;
-    let size = count * (1 + usize::from(wide));
-    let expanded;
-    let data = if zip {
-        expanded = inflate_pieces(&bytes[end..], size)?;
-        &expanded[..]
-    } else if bzip {
-        expanded = bunzip_pieces(&bytes[end..], size)?;
-        &expanded[..]
-    } else if rle {
-        expanded = expand_runs(&bytes[end..], count / channels, channels * (1 + usize::from(wide)))?;
-        &expanded[..]
-    } else {
-        bytes
-            .get(end..)
-            .and_then(|d| d.get(..size))
-            .ok_or_else(|| corrupt("truncated pixel data"))?
-    };
+    let data = stored.expand(&bytes[end..], count / channels, channels * (1 + usize::from(wide)))?;
     if wide {
         let samples: Vec<u16> = data.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
         let samples = if cmyk {
@@ -294,7 +305,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let rgb = cmyk_to_rgb(&wide, channels, 255).into_iter().map(|v| v as u8).collect();
         Image::from_u8(width, height, color, rgb)
     } else {
-        Image::from_u8(width, height, color, data.to_vec())
+        Image::from_u8(width, height, color, data.into_owned())
     }
 }
 

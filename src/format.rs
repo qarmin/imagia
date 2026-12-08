@@ -1,6 +1,19 @@
-/// Every format imgalifier knows, whether or not its feature is enabled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Format {
+macro_rules! formats {
+    ($($(#[$meta:meta])* $variant:ident,)*) => {
+        /// Every format imgalifier knows, whether or not its feature is enabled.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Format {
+            $($(#[$meta])* $variant,)*
+        }
+
+        impl Format {
+            /// Every format in declaration order; where two formats share an extension the earlier one wins.
+            pub const ALL: &'static [Self] = &[$(Self::$variant),*];
+        }
+    };
+}
+
+formats! {
     /// Lossy JPEG (baseline, extended, progressive).
     Jpeg,
     /// Lossless JPEG, T.81 process 14 (SOF3).
@@ -89,8 +102,10 @@ pub enum Format {
     GimpPat,
     /// GIMP brush version 2: the `GIMP` magic sits at offset 20.
     GimpBrush,
-    /// PKM container of an ETC1 texture (magic `PKM 10` or `PKM 20`).
+    /// PKM container of an ETC1, ETC2 or EAC texture (magic `PKM 10` or `PKM 20`).
     Pkm,
+    /// ASTC texture file of ARM's astcenc (magic `13 AB A1 5C`), 2D LDR blocks.
+    Astc,
     /// Autodesk Animator FLI/FLC (magic `0xAF11` or `0xAF12` at offset 4); first frame only.
     Fli,
     /// NRRD (magic `NRRD000` and a digit); raw encoding only.
@@ -129,7 +144,180 @@ pub enum Format {
     Neochrome,
 }
 
+/// The Cargo feature group a format belongs to (`common`, `professional`, `uncommon`, `retro`, camera raw).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FormatGroup {
+    Common,
+    Professional,
+    Uncommon,
+    Retro,
+    CameraRaw,
+}
+
 impl Format {
+    /// Whether this build can decode the format (its Cargo feature is enabled).
+    pub const fn is_enabled(self) -> bool {
+        match self {
+            Self::Jpeg => cfg!(feature = "jpeg"),
+            Self::JpegLossless => cfg!(feature = "jpeg-lossless"),
+            Self::JpegLs => cfg!(feature = "jpeg-ls"),
+            Self::Png => cfg!(feature = "png"),
+            Self::Tiff => cfg!(feature = "tiff"),
+            Self::Webp => cfg!(feature = "webp"),
+            Self::Jpeg2000 => cfg!(feature = "jpeg2000"),
+            Self::Htj2k => cfg!(feature = "htj2k"),
+            Self::Jxl => cfg!(feature = "jxl"),
+            Self::Avif => cfg!(feature = "avif"),
+            Self::Heif => cfg!(feature = "heif"),
+            Self::Raw => cfg!(feature = "raw"),
+            Self::Rle => cfg!(feature = "rle"),
+            Self::Qoi => cfg!(feature = "qoi"),
+            Self::Farbfeld => cfg!(feature = "farbfeld"),
+            Self::Pnm => cfg!(feature = "pnm"),
+            Self::Bmp => cfg!(feature = "bmp"),
+            Self::Tga => cfg!(feature = "tga"),
+            Self::Gif => cfg!(feature = "gif"),
+            Self::Ico => cfg!(feature = "ico"),
+            Self::Pcx | Self::Dcx => cfg!(feature = "pcx"),
+            Self::Sgi => cfg!(feature = "sgi"),
+            Self::Sun => cfg!(feature = "sun"),
+            Self::Wbmp => cfg!(feature = "wbmp"),
+            Self::Xbm => cfg!(feature = "xbm"),
+            Self::Exr => cfg!(feature = "exr"),
+            Self::Hdr => cfg!(feature = "hdr"),
+            Self::Xpm => cfg!(feature = "xpm"),
+            Self::Xwd => cfg!(feature = "xwd"),
+            Self::Miff => cfg!(feature = "miff"),
+            Self::Icns => cfg!(feature = "icns"),
+            Self::Pgx => cfg!(feature = "pgx"),
+            Self::Fits => cfg!(feature = "fits"),
+            Self::Dpx => cfg!(feature = "dpx"),
+            Self::Cineon => cfg!(feature = "cineon"),
+            Self::Dds => cfg!(feature = "dds"),
+            Self::Psd => cfg!(feature = "psd"),
+            Self::Avs => cfg!(feature = "avs"),
+            Self::Mtv => cfg!(feature = "mtv"),
+            Self::Viff => cfg!(feature = "viff"),
+            Self::Hrz => cfg!(feature = "hrz"),
+            Self::Palm => cfg!(feature = "palm"),
+            Self::Otb => cfg!(feature = "otb"),
+            Self::Cut => cfg!(feature = "cut"),
+            Self::Xcursor => cfg!(feature = "xcursor"),
+            Self::Softimage => cfg!(feature = "softimage"),
+            Self::Rla => cfg!(feature = "rla"),
+            Self::Msp => cfg!(feature = "msp"),
+            Self::Ktx => cfg!(feature = "ktx"),
+            Self::Vtf => cfg!(feature = "vtf"),
+            Self::GimpPat => cfg!(feature = "gimppat"),
+            Self::GimpBrush => cfg!(feature = "gimpbrush"),
+            Self::Pkm => cfg!(feature = "pkm"),
+            Self::Astc => cfg!(feature = "astc"),
+            Self::Fli => cfg!(feature = "fli"),
+            Self::Nrrd => cfg!(feature = "nrrd"),
+            Self::Biorad => cfg!(feature = "biorad"),
+            Self::UtahRle => cfg!(feature = "utahrle"),
+            Self::Pix => cfg!(feature = "pix"),
+            Self::Ilbm => cfg!(feature = "ilbm"),
+            Self::Mat => cfg!(feature = "mat"),
+            Self::Sixel => cfg!(feature = "sixel"),
+            Self::Degas => cfg!(feature = "degas"),
+            Self::Neochrome => cfg!(feature = "neochrome"),
+            Self::Gem => cfg!(feature = "gem"),
+            Self::Scr => cfg!(feature = "scr"),
+            Self::Tim => cfg!(feature = "tim"),
+            Self::Koala => cfg!(feature = "koala"),
+            Self::ArtStudio => cfg!(feature = "artstudio"),
+            Self::Doodle => cfg!(feature = "doodle"),
+            Self::Msx => cfg!(feature = "msx"),
+            Self::MacPaint => cfg!(feature = "macpaint"),
+        }
+    }
+
+    /// The formats this build can decode, in the order of [`Format::ALL`].
+    pub fn enabled() -> impl Iterator<Item = Self> {
+        Self::ALL.iter().copied().filter(|f| f.is_enabled())
+    }
+
+    /// The Cargo feature group (`common`, `professional`, `uncommon`, `retro`) that enables the format.
+    pub const fn group(self) -> FormatGroup {
+        match self {
+            Self::Jpeg
+            | Self::Png
+            | Self::Gif
+            | Self::Webp
+            | Self::Tiff
+            | Self::Bmp
+            | Self::Ico
+            | Self::Tga
+            | Self::Qoi
+            | Self::Pnm
+            | Self::Hdr
+            | Self::Exr
+            | Self::Dds
+            | Self::Jxl
+            | Self::Avif
+            | Self::Heif => FormatGroup::Common,
+            Self::JpegLossless
+            | Self::JpegLs
+            | Self::Jpeg2000
+            | Self::Htj2k
+            | Self::Rle
+            | Self::Fits
+            | Self::Dpx
+            | Self::Cineon
+            | Self::Psd
+            | Self::Miff
+            | Self::Nrrd
+            | Self::Mat
+            | Self::Biorad
+            | Self::Pgx => FormatGroup::Professional,
+            Self::Farbfeld
+            | Self::Pcx
+            | Self::Dcx
+            | Self::Sgi
+            | Self::Sun
+            | Self::Wbmp
+            | Self::Xbm
+            | Self::Xpm
+            | Self::Xwd
+            | Self::Icns
+            | Self::Avs
+            | Self::Mtv
+            | Self::Viff
+            | Self::Rla
+            | Self::Softimage
+            | Self::UtahRle
+            | Self::Pix
+            | Self::Ktx
+            | Self::Vtf
+            | Self::Pkm
+            | Self::Astc
+            | Self::Palm
+            | Self::Otb
+            | Self::Cut
+            | Self::Xcursor
+            | Self::Msp
+            | Self::GimpPat
+            | Self::GimpBrush
+            | Self::Fli => FormatGroup::Uncommon,
+            Self::Hrz
+            | Self::Ilbm
+            | Self::Sixel
+            | Self::Degas
+            | Self::Neochrome
+            | Self::Gem
+            | Self::Scr
+            | Self::Tim
+            | Self::Koala
+            | Self::ArtStudio
+            | Self::Doodle
+            | Self::Msx
+            | Self::MacPaint => FormatGroup::Retro,
+            Self::Raw => FormatGroup::CameraRaw,
+        }
+    }
+
+    /// The Cargo feature that enables the format.
     pub const fn feature(self) -> &'static str {
         match self {
             Self::Jpeg => "jpeg",
@@ -171,7 +359,7 @@ impl Format {
             Self::Psd => "psd",
             Self::Avs => "avs",
             Self::Mtv => "mtv",
-            Self::Viff => "xv",
+            Self::Viff => "viff",
             Self::Hrz => "hrz",
             Self::Palm => "palm",
             Self::Otb => "otb",
@@ -185,6 +373,7 @@ impl Format {
             Self::GimpPat => "gimppat",
             Self::GimpBrush => "gimpbrush",
             Self::Pkm => "pkm",
+            Self::Astc => "astc",
             Self::Fli => "fli",
             Self::Nrrd => "nrrd",
             Self::Biorad => "biorad",
@@ -259,11 +448,12 @@ impl Format {
             Self::Softimage | Self::Biorad => &["pic"],
             Self::Rla => &["rla"],
             Self::Msp => &["msp"],
-            Self::Ktx => &["ktx"],
+            Self::Ktx => &["ktx", "ktx2"],
             Self::Vtf => &["vtf"],
             Self::GimpPat => &["pat"],
             Self::GimpBrush => &["gbr"],
             Self::Pkm => &["pkm"],
+            Self::Astc => &["astc"],
             Self::Fli => &["fli", "flc"],
             Self::Nrrd => &["nrrd", "nhdr"],
             Self::UtahRle => &["urle"],
@@ -286,84 +476,13 @@ impl Format {
         }
     }
 
-    /// The format a file name extension (with or without the dot, any case) stands for.
+    /// The format a file name extension (with or without the dot, any case) stands for; `jpg` gives `Jpeg`, `pic` gives `Softimage`.
     pub fn from_extension(extension: &str) -> Option<Self> {
-        const ALL: [Format; 72] = [
-            Format::Jpeg,
-            Format::JpegLossless,
-            Format::JpegLs,
-            Format::Png,
-            Format::Tiff,
-            Format::Webp,
-            Format::Jpeg2000,
-            Format::Htj2k,
-            Format::Jxl,
-            Format::Avif,
-            Format::Heif,
-            Format::Raw,
-            Format::Rle,
-            Format::Qoi,
-            Format::Farbfeld,
-            Format::Pnm,
-            Format::Bmp,
-            Format::Tga,
-            Format::Gif,
-            Format::Ico,
-            Format::Pcx,
-            Format::Dcx,
-            Format::Sgi,
-            Format::Sun,
-            Format::Wbmp,
-            Format::Xbm,
-            Format::Xpm,
-            Format::Xwd,
-            Format::Miff,
-            Format::Icns,
-            Format::Pgx,
-            Format::Fits,
-            Format::Dpx,
-            Format::Cineon,
-            Format::Dds,
-            Format::Psd,
-            Format::Avs,
-            Format::Mtv,
-            Format::Viff,
-            Format::Hrz,
-            Format::Palm,
-            Format::Otb,
-            Format::Cut,
-            Format::Xcursor,
-            Format::Softimage,
-            Format::Rla,
-            Format::Msp,
-            Format::Ktx,
-            Format::Vtf,
-            Format::GimpPat,
-            Format::GimpBrush,
-            Format::Pkm,
-            Format::Fli,
-            Format::Nrrd,
-            Format::Biorad,
-            Format::UtahRle,
-            Format::Pix,
-            Format::Ilbm,
-            Format::Mat,
-            Format::Sixel,
-            Format::Degas,
-            Format::Neochrome,
-            Format::Gem,
-            Format::Scr,
-            Format::Tim,
-            Format::Koala,
-            Format::ArtStudio,
-            Format::Doodle,
-            Format::Msx,
-            Format::MacPaint,
-            Format::Exr,
-            Format::Hdr,
-        ];
         let wanted = extension.trim_start_matches('.').to_ascii_lowercase();
-        ALL.into_iter().find(|f| f.extensions().contains(&wanted.as_str()))
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|f| f.extensions().contains(&wanted.as_str()))
     }
 
     /// The registered or conventional media type.
@@ -427,6 +546,7 @@ impl Format {
             | Self::GimpPat
             | Self::GimpBrush
             | Self::Pkm
+            | Self::Astc
             | Self::Fli
             | Self::Nrrd
             | Self::Biorad
@@ -536,7 +656,8 @@ impl Format {
             return Some(Self::Softimage);
         }
         if bytes.len() >= 64
-            && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A])
+            && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' '])
+            && matches!(&bytes[5..12], b"11\xBB\r\n\x1A\n" | b"20\xBB\r\n\x1A\n")
         {
             return Some(Self::Ktx);
         }
@@ -545,6 +666,9 @@ impl Format {
         }
         if bytes.len() >= 28 && bytes[20..24] == *b"GIMP" && bytes[4..8] == [0, 0, 0, 2] {
             return Some(Self::GimpBrush);
+        }
+        if bytes.len() >= 16 && bytes.starts_with(&[0x13, 0xAB, 0xA1, 0x5C]) {
+            return Some(Self::Astc);
         }
         if bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20") {
             return Some(Self::Pkm);
@@ -784,6 +908,7 @@ pub(crate) struct RlaHeader {
     pub bits: usize,
     pub matte_bits: usize,
     pub storage: usize,
+    pub matte_storage: usize,
 }
 
 /// The active window and channel layout when the data starts with a consistent Wavefront RLA header and offset table.
@@ -799,7 +924,13 @@ pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
     }
     let (width, height) = (width as usize, height as usize);
     let (colors, mattes, auxiliaries) = (word(20), word(22), word(24));
-    if !matches!(word(26), 0xFFFE | 0xFFFD) || !matches!(colors, 1 | 3) || mattes > 1 || auxiliaries > 8 || word(18) > 3
+    let storage_ok = |at| matches!(word(at), 0 | 1 | 2 | 4);
+    if !matches!(word(26), 0xFFFE | 0xFFFD)
+        || !matches!(colors, 1 | 3)
+        || mattes > 3
+        || auxiliaries > 8
+        || !storage_ok(18)
+        || (mattes > 0 && !storage_ok(660))
     {
         return None;
     }
@@ -818,6 +949,7 @@ pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
         bits: word(658),
         matte_bits: word(662),
         storage: word(18),
+        matte_storage: word(660),
     })
 }
 
@@ -999,10 +1131,28 @@ fn is_bmp(bytes: &[u8]) -> bool {
         })
 }
 
-/// DNG (DNGVersion tag 0xC612 in IFD0) and Canon CR2 ("CR" after the TIFF header) are TIFF containers.
+/// Canon CR2 ("CR" after the header), Phase One IIQ (`IIIICwaR` after the header) and classic TIFFs where a directory of the main chain or one of their `SubIFDs`
+/// has `DNGVersion`, Kodak's KDC strip list, CFA or linear raw samples, a maker's raw compression code, or, in a file
+/// naming its camera `Make`, 10 to 15-bit samples, or 16-bit ones with one or two per pixel or a single `BitsPerSample`
+/// value (NEF, ARW, PEF, ERF, DCR, SRW, MOS... keep only a thumbnail in IFD0).
 fn is_camera_raw(bytes: &[u8]) -> bool {
-    if bytes.get(8..10) == Some(b"CR") {
+    const DNG_VERSION: u16 = 0xC612;
+    const BITS_PER_SAMPLE: u16 = 258;
+    const COMPRESSION: u16 = 259;
+    /// Leaf, Sony, Epson/Samsung, Samsung, Samsung, Nikon and Kodak codes; Samsung's 32773 is also PackBits.
+    const RAW_COMPRESSIONS: [u32; 7] = [99, 32767, 32769, 32770, 32772, 34713, 65000];
+    const PHOTOMETRIC: u16 = 262;
+    const MAKE: u16 = 271;
+    const SAMPLES_PER_PIXEL: u16 = 277;
+    const SUB_IFDS: u16 = 330;
+    const KODAK_KDC_STRIPS: u16 = 0xFD04;
+    const CFA: u32 = 32803;
+    const LINEAR_RAW: u32 = 34892;
+    if bytes.get(8..10) == Some(b"CR") || bytes.get(8..16) == Some(b"IIIICwaR") {
         return true;
+    }
+    if bytes.get(2..4).is_some_and(|v| v == [0, 43] || v == [43, 0]) {
+        return false;
     }
     let le = bytes.starts_with(b"II");
     let u16_at = |at: usize| {
@@ -1023,13 +1173,49 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
             }
         })
     };
-    let Some(ifd) = u32_at(4).map(|o| o as usize) else {
-        return false;
-    };
-    let Some(count) = u16_at(ifd) else {
-        return false;
-    };
-    (0..usize::from(count)).any(|k| u16_at(ifd + 2 + 12 * k) == Some(0xC612))
+    let mut queue: Vec<usize> = u32_at(4).map(|o| o as usize).into_iter().collect();
+    let mut visited = 0;
+    let mut make = false;
+    while let Some(ifd) = queue.pop() {
+        visited += 1;
+        if visited > 32 || ifd == 0 {
+            continue;
+        }
+        let Some(count) = u16_at(ifd) else { continue };
+        let (mut bits, mut bits_count, mut samples) = (0, 0, 1);
+        for k in 0..usize::from(count) {
+            let entry = ifd + 2 + 12 * k;
+            let (Some(tag), Some(kind), Some(n)) = (u16_at(entry), u16_at(entry + 2), u32_at(entry + 4)) else {
+                break;
+            };
+            let value = if kind == 3 && n <= 2 {
+                u16_at(entry + 8).map(u32::from)
+            } else {
+                u32_at(entry + 8)
+            };
+            match (tag, value) {
+                (DNG_VERSION | KODAK_KDC_STRIPS, _) | (PHOTOMETRIC, Some(CFA | LINEAR_RAW)) => return true,
+                (COMPRESSION, Some(c)) if RAW_COMPRESSIONS.contains(&c) => return true,
+                (MAKE, _) => make |= n > 1,
+                (BITS_PER_SAMPLE, Some(v)) if n == 1 || (n == 2 && kind == 3) => (bits, bits_count) = (v, n),
+                (BITS_PER_SAMPLE, Some(at)) => (bits, bits_count) = (u16_at(at as usize).map_or(0, u32::from), n),
+                (SAMPLES_PER_PIXEL, Some(v)) => samples = v,
+                (SUB_IFDS, Some(at)) if n == 1 => queue.push(at as usize),
+                (SUB_IFDS, Some(at)) => {
+                    queue
+                        .extend((0..n.min(8) as usize).filter_map(|i| u32_at(at as usize + 4 * i).map(|o| o as usize)));
+                }
+                _ => {}
+            }
+        }
+        if make && (10..=16).contains(&bits) && (samples <= 2 || bits_count == 1 || bits != 16) {
+            return true;
+        }
+        if let Some(next) = u32_at(ifd + 2 + 12 * usize::from(count)) {
+            queue.push(next as usize);
+        }
+    }
+    false
 }
 
 /// First SOFn decides: SOF3 lossless, SOF55 (0xF7) JPEG-LS, anything else lossy JPEG.
@@ -1131,5 +1317,29 @@ mod tests {
             Some(Format::Heif)
         );
         assert_eq!(Format::detect(b"nothing"), None);
+    }
+
+    #[test]
+    fn tiffs_with_cfa_sub_directories_are_camera_raw() {
+        let tiff = |sub_photometric: u16| {
+            let mut out = b"II*\0\x08\0\0\0".to_vec();
+            let entry = |tag: u16, kind: u16, value: u32| {
+                [tag.to_le_bytes(), kind.to_le_bytes()]
+                    .concat()
+                    .into_iter()
+                    .chain(1_u32.to_le_bytes())
+                    .chain(value.to_le_bytes())
+                    .collect::<Vec<u8>>()
+            };
+            out.extend(1_u16.to_le_bytes());
+            out.extend(entry(330, 4, 26));
+            out.extend(0_u32.to_le_bytes());
+            out.extend(1_u16.to_le_bytes());
+            out.extend(entry(262, 3, u32::from(sub_photometric)));
+            out.extend(0_u32.to_le_bytes());
+            out
+        };
+        assert_eq!(Format::detect(&tiff(32803)), Some(Format::Raw));
+        assert_eq!(Format::detect(&tiff(2)), Some(Format::Tiff));
     }
 }

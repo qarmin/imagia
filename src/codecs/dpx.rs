@@ -99,7 +99,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 let words = (0..samples_per_row.div_ceil(3)).map(|i| o.u32(row, i * 4));
                 out.extend(
                     words
-                        .flat_map(|v| (0..3).map(move |k| ((v >> (shift + 20 - 10 * k)) & 0x3FF) as u16))
+                        .flat_map(|v| (0..3).map(move |k| ((v >> (shift + datum_shift(channels, k))) & 0x3FF) as u16))
                         .take(samples_per_row),
                 );
             }
@@ -110,6 +110,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         }
     }
     Image::from_samples(w as u32, h as u32, bits, color, out)
+}
+
+/// Bit offset (above the padding) of datum `k` in a 10-bit method A/B word: RGB(A) fills it from the top, one-element
+/// (luma) images from the bottom, as ImageMagick and FFmpeg write and read them.
+fn datum_shift(channels: usize, k: usize) -> usize {
+    if channels == 1 { 10 * k } else { 20 - 10 * k }
 }
 
 fn put32(out: &mut [u8], at: usize, v: u32) {
@@ -157,7 +163,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
                     let word = triple
                         .iter()
                         .enumerate()
-                        .fold(0u32, |a, (k, &v)| a | (u32::from(v) << (22 - 10 * k)));
+                        .fold(0u32, |a, (k, &v)| a | (u32::from(v) << (2 + datum_shift(channels, k))));
                     out.extend_from_slice(&word.to_be_bytes());
                 }
             }

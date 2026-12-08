@@ -72,6 +72,8 @@ impl Maker {
                 | Self::EpsonErf
                 | Self::LeafMos
                 | Self::SamsungSrw
+                | Self::KodakDcr
+                | Self::PhaseOneIiq
                 | Self::OtherTiff
         )
     }
@@ -101,6 +103,9 @@ pub fn detect(bytes: &[u8]) -> Option<Maker> {
     }
     if bytes.starts_with(b"IIU\0") {
         return Some(Maker::PanasonicRw2);
+    }
+    if bytes.starts_with(b"II*\0") && bytes.get(8..16) == Some(b"IIIICwaR") {
+        return Some(Maker::PhaseOneIiq);
     }
     let tiff = Tiff::parse(bytes).ok()?;
     let ifd = tiff.first_ifd().ok()?;
@@ -151,6 +156,7 @@ mod tests {
         assert_eq!(detect(b"IIRO\x08\0\0\0"), Some(Maker::OlympusOrf));
         assert_eq!(detect(b"IIU\0\x18\0\0\0"), Some(Maker::PanasonicRw2));
         assert_eq!(detect(b"\0MRM\0\0\0\0"), Some(Maker::MinoltaMrw));
+        assert_eq!(detect(b"II*\0\x08\0\0\0IIIICwaR"), Some(Maker::PhaseOneIiq));
         assert_eq!(detect(b"not a raw file at all"), None);
     }
 }

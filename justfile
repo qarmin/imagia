@@ -56,27 +56,6 @@ verify-raw-parallel:
     cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
     scripts/verify_raw_parallel.sh
 
-## bench
-# Heavy: run on an idle machine. `BENCH_SECS` is the time budget per case (default 2), `BENCH_JSON=file` appends one
-# JSON line per case, `IMGALIFIER_BENCH_DIR` adds real files, `filter` is a substring of the case name.
-# Compare two runs with `python3 -I scripts/bench_compare.py old.json new.json`.
-
-# pipeline and HEVC benchmarks of imgalifier-heif
-[group('bench')]
-bench-heif *filter:
-    cargo bench --features heif --bench heif_pipeline -- {{filter}}
-
-# AVIF benchmarks of imgalifier-avif
-[group('bench')]
-bench-avif *filter:
-    cargo bench --features avif --bench avif_decode -- {{filter}}
-
-# both benchmark suites, results appended to tmp/bench.json
-[group('bench')]
-bench:
-    mkdir -p tmp
-    BENCH_JSON=tmp/bench.json cargo bench --features heif,avif
-
 ## samples
 # The compare recipes need a sample set that is not part of this repository: `samples` holds <origin>/<file> files,
 # `refs` holds <origin>__<file>/libheif.png reference pictures (layout of the Czkawka zune_heic_test harness).
@@ -211,12 +190,12 @@ bench-status mode="slow" *args:
 bench-report *args:
     python3 -I scripts/bench_report.py {{args}}
 
-# Resize comparison (imgalifier, fast_image_resize, pic-scale-safe) into results/latest/resize.md
+# Resize comparison (imgalifier, fast_image_resize, pic-scale-safe) into tmp/bench/latest/resize.md
 [group('bench')]
 bench-resize *args: corpus-bench
     cargo run --release -p imgalifier-bench -- resize --manifest tmp/bench_corpus/bench.tsv {{args}}
 
-# Lossless encoder comparison (imgalifier, png, tiff, image-webp, jxl-encoder) into results/latest/encoders.md
+# Lossless encoder comparison (imgalifier, png, tiff, image-webp, jxl-encoder) into tmp/bench/latest/encoders.md
 [group('bench')]
 bench-encoders *args: corpus-bench
     cargo run --release -p imgalifier-bench -- encoders --manifest tmp/bench_corpus/bench.tsv {{args}}
@@ -233,7 +212,7 @@ fuzz-seeds:
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/raw_own
     IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --test raw_own
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --lib lossless_crx_tracks_decode
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --lib crx_tracks_decode
     cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;

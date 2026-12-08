@@ -726,7 +726,9 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
             }
         };
         let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
-        let mut needs_transparent = false;
+        // A frame disposed to background carries a transparent index: Pillow fills the disposed area with it (and
+        // with the opaque background colour otherwise), browsers and FFmpeg clear to transparent anyway.
+        let mut needs_transparent = clears_after;
         rect(&mut |i| {
             let p = canvas[i];
             if p[3] == 0 || !changed(i) {

@@ -207,7 +207,7 @@ pub(super) fn camera_to_srgb(mosaic: &RawMosaic) -> Result<Matrix> {
     let list = ordered(&mosaic.calibrations);
     if list.is_empty() {
         let balance = diagonal(neutral.unwrap_or([1.0; 3]).map(|v| 1.0 / v));
-        return Ok(match &mosaic.preview_matrix {
+        return Ok(match &mosaic.colour_from_preview() {
             Some(m) => multiply(m, &balance),
             None => balance,
         });

@@ -1,9 +1,10 @@
 //! DNG 1.7.1.0 reader: finds the raw image directory, decodes its strips or tiles into a [`RawMosaic`] and collects the
 //! levels, geometry and colour tags. Written from Adobe's published specification only.
 
+use super::opcodes::{self, Opcode};
 use super::samples::{self, Format};
 use super::tiff::{Ifd, Tiff, first_uint, floats, text, uints};
-use super::{Calibration, Cfa, RawMosaic, corrupt, opcodes, unsupported};
+use super::{Calibration, Cfa, RawMosaic, corrupt, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
@@ -206,8 +207,16 @@ pub(super) fn colour_tags(tiff: &Tiff<'_>, raw: &Ifd, root: &Ifd, colour_planes:
     let neutral = lookup_floats(50728);
     ColourTags {
         calibrations,
-        analog_balance: if analog.len() == colour_planes { analog } else { Vec::new() },
-        as_shot_neutral: if neutral.len() == colour_planes { neutral } else { Vec::new() },
+        analog_balance: if analog.len() == colour_planes {
+            analog
+        } else {
+            Vec::new()
+        },
+        as_shot_neutral: if neutral.len() == colour_planes {
+            neutral
+        } else {
+            Vec::new()
+        },
         as_shot_white_xy: match lookup_floats(50729).as_slice() {
             [x, y] => Some([*x, *y]),
             _ => None,
@@ -260,14 +269,6 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let (w, h) = (width as usize, height as usize);
     let mut pixels = read_image(tiff, raw, w, h, spp, bits, options)?;
 
-    let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
-    if !table.is_empty() {
-        let last = table.len() - 1;
-        for v in &mut pixels {
-            *v = table[usize::from(*v).min(last)];
-        }
-    }
-
     let cfa = if first_uint(tiff, raw, 262) == Some(PHOTOMETRIC_CFA) {
         build_cfa(tiff, raw)?
     } else {
@@ -287,6 +288,24 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
     };
     let (area_w, area_h) = (area[3] - area[1], area[2] - area[0]);
+    let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
+    let mut opcode_list1 = raw
+        .get(51008)
+        .map(|e| opcodes::parse(tiff.bytes(e)))
+        .unwrap_or_default();
+    if let Some(&last) = table.last() {
+        for op in &mut opcode_list1 {
+            if let Opcode::FixBadPixelsConstant { constant } = op {
+                *constant = table.get(*constant as usize).map_or(u32::from(last), |&v| u32::from(v));
+            }
+        }
+    }
+    if !table.is_empty() {
+        let last = table.len() - 1;
+        for v in &mut pixels {
+            *v = table[usize::from(*v).min(last)];
+        }
+    }
     let crop = {
         let origin = lookup_floats(50719);
         let size = lookup_floats(50720);
@@ -362,6 +381,9 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         as_shot_neutral: colour.as_shot_neutral,
         as_shot_white_xy: colour.as_shot_white_xy,
         preview_matrix: None,
+        previews: super::mosaic::Previews::default(),
+        layout: super::mosaic::SensorLayout::Rectangular,
+        opcode_list1,
         opcode_list2: raw
             .get(51009)
             .map(|e| opcodes::parse(tiff.bytes(e)))

@@ -1,9 +1,9 @@
-//! Photoshop PSD and PSB: the flattened composite (merged image data), raw, PackBits or ZIP (with and without prediction), 8 and
-//! 16 bits, gray, RGB, indexed and CMYK (converted to RGB). Layers are skipped, Lab is refused. The encoder writes the
-//! merged image only (PackBits or raw).
+//! Photoshop PSD and PSB: the flattened composite (merged image data), raw, PackBits or ZIP (with and without
+//! prediction); bitmap, 8, 16 and 32-bit gray and RGB, indexed (with a transparent index) and CMYK (converted to RGB).
+//! Layers are skipped, Lab is refused. The encoder writes the merged image only (PackBits or raw).
 
 use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "psd";
 
@@ -61,24 +61,120 @@ fn packbits(src: &[u8], out: &mut Vec<u8>, wanted: usize) -> Result<()> {
     Ok(())
 }
 
-/// ZIP with prediction: every row holds differences to the sample on its left (bytes for 8 bits, big-endian words for 16).
+/// ZIP with prediction: every row holds differences to the sample on its left (bytes for 8 bits, big-endian words for
+/// 16); 32-bit rows are byte differences over the whole row, whose bytes are stored as four planes (most significant
+/// bytes of all samples first).
 fn undo_prediction(planes: &mut [u8], width: usize, bps: usize) {
+    let mut shuffled = vec![0u8; if bps == 4 { width * 4 } else { 0 }];
     for row in planes.chunks_exact_mut(width * bps) {
-        if bps == 1 {
-            for i in 1..width {
-                row[i] = row[i].wrapping_add(row[i - 1]);
+        match bps {
+            1 => {
+                for i in 1..width {
+                    row[i] = row[i].wrapping_add(row[i - 1]);
+                }
             }
-        } else {
-            for i in 1..width {
-                let sum = u16::from_be_bytes([row[2 * i], row[2 * i + 1]])
-                    .wrapping_add(u16::from_be_bytes([row[2 * i - 2], row[2 * i - 1]]));
-                row[2 * i..2 * i + 2].copy_from_slice(&sum.to_be_bytes());
+            2 => {
+                for i in 1..width {
+                    let sum = u16::from_be_bytes([row[2 * i], row[2 * i + 1]])
+                        .wrapping_add(u16::from_be_bytes([row[2 * i - 2], row[2 * i - 1]]));
+                    row[2 * i..2 * i + 2].copy_from_slice(&sum.to_be_bytes());
+                }
+            }
+            _ => {
+                for i in 1..row.len() {
+                    row[i] = row[i].wrapping_add(row[i - 1]);
+                }
+                shuffled.copy_from_slice(row);
+                for x in 0..width {
+                    for byte in 0..4 {
+                        row[4 * x + byte] = shuffled[byte * width + x];
+                    }
+                }
             }
         }
     }
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Bitmap,
+    Gray,
+    Indexed,
+    Rgb,
+    Cmyk,
+    Duotone,
+}
+
+impl Mode {
+    const fn colour_channels(self) -> usize {
+        match self {
+            Self::Bitmap | Self::Gray | Self::Indexed | Self::Duotone => 1,
+            Self::Rgb => 3,
+            Self::Cmyk => 4,
+        }
+    }
+}
+
+/// What the layer and mask section says about the composite's channel after the colour ones.
+#[derive(Clone, Copy, PartialEq)]
+enum ExtraChannel {
+    /// A negative layer count: transparency of the merged result, whose colours Photoshop blended with white.
+    Transparency,
+    /// Layers without that flag: the extra channels are saved selections.
+    Selection,
+    /// No layers at all: taken as straight alpha (Pillow does the same).
+    Unknown,
+}
+
+/// The transparent palette index of resource 1047, if any.
+fn transparency_index(resources: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    while resources.get(at..at + 4)? == b"8BIM" {
+        let id = u16::from_be_bytes([*resources.get(at + 4)?, *resources.get(at + 5)?]);
+        let name = usize::from(*resources.get(at + 6)?);
+        let size_at = at + 6 + ((name + 2) & !1);
+        let size = u32::from_be_bytes(resources.get(size_at..size_at + 4)?.try_into().ok()?) as usize;
+        let data = resources.get(size_at + 4..size_at + 4 + size)?;
+        if id == 1047 && size == 2 {
+            return Some(usize::from(u16::from_be_bytes([data[0], data[1]])));
+        }
+        at = size_at + 4 + ((size + 1) & !1);
+    }
+    None
+}
+
+/// The layer count sign of the layer info, or of the `Lr16`/`Lr32` block that 16 and 32-bit files use instead.
+fn extra_channel(section: &[u8], version: usize) -> ExtraChannel {
+    let wide = if version == 2 { 8 } else { 4 };
+    let length = |at: usize| -> usize {
+        section
+            .get(at..at + wide)
+            .map_or(0, |b| b.iter().fold(0, |acc, &v| acc << 8 | usize::from(v)))
+    };
+    let count = |at: usize| section.get(at..at + 2).map(|b| i16::from_be_bytes([b[0], b[1]]));
+    let found = if length(0) > 0 {
+        count(wide)
+    } else {
+        [b"8BIMLr16", b"8BIMLr32", b"8B64Lr16", b"8B64Lr32"]
+            .iter()
+            .find_map(|key| {
+                let at = section.windows(8).position(|w| w == *key)?;
+                count(at + 8 + wide)
+            })
+    };
+    match found {
+        Some(n) if n < 0 => ExtraChannel::Transparency,
+        Some(_) => ExtraChannel::Selection,
+        None => ExtraChannel::Unknown,
+    }
+}
+
+enum Decoded {
+    Integer(Image),
+    Float(FloatImage),
+}
+
+fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     let mut r = Reader { b: bytes, at: 0 };
     if r.take(4)? != b"8BPS" {
         return Err(Error::corrupt(CODEC, "missing header"));
@@ -89,17 +185,28 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(1..=2).contains(&version) || w == 0 || h == 0 || channels == 0 || channels > 56 {
         return Err(Error::corrupt(CODEC, "bad header"));
     }
-    if !matches!(depth, 8 | 16) || !matches!(mode, 1 | 2 | 3 | 4 | 8) {
-        return Err(Error::unsupported(
-            CODEC,
-            format!("{depth}-bit samples in colour mode {mode}"),
-        ));
+    let mode = match (mode, depth) {
+        (0, 1) => Mode::Bitmap,
+        (1, 8 | 16 | 32) => Mode::Gray,
+        (2, 8) => Mode::Indexed,
+        (3, 8 | 16 | 32) => Mode::Rgb,
+        (4, 8 | 16) => Mode::Cmyk,
+        (8, 8 | 16) => Mode::Duotone,
+        _ => {
+            return Err(Error::unsupported(
+                CODEC,
+                format!("{depth}-bit samples in colour mode {mode}"),
+            ));
+        }
+    };
+    if channels < mode.colour_channels() {
+        return Err(Error::corrupt(CODEC, "fewer channels than the colour mode needs"));
     }
-    options.limits.check(w as u32, h as u32, 4, 2)?;
+    options.limits.check(w as u32, h as u32, 4, 4)?;
     let mode_len = r.u32()?;
     let palette = r.take(mode_len)?;
-    let resources = r.u32()?;
-    r.take(resources)?;
+    let resources_len = r.u32()?;
+    let resources = r.take(resources_len)?;
     let layers = if version == 2 {
         let hi = r.u32()?;
         let lo = r.u32()?;
@@ -107,113 +214,159 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else {
         r.u32()?
     };
-    r.take(layers)?;
+    let extra = extra_channel(r.take(layers)?, version);
     let compression = r.u16()?;
-    let bps = depth / 8;
-    let plane_len = w * h * bps;
-    let mut planes = Vec::with_capacity(plane_len * channels.min(5));
-    let mut used = match mode {
-        1 | 2 | 8 => channels.min(2 - usize::from(mode == 2)),
-        3 => channels.min(4),
-        _ => channels.min(5),
-    };
+    let bps = (depth / 8).max(1);
+    let row_len = (w * depth).div_ceil(8);
+    let plane_len = row_len * h;
+    let has_alpha = channels > mode.colour_channels() && extra != ExtraChannel::Selection && mode != Mode::Cmyk;
+    let wanted = mode.colour_channels() + usize::from(has_alpha);
+    let mut planes = Vec::with_capacity(plane_len * wanted);
     match compression {
-        0 => {
-            let available = bytes.len().saturating_sub(r.at) / plane_len.max(1);
-            used = used.min(available.max(1));
-            let data = r.take(plane_len * used)?;
-            planes.extend_from_slice(data);
-        }
+        0 => planes.extend_from_slice(r.take(plane_len * wanted)?),
         1 => {
             let counts: Vec<usize> = (0..channels * h)
                 .map(|_| if version == 2 { r.u32() } else { r.u16() })
                 .collect::<Result<_>>()?;
-            for c in 0..used {
-                for y in 0..h {
-                    let skip: usize = counts[..c * h + y].iter().sum();
-                    let start = r.at + skip;
-                    let row = bytes
-                        .get(start..start + counts[c * h + y])
-                        .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
-                    packbits(row, &mut planes, w * bps)?;
-                }
+            let mut start = r.at;
+            for (n, &count) in counts.iter().enumerate().take(wanted * h) {
+                let row = bytes
+                    .get(start..start + count)
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
+                packbits(row, &mut planes, row_len)?;
+                start += count;
+                debug_assert_eq!(planes.len(), (n + 1) * row_len);
             }
         }
         2 | 3 => {
             let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels)
                 .map_err(|e| Error::corrupt(CODEC, format!("zlib: {e:?}")))?;
-            if raw.len() < plane_len * used {
+            if raw.len() < plane_len * wanted {
                 return Err(Error::corrupt(CODEC, "short ZIP data"));
             }
-            planes.extend_from_slice(&raw[..plane_len * used]);
+            planes.extend_from_slice(&raw[..plane_len * wanted]);
             if compression == 3 {
                 undo_prediction(&mut planes, w, bps);
             }
         }
         other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
     }
-    let sample = |c: usize, i: usize| -> u16 {
-        let at = (c * h * w + i) * bps;
-        if bps == 1 {
-            u16::from(planes[at])
-        } else {
-            u16::from_be_bytes([planes[at], planes[at + 1]])
-        }
-    };
-    let max = if bps == 1 { 255u32 } else { 65535 };
-    let (w32, h32, bits) = (w as u32, h as u32, depth as u8);
+    let (w32, h32) = (w as u32, h as u32);
     let pixels = w * h;
-    let (color, out): (ColorType, Vec<u16>) = match (mode, used) {
-        (1 | 8, 1) => (ColorType::Gray, (0..pixels).map(|i| sample(0, i)).collect()),
-        (1 | 8, _) => (
-            ColorType::GrayAlpha,
-            (0..pixels).flat_map(|i| [sample(0, i), sample(1, i)]).collect(),
-        ),
-        (2, _) => {
-            if palette.len() < 768 || bps != 1 {
+    if mode == Mode::Bitmap {
+        let out = (0..pixels)
+            .map(|i| 1 - ((planes[(i / w) * row_len + (i % w) / 8] >> (7 - i % 8)) & 1))
+            .collect();
+        return Image::new(w32, h32, 1, ColorType::Gray, Pixels::U8(out)).map(Decoded::Integer);
+    }
+    let raw = |c: usize, i: usize| -> u32 {
+        let at = (c * pixels + i) * bps;
+        planes[at..at + bps].iter().fold(0, |acc, &b| acc << 8 | u32::from(b))
+    };
+    let color = match (mode, has_alpha) {
+        (Mode::Gray | Mode::Duotone, false) => ColorType::Gray,
+        (Mode::Gray | Mode::Duotone, true) => ColorType::GrayAlpha,
+        (Mode::Indexed, _) if transparency_index(resources).is_some() => ColorType::Rgba,
+        (Mode::Rgb, true) => ColorType::Rgba,
+        _ => ColorType::Rgb,
+    };
+    let unmatte = extra == ExtraChannel::Transparency && has_alpha;
+    if depth == 32 {
+        let channels = color.channels();
+        let mut out: Vec<f32> = (0..pixels)
+            .flat_map(|i| (0..channels).map(move |c| (i, c)))
+            .map(|(i, c)| f32::from_bits(raw(c, i)))
+            .collect();
+        let blended = |pixel: &[f32]| {
+            pixel[..channels - 1]
+                .iter()
+                .all(|&v| v >= 1.0 - pixel[channels - 1] - 1e-3)
+        };
+        if unmatte && out.chunks_exact(channels).all(blended) {
+            for pixel in out.chunks_exact_mut(channels) {
+                let (colours, alpha) = pixel.split_at_mut(channels - 1);
+                let a = alpha[0];
+                for v in colours {
+                    *v = if a > 0.0 { (*v - (1.0 - a)) / a } else { 0.0 };
+                }
+            }
+        }
+        return FloatImage::new(w32, h32, color, out).map(Decoded::Float);
+    }
+    let max = if bps == 1 { 255u32 } else { 65535 };
+    let out: Vec<u16> = match mode {
+        Mode::Indexed => {
+            if palette.len() < 768 {
                 return Err(Error::corrupt(CODEC, "missing palette"));
             }
-            let rgb = (0..pixels).flat_map(|i| {
-                let v = usize::from(sample(0, i));
-                [
-                    u16::from(palette[v]),
-                    u16::from(palette[256 + v]),
-                    u16::from(palette[512 + v]),
-                ]
-            });
-            (ColorType::Rgb, rgb.collect())
-        }
-        (3, 3) => (
-            ColorType::Rgb,
+            let clear = transparency_index(resources);
             (0..pixels)
-                .flat_map(|i| [sample(0, i), sample(1, i), sample(2, i)])
-                .collect(),
-        ),
-        (3, _) if used >= 4 => (
-            ColorType::Rgba,
-            (0..pixels)
-                .flat_map(|i| [sample(0, i), sample(1, i), sample(2, i), sample(3, i)])
-                .collect(),
-        ),
-        (4, _) => {
-            // Photoshop stores CMYK inverted: 255 means no ink
-            let rgb = (0..pixels).flat_map(|i| {
-                let k = u32::from(sample(3, i));
-                [0, 1, 2].map(|c| (u32::from(sample(c, i)) * k / max) as u16)
-            });
-            (ColorType::Rgb, rgb.collect())
+                .flat_map(|i| {
+                    let v = raw(0, i) as usize;
+                    let rgb = [palette[v], palette[256 + v], palette[512 + v]].map(u16::from);
+                    match clear {
+                        Some(index) if index == v => vec![0; 4],
+                        Some(_) => vec![rgb[0], rgb[1], rgb[2], 255],
+                        None => rgb.to_vec(),
+                    }
+                })
+                .collect()
         }
+        // Photoshop stores CMYK inverted: 255 means no ink
+        Mode::Cmyk => (0..pixels)
+            .flat_map(|i| {
+                let k = raw(3, i);
+                [0, 1, 2].map(|c| (raw(c, i) * k / max) as u16)
+            })
+            .collect(),
         _ => {
-            return Err(Error::unsupported(
-                CODEC,
-                format!("{channels} channels in colour mode {mode}"),
-            ));
+            let channels = color.channels();
+            let mut out: Vec<u16> = (0..pixels)
+                .flat_map(|i| (0..channels).map(move |c| raw(c, i) as u16))
+                .collect();
+            // ImageMagick writes straight colours with the transparency flag; a colour darker than the white matte
+            // allows tells them apart from Photoshop's blended composites
+            let blended = |pixel: &[u16]| {
+                let floor = max.saturating_sub(u32::from(pixel[channels - 1]) + 1);
+                pixel[..channels - 1].iter().all(|&v| u32::from(v) >= floor)
+            };
+            if unmatte && out.chunks_exact(channels).all(blended) {
+                // as OpenImageIO: (stored - (1 - alpha) * white) / alpha, truncated
+                let scale = 1.0 / max as f32;
+                for pixel in out.chunks_exact_mut(channels) {
+                    let alpha = f32::from(pixel[channels - 1]) * scale;
+                    for v in &mut pixel[..channels - 1] {
+                        *v = if alpha > 0.0 {
+                            ((f32::from(*v) - (1.0 - alpha) / scale) / alpha).clamp(0.0, max as f32) as u16
+                        } else {
+                            0
+                        };
+                    }
+                }
+            }
+            out
         }
     };
-    if bits == 8 {
+    let image = if bps == 1 {
         Image::from_u8(w32, h32, color, out.iter().map(|&v| v as u8).collect())
     } else {
         Image::from_u16(w32, h32, 16, color, out)
+    };
+    image.map(Decoded::Integer)
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    match read(bytes, options)? {
+        Decoded::Integer(image) => Ok(image),
+        Decoded::Float(image) => image.to_image(16),
+    }
+}
+
+/// 32-bit files as stored; integer files divided by their largest value.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    match read(bytes, options)? {
+        Decoded::Integer(image) => Ok(FloatImage::from_image(&image)),
+        Decoded::Float(image) => Ok(image),
     }
 }
 

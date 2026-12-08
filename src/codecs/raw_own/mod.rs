@@ -13,25 +13,28 @@ mod develop;
 mod dng;
 mod fuji;
 mod generic;
+mod kodak;
+mod kodak_dcr;
 mod makers;
 mod minolta;
 mod mosaic;
 mod nikon;
 mod olympus;
 mod opcodes;
-mod kodak;
 mod panasonic;
 mod panasonic_v8;
 mod pentax;
+mod phase_one;
 mod preview_fit;
 mod samples;
 mod sony;
 mod sony_arw1;
+mod superccd;
 mod tiff;
 
 pub use develop::Tone;
 pub use makers::{Maker, detect};
-pub use mosaic::{Calibration, Cfa, RawMosaic};
+pub use mosaic::{Calibration, Cfa, RawMosaic, SensorLayout};
 pub use opcodes::{GainGrid, Opcode, OpcodeArea};
 
 use super::DecodeOptions;
@@ -59,8 +62,12 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         Maker::PanasonicRw2 => panasonic::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::OlympusOrf => olympus::decode(&tiff::Tiff::parse(bytes)?, options),
         Maker::CanonCr3 => cr3::decode(bytes, options),
+        Maker::PhaseOneIiq => phase_one::decode(bytes, options),
         Maker::KodakDcr => {
             let tiff = tiff::Tiff::parse(bytes)?;
+            if kodak_dcr::is_dcr(&tiff) {
+                return kodak_dcr::decode(&tiff, options);
+            }
             kodak::decode(&tiff, options).or_else(|e| match e {
                 crate::Error::Unsupported { .. } => generic::decode(&tiff, maker, options).map_err(|_| e),
                 other => Err(other),
@@ -72,7 +79,7 @@ fn decode_sensor(bytes: &[u8], maker: Maker, options: &DecodeOptions) -> Result<
         | Maker::LeafMos
         | Maker::SamsungSrw
         | Maker::OtherTiff => generic::decode(&tiff::Tiff::parse(bytes)?, maker, options),
-        other => Err(unsupported(format!("{} is not decoded yet", other.name()))),
+        Maker::CanonCrw => Err(unsupported("Canon CRW is not decoded yet")),
     }
 }
 
@@ -92,9 +99,7 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         };
         let mut candidates: Vec<&[u8]> = candidates;
         preview_fit::order_candidates(&mut candidates);
-        mosaic.preview_matrix = candidates
-            .into_iter()
-            .find_map(|jpeg| preview_fit::estimate(&mosaic, jpeg));
+        mosaic.previews.jpegs = candidates.into_iter().map(<[u8]>::to_vec).collect();
     }
     Ok(mosaic)
 }

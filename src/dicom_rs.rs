@@ -17,7 +17,7 @@ use dicom_encoding::adapters::{
     PixelDataWriter,
 };
 
-use crate::dicom::{FrameShape, TransferSyntax, decode_frame, encode_frame};
+use crate::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame, encode_frame};
 use crate::{ColorType, Image};
 
 #[derive(Debug, Clone, Copy)]
@@ -56,11 +56,15 @@ fn shape(src: &dyn PixelDataObject) -> Result<FrameShape, &'static str> {
         3 => ColorType::Rgb,
         _ => return Err("SamplesPerPixel other than 1 or 3"),
     };
+    let photometric = src
+        .photometric_interpretation()
+        .map_or(Photometric::default_for(color), Photometric::from_dicom);
     Ok(FrameShape {
         width,
         height,
         bits_stored,
         color,
+        photometric,
     })
 }
 
@@ -126,27 +130,25 @@ impl PixelDataWriter for Adapter {
         let encoded = encode_frame(self.ts, &image).map_err(encode_err)?;
         dst.extend_from_slice(&encoded);
         let mut ops = Vec::new();
-        if self.ts == TransferSyntax::JpegBaseline {
-            if shape.color == ColorType::Rgb {
-                ops.push(AttributeOp::new(
-                    Tag(0x0028, 0x0004),
-                    AttributeAction::SetStr("YBR_FULL_422".into()),
-                ));
-            }
+        let photometric = match self.ts {
+            TransferSyntax::JpegBaseline | TransferSyntax::JpegExtended => Some("YBR_FULL_422"),
+            TransferSyntax::Jpeg2000Lossless
+            | TransferSyntax::Jpeg2000Part2Lossless
+            | TransferSyntax::Htj2kLossless
+            | TransferSyntax::Htj2kLosslessRpcl => Some("YBR_RCT"),
+            TransferSyntax::Jpeg2000 | TransferSyntax::Jpeg2000Part2 | TransferSyntax::Htj2k => Some("YBR_ICT"),
+            _ => None,
+        };
+        if let Some(photometric) = photometric.filter(|_| shape.color == ColorType::Rgb) {
+            ops.push(AttributeOp::new(
+                Tag(0x0028, 0x0004),
+                AttributeAction::SetStr(photometric.into()),
+            ));
+        }
+        if !self.ts.is_lossless() {
             ops.push(AttributeOp::new(
                 Tag(0x0028, 0x2110),
                 AttributeAction::SetStr("01".into()),
-            ));
-        }
-        if shape.color == ColorType::Rgb
-            && matches!(
-                self.ts,
-                TransferSyntax::Jpeg2000Lossless | TransferSyntax::Htj2kLossless | TransferSyntax::Htj2kLosslessRpcl
-            )
-        {
-            ops.push(AttributeOp::new(
-                Tag(0x0028, 0x0004),
-                AttributeAction::SetStr("YBR_RCT".into()),
             ));
         }
         Ok(ops)

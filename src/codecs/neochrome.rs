@@ -32,7 +32,7 @@ fn rgb(word: u16, ste: bool) -> [u8; 3] {
         if ste {
             (((nibble & 7) << 1 | nibble >> 3) * 17) as u8
         } else {
-            (nibble * 255 / 7) as u8
+            ((nibble * 255 + 3) / 7) as u8
         }
     })
 }
@@ -95,6 +95,9 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
             return Err(Error::unsupported(CODEC, format!("more than {} colours", 1 << planes)));
         }
         pixels.push(index);
+    }
+    if planes == 1 {
+        super::palette::mono_bright_first(&mut palette, &mut pixels);
     }
     let mut out = vec![0u8; 2];
     out.extend_from_slice(&resolution.to_be_bytes());

@@ -1,4 +1,4 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF with an EXIF block in the file's byte order, EXIF and XMP only for JPEG XL), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF too, EXIF and XMP only for JPEG XL), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
@@ -60,6 +60,9 @@ fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
             continue;
         }
         let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if len < 2 {
+            return Err(corrupt("segment length below 2"));
+        }
         let segment = bytes
             .get(at..at + 2 + len)
             .ok_or_else(|| corrupt("truncated segment"))?;
@@ -339,6 +342,64 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
     exif_put_u32(block, little, ifd + 2 + count * 12, 0)
 }
 
+/// Turns a whole EXIF block (TIFF header, IFD0 and its EXIF, GPS and interoperability directories) into the other byte
+/// order; `little` is its current one. Undefined data such as the MakerNote is kept byte for byte.
+fn swap_exif_byte_order(block: &mut [u8], little: bool) -> Result<()> {
+    let ifd = exif_u32(block, little, 4)? as usize;
+    swap_exif_ifd(block, little, ifd, 0)?;
+    block[..4].copy_from_slice(if little { b"MM\0*" } else { b"II*\0" });
+    block[4..8].reverse();
+    Ok(())
+}
+
+fn swap_exif_ifd(block: &mut [u8], little: bool, ifd: usize, depth: u8) -> Result<()> {
+    if depth > 3 {
+        return Err(corrupt("EXIF directories nest too deep"));
+    }
+    let count = usize::from(exif_u16(block, little, ifd)?);
+    for i in 0..count {
+        let at = ifd + 2 + i * 12;
+        if block.len() < at + 12 {
+            return Err(corrupt("truncated EXIF"));
+        }
+        let tag = exif_u16(block, little, at)?;
+        let kind = exif_u16(block, little, at + 2)?;
+        let n = exif_u32(block, little, at + 4)? as usize;
+        let unit = match kind {
+            3 | 8 => 2,
+            4 | 5 | 9 | 10 | 11 | 13 => 4,
+            12 => 8,
+            _ => 1,
+        };
+        let len = tiff_type_size(kind).max(unit).saturating_mul(n);
+        let data = if len > 4 {
+            let offset = exif_u32(block, little, at + 8)? as usize;
+            block[at + 8..at + 12].reverse();
+            offset
+        } else {
+            at + 8
+        };
+        if matches!(tag, 34665 | 34853 | 40965) && matches!(kind, 4 | 13) && n == 1 {
+            let sub = exif_u32(block, little, at + 8)? as usize;
+            swap_exif_ifd(block, little, sub, depth + 1)?;
+        }
+        let values = block
+            .get_mut(data..data.saturating_add(len))
+            .ok_or_else(|| corrupt("EXIF value outside the block"))?;
+        for element in values.chunks_exact_mut(unit) {
+            element.reverse();
+        }
+        block[at..at + 2].reverse();
+        block[at + 2..at + 4].reverse();
+        block[at + 4..at + 8].reverse();
+    }
+    block[ifd..ifd + 2].reverse();
+    if let Some(next) = block.get_mut(ifd + 2 + count * 12..ifd + 6 + count * 12) {
+        next.reverse();
+    }
+    Ok(())
+}
+
 /// Appends the EXIF block to `out` and returns the entries of its first directory, offsets pointing into `out`.
 fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16, [u8; 10])>> {
     let exif_little = match exif.get(..4) {
@@ -346,15 +407,12 @@ fn append_exif(out: &mut Vec<u8>, exif: &[u8], little: bool) -> Result<Vec<(u16,
         Some(b"MM\0*") => false,
         _ => return Err(corrupt("EXIF block without a TIFF header")),
     };
+    let mut block = exif.to_vec();
     if exif_little != little {
-        return Err(Error::unsupported(
-            CODEC,
-            "EXIF in a different byte order than the TIFF file",
-        ));
+        swap_exif_byte_order(&mut block, exif_little)?;
     }
     out.resize(out.len().next_multiple_of(2), 0);
     let base = u32::try_from(out.len()).map_err(|_| Error::unsupported(CODEC, "file above 4 GiB"))?;
-    let mut block = exif.to_vec();
     let ifd = exif_u32(&block, little, 4)? as usize;
     rebase_exif_ifd(&mut block, little, ifd, base, 0)?;
     let count = usize::from(exif_u16(&block, little, ifd)?);

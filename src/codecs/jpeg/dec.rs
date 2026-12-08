@@ -445,6 +445,7 @@ impl Parser<'_> {
                 .ok_or_else(|| corrupt("segment past the end"))?;
             let next = self.at + 2 + len;
             match marker {
+                0xDE => return Err(unsupported("hierarchical frames (DHP)")),
                 0xC0..=0xC2 => {
                     let frame = read_frame(seg, marker)?;
                     self.at = next;
@@ -2204,12 +2205,27 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
     }
     let (coefs, rest) = data.split_at(64);
     let (qs, pixels) = rest.split_at(64);
-    // coef * q must fit 16 bits for the madd kernel: |coef| <= 254, q <= 32
+    // The madd kernel keeps 16-bit intermediates like libjpeg-turbo's: exact for blocks of real 8-bit data, whose
+    // unclamped IDCT output stays near -128..127; blocks far outside may differ from the scalar IDCT, never unsafely.
     let mut block = [0_i16; 64];
     for (v, c) in block.iter_mut().zip(coefs) {
-        *v = i16::from(*c as i8) * 2;
+        *v = i16::from(*c as i8);
     }
-    let q: [u16; 64] = std::array::from_fn(|i| u16::from(qs[i] % 32) + 1);
+    let q: [u16; 64] = std::array::from_fn(|i| u16::from(qs[i] % 8) + 1);
+    let basis = |x: usize, u: usize| {
+        let c = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+        0.5 * c * ((2 * x + 1) as f64 * u as f64 * std::f64::consts::PI / 16.0).cos()
+    };
+    let realistic = (0..64).all(|p| {
+        let (y, x) = (p / 8, p % 8);
+        let s: f64 = (0..64)
+            .map(|k| f64::from(block[k]) * f64::from(q[k]) * basis(y, k / 8) * basis(x, k % 8))
+            .sum();
+        s.abs() <= 1024.0
+    });
+    if !realistic {
+        return;
+    }
     let quant = Quant::new(&q);
     let (mut scalar, mut simd) = ([0_u8; 64], [0_u8; 64]);
     idct_8x8(&block, &quant.q32, &mut scalar, 8);

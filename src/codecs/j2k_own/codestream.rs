@@ -74,6 +74,15 @@ pub(super) struct ProgressionChange {
     pub progression: u8,
 }
 
+/// The component transform named by COD: Part 1 RCT/ICT on the first three components, or the Part 2 array
+/// transform of the MCT, MCC and MCO segments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mct {
+    None,
+    Part1,
+    Array,
+}
+
 /// Parameters shared by all components of a tile.
 #[derive(Clone, Debug)]
 pub(super) struct Global {
@@ -83,7 +92,7 @@ pub(super) struct Global {
     /// A POC of a tile-part header was already read (the first replaces the main header ones, later ones add to them).
     pub poc_in_tile: bool,
     pub layers: usize,
-    pub mct: bool,
+    pub mct: Mct,
     pub sop: bool,
     pub eph: bool,
 }
@@ -95,6 +104,7 @@ pub(super) struct Params {
     pub quant: Vec<Quant>,
     /// Region-of-interest shift (RGN, max-shift method) per component.
     pub roi: Vec<u32>,
+    pub multi: super::mct::Markers,
 }
 
 pub(super) struct Tile {
@@ -272,7 +282,12 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
                 poc: std::mem::take(&mut params.global.poc),
                 poc_in_tile: params.global.poc_in_tile,
                 layers,
-                mct: mct == 1,
+                mct: match mct {
+                    0 => Mct::None,
+                    1 => Mct::Part1,
+                    2 => Mct::Array,
+                    _ => return Err(corrupt("COD component transform")),
+                },
                 sop: scod & 2 != 0,
                 eph: scod & 4 != 0,
             };
@@ -338,6 +353,7 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
                 });
             }
         }
+        0x74 | 0x75 | 0x77 => params.multi.read(marker, body)?,
         0x5E => {
             let c = component_index(&mut r, components)?;
             if r.u8()? != 0 {
@@ -399,13 +415,14 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
                         poc: Vec::new(),
                         poc_in_tile: false,
                         layers: 1,
-                        mct: false,
+                        mct: Mct::None,
                         sop: false,
                         eph: false,
                     },
                     coding: Vec::new(),
                     quant: Vec::new(),
                     roi: vec![0; s.comps.len()],
+                    multi: super::mct::Markers::default(),
                 });
                 siz = Some(s);
             }

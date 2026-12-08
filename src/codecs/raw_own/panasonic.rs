@@ -176,7 +176,12 @@ fn decode_linear_blocks(
         return Err(corrupt("RW2 data too short"));
     }
     let mut samples = vec![0_u16; blocks * per_block];
-    for (bytes, dest) in data.as_chunks::<BLOCK_BYTES>().0.iter().zip(samples.chunks_exact_mut(per_block)) {
+    for (bytes, dest) in data
+        .as_chunks::<BLOCK_BYTES>()
+        .0
+        .iter()
+        .zip(samples.chunks_exact_mut(per_block))
+    {
         block(bytes, dest);
     }
     samples.truncate(pixels);

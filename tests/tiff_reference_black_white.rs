@@ -1,4 +1,4 @@
-//! ReferenceBlackWhite (tag 532) of gray and CMYK images, written by hand.
+//! ReferenceBlackWhite (tag 532) of gray and CMYK images, written by hand: ignored, as libtiff, Pillow and ImageMagick do.
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -115,44 +115,25 @@ fn cmyk_entries(refs: Option<&[u32]>) -> Vec<Entry> {
 }
 
 #[test]
-fn gray_reference_range_is_stretched() {
+fn gray_reference_is_ignored() {
     let strip = [0, 16, 125, 235, 255];
-    let img = Decode::new(&file(gray_entries(5, Some(&[16, 1, 235, 1])), &strip))
-        .run()
-        .unwrap();
-    assert_eq!(img.color(), ColorType::Gray);
-    assert_eq!(img.as_u8().unwrap(), &[0, 0, 127, 255, 255][..]);
+    for refs in [Some(&[16, 1, 235, 1][..]), Some(&[0, 1, 255, 1][..]), None] {
+        let img = Decode::new(&file(gray_entries(5, refs), &strip)).run().unwrap();
+        assert_eq!(img.color(), ColorType::Gray);
+        assert_eq!(img.as_u8().unwrap(), &strip[..]);
+    }
 }
 
 #[test]
-fn default_reference_changes_nothing() {
-    let strip = [0, 16, 125, 235, 255];
-    let img = Decode::new(&file(gray_entries(5, Some(&[0, 1, 255, 1])), &strip))
-        .run()
-        .unwrap();
-    assert_eq!(img.as_u8().unwrap(), &strip[..]);
-    let img = Decode::new(&file(gray_entries(5, None), &strip)).run().unwrap();
-    assert_eq!(img.as_u8().unwrap(), &strip[..]);
-}
-
-#[test]
-fn cmyk_reference_range_is_stretched() {
-    let plain = Decode::new(&file(cmyk_entries(None), &[0, 0, 0, 0])).run().unwrap();
-    assert_eq!(plain.as_u8().unwrap(), &[255, 255, 255][..]);
-    // Cyan 128 with range 0..255 stays, with a 0..128 range it becomes full ink
+fn cmyk_reference_is_ignored() {
     let strip = [128, 0, 0, 0];
-    let neutral = Decode::new(&file(
-        cmyk_entries(Some(&[0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])),
-        &strip,
-    ))
-    .run()
-    .unwrap();
-    assert_eq!(neutral.as_u8().unwrap(), &[127, 255, 255][..]);
-    let stretched = Decode::new(&file(
+    let plain = Decode::new(&file(cmyk_entries(None), &strip)).run().unwrap();
+    assert_eq!(plain.as_u8().unwrap(), &[127, 255, 255][..]);
+    let with_reference = Decode::new(&file(
         cmyk_entries(Some(&[0, 1, 128, 1, 0, 1, 255, 1, 0, 1, 255, 1, 0, 1, 255, 1])),
         &strip,
     ))
     .run()
     .unwrap();
-    assert_eq!(stretched.as_u8().unwrap(), &[0, 255, 255][..]);
+    assert_eq!(with_reference.as_u8().unwrap(), plain.as_u8().unwrap());
 }

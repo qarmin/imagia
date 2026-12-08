@@ -80,12 +80,7 @@ impl Decoder for ImgalifierDecoder {
             Photometric::Monochrome => imgalifier::ColorType::Gray,
             Photometric::Rgb => imgalifier::ColorType::Rgb,
         };
-        let frame = FrameShape {
-            width: u32::from(shape.width),
-            height: u32::from(shape.height),
-            bits_stored: shape.bits,
-            color,
-        };
+        let frame = FrameShape::new(u32::from(shape.width), u32::from(shape.height), shape.bits, color);
         Image::from_imgalifier(&decode_frame(transfer_syntax(self.format), stream, frame)?)
     }
 }

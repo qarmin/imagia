@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use imgalifier::{Batch, ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32, seed: u32) -> Image {

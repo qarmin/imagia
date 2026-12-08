@@ -1,98 +1,133 @@
-//! PKM container of an ETC1 texture: `PKM 10` or `PKM 20`, texture type 0 (ETC1 RGB), padded and real sizes in
-//! big-endian 16-bit fields, then 8-byte 4x4 blocks in row-major order. The decoder handles individual and
-//! differential blocks with both flip directions; the encoder writes individual blocks (flip 0) only, lossy.
+//! PKM container of ETC textures: `PKM 10` or `PKM 20`, texture type, padded and real sizes in big-endian 16-bit
+//! fields, then 4x4 blocks in row-major order. Decodes ETC1, ETC2 RGB, ETC2 RGBA (EAC alpha), ETC2 RGBA1 and EAC
+//! R11/RG11 (as 16-bit gray and RGB with zero blue); the encoder writes ETC1 individual blocks (flip 0) only, lossy.
 
-use super::DecodeOptions;
+use super::{DecodeOptions, etc};
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "pkm";
 const HEADER: usize = 16;
 const BLOCK: usize = 8;
-const MODIFIERS: [[i32; 4]; 8] = [
-    [2, 8, -2, -8],
-    [5, 17, -5, -17],
-    [9, 29, -9, -29],
-    [13, 42, -13, -42],
-    [18, 60, -18, -60],
-    [24, 80, -24, -80],
-    [33, 106, -33, -106],
-    [47, 183, -47, -183],
-];
+
+/// The PKM texture types this decoder reads; numbers follow etcpack's `ETC2PACKAGE_*` list.
+#[derive(Clone, Copy)]
+enum Texture {
+    Etc1,
+    Etc2Rgb,
+    Etc2Rgba,
+    Etc2PunchThrough,
+    R11,
+    Rg11,
+}
+
+impl Texture {
+    fn from_type(value: usize) -> Result<Self> {
+        Ok(match value {
+            0 => Self::Etc1,
+            1 => Self::Etc2Rgb,
+            3 => Self::Etc2Rgba,
+            4 => Self::Etc2PunchThrough,
+            5 => Self::R11,
+            6 => Self::Rg11,
+            _ => {
+                return Err(Error::unsupported(
+                    CODEC,
+                    "texture types other than ETC1, ETC2 RGB/RGBA/RGBA1, R11 and RG11",
+                ));
+            }
+        })
+    }
+
+    const fn block_size(self) -> usize {
+        match self {
+            Self::Etc2Rgba | Self::Rg11 => 16,
+            _ => BLOCK,
+        }
+    }
+
+    const fn color(self) -> ColorType {
+        match self {
+            Self::Etc1 | Self::Etc2Rgb | Self::Rg11 => ColorType::Rgb,
+            Self::Etc2Rgba | Self::Etc2PunchThrough => ColorType::Rgba,
+            Self::R11 => ColorType::Gray,
+        }
+    }
+
+    const fn bits(self) -> u8 {
+        match self {
+            Self::R11 | Self::Rg11 => 16,
+            _ => 8,
+        }
+    }
+
+    /// Decodes one block into 16 pixels of `color().channels()` samples, widened to u16.
+    fn decode_block(self, block: &[u8]) -> [[u16; 4]; 16] {
+        let half = |at: usize| -> [u8; BLOCK] { block[at..at + BLOCK].try_into().expect("block length") };
+        let widen11 = |v: u16| (v << 5) | (v >> 6);
+        let colour = |kind| etc::colour_block(half(0), kind).map(|p| p.map(u16::from));
+        match self {
+            Self::Etc1 => colour(etc::Colour::Etc1),
+            Self::Etc2Rgb => colour(etc::Colour::Etc2),
+            Self::Etc2PunchThrough => colour(etc::Colour::Etc2PunchThrough),
+            Self::Etc2Rgba => {
+                let alpha = etc::eac_alpha(half(0));
+                let mut pixels = etc::colour_block(half(BLOCK), etc::Colour::Etc2).map(|p| p.map(u16::from));
+                for (pixel, a) in pixels.iter_mut().zip(alpha) {
+                    pixel[3] = u16::from(a);
+                }
+                pixels
+            }
+            Self::R11 => etc::eac_r11(half(0)).map(|r| [widen11(r), 0, 0, 0]),
+            Self::Rg11 => {
+                let (r, g) = (etc::eac_r11(half(0)), etc::eac_r11(half(BLOCK)));
+                std::array::from_fn(|i| [widen11(r[i]), widen11(g[i]), 0, 0])
+            }
+        }
+    }
+}
 
 fn field(bytes: &[u8], at: usize) -> usize {
     usize::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]))
-}
-
-fn expand5(value: i32) -> i32 {
-    (value << 3) | (value >> 2)
 }
 
 fn clamp(value: i32) -> u8 {
     value.clamp(0, 255) as u8
 }
 
-fn decode_block(block: &[u8]) -> [[u8; 3]; 16] {
-    let diff = block[3] & 2 != 0;
-    let flip = block[3] & 1 != 0;
-    let tables = [usize::from(block[3] >> 5), usize::from((block[3] >> 2) & 7)];
-    let mut bases = [[0i32; 3]; 2];
-    for channel in 0..3 {
-        let byte = i32::from(block[channel]);
-        if diff {
-            let first = byte >> 3;
-            let delta = byte & 7;
-            let second = (first + if delta >= 4 { delta - 8 } else { delta }).clamp(0, 31);
-            bases[0][channel] = expand5(first);
-            bases[1][channel] = expand5(second);
-        } else {
-            bases[0][channel] = (byte >> 4) * 17;
-            bases[1][channel] = (byte & 15) * 17;
-        }
-    }
-    let indices = u32::from_be_bytes([block[4], block[5], block[6], block[7]]);
-    let mut out = [[0u8; 3]; 16];
-    for y in 0..4 {
-        for x in 0..4 {
-            let bit = x * 4 + y;
-            let index = ((((indices >> (16 + bit)) & 1) << 1) | ((indices >> bit) & 1)) as usize;
-            let sub = usize::from(if flip { y >= 2 } else { x >= 2 });
-            let modifier = MODIFIERS[tables[sub]][index];
-            for channel in 0..3 {
-                out[y * 4 + x][channel] = clamp(bases[sub][channel] + modifier);
-            }
-        }
-    }
-    out
-}
-
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < HEADER || &bytes[..4] != b"PKM " || !matches!(&bytes[4..6], b"10" | b"20") {
         return Err(Error::corrupt(CODEC, "bad magic or truncated header"));
     }
-    if field(bytes, 6) != 0 {
-        return Err(Error::unsupported(CODEC, "texture types other than ETC1 RGB"));
-    }
+    let texture = Texture::from_type(field(bytes, 6))?;
     let (w, h) = (field(bytes, 12), field(bytes, 14));
     if w == 0 || h == 0 {
         return Err(Error::corrupt(CODEC, "zero width or height"));
     }
-    options.limits.check(w as u32, h as u32, 3, 1)?;
+    let channels = texture.color().channels();
+    let bytes_per_sample = usize::from(texture.bits() / 8);
+    options.limits.check(w as u32, h as u32, channels, bytes_per_sample)?;
     let (blocks_x, blocks_y) = (w.div_ceil(4), h.div_ceil(4));
+    let block_size = texture.block_size();
     let data = bytes
-        .get(HEADER..HEADER + blocks_x * blocks_y * BLOCK)
+        .get(HEADER..HEADER + blocks_x * blocks_y * block_size)
         .ok_or_else(|| Error::corrupt(CODEC, "truncated block data"))?;
-    let mut out = vec![0u8; w * h * 3];
-    for (n, block) in data.as_chunks::<BLOCK>().0.iter().enumerate() {
+    let mut out = vec![0u16; w * h * channels];
+    for (n, block) in data.chunks_exact(block_size).enumerate() {
         let (bx, by) = (n % blocks_x * 4, n / blocks_x * 4);
-        let pixels = decode_block(block);
+        let pixels = texture.decode_block(block);
         for y in 0..4.min(h - by) {
             for x in 0..4.min(w - bx) {
-                let at = ((by + y) * w + bx + x) * 3;
-                out[at..at + 3].copy_from_slice(&pixels[y * 4 + x]);
+                let at = ((by + y) * w + bx + x) * channels;
+                out[at..at + channels].copy_from_slice(&pixels[y * 4 + x][..channels]);
             }
         }
     }
-    Image::new(w as u32, h as u32, 8, ColorType::Rgb, Pixels::U8(out))
+    let pixels = if texture.bits() == 8 {
+        Pixels::U8(out.into_iter().map(|v| v as u8).collect())
+    } else {
+        Pixels::U16(out)
+    };
+    Image::new(w as u32, h as u32, texture.bits(), texture.color(), pixels)
 }
 
 fn encode_block(pixels: &[[u8; 3]; 16]) -> [u8; BLOCK] {
@@ -115,7 +150,7 @@ fn encode_block(pixels: &[[u8; 3]; 16]) -> [u8; BLOCK] {
             base[channel] = nibble * 17;
         }
         let mut best = (i64::MAX, 0usize, [0usize; 8]);
-        for (table, modifiers) in MODIFIERS.iter().enumerate() {
+        for (table, modifiers) in etc::ETC1_MODIFIERS.iter().enumerate() {
             let mut error = 0i64;
             let mut picks = [0usize; 8];
             for (cell, &(x, y)) in cells.iter().enumerate() {

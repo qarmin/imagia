@@ -1,7 +1,9 @@
 //! DNG opcode lists (DNG 1.7.1.0, chapter 7): parsing of the big-endian lists and the opcodes that change sample
 //! values: `MapPolynomial` (8), `GainMap` (9), `FixVignetteRadial` (3), `ScalePerRow` (12) and `ScalePerColumn` (13).
 //! They run on values normalised to 0..1, list 2 on the raw planes after levels, list 3 on the demosaiced picture,
-//! both in the coordinates of the active area. Geometric opcodes (warps), bad pixel fixes and the others are skipped.
+//! both in the coordinates of the active area. `FixBadPixelsConstant` (4) and `FixBadPixelsList` (5) of list 1 replace
+//! stored samples by the mean of the nearest good samples of the same colour. Geometric opcodes (warps) and the others
+//! are skipped.
 
 /// The image region an opcode works on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,11 +72,35 @@ impl GainGrid {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Opcode {
-    MapPolynomial { area: OpcodeArea, coefficients: Vec<f64> },
-    GainMap { area: OpcodeArea, grid: GainGrid },
-    FixVignetteRadial { k: [f64; 5], centre: [f64; 2] },
-    ScalePerRow { area: OpcodeArea, scales: Vec<f32> },
-    ScalePerColumn { area: OpcodeArea, scales: Vec<f32> },
+    MapPolynomial {
+        area: OpcodeArea,
+        coefficients: Vec<f64>,
+    },
+    GainMap {
+        area: OpcodeArea,
+        grid: GainGrid,
+    },
+    FixVignetteRadial {
+        k: [f64; 5],
+        centre: [f64; 2],
+    },
+    ScalePerRow {
+        area: OpcodeArea,
+        scales: Vec<f32>,
+    },
+    ScalePerColumn {
+        area: OpcodeArea,
+        scales: Vec<f32>,
+    },
+    /// Samples equal to `constant` are bad.
+    FixBadPixelsConstant {
+        constant: u32,
+    },
+    /// Bad samples at `points` (row, column) and inside `rects` (top, left, bottom, right; bottom and right exclusive).
+    FixBadPixelsList {
+        points: Vec<[u32; 2]>,
+        rects: Vec<[u32; 4]>,
+    },
 }
 
 struct Params<'a> {
@@ -174,7 +200,87 @@ fn parse_one(id: u32, data: &[u8]) -> Option<Opcode> {
                 Opcode::ScalePerColumn { area, scales }
             })
         }
+        4 => {
+            let constant = p.u32()?;
+            p.u32()?;
+            Some(Opcode::FixBadPixelsConstant { constant })
+        }
+        5 => {
+            p.u32()?;
+            let (point_count, rect_count) = (p.u32()? as usize, p.u32()? as usize);
+            if point_count.checked_mul(8)?.checked_add(rect_count.checked_mul(16)?)? > data.len() {
+                return None;
+            }
+            let points = (0..point_count)
+                .map(|_| Some([p.u32()?, p.u32()?]))
+                .collect::<Option<_>>()?;
+            let rects = (0..rect_count)
+                .map(|_| Some([p.u32()?, p.u32()?, p.u32()?, p.u32()?]))
+                .collect::<Option<_>>()?;
+            Some(Opcode::FixBadPixelsList { points, rects })
+        }
         _ => None,
+    }
+}
+
+/// Runs the bad pixel opcodes of `ops` on a one-sample-per-pixel image; `colour` gives the CFA colour of a position
+/// (all equal for a monochrome sensor).
+pub(super) fn fix_bad_pixels(ops: &[Opcode], samples: &mut [u16], width: usize, colour: impl Fn(usize, usize) -> u8) {
+    let height = samples.len() / width.max(1);
+    for op in ops {
+        let bad: Vec<bool> = match op {
+            Opcode::FixBadPixelsConstant { constant } => samples.iter().map(|&v| u32::from(v) == *constant).collect(),
+            Opcode::FixBadPixelsList { points, rects } => {
+                let mut bad = vec![false; samples.len()];
+                for &[row, col] in points {
+                    if let Some(b) = (col < width as u32)
+                        .then(|| bad.get_mut(row as usize * width + col as usize))
+                        .flatten()
+                    {
+                        *b = true;
+                    }
+                }
+                for &[top, left, bottom, right] in rects {
+                    for y in (top as usize)..(bottom as usize).min(height) {
+                        bad[y * width..][(left as usize).min(width)..(right as usize).min(width)].fill(true);
+                    }
+                }
+                bad
+            }
+            _ => continue,
+        };
+        let fixed: Vec<(usize, u16)> = bad
+            .iter()
+            .enumerate()
+            .filter(|&(_, &b)| b)
+            .filter_map(|(i, _)| {
+                let (x, y) = (i % width, i / width);
+                let own = colour(x, y);
+                let mut best = (u32::MAX, 0_u32, 0_u32);
+                for dy in -2_isize..=2 {
+                    for dx in -2_isize..=2 {
+                        let (Some(nx), Some(ny)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) else {
+                            continue;
+                        };
+                        let distance = (dx * dx + dy * dy) as u32;
+                        if distance == 0 || nx >= width || ny >= height || bad[ny * width + nx] || colour(nx, ny) != own
+                        {
+                            continue;
+                        }
+                        let v = u32::from(samples[ny * width + nx]);
+                        if distance < best.0 {
+                            best = (distance, v, 1);
+                        } else if distance == best.0 {
+                            best = (distance, best.1 + v, best.2 + 1);
+                        }
+                    }
+                }
+                (best.2 > 0).then(|| (i, ((best.1 + best.2 / 2) / best.2) as u16))
+            })
+            .collect();
+        for (i, v) in fixed {
+            samples[i] = v;
+        }
     }
 }
 
@@ -304,5 +410,25 @@ mod tests {
         let bytes = list(&[(8, poly.clone()), (8, poly)]);
         assert_eq!(parse(&bytes[..bytes.len() - 3]).len(), 1);
         assert!(parse(&[0, 0]).is_empty());
+    }
+
+    #[test]
+    fn bad_pixels_take_the_nearest_good_samples_of_their_colour() {
+        let bayer = |x: usize, y: usize| [[0, 1], [1, 2]][y % 2][x % 2];
+        let mut samples: Vec<u16> = (0..36).map(|i| 100 + i).collect();
+        samples[14] = 0;
+        samples[21] = 0;
+        let constant = parse(&list(&[(4, [0_u32, 0].iter().flat_map(|v| v.to_be_bytes()).collect())]));
+        fix_bad_pixels(&constant, &mut samples, 6, bayer);
+        assert_eq!(samples[14], (112 + 116 + 102 + 126) / 4);
+        assert_eq!(samples[21], (109 + 119 + 123 + 133) / 4);
+        let rect = [0_u32, 1, 1, 1, 0, 2, 2, 4, 4];
+        let ops = parse(&list(&[(5, rect.iter().flat_map(|v| v.to_be_bytes()).collect())]));
+        let mut samples: Vec<u16> = vec![10; 36];
+        samples[6] = 999;
+        samples[14..16].fill(999);
+        samples[20..22].fill(999);
+        fix_bad_pixels(&ops, &mut samples, 6, bayer);
+        assert!(samples.iter().all(|&v| v == 10), "{samples:?}");
     }
 }

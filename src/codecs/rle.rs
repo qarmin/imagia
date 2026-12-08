@@ -55,14 +55,19 @@ pub(crate) fn decode(stream: &[u8], width: u32, height: u32, bits: u8, color: Co
         .iter()
         .map(|&b| u32::from_le_bytes(b) as usize)
         .collect();
-    let bytes = if bits <= 8 { 1 } else { 2 };
-    let count = color.channels() * bytes;
-    if header[0] != count {
+    // Segments follow Bits Allocated, which may be above what Bits Stored needs (8 stored bits in 16-bit words).
+    let channels = color.channels();
+    let bytes = header[0] / channels;
+    if !header[0].is_multiple_of(channels) || bytes == 0 || bytes > 4 || bytes < usize::from(bits).div_ceil(8) {
         return Err(Error::corrupt(
             CODEC,
-            format!("{} segments, {count} expected", header[0]),
+            format!("{} segments for {channels} samples of {bits} bits", header[0]),
         ));
     }
+    if bytes > 2 || bits > 16 {
+        return Err(Error::unsupported(CODEC, "samples above 16 bits"));
+    }
+    let count = header[0];
     let pixels = width as usize * height as usize;
     let mut planes = vec![vec![0_u16; pixels]; color.channels()];
     for k in 0..count {

@@ -16,8 +16,8 @@ Every format and operation is behind its own Cargo feature (`default = []`).
 
 ## Published crate
 
-The published package leaves out `bench/`, `fuzz/`, `references/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). `zune-jpeg`, `zune-core`, `openjp2` and `jxl-oxide` are dev-dependencies used as test references.
+The published package leaves out `bench/`, `fuzz/`, `corpuss/`, `tmp/`, `scripts/`, the generated `tests/corpus/` and two fuzz fixtures derived from third-party samples (`exclude` in `Cargo.toml`). `zune-jpeg`, `zune-core`, `openjp2` and `jxl-oxide` are dev-dependencies used as test references.
 
 ## Using it in Czkawka
 
-Replace `libheif_rs::integration::image::register_all_decoding_hooks()` with `imgalifier::codecs::heif::register_decoding_hooks()` (features `heif`, `image`) and `imgalifier::codecs::avif::register_decoding_hooks()` (features `avif`, `image`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature (see `DECISIONS.md`).
+Instead of `libheif_rs::integration::image::register_all_decoding_hooks()`, decode with `imgalifier::decode` (features `heif`, `avif`) and turn the result into an `image::DynamicImage` with `DynamicImage::from(image)` (feature `image`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature (see `DECISIONS.md`).

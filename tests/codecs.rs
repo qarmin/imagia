@@ -102,12 +102,7 @@ fn lossless_round_trips_on_photo_like_images() {
 fn rle_round_trips_through_dicom_frames() {
     for (bits, color) in [(8, ColorType::Gray), (12, ColorType::Gray), (16, ColorType::Rgb)] {
         let image = photo(33, 21, bits, color, 5);
-        let shape = FrameShape {
-            width: 33,
-            height: 21,
-            bits_stored: bits,
-            color,
-        };
+        let shape = FrameShape::new(33, 21, bits, color);
         for ts in [
             TransferSyntax::RleLossless,
             TransferSyntax::JpegLsLossless,
@@ -439,7 +434,7 @@ proptest! {
         let samples = noise(width as usize * height as usize * color.channels(), imgalifier::max_value(bits), seed);
         let image = Image::from_samples(width, height, bits, color, samples).unwrap();
         for how in [Encode::JpegLossless { predictor: 1 + (seed % 7) as u8 }, Encode::JpegLs, Encode::Rle] {
-            let shape = FrameShape { width, height, bits_stored: bits, color };
+            let shape = FrameShape::new(width, height, bits, color);
             let ts = match how { Encode::JpegLs => TransferSyntax::JpegLsLossless, Encode::Rle => TransferSyntax::RleLossless, _ => TransferSyntax::JpegLossless };
             let bytes = image.encode(how).unwrap();
             let back = decode_frame(ts, &bytes, shape).unwrap();
@@ -472,7 +467,7 @@ fn raw_rejects_the_huge_tiff_entry_regression_file() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions/raw-huge-tiff-entry.bin"),
     )
     .unwrap();
-    assert!(Decode::new(&data).format(Format::Raw).run().is_err());
+    Decode::new(&data).format(Format::Raw).run().unwrap_err();
 }
 
 #[test]

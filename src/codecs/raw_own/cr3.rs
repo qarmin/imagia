@@ -4,12 +4,11 @@
 //! of `moov` is a TIFF with the first EXIF directory (make, model, orientation) and `CMT3` the maker note (sensor
 //! borders, colour data). The sensor track's sample entry has a `CMP1` box (image and tile size, bit depth, plane count,
 //! CFA layout, wavelet levels, header length); its sample starts with tile (`FF01`/`FF11`), plane (`FF02`/`FF12`) and
-//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`, and `crx_wavelet.rs` for the compact
-//! files).
+//! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`).
 
 use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
-use super::crx_wavelet::Tile;
 use super::canon::COLOR_DATA;
+use super::crx_wavelet::{Geometry, QpTable, Quant, Subband};
 use super::tiff::{Tiff, first_uint};
 use super::{RawMosaic, corrupt, unsupported};
 use crate::Result;
@@ -108,54 +107,77 @@ fn cmp1(trak: &[u8]) -> Option<Cmp1> {
     })
 }
 
-/// One part listed in the sample header: tile, plane or subband, its index and data length.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Tile,
-    Plane(u8),
-    Subband,
+fn be16(b: &[u8], at: usize) -> Option<usize> {
+    Some(usize::from(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?)))
 }
 
-fn parts(header: &[u8]) -> Vec<(Part, usize)> {
+/// One part listed in the sample header with its data length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// A tile; `FF11` tiles may start with a quantisation table of `qp_len` bytes followed by `qp_pad` bytes.
+    Tile {
+        qp_len: usize,
+        qp_pad: usize,
+    },
+    Plane(u8),
+    Subband {
+        pad: usize,
+        quant: Quant,
+    },
+}
+
+fn parts(header: &[u8]) -> Result<Vec<(Part, usize)>> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(&[0xFF, kind, hi, lo]) = header.get(at..at + 4) {
         let size = usize::from(u16::from_be_bytes([hi, lo]));
-        let Some(len) = be32(header, at + 4) else { break };
+        let h = header
+            .get(at..at + 4 + size)
+            .ok_or_else(|| corrupt("CR3 sample header"))?;
+        let len = be32(h, 4).ok_or_else(|| corrupt("CR3 sample header"))? as usize;
+        let field = |f: Option<usize>| f.ok_or_else(|| corrupt("CR3 sample header field"));
         let part = match kind {
-            0x01 | 0x11 => Part::Tile,
-            0x02 | 0x12 => Part::Plane(header.get(at + 8).map_or(0, |b| b >> 4)),
-            0x03 | 0x13 => Part::Subband,
+            0x01 => Part::Tile { qp_len: 0, qp_pad: 0 },
+            0x11 => Part::Tile {
+                qp_len: field(be32(h, 12).map(|v| v as usize))?,
+                qp_pad: field(be16(h, 16))?,
+            },
+            0x02 | 0x12 => Part::Plane(h.get(8).map_or(0, |b| b >> 4)),
+            0x03 => {
+                let bits = field(be32(h, 8).map(|v| v as usize))?;
+                if bits & 0x0800_0000 != 0 {
+                    return Err(unsupported("CR3 compact raw with quantisation changing per line"));
+                }
+                Part::Subband {
+                    pad: bits & 0x7FFFF,
+                    quant: Quant::Fixed(((bits >> 19) & 0xFF) as i32),
+                }
+            }
+            0x13 => Part::Subband {
+                pad: field(be16(h, 16))?,
+                quant: Quant::Table {
+                    base: field(be32(h, 12).map(|v| v as usize))? as i32,
+                    mult: field(be16(h, 10))? as i32,
+                },
+            },
             _ => break,
         };
-        out.push((part, len as usize));
+        out.push((part, len));
         at += 4 + size;
     }
-    out
+    Ok(out)
 }
 
-/// The quantisation byte (the second one after the length) of subbands 0 to 8 of a plane in the subband headers: the
-/// steps of `crx_wavelet` were measured on files with these, other values mean other steps.
-const KNOWN_QUANTISATION: [u8; 9] = [0x20, 0x20, 0x20, 0x20, 0x80, 0x80, 0xB0, 0xD0, 0xD0];
-
-fn quantisation_known(header: &[u8]) -> bool {
-    let mut at = 0;
-    let mut band = 0;
-    while let Some(&[0xFF, kind, hi, lo]) = header.get(at..at + 4) {
-        let size = usize::from(u16::from_be_bytes([hi, lo]));
-        match kind {
-            0x02 | 0x12 => band = 0,
-            0x03 | 0x13 => {
-                if band < KNOWN_QUANTISATION.len() && header.get(at + 9) != Some(&KNOWN_QUANTISATION[band]) {
-                    return false;
-                }
-                band += 1;
-            }
-            _ => {}
-        }
-        at += 4 + size;
-    }
-    true
+/// One plane of one tile and where its data is.
+struct PlaneJob<'a> {
+    x0: usize,
+    y0: usize,
+    width: usize,
+    height: usize,
+    index: u8,
+    tile: usize,
+    data: &'a [u8],
+    subbands: Vec<Subband<'a>>,
 }
 
 fn cfa_pattern(code: u8) -> Option<Pattern> {
@@ -190,13 +212,10 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .filter_map(|(_, trak)| Some((cmp1(trak)?, first_sample(trak)?)))
         .max_by_key(|(c, _)| c.width * c.height)
         .ok_or_else(|| corrupt("Canon CR3 without a CRX track"))?;
-    if header.levels > 3 {
-        return Err(unsupported(format!("CR3 CRX with {} wavelet levels", header.levels)));
-    }
-    if header.encoding != 0 || header.planes != 4 || header.bits != 14 {
+    if header.encoding != 0 || header.planes != 4 || header.bits != 14 || header.levels > 3 {
         return Err(unsupported(format!(
-            "CR3 CRX encoding {} with {} planes of {} bits",
-            header.encoding, header.planes, header.bits
+            "CR3 CRX encoding {} with {} planes of {} bits, {} wavelet levels",
+            header.encoding, header.planes, header.bits, header.levels
         )));
     }
     let (width, height) = (header.width, header.height);
@@ -221,57 +240,126 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     let head = sample
         .get(..header.header_len)
         .ok_or_else(|| corrupt("CR3 sample header"))?;
-    let tiles_x = width.div_ceil(tw);
-    if header.levels > 0 && height > th {
-        return Err(unsupported("CR3 compact raw (wavelet) with several tile rows"));
+    let (tiles_x, tiles_y) = (width.div_ceil(tw), height.div_ceil(th));
+    let levels = usize::from(header.levels);
+    if levels > 0 && tiles_y > 1 {
+        return Err(unsupported("CR3 compact raw with more than one row of tiles"));
     }
-    if header.levels > 0 && !quantisation_known(head) {
-        return Err(unsupported("CR3 compact raw (wavelet) with other quantisation"));
-    }
-    if header.levels > 0 && head.get(1).is_some_and(|k| k & 0x10 != 0) {
-        return Err(unsupported("CR3 compact raw (wavelet) with long band records"));
-    }
-    let mut jobs = Vec::new();
+    let mut jobs: Vec<PlaneJob> = Vec::new();
+    let mut tables: Vec<Option<QpTable>> = Vec::new();
     let mut data_at = header.header_len;
-    let mut tile = None::<usize>;
-    for (part, len) in parts(head) {
+    let take = |at: usize, len: usize| -> Result<&[u8]> {
+        let end = at.saturating_add(len);
+        match sample.get(at..end) {
+            Some(data) => Ok(data),
+            None if options.partial => Ok(sample.get(at.min(sample.len())..).unwrap_or_default()),
+            None => Err(corrupt("CR3 plane outside the sample")),
+        }
+    };
+    for (part, len) in parts(head)? {
         match part {
-            Part::Tile => tile = Some(tile.map_or(0, |t| t + 1)),
-            Part::Plane(index) => {
-                let t = tile.ok_or_else(|| corrupt("CR3 plane before its tile"))?;
-                let end = data_at.saturating_add(len);
-                let data = match sample.get(data_at..end) {
-                    Some(data) => data,
-                    None if options.partial => sample.get(data_at.min(sample.len())..).unwrap_or_default(),
-                    None => return Err(corrupt("CR3 plane outside the sample")),
+            Part::Tile { qp_len, qp_pad } => {
+                let t = tables.len();
+                let (tile_w, tile_h) = (
+                    tw.min(width - (t % tiles_x) * tw),
+                    th.min(height.saturating_sub((t / tiles_x) * th)),
+                );
+                let table = if levels > 0 && qp_len > 0 {
+                    let qw = (tile_w / 2).div_ceil(8);
+                    let qh = (tile_h / 2).div_ceil(2);
+                    Some(
+                        super::crx_wavelet::decode_qp_table(take(data_at, qp_len)?, qw, qh)
+                            .ok_or_else(|| corrupt("CR3 quantisation table"))?,
+                    )
+                } else {
+                    None
                 };
-                data_at = end;
+                tables.push(table);
+                data_at = data_at.saturating_add(qp_len).saturating_add(qp_pad);
+            }
+            Part::Plane(index) => {
+                let t = tables
+                    .len()
+                    .checked_sub(1)
+                    .ok_or_else(|| corrupt("CR3 plane before its tile"))?;
                 let (x0, y0) = ((t % tiles_x) * tw, (t / tiles_x) * th);
                 if y0 >= height || index > 3 {
                     return Err(corrupt("CR3 tile or plane index"));
                 }
                 let (w, h) = (tw.min(width - x0), th.min(height - y0));
-                jobs.push((x0, y0, w, h, index, data, Vec::new()));
-            }
-            Part::Subband => {
-                if let Some(job) = jobs.last_mut() {
-                    job.6.push(len);
+                jobs.push(PlaneJob {
+                    x0,
+                    y0,
+                    width: w,
+                    height: h,
+                    index,
+                    tile: t,
+                    data: take(data_at, len)?,
+                    subbands: Vec::new(),
+                });
+                if levels == 0 {
+                    data_at = data_at.saturating_add(len);
                 }
             }
+            Part::Subband { pad, quant } if levels > 0 => {
+                let job = jobs.last_mut().ok_or_else(|| corrupt("CR3 subband before its plane"))?;
+                let data = take(data_at, len)?;
+                job.subbands.push(Subband {
+                    data: &data[..data.len().saturating_sub(pad)],
+                    quant,
+                });
+                data_at = data_at.saturating_add(len);
+            }
+            Part::Subband { .. } => {}
         }
     }
-    if jobs.len() != tiles_x * height.div_ceil(th) * 4 {
+    if jobs.len() != tiles_x * tiles_y * 4 {
         return Err(corrupt("CR3 tile and plane count"));
     }
-    let levels = usize::from(header.levels);
-    let decoded = crate::threading::map_parallel(&jobs, options.threads, |(x0, _, w, h, _, data, bands)| {
-        if levels == 0 {
-            super::crx::decode_plane(data, w / 2, h / 2, header.bits)
-        } else {
-            let tile = if tiles_x > 1 { Tile::Tiled { left_neighbour: *x0 > 0 } } else { Tile::Alone };
-            super::crx_wavelet::decode_plane_wavelet(data, bands, w / 2, h / 2, header.bits, levels, tile)
+    let geometry = |job: &PlaneJob| {
+        let column = job.x0 / tw;
+        Geometry {
+            width: job.width / 2,
+            height: job.height / 2,
+            levels,
+            left: column > 0,
+            right: column + 1 < tiles_x,
         }
-    });
+    };
+    let decoded: Vec<std::result::Result<Vec<u16>, Vec<u16>>> = if levels == 0 {
+        crate::threading::map_parallel(&jobs, options.threads, |job| {
+            super::crx::decode_plane(job.data, job.width / 2, job.height / 2, header.bits)
+        })
+    } else {
+        let mut band_jobs: Vec<(usize, usize)> = jobs
+            .iter()
+            .enumerate()
+            .flat_map(|(j, job)| (0..job.subbands.len()).map(move |b| (j, b)))
+            .collect();
+        band_jobs.sort_by_key(|&(j, b)| std::cmp::Reverse(jobs[j].subbands[b].data.len()));
+        let bands = crate::threading::map_parallel(&band_jobs, options.threads, |&(j, b)| {
+            let job = &jobs[j];
+            let table = tables.get(job.tile).and_then(Option::as_ref);
+            super::crx_wavelet::decode_subband(b, &job.subbands[b], geometry(job), table)
+        });
+        let mut per_plane: Vec<Vec<Option<super::crx_wavelet::Band>>> = jobs
+            .iter()
+            .map(|job| job.subbands.iter().map(|_| None).collect())
+            .collect();
+        for (&(j, b), band) in band_jobs.iter().zip(bands) {
+            per_plane[j][b] = band;
+        }
+        let per_plane: Vec<Option<Vec<super::crx_wavelet::Band>>> =
+            per_plane.into_iter().map(|bands| bands.into_iter().collect()).collect();
+        let planes: Vec<_> = jobs.iter().zip(&per_plane).collect();
+        crate::threading::map_parallel(&planes, options.threads, |&(job, bands)| {
+            let g = geometry(job);
+            bands
+                .as_deref()
+                .and_then(|b| super::crx_wavelet::synthesise(b, g, header.bits))
+                .ok_or_else(|| vec![0; g.width * g.height])
+        })
+    };
     let damaged = decoded.iter().any(|p| p.is_err());
     let planes: Vec<&[u16]> = decoded
         .iter()
@@ -279,7 +367,8 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .collect();
     let mut samples = vec![0_u16; width * height];
     crate::threading::for_each_chunk_mut(&mut samples, width, options.threads, |y, line| {
-        for (&(x0, y0, w, h, index, _, _), plane) in jobs.iter().zip(&planes) {
+        for (job, plane) in jobs.iter().zip(&planes) {
+            let (x0, y0, w, h, index) = (job.x0, job.y0, job.width, job.height, job.index);
             let (dy, dx) = (usize::from(index) / 2, usize::from(index) % 2);
             if y < y0 || y >= y0 + h || (y - y0) % 2 != dy {
                 continue;
@@ -430,36 +519,50 @@ mod tests {
         out
     }
 
-    /// A CR3 with one lossless CRX track of two tiles holding `test_plane` data.
-    fn synthetic_cr3(width: usize, height: usize, tile_width: usize) -> (Vec<u8>, Vec<u16>) {
+    /// A CR3 with one CRX track of `test_plane` data in tiles side by side: lossless, or with `levels` wavelet levels
+    /// (single tile, quantisation step 1).
+    fn synthetic_cr3(width: usize, height: usize, tile_width: usize, levels: u8) -> (Vec<u8>, Vec<u16>) {
         let tiles: Vec<(usize, usize)> = (0..width.div_ceil(tile_width))
             .map(|t| (t * tile_width, tile_width.min(width - t * tile_width)))
             .collect();
+        assert!(levels == 0 || tiles.len() == 1);
         let mut mosaic = vec![0_u16; width * height];
         let mut header = Vec::new();
         let mut payload = Vec::new();
         for (t, &(x0, w)) in tiles.iter().enumerate() {
-            let planes: Vec<Vec<u8>> = (0..4)
+            let planes: Vec<Vec<Vec<u8>>> = (0..4)
                 .map(|p| {
                     let plane = super::super::crx::tests::test_plane(w / 2, height / 2, (t * 4 + p) as u32 + 7);
                     for (i, &v) in plane.iter().enumerate() {
                         let (px, py) = (i % (w / 2), i / (w / 2));
                         mosaic[(2 * py + p / 2) * width + x0 + 2 * px + p % 2] = v;
                     }
-                    super::super::crx::tests::encode_plane(&plane, w / 2, height / 2, 14)
+                    if levels == 0 {
+                        vec![super::super::crx::tests::encode_plane(&plane, w / 2, height / 2, 14)]
+                    } else {
+                        super::super::crx_wavelet::tests::encode_wavelet_plane(
+                            &plane,
+                            w / 2,
+                            height / 2,
+                            usize::from(levels),
+                        )
+                    }
                 })
                 .collect();
-            let total: usize = planes.iter().map(Vec::len).sum();
+            let total: usize = planes.iter().flatten().map(Vec::len).sum();
             header.extend([0xFF, 0x01, 0, 8]);
             header.extend((total as u32).to_be_bytes());
             header.extend([0, (t as u8) << 4, 0, 0]);
-            for (p, data) in planes.iter().enumerate() {
-                for kind in [0x02, 0x03] {
-                    header.extend([0xFF, kind, 0, 8]);
+            for (p, streams) in planes.iter().enumerate() {
+                header.extend([0xFF, 0x02, 0, 8]);
+                header.extend((streams.iter().map(Vec::len).sum::<usize>() as u32).to_be_bytes());
+                header.extend([(p as u8) << 4, 0, 0, 0]);
+                for (i, data) in streams.iter().enumerate() {
+                    header.extend([0xFF, 0x03, 0, 8]);
                     header.extend((data.len() as u32).to_be_bytes());
-                    header.extend([(p as u8) << 4, 0, 0, 0]);
+                    header.extend((((i as u32) << 28) | (4 << 19)).to_be_bytes());
+                    payload.extend(data);
                 }
-                payload.extend(data);
             }
         }
         header.extend([0; 4]);
@@ -467,7 +570,7 @@ mod tests {
         for v in [width, height, tile_width, height] {
             cmp1.extend((v as u32).to_be_bytes());
         }
-        cmp1.extend([14, 0x40, 0, 0]);
+        cmp1.extend([14, 0x40, levels, 0]);
         cmp1.extend((header.len() as u32).to_be_bytes());
         let stsd = boxed(
             *b"stsd",
@@ -500,7 +603,7 @@ mod tests {
 
     #[test]
     fn lossless_crx_tracks_decode() {
-        let (file, mosaic) = synthetic_cr3(204, 30, 104);
+        let (file, mosaic) = synthetic_cr3(204, 30, 104, 0);
         assert_eq!(super::super::detect(&file), Some(super::super::Maker::CanonCr3));
         let decoded = decode(&file, &DecodeOptions::default()).expect("synthetic CR3");
         assert_eq!((decoded.width, decoded.height), (204, 30));
@@ -522,6 +625,23 @@ mod tests {
         )
         .expect("partial");
         assert_eq!(partial.samples[..204 * 4], mosaic[..204 * 4]);
+    }
+
+    #[test]
+    fn compact_crx_tracks_decode() {
+        let (file, mosaic) = synthetic_cr3(102, 46, 102, 3);
+        let decoded = decode(&file, &DecodeOptions::default()).expect("synthetic compact CR3");
+        assert_eq!(decoded.samples, mosaic);
+        if std::env::var_os("IMGALIFIER_SAVE_SEEDS").is_some() {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/raw_own_seeds");
+            std::fs::create_dir_all(&dir).expect("seed folder");
+            std::fs::write(dir.join("crx_compact.cr3"), &file).expect("seed");
+        }
+        decode(&file[..file.len() - 100], &DecodeOptions::default()).unwrap_err();
+        let (mut compact, _) = synthetic_cr3(204, 30, 104, 0);
+        let at = compact.windows(4).position(|w| w == b"CMP1").expect("CMP1") + 4 + 26;
+        compact[at] = 3;
+        decode(&compact, &DecodeOptions::default()).unwrap_err();
     }
 
     #[test]

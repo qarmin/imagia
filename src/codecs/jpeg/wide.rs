@@ -2,7 +2,7 @@
 //! and libjpeg-turbo's 12-bit mode). Written for clarity, not speed: bit by bit Huffman decoding and a separable
 //! floating point IDCT. Component counts 1, 3 and 4 (CMYK and YCCK, converted to RGB) and any integer sampling ratios, restart intervals, several
 //! scans. Chroma is upsampled like libjpeg's "fancy" filter for 2x1 and 2x2 and by replication otherwise.
-//! Progressive and arithmetic streams are decoded too; lossless and hierarchical frames stay `Unsupported`.
+//! Progressive and arithmetic streams are decoded too, and the DCT frames of hierarchical files (`hierarchical.rs`).
 
 use super::arith::{self, Conditioning};
 use super::enc::NATURAL_ORDER;
@@ -139,8 +139,10 @@ fn extend(v: i32, s: u32) -> i32 {
     }
 }
 
-struct Frame {
+pub(super) struct Frame {
     precision: u32,
+    /// A differential frame of a hierarchical file (SOF5, SOF6, SOF13, SOF14).
+    differential: bool,
     width: usize,
     height: usize,
     comps: Vec<Component>,
@@ -155,6 +157,11 @@ fn be16(b: &[u8], at: usize) -> Result<usize> {
 }
 
 fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
+    parse_frame(data, limits, false)
+}
+
+/// `differential_ok` lets the differential frames of a hierarchical file through.
+fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("missing SOI"));
     }
@@ -216,9 +223,12 @@ fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<
                     s = &s[17 + total..];
                 }
             }
-            0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA => {
+            0xC0 | 0xC1 | 0xC2 | 0xC9 | 0xCA | 0xC5 | 0xC6 | 0xCD | 0xCE
+                if differential_ok || !matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE) =>
+            {
                 arithmetic = marker >= 0xC9;
-                progressive = matches!(marker, 0xC2 | 0xCA);
+                progressive = matches!(marker, 0xC2 | 0xCA | 0xC6 | 0xCE);
+                let differential = matches!(marker, 0xC5 | 0xC6 | 0xCD | 0xCE);
                 if frame.is_some() || seg.len() < 6 {
                     return Err(corrupt("bad SOF"));
                 }
@@ -259,6 +269,7 @@ fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<
                 }
                 let mut frame_ = Frame {
                     precision,
+                    differential,
                     width,
                     height,
                     comps,
@@ -276,6 +287,7 @@ fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<
             0xC3 | 0xC5..=0xC7 | 0xCB | 0xCD..=0xCF => {
                 return Err(unsupported(format!("SOF{}", marker - 0xC0)));
             }
+            0xDE => return Err(unsupported("hierarchical frames (DHP)")),
             0xCC => {
                 for pair in seg.as_chunks::<2>().0 {
                     let (index, value) = (usize::from(pair[0]), pair[1]);
@@ -497,7 +509,12 @@ fn decode_scan(
             .ok_or_else(|| corrupt("unknown scan component"))?;
         members.push((index, usize::from(tables >> 4) & 3, usize::from(tables & 15) & 3));
     }
-    let (ss, se, a) = (header[1 + 2 * n], header[2 + 2 * n], header[3 + 2 * n]);
+    // Sequential frames code the whole band whatever Ss, Se, Ah and Al say (libjpeg only warns; seen in DICOM files).
+    let (ss, se, a) = if progressive {
+        (header[1 + 2 * n], header[2 + 2 * n], header[3 + 2 * n])
+    } else {
+        (0, 63, 0)
+    };
     let pass = Pass {
         ss: usize::from(ss),
         se: usize::from(se),
@@ -515,8 +532,6 @@ fn decode_scan(
         if !valid {
             return Err(corrupt("bad progressive scan parameters"));
         }
-    } else if ss != 0 || se != 63 || a != 0 {
-        return Err(unsupported("spectral selection in a sequential frame"));
     }
     let mut huffman = Huffman {
         bits: Bits {
@@ -527,7 +542,7 @@ fn decode_scan(
         },
         eob_run: 0,
     };
-    let mut arith = arithmetic.map(|cond| arith::Decoder::new(data, start, cond));
+    let mut arith = arithmetic.map(|cond| arith::Decoder::new(data, start, cond, f.differential));
     let mut pred = vec![0i32; members.len()];
     let (mcux, mcuy) = (f.width.div_ceil(8 * f.hmax), f.height.div_ceil(8 * f.vmax));
     let (units_x, units_y) = if n == 1 {
@@ -556,6 +571,9 @@ fn decode_scan(
                 let tables = (dc[td].as_ref(), ac[ta].as_ref());
                 for by in 0..v {
                     for bx in 0..h {
+                        if f.differential {
+                            pred[slot] = 0;
+                        }
                         let (x, y) = (ux * h + bx, uy * v + by);
                         let c = &mut f.comps[ci];
                         let block = &mut c.coefs[(y * c.blocks_w + x) * 64..][..64];
@@ -597,7 +615,11 @@ fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i
     let table = idct_table(n);
     let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
     let mut out = vec![0i32; pw * ph];
-    let (shift, max) = (f64::from(1u32 << (f.precision - 1)), (1i32 << f.precision) - 1);
+    let (shift, max) = if f.differential {
+        (0.0, i32::MAX)
+    } else {
+        (f64::from(1u32 << (f.precision - 1)), (1i32 << f.precision) - 1)
+    };
     for by in 0..c.blocks_h {
         for bx in 0..c.blocks_w {
             let block = &c.coefs[(by * c.blocks_w + bx) * 64..][..64];
@@ -614,7 +636,7 @@ fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i
             for y in 0..n {
                 for x in 0..n {
                     let s: f64 = (0..n).map(|u| table[y][u] * tmp[u * 8 + x]).sum();
-                    out[(by * n + y) * pw + bx * n + x] = ((s + shift).round() as i32).clamp(0, max);
+                    out[(by * n + y) * pw + bx * n + x] = ((s + shift).round() as i32).clamp(-max, max);
                 }
             }
         }
@@ -722,6 +744,56 @@ pub(super) fn coefficients_with_transform(
     ))
 }
 
+/// One frame of a hierarchical file: every component at its own size (`id`, sampling factors, plane), differential
+/// frames as signed differences without the level shift.
+pub(super) fn frame_components(
+    data: &[u8],
+    limits: &Limits,
+) -> Result<(u32, Vec<(u8, usize, usize, crate::codecs::jpeg_hierarchy::Plane)>)> {
+    let (f, quant, _) = parse_frame(data, limits, true)?;
+    let comps = f
+        .comps
+        .iter()
+        .map(|c| {
+            let samples = plane_samples(&f, c, &quant[c.quant], 8);
+            let pw = c.blocks_w * 8;
+            let (cw, ch) = ((f.width * c.h).div_ceil(f.hmax), (f.height * c.v).div_ceil(f.vmax));
+            let plane = crate::codecs::jpeg_hierarchy::Plane {
+                width: cw,
+                height: ch,
+                samples: (0..ch).flat_map(|y| samples[y * pw..y * pw + cw].to_vec()).collect(),
+            };
+            (c.id, c.h, c.v, plane)
+        })
+        .collect();
+    Ok((f.precision, comps))
+}
+
+/// The final components of a hierarchical file (each `width` x `height` of its sampling) to an image.
+pub(super) fn hierarchical_image(
+    (w, h): (usize, usize),
+    precision: u32,
+    comps: &[(u8, usize, usize, crate::codecs::jpeg_hierarchy::Plane)],
+    adobe_transform: Option<u8>,
+) -> Result<Image> {
+    let hmax = comps.iter().map(|c| c.1).max().unwrap_or(1);
+    let vmax = comps.iter().map(|c| c.2).max().unwrap_or(1);
+    if comps.iter().any(|c| hmax % c.1 != 0 || vmax % c.2 != 0) || !matches!(comps.len(), 1 | 3 | 4) {
+        return Err(unsupported("fractional sampling ratios or component count"));
+    }
+    let max = (1i32 << precision) - 1;
+    let planes: Vec<Vec<i32>> = comps
+        .iter()
+        .map(|(_, ch, cv, p)| {
+            let clamped: Vec<i32> = p.samples.iter().map(|&v| v.clamp(0, max)).collect();
+            let size = (p.width, p.height);
+            to_full_size(&clamped, size, size, (hmax / ch, vmax / cv), (w, h), comps.len() == 3)
+        })
+        .collect();
+    let ids: Vec<u8> = comps.iter().map(|c| c.0).collect();
+    planes_to_image((w, h), precision, &ids, adobe_transform, &planes)
+}
+
 /// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).
 pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Image> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
@@ -763,6 +835,7 @@ pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize,
 }
 
 /// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.
+#[cfg(feature = "heif")]
 pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     let (f, quant, _) = parse(data, limits)?;
     if f.precision != 8 || !matches!(f.comps.len(), 1 | 3) {
@@ -784,33 +857,65 @@ fn full_planes(f: &Frame, quant: &[[u16; 64]; 4], n: usize) -> Vec<Vec<i32>> {
         let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
         let cw = ((f.width * c.h * n).div_ceil(f.hmax * 8)).min(pw);
         let ch = ((f.height * c.v * n).div_ceil(f.vmax * 8)).min(ph);
-        let (rx, ry) = (f.hmax / c.h, f.vmax / c.v);
-        let full: Vec<i32> = match (rx, ry) {
-            (1, 1) => (0..h).flat_map(|y| samples[y * pw..y * pw + w].to_vec()).collect(),
-            (2, 1 | 2) | (1, 2) if f.comps.len() == 3 => {
-                let up = upsample_fancy(&samples, pw, cw, ch, rx, ry);
-                let uw = cw * rx;
-                (0..h)
-                    .flat_map(|y| (0..w).map(move |x| (x.min(uw - 1), y)))
-                    .map(|(x, y)| up[y.min(ch * ry - 1) * uw + x])
-                    .collect()
-            }
-            _ => (0..h)
-                .flat_map(|y| (0..w).map(move |x| (x, y)))
-                .map(|(x, y)| samples[(y / ry).min(ph - 1) * pw + (x / rx).min(pw - 1)])
-                .collect(),
-        };
-        planes.push(full);
+        let ratio = (f.hmax / c.h, f.vmax / c.v);
+        planes.push(to_full_size(
+            &samples,
+            (pw, ph),
+            (cw, ch),
+            ratio,
+            (w, h),
+            f.comps.len() == 3,
+        ));
     }
     planes
+}
+
+/// A component plane (`stride` x `rows` samples of which `size` are real) upsampled by `ratio` and cut to `full`;
+/// three-component images get the fancy filter for 2x1, 2x2 and 1x2, the rest repeats samples.
+fn to_full_size(
+    samples: &[i32],
+    (pw, ph): (usize, usize),
+    (cw, ch): (usize, usize),
+    (rx, ry): (usize, usize),
+    (w, h): (usize, usize),
+    three: bool,
+) -> Vec<i32> {
+    match (rx, ry) {
+        (1, 1) => (0..h).flat_map(|y| samples[y * pw..y * pw + w].to_vec()).collect(),
+        (2, 1 | 2) | (1, 2) if three => {
+            let up = upsample_fancy(samples, pw, cw, ch, rx, ry);
+            let uw = cw * rx;
+            (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x.min(uw - 1), y)))
+                .map(|(x, y)| up[y.min(ch * ry - 1) * uw + x])
+                .collect()
+        }
+        _ => (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| samples[(y / ry).min(ph - 1) * pw + (x / rx).min(pw - 1)])
+            .collect(),
+    }
 }
 
 fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>, n: usize) -> Result<Image> {
     let (w, h) = ((f.width * n).div_ceil(8), (f.height * n).div_ceil(8));
     let planes = full_planes(f, quant, n);
-    let bits = f.precision as u8;
-    let max = (1i32 << f.precision) - 1;
-    let half = 1i32 << (f.precision - 1);
+    let ids: Vec<u8> = f.comps.iter().map(|c| c.id).collect();
+    planes_to_image((w, h), f.precision, &ids, adobe_transform, &planes)
+}
+
+/// Full-size component planes to an image: gray, YCbCr or RGB (by Adobe transform 0 or the component ids `RGB`) to
+/// RGB, CMYK and YCCK to RGB.
+pub(super) fn planes_to_image(
+    (w, h): (usize, usize),
+    precision: u32,
+    ids: &[u8],
+    adobe_transform: Option<u8>,
+    planes: &[Vec<i32>],
+) -> Result<Image> {
+    let bits = precision as u8;
+    let max = (1i32 << precision) - 1;
+    let half = 1i32 << (precision - 1);
     let ycc_to_rgb = |y: i32, cb: i32, cr: i32| {
         let (cb, cr, y) = (f64::from(cb - half), f64::from(cr - half), f64::from(y));
         [
@@ -820,9 +925,9 @@ fn assemble(f: &Frame, quant: &[[u16; 64]; 4], adobe_transform: Option<u8>, n: u
         ]
     };
     let out: Vec<u16> = match planes.len() {
-        1 => planes[0].iter().map(|&v| v as u16).collect(),
+        1 => planes[0].iter().map(|&v| v.clamp(0, max) as u16).collect(),
         3 => {
-            let rgb_ids = f.comps.iter().map(|c| c.id).eq(*b"RGB");
+            let rgb_ids = ids == b"RGB";
             let direct = adobe_transform == Some(0) || rgb_ids;
             (0..w * h)
                 .flat_map(|i| {

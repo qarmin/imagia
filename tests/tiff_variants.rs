@@ -121,3 +121,21 @@ fn tiffcp_variants_decode_like_their_source() {
         (raw.width(), raw.height(), 3)
     );
 }
+
+#[test]
+fn tiled_sgilog_decodes_like_strips() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/tiff");
+    for name in ["sgilog-l16", "sgilog-luv24", "sgilog-luv32"] {
+        let decode = |suffix: &str| {
+            let path = dir.join(format!("{name}{suffix}.tif"));
+            Decode::new(&std::fs::read(&path).unwrap()).run_float().unwrap()
+        };
+        let (strips, tiles) = (decode(""), decode("-tiled"));
+        assert_eq!(
+            (tiles.width(), tiles.height()),
+            (strips.width(), strips.height()),
+            "{name}"
+        );
+        assert_eq!(tiles.data(), strips.data(), "{name}");
+    }
+}

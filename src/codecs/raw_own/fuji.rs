@@ -1,26 +1,25 @@
 //! Fujifilm RAF: a big-endian header (`FUJIFILMCCD-RAW`, offsets at byte 84 to the JPEG preview, the tag directory and
 //! the sensor data), a directory of (tag, size, value) records and the sensor section. Newer files hold a little TIFF in
 //! the sensor section whose `0xF000` directory gives the size (`0xF001`, `0xF002`), bits (`0xF003`), data offset and
-//! length (`0xF007`, `0xF008`), black levels (`0xF00A`) and the as-shot white balance in green, red, blue order
-//! (`0xF00E`); older files put 16-bit big-endian samples at the start of the section and their size in record
-//! `0x0100`. The colour filter pattern is record `0x0131` read backwards (6x6 for X-Trans), crop origin and size are
-//! records `0x0110` and `0x0111`. Derived from hex analysis of sample files; checked against LibRaw output. The
-//! compressed variants are not decoded.
+//! length (`0xF007`, `0xF008`; 16-bit words, or 12-bit samples packed least significant bits first, or 14-bit samples
+//! most significant bit first in little-endian 32-bit words, by the length), black levels (`0xF00A`) and the as-shot white balance in green, red, blue order
+//! (`0xF00E`); older files put 16-bit samples (big or little-endian, the order that keeps them within 14 bits) at the
+//! start of the section and their size in record `0x0100`. The colour filter pattern is record `0x0131` read backwards
+//! (6x6 for X-Trans); files without it whose record `0x0121` differs from the raw size are SuperCCD sensors sized by it (`superccd.rs`), those with a
+//! non-zero `0x0122` (SuperCCD SR) are refused. Crop origin and size are records `0x0110` and `0x0111`. Derived from
+//! hex analysis of sample files; checked against LibRaw output. The compressed variants are not decoded.
 
 use super::tiff::{Tiff, first_uint, uints};
-use super::{Cfa, RawMosaic, corrupt, samples, unsupported};
+use super::{Cfa, RawMosaic, SensorLayout, corrupt, samples, superccd, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 
 const RAW_SIZE: u16 = 0x0100;
 const CROP_ORIGIN: u16 = 0x0110;
 const CROP_SIZE: u16 = 0x0111;
+const SUPER_CCD_SIZE: u16 = 0x0121;
+const SUPER_CCD_SR: u16 = 0x0122;
 const PATTERN: u16 = 0x0131;
-const BAYER_LAYOUT: u16 = 0x0130;
-/// Plain sections are 14-bit; the S200EXR stores little-endian words, the others big-endian, told apart by which order
-/// leaves fewer samples above 14 bits.
-const MAX_14_BIT: u16 = 16383;
-const ROUGH_DISTANCE: u64 = 400;
 const OLD_WB: u16 = 0x2FF0;
 
 fn be32(b: &[u8], at: usize) -> Option<usize> {
@@ -67,15 +66,6 @@ struct Section {
     wb: Option<[f64; 3]>,
 }
 
-/// The S1, SL1000 and HS10 have the same length as packed data but hold something else: next to the packed samples of the
-/// other bodies (mean distance to the same colour two columns left 14 to 90) theirs come out at over 1100.
-fn is_rough(samples: &[u16], width: usize, height: usize) -> bool {
-    let start = height / 2 * width;
-    let rows = &samples[start..(start + 128 * width).min(samples.len())];
-    let total: u64 = rows.windows(3).map(|w| u64::from(w[0].abs_diff(w[2]))).sum();
-    total > rows.len() as u64 * ROUGH_DISTANCE
-}
-
 fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
     let tiff = Tiff::parse(section)?;
     let ifd0 = tiff.first_ifd()?;
@@ -95,50 +85,44 @@ fn tiff_section(section: &[u8], options: &DecodeOptions) -> Result<Section> {
     let bits = value(0xF003).unwrap_or(14).clamp(8, 16) as u8;
     let offset = value(0xF007).ok_or_else(|| corrupt("RAF data offset"))?;
     let len = value(0xF008).ok_or_else(|| corrupt("RAF data length"))?;
+    let count = width * height;
+    let data = section
+        .get(offset..offset.saturating_add(len).min(section.len()))
+        .ok_or_else(|| corrupt("RAF data outside the file"))?;
+    let mut samples = Vec::with_capacity(count);
+    match bits {
+        _ if len >= count * 2 => {
+            let data = data
+                .get(..count * 2)
+                .ok_or_else(|| corrupt("RAF data outside the file"))?;
+            samples.extend(data.as_chunks::<2>().0.iter().map(|c| {
+                if tiff.little {
+                    u16::from_le_bytes(*c)
+                } else {
+                    u16::from_be_bytes(*c)
+                }
+            }));
+        }
+        12 if len >= count * 3 / 2 => samples::unpack_low_first(data, count, &mut samples),
+        14 if len >= count * 7 / 4 => {
+            let swapped: Vec<u8> = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|w| [w[3], w[2], w[1], w[0]])
+                .collect();
+            samples::unpack(&swapped, 14, false, count, &mut samples)?;
+        }
+        _ => return Err(unsupported("Fujifilm compressed RAF is not decoded yet")),
+    }
+    if samples.len() != count {
+        return Err(corrupt("RAF data outside the file"));
+    }
     let black = uints(&tiff, &ifd, 0xF00A).iter().map(|&v| v as f64).collect();
     let wb = match uints(&tiff, &ifd, 0xF00E).as_slice() {
         [g, r, b, ..] if *g > 0 && *r > 0 && *b > 0 => Some([*r as f64, *g as f64, *b as f64]),
         _ => None,
     };
-    let packed = (width * height * 3).div_ceil(2);
-    if bits == 12 && (packed..width * height * 2).contains(&len) {
-        let data = offset
-            .checked_add(packed)
-            .and_then(|end| section.get(offset..end))
-            .ok_or_else(|| corrupt("RAF data outside the file"))?;
-        let mut samples = Vec::with_capacity(width * height);
-        samples::unpack_low_first(data, width * height, &mut samples);
-        if is_rough(&samples, width, height) {
-            return Err(unsupported("Fujifilm compressed RAF is not decoded yet"));
-        }
-        return Ok(Section {
-            width,
-            height,
-            bits,
-            samples,
-            black,
-            wb,
-        });
-    }
-    if len < width * height * 2 {
-        return Err(unsupported("Fujifilm compressed RAF is not decoded yet"));
-    }
-    let data = offset
-        .checked_add(width * height * 2)
-        .and_then(|end| section.get(offset..end))
-        .ok_or_else(|| corrupt("RAF data outside the file"))?;
-    let samples = data
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| {
-            if tiff.little {
-                u16::from_le_bytes(*c)
-            } else {
-                u16::from_be_bytes(*c)
-            }
-        })
-        .collect();
     Ok(Section {
         width,
         height,
@@ -159,9 +143,15 @@ fn plain_section(section: &[u8], size: Option<(u32, u32)>, options: &DecodeOptio
     let data = section
         .get(..width * height * 2)
         .ok_or_else(|| unsupported("Fujifilm RAF with packed or compressed data"))?;
-    let words = data.as_chunks::<2>().0;
-    let above = |order: fn([u8; 2]) -> u16| words.iter().step_by(7).filter(|&&c| order(c) > MAX_14_BIT).count();
-    let word = if above(u16::from_le_bytes) < above(u16::from_be_bytes) {
+    let above_14_bits = |read: fn([u8; 2]) -> u16| {
+        data.as_chunks::<2>()
+            .0
+            .iter()
+            .step_by(7)
+            .filter(|&&c| read(c) > 0x3FFF)
+            .count()
+    };
+    let read: fn([u8; 2]) -> u16 = if above_14_bits(u16::from_le_bytes) < above_14_bits(u16::from_be_bytes) {
         u16::from_le_bytes
     } else {
         u16::from_be_bytes
@@ -170,7 +160,7 @@ fn plain_section(section: &[u8], size: Option<(u32, u32)>, options: &DecodeOptio
         width,
         height,
         bits: 14,
-        samples: data.as_chunks::<2>().0.iter().map(|c| word(*c)).collect(),
+        samples: data.as_chunks::<2>().0.iter().map(|&c| read(c)).collect(),
         black: Vec::new(),
         wb: None,
     })
@@ -198,19 +188,39 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     } else {
         plain_section(section, record(RAW_SIZE).and_then(be16_pair), options)?
     };
-    let (rows, cols, pattern) = match (record(PATTERN), record(BAYER_LAYOUT)) {
-        (Some(p), _) if p.len() == 36 && p.iter().all(|&c| c <= 2) => {
-            let pattern: Vec<u8> = p.iter().rev().copied().collect();
-            if (0..36).all(|i| pattern[i] == pattern[(i / 6 % 2) * 6 + i % 2]) {
+    let pattern = match record(PATTERN) {
+        Some(p) if p.len() == 36 && p.iter().all(|&c| c <= 2) => Some(p.iter().rev().copied().collect::<Vec<u8>>()),
+        _ => None,
+    };
+    let super_ccd = match (&pattern, record(SUPER_CCD_SIZE).and_then(be16_pair)) {
+        (None, Some(size)) if record(RAW_SIZE).and_then(be16_pair) != Some(size) => {
+            superccd::layout(size.0, size.1, s.width as u32, s.height as u32)
+        }
+        _ => None,
+    };
+    let full = [0, 0, s.height as u32, s.width as u32];
+    let mut phase_unknown = false;
+    let (cfa, layout, active_area) = match (pattern, super_ccd) {
+        (Some(pattern), _) => {
+            let (rows, cols, pattern) = if (0..36).all(|i| pattern[i] == pattern[(i / 6 % 2) * 6 + i % 2]) {
                 (2, 2, vec![pattern[0], pattern[1], pattern[6], pattern[7]])
             } else {
                 (6, 6, pattern)
-            }
+            };
+            (Cfa { rows, cols, pattern }, SensorLayout::Rectangular, full)
         }
-        (None, Some(&[a, b, c, d])) if [a, b, c, d].iter().all(|v| (8..=11).contains(v)) => {
-            (2, 2, [a, b, c, d].map(|v| [2, 1, 0, 1][usize::from(v - 8)]).to_vec())
+        (None, Some(_)) if record(SUPER_CCD_SR).is_some_and(|v| v.iter().any(|&b| b != 0)) => {
+            return Err(unsupported("Fujifilm SuperCCD SR (two photodiodes per site)"));
         }
-        _ => return Err(unsupported("RAF without a colour pattern record")),
+        (None, Some((interleaved, active))) => (
+            superccd::stored_cfa(interleaved),
+            SensorLayout::Diagonal { interleaved },
+            active,
+        ),
+        (None, None) => {
+            phase_unknown = true;
+            (bayer_by_green_sites(&s), SensorLayout::Rectangular, full)
+        }
     };
     let max = f64::from((1_u32 << s.bits) - 1);
     let (black_repeat, black) = match s.black.len() {
@@ -219,6 +229,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         1 => ([1, 1], std::mem::take(&mut s.black)),
         _ => ([1, 1], vec![0.0]),
     };
+    let [top, left, bottom, right] = active_area;
     let crop = match (
         record(CROP_ORIGIN).and_then(be16_pair),
         record(CROP_SIZE).and_then(be16_pair),
@@ -228,7 +239,11 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         {
             [left, top, w, h]
         }
-        _ => [0, 0, s.width as u32, s.height as u32],
+        _ => [0, 0, right - left, bottom - top],
+    };
+    let crop = match layout {
+        SensorLayout::Rectangular => crop,
+        SensorLayout::Diagonal { .. } => [0, 0, right - left, bottom - top],
     };
     let wb = s.wb.or_else(|| match record(OLD_WB) {
         Some(v) if v.len() >= 8 => {
@@ -246,7 +261,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
     if s.samples.len() != s.width * s.height {
         return Err(corrupt("RAF sample count"));
     }
-    Ok(RawMosaic {
+    let mut mosaic = RawMosaic {
         make: make.to_owned(),
         model,
         width: s.width as u32,
@@ -254,8 +269,8 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         planes: 1,
         bits: s.bits,
         samples: s.samples,
-        cfa: Some(Cfa { rows, cols, pattern }),
-        active_area: [0, 0, s.height as u32, s.width as u32],
+        cfa: Some(cfa),
+        active_area,
         crop,
         black_repeat,
         black,
@@ -267,21 +282,60 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         as_shot_neutral,
         as_shot_white_xy: None,
         preview_matrix: None,
+        previews: super::mosaic::Previews::default(),
+        layout,
+        opcode_list1: Vec::new(),
         opcode_list2: Vec::new(),
         opcode_list3: Vec::new(),
         orientation: 1,
-    })
+    };
+    if phase_unknown {
+        choose_red_and_blue(&mut mosaic, preview(bytes))?;
+    }
+    Ok(mosaic)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn smooth_samples_are_packed_data_and_noise_is_not() {
-        let smooth: Vec<u16> = (0..64 * 256).map(|i| 1000 + (i % 7) as u16 * 10).collect();
-        assert!(!is_rough(&smooth, 64, 256));
-        let noise: Vec<u16> = (0..64 * 256_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 20) as u16 & 0xFFF).collect();
-        assert!(is_rough(&noise, 64, 256));
+/// A Bayer pattern whose green sites are the checkerboard class with the smaller difference to the diagonal neighbour
+/// (green next to green, against red next to blue); red and blue are told apart later by [`choose_red_and_blue`].
+fn bayer_by_green_sites(s: &Section) -> Cfa {
+    let (w, h) = (s.width, s.height);
+    let mut sums = [0_u64; 2];
+    for y in (h / 4..3 * h / 4).step_by(3) {
+        for x in (w / 4..3 * w / 4).step_by(3) {
+            let (a, b) = (s.samples[y * w + x], s.samples[(y + 1) * w + x + 1]);
+            sums[(x + y) % 2] += u64::from(a.abs_diff(b));
+        }
     }
+    let pattern = if sums[0] <= sums[1] {
+        vec![1, 0, 2, 1]
+    } else {
+        vec![0, 1, 1, 2]
+    };
+    Cfa {
+        rows: 2,
+        cols: 2,
+        pattern,
+    }
+}
+
+/// Swaps red and blue when that brings the sensor colours closer to the embedded JPEG's.
+fn choose_red_and_blue(mosaic: &mut RawMosaic, jpeg: Option<&[u8]>) -> Result<()> {
+    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let jpeg = jpeg.ok_or_else(|| unsupported("RAF without a colour pattern record or a preview"))?;
+    let error = |m: &RawMosaic| {
+        super::preview_fit::colour_error(m, jpeg, &identity)
+            .ok_or_else(|| unsupported("RAF without a colour pattern record: the preview does not match"))
+    };
+    let as_guessed = error(mosaic)?;
+    let Some(cfa) = mosaic.cfa.as_mut() else {
+        return Ok(());
+    };
+    let guessed = cfa.pattern.clone();
+    cfa.pattern = guessed.iter().map(|&c| 2 - c).collect();
+    if error(mosaic)? > as_guessed
+        && let Some(cfa) = mosaic.cfa.as_mut()
+    {
+        cfa.pattern = guessed;
+    }
+    Ok(())
 }

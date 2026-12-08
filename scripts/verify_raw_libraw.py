@@ -78,6 +78,25 @@ def read_pnm(path):
     return w, h, channels, samples
 
 
+def unflip(w, h, samples, flip):
+    """LibRaw's developed picture (turned by `flip`: 3 half turn, 5 quarter left, 6 quarter right) in sensor orientation."""
+    if flip not in (3, 5, 6):
+        return w, h, samples
+    ow, oh = (w, h) if flip == 3 else (h, w)
+    out = array.array("H", bytes(len(samples) * 2))
+    for y in range(oh):
+        for x in range(ow):
+            if flip == 3:
+                rx, ry = ow - 1 - x, oh - 1 - y
+            elif flip == 6:
+                rx, ry = oh - 1 - y, x
+            else:
+                rx, ry = y, ow - 1 - x
+            src, dst = (ry * w + rx) * 3, (y * ow + x) * 3
+            out[dst : dst + 3] = samples[src : src + 3]
+    return ow, oh, out
+
+
 def fit_psnr(a, b, stride):
     """PSNR of a against b after scaling each of the three channels of a by the least squares gain; also returns the gains."""
     channel_psnr, gains = [], []
@@ -154,10 +173,15 @@ def check(path, args, summary):
             summary["cfa_diff"] += 1
             lines.append(f"cfa differs: ours {own['cfa6']} libraw {ref['cfa6']}")
         lines.append(f"levels: ours black {own.get('black')} white {own.get('white')} | libraw black {ref.get('black')} cblack {ref.get('cblack')} maximum {ref.get('maximum')}")
-        lines.append(f"size: ours {own.get('developed')} | libraw {ref.get('developed')}")
-        if own.get("developed") == ref.get("developed") and os.path.exists(own_dev) and os.path.exists(ref_dev):
+        flip = int(ref.get("flip", 0) or 0)
+        ref_size = ref.get("developed", "")
+        if flip in (5, 6) and "x" in ref_size:
+            ref_size = "x".join(reversed(ref_size.split("x")))
+        lines.append(f"size: ours {own.get('developed')} | libraw {ref_size} (flip {flip} undone)")
+        if own.get("developed") == ref_size and os.path.exists(own_dev) and os.path.exists(ref_dev):
             _, _, _, a = read_pnm(own_dev)
-            _, _, _, b = read_pnm(ref_dev)
+            rw, rh, _, b = read_pnm(ref_dev)
+            _, _, b = unflip(rw, rh, b, flip)
             quality, gains = fit_psnr(a, b, args.stride)
             summary["psnr"].append(quality)
             lines.append(f"develop vs libraw: {quality:.1f} dB (gain fit {gains[0]:.3f} {gains[1]:.3f} {gains[2]:.3f})")

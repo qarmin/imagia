@@ -1,13 +1,15 @@
 //! TIFF and BigTIFF, own code: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and CIELab (converted to
-//! sRGB); strips and tiles; none, LZW, PackBits, Deflate, JPEG and CCITT G3/G4 compression with the horizontal and
-//! floating point predictors. 32-bit integer samples are reduced to their top 16 bits, floating point samples are
-//! clamped to 0..1 and scaled to 16 bits. Only the first image is read. Encodes with Deflate.
+//! sRGB); strips and tiles; none, LZW, PackBits, Deflate, LZMA (xz), Zstandard, WebP, JPEG 2000, JPEG XL, JPEG and CCITT G3/G4 compression with the horizontal and
+//! floating point predictors; SGILog (LogL, 32-bit LogLuv) as float. 32-bit integer samples are reduced to their top 16
+//! bits, floating point samples are clamped to 0..1 and scaled to 16 bits. Only the first image is read. Encodes with
+//! Deflate.
 
 mod ccitt;
 mod colour;
 mod encode;
 mod ifd;
 mod lzw;
+mod sgilog;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
 pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
@@ -61,7 +63,10 @@ struct Codec {
     #[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
     /// RGB photometric with JPEG data: the components are stored as RGB, libjpeg must not convert them.
     jpeg_rgb: bool,
-    #[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "jpeg", feature = "webp", feature = "jpeg2000", feature = "jxl")),
+        allow(dead_code)
+    )]
     options: DecodeOptions,
 }
 
@@ -214,10 +219,62 @@ fn jpeg_chunk(codec: &Codec, ifd: &Ifd, data: &[u8], g: &Geometry, width: usize,
         .ok_or_else(|| Error::unsupported(CODEC, "12-bit JPEG"))
 }
 
+/// Compressions whose strips and tiles are whole files of another format: WebP (libtiff), JPEG 2000 (34712), JPEG XL
+/// (50002 of GDAL/imagecodecs, 52546 of DNG 1.7).
+const WEBP: u64 = 50001;
+const JPEG2000: u64 = 34712;
+const JPEG_XL: u64 = 50002;
+const JPEG_XL_DNG: u64 = 52546;
+
+const fn embedded(compression: u64) -> bool {
+    matches!(compression, WEBP | JPEG2000 | JPEG_XL | JPEG_XL_DNG)
+}
+
+/// The decoded strip or tile as TIFF sample bytes (file byte order); alpha is added or dropped to match the samples
+/// per pixel of the file.
+#[cfg_attr(not(any(feature = "webp", feature = "jpeg2000", feature = "jxl")), allow(dead_code))]
+fn embedded_chunk(image: &Image, g: &Geometry, width: usize, rows: usize) -> Result<Vec<u8>> {
+    if (image.width() as usize, image.height() as usize) != (width, rows) {
+        return Err(corrupt("embedded image does not match the tile or strip size"));
+    }
+    let channels = image.channels();
+    let wide = match (image.pixels(), g.bits) {
+        (Pixels::U8(_), 8) => false,
+        (Pixels::U16(_), 16) => true,
+        _ => return Err(corrupt("embedded image does not match the bits per sample")),
+    };
+    let samples: Vec<u16> = match image.pixels() {
+        Pixels::U8(v) => v.iter().map(|&x| u16::from(x)).collect(),
+        Pixels::U16(v) => v.clone(),
+    };
+    let opaque = if wide { u16::MAX } else { 255 };
+    let pixels: Vec<u16> = match (channels, g.per_chunk) {
+        (a, b) if a == b => samples,
+        (4, 3) | (2, 1) => samples
+            .chunks_exact(channels)
+            .flat_map(|p| p[..channels - 1].to_vec())
+            .collect(),
+        (3, 4) | (1, 2) => samples
+            .chunks_exact(channels)
+            .flat_map(|p| p.iter().copied().chain([opaque]))
+            .collect(),
+        _ => return Err(corrupt("embedded image does not match the samples per pixel")),
+    };
+    Ok(if wide {
+        pixels
+            .iter()
+            .flat_map(|&v| if g.little { v.to_le_bytes() } else { v.to_be_bytes() })
+            .collect()
+    } else {
+        pixels.iter().map(|&v| v as u8).collect()
+    })
+}
+
 fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize, rows: usize) -> Result<Vec<u8>> {
     let row_bytes = g.row_bytes(width);
     let (sub_h, sub_v) = codec.subsampling;
-    let subsampled = (sub_h, sub_v) != (1, 1) && !matches!(codec.compression, 2..=4 | 7);
+    let subsampled =
+        (sub_h, sub_v) != (1, 1) && !matches!(codec.compression, 2..=4 | 7) && !embedded(codec.compression);
     let expected = if subsampled {
         width.div_ceil(sub_h) * rows.div_ceil(sub_v) * (sub_h * sub_v + 2) * (g.bits / 8)
     } else {
@@ -239,6 +296,9 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
             Err(_) => return Err(corrupt("bad zlib data")),
         },
         32773 => packbits(data, expected)?,
+        34925 => crate::codecs::lzma::decompress(data, expected).map_err(corrupt)?,
+        50000 => crate::codecs::zstd::decompress(data, expected).map_err(corrupt)?,
+        32809 if g.bits == 4 && g.per_chunk == 1 => thunderscan(data, width, rows),
         2..=4 => {
             if g.bits != 1 || g.per_chunk != 1 {
                 return Err(corrupt("CCITT needs 1-bit samples"));
@@ -254,6 +314,12 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
         }
         #[cfg(feature = "jpeg")]
         7 => return jpeg_chunk(codec, ifd, data, g, width, rows),
+        #[cfg(feature = "webp")]
+        WEBP => return embedded_chunk(&super::webp::decode(data, &codec.options)?, g, width, rows),
+        #[cfg(feature = "jpeg2000")]
+        JPEG2000 => return embedded_chunk(&super::j2k::decode(data, &codec.options)?, g, width, rows),
+        #[cfg(feature = "jxl")]
+        JPEG_XL | JPEG_XL_DNG => return embedded_chunk(&super::jxl::decode(data, &codec.options)?, g, width, rows),
         other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
     };
     let _ = ifd;
@@ -264,10 +330,59 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     if subsampled {
         return Ok(upsample_ycbcr(&raw, width, rows, codec.subsampling, g.bits / 8));
     }
-    if !matches!(codec.compression, 2..=4 | 7) {
+    if !matches!(codec.compression, 2..=4 | 7) && !embedded(codec.compression) {
         undo_predictor(&mut raw, g, row_bytes, width, codec.predictor)?;
     }
     Ok(raw)
+}
+
+/// ThunderScan 4-bit coding (compression 32809), row by row as libtiff decodes it: each byte is a run of the last
+/// pixel, three 2-bit or two 3-bit deltas (one value of each set means "no pixel"), or a raw pixel.
+fn thunderscan(data: &[u8], width: usize, rows: usize) -> Vec<u8> {
+    const TWO_BIT: [i8; 4] = [0, 1, 0, -1];
+    const THREE_BIT: [i8; 8] = [0, 1, 2, 3, 0, -3, -2, -1];
+    let stride = width.div_ceil(2);
+    let mut out = vec![0u8; stride * rows];
+    let mut bytes = data.iter();
+    for row in out.chunks_exact_mut(stride) {
+        let mut pixels: Vec<u8> = Vec::with_capacity(width);
+        let mut last = 0u8;
+        while pixels.len() < width {
+            let Some(&n) = bytes.next() else { break };
+            let mut delta = |pixels: &mut Vec<u8>, d: i8| {
+                last = (last as i8).wrapping_add(d) as u8 & 0x0F;
+                pixels.push(last);
+            };
+            match n >> 6 {
+                0 => pixels.extend(std::iter::repeat_n(last, usize::from(n & 0x3F))),
+                1 => {
+                    for shift in [4, 2, 0] {
+                        let code = (n >> shift) & 3;
+                        if code != 2 {
+                            delta(&mut pixels, TWO_BIT[usize::from(code)]);
+                        }
+                    }
+                }
+                2 => {
+                    for shift in [3, 0] {
+                        let code = (n >> shift) & 7;
+                        if code != 4 {
+                            delta(&mut pixels, THREE_BIT[usize::from(code)]);
+                        }
+                    }
+                }
+                _ => {
+                    last = n & 0x0F;
+                    pixels.push(last);
+                }
+            }
+        }
+        pixels.truncate(width);
+        for (i, &p) in pixels.iter().enumerate() {
+            row[i / 2] |= if i % 2 == 0 { p << 4 } else { p };
+        }
+    }
+    out
 }
 
 /// Units of `h * v` luma samples followed by one Cb and one Cr (TIFF 6.0 section 21) to interleaved full-resolution YCbCr.
@@ -453,6 +568,15 @@ fn raw_sample(g: &Geometry, planes: &[Vec<u8>], stride: usize, x: usize, y: usiz
                 u32::from_be_bytes(b)
             })
         }
+        24 => {
+            let b = &row[index * 3..index * 3 + 3];
+            let [x, y, z] = if g.little {
+                [b[2], b[1], b[0]]
+            } else {
+                [b[0], b[1], b[2]]
+            };
+            u64::from(u32::from_be_bytes([0, x, y, z]))
+        }
         64 => {
             let mut b = [0u8; 8];
             b.copy_from_slice(&row[index * 8..index * 8 + 8]);
@@ -532,7 +656,7 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     if g.format > 3 || (g.format == 0) {
         return Err(Error::unsupported(CODEC, "sample format"));
     }
-    if !float && bits > 16 && !matches!(bits, 32 | 64) {
+    if !float && bits > 16 && !matches!(bits, 24 | 32 | 64) {
         return Err(Error::unsupported(CODEC, format!("{bits}-bit samples")));
     }
     let out_bits = if float || bits > 16 { 16 } else { bits as u8 };
@@ -571,15 +695,16 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
 }
 
 fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Result<Image> {
-    let Buf::U8(indices) = buf else {
-        return Err(Error::unsupported(CODEC, "16-bit palette"));
+    let indices: Vec<usize> = match buf {
+        Buf::U8(v) => v.iter().map(|&i| usize::from(i)).collect(),
+        Buf::U16(v) => v.iter().map(|&i| usize::from(i)).collect(),
     };
     let n = map.len() / 3;
-    if n == 0 || bits > 8 {
+    if n == 0 || bits > 16 {
         return Err(corrupt("bad colour map"));
     }
-    let color = |i: u8| {
-        let i = usize::from(i).min(n - 1);
+    let color = |i: usize| {
+        let i = i.min(n - 1);
         [map[i], map[n + i], map[2 * n + i]].map(|v| (v >> 8) as u8)
     };
     if (0..n).all(|i| map[i] == map[n + i] && map[i] == map[2 * n + i]) {
@@ -646,24 +771,15 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             return expand_palette(&buf, &map, bits, w, h);
         }
         (5, 4 | 5) => {
-            let references = ifd
-                .rationals(532)
-                .filter(|r| r.len() >= 8 && r.iter().all(|v| v.is_finite()));
             let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
             let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
             return match buf {
-                Buf::U8(mut v) if bits == 8 => {
-                    if let Some(r) = &references {
-                        apply_reference_black_white(&mut v, spp, 4, r, 255.0, |x| x as u8);
-                    }
+                Buf::U8(v) if bits == 8 => {
                     let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 255);
                     let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
                     Image::from_u8(w32, h32, color, data)
                 }
-                Buf::U16(mut v) if bits == 16 => {
-                    if let Some(r) = &references {
-                        apply_reference_black_white(&mut v, spp, 4, r, 65535.0, |x| x as u16);
-                    }
+                Buf::U16(v) if bits == 16 => {
                     let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 65535);
                     let data = if with_alpha { append_alpha(&rgb, &v, spp) } else { rgb };
                     Image::from_u16(w32, h32, 16, color, data)
@@ -689,16 +805,8 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
     let max = (1u32 << bits) - 1;
     let color_channels = color.channels() - usize::from(color.has_alpha());
     let associated = color.has_alpha() && ifd.ints(338).and_then(|e| e.first().copied()) == Some(1);
-    // The JPEG decoder already returned RGB for YCbCr data, which its references describe
-    let jpeg_ycbcr = ifd.int_or(259, 1) == 7 && ifd.int_or(262, 1) == 6;
-    let references = ifd
-        .rationals(532)
-        .filter(|r| !jpeg_ycbcr && r.len() >= 2 * color_channels && r.iter().all(|v| v.is_finite()));
     match buf {
         Buf::U8(mut v) => {
-            if let Some(r) = &references {
-                apply_reference_black_white(&mut v, spp, color_channels, r, f64::from(max), |x| x as u8);
-            }
             if invert {
                 for px in v.chunks_exact_mut(spp) {
                     for s in &mut px[..color_channels] {
@@ -712,9 +820,6 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             Image::new(w32, h32, bits, color, Pixels::U8(v))
         }
         Buf::U16(mut v) => {
-            if let Some(r) = &references {
-                apply_reference_black_white(&mut v, spp, color_channels, r, f64::from(max), |x| x as u16);
-            }
             if invert {
                 for px in v.chunks_exact_mut(spp) {
                     for s in &mut px[..color_channels] {
@@ -744,31 +849,6 @@ fn unassociate<T: Copy + Into<u32> + TryFrom<u32>>(samples: &mut [T], spp: usize
             if let Ok(t) = T::try_from(straight as u32) {
                 *s = t;
             }
-        }
-    }
-}
-
-/// ReferenceBlackWhite (tag 532) of gray, RGB and CMYK images: each colour sample is rescaled so that its black reference
-/// maps to 0 and its white reference to `max`; the default (0 and `max`) changes nothing.
-#[allow(clippy::float_cmp)]
-fn apply_reference_black_white<T: Copy + Into<f64>>(
-    samples: &mut [T],
-    spp: usize,
-    color_channels: usize,
-    references: &[f64],
-    max: f64,
-    back: impl Fn(f64) -> T,
-) {
-    let pairs: Vec<(f64, f64)> = (0..color_channels)
-        .map(|c| (references[2 * c], references[2 * c + 1]))
-        .collect();
-    if pairs.iter().all(|&(black, white)| black == 0.0 && white == max) || pairs.iter().any(|&(b, w)| w <= b) {
-        return;
-    }
-    for px in samples.chunks_exact_mut(spp) {
-        for (s, &(black, white)) in px.iter_mut().zip(&pairs) {
-            let v: f64 = (*s).into();
-            *s = back(((v - black) * max / (white - black)).round().clamp(0.0, max));
         }
     }
 }
@@ -845,11 +925,13 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
     Ok(images)
 }
 
-/// Old-style JPEG (compression 6) whose `JPEGInterchangeFormat` points at one complete JPEG stream of the whole image;
-/// files that scatter tables and strips over separate tags are refused.
+/// Old-style JPEG (compression 6): `JPEGInterchangeFormat` points at one complete JPEG stream of the whole image, or
+/// the tables tags (519 to 521) and the strips or tiles hold the parts of a baseline stream per chunk.
 fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize, usize)) -> Result<Decoded> {
     let refused = || Error::unsupported(CODEC, "old-style JPEG without an interchange stream");
-    let start = ifd.int(513).and_then(|v| usize::try_from(v).ok()).ok_or_else(refused)?;
+    let Some(start) = ifd.int(513).and_then(|v| usize::try_from(v).ok()) else {
+        return old_style_jpeg_chunks(ifd, bytes, options, size);
+    };
     let end = match ifd.int(514).and_then(|v| usize::try_from(v).ok()) {
         Some(len) => start.checked_add(len).ok_or_else(|| corrupt("bad JPEG length"))?,
         None => bytes.len(),
@@ -878,6 +960,194 @@ fn old_style_jpeg(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, size: (usize
     #[cfg(not(feature = "jpeg"))]
     {
         let _ = (stream, options, size);
+        Err(Error::unsupported(CODEC, "old-style JPEG needs the jpeg feature"))
+    }
+}
+
+/// SOI, tables, SOF0 of a `width` x `height` chunk and SOS of an old-style JPEG file without an interchange stream;
+/// component `i` uses quantization and Huffman table `i` of the TIFF tags.
+#[cfg(feature = "jpeg")]
+fn old_style_jpeg_header(ifd: &Ifd, bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
+    let bad = || corrupt("old-style JPEG tables");
+    if ifd.int_or(512, 1) != 1 {
+        return Err(Error::unsupported(CODEC, "old-style lossless JPEG"));
+    }
+    let components = usize::try_from(ifd.int_or(277, 1)).map_err(|_| bad())?;
+    let offsets = |tag| {
+        ifd.ints(tag)
+            .filter(|v| v.len() == components)
+            .ok_or_else(|| corrupt("old-style JPEG without tables"))
+    };
+    let (q, dc, ac) = (offsets(519)?, offsets(520)?, offsets(521)?);
+    if !matches!(components, 1 | 3) {
+        return Err(Error::unsupported(
+            CODEC,
+            "old-style JPEG with other than 1 or 3 components",
+        ));
+    }
+    let mut out = vec![0xFF, 0xD8];
+    let mut segment = |marker: u8, body: &[u8]| -> Result<()> {
+        let len = u16::try_from(body.len() + 2).map_err(|_| bad())?;
+        out.extend_from_slice(&[0xFF, marker]);
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(body);
+        Ok(())
+    };
+    let at = |offset: u64, len: usize| {
+        usize::try_from(offset)
+            .ok()
+            .and_then(|start| bytes.get(start..start.checked_add(len)?))
+            .ok_or_else(bad)
+    };
+    let huffman = |offset: u64| -> Result<&[u8]> {
+        let counts = at(offset, 16)?;
+        at(offset, 16 + counts.iter().map(|&c| usize::from(c)).sum::<usize>())
+    };
+    for (id, &offset) in q.iter().enumerate() {
+        segment(0xDB, &[&[id as u8][..], at(offset, 64)?].concat())?;
+    }
+    for (id, (&d, &a)) in dc.iter().zip(&ac).enumerate() {
+        segment(0xC4, &[&[id as u8][..], huffman(d)?].concat())?;
+        segment(0xC4, &[&[0x10 | id as u8][..], huffman(a)?].concat())?;
+    }
+    let restart = ifd.int_or(515, 0);
+    if restart > 0 {
+        segment(0xDD, &u16::try_from(restart).map_err(|_| bad())?.to_be_bytes())?;
+    }
+    let luma_sampling = if components == 3 && ifd.int_or(262, 6) == 6 {
+        let sub = ifd.ints(530).unwrap_or_else(|| vec![2, 2]);
+        match sub.as_slice() {
+            [h @ (1 | 2 | 4), v @ (1 | 2 | 4)] => (*h as u8) << 4 | *v as u8,
+            _ => return Err(corrupt("bad YCbCr subsampling")),
+        }
+    } else {
+        0x11
+    };
+    let (w16, h16) = (
+        u16::try_from(width).map_err(|_| bad())?,
+        u16::try_from(height).map_err(|_| bad())?,
+    );
+    let mut sof = vec![8];
+    sof.extend_from_slice(&h16.to_be_bytes());
+    sof.extend_from_slice(&w16.to_be_bytes());
+    sof.push(components as u8);
+    let mut sos = vec![components as u8];
+    for id in 0..components as u8 {
+        sof.extend_from_slice(&[id + 1, if id == 0 { luma_sampling } else { 0x11 }, id]);
+        sos.extend_from_slice(&[id + 1, id << 4 | id]);
+    }
+    sos.extend_from_slice(&[0, 63, 0]);
+    segment(0xC0, &sof)?;
+    segment(0xDA, &sos)?;
+    Ok(out)
+}
+
+/// Old-style JPEG strips or tiles, each a baseline scan of its own behind the tables of the TIFF tags.
+fn old_style_jpeg_chunks(
+    ifd: &Ifd,
+    bytes: &[u8],
+    options: &DecodeOptions,
+    (width, height): (usize, usize),
+) -> Result<Decoded> {
+    #[cfg(feature = "jpeg")]
+    {
+        let tiled = ifd.int(322).is_some();
+        let (chunk_w, chunk_h) = if tiled {
+            let tile = |tag| ifd.int(tag).and_then(|v| usize::try_from(v).ok()).filter(|&v| v > 0);
+            (
+                tile(322).ok_or_else(|| corrupt("bad tile width"))?,
+                tile(323).ok_or_else(|| corrupt("bad tile length"))?,
+            )
+        } else {
+            let rows = usize::try_from(ifd.int_or(278, height as u64))
+                .unwrap_or(height)
+                .clamp(1, height.max(1));
+            (width, rows)
+        };
+        let (offsets, counts) = if tiled && ifd.ints(324).is_some() {
+            (324, 325)
+        } else {
+            (273, 279)
+        };
+        let offsets = ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?;
+        let counts = ifd
+            .ints(counts)
+            .ok_or_else(|| corrupt("no strip or tile byte counts"))?;
+        let across = width.div_ceil(chunk_w);
+        let channels = if ifd.int_or(277, 1) == 3 { 3 } else { 1 };
+        let mut pixels = vec![0u8; width * height * channels];
+        for (index, (&offset, &count)) in offsets.iter().zip(&counts).enumerate() {
+            let (x0, y0) = ((index % across) * chunk_w, (index / across) * chunk_h);
+            if y0 >= height {
+                break;
+            }
+            let rows = if tiled { chunk_h } else { chunk_h.min(height - y0) };
+            let data = usize::try_from(offset)
+                .ok()
+                .zip(usize::try_from(count).ok())
+                .and_then(|(start, len)| bytes.get(start..start.checked_add(len)?))
+                .ok_or_else(|| corrupt("old-style JPEG chunk outside the file"))?;
+            let mut stream = old_style_jpeg_header(ifd, bytes, chunk_w, rows)?;
+            stream.extend_from_slice(data);
+            stream.extend_from_slice(&[0xFF, 0xD9]);
+            let (image, _) = crate::codecs::jpeg::decode(
+                &stream,
+                &DecodeOptions {
+                    scale: crate::Scale::Full,
+                    limits: options.limits,
+                    threads: 1,
+                    partial: false,
+                    ..Default::default()
+                },
+            )?;
+            let samples = image
+                .as_u8()
+                .ok_or_else(|| corrupt("old-style JPEG chunk is not 8-bit"))?;
+            if image.color().channels() != channels {
+                return Err(corrupt("old-style JPEG chunk has other components"));
+            }
+            let copy_w = chunk_w.min(width - x0) * channels;
+            for y in 0..rows.min(height - y0) {
+                let src = y * chunk_w * channels;
+                let dst = ((y0 + y) * width + x0) * channels;
+                pixels[dst..dst + copy_w].copy_from_slice(&samples[src..src + copy_w]);
+            }
+        }
+        let coding = colour::YcbcrCoding::from_ifd(ifd);
+        if channels == 3
+            && ifd.int_or(262, 6) == 6
+            && coding.reference.is_some_and(|r| {
+                r.iter()
+                    .zip([0.0, 255.0, 128.0, 255.0, 128.0, 255.0])
+                    .any(|(a, b)| (a - b).abs() > 1e-9)
+            })
+        {
+            // libtiff rescales the decoded YCbCr by ReferenceBlackWhite; the JPEG decoder gave full-range RGB
+            let ycc: Vec<u8> = pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|&[r, g, b]| {
+                    let (r, g, b) = (f64::from(r), f64::from(g), f64::from(b));
+                    let y = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let cb = (b - y) / 1.772 + 128.0;
+                    let cr = (r - y) / 1.402 + 128.0;
+                    [y, cb, cr].map(|v| v.round().clamp(0.0, 255.0) as u8)
+                })
+                .collect();
+            pixels = colour::ycbcr_to_rgb(&ycc, 128.0, 255.0, &coding);
+        }
+        let color = if channels == 3 { ColorType::Rgb } else { ColorType::Gray };
+        Ok(Decoded::Image(Image::from_u8(
+            width as u32,
+            height as u32,
+            color,
+            pixels,
+        )?))
+    }
+    #[cfg(not(feature = "jpeg"))]
+    {
+        let _ = (ifd, bytes, options, width, height);
         Err(Error::unsupported(CODEC, "old-style JPEG needs the jpeg feature"))
     }
 }
@@ -912,6 +1182,10 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     }
     if compression == 6 {
         return old_style_jpeg(ifd, bytes, options, (width, height));
+    }
+    if matches!(compression, 34676 | 34677) {
+        options.limits.check(width as u32, height as u32, 3, 4)?;
+        return sgilog::decode(ifd, bytes, (width, height), photometric).map(Decoded::Float);
     }
     let mut subsampling = (1, 1);
     let mut planar_subsampling = None;
@@ -980,7 +1254,12 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     {
         return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
     }
-    let (offsets, counts) = if tiled { (324, 325) } else { (273, 279) };
+    // Early tiled writers (libtiff's own quad-tile.tif and cramps-tile.tif) kept the tile offsets in the strip tags
+    let (offsets, counts) = if tiled && ifd.ints(324).is_some() {
+        (324, 325)
+    } else {
+        (273, 279)
+    };
     let chunks = Chunks {
         offsets: ifd.ints(offsets).ok_or_else(|| corrupt("no strip or tile offsets"))?,
         counts: ifd.ints(counts),
@@ -1017,4 +1296,13 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
     finish(buf, out_bits, spp, photometric, ifd, width, height).map(Decoded::Image)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn thunderscan_codes_decode_like_libtiff() {
+        let data = [0xC5, 0x02, 0x40 | 1 << 4 | 3 << 2 | 2, 0x80 | 3 << 3 | 4, 0xCF, 0x03];
+        assert_eq!(super::thunderscan(&data, 4, 2), [0x55, 0x56, 0x3F, 0xFF]);
+    }
 }

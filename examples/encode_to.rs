@@ -1,4 +1,4 @@
-//! Re-encodes a decoded file: `encode_to <input> <format> <output>` (miff, icns, pgx, hdr, exr or gif).
+//! Re-encodes a decoded file: `encode_to <input> <format> <output>` (miff, icns, pgx, hdr, exr, gif, ...).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr, clippy::string_slice)]
 use imgalifier::{Decode, Encode};
 
@@ -11,6 +11,10 @@ fn main() {
         "pgx" => Encode::Pgx,
         "hdr" => Encode::Hdr,
         "exr" => Encode::Exr,
+        "nrrd" => Encode::Nrrd,
+        "vtf" => Encode::Vtf,
+        "rla" => Encode::Rla,
+        "softimage" => Encode::Softimage,
         "gif" => Encode::Gif,
         "webp" => Encode::Webp,
         "webpf" => Encode::WebpFast,
@@ -23,7 +27,29 @@ fn main() {
             subsampling: imgalifier::Subsampling::S420,
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
-        other if other.starts_with("jx") => {
+        "rle" => Encode::Rle,
+        "pix" => Encode::Pix,
+        "sixel" => Encode::Sixel,
+        "tim" => Encode::Tim,
+        "scr" => Encode::Scr,
+        "koala" => Encode::Koala,
+        "artstudio" => Encode::ArtStudio,
+        "doodle" => Encode::Doodle,
+        "msx" => Encode::Msx,
+        "macpaint" => Encode::MacPaint,
+        "gem" => Encode::Gem,
+        "degas" => Encode::Degas,
+        "degaspacked" => Encode::DegasPacked,
+        "neochrome" => Encode::Neochrome,
+        "dpx" => Encode::Dpx,
+        other if other.starts_with("jxlcicp") => {
+            let (primaries, transfer) = other[7..].split_once('_').unwrap();
+            Encode::JxlCicp {
+                primaries: primaries.parse().unwrap(),
+                transfer: transfer.parse().unwrap(),
+            }
+        }
+        other if other.starts_with("jx") && !other.starts_with("jxl") => {
             // jx<kind><subsampling 4|2|0>: a arithmetic, A arithmetic progressive, p progressive, r restart 7, R arithmetic restart 7, P progressive restart 7, c conditioned
             let b = other.as_bytes();
             let (quality, subsampling) = (
@@ -90,12 +116,24 @@ fn main() {
             predictor: other[6..].parse().unwrap(),
         },
         "jls7" => Encode::JpegLsNear { near: 7 },
+        other if other.starts_with("jlshp") => Encode::JpegLsHp {
+            near: 0,
+            transform: other[5..].parse().unwrap(),
+        },
+        other if other.starts_with("jlsr") => Encode::JpegLsRestart {
+            near: 0,
+            rows: other[4..].parse().unwrap(),
+        },
         "jlss0" => Encode::JpegLsSample { near: 0 },
         "jlss3" => Encode::JpegLsSample { near: 3 },
         "jlsp3" => Encode::JpegLsSeparate { near: 3 },
         "jls3" => Encode::JpegLsNear { near: 3 },
         other if other.starts_with("jxlq") => Encode::JxlLossy {
             quality: other[4..].parse().unwrap(),
+        },
+        other if other.starts_with("htj2kq") => Encode::Htj2kLossy {
+            quality: other[6..].parse().unwrap(),
+            decompositions: 5,
         },
         other if other.starts_with("j2kq") => Encode::Jpeg2000Lossy {
             quality: other[4..].parse().unwrap(),

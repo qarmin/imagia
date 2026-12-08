@@ -783,13 +783,7 @@ fn minolta_mrw_packed_twelve_bit() {
     assert_eq!(mosaic.as_shot_neutral, [0.5, 1.0, 256.0 / 384.0]);
 }
 
-#[test]
-fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
-    let (w, h) = (12_u32, 6_u32);
-    let samples = test_samples(w, h, 14);
-    let x_trans: [u8; 36] = [
-        0, 2, 1, 2, 0, 1, 1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2,
-    ];
+fn new_raf(w: u32, h: u32, bits: u32, data: &[u8], pattern: &[u8]) -> Vec<u8> {
     let mut records = Vec::new();
     let mut put = |tag: u16, value: &[u8]| {
         records.extend(tag.to_be_bytes());
@@ -799,8 +793,7 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     put(0x0100, &[0, h as u8, 0, w as u8]);
     put(0x0110, &[0, 1, 0, 2]);
     put(0x0111, &[0, 4, 0, 8]);
-    let reversed: Vec<u8> = x_trans.iter().rev().copied().collect();
-    put(0x0131, &reversed);
+    put(0x0131, pattern);
     let mut directory = 4_u32.to_be_bytes().to_vec();
     directory[3] = 4;
     directory.extend(records);
@@ -809,9 +802,9 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     let entries: [(u16, u16, u32, u32); 6] = [
         (0xF001, 4, 1, w),
         (0xF002, 4, 1, h),
-        (0xF003, 4, 1, 14),
+        (0xF003, 4, 1, bits),
         (0xF007, 4, 1, data_at),
-        (0xF008, 4, 1, w * h * 2),
+        (0xF008, 4, 1, data.len() as u32),
         (0xF00E, 4, 1, 0),
     ];
     section.extend((entries.len() as u16).to_le_bytes());
@@ -823,7 +816,7 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     }
     section.extend(0_u32.to_le_bytes());
     section.resize(data_at as usize, 0);
-    section.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    section.extend(data);
     let mut file = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
     file.extend(b"X-TEST");
     file.resize(84, 0);
@@ -835,6 +828,19 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
     file.resize(dir_at as usize, 0);
     file.extend(directory);
     file.extend(section);
+    file
+}
+
+#[test]
+fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
+    let (w, h) = (12_u32, 6_u32);
+    let samples = test_samples(w, h, 14);
+    let x_trans: [u8; 36] = [
+        0, 2, 1, 2, 0, 1, 1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1, 1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2,
+    ];
+    let reversed: Vec<u8> = x_trans.iter().rev().copied().collect();
+    let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = new_raf(w, h, 14, &data, &reversed);
     save_seed(&file);
     let mosaic = raw::decode_mosaic(&file).unwrap();
     assert_eq!(mosaic.samples, samples);
@@ -847,48 +853,59 @@ fn fujifilm_raf_uncompressed_with_an_x_trans_pattern() {
 }
 
 #[test]
-fn fujifilm_raf_twelve_bit_packed_with_a_two_by_two_layout() {
-    let (w, h) = (8_u32, 4_u32);
-    let samples = test_samples(w, h, 12);
-    let mut records = Vec::new();
-    for (tag, value) in [(0x0100_u16, vec![0, h as u8, 0, w as u8]), (0x0130, vec![8, 9, 11, 10])] {
-        records.extend(tag.to_be_bytes());
-        records.extend((value.len() as u16).to_be_bytes());
-        records.extend(value);
+fn fujifilm_raf_packed_12_and_14_bit() {
+    let (w, h) = (12_u32, 6_u32);
+    let bayer: Vec<u8> = (0..36).map(|i| [0, 1, 1, 2][(i / 6 % 2) * 2 + i % 2]).rev().collect();
+    let samples12 = test_samples(w, h, 12);
+    let packed12: Vec<u8> = samples12
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .flat_map(|&[a, b]| [a as u8, ((a >> 8) as u8) | ((b as u8) << 4), (b >> 4) as u8])
+        .collect();
+    let samples14 = test_samples(w, h, 14);
+    let mut bits = Vec::new();
+    for s in &samples14 {
+        bits.extend((0..14).rev().map(|k| (s >> k) & 1));
     }
-    let mut directory = vec![0, 0, 0, 2];
-    directory.extend(records);
-    let data_at = 512_u32;
-    let packed: Vec<u8> = samples
-        .chunks(2)
-        .flat_map(|p| {
-            [
-                p[0] as u8,
-                (p[0] >> 8) as u8 | ((p[1] & 15) << 4) as u8,
-                (p[1] >> 4) as u8,
-            ]
+    let packed14: Vec<u8> = bits
+        .chunks(32)
+        .flat_map(|word| {
+            let v = word
+                .iter()
+                .enumerate()
+                .fold(0_u32, |acc, (k, &b)| acc | (u32::from(b) << (31 - k)));
+            v.to_le_bytes()
         })
         .collect();
-    let mut section = b"II*\0\x08\0\0\0\x01\0\x00\xF0\x0D\0\x01\0\0\0\x1A\0\0\0\0\0\0\0".to_vec();
-    let entries: [(u16, u16, u32, u32); 5] = [
-        (0xF001, 4, 1, w),
-        (0xF002, 4, 1, h),
-        (0xF003, 4, 1, 12),
-        (0xF007, 4, 1, data_at),
-        (0xF008, 4, 1, packed.len() as u32),
-    ];
-    section.extend((entries.len() as u16).to_le_bytes());
-    for (tag, kind, count, value) in entries {
-        section.extend(tag.to_le_bytes());
-        section.extend(kind.to_le_bytes());
-        section.extend(count.to_le_bytes());
-        section.extend(value.to_le_bytes());
+    for (bit_depth, data, samples) in [(12, packed12, samples12), (14, packed14, samples14)] {
+        let file = new_raf(w, h, bit_depth, &data, &bayer);
+        save_seed(&file);
+        let mosaic = raw::decode_mosaic(&file).unwrap();
+        assert_eq!(mosaic.samples, samples, "{bit_depth}");
+        assert_eq!(mosaic.cfa.unwrap().pattern, [0, 1, 1, 2]);
     }
-    section.extend(0_u32.to_le_bytes());
-    section.resize(data_at as usize, 0);
-    section.extend(&packed);
-    let mut file = b"FUJIFILMCCD-RAW 0201FF383501".to_vec();
-    file.extend(b"X-TEST");
+}
+
+fn old_raf(records: &[(u16, Vec<u8>)], samples: &[u16], little_endian: bool) -> Vec<u8> {
+    let mut directory = (records.len() as u32).to_be_bytes().to_vec();
+    for (tag, value) in records {
+        directory.extend(tag.to_be_bytes());
+        directory.extend((value.len() as u16).to_be_bytes());
+        directory.extend(value);
+    }
+    let section: Vec<u8> = samples
+        .iter()
+        .flat_map(|s| {
+            if little_endian {
+                s.to_le_bytes()
+            } else {
+                s.to_be_bytes()
+            }
+        })
+        .collect();
+    let mut file = b"FUJIFILMCCD-RAW 0201FF129502".to_vec();
+    file.extend(b"SUPERCCD-TEST");
     file.resize(84, 0);
     let dir_at = 120_u32;
     let section_at = dir_at + directory.len() as u32;
@@ -898,10 +915,40 @@ fn fujifilm_raf_twelve_bit_packed_with_a_two_by_two_layout() {
     file.resize(dir_at as usize, 0);
     file.extend(directory);
     file.extend(section);
-    let mosaic = raw::decode_mosaic(&file).unwrap();
-    assert_eq!(mosaic.samples, samples);
-    let cfa = mosaic.cfa.clone().unwrap();
-    assert_eq!((cfa.rows, cfa.cols, cfa.pattern), (2, 2, vec![2, 1, 1, 0]));
+    file
+}
+
+#[test]
+fn fujifilm_superccd_is_turned_upright() {
+    for (stored_w, stored_h, interleaved, little_endian) in [(24_u16, 40_u16, false, true), (44, 20, true, false)] {
+        let samples: Vec<u16> = (0..u32::from(stored_w) * u32::from(stored_h))
+            .map(|i| 1000 + (i % 7) as u16)
+            .collect();
+        let size = |v: u16| v.to_be_bytes();
+        let records = vec![
+            (0x0100, [size(stored_h), size(stored_w)].concat()),
+            (0x0121, [size(20), size(40)].concat()),
+            (0x0122, vec![0; 8]),
+        ];
+        let file = old_raf(&records, &samples, little_endian);
+        save_seed(&file);
+        let mosaic = raw::decode_mosaic(&file).unwrap();
+        assert_eq!(mosaic.samples, samples);
+        assert_eq!(mosaic.layout, raw::SensorLayout::Diagonal { interleaved });
+        assert_eq!(mosaic.active_area, [0, 2, u32::from(stored_h), u32::from(stored_w) - 2]);
+        let cfa = mosaic.cfa.clone().unwrap();
+        assert_eq!((cfa.rows, cfa.cols), if interleaved { (2, 4) } else { (4, 2) });
+        let image = mosaic.develop(Tone::Linear).unwrap();
+        assert_eq!((image.width(), image.height()), (26, 28));
+        let centre = image.samples_u16()[(14 * 26 + 13) * 3..][..3].to_vec();
+        assert!(
+            centre.iter().all(|&v| v.abs_diff(centre[1]) < 400 && v > 500),
+            "{centre:?}"
+        );
+        let mut sr = records.clone();
+        sr[2].1 = vec![0, 0, 0, 16, 0, 20, 0, 16];
+        raw::decode_mosaic(&old_raf(&sr, &samples, little_endian)).unwrap_err();
+    }
 }
 
 #[cfg(feature = "jxl")]

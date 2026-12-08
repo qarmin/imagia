@@ -9,9 +9,8 @@
 //! green one is the same on every file, the others follow the white balance), so the result keeps the camera's white
 //! balance and the picture is developed with unit multipliers. Older bodies use other constants (see `rgb`).
 
-use super::bayer;
 use super::tiff::{Ifd, Tiff, uints};
-use super::{RawMosaic, corrupt, unsupported};
+use super::{RawMosaic, bayer, corrupt, unsupported};
 use crate::Result;
 use crate::codecs::DecodeOptions;
 use crate::codecs::jpeg_lossless::decode_interleaved;
@@ -142,6 +141,9 @@ pub(super) fn decode(
         as_shot_neutral: vec![1.0; 3],
         as_shot_white_xy: None,
         preview_matrix: None,
+        previews: super::mosaic::Previews::default(),
+        layout: super::mosaic::SensorLayout::Rectangular,
+        opcode_list1: Vec::new(),
         opcode_list2: Vec::new(),
         opcode_list3: Vec::new(),
         orientation,

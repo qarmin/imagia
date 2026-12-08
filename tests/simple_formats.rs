@@ -587,6 +587,10 @@ fn miff_reads_uncompressed_direct_class_only() {
     ));
     assert!(matches!(
         Decode::new(&file("compression=LZMA", &[0; 4])).run(),
+        Err(imgalifier::Error::Corrupt { .. })
+    ));
+    assert!(matches!(
+        Decode::new(&file("compression=JPEG", &[0; 4])).run(),
         Err(imgalifier::Error::Unsupported { .. })
     ));
     assert!(matches!(
@@ -1629,6 +1633,22 @@ fn dpx_writes_12_bit_samples() {
 }
 
 #[test]
+fn dpx_10_bit_luma_fills_words_from_the_bottom_and_rgb_from_the_top() {
+    for (color, first_word) in [
+        (ColorType::Gray, 1 << 2 | 2 << 12 | 3 << 22),
+        (ColorType::Rgb, 1 << 22 | 2 << 12 | 3 << 2),
+    ] {
+        let data: Vec<u16> = (1..=4 * color.channels() as u16).collect();
+        let image = Image::from_u16(4, 1, 10, color, data).unwrap();
+        let bytes = image.encode(Encode::Dpx).unwrap();
+        let offset = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let word = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap());
+        assert_eq!(word, first_word, "{color:?}");
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
+    }
+}
+
+#[test]
 fn miff_rle_round_trips_and_reads_hand_made_packets() {
     let flat = |c: ColorType, n: usize, deep: bool| {
         let count = 70 * 3 * n;
@@ -1800,7 +1820,7 @@ fn sixel_round_trips_exact_palettes_and_reads_hand_written_files() {
 #[test]
 fn degas_round_trips_all_resolutions_packed_and_plain() {
     for (w, h, colours) in [(320u32, 200u32, 16usize), (640, 200, 4), (640, 400, 2)] {
-        let levels = [0u8, 36, 72, 109, 145, 182, 218, 255];
+        let levels = [0u8, 36, 73, 109, 146, 182, 219, 255];
         let rgb: Vec<u8> = (0..(w * h) as usize)
             .flat_map(|i| {
                 let c = (i / 3 + i / w as usize) % colours;
@@ -1814,6 +1834,15 @@ fn degas_round_trips_all_resolutions_packed_and_plain() {
         let plain = img.encode(Encode::Degas).unwrap();
         assert_eq!(plain.len(), 32034);
         assert!(img.encode(Encode::DegasPacked).unwrap().len() < 32034 + 1024);
+    }
+    // Monochrome screens show a clear bit as white, so an all-black picture sets every bit.
+    let black = Image::from_u8(640, 400, ColorType::Gray, vec![0; 640 * 400]).unwrap();
+    for how in [Encode::Degas, Encode::Neochrome] {
+        let file = black.encode(how).unwrap();
+        let palette = if how == Encode::Degas { 2 } else { 4 };
+        assert_eq!(&file[palette..palette + 4], &[0x07, 0x77, 0, 0], "{how:?}");
+        assert!(file[file.len() - 32000..].iter().all(|&b| b == 0xFF), "{how:?}");
+        assert_eq!(round_trip(how, &black), black.to_color(ColorType::Rgb), "{how:?}");
     }
     image(320, 200, 8, ColorType::Rgb, 3).encode(Encode::Degas).unwrap_err();
     image(100, 100, 8, ColorType::Rgb, 3).encode(Encode::Degas).unwrap_err();
@@ -2014,6 +2043,20 @@ fn miff_pseudo_class_images_are_expanded_through_the_colour_map() {
     ]
     .concat();
     assert_eq!(Decode::new(&packed).run().unwrap(), image);
+    // depth 16 (what `magick -type Palette` writes by default): 16-bit map entries and 16-bit indices
+    let wide_map: Vec<u8> = map.iter().flat_map(|&v| [v, v]).collect();
+    let wide = [
+        b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3\ncolumns=2 rows=2 depth=16\n:\x1a".as_slice(),
+        &wide_map,
+        &[0, 0, 0, 0, 0, 1, 0, 2],
+    ]
+    .concat();
+    let wide = Decode::new(&wide).run().unwrap();
+    assert_eq!(wide.bits(), 16);
+    assert_eq!(
+        wide.samples_u16(),
+        expected.iter().map(|&v| u16::from(v) * 257).collect::<Vec<_>>()
+    );
     let bad_index = [
         b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3\ncolumns=2 rows=2 depth=8\n:\x1a".as_slice(),
         &map,
@@ -2279,6 +2322,16 @@ fn rla_round_trips() {
         Decode::new(&gray_alpha.encode(Encode::Rla).unwrap()).run().unwrap(),
         gray_alpha
     );
+
+    for bits in [10, 16] {
+        let wide_data: Vec<u16> = data.iter().map(|&v| (u16::from(v) * 257) >> (16 - bits)).collect();
+        let wide = Image::from_u16(w as u32, h as u32, bits, ColorType::Rgba, wide_data).unwrap();
+        assert_eq!(
+            Decode::new(&wide.encode(Encode::Rla).unwrap()).run().unwrap(),
+            wide,
+            "{bits}"
+        );
+    }
 }
 
 #[test]
@@ -2407,7 +2460,7 @@ fn ktx_reads_hand_built_big_endian_file() {
 #[test]
 fn neochrome_round_trips_all_resolutions() {
     for (w, h, colours) in [(320u32, 200u32, 16usize), (640, 200, 4), (640, 400, 2)] {
-        let levels = [0u8, 36, 72, 109, 145, 182, 218, 255];
+        let levels = [0u8, 36, 73, 109, 146, 182, 219, 255];
         let rgb: Vec<u8> = (0..(w * h) as usize)
             .flat_map(|i| {
                 let c = (i / 3 + i / w as usize) % colours;
@@ -2734,6 +2787,20 @@ fn fli_reads_hand_built_files() {
     let samples = img.as_u8().unwrap();
     assert_eq!(&samples[..9], &[0, 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(&samples[9..], &[0, 0, 0, 255, 0, 0, 0, 255, 0]);
+
+    let mut palette = vec![1, 0, 1, 1];
+    palette.extend_from_slice(&[18, 35, 1]);
+    let mut runs = vec![0, 3, 0, 0, 1, 0, 0xFE, 1, 1];
+    runs.push(0);
+    let file = fli_file(0xAF11, 3, 2, &[(11, palette), (15, runs)]);
+    let whole = Decode::new(&file[..]).run().unwrap();
+    assert_eq!(
+        &whole.as_u8().unwrap()[12..15],
+        &[73, 142, 4],
+        "6-bit entries by bit replication, as ffmpeg"
+    );
+    let cut = Decode::new(&file[..file.len() - 1]).run().unwrap();
+    assert_eq!(cut, whole, "a chunk cut at the end of the file keeps the bytes present");
 
     let mut palette = vec![1, 0, 0, 2];
     palette.extend_from_slice(&[0, 0, 0, 7, 8, 9]);

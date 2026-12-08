@@ -1,5 +1,6 @@
-//! JPEG-LS restart intervals, HP colour transforms and mapping tables, written without a reference stream: only our own
-//! encoder and hand-patched streams (not compiled yet; the semantics follow T.87 from memory).
+//! JPEG-LS restart intervals, HP colour transforms, mapping tables and oversize dimensions: our own round trips, and streams written by CharLS
+//! (`tests/data/jpegls/charls_*`, a small program on its C++ API) and Thomas Richter's libjpeg (`thorfdbg_*`,
+//! `jpeg -ls <ilv> -c -z <rows>`) from `tests/data/jpeg_lossless/src.ppm`.
 #![cfg(feature = "jpeg-ls")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -117,4 +118,107 @@ fn sixteen_bit_mapping_table_gives_a_16_bit_image() {
     let decoded = Decode::new(&bytes).run().unwrap();
     assert_eq!(decoded.bits(), 16);
     assert_eq!(decoded.samples_u16(), [0, 1000, 40000, 65535, 65535, 40000, 1000, 0]);
+}
+
+#[test]
+fn mapping_table_continuation_appends_entries() {
+    let image = Image::from_u8(4, 2, ColorType::Gray, vec![0, 1, 2, 3, 3, 2, 1, 0]).unwrap();
+    let mut bytes = image.encode(Encode::JpegLs).unwrap();
+    let lse = |kind: u8, entries: &[u8]| {
+        let mut s = vec![0xFF, 0xF8, 0, 0, kind, 1, 1];
+        s.extend_from_slice(entries);
+        let len = (s.len() - 2) as u16;
+        s[2..4].copy_from_slice(&len.to_be_bytes());
+        s
+    };
+    let sos = find(&bytes, &[0xFF, 0xDA]);
+    bytes[sos + 6] = 1;
+    let mut continued = bytes.clone();
+    continued.splice(sos..sos, [lse(2, &[10, 20]), lse(3, &[30, 40])].concat());
+    let decoded = Decode::new(&continued).run().unwrap();
+    assert_eq!(decoded.samples_u16(), [10, 20, 30, 40, 40, 30, 20, 10]);
+    bytes.splice(sos..sos, lse(3, &[30, 40]));
+    Decode::new(&bytes).run().unwrap_err();
+}
+
+fn data(dir: &str, name: &str) -> Vec<u8> {
+    std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/data")
+            .join(dir)
+            .join(name),
+    )
+    .unwrap()
+}
+
+/// Samples of a binary P5 or P6 file (big-endian above maxval 255).
+fn pnm_samples(bytes: &[u8]) -> Vec<u16> {
+    let fields: Vec<&[u8]> = bytes.splitn(5, u8::is_ascii_whitespace).collect();
+    let number = |i: usize| std::str::from_utf8(fields[i]).unwrap().parse::<usize>().unwrap();
+    let n = number(1) * number(2) * if fields[0] == b"P6" { 3 } else { 1 };
+    if number(3) > 255 {
+        let body = &bytes[bytes.len() - 2 * n..];
+        body.as_chunks::<2>().0.iter().map(|&b| u16::from_be_bytes(b)).collect()
+    } else {
+        bytes[bytes.len() - n..].iter().map(|&b| u16::from(b)).collect()
+    }
+}
+
+#[test]
+fn streams_of_other_encoders_decode_to_the_source() {
+    let source = pnm_samples(&data("jpeg_lossless", "src.ppm"));
+    for name in [
+        "charls_hp1.jls",
+        "charls_hp2.jls",
+        "charls_hp3.jls",
+        "thorfdbg_restart_line.jls",
+        "thorfdbg_restart_sample.jls",
+        "thorfdbg_restart_separate.jls",
+    ] {
+        let image = Decode::new(&data("jpegls", name)).run().unwrap();
+        assert_eq!(image.samples_u16(), source, "{name}");
+    }
+    for name in ["charls_near3_gray12", "charls_near2_sample"] {
+        let image = Decode::new(&data("jpegls", &format!("{name}.jls"))).run().unwrap();
+        let charls = pnm_samples(&data("jpegls", &format!("{name}.pnm")));
+        assert_eq!(image.samples_u16(), charls, "{name}: CharLS decodes it the same");
+    }
+    let indices = pnm_samples(&data("jpegls", "indices.pgm"));
+    let mapped = Decode::new(&data("jpegls", "charls_mapping16.jls")).run().unwrap();
+    assert_eq!(mapped.bits(), 16);
+    let expected: Vec<u16> = indices.iter().map(|&i| 3 * i + 7).collect();
+    assert_eq!(mapped.samples_u16(), expected);
+}
+
+/// CharLS writes a zero width in the frame header and an LSE type 4 segment for sides above 65535.
+#[test]
+fn charls_oversize_width_segment() {
+    let bytes = std::fs::read("tests/data/jpegls/charls_oversize_width.jls").unwrap();
+    let limits = imgalifier::Limits {
+        max_side: 66000,
+        ..imgalifier::Limits::default()
+    };
+    let image = Decode::new(&bytes).limits(limits).run().unwrap();
+    assert_eq!((image.width(), image.height()), (66000, 1));
+    let expected: Vec<u16> = (0..1_u32)
+        .flat_map(|y| (0..66000_u32).map(move |x| ((x / 6000 * 20 + y * 90) % 256) as u16))
+        .collect();
+    assert!(image.samples_u16() == expected);
+    let info = imgalifier::info(&bytes).unwrap();
+    assert_eq!((info.width, info.height), (66000, 1));
+    assert!(Decode::new(&bytes).run().is_err(), "the default limits stop at 65535");
+}
+
+#[test]
+fn oversize_sides_round_trip() {
+    let limits = imgalifier::Limits {
+        max_side: 70000,
+        ..imgalifier::Limits::default()
+    };
+    for (w, h) in [(70000, 2), (3, 66000)] {
+        let image = Image::from_samples(w, h, 8, ColorType::Gray, noisy(w, h, 1, 8, 9)).unwrap();
+        let bytes = image.encode(Encode::JpegLs).unwrap();
+        assert!(bytes.windows(4).any(|x| x == [0xFF, 0xF8, 0, 12]), "LSE 4 present");
+        assert!(Decode::new(&bytes).limits(limits).run().unwrap() == image, "{w}x{h}");
+    }
 }

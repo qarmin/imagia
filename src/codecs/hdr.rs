@@ -84,11 +84,12 @@ fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]
     Ok(())
 }
 
-/// Radiance's standard primaries with an equal-energy white point.
+/// Radiance's `xyz2rgbmat` (`spec_rgb.c`) for its default primaries (0.640/0.330, 0.290/0.600, 0.150/0.060) and an
+/// equal-energy white point.
 const XYZ_TO_RGB: [[f32; 3]; 3] = [
-    [2.5654, -1.1668, -0.3986],
-    [-1.0217, 1.9777, 0.0439],
-    [0.0753, -0.2543, 1.1892],
+    [2.565313, -1.16685, -0.398463],
+    [-1.022108, 1.978287, 0.043822],
+    [0.074724, -0.251940, 1.177215],
 ];
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {

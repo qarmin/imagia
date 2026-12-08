@@ -40,7 +40,10 @@ fn boxes(bytes: &[u8], range: Range<usize>) -> Result<Vec<BoxAt>> {
     let mut at = range.start;
     while at + 8 <= range.end {
         let size = be(bytes, at, 4).ok_or_else(|| corrupt("truncated box"))?;
-        let kind: [u8; 4] = bytes[at + 4..at + 8].try_into().map_err(|_| corrupt("truncated box"))?;
+        let kind: [u8; 4] = bytes
+            .get(at + 4..at + 8)
+            .and_then(|k| k.try_into().ok())
+            .ok_or_else(|| corrupt("truncated box"))?;
         let (header, total) = match size {
             0 => (8, range.end - at),
             1 => (
@@ -140,6 +143,12 @@ fn parse_iloc(bytes: &[u8], b: &BoxAt) -> Option<Iloc> {
     let (offset_size, length_size) = (usize::from(sizes >> 12), usize::from((sizes >> 8) & 0xF));
     let base_size = usize::from((sizes >> 4) & 0xF);
     let index_size = if version >= 1 { usize::from(sizes & 0xF) } else { 0 };
+    if [offset_size, length_size, base_size, index_size]
+        .iter()
+        .any(|&n| !matches!(n, 0 | 4 | 8))
+    {
+        return None;
+    }
     let mut at = body.start + 6;
     let count = if version < 2 {
         let c = be(bytes, at, 2)?;

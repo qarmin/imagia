@@ -1,103 +1,526 @@
-//! Khronos KTX 1.1 container with uncompressed 2D textures: a 64-byte header, key/value data, then per mip level a
-//! `u32` image size and the rows padded to 4 bytes. Reads the first mip level of unsigned byte and unsigned short
-//! gray, gray-alpha, RGB and RGBA textures in either byte order.
+//! Khronos KTX 1.1 and KTX 2.0 textures, first mip level, first array layer, cube face and depth slice. KTX 1.1: a
+//! 64-byte header in either byte order, key/value data, then per level a `u32` image size and the rows padded to 4
+//! bytes. KTX 2.0: an 80-byte little-endian header, a level index (largest level first), levels supercompressed with
+//! Zstandard or zlib or stored, rows packed. Uncompressed 8/16-bit unsigned, half and float samples (also
+//! B10G11R11 and E5B9G9R9 in KTX 2.0) and BC1-BC7, ETC1, ETC2 and EAC blocks; rows stored bottom up
+//! (`KTXorientation` with T up) are flipped. Float samples are clamped to 0..1 as 16-bit, `decode_float` keeps them.
 
-use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use std::borrow::Cow;
+
+use super::texture::{self, Block};
+use super::{DecodeOptions, astc};
+use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "ktx";
 const HEADER: usize = 64;
 pub(crate) const MAGIC: [u8; 12] = [0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+pub(crate) const MAGIC2: [u8; 12] = [0xAB, b'K', b'T', b'X', b' ', b'2', b'0', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A];
+const HEADER2: usize = 80;
 const ENDIAN: u32 = 0x0403_0201;
 const UNSIGNED_BYTE: u32 = 0x1401;
 const UNSIGNED_SHORT: u32 = 0x1403;
+const FLOAT: u32 = 0x1406;
+const HALF_FLOAT: u32 = 0x140B;
 
-fn channels_of(gl_format: u32) -> Option<ColorType> {
-    match gl_format {
-        0x1903 | 0x1909 | 0x1906 => Some(ColorType::Gray),
-        0x8227 | 0x190A => Some(ColorType::GrayAlpha),
-        0x1907 => Some(ColorType::Rgb),
-        0x1908 => Some(ColorType::Rgba),
-        _ => None,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sample {
+    U8,
+    U16,
+    F16,
+    F32,
+    B10G11R11,
+    E5B9G9R9,
+}
+
+impl Sample {
+    const fn bytes(self) -> usize {
+        match self {
+            Self::U8 => 1,
+            Self::U16 | Self::F16 => 2,
+            Self::F32 | Self::B10G11R11 | Self::E5B9G9R9 => 4,
+        }
+    }
+
+    const fn is_float(self) -> bool {
+        !matches!(self, Self::U8 | Self::U16)
     }
 }
 
-pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    if bytes.len() < HEADER || bytes[..12] != MAGIC {
-        return Err(Error::corrupt(CODEC, "bad magic or truncated header"));
+/// Uncompressed pixels: `stored` values per pixel in the file (one for the packed formats), shown as `color`; two
+/// stored channels become gray-alpha or RGB with a zero blue channel depending on `color`.
+#[derive(Clone, Copy, Debug)]
+struct Plain {
+    sample: Sample,
+    stored: usize,
+    color: ColorType,
+    bgr: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Payload {
+    Plain(Plain),
+    Blocks(Block),
+    Astc(astc::Footprint),
+}
+
+struct Texture<'a> {
+    payload: Payload,
+    w: usize,
+    h: usize,
+    data: Cow<'a, [u8]>,
+    stride: usize,
+    little: bool,
+    flip: bool,
+}
+
+const fn plain(sample: Sample, stored: usize, color: ColorType) -> Payload {
+    Payload::Plain(Plain {
+        sample,
+        stored,
+        color,
+        bgr: false,
+    })
+}
+
+const fn bgr(sample: Sample, stored: usize, color: ColorType) -> Payload {
+    Payload::Plain(Plain {
+        sample,
+        stored,
+        color,
+        bgr: true,
+    })
+}
+
+fn gl_compressed(internal: u32) -> Result<Payload> {
+    let astc = |index: u32, profile| astc::footprint_of(index, profile).map(Payload::Astc);
+    if let Some(payload) = match internal {
+        0x93B0..=0x93BD => astc(internal - 0x93B0, astc::Profile::Ldr),
+        0x93D0..=0x93DD => astc(internal - 0x93D0, astc::Profile::LdrSrgb),
+        _ => None,
+    } {
+        return Ok(payload);
     }
-    let little = match [bytes[12], bytes[13], bytes[14], bytes[15]] {
-        raw if u32::from_le_bytes(raw) == ENDIAN => true,
-        raw if u32::from_be_bytes(raw) == ENDIAN => false,
+    Ok(Payload::Blocks(match internal {
+        0x83F0 | 0x8C4C => Block::Bc1 { alpha: false },
+        0x83F1 | 0x8C4D => Block::Bc1 { alpha: true },
+        0x83F2 | 0x8C4E => Block::Bc2,
+        0x83F3 | 0x8C4F => Block::Bc3,
+        0x8DBB => Block::Bc4,
+        0x8DBD => Block::Bc5,
+        0x8E8C | 0x8E8D => Block::Bc7,
+        0x8E8E => Block::Bc6h { signed: true },
+        0x8E8F => Block::Bc6h { signed: false },
+        0x8D64 => Block::Etc1,
+        0x9274 | 0x9275 => Block::Etc2,
+        0x9276 | 0x9277 => Block::Etc2PunchThrough,
+        0x9278 | 0x9279 => Block::Etc2Eac,
+        0x9270 => Block::EacR11 { signed: false },
+        0x9271 => Block::EacR11 { signed: true },
+        0x9272 => Block::EacRg11 { signed: false },
+        0x9273 => Block::EacRg11 { signed: true },
+        other => {
+            return Err(Error::unsupported(
+                CODEC,
+                format!("compressed glInternalFormat {other:#x}"),
+            ));
+        }
+    }))
+}
+
+fn gl_plain(gl_type: u32, gl_format: u32) -> Result<Payload> {
+    let sample = match gl_type {
+        UNSIGNED_BYTE => Sample::U8,
+        UNSIGNED_SHORT => Sample::U16,
+        HALF_FLOAT => Sample::F16,
+        FLOAT => Sample::F32,
+        other => return Err(Error::unsupported(CODEC, format!("glType {other:#x}"))),
+    };
+    Ok(match gl_format {
+        0x1903 | 0x1909 | 0x1906 => plain(sample, 1, ColorType::Gray),
+        0x8227 | 0x190A => plain(sample, 2, ColorType::GrayAlpha),
+        0x1907 => plain(sample, 3, ColorType::Rgb),
+        0x1908 => plain(sample, 4, ColorType::Rgba),
+        0x80E0 => bgr(sample, 3, ColorType::Rgb),
+        0x80E1 => bgr(sample, 4, ColorType::Rgba),
+        other => return Err(Error::unsupported(CODEC, format!("glFormat {other:#x}"))),
+    })
+}
+
+fn vk_format(format: u32) -> Result<Payload> {
+    use ColorType::{Gray, Rgb, Rgba};
+    use Sample::{F16, F32, U8, U16};
+    let block = |b| Ok(Payload::Blocks(b));
+    match format {
+        9 | 15 => Ok(plain(U8, 1, Gray)),
+        16 | 22 => Ok(plain(U8, 2, Rgb)),
+        23 | 29 => Ok(plain(U8, 3, Rgb)),
+        30 | 36 => Ok(bgr(U8, 3, Rgb)),
+        37 | 43 => Ok(plain(U8, 4, Rgba)),
+        44 | 50 => Ok(bgr(U8, 4, Rgba)),
+        70 => Ok(plain(U16, 1, Gray)),
+        76 => Ok(plain(F16, 1, Gray)),
+        77 => Ok(plain(U16, 2, Rgb)),
+        83 => Ok(plain(F16, 2, Rgb)),
+        84 => Ok(plain(U16, 3, Rgb)),
+        90 => Ok(plain(F16, 3, Rgb)),
+        91 => Ok(plain(U16, 4, Rgba)),
+        97 => Ok(plain(F16, 4, Rgba)),
+        100 => Ok(plain(F32, 1, Gray)),
+        103 => Ok(plain(F32, 2, Rgb)),
+        106 => Ok(plain(F32, 3, Rgb)),
+        109 => Ok(plain(F32, 4, Rgba)),
+        122 => Ok(plain(Sample::B10G11R11, 1, Rgb)),
+        123 => Ok(plain(Sample::E5B9G9R9, 1, Rgb)),
+        131 | 132 => block(Block::Bc1 { alpha: false }),
+        133 | 134 => block(Block::Bc1 { alpha: true }),
+        135 | 136 => block(Block::Bc2),
+        137 | 138 => block(Block::Bc3),
+        139 => block(Block::Bc4),
+        141 => block(Block::Bc5),
+        143 => block(Block::Bc6h { signed: false }),
+        144 => block(Block::Bc6h { signed: true }),
+        145 | 146 => block(Block::Bc7),
+        147 | 148 => block(Block::Etc2),
+        149 | 150 => block(Block::Etc2PunchThrough),
+        151 | 152 => block(Block::Etc2Eac),
+        153 => block(Block::EacR11 { signed: false }),
+        154 => block(Block::EacR11 { signed: true }),
+        155 => block(Block::EacRg11 { signed: false }),
+        156 => block(Block::EacRg11 { signed: true }),
+        157..=184 => {
+            let profile = if format.is_multiple_of(2) {
+                astc::Profile::LdrSrgb
+            } else {
+                astc::Profile::Ldr
+            };
+            Ok(Payload::Astc(
+                astc::footprint_of((format - 157) / 2, profile).expect("14 ASTC footprints"),
+            ))
+        }
+        1_000_066_000..=1_000_066_013 => Ok(Payload::Astc(
+            astc::footprint_of(format - 1_000_066_000, astc::Profile::Hdr).expect("14 ASTC footprints"),
+        )),
+        0 => Err(Error::unsupported(CODEC, "Basis Universal (ETC1S and UASTC) payloads")),
+        other => Err(Error::unsupported(CODEC, format!("vkFormat {other}"))),
+    }
+}
+
+fn truncated() -> Error {
+    Error::corrupt(CODEC, "truncated file")
+}
+
+fn u32_at(bytes: &[u8], at: usize, little: bool) -> Result<u32> {
+    let raw: [u8; 4] = bytes
+        .get(at..at.checked_add(4).ok_or_else(truncated)?)
+        .ok_or_else(truncated)?
+        .try_into()
+        .map_err(|_| truncated())?;
+    Ok(if little {
+        u32::from_le_bytes(raw)
+    } else {
+        u32::from_be_bytes(raw)
+    })
+}
+
+fn u64_at(bytes: &[u8], at: usize) -> Result<usize> {
+    let low = u64::from(u32_at(bytes, at, true)?);
+    let high = u64::from(u32_at(bytes, at + 4, true)?);
+    usize::try_from((high << 32) | low).map_err(|_| Error::corrupt(CODEC, "offset beyond the address space"))
+}
+
+/// True when the `KTXorientation` value of the key/value block says the rows run upward.
+fn rows_up(kv: &[u8], little: bool, ktx2: bool) -> bool {
+    let mut at = 0;
+    while let Ok(size) = u32_at(kv, at, little) {
+        let Some(entry) = kv.get(at + 4..(at + 4).saturating_add(size as usize)) else {
+            return false;
+        };
+        if let Some(value) = entry.strip_prefix(b"KTXorientation\0") {
+            let value = value.split(|&b| b == 0).next().unwrap_or_default();
+            return if ktx2 {
+                value.get(1) == Some(&b'u')
+            } else {
+                value.windows(3).any(|w| w == b"T=u")
+            };
+        }
+        at = (at + 4 + size as usize).next_multiple_of(4);
+    }
+    false
+}
+
+fn dimensions(w: u32, h: u32, payload: Payload, options: &DecodeOptions) -> Result<(usize, usize)> {
+    if w == 0 {
+        return Err(Error::unsupported(CODEC, "textures without width"));
+    }
+    let h = h.max(1);
+    let (channels, bytes) = match payload {
+        Payload::Plain(p) if p.sample.is_float() => (p.color.channels(), 4),
+        Payload::Plain(p) => (p.color.channels(), p.sample.bytes()),
+        Payload::Blocks(b) => (b.color().channels(), usize::from(b.bits() / 8)),
+        Payload::Astc(f) if f.profile == astc::Profile::Hdr => (4, 4),
+        Payload::Astc(_) => (4, 1),
+    };
+    options.limits.check(w, h, channels, bytes)?;
+    Ok((w as usize, h as usize))
+}
+
+fn image_bytes(payload: Payload, w: usize, h: usize, stride: usize) -> Option<usize> {
+    match payload {
+        Payload::Plain(p) => stride
+            .checked_mul(h - 1)?
+            .checked_add(w.checked_mul(p.stored * p.sample.bytes())?),
+        Payload::Blocks(b) => b.data_size(w, h),
+        Payload::Astc(f) => w
+            .div_ceil(f.width as usize)
+            .checked_mul(h.div_ceil(f.height as usize))?
+            .checked_mul(16),
+    }
+}
+
+fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+    if bytes.len() < HEADER {
+        return Err(truncated());
+    }
+    let little = match u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) {
+        ENDIAN => true,
+        0x0102_0304 => false,
         _ => return Err(Error::corrupt(CODEC, "bad endianness field")),
     };
-    let field = |index: usize| {
-        let at = 12 + 4 * index;
-        let raw = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
-        if little {
-            u32::from_le_bytes(raw)
-        } else {
-            u32::from_be_bytes(raw)
-        }
-    };
-    let (gl_type, gl_format) = (field(1), field(3));
-    let (w, h, depth) = (field(6), field(7), field(8));
-    let (array, faces, key_value) = (field(9), field(10), field(12));
-    if w == 0 || h == 0 {
-        return Err(Error::unsupported(CODEC, "textures without width or height"));
-    }
-    if depth > 1 || array > 1 || faces > 1 {
-        return Err(Error::unsupported(CODEC, "3D, array and cube textures"));
-    }
-    let color = channels_of(gl_format).ok_or_else(|| Error::unsupported(CODEC, "compressed or unknown glFormat"))?;
-    let sample_bytes = match gl_type {
-        UNSIGNED_BYTE => 1usize,
-        UNSIGNED_SHORT => 2,
-        _ => return Err(Error::unsupported(CODEC, "glType other than unsigned byte or short")),
-    };
-    options.limits.check(w, h, color.channels(), sample_bytes)?;
-    let (w, h) = (w as usize, h as usize);
-    let row = w
-        .checked_mul(color.channels() * sample_bytes)
-        .ok_or_else(|| Error::corrupt(CODEC, "row size overflow"))?;
-    let stride = row.next_multiple_of(4);
-    let start = HEADER
-        .checked_add(key_value as usize)
-        .ok_or_else(|| Error::corrupt(CODEC, "key/value size overflow"))?;
-    let size_field = bytes
-        .get(start..start + 4)
-        .ok_or_else(|| Error::corrupt(CODEC, "missing image size"))?;
-    let size_raw = [size_field[0], size_field[1], size_field[2], size_field[3]];
-    let image_size = if little {
-        u32::from_le_bytes(size_raw)
+    let field = |index: usize| u32_at(bytes, 12 + 4 * index, little);
+    let (gl_type, gl_format, internal) = (field(1)?, field(3)?, field(4)?);
+    let payload = if gl_type == 0 && gl_format == 0 {
+        gl_compressed(internal)?
     } else {
-        u32::from_be_bytes(size_raw)
-    } as usize;
-    if image_size < stride * (h - 1) + row {
+        gl_plain(gl_type, gl_format)?
+    };
+    let (w, h) = dimensions(field(6)?, field(7)?, payload, options)?;
+    let key_value = field(12)? as usize;
+    let kv = bytes
+        .get(HEADER..HEADER.saturating_add(key_value))
+        .ok_or_else(truncated)?;
+    let start = HEADER + key_value;
+    let image_size = u32_at(bytes, start, little)? as usize;
+    let stride = match payload {
+        Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
+        Payload::Blocks(_) | Payload::Astc(_) => 0,
+    };
+    let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    if image_size < needed {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
     let data = bytes
-        .get(start + 4..start.saturating_add(4).saturating_add(image_size))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
-    if sample_bytes == 1 {
-        let mut out = Vec::with_capacity(row * h);
-        for y in 0..h {
-            out.extend_from_slice(&data[y * stride..y * stride + row]);
-        }
-        Image::new(w as u32, h as u32, 8, color, Pixels::U8(out))
-    } else {
-        let mut out = Vec::with_capacity(row / 2 * h);
-        for y in 0..h {
-            out.extend(data[y * stride..y * stride + row].as_chunks::<2>().0.iter().map(|c| {
-                if little {
-                    u16::from_le_bytes([c[0], c[1]])
-                } else {
-                    u16::from_be_bytes([c[0], c[1]])
-                }
-            }));
-        }
-        Image::new(w as u32, h as u32, 16, color, Pixels::U16(out))
+        .get(start + 4..(start + 4).saturating_add(image_size))
+        .ok_or_else(truncated)?;
+    Ok(Texture {
+        payload,
+        w,
+        h,
+        data: Cow::Borrowed(data),
+        stride,
+        little,
+        flip: rows_up(kv, little, false),
+    })
+}
+
+fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+    if bytes.len() < HEADER2 + 24 {
+        return Err(truncated());
     }
+    let field = |index: usize| u32_at(bytes, 12 + 4 * index, true);
+    let payload = vk_format(field(0)?)?;
+    let (w, h) = dimensions(field(2)?, field(3)?, payload, options)?;
+    let scheme = field(8)?;
+    let (kv_at, kv_len) = (field(11)? as usize, field(12)? as usize);
+    let kv = bytes.get(kv_at..kv_at.saturating_add(kv_len)).unwrap_or_default();
+    let (at, len, full) = (
+        u64_at(bytes, HEADER2)?,
+        u64_at(bytes, HEADER2 + 8)?,
+        u64_at(bytes, HEADER2 + 16)?,
+    );
+    let level = bytes.get(at..at.saturating_add(len)).ok_or_else(truncated)?;
+    let stride = match payload {
+        Payload::Plain(p) => w * p.stored * p.sample.bytes(),
+        Payload::Blocks(_) | Payload::Astc(_) => 0,
+    };
+    let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    let data = match scheme {
+        0 => Cow::Borrowed(level),
+        2 => Cow::Owned(
+            super::zstd::decompress(level, needed.max(full.min(needed)))
+                .map_err(|e| Error::corrupt(CODEC, format!("zstd: {e}")))?,
+        ),
+        3 => Cow::Owned(
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full.max(needed))
+                .map_err(|e| Error::corrupt(CODEC, format!("zlib: {:?}", e.status)))?,
+        ),
+        1 => return Err(Error::unsupported(CODEC, "BasisLZ supercompression")),
+        other => return Err(Error::unsupported(CODEC, format!("supercompression scheme {other}"))),
+    };
+    if data.len() < needed {
+        return Err(truncated());
+    }
+    Ok(Texture {
+        payload,
+        w,
+        h,
+        data,
+        stride,
+        little: true,
+        flip: rows_up(kv, true, true),
+    })
+}
+
+fn parse<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+    if bytes.starts_with(&MAGIC) {
+        parse_ktx1(bytes, options)
+    } else if bytes.starts_with(&MAGIC2) {
+        parse_ktx2(bytes, options)
+    } else {
+        Err(Error::corrupt(CODEC, "bad magic"))
+    }
+}
+
+fn unsigned_float(value: u32, mantissa_bits: u32) -> f32 {
+    let (exp, mant) = ((value >> mantissa_bits) & 31, value & ((1 << mantissa_bits) - 1));
+    let scale = (1u32 << mantissa_bits) as f32;
+    match exp {
+        0 => mant as f32 / scale * 2f32.powi(-14),
+        31 if mant == 0 => f32::INFINITY,
+        31 => f32::NAN,
+        _ => (1.0 + mant as f32 / scale) * 2f32.powi(exp as i32 - 15),
+    }
+}
+
+/// Integer samples (`U8`, `U16`) as stored, or float samples, in output channel order.
+enum Samples {
+    Int(Vec<u16>),
+    Float(Vec<f32>),
+}
+
+fn plain_samples(texture: &Texture<'_>, p: Plain) -> Samples {
+    let (w, h, little) = (texture.w, texture.h, texture.little);
+    let channels = p.color.channels();
+    let bytes = p.sample.bytes();
+    let word = |c: &[u8]| -> u32 {
+        let fold = |acc: u32, &b: &u8| (acc << 8) | u32::from(b);
+        if little {
+            c.iter().rev().fold(0, fold)
+        } else {
+            c.iter().fold(0, fold)
+        }
+    };
+    let source = |i: usize| if p.bgr && i < 3 { 2 - i } else { i };
+    let mut ints = Vec::new();
+    let mut floats = Vec::new();
+    for y in 0..h {
+        let row = &texture.data[y * texture.stride..][..w * p.stored * bytes];
+        for pixel in row.chunks_exact(p.stored * bytes) {
+            let value = |i: usize| word(&pixel[i * bytes..][..bytes]);
+            match p.sample {
+                Sample::U8 | Sample::U16 => {
+                    ints.extend((0..channels).map(|i| if i < p.stored { value(source(i)) as u16 } else { 0 }));
+                }
+                Sample::F16 | Sample::F32 => floats.extend((0..channels).map(|i| match i < p.stored {
+                    false => 0.0,
+                    true if p.sample == Sample::F16 => super::bcn::half_to_f32(value(source(i)) as u16),
+                    true => f32::from_bits(value(source(i))),
+                })),
+                Sample::B10G11R11 => {
+                    let v = value(0);
+                    floats.extend([
+                        unsigned_float(v & 0x7FF, 6),
+                        unsigned_float((v >> 11) & 0x7FF, 6),
+                        unsigned_float(v >> 22, 5),
+                    ]);
+                }
+                Sample::E5B9G9R9 => {
+                    let v = value(0);
+                    let scale = 2f32.powi((v >> 27) as i32 - 24);
+                    floats.extend([v & 0x1FF, (v >> 9) & 0x1FF, (v >> 18) & 0x1FF].map(|m| m as f32 * scale));
+                }
+            }
+        }
+    }
+    if p.sample.is_float() {
+        Samples::Float(floats)
+    } else {
+        Samples::Int(ints)
+    }
+}
+
+fn flip_rows<T>(samples: &mut [T], row: usize) {
+    let rows = samples.len() / row;
+    for y in 0..rows / 2 {
+        let (top, bottom) = samples.split_at_mut((rows - 1 - y) * row);
+        top[y * row..(y + 1) * row].swap_with_slice(&mut bottom[..row]);
+    }
+}
+
+fn flipped(image: Image) -> Result<Image> {
+    let (w, h, bits, color) = (image.width(), image.height(), image.bits(), image.color());
+    let row = w as usize * color.channels();
+    let mut pixels = image.into_pixels();
+    match &mut pixels {
+        Pixels::U8(s) => flip_rows(s, row),
+        Pixels::U16(s) => flip_rows(s, row),
+    }
+    Image::new(w, h, bits, color, pixels)
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let texture = parse(bytes, options)?;
+    let (w32, h32) = (texture.w as u32, texture.h as u32);
+    let image = match texture.payload {
+        Payload::Blocks(block) => texture::decode(CODEC, block, &texture.data, texture.w, texture.h, options.threads)?,
+        Payload::Astc(footprint) if footprint.profile == astc::Profile::Hdr => {
+            astc::decode_blocks_float(CODEC, footprint, &texture.data, texture.w, texture.h, options.threads)?
+                .to_image(16)?
+        }
+        Payload::Astc(footprint) => {
+            astc::decode_blocks(CODEC, footprint, &texture.data, texture.w, texture.h, options.threads)?
+        }
+        Payload::Plain(p) => match plain_samples(&texture, p) {
+            Samples::Int(s) if p.sample == Sample::U8 => {
+                Image::from_u8(w32, h32, p.color, s.into_iter().map(|v| v as u8).collect())?
+            }
+            Samples::Int(s) => Image::from_u16(w32, h32, 16, p.color, s)?,
+            Samples::Float(f) => {
+                let unit = f
+                    .iter()
+                    .map(|&v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16)
+                    .collect();
+                Image::from_u16(w32, h32, 16, p.color, unit)?
+            }
+        },
+    };
+    if texture.flip { flipped(image) } else { Ok(image) }
+}
+
+/// Half, float, packed float and BC6H textures keep their full range; the rest is the integer decode scaled to 0..1.
+pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
+    let texture = parse(bytes, options)?;
+    let (w, h) = (texture.w, texture.h);
+    let (color, mut data) = match texture.payload {
+        Payload::Blocks(Block::Bc6h { signed }) => (
+            ColorType::Rgb,
+            texture::decode_bc6h_float(CODEC, signed, &texture.data, w, h, options.threads)?.into_data(),
+        ),
+        Payload::Astc(footprint) if footprint.profile == astc::Profile::Hdr => (
+            ColorType::Rgba,
+            astc::decode_blocks_float(CODEC, footprint, &texture.data, w, h, options.threads)?.into_data(),
+        ),
+        Payload::Plain(p) => match plain_samples(&texture, p) {
+            Samples::Float(f) => (p.color, f),
+            Samples::Int(_) => return decode(bytes, options).map(|image| FloatImage::from_image(&image)),
+        },
+        Payload::Blocks(_) | Payload::Astc(_) => {
+            return decode(bytes, options).map(|image| FloatImage::from_image(&image));
+        }
+    };
+    if texture.flip {
+        flip_rows(&mut data, w * color.channels());
+    }
+    FloatImage::new(w as u32, h as u32, color, data)
 }
 
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {

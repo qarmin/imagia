@@ -47,12 +47,7 @@ fn dicom_jpeg_extended_12_bit_frame() {
     let Ok(frame) = std::fs::read(path) else {
         return;
     };
-    let shape = FrameShape {
-        width: 61,
-        height: 37,
-        bits_stored: 12,
-        color: ColorType::Gray,
-    };
+    let shape = FrameShape::new(61, 37, 12, ColorType::Gray);
     let image = decode_frame(TransferSyntax::JpegExtended, &frame, shape).unwrap();
     assert_eq!((image.bits(), image.width(), image.height()), (12, 61, 37));
 }

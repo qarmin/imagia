@@ -1,4 +1,72 @@
-//! BC7 and BC6H block decoders (DirectX 11 texture compression), used by the DDS reader.
+//! BC1-BC7 block decoders (DirectX texture compression), used by the DDS, VTF and KTX readers.
+
+fn expand565(v: u16) -> [u8; 3] {
+    let (r, g, b) = ((v >> 11) & 31, (v >> 5) & 63, v & 31);
+    [
+        ((r << 3) | (r >> 2)) as u8,
+        ((g << 2) | (g >> 4)) as u8,
+        ((b << 3) | (b >> 2)) as u8,
+    ]
+}
+
+pub(crate) fn bc1_block(block: &[u8], force_opaque: bool) -> ([[u8; 4]; 16], bool) {
+    let (c0, c1) = (
+        u16::from_le_bytes([block[0], block[1]]),
+        u16::from_le_bytes([block[2], block[3]]),
+    );
+    let (a, b) = (expand565(c0), expand565(c1));
+    let mix = |wa: u32, wb: u32, div: u32| -> [u8; 3] {
+        std::array::from_fn(|i| ((wa * u32::from(a[i]) + wb * u32::from(b[i])) / div) as u8)
+    };
+    let four = c0 > c1 || force_opaque;
+    let palette = [
+        [a[0], a[1], a[2], 255],
+        [b[0], b[1], b[2], 255],
+        if four {
+            let m = mix(2, 1, 3);
+            [m[0], m[1], m[2], 255]
+        } else {
+            let m = mix(1, 1, 2);
+            [m[0], m[1], m[2], 255]
+        },
+        if four {
+            let m = mix(1, 2, 3);
+            [m[0], m[1], m[2], 255]
+        } else {
+            [0, 0, 0, 0]
+        },
+    ];
+    let bits = u32::from_le_bytes([block[4], block[5], block[6], block[7]]);
+    let mut out = [[0; 4]; 16];
+    let mut punch = false;
+    for (i, px) in out.iter_mut().enumerate() {
+        let index = (bits >> (2 * i)) & 3;
+        *px = palette[index as usize];
+        punch |= px[3] == 0;
+    }
+    (out, punch)
+}
+
+pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
+    let (a0, a1) = (u32::from(block[0]), u32::from(block[1]));
+    let palette: [u8; 8] = if a0 > a1 {
+        std::array::from_fn(|i| match i {
+            0 => a0 as u8,
+            1 => a1 as u8,
+            k => (((8 - k as u32) * a0 + (k as u32 - 1) * a1) / 7) as u8,
+        })
+    } else {
+        std::array::from_fn(|i| match i {
+            0 => a0 as u8,
+            1 => a1 as u8,
+            6 => 0,
+            7 => 255,
+            k => (((6 - k as u32) * a0 + (k as u32 - 1) * a1) / 5) as u8,
+        })
+    };
+    let bits = block[2..8].iter().rev().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
+    std::array::from_fn(|i| palette[((bits >> (3 * i)) & 7) as usize])
+}
 
 struct Bits<'a> {
     block: &'a [u8],
@@ -564,6 +632,7 @@ pub(super) fn half_to_f32(h: u16) -> f32 {
 }
 
 /// A non-negative finite float as half-float bits, rounded to nearest and clamped to the largest half.
+#[cfg(feature = "dds")]
 pub(super) fn f32_to_half_unsigned(v: f32) -> u16 {
     let v = if v.is_nan() { 0.0 } else { v.clamp(0.0, 65504.0) };
     if v < 6.103_515_6e-5 {
@@ -578,6 +647,7 @@ pub(super) fn f32_to_half_unsigned(v: f32) -> u16 {
 
 /// One BC6H block (unsigned, mode 10: one region, 10-bit endpoints stored as they are, 4-bit indices) for 16 linear
 /// RGB pixels. Endpoints are the two pixels farthest apart, indices are picked by the nearest linear value.
+#[cfg(feature = "dds")]
 pub(super) fn bc6h_mode10_block(pixels: &[[f32; 3]; 16]) -> [u8; 16] {
     let halves: [[u16; 3]; 16] = std::array::from_fn(|i| pixels[i].map(f32_to_half_unsigned));
     let quant = |h: u16| ((f32::from(h) - 15.5) / 31.0).round().clamp(0.0, 1023.0) as u16;

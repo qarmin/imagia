@@ -26,32 +26,3 @@ pub fn decode_avif(data: &[u8]) -> Result<RgbaImage> {
 pub fn avif_info(data: &[u8]) -> Result<ImageInfo> {
     Decoder::new(data, backend_for(&Limits::default()), Limits::default())?.info()
 }
-
-/// Registers the AVIF decoder with the `image` crate for the `avif` extension.
-/// Returns false when another decoder already claimed it.
-#[cfg(feature = "image")]
-pub fn register_decoding_hooks() -> bool {
-    register_decoding_hooks_with(Limits::default())
-}
-
-/// Like [`register_decoding_hooks`] with custom limits, e.g. `max_threads: 1` when the caller already decodes many
-/// files in parallel. The decoder is lazy: size and alpha come from the header, pixels are decoded in `read_image`
-/// after `image::Limits` were applied. Files without an `ftyp` box are passed to the other decoders registered with
-/// `image`.
-#[cfg(feature = "image")]
-pub fn register_decoding_hooks_with(limits: Limits) -> bool {
-    fn info(data: &[u8], limits: Limits) -> Result<ImageInfo> {
-        Decoder::new(data, backend_for(&limits), limits)?.info()
-    }
-    fn decode(data: &[u8], limits: Limits) -> Result<RgbaImage> {
-        Decoder::new(data, backend_for(&limits), limits)?.decode_primary()
-    }
-    crate::codecs::heif::image_support::register(crate::codecs::heif::image_support::Format {
-        name: "avif",
-        extensions: &["avif"],
-        brands: &[b"avif", b"avis"],
-        limits,
-        info,
-        decode,
-    })
-}

@@ -30,3 +30,17 @@ fn raw_preview_and_orient_fall_back_to_developing_without_an_embedded_picture() 
         .unwrap();
     assert_eq!(plain, with_options);
 }
+
+#[test]
+fn the_exif_of_a_tiff_based_raw_is_a_standalone_block_without_image_pointers() {
+    let image = Image::from_u8(32, 24, ColorType::Rgb, vec![90; 32 * 24 * 3]).unwrap();
+    let bytes = image.encode(Encode::Dng).unwrap();
+    let exif = imgalifier::metadata(&bytes).unwrap().exif.unwrap();
+    assert!(exif.len() < bytes.len());
+    let parsed = imgalifier::read_exif(&bytes).unwrap().unwrap();
+    assert_eq!(parsed.make().as_deref(), Some("imgalifier"));
+    assert_eq!(parsed.model().as_deref(), Some("synthetic"));
+    let ids: Vec<u16> = parsed.entries().iter().map(|e| e.tag.id).collect();
+    assert!(ids.contains(&50706), "DNGVersion kept");
+    assert!(!ids.iter().any(|id| [273, 279, 324, 325, 330].contains(id)), "{ids:?}");
+}

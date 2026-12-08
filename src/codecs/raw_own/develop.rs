@@ -3,7 +3,7 @@
 //! Written from the DNG processing model.
 
 use super::color::{self, Matrix};
-use super::{Cfa, RawMosaic, opcodes, unsupported};
+use super::{Cfa, RawMosaic, SensorLayout, opcodes, unsupported};
 use crate::{ColorType, Image, Result};
 
 /// How the developed picture is encoded.
@@ -63,7 +63,7 @@ fn srgb_encode(linear: f64) -> f64 {
 }
 
 /// Maps a linear value quantised to 16 bits to the output encoding.
-fn output_table(tone: Tone) -> Vec<u16> {
+pub(super) fn output_table(tone: Tone) -> Vec<u16> {
     (0..=65535_u32)
         .map(|i| {
             let linear = f64::from(i) / 65535.0;
@@ -109,6 +109,29 @@ fn normalise_mosaic(mosaic: &RawMosaic, threads: usize) -> (Vec<f32>, usize, usi
 }
 
 pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<Image> {
+    let fixed;
+    let mosaic = if mosaic.planes == 1 && !mosaic.opcode_list1.is_empty() {
+        let mut copy = mosaic.clone();
+        let [top, left, ..] = mosaic.active_area.map(|v| v as usize);
+        let cfa = mosaic.cfa.as_ref();
+        opcodes::fix_bad_pixels(
+            &mosaic.opcode_list1,
+            &mut copy.samples,
+            mosaic.width as usize,
+            |x, y| {
+                cfa.map_or(0, |c| {
+                    c.colour_at(x + left * c.cols.saturating_sub(1), y + top * c.rows.saturating_sub(1))
+                })
+            },
+        );
+        fixed = copy;
+        &fixed
+    } else {
+        mosaic
+    };
+    if let SensorLayout::Diagonal { interleaved } = mosaic.layout {
+        return super::superccd::develop(mosaic, interleaved, tone, threads);
+    }
     let [cx, cy, cw, ch] = mosaic.crop.map(|v| v as usize);
     let [top, left, ..] = mosaic.active_area.map(|v| v as usize);
     let table = output_table(tone);
@@ -468,6 +491,9 @@ mod tests {
             as_shot_neutral: vec![0.5, 1.0, 0.6],
             as_shot_white_xy: None,
             preview_matrix: Some([[1.6, -0.4, -0.2], [-0.2, 1.4, -0.2], [0.0, -0.5, 1.5]]),
+            previews: crate::codecs::raw_own::mosaic::Previews::default(),
+            layout: crate::codecs::raw_own::mosaic::SensorLayout::Rectangular,
+            opcode_list1: Vec::new(),
             opcode_list2: Vec::new(),
             opcode_list3: Vec::new(),
             orientation: 1,

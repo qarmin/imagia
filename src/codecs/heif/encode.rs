@@ -21,7 +21,13 @@ fn full_box(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
 fn container(item_type: [u8; 4], brands: &[u8], payload: &[u8], properties: &[Vec<u8>]) -> Vec<u8> {
     const ITEM: u16 = 1;
     let meta = |data_offset: u32| {
-        let mut meta = full_box(*b"pitm", &ITEM.to_be_bytes());
+        let mut meta = full_box(
+            *b"hdlr",
+            &[
+                0, 0, 0, 0, b'p', b'i', b'c', b't', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        );
+        meta.extend(full_box(*b"pitm", &ITEM.to_be_bytes()));
 
         let mut infe = vec![2, 0, 0, 0];
         infe.extend_from_slice(&ITEM.to_be_bytes());

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use imgalifier::{ColorType, Decode, Encode, Image, Subsampling};
 
 fn picture(w: u32, h: u32, color: ColorType) -> Image {

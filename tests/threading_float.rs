@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use imgalifier::{ColorType, EncodeFloat, ExrCompression, FloatImage};
 
 fn float_picture(w: u32, h: u32) -> FloatImage {

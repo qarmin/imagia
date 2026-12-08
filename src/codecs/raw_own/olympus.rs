@@ -34,15 +34,17 @@ const BLACK_LEVEL: u16 = 0x1012;
 const RED_BALANCE: u16 = 0x1017;
 const BLUE_BALANCE: u16 = 0x1018;
 const ODD_ROWS_ALIGN: usize = 2048;
+const EXIF_CFA_PATTERN: u16 = 0xA302;
 
-/// The maker note as a TIFF view (offsets relative to its base) and its directory.
-struct MakerNote<'a> {
+/// The maker note as a TIFF view (offsets relative to its base) and its directory; Epson writes the `OLYMP\0` style
+/// with `EPSON\0` in front.
+pub(super) struct MakerNote<'a> {
     view: Tiff<'a>,
     ifd: Ifd,
 }
 
 impl<'a> MakerNote<'a> {
-    fn find(tiff: &Tiff<'a>) -> Option<Self> {
+    pub(super) fn find(tiff: &Tiff<'a>) -> Option<Self> {
         let ifds = tiff.all_ifds().ok()?;
         let entry = ifds.iter().find_map(|i| i.get(MAKER_NOTE))?;
         let at = entry.value_offset();
@@ -51,7 +53,7 @@ impl<'a> MakerNote<'a> {
             (at, Some(8), 12)
         } else if note.starts_with(b"OM SYSTEM\0") {
             (at, Some(12), 16)
-        } else if note.starts_with(b"OLYMP\0") {
+        } else if note.starts_with(b"OLYMP\0") || note.starts_with(b"EPSON\0") {
             (0, None, at + 8)
         } else {
             return None;
@@ -82,6 +84,10 @@ impl<'a> MakerNote<'a> {
 
     fn blob(&self, tag: u16) -> Option<&'a [u8]> {
         self.ifd.get(tag).map(|e: &Entry| self.view.bytes(e))
+    }
+
+    pub(super) fn uints(&self, tag: u16) -> Vec<u64> {
+        self.ifd.get(tag).map(|e| self.view.uints(e)).unwrap_or_default()
     }
 
     fn signed(&self, tag: u16) -> Vec<i16> {
@@ -270,11 +276,15 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let matrix = note.as_ref().map(|n| n.signed(COLOR_MATRIX)).and_then(|m| {
         (m.len() == 9).then(|| std::array::from_fn(|i| std::array::from_fn(|j| f64::from(m[i * 3 + j]) / 256.0)))
     });
-    let active = [0, 0, rows as u32, width as u32];
-    let greens_main = bayer::greens_on_main_diagonal(&samples_out, width, active);
-    let pattern = bayer::pattern_red_in_even_columns(greens_main, 0);
-    let white = bayer::saturation(&samples_out, width, active, f64::from((1_u32 << bits) - 1));
     let (make, model, orientation) = bayer::identity(tiff, &ifd0);
+    let right = width.saturating_sub(unused_columns(&model));
+    let active = [0, 0, rows as u32, right as u32];
+    let stored_pattern = exif_cfa_pattern(tiff);
+    let pattern = stored_pattern.unwrap_or_else(|| {
+        let greens_main = bayer::greens_on_main_diagonal(&samples_out, width, active);
+        bayer::pattern_red_in_even_columns(greens_main, 0)
+    });
+    let white = bayer::saturation(&samples_out, width, active, f64::from((1_u32 << bits) - 1));
     let mut mosaic = Bayer {
         make,
         model,
@@ -291,6 +301,46 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         orientation,
     }
     .into_mosaic()?;
+    if stored_pattern.is_none() {
+        choose_red_or_blue(tiff, &mut mosaic, pattern, matrix)?;
+    }
+    mosaic.preview_matrix = matrix;
+    Ok(mosaic)
+}
+
+/// Columns at the right edge of the stored rows that are not picture (LibRaw's output is narrower by these on the
+/// samples; the columns are dark).
+fn unused_columns(model: &str) -> usize {
+    match model {
+        "E-300" | "E-500" => 20,
+        "E-330" => 30,
+        _ => 0,
+    }
+}
+
+/// The Exif `CFAPattern` (`0xA302`: two 16-bit dimensions in either byte order, then the colour codes).
+fn exif_cfa_pattern(tiff: &Tiff<'_>) -> Option<Pattern> {
+    let ifds = tiff.all_ifds().ok()?;
+    let bytes = tiff.bytes(ifds.iter().find_map(|i| i.get(EXIF_CFA_PATTERN))?);
+    let (dims, codes) = bytes.split_first_chunk::<4>()?;
+    if !matches!(dims, [0, 2, 0, 2] | [2, 0, 2, 0]) {
+        return None;
+    }
+    let pattern: Pattern = codes.try_into().ok()?;
+    let rgb = pattern.iter().filter(|&&c| c == bayer::GREEN).count() == 2
+        && pattern.contains(&RED)
+        && pattern.contains(&BLUE);
+    rgb.then_some(pattern)
+}
+
+/// Files without an Exif `CFAPattern`: red is told from blue by which choice gives colours closer to the embedded JPEG
+/// through the file's colour matrix.
+fn choose_red_or_blue(
+    tiff: &Tiff<'_>,
+    mosaic: &mut RawMosaic,
+    pattern: Pattern,
+    matrix: Option<[[f64; 3]; 3]>,
+) -> Result<()> {
     let swapped: Pattern = pattern.map(|c| match c {
         RED => BLUE,
         BLUE => RED,
@@ -305,15 +355,14 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             .find_map(|j| preview_fit::colour_error(m, j, &judge))
             .ok_or_else(|| unsupported("ORF Bayer phase: no embedded JPEG to tell red from blue"))
     };
-    let as_found = error(&mosaic)?;
+    let as_found = error(mosaic)?;
     if let Some(cfa) = mosaic.cfa.as_mut() {
         cfa.pattern = swapped.to_vec();
     }
-    if error(&mosaic)? > as_found
+    if error(mosaic)? > as_found
         && let Some(cfa) = mosaic.cfa.as_mut()
     {
         cfa.pattern = pattern.to_vec();
     }
-    mosaic.preview_matrix = matrix;
-    Ok(mosaic)
+    Ok(())
 }

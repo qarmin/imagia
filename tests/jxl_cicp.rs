@@ -1,5 +1,5 @@
 //! JPEG XL files written with a CICP colour encoding: the header names the primaries and the transfer function, the
-//! samples stay as they are (not compiled yet; jxl-oxide reads the header back).
+//! samples stay as they are; libjxl (through ffprobe) reads every combination back with the same primaries and transfer.
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used)]
 
@@ -52,4 +52,21 @@ fn unknown_codes_fall_back_to_srgb() {
         })
         .unwrap();
     assert_eq!(fallback, image.encode(Encode::Jxl).unwrap());
+    // CICP 11 (IEC 61966-2-4) has no JPEG XL transfer function; libjxl refuses the value
+    let xvycc = image
+        .encode(Encode::JxlCicp {
+            primaries: 1,
+            transfer: 11,
+        })
+        .unwrap();
+    assert_eq!(xvycc, fallback);
+}
+
+/// Fuzz find: an LF frame of level 4 indexed a fifth LF slot when rendered.
+#[test]
+fn lf_frame_of_the_last_level_is_an_error_not_a_panic() {
+    let data = std::fs::read("tests/regressions/jxl-lf-frame-level.bin").unwrap();
+    let _ = imgalifier::Decode::new(&data[1..])
+        .format(imgalifier::Format::Jxl)
+        .run();
 }

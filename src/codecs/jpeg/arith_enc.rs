@@ -4,9 +4,9 @@
 
 //! Sequential arithmetic entropy encoding (ITU-T T.81 annex D and F, libjpeg-turbo `jcarith.c`), default conditioning.
 
-use super::arith::TABLE;
 use super::enc::Stored;
 use super::prog::coefficients;
+use crate::codecs::jpeg_arith::TABLE;
 
 struct Encoder {
     out: Vec<u8>,
