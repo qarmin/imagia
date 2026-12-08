@@ -716,8 +716,8 @@ fn radiance_hdr_encoder_handles_black_and_gray() {
 
 #[test]
 fn dds_bc7_matches_pillow() {
-    let img = Decode::new(include_bytes!("data/bc7.dds")).run().unwrap();
-    let expected = include_bytes!("data/bc7.rgba");
+    let img = Decode::new(include_bytes!("../data/bc7.dds")).run().unwrap();
+    let expected = include_bytes!("../data/bc7.rgba");
     assert_eq!((img.width(), img.height(), img.color()), (64, 128, ColorType::Rgba));
     let got = img.as_u8().unwrap();
     for (i, (g, e)) in got.chunks(4).zip(expected.chunks(4)).enumerate() {
@@ -748,15 +748,15 @@ fn bc6h_mismatches(dds: &[u8], expected: &[u8]) -> Vec<usize> {
 
 #[test]
 fn dds_bc6h_matches_pillow() {
-    let bad = bc6h_mismatches(include_bytes!("data/bc6h.dds"), include_bytes!("data/bc6h.rgb"));
+    let bad = bc6h_mismatches(include_bytes!("../data/bc6h.dds"), include_bytes!("../data/bc6h.rgb"));
     assert_eq!(bad, vec![0; 14], "mismatching pixels per mode");
 }
 
 #[test]
 fn dds_bc6h_signed_matches_pillow() {
     let bad = bc6h_mismatches(
-        include_bytes!("data/bc6h_signed.dds"),
-        include_bytes!("data/bc6h_signed.rgb"),
+        include_bytes!("../data/bc6h_signed.dds"),
+        include_bytes!("../data/bc6h_signed.rgb"),
     );
     assert_eq!(bad, vec![0; 14], "mismatching pixels per mode");
 }

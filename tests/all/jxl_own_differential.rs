@@ -2,9 +2,9 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-mod jxl_reference;
-
 use imgalifier::{Image, decode};
+
+use crate::jxl_reference;
 
 fn samples(image: &Image) -> Vec<i32> {
     match (image.as_u8(), image.as_u16()) {

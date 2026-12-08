@@ -2,9 +2,9 @@
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-mod j2k_reference;
-
 use imgalifier::{Image, decode};
+
+use crate::j2k_reference;
 
 fn samples(image: &Image) -> Vec<i32> {
     match (image.as_u8(), image.as_u16()) {

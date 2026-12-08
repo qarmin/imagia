@@ -1,14 +1,13 @@
 //! `mini` box (brand `mif3`): every optional field of the bit stream, orientation, errors and truncation.
 
-#[path = "heif_common/mod.rs"]
-mod common;
-
 use std::sync::{Arc, Mutex};
 
 use common::MiniSpec;
 use imgalifier::codecs::heif::{
     ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage,
 };
+
+use crate::heif_common as common;
 
 /// Payload: `[width, height, cb, cr]` followed by the luma plane; chroma planes are flat.
 #[derive(Default, Clone)]

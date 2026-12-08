@@ -1370,7 +1370,7 @@ def prepare_extras(m: Master):
 
 
 def write_broken_set(target: Path, root: Path, rows):
-    """One truncated and one damaged copy of the smallest 61x37 file of every format (`tests/corpus_hostile.rs` reads them)."""
+    """One truncated and one damaged copy of the smallest 61x37 file of every format (`tests/all/corpus_hostile.rs` reads them)."""
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)

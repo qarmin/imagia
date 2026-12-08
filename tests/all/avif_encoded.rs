@@ -2,15 +2,14 @@
 //! chroma formats, bit depths, ranges, matrices, alpha and odd sizes, plus containers rebuilt around their payloads
 //! (grid, rotation, mirror, clean aperture) and mangled inputs.
 
-#[path = "avif_common/mod.rs"]
-mod common;
-
 use common::{ItemSpec, build, bx, clap, grid_payload, ispe, nclx, single_item};
 use imgalifier::codecs::avif::{Av1Backend, Decoder, Error, Limits, RgbaImage, avif_info, decode_avif};
 
+use crate::avif_common as common;
+
 macro_rules! fixture {
     ($name:literal) => {
-        include_bytes!(concat!("avif_fixtures/encoded/", $name, ".avif")) as &[u8]
+        include_bytes!(concat!("../avif_fixtures/encoded/", $name, ".avif")) as &[u8]
     };
 }
 

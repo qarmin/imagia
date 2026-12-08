@@ -4,16 +4,15 @@
 
 #![cfg(feature = "hevc")]
 
-#[path = "heif_common/mod.rs"]
-mod common;
-
 use common::{ItemSpec, MiniSpec, build, bx, clap, coded_item, grid_payload, ispe, nclx};
 use imgalifier::codecs::heif::hevc::HevcBackend;
 use imgalifier::codecs::heif::{Decoder, Error, Limits, RgbaImage, decode_heic, heic_info};
 
+use crate::heif_common as common;
+
 macro_rules! fixture {
     ($name:literal) => {
-        include_bytes!(concat!("heif_fixtures/hevc/", $name, ".mp4")) as &[u8]
+        include_bytes!(concat!("../heif_fixtures/hevc/", $name, ".mp4")) as &[u8]
     };
 }
 

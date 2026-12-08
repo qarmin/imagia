@@ -2,9 +2,9 @@
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-mod j2k_reference;
-
 use imgalifier::{ColorType, Encode, Image, decode};
+
+use crate::j2k_reference;
 
 fn picture(w: u32, h: u32, color: ColorType, bits: u8, seed: u32) -> Image {
     let max = (1u32 << bits) - 1;

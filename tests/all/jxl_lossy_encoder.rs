@@ -2,9 +2,9 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-mod jxl_reference;
-
 use imgalifier::{ColorType, Encode, Image, decode};
+
+use crate::jxl_reference;
 
 fn picture(w: u32, h: u32) -> Image {
     let planes: Vec<Vec<u16>> = (0..3u32)

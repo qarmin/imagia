@@ -10,7 +10,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Canon sRAW (`canon_sraw.rs`): exact match on LibRaw's RGB beyond the 6D file, the chroma centre of the 7D, 60D and 50D files, ColorData versions 4, 5 and 8, LibRaw's gains `k_R`/`k_B`, the white level.
 - Lossless CR3 (`crx.rs`, `cr3.rs`): files of other bit depths than 14, the `FF11`/`FF12` (codec version 2) header layout, files with more than two tiles or tile rows, the white balance of the R10 and R50 V against LibRaw's.
 - Own maker readers: Nikon prefix codes of categories never seen (lossy 12-bit: 11 and 12; lossy 14-bit: 12 to 14; lossless 12-bit: 10 to 12; split table: 10 to 12 and their dropped bits; find samples with large jumps and run `scripts/nef_prefix_codes.py`), 14-bit NEF with a split row (refused), Sony ARW lossless JPEG tiles (compression 7), unknown TIFF CFA files, and the rules resting on few files listed in `doc/status.md`.
-- Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
+- Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: `pix` (needs ImageMagick newer than 7.1.2-18 or a real file), Degas STE palettes, TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, `src/meta/exif` against a HEIC with EXIF, MakerNote parsing against camera files.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
@@ -20,7 +20,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); the published tests that use zune do not compile from the package; CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
-- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
+- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
 - `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imgalifier decodes it" column is bit-exact.
@@ -147,7 +147,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - A reference decoder for HEIC with JPEG 2000 payload, brotli/zlib-compressed `unci` and the cgohlke sequence files.
 
 ## Tests, fuzzing, CI
-- `tests/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
+- `tests/all/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
 - Fuzz targets: more than an hour per target in CI.
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
 - CI: a matrix refresh job that needs the encoders image; seed the fuzz smoke job's corpus (`just fuzz-seeds`).

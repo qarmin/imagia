@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The same half-float picture (tests/data/exr/half-rgba-zip.exr, with values above 1.0) written by oiiotool as PFM, FITS
-# (BITPIX -32) and TIFF (32-bit float); tests/float_images.rs checks that every reader returns the same floats.
+# (BITPIX -32) and TIFF (32-bit float); tests/all/float_images.rs checks that every reader returns the same floats.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 src=tests/data/exr/half-rgba-zip.exr

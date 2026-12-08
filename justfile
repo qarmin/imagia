@@ -23,7 +23,7 @@ test:
 # slow tests (large image round trips), meant for CI
 [group('test')]
 test-slow:
-    cargo test --release --features all,slow-tests --test round_trip_large
+    cargo test --release --features all,slow-tests --test all round_trip_large::
 
 # stress corpus of cjxl / opj_compress files into tmp/stress_corpus (needs `just corpus-bench` once, cjxl, opj_compress, ffmpeg, magick): `just stress-corpus jxl`
 [group('test')]
@@ -33,9 +33,9 @@ stress-corpus *kinds:
 # own JPEG XL and JPEG 2000 decoders against jxl-oxide, libjxl (djxl) and openjp2 on tests/corpus and the stress corpus
 [group('test')]
 test-differential:
-    cargo test --release --features all --test jxl_own_differential --test j2k_own_differential
-    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/jxl cargo test --release --features all --test jxl_own_differential
-    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/j2k cargo test --release --features all --test j2k_own_differential
+    cargo test --release --features all --test all -- jxl_own_differential:: j2k_own_differential::
+    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/jxl cargo test --release --features all --test all jxl_own_differential::
+    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/j2k cargo test --release --features all --test all j2k_own_differential::
 
 # clippy on every target with every feature
 [group('test')]
@@ -211,7 +211,7 @@ fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/raw_own
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --test raw_own
+    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --test all raw_own::
     IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --lib crx_tracks_decode
     cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames

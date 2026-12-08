@@ -3,11 +3,10 @@
 
 #![cfg(feature = "jpeg")]
 
-#[path = "heif_common/mod.rs"]
-mod common;
-
 use common::{ItemSpec, build, bx, full};
 use imgalifier::codecs::heif::{CodecBackend, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage};
+
+use crate::heif_common as common;
 
 struct NoCodec;
 
@@ -21,10 +20,10 @@ impl CodecBackend for NoCodec {
     }
 }
 
-const BLOCKS_444: &[u8] = include_bytes!("heif_fixtures/blocks_444.jpg");
-const BLOCKS_420: &[u8] = include_bytes!("heif_fixtures/blocks_420.jpg");
-const GRADIENT_GRAY: &[u8] = include_bytes!("heif_fixtures/gradient_gray.jpg");
-const CMYK: &[u8] = include_bytes!("heif_fixtures/cmyk.jpg");
+const BLOCKS_444: &[u8] = include_bytes!("../heif_fixtures/blocks_444.jpg");
+const BLOCKS_420: &[u8] = include_bytes!("../heif_fixtures/blocks_420.jpg");
+const GRADIENT_GRAY: &[u8] = include_bytes!("../heif_fixtures/gradient_gray.jpg");
+const CMYK: &[u8] = include_bytes!("../heif_fixtures/cmyk.jpg");
 
 fn ispe(w: u32, h: u32) -> Vec<u8> {
     let mut body = w.to_be_bytes().to_vec();

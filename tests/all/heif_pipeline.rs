@@ -1,12 +1,11 @@
 //! End-to-end tests of the container and the shared pipeline using a fake one-byte-per-sample codec.
 
-#[path = "heif_common/mod.rs"]
-mod common;
-
 use common::{ItemSpec, build, bx, full, pack_bits};
 use imgalifier::codecs::heif::{
     ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, YuvImage,
 };
+
+use crate::heif_common as common;
 
 struct FakeCodec;
 

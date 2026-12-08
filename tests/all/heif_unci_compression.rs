@@ -4,11 +4,10 @@
 
 #![cfg(feature = "unci-compression")]
 
-#[path = "heif_common/mod.rs"]
-mod common;
-
 use common::{ItemSpec, build, bx, full};
 use imgalifier::codecs::heif::{CodecBackend, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage};
+
+use crate::heif_common as common;
 
 struct NoCodec;
 
