@@ -453,7 +453,15 @@ fn decode_image(
     let mut cached_until = 0usize;
     let mut group_end = 0usize;
     let mut group = groups[0].as_ref();
+    let mut local = Bits {
+        data: bits.data,
+        pos: bits.pos,
+        acc: bits.acc,
+        count: bits.count,
+        overrun: bits.overrun,
+    };
     let decoded: Result<()> = (|| {
+        let bits = &mut local;
         while out.len() < total {
             if out.len() >= group_end {
                 let (x, y) = (out.len() % width, out.len() / width);
@@ -518,6 +526,7 @@ fn decode_image(
         }
         bits.check()
     })();
+    *bits = local;
     if let Err(e) = decoded {
         if !(partial && !out.is_empty()) {
             return Err(e);
@@ -660,9 +669,21 @@ fn predict_run(mode: u32, out: &mut [u32], row: usize, width: usize, from: usize
             let (above, current) = out.split_at_mut(row);
             let above = &above[row - width..];
             let current = &mut current[..width];
-            for x in from..to {
-                let ($l, $t, $tl) = (current[x - 1], above[x], above[x - 1]);
-                let $tr = if x + 1 < width { above[x + 1] } else { current[0] };
+            let inner_end = to.min(width - 1);
+            let mut last = current[from - 1];
+            if from < inner_end {
+                for (neighbours, c) in above[from - 1..=inner_end]
+                    .windows(3)
+                    .zip(&mut current[from..inner_end])
+                {
+                    let ($l, $t, $tr, $tl) = (last, neighbours[1], neighbours[2], neighbours[0]);
+                    last = add_pixels(*c, $e);
+                    *c = last;
+                }
+            }
+            if to == width && from <= width - 1 {
+                let x = width - 1;
+                let ($l, $t, $tr, $tl) = (last, above[x], current[0], above[x - 1]);
                 current[x] = add_pixels(current[x], $e);
             }
         }};
