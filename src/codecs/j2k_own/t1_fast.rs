@@ -1,0 +1,231 @@
+//! Decoder-only tier-1 for the styles without selective bypass and vertically causal contexts. One flag word per sample
+//! carries the significance and signs of the neighbours, so the contexts are table lookups; the result equals
+//! `t1::decode_block_half` (tested against it).
+
+use super::mq::{ContextStates, Decoder, RUN_CONTEXT, UNIFORM_CONTEXT};
+use super::t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context};
+
+const NEIGHBOURS: u32 = 0xFF;
+const N: u32 = 1;
+const S: u32 = 2;
+const W: u32 = 4;
+const E: u32 = 8;
+const NW: u32 = 16;
+const NE: u32 = 32;
+const SW: u32 = 64;
+const SE: u32 = 128;
+const SIGNS_SHIFT: u32 = 8;
+const SIG: u32 = 1 << 12;
+const VISITED: u32 = 1 << 13;
+const REFINED: u32 = 1 << 14;
+const NEG: u32 = 1 << 15;
+
+struct Tables {
+    zero: [u8; 256],
+    sign: [(u8, u8); 256],
+}
+
+fn tables(orientation: Orientation) -> Tables {
+    let zero = std::array::from_fn(|n| {
+        let bit = |m: u32| u8::from(n as u32 & m != 0);
+        let h = bit(W) + bit(E);
+        let v = bit(N) + bit(S);
+        let d = bit(NW) + bit(NE) + bit(SW) + bit(SE);
+        zero_coding_context(orientation, h, v, d) as u8
+    });
+    let sign = std::array::from_fn(|i| {
+        let contribution = |sig: usize| -> i32 {
+            if i & (1 << sig) == 0 {
+                0
+            } else if i & (1 << (sig + 4)) != 0 {
+                -1
+            } else {
+                1
+            }
+        };
+        let h = (contribution(2) + contribution(3)).clamp(-1, 1);
+        let v = (contribution(0) + contribution(1)).clamp(-1, 1);
+        let (cx, xor) = sign_context(h, v);
+        (cx as u8, xor)
+    });
+    Tables { zero, sign }
+}
+
+struct Fast<'a> {
+    w: usize,
+    h: usize,
+    stride: usize,
+    flags: Vec<u32>,
+    values: Vec<u32>,
+    tables: Tables,
+    states: ContextStates,
+    mq: Decoder<'a>,
+}
+
+impl Fast<'_> {
+    #[inline(always)]
+    fn become_significant(&mut self, c: usize, i: usize, plane: u32) {
+        let f = self.flags[c];
+        let (cx, xor) = self.tables.sign[((f & 0xF) | ((f >> 4) & 0xF0)) as usize];
+        let negative = u32::from(self.mq.decode(&mut self.states, usize::from(cx)) ^ xor);
+        let st = self.stride;
+        let neg = negative << SIGNS_SHIFT;
+        let fl = &mut self.flags;
+        fl[c] |= SIG | (negative << 15);
+        fl[c - 1] |= E | (neg << 3);
+        fl[c + 1] |= W | (neg << 2);
+        fl[c - st] |= S | (neg << 1);
+        fl[c + st] |= N | neg;
+        fl[c - st - 1] |= SE;
+        fl[c - st + 1] |= SW;
+        fl[c + st - 1] |= NE;
+        fl[c + st + 1] |= NW;
+        self.values[i] = 3 << plane;
+    }
+
+    fn significance_pass(&mut self, plane: u32) {
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                for y in y0..(y0 + 4).min(self.h) {
+                    let c = (y + 1) * self.stride + x + 1;
+                    let f = self.flags[c];
+                    if f & SIG != 0 || f & NEIGHBOURS == 0 {
+                        continue;
+                    }
+                    let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                    self.flags[c] = f | VISITED;
+                    if self.mq.decode(&mut self.states, cx) == 1 {
+                        self.become_significant(c, y * self.w + x, plane);
+                    }
+                }
+            }
+        }
+    }
+
+    fn refinement_pass(&mut self, plane: u32) {
+        let half = 1u32 << plane;
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                for y in y0..(y0 + 4).min(self.h) {
+                    let c = (y + 1) * self.stride + x + 1;
+                    let f = self.flags[c];
+                    if f & (SIG | VISITED) != SIG {
+                        continue;
+                    }
+                    let cx = if f & REFINED != 0 {
+                        16
+                    } else if f & NEIGHBOURS != 0 {
+                        15
+                    } else {
+                        14
+                    };
+                    let bit = self.mq.decode(&mut self.states, cx);
+                    let v = &mut self.values[y * self.w + x];
+                    *v = if bit == 1 {
+                        v.wrapping_add(half)
+                    } else {
+                        v.wrapping_sub(half)
+                    };
+                    self.flags[c] = f | REFINED;
+                }
+            }
+        }
+    }
+
+    fn cleanup_pass(&mut self, plane: u32) {
+        let st = self.stride;
+        for y0 in (0..self.h).step_by(4) {
+            for x in 0..self.w {
+                let mut start = y0;
+                if y0 + 4 <= self.h {
+                    let c = (y0 + 1) * st + x + 1;
+                    let any = self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st];
+                    if any & (NEIGHBOURS | SIG | VISITED) == 0 {
+                        if self.mq.decode(&mut self.states, RUN_CONTEXT) == 0 {
+                            continue;
+                        }
+                        let high = self.mq.decode(&mut self.states, UNIFORM_CONTEXT);
+                        let low = self.mq.decode(&mut self.states, UNIFORM_CONTEXT);
+                        let at = y0 + usize::from(high << 1 | low);
+                        self.become_significant((at + 1) * st + x + 1, at * self.w + x, plane);
+                        start = at + 1;
+                    }
+                }
+                for y in start..(y0 + 4).min(self.h) {
+                    let c = (y + 1) * st + x + 1;
+                    let f = self.flags[c];
+                    if f & (SIG | VISITED) != 0 {
+                        self.flags[c] = f & !VISITED;
+                        continue;
+                    }
+                    let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                    if self.mq.decode(&mut self.states, cx) == 1 {
+                        self.become_significant(c, y * self.w + x, plane);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Same result as `t1::decode_block_half` for styles without bypass and causal contexts.
+pub(super) fn decode_block_half(
+    segments: &[&[u8]],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+    numbps: u32,
+    passes: u32,
+) -> Vec<i32> {
+    let stride = w + 2;
+    let mut d = Fast {
+        w,
+        h,
+        stride,
+        flags: vec![0; stride * (h + 2)],
+        values: vec![0; w * h],
+        tables: tables(orientation),
+        states: ContextStates::new(),
+        mq: Decoder::new(segments.first().copied().unwrap_or(&[])),
+    };
+    let mut plane = numbps.min(31);
+    let mut kind = 2;
+    let mut segment = 0;
+    for pass in 0..passes {
+        if pass == 0 || kind == 0 {
+            if plane == 0 {
+                break;
+            }
+            plane -= 1;
+        }
+        match kind {
+            0 => d.significance_pass(plane),
+            1 => d.refinement_pass(plane),
+            _ => d.cleanup_pass(plane),
+        }
+        if kind == 2 && style & STYLE_SEGMENTATION != 0 {
+            for _ in 0..4 {
+                d.mq.decode(&mut d.states, UNIFORM_CONTEXT);
+            }
+        }
+        if style & STYLE_RESET != 0 {
+            d.states = ContextStates::new();
+        }
+        let (next, _) = segment_of(pass + 1, style);
+        if next != segment {
+            segment = next;
+            d.mq = Decoder::new(segments.get(segment).copied().unwrap_or(&[]));
+        }
+        kind = (kind + 1) % 3;
+    }
+    let mut values = d.values;
+    for y in 0..h {
+        for x in 0..w {
+            if d.flags[(y + 1) * stride + x + 1] & NEG != 0 {
+                values[y * w + x] = (values[y * w + x] as i32).wrapping_neg() as u32;
+            }
+        }
+    }
+    values.into_iter().map(|v| v as i32).collect()
+}

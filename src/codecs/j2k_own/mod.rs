@@ -13,5 +13,6 @@ pub(crate) mod jp2;
 pub(crate) mod mct;
 pub(crate) mod mq;
 pub(crate) mod t1;
+pub(crate) mod t1_fast;
 pub(crate) mod tagtree;
 pub(crate) mod tile;
