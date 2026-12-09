@@ -101,12 +101,15 @@ impl TagTree {
     /// Decodes until it is known whether the value of leaf (`x`, `y`) is below `threshold`; returns that answer.
     /// `None` when the header ends first.
     pub(crate) fn decode(&mut self, bits: &mut HeaderBits<'_>, x: usize, y: usize, threshold: u32) -> Option<bool> {
-        let mut path = vec![y * self.width + x];
-        while let Some(parent) = self.nodes[*path.last()?].parent {
-            path.push(parent);
+        let mut path = [0usize; 40];
+        let mut depth = 1;
+        path[0] = y * self.width + x;
+        while let Some(parent) = self.nodes[path[depth - 1]].parent {
+            path[depth] = parent;
+            depth += 1;
         }
         let mut low = 0;
-        for &node in path.iter().rev() {
+        for &node in path[..depth].iter().rev() {
             let n = &mut self.nodes[node];
             if n.low < low {
                 n.low = low;
