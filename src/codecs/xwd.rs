@@ -109,19 +109,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             && (h.gray_visual || colormap.iter().all(|(_, c)| c[0] == c[1] && c[1] == c[2]))
             && !colormap.is_empty()
             || h.gray_visual && bpp == 8;
-        let mut out = Vec::with_capacity(w * h.height * 3);
-        for row in rows {
-            for x in 0..w {
-                let v = u32::from(bit_at(row, x, bpp, h.bit_order_msb));
-                let entry = colormap
+        let lut: Vec<Option<[u8; 3]>> = (0..1u32 << bpp)
+            .map(|v| {
+                colormap
                     .iter()
                     .find(|(pixel, _)| *pixel == v)
                     .or_else(|| colormap.get(v as usize))
+                    .map(|entry| entry.1)
+            })
+            .collect();
+        let mut out = Vec::with_capacity(w * h.height * 3);
+        for row in rows {
+            for x in 0..w {
+                let entry = lut[usize::from(bit_at(row, x, bpp, h.bit_order_msb))]
                     .ok_or_else(|| corrupt("pixel outside the colormap"))?;
                 if gray {
-                    out.push(entry.1[0]);
+                    out.push(entry[0]);
                 } else {
-                    out.extend_from_slice(&entry.1);
+                    out.extend_from_slice(&entry);
                 }
             }
         }
