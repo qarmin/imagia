@@ -82,26 +82,34 @@ impl Tokens {
     }
 }
 
-fn ac_first(t: &mut Tokens, zz: &[i16; 64], ss: usize, se: usize, al: u8) {
-    let mut run = 0u8;
-    for &coefficient in &zz[ss..=se] {
+fn range_mask(ss: usize, se: usize) -> u64 {
+    (u64::MAX >> (63 - se)) & (u64::MAX << ss)
+}
+
+fn ac_first(t: &mut Tokens, zz: &[i16; 64], nonzero: u64, ss: usize, se: usize, al: u8) {
+    let mut pos = ss;
+    let mut mask = nonzero & range_mask(ss, se);
+    while mask != 0 {
+        let k = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        let coefficient = zz[k];
         let magnitude = u32::from(coefficient.unsigned_abs()) >> al;
         if magnitude == 0 {
-            run += 1;
             continue;
         }
         t.flush_eobrun();
+        let mut run = k - pos;
         while run > 15 {
             t.symbol(0xF0);
             run -= 16;
         }
         let n = bit_length(magnitude);
-        t.symbol(run << 4 | n);
+        t.symbol((run as u8) << 4 | n);
         let bits = if coefficient < 0 { !magnitude } else { magnitude };
         t.bits(bits & ((1 << n) - 1), n);
-        run = 0;
+        pos = k + 1;
     }
-    if run > 0 {
+    if pos <= se {
         t.eobrun += 1;
         if t.eobrun == 0x7FFF {
             t.flush_eobrun();
@@ -109,21 +117,28 @@ fn ac_first(t: &mut Tokens, zz: &[i16; 64], ss: usize, se: usize, al: u8) {
     }
 }
 
-fn ac_refine(t: &mut Tokens, zz: &[i16; 64], ss: usize, se: usize, al: u8) {
-    let mut abs = [0u32; 64];
+fn ac_refine(t: &mut Tokens, zz: &[i16; 64], nonzero: u64, ss: usize, se: usize, al: u8) {
+    let mask = nonzero & range_mask(ss, se);
     let mut eob = 0;
-    for k in ss..=se {
-        abs[k] = u32::from(zz[k].unsigned_abs()) >> al;
-        if abs[k] == 1 {
+    let mut scan = mask;
+    while scan != 0 {
+        let k = scan.trailing_zeros() as usize;
+        scan &= scan - 1;
+        if u32::from(zz[k].unsigned_abs()) >> al == 1 {
             eob = k;
         }
     }
-    let (mut run, mut br) = (0u8, Vec::new());
-    for k in ss..=se {
-        if abs[k] == 0 {
-            run += 1;
+    let (mut run, mut pos, mut br) = (0usize, ss, Vec::new());
+    let mut scan = mask;
+    while scan != 0 {
+        let k = scan.trailing_zeros() as usize;
+        scan &= scan - 1;
+        let magnitude = u32::from(zz[k].unsigned_abs()) >> al;
+        if magnitude == 0 {
             continue;
         }
+        run += k - pos;
+        pos = k + 1;
         while run > 15 && k <= eob {
             t.flush_eobrun();
             t.symbol(0xF0);
@@ -132,18 +147,19 @@ fn ac_refine(t: &mut Tokens, zz: &[i16; 64], ss: usize, se: usize, al: u8) {
                 t.bits(u32::from(b), 1);
             }
         }
-        if abs[k] > 1 {
-            br.push((abs[k] & 1) as u8);
+        if magnitude > 1 {
+            br.push((magnitude & 1) as u8);
             continue;
         }
         t.flush_eobrun();
-        t.symbol(run << 4 | 1);
+        t.symbol((run as u8) << 4 | 1);
         t.bits(u32::from(zz[k] >= 0), 1);
         for b in std::mem::take(&mut br) {
             t.bits(u32::from(b), 1);
         }
         run = 0;
     }
+    run += (se + 1).saturating_sub(pos);
     if run > 0 || !br.is_empty() {
         t.eobrun += 1;
         t.be.extend_from_slice(&br);
@@ -159,10 +175,31 @@ struct BitSink {
     n: u32,
 }
 
+fn has_ff(word: u32) -> bool {
+    (!word).wrapping_sub(0x0101_0101) & word & 0x8080_8080 != 0
+}
+
 impl BitSink {
     fn put(&mut self, value: u32, len: u32) {
         self.acc = (self.acc << len) | u64::from(value & ((1u64 << len) - 1) as u32);
         self.n += len;
+        if self.n >= 32 {
+            self.n -= 32;
+            let word = (self.acc >> self.n) as u32;
+            if !has_ff(word) {
+                self.out.extend_from_slice(&word.to_be_bytes());
+            } else {
+                for byte in word.to_be_bytes() {
+                    self.out.push(byte);
+                    if byte == 0xFF {
+                        self.out.push(0);
+                    }
+                }
+            }
+        }
+    }
+
+    fn flush_bytes(&mut self) {
         while self.n >= 8 {
             let byte = (self.acc >> (self.n - 8)) as u8;
             self.out.push(byte);
@@ -175,17 +212,21 @@ impl BitSink {
     }
 
     fn restart(&mut self, index: u8) {
+        self.flush_bytes();
         if self.n > 0 {
             let pad = 8 - self.n;
             self.put((1 << pad) - 1, pad);
+            self.flush_bytes();
         }
         self.out.extend_from_slice(&[0xFF, 0xD0 + index]);
     }
 
     fn finish(mut self) -> Vec<u8> {
+        self.flush_bytes();
         if self.n > 0 {
             let pad = 8 - self.n;
             self.put((1 << pad) - 1, pad);
+            self.flush_bytes();
         }
         self.out
     }
@@ -380,10 +421,11 @@ pub(super) fn append_scans(
                     t.list.push(Token::Restart);
                 }
                 let zz = &blocks[index];
+                let nz = stash[index].nonzero;
                 if scan.ah == 0 {
-                    ac_first(&mut t, zz, usize::from(scan.ss), usize::from(scan.se), scan.al);
+                    ac_first(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
                 } else {
-                    ac_refine(&mut t, zz, usize::from(scan.ss), usize::from(scan.se), scan.al);
+                    ac_refine(&mut t, zz, nz, usize::from(scan.ss), usize::from(scan.se), scan.al);
                 }
             }
             t.flush_eobrun();

@@ -239,9 +239,56 @@ impl Image {
         if planes.len() != color.channels() || planes.iter().any(|p| p.len() != pixels) {
             return Err(Error::InvalidArgument("plane count or length".into()));
         }
-        let mut samples = Vec::with_capacity(pixels * planes.len());
-        for i in 0..pixels {
-            samples.extend(planes.iter().map(|p| p[i]));
+        let c = planes.len();
+        if bits <= 8 {
+            let mut narrow = vec![0_u8; pixels * c];
+            let mut overflow = 0_u16;
+            match planes {
+                [p] => {
+                    for (o, &v) in narrow.iter_mut().zip(p) {
+                        overflow |= v;
+                        *o = v as u8;
+                    }
+                }
+                [r, g, b] => {
+                    for (((o, &r), &g), &b) in narrow.as_chunks_mut::<3>().0.iter_mut().zip(r).zip(g).zip(b) {
+                        overflow |= r | g | b;
+                        o[0] = r as u8;
+                        o[1] = g as u8;
+                        o[2] = b as u8;
+                    }
+                }
+                _ => {
+                    for (k, p) in planes.iter().enumerate() {
+                        for (o, &v) in narrow[k..].iter_mut().step_by(c).zip(p) {
+                            overflow |= v;
+                            *o = v as u8;
+                        }
+                    }
+                }
+            }
+            if overflow > 0xFF {
+                return Err(Error::InvalidArgument(format!("sample above {bits} bits")));
+            }
+            return Self::new(width, height, bits, color, Pixels::U8(narrow));
+        }
+        let mut samples = vec![0_u16; pixels * c];
+        match planes {
+            [p] => samples.copy_from_slice(p),
+            [r, g, b] => {
+                for (((o, &r), &g), &b) in samples.as_chunks_mut::<3>().0.iter_mut().zip(r).zip(g).zip(b) {
+                    o[0] = r;
+                    o[1] = g;
+                    o[2] = b;
+                }
+            }
+            _ => {
+                for (k, p) in planes.iter().enumerate() {
+                    for (o, &v) in samples[k..].iter_mut().step_by(c).zip(p) {
+                        *o = v;
+                    }
+                }
+            }
         }
         Self::from_samples(width, height, bits, color, samples)
     }

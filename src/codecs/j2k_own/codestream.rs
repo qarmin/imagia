@@ -205,8 +205,11 @@ fn parse_coding(r: &mut Reader<'_>, precincts_defined: bool) -> Result<Coding> {
     if levels > 32 || cw > 10 || ch > 10 || cw + ch > 12 {
         return Err(corrupt("bad code-block or decomposition parameters"));
     }
-    if style & !0x3F != 0 {
-        return Err(unsupported("high-throughput or unknown code-block style"));
+    if style & !0x7F != 0 {
+        return Err(unsupported("unknown code-block style"));
+    }
+    if style & 0x40 != 0 && style & !0x48 != 0 {
+        return Err(unsupported("high-throughput code-blocks with other code-block styles"));
     }
     if transform > 1 {
         return Err(unsupported("wavelet transforms other than 5/3 and 9/7"));

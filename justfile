@@ -65,7 +65,7 @@ verify-raw-parallel:
     scripts/verify_raw_parallel.sh
 
 ## fuzz
-# cargo-fuzz (nightly): targets decode, by_format (forced codec), threads (1 vs 4 threads must agree), heic, avif, container, mini, items, transform, convert, cdef_avx2, wiener_avx2, encode_threads (1 vs 4 thread encoders must write equal bytes), jpeg_avx2 and jpeg_idct_avx2; the corpus directory is yours (not tracked)
+# cargo-fuzz (nightly): targets decode, by_format (forced codec, every enabled format), threads (1 vs 4 threads must agree), transform, convert, cdef_avx2, wiener_avx2, encode_threads (1 vs 4 thread encoders must write equal bytes), jpeg_avx2 and jpeg_idct_avx2; the corpus directory is yours (not tracked)
 [group('fuzz')]
 fuzz target corpus seconds="600":
     cd fuzz && cargo +nightly fuzz run {{target}} {{corpus}} -- -max_total_time={{seconds}} -rss_limit_mb=3000 -timeout=20 -max_len=30000

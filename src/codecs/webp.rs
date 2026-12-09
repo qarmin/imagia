@@ -35,12 +35,13 @@ fn u24(b: &[u8]) -> u32 {
     u32::from_le_bytes([b[0], b[1], b[2], 0])
 }
 
-/// An RGBA picture decoded from one VP8 or VP8L bitstream.
+/// An RGBA picture decoded from one VP8 or VP8L bitstream; `rgba` holds packed RGB when `packed_rgb` is set (opaque stills only).
 struct Bitstream {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
     has_alpha: bool,
+    packed_rgb: bool,
 }
 
 fn unfilter_alpha(rgba: &mut [u8], plane: &[u8], width: usize, filter: u8) {
@@ -79,7 +80,7 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
     Ok((plane, filter))
 }
 
-fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Result<Bitstream> {
+fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
     let head = vp8.get(6..10).ok_or_else(|| corrupt("short VP8 chunk"))?;
     let (w, h) = (
@@ -90,6 +91,17 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
     let frame = Vp8Decoder::decode_frame(vp8, options.partial).map_err(corrupt)?;
     let (width, height) = (u32::from(frame.width), u32::from(frame.height));
     options.limits.check(width, height, 4, 1)?;
+    if alpha.is_none() && rgb_ok {
+        let mut rgb = vec![0; width as usize * height as usize * 3];
+        frame.fill_rgb(&mut rgb, UpsamplingMethod::Bilinear);
+        return Ok(Bitstream {
+            width,
+            height,
+            rgba: rgb,
+            has_alpha: false,
+            packed_rgb: true,
+        });
+    }
     let mut rgba = vec![0; width as usize * height as usize * 4];
     frame.fill_rgba(&mut rgba, UpsamplingMethod::Bilinear);
     for px in rgba.as_chunks_mut::<4>().0.iter_mut() {
@@ -104,20 +116,28 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Re
         height,
         rgba,
         has_alpha: alpha.is_some(),
+        packed_rgb: false,
     })
 }
 
-fn decode_bitstream(kind: [u8; 4], chunk: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions) -> Result<Bitstream> {
+fn decode_bitstream(
+    kind: [u8; 4],
+    chunk: &[u8],
+    alpha: Option<&[u8]>,
+    options: &DecodeOptions,
+    rgb_ok: bool,
+) -> Result<Bitstream> {
     if &kind == b"VP8L" {
-        let image = super::vp8l::decode(chunk, &options.limits, options.partial)?;
+        let image = super::vp8l::decode(chunk, &options.limits, options.partial, rgb_ok)?;
         Ok(Bitstream {
             width: image.width,
             height: image.height,
             rgba: image.rgba,
             has_alpha: image.has_alpha,
+            packed_rgb: image.packed_rgb,
         })
     } else {
-        decode_lossy(chunk, alpha, options)
+        decode_lossy(chunk, alpha, options, rgb_ok)
     }
 }
 
@@ -136,13 +156,13 @@ fn into_image(width: u32, height: u32, rgba: Vec<u8>, has_alpha: bool) -> Result
 }
 
 /// The still image of a non-animated file: a VP8L chunk, or a VP8 chunk with its ALPH chunk.
-fn still_bitstream(chunks: &Chunks, options: &DecodeOptions) -> Result<Bitstream> {
+fn still_bitstream(chunks: &Chunks, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     let find = |kind: &[u8; 4]| chunks.iter().find(|c| &c.0 == kind).map(|c| c.1);
     if let Some(lossless) = find(b"VP8L") {
-        return decode_bitstream(*b"VP8L", lossless, None, options);
+        return decode_bitstream(*b"VP8L", lossless, None, options, rgb_ok);
     }
     let lossy = find(b"VP8 ").ok_or_else(|| corrupt("no image data"))?;
-    decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options)
+    decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options, rgb_ok)
 }
 
 fn animated(chunks: &Chunks) -> bool {
@@ -159,11 +179,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             .map(|f| f.image)
             .ok_or_else(|| corrupt("no frames"));
     }
-    let image = still_bitstream(&chunks, options)?;
     let extended_alpha = match chunks.first() {
         Some((kind, body)) if kind == b"VP8X" && body.len() >= 10 => Some(body[0] & 0x10 != 0),
         _ => None,
     };
+    let image = still_bitstream(&chunks, options, extended_alpha != Some(true))?;
+    if image.packed_rgb {
+        return Image::from_u8(image.width, image.height, ColorType::Rgb, image.rgba);
+    }
     let has_alpha = extended_alpha.unwrap_or(image.has_alpha);
     into_image(image.width, image.height, image.rgba, has_alpha)
 }
@@ -224,14 +247,12 @@ fn riff(body: &[u8]) -> Vec<u8> {
 
 pub(crate) fn encode(image: &Image, threads: usize, fast: bool) -> Result<Vec<u8>> {
     let (argb, has_alpha) = argb_of(image)?;
-    let payload = super::vp8l_enc::encode(
-        image.width() as usize,
-        image.height() as usize,
-        &argb,
-        has_alpha,
-        threads,
-        fast,
-    );
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let payload = if fast {
+        super::vp8l_enc::encode_fast_owned(width, height, argb, has_alpha, threads)
+    } else {
+        super::vp8l_enc::encode(width, height, &argb, has_alpha, threads, false)
+    };
     let mut body = Vec::with_capacity(payload.len() + 9);
     push_chunk(&mut body, *b"VP8L", &payload);
     Ok(riff(&body))
@@ -575,8 +596,8 @@ impl Frames {
         let find = |kind: &[u8; 4]| inner.iter().find(|c| &c.0 == kind).map(|c| c.1);
         let options = self.options;
         let frame = match (find(b"VP8L"), find(b"VP8 ")) {
-            (Some(lossless), _) => decode_bitstream(*b"VP8L", lossless, None, &options)?,
-            (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), &options)?,
+            (Some(lossless), _) => decode_bitstream(*b"VP8L", lossless, None, &options, false)?,
+            (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), &options, false)?,
             _ => return Err(corrupt("frame without image data")),
         };
         if frame.width as usize != rect.width || frame.height as usize != rect.height {

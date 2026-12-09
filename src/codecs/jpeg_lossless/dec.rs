@@ -146,6 +146,20 @@ impl<'a> Bits<'a> {
 
     #[inline]
     fn fill(&mut self) {
+        if self.marker.is_none()
+            && let Some(chunk) = self.data.get(self.at..self.at + 8)
+        {
+            let v = u64::from_be_bytes(*chunk.first_chunk().expect("eight bytes"));
+            let has_ff = (v ^ u64::MAX).wrapping_sub(0x0101_0101_0101_0101) & v & 0x8080_8080_8080_8080 != 0;
+            if self.unstuffed || !has_ff {
+                let bytes = (64 - self.count) >> 3;
+                let kept = v & (u64::MAX << (64 - bytes * 8));
+                self.acc |= kept >> self.count;
+                self.count += bytes * 8;
+                self.at += bytes as usize;
+                return;
+            }
+        }
         while self.count <= 56 {
             let mut byte = 0_u8;
             if self.marker.is_none() {
@@ -219,13 +233,18 @@ impl<'a> Bits<'a> {
     }
 
     /// Difference of one sample (T.81 H.1.2.2): category, then that many extra bits.
-    #[inline]
+    #[inline(always)]
     pub(super) fn difference(&mut self, h: &Huffman) -> Result<i32> {
         let (d, len) = h.diff[self.peek(DIFF_BITS) as usize];
         if len > 0 {
             self.consume(u32::from(len));
             return Ok(i32::from(d));
         }
+        self.difference_slow(h)
+    }
+
+    #[inline(never)]
+    fn difference_slow(&mut self, h: &Huffman) -> Result<i32> {
         let s = u32::from(self.symbol(h)?);
         Ok(match s {
             0 => 0,
@@ -296,6 +315,30 @@ fn row_pred(
         let (rb, rc) = (up[x + 1], up[x]);
         left = (bits.difference(table)? + predict(left, rb, rc)) & 0xFFFF;
         *v = left;
+    }
+    Ok(())
+}
+
+/// Any later row of an interleaved scan: all components of a pixel, then the next pixel.
+#[inline(always)]
+fn rows_pred(
+    bits: &mut Bits<'_>,
+    scan: &[(usize, Huffman)],
+    rows: &mut [Vec<i32>],
+    prev: &[Vec<i32>],
+    predict: impl Fn(i32, i32, i32) -> i32 + Copy,
+) -> Result<()> {
+    let w = rows[0].len();
+    for x in 0..w {
+        for ((_, table), (row, up)) in scan.iter().zip(rows.iter_mut().zip(prev)) {
+            let diff = bits.difference(table)?;
+            let p = if x == 0 {
+                up[0]
+            } else {
+                predict(row[x - 1], up[x], up[x - 1])
+            };
+            row[x] = (diff + p) & 0xFFFF;
+        }
     }
     Ok(())
 }
@@ -658,30 +701,23 @@ fn decode_scan(
                     _ => row_pred(&mut bits, table, row, up, |a, b, _| (a + b) >> 1)?,
                 }
             }
-        } else {
+        } else if first_row {
             for x in 0..w {
                 for (k, (_, table)) in scan.iter().enumerate() {
                     let diff = bits.difference(table)?;
-                    let row = &rows[k];
-                    let up = &prev[k];
-                    let p = if first_row {
-                        if x == 0 { initial } else { row[x - 1] }
-                    } else if x == 0 {
-                        up[0]
-                    } else {
-                        let (ra, rb, rc) = (row[x - 1], up[x], up[x - 1]);
-                        match predictor {
-                            1 => ra,
-                            2 => rb,
-                            3 => rc,
-                            4 => ra + rb - rc,
-                            5 => ra + ((rb - rc) >> 1),
-                            6 => rb + ((ra - rc) >> 1),
-                            _ => (ra + rb) >> 1,
-                        }
-                    };
+                    let p = if x == 0 { initial } else { rows[k][x - 1] };
                     rows[k][x] = (diff + p) & 0xFFFF;
                 }
+            }
+        } else {
+            match predictor {
+                1 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, _, _| a)?,
+                2 => rows_pred(&mut bits, scan, &mut rows, &prev, |_, b, _| b)?,
+                3 => rows_pred(&mut bits, scan, &mut rows, &prev, |_, _, c| c)?,
+                4 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| a + b - c)?,
+                5 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| a + ((b - c) >> 1))?,
+                6 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| b + ((a - c) >> 1))?,
+                _ => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, _| (a + b) >> 1)?,
             }
         }
         for (k, (index, _)) in scan.iter().enumerate() {

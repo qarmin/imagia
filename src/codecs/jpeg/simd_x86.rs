@@ -12,15 +12,16 @@ use std::arch::x86_64::{
     _mm_mullo_epi16, _mm_or_si128, _mm_packs_epi16, _mm_packs_epi32, _mm_packus_epi16, _mm_set1_epi8, _mm_set1_epi16,
     _mm_setr_epi8, _mm_setzero_si128, _mm_shuffle_epi8, _mm_srai_epi16, _mm_storeu_si128, _mm_sub_epi16,
     _mm_testz_si128, _mm_unpackhi_epi16, _mm_unpackhi_epi32, _mm_unpackhi_epi64, _mm_unpacklo_epi16,
-    _mm_unpacklo_epi32, _mm_unpacklo_epi64, _mm256_abs_epi16, _mm256_add_epi16, _mm256_add_epi32, _mm256_castps_si256,
-    _mm256_castsi256_si128, _mm256_cvtepi16_epi32, _mm256_cvtepi32_ps, _mm256_cvtepu8_epi16, _mm256_cvtsi256_si32,
-    _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_mulhi_epi16,
-    _mm256_mulhi_epu16, _mm256_mullo_epi32, _mm256_or_si256, _mm256_packs_epi32, _mm256_packus_epi16,
-    _mm256_permute2x128_si256, _mm256_permute4x64_epi64, _mm256_set_m128i, _mm256_set1_epi8, _mm256_set1_epi16,
-    _mm256_set1_epi32, _mm256_setr_epi16, _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi16,
-    _mm256_slli_epi16, _mm256_slli_epi32, _mm256_sra_epi32, _mm256_srai_epi16, _mm256_srai_epi32, _mm256_srli_epi16,
-    _mm256_srli_epi32, _mm256_storeu_si256, _mm256_sub_epi16, _mm256_sub_epi32, _mm256_subs_epu16,
-    _mm256_unpackhi_epi16, _mm256_unpackhi_epi32, _mm256_unpackhi_epi64, _mm256_unpacklo_epi16, _mm256_unpacklo_epi32,
+    _mm_unpacklo_epi32, _mm_unpacklo_epi64, _mm256_abs_epi16, _mm256_add_epi16, _mm256_add_epi32,
+    _mm256_broadcastsi128_si256, _mm256_castps_si256, _mm256_castsi256_si128, _mm256_cvtepi16_epi32,
+    _mm256_cvtepi32_ps, _mm256_cvtepu8_epi16, _mm256_cvtsi256_si32, _mm256_extracti128_si256, _mm256_loadu_si256,
+    _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_mulhi_epi16, _mm256_mulhi_epu16, _mm256_mullo_epi32,
+    _mm256_or_si256, _mm256_packs_epi32, _mm256_packus_epi16, _mm256_permute2x128_si256, _mm256_permute4x64_epi64,
+    _mm256_set_m128i, _mm256_set1_epi8, _mm256_set1_epi16, _mm256_set1_epi32, _mm256_setr_epi16, _mm256_setr_epi32,
+    _mm256_setzero_si256, _mm256_shuffle_epi8, _mm256_sign_epi16, _mm256_slli_epi16, _mm256_slli_epi32,
+    _mm256_sra_epi32, _mm256_srai_epi16, _mm256_srai_epi32, _mm256_srli_epi16, _mm256_srli_epi32, _mm256_storeu_si256,
+    _mm256_sub_epi16, _mm256_sub_epi32, _mm256_subs_epu16, _mm256_unpackhi_epi8, _mm256_unpackhi_epi16,
+    _mm256_unpackhi_epi32, _mm256_unpackhi_epi64, _mm256_unpacklo_epi8, _mm256_unpacklo_epi16, _mm256_unpacklo_epi32,
     _mm256_unpacklo_epi64,
 };
 
@@ -405,26 +406,82 @@ pub(crate) fn ycc_to_rgb(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usiz
         _mm256_srai_epi16::<1>(_mm256_add_epi16(_mm256_mulhi_epi16(_mm256_add_epi16(x, x), c), one))
     };
     let g_frac = |pairs: __m256i| _mm256_srai_epi32::<16>(_mm256_add_epi32(_mm256_madd_epi16(pairs, g_pair), half));
-    let groups = y[..n]
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .zip(cb[..n].as_chunks::<16>().0)
-        .zip(cr[..n].as_chunks::<16>().0)
-        .zip(out[..n * 3].as_chunks_mut::<48>().0);
-    for (((y16, cb16), cr16), out48) in groups {
-        let yy = load(y16);
-        let u = _mm256_sub_epi16(load(cb16), c128);
-        let v = _mm256_sub_epi16(load(cr16), c128);
+    let convert = |yy: __m256i, u: __m256i, v: __m256i| {
         let b_y = _mm256_add_epi16(_mm256_add_epi16(scaled(u, mf0_228), u), u);
         let r_y = _mm256_add_epi16(scaled(v, f0_402), v);
         let g = _mm256_packs_epi32(g_frac(_mm256_unpacklo_epi16(u, v)), g_frac(_mm256_unpackhi_epi16(u, v)));
         let g_y = _mm256_sub_epi16(g, v);
-        let (r, g, b) = (
-            narrow(_mm256_add_epi16(yy, r_y)),
-            narrow(_mm256_add_epi16(yy, g_y)),
-            narrow(_mm256_add_epi16(yy, b_y)),
+        (
+            _mm256_add_epi16(yy, r_y),
+            _mm256_add_epi16(yy, g_y),
+            _mm256_add_epi16(yy, b_y),
+        )
+    };
+    // 32 pixels per step: unpacking the bytes with zero puts pixels 0-7 and 16-23 in the low halves of the two
+    // vectors and 8-15 and 24-31 in the others, so the final packs bring them back in order without a lane permute.
+    let zero = _mm256_setzero_si256();
+    let wide_masks: [[__m256i; 3]; 3] =
+        std::array::from_fn(|k| std::array::from_fn(|c| _mm256_broadcastsi128_si256(masks[k][c])));
+    let wide = n / 32 * 32;
+    let groups = y[..wide]
+        .as_chunks::<32>()
+        .0
+        .iter()
+        .zip(cb[..wide].as_chunks::<32>().0)
+        .zip(cr[..wide].as_chunks::<32>().0)
+        .zip(out[..wide * 3].as_chunks_mut::<96>().0);
+    for (((y32, cb32), cr32), out96) in groups {
+        // SAFETY: 32 in-bounds bytes; loadu needs no alignment.
+        let (y32, cb32, cr32) = unsafe {
+            (
+                _mm256_loadu_si256(y32.as_ptr().cast()),
+                _mm256_loadu_si256(cb32.as_ptr().cast()),
+                _mm256_loadu_si256(cr32.as_ptr().cast()),
+            )
+        };
+        let (lo_r, lo_g, lo_b) = convert(
+            _mm256_unpacklo_epi8(y32, zero),
+            _mm256_sub_epi16(_mm256_unpacklo_epi8(cb32, zero), c128),
+            _mm256_sub_epi16(_mm256_unpacklo_epi8(cr32, zero), c128),
         );
+        let (hi_r, hi_g, hi_b) = convert(
+            _mm256_unpackhi_epi8(y32, zero),
+            _mm256_sub_epi16(_mm256_unpackhi_epi8(cb32, zero), c128),
+            _mm256_sub_epi16(_mm256_unpackhi_epi8(cr32, zero), c128),
+        );
+        let (r, g, b) = (
+            _mm256_packus_epi16(lo_r, hi_r),
+            _mm256_packus_epi16(lo_g, hi_g),
+            _mm256_packus_epi16(lo_b, hi_b),
+        );
+        for (k, m) in wide_masks.iter().enumerate() {
+            let block = _mm256_or_si256(
+                _mm256_or_si256(_mm256_shuffle_epi8(r, m[0]), _mm256_shuffle_epi8(g, m[1])),
+                _mm256_shuffle_epi8(b, m[2]),
+            );
+            // SAFETY: both targets are 16 in-bounds bytes of `out96`; storeu needs no alignment.
+            unsafe {
+                _mm_storeu_si128(out96[16 * k..].as_mut_ptr().cast(), _mm256_castsi256_si128(block));
+                _mm_storeu_si128(
+                    out96[48 + 16 * k..].as_mut_ptr().cast(),
+                    _mm256_extracti128_si256::<1>(block),
+                );
+            }
+        }
+    }
+    let groups = y[wide..n]
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip(cb[wide..n].as_chunks::<16>().0)
+        .zip(cr[wide..n].as_chunks::<16>().0)
+        .zip(out[wide * 3..n * 3].as_chunks_mut::<48>().0);
+    for (((y16, cb16), cr16), out48) in groups {
+        let yy = load(y16);
+        let u = _mm256_sub_epi16(load(cb16), c128);
+        let v = _mm256_sub_epi16(load(cr16), c128);
+        let (r, g, b) = convert(yy, u, v);
+        let (r, g, b) = (narrow(r), narrow(g), narrow(b));
         for (m, dst) in masks.iter().zip(out48.as_chunks_mut::<16>().0) {
             let block = _mm_or_si128(
                 _mm_or_si128(_mm_shuffle_epi8(r, m[0]), _mm_shuffle_epi8(g, m[1])),

@@ -109,19 +109,24 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             && (h.gray_visual || colormap.iter().all(|(_, c)| c[0] == c[1] && c[1] == c[2]))
             && !colormap.is_empty()
             || h.gray_visual && bpp == 8;
-        let mut out = Vec::with_capacity(w * h.height * 3);
-        for row in rows {
-            for x in 0..w {
-                let v = u32::from(bit_at(row, x, bpp, h.bit_order_msb));
-                let entry = colormap
+        let lut: Vec<Option<[u8; 3]>> = (0..1u32 << bpp)
+            .map(|v| {
+                colormap
                     .iter()
                     .find(|(pixel, _)| *pixel == v)
                     .or_else(|| colormap.get(v as usize))
+                    .map(|entry| entry.1)
+            })
+            .collect();
+        let mut out = Vec::with_capacity(w * h.height * 3);
+        for row in rows {
+            for x in 0..w {
+                let entry = lut[usize::from(bit_at(row, x, bpp, h.bit_order_msb))]
                     .ok_or_else(|| corrupt("pixel outside the colormap"))?;
                 if gray {
-                    out.push(entry.1[0]);
+                    out.push(entry[0]);
                 } else {
-                    out.extend_from_slice(&entry.1);
+                    out.extend_from_slice(&entry);
                 }
             }
         }
@@ -130,6 +135,29 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     let step = bpp / 8;
     let mut out = Vec::with_capacity(w * h.height * 3);
+    let byte_field = |m: u32| (m != 0 && m >> m.trailing_zeros() == 0xFF).then(|| m.trailing_zeros());
+    let shifts = match (byte_field(h.masks[0]), byte_field(h.masks[1]), byte_field(h.masks[2])) {
+        (Some(r), Some(g), Some(b)) if (step == 3 || step == 4) && r % 8 == 0 && g % 8 == 0 && b % 8 == 0 => {
+            Some([r, g, b])
+        }
+        _ => None,
+    };
+    if let Some(shifts) = shifts {
+        let at = |s: u32| {
+            let i = (s / 8) as usize;
+            if h.msb_first { step - 1 - i } else { i }
+        };
+        let [r, g, b] = shifts.map(at);
+        for row in rows {
+            let row = &row[..w * step];
+            if step == 4 {
+                out.extend(row.as_chunks::<4>().0.iter().flat_map(|px| [px[r], px[g], px[b]]));
+            } else {
+                out.extend(row.as_chunks::<3>().0.iter().flat_map(|px| [px[r], px[g], px[b]]));
+            }
+        }
+        return Image::new(w as u32, h.height as u32, 8, ColorType::Rgb, Pixels::U8(out));
+    }
     for row in rows {
         for px in row.chunks_exact(step).take(w) {
             let v = px.iter().enumerate().fold(0u32, |a, (i, &b)| {

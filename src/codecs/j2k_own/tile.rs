@@ -2,9 +2,9 @@
 //! the packets in progression order (tier-2), code-block decoding, dequantisation and the inverse wavelet transform.
 
 use super::codestream::{Coding, Global, Params, Quant, Siz, corrupt, unsupported};
-use super::dwt;
 use super::t1::{self, Orientation};
 use super::tagtree::{HeaderBits, TagTree};
+use super::{dwt, ht_dec};
 use crate::Result;
 
 type Rect = (usize, usize, usize, usize);
@@ -458,6 +458,9 @@ fn read_packet(
                 }
                 let passes = passes_count(&mut bits).ok_or_else(truncated)?;
                 let block = &mut band.blocks[index];
+                if style & t1::STYLE_HT != 0 && block.passes + passes > 3 {
+                    return Err(unsupported("high-throughput code-blocks with several coding pass sets"));
+                }
                 while bits.bit().ok_or_else(truncated)? {
                     block.lblock += 1;
                     if block.lblock > 32 {
@@ -556,8 +559,19 @@ fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
             let planes = band.max_planes - block.zero_planes as i32;
             let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
             let segments: Vec<&[u8]> = block.segments.iter().map(Vec::as_slice).collect();
-            let mut values =
-                t1::decode_block_half(&segments, w, h, band.orientation, tc.style, planes as u32, block.passes);
+            let mut values = if tc.style & t1::STYLE_HT != 0 {
+                ht_dec::decode_block_half(
+                    &segments,
+                    w,
+                    h,
+                    planes as u32,
+                    block.passes,
+                    tc.style & t1::STYLE_CAUSAL != 0,
+                )
+                .unwrap_or_else(|| vec![0; w * h])
+            } else {
+                t1::decode_block_half(&segments, w, h, band.orientation, tc.style, planes as u32, block.passes)
+            };
             if tc.roi > 0 {
                 for v in &mut values {
                     let magnitude = v.unsigned_abs();
@@ -572,10 +586,10 @@ fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
             let band = &res.bands[b];
             let band_w = band.rect.2 - band.rect.0;
             let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
-            for y in 0..h {
-                for x in 0..w {
-                    let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);
-                    band_planes[b][at] = T::dequantise(values[y * w + x], band);
+            for (y, row) in values.chunks_exact(w.max(1)).enumerate().take(h) {
+                let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0);
+                for (target, &q) in band_planes[b][at..at + w].iter_mut().zip(row) {
+                    *target = T::dequantise(q, band);
                 }
             }
         }

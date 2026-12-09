@@ -800,12 +800,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             codeblock,
         } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
         #[cfg(feature = "htj2k")]
-        Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None),
+        Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2kLossy {
             quality,
             decompositions,
-        } => htj2k::encode(image, decompositions, false, Some(quality)),
+        } => htj2k::encode(image, decompositions, false, Some(quality), threads),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]

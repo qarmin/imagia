@@ -610,9 +610,36 @@ fn idct_table(n: usize) -> [[f64; 8]; 8] {
     t
 }
 
+/// `f64::round` without the libm call; exact for the magnitudes an IDCT produces.
+#[inline(always)]
+fn round_half_away(x: f64) -> i32 {
+    if x >= 0.0 {
+        (x + 0.5) as i32
+    } else {
+        -((0.5 - x) as i32)
+    }
+}
+
 /// Samples of one component with `n` x `n` pixels per block (8 is the full size, 4, 2 and 1 drop the high frequencies).
 fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was just detected.
+        return unsafe { plane_samples_avx2(f, c, quant, n) };
+    }
+    plane_samples_body(f, c, quant, n)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn plane_samples_avx2(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
+    plane_samples_body(f, c, quant, n)
+}
+
+#[inline(always)]
+fn plane_samples_body(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
     let table = idct_table(n);
+    let table_t: [[f64; 8]; 8] = std::array::from_fn(|v| std::array::from_fn(|x| table[x][v]));
     let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
     let mut out = vec![0i32; pw * ph];
     let (shift, max) = if f.differential {
@@ -624,19 +651,48 @@ fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i
         for bx in 0..c.blocks_w {
             let block = &c.coefs[(by * c.blocks_w + bx) * 64..][..64];
             let mut deq = [0f64; 64];
-            for k in 0..64 {
-                deq[k] = f64::from(block[k]) * f64::from(quant[k]);
+            let mut cols = [0usize; 8];
+            for u in 0..n {
+                for v in 0..n {
+                    let k = u * 8 + v;
+                    if block[k] != 0 {
+                        deq[k] = f64::from(block[k]) * f64::from(quant[k]);
+                        cols[u] = v + 1;
+                    }
+                }
             }
             let mut tmp = [0f64; 64];
+            let mut rows = 0;
             for u in 0..n {
-                for x in 0..n {
-                    tmp[u * 8 + x] = (0..n).map(|v| table[x][v] * deq[u * 8 + v]).sum();
+                if cols[u] == 0 {
+                    continue;
+                }
+                rows = u + 1;
+                if n == 8 {
+                    let mut acc = [0f64; 8];
+                    for v in 0..cols[u] {
+                        let d = deq[u * 8 + v];
+                        for x in 0..8 {
+                            acc[x] += table_t[v][x] * d;
+                        }
+                    }
+                    tmp[u * 8..u * 8 + 8].copy_from_slice(&acc);
+                } else {
+                    for x in 0..n {
+                        tmp[u * 8 + x] = (0..cols[u]).map(|v| table[x][v] * deq[u * 8 + v]).sum();
+                    }
                 }
             }
             for y in 0..n {
+                let mut acc = [0f64; 8];
+                for u in 0..rows {
+                    let t = table[y][u];
+                    for x in 0..8 {
+                        acc[x] += t * tmp[u * 8 + x];
+                    }
+                }
                 for x in 0..n {
-                    let s: f64 = (0..n).map(|u| table[y][u] * tmp[u * 8 + x]).sum();
-                    out[(by * n + y) * pw + bx * n + x] = ((s + shift).round() as i32).clamp(-max, max);
+                    out[(by * n + y) * pw + bx * n + x] = round_half_away(acc[x] + shift).clamp(-max, max);
                 }
             }
         }
@@ -881,7 +937,13 @@ fn to_full_size(
     three: bool,
 ) -> Vec<i32> {
     match (rx, ry) {
-        (1, 1) => (0..h).flat_map(|y| samples[y * pw..y * pw + w].to_vec()).collect(),
+        (1, 1) => {
+            let mut out = Vec::with_capacity(w * h);
+            for y in 0..h {
+                out.extend_from_slice(&samples[y * pw..y * pw + w]);
+            }
+            out
+        }
         (2, 1 | 2) | (1, 2) if three => {
             let up = upsample_fancy(samples, pw, cw, ch, rx, ry);
             let uw = cw * rx;
@@ -919,9 +981,9 @@ pub(super) fn planes_to_image(
     let ycc_to_rgb = |y: i32, cb: i32, cr: i32| {
         let (cb, cr, y) = (f64::from(cb - half), f64::from(cr - half), f64::from(y));
         [
-            (y + 1.402 * cr).round() as i32,
-            (y - 0.344_136 * cb - 0.714_136 * cr).round() as i32,
-            (y + 1.772 * cb).round() as i32,
+            round_half_away(y + 1.402 * cr),
+            round_half_away(y - 0.344_136 * cb - 0.714_136 * cr),
+            round_half_away(y + 1.772 * cb),
         ]
     };
     let out: Vec<u16> = match planes.len() {
@@ -940,19 +1002,20 @@ pub(super) fn planes_to_image(
         _ => {
             let inverted = adobe_transform.is_some();
             let ycck = adobe_transform == Some(2);
-            (0..w * h)
-                .flat_map(|i| {
-                    let mut cmy = [planes[0][i], planes[1][i], planes[2][i]];
-                    if ycck {
-                        cmy = ycc_to_rgb(cmy[0], cmy[1], cmy[2]).map(|v| max - v.clamp(0, max));
-                    }
-                    let k = planes[3][i];
-                    cmy.map(|c| {
-                        let (c, k) = if inverted { (c, k) } else { (max - c, max - k) };
-                        (i64::from(c.clamp(0, max)) * i64::from(k.clamp(0, max)) / i64::from(max)) as u16
-                    })
-                })
-                .collect()
+            let mut out = Vec::with_capacity(w * h * 3);
+            for i in 0..w * h {
+                let mut cmy = [planes[0][i], planes[1][i], planes[2][i]];
+                if ycck {
+                    cmy = ycc_to_rgb(cmy[0], cmy[1], cmy[2]).map(|v| max - v.clamp(0, max));
+                }
+                let k = planes[3][i];
+                let k = if inverted { k } else { max - k }.clamp(0, max) as u32;
+                for c in cmy {
+                    let c = if inverted { c } else { max - c }.clamp(0, max) as u32;
+                    out.push((c * k / max as u32) as u16);
+                }
+            }
+            out
         }
     };
     let color = if planes.len() == 1 {

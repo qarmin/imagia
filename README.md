@@ -2,7 +2,7 @@
 
 Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d in `vendor/`, patched), Rust code copied into the tree and modified (heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
 
 This crate addresses several issues I encountered while using `image-rs`:
 
@@ -30,13 +30,13 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | Lossless JPEG | yes (also arithmetic, subsampled and hierarchical) | yes | own|
 | JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (of Part 2 only the array decorrelation and dependency transforms) | yes (also lossy 9/7 with one quality layer) | own |
-| HTJ2K | yes | yes | `htj2k` crate |
+| HTJ2K | yes | yes | own (port of OpenJPH block coder) |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
-| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
+| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
@@ -107,12 +107,13 @@ Without any feature you still get `Image`, colour conversions, windowing from 16
 
 ## Performance
 
-Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run: faster in 37 comparisons, on par (0.95 to 1.05) in 3, slower in 18. Roughly:
+Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run (1 thread): faster in 46 comparisons, on par (0.95 to 1.05) in 6, slower in 7. Roughly:
 
-- **Faster**: most simple formats (PNM, farbfeld, ICO, HDR, GIF, TGA, BMP encode, DDS encode), PNG encoding, JPEG XL lossless encoding, and everything that gains from threads.
-- **Slower**: JPEG XL decoding (about 3x `djxl` on lossy files, 1.5x `jxl-oxide`), JPEG 2000 decoding (1.2x to 2.2x `hayro-jpeg2000`), TIFF (1.3x to 1.6x the `tiff` crate), lossy and lossless WebP decoding (1.3x to 1.8x `image-webp`), PNG decoding (1.0x to 1.25x the `png` crate), JPEG decoding (1.2x `zune-jpeg`).
+- **Faster**: most simple formats (PNM, farbfeld, ICO, GIF, TGA, BMP, XWD, XPM, DDS encode), PNG encoding, JPEG XL lossless encoding, lossless JPEG and JPEG 2000 lossless encoding, TIFF deflate encoding, and everything that gains from threads.
+- **On par**: HDR, PNG decoding, WebP decoding, WebP lossless fast encoding, SGI, DDS decoding.
+- **Slower**: JPEG XL decoding (about 2.4x `djxl`), JPEG 2000 decoding (1.3x `hayro-jpeg2000`), progressive JPEG lossy encoding (1.3x `cjpeg -progressive`), lossless JPEG-LS decoding (1.2x `dcmnorm-jpegls`), JPEG decoding (1.2x `zune-jpeg`, mostly CMYK files), TIFF decoding (1.15x the `tiff` crate), QOI decoding (1.07x `image`).
 
-Speed of the own JPEG 2000 and JPEG XL decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
+Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
 
 ## Compared with image-rs
 

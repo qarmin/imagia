@@ -1,7 +1,7 @@
 //! Frame sequence composition: blends each decoded frame onto the canvas, keeps the reference slots and yields the visible canvases.
 
 use super::blend::{FrameBlend, ReferenceStore, blend_frame};
-use super::frame::{FrameHeader, FrameType};
+use super::frame::{BlendMode, FrameHeader, FrameType};
 use super::headers::ImageHeader;
 use super::vardct::hf_dequant::SamplePlane;
 use crate::Result;
@@ -60,12 +60,32 @@ impl Compositor {
         blend_frame(planes, &params, &self.store)
     }
 
+    /// Whether the frame covers the whole canvas and overwrites every channel, so the canvas is the frame itself.
+    fn replaces_canvas(&self, header: &FrameHeader, planes: &[SamplePlane]) -> bool {
+        let covers = |plane: &SamplePlane| plane.width == self.image_width && plane.height == self.image_height;
+        header.x0 == 0
+            && header.y0 == 0
+            && planes.len() == self.color_channels + header.ec_blending.len()
+            && planes.iter().all(covers)
+            && matches!(header.blending.mode, BlendMode::Replace)
+            && header.ec_blending.iter().all(|b| matches!(b.mode, BlendMode::Replace))
+    }
+
     /// Adds one frame; returns the canvas when the frame is visible (regular or skip-progressive). LF frames only feed the next frame and are ignored here.
-    pub(crate) fn push(&mut self, header: &FrameHeader, frame: &RenderedFrame) -> Result<Option<Vec<SamplePlane>>> {
+    pub(crate) fn push(&mut self, header: &FrameHeader, frame: RenderedFrame) -> Result<Option<Vec<SamplePlane>>> {
         if header.frame_type == FrameType::LfFrame {
             return Ok(None);
         }
-        let canvas = self.blend(header, &frame.display)?;
+        let RenderedFrame { display, before_ct } = frame;
+        let canvas = if self.replaces_canvas(header, &display) {
+            display
+        } else {
+            self.blend(header, &display)?
+        };
+        let frame = RenderedFrame {
+            display: Vec::new(),
+            before_ct,
+        };
         let saved = header.frame_type == FrameType::ReferenceOnly
             || (!header.is_last && (header.duration == 0 || header.save_as_reference != 0));
         if saved {

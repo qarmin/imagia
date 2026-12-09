@@ -2,6 +2,7 @@
 //! channel definitions; encoder: lossless reversible 5/3, one layer, MCT for RGB, raw codestreams as DICOM stores them).
 
 use super::DecodeOptions;
+use super::j2k_own::encoder::Profile;
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
 use crate::{Error, Image, Result};
@@ -28,6 +29,18 @@ pub(crate) fn encode_quality(
     threads: usize,
     quality: Option<u8>,
 ) -> Result<Vec<u8>> {
+    encode_profile(image, resolutions, codeblock, threads, quality, Profile::default())
+}
+
+/// [`encode_quality`] with the codestream variant (high-throughput block coding, RPCL order) chosen.
+pub(crate) fn encode_profile(
+    image: &Image,
+    resolutions: u8,
+    codeblock: u8,
+    threads: usize,
+    quality: Option<u8>,
+    profile: Profile,
+) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     if !codeblock.is_power_of_two() || !(4..=64).contains(&codeblock) {
         return Err(Error::InvalidArgument(
@@ -37,7 +50,17 @@ pub(crate) fn encode_quality(
     let cb_exp = codeblock.trailing_zeros() as usize;
     let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
     let step = quality.map(|q| step_for_quality(q, image.bits()));
-    super::j2k_own::encoder::encode_with(&image.planes(), w, h, image.bits(), levels, cb_exp, threads, step)
+    super::j2k_own::encoder::encode_with(
+        &image.planes(),
+        w,
+        h,
+        image.bits(),
+        levels,
+        cb_exp,
+        threads,
+        step,
+        profile,
+    )
 }
 
 /// Fuzz entry: the own encoder's stream must decode losslessly with the own decoder and must not depend on `threads`.

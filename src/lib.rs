@@ -51,6 +51,15 @@ pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
+
+#[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
+#[doc(hidden)]
+pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
+    codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
+}
+#[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
+#[doc(hidden)]
+pub use codecs::j2k_own::ht_dec::decode_block_half as ht_decode_block_half;
 #[cfg(all(feature = "fuzzing", feature = "jpeg", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use codecs::jpeg::dec::fuzz_avx2_kernels_match_scalar as fuzz_jpeg_idct_avx2;

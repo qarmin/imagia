@@ -361,30 +361,54 @@ fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lan
     unsafe { idct_lanes_baseline(input, out, scratch, n, lanes) };
 }
 
+/// `dst[c * dst_stride + r] = src[r * src_stride + c]` for `r < rows`, `c < cols`, in 8 by 8 tiles when the shape allows.
+fn transpose(src: &[f32], src_stride: usize, rows: usize, cols: usize, dst: &mut [f32], dst_stride: usize) {
+    if !rows.is_multiple_of(8) || !cols.is_multiple_of(8) {
+        for r in 0..rows {
+            for c in 0..cols {
+                dst[c * dst_stride + r] = src[r * src_stride + c];
+            }
+        }
+        return;
+    }
+    for r0 in (0..rows).step_by(8) {
+        for c0 in (0..cols).step_by(8) {
+            let mut tile = [[0f32; 8]; 8];
+            for (i, row) in tile.iter_mut().enumerate() {
+                row.copy_from_slice(&src[(r0 + i) * src_stride + c0..][..8]);
+            }
+            for j in 0..8 {
+                let out = &mut dst[(c0 + j) * dst_stride + r0..][..8];
+                for (i, o) in out.iter_mut().enumerate() {
+                    *o = tile[i][j];
+                }
+            }
+        }
+    }
+}
+
 /// In-place 2D inverse DCT of the `w` by `h` region at the top-left of `buf`.
 pub(crate) fn idct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
     if !(w.is_power_of_two() && h.is_power_of_two() && w <= 256 && h <= 256) {
         separable(buf, stride, w, h, idct_1d);
         return;
     }
-    let mut a = vec![0f32; w * h];
-    let mut b = vec![0f32; w * h];
-    let mut scratch = vec![0f32; 4 * w.max(h) * w.max(h)];
-    for y in 0..h {
-        for x in 0..w {
-            a[x * h + y] = buf[y * stride + x];
+    thread_local! {
+        static BUFFERS: std::cell::RefCell<[Vec<f32>; 3]> = const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    }
+    BUFFERS.with_borrow_mut(|buffers| {
+        let [a, b, scratch] = buffers;
+        a.resize(w * h, 0.0);
+        b.resize(w * h, 0.0);
+        scratch.resize(4 * w.max(h) * w.max(h), 0.0);
+        transpose(buf, stride, h, w, a, h);
+        idct_lanes(a, b, scratch, w, h);
+        transpose(b, h, w, h, a, w);
+        idct_lanes(a, b, scratch, h, w);
+        for y in 0..h {
+            buf[y * stride..y * stride + w].copy_from_slice(&b[y * w..(y + 1) * w]);
         }
-    }
-    idct_lanes(&a, &mut b, &mut scratch, w, h);
-    for y in 0..h {
-        for x in 0..w {
-            a[y * w + x] = b[x * h + y];
-        }
-    }
-    idct_lanes(&a, &mut b, &mut scratch, h, w);
-    for y in 0..h {
-        buf[y * stride..y * stride + w].copy_from_slice(&b[y * w..(y + 1) * w]);
-    }
+    });
 }
 
 /// In-place 2D forward DCT (the exact inverse of `idct_2d`).

@@ -12,9 +12,18 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
+/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
+pub(crate) const STYLE_HT: u8 = 0x40;
 
 /// Codeword segment of coding pass `pass` (counted from the first cleanup pass) and how many passes still fit into it.
 pub(crate) fn segment_of(pass: u32, style: u8) -> (usize, u32) {
+    if style & STYLE_HT != 0 {
+        return match pass {
+            0 => (0, 1),
+            1 | 2 => (1, 3 - pass),
+            _ => (pass as usize - 1, 1),
+        };
+    }
     if style & STYLE_TERMINATE_ALL != 0 {
         (pass as usize, 1)
     } else if style & STYLE_BYPASS != 0 {
@@ -101,7 +110,7 @@ impl BitIo for Decoder<'_> {
     }
 }
 
-fn zero_coding_context(orientation: Orientation, h: u8, v: u8, d: u8) -> usize {
+pub(super) fn zero_coding_context(orientation: Orientation, h: u8, v: u8, d: u8) -> usize {
     let (h, v) = if orientation == Orientation::Hl { (v, h) } else { (h, v) };
     if orientation == Orientation::Hh {
         let hv = h + v;
@@ -131,7 +140,7 @@ fn zero_coding_context(orientation: Orientation, h: u8, v: u8, d: u8) -> usize {
 }
 
 /// Context and XOR bit of the sign coding for the horizontal and vertical contributions (each -1, 0 or 1).
-fn sign_context(h: i32, v: i32) -> (usize, u8) {
+pub(super) fn sign_context(h: i32, v: i32) -> (usize, u8) {
     match (h, v) {
         (1, 1) => (13, 0),
         (1, 0) => (12, 0),
@@ -465,6 +474,22 @@ pub(crate) fn decode_block_half(
     numbps: u32,
     passes: u32,
 ) -> Vec<i32> {
+    if style & (STYLE_BYPASS | STYLE_CAUSAL) == 0 {
+        return super::t1_fast::decode_block_half(segments, w, h, orientation, style, numbps, passes);
+    }
+    decode_block_half_generic(segments, w, h, orientation, style, numbps, passes)
+}
+
+/// The decoder on the shared encoder and decoder block model: every style, and the oracle of the fast one.
+pub(super) fn decode_block_half_generic(
+    segments: &[&[u8]],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+    numbps: u32,
+    passes: u32,
+) -> Vec<i32> {
     let mut block = Block::new(w, h, orientation, style, None);
     let mut states = ContextStates::new();
     let mut decoder = SegmentedDecoder::new(segments, style);
@@ -493,6 +518,20 @@ pub(crate) fn decode_block(
 
 /// Encodes a block: returns the codeword, the number of magnitude bit planes and the number of coding passes.
 pub(crate) fn encode_block(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+) -> (Vec<u8>, u32, u32) {
+    if style == 0 && w > 0 && h > 0 {
+        return super::t1_fast::encode_block(coefficients, w, h, orientation);
+    }
+    encode_block_generic(coefficients, w, h, orientation, style)
+}
+
+/// The encoder on the shared block model: every style, and the oracle of the fast one.
+pub(super) fn encode_block_generic(
     coefficients: &[i32],
     w: usize,
     h: usize,
@@ -548,6 +587,70 @@ mod tests {
                         let decoded = decode_block(&[&data], w, h, orientation, style, numbps, passes);
                         assert_eq!(decoded, coefficients, "{w}x{h} scale {scale} style {style:#x}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_decoder_equals_the_generic_one() {
+        for orientation in [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh] {
+            for (w, h) in [
+                (1usize, 1usize),
+                (4, 4),
+                (5, 7),
+                (3, 9),
+                (16, 16),
+                (64, 64),
+                (32, 5),
+                (7, 64),
+            ] {
+                for scale in [1u32, 7, 255, 4000, 1 << 20] {
+                    let coefficients = block(w, h, (w * 31 + h) as u64 + u64::from(scale), scale);
+                    for style in [0, STYLE_RESET, STYLE_SEGMENTATION, STYLE_RESET | STYLE_SEGMENTATION] {
+                        let (data, numbps, passes) = encode_block(&coefficients, w, h, orientation, style);
+                        for used in [passes, passes.saturating_sub(1), passes / 2, 1] {
+                            let segments = [&data[..]];
+                            assert_eq!(
+                                super::super::t1_fast::decode_block_half(
+                                    &segments,
+                                    w,
+                                    h,
+                                    orientation,
+                                    style,
+                                    numbps,
+                                    used
+                                ),
+                                decode_block_half_generic(&segments, w, h, orientation, style, numbps, used),
+                                "{w}x{h} scale {scale} style {style:#x} passes {used}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_encoder_equals_the_generic_one() {
+        for orientation in [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh] {
+            for (w, h) in [
+                (1usize, 1usize),
+                (4, 4),
+                (5, 7),
+                (3, 9),
+                (16, 16),
+                (64, 64),
+                (32, 5),
+                (7, 64),
+            ] {
+                for scale in [1u32, 7, 255, 4000, 1 << 20] {
+                    let coefficients = block(w, h, (w * 17 + h) as u64 + u64::from(scale), scale);
+                    assert_eq!(
+                        super::super::t1_fast::encode_block(&coefficients, w, h, orientation),
+                        encode_block_generic(&coefficients, w, h, orientation, 0),
+                        "{w}x{h} scale {scale}"
+                    );
                 }
             }
         }

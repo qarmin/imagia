@@ -28,20 +28,27 @@ pub(crate) fn inverse_53(x: &mut [i32], parity: usize) {
         }
         return;
     }
-    let neighbours = |x: &[i32], i: usize| {
-        (
-            if i > 0 { x[i - 1] } else { x[1] },
-            if i + 1 < n { x[i + 1] } else { x[n - 2] },
-        )
-    };
     let first_even = parity & 1;
-    for i in (first_even..n).step_by(2) {
-        let (l, r) = neighbours(x, i);
-        x[i] -= (l + r + 2) >> 2;
+    lift_with(x, first_even, |v, l, r| v - ((l + r + 2) >> 2));
+    lift_with(x, 1 - first_even, |v, l, r| v + ((l + r) >> 1));
+}
+
+/// Applies `update(sample, left, right)` to every second sample from `first` on, with the whole-sample symmetric extension
+/// at both ends (`x.len() >= 2`).
+#[inline(always)]
+fn lift_with<T: Copy>(x: &mut [T], first: usize, update: impl Fn(T, T, T) -> T) {
+    let n = x.len();
+    let mut i = first;
+    if i == 0 {
+        x[0] = update(x[0], x[1], x[1]);
+        i = 2;
     }
-    for i in ((1 - first_even)..n).step_by(2) {
-        let (l, r) = neighbours(x, i);
-        x[i] += (l + r) >> 1;
+    while i + 1 < n {
+        x[i] = update(x[i], x[i - 1], x[i + 1]);
+        i += 2;
+    }
+    if i < n {
+        x[i] = update(x[i], x[i - 1], x[i - 1]);
     }
 }
 
@@ -116,12 +123,7 @@ const DELTA: f32 = 0.443_506_85;
 const K: f32 = 1.230_174_1;
 
 fn lift(x: &mut [f32], first: usize, factor: f32) {
-    let n = x.len();
-    for i in (first..n).step_by(2) {
-        let l = if i > 0 { x[i - 1] } else { x[1] };
-        let r = if i + 1 < n { x[i + 1] } else { x[n - 2] };
-        x[i] += factor * (l + r);
-    }
+    lift_with(x, first, |v, l, r| v + factor * (l + r));
 }
 
 /// Inverse irreversible 9/7 on `x` (interleaved L/H), in place. Nominal gains of T.800 F.3.8: low-pass times K,
@@ -204,16 +206,20 @@ pub(crate) fn interleave<T: Copy + Default>(
     let hw = w - lw;
     let _ = lrows;
     let mut out = vec![T::default(); w * h];
-    for y in 0..h {
+    for (y, row) in out.chunks_exact_mut(w.max(1)).take(h).enumerate() {
         let row_low = (y + parity.1).is_multiple_of(2);
-        for x in 0..w {
-            let col_low = (x + parity.0).is_multiple_of(2);
-            out[y * w + x] = match (row_low, col_low) {
-                (true, true) => ll[(y / 2) * lw + x / 2],
-                (true, false) => hl[(y / 2) * hw + x / 2],
-                (false, true) => lh[(y / 2) * lw + x / 2],
-                (false, false) => hh[(y / 2) * hw + x / 2],
-            };
+        let (low, high) = if row_low {
+            (&ll[(y / 2) * lw..][..lw], &hl[(y / 2) * hw..][..hw])
+        } else {
+            (&lh[(y / 2) * lw..][..lw], &hh[(y / 2) * hw..][..hw])
+        };
+        let (even, odd) = if parity.0 == 0 { (low, high) } else { (high, low) };
+        let (pairs, _) = row.as_chunks_mut::<2>();
+        for (pair, (&e, &o)) in pairs.iter_mut().zip(even.iter().zip(odd)) {
+            *pair = [e, o];
+        }
+        if w % 2 == 1 {
+            row[w - 1] = even[w / 2];
         }
     }
     out
