@@ -4,15 +4,14 @@ default:
     @just --list
 
 ## fix
-# fmt + clippy --fix + fmt
+# clippy --fix, then nightly fmt and stable fmt
 [group('fix')]
 fix:
-    cargo +nightly fmt
     cargo clippy --fix --allow-dirty --allow-staged --all-features --all-targets
-    cargo +nightly fmt
-    # stable rustfmt warns that the nightly-only import options in .rustfmt.toml aren't
-    # available on this channel - harmless noise on every run, so it's silenced here.
-    cargo fmt 2>/dev/null
+    # nightly groups imports (options in .rustfmt.toml), stable has the last word because CI checks with it; stable
+    # warns about those nightly-only options, so its stderr is dropped
+    cargo +nightly fmt --all
+    cargo fmt --all 2>/dev/null
 
 ## test
 # unit and integration tests of both crates, with every feature

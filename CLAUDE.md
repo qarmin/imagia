@@ -10,3 +10,9 @@
 - Decisions that something stays (kept dependencies, deliberate limitations, conventions) go to `DECISIONS.md`.
 - When a TODO item is finished, delete it (or shrink it to the remainder) in the same commit.
 - Code written without compiling or without a reference tool is listed in the "Verify" section of `TODO.md` until it has been built and checked.
+
+## Errors found on the way
+- Fix every error, failing test, clippy or format problem you run into, even when it does not come from your own changes (something may have been merged in a hurry). Never work around it, revert it locally or leave it for later; fix it and commit the fix separately.
+
+## Formatting
+- CI checks the format with stable `cargo fmt --check`. Format with `cargo +nightly fmt --all` first (it groups imports) and then `cargo fmt --all` (stable decides where the two differ); `just fix` does this.
