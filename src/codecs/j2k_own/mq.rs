@@ -236,11 +236,13 @@ impl Encoder {
         }
     }
 
+    #[inline(always)]
     fn renormalize(&mut self) {
         loop {
-            self.a <<= 1;
-            self.c <<= 1;
-            self.ct -= 1;
+            let shift = (self.a.leading_zeros() - 16).min(self.ct);
+            self.a <<= shift;
+            self.c <<= shift;
+            self.ct -= shift;
             if self.ct == 0 {
                 self.byte_out();
             }
@@ -250,6 +252,7 @@ impl Encoder {
         }
     }
 
+    #[inline(always)]
     pub(crate) fn encode(&mut self, states: &mut ContextStates, cx: usize, bit: u8) {
         let state = states.state[cx];
         let (qe, next_mps, next_lps) = TABLE[usize::from(state)];
