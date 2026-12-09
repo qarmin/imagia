@@ -1,0 +1,13 @@
+diff --git a/vendor/rav1d/recon.rs b/vendor/rav1d/recon.rs
+index 9e8a9dd..f524a56 100644
+--- a/vendor/rav1d/recon.rs
++++ b/vendor/rav1d/recon.rs
+@@ -152,7 +152,7 @@ fn read_golomb(msac: &mut MsacContext) -> u32 {
+         val = (val << 1) + rav1d_msac_decode_bool_equi(msac) as u32;
+     }
+ 
+-    val - 1
++    val.wrapping_sub(1)
+ }
+ 
+ trait ReadInt {

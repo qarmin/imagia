@@ -615,6 +615,11 @@ fn parse_frame_size(
     if frame_size_override {
         width1 = gb.get_bits(seqhdr.width_n_bits.into()) as c_int + 1;
         height = gb.get_bits(seqhdr.height_n_bits.into()) as c_int + 1;
+        // §5.9.5: `frame_width_minus_1` and `frame_height_minus_1` must not pass
+        // the sequence header's maximums.
+        if width1 > seqhdr.max_width || height > seqhdr.max_height {
+            return Err(Rav1dError::OutOfRange);
+        }
     } else {
         width1 = seqhdr.max_width;
         height = seqhdr.max_height;
