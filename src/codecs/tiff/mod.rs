@@ -457,6 +457,33 @@ fn chunk_job<'a>(
     })
 }
 
+/// Where decoded chunks go: byte planes, or (16-bit unsigned chunky images) the final samples directly.
+enum Sink<'a> {
+    Planes(&'a mut [Vec<u8>]),
+    Words(&'a mut [u16]),
+}
+
+fn place_chunk_words(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u16]) {
+    let samples_per_row = g.width * g.per_chunk;
+    let chunk_row_bytes = g.row_bytes(job.chunk_w);
+    let keep = job.width.min(g.width - job.x0) * g.per_chunk;
+    for row in 0..job.rows {
+        let y = job.y0 + row;
+        if y >= g.height {
+            break;
+        }
+        let src = &raw[row * chunk_row_bytes..][..keep * 2];
+        let out = &mut dst[y * samples_per_row + job.x0 * g.per_chunk..][..keep];
+        for (d, s) in out.iter_mut().zip(src.as_chunks::<2>().0) {
+            *d = if g.little {
+                u16::from_le_bytes(*s)
+            } else {
+                u16::from_be_bytes(*s)
+            };
+        }
+    }
+}
+
 fn place_chunk(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u8]) {
     let stride = g.row_bytes(g.width);
     let (sh, sv) = job.sub;
@@ -483,11 +510,14 @@ fn place_chunk(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u8]) {
 }
 
 /// Chunks are decompressed in batches (on up to `Decode::threads` threads) and placed in file order.
-fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &mut [Vec<u8>]) -> Result<()> {
+fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut Sink) -> Result<()> {
     let across = if c.tiled { g.width.div_ceil(c.size.0) } else { 1 };
     let down = g.height.div_ceil(c.size.1);
     let per_plane = across * down;
-    let total = planes.len() * per_plane;
+    let total = match sink {
+        Sink::Planes(planes) => planes.len(),
+        Sink::Words(_) => 1,
+    } * per_plane;
     let batch = crate::threading::resolve(codec.options.threads).clamp(1, 16);
     let partial = codec.options.partial;
     let mut failed = 0;
@@ -508,7 +538,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], planes: &m
             crate::threading::map_parallel(&jobs, if big_enough { batch } else { 1 }, decode);
         for (job, raw) in jobs.iter().zip(raws) {
             match raw {
-                Ok(raw) => place_chunk(g, job, &raw, &mut planes[job.plane]),
+                Ok(raw) => match sink {
+                    Sink::Planes(planes) => place_chunk(g, job, &raw, &mut planes[job.plane]),
+                    Sink::Words(words) => place_chunk_words(g, job, &raw, words),
+                },
                 Err(_) if partial => failed += 1,
                 Err(e) => return Err(e),
             }
@@ -1278,8 +1311,17 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
         options: *options,
     };
     let stride = geometry.row_bytes(width);
+    if planes_count == 1 && codec.planar_subsampling.is_none() && geometry.format == 1 && geometry.bits == 16 {
+        let mut words = vec![0u16; width * height * spp];
+        read_chunks(&geometry, &chunks, &codec, bytes, &mut Sink::Words(&mut words))?;
+        return finish(Buf::U16(words), 16, spp, photometric, ifd, width, height).map(Decoded::Image);
+    }
     let mut planes = vec![vec![0u8; stride * height]; planes_count];
-    read_chunks(&geometry, &chunks, &codec, bytes, &mut planes)?;
+    read_chunks(&geometry, &chunks, &codec, bytes, &mut Sink::Planes(&mut planes))?;
+    if planes_count == 1 && geometry.bits == 8 && geometry.format == 1 && stride == width * spp {
+        let plane = planes.swap_remove(0);
+        return finish(Buf::U8(plane), 8, spp, photometric, ifd, width, height).map(Decoded::Image);
+    }
     if want_float && geometry.format == 3 && (0..=2).contains(&photometric) {
         let color = match (photometric, spp) {
             (0 | 1, 1) => Some(ColorType::Gray),
