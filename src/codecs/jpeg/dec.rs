@@ -791,8 +791,15 @@ fn put_block<const AVX2: bool>(c: &mut Component, q: &Quant, block: &[i16; 64], 
     if dc_only {
         // What every islow/reduced IDCT gives for a DC-only block (their `dcval` shortcuts).
         let v = clamp_sample(descale(i32::from(block[0]) * q.q32[0], 3));
-        for r in 0..c.ssize {
-            c.plane[at + r * c.stride..at + r * c.stride + c.ssize].fill(v);
+        if c.ssize == 8 {
+            for r in 0..8 {
+                let row = at + r * c.stride;
+                c.plane[row..row + 8].copy_from_slice(&[v; 8]);
+            }
+        } else {
+            for r in 0..c.ssize {
+                c.plane[at + r * c.stride..at + r * c.stride + c.ssize].fill(v);
+            }
         }
     } else {
         idct::<AVX2>(block, &q.q32, &q.q16, c.ssize, &mut c.plane[at..], c.stride);
@@ -1921,8 +1928,13 @@ fn upsample_row<const AVX2: bool>(
         }
         _ => {
             let src = row(if ve == 2 { y / 2 } else { y });
-            for (pair, &v) in out.chunks_mut(2).zip(src) {
-                pair.fill(v);
+            let tail = out.len() / 2;
+            let mut pairs = out.chunks_exact_mut(2);
+            for (pair, &v) in pairs.by_ref().zip(src) {
+                pair.copy_from_slice(&[v, v]);
+            }
+            if let (Some(last), Some(&v)) = (pairs.into_remainder().first_mut(), src.get(tail)) {
+                *last = v;
             }
         }
     }
