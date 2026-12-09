@@ -566,7 +566,9 @@ fn half_to_f64(h: u16) -> f64 {
                 f64::NAN
             }
         }
-        _ => sign * (1.0 + frac / 1024.0) * f64::from(i32::from(exp) - 15).exp2(),
+        _ => f64::from_bits(
+            (u64::from(h & 0x8000) << 48) | ((u64::from(exp) + 1008) << 52) | (u64::from(h & 0x3FF) << 42),
+        ),
     }
 }
 
@@ -656,6 +658,26 @@ fn gather_float(g: &Geometry, planes: &[Vec<u8>], invert: bool) -> Vec<f32> {
 }
 
 /// Interleaved samples of every pixel; `bits` is the depth of the values (floats and 32-bit integers become 16).
+fn convert_row<const N: usize>(
+    row: &[u8],
+    dst: &mut [u16],
+    little: bool,
+    from_le: impl Fn([u8; N]) -> u64,
+    from_be: impl Fn([u8; N]) -> u64,
+    convert: &impl Fn(u64) -> u16,
+) {
+    let src = row.as_chunks::<N>().0;
+    if little {
+        for (d, s) in dst.iter_mut().zip(src) {
+            *d = convert(from_le(*s));
+        }
+    } else {
+        for (d, s) in dst.iter_mut().zip(src) {
+            *d = convert(from_be(*s));
+        }
+    }
+}
+
 fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     let (w, h, spp) = (g.width, g.height, g.spp);
     let stride = g.row_bytes(w);
@@ -707,17 +729,44 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
         }
         return Ok((Buf::U16(out), 16));
     }
-    for y in 0..h {
-        for x in 0..w {
-            for c in 0..spp {
-                let raw = raw_sample(g, planes, stride, x, y, c);
-                out[(y * w + x) * spp + c] = if float {
-                    unit_to_u16(float_value(bits, raw))
-                } else if g.format == 2 {
-                    ((raw ^ (1 << (bits - 1))) >> (bits.saturating_sub(16))) as u16
-                } else {
-                    (raw >> bits.saturating_sub(16)) as u16
-                };
+    let convert = |raw: u64| -> u16 {
+        if float {
+            unit_to_u16(float_value(bits, raw))
+        } else if g.format == 2 {
+            ((raw ^ (1 << (bits - 1))) >> (bits.saturating_sub(16))) as u16
+        } else {
+            (raw >> bits.saturating_sub(16)) as u16
+        }
+    };
+    if planes.len() == 1 && matches!(bits, 16 | 32 | 64) {
+        for (y, dst) in out.chunks_exact_mut(w * spp).enumerate() {
+            let row = &planes[0][y * stride..];
+            match bits {
+                16 => convert_row::<2>(
+                    row,
+                    dst,
+                    g.little,
+                    |b| u64::from(u16::from_le_bytes(b)),
+                    |b| u64::from(u16::from_be_bytes(b)),
+                    &convert,
+                ),
+                32 => convert_row::<4>(
+                    row,
+                    dst,
+                    g.little,
+                    |b| u64::from(u32::from_le_bytes(b)),
+                    |b| u64::from(u32::from_be_bytes(b)),
+                    &convert,
+                ),
+                _ => convert_row::<8>(row, dst, g.little, u64::from_le_bytes, u64::from_be_bytes, &convert),
+            }
+        }
+    } else {
+        for y in 0..h {
+            for x in 0..w {
+                for c in 0..spp {
+                    out[(y * w + x) * spp + c] = convert(raw_sample(g, planes, stride, x, y, c));
+                }
             }
         }
     }

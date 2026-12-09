@@ -36,7 +36,9 @@ pub(super) fn unit_to_u16(value: f64) -> u16 {
     if value.is_nan() {
         0
     } else {
-        (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+        let scaled = value.clamp(0.0, 1.0) * 65535.0;
+        let floor = scaled as u16;
+        floor + u16::from(scaled - f64::from(floor) >= 0.5)
     }
 }
 
