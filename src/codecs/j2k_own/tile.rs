@@ -586,10 +586,10 @@ fn reconstruct<T: Sample>(tc: &TileComponent, threads: usize) -> Vec<T> {
             let band = &res.bands[b];
             let band_w = band.rect.2 - band.rect.0;
             let (w, h) = (block.rect.2 - block.rect.0, block.rect.3 - block.rect.1);
-            for y in 0..h {
-                for x in 0..w {
-                    let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0 + x);
-                    band_planes[b][at] = T::dequantise(values[y * w + x], band);
+            for (y, row) in values.chunks_exact(w.max(1)).enumerate().take(h) {
+                let at = (block.rect.1 - band.rect.1 + y) * band_w + (block.rect.0 - band.rect.0);
+                for (target, &q) in band_planes[b][at..at + w].iter_mut().zip(row) {
+                    *target = T::dequantise(q, band);
                 }
             }
         }
