@@ -2,6 +2,7 @@
 //! code-block style. Shares the geometry conventions of `tile.rs` (precinct size 2^15, blocks aligned to the origin).
 
 use super::dwt;
+use super::ht_enc;
 use super::t1::{self, Orientation};
 use crate::{Error, Result};
 
@@ -147,8 +148,18 @@ struct BandBlocks {
     blocks: Vec<EncodedBlock>,
 }
 
+/// Variants of the codestream the encoder can write.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Profile {
+    /// High-throughput block coding (T.814, cleanup pass only) instead of the MQ coder.
+    pub ht: bool,
+    /// RPCL progression order (the packets of one precinct per resolution are the same as with LRCP).
+    pub rpcl: bool,
+}
+
 fn encode_band(
     plane: &dwt::Band<i32>,
+    ht: bool,
     orientation: Orientation,
     max_planes: u32,
     cb_w: usize,
@@ -170,7 +181,12 @@ fn encode_band(
         for y in 0..h {
             values.extend_from_slice(&plane.data[(y0 + y) * plane.w + x0..][..w]);
         }
-        let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
+        let (data, numbps, passes) = if ht {
+            let (data, numbps) = ht_enc::encode_block(&values, w, h);
+            (data, numbps, u32::from(numbps > 0))
+        } else {
+            t1::encode_block(&values, w, h, orientation, 0)
+        };
         if numbps > max_planes {
             return Err(Error::unsupported(
                 "jpeg2000",
@@ -284,7 +300,7 @@ pub(crate) fn encode(
     cb_exp: usize,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    encode_with(planes, w, h, precision, levels, cb_exp, threads, None)
+    encode_with(planes, w, h, precision, levels, cb_exp, threads, None, Profile::default())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -297,7 +313,9 @@ pub(crate) fn encode_with(
     cb_exp: usize,
     threads: usize,
     step: Option<f32>,
+    profile: Profile,
 ) -> Result<Vec<u8>> {
+    let ht = profile.ht;
     if planes.is_empty() || planes.len() > 4 || w == 0 || h == 0 || levels > 32 || !(2..=6).contains(&cb_exp) {
         return Err(Error::InvalidArgument(
             "unsupported JPEG 2000 encoder parameters".into(),
@@ -311,6 +329,7 @@ pub(crate) fn encode_with(
         None => gains.iter().map(|&g| (u32::from(precision) + g + 1, 0)).collect(),
     };
     let band_exponents: Vec<u32> = steps.iter().map(|s| s.0).collect();
+    let max_planes_of = |band: usize| GUARD_BITS + band_exponents[band] - 1;
 
     let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = match step {
         None => {
@@ -392,10 +411,11 @@ pub(crate) fn encode_with(
 
     let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
     for (ll, details) in &decomposed {
+        let max_planes = max_planes_of;
         let mut resolutions = Vec::with_capacity(levels + 1);
-        let max_planes = |band: usize| GUARD_BITS + band_exponents[band] - 1;
         resolutions.push(vec![encode_band(
             ll,
+            ht,
             Orientation::Ll,
             max_planes(0),
             cb_exp,
@@ -409,6 +429,7 @@ pub(crate) fn encode_with(
             for (k, band) in bands.iter().enumerate() {
                 encoded.push(encode_band(
                     band,
+                    ht,
                     orientations[k],
                     max_planes(first + k),
                     cb_exp,
@@ -438,16 +459,28 @@ pub(crate) fn encode_with(
         siz.extend_from_slice(&[precision - 1, 1, 1]);
     }
     marker(&mut out, 0x51, &siz);
+    if ht {
+        let magb = (0..steps.len()).map(|band| max_planes_of(band)).max().unwrap_or(0);
+        let low = match magb {
+            0..=8 => 0,
+            9..=27 => magb - 8,
+            _ => 13 + (magb >> 2),
+        };
+        let ccap = low as u16 | if step.is_some() { 0x20 } else { 0 };
+        let mut cap = 0x0002_0000_u32.to_be_bytes().to_vec();
+        cap.extend_from_slice(&ccap.to_be_bytes());
+        marker(&mut out, 0x50, &cap);
+    }
     let cod = [
         0,
-        0,
+        if profile.rpcl { 2 } else { 0 },
         0,
         1,
         u8::from(mct),
         levels as u8,
         cb_exp as u8 - 2,
         cb_exp as u8 - 2,
-        0,
+        if ht { 0x40 } else { 0 },
         u8::from(step.is_none()),
     ];
     marker(&mut out, 0x52, &cod);

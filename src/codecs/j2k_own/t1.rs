@@ -12,9 +12,18 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
+/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
+pub(crate) const STYLE_HT: u8 = 0x40;
 
 /// Codeword segment of coding pass `pass` (counted from the first cleanup pass) and how many passes still fit into it.
 pub(crate) fn segment_of(pass: u32, style: u8) -> (usize, u32) {
+    if style & STYLE_HT != 0 {
+        return match pass {
+            0 => (0, 1),
+            1 | 2 => (1, 3 - pass),
+            _ => (pass as usize - 1, 1),
+        };
+    }
     if style & STYLE_TERMINATE_ALL != 0 {
         (pass as usize, 1)
     } else if style & STYLE_BYPASS != 0 {
