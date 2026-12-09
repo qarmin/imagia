@@ -7,7 +7,13 @@ use super::j2k_own::encoder::Profile;
 use crate::{Image, Result};
 
 /// Lossless when `quality` is `None`, otherwise irreversible with the quantisation step of `j2k::step_for_quality`.
-pub(crate) fn encode(image: &Image, decompositions: u8, rpcl: bool, quality: Option<u8>, threads: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    image: &Image,
+    decompositions: u8,
+    rpcl: bool,
+    quality: Option<u8>,
+    threads: usize,
+) -> Result<Vec<u8>> {
     super::j2k::encode_profile(
         image,
         decompositions.saturating_add(1),

@@ -30,7 +30,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | Lossless JPEG | yes (also arithmetic, subsampled and hierarchical) | yes | own|
 | JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (of Part 2 only the array decorrelation and dependency transforms) | yes (also lossy 9/7 with one quality layer) | own |
-| HTJ2K | yes | yes | `htj2k` crate |
+| HTJ2K | yes | yes | own (port of OpenJPH block coder) |
 | JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 mod ht_encoder;
+mod ht_stream;
 mod ht_decoder;
 mod j2k_own_differential;
 mod j2k_own_encoder;

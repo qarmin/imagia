@@ -2,10 +2,9 @@
 //! the packets in progression order (tier-2), code-block decoding, dequantisation and the inverse wavelet transform.
 
 use super::codestream::{Coding, Global, Params, Quant, Siz, corrupt, unsupported};
-use super::dwt;
-use super::ht_dec;
 use super::t1::{self, Orientation};
 use super::tagtree::{HeaderBits, TagTree};
+use super::{dwt, ht_dec};
 use crate::Result;
 
 type Rect = (usize, usize, usize, usize);

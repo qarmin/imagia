@@ -1,9 +1,8 @@
 //! Reversible JPEG 2000 encoder: one tile, one layer, LRCP, one precinct per resolution, 5/3 wavelet, default
 //! code-block style. Shares the geometry conventions of `tile.rs` (precinct size 2^15, blocks aligned to the origin).
 
-use super::dwt;
-use super::ht_enc;
 use super::t1::{self, Orientation};
+use super::{dwt, ht_enc};
 use crate::{Error, Result};
 
 const GUARD_BITS: u32 = 3;
@@ -193,10 +192,16 @@ fn encode_band(
                 "coefficients exceed the quantisation range",
             ));
         }
+        // an HT cleanup pass sits at bit plane 0 whatever the block's magnitudes are (they are coded in the segment itself)
+        let zero_planes = if ht && passes > 0 {
+            max_planes - 1
+        } else {
+            max_planes - numbps
+        };
         Ok(EncodedBlock {
             data,
             passes,
-            zero_planes: max_planes - numbps,
+            zero_planes,
         })
     });
     let blocks = encoded.into_iter().collect::<Result<Vec<_>>>()?;
@@ -300,7 +305,17 @@ pub(crate) fn encode(
     cb_exp: usize,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    encode_with(planes, w, h, precision, levels, cb_exp, threads, None, Profile::default())
+    encode_with(
+        planes,
+        w,
+        h,
+        precision,
+        levels,
+        cb_exp,
+        threads,
+        None,
+        Profile::default(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -450,7 +465,7 @@ pub(crate) fn encode_with(
     }
 
     let mut out = vec![0xFF, 0x4F];
-    let mut siz = vec![0, 0];
+    let mut siz = if ht { vec![0x40, 0] } else { vec![0, 0] };
     for v in [w, h, 0, 0, w, h, 0, 0] {
         siz.extend_from_slice(&(v as u32).to_be_bytes());
     }

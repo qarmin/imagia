@@ -2,9 +2,9 @@
 //! channel definitions; encoder: lossless reversible 5/3, one layer, MCT for RGB, raw codestreams as DICOM stores them).
 
 use super::DecodeOptions;
+use super::j2k_own::encoder::Profile;
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
-use super::j2k_own::encoder::Profile;
 use crate::{Error, Image, Result};
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -50,7 +50,17 @@ pub(crate) fn encode_profile(
     let cb_exp = codeblock.trailing_zeros() as usize;
     let levels = (u32::from(resolutions.max(1)).min(w.min(h).ilog2() + 1) - 1) as usize;
     let step = quality.map(|q| step_for_quality(q, image.bits()));
-    super::j2k_own::encoder::encode_with(&image.planes(), w, h, image.bits(), levels, cb_exp, threads, step, profile)
+    super::j2k_own::encoder::encode_with(
+        &image.planes(),
+        w,
+        h,
+        image.bits(),
+        levels,
+        cb_exp,
+        threads,
+        step,
+        profile,
+    )
 }
 
 /// Fuzz entry: the own encoder's stream must decode losslessly with the own decoder and must not depend on `threads`.
