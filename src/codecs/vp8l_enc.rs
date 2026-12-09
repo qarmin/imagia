@@ -742,10 +742,7 @@ fn write_image(
         })
         .collect();
     if literals_only {
-        let c = &codes[0];
-        for &p in pixels {
-            c.emit_literal(w, p);
-        }
+        emit_literals(w, pixels, &codes[0], &hists[0]);
     }
     let (mut x, mut y) = (0usize, 0usize);
     for t in &tokens {
@@ -770,6 +767,70 @@ fn write_image(
             }
         }
     }
+}
+
+/// Literal-only data: the bit buffer stays in registers and every pair of symbols is stored unconditionally, so no branch depends on the data.
+fn emit_literals(w: &mut BitWriter, pixels: &[u32], c: &GroupCodes, h: &Histograms) {
+    let table = |p: &Prefix| -> [u32; 256] {
+        std::array::from_fn(|i| p.codes.get(i).map_or(0, |&code| code | u32::from(p.lengths[i]) << 16))
+    };
+    let (tg, tr, tb, ta) = (table(&c.green), table(&c.red), table(&c.blue), table(&c.alpha));
+    let total_bits: u64 = [
+        (&h.green[..256], &c.green),
+        (&h.red[..], &c.red),
+        (&h.blue[..], &c.blue),
+        (&h.alpha[..], &c.alpha),
+    ]
+    .iter()
+    .map(|(counts, p)| {
+        counts
+            .iter()
+            .zip(&p.lengths)
+            .map(|(&n, &l)| u64::from(n) * u64::from(l))
+            .sum::<u64>()
+    })
+    .sum();
+    while w.count >= 8 {
+        w.out.push(w.acc as u8);
+        w.acc >>= 8;
+        w.count -= 8;
+    }
+    let start = w.out.len();
+    w.out.resize(start + (total_bits / 8) as usize + 16, 0);
+    let (mut acc, mut count, mut pos) = (w.acc, w.count, start);
+    let out = &mut w.out[..];
+    for &p in pixels {
+        let g = tg[((p >> 8) & 255) as usize];
+        let r = tr[((p >> 16) & 255) as usize];
+        let b = tb[(p & 255) as usize];
+        let a = ta[(p >> 24) as usize];
+        let (lg, lr, lb, la) = (g >> 16, r >> 16, b >> 16, a >> 16);
+        let first = u64::from((g & 0xFFFF) | (r & 0xFFFF) << lg);
+        let second = u64::from((b & 0xFFFF) | (a & 0xFFFF) << lb);
+        let (l1, l2) = (lg + lr, lb + la);
+        if l1 + l2 <= 56 {
+            acc |= (first | second << l1) << count;
+            count += l1 + l2;
+            out[pos..pos + 8].copy_from_slice(&acc.to_le_bytes());
+            let bytes = count >> 3;
+            pos += bytes as usize;
+            acc >>= bytes * 8;
+            count &= 7;
+            continue;
+        }
+        for (value, len) in [(first, l1), (second, l2)] {
+            acc |= value << count;
+            count += len;
+            out[pos..pos + 8].copy_from_slice(&acc.to_le_bytes());
+            let bytes = count >> 3;
+            pos += bytes as usize;
+            acc >>= bytes * 8;
+            count &= 7;
+        }
+    }
+    w.out.truncate(pos);
+    w.acc = acc;
+    w.count = count;
 }
 
 fn estimate_best<F: Fn(u32) -> Vec<u8>>(candidates: &[u32], encode: F) -> Vec<u8> {
@@ -897,9 +958,23 @@ fn residual_span(
     predict: impl Fn(u32, u32, u32, u32) -> u32,
 ) {
     let last = cur.len() - 1;
-    for x in span {
-        let tr = if x == last { cur[0] } else { up[x + 1] };
-        out[x] = sub_pixels(cur[x], predict(cur[x - 1], up[x], tr, up[x - 1]));
+    let mut start = span.start;
+    let mut end = span.end;
+    if end > last {
+        end = last;
+        let x = last;
+        if span.contains(&x) {
+            out[x] = sub_pixels(cur[x], predict(cur[x - 1], up[x], cur[0], up[x - 1]));
+        }
+    }
+    if start >= end {
+        return;
+    }
+    start = start.min(end);
+    let n = end - start;
+    let (cs, us, os) = (&cur[start - 1..=end], &up[start - 1..=end], &mut out[start..end]);
+    for i in 0..n {
+        os[i] = sub_pixels(cs[i + 1], predict(cs[i], us[i + 1], us[i + 2], us[i]));
     }
 }
 
@@ -912,9 +987,25 @@ fn cost_span(
 ) -> u32 {
     let last = cur.len() - 1;
     let mut total = 0;
-    for x in span.filter(|x| x % 2 == 0) {
-        let tr = if x == last { cur[0] } else { up[x + 1] };
-        total += residual_cost(sub_pixels(cur[x], predict(cur[x - 1], up[x], tr, up[x - 1])));
+    let mut start = span.start;
+    let mut end = span.end;
+    if end > last {
+        end = last;
+        if span.contains(&last) {
+            total += residual_cost(sub_pixels(
+                cur[last],
+                predict(cur[last - 1], up[last], cur[0], up[last - 1]),
+            ));
+        }
+    }
+    if start >= end {
+        return total;
+    }
+    start = start.min(end);
+    let n = end - start;
+    let (cs, us) = (&cur[start - 1..=end], &up[start - 1..=end]);
+    for i in 0..n {
+        total += residual_cost(sub_pixels(cs[i + 1], predict(cs[i], us[i + 1], us[i + 2], us[i])));
     }
     total
 }
@@ -929,7 +1020,7 @@ fn predictor_transform(
     candidates: &[u32],
 ) -> (Vec<u32>, Vec<u32>) {
     let tile = 1usize << bits;
-    let row_step = if candidates.len() < 14 { 4 } else { 2 };
+    let row_step = if candidates.len() < 14 { 8 } else { 2 };
     let (tiles_x, tiles_y) = (width.div_ceil(tile), height.div_ceil(tile));
     let tile_rows: Vec<usize> = (0..tiles_y).collect();
     let mode_rows = crate::threading::map_parallel(&tile_rows, threads, |&ty| {
@@ -1262,22 +1353,40 @@ fn encode_stream(
     threads: usize,
     fast: bool,
 ) -> Vec<u8> {
-    let mut seen = std::collections::HashSet::new();
-    for &p in argb {
-        if seen.insert(p) && seen.len() > 256 {
-            break;
-        }
+    if fast {
+        return encode_fast(width, height, argb, has_alpha, header, threads);
     }
-    let direct = if fast {
-        encode_fast(width, height, argb, has_alpha, header, threads)
-    } else {
-        encode_transformed(width, height, argb, has_alpha, header, threads)
-    };
-    if seen.len() > 256 || fast {
+    let direct = encode_transformed(width, height, argb, has_alpha, header, threads);
+    let Some(palette) = small_palette(argb) else {
         return direct;
-    }
-    let mut palette: Vec<u32> = seen.into_iter().collect();
-    palette.sort_unstable();
+    };
     let indexed = encode_palette(width, height, argb, has_alpha, &palette, header);
     if indexed.len() <= direct.len() { indexed } else { direct }
+}
+
+/// The sorted distinct colours when there are at most 256 of them.
+fn small_palette(argb: &[u32]) -> Option<Vec<u32>> {
+    const SLOTS: usize = 1024;
+    let mut table = [0u64; SLOTS];
+    let mut colours = Vec::new();
+    for &p in argb {
+        let key = u64::from(p) | 1 << 32;
+        let mut slot = (p.wrapping_mul(0x9E37_79B1) >> 22) as usize;
+        loop {
+            if table[slot] == key {
+                break;
+            }
+            if table[slot] == 0 {
+                if colours.len() == 256 {
+                    return None;
+                }
+                table[slot] = key;
+                colours.push(p);
+                break;
+            }
+            slot = (slot + 1) & (SLOTS - 1);
+        }
+    }
+    colours.sort_unstable();
+    Some(colours)
 }
