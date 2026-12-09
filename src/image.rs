@@ -240,6 +240,38 @@ impl Image {
             return Err(Error::InvalidArgument("plane count or length".into()));
         }
         let c = planes.len();
+        if bits <= 8 {
+            let mut narrow = vec![0_u8; pixels * c];
+            let mut overflow = 0_u16;
+            match planes {
+                [p] => {
+                    for (o, &v) in narrow.iter_mut().zip(p) {
+                        overflow |= v;
+                        *o = v as u8;
+                    }
+                }
+                [r, g, b] => {
+                    for (((o, &r), &g), &b) in narrow.chunks_exact_mut(3).zip(r).zip(g).zip(b) {
+                        overflow |= r | g | b;
+                        o[0] = r as u8;
+                        o[1] = g as u8;
+                        o[2] = b as u8;
+                    }
+                }
+                _ => {
+                    for (k, p) in planes.iter().enumerate() {
+                        for (o, &v) in narrow[k..].iter_mut().step_by(c).zip(p) {
+                            overflow |= v;
+                            *o = v as u8;
+                        }
+                    }
+                }
+            }
+            if overflow > 0xFF {
+                return Err(Error::InvalidArgument(format!("sample above {bits} bits")));
+            }
+            return Self::new(width, height, bits, color, Pixels::U8(narrow));
+        }
         let mut samples = vec![0_u16; pixels * c];
         match planes {
             [p] => samples.copy_from_slice(p),
