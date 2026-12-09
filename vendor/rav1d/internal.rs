@@ -50,6 +50,7 @@ use crate::rav1d::recon::{
 };
 use crate::rav1d::refmvs::{Rav1dRefmvsDSPContext, RefMvsFrame, RefMvsTemporalBlock, RefmvsTile};
 use crate::rav1d::relaxed_atomic::RelaxedAtomic;
+use crate::rav1d::task_sync::TaskCondvar;
 use crate::rav1d::thread_task::{Rav1dTaskIndex, Rav1dTasks};
 
 #[derive(Default)]
@@ -668,7 +669,7 @@ pub struct Rav1dFrameContextLf {
 #[repr(C)]
 pub(crate) struct Rav1dFrameContextTaskThread {
     pub lock: Mutex<()>,
-    pub cond: Condvar,
+    pub cond: TaskCondvar,
     pub ttd: Arc<TaskThreadData>,
     pub tasks: Rav1dTasks,
     pub init_done: AtomicI32,
@@ -1081,7 +1082,7 @@ pub struct Rav1dTaskContextFrameThread {
 
 #[repr(C)]
 pub(crate) struct Rav1dTaskContextTaskThread {
-    pub cond: Condvar,
+    pub cond: TaskCondvar,
     pub ttd: Arc<TaskThreadData>,
     pub flushed: RelaxedAtomic<bool>,
     pub die: RelaxedAtomic<bool>,
@@ -1091,7 +1092,7 @@ pub(crate) struct Rav1dTaskContextTaskThread {
 impl Rav1dTaskContextTaskThread {
     pub(crate) fn new(ttd: Arc<TaskThreadData>) -> Self {
         Self {
-            cond: Condvar::new(),
+            cond: TaskCondvar::new(),
             ttd,
             flushed: Default::default(),
             die: Default::default(),
