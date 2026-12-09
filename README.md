@@ -2,7 +2,7 @@
 
 Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d, heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d in `vendor/`, patched), Rust code copied into the tree and modified (heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
 
 This crate addresses several issues I encountered while using `image-rs`:
 
@@ -36,7 +36,7 @@ I am not trying to convince anyone to switch to Imgalifier, but I believe it can
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
-| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, vendored HEVC decoder |
+| HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
