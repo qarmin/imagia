@@ -138,15 +138,12 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     for row in pixels.chunks_exact_mut(width) {
         read_scanline(bytes, &mut at, width, row)?;
     }
+    let scales: [f32; 256] = std::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
     for y in 0..height {
         for x in 0..width {
             let rgbe = pixels[y * width + x];
-            let scale = if rgbe[3] == 0 {
-                0.0
-            } else {
-                (f32::from(rgbe[3]) - 136.0).exp2()
-            };
+            let scale = scales[usize::from(rgbe[3])];
             let (dx, dy) = (
                 if flip_x { width - 1 - x } else { x },
                 if flip_y { height - 1 - y } else { y },

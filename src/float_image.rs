@@ -68,7 +68,7 @@ impl FloatImage {
                 if v.is_nan() {
                     0
                 } else {
-                    (f64::from(v).clamp(0.0, 1.0) * max).round() as u16
+                    (f64::from(v).clamp(0.0, 1.0) * max + 0.5) as u16
                 }
             })
             .collect();
