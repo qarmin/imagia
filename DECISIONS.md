@@ -88,3 +88,4 @@
 
 ## Image processing
 - `proc` is a feature without dependencies and not part of `all`; it works on `Image` (luminance for analysis, every channel for morphology and warps) and returns masks as 8-bit 0/255 gray images. Algorithms are the plain textbook ones (no SIMD, single thread) and template matching is brute force.
+- TIFF Deflate encoding uses miniz_oxide level 2 with the horizontal predictor: on a 2048x1536 RGB photo it is faster than the tiff crate (61 vs 87 ms) and 31 percent smaller; level 3 was 8 percent smaller still but slower than the tiff crate, level 1 is 20 percent larger than level 2.
