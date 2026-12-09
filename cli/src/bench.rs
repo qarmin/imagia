@@ -145,10 +145,9 @@ pub fn run(args: &BenchArgs) -> Result<()> {
     print!("{}", report.header());
     let encoders = args.selection.encoders();
     for (i, &encoder) in encoders.iter().enumerate() {
+        let position = Report::position(i, encoders.len());
         progress(&format!(
-            "[{}/{}] {} ({})",
-            i + 1,
-            encoders.len(),
+            "{position} {} ({})",
             encoder.name(),
             duration(started.elapsed())
         ));
@@ -156,12 +155,14 @@ pub fn run(args: &BenchArgs) -> Result<()> {
         progress("");
         match result {
             Ok(row) => {
-                println!("{}", Report::row_line(&row));
+                println!("{}", Report::row_line(&row, &position));
                 report.rows.push(row);
             }
-            Err(e) => report
-                .failed
-                .push(format!("{}: {}", encoder.name(), e.replace('\n', " "))),
+            Err(e) => {
+                let failure = format!("{position} {}: {}", encoder.name(), e.replace('\n', " "));
+                println!("{}", Report::failed_line(&failure));
+                report.failed.push(failure);
+            }
         }
     }
     report.total = duration(started.elapsed());

@@ -76,7 +76,7 @@ impl Report {
             self.iterations
         );
         let columns = self.columns();
-        let _ = write!(out, "{:<28} {:>9} {:>8}", columns[0], columns[1], columns[2]);
+        let _ = write!(out, "{:<9} {:<28} {:>9} {:>8}", "n", columns[0], columns[1], columns[2]);
         for c in &columns[3..] {
             let _ = write!(out, " {c:>8}");
         }
@@ -84,28 +84,38 @@ impl Report {
         out
     }
 
-    pub fn row_line(row: &Row) -> String {
-        let mut line = format!("{:<28} {:>9} {:>8}", row.encoder, row.bytes, row.out_hash);
+    /// Position of an item as `[007/113]`, the first token of row and failure lines.
+    pub fn position(index: usize, total: usize) -> String {
+        let width = total.to_string().len();
+        format!("[{:0width$}/{total}]", index + 1)
+    }
+
+    pub fn row_line(row: &Row, position: &str) -> String {
+        let mut line = format!("{position:<9} {:<28} {:>9} {:>8}", row.encoder, row.bytes, row.out_hash);
         for t in &row.timings {
             let _ = write!(line, " {:>8} {:>8}", format_ms(t.encode_ms), format_ms(t.decode_ms));
         }
         line
     }
 
+    pub fn failed_line(failure: &str) -> String {
+        format!("# failed: {failure}")
+    }
+
     pub fn footer(&self) -> String {
-        let mut out = String::new();
-        for f in &self.failed {
-            let _ = writeln!(out, "# failed: {f}");
-        }
-        let _ = writeln!(out, "# end: {}", self.total);
-        out
+        format!("# end: {}\n", self.total)
     }
 
     #[cfg(test)]
     pub fn render(&self) -> String {
+        let total = self.rows.len() + self.failed.len();
         let mut out = self.header();
-        for row in &self.rows {
-            out.push_str(&Self::row_line(row));
+        for (i, row) in self.rows.iter().enumerate() {
+            out.push_str(&Self::row_line(row, &Self::position(i, total)));
+            out.push('\n');
+        }
+        for f in &self.failed {
+            out.push_str(&Self::failed_line(f));
             out.push('\n');
         }
         out.push_str(&self.footer());
@@ -162,7 +172,10 @@ impl Report {
     }
 
     fn parse_row(&self, line: &str) -> Option<Row> {
-        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let mut tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.first().is_some_and(|t| t.starts_with('[')) {
+            tokens.remove(0);
+        }
         if tokens.len() != 3 + 2 * self.threads.len() || tokens[0] == "encoder" || tokens[0].starts_with('#') {
             return None;
         }
