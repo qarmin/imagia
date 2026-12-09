@@ -56,24 +56,33 @@ pub(crate) const CONTEXTS: usize = 19;
 pub(crate) const RUN_CONTEXT: usize = 17;
 pub(crate) const UNIFORM_CONTEXT: usize = 18;
 
-/// Probability state and MPS of every context.
+/// Qe, and the state (index << 1 | mps) after an MPS and after an LPS, for every state index and MPS value.
+const TABLE: [(u16, u8, u8); 94] = {
+    let mut table = [(0, 0, 0); 94];
+    let mut i = 0;
+    while i < 94 {
+        let (qe, nmps, nlps, switch) = STATES[i / 2];
+        let mps = (i & 1) as u8;
+        table[i] = (qe as u16, nmps * 2 + mps, nlps * 2 + (mps ^ switch as u8));
+        i += 1;
+    }
+    table
+};
+
+/// Probability state and MPS of every context, as `index << 1 | mps`.
 #[derive(Clone)]
 pub(crate) struct ContextStates {
-    index: [u8; CONTEXTS],
-    mps: [u8; CONTEXTS],
+    state: [u8; CONTEXTS],
 }
 
 impl ContextStates {
     /// Initial states of T.800 table D.7: zero coding context 0 starts at state 4, run length at 3, uniform at 46.
     pub(crate) fn new() -> Self {
-        let mut index = [0u8; CONTEXTS];
-        index[0] = 4;
-        index[RUN_CONTEXT] = 3;
-        index[UNIFORM_CONTEXT] = 46;
-        Self {
-            index,
-            mps: [0; CONTEXTS],
-        }
+        let mut state = [0u8; CONTEXTS];
+        state[0] = 4 << 1;
+        state[RUN_CONTEXT] = 3 << 1;
+        state[UNIFORM_CONTEXT] = 46 << 1;
+        Self { state }
     }
 }
 
@@ -141,20 +150,19 @@ impl<'a> Decoder<'a> {
 
     #[inline(always)]
     pub(crate) fn decode(&mut self, states: &mut ContextStates, cx: usize) -> u8 {
-        let (qe, nmps, nlps, switch) = STATES[usize::from(states.index[cx])];
-        let mps = states.mps[cx];
+        let state = states.state[cx];
+        let (qe, next_mps, next_lps) = TABLE[usize::from(state)];
+        let qe = u32::from(qe);
+        let mps = state & 1;
         self.a -= qe;
         let bit;
         if (self.c >> 16) < qe {
             if self.a < qe {
                 bit = mps;
-                states.index[cx] = nmps;
+                states.state[cx] = next_mps;
             } else {
                 bit = 1 - mps;
-                if switch {
-                    states.mps[cx] = 1 - mps;
-                }
-                states.index[cx] = nlps;
+                states.state[cx] = next_lps;
             }
             self.a = qe;
             self.renormalize();
@@ -163,13 +171,10 @@ impl<'a> Decoder<'a> {
             if self.a & 0x8000 == 0 {
                 if self.a < qe {
                     bit = 1 - mps;
-                    if switch {
-                        states.mps[cx] = 1 - mps;
-                    }
-                    states.index[cx] = nlps;
+                    states.state[cx] = next_lps;
                 } else {
                     bit = mps;
-                    states.index[cx] = nmps;
+                    states.state[cx] = next_mps;
                 }
                 self.renormalize();
             } else {
@@ -246,17 +251,18 @@ impl Encoder {
     }
 
     pub(crate) fn encode(&mut self, states: &mut ContextStates, cx: usize, bit: u8) {
-        let (qe, nmps, nlps, switch) = STATES[usize::from(states.index[cx])];
-        let mps = states.mps[cx];
+        let state = states.state[cx];
+        let (qe, next_mps, next_lps) = TABLE[usize::from(state)];
+        let qe = u32::from(qe);
         self.a -= qe;
-        if bit == mps {
+        if bit == state & 1 {
             if self.a & 0x8000 == 0 {
                 if self.a < qe {
                     self.a = qe;
                 } else {
                     self.c += qe;
                 }
-                states.index[cx] = nmps;
+                states.state[cx] = next_mps;
                 self.renormalize();
             } else {
                 self.c += qe;
@@ -267,10 +273,7 @@ impl Encoder {
             } else {
                 self.a = qe;
             }
-            if switch {
-                states.mps[cx] = 1 - mps;
-            }
-            states.index[cx] = nlps;
+            states.state[cx] = next_lps;
             self.renormalize();
         }
     }
