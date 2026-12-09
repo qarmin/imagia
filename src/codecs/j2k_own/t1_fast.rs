@@ -2,6 +2,8 @@
 //! carries the significance and signs of the neighbours, so the contexts are table lookups; the result equals
 //! `t1::decode_block_half` (tested against it).
 
+use std::sync::OnceLock;
+
 use super::mq::{ContextStates, Decoder, RUN_CONTEXT, UNIFORM_CONTEXT};
 use super::t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context};
 
@@ -25,7 +27,7 @@ struct Tables {
     sign: [(u8, u8); 256],
 }
 
-fn tables(orientation: Orientation) -> Tables {
+fn build_tables(orientation: Orientation) -> Tables {
     let zero = std::array::from_fn(|n| {
         let bit = |m: u32| u8::from(n as u32 & m != 0);
         let h = bit(W) + bit(E);
@@ -51,13 +53,20 @@ fn tables(orientation: Orientation) -> Tables {
     Tables { zero, sign }
 }
 
+fn tables(orientation: Orientation) -> &'static Tables {
+    static ALL: OnceLock<[Tables; 4]> = OnceLock::new();
+    &ALL.get_or_init(|| {
+        [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh].map(build_tables)
+    })[orientation as usize]
+}
+
 struct Fast<'a> {
     w: usize,
     h: usize,
     stride: usize,
     flags: Vec<u32>,
     values: Vec<i32>,
-    tables: Tables,
+    tables: &'static Tables,
     states: ContextStates,
     mq: Decoder<'a>,
 }
