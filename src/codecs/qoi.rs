@@ -51,6 +51,11 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
             },
         }
         index[hash(px)] = px;
+        if run == 0 {
+            out[i * CH..(i + 1) * CH].copy_from_slice(&px[..CH]);
+            i += 1;
+            continue;
+        }
         let repeat = (run + 1).min(count - i);
         for dst in out[i * CH..(i + repeat) * CH].as_chunks_mut::<CH>().0 {
             dst.copy_from_slice(&px[..CH]);
