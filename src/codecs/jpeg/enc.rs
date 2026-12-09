@@ -294,6 +294,17 @@ fn fdct_quantize<const AVX2: bool>(
     out: &mut [i16; 64],
     sizes: &mut [u8; 64],
 ) -> u64 {
+    if let Some(v) = flat_block(c, bx, by) {
+        // The DCT of a constant block is exact: DC = 64 * (v - 128), every AC coefficient zero.
+        let x = 64 * (i32::from(v) - 128);
+        let q = ((x.unsigned_abs() + div.corr[0]) * div.recip[0]) >> div.shift[0];
+        let dc = if x < 0 { -(q as i16) } else { q as i16 };
+        *out = [0; 64];
+        out[0] = dc;
+        *sizes = [0; 64];
+        sizes[0] = nbits(i32::from(dc)) as u8;
+        return u64::from(dc != 0);
+    }
     #[cfg(target_arch = "x86_64")]
     if AVX2 {
         let mut natural = [0_i16; 64];
@@ -344,6 +355,22 @@ fn fdct_quantize<const AVX2: bool>(
         *v += *v >> 15;
     }
     nonzero
+}
+
+/// The sample of a block whose 64 samples are all equal (blank areas of documents are made of them).
+#[inline(always)]
+fn flat_block(c: &Component, bx: usize, by: usize) -> Option<u8> {
+    let at = by * 8 * c.stride + bx * 8;
+    let v = c.plane[at];
+    let row = u64::from_ne_bytes([v; 8]);
+    (0..8)
+        .all(|r| {
+            let start = at + r * c.stride;
+            c.plane[start..start + 8]
+                .as_array::<8>()
+                .is_some_and(|b| u64::from_ne_bytes(*b) == row)
+        })
+        .then_some(v)
 }
 
 /// Bit k set when zigzag coefficient k is not zero.
