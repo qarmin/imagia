@@ -26,6 +26,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 | image-webp 0.2.5 | `src/codecs/webp_lossy/` | vendored | MIT OR Apache-2.0, used under MIT | `licenses/image-webp-LICENSE-MIT`, `licenses/image-webp-LICENSE-APACHE` |
 | OpenJPH HT block encoder (via its Rust port htj2k 0.1.1) | `src/codecs/j2k_own/ht_enc.rs`, `src/codecs/j2k_own/ht_enc_tables.rs` | port (scalar, cleanup pass only; tables of T.814 Table 2) | BSD-2-Clause | `licenses/openjph-LICENSE-BSD-2-Clause.txt` |
 | zune-jpegxl (git `8e90e5c5fe`) | `src/codecs/jxl_enc/` | port | MIT OR Apache-2.0 OR Zlib, used under MIT; the libjxl `fast_lossless` it ports is BSD-3-Clause | `licenses/zune-jpegxl-LICENSE-*`, `licenses/libjxl-LICENSE.txt` |
+| OpenJPH (through the Rust port htj2k 0.1.1) | `src/codecs/j2k_own/ht_dec.rs`, `src/codecs/j2k_own/ht_tables.rs` | port of the HT block decoder and its tables | BSD-2-Clause | `licenses/openjph-LICENSE-BSD-2-Clause.txt` |
 | jxl-oxide crates | `src/codecs/jxl_dec/` (tables and structure), `src/codecs/jxl_lossy/` (reuses them) | adapted | MIT OR Apache-2.0, used under MIT | `licenses/jxl-oxide-LICENSE-MIT`, `licenses/jxl-oxide-LICENSE-APACHE` |
 | Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `licenses/libavif-COPYING-BSD-2-Clause`, see "Test data" |
 | Cargo dependencies | `Cargo.toml` | dependency, downloaded by Cargo | each crate's own licence | the crate's package |
@@ -43,7 +44,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | Lossless JPEG (T.81 process 14) | `src/codecs/jpeg_lossless/` | Rust port of libjpeg-turbo (`jclossls.c`, `jclhuff.c`, `jdlhuff.c`, `jdlossls.c`) | IJG + BSD-3-Clause |
 | JPEG-LS | `src/codecs/jpegls/` | own (ITU-T T.87); streams are byte-identical to CharLS (BSD-3-Clause) and `codecsls` (MIT OR Apache-2.0), which are only used to check them | - |
 | JPEG 2000 (J2K, JP2) | `src/codecs/j2k.rs`, `src/codecs/j2k_own/` | own (T.800, T.801); `openjp2` (BSD-2-Clause) is a dependency of `verify/`, the oracle of the tests | - |
-| HTJ2K | `src/codecs/htj2k.rs` | dependency `htj2k`, a safe Rust port of OpenJPH | BSD-2-Clause |
+| HTJ2K | `src/codecs/htj2k.rs` | own wrapper over the JPEG 2000 codec with the HT block coders ported from OpenJPH (see above) | BSD-2-Clause |
 | JPEG XL decoder | `src/codecs/jxl_dec/` | own (ISO/IEC 18181), written against the behaviour of libjxl and jxl-oxide; several tables and structures are copied from jxl-oxide (default dequantisation matrices, AFV basis, upsampling weights, special LZ77 distances, delta palette, ICC predictor, colour encodings) | MIT OR Apache-2.0 |
 | JPEG XL lossless encoder | `src/codecs/jxl_enc/` | port of zune-jpegxl, itself a port of libjxl `fast_lossless` | MIT OR Apache-2.0 OR Zlib; BSD-3-Clause |
 | JPEG XL lossy encoder | `src/codecs/jxl_lossy/` | own VarDCT encoder that reuses the decoder's tables | - |

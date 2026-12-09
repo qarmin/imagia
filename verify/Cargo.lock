@@ -580,7 +580,6 @@ dependencies = [
  "brotli-decompressor 6.4.2",
  "cfg-if",
  "fdeflate",
- "htj2k",
  "miniz_oxide 0.9.1",
  "parking_lot",
  "paste",
