@@ -1882,7 +1882,7 @@ fn upsample_row<const AVX2: bool>(
         (1, 1) => out.copy_from_slice(&c.row(y)[..out.len()]),
         (2, 1) if do_fancy && dw > 2 => {
             let src = row(y);
-            if AVX2 && dw >= 18 {
+            if (AVX2 || !cfg!(target_arch = "x86_64")) && dw >= 18 {
                 upsample_fancy_simd::<false>(src, src, out);
                 return;
             }
@@ -1907,7 +1907,7 @@ fn upsample_row<const AVX2: bool>(
                 (r + 1).min(c.height - 1)
             };
             let (near, far) = (row(r), row(other));
-            if AVX2 && dw >= 18 {
+            if (AVX2 || !cfg!(target_arch = "x86_64")) && dw >= 18 {
                 upsample_fancy_simd::<true>(near, far, out);
                 return;
             }
@@ -1986,7 +1986,7 @@ fn upsample_fancy_simd<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) 
     #[expect(unsafe_code)]
     let done = unsafe { super::simd_x86::upsample_h2_fancy::<V2>(near, far, out) };
     #[cfg(not(target_arch = "x86_64"))]
-    let done = 1;
+    let done = upsample_h2_fancy_inner::<V2>(near, far, out);
     for i in done..dw {
         if 2 * i < out.len() {
             out[2 * i] = even(i) as u8;
@@ -1995,6 +1995,33 @@ fn upsample_fancy_simd<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) 
             out[2 * i + 1] = odd(i) as u8;
         }
     }
+}
+
+/// The inner pairs `1..` of `upsample_fancy_simd` as one loop LLVM vectorizes (NEON); returns the first pair left.
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+#[inline(always)]
+fn upsample_h2_fancy_inner<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) -> usize {
+    let pairs = out.as_chunks_mut::<2>().0;
+    let end = pairs.len().min(near.len() - 1);
+    if end <= 1 {
+        return 1;
+    }
+    let taps = near
+        .iter()
+        .zip(far)
+        .zip(near[1..].iter().zip(&far[1..]))
+        .zip(near[2..].iter().zip(&far[2..]));
+    for (p, (((&n0, &f0), (&n1, &f1)), (&n2, &f2))) in pairs[1..end].iter_mut().zip(taps) {
+        *p = if V2 {
+            let s = |n: u8, f: u8| u16::from(n) * 3 + u16::from(f);
+            let (a, b, c) = (s(n0, f0), s(n1, f1), s(n2, f2));
+            [((b * 3 + a + 8) >> 4) as u8, ((b * 3 + c + 7) >> 4) as u8]
+        } else {
+            let (a, b, c) = (u16::from(n0), u16::from(n1), u16::from(n2));
+            [((b * 3 + a + 1) >> 2) as u8, ((b * 3 + c + 2) >> 2) as u8]
+        };
+    }
+    end
 }
 
 #[inline(always)]
