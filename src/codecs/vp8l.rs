@@ -784,10 +784,11 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool) -> Result<Dec
     }
     limits.check(width as u32, height as u32, 4, 1)?;
     let pixels = decode_body(&mut bits, width, height, partial, limits)?;
-    let mut rgba = Vec::with_capacity(pixels.len() * 4);
-    for p in pixels {
-        let alpha = if has_alpha { (p >> 24) as u8 } else { 255 };
-        rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, alpha]);
+    let mut rgba = vec![0u8; pixels.len() * 4];
+    let alpha_mask = if has_alpha { 0 } else { 0xFF00_0000 };
+    for (out, p) in rgba.chunks_exact_mut(4).zip(pixels) {
+        let argb = p | alpha_mask;
+        out.copy_from_slice(&[(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8]);
     }
     Ok(Decoded {
         width: width as u32,
