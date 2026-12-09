@@ -56,7 +56,7 @@ struct Fast<'a> {
     h: usize,
     stride: usize,
     flags: Vec<u32>,
-    values: Vec<u32>,
+    values: Vec<i32>,
     tables: Tables,
     states: ContextStates,
     mq: Decoder<'a>,
@@ -111,7 +111,7 @@ impl Fast<'_> {
 
     fn refinement_pass(&mut self, plane: u32) {
         let (w, h, st) = (self.w, self.h, self.stride);
-        let half = 1u32 << plane;
+        let half = 1i32 << plane;
         for y0 in (0..h).step_by(4) {
             let rows = (h - y0).min(4);
             for x in 0..w {
@@ -194,6 +194,9 @@ pub(super) fn decode_block_half(
     numbps: u32,
     passes: u32,
 ) -> Vec<i32> {
+    if w == 0 || h == 0 {
+        return vec![0; w * h];
+    }
     let stride = w + 2;
     let mut d = Fast {
         w,
@@ -236,12 +239,12 @@ pub(super) fn decode_block_half(
         kind = (kind + 1) % 3;
     }
     let mut values = d.values;
-    for y in 0..h {
-        for x in 0..w {
-            if d.flags[(y + 1) * stride + x + 1] & NEG != 0 {
-                values[y * w + x] = (values[y * w + x] as i32).wrapping_neg() as u32;
+    for (row, flags) in values.chunks_exact_mut(w).zip(d.flags.chunks_exact(stride).skip(1)) {
+        for (v, &f) in row.iter_mut().zip(&flags[1..]) {
+            if f & NEG != 0 {
+                *v = v.wrapping_neg();
             }
         }
     }
-    values.into_iter().map(|v| v as i32).collect()
+    values
 }
