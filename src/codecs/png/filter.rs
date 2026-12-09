@@ -20,9 +20,13 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         sse2::sub_narrow(bpp, cur);
         return true;
     }
+    if kind == 3 && matches!(bpp, 1 | 2) {
+        average_narrow(bpp, cur, prev);
+        return true;
+    }
     #[cfg(target_arch = "x86_64")]
     if matches!(kind, 1 | 3 | 4)
-        && matches!(bpp, 3 | 4 | 6 | 8)
+        && (matches!(bpp, 3 | 4 | 6 | 8) || kind == 4 && matches!(bpp, 1 | 2))
         && cur.len().is_multiple_of(bpp)
         && prev.len() >= cur.len()
     {
@@ -36,6 +40,8 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
             };
         }
         match bpp {
+            1 => run!(1),
+            2 => run!(2),
             3 => run!(3),
             4 => run!(4),
             6 => run!(6),
@@ -44,6 +50,32 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         return true;
     }
     unfilter_scalar(kind, bpp, cur, prev)
+}
+
+/// Inverse Average for one and two bytes per pixel with the left pixel in registers (a store-to-load round trip per pixel
+/// would dominate the dependency chain).
+fn average_narrow(bpp: usize, cur: &mut [u8], prev: &[u8]) {
+    let prev = &prev[..cur.len()];
+    let avg = |left: u8, up: u8| ((u16::from(left) + u16::from(up)) / 2) as u8;
+    if bpp == 1 {
+        let mut left = 0u8;
+        for (c, &up) in cur.iter_mut().zip(prev) {
+            left = c.wrapping_add(avg(left, up));
+            *c = left;
+        }
+    } else {
+        let (mut l0, mut l1) = (0u8, 0u8);
+        let (pairs, tail) = cur.as_chunks_mut::<2>();
+        let (up_pairs, _) = prev.as_chunks::<2>();
+        for (c, up) in pairs.iter_mut().zip(up_pairs) {
+            l0 = c[0].wrapping_add(avg(l0, up[0]));
+            l1 = c[1].wrapping_add(avg(l1, up[1]));
+            *c = [l0, l1];
+        }
+        if let Some(c) = tail.first_mut() {
+            *c = c.wrapping_add(avg(l0, prev[prev.len() - 1]));
+        }
+    }
 }
 
 fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
