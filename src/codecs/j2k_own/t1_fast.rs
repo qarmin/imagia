@@ -93,6 +93,13 @@ impl Fast<'_> {
             for x in 0..w {
                 let mut c = (y0 + 1) * st + x + 1;
                 let mut i = y0 * w + x;
+                if rows == 4
+                    && (self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st])
+                        & NEIGHBOURS
+                        == 0
+                {
+                    continue;
+                }
                 for _ in 0..rows {
                     let f = self.flags[c];
                     if f & SIG == 0 && f & NEIGHBOURS != 0 {
@@ -117,6 +124,11 @@ impl Fast<'_> {
             for x in 0..w {
                 let mut c = (y0 + 1) * st + x + 1;
                 let mut i = y0 * w + x;
+                if rows == 4
+                    && (self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st]) & SIG == 0
+                {
+                    continue;
+                }
                 for _ in 0..rows {
                     let f = self.flags[c];
                     if f & (SIG | VISITED) == SIG {
