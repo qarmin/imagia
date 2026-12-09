@@ -688,19 +688,20 @@ fn decode_coefs<BD: BitDepth>(
     let eob = if eob_bin > 1 {
         let eob_hi_bit_cdf =
             &mut ts_c.cdf.coef.eob_hi_bit[t_dim.ctx as usize][chroma][eob_bin as usize];
-        let eob_hi_bit = rav1d_msac_decode_bool_adapt(&mut ts_c.msac, eob_hi_bit_cdf) as u16;
+        let eob_hi_bit = rav1d_msac_decode_bool_adapt(&mut ts_c.msac, eob_hi_bit_cdf) as u32;
         if dbg {
             println!(
                 "Post-eob_hi_bit[{}][{}][{}][{}]: r={}",
                 t_dim.ctx, chroma, eob_bin, eob_hi_bit, ts_c.msac.rng,
             );
         }
+        // Computed as `u32` to avoid 16-bit immediates (length-changing prefixes).
         let eob = ((eob_hi_bit | 2) << (eob_bin - 2))
-            | rav1d_msac_decode_bools(&mut ts_c.msac, eob_bin - 2) as u16;
+            | rav1d_msac_decode_bools(&mut ts_c.msac, eob_bin - 2) as u32;
         if dbg {
             println!("Post-eob[{}]: r={}", eob, ts_c.msac.rng);
         }
-        eob
+        eob as u16
     } else {
         eob_bin as u16
     };
@@ -708,7 +709,7 @@ fn decode_coefs<BD: BitDepth>(
     struct Cf<'a, BD: BitDepth>(&'a mut [BD::Coef]);
 
     impl<'a, BD: BitDepth> Cf<'a, BD> {
-        fn index(&self, rc: u16) -> usize {
+        fn index(&self, rc: u32) -> usize {
             let i = rc as usize & (self.0.len() - 1);
             // SAFETY: `self.0.len()` is either `cf_len` or `CF_LEN`,
             // both of which are powers of 2.
@@ -719,12 +720,12 @@ fn decode_coefs<BD: BitDepth>(
         }
 
         #[cfg_attr(debug_assertions, track_caller)]
-        pub fn get(&self, rc: u16) -> i32 {
+        pub fn get(&self, rc: u32) -> i32 {
             self.0[self.index(rc)].into()
         }
 
         #[cfg_attr(debug_assertions, track_caller)]
-        pub fn set<T: ToPrimitive<BD::Coef>>(&mut self, rc: u16, value: T) {
+        pub fn set<T: ToPrimitive<BD::Coef>>(&mut self, rc: u32, value: T) {
             self.0[self.index(rc)] = value.as_();
         }
     }
@@ -742,7 +743,7 @@ fn decode_coefs<BD: BitDepth>(
     let mut cf = Cf::<BD>(cf);
 
     // base tokens
-    let mut rc;
+    let rc;
     let mut dc_tok;
 
     #[inline]
@@ -784,7 +785,9 @@ fn decode_coefs<BD: BitDepth>(
             TxClass::TwoD => {
                 let is_rect = tx.is_rect() as usize;
                 lo_ctx_offsets = Some(&DAV1D_LO_CTX_OFFSETS[is_rect + (tx as usize & is_rect)]);
-                scan = DAV1D_SCANS[tx as usize];
+                // Slicing once up front lets the bounds checks
+                // on `scan[i]` for `i <= eob` be elided in the hot loop below.
+                scan = &DAV1D_SCANS[tx as usize][..=eob as usize];
                 stride = 4 << slh;
             }
             TxClass::H | TxClass::V => {
@@ -918,7 +921,7 @@ fn decode_coefs<BD: BitDepth>(
                 );
             }
         }
-        cf.set(rc, tok.to::<i16>() << 11);
+        cf.set(rc.into(), tok.to::<i16>() << 11);
         let level_off = if tx_class == TxClass::TwoD {
             rc as usize
         } else {
@@ -926,21 +929,44 @@ fn decode_coefs<BD: BitDepth>(
         };
         levels[level_off] = level_tok as u8;
 
-        for i in (1..eob).rev() {
+        // Iterating over the scan entries directly (rather than indexing by `i`)
+        // keeps the scan length and a bounds check out of the hot loop.
+        let mut scan_ac = match tx_class {
+            TxClass::TwoD => scan[1..eob as usize].iter(),
+            TxClass::H | TxClass::V => [].iter(),
+        };
+        let mut i_ac = match tx_class {
+            TxClass::TwoD => 0..0,
+            TxClass::H | TxClass::V => 1..eob,
+        };
+        loop {
             // ac
+            let i;
             let rc_i;
             match tx_class {
                 TxClass::TwoD => {
-                    rc_i = scan[i as usize].get();
+                    let Some(scan_i) = scan_ac.next_back() else {
+                        break;
+                    };
+                    i = scan_ac.len() as u16 + 1;
+                    rc_i = scan_i.get();
                     x = (rc_i >> shift) as u8;
                     y = rc_i as u8 & mask;
                 }
                 TxClass::H => {
+                    let Some(i_next) = i_ac.next_back() else {
+                        break;
+                    };
+                    i = i_next;
                     x = i as u8 & mask;
                     y = (i >> shift) as u8;
                     rc_i = i as u16;
                 }
                 TxClass::V => {
+                    let Some(i_next) = i_ac.next_back() else {
+                        break;
+                    };
+                    i = i_next;
                     x = i as u8 & mask;
                     y = (i >> shift) as u8;
                     rc_i = (x as u16) << shift2 | y as u16;
@@ -1000,28 +1026,21 @@ fn decode_coefs<BD: BitDepth>(
                     );
                 }
                 level[0] = (tok + (3 << 6)) as u8;
-                cf.set(rc_i, ((tok as u16) << 11) | rc);
+                cf.set(rc_i.into(), ((tok as u16) << 11) | rc);
                 rc = rc_i;
             } else {
                 // `0x1` for `tok`, `0x7ff` as bitmask for `rc`, `0x41` for `level_tok`.
                 let tok = tok as u32 * 0x17ff41;
                 level[0] = tok as u8;
 
-                let tok_check = if tok != 0 {
-                    ((tok as u16) << 11) | rc
-                } else {
-                    0
-                };
-
-                // This is optimized differently from C to avoid branches,
-                // as simple branches are not always optimized to branchless `cmov`s.
-                let mask = tok >> 9;
-                let tok = mask & (rc as u32 + !0x7ff);
-                let mask = mask as u16;
-                rc = (rc_i & mask) | (rc & !mask);
-
-                debug_assert!(tok == tok_check as u32);
-                cf.set(rc_i, tok);
+                // `tok >> 9` is non-zero iff the original `tok` is non-zero.
+                let nonzero = tok >> 9 != 0;
+                let tok = (tok >> 9) & (rc as u32 + !0x7ff);
+                // Select branchlessly, like the `cmov` C gets here,
+                // as `nonzero` is unpredictable.
+                let nonzero_mask = (nonzero as u16).wrapping_neg();
+                rc = (rc_i & nonzero_mask) | (rc & !nonzero_mask);
+                cf.set(rc_i.into(), tok);
             }
         }
         // dc
@@ -1207,6 +1226,8 @@ fn decode_coefs<BD: BitDepth>(
             ac = if rc != 0 { Some(Ac::NoQm) } else { None };
         }
     }
+    // `u32` so that `rc_tok & 0x3ff` is not a 16-bit op with a 16-bit immediate (LCP stall).
+    let mut rc = u32::from(rc);
     match ac {
         Some(Ac::Qm(qm_tbl)) => {
             let ac_dq: c_uint = dq_tbl[1].get() as c_uint;
@@ -1247,7 +1268,7 @@ fn decode_coefs<BD: BitDepth>(
                 dq_sat = cmp::min(dq as c_int, cf_max + sign as i32);
                 cf.set(rc, if sign { -dq_sat } else { dq_sat });
 
-                rc = rc_tok as u16 & 0x3ff;
+                rc = rc_tok & 0x3ff;
                 if !(rc != 0) {
                     break;
                 }
@@ -1287,12 +1308,12 @@ fn decode_coefs<BD: BitDepth>(
                     // cannot exceed `cf_max`, so we can avoid the clipping
                     tok = rc_tok >> 11;
                     dq = (ac_dq.wrapping_mul(tok) >> dq_shift) as c_int;
-                    assert!(dq <= cf_max);
+                    debug_assert!(dq <= cf_max);
                 }
                 cul_level = cul_level.wrapping_add(tok);
                 cf.set(rc, if sign != 0 { -dq } else { dq });
 
-                rc = rc_tok as u16 & 0x3ff; // next non-zero `rc`, zero if `eob`
+                rc = rc_tok & 0x3ff; // next non-zero `rc`, zero if `eob`
                 if !(rc != 0) {
                     break;
                 }
