@@ -172,7 +172,7 @@ mod edit {
     impl Iptc {
         /// The texts of the dataset with this name.
         pub fn get(&self, name: &str) -> Vec<String> {
-            resolve(name).map(|(r, n, _)| self.get_raw(r, n)).unwrap_or_default()
+            resolve(name).map_or_default(|(r, n, _)| self.get_raw(r, n))
         }
 
         /// Replaces all datasets of this name by one dataset per value (only the repeatable ones take several); the texts are

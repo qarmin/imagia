@@ -1,5 +1,4 @@
 //! The own JPEG 2000 encoder against openjp2: its streams must decode losslessly with openjp2 (and `opj_decompress` when installed), and stay close in size to openjp2's own.
-#![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imgalifier::{ColorType, Encode, Image, decode};

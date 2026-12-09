@@ -191,7 +191,7 @@ fn camera_raw(bytes: &[u8]) -> Metadata {
         let jpeg_bytes = be32(bytes, 84)
             .zip(be32(bytes, 88))
             .and_then(|(at, len)| bytes.get(at..at.checked_add(len)?));
-        return jpeg_bytes.map(jpeg).unwrap_or_default();
+        return jpeg_bytes.map_or_default(jpeg);
     }
     if bytes.starts_with(b"\0MRM") {
         let end = be32(bytes, 4).map_or(0, |l| l.saturating_add(8)).min(bytes.len());
@@ -234,7 +234,7 @@ fn camera_raw(bytes: &[u8]) -> Metadata {
                 let at = r.u32(field)? as usize;
                 bytes.get(at..at.checked_add(count as usize)?)
             });
-        return blob.map(jpeg).unwrap_or_default();
+        return blob.map_or_default(jpeg);
     }
     Metadata {
         exif: crate::meta::Exif::standalone_from_file(bytes).ok(),

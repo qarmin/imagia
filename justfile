@@ -20,10 +20,15 @@ fix:
 test:
     cargo test --profile rdebug --all-features
 
+# differential tests against other implementations (separate crate `verify/` with its own Cargo.lock)
+[group('test')]
+test-verify *filter:
+    cargo test --release --manifest-path verify/Cargo.toml -- {{filter}}
+
 # slow tests (large image round trips), meant for CI
 [group('test')]
 test-slow:
-    cargo test --release --features all,slow-tests --test all round_trip_large::
+    cargo test --release --features all,metadata,resize,slow-tests --test all round_trip_large::
 
 # stress corpus of cjxl / opj_compress files into tmp/stress_corpus (needs `just corpus-bench` once, cjxl, opj_compress, ffmpeg, magick): `just stress-corpus jxl`
 [group('test')]
@@ -33,54 +38,31 @@ stress-corpus *kinds:
 # own JPEG XL and JPEG 2000 decoders against jxl-oxide, libjxl (djxl) and openjp2 on tests/corpus and the stress corpus
 [group('test')]
 test-differential:
-    cargo test --release --features all --test all -- jxl_own_differential:: j2k_own_differential::
-    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/jxl cargo test --release --features all --test all jxl_own_differential::
-    IMGALIFIER_DIFF_DIR=tmp/stress_corpus/j2k cargo test --release --features all --test all j2k_own_differential::
+    cargo test --release --manifest-path verify/Cargo.toml -- jxl_own_differential:: j2k_own_differential::
+    IMGALIFIER_DIFF_DIR=$PWD/tmp/stress_corpus/jxl cargo test --release --manifest-path verify/Cargo.toml jxl_own_differential::
+    IMGALIFIER_DIFF_DIR=$PWD/tmp/stress_corpus/j2k cargo test --release --manifest-path verify/Cargo.toml j2k_own_differential::
 
 # clippy on every target with every feature
 [group('test')]
 clippy:
     cargo clippy --all-targets --all-features
+    cargo clippy --manifest-path verify/Cargo.toml --all-targets
 
 # Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
 [group('test')]
 verify-raw *args:
     scripts/build_raw_tools.sh
-    cargo build --release --features raw,raw-reference --example raw_inspect
+    cargo build --release --features raw --example raw_inspect
+    cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
     python3 -I scripts/verify_raw_libraw.py {{args}} tmp/raw_samples/*
 
 # The same over every sample, `JOBS` files at a time (default 12), report in tmp/test_out/verify_raw_all.txt.
 [group('test')]
 verify-raw-parallel:
     scripts/build_raw_tools.sh
-    cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
+    cargo build --release --features raw --example raw_inspect
+    cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
     scripts/verify_raw_parallel.sh
-
-## samples
-# The compare recipes need a sample set that is not part of this repository: `samples` holds <origin>/<file> files,
-# `refs` holds <origin>__<file>/libheif.png reference pictures (layout of the Czkawka zune_heic_test harness).
-# Instead of PNGs the reference can be RGBA dumps (<origin>__<file>.rgba: u32 LE width, height, flags, then RGBA8)
-# made with a reference decoder: set LIBHEIF_REF (heic) or LIBAVIF_REF (avif) to their directory.
-
-# HEIC/HEIF files vs a reference (one line per file on stdout, summary on stderr)
-[group('samples')]
-compare-heic samples refs *filter:
-    cargo run --release -q --features heif --example heif_compare -- {{samples}} {{refs}} {{filter}}
-
-# AVIF files vs a reference
-[group('samples')]
-compare-avif samples refs *filter:
-    cargo run --release -q --features avif --example avif_compare_avif -- {{samples}} {{refs}} {{filter}}
-
-# Parse containers only: VERBOSE=1 lists items, properties and references
-[group('samples')]
-inspect *files:
-    cargo run --release -q --features heif --example heif_inspect -- {{files}}
-
-# Time decoding of the given HEIC files
-[group('samples')]
-time-heic *files:
-    cargo run --release -q --features heif --example heif_bench -- {{files}}
 
 ## fuzz
 # cargo-fuzz (nightly): targets decode, by_format (forced codec), threads (1 vs 4 threads must agree), heic, avif, container, mini, items, transform, convert, cdef_avx2, wiener_avx2, encode_threads (1 vs 4 thread encoders must write equal bytes), jpeg_avx2 and jpeg_idct_avx2; the corpus directory is yours (not tracked)
@@ -92,6 +74,13 @@ fuzz target corpus seconds="600":
 [group('fuzz')]
 miri features="jpeg png" filter="":
     MIRIFLAGS="-Zmiri-disable-isolation" cargo +nightly miri test --lib --features "{{features}}" -- {{filter}}
+
+## deps
+# Upgrades every dependency of the library and bench (workspace), verify and fuzz to the newest releases, also across incompatible versions (pinned `=x.y.z` versions the zune git revisions stay), then refreshes the lock files; needs cargo-edit
+[group('deps')]
+upgrade:
+    for manifest in Cargo.toml verify/Cargo.toml fuzz/Cargo.toml; do cargo upgrade --incompatible --exclude zune-jpeg --exclude zune-core --exclude zenjpeg --manifest-path "$manifest"; done
+    for manifest in Cargo.toml verify/Cargo.toml fuzz/Cargo.toml; do cargo update --manifest-path "$manifest"; done
 
 ## vendoring
 # Re-vendor rav1d from a local checkout (see THIRD_PARTY.md)
@@ -116,6 +105,7 @@ publish *args:
         esac
     done
     cargo test --all-features
+    cargo test --release --manifest-path verify/Cargo.toml
     cargo clippy --all-targets --all-features -- -D warnings
     if [ "$force" = 1 ]; then
         cargo publish

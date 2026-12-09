@@ -5,7 +5,7 @@ use std::{cmp, slice};
 
 use crate::rav1d::libc::ptrdiff_t;
 use strum::FromRepr;
-use zerocopy::{AsBytes, FromBytes};
+use zerocopy::{IntoBytes, FromBytes, Immutable, KnownLayout};
 
 use crate::rav1d::cpu::CpuFlags;
 use crate::rav1d::enum_map::{enum_map, enum_map_ty, DefaultValue};
@@ -223,14 +223,14 @@ fn splat_dc<BD: BitDepth>(
         for y in 0..height {
             let dst = dst + y * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(width);
-            let dst = FromBytes::mut_slice_from(AsBytes::as_bytes_mut(dst)).unwrap();
+            let dst = <[_]>::mut_from_bytes(IntoBytes::as_mut_bytes(dst)).unwrap();
             dst.fill([dc; 8]);
         }
     } else {
         for y in 0..height {
             let dst = dst + y * dst.pixel_stride::<BD>();
             let dst = &mut *dst.slice_mut::<BD>(width);
-            let dst = FromBytes::mut_slice_from(AsBytes::as_bytes_mut(dst)).unwrap();
+            let dst = <[_]>::mut_from_bytes(IntoBytes::as_mut_bytes(dst)).unwrap();
             dst.fill([dc; 4]);
         }
     };

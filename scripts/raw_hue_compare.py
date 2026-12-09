@@ -3,7 +3,7 @@ means of the linear developments after a per-channel gain fit (so white balance 
 colour matrix does).
 
 Usage: uv run --no-project --with numpy python -I scripts/raw_hue_compare.py FILE...
-Build first: scripts/build_raw_tools.sh and cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
+Build first: scripts/build_raw_tools.sh and cargo build --release --features raw --example raw_inspect && cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
 Writes only below tmp/test_out/hue/.
 """
 import os
@@ -13,7 +13,7 @@ import sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIB=ROOT+'/tmp/tools/bin/libraw_dump'; INS=ROOT+'/target/release/examples/raw_inspect'; RAWLER_DUMP=ROOT+'/target/release/examples/rawler_dump'
+LIB=ROOT+'/tmp/tools/bin/libraw_dump'; INS=ROOT+'/target/release/examples/raw_inspect'; RAWLER_DUMP=ROOT+"/verify/target/release/examples/rawler_dump"
 W=ROOT+'/tmp/test_out/hue'
 os.makedirs(W, exist_ok=True)
 def pnm(p):

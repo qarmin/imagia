@@ -122,7 +122,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let row_bytes = w.div_ceil(16) * 2;
     let stored_planes = planes + usize::from(mask_plane);
 
-    let mut palette: Vec<[u8; 3]> = find(b"CMAP").map(|c| c.as_chunks::<3>().0.to_vec()).unwrap_or_default();
+    let mut palette: Vec<[u8; 3]> = find(b"CMAP").map_or_default(|c| c.as_chunks::<3>().0.to_vec());
     if !palette.is_empty() && palette.iter().flatten().all(|c| c & 0x0F == 0) {
         for c in palette.iter_mut().flatten() {
             *c |= *c >> 4;

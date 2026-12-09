@@ -291,8 +291,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
     let mut opcode_list1 = raw
         .get(51008)
-        .map(|e| opcodes::parse(tiff.bytes(e)))
-        .unwrap_or_default();
+        .map_or_default(|e| opcodes::parse(tiff.bytes(e)));
     if let Some(&last) = table.last() {
         for op in &mut opcode_list1 {
             if let Opcode::FixBadPixelsConstant { constant } = op {
@@ -386,12 +385,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         opcode_list1,
         opcode_list2: raw
             .get(51009)
-            .map(|e| opcodes::parse(tiff.bytes(e)))
-            .unwrap_or_default(),
+            .map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         opcode_list3: raw
             .get(51022)
-            .map(|e| opcodes::parse(tiff.bytes(e)))
-            .unwrap_or_default(),
+            .map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         orientation,
     })
 }

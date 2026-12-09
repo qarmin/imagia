@@ -1,6 +1,6 @@
 //! JPEG XL decoder of our own, used by `jxl.rs` for every decode.
 //!
-//! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and VarDCT frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `tests/all/jxl_own_differential.rs` compares the output with jxl-oxide.
+//! Done: bit reader, container, headers, entropy coding, ICC, frame header and TOC, modular and VarDCT frames, restoration filters, upsampling, patches, splines, noise, blending, LF frames, chroma subsampling and animation; `verify/tests/jxl_own_differential.rs` compares the output with jxl-oxide.
 
 mod ans;
 pub(crate) mod bitreader;

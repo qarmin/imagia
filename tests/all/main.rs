@@ -58,12 +58,8 @@ mod heif_pipeline;
 mod heif_unci_compression;
 mod high_bit_depth;
 mod icc;
-mod j2k_own_differential;
-mod j2k_own_encoder;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
-#[cfg(feature = "jpeg2000")]
-mod j2k_reference;
 #[cfg(all(feature = "jpeg", feature = "png"))]
 mod jpeg_12bit;
 mod jpeg_cmyk;
@@ -75,14 +71,8 @@ mod jpeg_lossless_extended;
 mod jpeg_restart;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
-#[cfg(feature = "jpeg-ls")]
-mod jpegls_differential;
 mod jpegls_extras;
 mod jxl_cicp;
-mod jxl_lossy_encoder;
-mod jxl_own_differential;
-#[cfg(feature = "jxl")]
-mod jxl_reference;
 mod ktx_files;
 mod low_depth_encode;
 mod meta_exif;
@@ -120,8 +110,8 @@ mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
 mod pkm_etc;
-#[cfg(feature = "png")]
-mod png_differential;
+#[cfg(feature = "proc")]
+mod proc;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
@@ -157,10 +147,6 @@ mod thumbnails;
 mod tiff_compressions;
 #[cfg(feature = "tiff")]
 mod tiff_damaged_files;
-#[cfg(feature = "tiff")]
-mod tiff_differential;
-#[cfg(feature = "tiff")]
-mod tiff_encoder;
 mod tiff_old_jpeg;
 mod tiff_planar_jpeg;
 #[cfg(feature = "tiff")]
@@ -171,5 +157,3 @@ mod tiff_reference_black_white;
 mod tiff_variants;
 mod tiff_ycbcr;
 mod vtf_files;
-#[cfg(feature = "webp")]
-mod webp_lossless;

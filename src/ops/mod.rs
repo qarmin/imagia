@@ -4,7 +4,7 @@ mod adjust;
 mod compose;
 mod convert;
 mod filter;
-#[cfg(feature = "image")]
+#[cfg(feature = "image-rs")]
 mod image_rs;
 mod pixels;
 pub use pixels::Luma;

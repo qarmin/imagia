@@ -2,7 +2,6 @@
 //! encoder read back by `png`, damaged input.
 #![allow(clippy::unwrap_used)]
 use std::io::Cursor;
-use std::path::Path;
 
 use imgalifier::{ColorType, Decode, Image, Pixels};
 
@@ -48,7 +47,7 @@ fn assert_same(bytes: &[u8], name: &str) {
 
 #[test]
 fn corpus_matches_png_crate() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/png");
+    let dir = crate::repo_root().join("tests/corpus/png");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -154,7 +153,7 @@ fn own_encoder_is_read_back_by_png_crate() {
 
 #[test]
 fn truncated_and_damaged_files_do_not_panic() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/png");
+    let dir = crate::repo_root().join("tests/corpus/png");
     for entry in std::fs::read_dir(dir).unwrap() {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap();
         for cut in (0..bytes.len()).step_by(bytes.len() / 40 + 1) {

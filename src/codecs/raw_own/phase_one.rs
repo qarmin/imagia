@@ -107,19 +107,18 @@ impl<'a> Directory<'a> {
 
     fn floats(&self, tag: u32) -> Vec<f64> {
         self.block(tag)
-            .map(|b| {
+            .map_or_default(|b| {
                 b.as_chunks::<4>()
                     .0
                     .iter()
                     .map(|c| f64::from(f32::from_bits(self.word(*c))))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     fn shorts(&self, tag: u32) -> Vec<i16> {
         self.block(tag)
-            .map(|b| {
+            .map_or_default(|b| {
                 b.as_chunks::<2>()
                     .0
                     .iter()
@@ -132,7 +131,6 @@ impl<'a> Directory<'a> {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 }
 

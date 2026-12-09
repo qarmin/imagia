@@ -19,7 +19,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
-- CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); the published tests that use zune do not compile from the package; CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
+- CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
@@ -165,3 +165,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
 - Listing and editing metadata of RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS files; writing XMP structures (full RDF model).
 - Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
+
+## proc
+- Text drawing (needs a bundled bitmap font), hole contours in `find_contours`, contour simplification (Douglas-Peucker), convex hull, FFT based template matching, multi-threaded and SIMD versions of the slow loops (morphology, template matching, Harris).

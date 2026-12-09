@@ -42,6 +42,7 @@ jobs:
         run: |
           cargo test --all-features
           cargo test --all-features --features catch-panics --lib
+          cargo test --release --manifest-path verify/Cargo.toml
 
   features:
     runs-on: ubuntu-latest

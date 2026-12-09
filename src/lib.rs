@@ -1,7 +1,7 @@
 //! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
 //! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
 //!
-#![cfg_attr(feature = "all", doc = include_str!("../doc/readme_example.md"))]
+#![cfg_attr(all(feature = "all", feature = "metadata"), doc = include_str!("../doc/readme_example.md"))]
 #![doc = include_str!("../doc/features.md")]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
@@ -26,6 +26,8 @@ pub mod meta;
 mod metadata;
 mod metadata_write;
 pub mod ops;
+#[cfg(feature = "proc")]
+pub mod proc;
 #[cfg(feature = "raw")]
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).

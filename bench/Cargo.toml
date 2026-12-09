@@ -2,7 +2,7 @@
 name = "imgalifier-bench"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.92"
+rust-version = "1.99"
 publish = false
 default-run = "imgalifier-bench"
 
@@ -12,17 +12,17 @@ default = []
 c-reference = ["dep:charls", "dep:openjpeg-sys", "dep:jpegxl-rs", "dep:turbojpeg-sys", "dep:turbojpeg", "dep:cc"]
 
 [dependencies]
-imgalifier = { path = "..", features = ["all"] }
+imgalifier = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs"] }
 codecsls = "=0.1.0"
-dcmnorm-jpegls = "0.22"
+dcmnorm-jpegls = "0.26"
 openjp2 = { version = "=0.7.2", default-features = false }
-hayro-jpeg2000 = "0.5"
+hayro-jpeg2000 = "0.6"
 htj2k = "0.1"
 jxl-encoder = { version = "0.3", default-features = false, features = ["std"] }
-jxl-oxide = { version = "0.12", default-features = false }
+jxl-oxide = { version = "0.12", default-features = false, features = ["rayon"] }
 jpeg-decoder = { version = "0.3", default-features = false }
-zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
-zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "8e90e5c5fe" }
+zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
+zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 zenjpeg = "0.8"
 enough = "0.4"

@@ -316,15 +316,15 @@ pub(super) fn first_uint(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Option<u64> {
 }
 
 pub(super) fn uints(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<u64> {
-    ifd.get(tag).map(|e| tiff.uints(e)).unwrap_or_default()
+    ifd.get(tag).map_or_default(|e| tiff.uints(e))
 }
 
 pub(super) fn floats(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> Vec<f64> {
-    ifd.get(tag).map(|e| tiff.floats(e)).unwrap_or_default()
+    ifd.get(tag).map_or_default(|e| tiff.floats(e))
 }
 
 pub(super) fn text(tiff: &Tiff<'_>, ifd: &Ifd, tag: u16) -> String {
-    ifd.get(tag).map(|e| tiff.text(e)).unwrap_or_default()
+    ifd.get(tag).map_or_default(|e| tiff.text(e))
 }
 
 /// The value bytes of a tag read as 16-bit words in file byte order, whatever its declared type (maker blobs are often

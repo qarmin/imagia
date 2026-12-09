@@ -1,6 +1,5 @@
 //! Differential test: our JPEG-LS against codecsls (kept as a dev-dependency): our streams byte for byte, our decoder
 //! on its streams, and near-lossless against the corpus.
-#![cfg(feature = "jpeg-ls")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use codecsls::jpegls::{self, FrameInfo, Interleave};

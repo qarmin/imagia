@@ -1,10 +1,8 @@
 //! Differential test: our TIFF decoder against the `tiff` crate (kept as a dev-dependency) wrapped as the previous
 //! implementation did, on the corpus, on files written by the crate's encoder and on files written by our encoder.
-#![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::io::Cursor;
-use std::path::Path;
 
 use imgalifier::{ColorType, Decode, Image, Pixels};
 use tiff::decoder::{Decoder, DecodingResult};
@@ -326,7 +324,7 @@ fn unassociated(image: &Image) -> Image {
 
 #[test]
 fn corpus_matches_the_tiff_crate() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/tiff");
+    let dir = crate::repo_root().join("tests/corpus/tiff");
     let (mut same, mut both_failed, mut close, mut group3) = (0, 0, 0, 0);
     let mut problems = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {

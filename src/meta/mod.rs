@@ -206,8 +206,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     };
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let temp = path.with_file_name(format!(".{name}.imgalifier-tmp"));
     let permissions = std::fs::metadata(path).map_err(file_error)?.permissions();
     let result = std::fs::write(&temp, data)

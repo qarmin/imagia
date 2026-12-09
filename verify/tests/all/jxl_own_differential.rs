@@ -1,5 +1,4 @@
 //! Differential test: the own JPEG XL decoder against jxl-oxide (through `decode`) on the corpus.
-#![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imgalifier::{Image, decode};
@@ -36,8 +35,9 @@ fn djxl_tolerance(image: &Image) -> i32 {
 
 /// The picture libjxl (`djxl`) writes for a file, when the tool is installed: the second opinion where jxl-oxide differs from libjxl.
 fn djxl_reference(path: &std::path::Path) -> Option<Image> {
-    let out =
-        std::path::Path::new("tmp/test_out/jxl_diff").join(format!("{}.png", path.file_stem()?.to_string_lossy()));
+    let out = crate::repo_root()
+        .join("tmp/test_out/jxl_diff")
+        .join(format!("{}.png", path.file_stem()?.to_string_lossy()));
     std::fs::create_dir_all(out.parent()?).ok()?;
     let status = std::process::Command::new("djxl")
         .arg(path)
@@ -54,11 +54,12 @@ fn djxl_reference(path: &std::path::Path) -> Option<Image> {
 fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     let mut exact = 0;
     let mut problems = Vec::new();
-    let mut entries: Vec<_> =
-        std::fs::read_dir(std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jxl".into()))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
+    let mut entries: Vec<_> = std::fs::read_dir(
+        std::env::var_os("IMGALIFIER_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
+    )
+    .unwrap()
+    .map(|e| e.unwrap().path())
+    .collect();
     entries.sort();
     for path in entries {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -95,11 +96,12 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
 
 #[test]
 fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
-    let mut entries: Vec<_> =
-        std::fs::read_dir(std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jxl".into()))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
+    let mut entries: Vec<_> = std::fs::read_dir(
+        std::env::var_os("IMGALIFIER_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
+    )
+    .unwrap()
+    .map(|e| e.unwrap().path())
+    .collect();
     entries.sort();
     let mut checked = 0;
     let mut problems = Vec::new();

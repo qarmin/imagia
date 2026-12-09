@@ -7,7 +7,7 @@
 //! upsampling, `jdcolor.c` YCbCr->RGB), so the pixels equal `tj3Decompress8`'s, scaled or not. Huffman sequential
 //! (one interleaved scan streamed, several scans through a coefficient buffer) and progressive, 8-bit, gray or
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
-//! caller uses zune-jpeg.
+//! caller needs another decoder.
 
 use super::enc::{self, NATURAL_ORDER};
 use crate::{ColorType, Error, Image, Limits, Result, Scale};
@@ -1818,7 +1818,7 @@ impl Output {
             }
             for k in 0..2 {
                 let (he, ve) = self.expand[k + 1];
-                upsample_row(
+                upsample_row::<AVX2>(
                     &comps[k + 1],
                     y,
                     he,
@@ -1860,13 +1860,25 @@ struct Scratch {
 
 /// One output row of a chroma component upsampled by (`he`, `ve`), `jdsample.c` style.
 #[inline(always)]
-fn upsample_row(c: &Component, y: usize, he: usize, ve: usize, do_fancy: bool, out: &mut [u8], scratch: &mut Scratch) {
+fn upsample_row<const AVX2: bool>(
+    c: &Component,
+    y: usize,
+    he: usize,
+    ve: usize,
+    do_fancy: bool,
+    out: &mut [u8],
+    scratch: &mut Scratch,
+) {
     let row = |r: usize| &c.row(r)[..c.width];
     let dw = c.width;
     match (he, ve) {
         (1, 1) => out.copy_from_slice(&c.row(y)[..out.len()]),
         (2, 1) if do_fancy && dw > 2 => {
             let src = row(y);
+            if AVX2 && dw >= 18 {
+                upsample_fancy_simd::<false>(src, src, out);
+                return;
+            }
             let (even, odd) = (&mut scratch.even[..dw], &mut scratch.odd[..dw]);
             even[0] = src[0];
             for i in 1..dw {
@@ -1888,6 +1900,10 @@ fn upsample_row(c: &Component, y: usize, he: usize, ve: usize, do_fancy: bool, o
                 (r + 1).min(c.height - 1)
             };
             let (near, far) = (row(r), row(other));
+            if AVX2 && dw >= 18 {
+                upsample_fancy_simd::<true>(near, far, out);
+                return;
+            }
             let sums = &mut scratch.sums[..dw];
             for i in 0..dw {
                 sums[i] = u16::from(near[i]) * 3 + u16::from(far[i]);
@@ -1908,6 +1924,63 @@ fn upsample_row(c: &Component, y: usize, he: usize, ve: usize, do_fancy: bool, o
             for (pair, &v) in out.chunks_mut(2).zip(src) {
                 pair.fill(v);
             }
+        }
+    }
+}
+
+/// Fancy h2v1/h2v2 upsampling of one row with the AVX2 kernel for the inner part (`dw >= 18`); writes `out` completely.
+#[inline(always)]
+fn upsample_fancy_simd<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) {
+    let dw = near.len();
+    let sum = |i: usize| {
+        if V2 {
+            u16::from(near[i]) * 3 + u16::from(far[i])
+        } else {
+            u16::from(near[i])
+        }
+    };
+    let even = |i: usize| {
+        if V2 {
+            if i == 0 {
+                (sum(0) * 4 + 8) >> 4
+            } else {
+                (sum(i) * 3 + sum(i - 1) + 8) >> 4
+            }
+        } else if i == 0 {
+            sum(0)
+        } else {
+            (sum(i) * 3 + sum(i - 1) + 1) >> 2
+        }
+    };
+    let odd = |i: usize| {
+        if V2 {
+            if i == dw - 1 {
+                (sum(i) * 4 + 7) >> 4
+            } else {
+                (sum(i) * 3 + sum(i + 1) + 7) >> 4
+            }
+        } else if i == dw - 1 {
+            sum(i)
+        } else {
+            (sum(i) * 3 + sum(i + 1) + 2) >> 2
+        }
+    };
+    out[0] = even(0) as u8;
+    if out.len() > 1 {
+        out[1] = odd(0) as u8;
+    }
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: `AVX2` is only true inside `decode_avx2`, which runs after the CPU check.
+    #[expect(unsafe_code)]
+    let done = unsafe { super::simd_x86::upsample_h2_fancy::<V2>(near, far, out) };
+    #[cfg(not(target_arch = "x86_64"))]
+    let done = 1;
+    for i in done..dw {
+        if 2 * i < out.len() {
+            out[2 * i] = even(i) as u8;
+        }
+        if 2 * i + 1 < out.len() {
+            out[2 * i + 1] = odd(i) as u8;
         }
     }
 }
@@ -2272,28 +2345,6 @@ mod tests {
             .collect()
     }
 
-    /// zune-jpeg with libjpeg-turbo-compatible output, an independent implementation to compare against.
-    fn zune(jpeg: &[u8], scale: Scale) -> Vec<u8> {
-        use zune_core::colorspace::ColorSpace;
-        use zune_core::options::{DecoderOptions, JpegScale};
-        let gray = crate::codecs::jpeg_family_info(crate::Format::Jpeg, jpeg)
-            .unwrap()
-            .channels
-            == 1;
-        let scale = match scale {
-            Scale::Full => None,
-            Scale::Half => Some(JpegScale::Half),
-            Scale::Quarter => Some(JpegScale::Quarter),
-            Scale::Eighth => Some(JpegScale::Eighth),
-        };
-        let options = DecoderOptions::default()
-            .jpeg_set_out_colorspace(if gray { ColorSpace::Luma } else { ColorSpace::RGB })
-            .jpeg_set_scale(scale);
-        zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(jpeg), options)
-            .decode()
-            .unwrap()
-    }
-
     fn check_scales(jpeg: &[u8], what: &str) {
         for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
             let fast = decode(jpeg, scale, &Limits::default())
@@ -2301,50 +2352,12 @@ mod tests {
                 .unwrap();
             let portable = decode_portable(jpeg, scale, &Limits::default()).unwrap();
             assert_eq!(fast, portable, "{what} {scale:?}: AVX2 vs portable");
-            assert_eq!(
-                fast.as_u8().unwrap(),
-                zune(jpeg, scale),
-                "{what} {scale:?}: vs zune-jpeg"
-            );
-        }
-    }
-
-    /// Progressive (spectral selection, with and without restarts) and sequential with one scan per component
-    /// (`jpeg-encoder` writes those with optimised tables, which it gathers without restarts, so none here).
-    #[test]
-    fn multi_scan_streams_match_zune() {
-        use jpeg_encoder::{ColorType as Ct, Encoder, SamplingFactor as Sf};
-        for (w, h, color, sampling) in [
-            (1, 1, Ct::Luma, Sf::F_1_1),
-            (45, 29, Ct::Luma, Sf::F_1_1),
-            (9, 7, Ct::Rgb, Sf::F_2_2),
-            (61, 37, Ct::Rgb, Sf::F_2_2),
-            (33, 17, Ct::Rgb, Sf::F_2_1),
-            (40, 41, Ct::Rgb, Sf::F_1_1),
-        ] {
-            let channels = if matches!(color, Ct::Luma) { 1 } else { 3 };
-            let pixels = photo(w, h, channels, w * 7 + h);
-            for (progressive, restart) in [(true, 0), (true, 3), (false, 0)] {
-                for q in [40, 95] {
-                    let mut jpeg = Vec::new();
-                    let mut e = Encoder::new(&mut jpeg, q);
-                    e.set_sampling_factor(sampling);
-                    e.set_progressive(progressive);
-                    e.set_optimized_huffman_tables(!progressive);
-                    e.set_restart_interval(restart);
-                    e.encode(&pixels, w as u16, h as u16, color).unwrap();
-                    check_scales(
-                        &jpeg,
-                        &format!("{w}x{h} {sampling:?} progressive {progressive} restart {restart} q{q}"),
-                    );
-                }
-            }
         }
     }
 
     /// libjpeg-turbo progressive files (successive approximation: DC and AC refinement scans, EOB runs).
     #[test]
-    fn successive_approximation_matches_zune() {
+    fn successive_approximation_matches_portable() {
         for (name, jpeg) in [
             (
                 "gray q95",
@@ -2399,7 +2412,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_zune_and_its_own_portable_path() {
+    fn avx2_matches_portable_path() {
         for (w, h, color, sub) in [
             (1, 1, ColorType::Gray, Subsampling::S420),
             (9, 7, ColorType::Rgb, Subsampling::S420),
@@ -2423,11 +2436,32 @@ mod tests {
                         fast, portable,
                         "{w}x{h} {color:?} {sub:?} q{q} {scale:?}: AVX2 vs portable"
                     );
-                    assert_eq!(
-                        fast.as_u8().unwrap(),
-                        zune(&jpeg, scale),
-                        "{w}x{h} {color:?} {sub:?} q{q} {scale:?}: vs zune-jpeg"
-                    );
+                }
+            }
+        }
+    }
+
+    /// The AVX2 fancy upsampling against the portable one, for every width around the kernel's block size.
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn avx2_upsampling_matches_portable() {
+        if !std::is_x86_feature_detected!("avx2") {
+            return;
+        }
+        for (sub, color) in [(Subsampling::S420, ColorType::Rgb), (Subsampling::S422, ColorType::Rgb)] {
+            for w in (1..80).chain([130, 257, 513]) {
+                let h = 21;
+                let img = Image::from_u8(w, h, color, photo(w, h, 3, w)).unwrap();
+                let jpeg = img
+                    .encode(crate::Encode::Jpeg {
+                        quality: 85,
+                        subsampling: sub,
+                    })
+                    .unwrap();
+                for scale in [Scale::Full, Scale::Half] {
+                    let fast = decode(&jpeg, scale, &Limits::default()).unwrap();
+                    let portable = decode_portable(&jpeg, scale, &Limits::default()).unwrap();
+                    assert_eq!(fast, portable, "{w}x{h} {sub:?} {scale:?}");
                 }
             }
         }

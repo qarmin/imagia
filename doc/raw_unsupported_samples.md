@@ -6,7 +6,7 @@ Download them into `tmp/raw_samples/<ext>/` (same names as the crawl) and check 
 
 ```sh
 python3 -I scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' doc/raw_unsupported_samples.md)
-scripts/build_raw_tools.sh && cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
+scripts/build_raw_tools.sh && cargo build --release --features raw --example raw_inspect && cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
 python3 -I scripts/verify_raw_libraw.py tmp/raw_samples/orf/<file>
 ```
 

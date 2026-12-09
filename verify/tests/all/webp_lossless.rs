@@ -1,15 +1,12 @@
 //! The own VP8L decoder against image-webp on every lossless WebP of the corpus, plus damaged input.
 #![allow(clippy::unwrap_used)]
 use std::io::Cursor;
-use std::path::Path;
 
 fn corpus_files() -> Vec<std::path::PathBuf> {
-    let dir = std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(
-        |_| Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/webp"),
-        Into::into,
-    );
+    let dir =
+        std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(|_| crate::repo_root().join("tests/corpus/webp"), Into::into);
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
-    let extra = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/webp_anim");
+    let extra = crate::repo_root().join("tests/data/webp_anim");
     files.extend(std::fs::read_dir(extra).unwrap().map(|e| e.unwrap().path()));
     files.sort();
     files
@@ -139,7 +136,7 @@ fn encoder_output_decodes_with_libwebp() {
     if std::process::Command::new("dwebp").arg("-version").output().is_err() {
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/webp_enc");
+    let dir = crate::repo_root().join("tmp/test_out/webp_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, image) in generated_images().into_iter().enumerate() {
         let src = dir.join(format!("{n}.webp"));
@@ -309,7 +306,7 @@ fn lossy_output_decodes_with_libwebp() {
     if std::process::Command::new("dwebp").arg("-version").output().is_err() {
         return;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/webp_enc");
+    let dir = crate::repo_root().join("tmp/test_out/webp_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, color) in [ColorType::Rgb, ColorType::Rgba].into_iter().enumerate() {
         let image = smooth_image(70, 41, color);

@@ -115,7 +115,7 @@ pub fn detect(bytes: &[u8]) -> Option<Maker> {
     if bytes.get(8..10) == Some(b"CR") {
         return Some(Maker::CanonCr2);
     }
-    let make = ifd.get(271).map(|e| tiff.text(e)).unwrap_or_default();
+    let make = ifd.get(271).map_or_default(|e| tiff.text(e));
     Some(if make_matches(&make, &["NIKON"]) {
         Maker::NikonNef
     } else if make_matches(&make, &["SONY"]) {

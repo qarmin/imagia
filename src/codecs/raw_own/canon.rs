@@ -215,7 +215,7 @@ pub(super) fn finish(
     bits: u8,
     pattern_at_origin: Option<Pattern>,
 ) -> Finish {
-    let sensor = note.map(|(t, n)| words(t, n, SENSOR_INFO)).unwrap_or_default();
+    let sensor = note.map_or_default(|(t, n)| words(t, n, SENSOR_INFO));
     let active = match sensor.get(5..9) {
         Some(&[left, top, right, bottom])
             if left < right && top < bottom && usize::from(right) < width && usize::from(bottom) < height =>

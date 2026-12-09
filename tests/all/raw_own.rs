@@ -945,7 +945,7 @@ fn fujifilm_superccd_is_turned_upright() {
             centre.iter().all(|&v| v.abs_diff(centre[1]) < 400 && v > 500),
             "{centre:?}"
         );
-        let mut sr = records.clone();
+        let mut sr = records;
         sr[2].1 = vec![0, 0, 0, 16, 0, 20, 0, 16];
         raw::decode_mosaic(&old_raf(&sr, &samples, little_endian)).unwrap_err();
     }

@@ -4,7 +4,7 @@ use std::mem::MaybeUninit;
 
 use crate::rav1d::libc::ptrdiff_t;
 use parking_lot::RwLock;
-use zerocopy::FromBytes;
+use zerocopy::{FromBytes, Immutable, KnownLayout};
 
 use crate::rav1d::align::{Align16, AlignedVec2, ArrayDefault};
 use crate::rav1d::ctx::CaseSet;

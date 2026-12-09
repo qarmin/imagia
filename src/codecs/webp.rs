@@ -516,7 +516,7 @@ impl Frames {
     }
 
     fn open_animated(bytes: &[u8], chunks: &Chunks, options: &DecodeOptions) -> Result<Self> {
-        let head = chunks.first().map(|c| c.1).unwrap_or_default();
+        let head = chunks.first().map_or_default(|c| c.1);
         if head.len() < 10 {
             return Err(corrupt("short VP8X chunk"));
         }

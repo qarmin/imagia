@@ -594,8 +594,7 @@ mod webp_encoder {
         let cut = bytes.len() - bytes.len() / 4;
         let lazy: Vec<_> = Decode::new(&bytes[..cut])
             .frame_iter()
-            .map(|it| it.collect::<Vec<_>>())
-            .unwrap_or_default();
+            .map_or_default(|it| it.collect::<Vec<_>>());
         assert!(lazy.iter().all(Result::is_ok));
     }
 

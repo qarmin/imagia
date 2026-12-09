@@ -2,7 +2,7 @@
 """Compares the own raw decoder (`examples/raw_inspect`) with LibRaw (`scripts/libraw_dump.c`) and with rawler.
 
 Usage: python3 -I scripts/verify_raw_libraw.py [--stride N] [--no-rawler] FILE_OR_DIR...
-Build first: scripts/build_raw_tools.sh and cargo build --release --features raw,raw-reference --example raw_inspect --example rawler_dump
+Build first: scripts/build_raw_tools.sh and cargo build --release --features raw --example raw_inspect && cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
 (a mosaic that differs from LibRaw's is compared with rawler's too, for files LibRaw cannot read)
 Samples: scripts/fetch_raw_samples.py (CC0 files from raw.pixls.us into tmp/raw_samples/).
 
@@ -28,7 +28,7 @@ import sys as _sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIBRAW = os.path.join(ROOT, "tmp/tools/bin/libraw_dump")
 INSPECT = os.path.join(ROOT, "target/release/examples/raw_inspect")
-RAWLER_DUMP = os.path.join(ROOT, "target/release/examples/rawler_dump")
+RAWLER_DUMP = os.path.join(ROOT, "verify/target/release/examples/rawler_dump")
 WORK = os.path.join(ROOT, "tmp/test_out/raw_verify", str(os.getpid()))
 
 

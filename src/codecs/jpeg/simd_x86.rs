@@ -15,12 +15,13 @@ use std::arch::x86_64::{
     _mm_unpacklo_epi32, _mm_unpacklo_epi64, _mm256_abs_epi16, _mm256_add_epi16, _mm256_add_epi32, _mm256_castps_si256,
     _mm256_castsi256_si128, _mm256_cvtepi16_epi32, _mm256_cvtepi32_ps, _mm256_cvtepu8_epi16, _mm256_cvtsi256_si32,
     _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_madd_epi16, _mm256_maddubs_epi16, _mm256_mulhi_epi16,
-    _mm256_mulhi_epu16, _mm256_mullo_epi32, _mm256_packs_epi32, _mm256_packus_epi16, _mm256_permute2x128_si256,
-    _mm256_permute4x64_epi64, _mm256_set_m128i, _mm256_set1_epi8, _mm256_set1_epi16, _mm256_set1_epi32,
-    _mm256_setr_epi16, _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi16, _mm256_slli_epi16,
-    _mm256_slli_epi32, _mm256_sra_epi32, _mm256_srai_epi16, _mm256_srai_epi32, _mm256_srli_epi16, _mm256_srli_epi32,
-    _mm256_storeu_si256, _mm256_sub_epi16, _mm256_sub_epi32, _mm256_subs_epu16, _mm256_unpackhi_epi16,
-    _mm256_unpackhi_epi32, _mm256_unpackhi_epi64, _mm256_unpacklo_epi16, _mm256_unpacklo_epi32, _mm256_unpacklo_epi64,
+    _mm256_mulhi_epu16, _mm256_mullo_epi32, _mm256_or_si256, _mm256_packs_epi32, _mm256_packus_epi16,
+    _mm256_permute2x128_si256, _mm256_permute4x64_epi64, _mm256_set_m128i, _mm256_set1_epi8, _mm256_set1_epi16,
+    _mm256_set1_epi32, _mm256_setr_epi16, _mm256_setr_epi32, _mm256_setzero_si256, _mm256_sign_epi16,
+    _mm256_slli_epi16, _mm256_slli_epi32, _mm256_sra_epi32, _mm256_srai_epi16, _mm256_srai_epi32, _mm256_srli_epi16,
+    _mm256_srli_epi32, _mm256_storeu_si256, _mm256_sub_epi16, _mm256_sub_epi32, _mm256_subs_epu16,
+    _mm256_unpackhi_epi16, _mm256_unpackhi_epi32, _mm256_unpackhi_epi64, _mm256_unpacklo_epi16, _mm256_unpacklo_epi32,
+    _mm256_unpacklo_epi64,
 };
 
 #[inline(always)]
@@ -434,6 +435,55 @@ pub(crate) fn ycc_to_rgb(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usiz
         }
     }
     n
+}
+
+/// `jdsample.c` fancy h2v1 (`V2 = false`) or h2v2 (`V2 = true`, `far` is the row blended in) upsampling of the inputs
+/// `1..returned` (16 per step, each needs its right neighbour and room for 32 output bytes); the caller does the edges
+/// and the rest. Sums as the portable code: h2v2 works on `3 * near + far`.
+#[target_feature(enable = "avx2")]
+pub(crate) fn upsample_h2_fancy<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) -> usize {
+    let load = |s: &[u8]| {
+        let v = s.first_chunk::<16>().expect("16 input bytes");
+        // SAFETY: 16 in-bounds bytes; loadu needs no alignment.
+        _mm256_cvtepu8_epi16(unsafe { _mm_loadu_si128(v.as_ptr().cast()) })
+    };
+    let sums = |at: usize| {
+        let n = load(&near[at..]);
+        if V2 {
+            let f = load(&far[at..]);
+            _mm256_add_epi16(_mm256_add_epi16(_mm256_add_epi16(n, n), n), f)
+        } else {
+            n
+        }
+    };
+    let (c8, c7, c2, c1) = (
+        _mm256_set1_epi16(8),
+        _mm256_set1_epi16(7),
+        _mm256_set1_epi16(2),
+        _mm256_set1_epi16(1),
+    );
+    let mut i = 1;
+    while i + 17 <= near.len() && 2 * (i + 16) <= out.len() {
+        let (p, c, n) = (sums(i - 1), sums(i), sums(i + 1));
+        let c3 = _mm256_add_epi16(_mm256_add_epi16(c, c), c);
+        let (e, o) = if V2 {
+            (
+                _mm256_srli_epi16::<4>(_mm256_add_epi16(_mm256_add_epi16(c3, p), c8)),
+                _mm256_srli_epi16::<4>(_mm256_add_epi16(_mm256_add_epi16(c3, n), c7)),
+            )
+        } else {
+            (
+                _mm256_srli_epi16::<2>(_mm256_add_epi16(_mm256_add_epi16(c3, p), c1)),
+                _mm256_srli_epi16::<2>(_mm256_add_epi16(_mm256_add_epi16(c3, n), c2)),
+            )
+        };
+        let pairs = _mm256_or_si256(e, _mm256_slli_epi16::<8>(o));
+        let dst = out[2 * i..].first_chunk_mut::<32>().expect("32 output bytes");
+        // SAFETY: 32 in-bounds bytes; storeu needs no alignment.
+        unsafe { _mm256_storeu_si256(dst.as_mut_ptr().cast(), pairs) };
+        i += 16;
+    }
+    i
 }
 
 const I_CONST_BITS: i32 = 13;

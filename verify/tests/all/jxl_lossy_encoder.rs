@@ -1,5 +1,4 @@
 //! The own lossy JPEG XL encoder: decoded by the own decoder, jxl-oxide and libjxl (`djxl`) when installed.
-#![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imgalifier::{ColorType, Encode, Image, decode};
@@ -76,8 +75,8 @@ fn psnr_of(a: &Image, b: &Image) -> f64 {
 }
 
 fn djxl(stream: &[u8], name: &str) -> Option<Image> {
-    let dir = std::path::Path::new("tmp/test_out/jxl_lossy");
-    std::fs::create_dir_all(dir).ok()?;
+    let dir = crate::repo_root().join("tmp/test_out/jxl_lossy");
+    std::fs::create_dir_all(&dir).ok()?;
     let (input, output) = (dir.join(format!("{name}.jxl")), dir.join(format!("{name}.png")));
     std::fs::write(&input, stream).ok()?;
     let ok = std::process::Command::new("djxl")

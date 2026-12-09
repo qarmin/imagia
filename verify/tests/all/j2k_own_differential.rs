@@ -1,5 +1,4 @@
 //! Differential test: the own JPEG 2000 decoder (through `decode`) against openjp2 on the corpus.
-#![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imgalifier::{Image, decode};
@@ -20,11 +19,13 @@ fn own_decoder_matches_openjp2_on_the_corpus() {
     let mut problems = Vec::new();
     // float lifting order differs from openjp2, which moves a few samples across a rounding tie
     let mut off_by_one = Vec::new();
-    let mut entries: Vec<_> =
-        std::fs::read_dir(std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jpeg2000".into()))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
+    let mut entries: Vec<_> = std::fs::read_dir(
+        std::env::var_os("IMGALIFIER_DIFF_DIR")
+            .map_or_else(|| crate::repo_root().join("tests/corpus/jpeg2000"), Into::into),
+    )
+    .unwrap()
+    .map(|e| e.unwrap().path())
+    .collect();
     entries.sort();
     for path in entries {
         let bytes = std::fs::read(&path).unwrap();

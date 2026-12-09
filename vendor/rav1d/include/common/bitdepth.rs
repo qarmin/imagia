@@ -3,7 +3,7 @@ use std::fmt;
 use std::fmt::{Display, Formatter};
 use std::ops::{Add, Div, Mul, Rem, Shr};
 
-use zerocopy::{AsBytes, FromBytes};
+use zerocopy::{IntoBytes, FromBytes, Immutable, KnownLayout};
 
 use crate::rav1d::align::{Align16, Align8, ArrayDefault};
 use crate::rav1d::include::common::intops::clip;
@@ -144,7 +144,9 @@ pub trait BitDepth: Clone + Copy {
         + ToPrimitive<c_int>
         + ToPrimitive<c_uint>
         + FromBytes
-        + AsBytes;
+        + Immutable
+        + KnownLayout
+        + IntoBytes;
 
     type AlignPixelX8: Copy;
 
@@ -159,7 +161,9 @@ pub trait BitDepth: Clone + Copy {
         + ToPrimitive<c_uint>
         + Add<Output = Self::Coef>
         + FromBytes
-        + AsBytes
+        + Immutable
+        + KnownLayout
+        + IntoBytes
         + Display;
 
     type Entry: Copy
