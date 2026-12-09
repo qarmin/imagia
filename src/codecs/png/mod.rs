@@ -4,6 +4,7 @@
 
 mod deflate;
 mod filter;
+mod stream;
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
 #[cfg(feature = "fuzzing")]
@@ -660,6 +661,43 @@ fn convert_banded(info: &Info, raw: &mut [u8], size: (usize, usize), threads: us
     }
 }
 
+/// Single-threaded non-interlaced decode of a well-formed stream; `None` for anything irregular (damaged or short
+/// data, unknown filter, trailing data) so that the caller's whole-image path decides what to return.
+fn decode_streaming(info: &Info, size: (usize, usize), zdata: &[u8]) -> Option<Pixels> {
+    let (wu, hu) = size;
+    let oc = info.out_color().channels();
+    let wide = info.depth == 16;
+    let stride = (wu * info.bits_per_pixel()).div_ceil(8);
+    let bpp = info.bits_per_pixel().div_ceil(8);
+    let direct = info.depth >= 8 && info.kind != 3 && oc == info.channels();
+    let lut = info.indexed_lut();
+    let row_len = wu * oc;
+    let mut rows = stream::RowStream::new(zdata, 1 + stride);
+    let mut cur = vec![0u8; stride];
+    let mut prev = vec![0u8; stride];
+    let mut scratch = (Vec::new(), Vec::new());
+    let mut out8 = if wide { Vec::new() } else { vec![0u8; row_len * hu] };
+    let mut out16 = if wide { vec![0u16; row_len * hu] } else { Vec::new() };
+    for y in 0..hu {
+        let row = rows.next_row()?;
+        cur.copy_from_slice(&row[1..]);
+        if !filter::unfilter(row[0], bpp, &mut cur, &prev) {
+            return None;
+        }
+        let (dst8, dst16) = if wide {
+            (&mut [][..], &mut out16[y * row_len..(y + 1) * row_len])
+        } else {
+            (&mut out8[y * row_len..(y + 1) * row_len], &mut [][..])
+        };
+        store_row(info, &cur, direct, lut.as_deref(), dst8, dst16, &mut scratch);
+        std::mem::swap(&mut cur, &mut prev);
+    }
+    if !rows.finish() {
+        return None;
+    }
+    Some(if wide { Pixels::U16(out16) } else { Pixels::U8(out8) })
+}
+
 fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOptions) -> Result<(ColorType, Pixels)> {
     let (wu, hu) = (w as usize, h as usize);
     let color = info.out_color();
@@ -669,6 +707,14 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let stride_of = |width: usize| (width * bits).div_ceil(8);
     let plan = passes(info.interlaced, wu, hu);
     let expected: usize = plan.iter().map(|p| p.height * (1 + stride_of(p.width))).sum();
+    let oc = color.channels();
+    let banded_threads = crate::threading::resolve(options.threads);
+    let parallel = banded_threads > 1 && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
+    if plan.len() == 1 && !options.partial && !parallel {
+        if let Some(pixels) = decode_streaming(info, (wu, hu), zdata) {
+            return Ok((color, pixels));
+        }
+    }
     let mut raw = match crate::codecs::inflate_zlib_with_limit(zdata, expected) {
         Ok(v) => v,
         Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
@@ -683,19 +729,10 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     }
     raw.truncate(expected);
 
-    let oc = color.channels();
-    let banded_threads = crate::threading::resolve(options.threads);
-    if plan.len() == 1
-        && !options.partial
-        && banded_threads > 1
-        && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES
-    {
+    if plan.len() == 1 && !options.partial && parallel {
         return convert_banded(info, &mut raw, (wu, hu), banded_threads).map(|pixels| (color, pixels));
     }
-    let unfiltered = plan.len() > 1
-        && !options.partial
-        && banded_threads > 1
-        && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
+    let unfiltered = plan.len() > 1 && !options.partial && parallel;
     if unfiltered {
         unfilter_passes_parallel(&mut raw, &plan, bits, banded_threads)?;
         let rows = crate::threading::rows_per_band(hu, banded_threads);
