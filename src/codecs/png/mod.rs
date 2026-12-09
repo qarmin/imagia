@@ -787,10 +787,12 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let oc = color.channels();
     let banded_threads = crate::threading::resolve(options.threads);
     let parallel = banded_threads > 1 && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
-    if plan.len() == 1 && !options.partial && !parallel {
-        if let Some(pixels) = decode_streaming(info, (wu, hu), zdata) {
-            return Ok((color, pixels));
-        }
+    if plan.len() == 1
+        && !options.partial
+        && !parallel
+        && let Some(pixels) = decode_streaming(info, (wu, hu), zdata)
+    {
+        return Ok((color, pixels));
     }
     let mut raw = match crate::codecs::inflate_zlib_with_limit(zdata, expected) {
         Ok(v) => v,

@@ -711,7 +711,7 @@ fn quantise_channel<const N: usize, T: Copy>(
     max: f32,
     to_sample: impl Fn(f32) -> T,
 ) {
-    for (pixel, &v) in chunk.chunks_exact_mut(N).zip(plane) {
+    for (pixel, &v) in chunk.as_chunks_mut::<N>().0.iter_mut().zip(plane) {
         pixel[out] = to_sample(v.clamp(0.0, 1.0) * max + 0.5);
     }
 }

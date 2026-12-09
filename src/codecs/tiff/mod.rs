@@ -473,6 +473,7 @@ fn place_chunk_words(g: &Geometry, job: &ChunkJob, raw: &[u8], dst: &mut [u16]) 
             break;
         }
         let src = &raw[row * chunk_row_bytes..][..keep * 2];
+        #[allow(clippy::suspicious_operation_groupings)]
         let out = &mut dst[y * samples_per_row + job.x0 * g.per_chunk..][..keep];
         for (d, s) in out.iter_mut().zip(src.as_chunks::<2>().0) {
             *d = if g.little {

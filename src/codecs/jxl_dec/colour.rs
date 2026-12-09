@@ -292,7 +292,7 @@ type SrgbTable = [f32; SRGB_TABLE_MASK + 1];
 fn srgb_table() -> &'static SrgbTable {
     static TABLE: std::sync::OnceLock<Box<SrgbTable>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut table = Box::new([0.0; SRGB_TABLE_MASK + 1]);
+        let mut table: Box<SrgbTable> = vec![0.0; SRGB_TABLE_MASK + 1].into_boxed_slice().try_into().expect("table size");
         for (i, v) in table.iter_mut().enumerate().take(SRGB_TABLE_SIZE + 1) {
             *v = srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32);
         }

@@ -1929,11 +1929,11 @@ fn upsample_row<const AVX2: bool>(
         _ => {
             let src = row(if ve == 2 { y / 2 } else { y });
             let tail = out.len() / 2;
-            let mut pairs = out.chunks_exact_mut(2);
-            for (pair, &v) in pairs.by_ref().zip(src) {
-                pair.copy_from_slice(&[v, v]);
+            let (pairs, remainder) = out.as_chunks_mut::<2>();
+            for (pair, &v) in pairs.iter_mut().zip(src) {
+                *pair = [v, v];
             }
-            if let (Some(last), Some(&v)) = (pairs.into_remainder().first_mut(), src.get(tail)) {
+            if let (Some(last), Some(&v)) = (remainder.first_mut(), src.get(tail)) {
                 *last = v;
             }
         }

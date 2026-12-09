@@ -149,7 +149,7 @@ impl<'a> Bits<'a> {
         if self.marker.is_none()
             && let Some(chunk) = self.data.get(self.at..self.at + 8)
         {
-            let v = u64::from_be_bytes(chunk.try_into().unwrap());
+            let v = u64::from_be_bytes(*chunk.first_chunk().expect("eight bytes"));
             let has_ff = (v ^ u64::MAX).wrapping_sub(0x0101_0101_0101_0101) & v & 0x8080_8080_8080_8080 != 0;
             if self.unstuffed || !has_ff {
                 let bytes = (64 - self.count) >> 3;

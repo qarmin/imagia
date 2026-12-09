@@ -151,9 +151,9 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         for row in rows {
             let row = &row[..w * step];
             if step == 4 {
-                out.extend(row.chunks_exact(4).flat_map(|px| [px[r], px[g], px[b]]));
+                out.extend(row.as_chunks::<4>().0.iter().flat_map(|px| [px[r], px[g], px[b]]));
             } else {
-                out.extend(row.chunks_exact(3).flat_map(|px| [px[r], px[g], px[b]]));
+                out.extend(row.as_chunks::<3>().0.iter().flat_map(|px| [px[r], px[g], px[b]]));
             }
         }
         return Image::new(w as u32, h.height as u32, 8, ColorType::Rgb, Pixels::U8(out));

@@ -741,10 +741,10 @@ fn significance_propagation(
                 }
 
                 if new_sig != 0 {
-                    let mut dp = dpp + x;
                     let val = 3u32 << (p - 2);
                     col_mask = 0xF;
-                    for _ in 0..4 {
+                    for column in 0..4 {
+                        let dp = dpp + x + column;
                         if (col_mask & new_sig) != 0 {
                             let mut sample_mask = 0x1111u32 & col_mask;
                             for row in 0..4 {
@@ -756,7 +756,6 @@ fn significance_propagation(
                                 sample_mask += sample_mask;
                             }
                         }
-                        dp += 1;
                         col_mask <<= 4;
                     }
                 }

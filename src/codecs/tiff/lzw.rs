@@ -14,7 +14,9 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
     let mut out = vec![0u8; expected + MAX_STRING];
     let mut pos = 0usize;
     let old = data.len() >= 2 && data[0] == 0 && data[1] & 1 == 1;
+    #[allow(clippy::large_stack_arrays)]
     let mut offsets = [0usize; 4096];
+    #[allow(clippy::large_stack_arrays)]
     let mut lengths = [0u16; 4096];
     let (mut bits, mut count, mut at) = (0u32, 0u32, 0usize);
     let (mut width, mut next) = (9u32, 258usize);

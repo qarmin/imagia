@@ -56,7 +56,7 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
 /// would dominate the dependency chain).
 fn average_narrow(bpp: usize, cur: &mut [u8], prev: &[u8]) {
     let prev = &prev[..cur.len()];
-    let avg = |left: u8, up: u8| ((u16::from(left) + u16::from(up)) / 2) as u8;
+    let avg = |left: u8, up: u8| u16::midpoint(u16::from(left), u16::from(up)) as u8;
     if bpp == 1 {
         let mut left = 0u8;
         for (c, &up) in cur.iter_mut().zip(prev) {

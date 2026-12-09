@@ -534,10 +534,10 @@ fn decode_image(
         bits.check()
     })();
     *bits = local;
-    if let Err(e) = decoded {
-        if !(partial && n > 0) {
-            return Err(e);
-        }
+    if let Err(e) = decoded
+        && !(partial && n > 0)
+    {
+        return Err(e);
     }
     Ok(out)
 }
@@ -697,7 +697,7 @@ fn predict_run(mode: u32, out: &mut [u32], row: usize, width: usize, from: usize
                     *c = last;
                 }
             }
-            if to == width && from <= width - 1 {
+            if to == width && from < width {
                 let x = width - 1;
                 let ($l, $t, $tr, $tl) = (last, above[x], current[0], above[x - 1]);
                 current[x] = add_pixels(current[x], $e);
@@ -804,14 +804,14 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool, rgb_ok: bool)
     let packed_rgb = rgb_ok && !has_alpha;
     let rgba = if packed_rgb {
         let mut rgb = vec![0u8; pixels.len() * 3];
-        for (out, p) in rgb.chunks_exact_mut(3).zip(pixels) {
+        for (out, p) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(pixels) {
             out.copy_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
         }
         rgb
     } else {
         let mut rgba = vec![0u8; pixels.len() * 4];
         let alpha_mask = if has_alpha { 0 } else { 0xFF00_0000 };
-        for (out, p) in rgba.chunks_exact_mut(4).zip(pixels) {
+        for (out, p) in rgba.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
             let argb = p | alpha_mask;
             out.copy_from_slice(&[(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8]);
         }

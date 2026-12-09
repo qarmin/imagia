@@ -363,7 +363,7 @@ fn idct_lanes(input: &[f32], out: &mut [f32], scratch: &mut [f32], n: usize, lan
 
 /// `dst[c * dst_stride + r] = src[r * src_stride + c]` for `r < rows`, `c < cols`, in 8 by 8 tiles when the shape allows.
 fn transpose(src: &[f32], src_stride: usize, rows: usize, cols: usize, dst: &mut [f32], dst_stride: usize) {
-    if rows % 8 != 0 || cols % 8 != 0 {
+    if !rows.is_multiple_of(8) || !cols.is_multiple_of(8) {
         for r in 0..rows {
             for c in 0..cols {
                 dst[c * dst_stride + r] = src[r * src_stride + c];

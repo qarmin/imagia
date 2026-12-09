@@ -624,7 +624,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         _ => ([0.0; 4], None),
     };
     // No tag says so: LibRaw's black level of the four Coolpix NRW that store plain rows (12-bit scale).
-    let black = if disguised && black == [0.0; 4] {
+    let black = if disguised && black.iter().all(|&v| v == 0.0) {
         [COOLPIX_PLAIN_BLACK; 4]
     } else {
         black

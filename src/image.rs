@@ -251,7 +251,7 @@ impl Image {
                     }
                 }
                 [r, g, b] => {
-                    for (((o, &r), &g), &b) in narrow.chunks_exact_mut(3).zip(r).zip(g).zip(b) {
+                    for (((o, &r), &g), &b) in narrow.as_chunks_mut::<3>().0.iter_mut().zip(r).zip(g).zip(b) {
                         overflow |= r | g | b;
                         o[0] = r as u8;
                         o[1] = g as u8;
@@ -276,7 +276,7 @@ impl Image {
         match planes {
             [p] => samples.copy_from_slice(p),
             [r, g, b] => {
-                for (((o, &r), &g), &b) in samples.chunks_exact_mut(3).zip(r).zip(g).zip(b) {
+                for (((o, &r), &g), &b) in samples.as_chunks_mut::<3>().0.iter_mut().zip(r).zip(g).zip(b) {
                     o[0] = r;
                     o[1] = g;
                     o[2] = b;
