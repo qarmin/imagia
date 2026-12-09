@@ -208,9 +208,9 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     let resources_len = r.u32()?;
     let resources = r.take(resources_len)?;
     let layers = if version == 2 {
-        let hi = r.u32()?;
-        let lo = r.u32()?;
-        (hi << 32) | lo
+        let hi = r.u32()? as u64;
+        let lo = r.u32()? as u64;
+        usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
     } else {
         r.u32()?
     };

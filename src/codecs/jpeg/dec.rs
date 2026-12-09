@@ -2090,7 +2090,7 @@ fn clamp_sample(x: i32) -> u8 {
 fn idct<const AVX2: bool>(
     block: &[i16; 64],
     q: &[i32; 64],
-    q16: &[i16; 64],
+    #[cfg_attr(not(target_arch = "x86_64"), allow(unused_variables))] q16: &[i16; 64],
     ssize: usize,
     out: &mut [u8],
     stride: usize,

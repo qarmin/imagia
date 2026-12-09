@@ -1,0 +1,316 @@
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use anyhow::{Context, Result, bail};
+use clap::{Args, ValueEnum};
+use imgalifier::ops::Filter;
+use imgalifier::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames};
+
+use crate::encoder::{EncodeArgs, Encoder};
+use crate::fit::fit_and_encode;
+use crate::source::describe;
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ScaleArg {
+    Half,
+    Quarter,
+    Eighth,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum FilterArg {
+    Nearest,
+    Box,
+    Bilinear,
+    CatmullRom,
+    Gaussian,
+    Lanczos3,
+}
+
+impl From<FilterArg> for Filter {
+    fn from(f: FilterArg) -> Self {
+        match f {
+            FilterArg::Nearest => Self::Nearest,
+            FilterArg::Box => Self::Box,
+            FilterArg::Bilinear => Self::Bilinear,
+            FilterArg::CatmullRom => Self::CatmullRom,
+            FilterArg::Gaussian => Self::Gaussian,
+            FilterArg::Lanczos3 => Self::Lanczos3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
+fn parse_size(s: &str) -> Result<Size, String> {
+    let (w, h) = s.split_once(['x', 'X']).ok_or("expected WIDTHxHEIGHT")?;
+    let size = Size {
+        width: w.parse().map_err(|e| format!("{e}"))?,
+        height: h.parse().map_err(|e| format!("{e}"))?,
+    };
+    if size.width == 0 || size.height == 0 {
+        return Err("sides must be above 0".to_owned());
+    }
+    Ok(size)
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ConvertArgs {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    #[command(flatten)]
+    pub encode: EncodeArgs,
+    /// Resize to exactly WIDTHxHEIGHT
+    #[arg(long, value_parser = parse_size, conflicts_with = "fit")]
+    pub resize: Option<Size>,
+    /// Shrink to fit inside WIDTHxHEIGHT keeping the aspect ratio (never enlarges)
+    #[arg(long, value_parser = parse_size)]
+    pub fit: Option<Size>,
+    /// Filter of --resize and --fit
+    #[arg(long, value_enum, default_value = "lanczos3")]
+    pub filter: FilterArg,
+    /// Shrink while decoding (JPEG does it in the DCT domain)
+    #[arg(long, value_enum)]
+    pub scale: Option<ScaleArg>,
+    /// Take only this frame (0-based) of an animation or multi-page file
+    #[arg(long, conflicts_with = "all_frames")]
+    pub frame: Option<usize>,
+    /// Convert every frame: into one animated file when the format has frames, else into OUTPUT_000.ext, ...
+    #[arg(long)]
+    pub all_frames: bool,
+    /// Do not apply the EXIF orientation
+    #[arg(long)]
+    pub no_orient: bool,
+    /// Copy EXIF, ICC and XMP into the output (dropped by default)
+    #[arg(long)]
+    pub keep_metadata: bool,
+    /// Return what could be decoded from a damaged file
+    #[arg(long, conflicts_with = "strict")]
+    pub partial: bool,
+    /// Refuse files with any anomaly
+    #[arg(long)]
+    pub strict: bool,
+    /// Decode the embedded preview of camera raw files instead of the sensor data
+    #[arg(long)]
+    pub raw_preview: bool,
+    /// Decoder and encoder threads (0 = library default)
+    #[arg(long, default_value_t = 0)]
+    pub threads: usize,
+}
+
+impl ConvertArgs {
+    fn decoder<'a>(&self, bytes: &'a [u8]) -> Decode<'a> {
+        let scale = match self.scale {
+            None => Scale::Full,
+            Some(ScaleArg::Half) => Scale::Half,
+            Some(ScaleArg::Quarter) => Scale::Quarter,
+            Some(ScaleArg::Eighth) => Scale::Eighth,
+        };
+        Decode::new(bytes)
+            .scale(scale)
+            .threads(self.threads)
+            .partial(self.partial)
+            .strict(self.strict)
+            .orient(!self.no_orient)
+            .raw_preview(self.raw_preview)
+    }
+
+    fn transform(&self, image: Image) -> Result<Image> {
+        let filter = Filter::from(self.filter);
+        Ok(match (self.resize, self.fit) {
+            (Some(s), _) => image.resize(s.width, s.height, filter)?,
+            (None, Some(s)) => image.resize_to_fit(s.width, s.height, filter)?,
+            (None, None) => image,
+        })
+    }
+
+    fn keeps_float(&self) -> bool {
+        self.resize.is_none() && self.fit.is_none() && self.frame.is_none() && !self.all_frames && self.scale.is_none()
+    }
+}
+
+fn float_encoder(encoder: Encoder) -> Option<EncodeFloat> {
+    match encoder {
+        Encoder::Exr => Some(EncodeFloat::Exr { half: false }),
+        Encoder::Hdr => Some(EncodeFloat::Hdr),
+        Encoder::Pfm => Some(EncodeFloat::Pfm),
+        _ => None,
+    }
+}
+
+fn is_float_input(bytes: &[u8]) -> bool {
+    match Format::detect(bytes) {
+        Some(Format::Exr | Format::Hdr) => true,
+        Some(Format::Pnm) => bytes.starts_with(b"PF") || bytes.starts_with(b"Pf"),
+        _ => false,
+    }
+}
+
+fn has_frames(format: Format) -> bool {
+    matches!(
+        format,
+        Format::Gif
+            | Format::Png
+            | Format::Webp
+            | Format::Jxl
+            | Format::Tiff
+            | Format::Dcx
+            | Format::Xcursor
+            | Format::Ico
+    )
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<()> {
+    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+}
+
+fn numbered(path: &Path, index: usize) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name = match path.extension() {
+        Some(ext) => format!("{stem}_{index:03}.{}", ext.to_string_lossy()),
+        None => format!("{stem}_{index:03}"),
+    };
+    path.with_file_name(name)
+}
+
+fn ms(start: Instant) -> String {
+    format!("{:.1} ms", start.elapsed().as_secs_f64() * 1000.0)
+}
+
+pub fn run(args: &ConvertArgs) -> Result<()> {
+    let bytes = std::fs::read(&args.input).with_context(|| format!("reading {}", args.input.display()))?;
+    let (encoder, how) = args.encode.resolve(&args.output)?;
+    let input_format = Format::detect(&bytes).map_or_else(|| "unknown".to_owned(), |f| format!("{f:?}"));
+
+    if let Some(float_how) = float_encoder(encoder)
+        && args.keeps_float()
+        && is_float_input(&bytes)
+    {
+        let start = Instant::now();
+        let image = args.decoder(&bytes).run_float().context("decoding")?;
+        let decoded = ms(start);
+        let start = Instant::now();
+        let out = image.encode_threaded(float_how, args.threads).context("encoding")?;
+        write(&args.output, &out)?;
+        eprintln!(
+            "{input_format} {}x{} float -> {} {} bytes (decode {decoded}, encode {})",
+            image.width(),
+            image.height(),
+            encoder.name(),
+            out.len(),
+            ms(start)
+        );
+        return Ok(());
+    }
+
+    if args.all_frames || args.frame.is_some() {
+        return convert_frames(args, &bytes, encoder, how);
+    }
+
+    let start = Instant::now();
+    let (image, metadata) = if args.keep_metadata {
+        let (image, metadata) = args.decoder(&bytes).run_with_metadata().context("decoding")?;
+        let metadata = if args.no_orient {
+            metadata
+        } else {
+            metadata.after_transform()
+        };
+        (image, Some(metadata))
+    } else {
+        (args.decoder(&bytes).run().context("decoding")?, None)
+    };
+    let decoded = ms(start);
+    let source = describe(&image);
+    let image = args.transform(image)?;
+
+    let start = Instant::now();
+    let fitted = fit_and_encode(&image, encoder, how, args.threads)
+        .with_context(|| format!("encoding as {}", encoder.name()))?;
+    let out = match metadata {
+        Some(metadata) => imgalifier::embed_metadata(&fitted.bytes, &metadata).context("embedding metadata")?,
+        None => fitted.bytes,
+    };
+    write(&args.output, &out)?;
+    let note = if fitted.note.is_empty() {
+        String::new()
+    } else {
+        format!(" [{}]", fitted.note)
+    };
+    eprintln!(
+        "{input_format} {source} -> {} {} {} bytes{note} (decode {decoded}, encode {})",
+        encoder.name(),
+        describe(&fitted.image),
+        out.len(),
+        ms(start)
+    );
+    Ok(())
+}
+
+fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
+    let frames = args.decoder(bytes).frames().context("decoding frames")?;
+    let frames: Vec<Frame> = match args.frame {
+        Some(index) => {
+            let count = frames.len();
+            match frames.into_iter().nth(index) {
+                Some(frame) => vec![frame],
+                None => bail!("frame {index} requested, the file has {count}"),
+            }
+        }
+        None => frames,
+    };
+    let frames = frames
+        .into_iter()
+        .map(|f| {
+            Ok(Frame {
+                image: args.transform(f.image)?,
+                delay_ms: f.delay_ms,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    if let [frame] = frames.as_slice() {
+        let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
+        write(&args.output, &fitted.bytes)?;
+        eprintln!("1 frame -> {} {} bytes", encoder.name(), fitted.bytes.len());
+    } else if has_frames(how.format()) {
+        let out = encode_frames(&frames, how, 0).context("encoding frames")?;
+        write(&args.output, &out)?;
+        eprintln!("{} frames -> {} {} bytes", frames.len(), encoder.name(), out.len());
+    } else {
+        for (i, frame) in frames.iter().enumerate() {
+            let fitted = fit_and_encode(&frame.image, encoder, how, args.threads)?;
+            write(&numbered(&args.output, i), &fitted.bytes)?;
+        }
+        eprintln!(
+            "{} frames -> {} files {}",
+            frames.len(),
+            encoder.name(),
+            numbered(&args.output, 0).display()
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_parse() {
+        assert_eq!(parse_size("64x32"), Ok(Size { width: 64, height: 32 }));
+        parse_size("0x5").unwrap_err();
+        parse_size("64").unwrap_err();
+    }
+
+    #[test]
+    fn numbered_keeps_extension() {
+        assert_eq!(numbered(Path::new("a/out.png"), 7), PathBuf::from("a/out_007.png"));
+    }
+}

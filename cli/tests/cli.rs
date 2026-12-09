@@ -1,0 +1,126 @@
+#![allow(clippy::unwrap_used)]
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+fn out_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../tmp/test_out/cli")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_imgalifier"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn ok(args: &[&str]) -> String {
+    let out = run(args);
+    assert!(
+        out.status.success(),
+        "{args:?} failed:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn path(p: &std::path::Path) -> &str {
+    p.to_str().unwrap()
+}
+
+/// A small PNG of the builtin photo to convert from.
+fn small_png(dir: &std::path::Path) -> PathBuf {
+    ok(&["export-all", "--size", "48", "--only", "png", "-o", path(dir)]);
+    dir.join("builtin.png.png")
+}
+
+#[test]
+fn convert_by_extension_and_by_encoder() {
+    let dir = out_dir("convert");
+    let input = small_png(&dir);
+    let jpg = dir.join("a.jpg");
+    ok(&["convert", path(&input), path(&jpg), "--quality", "70"]);
+    assert!(std::fs::read(&jpg).unwrap().starts_with(&[0xFF, 0xD8]));
+
+    let qoi = dir.join("a.bin");
+    ok(&[
+        "convert",
+        path(&input),
+        path(&qoi),
+        "--encoder",
+        "qoi",
+        "--fit",
+        "16x16",
+    ]);
+    assert!(std::fs::read(&qoi).unwrap().starts_with(b"qoif"));
+    assert!(ok(&["info", path(&qoi)]).contains("12x16"));
+}
+
+#[test]
+fn parameter_of_another_encoder_is_refused() {
+    let dir = out_dir("refuse");
+    let input = small_png(&dir);
+    let out = run(&["convert", path(&input), path(&dir.join("a.png")), "--quality", "80"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--quality"));
+}
+
+#[test]
+fn export_all_writes_a_file_per_encoder() {
+    let dir = out_dir("export");
+    let listing = ok(&["export-all", "--size", "64", "-o", path(&dir)]);
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    assert_eq!(files, listing.lines().count());
+    assert!(files > 100, "{files} files");
+}
+
+#[test]
+fn roundtrip_passes() {
+    let text = ok(&["roundtrip", "--size", "64"]);
+    assert!(text.contains("# ") && text.contains(" 0 failed"), "{text}");
+}
+
+#[test]
+fn bench_report_compares_with_itself() {
+    let dir = out_dir("bench");
+    let report = ok(&[
+        "bench",
+        "--size",
+        "32",
+        "--iterations",
+        "1",
+        "--threads",
+        "1,2",
+        "--only",
+        "png,jpeg,qoi",
+    ]);
+    assert!(report.starts_with("# imgalifier-bench v1"), "{report}");
+    let a = dir.join("a.txt");
+    let b = dir.join("b.txt");
+    std::fs::write(&a, &report).unwrap();
+    std::fs::write(&b, format!("$ ./imgalifier bench\n{report}$ exit\n")).unwrap();
+    let compared = ok(&["bench-compare", path(&a), path(&b)]);
+    for metric in ["enc_t1", "dec_t1", "enc_t2", "dec_t2"] {
+        assert!(compared.contains(metric), "{compared}");
+    }
+    assert!(!compared.contains("output differs"), "{compared}");
+}
+
+#[test]
+fn info_and_formats_run() {
+    let dir = out_dir("info");
+    let input = small_png(&dir);
+    assert!(ok(&["info", path(&input)]).contains("Png"));
+    let formats = ok(&["formats"]);
+    assert!(
+        formats
+            .lines()
+            .any(|l| l.starts_with("Jpeg ") && l.contains("jpeg-progressive"))
+    );
+}

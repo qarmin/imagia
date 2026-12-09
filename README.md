@@ -122,6 +122,7 @@ Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; co
 ## Layout
 
 - `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
+- `cli/` - the `imgalifier` command (`imgalifier-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
 - `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
 - `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)

@@ -1017,6 +1017,7 @@ fn encode_impl<const AVX2: bool>(
     } else {
         let mut owner = [0_usize; BATCH];
         let mut place = [Slot::Dummy { dc_from: 0 }; BATCH];
+        #[cfg_attr(not(target_arch = "x86_64"), allow(unused_mut, unused_variables))]
         let mut natural = [[0_i16; 64]; BATCH];
         for my in 0..mcus_y {
             fill_strip::<AVX2>(&mut comps, samples, &geometry, my, &mut chroma_rows, false);
