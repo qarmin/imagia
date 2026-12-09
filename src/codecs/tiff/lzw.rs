@@ -7,28 +7,24 @@ fn bad() -> Error {
     Error::corrupt("tiff", "bad LZW code")
 }
 
-/// Appends the string of `code` to `reversed`, last byte first.
-fn expand(mut code: usize, prefix: &[u16], suffix: &[u8], reversed: &mut Vec<u8>) {
-    loop {
-        reversed.push(suffix[code]);
-        if code < 256 {
-            return;
-        }
-        code = usize::from(prefix[code]);
-    }
-}
-
+/// Every table entry is the string of its prefix code plus the first byte of the next string, so it sits contiguously
+/// in the output at `offsets[code]` and is expanded with one copy.
 pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(expected);
+    const MAX_STRING: usize = 4096;
+    let mut out = vec![0u8; expected + MAX_STRING];
+    let mut pos = 0usize;
     let old = data.len() >= 2 && data[0] == 0 && data[1] & 1 == 1;
-    let mut prefix = vec![0u16; 4096];
-    let mut suffix: Vec<u8> = (0..=255).chain(std::iter::repeat_n(0, 4096 - 256)).collect();
+    let mut offsets = [0usize; 4096];
+    let mut lengths = [0u16; 4096];
     let (mut bits, mut count, mut at) = (0u32, 0u32, 0usize);
-    let (mut width, mut next, mut previous) = (9u32, 258usize, None::<usize>);
-    let mut reversed = Vec::new();
-    while out.len() < expected {
+    let (mut width, mut next) = (9u32, 258usize);
+    let mut previous = None::<(usize, usize)>;
+    while pos < expected {
         while count < width {
-            let Some(&b) = data.get(at) else { return Ok(out) };
+            let Some(&b) = data.get(at) else {
+                out.truncate(pos);
+                return Ok(out);
+            };
             bits = if old {
                 bits | u32::from(b) << count
             } else {
@@ -54,30 +50,35 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
             }
             _ => {}
         }
-        let Some(prev) = previous else {
+        let Some((prev, prev_start)) = previous else {
             if code > 255 {
                 return Err(bad());
             }
-            out.push(code as u8);
-            previous = Some(code);
+            out[pos] = code as u8;
+            previous = Some((code, pos));
+            pos += 1;
             continue;
         };
-        reversed.clear();
-        if code < next {
-            expand(code, &prefix, &suffix, &mut reversed);
+        let start = pos;
+        if code < 256 {
+            out[pos] = code as u8;
+            pos += 1;
+        } else if code < next {
+            let l = usize::from(lengths[code]);
+            let o = offsets[code];
+            out.copy_within(o..o + l, pos);
+            pos += l;
         } else if code == next {
-            let mut head = Vec::new();
-            expand(prev, &prefix, &suffix, &mut head);
-            reversed.push(head[head.len() - 1]);
-            reversed.extend_from_slice(&head);
+            let l = if prev < 256 { 1 } else { usize::from(lengths[prev]) };
+            out.copy_within(prev_start..prev_start + l, pos);
+            out[pos + l] = out[pos];
+            pos += l + 1;
         } else {
             return Err(bad());
         }
-        let first = reversed[reversed.len() - 1];
-        out.extend(reversed.iter().rev());
         if next < 4096 {
-            prefix[next] = prev as u16;
-            suffix[next] = first;
+            offsets[next] = prev_start;
+            lengths[next] = if prev < 256 { 2 } else { lengths[prev] + 1 };
             next += 1;
             let early = usize::from(!old);
             width = match next + early {
@@ -87,7 +88,7 @@ pub(super) fn decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
                 _ => 12,
             };
         }
-        previous = Some(code);
+        previous = Some((code, start));
     }
     out.truncate(expected);
     Ok(out)
