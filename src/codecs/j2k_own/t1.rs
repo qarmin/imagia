@@ -524,6 +524,20 @@ pub(crate) fn encode_block(
     orientation: Orientation,
     style: u8,
 ) -> (Vec<u8>, u32, u32) {
+    if style == 0 && w > 0 && h > 0 {
+        return super::t1_fast::encode_block(coefficients, w, h, orientation);
+    }
+    encode_block_generic(coefficients, w, h, orientation, style)
+}
+
+/// The encoder on the shared block model: every style, and the oracle of the fast one.
+pub(super) fn encode_block_generic(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+) -> (Vec<u8>, u32, u32) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
@@ -612,6 +626,31 @@ mod tests {
                             );
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fast_encoder_equals_the_generic_one() {
+        for orientation in [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh] {
+            for (w, h) in [
+                (1usize, 1usize),
+                (4, 4),
+                (5, 7),
+                (3, 9),
+                (16, 16),
+                (64, 64),
+                (32, 5),
+                (7, 64),
+            ] {
+                for scale in [1u32, 7, 255, 4000, 1 << 20] {
+                    let coefficients = block(w, h, (w * 17 + h) as u64 + u64::from(scale), scale);
+                    assert_eq!(
+                        super::super::t1_fast::encode_block(&coefficients, w, h, orientation),
+                        encode_block_generic(&coefficients, w, h, orientation, 0),
+                        "{w}x{h} scale {scale}"
+                    );
                 }
             }
         }

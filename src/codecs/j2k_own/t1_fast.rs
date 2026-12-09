@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use super::mq::{ContextStates, Decoder, RUN_CONTEXT, UNIFORM_CONTEXT};
+use super::mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT};
 use super::t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context};
 
 const NEIGHBOURS: u32 = 0xFF;
@@ -279,4 +279,194 @@ pub(super) fn decode_block_half(
     }
     FLAGS_POOL.with(|p| *p.borrow_mut() = std::mem::take(&mut d.flags));
     values
+}
+
+struct FastEncoder<'a> {
+    w: usize,
+    h: usize,
+    stride: usize,
+    flags: Vec<u32>,
+    coefficients: &'a [i32],
+    tables: &'static Tables,
+    states: ContextStates,
+    mq: Encoder,
+}
+
+impl FastEncoder<'_> {
+    #[inline(always)]
+    fn bit(&self, i: usize, plane: u32) -> u8 {
+        ((self.coefficients[i].unsigned_abs() >> plane) & 1) as u8
+    }
+
+    #[inline(always)]
+    fn become_significant(&mut self, c: usize, i: usize) {
+        let f = self.flags[c];
+        let (cx, xor) = self.tables.sign[((f & 0xF) | ((f >> 4) & 0xF0)) as usize];
+        let negative = u32::from(self.coefficients[i] < 0);
+        self.mq
+            .encode(&mut self.states, usize::from(cx), (negative as u8) ^ xor);
+        let st = self.stride;
+        let neg = negative << SIGNS_SHIFT;
+        let fl = &mut self.flags;
+        let up = &mut fl[c - st - 1..c - st + 2];
+        up[0] |= SE;
+        up[1] |= S | (neg << 1);
+        up[2] |= SW;
+        let mid = &mut fl[c - 1..c + 2];
+        mid[0] |= E | (neg << 3);
+        mid[1] |= SIG | (negative << 15);
+        mid[2] |= W | (neg << 2);
+        let down = &mut fl[c + st - 1..c + st + 2];
+        down[0] |= NE;
+        down[1] |= N | neg;
+        down[2] |= NW;
+    }
+
+    fn significance_pass(&mut self, plane: u32) {
+        let (w, h, st) = (self.w, self.h, self.stride);
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let mut c = (y0 + 1) * st + x + 1;
+                let mut i = y0 * w + x;
+                if rows == 4
+                    && (self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st])
+                        & NEIGHBOURS
+                        == 0
+                {
+                    continue;
+                }
+                for _ in 0..rows {
+                    let f = self.flags[c];
+                    if f & SIG == 0 && f & NEIGHBOURS != 0 {
+                        let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                        self.flags[c] = f | VISITED;
+                        let bit = self.bit(i, plane);
+                        self.mq.encode(&mut self.states, cx, bit);
+                        if bit == 1 {
+                            self.become_significant(c, i);
+                        }
+                    }
+                    c += st;
+                    i += w;
+                }
+            }
+        }
+    }
+
+    fn refinement_pass(&mut self, plane: u32) {
+        let (w, h, st) = (self.w, self.h, self.stride);
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let mut c = (y0 + 1) * st + x + 1;
+                let mut i = y0 * w + x;
+                if rows == 4
+                    && (self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st]) & SIG == 0
+                {
+                    continue;
+                }
+                for _ in 0..rows {
+                    let f = self.flags[c];
+                    if f & (SIG | VISITED) == SIG {
+                        let cx = if f & REFINED != 0 {
+                            16
+                        } else if f & NEIGHBOURS != 0 {
+                            15
+                        } else {
+                            14
+                        };
+                        let bit = self.bit(i, plane);
+                        self.mq.encode(&mut self.states, cx, bit);
+                        self.flags[c] = f | REFINED;
+                    }
+                    c += st;
+                    i += w;
+                }
+            }
+        }
+    }
+
+    fn cleanup_pass(&mut self, plane: u32) {
+        let (w, h, st) = (self.w, self.h, self.stride);
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let c0 = (y0 + 1) * st + x + 1;
+                let i0 = y0 * w + x;
+                let mut start = 0;
+                if rows == 4 {
+                    let any = self.flags[c0] | self.flags[c0 + st] | self.flags[c0 + 2 * st] | self.flags[c0 + 3 * st];
+                    if any & (NEIGHBOURS | SIG | VISITED) == 0 {
+                        let bits = [
+                            self.bit(i0, plane),
+                            self.bit(i0 + w, plane),
+                            self.bit(i0 + 2 * w, plane),
+                            self.bit(i0 + 3 * w, plane),
+                        ];
+                        let first = bits.iter().position(|&b| b == 1);
+                        self.mq.encode(&mut self.states, RUN_CONTEXT, u8::from(first.is_some()));
+                        let Some(at) = first else { continue };
+                        self.mq.encode(&mut self.states, UNIFORM_CONTEXT, (at >> 1) as u8 & 1);
+                        self.mq.encode(&mut self.states, UNIFORM_CONTEXT, at as u8 & 1);
+                        self.become_significant(c0 + at * st, i0 + at * w);
+                        start = at + 1;
+                    }
+                }
+                let mut c = c0 + start * st;
+                let mut i = i0 + start * w;
+                for _ in start..rows {
+                    let f = self.flags[c];
+                    if f & (SIG | VISITED) != 0 {
+                        self.flags[c] = f & !VISITED;
+                    } else {
+                        let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                        let bit = self.bit(i, plane);
+                        self.mq.encode(&mut self.states, cx, bit);
+                        if bit == 1 {
+                            self.become_significant(c, i);
+                        }
+                    }
+                    c += st;
+                    i += w;
+                }
+            }
+        }
+    }
+}
+
+/// Same result as `t1::encode_block` for the default style (no bypass, reset, termination or causal contexts).
+pub(super) fn encode_block(coefficients: &[i32], w: usize, h: usize, orientation: Orientation) -> (Vec<u8>, u32, u32) {
+    let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
+    let numbps = 32 - largest.leading_zeros();
+    if numbps == 0 {
+        return (Vec::new(), 0, 0);
+    }
+    let passes = 3 * numbps - 2;
+    let stride = w + 2;
+    let mut e = FastEncoder {
+        w,
+        h,
+        stride,
+        flags: take_flags(stride * (h + 2)),
+        coefficients,
+        tables: tables(orientation),
+        states: ContextStates::new(),
+        mq: Encoder::new(),
+    };
+    let mut plane = numbps;
+    let mut kind = 2;
+    for pass in 0..passes {
+        if pass == 0 || kind == 0 {
+            plane -= 1;
+        }
+        match kind {
+            0 => e.significance_pass(plane),
+            1 => e.refinement_pass(plane),
+            _ => e.cleanup_pass(plane),
+        }
+        kind = (kind + 1) % 3;
+    }
+    FLAGS_POOL.with(|p| *p.borrow_mut() = std::mem::take(&mut e.flags));
+    (e.mq.finish(), numbps, passes)
 }
