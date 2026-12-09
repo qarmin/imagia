@@ -189,20 +189,17 @@ impl OutputColour {
                 #[inline(always)]
                 || {
                     for ((rs, gs), bs) in band {
-                        for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
-                            let mut rgb = [*r, *g, *b];
-                            if self.gray {
-                                let y = self.luminances[0] * rgb[0]
-                                    + self.luminances[1] * rgb[1]
-                                    + self.luminances[2] * rgb[2];
-                                rgb = [y; 3];
-                            } else if let Some(m) = &self.matrix {
-                                rgb = [
-                                    m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2],
-                                    m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2],
-                                    m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2],
-                                ];
+                        if self.transfer == Transfer::Srgb {
+                            for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
+                                [*r, *g, *b] = self.matrix_step([*r, *g, *b]);
                             }
+                            srgb_encode_slice(rs);
+                            srgb_encode_slice(gs);
+                            srgb_encode_slice(bs);
+                            continue;
+                        }
+                        for ((r, g), b) in rs.iter_mut().zip(gs.iter_mut()).zip(bs.iter_mut()) {
+                            let mut rgb = self.matrix_step([*r, *g, *b]);
                             if self.transfer == Transfer::Hlg {
                                 rgb = hlg_inverse_ootf(rgb, self.luminances, self.intensity_target);
                             }
@@ -214,6 +211,22 @@ impl OutputColour {
             );
         });
         debug_assert_eq!(len, planes[0].data.len());
+    }
+
+    #[inline(always)]
+    fn matrix_step(&self, rgb: [f32; 3]) -> [f32; 3] {
+        if self.gray {
+            let y = self.luminances[0] * rgb[0] + self.luminances[1] * rgb[1] + self.luminances[2] * rgb[2];
+            [y; 3]
+        } else if let Some(m) = &self.matrix {
+            [
+                m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2],
+                m[3] * rgb[0] + m[4] * rgb[1] + m[5] * rgb[2],
+                m[6] * rgb[0] + m[7] * rgb[1] + m[8] * rgb[2],
+            ]
+        } else {
+            rgb
+        }
     }
 
     fn encode(&self, v: f32) -> f32 {
@@ -271,22 +284,64 @@ fn srgb_exact(a: f32) -> f32 {
     }
 }
 
+const SRGB_TABLE_MASK: usize = (1 << 15) - 1;
+
+type SrgbTable = [f32; SRGB_TABLE_MASK + 1];
+
+/// The table padded to a power of two so lookups need no bounds checks and the loops vectorise.
+fn srgb_table() -> &'static SrgbTable {
+    static TABLE: std::sync::OnceLock<Box<SrgbTable>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = Box::new([0.0; SRGB_TABLE_MASK + 1]);
+        for (i, v) in table.iter_mut().enumerate().take(SRGB_TABLE_SIZE + 1) {
+            *v = srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32);
+        }
+        table
+    })
+}
+
 /// Linear to sRGB; between 0 and 1 a linearly interpolated table (error below 2e-6, far under one 16-bit step) replaces `powf`.
 fn srgb_encode(v: f32) -> f32 {
-    static TABLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        (0..=SRGB_TABLE_SIZE)
-            .map(|i| srgb_exact(i as f32 / SRGB_TABLE_SIZE as f32))
-            .collect()
-    });
     let a = v.abs();
     if a <= 0.003_130_8 || a >= 1.0 {
         return srgb_exact(a).copysign(v);
     }
+    srgb_interpolated(srgb_table(), a).copysign(v)
+}
+
+#[inline(always)]
+fn srgb_interpolated(table: &SrgbTable, a: f32) -> f32 {
     let scaled = a * SRGB_TABLE_SIZE as f32;
-    let index = scaled as usize;
+    let index = scaled as i32;
     let frac = scaled - index as f32;
-    (table[index] + (table[index + 1] - table[index]) * frac).copysign(v)
+    let (low, high) = (
+        table[index as usize & SRGB_TABLE_MASK],
+        table[index.wrapping_add(1) as usize & SRGB_TABLE_MASK],
+    );
+    low + (high - low) * frac
+}
+
+/// [`srgb_encode`] over a slice, with the same results; blocks without a value of 1 or more run branch free.
+#[inline(always)]
+fn srgb_encode_slice(values: &mut [f32]) {
+    let table = srgb_table();
+    for block in values.chunks_mut(64) {
+        if block.iter().any(|v| v.abs() >= 1.0) {
+            for v in block {
+                *v = srgb_encode(*v);
+            }
+            continue;
+        }
+        for v in block {
+            let a = v.abs();
+            let encoded = if a <= 0.003_130_8 {
+                12.92 * a
+            } else {
+                srgb_interpolated(table, a)
+            };
+            *v = encoded.copysign(*v);
+        }
+    }
 }
 
 /// Display light to scene light for HLG (skipped near the 300 nit system gamma of 1).
