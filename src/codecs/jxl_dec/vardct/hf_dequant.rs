@@ -124,7 +124,14 @@ pub(crate) fn dequant_hf(
             crate::avx2::with_avx2(|| {
                 for (y, matrix_row) in matrix.chunks_exact(w).enumerate() {
                     let base = (top + y) * src.width + left;
-                    dequant_row(&mut dst.data[base..base + w], &src.data[base..base + w], matrix_row, bias, numerator, mul);
+                    dequant_row(
+                        &mut dst.data[base..base + w],
+                        &src.data[base..base + w],
+                        matrix_row,
+                        bias,
+                        numerator,
+                        mul,
+                    );
                 }
             });
             Ok(())
