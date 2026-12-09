@@ -214,9 +214,9 @@ pub(crate) fn interleave<T: Copy + Default>(
             (&lh[(y / 2) * lw..][..lw], &hh[(y / 2) * hw..][..hw])
         };
         let (even, odd) = if parity.0 == 0 { (low, high) } else { (high, low) };
-        for (pair, (&e, &o)) in row.chunks_exact_mut(2).zip(even.iter().zip(odd)) {
-            pair[0] = e;
-            pair[1] = o;
+        let (pairs, _) = row.as_chunks_mut::<2>();
+        for (pair, (&e, &o)) in pairs.iter_mut().zip(even.iter().zip(odd)) {
+            *pair = [e, o];
         }
         if w % 2 == 1 {
             row[w - 1] = even[w / 2];
