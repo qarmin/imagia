@@ -460,7 +460,7 @@ pub(crate) fn encode_with(
     }
     marker(&mut out, 0x51, &siz);
     if ht {
-        let magb = (0..steps.len()).map(|band| max_planes_of(band)).max().unwrap_or(0);
+        let magb = (0..steps.len()).map(max_planes_of).max().unwrap_or(0);
         let low = match magb {
             0..=8 => 0,
             9..=27 => magb - 8,
