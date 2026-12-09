@@ -2013,6 +2013,11 @@ fn interleave(even: &[u8], odd: &[u8], out: &mut [u8]) {
 /// `jdcolor.c` `ycc_rgb_convert` with its fixed-point tables (computed inline, identical values).
 #[inline(always)]
 fn ycc_to_rgb<const AVX2: bool>(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
+    #[cfg(not(target_arch = "x86_64"))]
+    if !AVX2 {
+        ycc_to_rgb_per_pixel(y, cb, cr, out);
+        return;
+    }
     const N: usize = 16;
     #[inline(always)]
     fn block(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
@@ -2069,6 +2074,19 @@ fn ycc_to_rgb<const AVX2: bool>(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) 
         tr[..rest].copy_from_slice(&cr[at..n]);
         block(&ty, &tb, &tr, &mut to);
         out[at * 3..n * 3].copy_from_slice(&to[..rest * 3]);
+    }
+}
+
+/// The same as the blocked `ycc_to_rgb`, as one loop over pixels: LLVM vectorizes its 3-byte stores into
+/// interleaved ones (NEON `vst3`) where the blocked form ends in a byte store per sample.
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+#[inline(always)]
+fn ycc_to_rgb_per_pixel(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
+    for (px, ((&y, &cb), &cr)) in out.as_chunks_mut::<3>().0.iter_mut().zip(y.iter().zip(cb).zip(cr)) {
+        let (y, u, v) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
+        px[0] = (y + ((91881 * v + 32768) >> 16)).clamp(0, 255) as u8;
+        px[1] = (y + ((-22554 * u + 32768 - 46802 * v) >> 16)).clamp(0, 255) as u8;
+        px[2] = (y + ((116130 * u + 32768) >> 16)).clamp(0, 255) as u8;
     }
 }
 
