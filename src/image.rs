@@ -239,9 +239,24 @@ impl Image {
         if planes.len() != color.channels() || planes.iter().any(|p| p.len() != pixels) {
             return Err(Error::InvalidArgument("plane count or length".into()));
         }
-        let mut samples = Vec::with_capacity(pixels * planes.len());
-        for i in 0..pixels {
-            samples.extend(planes.iter().map(|p| p[i]));
+        let c = planes.len();
+        let mut samples = vec![0_u16; pixels * c];
+        match planes {
+            [p] => samples.copy_from_slice(p),
+            [r, g, b] => {
+                for (((o, &r), &g), &b) in samples.chunks_exact_mut(3).zip(r).zip(g).zip(b) {
+                    o[0] = r;
+                    o[1] = g;
+                    o[2] = b;
+                }
+            }
+            _ => {
+                for (k, p) in planes.iter().enumerate() {
+                    for (o, &v) in samples[k..].iter_mut().step_by(c).zip(p) {
+                        *o = v;
+                    }
+                }
+            }
         }
         Self::from_samples(width, height, bits, color, samples)
     }
