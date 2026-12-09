@@ -1382,6 +1382,40 @@ struct Palette {
     stride: usize,
 }
 
+/// Colour index of packed RGB(A) pixels: open addressing over 512 slots, enough for the 256 colours a palette holds.
+struct ColourIndex {
+    keys: [u32; 512],
+    values: [u16; 512],
+    used: [bool; 512],
+}
+
+impl ColourIndex {
+    fn new() -> Self {
+        Self {
+            keys: [0; 512],
+            values: [0; 512],
+            used: [false; 512],
+        }
+    }
+
+    /// The index of `key`, or `next` after inserting it.
+    fn get_or_insert(&mut self, key: u32, next: u16) -> u16 {
+        let mut slot = (key.wrapping_mul(0x9E37_79B1) >> 23) as usize;
+        loop {
+            if !self.used[slot] {
+                self.used[slot] = true;
+                self.keys[slot] = key;
+                self.values[slot] = next;
+                return next;
+            }
+            if self.keys[slot] == key {
+                return self.values[slot];
+            }
+            slot = (slot + 1) & 511;
+        }
+    }
+}
+
 /// RGB or RGBA 8-bit images with at most 256 distinct colours; RGBA keeps a full-length `tRNS` so it decodes as RGBA.
 fn palettise(image: &Image) -> Option<Palette> {
     let (Pixels::U8(samples), channels) = (image.pixels(), image.color().channels()) else {
@@ -1391,18 +1425,27 @@ fn palettise(image: &Image) -> Option<Palette> {
         return None;
     }
     let (w, h) = (image.width() as usize, image.height() as usize);
-    let mut index = std::collections::HashMap::new();
+    let mut index = ColourIndex::new();
     let mut colours: Vec<&[u8]> = Vec::new();
     let mut indices = Vec::with_capacity(w * h);
+    let mut last = None;
     for px in samples.chunks_exact(channels) {
-        let next = colours.len();
-        let i = *index.entry(px).or_insert(next);
-        if i == next {
-            if next == 256 {
-                return None;
+        let key = px.iter().fold(0u32, |k, &b| (k << 8) | u32::from(b));
+        let i = match last {
+            Some((k, i)) if k == key => i,
+            _ => {
+                let next = colours.len() as u16;
+                let i = index.get_or_insert(key, next);
+                if i == next {
+                    if next == 256 {
+                        return None;
+                    }
+                    colours.push(px);
+                }
+                last = Some((key, i));
+                i
             }
-            colours.push(px);
-        }
+        };
         indices.push(i as u8);
     }
     let depth = match colours.len() {
@@ -1450,6 +1493,7 @@ fn encode_palette(image: &Image, palette: &Palette, settings: Settings) -> Vec<u
     out
 }
 
+#[cfg(any(feature = "ico", feature = "icns"))]
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
     encode_with(image, DEFAULT)
 }
@@ -1487,8 +1531,12 @@ pub(crate) fn encode_with(image: &Image, settings: Settings) -> Vec<u8> {
         return out;
     }
     if let Some(palette) = palettise(image) {
-        let direct = encode_direct(image, settings);
         let indexed = encode_palette(image, &palette, settings);
+        // Above this size the palette always wins, so the direct encoding is only tried for small pictures.
+        if image.pixel_count() > 64 * 64 {
+            return indexed;
+        }
+        let direct = encode_direct(image, settings);
         return if indexed.len() < direct.len() { indexed } else { direct };
     }
     encode_direct(image, settings)
@@ -1521,9 +1569,9 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
     out
 }
 
-fn pixel_bytes(image: &Image) -> (u8, Vec<u8>) {
+fn pixel_bytes(image: &Image) -> (u8, std::borrow::Cow<'_, [u8]>) {
     match image.pixels() {
-        Pixels::U8(v) => (8, v.clone()),
+        Pixels::U8(v) => (8, std::borrow::Cow::Borrowed(v)),
         Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
     }
 }
