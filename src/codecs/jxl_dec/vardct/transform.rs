@@ -367,24 +367,30 @@ pub(crate) fn idct_2d(buf: &mut [f32], stride: usize, w: usize, h: usize) {
         separable(buf, stride, w, h, idct_1d);
         return;
     }
-    let mut a = vec![0f32; w * h];
-    let mut b = vec![0f32; w * h];
-    let mut scratch = vec![0f32; 4 * w.max(h) * w.max(h)];
-    for y in 0..h {
-        for x in 0..w {
-            a[x * h + y] = buf[y * stride + x];
+    thread_local! {
+        static BUFFERS: std::cell::RefCell<[Vec<f32>; 3]> = const { std::cell::RefCell::new([Vec::new(), Vec::new(), Vec::new()]) };
+    }
+    BUFFERS.with_borrow_mut(|buffers| {
+        let [a, b, scratch] = buffers;
+        a.resize(w * h, 0.0);
+        b.resize(w * h, 0.0);
+        scratch.resize(4 * w.max(h) * w.max(h), 0.0);
+        for y in 0..h {
+            for x in 0..w {
+                a[x * h + y] = buf[y * stride + x];
+            }
         }
-    }
-    idct_lanes(&a, &mut b, &mut scratch, w, h);
-    for y in 0..h {
-        for x in 0..w {
-            a[y * w + x] = b[x * h + y];
+        idct_lanes(a, b, scratch, w, h);
+        for y in 0..h {
+            for x in 0..w {
+                a[y * w + x] = b[x * h + y];
+            }
         }
-    }
-    idct_lanes(&a, &mut b, &mut scratch, h, w);
-    for y in 0..h {
-        buf[y * stride..y * stride + w].copy_from_slice(&b[y * w..(y + 1) * w]);
-    }
+        idct_lanes(a, b, scratch, h, w);
+        for y in 0..h {
+            buf[y * stride..y * stride + w].copy_from_slice(&b[y * w..(y + 1) * w]);
+        }
+    });
 }
 
 /// In-place 2D forward DCT (the exact inverse of `idct_2d`).
