@@ -449,7 +449,8 @@ fn decode_image(
         });
     }
     let mut cache = vec![0u32; cache_size];
-    let mut out: Vec<u32> = Vec::with_capacity(total);
+    let mut out = vec![0u32; total];
+    let mut n = 0usize;
     let mut cached_until = 0usize;
     let mut group_end = 0usize;
     let mut group = groups[0].as_ref();
@@ -462,9 +463,9 @@ fn decode_image(
     };
     let decoded: Result<()> = (|| {
         let bits = &mut local;
-        while out.len() < total {
-            if out.len() >= group_end {
-                let (x, y) = (out.len() % width, out.len() / width);
+        while n < total {
+            if n >= group_end {
+                let (x, y) = (n % width, n / width);
                 let group_index;
                 if meta.is_empty() {
                     group_index = 0;
@@ -472,7 +473,7 @@ fn decode_image(
                 } else {
                     let tile = meta[(y >> prefix_bits) * width.div_ceil(1 << prefix_bits) + (x >> prefix_bits)];
                     group_index = ((tile >> 8) & 0xFFFF) as usize;
-                    group_end = out.len() + ((1 << prefix_bits) - (x & ((1 << prefix_bits) - 1))).min(width - x);
+                    group_end = n + ((1 << prefix_bits) - (x & ((1 << prefix_bits) - 1))).min(width - x);
                 }
                 group = groups[group_index].as_ref();
             }
@@ -484,7 +485,8 @@ fn decode_image(
                 bits.fill();
                 let blue = u32::from(group.blue.read_filled(bits));
                 let alpha = u32::from(group.alpha.read_filled(bits));
-                out.push(alpha << 24 | red << 16 | (s as u32) << 8 | blue);
+                out[n] = alpha << 24 | red << 16 | (s as u32) << 8 | blue;
+                n += 1;
                 if partial {
                     bits.check()?;
                 }
@@ -500,27 +502,29 @@ fn decode_image(
                     let d = i64::from(dx) + i64::from(dy) * width as i64;
                     usize::try_from(d.max(1)).unwrap_or(1)
                 };
-                if distance > out.len() || out.len() + length > total {
+                if distance > n || n + length > total {
                     return Err(corrupt("backward reference out of range"));
                 }
-                let from = out.len() - distance;
+                let from = n - distance;
                 if distance >= length {
-                    out.extend_from_within(from..from + length);
+                    out.copy_within(from..from + length, n);
                 } else {
                     for k in 0..length {
-                        out.push(out[from + k]);
+                        out[n + k] = out[from + k];
                     }
                 }
+                n += length;
             } else {
                 let index = s - 280;
                 if index >= cache_size {
                     return Err(corrupt("colour cache index out of range"));
                 }
-                for pixel in &out[cached_until..] {
+                for pixel in &out[cached_until..n] {
                     cache[cache_key(*pixel, cache_bits)] = *pixel;
                 }
-                cached_until = out.len();
-                out.push(cache[index]);
+                cached_until = n;
+                out[n] = cache[index];
+                n += 1;
             }
             bits.check()?;
         }
@@ -528,10 +532,9 @@ fn decode_image(
     })();
     *bits = local;
     if let Err(e) = decoded {
-        if !(partial && !out.is_empty()) {
+        if !(partial && n > 0) {
             return Err(e);
         }
-        out.resize(total, 0);
     }
     Ok(out)
 }
@@ -601,14 +604,24 @@ fn inverse(transform: &Transform, pixels: Vec<u32>, width: usize, out_width: usi
         }
         Transform::ColorIndexing { table, bits } => {
             let height = pixels.len() / width;
-            let mut out = Vec::with_capacity(out_width * height);
-            let per = 1usize << bits;
-            let index_bits = 8 >> bits;
-            for y in 0..height {
-                for x in 0..out_width {
-                    let packed = (pixels[y * width + x / per] >> 8) & 255;
-                    let index = (packed >> (index_bits * (x % per))) & ((1 << index_bits) - 1);
-                    out.push(table.get(index as usize).copied().unwrap_or(0));
+            let mut out = vec![0u32; out_width * height];
+            let lookup = |index: u32| table.get(index as usize).copied().unwrap_or(0);
+            if *bits == 0 {
+                for (o, p) in out.iter_mut().zip(&pixels) {
+                    *o = lookup((*p >> 8) & 255);
+                }
+            } else {
+                let index_bits = 8 >> bits;
+                let mask = (1u32 << index_bits) - 1;
+                let per = 1usize << bits;
+                for (out_row, packed_row) in out.chunks_exact_mut(out_width).zip(pixels.chunks_exact(width)) {
+                    for (out_chunk, packed) in out_row.chunks_mut(per).zip(packed_row) {
+                        let mut packed = (*packed >> 8) & 255;
+                        for o in out_chunk {
+                            *o = lookup(packed & mask);
+                            packed >>= index_bits;
+                        }
+                    }
                 }
             }
             out
