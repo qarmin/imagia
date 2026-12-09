@@ -247,14 +247,12 @@ fn riff(body: &[u8]) -> Vec<u8> {
 
 pub(crate) fn encode(image: &Image, threads: usize, fast: bool) -> Result<Vec<u8>> {
     let (argb, has_alpha) = argb_of(image)?;
-    let payload = super::vp8l_enc::encode(
-        image.width() as usize,
-        image.height() as usize,
-        &argb,
-        has_alpha,
-        threads,
-        fast,
-    );
+    let (width, height) = (image.width() as usize, image.height() as usize);
+    let payload = if fast {
+        super::vp8l_enc::encode_fast_owned(width, height, argb, has_alpha, threads)
+    } else {
+        super::vp8l_enc::encode(width, height, &argb, has_alpha, threads, false)
+    };
     let mut body = Vec::with_capacity(payload.len() + 9);
     push_chunk(&mut body, *b"VP8L", &payload);
     Ok(riff(&body))
