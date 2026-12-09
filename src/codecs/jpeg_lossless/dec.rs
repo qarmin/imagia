@@ -233,13 +233,18 @@ impl<'a> Bits<'a> {
     }
 
     /// Difference of one sample (T.81 H.1.2.2): category, then that many extra bits.
-    #[inline]
+    #[inline(always)]
     pub(super) fn difference(&mut self, h: &Huffman) -> Result<i32> {
         let (d, len) = h.diff[self.peek(DIFF_BITS) as usize];
         if len > 0 {
             self.consume(u32::from(len));
             return Ok(i32::from(d));
         }
+        self.difference_slow(h)
+    }
+
+    #[inline(never)]
+    fn difference_slow(&mut self, h: &Huffman) -> Result<i32> {
         let s = u32::from(self.symbol(h)?);
         Ok(match s {
             0 => 0,
