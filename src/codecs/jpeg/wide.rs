@@ -622,6 +622,22 @@ fn round_half_away(x: f64) -> i32 {
 
 /// Samples of one component with `n` x `n` pixels per block (8 is the full size, 4, 2 and 1 drop the high frequencies).
 fn plane_samples(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 was just detected.
+        return unsafe { plane_samples_avx2(f, c, quant, n) };
+    }
+    plane_samples_body(f, c, quant, n)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn plane_samples_avx2(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
+    plane_samples_body(f, c, quant, n)
+}
+
+#[inline(always)]
+fn plane_samples_body(f: &Frame, c: &Component, quant: &[u16; 64], n: usize) -> Vec<i32> {
     let table = idct_table(n);
     let table_t: [[f64; 8]; 8] = std::array::from_fn(|v| std::array::from_fn(|x| table[x][v]));
     let (pw, ph) = (c.blocks_w * n, c.blocks_h * n);
