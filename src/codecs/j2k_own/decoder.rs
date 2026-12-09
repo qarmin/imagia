@@ -185,12 +185,19 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 };
                 let component = &mut comps[c];
                 for y in 0..rect.3 - rect.1 {
-                    for x in 0..tw {
-                        let value = match &decoded.planes {
-                            Planes::Int(p) => p[c][y * tw + x],
-                            Planes::Float(p) => round_to_i32(p[c][y * tw + x]),
-                        };
-                        component.samples[(rect.1 - oy + y) * component.w + (rect.0 - ox + x)] = value + shift;
+                    let start = (rect.1 - oy + y) * component.w + (rect.0 - ox);
+                    let target = &mut component.samples[start..start + tw];
+                    match &decoded.planes {
+                        Planes::Int(p) => {
+                            for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
+                                *t = v + shift;
+                            }
+                        }
+                        Planes::Float(p) => {
+                            for (t, &v) in target.iter_mut().zip(&p[c][y * tw..(y + 1) * tw]) {
+                                *t = round_to_i32(v) + shift;
+                            }
+                        }
                     }
                 }
             }
@@ -256,6 +263,19 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let component = &channel.component;
         if component.w == 0 || component.h == 0 {
             return Err(corrupt("empty component"));
+        }
+        if channel.dx == 1
+            && channel.dy == 1
+            && channel.depth >= precision
+            && component.w == width
+            && component.h == height
+        {
+            let shift = channel.shift;
+            return Ok(component
+                .samples
+                .iter()
+                .map(|&v| (v + shift).clamp(0, max) as u16)
+                .collect());
         }
         let mut plane = Vec::with_capacity(width * height);
         for y in 0..height {
