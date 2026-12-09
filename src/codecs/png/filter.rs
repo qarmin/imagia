@@ -49,6 +49,17 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         }
         return true;
     }
+    if matches!(kind, 1 | 3 | 4) && cur.len().is_multiple_of(bpp) && prev.len() >= cur.len() {
+        match bpp {
+            1 => return unfilter_pixels::<1>(kind, cur, prev),
+            2 => return unfilter_pixels::<2>(kind, cur, prev),
+            3 => return unfilter_pixels::<3>(kind, cur, prev),
+            4 => return unfilter_pixels::<4>(kind, cur, prev),
+            6 => return unfilter_pixels::<6>(kind, cur, prev),
+            8 => return unfilter_pixels::<8>(kind, cur, prev),
+            _ => {}
+        }
+    }
     unfilter_scalar(kind, bpp, cur, prev)
 }
 
@@ -76,6 +87,43 @@ fn average_narrow(bpp: usize, cur: &mut [u8], prev: &[u8]) {
             *c = c.wrapping_add(avg(l0, prev[prev.len() - 1]));
         }
     }
+}
+
+/// Sub, Average and Paeth a pixel at a time with the left and upper-left pixels in locals: no bounds checks, and the
+/// bytes of a pixel go in parallel.
+#[inline(always)]
+fn unfilter_pixels<const B: usize>(kind: u8, cur: &mut [u8], prev: &[u8]) -> bool {
+    let pixels = cur.as_chunks_mut::<B>().0.iter_mut().zip(prev.as_chunks::<B>().0);
+    let (mut left, mut upleft) = ([0_u8; B], [0_u8; B]);
+    match kind {
+        1 => {
+            for (px, _) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(left[k]);
+                }
+                *px = left;
+            }
+        }
+        3 => {
+            for (px, up) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(left[k].midpoint(up[k]));
+                }
+                *px = left;
+            }
+        }
+        4 => {
+            for (px, up) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(paeth_select(left[k], up[k], upleft[k]));
+                }
+                *px = left;
+                upleft = *up;
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
@@ -477,9 +525,23 @@ mod tests {
                 for kind in 1..5u8 {
                     let mut fast = cur.clone();
                     let mut slow = cur.clone();
+                    let mut pixelwise = cur.clone();
                     assert!(unfilter(kind, bpp, &mut fast, &prev));
                     assert!(unfilter_scalar(kind, bpp, &mut slow, &prev));
+                    assert!(
+                        match bpp {
+                            1 => unfilter_pixels::<1>(kind, &mut pixelwise, &prev),
+                            2 => unfilter_pixels::<2>(kind, &mut pixelwise, &prev),
+                            3 => unfilter_pixels::<3>(kind, &mut pixelwise, &prev),
+                            4 => unfilter_pixels::<4>(kind, &mut pixelwise, &prev),
+                            6 => unfilter_pixels::<6>(kind, &mut pixelwise, &prev),
+                            _ => unfilter_pixels::<8>(kind, &mut pixelwise, &prev),
+                        } || kind == 2
+                    );
                     assert_eq!(fast, slow, "kind {kind} bpp {bpp} pixels {pixels}");
+                    if kind != 2 {
+                        assert_eq!(pixelwise, slow, "pixelwise kind {kind} bpp {bpp} pixels {pixels}");
+                    }
                 }
             }
         }
