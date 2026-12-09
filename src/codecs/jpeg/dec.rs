@@ -2375,7 +2375,7 @@ mod tests {
         for y in 0..=255_u8 {
             for cr in 0..=255_u8 {
                 ycc_to_rgb_per_pixel(&[y; 256], &cb, &[cr; 256], &mut out);
-                for (u, px) in out.chunks_exact(3).enumerate() {
+                for (u, px) in out.as_chunks::<3>().0.iter().enumerate() {
                     let (y, u, v) = (i32::from(y), u as i32 - 128, i32::from(cr) - 128);
                     let want = [
                         y + ((91881 * v + 32768) >> 16),
@@ -2383,7 +2383,7 @@ mod tests {
                         y + ((116130 * u + 32768) >> 16),
                     ]
                     .map(|c| c.clamp(0, 255) as u8);
-                    assert_eq!(px, want, "y {y} cb {u} cr {v}");
+                    assert_eq!(*px, want, "y {y} cb {u} cr {v}");
                 }
             }
         }
