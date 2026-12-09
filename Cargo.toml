@@ -185,7 +185,7 @@ bitflags = { version = "2.13.2", optional = true }
 # conditional compilation helper macro
 cfg-if = { version = "1.0.5", optional = true }
 # mutexes and condition variables of the frame and tile worker threads
-parking_lot = { version = "0.12.5", optional = true }
+parking_lot = { version = "0.13.0", optional = true }
 # identifier concatenation in macros that instantiate the 8 and 16 bit code paths
 paste = { version = "1.0.15", optional = true }
 # compile time assertions on struct sizes and layouts
