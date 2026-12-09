@@ -78,6 +78,10 @@
 - Benchmark groups compare equal effort: `webp-lossless` (imgalifier `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
 - Benchmark rows of one CSV must come from one machine: the `machine` column (processor model and thread count, no host name) is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
 
+## PNG encoding
+- `Encode::Png` takes fdeflate when a 64 KiB sample from the middle of the filtered data compresses within 5% of miniz_oxide's level 1 (photos), else miniz_oxide level 4 (drawings, text, documents, where fdeflate files are several times larger). `PngWith { level: 1 }` is always fdeflate. On the i.MX6 a 0.8 MP photo takes 182 ms instead of 870 ms for a file about 15% larger; zlib-rs was measured too and is only 10-30% faster than miniz_oxide there.
+- Palette pictures are written unfiltered (as libpng does): smaller and faster than adaptive filtering of indices.
+
 ## Command line (`cli/`)
 - The `bench` report is plain text and the only result format (no JSON or CSV): it has to survive being copied from the terminal of a board without file transfer, and `bench-compare` reads it back from pasted files, skipping lines around and inside it that do not parse.
 - `bench` measures 1 and 4 threads by default, not every core: on machines with many cores the codecs scale badly past a few threads and a fixed count keeps machines comparable.

@@ -763,7 +763,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::PngWith { level, filter } => Ok(png::encode_with(
             image,
             png::Settings {
-                level: level.min(10),
+                deflate: png::Deflate::Level(level.min(10)),
                 threads,
                 filter: match filter {
                     crate::PngFilter::Adaptive => None,

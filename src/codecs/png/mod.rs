@@ -3,6 +3,7 @@
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
 mod deflate;
+pub(crate) use deflate::Deflate;
 mod filter;
 mod stream;
 #[cfg(feature = "fuzzing")]
@@ -1137,24 +1138,23 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
     Ok(out)
 }
 
-/// Deflate level (0-10) and a fixed filter type for every row; `None` picks the best filter per row.
+/// Compressor and a fixed filter type for every row; `None` picks the best filter per row.
 #[derive(Clone, Copy)]
 pub(crate) struct Settings {
-    pub level: u8,
+    pub deflate: deflate::Deflate,
     pub filter: Option<u8>,
     /// Upper bound on the threads of filtering and deflate; 0 uses all CPUs, 1 stays on the calling thread.
     pub threads: usize,
 }
 
 pub(crate) const DEFAULT: Settings = Settings {
-    level: 4,
+    deflate: deflate::Deflate::Auto,
     filter: None,
     threads: 0,
 };
 
 fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp: usize, filter: Option<u8>) {
     let zeros = vec![0u8; stride];
-    let mut scratch = vec![0u8; stride];
     for (n, line) in out.chunks_exact_mut(1 + stride).enumerate() {
         let y = first_row + n;
         let cur = &data[y * stride..(y + 1) * stride];
@@ -1169,7 +1169,7 @@ fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp
                 filter::filter(kind, bpp, cur, prev, row);
                 kind
             }
-            None => filter::filter_best(bpp, cur, prev, row, &mut scratch),
+            None => filter::filter_best(bpp, cur, prev, row),
         };
     }
 }
@@ -1204,7 +1204,7 @@ fn filter_rows(
 fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Settings) -> Vec<u8> {
     let mut filtered = Vec::with_capacity(h * (1 + stride));
     filter_rows(&mut filtered, data, h, stride, bpp, settings.filter, settings.threads);
-    deflate::compress_zlib(&filtered, settings.level, settings.threads)
+    deflate::compress_with(&filtered, settings.deflate, settings.threads)
 }
 
 struct FramePlan {
@@ -1584,7 +1584,7 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
         }
         filter_rows(&mut filtered, &rows, pass.height, stride, bpp, None, threads);
     }
-    let compressed = deflate::compress_zlib(&filtered, 4, threads);
+    let compressed = deflate::compress_with(&filtered, deflate::Deflate::Level(4), threads);
     let mut out = Vec::with_capacity(compressed.len() + 64);
     out.extend_from_slice(SIGNATURE);
     write_chunk(&mut out, *b"IHDR", &header(image, depth, 1));

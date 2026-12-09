@@ -305,24 +305,82 @@ pub(super) fn filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u
             #[cfg(not(target_arch = "x86_64"))]
             let start = head;
             for i in start..n {
-                out[i] = cur[i].wrapping_sub(paeth(cur[i - bpp], prev[i], prev[i - bpp]));
+                out[i] = cur[i].wrapping_sub(paeth_select(cur[i - bpp], prev[i], prev[i - bpp]));
             }
         }
     }
 }
 
+/// `paeth` without branches, so loops over it vectorise.
+#[inline(always)]
+fn paeth_select(a: u8, b: u8, c: u8) -> u8 {
+    let (a16, b16, c16) = (i16::from(a), i16::from(b), i16::from(c));
+    let pa = (b16 - c16).abs();
+    let pb = (a16 - c16).abs();
+    let pc = (a16 + b16 - 2 * c16).abs();
+    let nearer = if pb < pa { b } else { a };
+    if pc < pa.min(pb) { c } else { nearer }
+}
+
+#[inline(always)]
+fn cost(residual: u8) -> u32 {
+    u32::from((residual as i8).unsigned_abs())
+}
+
+/// Sum of absolute residuals of every filter kind, computed without storing the filtered row.
+fn costs(bpp: usize, cur: &[u8], prev: &[u8]) -> [u32; 5] {
+    let n = cur.len();
+    let prev = &prev[..n];
+    let head = bpp.min(n);
+    let (cur_head, cur_tail) = cur.split_at(head);
+    let (prev_head, prev_tail) = prev.split_at(head);
+    let left = &cur[..n - head];
+    let upleft = &prev[..n - head];
+
+    let none: u32 = cur.iter().map(|&x| cost(x)).sum();
+    let sub: u32 = cur_head.iter().map(|&x| cost(x)).sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(left)
+            .map(|(&x, &a)| cost(x.wrapping_sub(a)))
+            .sum::<u32>();
+    let up: u32 = cur.iter().zip(prev).map(|(&x, &b)| cost(x.wrapping_sub(b))).sum();
+    let average: u32 = cur_head
+        .iter()
+        .zip(prev_head)
+        .map(|(&x, &b)| cost(x.wrapping_sub(b / 2)))
+        .sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(prev_tail)
+            .zip(left)
+            .map(|((&x, &b), &a)| cost(x.wrapping_sub(a.midpoint(b))))
+            .sum::<u32>();
+    let paeth: u32 = cur_head
+        .iter()
+        .zip(prev_head)
+        .map(|(&x, &b)| cost(x.wrapping_sub(b)))
+        .sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(prev_tail)
+            .zip(left.iter().zip(upleft))
+            .map(|((&x, &b), (&a, &c))| cost(x.wrapping_sub(paeth_select(a, b, c))))
+            .sum::<u32>();
+    [none, sub, up, average, paeth]
+}
+
 /// Picks the filter with the smallest sum of absolute residuals (the usual heuristic) and writes it to `out`.
-pub(super) fn filter_best(bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u8], scratch: &mut [u8]) -> u8 {
-    let mut best = (u64::MAX, 0);
-    for kind in 0..5u8 {
-        filter(kind, bpp, cur, prev, scratch);
-        let cost: u64 = scratch.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum();
-        if cost < best.0 {
-            best = (cost, kind);
-            out.copy_from_slice(scratch);
+pub(super) fn filter_best(bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u8]) -> u8 {
+    let costs = costs(bpp, cur, prev);
+    let mut best = 0;
+    for kind in 1..5 {
+        if costs[kind] < costs[best] {
+            best = kind;
         }
     }
-    best.1
+    filter(best as u8, bpp, cur, prev, out);
+    best as u8
 }
 
 /// Dispatched (SIMD) inverse filters against the scalar ones, and every forward filter against its inverse.
@@ -354,6 +412,17 @@ pub fn fuzz_filters_match_scalar(data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branchless_paeth_matches_for_every_input() {
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                for c in 0..=255u8 {
+                    assert_eq!(paeth_select(a, b, c), paeth(a, b, c), "{a} {b} {c}");
+                }
+            }
+        }
+    }
 
     fn reference_filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8]) -> Vec<u8> {
         (0..cur.len())
