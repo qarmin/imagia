@@ -2082,11 +2082,18 @@ fn ycc_to_rgb<const AVX2: bool>(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) 
 #[cfg_attr(target_arch = "x86_64", allow(dead_code))]
 #[inline(always)]
 fn ycc_to_rgb_per_pixel(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
+    // The constants above 2^15 split off whole multiples of 2^16 (91881 = 2^16 + 26345, 116130 = 2^17 - 14942,
+    // -46802 = -2^16 + 18734), so the products are 16x16 bit and the sums stay in i16.
+    #[inline(always)]
+    fn high(x: i32) -> i16 {
+        ((x + 32768) >> 16) as i16
+    }
     for (px, ((&y, &cb), &cr)) in out.as_chunks_mut::<3>().0.iter_mut().zip(y.iter().zip(cb).zip(cr)) {
-        let (y, u, v) = (i32::from(y), i32::from(cb) - 128, i32::from(cr) - 128);
-        px[0] = (y + ((91881 * v + 32768) >> 16)).clamp(0, 255) as u8;
-        px[1] = (y + ((-22554 * u + 32768 - 46802 * v) >> 16)).clamp(0, 255) as u8;
-        px[2] = (y + ((116130 * u + 32768) >> 16)).clamp(0, 255) as u8;
+        let (y, u, v) = (i16::from(y), i16::from(cb) - 128, i16::from(cr) - 128);
+        let (wu, wv) = (i32::from(u), i32::from(v));
+        px[0] = (y + v + high(26345 * wv)).clamp(0, 255) as u8;
+        px[1] = (y - v + high(-22554 * wu + 18734 * wv)).clamp(0, 255) as u8;
+        px[2] = (y + 2 * u + high(-14942 * wu)).clamp(0, 255) as u8;
     }
 }
 
@@ -2360,6 +2367,27 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
 mod tests {
     use super::*;
     use crate::Subsampling;
+
+    #[test]
+    fn per_pixel_ycc_matches_libjpeg_tables_for_every_input() {
+        let cb: Vec<u8> = (0..=255).collect();
+        let mut out = [0_u8; 256 * 3];
+        for y in 0..=255_u8 {
+            for cr in 0..=255_u8 {
+                ycc_to_rgb_per_pixel(&[y; 256], &cb, &[cr; 256], &mut out);
+                for (u, px) in out.chunks_exact(3).enumerate() {
+                    let (y, u, v) = (i32::from(y), u as i32 - 128, i32::from(cr) - 128);
+                    let want = [
+                        y + ((91881 * v + 32768) >> 16),
+                        y + ((-22554 * u + 32768 - 46802 * v) >> 16),
+                        y + ((116130 * u + 32768) >> 16),
+                    ]
+                    .map(|c| c.clamp(0, 255) as u8);
+                    assert_eq!(px, want, "y {y} cb {u} cr {v}");
+                }
+            }
+        }
+    }
 
     fn photo(w: u32, h: u32, channels: usize, seed: u32) -> Vec<u8> {
         let mut s = seed | 1;
