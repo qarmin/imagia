@@ -73,6 +73,15 @@ fn for_each_varblock(
     Ok(())
 }
 
+#[inline(always)]
+fn dequant_row(out: &mut [f32], quantised: &[i32], matrix: &[f32], bias: f32, numerator: f32, mul: f32) {
+    for ((out, &q), &m) in out.iter_mut().zip(quantised).zip(matrix) {
+        let q = q as f32;
+        let q = if q.abs() <= 1.0 { q * bias } else { q - numerator / q };
+        *out = q * m * mul;
+    }
+}
+
 /// Dequantises the HF coefficients of a group into float planes; `width` and `height` are the group size in blocks (the extent of `block_info`).
 pub(crate) fn dequant_hf(
     coeffs: &[CoeffPlane; 3],
@@ -112,14 +121,12 @@ pub(crate) fn dequant_hf(
             if matrix.len() != w * h {
                 return Err(bad("dequant matrix does not match the varblock"));
             }
-            for y in 0..h {
-                let base = (top + y) * src.width + left;
-                for x in 0..w {
-                    let q = src.data[base + x] as f32;
-                    let q = if q.abs() <= 1.0 { q * bias } else { q - numerator / q };
-                    dst.data[base + x] = q * matrix[y * w + x] * mul;
+            crate::avx2::with_avx2(|| {
+                for (y, matrix_row) in matrix.chunks_exact(w).enumerate() {
+                    let base = (top + y) * src.width + left;
+                    dequant_row(&mut dst.data[base..base + w], &src.data[base..base + w], matrix_row, bias, numerator, mul);
                 }
-            }
+            });
             Ok(())
         })?;
     }

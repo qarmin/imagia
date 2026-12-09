@@ -47,6 +47,46 @@ pub(crate) fn xyb_to_linear_rgb(
     Ok(())
 }
 
+/// One output row of [`gaborish`] from the rows above, at and below it (all `line.len()` samples long, edge columns mirrored).
+#[inline(always)]
+fn gaborish_row(line: &mut [f32], above: &[f32], here: &[f32], below: &[f32], side: f32, diag: f32, norm: f32) {
+    let width = line.len();
+    let edge = |x: usize, xm: usize, xp: usize| {
+        let sides = above[x] + below[x] + here[xm] + here[xp];
+        let corners = above[xm] + above[xp] + below[xm] + below[xp];
+        (here[x] + side * sides + diag * corners) * norm
+    };
+    if width < 3 {
+        let mirror_x = |v: isize| {
+            if width == 1 {
+                0
+            } else if v < 0 {
+                (-v - 1) as usize
+            } else if v >= width as isize {
+                (2 * width as isize - v - 1) as usize
+            } else {
+                v as usize
+            }
+        };
+        for x in 0..width {
+            line[x] = edge(x, mirror_x(x as isize - 1), mirror_x(x as isize + 1));
+        }
+        return;
+    }
+    line[0] = edge(0, 0, 1);
+    line[width - 1] = edge(width - 1, width - 2, width - 1);
+    let inner = line[1..width - 1]
+        .iter_mut()
+        .zip(above.windows(3))
+        .zip(here.windows(3))
+        .zip(below.windows(3));
+    for (((out, a), h), b) in inner {
+        let sides = a[1] + b[1] + h[0] + h[2];
+        let corners = a[0] + a[2] + b[0] + b[2];
+        *out = (h[1] + side * sides + diag * corners) * norm;
+    }
+}
+
 /// Applies the Gaborish 3x3 filter (`weights` are side and diagonal weight per channel) to the top left `width` by `height` samples of each plane, mirroring at the edges.
 pub(crate) fn gaborish(
     planes: &mut [SamplePlane; 3],
@@ -79,28 +119,13 @@ pub(crate) fn gaborish(
                 || {
                     for (row, line) in out.chunks_mut(stride).enumerate() {
                         let y = band * rows + row;
-                        let (ym, y0, yp) = (mirror(y as isize - 1, height), y, mirror(y as isize + 1, height));
+                        let (ym, yp) = (mirror(y as isize - 1, height), mirror(y as isize + 1, height));
                         let (above, here, below) = (
                             &src[ym * stride..][..width],
-                            &src[y0 * stride..][..width],
+                            &src[y * stride..][..width],
                             &src[yp * stride..][..width],
                         );
-                        let filter = |x: usize, xm: usize, xp: usize| {
-                            let sides = above[x] + below[x] + here[xm] + here[xp];
-                            let corners = above[xm] + above[xp] + below[xm] + below[xp];
-                            (here[x] + side * sides + diag * corners) * norm
-                        };
-                        if width < 3 {
-                            for x in 0..width {
-                                line[x] = filter(x, mirror(x as isize - 1, width), mirror(x as isize + 1, width));
-                            }
-                            continue;
-                        }
-                        line[0] = filter(0, 0, 1);
-                        line[width - 1] = filter(width - 1, width - 2, width - 1);
-                        for x in 1..width - 1 {
-                            line[x] = filter(x, x - 1, x + 1);
-                        }
+                        gaborish_row(&mut line[..width], above, here, below, side, diag, norm);
                     }
                 },
             );
