@@ -71,97 +71,113 @@ impl Fast<'_> {
         let st = self.stride;
         let neg = negative << SIGNS_SHIFT;
         let fl = &mut self.flags;
-        fl[c] |= SIG | (negative << 15);
-        fl[c - 1] |= E | (neg << 3);
-        fl[c + 1] |= W | (neg << 2);
-        fl[c - st] |= S | (neg << 1);
-        fl[c + st] |= N | neg;
-        fl[c - st - 1] |= SE;
-        fl[c - st + 1] |= SW;
-        fl[c + st - 1] |= NE;
-        fl[c + st + 1] |= NW;
+        let up = &mut fl[c - st - 1..c - st + 2];
+        up[0] |= SE;
+        up[1] |= S | (neg << 1);
+        up[2] |= SW;
+        let mid = &mut fl[c - 1..c + 2];
+        mid[0] |= E | (neg << 3);
+        mid[1] |= SIG | (negative << 15);
+        mid[2] |= W | (neg << 2);
+        let down = &mut fl[c + st - 1..c + st + 2];
+        down[0] |= NE;
+        down[1] |= N | neg;
+        down[2] |= NW;
         self.values[i] = 3 << plane;
     }
 
     fn significance_pass(&mut self, plane: u32) {
-        for y0 in (0..self.h).step_by(4) {
-            for x in 0..self.w {
-                for y in y0..(y0 + 4).min(self.h) {
-                    let c = (y + 1) * self.stride + x + 1;
+        let (w, h, st) = (self.w, self.h, self.stride);
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let mut c = (y0 + 1) * st + x + 1;
+                let mut i = y0 * w + x;
+                for _ in 0..rows {
                     let f = self.flags[c];
-                    if f & SIG != 0 || f & NEIGHBOURS == 0 {
-                        continue;
+                    if f & SIG == 0 && f & NEIGHBOURS != 0 {
+                        let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                        self.flags[c] = f | VISITED;
+                        if self.mq.decode(&mut self.states, cx) == 1 {
+                            self.become_significant(c, i, plane);
+                        }
                     }
-                    let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
-                    self.flags[c] = f | VISITED;
-                    if self.mq.decode(&mut self.states, cx) == 1 {
-                        self.become_significant(c, y * self.w + x, plane);
-                    }
+                    c += st;
+                    i += w;
                 }
             }
         }
     }
 
     fn refinement_pass(&mut self, plane: u32) {
+        let (w, h, st) = (self.w, self.h, self.stride);
         let half = 1u32 << plane;
-        for y0 in (0..self.h).step_by(4) {
-            for x in 0..self.w {
-                for y in y0..(y0 + 4).min(self.h) {
-                    let c = (y + 1) * self.stride + x + 1;
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let mut c = (y0 + 1) * st + x + 1;
+                let mut i = y0 * w + x;
+                for _ in 0..rows {
                     let f = self.flags[c];
-                    if f & (SIG | VISITED) != SIG {
-                        continue;
+                    if f & (SIG | VISITED) == SIG {
+                        let cx = if f & REFINED != 0 {
+                            16
+                        } else if f & NEIGHBOURS != 0 {
+                            15
+                        } else {
+                            14
+                        };
+                        let bit = self.mq.decode(&mut self.states, cx);
+                        let v = &mut self.values[i];
+                        *v = if bit == 1 {
+                            v.wrapping_add(half)
+                        } else {
+                            v.wrapping_sub(half)
+                        };
+                        self.flags[c] = f | REFINED;
                     }
-                    let cx = if f & REFINED != 0 {
-                        16
-                    } else if f & NEIGHBOURS != 0 {
-                        15
-                    } else {
-                        14
-                    };
-                    let bit = self.mq.decode(&mut self.states, cx);
-                    let v = &mut self.values[y * self.w + x];
-                    *v = if bit == 1 {
-                        v.wrapping_add(half)
-                    } else {
-                        v.wrapping_sub(half)
-                    };
-                    self.flags[c] = f | REFINED;
+                    c += st;
+                    i += w;
                 }
             }
         }
     }
 
     fn cleanup_pass(&mut self, plane: u32) {
-        let st = self.stride;
-        for y0 in (0..self.h).step_by(4) {
-            for x in 0..self.w {
-                let mut start = y0;
-                if y0 + 4 <= self.h {
-                    let c = (y0 + 1) * st + x + 1;
-                    let any = self.flags[c] | self.flags[c + st] | self.flags[c + 2 * st] | self.flags[c + 3 * st];
+        let (w, h, st) = (self.w, self.h, self.stride);
+        for y0 in (0..h).step_by(4) {
+            let rows = (h - y0).min(4);
+            for x in 0..w {
+                let c0 = (y0 + 1) * st + x + 1;
+                let i0 = y0 * w + x;
+                let mut start = 0;
+                if rows == 4 {
+                    let any = self.flags[c0] | self.flags[c0 + st] | self.flags[c0 + 2 * st] | self.flags[c0 + 3 * st];
                     if any & (NEIGHBOURS | SIG | VISITED) == 0 {
                         if self.mq.decode(&mut self.states, RUN_CONTEXT) == 0 {
                             continue;
                         }
                         let high = self.mq.decode(&mut self.states, UNIFORM_CONTEXT);
                         let low = self.mq.decode(&mut self.states, UNIFORM_CONTEXT);
-                        let at = y0 + usize::from(high << 1 | low);
-                        self.become_significant((at + 1) * st + x + 1, at * self.w + x, plane);
+                        let at = usize::from(high << 1 | low);
+                        self.become_significant(c0 + at * st, i0 + at * w, plane);
                         start = at + 1;
                     }
                 }
-                for y in start..(y0 + 4).min(self.h) {
-                    let c = (y + 1) * st + x + 1;
+                let mut c = c0 + start * st;
+                let mut i = i0 + start * w;
+                for _ in start..rows {
                     let f = self.flags[c];
                     if f & (SIG | VISITED) != 0 {
                         self.flags[c] = f & !VISITED;
-                        continue;
+                    } else {
+                        let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
+                        if self.mq.decode(&mut self.states, cx) == 1 {
+                            self.become_significant(c, i, plane);
+                        }
                     }
-                    let cx = usize::from(self.tables.zero[(f & NEIGHBOURS) as usize]);
-                    if self.mq.decode(&mut self.states, cx) == 1 {
-                        self.become_significant(c, y * self.w + x, plane);
-                    }
+                    c += st;
+                    i += w;
                 }
             }
         }
