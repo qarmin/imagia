@@ -208,6 +208,52 @@ fn parse_color(value: &str) -> Result<Entry> {
         .ok_or_else(|| Error::unsupported(CODEC, format!("colour name {value}")))
 }
 
+fn pack_key(key: &[u8]) -> u64 {
+    key.iter().fold(0, |acc, &b| acc << 8 | u64::from(b))
+}
+
+/// Open-addressing lookup of the pixel keys; the RGBA of a transparent entry is all zero.
+struct KeyTable {
+    slots: Vec<Option<(u64, [u8; 4])>>,
+}
+
+impl KeyTable {
+    fn new(palette: &HashMap<u64, Entry>) -> Self {
+        let mut table = Self {
+            slots: vec![None; (palette.len() * 2).next_power_of_two().max(2)],
+        };
+        for (&key, entry) in palette {
+            let rgba = match entry {
+                Entry::Color([r, g, b]) => [*r, *g, *b, 255],
+                Entry::Transparent => [0; 4],
+            };
+            let mask = table.slots.len() - 1;
+            let mut i = Self::hash(key) & mask;
+            while table.slots[i].is_some() {
+                i = (i + 1) & mask;
+            }
+            table.slots[i] = Some((key, rgba));
+        }
+        table
+    }
+
+    fn hash(key: u64) -> usize {
+        (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as usize
+    }
+
+    fn get(&self, key: u64) -> Option<[u8; 4]> {
+        let mask = self.slots.len() - 1;
+        let mut i = Self::hash(key) & mask;
+        while let Some((k, rgba)) = self.slots[i] {
+            if k == key {
+                return Some(rgba);
+            }
+            i = (i + 1) & mask;
+        }
+        None
+    }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let text = std::str::from_utf8(bytes).map_err(|_| corrupt("not text"))?;
     let lines = strings(text);
@@ -228,7 +274,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let rows = lines
         .get(1 + colors..1 + colors + h)
         .ok_or_else(|| corrupt("truncated pixels"))?;
-    let mut palette: HashMap<&[u8], Entry> = HashMap::new();
+    let mut palette: HashMap<u64, Entry> = HashMap::new();
     let mut transparent = false;
     for line in palette_lines {
         let key = line
@@ -254,28 +300,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let value = value.ok_or_else(|| corrupt("palette line without a colour"))?;
         let entry = parse_color(&value)?;
         transparent |= matches!(entry, Entry::Transparent);
-        palette.insert(key, entry);
+        palette.insert(pack_key(key), entry);
     }
     let channels = if transparent { 4 } else { 3 };
+    let table = KeyTable::new(&palette);
     let mut out = Vec::with_capacity(w * h * channels);
     for row in rows {
         let row = row.as_bytes();
         if row.len() < w * cpp {
             return Err(corrupt("short pixel row"));
         }
-        for x in 0..w {
-            match palette
-                .get(&row[x * cpp..(x + 1) * cpp])
-                .ok_or_else(|| corrupt("unknown pixel key"))?
-            {
-                Entry::Color(rgb) => {
-                    out.extend_from_slice(rgb);
-                    if transparent {
-                        out.push(255);
-                    }
-                }
-                Entry::Transparent => out.extend_from_slice(&[0, 0, 0, 0]),
+        let mut last = (u64::MAX, [0u8; 4]);
+        for key in row[..w * cpp].chunks_exact(cpp) {
+            let key = pack_key(key);
+            if key != last.0 {
+                last = (key, table.get(key).ok_or_else(|| corrupt("unknown pixel key"))?);
             }
+            out.extend_from_slice(&last.1[..channels]);
         }
     }
     let color = if transparent { ColorType::Rgba } else { ColorType::Rgb };
