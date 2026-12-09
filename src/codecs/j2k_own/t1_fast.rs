@@ -55,9 +55,19 @@ fn build_tables(orientation: Orientation) -> Tables {
 
 fn tables(orientation: Orientation) -> &'static Tables {
     static ALL: OnceLock<[Tables; 4]> = OnceLock::new();
-    &ALL.get_or_init(|| {
-        [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh].map(build_tables)
-    })[orientation as usize]
+    &ALL.get_or_init(|| [Orientation::Ll, Orientation::Hl, Orientation::Lh, Orientation::Hh].map(build_tables))
+        [orientation as usize]
+}
+
+thread_local! {
+    static FLAGS_POOL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn take_flags(len: usize) -> Vec<u32> {
+    let mut v = FLAGS_POOL.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    v.clear();
+    v.resize(len, 0);
+    v
 }
 
 struct Fast<'a> {
@@ -223,7 +233,7 @@ pub(super) fn decode_block_half(
         w,
         h,
         stride,
-        flags: vec![0; stride * (h + 2)],
+        flags: take_flags(stride * (h + 2)),
         values: vec![0; w * h],
         tables: tables(orientation),
         states: ContextStates::new(),
@@ -259,7 +269,7 @@ pub(super) fn decode_block_half(
         }
         kind = (kind + 1) % 3;
     }
-    let mut values = d.values;
+    let mut values = std::mem::take(&mut d.values);
     for (row, flags) in values.chunks_exact_mut(w).zip(d.flags.chunks_exact(stride).skip(1)) {
         for (v, &f) in row.iter_mut().zip(&flags[1..]) {
             if f & NEG != 0 {
@@ -267,5 +277,6 @@ pub(super) fn decode_block_half(
             }
         }
     }
+    FLAGS_POOL.with(|p| *p.borrow_mut() = std::mem::take(&mut d.flags));
     values
 }
