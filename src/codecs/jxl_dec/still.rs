@@ -117,7 +117,7 @@ impl FrameStream {
             }
             let canvas = self
                 .compositor
-                .push(&rendered.header, &rendered.frame)
+                .push(&rendered.header, rendered.frame)
                 .inspect_err(|_| self.finished = true)?;
             if let Some(canvas) = canvas.filter(|_| last || duration > 0) {
                 return Ok(Some((canvas, duration)));
