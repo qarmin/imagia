@@ -83,7 +83,8 @@ const FAST_BITS: u32 = 10;
 
 struct Code {
     fast: Vec<(u16, u8)>,
-    counts: [u16; 16],
+    limit: [u32; 16],
+    offset: [i32; 16],
     symbols: Vec<u16>,
     single: Option<u16>,
 }
@@ -97,7 +98,8 @@ impl Code {
         if used.len() == 1 {
             return Ok(Self {
                 fast: Vec::new(),
-                counts: [0; 16],
+                limit: [0; 16],
+                offset: [0; 16],
                 symbols: Vec::new(),
                 single: Some(used[0] as u16),
             });
@@ -130,7 +132,10 @@ impl Code {
         let mut fast = vec![(0u16, 0u8); 1 << FAST_BITS];
         let mut code = 0u32;
         let mut index = 0usize;
+        let mut limit = [0u32; 16];
+        let mut offset = [0i32; 16];
         for len in 1..=15u32 {
+            offset[len as usize] = index as i32 - code as i32;
             for _ in 0..counts[len as usize] {
                 if len <= FAST_BITS {
                     let reversed = code.reverse_bits() >> (32 - len);
@@ -141,11 +146,13 @@ impl Code {
                 code += 1;
                 index += 1;
             }
+            limit[len as usize] = code << (15 - len);
             code <<= 1;
         }
         Ok(Self {
             fast,
-            counts,
+            limit,
+            offset,
             symbols,
             single: None,
         })
@@ -168,17 +175,13 @@ impl Code {
             bits.skip(u32::from(len));
             return symbol;
         }
-        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
-        for len in 1..16usize {
-            code |= ((window >> (len - 1)) & 1) as i32;
-            let count = i32::from(self.counts[len]);
-            if code - count < first {
+        let msb_first = (window as u16).reverse_bits() >> 1;
+        for len in FAST_BITS as usize + 1..16 {
+            if u32::from(msb_first) < self.limit[len] {
                 bits.skip(len as u32);
-                return self.symbols[(index + (code - first)) as usize];
+                let index = i32::from(msb_first >> (15 - len)) + self.offset[len];
+                return self.symbols[index as usize];
             }
-            index += count;
-            first = (first + count) << 1;
-            code <<= 1;
         }
         bits.skip(15);
         self.symbols.first().copied().unwrap_or(0)
