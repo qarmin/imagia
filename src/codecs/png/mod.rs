@@ -47,9 +47,86 @@ const CRC_TABLES: [[u32; 256]; 8] = {
     tables
 };
 
+/// CRC-32 by carry-less multiplication (folding 64 bytes per step, the method of Intel's PCLMULQDQ white paper).
+#[cfg(target_arch = "x86_64")]
+mod clmul {
+    use std::arch::x86_64::{
+        __m128i, _mm_and_si128, _mm_clmulepi64_si128, _mm_cvtsi32_si128, _mm_extract_epi32, _mm_loadu_si128,
+        _mm_set_epi32, _mm_set_epi64x, _mm_srli_si128, _mm_xor_si128,
+    };
+
+    const K1: i64 = 0x1_5444_2bd4;
+    const K2: i64 = 0x1_c6e4_1596;
+    const K3: i64 = 0x1_7519_97d0;
+    const K4: i64 = 0x0_ccaa_009e;
+    const K5: i64 = 0x1_63cd_6124;
+    const P_X: i64 = 0x1_db71_0641;
+    const U_PRIME: i64 = 0x1_f701_1641;
+
+    pub(super) fn available() -> bool {
+        is_x86_feature_detected!("pclmulqdq") && is_x86_feature_detected!("sse4.1")
+    }
+
+    /// Advances the checksum `crc` (finalised form) over the leading `data.len() / 16 * 16` bytes of `data`, which must
+    /// hold at least 64; returns the new checksum and the number of bytes used. `available()` must be true.
+    pub(super) fn update(crc: u32, data: &[u8]) -> (u32, usize) {
+        // SAFETY: the caller checked `available()`, which covers the features enabled on `fold`.
+        unsafe { fold(crc, data) }
+    }
+
+    #[target_feature(enable = "pclmulqdq", enable = "sse2", enable = "sse4.1")]
+    fn reduce(a: __m128i, b: __m128i, keys: __m128i) -> __m128i {
+        _mm_xor_si128(
+            _mm_xor_si128(b, _mm_clmulepi64_si128(a, keys, 0x00)),
+            _mm_clmulepi64_si128(a, keys, 0x11),
+        )
+    }
+
+    #[target_feature(enable = "pclmulqdq", enable = "sse2", enable = "sse4.1")]
+    fn fold(crc: u32, data: &[u8]) -> (u32, usize) {
+        let (blocks, _) = data.as_chunks::<16>();
+        // SAFETY: each block is 16 readable bytes.
+        let get = |i: usize| unsafe { _mm_loadu_si128(blocks[i].as_ptr().cast()) };
+        let mut x3 = _mm_xor_si128(get(0), _mm_cvtsi32_si128(!crc as i32));
+        let (mut x2, mut x1, mut x0) = (get(1), get(2), get(3));
+        let k1k2 = _mm_set_epi64x(K2, K1);
+        let mut i = 4;
+        while i + 4 <= blocks.len() {
+            x3 = reduce(x3, get(i), k1k2);
+            x2 = reduce(x2, get(i + 1), k1k2);
+            x1 = reduce(x1, get(i + 2), k1k2);
+            x0 = reduce(x0, get(i + 3), k1k2);
+            i += 4;
+        }
+        let k3k4 = _mm_set_epi64x(K4, K3);
+        let mut x = reduce(reduce(reduce(x3, x2, k3k4), x1, k3k4), x0, k3k4);
+        while i < blocks.len() {
+            x = reduce(x, get(i), k3k4);
+            i += 1;
+        }
+        let low = _mm_set_epi32(0, 0, 0, !0);
+        x = _mm_xor_si128(_mm_clmulepi64_si128(x, k3k4, 0x10), _mm_srli_si128(x, 8));
+        x = _mm_xor_si128(
+            _mm_clmulepi64_si128(_mm_and_si128(x, low), _mm_set_epi64x(0, K5), 0x00),
+            _mm_srli_si128(x, 4),
+        );
+        let pu = _mm_set_epi64x(U_PRIME, P_X);
+        let t1 = _mm_clmulepi64_si128(_mm_and_si128(x, low), pu, 0x10);
+        let t2 = _mm_clmulepi64_si128(_mm_and_si128(t1, low), pu, 0x00);
+        let c = _mm_extract_epi32(_mm_xor_si128(x, t2), 1) as u32;
+        (!c, blocks.len() * 16)
+    }
+}
+
 pub(super) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
-    for part in parts {
+    for mut part in parts.iter().copied() {
+        #[cfg(target_arch = "x86_64")]
+        if part.len() >= 64 && clmul::available() {
+            let (crc, used) = clmul::update(!c, part);
+            c = !crc;
+            part = &part[used..];
+        }
         let (blocks, remainder) = part.as_chunks::<8>();
         for block in blocks {
             let lo = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ c;
@@ -1483,6 +1560,31 @@ mod tests {
     #[test]
     fn crc_of_iend() {
         assert_eq!(crc32(&[b"IEND"]), 0xAE42_6082);
+    }
+
+    #[test]
+    fn crc_matches_the_bytewise_definition_for_every_length_and_alignment() {
+        let data: Vec<u8> = (0..700u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        let bytewise = |parts: &[&[u8]]| {
+            let mut c = !0u32;
+            for &b in parts.iter().flat_map(|p| p.iter()) {
+                c = CRC_TABLES[0][((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8);
+            }
+            !c
+        };
+        for offset in 0..16 {
+            for len in (0..300).chain([511, 512, 513, 600]) {
+                let part = &data[offset..offset + len];
+                assert_eq!(crc32(&[part]), bytewise(&[part]), "offset {offset} len {len}");
+                assert_eq!(
+                    crc32(&[b"IDAT", part]),
+                    bytewise(&[b"IDAT", part]),
+                    "split offset {offset} len {len}"
+                );
+            }
+        }
     }
 
     #[test]
