@@ -204,16 +204,20 @@ pub(crate) fn interleave<T: Copy + Default>(
     let hw = w - lw;
     let _ = lrows;
     let mut out = vec![T::default(); w * h];
-    for y in 0..h {
+    for (y, row) in out.chunks_exact_mut(w.max(1)).take(h).enumerate() {
         let row_low = (y + parity.1).is_multiple_of(2);
-        for x in 0..w {
-            let col_low = (x + parity.0).is_multiple_of(2);
-            out[y * w + x] = match (row_low, col_low) {
-                (true, true) => ll[(y / 2) * lw + x / 2],
-                (true, false) => hl[(y / 2) * hw + x / 2],
-                (false, true) => lh[(y / 2) * lw + x / 2],
-                (false, false) => hh[(y / 2) * hw + x / 2],
-            };
+        let (low, high) = if row_low {
+            (&ll[(y / 2) * lw..][..lw], &hl[(y / 2) * hw..][..hw])
+        } else {
+            (&lh[(y / 2) * lw..][..lw], &hh[(y / 2) * hw..][..hw])
+        };
+        let (even, odd) = if parity.0 == 0 { (low, high) } else { (high, low) };
+        for (pair, (&e, &o)) in row.chunks_exact_mut(2).zip(even.iter().zip(odd)) {
+            pair[0] = e;
+            pair[1] = o;
+        }
+        if w % 2 == 1 {
+            row[w - 1] = even[w / 2];
         }
     }
     out
