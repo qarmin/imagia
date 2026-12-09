@@ -685,6 +685,7 @@ const fn scales_low_depth(how: Encode) -> bool {
     )
 }
 
+#[allow(unused_variables, reason = "without codec features no encoder reads them")]
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
     let scaled;
     let image = if image.bits() < 8 && scales_low_depth(how) {

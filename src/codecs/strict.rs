@@ -8,6 +8,7 @@ fn broken(codec: &'static str, message: &str) -> Error {
 }
 
 #[allow(unused_variables, reason = "only the enabled formats read the bytes")]
+#[allow(clippy::unnecessary_wraps, reason = "only the enabled formats can fail")]
 pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
     match format {
         #[cfg(feature = "png")]

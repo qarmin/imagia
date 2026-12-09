@@ -192,7 +192,13 @@ fn decode_norm(id: &str, bytes: &[u8], threads: usize) -> Result<Out> {
 fn rgb(o: &Out) -> Vec<u8> {
     match o.channels {
         1 => o.data.iter().flat_map(|&g| [g, g, g]).collect(),
-        2 => o.data.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0]]).collect(),
+        2 => o
+            .data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0]])
+            .collect(),
         3 => o.data.clone(),
         0 => Vec::new(),
         n => o.data.chunks_exact(n).flat_map(|p| [p[0], p[1], p[2]]).collect(),
@@ -496,9 +502,11 @@ fn read_pnm(path: &str) -> Result<Out> {
 fn pnm_samples(body: &[u8], max: usize) -> Vec<u8> {
     match max {
         0..=255 => body.to_vec(),
-        65535 => body.chunks_exact(2).map(|c| c[0]).collect(),
+        65535 => body.as_chunks::<2>().0.iter().map(|c| c[0]).collect(),
         _ => body
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| ((usize::from(c[0]) << 8 | usize::from(c[1])) * 255 / max).min(255) as u8)
             .collect(),
     }

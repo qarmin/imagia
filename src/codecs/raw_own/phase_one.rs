@@ -106,31 +106,29 @@ impl<'a> Directory<'a> {
     }
 
     fn floats(&self, tag: u32) -> Vec<f64> {
-        self.block(tag)
-            .map_or_default(|b| {
-                b.as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| f64::from(f32::from_bits(self.word(*c))))
-                    .collect()
-            })
+        self.block(tag).map_or_default(|b| {
+            b.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f64::from(f32::from_bits(self.word(*c))))
+                .collect()
+        })
     }
 
     fn shorts(&self, tag: u32) -> Vec<i16> {
-        self.block(tag)
-            .map_or_default(|b| {
-                b.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|c| {
-                        if self.little {
-                            i16::from_le_bytes(*c)
-                        } else {
-                            i16::from_be_bytes(*c)
-                        }
-                    })
-                    .collect()
-            })
+        self.block(tag).map_or_default(|b| {
+            b.as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| {
+                    if self.little {
+                        i16::from_le_bytes(*c)
+                    } else {
+                        i16::from_be_bytes(*c)
+                    }
+                })
+                .collect()
+        })
     }
 }
 
