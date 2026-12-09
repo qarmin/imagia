@@ -24,6 +24,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 | dav1d-rs `lib.rs` (inside rav1d) | `vendor/rav1d/rust_api.rs` | vendored | MIT | `licenses/dav1d-rs-LICENSE-MIT` |
 | AVX2 kernels for rav1d | `src/simd/` | adapted from the scalar code of rav1d | BSD-2-Clause | `vendor/rav1d/COPYING` |
 | image-webp 0.2.5 | `src/codecs/webp_lossy/` | vendored | MIT OR Apache-2.0, used under MIT | `licenses/image-webp-LICENSE-MIT`, `licenses/image-webp-LICENSE-APACHE` |
+| OpenJPH HT block encoder (via its Rust port htj2k 0.1.1) | `src/codecs/j2k_own/ht_enc.rs`, `src/codecs/j2k_own/ht_enc_tables.rs` | port (scalar, cleanup pass only; tables of T.814 Table 2) | BSD-2-Clause | `licenses/openjph-LICENSE-BSD-2-Clause.txt` |
 | zune-jpegxl (git `8e90e5c5fe`) | `src/codecs/jxl_enc/` | port | MIT OR Apache-2.0 OR Zlib, used under MIT; the libjxl `fast_lossless` it ports is BSD-3-Clause | `licenses/zune-jpegxl-LICENSE-*`, `licenses/libjxl-LICENSE.txt` |
 | jxl-oxide crates | `src/codecs/jxl_dec/` (tables and structure), `src/codecs/jxl_lossy/` (reuses them) | adapted | MIT OR Apache-2.0, used under MIT | `licenses/jxl-oxide-LICENSE-MIT`, `licenses/jxl-oxide-LICENSE-APACHE` |
 | Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `licenses/libavif-COPYING-BSD-2-Clause`, see "Test data" |

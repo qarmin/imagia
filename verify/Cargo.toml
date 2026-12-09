@@ -7,7 +7,7 @@ publish = false
 autotests = false
 
 [dependencies]
-imgalifier = { path = "..", features = ["all"] }
+imgalifier = { path = "..", features = ["all", "fuzzing"] }
 png = "0.18"
 
 [dev-dependencies]

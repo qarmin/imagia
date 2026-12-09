@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+mod ht_encoder;
 mod j2k_own_differential;
 mod j2k_own_encoder;
 mod j2k_reference;
