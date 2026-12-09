@@ -18,6 +18,7 @@ use super::vardct::lf_image::channel_shifts;
 use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
 use super::{Preamble, container, read_preamble};
 use crate::codecs::DecodeOptions;
+use crate::image::Pixels;
 use crate::threading::for_each_chunk_mut;
 use crate::{ColorType, Error, FloatImage, Image, Result};
 
@@ -702,14 +703,30 @@ fn canvas_layout(image: &ImageHeader) -> (ColorType, Vec<usize>) {
     )
 }
 
-fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
-    let bits = image.metadata.bit_depth.bits_per_sample.clamp(1, 16) as u8;
-    let max = ((1u32 << bits) - 1) as f32;
-    let (color, wanted) = canvas_layout(image);
-    let channels = color.channels();
-    let pixels = image.size.width as usize * image.size.height as usize;
-    let mut samples = vec![0u16; pixels * channels];
-    for (out, index) in wanted.into_iter().enumerate() {
+/// Writes channel `out` of every `N`-channel pixel of `chunk` (which starts at sample `start`) from `plane`, rounded to `max`.
+fn quantise_channel<const N: usize, T: Copy>(
+    chunk: &mut [T],
+    plane: &[f32],
+    out: usize,
+    max: f32,
+    to_sample: impl Fn(f32) -> T,
+) {
+    for (pixel, &v) in chunk.chunks_exact_mut(N).zip(plane) {
+        pixel[out] = to_sample(v.clamp(0.0, 1.0) * max + 0.5);
+    }
+}
+
+fn quantise_planes<T: Copy + Default + Send>(
+    canvas: &[SamplePlane],
+    wanted: &[usize],
+    pixels: usize,
+    max: f32,
+    threads: usize,
+    to_sample: impl Fn(f32) -> T + Sync,
+) -> Result<Vec<T>> {
+    let channels = wanted.len();
+    let mut samples = vec![T::default(); pixels * channels];
+    for (out, &index) in wanted.iter().enumerate() {
         let plane = canvas
             .get(index)
             .ok_or_else(|| Error::corrupt(CODEC, "missing channel"))?;
@@ -718,12 +735,30 @@ fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) 
         }
         let band = 16_384;
         for_each_chunk_mut(&mut samples, band * channels, threads, |n, chunk| {
-            for (i, pixel) in chunk.chunks_exact_mut(channels).enumerate() {
-                pixel[out] = (plane.data[n * band + i].clamp(0.0, 1.0) * max + 0.5) as u16;
+            let plane = &plane.data[n * band..];
+            match channels {
+                1 => quantise_channel::<1, T>(chunk, plane, out, max, &to_sample),
+                2 => quantise_channel::<2, T>(chunk, plane, out, max, &to_sample),
+                3 => quantise_channel::<3, T>(chunk, plane, out, max, &to_sample),
+                _ => quantise_channel::<4, T>(chunk, plane, out, max, &to_sample),
             }
         });
     }
-    Image::from_samples(image.size.width, image.size.height, bits, color, samples)
+    Ok(samples)
+}
+
+fn canvas_to_image(canvas: &[SamplePlane], image: &ImageHeader, threads: usize) -> Result<Image> {
+    let bits = image.metadata.bit_depth.bits_per_sample.clamp(1, 16) as u8;
+    let max = ((1u32 << bits) - 1) as f32;
+    let (color, wanted) = canvas_layout(image);
+    let pixels = image.size.width as usize * image.size.height as usize;
+    let (width, height) = (image.size.width, image.size.height);
+    let pixels = if bits <= 8 {
+        Pixels::U8(quantise_planes(canvas, &wanted, pixels, max, threads, |v| v as u8)?)
+    } else {
+        Pixels::U16(quantise_planes(canvas, &wanted, pixels, max, threads, |v| v as u16)?)
+    };
+    Image::new(width, height, bits, color, pixels)
 }
 
 fn canvas_to_float(canvas: &[SamplePlane], image: &ImageHeader) -> Result<FloatImage> {
