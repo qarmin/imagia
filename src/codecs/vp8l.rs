@@ -784,10 +784,11 @@ pub(crate) struct Decoded {
     pub height: u32,
     pub has_alpha: bool,
     pub rgba: Vec<u8>,
+    pub packed_rgb: bool,
 }
 
 /// With `partial`, damaged or truncated pixel data keeps the pixels decoded so far and zeroes the rest.
-pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool) -> Result<Decoded> {
+pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool, rgb_ok: bool) -> Result<Decoded> {
     if chunk.first() != Some(&0x2F) {
         return Err(corrupt("bad signature"));
     }
@@ -800,17 +801,28 @@ pub(crate) fn decode(chunk: &[u8], limits: &Limits, partial: bool) -> Result<Dec
     }
     limits.check(width as u32, height as u32, 4, 1)?;
     let pixels = decode_body(&mut bits, width, height, partial, limits)?;
-    let mut rgba = vec![0u8; pixels.len() * 4];
-    let alpha_mask = if has_alpha { 0 } else { 0xFF00_0000 };
-    for (out, p) in rgba.chunks_exact_mut(4).zip(pixels) {
-        let argb = p | alpha_mask;
-        out.copy_from_slice(&[(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8]);
-    }
+    let packed_rgb = rgb_ok && !has_alpha;
+    let rgba = if packed_rgb {
+        let mut rgb = vec![0u8; pixels.len() * 3];
+        for (out, p) in rgb.chunks_exact_mut(3).zip(pixels) {
+            out.copy_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
+        }
+        rgb
+    } else {
+        let mut rgba = vec![0u8; pixels.len() * 4];
+        let alpha_mask = if has_alpha { 0 } else { 0xFF00_0000 };
+        for (out, p) in rgba.chunks_exact_mut(4).zip(pixels) {
+            let argb = p | alpha_mask;
+            out.copy_from_slice(&[(argb >> 16) as u8, (argb >> 8) as u8, argb as u8, (argb >> 24) as u8]);
+        }
+        rgba
+    };
     Ok(Decoded {
         width: width as u32,
         height: height as u32,
         has_alpha,
         rgba,
+        packed_rgb,
     })
 }
 
