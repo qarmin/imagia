@@ -131,6 +131,29 @@ impl Decoder<'_> {
         Ok(())
     }
 
+    fn row(&mut self, prev: &mut [Vec<i32>], cur: &mut [Vec<i32>], ilv: u8, w: usize) -> Result<()> {
+        if ilv == 2 {
+            for p in prev.iter_mut() {
+                p[w + 1] = p[w];
+            }
+            if self.params.lossless() {
+                self.triplet_line::<true>(prev, cur)
+            } else {
+                self.triplet_line::<false>(prev, cur)
+            }
+        } else {
+            for (i, p) in prev.iter_mut().enumerate() {
+                p[w + 1] = p[w];
+                if self.params.lossless() {
+                    self.line::<true>(i, p, &mut cur[i])?;
+                } else {
+                    self.line::<false>(i, p, &mut cur[i])?;
+                }
+            }
+            Ok(())
+        }
+    }
+
     /// Sample-interleaved scan of three components sharing run mode.
     fn triplet_line<const LL: bool>(&mut self, prev: &[Vec<i32>], cur: &mut [Vec<i32>]) -> Result<()> {
         let width = cur[0].len() - 2;
@@ -205,6 +228,7 @@ fn decode_scan(
     shift: u8,
     preset: Option<Preset>,
     restart_rows: usize,
+    partial: bool,
     planes: &mut [Vec<u16>],
 ) -> Result<usize> {
     let maxval = (1i32 << (frame.bits - shift)) - 1;
@@ -220,14 +244,20 @@ fn decode_scan(
     let mut prev = vec![vec![0i32; w + 2]; scan.len()];
     let mut cur = vec![vec![0i32; w + 2]; scan.len()];
     let mut interval_start = start;
-    for y in 0..h {
+    let mut y = 0;
+    while y < h {
         if restart_rows != 0 && y > 0 && y % restart_rows == 0 {
-            if dec.r.overrun() {
-                return Err(corrupt("restart interval ended early"));
-            }
             let marker = next_marker(bytes, interval_start);
-            if !matches!(bytes.get(marker..marker + 2), Some([0xFF, 0xD0..=0xD7])) {
-                return Err(corrupt("missing restart marker"));
+            let marked = matches!(bytes.get(marker..marker + 2), Some([0xFF, 0xD0..=0xD7]));
+            if !marked || (dec.r.overrun() && !partial) {
+                if partial {
+                    return Ok(interval_start);
+                }
+                return Err(corrupt(if marked {
+                    "restart interval ended early"
+                } else {
+                    "missing restart marker"
+                }));
             }
             interval_start = marker + 2;
             dec.r = BitReader::new(&bytes[interval_start..]);
@@ -237,24 +267,16 @@ fn decode_scan(
                 p.fill(0);
             }
         }
-        if ilv == 2 {
-            for p in &mut prev {
-                p[w + 1] = p[w];
+        let row = dec.row(&mut prev, &mut cur, ilv, w);
+        if row.is_err() || dec.r.overrun() {
+            if !partial {
+                return Err(row.err().unwrap_or_else(|| corrupt("scan ended early")));
             }
-            if dec.params.lossless() {
-                dec.triplet_line::<true>(&prev, &mut cur)?;
-            } else {
-                dec.triplet_line::<false>(&prev, &mut cur)?;
+            if restart_rows == 0 {
+                return Ok(interval_start);
             }
-        } else {
-            for (i, p) in prev.iter_mut().enumerate() {
-                p[w + 1] = p[w];
-                if dec.params.lossless() {
-                    dec.line::<true>(i, p, &mut cur[i])?;
-                } else {
-                    dec.line::<false>(i, p, &mut cur[i])?;
-                }
-            }
+            y = (y / restart_rows + 1) * restart_rows;
+            continue;
         }
         for (i, &comp) in scan.iter().enumerate() {
             for (dst, &v) in planes[comp][y * w..(y + 1) * w].iter_mut().zip(&cur[i][1..=w]) {
@@ -262,8 +284,9 @@ fn decode_scan(
             }
         }
         std::mem::swap(&mut prev, &mut cur);
+        y += 1;
     }
-    if dec.r.overrun() {
+    if dec.r.overrun() && !partial {
         return Err(corrupt("scan ended early"));
     }
     Ok(interval_start)
@@ -333,9 +356,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             break;
         }
         let len = be16(bytes, at)?;
-        let body = bytes
-            .get(at + 2..at + len.max(2))
-            .ok_or_else(|| corrupt("truncated segment"))?;
+        let Some(body) = bytes.get(at + 2..at + len.max(2)) else {
+            if options.partial && !planes.is_empty() {
+                break;
+            }
+            return Err(corrupt("truncated segment"));
+        };
         let segment_end = at + len;
         match code {
             0xF7 => {
@@ -467,8 +493,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     shift,
                     preset,
                     restart_rows,
+                    options.partial,
                     &mut planes,
-                )?;
+                );
+                let last = match last {
+                    Ok(last) => last,
+                    Err(_) if options.partial => break,
+                    Err(e) => return Err(e),
+                };
                 for &c in &scan {
                     done[c] = true;
                 }
@@ -480,7 +512,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         at = segment_end;
     }
     let frame = frame.ok_or_else(|| corrupt("no frame header"))?;
-    if done.is_empty() || done.iter().any(|d| !d) {
+    if planes.is_empty() || (!options.partial && done.iter().any(|d| !d)) {
         return Err(corrupt("missing scan"));
     }
     let nc = planes.len();

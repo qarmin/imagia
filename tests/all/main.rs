@@ -83,6 +83,8 @@ mod jpeg_restart;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpegls_extras;
+#[cfg(feature = "jpeg-ls")]
+mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
 #[cfg(feature = "jxl")]
