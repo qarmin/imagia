@@ -223,6 +223,8 @@ struct Header {
     compression: u8,
     window: (i32, i32, i32, i32),
     tiles: Option<(usize, usize)>,
+    /// Level mode and rounding byte of the tile description.
+    level_mode: u8,
     /// Deep parts carry no flat pixels; the other fields are empty for them.
     deep: bool,
     chunk_count: Option<usize>,
@@ -230,7 +232,7 @@ struct Header {
 
 /// One header; `multipart` files name the kind of every part (`type`), single-part files use the version flags (`tiled`).
 fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> {
-    let (mut channels, mut compression, mut window, mut tiles) = (Vec::new(), None, None, None);
+    let (mut channels, mut compression, mut window, mut tiles, mut level_mode) = (Vec::new(), None, None, None, 0u8);
     let (mut kind_of_part, mut chunk_count) = (Vec::new(), None);
     loop {
         let name = r.cstring()?;
@@ -278,6 +280,7 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
                 let v =
                     |i: usize| u32::from_le_bytes([value[4 * i], value[4 * i + 1], value[4 * i + 2], value[4 * i + 3]]);
                 tiles = Some((v(0) as usize, v(1) as usize));
+                level_mode = value[8];
             }
             _ => {}
         }
@@ -307,6 +310,7 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
         compression,
         window: window.ok_or_else(|| corrupt("no data window"))?,
         tiles: if tiled { tiles } else { None },
+        level_mode,
         deep,
         chunk_count,
     })
@@ -378,6 +382,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         compression,
         window: (x0, y0, x1, y1),
         tiles,
+        level_mode,
         ..
     } = header;
     let (width, height) = (i64::from(x1) - i64::from(x0) + 1, i64::from(y1) - i64::from(y0) + 1);
@@ -422,22 +427,31 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     let blocks = blocks_x
         .checked_mul(blocks_y)
         .ok_or_else(|| corrupt("bad block count"))?;
-    let table = r.take(blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?)?;
-    let mut descriptors = Vec::with_capacity(blocks.min(1 << 20));
-    for block in 0..blocks {
-        let at = u64::from_le_bytes(
-            table[8 * block..8 * block + 8]
-                .try_into()
-                .map_err(|_| corrupt("offset table"))?,
-        ) as usize;
+    let table_len = blocks.checked_mul(8).ok_or_else(|| corrupt("bad block count"))?;
+    let partial = options.partial;
+    let all_levels = match tiles {
+        Some((tw, th)) => {
+            all_level_blocks(width, height, tw, th, level_mode).ok_or_else(|| corrupt("bad block count"))?
+        }
+        None => blocks,
+    };
+    let table_end = r.at.saturating_add(all_levels.saturating_mul(8));
+    let table = if partial {
+        bytes.get(r.at..table_end.min(bytes.len())).unwrap_or(&[])
+    } else {
+        r.take(table_len)?
+    };
+    let parse_chunk = |at: usize| -> Result<(BlockJob<'_>, bool)> {
         let mut c = Reader { b: bytes, at };
         if multipart {
             c.i32()?;
         }
         let (bx, by, bw, bh);
+        let mut level_zero = true;
         if tiles.is_some() {
             let (tx, ty, lx, ly) = (c.i32()?, c.i32()?, c.i32()?, c.i32()?);
-            if lx != 0 || ly != 0 || tx < 0 || ty < 0 || tx as usize >= blocks_x || ty as usize >= blocks_y {
+            level_zero = lx == 0 && ly == 0;
+            if tx < 0 || ty < 0 || tx as usize >= blocks_x || ty as usize >= blocks_y {
                 return Err(corrupt("bad tile coordinates"));
             }
             (bx, by) = (tx as usize * tile_w, ty as usize * tile_h);
@@ -451,13 +465,34 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             (bw, bh) = (width, lines_per_block.min(height - by));
         }
         let size = usize::try_from(c.i32()?).map_err(|_| corrupt("bad chunk size"))?;
-        descriptors.push(BlockJob {
-            bx,
-            by,
-            bw,
-            bh,
-            packed: c.take(size)?,
-        });
+        let packed = c.take(size)?;
+        Ok((BlockJob { bx, by, bw, bh, packed }, level_zero))
+    };
+    let mut descriptors = Vec::with_capacity(blocks.min(1 << 20));
+    let mut table_intact = table.len() == table_len;
+    for entry in table.as_chunks::<8>().0 {
+        let at = u64::from_le_bytes(*entry);
+        let job = match usize::try_from(at) {
+            Ok(at) if at != 0 => parse_chunk(at),
+            _ => Err(corrupt("offset table")),
+        };
+        match job {
+            Ok((job, true)) => descriptors.push(job),
+            Ok(_) | Err(_) if partial => table_intact = false,
+            Ok(_) => return Err(corrupt("bad tile coordinates")),
+            Err(error) => return Err(error),
+        }
+    }
+    if partial && !table_intact && !multipart {
+        descriptors.clear();
+        let mut at = table_end;
+        while descriptors.len() < blocks {
+            let Ok((job, level_zero)) = parse_chunk(at) else { break };
+            at = job.packed.as_ptr() as usize - bytes.as_ptr() as usize + job.packed.len();
+            if level_zero {
+                descriptors.push(job);
+            }
+        }
     }
     let threads = crate::threading::resolve(options.threads);
     let threads = if width * height * samples_per_pixel * 4 >= crate::threading::MIN_PARALLEL_BYTES {
@@ -472,7 +507,11 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             unpack_block(compression, job.packed, &channels, job.bw, job.bh, line_bytes * job.bh)
         });
         for (job, data) in jobs.iter().zip(unpacked) {
-            let data = data?;
+            let data = match data {
+                Ok(data) => data,
+                Err(_) if partial => continue,
+                Err(error) => return Err(error),
+            };
             let (bx, by, bw, bh) = (job.bx, job.by, job.bw, job.bh);
             let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
             for line in 0..bh {
@@ -507,6 +546,32 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         }
     }
     FloatImage::new(width as u32, height as u32, color, out)
+}
+
+/// Tile count over every level of a mipmapped or ripmapped file, which the offset table lists after level 0.
+fn all_level_blocks(width: usize, height: usize, tile_w: usize, tile_h: usize, mode: u8) -> Option<usize> {
+    let round_up = mode & 0x10 != 0;
+    let levels = |size: usize| -> Vec<usize> {
+        let mut sizes = vec![size];
+        let mut cur = size;
+        while cur > 1 {
+            cur = if round_up { cur.div_ceil(2) } else { cur / 2 }.max(1);
+            sizes.push(cur);
+        }
+        sizes
+    };
+    let (xs, ys) = (levels(width), levels(height));
+    let count = |w: usize, h: usize| w.div_ceil(tile_w) * h.div_ceil(tile_h);
+    match mode & 3 {
+        0 => Some(count(width, height)),
+        1 => (0..xs.len().max(ys.len())).try_fold(0usize, |sum, l| {
+            sum.checked_add(count(xs[l.min(xs.len() - 1)], ys[l.min(ys.len() - 1)]))
+        }),
+        2 => xs.iter().try_fold(0usize, |sum, &w| {
+            ys.iter().try_fold(sum, |sum, &h| sum.checked_add(count(w, h)))
+        }),
+        _ => None,
+    }
 }
 
 fn put_attribute(out: &mut Vec<u8>, name: &str, kind: &str, value: &[u8]) {
