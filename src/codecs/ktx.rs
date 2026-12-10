@@ -345,9 +345,11 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         return Err(Error::corrupt(CODEC, "mip level out of range"));
     }
     let key_value = field(12)? as usize;
-    let kv = bytes
-        .get(HEADER..HEADER.saturating_add(key_value))
-        .ok_or_else(truncated)?;
+    let kv = match bytes.get(HEADER..HEADER.saturating_add(key_value)) {
+        Some(kv) => kv,
+        None if options.partial => bytes.get(HEADER..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
     let level_layout = |level: usize| -> Result<(usize, usize, usize)> {
         let (w, h) = (level_dim(w0, level), level_dim(h0, level));
         let stride = match payload {
@@ -371,14 +373,18 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         };
         start = start.saturating_add(4).saturating_add(span.next_multiple_of(4));
     }
-    let image_size = u32_at(bytes, start, little)? as usize;
     let (w, h, full) = level_layout(pick.level)?;
+    let image_size = match u32_at(bytes, start, little) {
+        Ok(size) => size as usize,
+        Err(_) if options.partial => usize::MAX,
+        Err(e) => return Err(e),
+    };
     let stride = match payload {
         Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
         Payload::Blocks(_) | Payload::Astc(_) => 0,
     };
     let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
-    if image_size < needed {
+    if image_size < needed && !options.partial {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
     let slice_depth = level_dim(depth, pick.level);
@@ -389,20 +395,24 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
     } else {
         image_size
     };
-    let data = bytes
-        .get(start + 4..(start + 4).saturating_add(len))
-        .ok_or_else(truncated)?;
     let wanted = (elements.max(1) * faces - 1)
         .saturating_mul(chunk)
         .saturating_add(full.saturating_mul(slice_depth));
-    if pick.all && data.len() < wanted {
+    let from = start.saturating_add(4);
+    let data = match bytes.get(from..from.saturating_add(len)) {
+        Some(data) => data,
+        None if options.partial => bytes.get(from..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
+    let target = if pick.all { wanted } else { needed };
+    if data.len() < target && !options.partial {
         return Err(truncated());
     }
     Ok(Texture {
         payload,
         w,
         h,
-        data: Cow::Borrowed(data),
+        data: zero_padded(data, target, options.partial),
         stride,
         little,
         flip: rows_up(kv, little, false),
@@ -412,6 +422,21 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         chunk,
         full,
     })
+}
+
+/// With `partial`, pixel data cut short is completed with zeros up to `target` bytes.
+fn zero_padded(data: &[u8], target: usize, partial: bool) -> Cow<'_, [u8]> {
+    if partial && data.len() < target {
+        let mut padded = data.to_vec();
+        padded.resize(target, 0);
+        Cow::Owned(padded)
+    } else {
+        Cow::Borrowed(data)
+    }
+}
+
+fn scheme_of(bytes: &[u8]) -> u32 {
+    u32_at(bytes, 12 + 4 * 8, true).unwrap_or(u32::MAX)
 }
 
 fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
@@ -440,7 +465,11 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         u64_at(bytes, entry + 8)?,
         u64_at(bytes, entry + 16)?,
     );
-    let level = bytes.get(at..at.saturating_add(len)).ok_or_else(truncated)?;
+    let level = match bytes.get(at..at.saturating_add(len)) {
+        Some(level) => level,
+        None if options.partial && scheme_of(bytes) == 0 => bytes.get(at..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
     let stride = match payload {
         Payload::Plain(p) => w * p.stored * p.sample.bytes(),
         Payload::Blocks(_) | Payload::Astc(_) => 0,
@@ -460,7 +489,7 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         needed
     };
     let data = match scheme {
-        0 => Cow::Borrowed(level),
+        0 => zero_padded(level, required, options.partial),
         2 => Cow::Owned(
             super::zstd::decompress(level, required.max(full_len.min(required)))
                 .map_err(|e| Error::corrupt(CODEC, format!("zstd: {e}")))?,

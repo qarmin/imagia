@@ -764,3 +764,25 @@ fn frames_hold_every_cube_face_and_level_of_ktx1() {
     }
     assert_eq!(Decode::new(&file).run().unwrap(), frames[0].image);
 }
+
+#[test]
+fn partial_decode_completes_cut_pixel_data() {
+    for name in ["bc7_le.ktx", "bc1_be.ktx", "etc2_stored.ktx2", "rgb16_be_up.ktx"] {
+        let bytes = read(name);
+        let whole = Decode::new(&bytes).run().unwrap();
+        let cut = &bytes[..bytes.len() - bytes.len() / 4];
+        assert!(Decode::new(cut).run().is_err(), "{name}: strict accepted a cut file");
+        let partial = Decode::new(cut)
+            .partial(true)
+            .run()
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            (partial.width(), partial.height()),
+            (whole.width(), whole.height()),
+            "{name}"
+        );
+        let (a, b) = (whole.samples_u16(), partial.samples_u16());
+        let equal = a.iter().zip(b.iter()).filter(|(x, y)| x == y).count();
+        assert!(equal * 2 > a.len(), "{name}: only {equal} of {} samples kept", a.len());
+    }
+}
