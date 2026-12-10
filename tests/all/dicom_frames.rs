@@ -149,10 +149,10 @@ fn sequential_scan_band_fields_are_ignored() {
     assert!(decode_frame(TransferSyntax::JpegExtended, &patched, shape).unwrap() == expected);
 }
 
-fn element(group: u16, element: u16, vr: &[u8; 2], value: &[u8]) -> Vec<u8> {
+fn element(group: u16, element: u16, vr: [u8; 2], value: &[u8]) -> Vec<u8> {
     let mut out = [group.to_le_bytes(), element.to_le_bytes()].concat();
-    out.extend_from_slice(vr);
-    if vr == b"OB" {
+    out.extend_from_slice(&vr);
+    if &vr == b"OB" {
         out.extend_from_slice(&[0, 0]);
         out.extend_from_slice(&(value.len() as u32).to_le_bytes());
     } else {
@@ -165,28 +165,28 @@ fn element(group: u16, element: u16, vr: &[u8; 2], value: &[u8]) -> Vec<u8> {
 /// A native explicit VR little endian 8-bit colour file with `frame` as its pixel data.
 fn dicom_file(photometric: &str, w: u16, h: u16, frame: &[u8]) -> Vec<u8> {
     let uid = |s: &str| format!("{s}\0").into_bytes();
-    let mut meta = element(2, 2, b"UI", &uid("1.2.840.10008.5.1.4.1.1.7"));
-    meta.extend(element(2, 3, b"UI", &uid("1.2.3.4")));
-    meta.extend(element(2, 0x10, b"UI", &uid("1.2.840.10008.1.2.1")));
+    let mut meta = element(2, 2, *b"UI", &uid("1.2.840.10008.5.1.4.1.1.7"));
+    meta.extend(element(2, 3, *b"UI", &uid("1.2.3.4")));
+    meta.extend(element(2, 0x10, *b"UI", &uid("1.2.840.10008.1.2.1")));
     let mut file = vec![0u8; 128];
     file.extend_from_slice(b"DICM");
-    file.extend(element(2, 0, b"UL", &(meta.len() as u32).to_le_bytes()));
+    file.extend(element(2, 0, *b"UL", &(meta.len() as u32).to_le_bytes()));
     file.extend(meta);
-    file.extend(element(8, 0x16, b"UI", &uid("1.2.840.10008.5.1.4.1.1.7")));
-    file.extend(element(8, 0x18, b"UI", &uid("1.2.3.4")));
+    file.extend(element(8, 0x16, *b"UI", &uid("1.2.840.10008.5.1.4.1.1.7")));
+    file.extend(element(8, 0x18, *b"UI", &uid("1.2.3.4")));
     let us = |v: u16| v.to_le_bytes();
-    file.extend(element(0x28, 2, b"US", &us(3)));
+    file.extend(element(0x28, 2, *b"US", &us(3)));
     let mut photo = photometric.as_bytes().to_vec();
     photo.resize(photo.len().next_multiple_of(2), b' ');
-    file.extend(element(0x28, 4, b"CS", &photo));
-    file.extend(element(0x28, 6, b"US", &us(0)));
-    file.extend(element(0x28, 8, b"IS", b"1 "));
-    file.extend(element(0x28, 0x10, b"US", &us(h)));
-    file.extend(element(0x28, 0x11, b"US", &us(w)));
+    file.extend(element(0x28, 4, *b"CS", &photo));
+    file.extend(element(0x28, 6, *b"US", &us(0)));
+    file.extend(element(0x28, 8, *b"IS", b"1 "));
+    file.extend(element(0x28, 0x10, *b"US", &us(h)));
+    file.extend(element(0x28, 0x11, *b"US", &us(w)));
     for (tag, value) in [(0x100, 8), (0x101, 8), (0x102, 7), (0x103, 0)] {
-        file.extend(element(0x28, tag, b"US", &us(value)));
+        file.extend(element(0x28, tag, *b"US", &us(value)));
     }
-    file.extend(element(0x7FE0, 0x10, b"OB", frame));
+    file.extend(element(0x7FE0, 0x10, *b"OB", frame));
     file
 }
 
