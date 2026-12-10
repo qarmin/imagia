@@ -282,12 +282,16 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     apply_edits(bytes, report.format, edits)
 }
 
-pub(crate) fn png_raw_profile_exif(chunk: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn png_raw_profile_exif(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
     #[cfg(feature = "png")]
-    return png::raw_profile_exif(chunk);
+    return if kind == b"iTXt" {
+        png::raw_profile_exif_itxt(chunk)
+    } else {
+        png::raw_profile_exif(chunk)
+    };
     #[cfg(not(feature = "png"))]
     {
-        let _ = chunk;
+        let _ = (kind, chunk);
         None
     }
 }
@@ -296,7 +300,8 @@ fn segment_orientation(bytes: &[u8], format: Format, segment: &Segment) -> Optio
     #[cfg(feature = "png")]
     if format == Format::Png && segment.payload.is_empty() {
         let chunk = bytes.get(segment.range.start + 8..segment.range.end.checked_sub(4)?)?;
-        return tiff_header::orientation(&png::raw_profile_exif(chunk)?);
+        let kind = bytes.get(segment.range.start + 4..segment.range.start + 8)?;
+        return tiff_header::orientation(&png_raw_profile_exif(kind, chunk)?);
     }
     let _ = format;
     tiff_header::orientation(bytes.get(segment.payload.clone())?)

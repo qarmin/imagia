@@ -298,6 +298,43 @@ fn png_with_text_chunk(png: &[u8], keyword: &[u8], compress: bool, tiff: &[u8]) 
     out
 }
 
+fn png_with_itxt_chunk(png: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
+    let mut text = format!("\nexif\n{:8}\n", tiff.len() + 6).into_bytes();
+    let hex: String = b"Exif\0\0".iter().chain(tiff).map(|b| format!("{b:02x}")).collect();
+    text.extend_from_slice(hex.as_bytes());
+    text.push(b'\n');
+    let mut body = b"Raw profile type exif\0".to_vec();
+    body.extend([u8::from(compress), 0, b'e', b'n', 0, b'x', 0]);
+    if compress {
+        body.extend(miniz_oxide::deflate::compress_to_vec_zlib(&text, 6));
+    } else {
+        body.extend(text);
+    }
+    let mut out = png[..33].to_vec();
+    out.extend((body.len() as u32).to_be_bytes());
+    out.extend(b"iTXt");
+    out.extend(&body);
+    out.extend([0; 4]);
+    out.extend(&png[33..]);
+    out
+}
+
+#[test]
+fn imagemagick_raw_profile_itxt_chunks_keep_the_orientation() {
+    let plain = image().encode(Encode::Png).unwrap();
+    let tiff = exif_with_orientation(6);
+    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    assert!(expected.is_some());
+    for compress in [false, true] {
+        let file = png_with_itxt_chunk(&plain, compress, &tiff);
+        assert_eq!(imgalifier::metadata(&file).unwrap().orientation, expected);
+        let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+        assert!(stripped.len() < file.len());
+        assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+        assert_eq!(decode(&stripped).unwrap(), decode(&plain).unwrap());
+    }
+}
+
 #[test]
 fn imagemagick_raw_profile_text_chunks_keep_the_orientation() {
     let plain = image().encode(Encode::Png).unwrap();

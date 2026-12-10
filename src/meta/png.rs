@@ -88,6 +88,23 @@ pub(crate) fn raw_profile_exif(chunk: &[u8]) -> Option<Vec<u8>> {
     parse_raw_profile(&text)
 }
 
+/// The same for an iTXt chunk: keyword, compression flag and method, language and translated keyword, then the text.
+pub(crate) fn raw_profile_exif_itxt(chunk: &[u8]) -> Option<Vec<u8>> {
+    let keyword = chunk.iter().position(|&b| b == 0)?;
+    if !matches!(&chunk[..keyword], b"Raw profile type exif" | b"Raw profile type APP1") {
+        return None;
+    }
+    let compressed = *chunk.get(keyword + 1)? != 0;
+    let language = keyword + 3;
+    let translated = language + chunk.get(language..)?.iter().position(|&b| b == 0)? + 1;
+    let text = translated + chunk.get(translated..)?.iter().position(|&b| b == 0)? + 1;
+    let text = chunk.get(text..)?;
+    if compressed {
+        return raw_profile_compressed(&[&[0], text].concat());
+    }
+    parse_raw_profile(text)
+}
+
 fn raw_profile_compressed(rest: &[u8]) -> Option<Vec<u8>> {
     #[cfg(feature = "png")]
     if rest.first() == Some(&0) {
