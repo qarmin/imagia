@@ -16,7 +16,8 @@ thread_local! {
         feature = "tga",
         feature = "jpeg",
         feature = "tiff",
-        feature = "webp"
+        feature = "webp",
+        feature = "jpeg2000"
     )),
     allow(dead_code, reason = "no reporting codec enabled")
 )]

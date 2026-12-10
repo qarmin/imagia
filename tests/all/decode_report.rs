@@ -225,3 +225,35 @@ fn cut_lossless_webp_reports_the_rows_read() {
     assert_eq!(extent.total_rows, 128);
     assert!(extent.valid_rows > 0 && extent.valid_rows < 128, "{extent:?}");
 }
+
+#[test]
+#[cfg(feature = "jpeg2000")]
+fn damaged_tile_part_reports_the_tile_rows_before_it() {
+    let data: Vec<u8> = (0..256 * 256 * 3)
+        .map(|i| (i as u32).wrapping_mul(2654435761).rotate_left(7) as u8)
+        .collect();
+    let mut bytes = Image::from_u8(256, 256, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Jpeg2000With {
+            resolutions: 3,
+            codeblock: 32,
+            style: 0,
+            tile: 64,
+            layers: 1,
+            order: 0,
+        })
+        .unwrap();
+    let sots: Vec<usize> = bytes
+        .windows(2)
+        .enumerate()
+        .filter(|(_, w)| *w == [0xFF, 0x90])
+        .map(|(i, _)| i)
+        .collect();
+    let at = sots[8];
+    bytes[at + 1] = 0x00;
+    bytes[at + 2..at + 6].fill(0);
+    let report = Decode::new(&bytes).run_report();
+    assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
+    let extent = report.extent.unwrap();
+    assert_eq!((extent.valid_rows, extent.total_rows), (128, 256));
+}
