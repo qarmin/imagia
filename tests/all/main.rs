@@ -58,6 +58,7 @@ mod heif_pipeline;
 #[cfg(feature = "heif")]
 mod heif_unci_compression;
 mod high_bit_depth;
+mod htj2k_openjph;
 mod icc;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;

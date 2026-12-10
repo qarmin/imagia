@@ -74,7 +74,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### HTJ2K
 - Encoder gaps: SigProp and MagRef passes (cleanup only now), several quality layers and tiles, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.
-- Check own streams with OpenJPH `ojph_expand` (`openjp2` already reads lossless, lossy, RPCL, colour, 12 and 16 bit ones in `verify`).
 
 ### JPEG XL
 - Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.
@@ -168,7 +167,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Metadata
 - Orientation in PNG `Raw profile type exif` text chunks (ImageMagick) and Brotli-compressed JXL `brob` boxes is lost when EXIF is stripped (blocks not decoded).
-- Adding EXIF to a WebP without VP8X chunk (build one from the VP8/VP8L header), to a bare JXL codestream (wrap it in a container) and to GIF.
+- Adding EXIF to GIF (the format has no EXIF block; only an XMP extension exists).
 - Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
 - HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
 - Listing and editing metadata of RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS files; writing XMP structures (full RDF model).
