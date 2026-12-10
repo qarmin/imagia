@@ -643,19 +643,49 @@ impl Reader<'_> {
                     Encode::Jpeg2000 { resolutions, codeblock }
                 }
             }
-            Encoder::Jpeg2000Lossy => Encode::Jpeg2000Lossy {
-                quality: self.quality(),
-                resolutions: self.take(Param::Resolutions, a.resolutions, 6),
-                codeblock: self.take(Param::Codeblock, a.codeblock, 64),
-            },
-            Encoder::Htj2k => Encode::Htj2k {
-                decompositions: self.take(Param::Decompositions, a.decompositions, 5),
-                rpcl: self.take(Param::Rpcl, a.rpcl, true),
-            },
-            Encoder::Htj2kLossy => Encode::Htj2kLossy {
-                quality: self.quality(),
-                decompositions: self.take(Param::Decompositions, a.decompositions, 5),
-            },
+            Encoder::Jpeg2000Lossy => {
+                let (quality, resolutions, codeblock) = (
+                    self.quality(),
+                    self.take(Param::Resolutions, a.resolutions, 6),
+                    self.take(Param::Codeblock, a.codeblock, 64),
+                );
+                match self.take(Param::Tile, a.tile, 0) {
+                    0 => Encode::Jpeg2000Lossy {
+                        quality,
+                        resolutions,
+                        codeblock,
+                    },
+                    tile => Encode::Jpeg2000LossyTiled {
+                        quality,
+                        resolutions,
+                        codeblock,
+                        tile: u32::from(tile),
+                    },
+                }
+            }
+            Encoder::Htj2k | Encoder::Htj2kLossy => {
+                let lossy = matches!(encoder, Encoder::Htj2kLossy);
+                let decompositions = self.take(Param::Decompositions, a.decompositions, 5);
+                let quality = lossy.then(|| self.quality());
+                let rpcl = if lossy {
+                    false
+                } else {
+                    self.take(Param::Rpcl, a.rpcl, true)
+                };
+                match (self.take(Param::Tile, a.tile, 0), quality) {
+                    (0, None) => Encode::Htj2k { decompositions, rpcl },
+                    (0, Some(quality)) => Encode::Htj2kLossy {
+                        quality,
+                        decompositions,
+                    },
+                    (tile, quality) => Encode::Htj2kTiled {
+                        decompositions,
+                        rpcl,
+                        quality,
+                        tile: u32::from(tile),
+                    },
+                }
+            }
             Encoder::Jxl => Encode::Jxl,
             Encoder::JxlLossy => Encode::JxlLossy {
                 quality: self.quality(),
@@ -920,9 +950,9 @@ mod tests {
             Encode::WebpFast => Encoder::WebpFast,
             Encode::WebpLossy { .. } => Encoder::WebpLossy,
             Encode::Jpeg2000 { .. } | Encode::Jpeg2000With { .. } => Encoder::Jpeg2000,
-            Encode::Jpeg2000Lossy { .. } => Encoder::Jpeg2000Lossy,
-            Encode::Htj2k { .. } => Encoder::Htj2k,
-            Encode::Htj2kLossy { .. } => Encoder::Htj2kLossy,
+            Encode::Jpeg2000Lossy { .. } | Encode::Jpeg2000LossyTiled { .. } => Encoder::Jpeg2000Lossy,
+            Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
+            Encode::Htj2kLossy { .. } | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
             Encode::JxlCicp { .. } => Encoder::JxlCicp,

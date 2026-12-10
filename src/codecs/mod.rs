@@ -842,6 +842,30 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             resolutions,
             codeblock,
         } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000LossyTiled {
+            quality,
+            resolutions,
+            codeblock,
+            tile,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            Some(quality),
+            j2k_own::encoder::Profile {
+                tile,
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kTiled {
+            decompositions,
+            rpcl,
+            quality,
+            tile,
+        } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]

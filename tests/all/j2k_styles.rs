@@ -136,17 +136,122 @@ fn tiled_streams_round_trip() {
 }
 
 #[test]
-fn tile_sizes_that_break_the_wavelet_alignment_are_refused() {
-    let image = picture(40, 40, 8, ColorType::Gray);
-    let how = Encode::Jpeg2000With {
-        resolutions: 3,
-        codeblock: 16,
-        style: 0,
-        tile: 10,
-        layers: 1,
-        order: 0,
+fn tile_sizes_off_the_wavelet_grid_round_trip() {
+    for (bits, color) in [(8, ColorType::Gray), (12, ColorType::Rgb)] {
+        let image = picture(70, 45, bits, color);
+        for tile in [69u32, 33, 13, 10, 7, 1] {
+            let how = Encode::Jpeg2000With {
+                resolutions: 4,
+                codeblock: 16,
+                style: 0,
+                tile,
+                layers: 1,
+                order: 0,
+            };
+            assert_eq!(
+                decode(&image.encode(how).unwrap()).unwrap(),
+                image,
+                "{bits} bit {color:?} tile {tile}"
+            );
+        }
+    }
+}
+
+#[test]
+fn odd_tiles_read_in_openjpeg_lossless_lossy_and_ht() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    let Pixels::U8(expected) = image.pixels() else {
+        unreachable!()
     };
-    image.encode(how).unwrap_err();
+    let cases = [
+        (
+            "lossless",
+            Encode::Jpeg2000With {
+                resolutions: 4,
+                codeblock: 16,
+                style: 0,
+                tile: 13,
+                layers: 1,
+                order: 0,
+            },
+            true,
+        ),
+        (
+            "lossy",
+            Encode::Jpeg2000LossyTiled {
+                quality: 100,
+                resolutions: 4,
+                codeblock: 16,
+                tile: 13,
+            },
+            false,
+        ),
+        (
+            "ht",
+            Encode::Htj2kTiled {
+                decompositions: 3,
+                rpcl: false,
+                quality: None,
+                tile: 21,
+            },
+            true,
+        ),
+        (
+            "htlossy",
+            Encode::Htj2kTiled {
+                decompositions: 3,
+                rpcl: true,
+                quality: Some(100),
+                tile: 21,
+            },
+            false,
+        ),
+    ];
+    for (name, how, exact) in cases {
+        let stream = image.encode(how).unwrap();
+        let own = decode(&stream).unwrap();
+        let Pixels::U8(own_samples) = own.pixels() else {
+            unreachable!()
+        };
+        let own_error = own_samples
+            .iter()
+            .zip(expected)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(
+            if exact { own_error == 0 } else { own_error <= 4 },
+            "{name}: own decoder error {own_error}"
+        );
+        let path = dir.join(format!("odd_{name}.j2k"));
+        let out = dir.join(format!("odd_{name}.ppm"));
+        std::fs::write(&path, stream).unwrap();
+        let Ok(run) = Command::new("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(
+            run.status.success(),
+            "{name}: {}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let ppm = std::fs::read(&out).unwrap();
+        let decoded = &ppm[ppm.len() - expected.len()..];
+        let error = decoded.iter().zip(expected).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(
+            if exact { error == 0 } else { error <= 4 },
+            "{name}: OpenJPEG error {error}"
+        );
+    }
 }
 
 #[test]

@@ -14,6 +14,18 @@ pub(crate) fn encode(
     quality: Option<u8>,
     threads: usize,
 ) -> Result<Vec<u8>> {
+    encode_tiled(image, decompositions, rpcl, quality, 0, threads)
+}
+
+/// [`encode`] in square tiles of `tile` samples (0: one tile).
+pub(crate) fn encode_tiled(
+    image: &Image,
+    decompositions: u8,
+    rpcl: bool,
+    quality: Option<u8>,
+    tile: u32,
+    threads: usize,
+) -> Result<Vec<u8>> {
     super::j2k::encode_profile(
         image,
         decompositions.saturating_add(1),
@@ -23,6 +35,7 @@ pub(crate) fn encode(
         Profile {
             ht: true,
             rpcl,
+            tile,
             ..Profile::default()
         },
     )

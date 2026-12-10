@@ -191,7 +191,7 @@ pub enum Encode {
     /// Lossless JPEG 2000 with code-block style bits of the COD marker (T.800 table A.19): 0x01 selective arithmetic
     /// bypass, 0x02 reset context probabilities, 0x04 terminate on each pass, 0x08 vertically causal contexts, 0x20
     /// segmentation symbols (0x10 predictable termination and 0x40 HT are refused), and square tiles of `tile` samples
-    /// (0: one tile; otherwise a multiple of 2^(resolutions - 1) for an image of at most 32768 pixels), and `layers` quality layers (0 and 1: one; the coding passes are spread over the layers by bit plane; refused with the bypass style), and the packet progression `order` (0 LRCP, 1 RLCP, 2 RPCL, 3 PCRL, 4 CPRL).
+    /// (0: one tile; any size for an image of at most 32768 pixels), and `layers` quality layers (0 and 1: one; the coding passes are spread over the layers by bit plane; refused with the bypass style), and the packet progression `order` (0 LRCP, 1 RLCP, 2 RPCL, 3 PCRL, 4 CPRL).
     Jpeg2000With {
         resolutions: u8,
         codeblock: u8,
@@ -206,9 +206,23 @@ pub enum Encode {
         resolutions: u8,
         codeblock: u8,
     },
+    /// [`Self::Jpeg2000Lossy`] in square tiles of `tile` samples (any size, at most 32768 pixels of image).
+    Jpeg2000LossyTiled {
+        quality: u8,
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+    },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
+    },
+    /// HTJ2K in square tiles of `tile` samples (any size, at most 32768 pixels of image), lossless when `quality` is `None`, otherwise as `Htj2kLossy`.
+    Htj2kTiled {
+        decompositions: u8,
+        rpcl: bool,
+        quality: Option<u8>,
+        tile: u32,
     },
     /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
     /// 100 with the step sizes of `Jpeg2000Lossy`.
@@ -428,8 +442,11 @@ impl Encode {
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
-            Self::Jpeg2000 { .. } | Self::Jpeg2000With { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } | Self::Htj2kLossy { .. } => Format::Htj2k,
+            Self::Jpeg2000 { .. }
+            | Self::Jpeg2000With { .. }
+            | Self::Jpeg2000Lossy { .. }
+            | Self::Jpeg2000LossyTiled { .. } => Format::Jpeg2000,
+            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,

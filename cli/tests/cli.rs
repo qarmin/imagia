@@ -165,3 +165,30 @@ fn mips_option_writes_a_ktx2_mip_chain() {
     let result = run(&["convert", path(&input), path(&dir.join("x.png")), "--mips", "true"]);
     assert!(!result.status.success());
 }
+
+#[test]
+fn tile_option_tiles_lossy_jpeg_2000_and_htj2k() {
+    let dir = out_dir("j2k_tiles");
+    let input = small_png(&dir);
+    for (encoder, name, quality) in [
+        ("jpeg2000-lossy", "lossy.j2k", true),
+        ("htj2k", "ht.j2k", false),
+        ("htj2k-lossy", "htlossy.j2k", true),
+    ] {
+        let output = dir.join(name);
+        let mut args = vec![
+            "convert",
+            path(&input),
+            path(&output),
+            "--encoder",
+            encoder,
+            "--tile",
+            "13",
+        ];
+        if quality {
+            args.extend(["--quality", "100"]);
+        }
+        ok(&args);
+        assert!(ok(&["info", path(&output)]).contains("36x48"), "{encoder}");
+    }
+}

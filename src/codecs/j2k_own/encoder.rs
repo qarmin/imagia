@@ -159,7 +159,7 @@ pub(crate) struct Profile {
     pub rpcl: bool,
     /// Code-block style bits of the COD marker for the MQ coder (`t1::STYLE_*`; ignored with `ht`).
     pub style: u8,
-    /// Tile edge in samples (0: one tile). A multiple of 2^levels, at most 32768 pixels of image.
+    /// Tile edge in samples (0: one tile). At most 32768 pixels of image.
     pub tile: u32,
     /// Quality layers (0 and 1: one), MQ coder only; the passes are spread over the layers by bit plane.
     pub layers: u32,
@@ -474,6 +474,11 @@ pub(crate) fn encode_with(
     let max_planes_of = |band: usize| GUARD_BITS + band_exponents[band] - 1;
 
     let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<u8>> {
+        let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
+        let parity_of = |l: usize| {
+            let (x, y) = level_origin(l);
+            (x & 1, y & 1)
+        };
         let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = match step {
             None => {
                 let mut work: Vec<Vec<i32>> = planes
@@ -487,9 +492,10 @@ pub(crate) fn encode_with(
                     .map(|plane| {
                         let (mut cw, mut ch) = (w, h);
                         let mut details = Vec::new();
-                        for _ in 0..levels {
-                            dwt::forward_53_2d(plane, cw, ch, (0, 0));
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, (0, 0));
+                        for level in 0..levels {
+                            let parity = parity_of(level);
+                            dwt::forward_53_2d(plane, cw, ch, parity);
+                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
                             details.push([hl, lh, hh]);
                             cw = ll.w;
                             ch = ll.h;
@@ -533,8 +539,9 @@ pub(crate) fn encode_with(
                         let (mut cw, mut ch) = (w, h);
                         let mut details = Vec::new();
                         for level in 0..levels {
-                            dwt::forward_97_2d(plane, cw, ch, (0, 0));
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, (0, 0));
+                            let parity = parity_of(level);
+                            dwt::forward_97_2d(plane, cw, ch, parity);
+                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
                             let first = 1 + 3 * (levels - 1 - level);
                             details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
                             cw = ll.w;
@@ -552,6 +559,14 @@ pub(crate) fn encode_with(
             }
         };
 
+        let band_origin = |level: usize, orientation: Orientation| {
+            let (x, y) = level_origin(level);
+            match orientation {
+                Orientation::Hl => (x >> 1, (y + 1) >> 1),
+                Orientation::Lh => ((x + 1) >> 1, y >> 1),
+                _ => (x >> 1, y >> 1),
+            }
+        };
         let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
         for (ll, details) in &decomposed {
             let max_planes = max_planes_of;
@@ -564,7 +579,7 @@ pub(crate) fn encode_with(
                 max_planes(0),
                 cb_exp,
                 cb_exp,
-                (ox >> levels, oy >> levels),
+                level_origin(levels),
                 layers > 1,
                 threads,
             )?]);
@@ -581,7 +596,7 @@ pub(crate) fn encode_with(
                         max_planes(first + k),
                         cb_exp,
                         cb_exp,
-                        (ox >> (levels - r), oy >> (levels - r)),
+                        band_origin(levels - 1 - r, orientations[k]),
                         layers > 1,
                         threads,
                     )?);
@@ -629,7 +644,13 @@ pub(crate) fn encode_with(
                 .flat_map(|c| (0..resolution_count).flat_map(move |r| (0..layer_count).map(move |l| (l, r, c))))
                 .collect(),
         };
-        for (layer, r, c) in sequence {
+        // A resolution without samples has no precinct and so no packets.
+        let is_empty = |r: usize| {
+            let level = levels - r;
+            let (x0, y0) = (ox.div_ceil(1 << level), oy.div_ceil(1 << level));
+            (ox + w).div_ceil(1 << level) == x0 || (oy + h).div_ceil(1 << level) == y0
+        };
+        for (layer, r, c) in sequence.into_iter().filter(|&(_, r, _)| !is_empty(r)) {
             data.extend_from_slice(&packet(&mut states[c][r], layer, style));
         }
         Ok(data)
@@ -637,9 +658,9 @@ pub(crate) fn encode_with(
 
     let tile = profile.tile as usize;
     let (tw, th) = if tile == 0 { (w, h) } else { (tile, tile) };
-    if tile != 0 && (!tile.is_multiple_of(1usize << levels) || w.max(h) > 32768) {
+    if tile != 0 && w.max(h) > 32768 {
         return Err(Error::InvalidArgument(
-            "the JPEG 2000 tile size must be a multiple of 2^levels and the image at most 32768 pixels".into(),
+            "tiled JPEG 2000 images are at most 32768 pixels wide and high".into(),
         ));
     }
     let (tiles_x, tiles_y) = (w.div_ceil(tw), h.div_ceil(th));
