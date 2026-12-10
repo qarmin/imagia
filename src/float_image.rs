@@ -128,6 +128,8 @@ pub enum EncodeFloat {
     DdsBc6hSigned,
     /// KTX 2.0 with half (`half`) or 32-bit float samples, stored or zlib supercompressed; gray, RGB or RGBA.
     Ktx2 { half: bool, zlib: bool },
+    /// `Ktx2` with a box-filtered mip chain down to 1x1.
+    Ktx2Mips { half: bool, zlib: bool },
 }
 
 /// OpenEXR compression of the written file.

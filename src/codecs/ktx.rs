@@ -622,9 +622,9 @@ fn dfd(channels: usize, sample_bytes: usize, samples: Ktx2Samples) -> Vec<u8> {
 }
 
 /// KTX 2.0 with UNORM formats; gray-alpha has no `vkFormat` that reads back as gray-alpha, so it is written as RGBA.
-pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2(image: &Image, zlib: bool, mips: bool) -> Result<Vec<u8>> {
     if image.color() == ColorType::GrayAlpha {
-        return encode2(&image.to_color(ColorType::Rgba), zlib);
+        return encode2(&image.to_color(ColorType::Rgba), zlib, mips);
     }
     let wide = image.bits() == 16;
     if image.bits() != 8 && !wide {
@@ -639,16 +639,24 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
         (ColorType::Rgba | ColorType::GrayAlpha, true) => 91,
     };
     let sample_bytes = if wide { 2 } else { 1 };
-    let raw: Vec<u8> = match image.pixels() {
-        Pixels::U8(samples) => samples.clone(),
-        Pixels::U16(samples) => samples.iter().flat_map(|v| v.to_le_bytes()).collect(),
-    };
     let dims = (image.width(), image.height(), image.channels());
-    Ok(write2(format, sample_bytes, Ktx2Samples::Unorm, dims, &raw, zlib))
+    let levels: Vec<Vec<u8>> = match image.pixels() {
+        Pixels::U8(samples) => mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8),
+        Pixels::U16(samples) => mip_chain(samples, dims, mips, |s| rounded_mean(s) as u16)
+            .into_iter()
+            .map(|level| level.iter().flat_map(|v| v.to_le_bytes()).collect())
+            .collect(),
+    };
+    Ok(write2(format, sample_bytes, Ktx2Samples::Unorm, dims, &levels, zlib))
+}
+
+fn rounded_mean<T: Copy + Into<u32>>(samples: &[T]) -> u32 {
+    let count = samples.len() as u32;
+    (samples.iter().map(|&v| v.into()).sum::<u32>() + count / 2) / count
 }
 
 /// KTX 2.0 with half or 32-bit float samples (`R16_SFLOAT` .. `R32G32B32A32_SFLOAT`).
-pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool, mips: bool) -> Result<Vec<u8>> {
     if image.color() == ColorType::GrayAlpha {
         let data = image
             .data()
@@ -658,7 +666,7 @@ pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool) -> Resul
             .flat_map(|&[g, a]| [g, g, g, a])
             .collect();
         let rgba = FloatImage::new(image.width(), image.height(), ColorType::Rgba, data)?;
-        return encode2_float(&rgba, half, zlib);
+        return encode2_float(&rgba, half, zlib, mips);
     }
     let base = match image.color() {
         ColorType::Gray => 0,
@@ -666,17 +674,54 @@ pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool) -> Resul
         ColorType::Rgba | ColorType::GrayAlpha => 3,
     };
     let (format, sample_bytes) = if half { (76 + 7 * base, 2) } else { (100 + 3 * base, 4) };
-    let raw: Vec<u8> = if half {
-        image
-            .data()
-            .iter()
-            .flat_map(|&v| f32_to_half(v).to_le_bytes())
-            .collect()
-    } else {
-        image.data().iter().flat_map(|v| v.to_le_bytes()).collect()
-    };
     let dims = (image.width(), image.height(), image.channels());
-    Ok(write2(format, sample_bytes, Ktx2Samples::Float, dims, &raw, zlib))
+    let chain = mip_chain(image.data(), dims, mips, |s| s.iter().sum::<f32>() / s.len() as f32);
+    let levels: Vec<Vec<u8>> = chain
+        .into_iter()
+        .map(|level| {
+            if half {
+                level.iter().flat_map(|&v| f32_to_half(v).to_le_bytes()).collect()
+            } else {
+                level.iter().flat_map(|v| v.to_le_bytes()).collect()
+            }
+        })
+        .collect();
+    Ok(write2(format, sample_bytes, Ktx2Samples::Float, dims, &levels, zlib))
+}
+
+/// Box-filtered levels from the full size down to 1x1 (only the first when `mips` is false); `mean` averages the 1 to 4
+/// samples of one channel under a texel (an odd size ignores its last row or column, as floor-sized levels do).
+fn mip_chain<T: Copy>(
+    first: &[T],
+    (width, height, channels): (u32, u32, usize),
+    mips: bool,
+    mean: impl Fn(&[T]) -> T,
+) -> Vec<Vec<T>> {
+    let mut levels = vec![first.to_vec()];
+    let (mut w, mut h) = (width as usize, height as usize);
+    while mips && (w > 1 || h > 1) {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let Some(src) = levels.last() else { break };
+        let mut next = Vec::with_capacity(nw * nh * channels);
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..channels {
+                    let mut taps = [src[0]; 4];
+                    let mut n = 0;
+                    for sy in (2 * y)..(2 * y + 2).min(h) {
+                        for sx in (2 * x)..(2 * x + 2).min(w) {
+                            taps[n] = src[(sy * w + sx) * channels + c];
+                            n += 1;
+                        }
+                    }
+                    next.push(mean(&taps[..n]));
+                }
+            }
+        }
+        levels.push(next);
+        (w, h) = (nw, nh);
+    }
+    levels
 }
 
 fn f32_to_half(v: f32) -> u16 {
@@ -701,20 +746,30 @@ fn write2(
     sample_bytes: usize,
     samples: Ktx2Samples,
     (width, height, channels): (u32, u32, usize),
-    raw: &[u8],
+    raw_levels: &[Vec<u8>],
     zlib: bool,
 ) -> Vec<u8> {
     let texel = channels * sample_bytes;
-    let level = if zlib {
-        miniz_oxide::deflate::compress_to_vec_zlib(raw, 6)
-    } else {
-        raw.to_vec()
-    };
+    let stored: Vec<Vec<u8>> = raw_levels
+        .iter()
+        .map(|raw| {
+            if zlib {
+                miniz_oxide::deflate::compress_to_vec_zlib(raw, 6)
+            } else {
+                raw.clone()
+            }
+        })
+        .collect();
     let descriptor = dfd(channels, sample_bytes, samples);
-    let dfd_at = HEADER2 + 24;
+    let dfd_at = HEADER2 + 24 * raw_levels.len();
     let align = if zlib { 1 } else { lcm(texel, 4) };
-    let level_at = (dfd_at + descriptor.len()).next_multiple_of(align);
-    let mut out = Vec::with_capacity(level_at + level.len());
+    let mut at = (dfd_at + descriptor.len()).next_multiple_of(align);
+    let mut offsets = vec![0; stored.len()];
+    for (offset, level) in offsets.iter_mut().zip(&stored).rev() {
+        *offset = at;
+        at = (at + level.len()).next_multiple_of(align);
+    }
+    let mut out = Vec::with_capacity(at);
     out.extend_from_slice(&MAGIC2);
     let scheme = if zlib { SUPERCOMPRESSION_ZLIB } else { 0 };
     let fields = [
@@ -725,7 +780,7 @@ fn write2(
         0,
         0,
         1,
-        1,
+        raw_levels.len() as u32,
         scheme,
         dfd_at as u32,
         descriptor.len() as u32,
@@ -736,12 +791,16 @@ fn write2(
         out.extend_from_slice(&value.to_le_bytes());
     }
     out.extend_from_slice(&[0; 16]);
-    for value in [level_at as u64, level.len() as u64, raw.len() as u64] {
-        out.extend_from_slice(&value.to_le_bytes());
+    for ((offset, level), raw) in offsets.iter().zip(&stored).zip(raw_levels) {
+        for value in [*offset as u64, level.len() as u64, raw.len() as u64] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
     }
     out.extend_from_slice(&descriptor);
-    out.resize(level_at, 0);
-    out.extend_from_slice(&level);
+    for (offset, level) in offsets.iter().zip(&stored).rev() {
+        out.resize(*offset, 0);
+        out.extend_from_slice(level);
+    }
     out
 }
 

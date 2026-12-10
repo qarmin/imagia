@@ -958,6 +958,8 @@ mod tests {
             Encode::Ktx => Encoder::Ktx,
             Encode::Ktx2 => Encoder::Ktx2,
             Encode::Ktx2Zlib => Encoder::Ktx2Zlib,
+            Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
+            Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
             Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,

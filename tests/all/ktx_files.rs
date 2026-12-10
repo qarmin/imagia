@@ -158,3 +158,57 @@ fn ktx2_float_writer_round_trips_half_and_float() {
     assert_eq!(back.color(), ColorType::Rgba);
     assert_eq!(back.data(), [0.0, 0.0, 0.0, 1.0]);
 }
+
+fn level_table(bytes: &[u8]) -> Vec<(usize, usize, usize)> {
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let quad = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+    (0..word(12 + 4 * 7).max(1))
+        .map(|i| (quad(80 + 24 * i), quad(88 + 24 * i), quad(96 + 24 * i)))
+        .collect()
+}
+
+#[test]
+fn ktx2_mip_chain_is_box_filtered_and_laid_out_smallest_first() {
+    use imgalifier::{Encode, EncodeFloat, FloatImage, Image};
+    let data: Vec<u8> = (0..15).map(|i| (i * 17) as u8).collect();
+    let image = Image::from_u8(5, 3, ColorType::Gray, data.clone()).unwrap();
+    for zlib in [false, true] {
+        let bytes = image.encode(Encode::Ktx2Mips { zlib }).unwrap();
+        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "zlib={zlib}");
+        let levels = level_table(&bytes);
+        assert_eq!(levels.iter().map(|l| l.2).collect::<Vec<_>>(), [15, 2, 1]);
+        assert!(levels[0].0 > levels[1].0 && levels[1].0 > levels[2].0, "{levels:?}");
+        let level = |i: usize| {
+            let (at, len, full) = levels[i];
+            let raw = &bytes[at..at + len];
+            if zlib {
+                miniz_oxide::inflate::decompress_to_vec_zlib(raw).unwrap()
+            } else {
+                assert_eq!(at % 4, 0);
+                assert_eq!(len, full);
+                raw.to_vec()
+            }
+        };
+        let mean = |taps: &[usize]| (taps.iter().map(|&i| u32::from(data[i])).sum::<u32>() + 2) / 4;
+        assert_eq!(level(0), data);
+        assert_eq!(level(1), [mean(&[0, 1, 5, 6]) as u8, mean(&[2, 3, 7, 8]) as u8]);
+        let (a, b) = (level(1)[0], level(1)[1]);
+        assert_eq!(level(2), [(u32::from(a) + u32::from(b)).div_ceil(2) as u8]);
+    }
+    let floats = FloatImage::new(4, 2, ColorType::Gray, (0..8).map(|i| i as f32).collect()).unwrap();
+    let bytes = floats
+        .encode(EncodeFloat::Ktx2Mips {
+            half: false,
+            zlib: false,
+        })
+        .unwrap();
+    assert_eq!(decode_float(&bytes).unwrap(), floats);
+    let levels = level_table(&bytes);
+    let (at, len, _) = levels[1];
+    let level1: Vec<f32> = bytes[at..at + len]
+        .chunks(4)
+        .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    assert_eq!(level1, [2.5, 4.5]);
+    assert_eq!(levels.len(), 3);
+}

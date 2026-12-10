@@ -326,6 +326,10 @@ pub enum Encode {
     Ktx2,
     /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
     Ktx2Zlib,
+    /// KTX 2.0 as `Ktx2`/`Ktx2Zlib` (`zlib`) with a box-filtered mip chain down to 1x1; decoders read the first level.
+    Ktx2Mips {
+        zlib: bool,
+    },
     /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
     Astc {
         block_width: u8,
@@ -459,7 +463,7 @@ impl Encode {
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
-            Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib => Format::Ktx,
+            Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib | Self::Ktx2Mips { .. } => Format::Ktx,
             Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,
