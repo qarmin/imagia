@@ -128,6 +128,8 @@ mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
 mod pkm_etc;
+#[cfg(feature = "png")]
+mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;
 mod psd_oiio_files;

@@ -170,6 +170,37 @@ impl<'a> Chunks<'a> {
         self.lenient = lenient;
         self
     }
+
+    /// The length stays inside the file and the next chunk header looks like one (or the file ends there).
+    fn header_is_sound(&self, len: usize, kind: [u8; 4]) -> bool {
+        if !kind.iter().all(u8::is_ascii_alphabetic) {
+            return false;
+        }
+        let end = self.at + 12 + len;
+        end == self.bytes.len()
+            || self
+                .bytes
+                .get(end + 4..end + 8)
+                .is_some_and(|k| k.iter().all(u8::is_ascii_alphabetic))
+    }
+
+    /// First offset at or after `from` where a whole chunk with a valid CRC starts.
+    fn find_chunk(&self, from: usize) -> Option<usize> {
+        (from..self.bytes.len().saturating_sub(11)).find(|&p| {
+            let len =
+                u32::from_be_bytes([self.bytes[p], self.bytes[p + 1], self.bytes[p + 2], self.bytes[p + 3]]) as usize;
+            let kind = &self.bytes[p + 4..p + 8];
+            if !kind.iter().all(u8::is_ascii_alphabetic) {
+                return false;
+            }
+            let Some(body) = self.bytes.get(p + 8..p + 8 + len) else {
+                return false;
+            };
+            self.bytes
+                .get(p + 8 + len..p + 12 + len)
+                .is_some_and(|crc| u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) == crc32(&[kind, body]))
+        })
+    }
 }
 
 impl<'a> Iterator for Chunks<'a> {
@@ -179,6 +210,17 @@ impl<'a> Iterator for Chunks<'a> {
         let head = self.bytes.get(self.at..self.at + 8)?;
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = [head[4], head[5], head[6], head[7]];
+        if self.lenient
+            && !self.header_is_sound(len, kind)
+            && let Some(next) = self.find_chunk(self.at + 4)
+        {
+            let start = self.at + 8;
+            self.at = next;
+            if kind.iter().all(u8::is_ascii_alphabetic) && next >= start + 4 {
+                return Some(Ok((kind, &self.bytes[start..next - 4])));
+            }
+            return self.next();
+        }
         let Some(body) = self.bytes.get(self.at + 8..self.at + 8 + len) else {
             if !self.lenient {
                 return None;
