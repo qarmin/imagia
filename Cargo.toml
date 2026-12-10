@@ -74,7 +74,7 @@ pnm = []
 hdr = []
 exr = ["dep:miniz_oxide", "dep:fdeflate"]
 dds = []
-jxl = []
+jxl = ["dep:brotli-decompressor"]
 # professional: medical, scientific, cinema and print imaging
 jpeg-lossless = []
 jpeg-ls = []
@@ -174,7 +174,7 @@ dicom-core = { version = "0.10", optional = true }
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"], optional = true }
 # fast inflate for the PNG, TIFF and EXR decoders (miniz_oxide is the fallback and the compressor)
 fdeflate = { version = "0.3", optional = true }
-# Brotli decompression of HEIF `unci` (uncompressed) items
+# Brotli decompression of HEIF `unci` (uncompressed) items and JPEG XL `brob` metadata boxes
 brotli-decompressor = { version = "6", default-features = false, features = ["std"], optional = true }
 # conversions between `Image` and `image::DynamicImage` (feature `image-rs`)
 image = { version = "0.25", default-features = false, optional = true }

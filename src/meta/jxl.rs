@@ -85,3 +85,27 @@ pub(super) fn frame_xmp(xml: &[u8]) -> Option<Vec<u8>> {
     out.extend_from_slice(xml);
     Some(out)
 }
+
+/// The TIFF part of a `brob` box (body without the box header) that wraps an `Exif` box; `None` for other contents.
+#[cfg(feature = "jxl")]
+pub(super) fn brob_exif(body: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+
+    const LIMIT: u64 = 64 << 20;
+    let (inner, compressed) = body.split_at_checked(4)?;
+    if inner != b"Exif" {
+        return None;
+    }
+    let mut data = Vec::new();
+    brotli_decompressor::Decompressor::new(compressed, 4096)
+        .take(LIMIT)
+        .read_to_end(&mut data)
+        .ok()?;
+    let offset = be32(&data, 0)?;
+    data.get(4usize.checked_add(offset)?..).map(<[u8]>::to_vec)
+}
+
+#[cfg(not(feature = "jxl"))]
+pub(super) fn brob_exif(_: &[u8]) -> Option<Vec<u8>> {
+    None
+}

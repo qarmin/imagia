@@ -296,6 +296,20 @@ pub(crate) fn png_raw_profile_exif(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>>
     }
 }
 
+pub(crate) fn jxl_brob_exif_body(body: &[u8]) -> Option<Vec<u8>> {
+    jxl::brob_exif(body)
+}
+
+/// The TIFF data of a Brotli-compressed JPEG XL `Exif` box.
+fn jxl_brob_exif(bytes: &[u8], segment: &Segment) -> Option<Vec<u8>> {
+    let header = if util::be32(bytes, segment.range.start) == Some(1) {
+        16
+    } else {
+        8
+    };
+    jxl::brob_exif(bytes.get(segment.range.start + header..segment.range.end)?)
+}
+
 fn segment_orientation(bytes: &[u8], format: Format, segment: &Segment) -> Option<u16> {
     #[cfg(feature = "png")]
     if format == Format::Png && segment.payload.is_empty() {
@@ -303,7 +317,9 @@ fn segment_orientation(bytes: &[u8], format: Format, segment: &Segment) -> Optio
         let kind = bytes.get(segment.range.start + 4..segment.range.start + 8)?;
         return tiff_header::orientation(&png_raw_profile_exif(kind, chunk)?);
     }
-    let _ = format;
+    if format == Format::Jxl && segment.label == "brob" && segment.payload.is_empty() {
+        return tiff_header::orientation(&jxl_brob_exif(bytes, segment)?);
+    }
     tiff_header::orientation(bytes.get(segment.payload.clone())?)
 }
 

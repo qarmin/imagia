@@ -688,6 +688,7 @@ fn jxl(bytes: &[u8]) -> Metadata {
                 let offset = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
                 meta.exif = body.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
             }
+            b"brob" if meta.exif.is_none() => meta.exif = crate::meta::jxl_brob_exif_body(body),
             b"xml " => meta.xmp = Some(body.to_vec()),
             _ => {}
         }
