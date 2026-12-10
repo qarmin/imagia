@@ -404,6 +404,18 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// A damaged or cut-away DQT leaves a table zero; the Annex K.1 tables (quality 50) are the best guess.
+    fn default_missing_quant(&mut self, frame: &Frame) {
+        for c in &frame.comps {
+            let table = &mut self.qt[c.tq];
+            if table.iter().all(|&q| q == 0) {
+                *table = if c.tq == 0 { enc::LUMA_QUANT } else { enc::CHROMA_QUANT };
+            }
+        }
+    }
+}
+
 const MAX_COMPS_IN_SCAN: usize = 4;
 /// Every scan walks the whole image, so a stream of empty scan headers would be a cheap way to burn CPU; real
 /// progressive files have about ten.
@@ -639,7 +651,8 @@ fn read_frame(seg: &[u8], marker: u8) -> Result<Frame> {
 }
 
 fn read_header(data: &[u8], partial: bool) -> Result<(Frame, Parser<'_>, Scan)> {
-    if !data.starts_with(&[0xFF, 0xD8]) {
+    let has_soi = data.starts_with(&[0xFF, 0xD8]);
+    if !has_soi && !partial {
         return Err(corrupt("no SOI"));
     }
     let mut parser = Parser {
@@ -653,6 +666,9 @@ fn read_header(data: &[u8], partial: bool) -> Result<(Frame, Parser<'_>, Scan)> 
         },
         partial,
     };
+    if !has_soi {
+        parser.at = parser.next_known_marker(0);
+    }
     let mut frame = None;
     let scan = loop {
         match parser.next(frame.as_ref())? {
@@ -663,6 +679,9 @@ fn read_header(data: &[u8], partial: bool) -> Result<(Frame, Parser<'_>, Scan)> 
         }
     };
     let frame = frame.ok_or_else(|| corrupt("no SOF"))?;
+    if partial {
+        parser.stream.default_missing_quant(&frame);
+    }
     check_layout(&frame, &parser.stream)?;
     Ok((frame, parser, scan))
 }

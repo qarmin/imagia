@@ -104,3 +104,43 @@ fn cut_progressive_file_keeps_the_decoded_scans() {
     assert!(last < first, "later cut {last} not better than earlier cut {first}");
     assert!(error(sos[sos.len() - 1] + 10) <= first);
 }
+
+fn without_segments(bytes: &[u8], marker: u8) -> Vec<u8> {
+    let mut out = bytes[..2].to_vec();
+    let mut at = 2;
+    while bytes[at] == 0xFF && bytes[at + 1] != 0xDA {
+        let len = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if bytes[at + 1] != marker {
+            out.extend_from_slice(&bytes[at..at + 2 + len]);
+        }
+        at += 2 + len;
+    }
+    out.extend_from_slice(&bytes[at..]);
+    out
+}
+
+#[test]
+fn missing_soi_and_quantisation_tables_fall_back_to_the_defaults() {
+    let image = picture(48, 40);
+    let bytes = image
+        .encode(Encode::Jpeg {
+            quality: 50,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+
+    let no_soi = &bytes[2..];
+    Decode::new(no_soi).format(imgalifier::Format::Jpeg).run().unwrap_err();
+    let got = Decode::new(no_soi)
+        .format(imgalifier::Format::Jpeg)
+        .partial(true)
+        .run()
+        .unwrap();
+    assert_eq!(got.samples_u16(), whole.samples_u16());
+
+    let no_dqt = without_segments(&bytes, 0xDB);
+    assert!(no_dqt.len() < bytes.len());
+    let got = Decode::new(&no_dqt).partial(true).run().unwrap();
+    assert_eq!(got.samples_u16(), whole.samples_u16());
+}
