@@ -64,6 +64,7 @@ mod htj2k_openjph;
 mod icc;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
+mod j2k_styles;
 #[cfg(all(feature = "jpeg", feature = "png"))]
 mod jpeg_12bit;
 mod jpeg_cmyk;

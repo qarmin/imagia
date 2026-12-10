@@ -20,7 +20,11 @@ pub(crate) fn encode(
         64,
         threads,
         quality,
-        Profile { ht: true, rpcl },
+        Profile {
+            ht: true,
+            rpcl,
+            ..Profile::default()
+        },
     )
 }
 

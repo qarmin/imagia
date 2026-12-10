@@ -3,6 +3,7 @@
 
 use super::DecodeOptions;
 use super::j2k_own::encoder::Profile;
+use super::j2k_own::t1;
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
 use crate::{Error, Image, Result};
@@ -14,6 +15,32 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 /// Lossless raw codestream written by `j2k_own::encoder`; `threads` is the code-block thread count.
 pub(crate) fn encode(image: &Image, resolutions: u8, codeblock: u8, threads: usize) -> Result<Vec<u8>> {
     encode_quality(image, resolutions, codeblock, threads, None)
+}
+
+/// Lossless codestream with the given code-block style bits (see `Encode::Jpeg2000Style`).
+pub(crate) fn encode_style(
+    image: &Image,
+    resolutions: u8,
+    codeblock: u8,
+    style: u8,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    const SUPPORTED: u8 =
+        t1::STYLE_BYPASS | t1::STYLE_RESET | t1::STYLE_TERMINATE_ALL | t1::STYLE_CAUSAL | t1::STYLE_SEGMENTATION;
+    if style & !SUPPORTED != 0 {
+        return Err(Error::unsupported("jpeg2000", format!("code-block style {style:#04x}")));
+    }
+    encode_profile(
+        image,
+        resolutions,
+        codeblock,
+        threads,
+        None,
+        Profile {
+            style,
+            ..Profile::default()
+        },
+    )
 }
 
 /// Quantisation step in 8-bit sample units for `quality` 0 to 100: 0.5 at 100, doubling every 15 points.

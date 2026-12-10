@@ -530,7 +530,8 @@ pub(crate) fn encode_block(
     encode_block_generic(coefficients, w, h, orientation, style)
 }
 
-/// The encoder on the shared block model: every style, and the oracle of the fast one.
+/// The encoder on the shared block model: every style, and the oracle of the fast one. The segments of a block with
+/// the termination or bypass style are joined (the lengths are lost, so only single codeword styles round trip).
 pub(super) fn encode_block_generic(
     coefficients: &[i32],
     w: usize,
@@ -538,6 +539,118 @@ pub(super) fn encode_block_generic(
     orientation: Orientation,
     style: u8,
 ) -> (Vec<u8>, u32, u32) {
+    let (segments, numbps, passes) = encode_block_segments(coefficients, w, h, orientation, style);
+    (segments.concat(), numbps, passes)
+}
+
+/// Raw (bypass) bits, most significant first; the byte after a 0xFF carries 7 bits (T.800 D.6).
+struct RawWriter {
+    out: Vec<u8>,
+    current: u8,
+    used: u8,
+    capacity: u8,
+}
+
+impl RawWriter {
+    fn new() -> Self {
+        Self {
+            out: Vec::new(),
+            current: 0,
+            used: 0,
+            capacity: 8,
+        }
+    }
+
+    fn bit(&mut self, bit: u8) {
+        self.current = (self.current << 1) | bit;
+        self.used += 1;
+        if self.used == self.capacity {
+            self.out.push(self.current);
+            self.capacity = if self.current == 0xFF { 7 } else { 8 };
+            self.current = 0;
+            self.used = 0;
+        }
+    }
+
+    /// Pads the last byte with alternating 0 and 1 bits and drops a trailing 0xFF (a segment must not end with one).
+    fn finish(mut self) -> Vec<u8> {
+        let mut pad = 0;
+        while self.used != 0 {
+            self.bit(pad);
+            pad ^= 1;
+        }
+        if self.out.last() == Some(&0xFF) {
+            self.out.pop();
+        }
+        self.out
+    }
+}
+
+/// Encoder that ends a codeword segment where `segment_of` does: MQ segments are flushed, raw ones padded.
+struct SegmentedEncoder {
+    style: u8,
+    pass: u32,
+    mq: Encoder,
+    raw: RawWriter,
+    raw_pass: bool,
+    segments: Vec<Vec<u8>>,
+}
+
+impl SegmentedEncoder {
+    fn new(style: u8) -> Self {
+        Self {
+            style,
+            pass: 0,
+            mq: Encoder::new(),
+            raw: RawWriter::new(),
+            raw_pass: false,
+            segments: Vec::new(),
+        }
+    }
+
+    fn terminate(&mut self) {
+        let bytes = if self.raw_pass {
+            std::mem::replace(&mut self.raw, RawWriter::new()).finish()
+        } else {
+            std::mem::replace(&mut self.mq, Encoder::new()).finish()
+        };
+        self.segments.push(bytes);
+    }
+}
+
+impl BitIo for SegmentedEncoder {
+    fn code(&mut self, states: &mut ContextStates, cx: usize, bit: u8) -> u8 {
+        if self.raw_pass {
+            self.raw.bit(bit);
+        } else {
+            self.mq.encode(states, cx, bit);
+        }
+        bit
+    }
+
+    fn end_pass(&mut self) {
+        let (_, room) = segment_of(self.pass, self.style);
+        self.pass += 1;
+        if room == 1 {
+            self.terminate();
+            self.raw_pass = is_raw(self.pass, self.style);
+        }
+    }
+
+    fn raw(&self) -> bool {
+        self.raw_pass
+    }
+}
+
+/// Encodes a block into its codeword segments: one without the termination and bypass styles, otherwise as many as
+/// `segment_of` gives for the coded passes. Returns the segments, the number of magnitude bit planes and the passes.
+pub(crate) fn encode_block_segments(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+) -> (Vec<Vec<u8>>, u32, u32) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
@@ -546,9 +659,12 @@ pub(super) fn encode_block_generic(
     let passes = 3 * numbps - 2;
     let mut block = Block::new(w, h, orientation, style, Some(coefficients));
     let mut states = ContextStates::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = SegmentedEncoder::new(style);
     block.run(&mut encoder, &mut states, numbps, passes);
-    (encoder.finish(), numbps, passes)
+    if segment_of(passes - 1, style).1 != 1 {
+        encoder.terminate();
+    }
+    (encoder.segments, numbps, passes)
 }
 
 #[cfg(test)]

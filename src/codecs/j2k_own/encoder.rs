@@ -136,7 +136,7 @@ impl TagTreeEncoder {
 }
 
 struct EncodedBlock {
-    data: Vec<u8>,
+    segments: Vec<Vec<u8>>,
     passes: u32,
     zero_planes: u32,
 }
@@ -154,11 +154,14 @@ pub(crate) struct Profile {
     pub ht: bool,
     /// RPCL progression order (the packets of one precinct per resolution are the same as with LRCP).
     pub rpcl: bool,
+    /// Code-block style bits of the COD marker for the MQ coder (`t1::STYLE_*`; ignored with `ht`).
+    pub style: u8,
 }
 
 fn encode_band(
     plane: &dwt::Band<i32>,
     ht: bool,
+    style: u8,
     orientation: Orientation,
     max_planes: u32,
     cb_w: usize,
@@ -180,11 +183,14 @@ fn encode_band(
         for y in 0..h {
             values.extend_from_slice(&plane.data[(y0 + y) * plane.w + x0..][..w]);
         }
-        let (data, numbps, passes) = if ht {
+        let (segments, numbps, passes) = if ht {
             let (data, numbps) = ht_enc::encode_block(&values, w, h);
-            (data, numbps, u32::from(numbps > 0))
+            (vec![data], numbps, u32::from(numbps > 0))
+        } else if style == 0 {
+            let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
+            (vec![data], numbps, passes)
         } else {
-            t1::encode_block(&values, w, h, orientation, 0)
+            t1::encode_block_segments(&values, w, h, orientation, style)
         };
         if numbps > max_planes {
             return Err(Error::unsupported(
@@ -199,7 +205,7 @@ fn encode_band(
             max_planes - numbps
         };
         Ok(EncodedBlock {
-            data,
+            segments,
             passes,
             zero_planes,
         })
@@ -227,7 +233,7 @@ fn write_passes(bits: &mut BitWriter, passes: u32) {
     }
 }
 
-fn packet(bands: &[BandBlocks]) -> Vec<u8> {
+fn packet(bands: &[BandBlocks], style: u8) -> Vec<u8> {
     let mut bits = BitWriter::new();
     bits.bit(true);
     let mut body = Vec::new();
@@ -246,15 +252,26 @@ fn packet(bands: &[BandBlocks]) -> Vec<u8> {
                 zero_planes.encode(&mut bits, x, y, threshold);
             }
             write_passes(&mut bits, block.passes);
-            let floor_log = 31 - block.passes.leading_zeros();
-            let needed = 32 - (block.data.len() as u32).leading_zeros();
-            let lblock = 3.max(needed.saturating_sub(floor_log));
+            let mut lengths = Vec::new();
+            let mut done = 0;
+            for segment in &block.segments {
+                let (_, room) = t1::segment_of(done, style);
+                let take = room.min(block.passes - done);
+                lengths.push((segment.len() as u32, 31 - take.leading_zeros()));
+                done += take;
+            }
+            let lblock = lengths
+                .iter()
+                .map(|&(len, floor_log)| (32 - len.leading_zeros()).saturating_sub(floor_log))
+                .fold(3, u32::max);
             for _ in 3..lblock {
                 bits.bit(true);
             }
             bits.bit(false);
-            bits.bits(block.data.len() as u32, lblock + floor_log);
-            body.extend_from_slice(&block.data);
+            for (&(len, floor_log), segment) in lengths.iter().zip(&block.segments) {
+                bits.bits(len, lblock + floor_log);
+                body.extend_from_slice(segment);
+            }
         }
     }
     let mut out = bits.finish();
@@ -331,6 +348,7 @@ pub(crate) fn encode_with(
     profile: Profile,
 ) -> Result<Vec<u8>> {
     let ht = profile.ht;
+    let style = if ht { 0 } else { profile.style };
     if planes.is_empty() || planes.len() > 4 || w == 0 || h == 0 || levels > 32 || !(2..=6).contains(&cb_exp) {
         return Err(Error::InvalidArgument(
             "unsupported JPEG 2000 encoder parameters".into(),
@@ -431,6 +449,7 @@ pub(crate) fn encode_with(
         resolutions.push(vec![encode_band(
             ll,
             ht,
+            style,
             Orientation::Ll,
             max_planes(0),
             cb_exp,
@@ -445,6 +464,7 @@ pub(crate) fn encode_with(
                 encoded.push(encode_band(
                     band,
                     ht,
+                    style,
                     orientations[k],
                     max_planes(first + k),
                     cb_exp,
@@ -460,7 +480,7 @@ pub(crate) fn encode_with(
     let mut data = Vec::new();
     for r in 0..=levels {
         for resolutions in &component_packets {
-            data.extend_from_slice(&packet(&resolutions[r]));
+            data.extend_from_slice(&packet(&resolutions[r], style));
         }
     }
 
@@ -495,7 +515,7 @@ pub(crate) fn encode_with(
         levels as u8,
         cb_exp as u8 - 2,
         cb_exp as u8 - 2,
-        if ht { 0x40 } else { 0 },
+        if ht { 0x40 } else { style },
         u8::from(step.is_none()),
     ];
     marker(&mut out, 0x52, &cod);

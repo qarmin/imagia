@@ -828,7 +828,7 @@ mod tests {
             Encode::Webp => Encoder::Webp,
             Encode::WebpFast => Encoder::WebpFast,
             Encode::WebpLossy { .. } => Encoder::WebpLossy,
-            Encode::Jpeg2000 { .. } => Encoder::Jpeg2000,
+            Encode::Jpeg2000 { .. } | Encode::Jpeg2000Style { .. } => Encoder::Jpeg2000,
             Encode::Jpeg2000Lossy { .. } => Encoder::Jpeg2000Lossy,
             Encode::Htj2k { .. } => Encoder::Htj2k,
             Encode::Htj2kLossy { .. } => Encoder::Htj2kLossy,
