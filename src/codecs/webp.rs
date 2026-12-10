@@ -15,16 +15,45 @@ fn corrupt(message: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, message)
 }
 
+const KNOWN_CHUNKS: [&[u8; 4]; 6] = [b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANMF", b"ANIM"];
+
+fn plausible_fourcc(tag: &[u8]) -> bool {
+    tag.iter().all(|b| b.is_ascii_alphanumeric() || *b == b' ')
+}
+
+fn next_known_chunk(bytes: &[u8], from: usize) -> Option<usize> {
+    (from..bytes.len().saturating_sub(7)).find(|&i| KNOWN_CHUNKS.iter().any(|k| bytes[i..].starts_with(*k)))
+}
+
 /// Chunks of a RIFF/WEBP file; the last one may be cut short, the image decoders then report the damage.
-fn riff_chunks(bytes: &[u8]) -> Result<Chunks<'_>> {
+/// With `partial`, a chunk header that is no FourCC or a size that runs past the file is resynchronised at the next known chunk.
+fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
     if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
         return Err(corrupt("not a RIFF/WEBP file"));
     }
     let mut chunks = Vec::new();
     let mut at = 12;
     while let Some(head) = bytes.get(at..at + 8) {
+        if partial && !plausible_fourcc(&head[..4]) {
+            match next_known_chunk(bytes, at + 1) {
+                Some(next) => {
+                    at = next;
+                    continue;
+                }
+                None => break,
+            }
+        }
         let size = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
-        let end = (at + 8).saturating_add(size).min(bytes.len());
+        let mut end = (at + 8).saturating_add(size).min(bytes.len());
+        let data_chunk = matches!(&head[..4], b"VP8 " | b"VP8L" | b"ALPH" | b"ANMF");
+        let overruns = (at + 8).saturating_add(size) > bytes.len();
+        if partial && overruns && !data_chunk
+            && let Some(next) = next_known_chunk(bytes, at + 8) {
+                end = next;
+                chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
+                at = next;
+                continue;
+            }
         chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
         at = (at + 8).saturating_add(size).saturating_add(size & 1);
     }
@@ -108,8 +137,11 @@ fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_o
         px[3] = 255;
     }
     if let Some(chunk) = alpha {
-        let (plane, filter) = alpha_plane(chunk, width as usize, height as usize, options)?;
-        unfilter_alpha(&mut rgba, &plane, width as usize, filter);
+        match alpha_plane(chunk, width as usize, height as usize, options) {
+            Ok((plane, filter)) => unfilter_alpha(&mut rgba, &plane, width as usize, filter),
+            Err(_) if options.partial => {}
+            Err(e) => return Err(e),
+        }
     }
     Ok(Bitstream {
         width,
@@ -172,7 +204,7 @@ fn animated(chunks: &Chunks) -> bool {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let chunks = riff_chunks(bytes)?;
+    let chunks = riff_chunks(bytes, options.partial)?;
     if animated(&chunks) {
         return Frames::open_animated(bytes, &chunks, options)?
             .next_frame()?
@@ -509,7 +541,7 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
-        let chunks = riff_chunks(bytes)?;
+        let chunks = riff_chunks(bytes, options.partial)?;
         if !animated(&chunks) {
             let image = decode(bytes, options)?;
             let mut frames = Self::empty(bytes, options, 0, 0, false);

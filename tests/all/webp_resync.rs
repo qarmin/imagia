@@ -1,0 +1,72 @@
+#![cfg(feature = "webp")]
+#![allow(clippy::unwrap_used)]
+
+use imgalifier::{ColorType, Decode, Encode, Image};
+
+fn picture(color: ColorType, channels: usize) -> Image {
+    let data: Vec<u8> = (0..48 * 32 * channels).map(|i| (i * 7 % 251) as u8).collect();
+    Image::from_u8(48, 32, color, data).unwrap()
+}
+
+fn chunk(kind: [u8; 4], body: &[u8], size: u32) -> Vec<u8> {
+    let mut out = kind.to_vec();
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(body);
+    if body.len() % 2 == 1 {
+        out.push(0);
+    }
+    out
+}
+
+fn with_chunk_after_header(bytes: &[u8], extra: &[u8]) -> Vec<u8> {
+    let mut out = bytes[..12].to_vec();
+    out.extend_from_slice(extra);
+    out.extend_from_slice(&bytes[12..]);
+    let riff = (out.len() - 8) as u32;
+    out[4..8].copy_from_slice(&riff.to_le_bytes());
+    out
+}
+
+#[test]
+fn damaged_chunk_size_is_resynchronised() {
+    for (encode, color, channels) in [
+        (Encode::Webp, ColorType::Rgb, 3),
+        (Encode::WebpLossy { quality: 80 }, ColorType::Rgb, 3),
+    ] {
+        let image = picture(color, channels);
+        let bytes = image.encode(encode).unwrap();
+        let expected = Decode::new(&bytes).run().unwrap();
+        for size in [0x7FFF_FFF0u32, 3, 0xFFFF_FFFF] {
+            let damaged = with_chunk_after_header(&bytes, &chunk(*b"ICCP", b"profile bytes", size));
+            let got = Decode::new(&damaged).partial(true).run().unwrap();
+            assert_eq!(got.samples_u16(), expected.samples_u16(), "size {size}");
+        }
+    }
+}
+
+#[test]
+fn garbage_between_chunks_is_skipped() {
+    let image = picture(ColorType::Rgb, 3);
+    let bytes = image.encode(Encode::Webp).unwrap();
+    let expected = Decode::new(&bytes).run().unwrap();
+    let damaged = with_chunk_after_header(&bytes, &[0xFF, 0x80, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+    Decode::new(&damaged).run().unwrap_err();
+    let got = Decode::new(&damaged).partial(true).run().unwrap();
+    assert_eq!(got.samples_u16(), expected.samples_u16());
+}
+
+#[test]
+fn damaged_alpha_chunk_leaves_the_picture_opaque() {
+    let image = picture(ColorType::Rgba, 4);
+    let bytes = image.encode(Encode::WebpLossy { quality: 80 }).unwrap();
+    let at = bytes.windows(4).position(|w| w == b"ALPH").unwrap();
+    let mut damaged = bytes.clone();
+    damaged[at + 8] = 3;
+    Decode::new(&damaged).run().unwrap_err();
+    let got = Decode::new(&damaged).partial(true).run().unwrap();
+    let expected = Decode::new(&bytes).run().unwrap();
+    assert_eq!((got.width(), got.height()), (48, 32));
+    let (g, e) = (got.samples_u16(), expected.samples_u16());
+    let colour_equal = g.chunks(4).zip(e.chunks(4)).all(|(a, b)| a[..3] == b[..3]);
+    assert!(colour_equal);
+}
