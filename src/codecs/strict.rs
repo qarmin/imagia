@@ -27,6 +27,8 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Qoi => qoi(bytes),
         #[cfg(feature = "farbfeld")]
         Format::Farbfeld => farbfeld(bytes),
+        #[cfg(feature = "pnm")]
+        Format::Pnm => pnm(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
@@ -416,6 +418,110 @@ fn farbfeld(bytes: &[u8]) -> Result<()> {
     match (bytes.len() as u64).cmp(&expected) {
         std::cmp::Ordering::Less => Err(bad("file is shorter than the pixel data")),
         std::cmp::Ordering::Greater => Err(bad("data after the pixels")),
+        std::cmp::Ordering::Equal => Ok(()),
+    }
+}
+
+#[cfg(feature = "pnm")]
+struct PnmTokens<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+#[cfg(feature = "pnm")]
+impl<'a> PnmTokens<'a> {
+    fn token(&mut self) -> Option<&'a [u8]> {
+        loop {
+            match *self.bytes.get(self.at)? {
+                b'#' => {
+                    while *self.bytes.get(self.at)? != b'\n' {
+                        self.at += 1;
+                    }
+                }
+                b if b.is_ascii_whitespace() => self.at += 1,
+                _ => break,
+            }
+        }
+        let start = self.at;
+        while self.bytes.get(self.at).is_some_and(|b| !b.is_ascii_whitespace()) {
+            self.at += 1;
+        }
+        Some(&self.bytes[start..self.at])
+    }
+
+    fn number(&mut self) -> Option<u64> {
+        std::str::from_utf8(self.token()?).ok()?.parse().ok()
+    }
+}
+
+/// Binary PNM, PAM and PFM files hold exactly the header and the raster; ASCII files may only end in white space.
+#[cfg(feature = "pnm")]
+fn pnm(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("pnm", m);
+    let mut tokens = PnmTokens { bytes, at: 0 };
+    let magic = tokens.token().ok_or_else(|| bad("missing magic"))?;
+    let missing = || bad("truncated header");
+    let expected = match magic {
+        b"P1" | b"P2" | b"P3" => {
+            let width = tokens.number().ok_or_else(missing)?;
+            let height = tokens.number().ok_or_else(missing)?;
+            if magic != b"P1" {
+                tokens.number().ok_or_else(missing)?;
+            }
+            let channels = if magic == b"P3" { 3 } else { 1 };
+            let mut count = 0;
+            while let Some(token) = tokens.token() {
+                count += if magic == b"P1" { token.len() as u64 } else { 1 };
+            }
+            return match count.cmp(&(width * height * channels)) {
+                std::cmp::Ordering::Less => Err(bad("fewer samples than the header says")),
+                std::cmp::Ordering::Greater => Err(bad("more samples than the header says")),
+                std::cmp::Ordering::Equal => Ok(()),
+            };
+        }
+        b"P4" => {
+            let width = tokens.number().ok_or_else(missing)?;
+            let height = tokens.number().ok_or_else(missing)?;
+            width.div_ceil(8) * height
+        }
+        b"P5" | b"P6" => {
+            let width = tokens.number().ok_or_else(missing)?;
+            let height = tokens.number().ok_or_else(missing)?;
+            let maxval = tokens.number().ok_or_else(missing)?;
+            let channels = if magic == b"P5" { 1 } else { 3 };
+            width * height * channels * if maxval > 255 { 2 } else { 1 }
+        }
+        b"Pf" | b"PF" => {
+            let width = tokens.number().ok_or_else(missing)?;
+            let height = tokens.number().ok_or_else(missing)?;
+            tokens.token().ok_or_else(missing)?;
+            width * height * if magic == b"Pf" { 4 } else { 12 }
+        }
+        b"P7" => {
+            let (mut width, mut height, mut depth, mut maxval) = (0, 0, 0, 0);
+            loop {
+                match tokens.token().ok_or_else(missing)? {
+                    b"ENDHDR" => break,
+                    b"WIDTH" => width = tokens.number().ok_or_else(missing)?,
+                    b"HEIGHT" => height = tokens.number().ok_or_else(missing)?,
+                    b"DEPTH" => depth = tokens.number().ok_or_else(missing)?,
+                    b"MAXVAL" => maxval = tokens.number().ok_or_else(missing)?,
+                    b"TUPLTYPE" => {
+                        while bytes.get(tokens.at).is_some_and(|b| *b != b'\n') {
+                            tokens.at += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            width * height * depth * if maxval > 255 { 2 } else { 1 }
+        }
+        _ => return Ok(()),
+    };
+    let data = bytes.len().saturating_sub(tokens.at + 1) as u64;
+    match data.cmp(&expected) {
+        std::cmp::Ordering::Less => Err(bad("file is shorter than the raster")),
+        std::cmp::Ordering::Greater => Err(bad("data after the raster")),
         std::cmp::Ordering::Equal => Ok(()),
     }
 }

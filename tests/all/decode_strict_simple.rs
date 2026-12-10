@@ -1,5 +1,5 @@
-//! `Decode::strict` for QOI, farbfeld and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
-#![cfg(all(feature = "qoi", feature = "farbfeld", feature = "jpeg2000"))]
+//! `Decode::strict` for QOI, farbfeld, PNM and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
+#![cfg(all(feature = "qoi", feature = "farbfeld", feature = "jpeg2000", feature = "pnm"))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
@@ -53,4 +53,28 @@ fn farbfeld_size_is_checked() {
 #[test]
 fn jpeg2000_codestream_eoc_is_checked() {
     check("jpeg2000", "j2k", true);
+}
+
+#[test]
+fn pnm_raster_size_is_checked() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/pnm");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = std::fs::read(&path).unwrap();
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        let name = path.display().to_string();
+        assert!(strict_ok(&bytes), "{name}");
+        let ascii = bytes.starts_with(b"P1") || bytes.starts_with(b"P2") || bytes.starts_with(b"P3");
+        let mut longer = bytes.clone();
+        longer.extend_from_slice(if ascii { b" 1 " } else { b"\0" });
+        assert!(!strict_ok(&longer), "{name} with extra data");
+        if !ascii {
+            assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+        }
+        checked += 1;
+    }
+    assert!(checked >= 10, "{checked}");
 }
