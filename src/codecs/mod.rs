@@ -965,11 +965,13 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Ktx2Astc {
             block_width,
             block_height,
+            srgb,
             zlib,
             mips,
         } => ktx::encode2_astc(
             image,
             (u32::from(block_width), u32::from(block_height)),
+            srgb,
             ktx::Supercompression::zlib(zlib),
             mips,
             threads,

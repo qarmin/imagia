@@ -767,6 +767,7 @@ pub(crate) fn encode2_etc1(image: &Image, zlib: Supercompression, mips: bool) ->
 pub(crate) fn encode2_astc(
     image: &Image,
     (bw, bh): (u32, u32),
+    srgb: bool,
     zlib: Supercompression,
     mips: bool,
     threads: usize,
@@ -790,11 +791,12 @@ pub(crate) fn encode2_astc(
     let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     let size = 24 + 16;
     let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
-    // colour model ASTC, linear transfer, 16 byte blocks, one 128-bit ASTC_DATA sample
-    descriptor.extend(words(&[162 | 1 << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
+    // colour model ASTC, linear (1) or sRGB (2) transfer, 16 byte blocks, one 128-bit ASTC_DATA sample
+    let transfer = if srgb { 2 } else { 1 };
+    descriptor.extend(words(&[162 | transfer << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
     descriptor.extend(words(&[127 << 16, 0, 0, u32::MAX]));
     Ok(write2(
-        157 + 2 * index as u32,
+        157 + 2 * index as u32 + u32::from(srgb),
         1,
         &descriptor,
         (image.width(), image.height(), 16),

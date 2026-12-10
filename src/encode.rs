@@ -381,6 +381,8 @@ pub enum Encode {
     Ktx2Astc {
         block_width: u8,
         block_height: u8,
+        /// Tag the blocks as `ASTC_*_SRGB_BLOCK` (sRGB transfer function in the descriptor); the blocks are the same.
+        srgb: bool,
         zlib: bool,
         mips: bool,
     },

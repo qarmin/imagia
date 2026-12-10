@@ -381,6 +381,7 @@ fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
                 .encode(Encode::Ktx2Astc {
                     block_width: bw,
                     block_height: bh,
+                    srgb: false,
                     zlib,
                     mips,
                 })
@@ -400,9 +401,39 @@ fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
         .encode(Encode::Ktx2Astc {
             block_width: 6,
             block_height: 6,
+            srgb: false,
             zlib: false,
             mips: true,
         })
         .unwrap();
     std::fs::write(format!("{dir}/astc.ktx2"), file).unwrap();
+    let srgb = image
+        .encode(Encode::Ktx2Astc {
+            block_width: 6,
+            block_height: 6,
+            srgb: true,
+            zlib: false,
+            mips: false,
+        })
+        .unwrap();
+    assert_eq!(u32::from_le_bytes(srgb[12..16].try_into().unwrap()), 157 + 2 * 4 + 1);
+    let plain = image
+        .encode(Encode::Ktx2Astc {
+            block_width: 6,
+            block_height: 6,
+            srgb: false,
+            zlib: false,
+            mips: false,
+        })
+        .unwrap();
+    // the sRGB profile rounds the decoded 16-bit values differently
+    let (srgb, plain) = (Decode::new(&srgb).run().unwrap(), Decode::new(&plain).run().unwrap());
+    let worst = srgb
+        .as_u8()
+        .unwrap()
+        .iter()
+        .zip(plain.as_u8().unwrap())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(worst <= Some(1), "{worst:?}");
 }
