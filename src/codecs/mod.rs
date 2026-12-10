@@ -806,11 +806,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock, threads),
         #[cfg(feature = "jpeg2000")]
-        Encode::Jpeg2000Style {
+        Encode::Jpeg2000With {
             resolutions,
             codeblock,
             style,
-        } => j2k::encode_style(image, resolutions, codeblock, style, threads),
+            tile,
+        } => j2k::encode_with_options(image, resolutions, codeblock, style, tile, threads),
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Lossy {
             quality,

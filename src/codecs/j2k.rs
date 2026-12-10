@@ -17,12 +17,13 @@ pub(crate) fn encode(image: &Image, resolutions: u8, codeblock: u8, threads: usi
     encode_quality(image, resolutions, codeblock, threads, None)
 }
 
-/// Lossless codestream with the given code-block style bits (see `Encode::Jpeg2000Style`).
-pub(crate) fn encode_style(
+/// Lossless codestream with the given code-block style bits and tile size (see `Encode::Jpeg2000With`).
+pub(crate) fn encode_with_options(
     image: &Image,
     resolutions: u8,
     codeblock: u8,
     style: u8,
+    tile: u32,
     threads: usize,
 ) -> Result<Vec<u8>> {
     const SUPPORTED: u8 =
@@ -38,6 +39,7 @@ pub(crate) fn encode_style(
         None,
         Profile {
             style,
+            tile,
             ..Profile::default()
         },
     )

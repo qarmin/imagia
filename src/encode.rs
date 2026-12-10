@@ -188,11 +188,13 @@ pub enum Encode {
     },
     /// Lossless JPEG 2000 with code-block style bits of the COD marker (T.800 table A.19): 0x01 selective arithmetic
     /// bypass, 0x02 reset context probabilities, 0x04 terminate on each pass, 0x08 vertically causal contexts, 0x20
-    /// segmentation symbols (0x10 predictable termination and 0x40 HT are refused).
-    Jpeg2000Style {
+    /// segmentation symbols (0x10 predictable termination and 0x40 HT are refused), and square tiles of `tile` samples
+    /// (0: one tile; otherwise a multiple of 2^(resolutions - 1) for an image of at most 32768 pixels).
+    Jpeg2000With {
         resolutions: u8,
         codeblock: u8,
         style: u8,
+        tile: u32,
     },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
@@ -409,7 +411,7 @@ impl Encode {
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
-            Self::Jpeg2000 { .. } | Self::Jpeg2000Style { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
+            Self::Jpeg2000 { .. } | Self::Jpeg2000With { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } | Self::Htj2kLossy { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
