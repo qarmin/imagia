@@ -23,8 +23,51 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Bmp => bmp(bytes),
         #[cfg(feature = "tiff")]
         Format::Tiff => tiff(bytes),
+        #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
+        Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
     }
+}
+
+/// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every top-level box has a sane size inside the file and the last one ends at the end of the file; bare codestreams are not checked.
+#[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
+fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
+    let codec = format.feature();
+    let bad = |m: &str| broken(codec, m);
+    let is_codestream = bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(&[0xFF, 0x4F]);
+    if is_codestream {
+        return Ok(());
+    }
+    let mut at = 0usize;
+    let mut first = true;
+    while at < bytes.len() {
+        let head = bytes.get(at..at + 8).ok_or_else(|| bad("truncated box header"))?;
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as u64;
+        let kind = &head[4..8];
+        if first && matches!(format, Format::Avif | Format::Heif) && kind != b"ftyp" {
+            return Err(bad("first box is not ftyp"));
+        }
+        first = false;
+        let (len, header) = match size {
+            0 => ((bytes.len() - at) as u64, 8),
+            1 => {
+                let large = bytes.get(at + 8..at + 16).ok_or_else(|| bad("truncated box header"))?;
+                (
+                    u64::from_be_bytes(large.try_into().map_err(|_| bad("truncated box header"))?),
+                    16,
+                )
+            }
+            n => (n, 8),
+        };
+        if len < header {
+            return Err(bad("box smaller than its header"));
+        }
+        if len > (bytes.len() - at) as u64 {
+            return Err(bad("box extends past the end of the file"));
+        }
+        at += len as usize;
+    }
+    Ok(())
 }
 
 /// Every chunk (ancillary ones too) has a valid CRC, the file ends with IEND and nothing follows it.

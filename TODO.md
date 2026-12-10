@@ -170,7 +170,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## API
 - Public module layout: whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
-- `Decode::strict` for HEIF/AVIF, JPEG XL and the rest (TIFF checks only the IFD chain, trailing data after it is not reported), and checksum failures inside entropy data (JPEG restart markers, WebP VP8 partitions).
+- `Decode::strict` inside HEIF/AVIF, JPEG XL and JP2 (only the top-level box walk is checked, not nested boxes or codestreams) and the other formats (TIFF checks only the IFD chain, trailing data after it is not reported), and checksum failures inside entropy data (JPEG restart markers, WebP VP8 partitions).
 - Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags; `embed_metadata` only adds.
 
 ## Metadata

@@ -108,3 +108,25 @@ fn tiff_ifd_chain_is_checked() {
     looped.truncate(9);
     assert!(!strict_ok(&looped));
 }
+
+#[test]
+fn box_containers_are_checked() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic"), ("jxl", "jxl"), ("jpeg2000", "jp2")] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            assert!(strict_ok(&bytes), "{name}");
+            let mut padded = bytes.clone();
+            padded.extend_from_slice(b"garbage!!");
+            let is_box_file = !bytes.starts_with(&[0xFF, 0x0A]);
+            if is_box_file {
+                assert!(!strict_ok(&padded), "{name}");
+                assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
