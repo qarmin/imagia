@@ -356,6 +356,11 @@ pub enum Encode {
         zlib: bool,
         mips: bool,
     },
+    /// `Ktx2Block` with the levels Zstandard compressed (supercompression scheme 2).
+    Ktx2BlockZstd {
+        format: BlockFormat,
+        mips: bool,
+    },
     /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
     Astc {
         block_width: u8,
@@ -498,7 +503,8 @@ impl Encode {
             | Self::Ktx2Zstd
             | Self::Ktx2Mips { .. }
             | Self::Ktx2ZstdMips
-            | Self::Ktx2Block { .. } => Format::Ktx,
+            | Self::Ktx2Block { .. }
+            | Self::Ktx2BlockZstd { .. } => Format::Ktx,
             Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,

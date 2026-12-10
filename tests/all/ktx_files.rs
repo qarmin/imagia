@@ -268,6 +268,18 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
                 1
             };
             assert_eq!(levels, expected, "{format:?} level count");
+            let bytes = image.encode(Encode::Ktx2BlockZstd { format, mips }).unwrap();
+            assert_eq!(
+                u32::from_le_bytes(bytes[44..48].try_into().unwrap()),
+                2,
+                "{format:?} scheme"
+            );
+            let back = Decode::new(&bytes).run().unwrap();
+            assert_eq!(
+                back.as_u8().unwrap(),
+                via_dds.as_u8().unwrap(),
+                "{format:?} zstd mips={mips}"
+            );
         }
     }
     let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
