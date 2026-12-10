@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use super::texture::{self, Block};
 use super::{DecodeOptions, astc};
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{BlockFormat, ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "ktx";
 const HEADER: usize = 64;
@@ -662,7 +662,64 @@ pub(crate) fn encode2(image: &Image, zlib: Supercompression, mips: bool) -> Resu
             .map(|level| level.iter().flat_map(|v| v.to_le_bytes()).collect())
             .collect(),
     };
-    Ok(write2(format, sample_bytes, Ktx2Samples::Unorm, dims, &levels, zlib))
+    Ok(write2(
+        format,
+        sample_bytes,
+        &dfd(dims.2, sample_bytes, Ktx2Samples::Unorm),
+        (dims.0, dims.1, dims.2 * sample_bytes),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with BC1 to BC5 or BC7 blocks (UNORM, linear transfer function), one level.
+pub(crate) fn encode2_blocks(
+    image: &Image,
+    format: BlockFormat,
+    zlib: Supercompression,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let blocks = super::bcn_enc::encode_blocks(image, format, threads)?;
+    let has_alpha = matches!(image.color(), ColorType::Rgba | ColorType::GrayAlpha);
+    let vk_format = match format {
+        BlockFormat::Bc1 if has_alpha => 133,
+        BlockFormat::Bc1 => 131,
+        BlockFormat::Bc2 => 135,
+        BlockFormat::Bc3 => 137,
+        BlockFormat::Bc4 => 139,
+        BlockFormat::Bc5 => 141,
+        BlockFormat::Bc7 => 145,
+    };
+    let bytes = super::bcn_enc::block_bytes(format);
+    Ok(write2(
+        vk_format,
+        1,
+        &block_dfd(format, has_alpha),
+        (image.width(), image.height(), bytes),
+        &[blocks],
+        zlib,
+    ))
+}
+
+/// Khronos Data Format Descriptor of a BC format: colour model, then one sample per 64-bit half, bit lengths minus one.
+fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
+    let (model, bytes, samples): (u32, u32, &[(u32, u32, u32)]) = match format {
+        BlockFormat::Bc1 if has_alpha => (129, 8, &[(0, 63, 1)]),
+        BlockFormat::Bc1 => (128, 8, &[(0, 63, 0)]),
+        BlockFormat::Bc2 => (130, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc3 => (131, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc4 => (132, 8, &[(0, 63, 0)]),
+        BlockFormat::Bc5 => (133, 16, &[(0, 63, 0), (64, 63, 1)]),
+        BlockFormat::Bc7 => (134, 16, &[(0, 127, 0)]),
+    };
+    let size = 24 + 16 * samples.len();
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    out.extend(words(&[model | 1 << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    for &(offset, length, channel) in samples {
+        out.extend(words(&[offset | length << 16 | channel << 24, 0, 0, u32::MAX]));
+    }
+    out
 }
 
 fn rounded_mean<T: Copy + Into<u32>>(samples: &[T]) -> u32 {
@@ -701,7 +758,14 @@ pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: Supercompressi
             }
         })
         .collect();
-    Ok(write2(format, sample_bytes, Ktx2Samples::Float, dims, &levels, zlib))
+    Ok(write2(
+        format,
+        sample_bytes,
+        &dfd(dims.2, sample_bytes, Ktx2Samples::Float),
+        (dims.0, dims.1, dims.2 * sample_bytes),
+        &levels,
+        zlib,
+    ))
 }
 
 /// Box-filtered levels from the full size down to 1x1 (only the first when `mips` is false); `mean` averages the 1 to 4
@@ -758,13 +822,12 @@ fn f32_to_half(v: f32) -> u16 {
 
 fn write2(
     format: u32,
-    sample_bytes: usize,
-    samples: Ktx2Samples,
-    (width, height, channels): (u32, u32, usize),
+    type_size: usize,
+    descriptor: &[u8],
+    (width, height, texel): (u32, u32, usize),
     raw_levels: &[Vec<u8>],
     supercompression: Supercompression,
 ) -> Vec<u8> {
-    let texel = channels * sample_bytes;
     let stored: Vec<Vec<u8>> = raw_levels
         .iter()
         .map(|raw| match supercompression {
@@ -773,7 +836,6 @@ fn write2(
             Supercompression::Zstd => super::zstd::compress(raw),
         })
         .collect();
-    let descriptor = dfd(channels, sample_bytes, samples);
     let dfd_at = HEADER2 + 24 * raw_levels.len();
     let align = if supercompression == Supercompression::None {
         lcm(texel, 4)
@@ -795,7 +857,7 @@ fn write2(
     };
     let fields = [
         format,
-        sample_bytes as u32,
+        type_size as u32,
         width,
         height,
         0,
@@ -817,7 +879,7 @@ fn write2(
             out.extend_from_slice(&value.to_le_bytes());
         }
     }
-    out.extend_from_slice(&descriptor);
+    out.extend_from_slice(descriptor);
     for (offset, level) in offsets.iter().zip(&stored).rev() {
         out.resize(*offset, 0);
         out.extend_from_slice(level);

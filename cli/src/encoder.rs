@@ -100,6 +100,7 @@ pub enum Encoder {
     Ktx2,
     Ktx2Zlib,
     Ktx2Zstd,
+    Ktx2Block,
     Astc,
     Vtf,
     GimpPat,
@@ -776,6 +777,10 @@ impl Reader<'_> {
                     Encode::Ktx2Zstd
                 }
             }
+            Encoder::Ktx2Block => Encode::Ktx2Block {
+                format: self.block(),
+                zlib: false,
+            },
             Encoder::Astc => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -894,6 +899,7 @@ impl Encoder {
                 | Self::Hdr
                 | Self::Exr
                 | Self::DdsBlock
+                | Self::Ktx2Block
                 | Self::Astc
                 | Self::Palm
                 | Self::Pkm
@@ -1014,6 +1020,7 @@ mod tests {
             Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
             Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
             Encode::Ktx2Zstd | Encode::Ktx2ZstdMips => Encoder::Ktx2Zstd,
+            Encode::Ktx2Block { .. } => Encoder::Ktx2Block,
             Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,

@@ -13,6 +13,7 @@ use crate::{ColorType, Error, FloatImage, Image, Result};
 #[cfg(feature = "astc")]
 pub(super) mod enc;
 
+#[cfg(feature = "astc")]
 const CODEC: &str = "astc";
 #[cfg(feature = "astc")]
 pub(crate) const MAGIC: [u8; 4] = [0x13, 0xAB, 0xA1, 0x5C];

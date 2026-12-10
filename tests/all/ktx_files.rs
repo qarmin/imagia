@@ -234,3 +234,42 @@ fn ktx2_zstd_mip_chain_round_trips() {
     assert_eq!(decode_float(&bytes).unwrap(), floats);
     assert_eq!(level_table(&bytes).len(), 3);
 }
+
+#[test]
+fn ktx2_block_writer_round_trips_through_our_decoder() {
+    use imgalifier::{BlockFormat, Encode, Image};
+    let rgba: Vec<u8> = (0..13 * 9 * 4)
+        .map(|i| ((i / 4 % 13) * 19 + (i % 4) * 7) as u8)
+        .collect();
+    let image = Image::from_u8(13, 9, ColorType::Rgba, rgba).unwrap();
+    for format in [
+        BlockFormat::Bc1,
+        BlockFormat::Bc2,
+        BlockFormat::Bc3,
+        BlockFormat::Bc4,
+        BlockFormat::Bc5,
+        BlockFormat::Bc7,
+    ] {
+        let via_dds = Decode::new(&image.encode(Encode::DdsBlock { format }).unwrap())
+            .run()
+            .unwrap();
+        for zlib in [false, true] {
+            let bytes = image.encode(Encode::Ktx2Block { format, zlib }).unwrap();
+            let back = Decode::new(&bytes).run().unwrap();
+            assert_eq!(
+                back.as_u8().unwrap(),
+                via_dds.as_u8().unwrap(),
+                "{format:?} zlib={zlib}"
+            );
+        }
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let bytes = image
+        .encode(Encode::Ktx2Block {
+            format: BlockFormat::Bc7,
+            zlib: false,
+        })
+        .unwrap();
+    std::fs::write(format!("{dir}/bc7.ktx2"), bytes).unwrap();
+}
