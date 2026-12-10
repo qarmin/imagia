@@ -539,7 +539,7 @@ pub(super) fn encode_block_generic(
     orientation: Orientation,
     style: u8,
 ) -> (Vec<u8>, u32, u32) {
-    let (segments, numbps, passes) = encode_block_segments(coefficients, w, h, orientation, style);
+    let (segments, numbps, passes, _) = encode_block_segments(coefficients, w, h, orientation, style);
     (segments.concat(), numbps, passes)
 }
 
@@ -572,6 +572,10 @@ impl RawWriter {
         }
     }
 
+    fn len_estimate(&self) -> u32 {
+        (self.out.len() + usize::from(self.used > 0)) as u32
+    }
+
     /// Pads the last byte with alternating 0 and 1 bits and drops a trailing 0xFF (a segment must not end with one).
     fn finish(mut self) -> Vec<u8> {
         let mut pad = 0;
@@ -594,6 +598,8 @@ struct SegmentedEncoder {
     raw: RawWriter,
     raw_pass: bool,
     segments: Vec<Vec<u8>>,
+    /// Per pass: bytes of its codeword segment needed to decode it (an estimate until the segment is closed).
+    pass_ends: Vec<u32>,
 }
 
 impl SegmentedEncoder {
@@ -605,6 +611,7 @@ impl SegmentedEncoder {
             raw: RawWriter::new(),
             raw_pass: false,
             segments: Vec::new(),
+            pass_ends: Vec::new(),
         }
     }
 
@@ -631,6 +638,13 @@ impl BitIo for SegmentedEncoder {
     fn end_pass(&mut self) {
         let (_, room) = segment_of(self.pass, self.style);
         self.pass += 1;
+        // The bytes written so far plus the ones still pending in the coder registers.
+        let estimate = if self.raw_pass {
+            self.raw.len_estimate()
+        } else {
+            self.mq.len_estimate()
+        };
+        self.pass_ends.push(estimate);
         if room == 1 {
             self.terminate();
             self.raw_pass = is_raw(self.pass, self.style);
@@ -643,18 +657,19 @@ impl BitIo for SegmentedEncoder {
 }
 
 /// Encodes a block into its codeword segments: one without the termination and bypass styles, otherwise as many as
-/// `segment_of` gives for the coded passes. Returns the segments, the number of magnitude bit planes and the passes.
+/// `segment_of` gives for the coded passes. Returns the segments, the number of magnitude bit planes, the passes and
+/// for each pass the bytes of its segment that decode it (the segment length for the last pass of a segment).
 pub(crate) fn encode_block_segments(
     coefficients: &[i32],
     w: usize,
     h: usize,
     orientation: Orientation,
     style: u8,
-) -> (Vec<Vec<u8>>, u32, u32) {
+) -> (Vec<Vec<u8>>, u32, u32, Vec<u32>) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
-        return (Vec::new(), 0, 0);
+        return (Vec::new(), 0, 0, Vec::new());
     }
     let passes = 3 * numbps - 2;
     let mut block = Block::new(w, h, orientation, style, Some(coefficients));
@@ -664,7 +679,23 @@ pub(crate) fn encode_block_segments(
     if segment_of(passes - 1, style).1 != 1 {
         encoder.terminate();
     }
-    (encoder.segments, numbps, passes)
+    let mut pass_ends = encoder.pass_ends;
+    for pass in 0..passes as usize {
+        let (segment, _) = segment_of(pass as u32, style);
+        let length = encoder.segments[segment].len() as u32;
+        let previous = if pass > 0 && segment_of(pass as u32 - 1, style).0 == segment {
+            pass_ends[pass - 1]
+        } else {
+            0
+        };
+        let last = segment_of(pass as u32, style).1 == 1 || pass as u32 == passes - 1;
+        pass_ends[pass] = if last {
+            length
+        } else {
+            pass_ends[pass].clamp(previous, length)
+        };
+    }
+    (encoder.segments, numbps, passes, pass_ends)
 }
 
 #[cfg(test)]

@@ -281,6 +281,11 @@ impl Encoder {
         }
     }
 
+    /// Bytes that decode everything coded so far: those written plus the up to four still held in the registers.
+    pub(crate) fn len_estimate(&self) -> u32 {
+        self.out.len() as u32 - 1 + 5
+    }
+
     /// Terminates the stream (T.800 C.2.9) and returns its bytes without the dummy byte and a trailing 0xFF.
     pub(crate) fn finish(mut self) -> Vec<u8> {
         let temp = self.c + self.a;

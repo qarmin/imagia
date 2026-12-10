@@ -33,6 +33,7 @@ fn every_supported_style_round_trips() {
                     codeblock,
                     style,
                     tile: 0,
+                    layers: 1,
                 };
                 let stream = image.encode(how).unwrap();
                 assert_eq!(
@@ -54,6 +55,7 @@ fn unsupported_styles_are_refused() {
             codeblock: 64,
             style,
             tile: 0,
+            layers: 1,
         };
         assert!(image.encode(how).is_err(), "{style:#04x}");
     }
@@ -75,6 +77,7 @@ fn openjpeg_reads_the_styled_streams() {
             codeblock: 16,
             style,
             tile: 0,
+            layers: 1,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
         let Ok(run) = Command::new("opj_decompress")
@@ -115,6 +118,7 @@ fn tiled_streams_round_trip() {
                     codeblock,
                     style,
                     tile,
+                    layers: 1,
                 };
                 let stream = image.encode(how).unwrap();
                 assert_eq!(
@@ -135,6 +139,7 @@ fn tile_sizes_that_break_the_wavelet_alignment_are_refused() {
         codeblock: 16,
         style: 0,
         tile: 10,
+        layers: 1,
     };
     image.encode(how).unwrap_err();
 }
@@ -155,6 +160,7 @@ fn openjpeg_reads_the_tiled_streams() {
             codeblock: 16,
             style: 0,
             tile,
+            layers: 1,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
         let Ok(run) = Command::new("opj_decompress")
@@ -175,5 +181,107 @@ fn openjpeg_reads_the_tiled_streams() {
         );
         let ppm = std::fs::read(&out).unwrap();
         assert_eq!(&ppm[ppm.len() - expected.len()..], expected.as_slice(), "tile {tile}");
+    }
+}
+
+#[test]
+fn layered_streams_round_trip() {
+    for (bits, color) in [(8, ColorType::Gray), (12, ColorType::Rgb)] {
+        let image = picture(70, 45, bits, color);
+        for layers in [2u8, 3, 7, 20] {
+            for (codeblock, style, tile) in [(16u8, 0u8, 0u32), (64, 0x04, 0), (8, 0x2A, 0), (16, 0, 12)] {
+                let how = Encode::Jpeg2000With {
+                    resolutions: 3,
+                    codeblock,
+                    style,
+                    tile,
+                    layers,
+                };
+                let stream = image.encode(how).unwrap();
+                assert_eq!(
+                    decode(&stream).unwrap(),
+                    image,
+                    "{bits} bit {color:?} {layers} layers style {style:#04x} tile {tile}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn layers_are_refused_with_bypass() {
+    let image = picture(16, 16, 8, ColorType::Gray);
+    let how = Encode::Jpeg2000With {
+        resolutions: 2,
+        codeblock: 16,
+        style: 0x01,
+        tile: 0,
+        layers: 2,
+    };
+    image.encode(how).unwrap_err();
+}
+
+fn psnr(a: &[u8], b: &[u8]) -> f64 {
+    let mse = a
+        .iter()
+        .zip(b)
+        .map(|(&x, &y)| (f64::from(x) - f64::from(y)).powi(2))
+        .sum::<f64>()
+        / a.len() as f64;
+    if mse == 0.0 {
+        99.0
+    } else {
+        10.0 * (255.0f64 * 255.0 / mse).log10()
+    }
+}
+
+#[test]
+fn openjpeg_reads_every_layer_prefix_with_growing_quality() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (w, h) = (96u32, 80u32);
+    let samples: Vec<u8> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            (128.0 + 90.0 * ((x as f32) * 0.11).sin() * ((y as f32) * 0.07).cos() + ((x * 7 + y * 13) % 11) as f32)
+                as u8
+        })
+        .collect();
+    let image = Image::from_u8(w, h, ColorType::Gray, samples.clone()).unwrap();
+    for style in [0u8, 0x04] {
+        let layers = 5u8;
+        let path = dir.join(format!("layers_{style:02x}.j2k"));
+        let how = Encode::Jpeg2000With {
+            resolutions: 4,
+            codeblock: 16,
+            style,
+            tile: 0,
+            layers,
+        };
+        std::fs::write(&path, image.encode(how).unwrap()).unwrap();
+        let mut previous = 0.0;
+        for used in 1..=layers {
+            let out = dir.join(format!("layers_{style:02x}_{used}.pgm"));
+            let Ok(run) = Command::new("opj_decompress")
+                .arg("-i")
+                .arg(&path)
+                .arg("-o")
+                .arg(&out)
+                .args(["-l", &used.to_string()])
+                .output()
+            else {
+                eprintln!("opj_decompress not installed, skipped");
+                return;
+            };
+            assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+            let pgm = std::fs::read(&out).unwrap();
+            let quality = psnr(&pgm[pgm.len() - samples.len()..], &samples);
+            assert!(
+                quality >= previous,
+                "style {style:#04x}: {used} layers {quality:.1} dB after {previous:.1}"
+            );
+            previous = quality;
+        }
+        assert_eq!(previous, 99.0, "all layers are lossless");
     }
 }
