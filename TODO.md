@@ -16,6 +16,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - BC7 encoder modes 0, 2, 4, 5 and 7 (`bcn_enc_subsets.rs`, `bcn_enc_alpha.rs`) and the BC6H modes 0 to 9 and 11 to 13 (`bcn_enc_bc6h.rs`): decode a written file with Pillow or bcdec (only our own decoder checked it). Signed BC6H (`EncodeFloat::DdsBc6hSigned`): only a one-region/two-region sample read by Pillow (clamped to 8 bit, matches); compare with bcdec and a DirectX reader on negative values.
 - DNG floating point and 32-bit integer samples (`samples.rs` `wide`, `dng.rs`): the floating point predictors (3, 34894, 34895, byte plane order and step) and the default white level of 1.0 for floats, against a file from the DNG SDK or Lightroom (HDR merge) and a LibRaw rendering.
 - KTX 2.0 writer (`ktx.rs` `encode2`, `encode2_float`, `Encode::Ktx2`/`Ktx2Zlib`, `EncodeFloat::Ktx2`): only read back by our own decoder; check with `ktx info`/`ktx validate` or another reader (data format descriptor, level alignment).
+- ASTC encoder (`Encode::Astc`, `astc/enc.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
@@ -107,7 +108,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### KTX, ASTC
 - KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of gray-alpha, mip levels and block-compressed payloads, Zstandard supercompression in the writer.
-- ASTC: 3D footprints, an encoder.
+- ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no dual-plane, multi-partition or HDR blocks, no void-extent regions and picks endpoints from the principal axis only.
 
 ### AVIF / HEIF
 - HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.

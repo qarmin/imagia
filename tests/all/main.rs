@@ -2,6 +2,7 @@
 
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
 mod animation;
+mod astc_encode;
 mod astc_files;
 #[cfg(feature = "avif")]
 mod avif_common;

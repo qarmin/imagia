@@ -324,6 +324,11 @@ pub enum Encode {
     Ktx2,
     /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
     Ktx2Zlib,
+    /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
+    Astc {
+        block_width: u8,
+        block_height: u8,
+    },
     /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
     Vtf,
     /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
@@ -453,6 +458,7 @@ impl Encode {
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
             Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib => Format::Ktx,
+            Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,
             Self::GimpBrush => Format::GimpBrush,
