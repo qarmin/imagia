@@ -130,3 +130,21 @@ fn box_containers_are_checked() {
     }
     assert!(checked > 5, "{checked}");
 }
+
+#[test]
+fn jpeg_restart_markers_must_count_in_order() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg", "jpg") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        let Some(at) = bytes.windows(2).position(|w| w[0] == 0xFF && w[1] == 0xD0) else {
+            continue;
+        };
+        let mut swapped = bytes;
+        swapped[at + 1] = 0xD3;
+        assert!(!strict_ok(&swapped), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 2, "{checked}");
+}

@@ -138,26 +138,35 @@ fn jpeg(bytes: &[u8]) -> Result<()> {
                 }
                 at += len;
                 if marker == 0xDA {
-                    at = scan_end(bytes, at);
+                    at = scan_end(bytes, at).ok_or_else(|| bad("restart markers out of sequence"))?;
                 }
             }
         }
     }
 }
 
+/// End of the entropy-coded data at `at`; `None` when the restart markers do not count 0 to 7 in order.
 #[cfg(feature = "jpeg")]
-fn scan_end(bytes: &[u8], mut at: usize) -> usize {
+fn scan_end(bytes: &[u8], mut at: usize) -> Option<usize> {
+    let mut expected = 0u8;
     while let Some(&b) = bytes.get(at) {
         if b == 0xFF {
             match bytes.get(at + 1) {
-                Some(0x00 | 0xD0..=0xD7) => at += 2,
-                _ => return at,
+                Some(0x00) => at += 2,
+                Some(&m @ 0xD0..=0xD7) => {
+                    if m - 0xD0 != expected {
+                        return None;
+                    }
+                    expected = (expected + 1) % 8;
+                    at += 2;
+                }
+                _ => return Some(at),
             }
         } else {
             at += 1;
         }
     }
-    at
+    Some(at)
 }
 
 /// Every block is complete, the stream ends with the trailer byte and nothing follows it.
