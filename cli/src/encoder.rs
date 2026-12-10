@@ -760,8 +760,7 @@ impl Reader<'_> {
 impl Encoder {
     pub fn name(self) -> String {
         self.to_possible_value()
-            .map(|v| v.get_name().to_owned())
-            .unwrap_or_default()
+            .map_or_else(String::new, |v| v.get_name().to_owned())
     }
 
     pub fn all() -> &'static [Self] {

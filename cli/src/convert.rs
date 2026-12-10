@@ -179,8 +179,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 fn numbered(path: &Path, index: usize) -> PathBuf {
     let stem = path
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let name = match path.extension() {
         Some(ext) => format!("{stem}_{index:03}.{}", ext.to_string_lossy()),
         None => format!("{stem}_{index:03}"),
