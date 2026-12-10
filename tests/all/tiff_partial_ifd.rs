@@ -35,3 +35,16 @@ fn directory_cut_by_the_end_of_the_file_keeps_the_entries_present() {
         assert_eq!((back.width(), back.height()), (40, 30));
     }
 }
+
+#[test]
+fn damaged_directory_offset_is_found_by_scanning() {
+    let image = picture();
+    let bytes = image.encode(Encode::Tiff).unwrap();
+    for bad in [0xFFFF_FF00u32, 0, 3] {
+        let mut damaged = bytes.clone();
+        damaged[4..8].copy_from_slice(&bad.to_le_bytes());
+        Decode::new(&damaged).run().unwrap_err();
+        let back = Decode::new(&damaged).partial(true).run().unwrap();
+        assert_eq!(back.as_u8(), image.as_u8());
+    }
+}

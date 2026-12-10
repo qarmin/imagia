@@ -35,6 +35,50 @@ fn type_size(kind: u16) -> Option<usize> {
     })
 }
 
+/// Offset of the first classic directory that looks real: ascending known tags, known types, ImageWidth and
+/// ImageLength present.
+fn scan_directory(data: &[u8]) -> Option<usize> {
+    let little = match data.get(..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let u16_of = |at: usize| -> Option<u16> {
+        let b = data.get(at..at + 2)?;
+        Some(if little {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        })
+    };
+    if u16_of(2)? != 42 {
+        return None;
+    }
+    (8..data.len().saturating_sub(2)).step_by(2).find(|&at| {
+        let Some(count) = u16_of(at).map(usize::from) else {
+            return false;
+        };
+        if !(4..=300).contains(&count) || at + 2 + count * 12 > data.len() {
+            return false;
+        }
+        let mut previous = None;
+        let (mut width, mut height) = (false, false);
+        for i in 0..count {
+            let e = at + 2 + i * 12;
+            let (Some(tag), Some(kind)) = (u16_of(e), u16_of(e + 2)) else {
+                return false;
+            };
+            if previous.is_some_and(|p| p >= tag) || type_size(kind).is_none() {
+                return false;
+            }
+            previous = Some(tag);
+            width |= tag == 256;
+            height |= tag == 257;
+        }
+        width && height
+    })
+}
+
 impl<'a> Ifd<'a> {
     pub fn u16_at(&self, at: usize) -> Result<u16> {
         let b = self.data.get(at..at + 2).ok_or_else(|| corrupt("truncated file"))?;
@@ -68,7 +112,20 @@ impl<'a> Ifd<'a> {
     /// The directory at `offset`, or the first one when `None`.
     /// With `partial`, an entry count larger than the file or an entry table cut off by the end of the file keeps
     /// the entries that are present instead of failing.
+    /// With `partial`, a first directory that is missing, out of the file or without ImageWidth/ImageLength is
+    /// searched for by scanning the file for a plausible classic directory.
     pub fn parse_with(data: &'a [u8], offset: Option<usize>, partial: bool) -> Result<Self> {
+        let first = Self::parse_at(data, offset, partial);
+        if !partial || offset.is_some() || first.as_ref().is_ok_and(|ifd| ifd.has(256) && ifd.has(257)) {
+            return first;
+        }
+        match scan_directory(data).map(|at| Self::parse_at(data, Some(at), partial)) {
+            Some(Ok(found)) => Ok(found),
+            _ => first,
+        }
+    }
+
+    fn parse_at(data: &'a [u8], offset: Option<usize>, partial: bool) -> Result<Self> {
         let little = match data.get(..2) {
             Some(b"II") => true,
             Some(b"MM") => false,
