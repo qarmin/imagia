@@ -22,8 +22,21 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
     if super::jpeg_hierarchy::is_hierarchical(bytes) {
         return Ok((hierarchical::decode(bytes, &options.limits)?, false));
     }
-    match dec::decode_with(bytes, options.scale, &options.limits, options.partial, options.threads) {
+    match dec::decode_with(
+        bytes,
+        options.scale,
+        &options.limits,
+        options.partial,
+        options.threads,
+        None,
+    ) {
         Ok(image) => return Ok((image, true)),
+        Err(e @ Error::Corrupt { .. }) if options.partial && options.size_hint.is_some() => {
+            if let Some(image) = decode_without_frame(bytes, options) {
+                return Ok((image, true));
+            }
+            return Err(e);
+        }
         Err(Error::Unsupported { .. }) => {}
         Err(e) => return Err(e),
     }
@@ -39,6 +52,31 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
     }
     let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
     Ok((image, true))
+}
+
+/// The sampling that decodes the whole stream without an error wins, 4:2:0 with its damage is the fallback.
+fn decode_without_frame(bytes: &[u8], options: &DecodeOptions) -> Option<Image> {
+    let (width, height) = options.size_hint?;
+    let assumed = |sampling| dec::Assumed {
+        width: width as usize,
+        height: height as usize,
+        sampling,
+    };
+    let run = |partial, sampling| {
+        dec::decode_with(
+            bytes,
+            options.scale,
+            &options.limits,
+            partial,
+            options.threads,
+            Some(assumed(sampling)),
+        )
+        .ok()
+    };
+    [(2, 2), (1, 1), (2, 1)]
+        .into_iter()
+        .find_map(|sampling| run(false, sampling))
+        .or_else(|| run(true, (2, 2)))
 }
 
 /// Unconverted component planes at full size, for containers that carry the colour matrix themselves.

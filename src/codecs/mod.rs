@@ -267,6 +267,8 @@ pub(crate) struct DecodeOptions {
     pub raw_preview: bool,
     /// Camera RAW: apply the orientation of the file.
     pub orient: bool,
+    /// Partial decode of JPEG without a frame header: width and height of the picture.
+    pub size_hint: Option<(u32, u32)>,
 }
 
 impl Default for DecodeOptions {
@@ -279,6 +281,7 @@ impl Default for DecodeOptions {
             strict: false,
             raw_preview: false,
             orient: false,
+            size_hint: None,
         }
     }
 }

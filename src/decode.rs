@@ -125,6 +125,7 @@ pub struct Decode<'a> {
     orient: bool,
     srgb: bool,
     raw_preview: bool,
+    size_hint: Option<(u32, u32)>,
 }
 
 impl<'a> Decode<'a> {
@@ -140,6 +141,7 @@ impl<'a> Decode<'a> {
             orient: false,
             srgb: false,
             raw_preview: false,
+            size_hint: None,
         }
     }
 
@@ -152,6 +154,7 @@ impl<'a> Decode<'a> {
             strict: self.strict,
             raw_preview: self.raw_preview,
             orient: self.orient,
+            size_hint: self.size_hint,
         }
     }
 
@@ -180,6 +183,12 @@ impl<'a> Decode<'a> {
     /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, farbfeld, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
+        self
+    }
+
+    /// With [`Decode::partial`]: width and height of the picture for JPEG files whose frame header (SOF) is destroyed. The sampling is guessed (4:2:0, 4:4:4 or 4:2:2 for three components, whichever decodes without errors), missing tables fall back to the Annex K ones. Other formats ignore it.
+    pub fn size_hint(mut self, width: u32, height: u32) -> Self {
+        self.size_hint = Some((width, height));
         self
     }
 
