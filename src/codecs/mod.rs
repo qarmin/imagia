@@ -229,6 +229,17 @@ pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
     };
 }
 
+/// A bare DIB (a `.dib` file) has no signature either.
+pub(crate) fn is_dib(bytes: &[u8]) -> bool {
+    #[cfg(feature = "bmp")]
+    return bmp::is_dib(bytes);
+    #[cfg(not(feature = "bmp"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
+
 /// TGA has no signature, so detection asks the codec when it is compiled in.
 pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
     #[cfg(feature = "tga")]

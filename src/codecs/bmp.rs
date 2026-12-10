@@ -247,7 +247,59 @@ fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image
     )
 }
 
+/// A bare DIB (as `.dib` files and the clipboard hold it): an info header of a known size, one plane and a valid depth.
+pub(crate) fn is_dib(bytes: &[u8]) -> bool {
+    let header = bytes.get(..4).map(|h| u32::from_le_bytes([h[0], h[1], h[2], h[3]]));
+    match header {
+        Some(12) => bytes.len() > 12 && bytes[8] == 1 && bytes[9] == 0 && matches!(bytes[10], 1 | 4 | 8 | 24),
+        Some(40 | 52 | 56 | 64 | 108 | 124) => {
+            bytes.len() >= 40
+                && bytes[12..14] == [1, 0]
+                && matches!(bytes[14], 1 | 4 | 8 | 16 | 24 | 32)
+                && bytes[15] == 0
+                && le32(bytes, 4).is_ok_and(|w| (1..100_000).contains(&(w as i32)))
+                && le32(bytes, 8).is_ok_and(|h| (h as i32).unsigned_abs() > 0 && (h as i32).unsigned_abs() < 100_000)
+        }
+        _ => false,
+    }
+}
+
+/// The same bitmap with a file header in front, so a bare DIB goes through the ordinary reader.
+fn dib_with_file_header(dib: &[u8]) -> Result<Vec<u8>> {
+    let header = le32(dib, 0)? as usize;
+    let (bpp, compression, used, entry) = if header == 12 {
+        (le16(dib, 10)?, 0, 0, 3)
+    } else {
+        (le16(dib, 14)?, le32(dib, 16)?, le32(dib, 32)? as usize, 4)
+    };
+    let palette = if bpp <= 8 {
+        (if used > 0 { used } else { 1 << bpp }).min(1 << bpp) * entry
+    } else {
+        0
+    };
+    let masks = if header == 40 {
+        match compression {
+            3 => 12,
+            6 => 16,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    let offset = FILE_HEADER + header + masks + palette;
+    let mut out = Vec::with_capacity(dib.len() + FILE_HEADER);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((dib.len() + FILE_HEADER) as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(offset as u32).to_le_bytes());
+    out.extend_from_slice(dib);
+    Ok(out)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !bytes.starts_with(b"BM") && is_dib(bytes) {
+        return decode(&dib_with_file_header(bytes)?, options);
+    }
     if let Some(embedded) = decode_embedded(bytes, options) {
         return embedded;
     }

@@ -12,6 +12,7 @@ mod avif_encoded;
 mod avif_regressions;
 mod avif_sequence;
 mod bmp_damaged_files;
+mod bmp_dib;
 #[cfg(feature = "all")]
 mod codecs;
 #[cfg(feature = "all")]

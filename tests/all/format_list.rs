@@ -72,3 +72,49 @@ fn groups_match_the_cargo_feature_groups() {
         }
     }
 }
+
+/// Every extension of every format, written by ImageMagick where it can: the content must be detected as the format
+/// the extension maps to, and decode.
+#[test]
+#[allow(clippy::print_stderr, clippy::unwrap_used)]
+fn imagemagick_files_match_the_extension_table() {
+    use std::process::Command;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/extension_table");
+    std::fs::create_dir_all(&dir).unwrap();
+    if Command::new("magick").arg("-version").output().is_err() {
+        eprintln!("magick not installed, skipped");
+        return;
+    }
+    let (mut written, mut mismatches) = (0, Vec::new());
+    for format in Format::enabled() {
+        for extension in format.extensions() {
+            let path = dir.join(format!("a.{extension}"));
+            let _ = std::fs::remove_file(&path);
+            let run = Command::new("magick")
+                .args(["-size", "24x16", "gradient:red-blue"])
+                .arg(&path)
+                .output()
+                .unwrap();
+            let Ok(bytes) = std::fs::read(&path) else {
+                let _ = run;
+                continue;
+            };
+            // ImageMagick writes raw samples for .rgb/.rgba and PFS for .art, other formats than ours.
+            if bytes.is_empty() || matches!(*extension, "rgb" | "rgba" | "art") {
+                continue;
+            }
+            written += 1;
+            let expected = Format::from_extension(extension);
+            let detected = Format::detect(&bytes);
+            if detected != expected {
+                mismatches.push(format!(
+                    "{extension}: extension says {expected:?}, content is {detected:?}"
+                ));
+            } else if let Err(e) = Decode::new(&bytes).run() {
+                mismatches.push(format!("{extension}: {e}"));
+            }
+        }
+    }
+    eprintln!("{written} extensions written by ImageMagick");
+    assert!(mismatches.is_empty(), "{mismatches:#?}");
+}

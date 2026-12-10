@@ -727,6 +727,9 @@ impl Format {
         if looks_like_pcx(bytes) {
             return Some(Self::Pcx);
         }
+        if crate::codecs::is_dib(bytes) {
+            return Some(Self::Bmp);
+        }
         if crate::codecs::looks_like_tga(bytes) {
             return Some(Self::Tga);
         }

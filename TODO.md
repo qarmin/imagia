@@ -46,7 +46,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Format and extension lists for file finders (czkawka)
 - `Format::Raw::extensions()` lists 22 extensions; check dcs, crw, ari and the other extensions `rawler` reads against sample files and add those that decode.
-- Extension aliases to check against real files: `dib` (BMP), `cur` (ICO), `icb vda vst` (TGA), `ppm pgm pbm pnm pam pfm` (PNM), `psb` (PSD), `ico`/`cur` frame handling, and the extensions of the professional (jp2 j2k j2c jpc jpx jph jhc jls fits dpx cin psd miff nrrd mat), uncommon (pcx sgi ras xbm xpm xwd icns ktx vtf pkm) and retro groups.
+- Extension aliases: ImageMagick-written files already match the table for 63 extensions (`tests/all/format_list.rs`, covering dib, cur, icb vda vst, the PNM family, psb, jp2 j2k j2c jpc, fits, dpx, cin, psd, miff, mat, pcx sgi ras xbm xpm xwd and more); still unchecked against real files from another writer: jfif ljpg jls jpx jph jhc hif avifs, the camera raw extensions, rle bw rgbe xyze icns fit cut xcursor pic rla msp ktx ktx2 vtf pat gbr pkm astc fli flc nrrd nhdr urle pix als iff lbm tim scr koa kla aas dd jj sc2 mac pntg macpaint img pi1-pi3 pc1-pc3 neo, and `ico`/`cur` frame handling.
 
 ## Camera RAW (own decoder, `doc/raw_own.md`)
 - Drop `rawler` and its LGPL note from `THIRD_PARTY.md` once every format in the README table is covered by the own decoder; until then `Decode` fuzz targets keep skipping `Format::Raw`. Look at the colour estimate of the Sony RX10M2, RX1R and Epson R-D1 files, further from LibRaw than rawler's.
