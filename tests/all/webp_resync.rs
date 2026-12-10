@@ -70,3 +70,61 @@ fn damaged_alpha_chunk_leaves_the_picture_opaque() {
     let colour_equal = g.chunks(4).zip(e.chunks(4)).all(|(a, b)| a[..3] == b[..3]);
     assert!(colour_equal);
 }
+
+fn animation() -> Vec<u8> {
+    let frames: Vec<imgalifier::Frame> = (0..3u8)
+        .map(|k| {
+            let data: Vec<u8> = (0..48 * 32 * 3).map(|i| (i * 7 % 251) as u8 ^ (k * 40)).collect();
+            imgalifier::Frame {
+                image: Image::from_u8(48, 32, ColorType::Rgb, data).unwrap(),
+                delay_ms: 100,
+            }
+        })
+        .collect();
+    imgalifier::encode_frames(&frames, Encode::Webp, 0).unwrap()
+}
+
+fn partial_frames(bytes: &[u8]) -> Vec<Vec<u16>> {
+    let frames = Decode::new(bytes).partial(true).frames().unwrap();
+    frames.iter().map(|f| f.image.samples_u16()).collect()
+}
+
+#[test]
+fn damaged_vp8x_header_of_an_animation_is_recovered() {
+    let bytes = animation();
+    let expected = partial_frames(&bytes);
+    assert_eq!(expected.len(), 3);
+    let at = bytes.windows(4).position(|w| w == b"VP8X").unwrap();
+
+    let mut no_flag = bytes.clone();
+    no_flag[at + 8] &= !2;
+    assert_eq!(partial_frames(&no_flag), expected);
+
+    let mut small_canvas = bytes.clone();
+    small_canvas[at + 12..at + 18].fill(0);
+    Decode::new(&small_canvas).frames().unwrap_err();
+    assert_eq!(partial_frames(&small_canvas), expected);
+
+    let mut no_header = bytes;
+    no_header[at..at + 4].copy_from_slice(b"JUNK");
+    assert_eq!(partial_frames(&no_header), expected);
+}
+
+#[test]
+fn damaged_animation_frame_is_skipped() {
+    let bytes = animation();
+    let expected = partial_frames(&bytes);
+    let second = bytes
+        .windows(4)
+        .enumerate()
+        .filter(|(_, w)| *w == b"ANMF")
+        .nth(1)
+        .unwrap()
+        .0;
+    let mut damaged = bytes;
+    damaged[second + 8 + 6..second + 8 + 9].copy_from_slice(&[0xFF, 0xFF, 0xFF]);
+    Decode::new(&damaged).frames().unwrap_err();
+    let got = partial_frames(&damaged);
+    assert_eq!(got.len(), 3);
+    assert_eq!(got[0], expected[0]);
+}

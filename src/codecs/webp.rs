@@ -200,15 +200,30 @@ fn still_bitstream(chunks: &Chunks, options: &DecodeOptions, rgb_ok: bool) -> Re
     decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), options, rgb_ok)
 }
 
-fn animated(chunks: &Chunks) -> bool {
-    chunks
+/// With `partial`, ANMF chunks make the file animated even when the VP8X header is missing or its animation flag is damaged.
+fn animated(chunks: &Chunks, partial: bool) -> bool {
+    let flagged = chunks
         .first()
-        .is_some_and(|(kind, body)| kind == b"VP8X" && body.first().is_some_and(|f| f & 2 != 0))
+        .is_some_and(|(kind, body)| kind == b"VP8X" && body.first().is_some_and(|f| f & 2 != 0));
+    flagged || (partial && chunks.iter().any(|c| &c.0 == b"ANMF"))
+}
+
+/// Smallest canvas holding every frame rectangle of the ANMF headers.
+/// Frames whose rectangle exceeds the limits are taken as damaged and ignored.
+fn frame_bounds(bodies: &[&[u8]], options: &DecodeOptions) -> (usize, usize) {
+    bodies.iter().filter(|b| b.len() >= 12).fold((1, 1), |(w, h), b| {
+        let x = u24(b) as usize * 2 + u24(&b[6..]) as usize + 1;
+        let y = u24(&b[3..]) as usize * 2 + u24(&b[9..]) as usize + 1;
+        if options.limits.check(x as u32, y as u32, 4, 1).is_err() {
+            return (w, h);
+        }
+        (w.max(x), h.max(y))
+    })
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let chunks = riff_chunks(bytes, options.partial)?;
-    if animated(&chunks) {
+    if animated(&chunks, options.partial) {
         return Frames::open_animated(bytes, &chunks, options)?
             .next_frame()?
             .map(|f| f.image)
@@ -490,6 +505,7 @@ pub(crate) fn decode_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec
         match frames.next_frame() {
             Ok(Some(frame)) => out.push(frame),
             Ok(None) => return Ok(out),
+            Err(_) if options.partial && frames.skippable() => {}
             Err(_) if options.partial && !out.is_empty() => return Ok(out),
             Err(e) => return Err(e),
         }
@@ -545,7 +561,7 @@ pub(crate) struct Frames {
 impl Frames {
     pub(crate) fn open(bytes: &[u8], options: &DecodeOptions) -> Result<Self> {
         let chunks = riff_chunks(bytes, options.partial)?;
-        if !animated(&chunks) {
+        if !animated(&chunks, options.partial) {
             let image = decode(bytes, options)?;
             let mut frames = Self::empty(bytes, options, 0, 0, false);
             frames.still = Some(crate::Frame { image, delay_ms: 0 });
@@ -572,29 +588,42 @@ impl Frames {
     }
 
     fn open_animated(bytes: &[u8], chunks: &Chunks, options: &DecodeOptions) -> Result<Self> {
-        let head = chunks.first().map_or_default(|c| c.1);
-        if head.len() < 10 {
+        let head = chunks.first().filter(|c| &c.0 == b"VP8X").map_or_default(|c| c.1);
+        let anmf: Vec<&[u8]> = chunks.iter().filter(|c| &c.0 == b"ANMF").map(|c| c.1).collect();
+        if anmf.is_empty() {
+            return Err(corrupt("no frames"));
+        }
+        let has_alpha_chunk = anmf.iter().any(|b| {
+            b.get(16..)
+                .is_some_and(|inner| riff_sub_chunks(inner).iter().any(|c| &c.0 == b"ALPH"))
+        });
+        let (mut has_alpha, mut width, mut height) = (has_alpha_chunk, 0, 0);
+        if head.len() >= 10 {
+            has_alpha = head[0] & 0x10 != 0;
+            (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
+        } else if !options.partial {
             return Err(corrupt("short VP8X chunk"));
         }
-        let has_alpha = head[0] & 0x10 != 0;
-        let (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
+        if options.partial {
+            let (bound_w, bound_h) = frame_bounds(&anmf, options);
+            width = width.max(bound_w);
+            height = height.max(bound_h);
+        }
         options.limits.check(width as u32, height as u32, 4, 1)?;
         let base = bytes.as_ptr() as usize;
-        let bodies: Vec<(usize, usize)> = chunks
-            .iter()
-            .filter(|c| &c.0 == b"ANMF")
-            .map(|c| {
-                let start = c.1.as_ptr() as usize - base;
-                (start, start + c.1.len())
-            })
-            .collect();
-        if bodies.is_empty() {
-            return Err(corrupt("no frames"));
+        let mut bodies = Vec::with_capacity(anmf.len());
+        for c in &anmf {
+            let start = c.as_ptr() as usize - base;
+            bodies.push((start, start + c.len()));
         }
         let mut frames = Self::empty(bytes, options, width, height, has_alpha);
         frames.canvas = vec![0u8; width * height * 4];
         frames.bodies = bodies.into_iter();
         Ok(frames)
+    }
+
+    fn skippable(&self) -> bool {
+        self.bodies.len() > 0
     }
 
     fn frame_bytes(&self) -> u64 {
@@ -614,13 +643,13 @@ impl Frames {
             return Err(corrupt("short ANMF chunk"));
         }
         let (width, height) = (self.width, self.height);
-        let rect = Rect {
+        let mut rect = Rect {
             x: u24(body) as usize * 2,
             y: u24(&body[3..]) as usize * 2,
             width: u24(&body[6..]) as usize + 1,
             height: u24(&body[9..]) as usize + 1,
         };
-        if rect.x + rect.width > width || rect.y + rect.height > height {
+        if !self.options.partial && (rect.x + rect.width > width || rect.y + rect.height > height) {
             return Err(corrupt("frame outside the canvas"));
         }
         let delay_ms = u24(&body[12..]);
@@ -635,6 +664,13 @@ impl Frames {
             (None, Some(lossy)) => decode_bitstream(*b"VP8 ", lossy, find(b"ALPH"), &options, false)?,
             _ => return Err(corrupt("frame without image data")),
         };
+        if self.options.partial {
+            rect.width = frame.width as usize;
+            rect.height = frame.height as usize;
+        }
+        if rect.x + rect.width > width || rect.y + rect.height > height {
+            return Err(corrupt("frame outside the canvas"));
+        }
         if frame.width as usize != rect.width || frame.height as usize != rect.height {
             return Err(corrupt("frame size differs from its header"));
         }
