@@ -363,42 +363,38 @@ fn be32(b: &[u8], at: usize) -> u32 {
 
 fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     let mut info: Option<Info> = None;
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut trns: Vec<u8> = Vec::new();
     let mut idat = Vec::new();
     let mut seen_idat = false;
     let mut animation_frames = None;
     let mut frames: Vec<AnimFrame> = Vec::new();
     for chunk in Chunks::new(bytes)?.lenient(lenient) {
         let (kind, body) = chunk?;
-        if info.is_none() && &kind != b"IHDR" {
+        if info.is_none() && !seen_idat && &kind != b"IHDR" && !lenient {
             return Err(corrupt("IHDR is not first"));
         }
         match &kind {
             b"IHDR" => {
                 if info.is_some() {
+                    if lenient {
+                        continue;
+                    }
                     return Err(corrupt("second IHDR"));
                 }
-                info = Some(parse_header(body)?);
+                match parse_header(body) {
+                    Ok(header) => info = Some(header),
+                    Err(_) if lenient => {}
+                    Err(e) => return Err(e),
+                }
             }
             b"PLTE" if !seen_idat => {
-                let info = info.as_mut().expect("checked above");
                 if body.len() % 3 != 0 || body.len() > 768 {
                     return Err(corrupt("bad PLTE"));
                 }
-                info.palette = body.as_chunks::<3>().0.to_vec();
+                palette = body.as_chunks::<3>().0.to_vec();
             }
-            b"tRNS" if !seen_idat => {
-                let info = info.as_mut().expect("checked above");
-                let wanted = match info.kind {
-                    0 => 2,
-                    2 => 6,
-                    _ => 0,
-                };
-                if info.kind == 3 {
-                    info.trns = body.to_vec();
-                } else if wanted != 0 && body.len() >= wanted {
-                    info.trns = body[..wanted].to_vec();
-                }
-            }
+            b"tRNS" if !seen_idat => trns = body.to_vec(),
             b"acTL" if with_frames && !seen_idat && body.len() == 8 => animation_frames = Some(be32(body, 0)),
             b"fcTL" if with_frames && body.len() == 26 => frames.push(AnimFrame {
                 width: be32(body, 4),
@@ -425,10 +421,21 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
             _ => {}
         }
     }
-    let info = info.ok_or_else(|| corrupt("no IHDR"))?;
     if !seen_idat {
-        return Err(corrupt("no image data"));
+        return Err(corrupt(if info.is_some() { "no image data" } else { "no IHDR" }));
     }
+    let mut info = match info {
+        Some(info) => info,
+        None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
+        None => return Err(corrupt("no IHDR")),
+    };
+    info.trns = match info.kind {
+        3 => trns,
+        0 if trns.len() >= 2 => trns[..2].to_vec(),
+        2 if trns.len() >= 6 => trns[..6].to_vec(),
+        _ => Vec::new(),
+    };
+    info.palette = palette;
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
     }
@@ -437,6 +444,50 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
         idat,
         animation_frames,
         frames,
+    })
+}
+
+/// Header of a file whose IHDR is missing or damaged: 8-bit samples, the row length found by requiring a valid filter type at the start of every row.
+fn guess_header(idat: &[u8], indexed: bool) -> Option<Info> {
+    const LIMIT: usize = 1 << 27;
+    let data = match crate::codecs::inflate_zlib_with_limit(idat, LIMIT) {
+        Ok(v) => v,
+        Err(e) if !e.output.is_empty() => e.output,
+        Err(_) => return None,
+    };
+    let kinds: &[(u8, usize)] = if indexed {
+        &[(3, 1)]
+    } else {
+        &[(2, 3), (6, 4), (0, 1), (4, 2)]
+    };
+    let rows_valid = |stride: usize| data.iter().step_by(stride).all(|&f| f <= 4);
+    let mut best: Option<(usize, usize, u8)> = None;
+    for exact in [true, false] {
+        for &(kind, bpp) in kinds {
+            for width in 1..=data.len().saturating_sub(1).min(1 << 16) {
+                let stride = 1 + width * bpp;
+                if best.is_some_and(|(s, _, _)| s <= stride) || stride > data.len() {
+                    continue;
+                }
+                if (data.len() % stride == 0 || !exact) && rows_valid(stride) {
+                    best = Some((stride, width, kind));
+                }
+            }
+        }
+        if best.is_some() {
+            break;
+        }
+    }
+    let (stride, width, kind) = best?;
+    let height = data.len().div_ceil(stride);
+    Some(Info {
+        width: width as u32,
+        height: height as u32,
+        depth: 8,
+        kind,
+        interlaced: false,
+        palette: Vec::new(),
+        trns: Vec::new(),
     })
 }
 

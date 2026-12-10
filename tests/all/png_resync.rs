@@ -96,3 +96,41 @@ fn rows_after_an_invalid_filter_type_are_still_decoded() {
     let want = Decode::new(&good).run().unwrap();
     assert_eq!(got.samples_u16(), want.samples_u16());
 }
+
+fn without_ihdr(bytes: &[u8]) -> Vec<u8> {
+    let mut copy = bytes[..8].to_vec();
+    copy.extend_from_slice(&bytes[33..]);
+    copy
+}
+
+#[test]
+fn missing_ihdr_is_guessed_from_the_image_data() {
+    let image = picture();
+    let bytes = image.encode(Encode::Png).unwrap();
+    let copy = without_ihdr(&bytes);
+    Decode::new(&copy).run().unwrap_err();
+    let got = Decode::new(&copy).partial(true).run().unwrap();
+    assert_eq!((got.width(), got.height(), got.color()), (40, 30, ColorType::Rgb));
+    assert_eq!(got.samples_u16(), image.samples_u16());
+}
+
+#[test]
+fn damaged_ihdr_is_guessed_from_the_image_data() {
+    let image = picture();
+    let mut bytes = image.encode(Encode::Png).unwrap();
+    bytes[16..24].fill(0xFF);
+    bytes[24] = 3;
+    let got = Decode::new(&bytes).partial(true).run().unwrap();
+    assert_eq!((got.width(), got.height()), (40, 30));
+    assert_eq!(got.samples_u16(), image.samples_u16());
+}
+
+#[test]
+fn missing_ihdr_of_a_rgba_file_is_guessed() {
+    let data: Vec<u8> = (0..31 * 20 * 4).map(|i| (i * 13 % 247) as u8).collect();
+    let image = Image::from_u8(31, 20, ColorType::Rgba, data).unwrap();
+    let copy = without_ihdr(&image.encode(Encode::Png).unwrap());
+    let got = Decode::new(&copy).partial(true).run().unwrap();
+    assert_eq!((got.width(), got.height(), got.color()), (31, 20, ColorType::Rgba));
+    assert_eq!(got.samples_u16(), image.samples_u16());
+}
