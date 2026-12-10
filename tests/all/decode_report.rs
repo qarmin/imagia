@@ -190,3 +190,22 @@ fn cut_lossy_webp_reports_the_rows_read() {
     assert_eq!(extent.total_rows, 128);
     assert!(extent.valid_rows < 128, "{extent:?}");
 }
+
+#[test]
+#[cfg(feature = "webp")]
+fn cut_lossless_webp_reports_the_rows_read() {
+    let data: Vec<u8> = (0..128 * 128 * 3)
+        .map(|i| (i as u32).wrapping_mul(2654435761).rotate_left(7) as u8)
+        .collect();
+    let bytes = Image::from_u8(128, 128, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Webp)
+        .unwrap();
+    let report = Decode::new(&bytes[..bytes.len() * 2 / 3])
+        .format(imgalifier::Format::Webp)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 128);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 128, "{extent:?}");
+}
