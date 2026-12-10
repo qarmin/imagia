@@ -430,6 +430,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         opcode_list2: raw.get(51009).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         opcode_list3: raw.get(51022).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         orientation,
+        default_scale: default_scale(&lookup_floats(50718)),
     })
 }
 
@@ -474,4 +475,12 @@ pub(super) fn preview_jpegs<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
     found.sort_by_key(|&(area, _)| std::cmp::Reverse(area));
     found.dedup_by_key(|(_, bytes)| bytes.as_ptr());
     found.into_iter().map(|(_, bytes)| bytes).collect()
+}
+
+/// `DefaultScale` as horizontal and vertical factors; anything unusable means square pixels.
+fn default_scale(values: &[f64]) -> [f64; 2] {
+    match values {
+        [x, y] if x.is_finite() && y.is_finite() && *x > 0.0 && *y > 0.0 && *x <= 16.0 && *y <= 16.0 => [*x, *y],
+        _ => [1.0, 1.0],
+    }
 }

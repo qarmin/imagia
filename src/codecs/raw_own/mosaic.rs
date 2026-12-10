@@ -82,6 +82,8 @@ pub struct RawMosaic {
     pub opcode_list3: Vec<Opcode>,
     /// EXIF orientation of the main image (1 when absent).
     pub orientation: u16,
+    /// Horizontal and vertical factors the developed picture is scaled by (DNG `DefaultScale`, non-square pixels).
+    pub default_scale: [f64; 2],
 }
 
 /// How the stored samples sit on the sensor.
@@ -156,6 +158,7 @@ impl RawMosaic {
             opcode_list2: Vec::new(),
             opcode_list3: Vec::new(),
             orientation: self.orientation,
+            default_scale: self.default_scale,
         }
     }
 

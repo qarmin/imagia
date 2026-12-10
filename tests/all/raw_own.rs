@@ -1338,3 +1338,23 @@ fn olympus_interlaced_rows_and_the_phase_from_the_thumbnail() {
     let preview = Decode::new(&file).format(Format::Raw).raw_preview(true).run().unwrap();
     assert_eq!((preview.width(), preview.height()), (w as u32, h as u32));
 }
+
+#[test]
+fn default_scale_stretches_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(&layout, &[data], vec![srationals(50718, &[2.0, 1.0])]);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.default_scale, [2.0, 1.0]);
+    let image = mosaic.develop(Tone::Linear).unwrap();
+    assert_eq!((image.width(), image.height()), (w * 2, h));
+}

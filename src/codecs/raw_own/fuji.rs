@@ -288,6 +288,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         opcode_list2: Vec::new(),
         opcode_list3: Vec::new(),
         orientation: 1,
+        default_scale: [1.0, 1.0],
     };
     if phase_unknown {
         choose_red_and_blue(&mut mosaic, preview(bytes))?;
