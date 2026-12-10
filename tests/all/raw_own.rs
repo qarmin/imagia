@@ -1360,6 +1360,24 @@ fn default_scale_stretches_the_developed_picture() {
 }
 
 #[test]
+fn cfa_plane_colour_remaps_the_pattern_values() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(&layout, &[data], vec![bytes(50710, &[2, 1, 0])]);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.cfa.as_ref().unwrap().pattern, [2, 1, 1, 0]);
+}
+
+#[test]
 fn trim_bounds_crops_the_developed_picture() {
     let (w, h) = (16, 16);
     let layout = Layout {

@@ -112,6 +112,20 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
     if rows == 0 || cols == 0 || rows * cols != pattern.len() || rows > 16 || cols > 16 {
         return Err(corrupt("CFAPattern size"));
     }
+    let plane_colours = ifd.get(50710).map_or(&[][..], |e| tiff.bytes(e));
+    let pattern = if plane_colours.is_empty() {
+        pattern
+    } else {
+        pattern
+            .iter()
+            .map(|&p| {
+                plane_colours
+                    .get(usize::from(p))
+                    .copied()
+                    .ok_or_else(|| corrupt("CFAPlaneColor"))
+            })
+            .collect::<Result<Vec<u8>>>()?
+    };
     Ok(Some(Cfa { rows, cols, pattern }))
 }
 
