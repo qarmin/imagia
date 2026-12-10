@@ -4,7 +4,8 @@
     feature = "farbfeld",
     feature = "jpeg2000",
     feature = "pnm",
-    feature = "psd"
+    feature = "psd",
+    feature = "tga"
 ))]
 #![allow(clippy::unwrap_used)]
 
@@ -64,6 +65,11 @@ fn jpeg2000_codestream_eoc_is_checked() {
 #[test]
 fn psd_image_data_size_is_checked() {
     check("psd", "psd", false);
+}
+
+#[test]
+fn tga_pixel_data_and_footer_are_checked() {
+    check("tga", "tga", false);
 }
 
 #[test]

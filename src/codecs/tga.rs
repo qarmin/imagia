@@ -115,6 +115,67 @@ fn read_pixels(data: &[u8], count: usize, bytes_per_pixel: usize, rle: bool) -> 
     Ok(out)
 }
 
+/// Pixel data ends where the type and size say, then comes nothing or a v2 footer whose extension and developer offsets lie between the pixel data and the footer.
+pub(crate) fn strict(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| Error::corrupt(CODEC, m);
+    let h = parse(bytes).filter(valid).ok_or_else(|| bad("bad header"))?;
+    let map_bytes = if h.map_type == 1 {
+        h.map_len * usize::from(h.map_depth).div_ceil(8)
+    } else {
+        0
+    };
+    let start = HEADER + h.id_len + map_bytes;
+    let bytes_per_pixel = usize::from(h.depth).div_ceil(8);
+    let total = h.width * h.height * bytes_per_pixel;
+    let mut end = start;
+    if h.kind >= 8 {
+        let mut produced = 0;
+        while produced < total {
+            let packet = *bytes.get(end).ok_or_else(|| bad("truncated pixel data"))?;
+            let n = usize::from(packet & 0x7F) + 1;
+            end += 1 + if packet & 0x80 != 0 {
+                bytes_per_pixel
+            } else {
+                n * bytes_per_pixel
+            };
+            produced += n * bytes_per_pixel;
+        }
+        if produced != total {
+            return Err(bad("RLE packet runs past the image"));
+        }
+    } else {
+        end += total;
+    }
+    if end > bytes.len() {
+        return Err(bad("truncated pixel data"));
+    }
+    let footer_at = bytes.len().checked_sub(FOOTER.len()).filter(|&at| at >= end);
+    let footer = footer_at.filter(|&at| bytes[at + 8..] == FOOTER[8..]);
+    let Some(footer_at) = footer else {
+        return if end == bytes.len() {
+            Ok(())
+        } else {
+            Err(bad("data after the pixel data"))
+        };
+    };
+    let offset = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+    let mut first = footer_at;
+    for at in [footer_at, footer_at + 4] {
+        let o = offset(at);
+        if o != 0 {
+            if o < end || o >= footer_at {
+                return Err(bad("extension or developer area outside the file"));
+            }
+            first = first.min(o);
+        }
+    }
+    if first == end {
+        Ok(())
+    } else {
+        Err(bad("data between the pixel data and the footer"))
+    }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let h = parse(bytes).ok_or_else(|| Error::corrupt(CODEC, "missing header"))?;
     if !valid(&h) {
