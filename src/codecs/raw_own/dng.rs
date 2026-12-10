@@ -112,6 +112,11 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
     if rows == 0 || cols == 0 || rows * cols != pattern.len() || rows > 16 || cols > 16 {
         return Err(corrupt("CFAPattern size"));
     }
+    if let Some(layout) = first_uint(tiff, ifd, 50711)
+        && layout != 1
+    {
+        return Err(unsupported(format!("CFALayout {layout} (staggered sensor)")));
+    }
     let plane_colours = ifd.get(50710).map_or(&[][..], |e| tiff.bytes(e));
     let pattern = if plane_colours.is_empty() {
         pattern
