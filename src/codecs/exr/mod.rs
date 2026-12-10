@@ -283,10 +283,11 @@ fn parse_header(r: &mut Reader, tiled: bool, multipart: bool) -> Result<Header> 
         }
     }
     let deep = kind_of_part.starts_with(b"deep");
+    // Deep single-part files do not set the tiled flag (bit 9); their `type` says so.
     let tiled = if multipart {
         kind_of_part == b"tiledimage" || kind_of_part == b"deeptile"
     } else {
-        tiled
+        tiled || kind_of_part == b"deeptile"
     };
     let compression = compression.ok_or_else(|| corrupt("no compression attribute"))?;
     if deep && compression > 3 {

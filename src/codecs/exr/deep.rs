@@ -162,15 +162,22 @@ pub(super) fn decode(
         }
         let table_raw = unpack_block(compression, counts_raw, &[], 0, 0, bw * bh * 4)?;
         let counts = sample_counts(&table_raw, bw, bh, tiled, unpacked_samples, sample_bytes)?;
-        let total: usize = counts.iter().map(|&n| n as usize).sum();
         let samples = unpack_block(compression, samples_raw, &[], 0, 0, unpacked_samples)?;
-        let mut base = vec![0usize; channels.len()];
-        let mut running = 0;
-        for (k, channel) in channels.iter().enumerate() {
-            base[k] = running;
-            running += total * channel.size();
+        // The samples are stored row by row, within a row channel by channel (a scanline chunk is one row).
+        let (mut row_start, mut row_total) = (vec![0usize; bh + 1], vec![0usize; bh]);
+        for (row, total) in row_total.iter_mut().enumerate() {
+            *total = counts[row * bw..(row + 1) * bw].iter().map(|&n| n as usize).sum();
+            row_start[row + 1] = row_start[row] + *total;
         }
-        let value = |k: usize, index: usize| sample(&samples[base[k]..], &channels[k], index);
+        let mut prefix = vec![0usize; channels.len()];
+        for k in 1..channels.len() {
+            prefix[k] = prefix[k - 1] + channels[k - 1].size();
+        }
+        let value = |k: usize, row: usize, index: usize| {
+            let first = row_start[row];
+            let at = first * sample_bytes + prefix[k] * row_total[row];
+            sample(&samples[at..], &channels[k], index - first)
+        };
         let mut start = 0usize;
         for (i, &count) in counts.iter().enumerate() {
             let end = start + count as usize;
@@ -180,9 +187,10 @@ pub(super) fn decode(
                 continue;
             }
             let (x, y) = (bx + i % bw, by + i / bw);
+            let row = i / bw;
             let mut order: Vec<usize> = (first..last).collect();
             if let Some(z) = z_channel {
-                order.sort_by(|&a, &b| value(z, a).total_cmp(&value(z, b)));
+                order.sort_by(|&a, &b| value(z, row, a).total_cmp(&value(z, row, b)));
             }
             let pixel = &mut out[(y * width + x) * ch..][..ch];
             if has_alpha {
@@ -190,14 +198,14 @@ pub(super) fn decode(
                 let mut transmittance = 1.0f32;
                 for &i in &order {
                     for (slot, &source) in layout[..colour_count].iter().enumerate() {
-                        pixel[slot] += transmittance * value(source, i);
+                        pixel[slot] += transmittance * value(source, row, i);
                     }
-                    transmittance *= 1.0 - value(layout[colour_count], i);
+                    transmittance *= 1.0 - value(layout[colour_count], row, i);
                 }
                 pixel[colour_count] = 1.0 - transmittance;
             } else {
                 for (slot, &source) in layout.iter().enumerate() {
-                    pixel[slot] = value(source, order[0]);
+                    pixel[slot] = value(source, row, order[0]);
                 }
             }
         }
