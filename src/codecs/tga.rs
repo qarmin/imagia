@@ -88,16 +88,23 @@ fn unpack(depth: u8, p: &[u8]) -> [u8; 4] {
     }
 }
 
-fn read_pixels(data: &[u8], count: usize, bytes_per_pixel: usize, rle: bool, partial: bool) -> Result<Vec<u8>> {
+fn read_pixels(
+    data: &[u8],
+    count: usize,
+    bytes_per_pixel: usize,
+    rle: bool,
+    partial: bool,
+) -> Result<(Vec<u8>, usize)> {
     let total = count * bytes_per_pixel;
     let truncated = || Error::corrupt(CODEC, "truncated pixel data");
     if !rle {
         return match data.get(..total) {
-            Some(raw) => Ok(raw.to_vec()),
+            Some(raw) => Ok((raw.to_vec(), count)),
             None if partial => {
                 let mut out = data[..data.len() / bytes_per_pixel * bytes_per_pixel].to_vec();
+                let read = out.len() / bytes_per_pixel;
                 out.resize(total, 0);
-                Ok(out)
+                Ok((out, read))
             }
             None => Err(truncated()),
         };
@@ -138,8 +145,9 @@ fn read_pixels(data: &[u8], count: usize, bytes_per_pixel: usize, rle: bool, par
             pos += wanted;
         }
     }
+    let read = (out.len() / bytes_per_pixel).min(count);
     out.resize(total, 0);
-    Ok(out)
+    Ok((out, read))
 }
 
 /// Pixel data ends where the type and size say, then comes nothing or a v2 footer whose extension and developer offsets lie between the pixel data and the footer.
@@ -221,7 +229,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .ok_or_else(|| Error::corrupt(CODEC, "truncated colour map"))?;
     let data = &bytes[map_start + map_bytes..];
     let bytes_per_pixel = usize::from(h.depth).div_ceil(8);
-    let raw = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8, options.partial)?;
+    let (raw, read) = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8, options.partial)?;
+    if options.partial && h.descriptor & 0x20 != 0 && read < w * ht {
+        crate::report::record_rows(read / w.max(1), ht);
+    }
     let indexed = h.kind & 3 == 1;
     let gray = h.kind & 3 == 3;
     let rgba_of = |p: &[u8]| -> [u8; 4] {

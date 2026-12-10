@@ -8,7 +8,13 @@ thread_local! {
 
 /// Called by codecs in partial mode; a no-op unless [`Decode::run_report`] is collecting on this thread.
 #[cfg_attr(
-    not(any(feature = "png", feature = "qoi", feature = "farbfeld", feature = "pnm")),
+    not(any(
+        feature = "png",
+        feature = "qoi",
+        feature = "farbfeld",
+        feature = "pnm",
+        feature = "tga"
+    )),
     allow(dead_code, reason = "no reporting codec enabled")
 )]
 pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {

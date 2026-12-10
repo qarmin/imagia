@@ -98,3 +98,13 @@ fn cut_pnm_reports_the_rows_read() {
         }
     );
 }
+
+#[cfg(feature = "tga")]
+#[test]
+fn cut_tga_reports_the_rows_read() {
+    for encode in [Encode::Tga, Encode::TgaRle] {
+        let extent = extent_of_cut(imgalifier::Format::Tga, encode, |n| 18 + (n - 18) / 2);
+        assert_eq!(extent.total_rows, 64);
+        assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+    }
+}
