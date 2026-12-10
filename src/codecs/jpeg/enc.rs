@@ -782,7 +782,7 @@ fn encode_with(
     encode_with_cond(image, quality, subsampling, entropy, restart, Cond::DEFAULT)
 }
 
-/// Sequential arithmetic JPEG whose DAC segment carries non-default conditioning: DC thresholds 2^`dc_l` and 2^`dc_u`
+/// Sequential (or progressive) arithmetic JPEG whose DAC segment carries non-default conditioning: DC thresholds 2^`dc_l` and 2^`dc_u`
 /// (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63), for every table.
 pub(crate) fn encode_arithmetic_conditioned(
     image: &Image,
@@ -791,6 +791,7 @@ pub(crate) fn encode_arithmetic_conditioned(
     dc_l: u8,
     dc_u: u8,
     ac_kx: u8,
+    progressive: bool,
 ) -> Result<Vec<u8>> {
     if dc_l > dc_u || dc_u > 15 || !(1..=63).contains(&ac_kx) {
         return Err(Error::unsupported(
@@ -799,7 +800,12 @@ pub(crate) fn encode_arithmetic_conditioned(
         ));
     }
     let cond = Cond { dc_l, dc_u, ac_kx };
-    encode_with_cond(image, quality, subsampling, Entropy::Arithmetic, 0, cond)
+    let entropy = if progressive {
+        Entropy::ArithmeticProgressive
+    } else {
+        Entropy::Arithmetic
+    };
+    encode_with_cond(image, quality, subsampling, entropy, 0, cond)
 }
 
 fn encode_with_cond(
@@ -1187,7 +1193,7 @@ fn encode_impl<const AVX2: bool>(
                 table: c.table as u8,
             })
             .collect();
-        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic, restart)?;
+        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic, restart, cond)?;
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
     }

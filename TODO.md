@@ -72,7 +72,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ### JPEG
 - Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); a native arithmetic entropy decoder in `dec.rs` instead of the `wide::coefficients` pass.
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
-- Encoder: non-default arithmetic conditioning for progressive scans and per-table values, CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
+- Encoder: per-table arithmetic conditioning values, CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
 - Partial decode: a cut inside a progressive scan keeps nothing of that scan; modes beyond a single sequential Huffman scan.
 - Corpus: Adobe marker variants (inverted Photoshop CMYK, no Adobe marker), Adobe RGB.

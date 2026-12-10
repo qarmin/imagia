@@ -215,7 +215,7 @@ pub struct EncodeArgs {
     /// Optimised Huffman tables (jpeg-restart) [default: false]
     #[arg(long)]
     pub optimize: Option<bool>,
-    /// Progressive scans (jpeg-arithmetic-restart) [default: false]
+    /// Progressive scans (jpeg-arithmetic-restart, jpeg-arithmetic-conditioned) [default: false]
     #[arg(long)]
     pub progressive: Option<bool>,
     /// Arithmetic DC conditioning lower bound [default: 0]
@@ -605,6 +605,7 @@ impl Reader<'_> {
                 dc_l: self.take(Param::DcL, a.dc_l, 0),
                 dc_u: self.take(Param::DcU, a.dc_u, 1),
                 ac_kx: self.take(Param::AcKx, a.ac_kx, 5),
+                progressive: self.take(Param::Progressive, a.progressive, false),
             },
             Encoder::Jpeg12 => Encode::Jpeg12 {
                 quality: self.quality(),

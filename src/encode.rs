@@ -93,7 +93,7 @@ pub enum Encode {
         interval: u16,
         progressive: bool,
     },
-    /// Sequential arithmetic JPEG with non-default DAC conditioning for every table: DC thresholds 2^`dc_l` and
+    /// Sequential (SOF9) or, with `progressive`, SOF10 arithmetic JPEG with non-default DAC conditioning for every table: DC thresholds 2^`dc_l` and
     /// 2^`dc_u` (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63); same pixels as `JpegArithmetic`.
     JpegArithmeticConditioned {
         quality: u8,
@@ -101,6 +101,7 @@ pub enum Encode {
         dc_l: u8,
         dc_u: u8,
         ac_kx: u8,
+        progressive: bool,
     },
     /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
     Jpeg12 {
