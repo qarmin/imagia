@@ -107,7 +107,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads, a CLI option for `Ktx2Mips`, Zstandard supercompression in the writer.
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads, Zstandard supercompression in the writer.
 - ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no dual-plane, multi-partition or HDR blocks, no void-extent regions and picks endpoints from the principal axis only.
 
 ### AVIF / HEIF

@@ -275,6 +275,9 @@ pub struct EncodeArgs {
     /// ASTC block footprint WxH [default: 6x6]
     #[arg(long, value_parser = parse_footprint)]
     pub footprint: Option<Footprint>,
+    /// KTX 2.0 mip chain down to 1x1 [default: false]
+    #[arg(long)]
+    pub mips: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -323,10 +326,11 @@ enum Param {
     Layers,
     Progression,
     Footprint,
+    Mips,
 }
 
 impl Param {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 31] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -357,6 +361,7 @@ impl Param {
         Self::Layers,
         Self::Progression,
         Self::Footprint,
+        Self::Mips,
     ];
 
     const fn flag(self) -> &'static str {
@@ -391,6 +396,7 @@ impl Param {
             Self::Layers => "--layers",
             Self::Progression => "--progression",
             Self::Footprint => "--footprint",
+            Self::Mips => "--mips",
         }
     }
 
@@ -432,6 +438,7 @@ impl EncodeArgs {
             Param::Layers => self.layers.is_some(),
             Param::Progression => self.progression.is_some(),
             Param::Footprint => self.footprint.is_some(),
+            Param::Mips => self.mips.is_some(),
         }
     }
 
@@ -719,8 +726,16 @@ impl Reader<'_> {
             Encoder::Rla => Encode::Rla,
             Encoder::Msp => Encode::Msp,
             Encoder::Ktx => Encode::Ktx,
-            Encoder::Ktx2 => Encode::Ktx2,
-            Encoder::Ktx2Zlib => Encode::Ktx2Zlib,
+            Encoder::Ktx2 | Encoder::Ktx2Zlib => {
+                let zlib = encoder == Encoder::Ktx2Zlib;
+                if self.take(Param::Mips, a.mips, false) {
+                    Encode::Ktx2Mips { zlib }
+                } else if zlib {
+                    Encode::Ktx2Zlib
+                } else {
+                    Encode::Ktx2
+                }
+            }
             Encoder::Astc => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -956,10 +971,8 @@ mod tests {
             Encode::Rla => Encoder::Rla,
             Encode::Msp => Encoder::Msp,
             Encode::Ktx => Encoder::Ktx,
-            Encode::Ktx2 => Encoder::Ktx2,
-            Encode::Ktx2Zlib => Encoder::Ktx2Zlib,
-            Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
-            Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
+            Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
+            Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
             Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,

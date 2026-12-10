@@ -133,7 +133,13 @@ impl ConvertArgs {
     }
 }
 
-fn float_encoder(encoder: Encoder) -> Option<EncodeFloat> {
+fn float_encoder(encoder: Encoder, how: &Encode) -> Option<EncodeFloat> {
+    if let (Encoder::Ktx2 | Encoder::Ktx2Zlib, Encode::Ktx2Mips { zlib }) = (encoder, how) {
+        return Some(EncodeFloat::Ktx2Mips {
+            half: false,
+            zlib: *zlib,
+        });
+    }
     match encoder {
         Encoder::Exr => Some(EncodeFloat::Exr { half: false }),
         Encoder::Hdr => Some(EncodeFloat::Hdr),
@@ -211,7 +217,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     let (encoder, how) = args.encode.resolve(&args.output)?;
     let input_format = Format::detect(&bytes).map_or_else(|| "unknown".to_owned(), |f| format!("{f:?}"));
 
-    if let Some(float_how) = float_encoder(encoder)
+    if let Some(float_how) = float_encoder(encoder, &how)
         && args.keeps_float()
         && is_float_input(&bytes)
     {
