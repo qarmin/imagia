@@ -251,3 +251,20 @@ fn mapping_tables_round_trip() {
     imgalifier::encode_jpegls_mapped(&image, &wide[..100]).unwrap_err();
     imgalifier::encode_jpegls_mapped(&image, &[]).unwrap_err();
 }
+
+#[test]
+fn point_transform_scales_samples_up() {
+    for (channels, color) in [(1, ColorType::Gray), (3, ColorType::Rgb)] {
+        let samples = noisy(21, 13, channels, 6, 9);
+        let narrow = Image::from_samples(21, 13, 6, color, samples.clone()).unwrap();
+        let mut bytes = narrow.encode(Encode::JpegLs).unwrap();
+        let sof = find(&bytes, &[0xFF, 0xF7]);
+        bytes[sof + 4] = 8;
+        let sos = find(&bytes, &[0xFF, 0xDA]);
+        let len = usize::from(bytes[sos + 2]) << 8 | usize::from(bytes[sos + 3]);
+        bytes[sos + 1 + len] = 2;
+        let wide = Decode::new(&bytes).run().unwrap();
+        let expected = Image::from_samples(21, 13, 8, color, samples.iter().map(|&v| v << 2).collect()).unwrap();
+        assert_eq!(wide, expected, "{channels} channels");
+    }
+}

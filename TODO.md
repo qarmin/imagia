@@ -22,6 +22,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
 - Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, `decode_gain_map` on Ultra HDR JPEG and HEIC (AVIF `tmap` files of `avifgainmaputil combine` decode to the alternate picture), `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails.
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
+- JPEG-LS point transform (`decode_scan` `shift`, decoded samples are shifted left, coded MAXVAL is 2^(P-Pt)-1 unless an LSE type 1 gives it; refused with mapping tables and HP transforms): tested only on a hand-patched stream, check against T.87 (A.? and C.2.4.1.1) and a reader that supports it.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3, also written by `encode_jpegls_mapped` (read only by our decoder; CharLS decodes mapping tables of its own files).
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
@@ -96,7 +97,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG-LS
 - Encoder: restart intervals in units other than rows if T.87 allows them.
-- Decoder: a non-zero point transform in the scan header (refused now; needs a hand-built reference stream and the MAXVAL default under a point transform from T.87).
 
 ### OpenEXR
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.

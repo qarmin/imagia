@@ -202,11 +202,12 @@ fn decode_scan(
     scan: &[usize],
     near: i32,
     ilv: u8,
+    shift: u8,
     preset: Option<Preset>,
     restart_rows: usize,
     planes: &mut [Vec<u16>],
 ) -> Result<usize> {
-    let maxval = (1i32 << frame.bits) - 1;
+    let maxval = (1i32 << (frame.bits - shift)) - 1;
     let preset = preset.unwrap_or_else(|| Preset::default_for(maxval, near));
     let params = Params::new(preset, near)?;
     let (w, h) = (frame.width, frame.height);
@@ -257,7 +258,7 @@ fn decode_scan(
         }
         for (i, &comp) in scan.iter().enumerate() {
             for (dst, &v) in planes[comp][y * w..(y + 1) * w].iter_mut().zip(&cur[i][1..=w]) {
-                *dst = v as u16;
+                *dst = (v as u16) << shift;
             }
         }
         std::mem::swap(&mut prev, &mut cur);
@@ -448,7 +449,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     maps[comp] = (table != 0).then_some(table);
                 }
                 let (near, ilv, shift) = (i32::from(body[1 + 2 * ns]), body[2 + 2 * ns], body[3 + 2 * ns]);
-                if shift != 0 || ilv > 2 || (ilv == 2 && ns != 3) || (ilv == 0 && ns != 1) {
+                if shift >= f.bits - 1
+                    || (shift != 0 && (hp_transform != 0 || scan.iter().any(|&c| maps[c].is_some())))
+                    || ilv > 2
+                    || (ilv == 2 && ns != 3)
+                    || (ilv == 0 && ns != 1)
+                {
                     return Err(Error::unsupported(CODEC, "scan parameters"));
                 }
                 let last = decode_scan(
@@ -458,6 +464,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                     &scan,
                     near,
                     ilv,
+                    shift,
                     preset,
                     restart_rows,
                     &mut planes,
