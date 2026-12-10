@@ -24,6 +24,7 @@ mod corpus_round_trip;
 mod corpus_threads;
 mod dds_encoders;
 mod dds_snorm;
+mod decode_report;
 mod decode_strict;
 mod decode_strict_simple;
 mod dicom_frames;
