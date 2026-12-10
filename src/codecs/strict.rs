@@ -54,7 +54,76 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
             Ok(())
         };
     }
-    walk(format, bytes, true, 0)
+    walk(format, bytes, true, 0)?;
+    #[cfg(feature = "jxl")]
+    if format == Format::Jxl {
+        jxl_container(bytes)?;
+    }
+    Ok(())
+}
+
+/// JPEG XL container: signature box, `ftyp` with the `jxl ` brand, then either one `jxlc` or numbered `jxlp` boxes (indices in order, the last one flagged) that together start with the codestream signature.
+#[cfg(feature = "jxl")]
+fn jxl_container(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("jxl", m);
+    if !bytes.starts_with(&[0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A]) {
+        return Err(bad("bad signature box"));
+    }
+    let mut at = 12;
+    let (mut seen_ftyp, mut whole, mut partial, mut next_index, mut finished) = (false, false, false, 0u32, false);
+    let mut stream_start: Option<&[u8]> = None;
+    while at < bytes.len() {
+        let size = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
+        let kind = &bytes[at + 4..at + 8];
+        let (header, len) = match size {
+            0 => (8, bytes.len() - at),
+            1 => {
+                let large = bytes.get(at + 8..at + 16).ok_or_else(|| bad("truncated box header"))?;
+                let len = u64::from_be_bytes(large.try_into().map_err(|_| bad("truncated box header"))?);
+                (16, usize::try_from(len).map_err(|_| bad("box too large"))?)
+            }
+            n => (8, n),
+        };
+        let payload = &bytes[at + header..at + len];
+        if !seen_ftyp {
+            if kind != b"ftyp" || !payload.starts_with(b"jxl ") {
+                return Err(bad("second box is not ftyp with the jxl brand"));
+            }
+            seen_ftyp = true;
+        } else if kind == b"jxlc" {
+            if partial || whole {
+                return Err(bad("jxlc after other codestream boxes"));
+            }
+            whole = true;
+            stream_start = Some(payload);
+        } else if kind == b"jxlp" {
+            if whole || finished {
+                return Err(bad("jxlp after the last codestream box"));
+            }
+            let index = payload.get(..4).ok_or_else(|| bad("jxlp box too short"))?;
+            let index = u32::from_be_bytes([index[0], index[1], index[2], index[3]]);
+            if index & 0x7FFF_FFFF != next_index {
+                return Err(bad("jxlp boxes out of order"));
+            }
+            next_index += 1;
+            finished = index & 0x8000_0000 != 0;
+            partial = true;
+            if stream_start.is_none() && payload.len() > 4 {
+                stream_start = Some(&payload[4..]);
+            }
+        }
+        at += len;
+    }
+    if !seen_ftyp || !(whole || partial) {
+        return Err(bad("no codestream box"));
+    }
+    if partial && !finished {
+        return Err(bad("last jxlp box is not flagged as last"));
+    }
+    if !stream_start.is_some_and(|s| s.starts_with(&[0xFF, 0x0A])) {
+        return Err(bad("codestream signature missing"));
+    }
+    Ok(())
 }
 
 /// Boxes whose payload is a list of boxes (`meta` has a 4 byte version and flags first).

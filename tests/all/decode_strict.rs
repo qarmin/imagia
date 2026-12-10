@@ -211,3 +211,59 @@ fn jpeg_restart_count_must_match_the_interval() {
     }
     assert!(checked >= 2, "{checked}");
 }
+
+#[cfg(feature = "jxl")]
+fn split_into_jxlp(bytes: &[u8], indices: [u32; 2]) -> Option<Vec<u8>> {
+    let mut at = 12;
+    while at < bytes.len() {
+        let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        if &bytes[at + 4..at + 8] == b"jxlc" {
+            let stream = &bytes[at + 8..at + size];
+            let (first, second) = stream.split_at(stream.len() / 2);
+            let mut out = bytes[..at].to_vec();
+            for (part, index) in [first, second].into_iter().zip(indices) {
+                out.extend(((part.len() + 12) as u32).to_be_bytes());
+                out.extend(b"jxlp");
+                out.extend(index.to_be_bytes());
+                out.extend(part);
+            }
+            out.extend(&bytes[at + size..]);
+            return Some(out);
+        }
+        at += size;
+    }
+    None
+}
+
+#[cfg(feature = "jxl")]
+#[test]
+fn jxl_container_boxes_are_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jxl", "jxl") {
+        if !bytes.starts_with(&[0, 0, 0, 12]) || Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        let mut signature = bytes.clone();
+        signature[8] = b'K';
+        assert!(!strict_ok(&signature), "{name} signature");
+        let mut brand = bytes.clone();
+        brand[12 + 8] = b'x';
+        assert!(!strict_ok(&brand), "{name} brand");
+        let Some(split) = split_into_jxlp(&bytes, [0, 0x8000_0001]) else {
+            continue;
+        };
+        assert!(strict_ok(&split), "{name} jxlp");
+        assert_eq!(
+            Decode::new(&split).run().unwrap().width(),
+            Decode::new(&bytes).run().unwrap().width(),
+            "{name}"
+        );
+        for indices in [[0, 1], [1, 0x8000_0000], [0, 0x8000_0002]] {
+            let broken = split_into_jxlp(&bytes, indices).unwrap();
+            assert!(!strict_ok(&broken), "{name} {indices:?}");
+        }
+        checked += 1;
+    }
+    assert!(checked >= 3, "{checked}");
+}
