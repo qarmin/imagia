@@ -10,8 +10,8 @@ pub(super) enum Block {
     Bc1 { alpha: bool },
     Bc2,
     Bc3,
-    Bc4,
-    Bc5,
+    Bc4 { signed: bool },
+    Bc5 { signed: bool },
     Bc6h { signed: bool },
     Bc7,
     Etc1,
@@ -25,7 +25,12 @@ pub(super) enum Block {
 impl Block {
     pub(super) const fn bytes(self) -> usize {
         match self {
-            Self::Bc1 { .. } | Self::Bc4 | Self::Etc1 | Self::Etc2 | Self::Etc2PunchThrough | Self::EacR11 { .. } => 8,
+            Self::Bc1 { .. }
+            | Self::Bc4 { .. }
+            | Self::Etc1
+            | Self::Etc2
+            | Self::Etc2PunchThrough
+            | Self::EacR11 { .. } => 8,
             _ => 16,
         }
     }
@@ -35,7 +40,7 @@ impl Block {
             Self::Bc1 { alpha: true } | Self::Bc2 | Self::Bc3 | Self::Bc7 | Self::Etc2PunchThrough | Self::Etc2Eac => {
                 ColorType::Rgba
             }
-            Self::Bc4 | Self::EacR11 { .. } => ColorType::Gray,
+            Self::Bc4 { .. } | Self::EacR11 { .. } => ColorType::Gray,
             _ => ColorType::Rgb,
         }
     }
@@ -76,9 +81,13 @@ impl Block {
                 px.iter_mut().zip(bcn::bc4_block(block)).for_each(|(p, a)| p[3] = a);
                 wide(px)
             }
-            Self::Bc4 => bcn::bc4_block(block).map(|v| [u16::from(v), 0, 0, 0]),
-            Self::Bc5 => {
-                let (r, g) = (bcn::bc4_block(block), bcn::bc4_block(&block[8..]));
+            Self::Bc4 { signed } => {
+                let decode = if signed { bcn::bc4_block_signed } else { bcn::bc4_block };
+                decode(block).map(|v| [u16::from(v), 0, 0, 0])
+            }
+            Self::Bc5 { signed } => {
+                let decode = if signed { bcn::bc4_block_signed } else { bcn::bc4_block };
+                let (r, g) = (decode(block), decode(&block[8..]));
                 std::array::from_fn(|i| [u16::from(r[i]), u16::from(g[i]), 0, 0])
             }
             Self::Bc6h { signed } => bcn::bc6h_block(block, signed).map(|p| {

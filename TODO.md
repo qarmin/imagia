@@ -103,7 +103,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: BC7 modes other than 6 (partitions), BC6H modes other than 10.
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), signed BC4/BC5, other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing.
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing.
 - ASTC: 3D footprints, an encoder.
 
 ### AVIF / HEIF

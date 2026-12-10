@@ -68,6 +68,34 @@ pub(crate) fn bc4_block(block: &[u8]) -> [u8; 16] {
     std::array::from_fn(|i| palette[((bits >> (3 * i)) & 7) as usize])
 }
 
+/// Signed BC4 (SNORM) block with the -1..1 range mapped to 0..255 (-127 is 0, 127 is 255).
+pub(crate) fn bc4_block_signed(block: &[u8]) -> [u8; 16] {
+    let (a0, a1) = (
+        f32::from(block[0] as i8).max(-127.0),
+        f32::from(block[1] as i8).max(-127.0),
+    );
+    let palette: [f32; 8] = if a0 > a1 {
+        std::array::from_fn(|i| match i {
+            0 => a0,
+            1 => a1,
+            k => ((8 - k) as f32 * a0 + (k - 1) as f32 * a1) / 7.0,
+        })
+    } else {
+        std::array::from_fn(|i| match i {
+            0 => a0,
+            1 => a1,
+            6 => -127.0,
+            7 => 127.0,
+            k => ((6 - k) as f32 * a0 + (k - 1) as f32 * a1) / 5.0,
+        })
+    };
+    let bits = block[2..8].iter().rev().fold(0u64, |acc, &b| (acc << 8) | u64::from(b));
+    std::array::from_fn(|i| {
+        let v = palette[((bits >> (3 * i)) & 7) as usize];
+        ((v + 127.0) * 255.0 / 254.0).round() as u8
+    })
+}
+
 struct Bits<'a> {
     block: &'a [u8],
     pos: usize,
