@@ -193,6 +193,26 @@ fn damaged_tiff_strip_reports_the_rows_before_it() {
     assert!(extent.valid_rows > 0 && extent.valid_rows < 256, "{extent:?}");
 }
 
+#[cfg(feature = "tiff")]
+#[test]
+fn tiff_anomalies_list_every_out_of_file_part() {
+    let data: Vec<u8> = (0..256 * 256 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(256, 256, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Tiff)
+        .unwrap();
+    assert!(Decode::new(&bytes).anomalies().unwrap().is_empty());
+    let cut = &bytes[..bytes.len() / 2];
+    let messages: Vec<String> = Decode::new(cut)
+        .anomalies()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(!messages.is_empty(), "{messages:?}");
+    Decode::new(cut).strict(true).run().unwrap_err();
+}
+
 #[test]
 #[cfg(feature = "webp")]
 fn cut_lossy_webp_reports_the_rows_read() {

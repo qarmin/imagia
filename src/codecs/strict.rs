@@ -41,7 +41,7 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
     }
 }
 
-/// Every anomaly `check` would stop at: all of them for PNG and JPEG, the first one for the other formats.
+/// Every anomaly `check` would stop at: all of them for PNG, JPEG and TIFF, the first one for the other formats.
 #[allow(unused_variables, reason = "only the enabled formats read the bytes")]
 pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
     match format {
@@ -49,6 +49,8 @@ pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
         Format::Png => png_anomalies(bytes),
         #[cfg(feature = "jpeg")]
         Format::Jpeg => jpeg_anomalies(bytes),
+        #[cfg(feature = "tiff")]
+        Format::Tiff => tiff_anomalies(bytes),
         _ => check(format, bytes).err().into_iter().collect(),
     }
 }
@@ -460,6 +462,21 @@ fn bmp(bytes: &[u8]) -> Result<()> {
 /// The IFD chain stays inside the file and has no loop, every entry's out-of-line value lies inside the file, and so does every strip and tile (offset plus byte count).
 #[cfg(feature = "tiff")]
 fn tiff(bytes: &[u8]) -> Result<()> {
+    tiff_anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
+}
+
+/// Every out-of-line value and every strip or tile list outside the file, then the structural error that ended the walk, if any.
+#[cfg(feature = "tiff")]
+fn tiff_anomalies(bytes: &[u8]) -> Vec<Error> {
+    let mut found = Vec::new();
+    if let Err(error) = tiff_walk(bytes, &mut found) {
+        found.push(error);
+    }
+    found
+}
+
+#[cfg(feature = "tiff")]
+fn tiff_walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
     let bad = |m: &str| broken("tiff", m);
     let little = match bytes.get(..2) {
         Some(b"II") => true,
@@ -534,7 +551,8 @@ fn tiff(bytes: &[u8]) -> Result<()> {
             let data = if total > inline {
                 let offset = if big { u64_at(value)? } else { u32_at(value)? };
                 if offset.checked_add(total).is_none_or(|end| end > bytes.len() as u64) {
-                    return Err(bad("entry value outside the file"));
+                    found.push(bad("entry value outside the file"));
+                    continue;
                 }
                 usize::try_from(offset).map_err(|_| bad("entry offset out of range"))?
             } else {
@@ -567,7 +585,7 @@ fn tiff(bytes: &[u8]) -> Result<()> {
                     .zip(lengths)
                     .any(|(&o, &l)| o.checked_add(l).is_none_or(|end| end > bytes.len() as u64))
             {
-                return Err(bad("strip or tile outside the file"));
+                found.push(bad("strip or tile outside the file"));
             }
         }
         let link = entries + usize::try_from(count).map_err(|_| bad("too many entries"))? * entry_len;
