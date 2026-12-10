@@ -875,6 +875,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             resolutions,
             codeblock,
             tile,
+            parts,
         } => j2k::encode_profile(
             image,
             resolutions,
@@ -883,6 +884,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             Some(quality),
             j2k_own::encoder::Profile {
                 tile,
+                tile_parts: u32::from(parts),
                 ..Default::default()
             },
         ),
@@ -892,7 +894,8 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             rpcl,
             quality,
             tile,
-        } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, threads),
+            parts,
+        } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, parts, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]

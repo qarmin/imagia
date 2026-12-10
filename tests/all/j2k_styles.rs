@@ -185,6 +185,7 @@ fn odd_tiles_read_in_openjpeg_lossless_lossy_and_ht() {
                 resolutions: 4,
                 codeblock: 16,
                 tile: 13,
+                parts: 1,
             },
             false,
         ),
@@ -195,6 +196,7 @@ fn odd_tiles_read_in_openjpeg_lossless_lossy_and_ht() {
                 rpcl: false,
                 quality: None,
                 tile: 21,
+                parts: 1,
             },
             true,
         ),
@@ -205,6 +207,7 @@ fn odd_tiles_read_in_openjpeg_lossless_lossy_and_ht() {
                 rpcl: true,
                 quality: Some(100),
                 tile: 21,
+                parts: 1,
             },
             false,
         ),
@@ -510,5 +513,60 @@ fn tile_parts_round_trip_and_read_in_openjpeg() {
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let ppm = std::fs::read(&out).unwrap();
         assert_eq!(&ppm[ppm.len() - expected.len()..], expected, "OpenJPEG {name}");
+    }
+}
+
+#[test]
+fn lossy_tile_parts_decode_like_a_single_part() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    for (tile, ht) in [(0u32, false), (32, false), (0, true), (32, true)] {
+        let lossy = |parts| {
+            if ht {
+                Encode::Htj2kTiled {
+                    decompositions: 2,
+                    rpcl: false,
+                    quality: Some(80),
+                    tile,
+                    parts,
+                }
+            } else {
+                Encode::Jpeg2000LossyTiled {
+                    quality: 80,
+                    resolutions: 3,
+                    codeblock: 16,
+                    tile,
+                    parts,
+                }
+            }
+        };
+        let single = image.encode(lossy(1)).unwrap();
+        let split = image.encode(lossy(3)).unwrap();
+        let sot = split.windows(2).filter(|w| w == &[0xFF, 0x90]).count();
+        assert!(sot >= 3, "tile {tile}: {sot} tile-parts");
+        let expected = decode(&single).unwrap();
+        assert_eq!(decode(&split).unwrap(), expected, "own decoder, tile {tile} ht {ht}");
+        let path = dir.join(format!("lossy_parts_{tile}_{ht}.j2k"));
+        let out = dir.join(format!("lossy_parts_{tile}_{ht}.ppm"));
+        std::fs::write(&path, split).unwrap();
+        let Ok(run) = Command::new("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let Pixels::U8(samples) = expected.pixels() else {
+            unreachable!()
+        };
+        let ppm = std::fs::read(&out).unwrap();
+        let theirs = &ppm[ppm.len() - samples.len()..];
+        let worst = samples.iter().zip(theirs).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 2, "OpenJPEG tile {tile}: worst difference {worst}");
     }
 }

@@ -215,23 +215,25 @@ pub enum Encode {
         resolutions: u8,
         codeblock: u8,
     },
-    /// [`Self::Jpeg2000Lossy`] in square tiles of `tile` samples (any size, at most 32768 pixels of image).
+    /// [`Self::Jpeg2000Lossy`] in square tiles of `tile` samples (any size, 0 for one tile, at most 32768 pixels of image), every tile split into `parts` tile-parts (1 to 255).
     Jpeg2000LossyTiled {
         quality: u8,
         resolutions: u8,
         codeblock: u8,
         tile: u32,
+        parts: u8,
     },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
     },
-    /// HTJ2K in square tiles of `tile` samples (any size, at most 32768 pixels of image), lossless when `quality` is `None`, otherwise as `Htj2kLossy`.
+    /// HTJ2K in square tiles of `tile` samples (any size, 0 for one tile, at most 32768 pixels of image), every tile split into `parts` tile-parts (1 to 255), lossless when `quality` is `None`, otherwise as `Htj2kLossy`.
     Htj2kTiled {
         decompositions: u8,
         rpcl: bool,
         quality: Option<u8>,
         tile: u32,
+        parts: u8,
     },
     /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
     /// 100 with the step sizes of `Jpeg2000Lossy`.

@@ -667,18 +667,22 @@ impl Reader<'_> {
                     self.take(Param::Resolutions, a.resolutions, 6),
                     self.take(Param::Codeblock, a.codeblock, 64),
                 );
-                match self.take(Param::Tile, a.tile, 0) {
-                    0 => Encode::Jpeg2000Lossy {
+                let tile = self.take(Param::Tile, a.tile, 0);
+                let parts = self.take(Param::TileParts, a.tile_parts, 1);
+                if tile == 0 && parts <= 1 {
+                    Encode::Jpeg2000Lossy {
                         quality,
                         resolutions,
                         codeblock,
-                    },
-                    tile => Encode::Jpeg2000LossyTiled {
+                    }
+                } else {
+                    Encode::Jpeg2000LossyTiled {
                         quality,
                         resolutions,
                         codeblock,
                         tile: u32::from(tile),
-                    },
+                        parts,
+                    }
                 }
             }
             Encoder::Htj2k | Encoder::Htj2kLossy => {
@@ -690,9 +694,10 @@ impl Reader<'_> {
                 } else {
                     self.take(Param::Rpcl, a.rpcl, true)
                 };
+                let parts = self.take(Param::TileParts, a.tile_parts, 1);
                 match (self.take(Param::Tile, a.tile, 0), quality) {
-                    (0, None) => Encode::Htj2k { decompositions, rpcl },
-                    (0, Some(quality)) => Encode::Htj2kLossy {
+                    (0, None) if parts <= 1 => Encode::Htj2k { decompositions, rpcl },
+                    (0, Some(quality)) if parts <= 1 => Encode::Htj2kLossy {
                         quality,
                         decompositions,
                     },
@@ -701,6 +706,7 @@ impl Reader<'_> {
                         rpcl,
                         quality,
                         tile: u32::from(tile),
+                        parts,
                     },
                 }
             }

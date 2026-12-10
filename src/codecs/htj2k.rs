@@ -14,16 +14,17 @@ pub(crate) fn encode(
     quality: Option<u8>,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    encode_tiled(image, decompositions, rpcl, quality, 0, threads)
+    encode_tiled(image, decompositions, rpcl, quality, 0, 1, threads)
 }
 
-/// [`encode`] in square tiles of `tile` samples (0: one tile).
+/// [`encode`] in square tiles of `tile` samples (0: one tile), every tile in `parts` tile-parts.
 pub(crate) fn encode_tiled(
     image: &Image,
     decompositions: u8,
     rpcl: bool,
     quality: Option<u8>,
     tile: u32,
+    parts: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
     super::j2k::encode_profile(
@@ -36,6 +37,7 @@ pub(crate) fn encode_tiled(
             ht: true,
             rpcl,
             tile,
+            tile_parts: u32::from(parts),
             ..Profile::default()
         },
     )
