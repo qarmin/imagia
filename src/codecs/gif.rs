@@ -384,6 +384,18 @@ impl Frames {
         })
     }
 
+    /// With `partial`, a file cut before its first image gives one screen of the first global table entry.
+    fn blank_frame(&self) -> Option<(Image, u32)> {
+        if !self.options.partial || self.at < self.bytes.len() {
+            return None;
+        }
+        let fill = self.global.first()?;
+        let pixel = [fill[0], fill[1], fill[2], 255];
+        let canvas = pixel.repeat(self.screen_w * self.screen_h);
+        let image = Image::from_u8(self.screen_w as u32, self.screen_h as u32, ColorType::Rgba, canvas).ok()?;
+        Some((image, 0))
+    }
+
     fn frame_bytes(&self) -> u64 {
         (self.screen_w * self.screen_h * 4) as u64
     }
@@ -488,7 +500,10 @@ impl Iterator for Frames {
             }
             Err(e) => {
                 self.done = true;
-                (self.produced == 0).then_some(Err(e))
+                if self.produced > 0 {
+                    return None;
+                }
+                Some(self.blank_frame().ok_or(e))
             }
         }
     }

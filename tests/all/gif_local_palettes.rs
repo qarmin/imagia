@@ -187,3 +187,17 @@ fn partial_decode_of_a_cut_colour_table_fills_the_screen_with_the_first_entry() 
         assert_eq!((image.width(), image.height()), (2, 1), "cut {cut}");
     }
 }
+
+#[test]
+fn partial_frames_of_a_file_cut_before_the_first_image_give_one_blank_screen() {
+    let mut gif = b"GIF89a".to_vec();
+    gif.extend_from_slice(&[2, 0, 1, 0, 0x80, 0, 0]);
+    gif.extend_from_slice(&[9, 8, 7, 1, 2, 3]);
+    Decode::new(&gif).frames().unwrap_err();
+    let frames = Decode::new(&gif).partial(true).frames().unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].image.as_u8().unwrap(),
+        [9, 8, 7, 255, 9, 8, 7, 255].as_slice()
+    );
+}
