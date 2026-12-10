@@ -135,7 +135,7 @@ msx = []
 macpaint = []
 # crates that do the work (not our own code)
 # clean-room camera raw decoder, see doc/raw_own.md
-raw = ["jpeg", "jpeg-lossless", "dep:miniz_oxide"]
+raw = ["jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]
 resize = ["dep:fast_image_resize"]
 # imageproc-like processing: morphology, warps, components, contours, drawing, Canny, corners, Hough, template matching
 proc = []
