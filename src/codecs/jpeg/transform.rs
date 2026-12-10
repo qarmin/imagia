@@ -462,14 +462,22 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
         }
         segment(&mut out, 0xDB, &payload);
     }
-    let mut sof = vec![8];
+    let mut sof = vec![coefficients.precision];
     sof.extend_from_slice(&(height as u16).to_be_bytes());
     sof.extend_from_slice(&(width as u16).to_be_bytes());
     sof.push(comps.len() as u8);
     for (ci, c) in comps.iter().enumerate() {
         sof.extend_from_slice(&[c.id, (c.h as u8) << 4 | c.v as u8, quant_slot[ci]]);
     }
-    segment(&mut out, if wide { 0xC1 } else { 0xC0 }, &sof);
+    segment(
+        &mut out,
+        if wide || coefficients.precision != 8 {
+            0xC1
+        } else {
+            0xC0
+        },
+        &sof,
+    );
     for (index, table) in tables.iter().enumerate() {
         let mut payload = vec![(index as u8 % 2) << 4 | (index as u8 / 2)];
         payload.extend_from_slice(&table.bits);
@@ -568,7 +576,12 @@ fn crop_coefficients(source: &Coefficients, x: usize, y: usize, width: usize, he
             }
         })
         .collect();
-    Ok(Coefficients { width, height, comps })
+    Ok(Coefficients {
+        width,
+        height,
+        precision: source.precision,
+        comps,
+    })
 }
 
 /// Crops the picture in the DCT domain: `x` and `y` must be multiples of the MCU size, the size may end inside the

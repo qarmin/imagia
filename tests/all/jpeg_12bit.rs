@@ -51,3 +51,48 @@ fn dicom_jpeg_extended_12_bit_frame() {
     let image = decode_frame(TransferSyntax::JpegExtended, &frame, shape).unwrap();
     assert_eq!((image.bits(), image.width(), image.height()), (12, 61, 37));
 }
+
+#[test]
+fn twelve_bit_jpeg_transforms_match_the_pixel_transforms() {
+    use imgalifier::ops::Orientation;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.starts_with("src00-64x48-cjpeg") || !name.contains("12bit") {
+            continue;
+        }
+        let jpeg = std::fs::read(&path).unwrap();
+        let source = Decode::new(&jpeg).run().unwrap();
+        for op in [
+            Orientation::FlipHorizontal,
+            Orientation::FlipVertical,
+            Orientation::Rotate180,
+            Orientation::Transpose,
+            Orientation::Rotate90,
+            Orientation::Transverse,
+            Orientation::Rotate270,
+        ] {
+            let moved = imgalifier::transform_jpeg(&jpeg, op).unwrap();
+            let got = Decode::new(&moved).run().unwrap();
+            assert_eq!(got.bits(), 12, "{name} {op:?}");
+            let expected = source.apply_orientation(op);
+            assert_eq!(
+                (got.width(), got.height()),
+                (expected.width(), expected.height()),
+                "{name} {op:?}"
+            );
+            let worst = got
+                .samples_u16()
+                .iter()
+                .zip(&expected.samples_u16())
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(worst <= 8, "{name} {op:?}: {worst}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 7 * 5, "{checked}");
+}

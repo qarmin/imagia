@@ -774,9 +774,14 @@ fn coefficients_of_components(
     use super::dec::{CoefComp, Coefficients};
     let (f, quant, adobe_transform) = parse(data, limits)?;
     let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
-    if f.precision != 8 || !(gray_ok || f.comps.len() == 3 || (four && f.comps.len() == 4)) {
+    if f.precision != 8 && !(f.precision == 12 && (gray_ok || f.comps.len() == 3)) {
         return Err(unsupported(
-            "coefficients of 12-bit, four-component (outside the transformations) or oddly sampled gray streams",
+            "coefficients of a stream with another precision than 8 or 12",
+        ));
+    }
+    if !(gray_ok || f.comps.len() == 3 || (four && f.comps.len() == 4)) {
+        return Err(unsupported(
+            "coefficients of four-component (outside the transformations) or oddly sampled gray streams",
         ));
     }
     let comps = f
@@ -802,6 +807,7 @@ fn coefficients_of_components(
         Coefficients {
             width: f.width,
             height: f.height,
+            precision: f.precision as u8,
             comps,
         },
         adobe_transform,

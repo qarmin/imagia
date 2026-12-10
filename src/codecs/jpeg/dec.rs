@@ -835,6 +835,7 @@ pub(super) struct CoefComp {
 pub(super) struct Coefficients {
     pub width: usize,
     pub height: usize,
+    pub precision: u8,
     pub comps: Vec<CoefComp>,
 }
 
@@ -898,6 +899,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         })
         .collect();
     Ok(Coefficients {
+        precision: 8,
         width: frame.width,
         height: frame.height,
         comps,
@@ -912,6 +914,9 @@ pub(super) fn decode_coefficients(
     scale: Scale,
     limits: &Limits,
 ) -> Result<Image> {
+    if coefficients.precision != 8 {
+        return Err(unsupported("precision other than 8"));
+    }
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")

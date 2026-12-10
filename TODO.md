@@ -26,6 +26,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
 - JPEG-LS point transform (`decode_scan` `shift` and `encode_jpegls_point_transform`, the encoder is read back only by our decoder; decoded samples are shifted left, coded MAXVAL is 2^(P-Pt)-1 unless an LSE type 1 gives it; refused with mapping tables and HP transforms): decoder tested on a hand-patched stream, check against T.87 (A.? and C.2.4.1.1) and a reader that supports it.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3, also written by `encode_jpegls_mapped` (read only by our decoder; CharLS decodes mapping tables of its own files).
+- 12-bit JPEG `transform_jpeg`/`crop_jpeg` (`transform.rs`, written as SOF1 with the source precision): checked against the pixel transform only, not against `jpegtran` of a 12-bit libjpeg build.
 - 12-bit CMYK JPEG (`encode_jpeg_cmyk16`, `decode_jpeg_cmyk16`): only read back by our decoder; check with libjpeg (12-bit build) or another reader.
 - JPEG 2000 predictable termination (style 0x10, `mq::Encoder::finish_predictable`): decoded by our decoder and OpenJPEG, never checked with a decoder that verifies the predictable termination pattern (OpenJPEG ignores it).
 - PNG `Raw profile type exif`/`APP1` text chunks (`meta/png.rs` `raw_profile_exif`, tEXt, zTXt and iTXt, read for orientation when stripping and for `metadata().exif`): checked only against a hand-built chunk; compare with a real ImageMagick-written file.
@@ -72,7 +73,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); a native arithmetic entropy decoder in `dec.rs` instead of the `wide::coefficients` pass.
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: non-default arithmetic conditioning for progressive scans and per-table values, CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
-- DCT-domain operations (`transform_jpeg`, scaling) for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
+- DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
 - Partial decode: a cut inside a progressive scan keeps nothing of that scan; modes beyond a single sequential Huffman scan.
 - Corpus: Adobe marker variants (inverted Photoshop CMYK, no Adobe marker), Adobe RGB.
 
