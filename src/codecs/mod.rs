@@ -168,7 +168,7 @@ mod sgi;
 mod sixel;
 #[cfg(feature = "softimage")]
 mod softimage;
-mod strict;
+pub(crate) mod strict;
 #[cfg(feature = "sun")]
 mod sun;
 #[cfg(feature = "ktx")]

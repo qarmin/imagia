@@ -41,6 +41,16 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// Every anomaly `check` would stop at: all of them for PNG, the first one for the other formats.
+#[allow(unused_variables, reason = "only the enabled formats read the bytes")]
+pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
+    match format {
+        #[cfg(feature = "png")]
+        Format::Png => png_anomalies(bytes),
+        _ => check(format, bytes).err().into_iter().collect(),
+    }
+}
+
 /// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every box has a sane size inside its parent (nested ones of HEIF/AVIF `meta`, `moov` and friends and JP2 `jp2h` too) and the last top-level one ends at the end of the file; bare codestreams are not checked.
 #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
 fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
@@ -189,29 +199,41 @@ fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
 /// Every chunk (ancillary ones too) has a valid CRC, the file ends with IEND and nothing follows it.
 #[cfg(feature = "png")]
 fn png(bytes: &[u8]) -> Result<()> {
+    png_anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
+}
+
+/// Every bad CRC (with its chunk offset), then a cut chunk, a missing IEND or data after it; stops at a chunk that does not fit in the file.
+#[cfg(feature = "png")]
+fn png_anomalies(bytes: &[u8]) -> Vec<Error> {
     let bad = |m: &str| broken("png", m);
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(bad("bad signature"));
+        return vec![bad("bad signature")];
     }
+    let mut found = Vec::new();
     let mut at = 8;
     loop {
-        let head = bytes.get(at..at + 8).ok_or_else(|| bad("missing IEND chunk"))?;
+        let Some(head) = bytes.get(at..at + 8) else {
+            found.push(bad("missing IEND chunk"));
+            return found;
+        };
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = &head[4..8];
-        let body = bytes.get(at + 8..at + 8 + len).ok_or_else(|| bad("truncated chunk"))?;
-        let crc = bytes
-            .get(at + 8 + len..at + 12 + len)
-            .ok_or_else(|| bad("truncated chunk"))?;
+        let (Some(body), Some(crc)) = (bytes.get(at + 8..at + 8 + len), bytes.get(at + 8 + len..at + 12 + len)) else {
+            found.push(bad("truncated chunk"));
+            return found;
+        };
         if u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != super::png::crc32(&[kind, body]) {
-            return Err(bad(&format!("bad CRC in {}", String::from_utf8_lossy(kind))));
+            found.push(bad(&format!(
+                "bad CRC in {} at offset {at}",
+                String::from_utf8_lossy(kind)
+            )));
         }
         at += 12 + len;
         if kind == b"IEND" {
-            return if at == bytes.len() {
-                Ok(())
-            } else {
-                Err(bad("data after IEND"))
-            };
+            if at != bytes.len() {
+                found.push(bad("data after IEND"));
+            }
+            return found;
         }
     }
 }

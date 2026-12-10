@@ -326,3 +326,21 @@ fn cut_psd_reports_the_rows_of_the_last_plane() {
     assert_eq!(extent.total_rows, 64);
     assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
+
+#[test]
+fn anomalies_lists_every_bad_crc_and_trailing_data() {
+    let mut bytes = encoded();
+    assert!(Decode::new(&bytes).anomalies().unwrap().is_empty());
+    bytes[29] ^= 0xFF;
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xFF;
+    bytes.extend_from_slice(b"junk");
+    let found = Decode::new(&bytes).anomalies().unwrap();
+    let messages: Vec<String> = found.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        messages.iter().filter(|m| m.contains("bad CRC")).count(),
+        2,
+        "{messages:?}"
+    );
+    assert!(messages.iter().any(|m| m.contains("data after IEND")), "{messages:?}");
+}

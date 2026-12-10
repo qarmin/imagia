@@ -192,6 +192,15 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// Every anomaly the strict checks find, not just the first: all bad CRCs, a missing IEND and trailing data for PNG (with chunk offsets); the first one only for the other formats (see [`Decode::strict`]). Empty for a file that passes them. Does not decode.
+    pub fn anomalies(&self) -> Result<Vec<Error>> {
+        let format = match self.format {
+            Some(format) => format,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        Ok(codecs::strict::anomalies(format, self.bytes))
+    }
+
     /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
