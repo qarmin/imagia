@@ -276,6 +276,9 @@ pub struct EncodeArgs {
     /// JPEG 2000 progression order 0-4: LRCP, RLCP, RPCL, PCRL, CPRL [default: 0]
     #[arg(long)]
     pub progression: Option<u8>,
+    /// JPEG 2000 tile-parts per tile, 1-255 [default: 1]
+    #[arg(long)]
+    pub tile_parts: Option<u8>,
     /// ASTC block footprint WxH [default: 6x6]
     #[arg(long, value_parser = parse_footprint)]
     pub footprint: Option<Footprint>,
@@ -329,12 +332,13 @@ enum Param {
     Style,
     Layers,
     Progression,
+    TileParts,
     Footprint,
     Mips,
 }
 
 impl Param {
-    const ALL: [Self; 31] = [
+    const ALL: [Self; 32] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -364,6 +368,7 @@ impl Param {
         Self::Style,
         Self::Layers,
         Self::Progression,
+        Self::TileParts,
         Self::Footprint,
         Self::Mips,
     ];
@@ -399,6 +404,7 @@ impl Param {
             Self::Style => "--style",
             Self::Layers => "--layers",
             Self::Progression => "--progression",
+            Self::TileParts => "--tile-parts",
             Self::Footprint => "--footprint",
             Self::Mips => "--mips",
         }
@@ -441,6 +447,7 @@ impl EncodeArgs {
             Param::Style => self.style.is_some(),
             Param::Layers => self.layers.is_some(),
             Param::Progression => self.progression.is_some(),
+            Param::TileParts => self.tile_parts.is_some(),
             Param::Footprint => self.footprint.is_some(),
             Param::Mips => self.mips.is_some(),
         }
@@ -632,7 +639,16 @@ impl Reader<'_> {
                     self.take(Param::Resolutions, a.resolutions, 6),
                     self.take(Param::Codeblock, a.codeblock, 64),
                 );
-                if a.style.is_some() || a.layers.is_some() || a.tile.is_some() || a.progression.is_some() {
+                if a.tile_parts.is_some() {
+                    Encode::Jpeg2000TileParts {
+                        resolutions,
+                        codeblock,
+                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
+                        layers: self.take(Param::Layers, a.layers, 1),
+                        order: self.take(Param::Progression, a.progression, 0),
+                        parts: self.take(Param::TileParts, a.tile_parts, 1),
+                    }
+                } else if a.style.is_some() || a.layers.is_some() || a.tile.is_some() || a.progression.is_some() {
                     Encode::Jpeg2000With {
                         resolutions,
                         codeblock,
@@ -962,7 +978,9 @@ mod tests {
             Encode::Webp => Encoder::Webp,
             Encode::WebpFast => Encoder::WebpFast,
             Encode::WebpLossy { .. } => Encoder::WebpLossy,
-            Encode::Jpeg2000 { .. } | Encode::Jpeg2000With { .. } => Encoder::Jpeg2000,
+            Encode::Jpeg2000 { .. } | Encode::Jpeg2000With { .. } | Encode::Jpeg2000TileParts { .. } => {
+                Encoder::Jpeg2000
+            }
             Encode::Jpeg2000Lossy { .. } | Encode::Jpeg2000LossyTiled { .. } => Encoder::Jpeg2000Lossy,
             Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
             Encode::Htj2kLossy { .. } | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,

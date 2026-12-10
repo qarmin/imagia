@@ -76,7 +76,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
-- Own encoder gaps against OpenJPEG: several tile-parts, layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
+- Own encoder gaps against OpenJPEG: tile-parts split by resolution or layer boundaries (now an even packet count), tile-parts for the lossy and HT encoders, layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
 
 ### HTJ2K
 - Encoder gaps: SigProp and MagRef passes (cleanup only now), several quality layers and tiles, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.

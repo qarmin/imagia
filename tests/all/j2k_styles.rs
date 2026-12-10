@@ -465,3 +465,50 @@ fn progression_orders_above_four_are_refused() {
     };
     image.encode(how).unwrap_err();
 }
+
+#[test]
+fn tile_parts_round_trip_and_read_in_openjpeg() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    let Pixels::U8(expected) = image.pixels() else {
+        unreachable!()
+    };
+    for (tile, layers, order, parts) in [
+        (0u32, 1u8, 0u8, 2u8),
+        (0, 1, 2, 4),
+        (32, 3, 0, 3),
+        (32, 2, 1, 255),
+        (13, 1, 4, 5),
+    ] {
+        let how = Encode::Jpeg2000TileParts {
+            resolutions: 3,
+            codeblock: 16,
+            tile,
+            layers,
+            order,
+            parts,
+        };
+        let stream = image.encode(how).unwrap();
+        let sot = stream.windows(2).filter(|w| w == &[0xFF, 0x90]).count();
+        assert!(sot > 1, "tile {tile} parts {parts}: {sot} tile-parts");
+        let name = format!("{tile}_{layers}_{order}_{parts}");
+        assert_eq!(decode(&stream).unwrap(), image, "own decoder {name}");
+        let path = dir.join(format!("parts_{name}.j2k"));
+        let out = dir.join(format!("parts_{name}.ppm"));
+        std::fs::write(&path, stream).unwrap();
+        let Ok(run) = Command::new("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let ppm = std::fs::read(&out).unwrap();
+        assert_eq!(&ppm[ppm.len() - expected.len()..], expected, "OpenJPEG {name}");
+    }
+}

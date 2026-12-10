@@ -200,6 +200,15 @@ pub enum Encode {
         layers: u8,
         order: u8,
     },
+    /// Lossless JPEG 2000 with every tile split into `parts` tile-parts (1 to 255, the packets divided evenly in progression order), with `tile`, `layers` and `order` as in [`Self::Jpeg2000With`].
+    Jpeg2000TileParts {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        parts: u8,
+    },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
         quality: u8,
@@ -456,7 +465,8 @@ impl Encode {
             Self::Jpeg2000 { .. }
             | Self::Jpeg2000With { .. }
             | Self::Jpeg2000Lossy { .. }
-            | Self::Jpeg2000LossyTiled { .. } => Format::Jpeg2000,
+            | Self::Jpeg2000LossyTiled { .. }
+            | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
             Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,

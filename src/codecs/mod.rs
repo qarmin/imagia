@@ -837,6 +837,28 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             order,
         } => j2k::encode_with_options(image, resolutions, codeblock, style, tile, layers, order, threads),
         #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000TileParts {
+            resolutions,
+            codeblock,
+            tile,
+            layers,
+            order,
+            parts,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            None,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                tile_parts: u32::from(parts),
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Lossy {
             quality,
             resolutions,

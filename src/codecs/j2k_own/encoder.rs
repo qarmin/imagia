@@ -165,6 +165,8 @@ pub(crate) struct Profile {
     pub layers: u32,
     /// Progression order 0 to 4 (LRCP, RLCP, RPCL, PCRL, CPRL); `rpcl` overrides it with 2.
     pub order: u8,
+    /// Tile-parts per tile (0 and 1: one); the packets are divided evenly, at most 255.
+    pub tile_parts: u32,
 }
 
 fn encode_band(
@@ -473,7 +475,7 @@ pub(crate) fn encode_with(
     let band_exponents: Vec<u32> = steps.iter().map(|s| s.0).collect();
     let max_planes_of = |band: usize| GUARD_BITS + band_exponents[band] - 1;
 
-    let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<u8>> {
+    let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<Vec<u8>>> {
         let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
         let parity_of = |l: usize| {
             let (x, y) = level_origin(l);
@@ -627,7 +629,6 @@ pub(crate) fn encode_with(
                     .collect()
             })
             .collect();
-        let mut data = Vec::new();
         let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
         // One precinct per resolution, so the position loops of RPCL, PCRL and CPRL have a single step.
         let sequence: Vec<(usize, usize, usize)> = match order {
@@ -650,10 +651,14 @@ pub(crate) fn encode_with(
             let (x0, y0) = (ox.div_ceil(1 << level), oy.div_ceil(1 << level));
             (ox + w).div_ceil(1 << level) == x0 || (oy + h).div_ceil(1 << level) == y0
         };
-        for (layer, r, c) in sequence.into_iter().filter(|&(_, r, _)| !is_empty(r)) {
-            data.extend_from_slice(&packet(&mut states[c][r], layer, style));
-        }
-        Ok(data)
+        let packets: Vec<Vec<u8>> = sequence
+            .into_iter()
+            .filter(|&(_, r, _)| !is_empty(r))
+            .map(|(layer, r, c)| packet(&mut states[c][r], layer, style))
+            .collect();
+        let parts = (profile.tile_parts.clamp(1, 255) as usize).min(packets.len().max(1));
+        let per_part = packets.len().div_ceil(parts).max(1);
+        Ok(packets.chunks(per_part).map(|chunk| chunk.concat()).collect())
     };
 
     let tile = profile.tile as usize;
@@ -732,12 +737,14 @@ pub(crate) fn encode_with(
         qcd.extend(band_exponents.iter().map(|&e| (e as u8) << 3));
     }
     marker(&mut out, 0x5C, &qcd);
-    for (index, data) in tile_data.iter().enumerate() {
-        out.extend_from_slice(&[0xFF, 0x90, 0, 10]);
-        out.extend_from_slice(&(index as u16).to_be_bytes());
-        out.extend_from_slice(&((12 + 2 + data.len()) as u32).to_be_bytes());
-        out.extend_from_slice(&[0, 1, 0xFF, 0x93]);
-        out.extend_from_slice(data);
+    for (index, parts) in tile_data.iter().enumerate() {
+        for (part, data) in parts.iter().enumerate() {
+            out.extend_from_slice(&[0xFF, 0x90, 0, 10]);
+            out.extend_from_slice(&(index as u16).to_be_bytes());
+            out.extend_from_slice(&((12 + 2 + data.len()) as u32).to_be_bytes());
+            out.extend_from_slice(&[part as u8, parts.len() as u8, 0xFF, 0x93]);
+            out.extend_from_slice(data);
+        }
     }
     out.extend_from_slice(&[0xFF, 0xD9]);
     Ok(out)
