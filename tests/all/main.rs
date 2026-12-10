@@ -76,6 +76,7 @@ mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpegls_extras;
 mod jxl_cicp;
+mod jxl_float_libjxl;
 mod ktx_files;
 mod low_depth_encode;
 mod meta_exif;

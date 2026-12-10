@@ -19,7 +19,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
-- Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, deep EXR flattening, `decode_gain_map`, `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails, JXL float output.
+- Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, deep EXR flattening, `decode_gain_map`, `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails.
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
