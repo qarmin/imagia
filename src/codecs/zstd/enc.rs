@@ -365,7 +365,7 @@ mod tests {
         let mut packed = compress(&data);
         let last = packed.len() - 1;
         packed[last] ^= 1;
-        assert!(decompress(&packed, usize::MAX).is_err());
+        decompress(&packed, usize::MAX).unwrap_err();
     }
 
     /// Skewed bytes with no repeats, so nearly everything stays a literal: `spread` distinct values.
