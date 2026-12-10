@@ -112,7 +112,7 @@ fn fit(points: &[[f32; 3]; 16], n: usize, bits: u32, index_bits: u32) -> Fit {
         }
     }
     let w = weights(index_bits);
-    let top = (1u8 << bits) - 1;
+    let top = ((1u16 << bits) - 1) as u8;
     let mut best = Fit {
         error: u64::MAX,
         ends: [[0; 3]; 2],
