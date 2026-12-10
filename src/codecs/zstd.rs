@@ -8,6 +8,7 @@ const MAX_BLOCK: usize = 128 << 10;
 const HUF_MAX_BITS: u32 = 11;
 
 mod enc;
+mod huff;
 pub(crate) use enc::compress;
 
 type Fail = &'static str;

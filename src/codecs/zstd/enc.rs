@@ -1,5 +1,5 @@
-//! Zstandard compression: greedy hash-chain LZ77, sequences coded with the predefined FSE tables, literals stored raw
-//! (or as one RLE run). One frame with a 128 KiB window, no checksum, no dictionary.
+//! Zstandard compression: greedy hash-chain LZ77, sequences coded with the predefined FSE tables, literals Huffman
+//! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, no checksum, no dictionary.
 
 use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
 
@@ -80,14 +80,14 @@ impl<'a> Matcher<'a> {
 
 /// LSB-first bit writer; `finish` appends the end marker the backward reader expects.
 #[derive(Default)]
-struct BitWriter {
+pub(super) struct BitWriter {
     bytes: Vec<u8>,
     acc: u64,
     bits: u32,
 }
 
 impl BitWriter {
-    fn put(&mut self, value: u32, n: u32) {
+    pub(super) fn put(&mut self, value: u32, n: u32) {
         debug_assert!(n == 0 || u64::from(value) < 1 << n);
         self.acc |= u64::from(value) << self.bits;
         self.bits += n;
@@ -98,8 +98,12 @@ impl BitWriter {
         }
     }
 
-    fn finish(mut self) -> Vec<u8> {
+    pub(super) fn finish(mut self) -> Vec<u8> {
         self.put(1, 1);
+        self.flush()
+    }
+
+    pub(super) fn flush(mut self) -> Vec<u8> {
         if self.bits > 0 {
             self.bytes.push(self.acc as u8);
         }
@@ -108,19 +112,19 @@ impl BitWriter {
 }
 
 /// Encoder view of a decoding table: the cells that carry each symbol.
-struct Cells<'a> {
+pub(super) struct Cells<'a> {
     fse: &'a Fse,
     by_symbol: Vec<Vec<u16>>,
 }
 
 /// Per sequence state of one stream plus the bits that lead from it to the next sequence's state.
-struct Track {
-    states: Vec<u16>,
-    update: Vec<(u32, u32)>,
+pub(super) struct Track {
+    pub(super) states: Vec<u16>,
+    pub(super) update: Vec<(u32, u32)>,
 }
 
 impl<'a> Cells<'a> {
-    fn new(fse: &'a Fse, symbols: usize) -> Self {
+    pub(super) fn new(fse: &'a Fse, symbols: usize) -> Self {
         let mut by_symbol = vec![Vec::new(); symbols];
         for (state, entry) in fse.table.iter().enumerate() {
             by_symbol[usize::from(entry.symbol)].push(state as u16);
@@ -128,11 +132,16 @@ impl<'a> Cells<'a> {
         Self { fse, by_symbol }
     }
 
-    fn track(&self, symbols: &[usize]) -> Track {
+    /// `bits_left` makes the final state one that consumes bits, which a reader that detects the end by overflow needs.
+    pub(super) fn track(&self, symbols: &[usize], bits_left: bool) -> Track {
         let n = symbols.len();
         let mut states = vec![0_u16; n];
         let mut update = vec![(0, 0); n];
-        states[n - 1] = self.by_symbol[symbols[n - 1]][0];
+        let last = &self.by_symbol[symbols[n - 1]];
+        states[n - 1] = bits_left
+            .then(|| last.iter().copied().find(|&c| self.fse.table[usize::from(c)].bits > 0))
+            .flatten()
+            .unwrap_or(last[0]);
         for i in (0..n - 1).rev() {
             let next = u32::from(states[i + 1]);
             let cell = self.by_symbol[symbols[i]]
@@ -187,9 +196,9 @@ fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
             (of as u32, (of_value - (1 << of)) as u32),
         ));
     }
-    let ll = Cells::new(&ll_fse, 36).track(&ll_sym);
-    let of = Cells::new(&of_fse, 32).track(&of_sym);
-    let ml = Cells::new(&ml_fse, 53).track(&ml_sym);
+    let ll = Cells::new(&ll_fse, 36).track(&ll_sym, false);
+    let of = Cells::new(&of_fse, 32).track(&of_sym, false);
+    let ml = Cells::new(&ml_fse, 53).track(&ml_sym, false);
     let mut w = BitWriter::default();
     for i in (0..n).rev() {
         if i + 1 < n {
@@ -209,13 +218,19 @@ fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
 }
 
 fn literals_section(literals: &[u8], out: &mut Vec<u8>) {
-    let size = literals.len();
-    match size {
-        0..32 => out.push((size << 3) as u8),
-        32..4096 => out.extend_from_slice(&((size << 4) | 4).to_le_bytes()[..2]),
-        _ => out.extend_from_slice(&((size << 4) | 12).to_le_bytes()[..3]),
+    if let Some(section) = super::huff::literals_section(literals) {
+        out.extend_from_slice(&section);
+        return;
     }
-    out.extend_from_slice(literals);
+    let size = literals.len();
+    let rle = size > 1 && literals.iter().all(|&b| b == literals[0]);
+    let kind = usize::from(rle);
+    match size {
+        0..32 => out.push(((size << 3) | kind) as u8),
+        32..4096 => out.extend_from_slice(&((size << 4) | 4 | kind).to_le_bytes()[..2]),
+        _ => out.extend_from_slice(&((size << 4) | 12 | kind).to_le_bytes()[..3]),
+    }
+    out.extend_from_slice(if rle { &literals[..1] } else { literals });
 }
 
 fn block_header(out: &mut Vec<u8>, last: bool, kind: u32, size: usize) {
@@ -341,6 +356,79 @@ mod tests {
         let packed = compress(&text);
         assert!(packed.len() < text.len() / 10);
         assert_eq!(decompress(&packed, usize::MAX).unwrap(), text);
+    }
+
+    /// Skewed bytes with no repeats, so nearly everything stays a literal: `spread` distinct values.
+    fn skewed(n: usize, spread: u32) -> Vec<u8> {
+        let mut state = 987_654_321_u32;
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let r = (state >> 8) % (spread * spread);
+                (spread - 1 - (r as f64).sqrt() as u32) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn huffman_literals_shrink_skewed_data_and_round_trip() {
+        for (n, spread) in [
+            (40, 8),
+            (900, 20),
+            (5000, 100),
+            (5000, 256),
+            (60_000, 256),
+            (130_000, 200),
+            (130_000, 3),
+        ] {
+            let data = skewed(n, spread);
+            let packed = compress(&data);
+            assert_eq!(
+                decompress(&packed, usize::MAX).unwrap(),
+                data,
+                "{n} bytes, spread {spread}"
+            );
+            if n >= 5000 && spread < 256 {
+                assert!(
+                    packed.len() < n * 95 / 100,
+                    "{n} bytes spread {spread} gave {}",
+                    packed.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn huffman_literals_are_read_by_the_zstd_tool() {
+        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+            return;
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_huff");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (n, spread) in [
+            (40, 8),
+            (900, 20),
+            (5000, 100),
+            (5000, 256),
+            (60_000, 256),
+            (130_000, 200),
+            (130_000, 3),
+        ] {
+            let data = skewed(n, spread);
+            let packed = dir.join(format!("{n}_{spread}.zst"));
+            std::fs::write(&packed, compress(&data)).unwrap();
+            let out = std::process::Command::new("zstd")
+                .arg("-dc")
+                .arg(&packed)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{n} {spread}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(out.stdout, data, "{n} {spread}");
+        }
     }
 
     #[test]
