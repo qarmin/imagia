@@ -111,7 +111,7 @@ fn normalise_mosaic(mosaic: &RawMosaic, threads: usize) -> (Vec<f32>, usize, usi
 pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<Image> {
     let image = develop_square(mosaic, tone, threads)?;
     let [sx, sy] = mosaic.default_scale;
-    if [sx, sy] == [1.0, 1.0] {
+    if (sx - 1.0).abs() < 1e-9 && (sy - 1.0).abs() < 1e-9 {
         return Ok(image);
     }
     let scaled = |n: u32, s: f64| ((f64::from(n) * s).round() as u32).max(1);
