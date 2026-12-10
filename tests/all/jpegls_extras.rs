@@ -268,3 +268,29 @@ fn point_transform_scales_samples_up() {
         assert_eq!(wide, expected, "{channels} channels");
     }
 }
+
+#[test]
+fn point_transform_encoder_drops_low_bits() {
+    for (channels, color) in [(1, ColorType::Gray), (3, ColorType::Rgb)] {
+        for (bits, shift) in [(8u8, 2u8), (8, 5), (16, 4), (12, 1)] {
+            let samples = noisy(21, 13, channels, bits, 3);
+            let image = Image::from_samples(21, 13, bits, color, samples.clone()).unwrap();
+            let bytes = imgalifier::encode_jpegls_point_transform(&image, 0, shift).unwrap();
+            let expected = Image::from_samples(
+                21,
+                13,
+                bits,
+                color,
+                samples.iter().map(|&v| v >> shift << shift).collect(),
+            )
+            .unwrap();
+            assert_eq!(
+                Decode::new(&bytes).run().unwrap(),
+                expected,
+                "{channels} ch {bits} bits shift {shift}"
+            );
+        }
+    }
+    let image = Image::from_samples(4, 4, 8, ColorType::Gray, vec![0; 16]).unwrap();
+    imgalifier::encode_jpegls_point_transform(&image, 0, 7).unwrap_err();
+}

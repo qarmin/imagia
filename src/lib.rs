@@ -145,6 +145,13 @@ pub fn encode_jpegls_mapped(indices: &Image, table: &[u16]) -> Result<Vec<u8>> {
     codecs::jpegls::encode_mapped(indices, table)
 }
 
+/// JPEG-LS file with a point transform (T.87 scan Al field): the `shift` low bits of each sample are dropped before
+/// coding and restored as zeros on decoding (lossless apart from those bits when `near` is 0).
+#[cfg(feature = "jpeg-ls")]
+pub fn encode_jpegls_point_transform(image: &Image, near: u8, shift: u8) -> Result<Vec<u8>> {
+    codecs::jpegls::encode_point_transform(image, near, shift)
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]

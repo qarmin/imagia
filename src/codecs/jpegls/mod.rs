@@ -67,6 +67,16 @@ pub(crate) fn encode_mapped(indices: &Image, table: &[u16]) -> Result<Vec<u8>> {
     encode::encode(indices, 0, encode::Ilv::Line, &extras)
 }
 
+/// Point transform: the `shift` low bits of every sample are dropped before coding (the scan's Al field), readers
+/// shift the samples back up. Needs `shift < bits - 1`.
+pub(crate) fn encode_point_transform(image: &Image, near: u8, shift: u8) -> Result<Vec<u8>> {
+    let extras = encode::Extras {
+        shift,
+        ..Default::default()
+    };
+    encode::encode(image, i32::from(near), encode::Ilv::Line, &extras)
+}
+
 fn corrupt(m: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
