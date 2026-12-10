@@ -7,11 +7,15 @@ const P4: u64 = 0x85EB_CA77_C2B2_AE63;
 const P5: u64 = 0x27D4_EB2F_1656_67C5;
 
 fn read64(b: &[u8]) -> u64 {
-    u64::from_le_bytes(b[..8].try_into().unwrap())
+    let mut a = [0; 8];
+    a.copy_from_slice(&b[..8]);
+    u64::from_le_bytes(a)
 }
 
 fn read32(b: &[u8]) -> u64 {
-    u64::from(u32::from_le_bytes(b[..4].try_into().unwrap()))
+    let mut a = [0; 4];
+    a.copy_from_slice(&b[..4]);
+    u64::from(u32::from_le_bytes(a))
 }
 
 fn round(acc: u64, input: u64) -> u64 {
