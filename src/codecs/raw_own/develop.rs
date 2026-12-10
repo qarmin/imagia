@@ -115,6 +115,9 @@ pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<
             opcodes::Opcode::WarpRectilinear { planes, centre } => {
                 image = super::warp::warp_rectilinear(&image, planes, *centre)?;
             }
+            opcodes::Opcode::WarpFisheye { planes, centre } => {
+                image = super::warp::warp_fisheye(&image, planes, *centre)?;
+            }
             opcodes::Opcode::TrimBounds {
                 rect: [top, left, bottom, right],
             } => {

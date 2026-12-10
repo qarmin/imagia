@@ -1414,3 +1414,41 @@ fn warp_rectilinear_resamples_the_developed_picture() {
     assert_eq!(develop(1.0).pixels(), plain.pixels());
     assert_ne!(develop(0.5).pixels(), plain.pixels());
 }
+
+#[test]
+fn warp_fisheye_resamples_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let develop = |opcode: u32, k: [f64; 4]| {
+        let mut params = 1u32.to_be_bytes().to_vec();
+        for v in k.into_iter().chain([0.5, 0.5]) {
+            params.extend(v.to_be_bytes());
+        }
+        let mut list = 1u32.to_be_bytes().to_vec();
+        for v in [opcode, 0x0103_0000, 0, params.len() as u32] {
+            list.extend(v.to_be_bytes());
+        }
+        list.extend(params);
+        let file = build_dng(&layout, std::slice::from_ref(&data), vec![undefined(51022, list)]);
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    let plain = {
+        let file = build_dng(&layout, std::slice::from_ref(&data), Vec::new());
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    assert_eq!(develop(2, [1.0, 0.0, 0.0, 0.0]).width(), plain.width());
+    assert_ne!(develop(2, [1.0, 0.0, 0.0, 0.0]).pixels(), plain.pixels());
+    assert_ne!(
+        develop(2, [1.0, 0.0, 0.0, 0.0]).pixels(),
+        develop(2, [0.5, 0.0, 0.0, 0.0]).pixels()
+    );
+}

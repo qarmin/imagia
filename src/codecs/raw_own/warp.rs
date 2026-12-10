@@ -1,4 +1,4 @@
-//! DNG `WarpRectilinear` (opcode 1): a radial and tangential lens correction resampled bilinearly.
+//! DNG `WarpRectilinear` (opcode 1) and `WarpFisheye` (opcode 2): lens corrections resampled bilinearly.
 
 use crate::Result;
 use crate::image::{Image, Pixels};
@@ -9,6 +9,15 @@ pub(super) type PlaneWarp = [f64; 6];
 /// Warps `image`; `planes` holds one entry per channel or a single one used for every channel, `centre` is the
 /// optical centre in 0..1 of the image size.
 pub(super) fn warp_rectilinear(image: &Image, planes: &[PlaneWarp], centre: [f64; 2]) -> Result<Image> {
+    warp(image, planes, centre, false)
+}
+
+/// Fisheye variant: the planes use `kr0..kr3` only and the source radius is `atan(r)` run through the polynomial.
+pub(super) fn warp_fisheye(image: &Image, planes: &[PlaneWarp], centre: [f64; 2]) -> Result<Image> {
+    warp(image, planes, centre, true)
+}
+
+fn warp(image: &Image, planes: &[PlaneWarp], centre: [f64; 2], fisheye: bool) -> Result<Image> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let cx = (w as f64 - 1.0) * centre[0];
@@ -35,9 +44,21 @@ pub(super) fn warp_rectilinear(image: &Image, planes: &[PlaneWarp], centre: [f64
             let r2 = dx * dx + dy * dy;
             for ch in 0..channels {
                 let [kr0, kr1, kr2, kr3, kt0, kt1] = planes[ch.min(planes.len() - 1)];
-                let f = kr0 + r2 * (kr1 + r2 * (kr2 + r2 * kr3));
-                let tx = kt0 * 2.0 * dx * dy + kt1 * (r2 + 2.0 * dx * dx);
-                let ty = kt0 * (r2 + 2.0 * dy * dy) + kt1 * 2.0 * dx * dy;
+                let (f, tx, ty) = if fisheye {
+                    let r = r2.sqrt();
+                    let t2 = r.atan().powi(2);
+                    let ratio = if r < 1e-12 {
+                        kr0
+                    } else {
+                        r.atan() * (kr0 + t2 * (kr1 + t2 * (kr2 + t2 * kr3))) / r
+                    };
+                    (ratio, 0.0, 0.0)
+                } else {
+                    let f = kr0 + r2 * (kr1 + r2 * (kr2 + r2 * kr3));
+                    let tx = kt0 * 2.0 * dx * dy + kt1 * (r2 + 2.0 * dx * dx);
+                    let ty = kt0 * (r2 + 2.0 * dy * dy) + kt1 * 2.0 * dx * dy;
+                    (f, tx, ty)
+                };
                 let sx = cx + m * (f * dx + tx);
                 let sy = cy + m * (f * dy + ty);
                 out[(y * w + x) * channels + ch] = sample(&*source, sx, sy, ch);
