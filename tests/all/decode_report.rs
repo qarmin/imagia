@@ -344,3 +344,33 @@ fn anomalies_lists_every_bad_crc_and_trailing_data() {
     );
     assert!(messages.iter().any(|m| m.contains("data after IEND")), "{messages:?}");
 }
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn jpeg_anomalies_list_restart_mismatch_and_trailing_data() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::from_u8(64, 64, ColorType::Rgb, data).unwrap();
+    let mut bytes = image
+        .encode(Encode::JpegRestart {
+            quality: 90,
+            subsampling: Subsampling::S420,
+            interval: 4,
+            optimize: false,
+        })
+        .unwrap();
+    assert!(Decode::new(&bytes).anomalies().unwrap().is_empty());
+    let dri = bytes.windows(4).position(|w| w == [0xFF, 0xDD, 0x00, 0x04]).unwrap();
+    bytes[dri + 5] = 2;
+    bytes.extend_from_slice(b"junk");
+    let messages: Vec<String> = Decode::new(&bytes)
+        .anomalies()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        messages.iter().any(|m| m.contains("restart marker count")),
+        "{messages:?}"
+    );
+    assert!(messages.iter().any(|m| m.contains("data after EOI")), "{messages:?}");
+}
