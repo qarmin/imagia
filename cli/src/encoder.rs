@@ -227,6 +227,15 @@ pub struct EncodeArgs {
     /// Arithmetic AC conditioning [default: 5]
     #[arg(long)]
     pub ac_kx: Option<u8>,
+    /// Arithmetic DC lower bound of the chroma tables [default: --dc-l]
+    #[arg(long)]
+    pub chroma_dc_l: Option<u8>,
+    /// Arithmetic DC upper bound of the chroma tables [default: --dc-u]
+    #[arg(long)]
+    pub chroma_dc_u: Option<u8>,
+    /// Arithmetic AC conditioning of the chroma tables [default: --ac-kx]
+    #[arg(long)]
+    pub chroma_ac_kx: Option<u8>,
     /// Lossless JPEG predictor 1-7 [default: 1]
     #[arg(long)]
     pub predictor: Option<u8>,
@@ -325,6 +334,9 @@ enum Param {
     DcL,
     DcU,
     AcKx,
+    ChromaDcL,
+    ChromaDcU,
+    ChromaAcKx,
     Predictor,
     Near,
     RestartRows,
@@ -352,7 +364,7 @@ enum Param {
 }
 
 impl Param {
-    const ALL: [Self; 32] = [
+    const ALL: [Self; 35] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -361,6 +373,9 @@ impl Param {
         Self::DcL,
         Self::DcU,
         Self::AcKx,
+        Self::ChromaDcL,
+        Self::ChromaDcU,
+        Self::ChromaAcKx,
         Self::Predictor,
         Self::Near,
         Self::RestartRows,
@@ -397,6 +412,9 @@ impl Param {
             Self::DcL => "--dc-l",
             Self::DcU => "--dc-u",
             Self::AcKx => "--ac-kx",
+            Self::ChromaDcL => "--chroma-dc-l",
+            Self::ChromaDcU => "--chroma-dc-u",
+            Self::ChromaAcKx => "--chroma-ac-kx",
             Self::Predictor => "--predictor",
             Self::Near => "--near",
             Self::RestartRows => "--restart-rows",
@@ -424,8 +442,8 @@ impl Param {
         }
     }
 
-    const fn bit(self) -> u32 {
-        1 << self as u32
+    const fn bit(self) -> u64 {
+        1 << self as u64
     }
 }
 
@@ -440,6 +458,9 @@ impl EncodeArgs {
             Param::DcL => self.dc_l.is_some(),
             Param::DcU => self.dc_u.is_some(),
             Param::AcKx => self.ac_kx.is_some(),
+            Param::ChromaDcL => self.chroma_dc_l.is_some(),
+            Param::ChromaDcU => self.chroma_dc_u.is_some(),
+            Param::ChromaAcKx => self.chroma_ac_kx.is_some(),
             Param::Predictor => self.predictor.is_some(),
             Param::Near => self.near.is_some(),
             Param::RestartRows => self.restart_rows.is_some(),
@@ -497,7 +518,7 @@ impl EncodeArgs {
 
 struct Reader<'a> {
     args: &'a EncodeArgs,
-    used: Cell<u32>,
+    used: Cell<u64>,
 }
 
 impl Reader<'_> {
@@ -599,14 +620,32 @@ impl Reader<'_> {
                 interval: self.interval(),
                 progressive: self.take(Param::Progressive, a.progressive, false),
             },
-            Encoder::JpegArithmeticConditioned => Encode::JpegArithmeticConditioned {
-                quality: self.quality(),
-                subsampling: self.subsampling(),
-                dc_l: self.take(Param::DcL, a.dc_l, 0),
-                dc_u: self.take(Param::DcU, a.dc_u, 1),
-                ac_kx: self.take(Param::AcKx, a.ac_kx, 5),
-                progressive: self.take(Param::Progressive, a.progressive, false),
-            },
+            Encoder::JpegArithmeticConditioned => {
+                let (dc_l, dc_u, ac_kx) = (
+                    self.take(Param::DcL, a.dc_l, 0),
+                    self.take(Param::DcU, a.dc_u, 1),
+                    self.take(Param::AcKx, a.ac_kx, 5),
+                );
+                let chroma = (a.chroma_dc_l, a.chroma_dc_u, a.chroma_ac_kx);
+                let chroma = if chroma == (None, None, None) {
+                    None
+                } else {
+                    Some((
+                        self.take(Param::ChromaDcL, chroma.0, dc_l),
+                        self.take(Param::ChromaDcU, chroma.1, dc_u),
+                        self.take(Param::ChromaAcKx, chroma.2, ac_kx),
+                    ))
+                };
+                Encode::JpegArithmeticConditioned {
+                    quality: self.quality(),
+                    subsampling: self.subsampling(),
+                    dc_l,
+                    dc_u,
+                    ac_kx,
+                    chroma,
+                    progressive: self.take(Param::Progressive, a.progressive, false),
+                }
+            }
             Encoder::Jpeg12 => Encode::Jpeg12 {
                 quality: self.quality(),
                 subsampling: self.subsampling(),

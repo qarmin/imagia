@@ -771,8 +771,18 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             dc_l,
             dc_u,
             ac_kx,
+            chroma,
             progressive,
-        } => jpeg::enc::encode_arithmetic_conditioned(image, quality, subsampling, dc_l, dc_u, ac_kx, progressive),
+        } => jpeg::enc::encode_arithmetic_conditioned(
+            image,
+            quality,
+            subsampling,
+            dc_l,
+            dc_u,
+            ac_kx,
+            chroma,
+            progressive,
+        ),
         #[cfg(feature = "jpeg")]
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]

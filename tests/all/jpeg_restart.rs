@@ -215,6 +215,7 @@ fn arithmetic_conditioning_keeps_the_pixels() {
                         dc_l,
                         dc_u,
                         ac_kx,
+                        chroma: None,
                         progressive: false,
                     })
                     .unwrap();
@@ -238,6 +239,7 @@ fn arithmetic_conditioning_keeps_the_pixels() {
                 dc_l,
                 dc_u,
                 ac_kx,
+                chroma: None,
                 progressive: false,
             })
             .unwrap_err();
@@ -269,6 +271,7 @@ fn progressive_arithmetic_conditioning_decodes_like_the_default() {
                     dc_l,
                     dc_u,
                     ac_kx,
+                    chroma: None,
                     progressive: true,
                 })
                 .unwrap();
@@ -292,6 +295,7 @@ fn djpeg_reads_progressive_arithmetic_conditioning() {
             dc_l: 1,
             dc_u: 3,
             ac_kx: 9,
+            chroma: Some((2, 5, 20)),
             progressive: true,
         })
         .unwrap();
@@ -299,10 +303,74 @@ fn djpeg_reads_progressive_arithmetic_conditioning() {
     std::fs::create_dir_all(dir).unwrap();
     let (jpg, ppm) = (dir.join("a.jpg"), dir.join("a.ppm"));
     std::fs::write(&jpg, &bytes).unwrap();
-    let Ok(status) = Command::new("djpeg").arg("-dct").arg("int").arg("-outfile").arg(&ppm).arg(&jpg).status() else {
+    let Ok(status) = Command::new("djpeg")
+        .arg("-dct")
+        .arg("int")
+        .arg("-outfile")
+        .arg(&ppm)
+        .arg(&jpg)
+        .status()
+    else {
         return;
     };
     assert!(status.success());
     let theirs = imgalifier::decode(&std::fs::read(&ppm).unwrap()).unwrap();
     assert_eq!(theirs, imgalifier::decode(&bytes).unwrap());
+}
+
+#[test]
+fn chroma_tables_take_their_own_arithmetic_conditioning() {
+    for progressive in [false, true] {
+        for subsampling in [Subsampling::S444, Subsampling::S420] {
+            let image = picture(40, 33, ColorType::Rgb);
+            let plain = imgalifier::decode(
+                &image
+                    .encode(Encode::JpegArithmeticConditioned {
+                        quality: 80,
+                        subsampling,
+                        dc_l: 0,
+                        dc_u: 1,
+                        ac_kx: 5,
+                        chroma: None,
+                        progressive,
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
+            let bytes = image
+                .encode(Encode::JpegArithmeticConditioned {
+                    quality: 80,
+                    subsampling,
+                    dc_l: 1,
+                    dc_u: 3,
+                    ac_kx: 9,
+                    chroma: Some((2, 5, 20)),
+                    progressive,
+                })
+                .unwrap();
+            let luma = [0x00, 3 << 4 | 1];
+            let chroma = [0x01, 5 << 4 | 2];
+            let has = |needle: &[u8]| bytes.windows(2).any(|w| w == needle);
+            assert!(
+                has(&luma) && has(&chroma) && has(&[0x10, 9]) && has(&[0x11, 20]),
+                "DAC entries"
+            );
+            assert_eq!(
+                imgalifier::decode(&bytes).unwrap(),
+                plain,
+                "{subsampling:?} progressive={progressive}"
+            );
+        }
+    }
+    picture(8, 8, ColorType::Rgb)
+        .encode(Encode::JpegArithmeticConditioned {
+            quality: 80,
+            subsampling: Subsampling::S444,
+            dc_l: 0,
+            dc_u: 1,
+            ac_kx: 5,
+            chroma: Some((4, 2, 5)),
+            progressive: false,
+        })
+        .unwrap_err();
 }

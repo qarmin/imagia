@@ -7,7 +7,7 @@
 //! the standard Huffman tables, `jcmarker.c`), so the output is byte-identical to `tj3Compress8` with the same
 //! quality and subsampling. The loops are written over 8 lanes so the compiler vectorises them.
 
-use super::arith_enc::Cond;
+use super::arith_enc::{Cond, TableCond};
 use crate::{ColorType, Error, Image, Result, Subsampling};
 
 const CODEC: &str = "jpeg";
@@ -783,7 +783,8 @@ fn encode_with(
 }
 
 /// Sequential (or progressive) arithmetic JPEG whose DAC segment carries non-default conditioning: DC thresholds 2^`dc_l` and 2^`dc_u`
-/// (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63), for every table.
+/// (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63), for the luma tables and, when `chroma` is given, its own
+/// `(dc_l, dc_u, ac_kx)` for the chroma tables.
 pub(crate) fn encode_arithmetic_conditioned(
     image: &Image,
     quality: u8,
@@ -791,15 +792,21 @@ pub(crate) fn encode_arithmetic_conditioned(
     dc_l: u8,
     dc_u: u8,
     ac_kx: u8,
+    chroma: Option<(u8, u8, u8)>,
     progressive: bool,
 ) -> Result<Vec<u8>> {
-    if dc_l > dc_u || dc_u > 15 || !(1..=63).contains(&ac_kx) {
+    let luma = TableCond { dc_l, dc_u, ac_kx };
+    let chroma = chroma.map_or(luma, |(dc_l, dc_u, ac_kx)| TableCond { dc_l, dc_u, ac_kx });
+    if [luma, chroma]
+        .iter()
+        .any(|c| c.dc_l > c.dc_u || c.dc_u > 15 || !(1..=63).contains(&c.ac_kx))
+    {
         return Err(Error::unsupported(
             CODEC,
             "arithmetic conditioning needs 0 <= dc_l <= dc_u <= 15 and 1 <= ac_kx <= 63",
         ));
     }
-    let cond = Cond { dc_l, dc_u, ac_kx };
+    let cond = Cond([luma, chroma]);
     let entropy = if progressive {
         Entropy::ArithmeticProgressive
     } else {
@@ -1156,7 +1163,8 @@ fn encode_impl<const AVX2: bool>(
         let mut out = writer.finish();
         let mut dac = Vec::new();
         for table in 0..comp_count.min(2) as u8 {
-            dac.extend_from_slice(&[table, cond.dc_u << 4 | cond.dc_l, 0x10 | table, cond.ac_kx]);
+            let c = cond.0[usize::from(table)];
+            dac.extend_from_slice(&[table, c.dc_u << 4 | c.dc_l, 0x10 | table, c.ac_kx]);
         }
         segment(&mut out, 0xCC, &dac);
         let mut sos = vec![comp_count as u8];
@@ -1193,7 +1201,16 @@ fn encode_impl<const AVX2: bool>(
                 table: c.table as u8,
             })
             .collect();
-        super::prog::append_scans(&mut out, &stash, &geo, (mcus_x, mcus_y), single, arithmetic, restart, cond)?;
+        super::prog::append_scans(
+            &mut out,
+            &stash,
+            &geo,
+            (mcus_x, mcus_y),
+            single,
+            arithmetic,
+            restart,
+            cond,
+        )?;
         out.extend_from_slice(&[0xFF, 0xD9]);
         return Ok(out);
     }

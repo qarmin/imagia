@@ -339,10 +339,11 @@ pub(super) fn append_scans(
             for table in 0..2u8 {
                 let used = |f: &dyn Fn(&Scan) -> bool| f(scan) && scan.comps.iter().any(|&c| comps[c].table == table);
                 if used(&|s| s.ss == 0 && s.ah == 0) {
-                    dac.extend_from_slice(&[table, cond.dc_u << 4 | cond.dc_l]);
+                    let c = cond.0[usize::from(table)];
+                    dac.extend_from_slice(&[table, c.dc_u << 4 | c.dc_l]);
                 }
                 if used(&|s| s.se > 0) {
-                    dac.extend_from_slice(&[0x10 | table, cond.ac_kx]);
+                    dac.extend_from_slice(&[0x10 | table, cond.0[usize::from(table)].ac_kx]);
                 }
             }
             if !dac.is_empty() {
