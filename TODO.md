@@ -12,6 +12,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Own maker readers: Nikon prefix codes of categories never seen (lossy 12-bit: 11 and 12; lossy 14-bit: 12 to 14; lossless 12-bit: 10 to 12; split table: 10 to 12 and their dropped bits; find samples with large jumps and run `scripts/nef_prefix_codes.py`), 14-bit NEF with a split row (refused), Sony ARW lossless JPEG tiles (compression 7), unknown TIFF CFA files, and the rules resting on few files listed in `doc/status.md`.
 - Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: `pix` (needs ImageMagick newer than 7.1.2-18 or a real file), Degas STE palettes, TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, `src/meta/exif` against a HEIC with EXIF, MakerNote parsing against camera files.
+- DICOM YBR_PARTIAL_420 and YBR_PARTIAL_422 (`dicom.rs` `decode_native_subsampled`, `ybr_to_rgb`): sample order of 2x2 blocks and the matrix against a real file or pydicom/dcmtk; JPEG-compressed frames with these photometrics are not converted.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`), `Encode::HeifJpeg` and `Encode::HeifUncompressed` pixels (needs a libheif with libjpeg and the uncompressed codec).
@@ -115,7 +116,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
 - Animation: HEIF (HEVC) sequences; lazy `Decode::frame_iter` for AVIF sequences, more than 8 bits, the repeat count (`elst`).
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: CMYK and gray LUT profiles, `B2A` tables, other output spaces, rendering intents, and `src/icc/lut.rs` compiled and compared with lcms.
-- DICOM frames: partial-range conversion of YBR_PARTIAL_420 and YBR_PARTIAL_422.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.
 
