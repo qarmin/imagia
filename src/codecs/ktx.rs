@@ -588,13 +588,22 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
 
 const SUPERCOMPRESSION_ZLIB: u32 = 3;
 
-fn dfd(channels: usize, sample_bytes: usize) -> Vec<u8> {
+#[derive(Clone, Copy)]
+enum Ktx2Samples {
+    Unorm,
+    Float,
+}
+
+fn dfd(channels: usize, sample_bytes: usize, samples: Ktx2Samples) -> Vec<u8> {
     let size = 24 + 16 * channels;
     let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
     // colour model RGBSDA, BT.709 primaries, linear transfer, straight alpha
     out.extend(words(&[1 | 1 << 8 | 1 << 16, 0, (channels * sample_bytes) as u32, 0]));
-    let upper = if sample_bytes == 1 { 255 } else { 65535 };
+    let (flags, lower, upper) = match samples {
+        Ktx2Samples::Unorm => (0, 0, if sample_bytes == 1 { 255 } else { 65535 }),
+        Ktx2Samples::Float => (0xC0, (-1.0f32).to_bits(), 1.0f32.to_bits()),
+    };
     for c in 0..channels {
         let kind = if channels.is_multiple_of(2) && c == channels - 1 {
             15
@@ -603,9 +612,9 @@ fn dfd(channels: usize, sample_bytes: usize) -> Vec<u8> {
         };
         let bits = sample_bytes * 8;
         out.extend(words(&[
-            (c * bits) as u32 | (bits as u32 - 1) << 16 | kind << 24,
+            (c * bits) as u32 | (bits as u32 - 1) << 16 | (kind | flags) << 24,
             0,
-            0,
+            lower,
             upper,
         ]));
     }
@@ -628,17 +637,68 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
         (ColorType::GrayAlpha, _) => return Err(Error::unsupported(CODEC, "gray-alpha in KTX 2.0")),
     };
     let sample_bytes = if wide { 2 } else { 1 };
-    let texel = image.channels() * sample_bytes;
     let raw: Vec<u8> = match image.pixels() {
         Pixels::U8(samples) => samples.clone(),
         Pixels::U16(samples) => samples.iter().flat_map(|v| v.to_le_bytes()).collect(),
     };
-    let level = if zlib {
-        miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6)
-    } else {
-        raw.clone()
+    let dims = (image.width(), image.height(), image.channels());
+    Ok(write2(format, sample_bytes, Ktx2Samples::Unorm, dims, &raw, zlib))
+}
+
+/// KTX 2.0 with half or 32-bit float samples (`R16_SFLOAT` .. `R32G32B32A32_SFLOAT`).
+pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool) -> Result<Vec<u8>> {
+    let base = match image.color() {
+        ColorType::Gray => 0,
+        ColorType::Rgb => 2,
+        ColorType::Rgba => 3,
+        ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray-alpha in KTX 2.0")),
     };
-    let descriptor = dfd(image.channels(), sample_bytes);
+    let (format, sample_bytes) = if half { (76 + 7 * base, 2) } else { (100 + 3 * base, 4) };
+    let raw: Vec<u8> = if half {
+        image
+            .data()
+            .iter()
+            .flat_map(|&v| f32_to_half(v).to_le_bytes())
+            .collect()
+    } else {
+        image.data().iter().flat_map(|v| v.to_le_bytes()).collect()
+    };
+    let dims = (image.width(), image.height(), image.channels());
+    Ok(write2(format, sample_bytes, Ktx2Samples::Float, dims, &raw, zlib))
+}
+
+fn f32_to_half(v: f32) -> u16 {
+    let sign = if v.is_sign_negative() { 0x8000 } else { 0 };
+    let a = v.abs();
+    if a.is_nan() {
+        return 0x7E00;
+    }
+    if a >= 65520.0 {
+        return sign | 0x7C00;
+    }
+    if a < 6.103_515_6e-5 {
+        return sign | (a * 16_777_216.0).round() as u16;
+    }
+    let bits = a.to_bits();
+    let half = ((((bits >> 23) as i32 - 112) as u32) << 10) | ((bits & 0x7F_FFFF) >> 13);
+    sign | (half + ((bits >> 12) & 1)) as u16
+}
+
+fn write2(
+    format: u32,
+    sample_bytes: usize,
+    samples: Ktx2Samples,
+    (width, height, channels): (u32, u32, usize),
+    raw: &[u8],
+    zlib: bool,
+) -> Vec<u8> {
+    let texel = channels * sample_bytes;
+    let level = if zlib {
+        miniz_oxide::deflate::compress_to_vec_zlib(raw, 6)
+    } else {
+        raw.to_vec()
+    };
+    let descriptor = dfd(channels, sample_bytes, samples);
     let dfd_at = HEADER2 + 24;
     let align = if zlib { 1 } else { lcm(texel, 4) };
     let level_at = (dfd_at + descriptor.len()).next_multiple_of(align);
@@ -648,8 +708,8 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
     let fields = [
         format,
         sample_bytes as u32,
-        image.width(),
-        image.height(),
+        width,
+        height,
         0,
         0,
         1,
@@ -670,7 +730,7 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
     out.extend_from_slice(&descriptor);
     out.resize(level_at, 0);
     out.extend_from_slice(&level);
-    Ok(out)
+    out
 }
 
 const fn lcm(a: usize, b: usize) -> usize {

@@ -118,3 +118,37 @@ fn ktx2_writer_file_for_external_readers() {
     std::fs::write(format!("{dir}/stored.ktx2"), image.encode(Encode::Ktx2).unwrap()).unwrap();
     std::fs::write(format!("{dir}/zlib.ktx2"), image.encode(Encode::Ktx2Zlib).unwrap()).unwrap();
 }
+
+#[test]
+fn ktx2_float_writer_round_trips_half_and_float() {
+    use imgalifier::{EncodeFloat, FloatImage};
+    for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+        let n = 6 * 5 * color.channels();
+        let exact: Vec<f32> = (0..n).map(|i| (i as f32 - 40.0) * 0.25).collect();
+        let fine: Vec<f32> = (0..n).map(|i| i as f32 * 0.123_457 - 3.0).collect();
+        for (half, data) in [(true, &exact), (false, &fine)] {
+            let image = FloatImage::new(6, 5, color, data.clone()).unwrap();
+            for zlib in [false, true] {
+                let bytes = image.encode(EncodeFloat::Ktx2 { half, zlib }).unwrap();
+                let back = decode_float(&bytes).unwrap();
+                assert_eq!(back, image, "{color:?} half={half} zlib={zlib}");
+            }
+        }
+    }
+    let big = FloatImage::new(2, 1, ColorType::Gray, vec![1.0e6, -1.0e-9]).unwrap();
+    let back = decode_float(
+        &big.encode(EncodeFloat::Ktx2 {
+            half: true,
+            zlib: false,
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(back.data(), [f32::INFINITY, -0.0]);
+    let ga = FloatImage::new(1, 1, ColorType::GrayAlpha, vec![0.0, 1.0]).unwrap();
+    ga.encode(EncodeFloat::Ktx2 {
+        half: false,
+        zlib: false,
+    })
+    .unwrap_err();
+}

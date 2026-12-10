@@ -126,6 +126,8 @@ pub enum EncodeFloat {
     DdsBc6h,
     /// Like `DdsBc6h` with signed half-float blocks (DXGI BC6H_SF16); negative samples are kept.
     DdsBc6hSigned,
+    /// KTX 2.0 with half (`half`) or 32-bit float samples, stored or zlib supercompressed; gray, RGB or RGBA.
+    Ktx2 { half: bool, zlib: bool },
 }
 
 /// OpenEXR compression of the written file.
