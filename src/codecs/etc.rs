@@ -332,3 +332,70 @@ pub(super) fn encode_etc1_blocks(samples: &[u8], w: usize, h: usize) -> Vec<u8> 
     }
     out
 }
+
+/// One EAC alpha block for 16 values in row-major order: the table, multiplier and base with the smallest squared error.
+fn encode_eac_alpha_block(values: &[u8; 16]) -> [u8; 8] {
+    let (low, high) = values
+        .iter()
+        .fold((255i32, 0i32), |(l, h), &v| (l.min(i32::from(v)), h.max(i32::from(v))));
+    let mid = i32::midpoint(low, high);
+    let mut best = (i64::MAX, 0u8, 0u8, 0u8, [0u8; 16]);
+    for (table, modifiers) in EAC_MODIFIERS.iter().enumerate() {
+        let span = modifiers[7] - modifiers[0];
+        let centre = i32::midpoint(modifiers[7], modifiers[0]);
+        let wanted = ((high - low) + span / 2) / span;
+        for multiplier in (wanted - 1).max(1)..=(wanted + 1).min(15) {
+            for shift in -2..=2 {
+                let base = (mid - centre * multiplier + shift).clamp(0, 255);
+                let mut error = 0i64;
+                let mut picks = [0u8; 16];
+                for (pixel, &value) in values.iter().enumerate() {
+                    let (cost, index) = modifiers
+                        .iter()
+                        .enumerate()
+                        .map(|(i, m)| {
+                            let d = i64::from(clamp(base + m * multiplier)) - i64::from(value);
+                            (d * d, i)
+                        })
+                        .min()
+                        .unwrap_or((0, 0));
+                    error += cost;
+                    picks[pixel] = index as u8;
+                }
+                if error < best.0 {
+                    best = (error, table as u8, multiplier as u8, base as u8, picks);
+                }
+            }
+        }
+    }
+    let (_, table, multiplier, base, picks) = best;
+    let mut word = u64::from(base) << 56 | u64::from(multiplier) << 52 | u64::from(table) << 48;
+    for x in 0..4 {
+        for y in 0..4 {
+            word |= u64::from(picks[y * 4 + x]) << (45 - 3 * (x * 4 + y));
+        }
+    }
+    word.to_be_bytes()
+}
+
+/// ETC2 RGBA blocks (an EAC alpha block, then an ETC1 colour block, 16 bytes) of 8-bit RGBA samples, row-major block order.
+pub(super) fn encode_etc2_rgba_blocks(samples: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let (blocks_x, blocks_y) = (w.div_ceil(4), h.div_ceil(4));
+    let mut out = Vec::with_capacity(blocks_x * blocks_y * 16);
+    for by in 0..blocks_y {
+        for bx in 0..blocks_x {
+            let mut colour = [[0u8; 3]; 16];
+            let mut alpha = [0u8; 16];
+            for y in 0..4 {
+                for x in 0..4 {
+                    let at = ((by * 4 + y).min(h - 1) * w + (bx * 4 + x).min(w - 1)) * 4;
+                    colour[y * 4 + x].copy_from_slice(&samples[at..at + 3]);
+                    alpha[y * 4 + x] = samples[at + 3];
+                }
+            }
+            out.extend_from_slice(&encode_eac_alpha_block(&alpha));
+            out.extend_from_slice(&encode_etc1_block(&colour));
+        }
+    }
+    out
+}

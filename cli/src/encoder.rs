@@ -106,6 +106,8 @@ pub enum Encoder {
     Ktx2BlockZstdSrgb,
     Ktx2Etc1,
     Ktx2Etc1Srgb,
+    Ktx2Etc2Rgba,
+    Ktx2Etc2RgbaSrgb,
     Ktx2Astc,
     Ktx2AstcSrgb,
     Astc,
@@ -817,11 +819,14 @@ impl Reader<'_> {
                 mips: self.take(Param::Mips, a.mips, false),
                 srgb: encoder == Encoder::Ktx2BlockZstdSrgb,
             },
-            Encoder::Ktx2Etc1 | Encoder::Ktx2Etc1Srgb => Encode::Ktx2Etc1 {
-                zlib: false,
-                mips: self.take(Param::Mips, a.mips, false),
-                srgb: encoder == Encoder::Ktx2Etc1Srgb,
-            },
+            Encoder::Ktx2Etc1 | Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb => {
+                Encode::Ktx2Etc1 {
+                    zlib: false,
+                    mips: self.take(Param::Mips, a.mips, false),
+                    alpha: matches!(encoder, Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb),
+                    srgb: matches!(encoder, Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2RgbaSrgb),
+                }
+            }
             Encoder::Ktx2Astc | Encoder::Ktx2AstcSrgb => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -957,6 +962,8 @@ impl Encoder {
                 | Self::Ktx2BlockZstdSrgb
                 | Self::Ktx2Etc1
                 | Self::Ktx2Etc1Srgb
+                | Self::Ktx2Etc2Rgba
+                | Self::Ktx2Etc2RgbaSrgb
                 | Self::Ktx2Astc
                 | Self::Ktx2AstcSrgb
                 | Self::Astc
@@ -1085,8 +1092,26 @@ mod tests {
             Encode::Ktx2Block { srgb: true, .. } => Encoder::Ktx2BlockSrgb,
             Encode::Ktx2BlockZstd { srgb: false, .. } => Encoder::Ktx2BlockZstd,
             Encode::Ktx2BlockZstd { srgb: true, .. } => Encoder::Ktx2BlockZstdSrgb,
-            Encode::Ktx2Etc1 { srgb: false, .. } => Encoder::Ktx2Etc1,
-            Encode::Ktx2Etc1 { srgb: true, .. } => Encoder::Ktx2Etc1Srgb,
+            Encode::Ktx2Etc1 {
+                alpha: false,
+                srgb: false,
+                ..
+            } => Encoder::Ktx2Etc1,
+            Encode::Ktx2Etc1 {
+                alpha: false,
+                srgb: true,
+                ..
+            } => Encoder::Ktx2Etc1Srgb,
+            Encode::Ktx2Etc1 {
+                alpha: true,
+                srgb: false,
+                ..
+            } => Encoder::Ktx2Etc2Rgba,
+            Encode::Ktx2Etc1 {
+                alpha: true,
+                srgb: true,
+                ..
+            } => Encoder::Ktx2Etc2RgbaSrgb,
             Encode::Ktx2Astc { srgb: false, .. } => Encoder::Ktx2Astc,
             Encode::Ktx2Astc { srgb: true, .. } => Encoder::Ktx2AstcSrgb,
             Encode::Astc { .. } => Encoder::Astc,

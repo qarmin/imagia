@@ -351,6 +351,7 @@ fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
             .encode(Encode::Ktx2Etc1 {
                 zlib,
                 mips,
+                alpha: false,
                 srgb: false,
             })
             .unwrap();
@@ -372,6 +373,7 @@ fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
             .encode(Encode::Ktx2Etc1 {
                 zlib: false,
                 mips: true,
+                alpha: false,
                 srgb: false,
             })
             .unwrap(),
@@ -508,10 +510,76 @@ fn ktx2_srgb_block_formats_only_change_the_tag() {
             .encode(Encode::Ktx2Etc1 {
                 zlib: false,
                 mips: false,
+                alpha: false,
                 srgb: true,
             })
             .unwrap();
         assert_eq!(vk(&bytes), 148);
         Decode::new(&bytes).run().unwrap();
     }
+}
+
+#[test]
+#[cfg(feature = "pkm")]
+fn ktx2_etc2_rgba_blocks_keep_alpha() {
+    use imgalifier::{Encode, Image};
+    let (w, h) = (13usize, 9usize);
+    let rgba: Vec<u8> = (0..w * h * 4)
+        .map(|i| match i % 4 {
+            3 => ((i / 4 % w) * 15 + (i / 4 / w) * 7) as u8,
+            c => ((i / 4 % w) * 17 + (i / 4 / w) * 9 + c * 40) as u8,
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, rgba.clone()).unwrap();
+    let rgb_only = image
+        .encode(Encode::Ktx2Etc1 {
+            zlib: false,
+            mips: false,
+            alpha: false,
+            srgb: false,
+        })
+        .unwrap();
+    let rgb_back = Decode::new(&rgb_only).run().unwrap();
+    for (zlib, mips, srgb) in [(false, false, false), (true, false, true), (false, true, false)] {
+        let bytes = image
+            .encode(Encode::Ktx2Etc1 {
+                zlib,
+                mips,
+                alpha: true,
+                srgb,
+            })
+            .unwrap();
+        assert_eq!(
+            u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
+            151 + u32::from(srgb),
+            "vkFormat"
+        );
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!(back.color(), ColorType::Rgba);
+        let (got, colour) = (back.as_u8().unwrap(), rgb_back.as_u8().unwrap());
+        if mips {
+            continue;
+        }
+        let mut worst = 0;
+        for p in 0..w * h {
+            assert_eq!(
+                got[p * 4..p * 4 + 3],
+                colour[p * 3..p * 3 + 3],
+                "colour blocks equal the RGB encoder"
+            );
+            worst = worst.max(got[p * 4 + 3].abs_diff(rgba[p * 4 + 3]));
+        }
+        assert!(worst <= 12, "alpha error {worst}");
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = image
+        .encode(Encode::Ktx2Etc1 {
+            zlib: true,
+            mips: true,
+            alpha: true,
+            srgb: false,
+        })
+        .unwrap();
+    std::fs::write(format!("{dir}/etc2_rgba.ktx2"), file).unwrap();
 }

@@ -742,31 +742,50 @@ fn block_dfd(format: BlockFormat, has_alpha: bool, srgb: bool) -> Vec<u8> {
     out
 }
 
-/// KTX 2.0 with ETC1 blocks stored as `ETC2_R8G8B8_UNORM_BLOCK` (ETC1 is a subset of ETC2), one level or a box-filtered
-/// mip chain; alpha is dropped and gray becomes RGB.
-pub(crate) fn encode2_etc1(image: &Image, srgb: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
-    let rgb = image.to_color(ColorType::Rgb);
+/// KTX 2.0 with ETC1 colour blocks stored as `ETC2_R8G8B8_UNORM_BLOCK` (ETC1 is a subset of ETC2), or with `alpha` as
+/// `ETC2_R8G8B8A8_UNORM_BLOCK` (EAC alpha block plus ETC1 colour block), one level or a box-filtered mip chain; without
+/// `alpha` the alpha channel is dropped and gray becomes RGB.
+pub(crate) fn encode2_etc1(
+    image: &Image,
+    alpha: bool,
+    srgb: bool,
+    zlib: Supercompression,
+    mips: bool,
+) -> Result<Vec<u8>> {
+    let channels = if alpha { ColorType::Rgba } else { ColorType::Rgb };
+    let rgb = image.to_color(channels);
     let Pixels::U8(samples) = rgb.pixels() else {
         return Err(Error::unsupported(CODEC, "ETC1 needs 8-bit input"));
     };
-    let dims = (rgb.width(), rgb.height(), 3);
+    let dims = (rgb.width(), rgb.height(), rgb.channels());
     let (mut w, mut h) = (rgb.width() as usize, rgb.height() as usize);
     let mut levels = Vec::new();
     for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
-        levels.push(super::etc::encode_etc1_blocks(&level, w, h));
+        levels.push(if alpha {
+            super::etc::encode_etc2_rgba_blocks(&level, w, h)
+        } else {
+            super::etc::encode_etc1_blocks(&level, w, h)
+        });
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
     }
     let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
-    let size = 24 + 16;
+    let size = if alpha { 24 + 32 } else { 24 + 16 };
+    let bytes: u32 = if alpha { 16 } else { 8 };
     let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
-    // colour model ETC2, one 64-bit sample of channel ETC2_COLOR
-    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
-    descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    // colour model ETC2; samples: ETC2_ALPHA (channel 15) when present, then ETC2_COLOR (channel 2), 64 bits each
+    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    if alpha {
+        descriptor.extend(words(&[63 << 16 | 15 << 24, 0, 0, u32::MAX]));
+        descriptor.extend(words(&[64 | 63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    } else {
+        descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    }
+    let vk_format = if alpha { 151 } else { 147 } + u32::from(srgb);
     Ok(write2(
-        147 + u32::from(srgb),
+        vk_format,
         1,
         &descriptor,
-        (rgb.width(), rgb.height(), 8),
+        (rgb.width(), rgb.height(), bytes as usize),
         &levels,
         zlib,
     ))
