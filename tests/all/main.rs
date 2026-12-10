@@ -13,6 +13,7 @@ mod avif_regressions;
 mod avif_sequence;
 mod bmp_damaged_files;
 mod bmp_dib;
+mod carve_partial;
 #[cfg(feature = "all")]
 mod codecs;
 #[cfg(feature = "all")]

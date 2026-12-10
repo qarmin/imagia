@@ -279,6 +279,33 @@ impl<'a> Decode<'a> {
     }
 
     pub fn run(self) -> Result<Image> {
+        if !self.partial || self.format.is_some() {
+            return self.run_at_start();
+        }
+        let carve = self.clone();
+        match self.run_at_start() {
+            Ok(image) => Ok(image),
+            Err(error) => carve.carve(error),
+        }
+    }
+
+    /// Partial mode with an unknown or failing start: the largest picture decoded from a later image signature.
+    fn carve(self, error: Error) -> Result<Image> {
+        let mut best: Option<Image> = None;
+        for at in carve_offsets(self.bytes) {
+            let mut attempt = self.clone();
+            attempt.bytes = &self.bytes[at..];
+            if let Ok(image) = attempt.run_at_start() {
+                let area = |i: &Image| u64::from(i.width()) * u64::from(i.height());
+                if best.as_ref().is_none_or(|b| area(&image) > area(b)) {
+                    best = Some(image);
+                }
+            }
+        }
+        best.ok_or(error)
+    }
+
+    fn run_at_start(self) -> Result<Image> {
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -306,4 +333,31 @@ impl<'a> Decode<'a> {
             _ => image,
         })
     }
+}
+
+const CARVE_SIGNATURES: [&[u8]; 8] = [
+    b"\x89PNG\r\n\x1a\n",
+    b"GIF87a",
+    b"GIF89a",
+    b"\xFF\xD8\xFF",
+    b"qoif",
+    b"farbfeld",
+    b"8BPS",
+    b"DDS ",
+];
+
+/// Offsets after the start where a strong image signature begins (at most 8, in file order).
+fn carve_offsets(bytes: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    for at in 1..bytes.len() {
+        let rest = &bytes[at..];
+        let riff = rest.len() >= 12 && &rest[..4] == b"RIFF" && &rest[8..12] == b"WEBP";
+        if riff || CARVE_SIGNATURES.iter().any(|s| rest.starts_with(s)) {
+            found.push(at);
+            if found.len() == 8 {
+                break;
+            }
+        }
+    }
+    found
 }
