@@ -72,3 +72,35 @@ fn damaged_app_and_comment_segments_are_skipped() {
         assert_eq!(got.samples_u16(), whole.samples_u16());
     }
 }
+
+#[test]
+fn cut_progressive_file_keeps_the_decoded_scans() {
+    let image = picture(64, 64);
+    let bytes = image
+        .encode(Encode::JpegProgressive {
+            quality: 85,
+            subsampling: Subsampling::S420,
+        })
+        .unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let sos: Vec<usize> = (0..bytes.len() - 1)
+        .filter(|&i| bytes[i] == 0xFF && bytes[i + 1] == 0xDA)
+        .collect();
+    assert!(sos.len() > 3);
+    let error = |cut: usize| -> f64 {
+        let got = Decode::new(&bytes[..cut]).partial(true).run().unwrap();
+        let sum: u64 = whole
+            .samples_u16()
+            .iter()
+            .zip(got.samples_u16())
+            .map(|(a, b)| (i64::from(*a) - i64::from(b)).unsigned_abs().pow(2))
+            .sum();
+        sum as f64
+    };
+    Decode::new(&bytes[..bytes.len() - 20]).strict(true).run().unwrap_err();
+    let mid_first = usize::midpoint(sos[0], sos[1]);
+    let mid_last = usize::midpoint(sos[sos.len() - 1], bytes.len());
+    let (first, last) = (error(mid_first), error(mid_last));
+    assert!(last < first, "later cut {last} not better than earlier cut {first}");
+    assert!(error(sos[sos.len() - 1] + 10) <= first);
+}
