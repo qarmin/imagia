@@ -928,7 +928,7 @@ pub(super) fn decode_blocks_float(
 }
 
 /// The 2D block footprints in the order of the GL and Vulkan format lists (0 = 4x4 .. 13 = 12x12).
-const SIZES: [(u32, u32); 14] = [
+pub(super) const SIZES: [(u32, u32); 14] = [
     (4, 4),
     (5, 4),
     (5, 5),

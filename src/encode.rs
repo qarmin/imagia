@@ -377,6 +377,13 @@ pub enum Encode {
         zlib: bool,
         mips: bool,
     },
+    /// KTX 2.0 with lossy ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, footprint as in [`Encode::Astc`]; 8-bit input), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Astc {
+        block_width: u8,
+        block_height: u8,
+        zlib: bool,
+        mips: bool,
+    },
     /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
     Astc {
         block_width: u8,
@@ -522,7 +529,8 @@ impl Encode {
             | Self::Ktx2ZstdMips
             | Self::Ktx2Block { .. }
             | Self::Ktx2BlockZstd { .. }
-            | Self::Ktx2Etc1 { .. } => Format::Ktx,
+            | Self::Ktx2Etc1 { .. }
+            | Self::Ktx2Astc { .. } => Format::Ktx,
             Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,

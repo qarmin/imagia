@@ -763,6 +763,46 @@ pub(crate) fn encode2_etc1(image: &Image, zlib: Supercompression, mips: bool) ->
     ))
 }
 
+/// KTX 2.0 with ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, colour model ASTC 162) from the ASTC encoder, one level or a box-filtered mip chain.
+pub(crate) fn encode2_astc(
+    image: &Image,
+    (bw, bh): (u32, u32),
+    zlib: Supercompression,
+    mips: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let index = astc::SIZES
+        .iter()
+        .position(|&size| size == (bw, bh))
+        .ok_or_else(|| Error::unsupported(CODEC, format!("ASTC block footprint {bw}x{bh}")))?;
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "ASTC in KTX 2.0 needs 8-bit input"));
+    };
+    let dims = (image.width(), image.height(), image.channels());
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        let level = Image::from_u8(w, h, image.color(), level)?;
+        let file = astc::enc::encode(&level, bw, bh, threads)?;
+        levels.push(file[16..].to_vec());
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 16;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ASTC, linear transfer, 16 byte blocks, one 128-bit ASTC_DATA sample
+    descriptor.extend(words(&[162 | 1 << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
+    descriptor.extend(words(&[127 << 16, 0, 0, u32::MAX]));
+    Ok(write2(
+        157 + 2 * index as u32,
+        1,
+        &descriptor,
+        (image.width(), image.height(), 16),
+        &levels,
+        zlib,
+    ))
+}
+
 /// KTX 2.0 with BC6H blocks (`BC6H_UFLOAT_BLOCK` or `BC6H_SFLOAT_BLOCK`) from a float picture, one level or a box-filtered
 /// mip chain; alpha is dropped and gray becomes RGB.
 pub(crate) fn encode2_bc6h(

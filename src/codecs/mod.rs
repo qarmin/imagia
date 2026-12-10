@@ -962,6 +962,19 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "ktx")]
         Encode::Ktx2Etc1 { zlib, mips } => ktx::encode2_etc1(image, ktx::Supercompression::zlib(zlib), mips),
         #[cfg(feature = "ktx")]
+        Encode::Ktx2Astc {
+            block_width,
+            block_height,
+            zlib,
+            mips,
+        } => ktx::encode2_astc(
+            image,
+            (u32::from(block_width), u32::from(block_height)),
+            ktx::Supercompression::zlib(zlib),
+            mips,
+            threads,
+        ),
+        #[cfg(feature = "ktx")]
         Encode::Ktx2ZstdMips => ktx::encode2(image, ktx::Supercompression::Zstd, true),
         #[cfg(feature = "ktx")]
         Encode::Ktx2Mips { zlib } => ktx::encode2(image, ktx::Supercompression::zlib(zlib), true),

@@ -357,3 +357,52 @@ fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
     )
     .unwrap();
 }
+
+#[test]
+fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
+    use imgalifier::{Encode, Image};
+    let rgb: Vec<u8> = (0..21 * 14 * 3)
+        .map(|i| ((i / 3 % 21) * 11 + (i / 63) * 9 + (i % 3) * 40) as u8)
+        .collect();
+    let image = Image::from_u8(21, 14, ColorType::Rgb, rgb).unwrap();
+    for (bw, bh, vk) in [(4u8, 4u8, 157u32), (6, 6, 165), (12, 10, 181)] {
+        let via_astc = Decode::new(
+            &image
+                .encode(Encode::Astc {
+                    block_width: bw,
+                    block_height: bh,
+                })
+                .unwrap(),
+        )
+        .run()
+        .unwrap();
+        for (zlib, mips) in [(false, false), (true, false), (false, true), (true, true)] {
+            let bytes = image
+                .encode(Encode::Ktx2Astc {
+                    block_width: bw,
+                    block_height: bh,
+                    zlib,
+                    mips,
+                })
+                .unwrap();
+            assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), vk, "vkFormat");
+            let back = Decode::new(&bytes).run().unwrap();
+            assert_eq!(
+                back.as_u8().unwrap(),
+                via_astc.as_u8().unwrap(),
+                "{bw}x{bh} zlib={zlib} mips={mips}"
+            );
+        }
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = image
+        .encode(Encode::Ktx2Astc {
+            block_width: 6,
+            block_height: 6,
+            zlib: false,
+            mips: true,
+        })
+        .unwrap();
+    std::fs::write(format!("{dir}/astc.ktx2"), file).unwrap();
+}
