@@ -5,6 +5,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Verify (code exists, never built or never compared with a real reader)
 
 - KTX `Decode::frames` (`ktx.rs` `decode_pages`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
+- JPEG XL `Decode::partial` (skipped groups of truncated modular and VarDCT files; tested with own encoder files only): compare with a truncated `cjxl` file against libjxl's progressive output.
 - DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
 - Kodak DCR white balance (`kodak_dcr.rs`): compare the multipliers of tag `0x0848 + 0x03FC` with LibRaw's.
@@ -48,7 +49,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Recovery report: `Decode::partial` returns only the image with the missing part as zeros or mid gray. Add a result with the decoded extent (valid rows or MCU rows, a per-block or per-row validity mask, first error offset and kind, count of skipped chunks/segments), e.g. `Decode::run_report` returning `(Image, DecodeReport)`.
 - Resynchronise instead of stopping at the first error. JPEG: next RSTn marker after a Huffman error, skip a bad APPn/COM segment, continue past a bad SOS of a progressive file. PNG: skip a chunk with a bad length or CRC and find the next chunk signature, keep rows decoded before a deflate error, continue after an invalid filter type. GIF: skip a bad block. WebP: skip a bad chunk and damaged VP8 partitions. TIFF: skip a bad IFD entry, follow the next IFD. BMP: damaged RLE runs.
 - Missing headers: decode pixel data from caller hints or guessed values (PNG without or with a damaged IHDR; JPEG without SOI, SOF or tables via a sibling file's or the Annex K tables; JFIF or EXIF thumbnail as fallback), files with overwritten first bytes or a wrong extension, signature scanning inside the data (carving of an embedded image).
-- More formats under `partial`: JPEG 2000 (tiles and resolutions), JPEG XL (groups and passes), HEIF/AVIF (grid tiles), OpenEXR (rebuild a damaged offset table by scanning), PSD, DDS, JPEG-LS, QOI, TGA and the other simple layouts.
+- More formats under `partial`: JPEG 2000 (tiles and resolutions), HEIF/AVIF (grid tiles), OpenEXR (rebuild a damaged offset table by scanning), PSD, DDS, JPEG-LS, QOI, TGA and the other simple layouts.
 - Options beyond `partial`: a damage limit (maximum fraction missing, maximum skipped units) to sort files into intact, repairable and lost; a fill mode (zeros, gray, previous row, transparent alpha); an "intact" verdict API next to `Decode::strict` listing every anomaly (all bad CRCs, trailing data, missing EOI).
 - Repair output: write the recovered picture back as a valid file of the same format (lossless re-encode; JPEG via `transform_jpeg` without recompression, keeping metadata).
 - Tests: `scripts/damage_corpus.py` (truncate, flip bytes, zero a range, delete a chunk, swap the header) over `tests/corpus`, checking `partial` never panics or hangs, the report extent is correct and the recovered amount does not drop below a per-format baseline; a fuzz target for `partial` and the report.
@@ -88,7 +89,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG XL
 - Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.
-- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, truncated files (`Decode::partial`).
+- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file only skips whole groups (a group with a missing pass is skipped as a whole, a cut in the LF global, LF or HF global section or a single-section frame is an error; progressive passes are not used one by one).
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
 ### PNG

@@ -83,6 +83,8 @@ mod jpeg_wide_scaled;
 mod jpegls_extras;
 mod jxl_cicp;
 mod jxl_float_libjxl;
+#[cfg(feature = "jxl")]
+mod jxl_partial;
 mod ktx_files;
 mod low_depth_encode;
 mod meta_exif;
