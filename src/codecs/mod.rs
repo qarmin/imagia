@@ -19,6 +19,8 @@ mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
 #[cfg(feature = "dds")]
+mod bcn_enc_alpha;
+#[cfg(feature = "dds")]
 mod bcn_enc_subsets;
 #[cfg(feature = "biorad")]
 mod biorad;

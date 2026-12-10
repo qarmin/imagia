@@ -236,10 +236,16 @@ fn bc7_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
     if error == 0 {
         return block;
     }
-    match super::bcn_enc_subsets::block(rgba) {
-        Some((e, b)) if e < error => b,
-        _ => block,
+    let mut best = (error, block);
+    for candidate in [super::bcn_enc_subsets::block(rgba), super::bcn_enc_alpha::block(rgba)]
+        .into_iter()
+        .flatten()
+    {
+        if candidate.0 < best.0 {
+            best = candidate;
+        }
     }
+    best.1
 }
 
 type Bc7Ends = [([u8; 4], u8); 2];
