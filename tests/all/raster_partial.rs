@@ -60,3 +60,32 @@ fn cut_files_keep_the_part_that_was_read() {
     assert!(files > 20, "only {files} files checked");
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+#[test]
+fn psd_with_damaged_section_lengths_is_found_at_the_image_data() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut checked = 0;
+    for entry in std::fs::read_dir(root.join("tests/corpus/psd")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if path.extension().is_none_or(|e| e != "psd") || name.contains("cmyk") {
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let Ok(whole) = Decode::new(&bytes).run() else { continue };
+        let mode_len = u32::from_be_bytes(bytes[26..30].try_into().unwrap()) as usize;
+        let resources_at = 30 + mode_len;
+        let mut damaged = bytes;
+        damaged[resources_at..resources_at + 4].copy_from_slice(&0x7FFF_FFF0u32.to_be_bytes());
+        assert!(
+            Decode::new(&damaged).run().is_err(),
+            "{name}: strict accepted the damaged file"
+        );
+        let Ok(partial) = Decode::new(&damaged).format(Format::Psd).partial(true).run() else {
+            panic!("{name}: partial failed");
+        };
+        assert_eq!(partial.samples_u16(), whole.samples_u16(), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 3, "only {checked} files checked");
+}

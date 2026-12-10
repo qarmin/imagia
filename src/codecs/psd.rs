@@ -28,6 +28,11 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
+    fn take_u32_section(&mut self) -> Result<&'a [u8]> {
+        let n = self.u32()?;
+        self.take(n)
+    }
+
     fn u16(&mut self) -> Result<usize> {
         let s = self.take(2)?;
         Ok(usize::from(u16::from_be_bytes([s[0], s[1]])))
@@ -169,6 +174,55 @@ fn extra_channel(section: &[u8], version: usize) -> ExtraChannel {
     }
 }
 
+/// Offset of the compression field of the image data section when the sections before it are damaged: a raw
+/// section is the exact file tail, an RLE one starts with a plausible row count table that ends at the file end.
+fn find_image_data(
+    bytes: &[u8],
+    from: usize,
+    channels: usize,
+    h: usize,
+    row_len: usize,
+    version: usize,
+) -> Option<usize> {
+    let raw_len = row_len.checked_mul(h)?.checked_mul(channels)?;
+    if let Some(p) = bytes.len().checked_sub(raw_len + 2).filter(|&p| p >= from)
+        && bytes[p] == 0
+        && bytes[p + 1] == 0
+    {
+        return Some(p);
+    }
+    let wide = if version == 2 { 4 } else { 2 };
+    let table = channels.checked_mul(h)?.checked_mul(wide)?;
+    let max_row = 2 * row_len + 2;
+    let end_of_rle = |p: usize| -> Option<usize> {
+        if bytes[p] != 0 || bytes[p + 1] != 1 {
+            return None;
+        }
+        let mut sum = 0usize;
+        for c in bytes[p + 2..p + 2 + table].chunks_exact(wide) {
+            let count = c.iter().fold(0, |acc, &v| acc << 8 | usize::from(v));
+            if !(2..=max_row).contains(&count) {
+                return None;
+            }
+            sum += count;
+        }
+        Some(p + 2 + table + sum).filter(|&end| end <= bytes.len())
+    };
+    // layer data may hold a table of the same shape, so the one ending at the file end wins
+    let mut candidates = (from..bytes.len().saturating_sub(2 + table)).filter_map(|p| Some((p, end_of_rle(p)?)));
+    let exact = candidates.clone().find(|&(_, end)| end == bytes.len());
+    if let Some((p, _)) = exact {
+        return Some(p);
+    }
+    let raw_start = row_len
+        .checked_mul(h)?
+        .checked_mul(channels)?
+        .checked_add(2)
+        .and_then(|n| bytes.len().checked_sub(n))
+        .filter(|&p| p >= from && bytes[p] == 0 && bytes[p + 1] == 0);
+    raw_start.or_else(|| candidates.next_back().map(|(p, _)| p))
+}
+
 enum Decoded {
     Integer(Image),
     Float(FloatImage),
@@ -203,21 +257,38 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         return Err(Error::corrupt(CODEC, "fewer channels than the colour mode needs"));
     }
     options.limits.check(w as u32, h as u32, 4, 4)?;
-    let mode_len = r.u32()?;
-    let palette = r.take(mode_len)?;
-    let resources_len = r.u32()?;
-    let resources = r.take(resources_len)?;
-    let layers = if version == 2 {
-        let hi = r.u32()? as u64;
-        let lo = r.u32()? as u64;
-        usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
-    } else {
-        r.u32()?
-    };
-    let extra = extra_channel(r.take(layers)?, version);
-    let compression = r.u16()?;
-    let bps = (depth / 8).max(1);
     let row_len = (w * depth).div_ceil(8);
+    let sections = (|| -> Result<(&[u8], &[u8], ExtraChannel, usize)> {
+        let palette = r.take_u32_section()?;
+        let resources = r.take_u32_section()?;
+        let layers = if version == 2 {
+            let hi = r.u32()? as u64;
+            let lo = r.u32()? as u64;
+            usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
+        } else {
+            r.u32()?
+        };
+        let extra = extra_channel(r.take(layers)?, version);
+        Ok((palette, resources, extra, r.u16()?))
+    })();
+    let none = &bytes[..0];
+    let (palette, resources, extra, compression) = match sections {
+        Ok(found) if found.3 <= 3 || !options.partial => found,
+        _ if options.partial => {
+            let mode_section = bytes
+                .get(26..)
+                .and_then(|b| b.get(..4))
+                .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
+            let palette = mode_section
+                .and_then(|n| bytes.get(30..30usize.checked_add(n)?))
+                .unwrap_or(none);
+            r.at = find_image_data(bytes, 30, channels, h, row_len, version).unwrap_or(bytes.len());
+            (palette, none, ExtraChannel::Unknown, r.u16().unwrap_or(0))
+        }
+        Ok(found) => found,
+        Err(e) => return Err(e),
+    };
+    let bps = (depth / 8).max(1);
     let plane_len = row_len * h;
     let has_alpha = channels > mode.colour_channels() && extra != ExtraChannel::Selection && mode != Mode::Cmyk;
     let wanted = mode.colour_channels() + usize::from(has_alpha);
