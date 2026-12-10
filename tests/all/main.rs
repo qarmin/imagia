@@ -41,6 +41,7 @@ mod fits_wide;
 mod float_images;
 mod format_list;
 mod frame_limits;
+mod gain_map_libavif;
 #[cfg(feature = "gif")]
 mod gif_local_palettes;
 mod hdr_xyze;
