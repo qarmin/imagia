@@ -163,6 +163,8 @@ pub(crate) struct Profile {
     pub tile: u32,
     /// Quality layers (0 and 1: one), MQ coder only; the passes are spread over the layers by bit plane.
     pub layers: u32,
+    /// Progression order 0 to 4 (LRCP, RLCP, RPCL, PCRL, CPRL); `rpcl` overrides it with 2.
+    pub order: u8,
 }
 
 fn encode_band(
@@ -446,6 +448,10 @@ pub(crate) fn encode_with(
     let ht = profile.ht;
     let style = if ht { 0 } else { profile.style };
     let layers = profile.layers.max(1);
+    let order = if profile.rpcl { 2 } else { profile.order };
+    if order > 4 {
+        return Err(Error::InvalidArgument("JPEG 2000 progression order above 4".into()));
+    }
     if layers > 1 && (ht || style & t1::STYLE_BYPASS != 0 || layers > 255) {
         return Err(Error::unsupported(
             "jpeg2000",
@@ -607,12 +613,24 @@ pub(crate) fn encode_with(
             })
             .collect();
         let mut data = Vec::new();
-        for layer in 0..layers as usize {
-            for r in 0..=levels {
-                for resolutions in &mut states {
-                    data.extend_from_slice(&packet(&mut resolutions[r], layer, style));
-                }
-            }
+        let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
+        // One precinct per resolution, so the position loops of RPCL, PCRL and CPRL have a single step.
+        let sequence: Vec<(usize, usize, usize)> = match order {
+            0 => (0..layer_count)
+                .flat_map(|l| (0..resolution_count).flat_map(move |r| (0..component_count).map(move |c| (l, r, c))))
+                .collect(),
+            1 => (0..resolution_count)
+                .flat_map(|r| (0..layer_count).flat_map(move |l| (0..component_count).map(move |c| (l, r, c))))
+                .collect(),
+            2 => (0..resolution_count)
+                .flat_map(|r| (0..component_count).flat_map(move |c| (0..layer_count).map(move |l| (l, r, c))))
+                .collect(),
+            _ => (0..component_count)
+                .flat_map(|c| (0..resolution_count).flat_map(move |r| (0..layer_count).map(move |l| (l, r, c))))
+                .collect(),
+        };
+        for (layer, r, c) in sequence {
+            data.extend_from_slice(&packet(&mut states[c][r], layer, style));
         }
         Ok(data)
     };
@@ -673,7 +691,7 @@ pub(crate) fn encode_with(
     }
     let cod = [
         0,
-        if profile.rpcl { 2 } else { 0 },
+        order,
         0,
         layers as u8,
         u8::from(mct),

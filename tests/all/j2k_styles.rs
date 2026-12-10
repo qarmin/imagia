@@ -34,6 +34,7 @@ fn every_supported_style_round_trips() {
                     style,
                     tile: 0,
                     layers: 1,
+                    order: 0,
                 };
                 let stream = image.encode(how).unwrap();
                 assert_eq!(
@@ -56,6 +57,7 @@ fn unsupported_styles_are_refused() {
             style,
             tile: 0,
             layers: 1,
+            order: 0,
         };
         assert!(image.encode(how).is_err(), "{style:#04x}");
     }
@@ -78,6 +80,7 @@ fn openjpeg_reads_the_styled_streams() {
             style,
             tile: 0,
             layers: 1,
+            order: 0,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
         let Ok(run) = Command::new("opj_decompress")
@@ -119,6 +122,7 @@ fn tiled_streams_round_trip() {
                     style,
                     tile,
                     layers: 1,
+                    order: 0,
                 };
                 let stream = image.encode(how).unwrap();
                 assert_eq!(
@@ -140,6 +144,7 @@ fn tile_sizes_that_break_the_wavelet_alignment_are_refused() {
         style: 0,
         tile: 10,
         layers: 1,
+        order: 0,
     };
     image.encode(how).unwrap_err();
 }
@@ -161,6 +166,7 @@ fn openjpeg_reads_the_tiled_streams() {
             style: 0,
             tile,
             layers: 1,
+            order: 0,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
         let Ok(run) = Command::new("opj_decompress")
@@ -196,6 +202,7 @@ fn layered_streams_round_trip() {
                     style,
                     tile,
                     layers,
+                    order: 0,
                 };
                 let stream = image.encode(how).unwrap();
                 assert_eq!(
@@ -217,6 +224,7 @@ fn layers_are_refused_with_bypass() {
         style: 0x01,
         tile: 0,
         layers: 2,
+        order: 0,
     };
     image.encode(how).unwrap_err();
 }
@@ -257,6 +265,7 @@ fn openjpeg_reads_every_layer_prefix_with_growing_quality() {
             style,
             tile: 0,
             layers,
+            order: 0,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
         let mut previous = 0.0;
@@ -284,4 +293,70 @@ fn openjpeg_reads_every_layer_prefix_with_growing_quality() {
         }
         assert_eq!(previous, 99.0, "all layers are lossless");
     }
+}
+
+#[test]
+fn every_progression_order_round_trips_and_opens_in_openjpeg() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    let Pixels::U8(expected) = image.pixels() else {
+        unreachable!()
+    };
+    for order in 0..=4u8 {
+        for (layers, tile) in [(1u8, 0u32), (3, 0), (2, 20)] {
+            let how = Encode::Jpeg2000With {
+                resolutions: 3,
+                codeblock: 16,
+                style: 0,
+                tile,
+                layers,
+                order,
+            };
+            let stream = image.encode(how).unwrap();
+            assert_eq!(
+                decode(&stream).unwrap(),
+                image,
+                "order {order} layers {layers} tile {tile}"
+            );
+            let path = dir.join(format!("order_{order}_{layers}_{tile}.j2k"));
+            let out = dir.join(format!("order_{order}_{layers}_{tile}.ppm"));
+            std::fs::write(&path, &stream).unwrap();
+            let Ok(run) = Command::new("opj_decompress")
+                .arg("-i")
+                .arg(&path)
+                .arg("-o")
+                .arg(&out)
+                .output()
+            else {
+                eprintln!("opj_decompress not installed, skipped");
+                return;
+            };
+            assert!(
+                run.status.success(),
+                "order {order}: {}",
+                String::from_utf8_lossy(&run.stderr)
+            );
+            let ppm = std::fs::read(&out).unwrap();
+            assert_eq!(
+                &ppm[ppm.len() - expected.len()..],
+                expected.as_slice(),
+                "order {order} layers {layers}"
+            );
+        }
+    }
+}
+
+#[test]
+fn progression_orders_above_four_are_refused() {
+    let image = picture(8, 8, 8, ColorType::Gray);
+    let how = Encode::Jpeg2000With {
+        resolutions: 2,
+        codeblock: 16,
+        style: 0,
+        tile: 0,
+        layers: 1,
+        order: 5,
+    };
+    image.encode(how).unwrap_err();
 }

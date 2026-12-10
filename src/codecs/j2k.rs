@@ -25,6 +25,7 @@ pub(crate) fn encode_with_options(
     style: u8,
     tile: u32,
     layers: u8,
+    order: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
     const SUPPORTED: u8 =
@@ -42,6 +43,7 @@ pub(crate) fn encode_with_options(
             style,
             tile,
             layers: u32::from(layers),
+            order,
             ..Profile::default()
         },
     )

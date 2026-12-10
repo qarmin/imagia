@@ -269,6 +269,9 @@ pub struct EncodeArgs {
     /// JPEG 2000 quality layers [default: 1]
     #[arg(long)]
     pub layers: Option<u8>,
+    /// JPEG 2000 progression order 0-4: LRCP, RLCP, RPCL, PCRL, CPRL [default: 0]
+    #[arg(long)]
+    pub progression: Option<u8>,
     /// ASTC block footprint WxH [default: 6x6]
     #[arg(long, value_parser = parse_footprint)]
     pub footprint: Option<Footprint>,
@@ -318,11 +321,12 @@ enum Param {
     Block,
     Style,
     Layers,
+    Progression,
     Footprint,
 }
 
 impl Param {
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 30] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -351,6 +355,7 @@ impl Param {
         Self::Block,
         Self::Style,
         Self::Layers,
+        Self::Progression,
         Self::Footprint,
     ];
 
@@ -384,6 +389,7 @@ impl Param {
             Self::Block => "--block",
             Self::Style => "--style",
             Self::Layers => "--layers",
+            Self::Progression => "--progression",
             Self::Footprint => "--footprint",
         }
     }
@@ -424,6 +430,7 @@ impl EncodeArgs {
             Param::Block => self.block.is_some(),
             Param::Style => self.style.is_some(),
             Param::Layers => self.layers.is_some(),
+            Param::Progression => self.progression.is_some(),
             Param::Footprint => self.footprint.is_some(),
         }
     }
@@ -613,13 +620,14 @@ impl Reader<'_> {
                     self.take(Param::Resolutions, a.resolutions, 6),
                     self.take(Param::Codeblock, a.codeblock, 64),
                 );
-                if a.style.is_some() || a.layers.is_some() || a.tile.is_some() {
+                if a.style.is_some() || a.layers.is_some() || a.tile.is_some() || a.progression.is_some() {
                     Encode::Jpeg2000With {
                         resolutions,
                         codeblock,
                         style: self.take(Param::Style, a.style, 0),
                         tile: u32::from(self.take(Param::Tile, a.tile, 0)),
                         layers: self.take(Param::Layers, a.layers, 1),
+                        order: self.take(Param::Progression, a.progression, 0),
                     }
                 } else {
                     Encode::Jpeg2000 { resolutions, codeblock }

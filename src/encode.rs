@@ -189,13 +189,14 @@ pub enum Encode {
     /// Lossless JPEG 2000 with code-block style bits of the COD marker (T.800 table A.19): 0x01 selective arithmetic
     /// bypass, 0x02 reset context probabilities, 0x04 terminate on each pass, 0x08 vertically causal contexts, 0x20
     /// segmentation symbols (0x10 predictable termination and 0x40 HT are refused), and square tiles of `tile` samples
-    /// (0: one tile; otherwise a multiple of 2^(resolutions - 1) for an image of at most 32768 pixels), and `layers` quality layers (0 and 1: one; the coding passes are spread over the layers by bit plane; refused with the bypass style).
+    /// (0: one tile; otherwise a multiple of 2^(resolutions - 1) for an image of at most 32768 pixels), and `layers` quality layers (0 and 1: one; the coding passes are spread over the layers by bit plane; refused with the bypass style), and the packet progression `order` (0 LRCP, 1 RLCP, 2 RPCL, 3 PCRL, 4 CPRL).
     Jpeg2000With {
         resolutions: u8,
         codeblock: u8,
         style: u8,
         tile: u32,
         layers: u8,
+        order: u8,
     },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
