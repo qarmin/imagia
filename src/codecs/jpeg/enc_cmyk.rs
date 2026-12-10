@@ -1,0 +1,71 @@
+//! Four-component 8-bit JPEG from ink amounts: Adobe CMYK (transform 0) or YCCK (transform 2), values inverted as
+//! Photoshop writes them. Shares the float DCT and optimal Huffman writer of the 12-bit encoder; no subsampling.
+
+use super::enc12::{Geometry, Plane, Stream, write_stream};
+use crate::{Error, Result};
+
+const CODEC: &str = "jpeg";
+
+/// `cmyk` is interleaved C, M, Y, K with 0 for no ink; `ycck` stores the inks themselves as YCbCr (the Adobe inversion cancels libjpeg's 255 - RGB) plus K.
+pub(crate) fn encode(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bool) -> Result<Vec<u8>> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 {
+        return Err(Error::unsupported(CODEC, "empty image"));
+    }
+    if cmyk.len() != w * h * 4 {
+        return Err(Error::unsupported(CODEC, "CMYK buffer length does not match the size"));
+    }
+    let frame_w = u16::try_from(w).map_err(|_| Error::unsupported(CODEC, "width above 65535"))?;
+    let frame_h = u16::try_from(h).map_err(|_| Error::unsupported(CODEC, "height above 65535"))?;
+    let (mcus_x, mcus_y) = (w.div_ceil(8), h.div_ceil(8));
+    let (full_w, full_h) = (mcus_x * 8, mcus_y * 8);
+
+    let mut data = vec![vec![0f32; full_w * full_h]; 4];
+    for y in 0..full_h {
+        for x in 0..full_w {
+            let at = (y.min(h - 1) * w + x.min(w - 1)) * 4;
+            let ink = |c: usize| f32::from(255 - cmyk[at + c]);
+            let i = y * full_w + x;
+            if ycck {
+                let (r, g, b) = (f32::from(cmyk[at]), f32::from(cmyk[at + 1]), f32::from(cmyk[at + 2]));
+                data[0][i] = 0.299 * r + 0.587 * g + 0.114 * b;
+                data[1][i] = -0.168_736 * r - 0.331_264 * g + 0.5 * b + 128.0;
+                data[2][i] = 0.5 * r - 0.418_688 * g - 0.081_312 * b + 128.0;
+            } else {
+                for c in 0..3 {
+                    data[c][i] = ink(c);
+                }
+            }
+            data[3][i] = ink(3);
+        }
+    }
+    let tables = if ycck { [0, 1, 1, 0] } else { [0; 4] };
+    let planes: Vec<Plane> = data
+        .into_iter()
+        .zip(tables)
+        .map(|(data, table)| Plane {
+            h: 1,
+            v: 1,
+            stride: full_w,
+            rows: full_h,
+            data,
+            table,
+        })
+        .collect();
+    let mut adobe = b"Adobe".to_vec();
+    adobe.extend_from_slice(&[0, 100, 0, 0, 0, 0, if ycck { 2 } else { 0 }]);
+    write_stream(
+        &planes,
+        Geometry {
+            width: frame_w,
+            height: frame_h,
+            mcus_x,
+            mcus_y,
+        },
+        quality,
+        Stream {
+            precision: 8,
+            app14: Some(&adobe),
+        },
+    )
+}

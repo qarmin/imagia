@@ -7,6 +7,7 @@ mod arith_enc;
 pub(crate) mod dec;
 pub(crate) mod enc;
 pub(crate) mod enc12;
+pub(crate) mod enc_cmyk;
 mod hierarchical;
 mod prog;
 #[cfg(target_arch = "x86_64")]

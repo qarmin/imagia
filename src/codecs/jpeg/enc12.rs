@@ -63,19 +63,26 @@ fn nbits(v: i32) -> u32 {
     32 - v.unsigned_abs().leading_zeros()
 }
 
-fn quant_table(base: &[u16; 64], quality: u8) -> [u32; 64] {
+fn quant_table(base: &[u16; 64], quality: u8, factor: u32) -> [u32; 64] {
     let q = u32::from(quality.clamp(1, 100));
     let scale = if q < 50 { 5000 / q } else { 200 - q * 2 };
-    base.map(|b| ((u32::from(b) * scale + 50) / 100).clamp(1, 255) * 16)
+    base.map(|b| ((u32::from(b) * scale + 50) / 100).clamp(1, 255) * factor)
 }
 
 /// Quantised coefficients of one 8x8 block of a plane, in zigzag order.
-fn block(plane: &[f32], stride: usize, bx: usize, by: usize, cos: &[[f32; 8]; 8], quant: &[u32; 64]) -> [i16; 64] {
+fn block(
+    plane: &[f32],
+    stride: usize,
+    (bx, by): (usize, usize),
+    cos: &[[f32; 8]; 8],
+    quant: &[u32; 64],
+    center: f32,
+) -> [i16; 64] {
     let mut tmp = [[0f32; 8]; 8];
     for y in 0..8 {
         for u in 0..8 {
             tmp[y][u] = (0..8)
-                .map(|x| (plane[(by * 8 + y) * stride + bx * 8 + x] - CENTER) * cos[u][x])
+                .map(|x| (plane[(by * 8 + y) * stride + bx * 8 + x] - center) * cos[u][x])
                 .sum();
         }
     }
@@ -89,13 +96,13 @@ fn block(plane: &[f32], stride: usize, bx: usize, by: usize, cos: &[[f32; 8]; 8]
     NATURAL_ORDER.map(|n| natural[n])
 }
 
-struct Plane {
-    h: usize,
-    v: usize,
-    stride: usize,
-    rows: usize,
-    data: Vec<f32>,
-    table: usize,
+pub(super) struct Plane {
+    pub h: usize,
+    pub v: usize,
+    pub stride: usize,
+    pub rows: usize,
+    pub data: Vec<f32>,
+    pub table: usize,
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
@@ -168,7 +175,59 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
         });
     }
 
-    let tables = [quant_table(&LUMA_QUANT, quality), quant_table(&CHROMA_QUANT, quality)];
+    write_stream(
+        &planes,
+        Geometry {
+            width,
+            height,
+            mcus_x,
+            mcus_y,
+        },
+        quality,
+        Stream {
+            precision: 12,
+            app14: None,
+        },
+    )
+}
+
+pub(super) struct Geometry {
+    pub width: u16,
+    pub height: u16,
+    pub mcus_x: usize,
+    pub mcus_y: usize,
+}
+
+pub(super) struct Stream<'a> {
+    pub precision: u8,
+    /// Payload of an APP14 (Adobe) segment written before the frame header.
+    pub app14: Option<&'a [u8]>,
+}
+
+/// Sequential Huffman stream with optimal tables of component planes already padded to whole MCUs; table 0 is the
+/// luma quantisation table, any other id the chroma one.
+pub(super) fn write_stream(
+    planes: &[Plane],
+    Geometry {
+        width,
+        height,
+        mcus_x,
+        mcus_y,
+    }: Geometry,
+    quality: u8,
+    Stream { precision, app14 }: Stream,
+) -> Result<Vec<u8>> {
+    let comp_count = planes.len();
+    let gray = planes.iter().all(|p| p.table == 0);
+    let (factor, center, sof_marker) = if precision == 12 {
+        (16, CENTER, 0xC1)
+    } else {
+        (1, 128.0, 0xC0)
+    };
+    let tables = [
+        quant_table(&LUMA_QUANT, quality, factor),
+        quant_table(&CHROMA_QUANT, quality, factor),
+    ];
     let mut cos = [[0f32; 8]; 8];
     for (u, row) in cos.iter_mut().enumerate() {
         let scale = if u == 0 {
@@ -190,7 +249,14 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
                     for xx in 0..p.h {
                         blocks.push((
                             ci,
-                            block(&p.data, p.stride, mx * p.h + xx, my * p.v + yy, &cos, &tables[p.table]),
+                            block(
+                                &p.data,
+                                p.stride,
+                                (mx * p.h + xx, my * p.v + yy),
+                                &cos,
+                                &tables[p.table],
+                                center,
+                            ),
                         ));
                     }
                 }
@@ -200,7 +266,7 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
 
     let mut dc_counts = [[0i64; 256]; 2];
     let mut ac_counts = [[0i64; 256]; 2];
-    let mut last = [0i32; 3];
+    let mut last = [0i32; 4];
     for (ci, zz) in &blocks {
         let t = planes[*ci].table;
         let dc = i32::from(zz[0]);
@@ -232,21 +298,29 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
     }
 
     let mut out = vec![0xFF, 0xD8];
+    if let Some(app14) = app14 {
+        segment(&mut out, 0xEE, app14);
+    }
     for (t, table) in tables.iter().enumerate().take(used) {
-        let mut dqt = vec![0x10 | t as u8];
+        let wide = precision == 12;
+        let mut dqt = vec![(u8::from(wide) << 4) | t as u8];
         for &n in &NATURAL_ORDER {
-            dqt.extend_from_slice(&(table[n] as u16).to_be_bytes());
+            if wide {
+                dqt.extend_from_slice(&(table[n] as u16).to_be_bytes());
+            } else {
+                dqt.push(table[n] as u8);
+            }
         }
         segment(&mut out, 0xDB, &dqt);
     }
-    let mut sof = vec![12];
+    let mut sof = vec![precision];
     sof.extend_from_slice(&height.to_be_bytes());
     sof.extend_from_slice(&width.to_be_bytes());
     sof.push(comp_count as u8);
     for (ci, p) in planes.iter().enumerate() {
         sof.extend_from_slice(&[ci as u8 + 1, ((p.h << 4) | p.v) as u8, p.table as u8]);
     }
-    segment(&mut out, 0xC1, &sof);
+    segment(&mut out, sof_marker, &sof);
     for t in 0..used {
         for (class, (bits, values)) in [(0u8, &dc_tables[t]), (1, &ac_tables[t])] {
             let mut dht = vec![(class << 4) | t as u8];
@@ -265,7 +339,7 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
     let dc_codes: Vec<_> = dc_tables.iter().map(|(b, v)| codes(b, v)).collect();
     let ac_codes: Vec<_> = ac_tables.iter().map(|(b, v)| codes(b, v)).collect();
     let mut writer = Bits { out, acc: 0, count: 0 };
-    let mut last = [0i32; 3];
+    let mut last = [0i32; 4];
     let extra = |v: i32, n: u32| (if v < 0 { v - 1 } else { v } as u32) & ((1u32 << n) - 1);
     for (ci, zz) in &blocks {
         let t = planes[*ci].table;

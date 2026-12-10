@@ -115,6 +115,14 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     Ok((w as u32, h as u32, data))
 }
 
+/// Baseline JPEG of interleaved C, M, Y, K ink amounts (0 none, 255 full) with an Adobe marker, as Photoshop writes
+/// them (inverted samples); `ycck` stores the inks as YCbCr plus K instead of plain CMYK. `decode_jpeg_cmyk` reads the
+/// result back.
+#[cfg(feature = "jpeg")]
+pub fn encode_jpeg_cmyk(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bool) -> Result<Vec<u8>> {
+    codecs::jpeg::enc_cmyk::encode(width, height, cmyk, quality, ycck)
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]
