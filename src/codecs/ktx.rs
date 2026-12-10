@@ -791,9 +791,15 @@ pub(crate) fn encode2_etc1(
     ))
 }
 
-/// KTX 2.0 with unsigned EAC blocks: `ETC2_EAC_R11_UNORM_BLOCK` from the first channel, or with `two_channels`
+/// KTX 2.0 with EAC blocks (`SNORM` when `signed`): `ETC2_EAC_R11_UNORM_BLOCK` from the first channel, or with `two_channels`
 /// `ETC2_EAC_RG11_UNORM_BLOCK` from the first two (gray is expanded to RGB first); 8-bit samples are widened to 11 bits.
-pub(crate) fn encode2_eac(image: &Image, two_channels: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2_eac(
+    image: &Image,
+    two_channels: bool,
+    signed: bool,
+    zlib: Supercompression,
+    mips: bool,
+) -> Result<Vec<u8>> {
     let source = if two_channels {
         image.to_color(ColorType::Rgb)
     } else {
@@ -807,7 +813,7 @@ pub(crate) fn encode2_eac(image: &Image, two_channels: bool, zlib: Supercompress
     let (mut w, mut h) = (source.width() as usize, source.height() as usize);
     let mut levels = Vec::new();
     for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
-        levels.push(super::etc::encode_eac_blocks(&level, (w, h), dims.2, channels));
+        levels.push(super::etc::encode_eac_blocks(&level, (w, h), dims.2, channels, signed));
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
     }
     let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
@@ -818,14 +824,19 @@ pub(crate) fn encode2_eac(image: &Image, two_channels: bool, zlib: Supercompress
     descriptor.extend(words(&[161 | 1 << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
     for channel in 0..channels as u32 {
         descriptor.extend(words(&[
-            (64 * channel) | (63 << 16) | (13 + channel) << 24,
+            (64 * channel) | (63 << 16) | (13 + channel) << 24 | u32::from(signed) << 30,
             0,
-            0,
-            u32::MAX,
+            if signed { (-1023i32) as u32 } else { 0 },
+            if signed { 1023 } else { u32::MAX },
         ]));
     }
     Ok(write2(
-        if two_channels { 155 } else { 153 },
+        match (two_channels, signed) {
+            (false, false) => 153,
+            (false, true) => 154,
+            (true, false) => 155,
+            (true, true) => 156,
+        },
         1,
         &descriptor,
         (source.width(), source.height(), bytes as usize),

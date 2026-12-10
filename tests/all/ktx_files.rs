@@ -595,17 +595,24 @@ fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
         })
         .collect();
     let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb.clone()).unwrap();
-    for (two_channels, zlib, mips) in [(false, false, false), (true, true, false), (true, false, true)] {
+    for (two_channels, signed, zlib, mips) in [
+        (false, false, false, false),
+        (true, false, true, false),
+        (true, false, false, true),
+        (false, true, false, false),
+        (true, true, true, false),
+    ] {
         let bytes = image
             .encode(Encode::Ktx2Eac {
                 two_channels,
+                signed,
                 zlib,
                 mips,
             })
             .unwrap();
         assert_eq!(
             u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
-            if two_channels { 155 } else { 153 },
+            153 + u32::from(signed) + 2 * u32::from(two_channels),
             "vkFormat"
         );
         let back = Decode::new(&bytes).run().unwrap();
@@ -622,13 +629,17 @@ fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
                 worst = worst.max(u32::from(got[p * stride + c]).abs_diff(u32::from(rgb[p * 3 + c]) * 257));
             }
         }
-        assert!(worst <= 2600, "error {worst} of 65535 two={two_channels}");
+        assert!(
+            worst <= 2600,
+            "error {worst} of 65535 two={two_channels} signed={signed}"
+        );
     }
     let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
     std::fs::create_dir_all(&dir).unwrap();
     let file = image
         .encode(Encode::Ktx2Eac {
             two_channels: true,
+            signed: false,
             zlib: false,
             mips: false,
         })

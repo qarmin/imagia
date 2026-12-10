@@ -378,11 +378,16 @@ fn encode_eac_alpha_block(values: &[u8; 16]) -> [u8; 8] {
     word.to_be_bytes()
 }
 
-/// One unsigned EAC R11 block for 16 values of 0..=2047 in row-major order.
-fn encode_eac_r11_block(values: &[u16; 16]) -> [u8; 8] {
-    let (low, high) = values
-        .iter()
-        .fold((2047i32, 0i32), |(l, h), &v| (l.min(i32::from(v)), h.max(i32::from(v))));
+/// One EAC R11 block for 16 values in row-major order: 0..=2047 or, when `signed`, -1023..=1023.
+fn encode_eac_r11_block(values: &[i16; 16], signed: bool) -> [u8; 8] {
+    let (floor, ceiling, offset, base_range) = if signed {
+        (-1023, 1023, 0, -127..=127)
+    } else {
+        (0, 2047, 4, 0..=255)
+    };
+    let (low, high) = values.iter().fold((ceiling, floor), |(l, h), &v| {
+        (l.min(i32::from(v)), h.max(i32::from(v)))
+    });
     let mid = i32::midpoint(low, high);
     let mut best = (i64::MAX, 0u8, 0u8, 0u8, [0u8; 16]);
     for (table, modifiers) in EAC_MODIFIERS.iter().enumerate() {
@@ -393,10 +398,10 @@ fn encode_eac_r11_block(values: &[u16; 16]) -> [u8; 8] {
             if (high - low) > span * factor * 2 + 16 || (high - low) * 2 + 16 < span * factor {
                 continue;
             }
-            let ideal = (mid - centre * factor - 4) / 8;
+            let ideal = (mid - centre * factor - offset).div_euclid(8);
             for shift in -2..=2 {
-                let base = (ideal + shift).clamp(0, 255);
-                let level = base * 8 + 4;
+                let base = (ideal + shift).clamp(*base_range.start(), *base_range.end());
+                let level = base * 8 + offset;
                 let mut error = 0i64;
                 let mut picks = [0u8; 16];
                 for (pixel, &value) in values.iter().enumerate() {
@@ -404,7 +409,7 @@ fn encode_eac_r11_block(values: &[u16; 16]) -> [u8; 8] {
                         .iter()
                         .enumerate()
                         .map(|(i, m)| {
-                            let d = i64::from((level + m * factor).clamp(0, 2047)) - i64::from(value);
+                            let d = i64::from((level + m * factor).clamp(floor, ceiling)) - i64::from(value);
                             (d * d, i)
                         })
                         .min()
@@ -428,22 +433,32 @@ fn encode_eac_r11_block(values: &[u16; 16]) -> [u8; 8] {
     word.to_be_bytes()
 }
 
-/// EAC R11 blocks (8 bytes) or RG11 blocks (16 bytes) of the first `channels` of interleaved 8-bit samples, widened to 11 bits.
-pub(super) fn encode_eac_blocks(samples: &[u8], (w, h): (usize, usize), stride: usize, channels: usize) -> Vec<u8> {
+/// EAC R11 blocks (8 bytes) or RG11 blocks (16 bytes) of the first `channels` of interleaved 8-bit samples, widened to 11 bits (or spread over -1023..=1023 when `signed`).
+pub(super) fn encode_eac_blocks(
+    samples: &[u8],
+    (w, h): (usize, usize),
+    stride: usize,
+    channels: usize,
+    signed: bool,
+) -> Vec<u8> {
     let (blocks_x, blocks_y) = (w.div_ceil(4), h.div_ceil(4));
     let mut out = Vec::with_capacity(blocks_x * blocks_y * 8 * channels);
     for by in 0..blocks_y {
         for bx in 0..blocks_x {
             for channel in 0..channels {
-                let mut values = [0u16; 16];
+                let mut values = [0i16; 16];
                 for y in 0..4 {
                     for x in 0..4 {
                         let at = ((by * 4 + y).min(h - 1) * w + (bx * 4 + x).min(w - 1)) * stride + channel;
-                        let v = u16::from(samples[at]);
-                        values[y * 4 + x] = v << 3 | v >> 5;
+                        let v = i32::from(samples[at]);
+                        values[y * 4 + x] = if signed {
+                            ((v * 2046 + 127) / 255 - 1023) as i16
+                        } else {
+                            (v << 3 | v >> 5) as i16
+                        };
                     }
                 }
-                out.extend_from_slice(&encode_eac_r11_block(&values));
+                out.extend_from_slice(&encode_eac_r11_block(&values, signed));
             }
         }
     }

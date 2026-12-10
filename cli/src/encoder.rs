@@ -110,6 +110,8 @@ pub enum Encoder {
     Ktx2Etc2RgbaSrgb,
     Ktx2EacR11,
     Ktx2EacRg11,
+    Ktx2EacR11Signed,
+    Ktx2EacRg11Signed,
     Ktx2Astc,
     Ktx2AstcSrgb,
     Astc,
@@ -829,11 +831,14 @@ impl Reader<'_> {
                     srgb: matches!(encoder, Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2RgbaSrgb),
                 }
             }
-            Encoder::Ktx2EacR11 | Encoder::Ktx2EacRg11 => Encode::Ktx2Eac {
-                two_channels: encoder == Encoder::Ktx2EacRg11,
-                zlib: false,
-                mips: self.take(Param::Mips, a.mips, false),
-            },
+            Encoder::Ktx2EacR11 | Encoder::Ktx2EacRg11 | Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed => {
+                Encode::Ktx2Eac {
+                    two_channels: matches!(encoder, Encoder::Ktx2EacRg11 | Encoder::Ktx2EacRg11Signed),
+                    signed: matches!(encoder, Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed),
+                    zlib: false,
+                    mips: self.take(Param::Mips, a.mips, false),
+                }
+            }
             Encoder::Ktx2Astc | Encoder::Ktx2AstcSrgb => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -973,6 +978,8 @@ impl Encoder {
                 | Self::Ktx2Etc2RgbaSrgb
                 | Self::Ktx2EacR11
                 | Self::Ktx2EacRg11
+                | Self::Ktx2EacR11Signed
+                | Self::Ktx2EacRg11Signed
                 | Self::Ktx2Astc
                 | Self::Ktx2AstcSrgb
                 | Self::Astc
@@ -1122,9 +1129,25 @@ mod tests {
                 ..
             } => Encoder::Ktx2Etc2RgbaSrgb,
             Encode::Ktx2Eac {
-                two_channels: false, ..
+                two_channels: false,
+                signed: false,
+                ..
             } => Encoder::Ktx2EacR11,
-            Encode::Ktx2Eac { two_channels: true, .. } => Encoder::Ktx2EacRg11,
+            Encode::Ktx2Eac {
+                two_channels: true,
+                signed: false,
+                ..
+            } => Encoder::Ktx2EacRg11,
+            Encode::Ktx2Eac {
+                two_channels: false,
+                signed: true,
+                ..
+            } => Encoder::Ktx2EacR11Signed,
+            Encode::Ktx2Eac {
+                two_channels: true,
+                signed: true,
+                ..
+            } => Encoder::Ktx2EacRg11Signed,
             Encode::Ktx2Astc { srgb: false, .. } => Encoder::Ktx2Astc,
             Encode::Ktx2Astc { srgb: true, .. } => Encoder::Ktx2AstcSrgb,
             Encode::Astc { .. } => Encoder::Astc,

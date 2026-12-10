@@ -387,6 +387,8 @@ pub enum Encode {
     /// KTX 2.0 with lossy unsigned EAC blocks, one channel (`ETC2_EAC_R11_UNORM_BLOCK`, from the first channel) or with `two_channels` two (`ETC2_EAC_RG11_UNORM_BLOCK`, from red and green); 8-bit input widened to 11 bits, stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
     Ktx2Eac {
         two_channels: bool,
+        /// Signed blocks (`ETC2_EAC_R11_SNORM_BLOCK`/`RG11_SNORM`): 0..=255 spreads over -1023..=1023.
+        signed: bool,
         zlib: bool,
         mips: bool,
     },
