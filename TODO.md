@@ -209,7 +209,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
 
 ## proc
-- Text drawing (needs a bundled bitmap font), hole contours in `find_contours`, contour simplification (Douglas-Peucker), convex hull, FFT based template matching, multi-threaded and SIMD versions of the slow loops (morphology, template matching, Harris).
+- Text drawing (needs a bundled bitmap font), hole contours in `find_contours`, FFT based template matching, multi-threaded and SIMD versions of the slow loops (morphology, template matching, Harris).
 
 ## Command line (`cli/`)
 - `process` subcommand: crop, rotate, flip, gray, levels and the `proc` functions (morphology, Canny, ...) on a file, kept out of `convert`.

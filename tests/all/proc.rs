@@ -226,3 +226,19 @@ fn template_matching_locates_the_patch() {
         assert_eq!((x, y), (22, 12), "{method:?}");
     }
 }
+
+#[test]
+fn convex_hull_and_simplified_contour() {
+    let img = square(20, 20, 3, 4, 9);
+    let contour = &find_contours(&img)[0];
+    let hull = contour.convex_hull();
+    assert_eq!(hull.len(), 4);
+    for corner in [(3, 4), (11, 4), (11, 12), (3, 12)] {
+        assert!(hull.contains(&corner));
+    }
+    assert_eq!(hull[0], (3, 4));
+    assert_eq!(hull[1], (11, 4));
+    assert_eq!(contour.simplify(0.5).len(), 4);
+    assert_eq!(convex_hull(&[(1, 1), (1, 1)]), vec![(1, 1)]);
+    assert_eq!(convex_hull(&[(0, 0), (2, 0), (1, 1), (1, 0)]).len(), 3);
+}
