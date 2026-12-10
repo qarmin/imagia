@@ -23,6 +23,10 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Bmp => bmp(bytes),
         #[cfg(feature = "tiff")]
         Format::Tiff => tiff(bytes),
+        #[cfg(feature = "qoi")]
+        Format::Qoi => qoi(bytes),
+        #[cfg(feature = "farbfeld")]
+        Format::Farbfeld => farbfeld(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
@@ -36,7 +40,11 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken(codec, m);
     let is_codestream = bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(&[0xFF, 0x4F]);
     if is_codestream {
-        return Ok(());
+        return if format == Format::Jpeg2000 && bytes.starts_with(&[0xFF, 0x4F]) && !bytes.ends_with(&[0xFF, 0xD9]) {
+            Err(bad("codestream does not end with EOC"))
+        } else {
+            Ok(())
+        };
     }
     let mut at = 0usize;
     let mut first = true;
@@ -386,4 +394,28 @@ fn tiff(bytes: &[u8]) -> Result<()> {
         next = if big { u64_at(link)? } else { u32_at(link)? };
     }
     Ok(())
+}
+
+/// The stream ends with the 8-byte end marker (seven zero bytes and a one) and nothing follows it.
+#[cfg(feature = "qoi")]
+fn qoi(bytes: &[u8]) -> Result<()> {
+    if bytes.len() < 22 || !bytes.ends_with(&[0, 0, 0, 0, 0, 0, 0, 1]) {
+        return Err(broken("qoi", "missing end marker"));
+    }
+    Ok(())
+}
+
+/// The file holds exactly the header and `width * height` 8-byte pixels.
+#[cfg(feature = "farbfeld")]
+fn farbfeld(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("farbfeld", m);
+    let head = bytes.get(8..16).ok_or_else(|| bad("truncated header"))?;
+    let width = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
+    let height = u64::from(u32::from_be_bytes([head[4], head[5], head[6], head[7]]));
+    let expected = 16 + width * height * 8;
+    match (bytes.len() as u64).cmp(&expected) {
+        std::cmp::Ordering::Less => Err(bad("file is shorter than the pixel data")),
+        std::cmp::Ordering::Greater => Err(bad("data after the pixels")),
+        std::cmp::Ordering::Equal => Ok(()),
+    }
 }

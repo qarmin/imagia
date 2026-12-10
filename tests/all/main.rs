@@ -25,6 +25,7 @@ mod corpus_threads;
 mod dds_encoders;
 mod dds_snorm;
 mod decode_strict;
+mod decode_strict_simple;
 mod dicom_frames;
 #[cfg(feature = "dicom-rs")]
 mod dicom_rs_adapter;
