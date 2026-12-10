@@ -30,6 +30,7 @@ mod decode_strict_simple;
 mod dicom_frames;
 #[cfg(feature = "dicom-rs")]
 mod dicom_rs_adapter;
+mod error_kind;
 mod exif;
 mod exr_deep;
 mod exr_dwa;

@@ -83,7 +83,7 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
 pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Subsampling, TiffCompression};
-pub use error::{Error, Result};
+pub use error::{Error, ErrorKind, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::{Format, FormatGroup};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};

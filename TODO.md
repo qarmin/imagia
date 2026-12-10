@@ -18,6 +18,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `Decode::partial` of HEIF/AVIF grids (`heif/decode.rs` `decode_grid`: failing tiles gray and opaque; tested with a cut HEIC file only, no AVIF test, no libheif comparison).
 - `Decode::partial` of QOI, farbfeld, PNM, TGA, DDS, PSD (`tests/all/raster_partial.rs`) and JPEG-LS (`jpegls/decode.rs`: rows before a cut or bad code kept, a damaged restart interval skipped, `tests/all/jpegls_partial.rs`): checked on cut or damaged own files only, not with files damaged by another tool or CharLS output.
 - KTX `Decode::partial` (`ktx.rs` `zero_padded`: cut pixel data of KTX 1.1 and stored KTX 2.0 files completed with zeros, zlib levels keep the inflated prefix and Zstandard levels the whole blocks before the cut (`zstd::decompress_partial`), a missing image size or level index ignored; `tests/all/ktx_files.rs`): own and hand-built files only.
+- `Error::kind` (`error.rs`, keyword classification of `Corrupt` messages; `tests/all/error_kind.rs` PNG only): check other codecs word truncation, checksum and header errors recognisably.
 - `Decode::run_report` (`report.rs`): tested on PNG only (`tests/all/decode_report.rs`); the verdicts of other formats depend on their strict checks.
 - GIF `Decode::partial` skipping unknown bytes and damaged extension blocks before an image (`gif.rs`, `tests/all/gif_local_palettes.rs`): own files only.
 - PNG `Decode::partial` resync after a damaged chunk length (`png/mod.rs` `Chunks::find_chunk`, invalid filter type continued in `decode_pixels`, `tests/all/png_resync.rs`): own files only, compare with a file damaged by another tool.
@@ -66,7 +67,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Options beyond `partial`: a damage limit (maximum fraction missing, maximum skipped units) to sort files into intact, repairable and lost; a fill mode (zeros, gray, previous row, transparent alpha); an "intact" verdict API next to `Decode::strict` listing every anomaly (all bad CRCs, trailing data, missing EOI).
 - Repair output: write the recovered picture back as a valid file of the same format (lossless re-encode; JPEG via `transform_jpeg` without recompression, keeping metadata).
 - Tests: `scripts/damage_corpus.py` (truncate, flip bytes, zero a range, delete a chunk, swap the header) over `tests/corpus`, checking `partial` never panics or hangs, the report extent is correct and the recovered amount does not drop below a per-format baseline; a fuzz target for `partial` and the report.
-- For czkawka: a cheap check-only mode (container walk plus decode into a discarded row buffer, no full image) and stable `Error` kinds (truncated, bad checksum, bad header, unsupported).
+- For czkawka: a cheap check-only mode (container walk plus decode into a discarded row buffer, no full image) (`Error::kind` exists, but damage kinds are guessed from the message text; codecs should report them explicitly).
 
 ## Format and extension lists for file finders (czkawka)
 - `Format::Raw::extensions()` lists 22 extensions; check dcs, crw, ari and the other extensions `rawler` reads against sample files and add those that decode.
