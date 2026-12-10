@@ -1,4 +1,4 @@
-//! Khronos KTX 1.1 and KTX 2.0 textures, first mip level, first array layer, cube face and depth slice. KTX 1.1: a
+//! Khronos KTX 1.1 and KTX 2.0 textures; `Decode::run` gives the first mip level, array layer, cube face and depth slice, `Decode::frames` every image. KTX 1.1: a
 //! 64-byte header in either byte order, key/value data, then per level a `u32` image size and the rows padded to 4
 //! bytes. KTX 2.0: an 80-byte little-endian header, a level index (largest level first), levels supercompressed with
 //! Zstandard or zlib or stored, rows packed. Uncompressed 8/16-bit unsigned, half and float samples (also
@@ -71,6 +71,32 @@ struct Texture<'a> {
     stride: usize,
     little: bool,
     flip: bool,
+    levels: usize,
+    /// Images of this level (array elements, faces and depth slices) at `chunk` bytes per element and face, `full` per slice.
+    images: usize,
+    slices: usize,
+    chunk: usize,
+    full: usize,
+}
+
+impl Texture<'_> {
+    fn view(&self, index: usize) -> Texture<'_> {
+        let at = (index / self.slices) * self.chunk + (index % self.slices) * self.full;
+        Texture {
+            payload: self.payload,
+            w: self.w,
+            h: self.h,
+            data: Cow::Borrowed(&self.data[at..]),
+            stride: self.stride,
+            little: self.little,
+            flip: self.flip,
+            levels: self.levels,
+            images: self.images,
+            slices: self.slices,
+            chunk: self.chunk,
+            full: self.full,
+        }
+    }
 }
 
 const fn plain(sample: Sample, stored: usize, color: ColorType) -> Payload {
@@ -281,7 +307,18 @@ fn image_bytes(payload: Payload, w: usize, h: usize, stride: usize) -> Option<us
     }
 }
 
-fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+/// Which image of the file to open: a mip level, and whether the data must hold every image of that level.
+#[derive(Clone, Copy)]
+struct Pick {
+    level: usize,
+    all: bool,
+}
+
+fn level_dim(size: usize, level: usize) -> usize {
+    size.checked_shr(level as u32).unwrap_or(0).max(1)
+}
+
+fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.len() < HEADER {
         return Err(truncated());
     }
@@ -297,13 +334,45 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
     } else {
         gl_plain(gl_type, gl_format)?
     };
-    let (w, h) = dimensions(field(6)?, field(7)?, payload, options)?;
+    let (w0, h0) = dimensions(field(6)?, field(7)?, payload, options)?;
+    let (depth, elements, faces, levels) = (
+        (field(8)? as usize).max(1),
+        field(9)? as usize,
+        (field(10)? as usize).max(1),
+        (field(11)? as usize).max(1),
+    );
+    if pick.level >= levels {
+        return Err(Error::corrupt(CODEC, "mip level out of range"));
+    }
     let key_value = field(12)? as usize;
     let kv = bytes
         .get(HEADER..HEADER.saturating_add(key_value))
         .ok_or_else(truncated)?;
-    let start = HEADER + key_value;
+    let level_layout = |level: usize| -> Result<(usize, usize, usize)> {
+        let (w, h) = (level_dim(w0, level), level_dim(h0, level));
+        let stride = match payload {
+            Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
+            Payload::Blocks(_) | Payload::Astc(_) => 0,
+        };
+        let full = match payload {
+            Payload::Plain(_) => stride.checked_mul(h),
+            _ => image_bytes(payload, w, h, stride),
+        };
+        let full = full.ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+        Ok((w, h, full))
+    };
+    let mut start = HEADER + key_value;
+    for _ in 0..pick.level {
+        let size = u32_at(bytes, start, little)? as usize;
+        let span = if faces > 1 && elements == 0 {
+            size.next_multiple_of(4).saturating_mul(faces)
+        } else {
+            size
+        };
+        start = start.saturating_add(4).saturating_add(span.next_multiple_of(4));
+    }
     let image_size = u32_at(bytes, start, little)? as usize;
+    let (w, h, full) = level_layout(pick.level)?;
     let stride = match payload {
         Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
         Payload::Blocks(_) | Payload::Astc(_) => 0,
@@ -312,9 +381,23 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
     if image_size < needed {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
+    let slice_depth = level_dim(depth, pick.level);
+    let chunk = full.saturating_mul(slice_depth).next_multiple_of(4);
+    let images = elements.max(1) * faces * slice_depth;
+    let len = if pick.all && faces > 1 && elements == 0 {
+        image_size.next_multiple_of(4).saturating_mul(faces)
+    } else {
+        image_size
+    };
     let data = bytes
-        .get(start + 4..(start + 4).saturating_add(image_size))
+        .get(start + 4..(start + 4).saturating_add(len))
         .ok_or_else(truncated)?;
+    let wanted = (elements.max(1) * faces - 1)
+        .saturating_mul(chunk)
+        .saturating_add(full.saturating_mul(slice_depth));
+    if pick.all && data.len() < wanted {
+        return Err(truncated());
+    }
     Ok(Texture {
         payload,
         w,
@@ -323,23 +406,39 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
         stride,
         little,
         flip: rows_up(kv, little, false),
+        levels,
+        images,
+        slices: slice_depth,
+        chunk,
+        full,
     })
 }
 
-fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.len() < HEADER2 + 24 {
         return Err(truncated());
     }
     let field = |index: usize| u32_at(bytes, 12 + 4 * index, true);
     let payload = vk_format(field(0)?)?;
-    let (w, h) = dimensions(field(2)?, field(3)?, payload, options)?;
+    let (w0, h0) = dimensions(field(2)?, field(3)?, payload, options)?;
+    let (depth, layers, faces, levels) = (
+        (field(4)? as usize).max(1),
+        (field(5)? as usize).max(1),
+        (field(6)? as usize).max(1),
+        (field(7)? as usize).max(1),
+    );
+    if pick.level >= levels {
+        return Err(Error::corrupt(CODEC, "mip level out of range"));
+    }
+    let (w, h) = (level_dim(w0, pick.level), level_dim(h0, pick.level));
     let scheme = field(8)?;
     let (kv_at, kv_len) = (field(11)? as usize, field(12)? as usize);
     let kv = bytes.get(kv_at..kv_at.saturating_add(kv_len)).unwrap_or_default();
-    let (at, len, full) = (
-        u64_at(bytes, HEADER2)?,
-        u64_at(bytes, HEADER2 + 8)?,
-        u64_at(bytes, HEADER2 + 16)?,
+    let entry = HEADER2 + 24 * pick.level;
+    let (at, len, full_len) = (
+        u64_at(bytes, entry)?,
+        u64_at(bytes, entry + 8)?,
+        u64_at(bytes, entry + 16)?,
     );
     let level = bytes.get(at..at.saturating_add(len)).ok_or_else(truncated)?;
     let stride = match payload {
@@ -347,20 +446,33 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
         Payload::Blocks(_) | Payload::Astc(_) => 0,
     };
     let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    let full = match payload {
+        Payload::Plain(_) => stride.checked_mul(h),
+        _ => Some(needed),
+    }
+    .ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    let slice_depth = level_dim(depth, pick.level);
+    let images = layers * faces * slice_depth;
+    let required = if pick.all {
+        full.checked_mul(images)
+            .ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?
+    } else {
+        needed
+    };
     let data = match scheme {
         0 => Cow::Borrowed(level),
         2 => Cow::Owned(
-            super::zstd::decompress(level, needed.max(full.min(needed)))
+            super::zstd::decompress(level, required.max(full_len.min(required)))
                 .map_err(|e| Error::corrupt(CODEC, format!("zstd: {e}")))?,
         ),
         3 => Cow::Owned(
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full.max(needed))
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full_len.max(required))
                 .map_err(|e| Error::corrupt(CODEC, format!("zlib: {:?}", e.status)))?,
         ),
         1 => return Err(Error::unsupported(CODEC, "BasisLZ supercompression")),
         other => return Err(Error::unsupported(CODEC, format!("supercompression scheme {other}"))),
     };
-    if data.len() < needed {
+    if data.len() < required {
         return Err(truncated());
     }
     Ok(Texture {
@@ -371,18 +483,25 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
         stride,
         little: true,
         flip: rows_up(kv, true, true),
+        levels,
+        images,
+        slices: slice_depth,
+        chunk: full * slice_depth,
+        full,
     })
 }
 
-fn parse<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+fn parse<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.starts_with(&MAGIC) {
-        parse_ktx1(bytes, options)
+        parse_ktx1(bytes, options, pick)
     } else if bytes.starts_with(&MAGIC2) {
-        parse_ktx2(bytes, options)
+        parse_ktx2(bytes, options, pick)
     } else {
         Err(Error::corrupt(CODEC, "bad magic"))
     }
 }
+
+const FIRST: Pick = Pick { level: 0, all: false };
 
 fn unsigned_float(value: u32, mantissa_bits: u32) -> f32 {
     let (exp, mant) = ((value >> mantissa_bits) & 31, value & ((1 << mantissa_bits) - 1));
@@ -472,7 +591,37 @@ fn flipped(image: Image) -> Result<Image> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let texture = parse(bytes, options)?;
+    decode_texture(&parse(bytes, options, FIRST)?, options)
+}
+
+/// Every image of the file: per mip level (largest first) the array elements, then faces, then depth slices.
+pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    let first = parse(bytes, options, Pick { level: 0, all: true })?;
+    let mut images = Vec::new();
+    let mut total = 0u64;
+    for level in 0..first.levels {
+        let texture = if level == 0 {
+            None
+        } else {
+            Some(parse(bytes, options, Pick { level, all: true })?)
+        };
+        let texture = texture.as_ref().unwrap_or(&first);
+        total += (texture.w * texture.h * 4 * texture.images) as u64;
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "texture bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        for index in 0..texture.images {
+            images.push(decode_texture(&texture.view(index), options)?);
+        }
+    }
+    Ok(images)
+}
+
+fn decode_texture(texture: &Texture<'_>, options: &DecodeOptions) -> Result<Image> {
     let (w32, h32) = (texture.w as u32, texture.h as u32);
     let image = match texture.payload {
         Payload::Blocks(block) => texture::decode(CODEC, block, &texture.data, texture.w, texture.h, options.threads)?,
@@ -483,7 +632,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         Payload::Astc(footprint) => {
             astc::decode_blocks(CODEC, footprint, &texture.data, texture.w, texture.h, options.threads)?
         }
-        Payload::Plain(p) => match plain_samples(&texture, p) {
+        Payload::Plain(p) => match plain_samples(texture, p) {
             Samples::Int(s) if p.sample == Sample::U8 => {
                 Image::from_u8(w32, h32, p.color, s.into_iter().map(|v| v as u8).collect())?
             }
@@ -502,7 +651,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 
 /// Half, float, packed float and BC6H textures keep their full range; the rest is the integer decode scaled to 0..1.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
-    let texture = parse(bytes, options)?;
+    let texture = parse(bytes, options, FIRST)?;
     let (w, h) = (texture.w, texture.h);
     let (color, mut data) = match texture.payload {
         Payload::Blocks(Block::Bc6h { signed }) => (

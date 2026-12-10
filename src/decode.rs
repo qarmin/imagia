@@ -214,7 +214,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); other formats
+    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF and DCX; every mip level, array layer, cube face and depth slice of a KTX texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
         let format = match self.format {

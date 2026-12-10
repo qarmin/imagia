@@ -4,6 +4,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Verify (code exists, never built or never compared with a real reader)
 
+- KTX `Decode::frames` (`ktx.rs` `decode_pages`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
 - Kodak DCR white balance (`kodak_dcr.rs`): compare the multipliers of tag `0x0848 + 0x03FC` with LibRaw's.
 - Detection of TIFF-based raw files by content (`format.rs` `is_camera_raw`): run it over a wide non-raw TIFF corpus for false positives.
@@ -115,7 +116,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), `Decode::run_float` and `Decode::partial` for the other images (`Decode::frames` gives every image as 8/16-bit), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
 - ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no HDR blocks, no per-partition endpoint modes (2 or 3 partitions share one RGB or RGBA direct mode, no 4 partitions, no dual plane with partitions), dual plane only for alpha, and picks endpoints from the principal axis only; the partition seed search ranks seeds by texel spread, not by the real error.
 
 ### AVIF / HEIF

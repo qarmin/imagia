@@ -712,3 +712,55 @@ fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
         .unwrap();
     std::fs::write(format!("{dir}/eac_rg11.ktx2"), file).unwrap();
 }
+
+#[test]
+fn frames_hold_every_mip_level_of_ktx2() {
+    use imgalifier::{Encode, Image};
+    let rgb: Vec<u8> = (0..21 * 14 * 3)
+        .map(|i| ((i / 3 % 21) * 11 + (i / 63) * 9 + (i % 3) * 40) as u8)
+        .collect();
+    let image = Image::from_u8(21, 14, ColorType::Rgb, rgb.clone()).unwrap();
+    for how in [
+        Encode::Ktx2Mips { zlib: false },
+        Encode::Ktx2Mips { zlib: true },
+        Encode::Ktx2ZstdMips,
+    ] {
+        let bytes = image.encode(how).unwrap();
+        let frames = Decode::new(&bytes).frames().unwrap();
+        let sizes: Vec<_> = frames.iter().map(|f| (f.image.width(), f.image.height())).collect();
+        assert_eq!(sizes, [(21, 14), (10, 7), (5, 3), (2, 1), (1, 1)]);
+        assert_eq!(frames[0].image, Decode::new(&bytes).run().unwrap());
+        let level1 = frames[1].image.as_u8().unwrap();
+        for (y, x, c) in [(0usize, 0usize, 0usize), (3, 4, 1), (6, 9, 2)] {
+            let texel = |dy: usize, dx: usize| u32::from(rgb[((2 * y + dy) * 21 + 2 * x + dx) * 3 + c]);
+            let mean = (texel(0, 0) + texel(0, 1) + texel(1, 0) + texel(1, 1) + 2) / 4;
+            assert!(mean.abs_diff(u32::from(level1[(y * 10 + x) * 3 + c])) <= 1);
+        }
+    }
+}
+
+#[test]
+fn frames_hold_every_cube_face_and_level_of_ktx1() {
+    let mut file = Vec::new();
+    file.extend_from_slice(&[0xAB, b'K', b'T', b'X', b' ', b'1', b'1', 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]);
+    for field in [0x0403_0201u32, 0x1401, 1, 0x1908, 0x8058, 0x1908, 2, 2, 0, 0, 6, 2, 0] {
+        file.extend_from_slice(&field.to_le_bytes());
+    }
+    for (side, size) in [(2usize, 16u32), (1, 4)] {
+        file.extend_from_slice(&size.to_le_bytes());
+        for face in 0..6u8 {
+            file.extend(std::iter::repeat_n([face * 40, side as u8, 7, 255], side * side).flatten());
+        }
+    }
+    let frames = Decode::new(&file).frames().unwrap();
+    assert_eq!(frames.len(), 12);
+    for (index, frame) in frames.iter().enumerate() {
+        let (side, face) = if index < 6 { (2, index) } else { (1, index - 6) };
+        assert_eq!((frame.image.width(), frame.image.height()), (side, side));
+        assert_eq!(
+            &frame.image.as_u8().unwrap()[..4],
+            &[face as u8 * 40, side as u8, 7, 255]
+        );
+    }
+    assert_eq!(Decode::new(&file).run().unwrap(), frames[0].image);
+}

@@ -333,6 +333,11 @@ pub(crate) fn dcx_encode_pages(images: &[&Image]) -> Result<Vec<u8>> {
     guard("pcx", || pcx::encode_dcx(images))
 }
 
+#[cfg(feature = "ktx")]
+pub(crate) fn ktx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    guard("ktx", || ktx::decode_pages(bytes, options))
+}
+
 #[cfg(feature = "tiff")]
 pub(crate) fn tiff_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     guard("tiff", || tiff::decode_pages(bytes, options))
