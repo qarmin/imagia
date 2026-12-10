@@ -1,4 +1,4 @@
-//! Zstandard compression: greedy hash-chain LZ77, sequences coded with the predefined FSE tables, literals Huffman
+//! Zstandard compression: greedy hash-chain LZ77, sequences coded with predefined, repeated-symbol or fitted FSE tables, literals Huffman
 //! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, content checksum, no dictionary.
 
 use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
@@ -173,11 +173,64 @@ fn length_code(value: usize, table: &[(u32, u32)], direct: usize, bias: usize) -
     (direct + index, bits, value as u32 - base)
 }
 
+/// One of the three sequence symbol streams: its mode bits, table description and the decoding table the encoder uses.
+struct Stream {
+    mode: u8,
+    description: Vec<u8>,
+    fse: Fse,
+}
+
+fn ceil_log2(n: usize) -> u32 {
+    usize::BITS - n.saturating_sub(1).leading_zeros()
+}
+
+/// Cheapest of the predefined table, one repeated symbol and a table fitted to the symbol counts.
+fn choose_stream(symbols: &[usize], alphabet: usize, default: &[i16], default_log: u32, max_log: u32) -> Stream {
+    let mut histogram = vec![0_usize; alphabet];
+    for &s in symbols {
+        histogram[s] += 1;
+    }
+    let distinct = histogram.iter().filter(|&&c| c > 0).count();
+    if distinct == 1 {
+        let symbol = histogram.iter().position(|&c| c > 0).expect("one symbol present");
+        return Stream {
+            mode: 1,
+            description: vec![symbol as u8],
+            fse: Fse::rle(symbol as u8),
+        };
+    }
+    let cost = |counts: &[i16], log: u32| -> f64 {
+        histogram
+            .iter()
+            .enumerate()
+            .filter(|&(_, &h)| h > 0)
+            .map(|(s, &h)| match counts.get(s).copied().unwrap_or(0) {
+                0 => f64::INFINITY,
+                c => h as f64 * (f64::from(log) - f64::from(c.max(1)).log2()),
+            })
+            .sum()
+    };
+    let log = symbols.len().ilog2().clamp(ceil_log2(distinct).max(5), max_log);
+    let counts = super::huff::normalised_counts(&histogram, log);
+    let description = super::huff::write_table(&counts, log);
+    let fitted = cost(&counts, log) + 8.0 * description.len() as f64;
+    if cost(default, default_log) <= fitted {
+        let fse = Fse::from_counts(default, default_log).expect("predefined table");
+        return Stream {
+            mode: 0,
+            description: Vec::new(),
+            fse,
+        };
+    }
+    Stream {
+        mode: 2,
+        description,
+        fse: Fse::from_counts(&counts, log).expect("normalised counts fill the table"),
+    }
+}
+
 fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
     let n = sequences.len();
-    let ll_fse = Fse::from_counts(&LL_DEFAULT, 6).expect("predefined table");
-    let of_fse = Fse::from_counts(&OF_DEFAULT, 5).expect("predefined table");
-    let ml_fse = Fse::from_counts(&ML_DEFAULT, 6).expect("predefined table");
     let mut ll_sym = Vec::with_capacity(n);
     let mut of_sym = Vec::with_capacity(n);
     let mut ml_sym = Vec::with_capacity(n);
@@ -196,9 +249,13 @@ fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
             (of as u32, (of_value - (1 << of)) as u32),
         ));
     }
-    let ll = Cells::new(&ll_fse, 36).track(&ll_sym, false);
-    let of = Cells::new(&of_fse, 32).track(&of_sym, false);
-    let ml = Cells::new(&ml_fse, 53).track(&ml_sym, false);
+    let ll_stream = choose_stream(&ll_sym, 36, &LL_DEFAULT, 6, 9);
+    let of_stream = choose_stream(&of_sym, 32, &OF_DEFAULT, 5, 8);
+    let ml_stream = choose_stream(&ml_sym, 53, &ML_DEFAULT, 6, 9);
+    let ll = Cells::new(&ll_stream.fse, 36).track(&ll_sym, false);
+    let of = Cells::new(&of_stream.fse, 32).track(&of_sym, false);
+    let ml = Cells::new(&ml_stream.fse, 53).track(&ml_sym, false);
+    let (ll_fse, of_fse, ml_fse) = (&ll_stream.fse, &of_stream.fse, &ml_stream.fse);
     let mut w = BitWriter::default();
     for i in (0..n).rev() {
         if i + 1 < n {
@@ -214,7 +271,12 @@ fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
     w.put(u32::from(ml.states[0]), ml_fse.log);
     w.put(u32::from(of.states[0]), of_fse.log);
     w.put(u32::from(ll.states[0]), ll_fse.log);
-    w.finish()
+    let mut out = vec![(ll_stream.mode << 6) | (of_stream.mode << 4) | (ml_stream.mode << 2)];
+    for stream in [&ll_stream, &of_stream, &ml_stream] {
+        out.extend_from_slice(&stream.description);
+    }
+    out.extend_from_slice(&w.finish());
+    out
 }
 
 fn literals_section(literals: &[u8], out: &mut Vec<u8>) {
@@ -278,7 +340,6 @@ fn compressed_block(data: &[u8], range: std::ops::Range<usize>, matcher: &mut Ma
             body.extend_from_slice(&((n - 0x7F00) as u16).to_le_bytes());
         }
     }
-    body.push(0);
     body.extend_from_slice(&encode_sequences(&sequences));
     Some(body)
 }
@@ -438,6 +499,52 @@ mod tests {
                 String::from_utf8_lossy(&out.stderr)
             );
             assert_eq!(out.stdout, data, "{n} {spread}");
+        }
+    }
+
+    #[test]
+    fn sequence_streams_pick_rle_fitted_or_predefined_tables() {
+        assert_eq!(choose_stream(&[7; 50], 36, &LL_DEFAULT, 6, 9).mode, 1);
+        let skewed: Vec<usize> = (0..4000)
+            .map(|i| usize::from(i % 9 == 0) * 3 + usize::from(i % 50 == 0) * 11)
+            .collect();
+        assert_eq!(choose_stream(&skewed, 36, &LL_DEFAULT, 6, 9).mode, 2);
+        let spread: Vec<usize> = (0..40).map(|i| i % 20).collect();
+        assert_eq!(choose_stream(&spread, 36, &LL_DEFAULT, 6, 9).mode, 0);
+    }
+
+    #[test]
+    fn fitted_sequence_tables_round_trip_in_both_decoders() {
+        let record: Vec<u8> = (0..4000_u32)
+            .flat_map(|i| [(i % 251) as u8, 7, 7, (i / 40) as u8, 0, 0, 0, 1])
+            .collect();
+        let text = b"the quick brown fox jumps over the lazy dog, ".repeat(3000);
+        let blocks: Vec<u8> = (0..60_000_u32)
+            .map(|i| {
+                if i % 13 < 9 {
+                    (i / 13 % 5) as u8
+                } else {
+                    (i * 31 % 251) as u8
+                }
+            })
+            .collect();
+        let tool = std::process::Command::new("zstd").arg("-V").output().is_ok();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_fse");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (k, data) in [record, text, blocks].iter().enumerate() {
+            let packed = compress(data);
+            assert_eq!(&decompress(&packed, usize::MAX).unwrap(), data, "input {k}");
+            if tool {
+                let path = dir.join(format!("{k}.zst"));
+                std::fs::write(&path, &packed).unwrap();
+                let out = std::process::Command::new("zstd")
+                    .arg("-dc")
+                    .arg(&path)
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "{k}: {}", String::from_utf8_lossy(&out.stderr));
+                assert_eq!(&out.stdout, data, "input {k}");
+            }
         }
     }
 

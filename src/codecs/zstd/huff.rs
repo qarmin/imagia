@@ -64,13 +64,10 @@ fn tree_description(weights: &[u8]) -> Option<Vec<u8>> {
     Some(compressed.filter(|c| c.len() < direct.len()).unwrap_or(direct))
 }
 
-fn normalised_counts(weights: &[u8]) -> Vec<i16> {
-    let mut histogram = [0_usize; HUF_MAX_BITS as usize + 1];
-    for &w in weights {
-        histogram[usize::from(w)] += 1;
-    }
-    let size = 1_i32 << WEIGHT_LOG;
-    let total = weights.len();
+/// Counts that sum to `1 << log`, every present symbol at least 1, trailing absent symbols dropped.
+pub(super) fn normalised_counts(histogram: &[usize], log: u32) -> Vec<i16> {
+    let size = 1_i32 << log;
+    let total: usize = histogram.iter().sum();
     let mut norm: Vec<i32> = histogram
         .iter()
         .map(|&c| {
@@ -92,12 +89,12 @@ fn normalised_counts(weights: &[u8]) -> Vec<i16> {
     norm[..=last].iter().map(|&c| c as i16).collect()
 }
 
-fn write_table(counts: &[i16]) -> Vec<u8> {
+pub(super) fn write_table(counts: &[i16], log: u32) -> Vec<u8> {
     let mut w = BitWriter::default();
-    w.put(WEIGHT_LOG - 5, 4);
-    let mut remaining = (1_i32 << WEIGHT_LOG) + 1;
-    let mut threshold = 1_i32 << WEIGHT_LOG;
-    let mut bits = WEIGHT_LOG + 1;
+    w.put(log - 5, 4);
+    let mut remaining = (1_i32 << log) + 1;
+    let mut threshold = 1_i32 << log;
+    let mut bits = log + 1;
     let mut s = 0;
     while s < counts.len() {
         let count = i32::from(counts[s]);
@@ -133,7 +130,11 @@ fn write_table(counts: &[i16]) -> Vec<u8> {
 }
 
 fn compress_weights(weights: &[u8]) -> Option<Vec<u8>> {
-    let counts = normalised_counts(weights);
+    let mut histogram = [0_usize; HUF_MAX_BITS as usize + 1];
+    for &w in weights {
+        histogram[usize::from(w)] += 1;
+    }
+    let counts = normalised_counts(&histogram, WEIGHT_LOG);
     if counts.iter().filter(|&&c| c > 0).count() < 2 {
         return None;
     }
@@ -164,7 +165,7 @@ fn compress_weights(weights: &[u8]) -> Option<Vec<u8>> {
     }
     w.put(u32::from(b.states[0]), WEIGHT_LOG);
     w.put(u32::from(a.states[0]), WEIGHT_LOG);
-    let mut out = write_table(&counts);
+    let mut out = write_table(&counts, WEIGHT_LOG);
     out.extend_from_slice(&w.finish());
     (out.len() < 128).then_some(out)
 }
