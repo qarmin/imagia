@@ -41,7 +41,7 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
     }
 }
 
-/// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every top-level box has a sane size inside the file and the last one ends at the end of the file; bare codestreams are not checked.
+/// ISO BMFF style boxes (HEIF, AVIF, JPEG XL container, JPEG 2000 JP2): every box has a sane size inside its parent (nested ones of HEIF/AVIF `meta`, `moov` and friends and JP2 `jp2h` too) and the last top-level one ends at the end of the file; bare codestreams are not checked.
 #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
 fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
     let codec = format.feature();
@@ -54,8 +54,30 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
             Ok(())
         };
     }
+    walk(format, bytes, true, 0)
+}
+
+/// Boxes whose payload is a list of boxes (`meta` has a 4 byte version and flags first).
+#[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
+fn child_offset(format: Format, kind: &[u8]) -> Option<usize> {
+    match format {
+        Format::Avif | Format::Heif => match kind {
+            b"meta" => Some(4),
+            b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"dinf" | b"iprp" | b"ipco" | b"edts" | b"grpl" => {
+                Some(0)
+            }
+            _ => None,
+        },
+        Format::Jpeg2000 => (kind == b"jp2h").then_some(0),
+        _ => None,
+    }
+}
+
+#[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
+fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
+    let bad = |m: &str| broken(format.feature(), m);
     let mut at = 0usize;
-    let mut first = true;
+    let mut first = top;
     while at < bytes.len() {
         let head = bytes.get(at..at + 8).ok_or_else(|| bad("truncated box header"))?;
         let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as u64;
@@ -81,7 +103,16 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
         if len > (bytes.len() - at) as u64 {
             return Err(bad("box extends past the end of the file"));
         }
-        at += len as usize;
+        let end = at + len as usize;
+        if let Some(skip) = child_offset(format, kind)
+            && depth < 8
+        {
+            let inner = bytes
+                .get(at + header as usize + skip..end)
+                .ok_or_else(|| bad("box too short for its children"))?;
+            walk(format, inner, false, depth + 1)?;
+        }
+        at = end;
     }
     Ok(())
 }

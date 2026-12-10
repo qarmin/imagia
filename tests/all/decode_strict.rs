@@ -132,6 +132,34 @@ fn box_containers_are_checked() {
 }
 
 #[test]
+fn nested_boxes_are_checked() {
+    let mut checked = 0;
+    for (dir, extension, parent) in [
+        ("avif", "avif", b"ipco"),
+        ("heif", "heic", b"ipco"),
+        ("jpeg2000", "jp2", b"jp2h"),
+    ] {
+        for (name, bytes) in corpus(dir, extension) {
+            if Decode::new(&bytes).run().is_err() {
+                continue;
+            }
+            let Some(at) = bytes.windows(4).position(|w| w == parent) else {
+                continue;
+            };
+            let child = at + 4;
+            let mut grown = bytes.clone();
+            grown[child..child + 4].copy_from_slice(&0x00FF_FFFFu32.to_be_bytes());
+            assert!(!strict_ok(&grown), "{name}");
+            let mut tiny = bytes;
+            tiny[child..child + 4].copy_from_slice(&4u32.to_be_bytes());
+            assert!(!strict_ok(&tiny), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 3, "{checked}");
+}
+
+#[test]
 fn jpeg_restart_markers_must_count_in_order() {
     let mut checked = 0;
     for (name, bytes) in corpus("jpeg", "jpg") {
