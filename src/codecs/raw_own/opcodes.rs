@@ -1,10 +1,10 @@
 //! DNG opcode lists (DNG 1.7.1.0, chapter 7): parsing of the big-endian lists and the opcodes that change sample
 //! values: `MapPolynomial` (8), `GainMap` (9), `FixVignetteRadial` (3), `ScalePerRow` (12), `ScalePerColumn` (13),
-//! `MapTable` (7), `DeltaPerRow` (10) and `DeltaPerColumn` (11); `TrimBounds` (6) is read for the crop of the developed picture.
+//! `MapTable` (7), `DeltaPerRow` (10) and `DeltaPerColumn` (11); `TrimBounds` (6) and `WarpRectilinear` (1) are read
+//! for the crop and the lens correction of the developed picture (`warp.rs`).
 //! They run on values normalised to 0..1, list 2 on the raw planes after levels, list 3 on the demosaiced picture,
 //! both in the coordinates of the active area. `FixBadPixelsConstant` (4) and `FixBadPixelsList` (5) of list 1 replace
-//! stored samples by the mean of the nearest good samples of the same colour. Geometric opcodes (warps) and the others
-//! are skipped.
+//! stored samples by the mean of the nearest good samples of the same colour. The fisheye warp and the others are skipped.
 
 /// The image region an opcode works on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +108,11 @@ pub enum Opcode {
     /// Crop of the developed picture to `[top, left, bottom, right]` (bottom and right exclusive).
     TrimBounds {
         rect: [u32; 4],
+    },
+    /// Lens correction of the developed picture: per plane `kr0..kr3, kt0, kt1`, optical centre in 0..1.
+    WarpRectilinear {
+        planes: Vec<[f64; 6]>,
+        centre: [f64; 2],
     },
     /// Samples equal to `constant` are bad.
     FixBadPixelsConstant {
@@ -239,6 +244,19 @@ fn parse_one(id: u32, data: &[u8]) -> Option<Opcode> {
                 Opcode::DeltaPerRow { area, deltas }
             } else {
                 Opcode::DeltaPerColumn { area, deltas }
+            })
+        }
+        1 => {
+            let count = p.u32()? as usize;
+            if count == 0 || count > 4 {
+                return None;
+            }
+            let planes = (0..count)
+                .map(|_| Some([p.f64()?, p.f64()?, p.f64()?, p.f64()?, p.f64()?, p.f64()?]))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Opcode::WarpRectilinear {
+                planes,
+                centre: [p.f64()?, p.f64()?],
             })
         }
         6 => Some(Opcode::TrimBounds {

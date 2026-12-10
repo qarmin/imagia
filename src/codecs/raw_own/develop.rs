@@ -110,14 +110,20 @@ fn normalise_mosaic(mosaic: &RawMosaic, threads: usize) -> (Vec<f32>, usize, usi
 
 pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<Image> {
     let mut image = develop_square(mosaic, tone, threads)?;
-    let trim = mosaic.opcode_list3.iter().rev().find_map(|op| match op {
-        opcodes::Opcode::TrimBounds { rect } => Some(*rect),
-        _ => None,
-    });
-    if let Some([top, left, bottom, right]) = trim {
-        let (bottom, right) = (bottom.min(image.height()), right.min(image.width()));
-        if top < bottom && left < right {
-            image = image.crop(left, top, right - left, bottom - top)?;
+    for op in &mosaic.opcode_list3 {
+        match op {
+            opcodes::Opcode::WarpRectilinear { planes, centre } => {
+                image = super::warp::warp_rectilinear(&image, planes, *centre)?;
+            }
+            opcodes::Opcode::TrimBounds {
+                rect: [top, left, bottom, right],
+            } => {
+                let (bottom, right) = ((*bottom).min(image.height()), (*right).min(image.width()));
+                if *top < bottom && *left < right {
+                    image = image.crop(*left, *top, right - left, bottom - top)?;
+                }
+            }
+            _ => {}
         }
     }
     let [sx, sy] = mosaic.default_scale;
