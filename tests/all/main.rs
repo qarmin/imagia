@@ -57,6 +57,7 @@ mod heif_mini;
 mod heif_pipeline;
 #[cfg(feature = "heif")]
 mod heif_unci_compression;
+mod heif_unci_libheif;
 mod high_bit_depth;
 mod htj2k_openjph;
 mod icc;
