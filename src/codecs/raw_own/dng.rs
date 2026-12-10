@@ -115,6 +115,22 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
     Ok(Some(Cfa { rows, cols, pattern }))
 }
 
+/// How samples of more than 16 bits and floating point ones are brought into 16 bits.
+#[derive(Clone, Copy)]
+pub(super) struct Wide {
+    pub float: bool,
+    pub scale: f64,
+}
+
+impl Default for Wide {
+    fn default() -> Self {
+        Self {
+            float: false,
+            scale: 1.0,
+        }
+    }
+}
+
 /// The strips or tiles of a raw directory decoded into one `w * h * spp` sample buffer.
 pub(super) fn read_image(
     tiff: &Tiff<'_>,
@@ -123,6 +139,7 @@ pub(super) fn read_image(
     h: usize,
     spp: usize,
     bits: u8,
+    wide: Wide,
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
     let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
@@ -132,6 +149,8 @@ pub(super) fn read_image(
         spp,
         predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
         little: tiff.little,
+        float: wide.float,
+        scale: wide.scale,
     };
     let list = chunks(tiff, raw, w, h, spp, bits, compression != 1, options.partial)?;
     let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
@@ -167,7 +186,7 @@ pub(super) fn read_cfa_image(
     bits: u8,
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
-    read_image(tiff, raw, w, h, 1, bits, options)
+    read_image(tiff, raw, w, h, 1, bits, Wide::default(), options)
 }
 
 /// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
@@ -262,12 +281,36 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     if spp == 0 || spp > 4 || (first_uint(tiff, raw, 284) == Some(2) && spp > 1) {
         return Err(unsupported("planar or more than four samples per pixel"));
     }
-    if first_uint(tiff, raw, 339).is_some_and(|f| f != 1) || bits > 16 {
-        return Err(unsupported("floating point or 32-bit integer samples"));
+    let float = match first_uint(tiff, raw, 339) {
+        None | Some(1) => false,
+        Some(3) => true,
+        Some(f) => return Err(unsupported(format!("SampleFormat {f}"))),
+    };
+    let wide_samples = float || bits > 16;
+    if wide_samples && !matches!(bits, 16 | 24 | 32) {
+        return Err(unsupported(format!("{bits} bits per sample of this kind")));
     }
+    let mut white = lookup_floats(50717);
+    if white.is_empty() {
+        white = vec![
+            if float {
+                1.0
+            } else {
+                f64::from((1_u32 << bits.min(31)) - 1)
+            };
+            spp
+        ];
+    } else if white.len() < spp {
+        white = vec![white[0]; spp];
+    }
+    let scale = match white.iter().copied().fold(0.0, f64::max) {
+        top if wide_samples && top > 0.0 => 65535.0 / top,
+        _ => 1.0,
+    };
     options.limits.check(width, height, spp, 2)?;
     let (w, h) = (width as usize, height as usize);
-    let mut pixels = read_image(tiff, raw, w, h, spp, bits, options)?;
+    let mut pixels = read_image(tiff, raw, w, h, spp, bits, Wide { float, scale }, options)?;
+    let bits = if wide_samples { 16 } else { bits };
 
     let cfa = if first_uint(tiff, raw, 262) == Some(PHOTOMETRIC_CFA) {
         build_cfa(tiff, raw)?
@@ -288,7 +331,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
     };
     let (area_w, area_h) = (area[3] - area[1], area[2] - area[0]);
-    let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
+    let table: Vec<u16> = if wide_samples {
+        Vec::new()
+    } else {
+        uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect()
+    };
     let mut opcode_list1 = raw.get(51008).map_or_default(|e| opcodes::parse(tiff.bytes(e)));
     if let Some(&last) = table.last() {
         for op in &mut opcode_list1 {
@@ -336,11 +383,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             _ => return Err(corrupt("BlackLevel count")),
         };
     }
-    let mut white = lookup_floats(50717);
-    if white.is_empty() {
-        white = vec![f64::from((1_u32 << bits) - 1); spp];
-    } else if white.len() < spp {
-        white = vec![white[0]; spp];
+    if wide_samples {
+        for v in black.iter_mut().chain(&mut white) {
+            *v *= scale;
+        }
     }
 
     let colour_planes = if spp == 1 { cfa.as_ref().map_or(1, |_| 3) } else { spp };
@@ -370,8 +416,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         crop,
         black_repeat,
         black,
-        black_delta_h: floats(tiff, raw, 50715),
-        black_delta_v: floats(tiff, raw, 50716),
+        black_delta_h: floats(tiff, raw, 50715).iter().map(|v| v * scale).collect(),
+        black_delta_v: floats(tiff, raw, 50716).iter().map(|v| v * scale).collect(),
         white,
         calibrations: colour.calibrations,
         analog_balance: colour.analog_balance,

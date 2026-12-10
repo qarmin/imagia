@@ -13,6 +13,10 @@ pub(super) struct Format {
     pub spp: usize,
     pub predictor: u16,
     pub little: bool,
+    /// `SampleFormat` 3: IEEE floating point (16, 24 or 32 bits); otherwise unsigned integers.
+    pub float: bool,
+    /// Factor that maps samples of more than 16 bits and floating point ones into `0..=65535`.
+    pub scale: f64,
 }
 
 /// 12-bit samples packed least significant bits first: two samples in three bytes, the first in byte 0 and the low
@@ -194,6 +198,121 @@ fn deflate(raw: &[u8], width: usize, height: usize, f: &Format) -> Result<Vec<u1
     Ok(out)
 }
 
+fn half_to_f64(h: u32) -> f64 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let (exp, mant) = ((h >> 10) & 31, f64::from(h & 0x3FF));
+    match exp {
+        0 => sign * mant * 2f64.powi(-24),
+        31 if mant == 0.0 => sign * f64::INFINITY,
+        31 => f64::NAN,
+        _ => sign * (1.0 + mant / 1024.0) * 2f64.powi(exp as i32 - 15),
+    }
+}
+
+/// A 24-bit float of DNG: one sign bit, seven exponent bits (bias 63) and sixteen mantissa bits.
+fn fp24_to_f64(v: u32) -> f64 {
+    let sign = if v & 0x80_0000 != 0 { -1.0 } else { 1.0 };
+    let (exp, mant) = ((v >> 16) & 0x7F, f64::from(v & 0xFFFF));
+    match exp {
+        0 => 0.0,
+        127 if mant == 0.0 => sign * f64::INFINITY,
+        127 => f64::NAN,
+        _ => sign * (1.0 + mant / 65536.0) * 2f64.powi(exp as i32 - 63),
+    }
+}
+
+fn sample_to_u16(raw: u32, f: &Format) -> u16 {
+    let value = match (f.float, f.bits) {
+        (true, 16) => half_to_f64(raw),
+        (true, 24) => fp24_to_f64(raw),
+        (true, _) => f64::from(f32::from_bits(raw)),
+        (false, _) => f64::from(raw),
+    };
+    (value * f.scale).round().clamp(0.0, 65535.0) as u16
+}
+
+/// Undoes the floating point predictor of one row: horizontal byte differences, then the byte planes (most significant
+/// first) put back together into big-endian samples.
+fn undo_float_predictor(row: &mut [u8], bytes: usize, step: usize) -> Vec<u32> {
+    for i in step..row.len() {
+        row[i] = row[i].wrapping_add(row[i - step]);
+    }
+    let count = row.len() / bytes;
+    (0..count)
+        .map(|i| (0..bytes).fold(0_u32, |acc, k| (acc << 8) | u32::from(row[k * count + i])))
+        .collect()
+}
+
+/// Samples of 17 to 32 bits and floating point ones (Deflate or uncompressed), scaled into 16 bits.
+fn wide(raw: &[u8], width: usize, height: usize, f: &Format, partial: bool) -> Result<Vec<u16>> {
+    if !matches!(f.bits, 16 | 24 | 32) {
+        return Err(unsupported(format!("{} bits per sample", f.bits)));
+    }
+    let bytes = usize::from(f.bits / 8);
+    let row_samples = width * f.spp;
+    let size = row_samples * height * bytes;
+    let inflated;
+    let data: &[u8] = match f.compression {
+        1 => raw,
+        8 => {
+            inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(raw, size)
+                .map_err(|_| corrupt("bad Deflate data"))?;
+            &inflated
+        }
+        c => return Err(unsupported(format!("compression {c} with {} bit samples", f.bits))),
+    };
+    let padded;
+    let data = if data.len() >= size {
+        data
+    } else if partial {
+        padded = [data, &vec![0; size - data.len()]].concat();
+        &padded
+    } else {
+        return Err(corrupt("sample data too short"));
+    };
+    let (floating, factor) = match f.predictor {
+        1 => (false, 0),
+        2 => (false, 1),
+        34892 => (false, 2),
+        34893 => (false, 4),
+        3 => (true, 1),
+        34894 => (true, 2),
+        34895 => (true, 4),
+        p => return Err(unsupported(format!("predictor {p}"))),
+    };
+    if (floating && f.compression != 8) || (factor > 0 && !floating && f.float) {
+        return Err(unsupported(format!("predictor {} for these samples", f.predictor)));
+    }
+    let mask = if f.bits == 32 { u32::MAX } else { (1 << f.bits) - 1 };
+    let mut out = Vec::with_capacity(row_samples * height);
+    for row in data[..size].chunks_exact(row_samples * bytes) {
+        let samples: Vec<u32> = if floating {
+            undo_float_predictor(&mut row.to_vec(), bytes, factor * f.spp)
+        } else {
+            let mut v: Vec<u32> = row
+                .chunks_exact(bytes)
+                .map(|b| {
+                    let mut be = [0_u8; 4];
+                    be[4 - bytes..].copy_from_slice(b);
+                    if f.little {
+                        be[4 - bytes..].reverse();
+                    }
+                    u32::from_be_bytes(be)
+                })
+                .collect();
+            let step = factor * f.spp;
+            if step > 0 {
+                for i in step..v.len() {
+                    v[i] = v[i].wrapping_add(v[i - step]) & mask;
+                }
+            }
+            v
+        };
+        out.extend(samples.into_iter().map(|v| sample_to_u16(v, f)));
+    }
+    Ok(out)
+}
+
 fn lossy_jpeg(raw: &[u8], width: usize, height: usize, f: &Format, options: &DecodeOptions) -> Result<Vec<u16>> {
     let jpeg_options = DecodeOptions {
         scale: Scale::Full,
@@ -240,6 +359,7 @@ pub(super) fn decode_chunk(
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
     let samples = match f.compression {
+        _ if f.float || f.bits > 16 => wide(raw, width, height, f, options.partial)?,
         1 => uncompressed(raw, width, height, f, options.partial)?,
         7 | 99 if frame_header(raw).is_some_and(|h| h.0 == 0xC3) => lossless_jpeg(raw, width, height, f)?,
         7 | 34892 => lossy_jpeg(raw, width, height, f, options)?,
@@ -305,6 +425,8 @@ mod tests {
             spp: 1,
             predictor: 1,
             little: true,
+            float: false,
+            scale: 1.0,
         };
         decode_chunk(&[0; 5], 4, 4, &f, &DecodeOptions::default()).unwrap_err();
     }
