@@ -18,7 +18,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - KTX 2.0 writer (`ktx.rs` `encode2`, `encode2_float`, `Encode::Ktx2`/`Ktx2Zlib`/`Ktx2Zstd`/`Ktx2Mips`, `EncodeFloat::Ktx2`/`Ktx2Mips`): only read back by our own decoder; check with `ktx info`/`ktx validate` or another reader (data format descriptor, level alignment, level order of the mip chain).
 - Zstandard encoder (`zstd/enc.rs`, `zstd/huff.rs` Huffman literals with direct and FSE coded weights, one and four streams, TIFF 50000 and KTX 2.0 scheme 2): read by the `zstd` tool (also the Huffman literals) and libtiff's `tiffcp`; no KTX reader other than ours has read a Zstandard level yet.
 - KTX 2.0 block writer (`Encode::Ktx2Block`/`Ktx2BlockZstd`, `EncodeFloat::Ktx2Bc6h`, `ktx.rs` `encode2_blocks`/`encode2_bc6h`/`block_dfd`; colour model numbers BC1A 128 to BC7 134 and the BC6H sample flags and limits from memory of khr_df.h): data format descriptor of the BC models (sample offsets and channel ids) level alignment and mip chain only read back by our decoder (which ignores the descriptor); check with `ktx validate`.
-- ASTC encoder (`Encode::Astc`, `astc/enc.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
+- ASTC encoder (`Encode::Astc`, `astc/enc.rs`, partitions in `astc/enc/part.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
@@ -113,7 +113,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### KTX, ASTC
 - KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads with ETC or ASTC.
-- ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no multi-partition or HDR blocks, dual plane only for alpha, and picks endpoints from the principal axis only.
+- ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no HDR blocks, no per-partition endpoint modes (2 or 3 partitions share one RGB or RGBA direct mode, no 4 partitions, no dual plane with partitions), dual plane only for alpha, and picks endpoints from the principal axis only; the partition seed search ranks seeds by texel spread, not by the real error.
 
 ### AVIF / HEIF
 - HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.

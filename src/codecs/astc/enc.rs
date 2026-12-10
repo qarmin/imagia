@@ -1,14 +1,18 @@
 //! ASTC LDR encoder for the 2D footprints: void-extent blocks for flat colour, otherwise one partition and one weight
 //! plane with RGB (colour endpoint mode 8) or RGBA (mode 12) direct endpoints; translucent blocks also try a second
-//! weight plane for alpha. Per block a few weight grid sizes and quantisation ranges are tried; endpoints come from the principal axis of the texels, are refined by least squares
-//! against the quantised weights, and the candidate with the smallest error after the real block decoder wins.
+//! weight plane for alpha, and blocks that one line fits badly also try 2 or 3 partitions (`part`). Per block a few
+//! weight grid sizes and quantisation ranges are tried; endpoints come from the principal axis of the texels, are
+//! refined by least squares against the quantised weights, and the candidate with the smallest error after the real
+//! block decoder wins.
 
 use std::sync::OnceLock;
 
 use super::{
     Footprint, MAGIC, MIN_COLOUR_RANGE, Packing, Profile, RANGES, Range, Sample, Texel, Value, block_mode,
-    decode_block, quints, trits, unquantise_colour, unquantise_weight,
+    decode_block, partition_of, quints, trits, unquantise_colour, unquantise_weight,
 };
+mod part;
+
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "astc";
@@ -171,11 +175,13 @@ struct Config {
     range: usize,
     weight_bits: u32,
     dual: bool,
+    /// First bit of the colour endpoint stream: 17 with one partition, 29 with several (and one shared mode).
+    colour_start: u32,
 }
 
 /// Weight grid and range choices a footprint can use, for opaque (6 values) or translucent (8 values) endpoints;
 /// `dual` selects the two weight plane modes (alpha gets its own weights).
-fn configs(bw: u32, bh: u32, values: u32, dual: bool) -> Vec<Config> {
+fn configs(bw: u32, bh: u32, values: u32, dual: bool, colour_start: u32) -> Vec<Config> {
     let planes = 1 + u32::from(dual);
     let mut all: Vec<Config> = Vec::new();
     for mode in 0..2048 {
@@ -190,7 +196,7 @@ fn configs(bw: u32, bh: u32, values: u32, dual: bool) -> Vec<Config> {
         if gw > bw || gh > bh || count > 64 || !(24..=96).contains(&weight_bits) {
             continue;
         }
-        let colour_bits = 128 - 17 - 2 * u32::from(dual) - weight_bits;
+        let colour_bits = 128 - colour_start - 2 * u32::from(dual) - weight_bits;
         if RANGES[MIN_COLOUR_RANGE].stream_bits(values) > colour_bits {
             continue;
         }
@@ -202,6 +208,7 @@ fn configs(bw: u32, bh: u32, values: u32, dual: bool) -> Vec<Config> {
                 range,
                 weight_bits,
                 dual,
+                colour_start,
             });
         }
     }
@@ -232,6 +239,10 @@ struct Candidates {
     rgb: Vec<Config>,
     rgba: Vec<Config>,
     rgba_dual: Vec<Config>,
+    /// Configs for 2 partitions (RGB, RGBA) and 3 partitions (RGB).
+    split: [Vec<Config>; 3],
+    /// Partition index of every texel for every seed, for 2 and 3 partitions.
+    labels: [Vec<Vec<u8>>; 2],
 }
 
 fn flat_block(colour: Rgba) -> [u8; 16] {
@@ -259,6 +270,23 @@ fn quantise_ends(ends: &[[f32; 4]; 2], channels: usize, range: usize) -> ([u32; 
     (indices, real)
 }
 
+/// Quantised endpoints with the pair ordered so the decoder does not blue-contract them.
+fn quantise_ordered(ends: &[[f32; 4]; 2], channels: usize, range: usize) -> ([u32; 8], [[f32; 4]; 2]) {
+    let (colour, real) = quantise_ends(ends, channels, range);
+    if real[1][..3].iter().sum::<f32>() >= real[0][..3].iter().sum::<f32>() {
+        return (colour, real);
+    }
+    let mut c = colour;
+    for k in 0..3 {
+        c.swap(2 * k, 2 * k + 1);
+    }
+    let mut r = [real[1], real[0]];
+    if channels == 4 {
+        (r[0][3], r[1][3]) = (real[0][3], real[1][3]);
+    }
+    (c, r)
+}
+
 fn assemble(config: Config, mode: u32, colour: &[u32], colour_range: usize, weights: &[u32]) -> [u8; 16] {
     let mut block = u128::from(config.mode) | (u128::from(mode) << 13);
     let (colour_stream, _) = sequence(colour, RANGES[colour_range]);
@@ -272,7 +300,7 @@ fn assemble(config: Config, mode: u32, colour: &[u32], colour_range: usize, weig
 }
 
 fn colour_range_for(config: Config, values: u32) -> usize {
-    let colour_bits = 128 - 17 - 2 * u32::from(config.dual) - config.weight_bits;
+    let colour_bits = 128 - config.colour_start - 2 * u32::from(config.dual) - config.weight_bits;
     (MIN_COLOUR_RANGE..RANGES.len())
         .rev()
         .find(|&r| RANGES[r].stream_bits(values) <= colour_bits)
@@ -392,21 +420,7 @@ fn try_config(
     let mut ends = *start;
     let mut best: Option<([u8; 16], u64)> = None;
     for round in 0..3 {
-        let (colour, real) = quantise_ends(&ends, channels, colour_range);
-        let swapped = real[1][..3].iter().sum::<f32>() < real[0][..3].iter().sum::<f32>();
-        let (colour, real) = if swapped {
-            let mut c = colour;
-            for k in 0..3 {
-                c.swap(2 * k, 2 * k + 1);
-            }
-            let mut r = [real[1], real[0]];
-            if channels == 4 {
-                (r[0][3], r[1][3]) = (real[0][3], real[1][3]);
-            }
-            (c, r)
-        } else {
-            (colour, real)
-        };
+        let (colour, real) = quantise_ordered(&ends, channels, colour_range);
         let mut indices = vec![0u32; grid_len * planes.len()];
         let mut grids = Vec::new();
         for (p, plane) in planes.iter().enumerate() {
@@ -515,6 +529,15 @@ fn encode_block(pixels: &[Rgba], footprint: Footprint, candidates: &Candidates) 
             best = Some((block, error));
         }
     }
+    if let Some(single) = &best
+        && single.1 > 4 * pixels.len() as u64
+    {
+        for (block, error) in part::split_candidates(pixels, footprint, candidates, cem, alpha) {
+            if error < best.as_ref().map_or(u64::MAX, |b| b.1) {
+                best = Some((block, error));
+            }
+        }
+    }
     best.map_or_else(|| flat_block(pixels[0]), |b| b.0)
 }
 
@@ -552,9 +575,15 @@ pub(crate) fn encode(image: &Image, bw: u32, bh: u32, threads: usize) -> Result<
         profile: Profile::Ldr,
     };
     let candidates = Candidates {
-        rgb: configs(bw, bh, 6, false),
-        rgba: configs(bw, bh, 8, false),
-        rgba_dual: configs(bw, bh, 8, true),
+        rgb: configs(bw, bh, 6, false, 17),
+        rgba: configs(bw, bh, 8, false, 17),
+        rgba_dual: configs(bw, bh, 8, true, 17),
+        split: [
+            configs(bw, bh, 12, false, 29),
+            configs(bw, bh, 16, false, 29),
+            configs(bw, bh, 18, false, 29),
+        ],
+        labels: [2, 3].map(|n| part::seed_labels(bw, bh, n)),
     };
     let blocks_x = w.div_ceil(bw as usize);
     let blocks_y = h.div_ceil(bh as usize);

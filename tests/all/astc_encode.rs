@@ -130,3 +130,63 @@ fn unknown_footprints_are_refused() {
     };
     image.encode(how).unwrap_err();
 }
+
+fn partition_counts(bytes: &[u8]) -> [usize; 4] {
+    let mut counts = [0; 4];
+    for block in bytes[16..].as_chunks::<16>().0 {
+        let mode = u16::from_le_bytes([block[0], block[1]]) & 0x7FF;
+        if mode & 0x1FF != 0x1FC {
+            counts[((block[1] >> 3) & 3) as usize] += 1;
+        }
+    }
+    counts
+}
+
+fn regions(w: u32, h: u32, alpha: bool) -> Image {
+    let channels = if alpha { 4 } else { 3 };
+    let mut samples = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let (a, b) = (x as i32 + y as i32, x as i32 - y as i32);
+            let rgb = match (a % 24 < 12, b.rem_euclid(24) < 12) {
+                (true, true) => [230, 40, 20],
+                (true, false) => [20, 200, 60],
+                (false, true) => [30, 40, 220],
+                (false, false) => [210, 210, 30],
+            };
+            samples.extend(rgb);
+            if channels == 4 {
+                samples.push(if a % 24 < 12 { 255 } else { 90 });
+            }
+        }
+    }
+    Image::from_u8(w, h, if alpha { ColorType::Rgba } else { ColorType::Rgb }, samples).unwrap()
+}
+
+#[test]
+fn blocks_with_several_colour_regions_use_partitions() {
+    // floors sit above what one partition reaches (16.9, 19.9, 18.2, 38.6 and 15.1 dB)
+    let cases = [
+        (false, (8, 8), 21.0),
+        (false, (6, 6), 35.0),
+        (false, (4, 4), 28.0),
+        (true, (6, 6), 39.0),
+        (true, (10, 10), 16.5),
+    ];
+    for (alpha, footprint, floor) in cases {
+        let image = regions(32, 24, alpha);
+        let (block_width, block_height) = footprint;
+        let bytes = image
+            .encode(Encode::Astc {
+                block_width,
+                block_height,
+            })
+            .unwrap();
+        let counts = partition_counts(&bytes);
+        assert!(counts[1] + counts[2] > 0, "{alpha} {footprint:?}: {counts:?}");
+        let back = decode(&bytes).unwrap();
+        let color = if alpha { ColorType::Rgba } else { ColorType::Rgb };
+        let q = psnr(&image, &back.to_color(color));
+        assert!(q > floor, "{alpha} {footprint:?}: {q:.1} dB {counts:?}");
+    }
+}
