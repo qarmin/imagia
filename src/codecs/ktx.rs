@@ -585,3 +585,98 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
+
+const SUPERCOMPRESSION_ZLIB: u32 = 3;
+
+fn dfd(channels: usize, sample_bytes: usize) -> Vec<u8> {
+    let size = 24 + 16 * channels;
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model RGBSDA, BT.709 primaries, linear transfer, straight alpha
+    out.extend(words(&[1 | 1 << 8 | 1 << 16, 0, (channels * sample_bytes) as u32, 0]));
+    let upper = if sample_bytes == 1 { 255 } else { 65535 };
+    for c in 0..channels {
+        let kind = if channels.is_multiple_of(2) && c == channels - 1 {
+            15
+        } else {
+            c as u32
+        };
+        let bits = sample_bytes * 8;
+        out.extend(words(&[
+            (c * bits) as u32 | (bits as u32 - 1) << 16 | kind << 24,
+            0,
+            0,
+            upper,
+        ]));
+    }
+    out
+}
+
+/// KTX 2.0 with UNORM formats; gray-alpha has no matching `vkFormat` that reads back as gray-alpha.
+pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
+    let wide = image.bits() == 16;
+    if image.bits() != 8 && !wide {
+        return Err(Error::unsupported(CODEC, "only 8 and 16 bits"));
+    }
+    let format: u32 = match (image.color(), wide) {
+        (ColorType::Gray, false) => 9,
+        (ColorType::Rgb, false) => 23,
+        (ColorType::Rgba, false) => 37,
+        (ColorType::Gray, true) => 70,
+        (ColorType::Rgb, true) => 84,
+        (ColorType::Rgba, true) => 91,
+        (ColorType::GrayAlpha, _) => return Err(Error::unsupported(CODEC, "gray-alpha in KTX 2.0")),
+    };
+    let sample_bytes = if wide { 2 } else { 1 };
+    let texel = image.channels() * sample_bytes;
+    let raw: Vec<u8> = match image.pixels() {
+        Pixels::U8(samples) => samples.clone(),
+        Pixels::U16(samples) => samples.iter().flat_map(|v| v.to_le_bytes()).collect(),
+    };
+    let level = if zlib {
+        miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6)
+    } else {
+        raw.clone()
+    };
+    let descriptor = dfd(image.channels(), sample_bytes);
+    let dfd_at = HEADER2 + 24;
+    let align = if zlib { 1 } else { lcm(texel, 4) };
+    let level_at = (dfd_at + descriptor.len()).next_multiple_of(align);
+    let mut out = Vec::with_capacity(level_at + level.len());
+    out.extend_from_slice(&MAGIC2);
+    let scheme = if zlib { SUPERCOMPRESSION_ZLIB } else { 0 };
+    let fields = [
+        format,
+        sample_bytes as u32,
+        image.width(),
+        image.height(),
+        0,
+        0,
+        1,
+        1,
+        scheme,
+        dfd_at as u32,
+        descriptor.len() as u32,
+        0,
+        0,
+    ];
+    for value in fields {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&[0; 16]);
+    for value in [level_at as u64, level.len() as u64, raw.len() as u64] {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&descriptor);
+    out.resize(level_at, 0);
+    out.extend_from_slice(&level);
+    Ok(out)
+}
+
+const fn lcm(a: usize, b: usize) -> usize {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    a / x * b
+}

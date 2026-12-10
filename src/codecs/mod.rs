@@ -857,6 +857,10 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Msp => msp::encode(image),
         #[cfg(feature = "ktx")]
         Encode::Ktx => ktx::encode(image),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2 => ktx::encode2(image, false),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Zlib => ktx::encode2(image, true),
         #[cfg(feature = "vtf")]
         Encode::Vtf => vtf::encode(image),
         #[cfg(feature = "gimppat")]

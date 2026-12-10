@@ -310,6 +310,10 @@ pub enum Encode {
     Msp,
     /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
     Ktx,
+    /// Khronos KTX 2.0: 8 or 16-bit gray, RGB or RGBA (UNORM, with a data format descriptor), one level, stored.
+    Ktx2,
+    /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
+    Ktx2Zlib,
     /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
     Vtf,
     /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
@@ -438,7 +442,7 @@ impl Encode {
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
-            Self::Ktx => Format::Ktx,
+            Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib => Format::Ktx,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,
             Self::GimpBrush => Format::GimpBrush,

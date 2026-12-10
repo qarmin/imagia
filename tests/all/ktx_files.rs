@@ -88,3 +88,33 @@ fn half_floats_keep_their_range() {
         .collect();
     assert_eq!(image.as_u16().unwrap(), clamped);
 }
+
+#[test]
+fn ktx2_writer_round_trips_stored_and_zlib() {
+    use imgalifier::{Encode, Image};
+    for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
+        let n = 7 * 5 * color.channels();
+        let narrow = Image::from_u8(7, 5, color, (0..n).map(|i| (i * 13) as u8).collect()).unwrap();
+        let wide = Image::from_u16(7, 5, 16, color, (0..n).map(|i| (i * 1999) as u16).collect()).unwrap();
+        for image in [narrow, wide] {
+            for how in [Encode::Ktx2, Encode::Ktx2Zlib] {
+                let bytes = image.encode(how).unwrap();
+                assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ktx));
+                assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{how:?} {color:?}");
+            }
+        }
+    }
+    let ga = Image::from_u8(2, 2, ColorType::GrayAlpha, vec![0; 8]).unwrap();
+    ga.encode(Encode::Ktx2).unwrap_err();
+}
+
+#[test]
+fn ktx2_writer_file_for_external_readers() {
+    use imgalifier::{Encode, Image};
+    let rgb: Vec<u8> = (0..16 * 9 * 3).map(|i| (i * 7 % 256) as u8).collect();
+    let image = Image::from_u8(16, 9, ColorType::Rgb, rgb).unwrap();
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(format!("{dir}/stored.ktx2"), image.encode(Encode::Ktx2).unwrap()).unwrap();
+    std::fs::write(format!("{dir}/zlib.ktx2"), image.encode(Encode::Ktx2Zlib).unwrap()).unwrap();
+}
