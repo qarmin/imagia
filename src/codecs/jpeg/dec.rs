@@ -562,6 +562,24 @@ impl Parser<'_> {
         }
     }
 
+    /// The next scan of a partial decode: a segment that fails to parse is skipped up to the next known marker, a second
+    /// SOF ends the stream.
+    fn next_scan_lenient(&mut self, frame: &Frame) -> Option<Scan> {
+        loop {
+            let before = self.at;
+            match self.next(Some(frame)) {
+                Ok(Next::Scan(s)) => return Some(s),
+                Ok(Next::End | Next::Frame(_)) => return None,
+                Err(_) => {
+                    self.at = self.next_known_marker(before.max(self.at) + 2);
+                    if self.at >= self.data.len() {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+
     fn read_scan(&self, seg: &[u8], frame: &Frame, start: usize) -> Result<Scan> {
         let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
         if ns == 0 || ns > MAX_COMPS_IN_SCAN || ns > frame.comps.len() {
@@ -1338,34 +1356,46 @@ fn collect_coefficients(
     let mut latched: Vec<Option<[u16; 64]>> = vec![None; frame.comps.len()];
     let mut scan = Some(first);
     let mut scans = 0;
+    let mut broken = vec![false; frame.comps.len()];
     while let Some(s) = scan {
         scans += 1;
         if scans > MAX_SCANS {
             return Err(corrupt(format!("more than {MAX_SCANS} scans")));
         }
-        for &ci in &s.comps {
-            latched[ci].get_or_insert(parser.stream.qt[frame.comps[ci].tq]);
+        let mut stop_at = s.start;
+        // A refinement adds bits to coefficients a lost scan never set, which would only add noise.
+        let skip = partial && s.ah != 0 && s.comps.iter().any(|&ci| broken[ci]);
+        if !skip {
+            for &ci in &s.comps {
+                latched[ci].get_or_insert(parser.stream.qt[frame.comps[ci].tq]);
+            }
+            let mut bits = Bits {
+                data: parser.data,
+                at: s.start,
+                acc: 0,
+                count: 0,
+                marker: None,
+                padded: 0,
+            };
+            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
+            if partial && (decoded.is_err() || bits.overrun()) {
+                for &ci in &s.comps {
+                    broken[ci] = true;
+                }
+            } else {
+                decoded?;
+            }
+            stop_at = bits.at;
         }
-        let mut bits = Bits {
-            data: parser.data,
-            at: s.start,
-            acc: 0,
-            count: 0,
-            marker: None,
-            padded: 0,
-        };
-        let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
-        if partial && (decoded.is_err() || bits.overrun()) {
-            break;
-        }
-        decoded?;
-        parser.skip_entropy(bits.at);
-        scan = match parser.next(Some(frame)) {
-            Ok(Next::Scan(s)) => Some(s),
-            Ok(Next::End) => None,
-            Ok(Next::Frame(_)) => return Err(corrupt("second SOF")),
-            Err(_) if partial => None,
-            Err(e) => return Err(e),
+        parser.skip_entropy(stop_at);
+        scan = if partial {
+            parser.next_scan_lenient(frame)
+        } else {
+            match parser.next(Some(frame))? {
+                Next::Scan(s) => Some(s),
+                Next::End => None,
+                Next::Frame(_) => return Err(corrupt("second SOF")),
+            }
         };
     }
     Ok((coefs, latched, widths))

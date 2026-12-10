@@ -105,6 +105,41 @@ fn cut_progressive_file_keeps_the_decoded_scans() {
     assert!(error(sos[sos.len() - 1] + 10) <= first);
 }
 
+#[test]
+fn damaged_progressive_scan_header_does_not_stop_the_later_scans() {
+    let image = picture(64, 64);
+    let bytes = image
+        .encode(Encode::JpegProgressive {
+            quality: 85,
+            subsampling: Subsampling::S420,
+        })
+        .unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let sos: Vec<usize> = (0..bytes.len() - 1)
+        .filter(|&i| bytes[i] == 0xFF && bytes[i + 1] == 0xDA)
+        .collect();
+    let error = |data: &[u8]| -> u64 {
+        let got = Decode::new(data).partial(true).run().unwrap();
+        whole
+            .samples_u16()
+            .iter()
+            .zip(got.samples_u16())
+            .map(|(a, b)| (i64::from(*a) - i64::from(b)).unsigned_abs().pow(2))
+            .sum()
+    };
+    let mut better_than_cut = false;
+    for k in 1..sos.len() - 1 {
+        let mut damaged = bytes.clone();
+        damaged[sos[k] + 4] = 0;
+        Decode::new(&damaged).run().unwrap_err();
+        let kept = error(&damaged);
+        let removed = error(&[&bytes[..sos[k]], &bytes[sos[k + 1]..]].concat());
+        assert!(kept <= removed, "scan {k}: {kept} against {removed}");
+        better_than_cut |= kept < error(&bytes[..sos[k]]);
+    }
+    assert!(better_than_cut);
+}
+
 fn without_segments(bytes: &[u8], marker: u8) -> Vec<u8> {
     let mut out = bytes[..2].to_vec();
     let mut at = 2;
