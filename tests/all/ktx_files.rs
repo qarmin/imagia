@@ -293,3 +293,32 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
         .unwrap();
     std::fs::write(format!("{dir}/bc7.ktx2"), bytes).unwrap();
 }
+
+#[test]
+#[cfg(feature = "dds")]
+fn ktx2_bc6h_blocks_decode_like_the_dds_encoder() {
+    use imgalifier::{EncodeFloat, FloatImage};
+    let (w, h) = (13u32, 9u32);
+    let data: Vec<f32> = (0..w * h * 3).map(|i| ((i * 37) % 101) as f32 * 0.07 - 2.0).collect();
+    let image = FloatImage::new(w, h, ColorType::Rgb, data).unwrap();
+    for signed in [false, true] {
+        let dds = image
+            .encode(if signed {
+                EncodeFloat::DdsBc6hSigned
+            } else {
+                EncodeFloat::DdsBc6h
+            })
+            .unwrap();
+        let expected = decode_float(&dds).unwrap();
+        for (zlib, mips) in [(false, false), (true, false), (false, true)] {
+            let bytes = image.encode(EncodeFloat::Ktx2Bc6h { signed, zlib, mips }).unwrap();
+            assert_eq!(&bytes[12..16], &(if signed { 144u32 } else { 143 }).to_le_bytes());
+            assert_eq!(
+                decode_float(&bytes).unwrap(),
+                expected,
+                "signed={signed} zlib={zlib} mips={mips}"
+            );
+            assert_eq!(level_table(&bytes).len(), if mips { 4 } else { 1 });
+        }
+    }
+}

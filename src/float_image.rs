@@ -134,6 +134,8 @@ pub enum EncodeFloat {
     Ktx2Mips { half: bool, zlib: bool },
     /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
     Ktx2ZstdMips { half: bool },
+    /// KTX 2.0 with BC6H blocks (unsigned or signed half floats), lossy; alpha is dropped and gray becomes RGB.
+    Ktx2Bc6h { signed: bool, zlib: bool, mips: bool },
 }
 
 /// OpenEXR compression of the written file.

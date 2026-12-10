@@ -483,9 +483,8 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
     Ok(encoded.concat())
 }
 
-/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
-/// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
-pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
+/// The BC6H blocks in row-major order, without any container.
+pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();
@@ -496,6 +495,28 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: boo
             _ => [s[0], s[1], s[2]],
         }
     };
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let block_rows: Vec<usize> = (0..bh).collect();
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 {
+        threads
+    } else {
+        1
+    };
+    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
+        let mut row = Vec::with_capacity(bw * 16);
+        for bx in 0..bw {
+            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
+            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block, signed));
+        }
+        row
+    });
+    encoded.concat()
+}
+
+/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
+pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
     let mut out = b"DDS ".to_vec();
     let put = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -523,22 +544,6 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: boo
     for v in [if signed { 96 } else { 95 }, 3, 0, 1, 0] {
         put(&mut out, v);
     }
-    let block_rows: Vec<usize> = (0..bh).collect();
-    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 {
-        threads
-    } else {
-        1
-    };
-    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
-        let mut row = Vec::with_capacity(bw * 16);
-        for bx in 0..bw {
-            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block, signed));
-        }
-        row
-    });
-    for row in encoded {
-        out.extend_from_slice(&row);
-    }
+    out.extend(encode_bc6h_blocks(image, threads, signed));
     out
 }

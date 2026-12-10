@@ -733,6 +733,42 @@ fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
     out
 }
 
+/// KTX 2.0 with BC6H blocks (`BC6H_UFLOAT_BLOCK` or `BC6H_SFLOAT_BLOCK`) from a float picture, one level or a box-filtered
+/// mip chain; alpha is dropped and gray becomes RGB.
+pub(crate) fn encode2_bc6h(
+    image: &FloatImage,
+    signed: bool,
+    zlib: Supercompression,
+    mips: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let channels = image.channels();
+    let dims = (image.width(), image.height(), channels);
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(image.data(), dims, mips, |s| s.iter().sum::<f32>() / s.len() as f32) {
+        let level = FloatImage::new(w, h, image.color(), level)?;
+        levels.push(super::bcn_enc::encode_bc6h_blocks(&level, threads, signed));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let size = 24 + 16;
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model BC6H, one 128-bit sample flagged float (and signed)
+    descriptor.extend(words(&[133 | 1 << 8 | 1 << 16, 3 | 3 << 8, 16, 0]));
+    let flags = 0x80 | if signed { 0x40 } else { 0 };
+    let (lower, upper) = if signed { (-1.0f32, 1.0f32) } else { (0.0, 1.0) };
+    descriptor.extend(words(&[127 << 16 | flags << 24, 0, lower.to_bits(), upper.to_bits()]));
+    Ok(write2(
+        if signed { 144 } else { 143 },
+        1,
+        &descriptor,
+        (image.width(), image.height(), 16),
+        &levels,
+        zlib,
+    ))
+}
+
 fn rounded_mean<T: Copy + Into<u32>>(samples: &[T]) -> u32 {
     let count = samples.len() as u32;
     (samples.iter().map(|&v| v.into()).sum::<u32>() + count / 2) / count
