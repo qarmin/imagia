@@ -124,3 +124,16 @@ fn info_and_formats_run() {
             .any(|l| l.starts_with("Jpeg ") && l.contains("jpeg-progressive"))
     );
 }
+
+#[test]
+fn float_hdr_converts_to_float_ktx2() {
+    let dir = out_dir("float_ktx2");
+    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/corpus/hdr/src00-64x48-rgb-float.hdr");
+    let output = dir.join("out.ktx2");
+    let result = run(&["convert", path(&input), path(&output)]);
+    assert!(result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("float -> ktx2"));
+    let bytes = std::fs::read(&output).unwrap();
+    assert_eq!(&bytes[..12], b"\xABKTX 20\xBB\r\n\x1A\n");
+    assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 106);
+}

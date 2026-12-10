@@ -801,6 +801,7 @@ impl Encoder {
         };
         match ext.as_str() {
             "pfm" => return Ok(Self::Pfm),
+            "ktx2" => return Ok(Self::Ktx2),
             "cur" => return Ok(Self::Cur),
             "dng" => return Ok(Self::Dng),
             _ => {}

@@ -138,6 +138,14 @@ fn float_encoder(encoder: Encoder) -> Option<EncodeFloat> {
         Encoder::Exr => Some(EncodeFloat::Exr { half: false }),
         Encoder::Hdr => Some(EncodeFloat::Hdr),
         Encoder::Pfm => Some(EncodeFloat::Pfm),
+        Encoder::Ktx2 => Some(EncodeFloat::Ktx2 {
+            half: false,
+            zlib: false,
+        }),
+        Encoder::Ktx2Zlib => Some(EncodeFloat::Ktx2 {
+            half: false,
+            zlib: true,
+        }),
         _ => None,
     }
 }
