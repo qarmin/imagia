@@ -88,7 +88,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Parallel inflate and unfiltering, a priming dictionary for the parallel deflate blocks.
 
 ### TIFF
-- Zstandard encoder: FSE tables fitted to the data for the sequences (now the predefined tables), treeless/repeated Huffman tables across blocks, levels, a content checksum; the same for KTX 2.0.
+- Zstandard encoder: FSE tables fitted to the data for the sequences (now the predefined tables), treeless/repeated Huffman tables across blocks, levels; the same for KTX 2.0.
 - Partial decode for the cases not listed under Verify.
 - Corpus: old-style LZW written by libtiff, truncated files.
 

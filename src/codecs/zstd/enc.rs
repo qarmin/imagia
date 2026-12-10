@@ -1,5 +1,5 @@
 //! Zstandard compression: greedy hash-chain LZ77, sequences coded with the predefined FSE tables, literals Huffman
-//! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, no checksum, no dictionary.
+//! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, content checksum, no dictionary.
 
 use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
 
@@ -287,10 +287,10 @@ pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
     let mut out = MAGIC.to_le_bytes().to_vec();
     let window_byte = ((WINDOW_LOG - 10) << 3) as u8;
     if u32::try_from(data.len()).is_ok() {
-        out.extend_from_slice(&[0x80, window_byte]);
+        out.extend_from_slice(&[0x84, window_byte]);
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     } else {
-        out.extend_from_slice(&[0xC0, window_byte]);
+        out.extend_from_slice(&[0xC4, window_byte]);
         out.extend_from_slice(&(data.len() as u64).to_le_bytes());
     }
     let mut matcher = Matcher::new(data);
@@ -318,6 +318,7 @@ pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
             }
         }
         if last {
+            out.extend_from_slice(&(super::xxh::xxh64(data) as u32).to_le_bytes());
             return out;
         }
         start = end;
@@ -356,6 +357,15 @@ mod tests {
         let packed = compress(&text);
         assert!(packed.len() < text.len() / 10);
         assert_eq!(decompress(&packed, usize::MAX).unwrap(), text);
+    }
+
+    #[test]
+    fn content_checksum_is_written_and_verified() {
+        let data = sample(5000);
+        let mut packed = compress(&data);
+        let last = packed.len() - 1;
+        packed[last] ^= 1;
+        assert!(decompress(&packed, usize::MAX).is_err());
     }
 
     /// Skewed bytes with no repeats, so nearly everything stays a literal: `spread` distinct values.

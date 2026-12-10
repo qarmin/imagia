@@ -1,5 +1,5 @@
 //! Zstandard decompression (RFC 8878): frames of raw, RLE and compressed blocks with Huffman coded literals and FSE
-//! coded sequences. Used by TIFF compression 50000. Dictionaries are refused; the content checksum is not verified.
+//! coded sequences. Used by TIFF compression 50000. Dictionaries are refused; the content checksum is verified when present.
 
 const MAGIC: u32 = 0xFD2F_B528;
 const SKIPPABLE_MASK: u32 = 0xFFFF_FFF0;
@@ -9,6 +9,7 @@ const HUF_MAX_BITS: u32 = 11;
 
 mod enc;
 mod huff;
+mod xxh;
 pub(crate) use enc::compress;
 
 type Fail = &'static str;
@@ -438,6 +439,7 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
         reps: [1, 4, 8],
         ..Frame::default()
     };
+    let mut finished = false;
     loop {
         let header = le(data.get(at..).unwrap_or_default(), 3)? as usize;
         at += 3;
@@ -466,12 +468,20 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
             }
             _ => return Err("reserved zstd block type"),
         }
-        if last || out.len() >= limit {
+        if last {
+            finished = true;
+            break;
+        }
+        if out.len() >= limit {
             break;
         }
     }
     if descriptor & 4 != 0 {
+        let stored = le(data.get(at..).unwrap_or_default(), 4)?;
         at += 4;
+        if finished && xxh::xxh64(&out[start..]) & 0xFFFF_FFFF != stored {
+            return Err("zstd content checksum mismatch");
+        }
     }
     Ok(at)
 }
