@@ -81,7 +81,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - For czkawka: a cheap check-only mode (container walk plus decode into a discarded row buffer, no full image) (`Error::kind` exists, but damage kinds are guessed from the message text; codecs should report them explicitly).
 
 ## Format and extension lists for file finders (czkawka)
-- `Format::Raw::extensions()` lists 22 extensions; check dcs, crw, ari and the other extensions `rawler` reads against sample files and add those that decode.
+- `Format::Raw::extensions()` lists 23 extensions (rwl checked with the Leica samples); check dcs, crw, ari, cap (no sample) and the other extensions `rawler` reads against sample files and add those that decode.
 - Extension aliases: ImageMagick-written files already match the table for 63 extensions (`tests/all/format_list.rs`, covering dib, cur, icb vda vst, the PNM family, psb, jp2 j2k j2c jpc, fits, dpx, cin, psd, miff, mat, pcx sgi ras xbm xpm xwd and more); still unchecked against real files from another writer: jfif ljpg jls jpx jph jhc hif avifs, the camera raw extensions, rle bw rgbe xyze icns fit cut xcursor pic rla msp ktx ktx2 vtf pat gbr pkm astc fli flc nrrd nhdr urle pix als iff lbm tim scr koa kla aas dd jj sc2 mac pntg macpaint img pi1-pi3 pc1-pc3 neo, and `ico`/`cur` frame handling.
 
 ## Camera RAW (own decoder, `doc/raw_own.md`)
