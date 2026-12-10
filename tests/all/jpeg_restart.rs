@@ -285,6 +285,7 @@ fn progressive_arithmetic_conditioning_decodes_like_the_default() {
     }
 }
 
+#[cfg(feature = "pnm")]
 #[test]
 fn djpeg_reads_progressive_arithmetic_conditioning() {
     let image = picture(40, 33, ColorType::Rgb);
