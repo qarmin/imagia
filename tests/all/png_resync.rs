@@ -16,7 +16,7 @@ fn crc32(parts: &[&[u8]]) -> u32 {
 
 fn chunk(kind: [u8; 4], body: &[u8], length: u32) -> Vec<u8> {
     let mut out = length.to_be_bytes().to_vec();
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(body);
     out.extend_from_slice(&crc32(&[&kind, body]).to_be_bytes());
     out
