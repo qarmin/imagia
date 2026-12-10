@@ -309,3 +309,20 @@ fn cut_dds_reports_the_rows_read() {
     assert_eq!(extent.total_rows, 64);
     assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
+
+#[cfg(feature = "psd")]
+#[test]
+fn cut_psd_reports_the_rows_of_the_last_plane() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Psd)
+        .unwrap();
+    let report = Decode::new(&bytes[..bytes.len() * 9 / 10])
+        .format(imgalifier::Format::Psd)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+}

@@ -347,6 +347,10 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         }
         other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
     }
+    if planes.len() < plane_len * wanted {
+        let last_plane = planes.len().saturating_sub(plane_len * (wanted - 1));
+        crate::report::record_rows(last_plane / row_len.max(1), h);
+    }
     planes.resize(plane_len * wanted, 0);
     let (w32, h32) = (w as u32, h as u32);
     let pixels = w * h;

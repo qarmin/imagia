@@ -14,6 +14,7 @@ thread_local! {
         feature = "farbfeld",
         feature = "pnm",
         feature = "dds",
+        feature = "psd",
         feature = "tga",
         feature = "jpeg",
         feature = "tiff",
