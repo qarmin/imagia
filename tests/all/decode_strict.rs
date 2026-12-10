@@ -148,3 +148,26 @@ fn jpeg_restart_markers_must_count_in_order() {
     }
     assert!(checked >= 2, "{checked}");
 }
+
+#[test]
+fn jpeg_restart_count_must_match_the_interval() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg", "jpg") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        let Some(at) = bytes.windows(2).position(|w| w[0] == 0xFF && w[1] == 0xDD) else {
+            continue;
+        };
+        let interval = u16::from_be_bytes([bytes[at + 4], bytes[at + 5]]);
+        if interval == 0 {
+            continue;
+        }
+        let mut changed = bytes;
+        let other = if interval == 1 { 2u16 } else { 1 };
+        changed[at + 4..at + 6].copy_from_slice(&other.to_be_bytes());
+        assert!(!strict_ok(&changed), "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 2, "{checked}");
+}
