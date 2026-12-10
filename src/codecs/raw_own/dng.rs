@@ -30,6 +30,7 @@ struct Chunk {
     y: usize,
     width: usize,
     height: usize,
+    plane: usize,
 }
 
 fn chunks(
@@ -38,6 +39,7 @@ fn chunks(
     width: usize,
     height: usize,
     spp: usize,
+    planes: usize,
     bits: u8,
     compressed: bool,
     partial: bool,
@@ -64,16 +66,18 @@ fn chunks(
     let counts = uints(tiff, ifd, counts_tag);
     let across = width.div_ceil(cw);
     let down = height.div_ceil(ch);
-    let expected = across * down;
+    let per_plane = across * down;
+    let expected = per_plane * planes;
     if offsets.len() != expected {
         return Err(unsupported(format!(
-            "{} chunk offsets for {expected} chunks (planar or damaged)",
+            "{} chunk offsets for {expected} chunks (damaged)",
             offsets.len()
         )));
     }
     let stride = (cw * spp * usize::from(bits)).div_ceil(8);
     let mut list = Vec::with_capacity(expected);
     for (i, &offset) in offsets.iter().enumerate() {
+        let (plane, i) = (i / per_plane, i % per_plane);
         let (x, y) = ((i % across) * cw, (i / across) * ch);
         let given = counts.get(i).copied().and_then(|c| usize::try_from(c).ok());
         let len = match (compressed, given) {
@@ -95,6 +99,7 @@ fn chunks(
             y,
             width: cw,
             height: if tiled { ch } else { ch.min(height - y) },
+            plane,
         });
     }
     Ok(list)
@@ -162,16 +167,28 @@ pub(super) fn read_image(
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
     let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
+    let planar = spp > 1 && first_uint(tiff, raw, 284) == Some(2);
+    let (chunk_spp, planes) = if planar { (1, spp) } else { (spp, 1) };
     let format = Format {
         compression,
         bits,
-        spp,
+        spp: chunk_spp,
         predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
         little: tiff.little,
         float: wide.float,
         scale: wide.scale,
     };
-    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1, options.partial)?;
+    let list = chunks(
+        tiff,
+        raw,
+        w,
+        h,
+        chunk_spp,
+        planes,
+        bits,
+        compression != 1,
+        options.partial,
+    )?;
     let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
         let data = tiff
             .data
@@ -186,11 +203,18 @@ pub(super) fn read_image(
             Err(_) if options.partial => continue,
             Err(e) => return Err(e),
         };
-        let copy_width = chunk.width.min(w - chunk.x) * spp;
+        let copy_width = chunk.width.min(w - chunk.x);
         for row in 0..chunk.height.min(h - chunk.y) {
-            let from = row * chunk.width * spp;
+            let from = row * chunk.width * chunk_spp;
             let to = ((chunk.y + row) * w + chunk.x) * spp;
-            pixels[to..to + copy_width].copy_from_slice(&data[from..from + copy_width]);
+            if planar {
+                for x in 0..copy_width {
+                    pixels[to + x * spp + chunk.plane] = data[from + x];
+                }
+            } else {
+                let n = copy_width * spp;
+                pixels[to..to + n].copy_from_slice(&data[from..from + n]);
+            }
         }
     }
     Ok(pixels)
@@ -297,8 +321,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         Some(&b) if bits_list.iter().all(|&v| v == b) && (8..=32).contains(&b) => b as u8,
         _ => return Err(corrupt("BitsPerSample")),
     };
-    if spp == 0 || spp > 4 || (first_uint(tiff, raw, 284) == Some(2) && spp > 1) {
-        return Err(unsupported("planar or more than four samples per pixel"));
+    if spp == 0 || spp > 4 {
+        return Err(unsupported("more than four samples per pixel"));
     }
     let float = match first_uint(tiff, raw, 339) {
         None | Some(1) => false,

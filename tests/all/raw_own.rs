@@ -1084,6 +1084,38 @@ fn linear_raw_with_jpeg_xl_tiles_decodes_exactly() {
 }
 
 #[test]
+fn planar_linear_raw_is_interleaved() {
+    let (w, h) = (8, 6);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let samples: Vec<u16> = (0..w * h * 3).map(|i| (i * 37 % 60000) as u16).collect();
+    let planes: Vec<Vec<u8>> = (0..3)
+        .map(|p| {
+            (0..(w * h) as usize)
+                .flat_map(|i| samples[i * 3 + p].to_le_bytes())
+                .collect()
+        })
+        .collect();
+    let extra = vec![
+        shorts(262, &[34892]),
+        shorts(277, &[3]),
+        shorts(258, &[16, 16, 16]),
+        shorts(284, &[2]),
+    ];
+    let file = build_dng(&layout, &planes, extra);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.planes, 3);
+    assert_eq!(mosaic.samples, samples);
+}
+
+#[test]
 fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
     let tiff = build_tiff(b"II*\0\0\0\0\0", vec![shorts(274, &[6]), ascii(271, "Canon")], &[]);
     let boxed = |kind: &[u8; 4], body: &[u8]| {
