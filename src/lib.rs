@@ -103,7 +103,7 @@ pub use meta::{
 pub use metadata::{Cicp, Metadata, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
-pub use report::{DecodeReport, Verdict};
+pub use report::{DecodeReport, Extent, Verdict};
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};

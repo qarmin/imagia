@@ -898,6 +898,9 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
         if !options.partial {
             return Err(corrupt("image data is truncated"));
         }
+        if plan.len() == 1 {
+            crate::report::record_rows(raw.len() / (1 + stride_of(wu)), hu);
+        }
         raw.resize(expected, 0);
     }
     raw.truncate(expected);

@@ -1,4 +1,28 @@
+use std::cell::Cell;
+
 use crate::{Decode, Error, Image};
+
+thread_local! {
+    static EXTENT: Cell<Option<Option<Extent>>> = const { Cell::new(None) };
+}
+
+/// Called by codecs in partial mode; a no-op unless [`Decode::run_report`] is collecting on this thread.
+#[cfg_attr(not(feature = "png"), allow(dead_code, reason = "only the PNG codec reports so far"))]
+pub(crate) fn record_rows(valid_rows: usize, total_rows: usize) {
+    EXTENT.with(|cell| {
+        if cell.get().is_some() {
+            cell.set(Some(Some(Extent { valid_rows, total_rows })));
+        }
+    });
+}
+
+/// How many rows of a partially decoded picture were read from the file; the others are filled in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extent {
+    /// Leading rows decoded from real data (rows after a cut, a deflate error or a bad filter type are not counted).
+    pub valid_rows: usize,
+    pub total_rows: usize,
+}
 
 /// How much of a file could be read, from the best to the worst case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +49,8 @@ pub struct DecodeReport {
     pub error: Option<Error>,
     /// The error of the partial decode, `Some` only for `Lost`.
     pub partial_error: Option<Error>,
+    /// For `Partial`: the decoded extent, when the codec reports it (PNG without interlacing so far).
+    pub extent: Option<Extent>,
 }
 
 impl Decode<'_> {
@@ -38,6 +64,7 @@ impl Decode<'_> {
                     strict_error: None,
                     error: None,
                     partial_error: None,
+                    extent: None,
                 };
             }
             Err(e) => e,
@@ -50,17 +77,22 @@ impl Decode<'_> {
                     strict_error: Some(strict_error),
                     error: None,
                     partial_error: None,
+                    extent: None,
                 };
             }
             Err(e) => e,
         };
-        match self.strict(false).partial(true).run() {
+        EXTENT.with(|cell| cell.set(Some(None)));
+        let result = self.strict(false).partial(true).run();
+        let extent = EXTENT.with(|cell| cell.replace(None)).flatten();
+        match result {
             Ok(image) => DecodeReport {
                 verdict: Verdict::Partial,
                 image: Some(image),
                 strict_error: Some(strict_error),
                 error: Some(error),
                 partial_error: None,
+                extent,
             },
             Err(e) => DecodeReport {
                 verdict: Verdict::Lost,
@@ -68,6 +100,7 @@ impl Decode<'_> {
                 strict_error: Some(strict_error),
                 error: Some(error),
                 partial_error: Some(e),
+                extent: None,
             },
         }
     }
