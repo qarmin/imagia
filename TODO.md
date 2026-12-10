@@ -101,7 +101,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 and a check of their sample-count table against `oiiotool` files. Corpus: deep files from `oiiotool`.
 
 ### MIFF, DDS
-- MIFF: larger and 16-bit LZMA files.
+- MIFF: LZMA files larger than 128x128 (ImageMagick 7.1.2 hangs writing them, so none can be generated).
 - DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 mode 4 from an encoder.
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
