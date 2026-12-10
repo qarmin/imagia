@@ -5,6 +5,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Verify (code exists, never built or never compared with a real reader)
 
 - KTX `Decode::frames` (`ktx.rs` `decode_pages`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
+- WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
 - JPEG XL `Decode::partial` (skipped groups of truncated modular and VarDCT files; tested with own encoder files only): compare with a truncated `cjxl` file against libjxl's progressive output.
 - DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
@@ -103,7 +104,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### WebP
 - Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), metadata chunks written by the encoder, SIMD.
-- Lossy partial decode when the cut is in an earlier partition of a multi-partition file.
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### JPEG-LS

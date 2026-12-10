@@ -102,7 +102,7 @@ struct Vp8Encoder<W> {
 }
 
 impl<W: Write> Vp8Encoder<W> {
-    fn new(writer: W) -> Self {
+    fn new(writer: W, partitions: usize) -> Self {
         let segment = Segment::default();
 
         Self {
@@ -127,7 +127,7 @@ impl<W: Write> Vp8Encoder<W> {
             macroblock_width: 0,
             macroblock_height: 0,
 
-            partitions: vec![ArithmeticEncoder::new()],
+            partitions: (0..partitions).map(|_| ArithmeticEncoder::new()).collect(),
 
             left_border_y: [0u8; 16 + 1],
             left_border_u: [0u8; 8 + 1],
@@ -201,10 +201,14 @@ impl<W: Write> Vp8Encoder<W> {
         let partitions_bytes: Vec<Vec<u8>> = partitions.into_iter().map(|x| x.flush_and_get_buffer()).collect();
         // write the sizes of the partitions if there's more than 1
         if partitions_bytes.len() > 1 {
-            for partition in partitions_bytes[..partitions_bytes.len() - 1].iter() {
+            let (last, others) = partitions_bytes.split_last().expect("not empty");
+            for partition in others {
                 self.writer.write_u24::<LittleEndian>(partition.len() as u32)?;
+            }
+            for partition in others {
                 self.writer.write_all(partition)?;
             }
+            return self.writer.write_all(last).map_err(Into::into);
         }
 
         // write the final partition
@@ -1151,7 +1155,20 @@ pub(crate) fn encode_frame_lossy<W: Write>(
     color: ColorType,
     lossy_quality: u8,
 ) -> Result<(), EncodingError> {
-    let mut vp8_encoder = Vp8Encoder::new(writer);
+    encode_frame_lossy_partitions(writer, data, width, height, color, lossy_quality, 1)
+}
+
+/// `partitions` (1, 2, 4 or 8) residual partitions, macroblock rows alternate between them
+pub(crate) fn encode_frame_lossy_partitions<W: Write>(
+    writer: W,
+    data: &[u8],
+    width: u32,
+    height: u32,
+    color: ColorType,
+    lossy_quality: u8,
+    partitions: usize,
+) -> Result<(), EncodingError> {
+    let mut vp8_encoder = Vp8Encoder::new(writer, partitions);
 
     let width = width.try_into().map_err(|_| EncodingError::InvalidDimensions)?;
     let height = height.try_into().map_err(|_| EncodingError::InvalidDimensions)?;
