@@ -466,26 +466,40 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
 
     /// Decodes the grid tiles on a fixed pool of worker threads and hands them to `place` as they finish, in any order.
     /// When tiles fail, the error of the lowest-numbered one is returned.
-    fn for_each_tile(&self, ids: &[u32], depth: u8, mut place: impl FnMut(usize, Planes) -> Result<()>) -> Result<()> {
+    /// With `Limits::partial` a tile that fails is passed as `None` instead of ending the decode.
+    fn for_each_tile(
+        &self,
+        ids: &[u32],
+        depth: u8,
+        mut place: impl FnMut(usize, Option<Planes>) -> Result<()>,
+    ) -> Result<()> {
+        let partial = self.limits.partial;
         let one = |id: u32| {
-            let item = self
-                .container
-                .item(id)
-                .ok_or(Error::Invalid("missing grid tile item"))?;
-            let mut planes = self.decode_item(item, depth)?;
-            // a tile coded larger than its ispe carries a clap that trims it to the grid's tile size
-            let clap = self.container.find_property(item, |p| match p {
-                Property::Clap(c) => Some(*c),
-                _ => None,
-            });
-            if let Some(clap) = clap {
-                let (left, top, w, h) = clap_rect(planes.yuv.width, planes.yuv.height, &clap)?;
-                if let Some(yuv) = planes.yuv.cropped(left, top, w, h) {
-                    planes.yuv = yuv;
-                    planes.alpha = planes.alpha.as_ref().and_then(|a| a.cropped(left, top, w, h));
+            let tile = (|| {
+                let item = self
+                    .container
+                    .item(id)
+                    .ok_or(Error::Invalid("missing grid tile item"))?;
+                let mut planes = self.decode_item(item, depth)?;
+                // a tile coded larger than its ispe carries a clap that trims it to the grid's tile size
+                let clap = self.container.find_property(item, |p| match p {
+                    Property::Clap(c) => Some(*c),
+                    _ => None,
+                });
+                if let Some(clap) = clap {
+                    let (left, top, w, h) = clap_rect(planes.yuv.width, planes.yuv.height, &clap)?;
+                    if let Some(yuv) = planes.yuv.cropped(left, top, w, h) {
+                        planes.yuv = yuv;
+                        planes.alpha = planes.alpha.as_ref().and_then(|a| a.cropped(left, top, w, h));
+                    }
                 }
+                Ok(planes)
+            })();
+            match tile {
+                Ok(planes) => Ok(Some(planes)),
+                Err(_) if partial => Ok(None),
+                Err(e) => Err(e),
             }
-            Ok(planes)
         };
         let workers = self.worker_threads().min(ids.len());
         if workers <= 1 {
@@ -500,8 +514,8 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
     fn decode_tiles_parallel(
         ids: &[u32],
         workers: usize,
-        one: &(impl Fn(u32) -> Result<Planes> + Sync),
-        mut place: impl FnMut(usize, Planes) -> Result<()>,
+        one: &(impl Fn(u32) -> Result<Option<Planes>> + Sync),
+        mut place: impl FnMut(usize, Option<Planes>) -> Result<()>,
     ) -> Result<()> {
         let next = AtomicUsize::new(0);
         let abort = AtomicBool::new(false);
@@ -654,7 +668,14 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         let mut out: Option<YuvImage> = None;
         let mut alpha_out: Option<YuvImage> = None;
         let mut all_alpha = true;
+        let mut missing = Vec::new();
+        let mut tile_size = (0, 0);
         self.for_each_tile(&tiles, depth + 1, |n, tile| {
+            let Some(tile) = tile else {
+                missing.push(n);
+                return Ok(());
+            };
+            tile_size = (tile.yuv.width as usize, tile.yuv.height as usize);
             let dst = match out.as_mut() {
                 Some(d) => d,
                 None => {
@@ -689,7 +710,15 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             }
             Ok(())
         })?;
-        let image = out.ok_or(Error::Invalid("empty grid"))?;
+        let mut image = out.ok_or(Error::Invalid("no decodable grid tile"))?;
+        for &n in &missing {
+            let (col, row) = (n % grid.columns as usize, n / grid.columns as usize);
+            let (x0, y0) = (col * tile_size.0, row * tile_size.1);
+            fill_gray(&mut image, x0, y0, tile_size);
+            if let Some(a) = alpha_out.as_mut() {
+                fill_rect(a, 0, x0, y0, tile_size, (1 << a.bit_depth) - 1);
+            }
+        }
         Ok((image, if all_alpha { alpha_out } else { None }))
     }
 
@@ -785,6 +814,31 @@ impl<B: CodecBackend> Iterator for SequenceFrames<'_, '_, B> {
 struct Planes {
     yuv: YuvImage,
     alpha: Option<YuvImage>,
+}
+
+/// Sets the area of `size` luma samples at (x0, y0) to mid gray, the chroma planes to their neutral value.
+fn fill_gray(dst: &mut YuvImage, x0: usize, y0: usize, size: (usize, usize)) {
+    let mid = 1u16 << (dst.bit_depth - 1);
+    for p in 0..3 {
+        fill_rect(dst, p, x0, y0, size, mid);
+    }
+}
+
+/// Sets `plane` over the luma rectangle at (x0, y0) of `size`, clipped to the picture.
+fn fill_rect(dst: &mut YuvImage, plane: usize, x0: usize, y0: usize, size: (usize, usize), value: u16) {
+    let (sx, sy) = dst.chroma.shifts();
+    let (dw, dh) = dst.plane_dims(plane);
+    let (px, py, w, h) = if plane == 0 {
+        (x0, y0, size.0, size.1)
+    } else {
+        (x0 >> sx, y0 >> sy, size.0 >> sx, size.1 >> sy)
+    };
+    let Some(data) = dst.planes.get_mut(plane) else { return };
+    for row in py..(py + h).min(dh) {
+        if let Some(line) = data.get_mut(row * dw + px.min(dw)..row * dw + (px + w).min(dw)) {
+            line.fill(value);
+        }
+    }
 }
 
 /// Copies `tile` into `dst` at luma position (x0, y0), clipping at the destination edges.

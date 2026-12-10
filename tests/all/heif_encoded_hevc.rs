@@ -317,3 +317,39 @@ fn truncated_and_corrupted_streams_never_panic() {
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(120));
 }
+
+fn partial_grid(bytes: &[u8]) -> Result<RgbaImage, Error> {
+    let limits = Limits {
+        partial: true,
+        ..Limits::default()
+    };
+    Decoder::new(bytes, HevcBackend::default(), limits)?.decode_primary()
+}
+
+#[test]
+fn partial_grid_leaves_a_damaged_or_missing_tile_gray() {
+    let file = grid_file((64, 64), 4);
+    assert_eq!(partial_grid(&file).unwrap(), decode_heic(&file).unwrap());
+
+    let cut = &file[..file.len() - TILES[3].len() / 2];
+    decode_heic(cut).expect_err("strict decode of a cut file");
+    let img = partial_grid(cut).unwrap();
+    assert_close(pixel(&img, 16, 16), RED, 4, "tile 0 kept");
+    assert_close(pixel(&img, 48, 16), GREEN, 4, "tile 1 kept");
+    let gray = pixel(&img, 48, 48);
+    assert_close(gray, [128; 3], 4, "missing tile");
+
+    let mut damaged = file.clone();
+    let at = damaged.len() - TILES[3].len() - TILES[2].len() / 2;
+    damaged[at..at + 16].fill(0xFF);
+    let img = partial_grid(&damaged).unwrap();
+    assert_close(pixel(&img, 16, 16), RED, 4, "tile 0 kept");
+}
+
+#[test]
+fn partial_grid_of_the_public_api() {
+    let file = grid_file((64, 64), 4);
+    let cut = &file[..file.len() - TILES[3].len() / 2];
+    let img = imgalifier::Decode::new(cut).partial(true).run().unwrap();
+    assert_eq!((img.width(), img.height()), (64, 64));
+}

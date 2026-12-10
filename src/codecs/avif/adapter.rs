@@ -9,6 +9,7 @@ pub(crate) fn limits(options: &DecodeOptions) -> crate::codecs::avif::Limits {
     crate::codecs::avif::Limits {
         max_pixels: options.limits.max_pixels,
         max_threads: options.threads,
+        partial: options.partial,
         ..Default::default()
     }
 }
