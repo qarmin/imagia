@@ -154,8 +154,23 @@ fn is_float_input(bytes: &[u8]) -> bool {
     match Format::detect(bytes) {
         Some(Format::Exr | Format::Hdr) => true,
         Some(Format::Pnm) => bytes.starts_with(b"PF") || bytes.starts_with(b"Pf"),
+        Some(Format::Ktx) => is_float_ktx(bytes),
         _ => false,
     }
+}
+
+fn le32(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// KTX 2.0 by `vkFormat` (half, float, packed float, BC6H), KTX 1.1 by `glType` or the BC6H `glInternalFormat`.
+fn is_float_ktx(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\xABKTX 20") {
+        return le32(bytes, 12)
+            .is_some_and(|v| matches!(v, 76 | 83 | 90 | 97 | 100 | 103 | 106 | 109 | 122 | 123 | 143 | 144));
+    }
+    le32(bytes, 16).is_some_and(|t| matches!(t, 0x140B | 0x1406))
+        || le32(bytes, 28).is_some_and(|f| matches!(f, 0x8E8E | 0x8E8F))
 }
 
 fn has_frames(format: Format) -> bool {

@@ -136,4 +136,10 @@ fn float_hdr_converts_to_float_ktx2() {
     let bytes = std::fs::read(&output).unwrap();
     assert_eq!(&bytes[..12], b"\xABKTX 20\xBB\r\n\x1A\n");
     assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 106);
+
+    let back = dir.join("back.pfm");
+    let result = run(&["convert", path(&output), path(&back)]);
+    assert!(result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("float -> pfm"));
+    assert!(std::fs::read(&back).unwrap().starts_with(b"PF"));
 }
