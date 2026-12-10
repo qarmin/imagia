@@ -791,6 +791,49 @@ pub(crate) fn encode2_etc1(
     ))
 }
 
+/// KTX 2.0 with unsigned EAC blocks: `ETC2_EAC_R11_UNORM_BLOCK` from the first channel, or with `two_channels`
+/// `ETC2_EAC_RG11_UNORM_BLOCK` from the first two (gray is expanded to RGB first); 8-bit samples are widened to 11 bits.
+pub(crate) fn encode2_eac(image: &Image, two_channels: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    let source = if two_channels {
+        image.to_color(ColorType::Rgb)
+    } else {
+        image.clone()
+    };
+    let Pixels::U8(samples) = source.pixels() else {
+        return Err(Error::unsupported(CODEC, "EAC needs 8-bit input"));
+    };
+    let dims = (source.width(), source.height(), source.channels());
+    let channels = if two_channels { 2 } else { 1 };
+    let (mut w, mut h) = (source.width() as usize, source.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(super::etc::encode_eac_blocks(&level, (w, h), dims.2, channels));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 16 * channels;
+    let bytes = 8 * channels as u32;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2; one 64-bit sample per channel (EAC_R 13, EAC_G 14)
+    descriptor.extend(words(&[161 | 1 << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    for channel in 0..channels as u32 {
+        descriptor.extend(words(&[
+            (64 * channel) | (63 << 16) | (13 + channel) << 24,
+            0,
+            0,
+            u32::MAX,
+        ]));
+    }
+    Ok(write2(
+        if two_channels { 155 } else { 153 },
+        1,
+        &descriptor,
+        (source.width(), source.height(), bytes as usize),
+        &levels,
+        zlib,
+    ))
+}
+
 /// KTX 2.0 with ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, colour model ASTC 162) from the ASTC encoder, one level or a box-filtered mip chain.
 pub(crate) fn encode2_astc(
     image: &Image,

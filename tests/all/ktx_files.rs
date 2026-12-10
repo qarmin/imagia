@@ -494,15 +494,13 @@ fn ktx2_srgb_block_formats_only_change_the_tag() {
         );
     }
     for format in [BlockFormat::Bc4, BlockFormat::Bc5] {
-        assert!(
-            image
-                .encode(Encode::Ktx2BlockZstd {
-                    format,
-                    mips: false,
-                    srgb: true
-                })
-                .is_err()
-        );
+        image
+            .encode(Encode::Ktx2BlockZstd {
+                format,
+                mips: false,
+                srgb: true,
+            })
+            .unwrap_err();
     }
     #[cfg(feature = "pkm")]
     {
@@ -582,4 +580,58 @@ fn ktx2_etc2_rgba_blocks_keep_alpha() {
         })
         .unwrap();
     std::fs::write(format!("{dir}/etc2_rgba.ktx2"), file).unwrap();
+}
+
+#[test]
+#[cfg(feature = "pkm")]
+fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
+    use imgalifier::{Encode, Image};
+    let (w, h) = (13usize, 9usize);
+    let rgb: Vec<u8> = (0..w * h * 3)
+        .map(|i| match i % 3 {
+            0 => ((i / 3 % w) * 15 + (i / 3 / w) * 5) as u8,
+            1 => (255 - (i / 3 % w) * 7 - (i / 3 / w) * 11) as u8,
+            _ => 0,
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, rgb.clone()).unwrap();
+    for (two_channels, zlib, mips) in [(false, false, false), (true, true, false), (true, false, true)] {
+        let bytes = image
+            .encode(Encode::Ktx2Eac {
+                two_channels,
+                zlib,
+                mips,
+            })
+            .unwrap();
+        assert_eq!(
+            u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
+            if two_channels { 155 } else { 153 },
+            "vkFormat"
+        );
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!((back.width() as usize, back.height() as usize), (w, h));
+        if mips {
+            continue;
+        }
+        let got = back.as_u16().unwrap();
+        let stride = back.channels();
+        assert_eq!(stride, if two_channels { 3 } else { 1 });
+        let mut worst = 0u32;
+        for p in 0..w * h {
+            for c in 0..stride.min(2) {
+                worst = worst.max(u32::from(got[p * stride + c]).abs_diff(u32::from(rgb[p * 3 + c]) * 257));
+            }
+        }
+        assert!(worst <= 2600, "error {worst} of 65535 two={two_channels}");
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = image
+        .encode(Encode::Ktx2Eac {
+            two_channels: true,
+            zlib: false,
+            mips: false,
+        })
+        .unwrap();
+    std::fs::write(format!("{dir}/eac_rg11.ktx2"), file).unwrap();
 }
