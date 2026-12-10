@@ -110,6 +110,18 @@ fn tiff_ifd_chain_is_checked() {
 }
 
 #[test]
+fn tiff_strips_and_tiles_must_lie_inside_the_file() {
+    let mut checked = 0;
+    for (_, bytes) in corpus("tiff", "tif") {
+        if Decode::new(&bytes).run().is_err() || !strict_ok(&bytes) {
+            continue;
+        }
+        checked += usize::from(!strict_ok(&bytes[..bytes.len() - 1]));
+    }
+    assert!(checked > 3, "{checked}");
+}
+
+#[test]
 fn box_containers_are_checked() {
     let mut checked = 0;
     for (dir, extension) in [("avif", "avif"), ("heif", "heic"), ("jxl", "jxl"), ("jpeg2000", "jp2")] {

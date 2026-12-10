@@ -349,7 +349,7 @@ fn bmp(bytes: &[u8]) -> Result<()> {
     }
 }
 
-/// The IFD chain stays inside the file and has no loop, and every entry's out-of-line value lies inside the file.
+/// The IFD chain stays inside the file and has no loop, every entry's out-of-line value lies inside the file, and so does every strip and tile (offset plus byte count).
 #[cfg(feature = "tiff")]
 fn tiff(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("tiff", m);
@@ -406,6 +406,7 @@ fn tiff(bytes: &[u8]) -> Result<()> {
         let at = usize::try_from(next).map_err(|_| bad("IFD offset out of range"))?;
         let (count, head) = if big { (u64_at(at)?, 8) } else { (u16_at(at)?, 2) };
         let entries = at + head;
+        let mut chunks: [Vec<u64>; 4] = Default::default();
         for i in 0..usize::try_from(count).map_err(|_| bad("too many entries"))? {
             let entry = entries + i * entry_len;
             let kind = u16_at(entry + 2)?;
@@ -422,11 +423,43 @@ fn tiff(bytes: &[u8]) -> Result<()> {
                 _ => continue,
             };
             let total = n.checked_mul(unit).ok_or_else(|| bad("entry too large"))?;
-            if total > inline {
+            let data = if total > inline {
                 let offset = if big { u64_at(value)? } else { u32_at(value)? };
                 if offset.checked_add(total).is_none_or(|end| end > bytes.len() as u64) {
                     return Err(bad("entry value outside the file"));
                 }
+                usize::try_from(offset).map_err(|_| bad("entry offset out of range"))?
+            } else {
+                value
+            };
+            let slot = match u16_at(entry)? {
+                273 => 0,
+                279 => 1,
+                324 => 2,
+                325 => 3,
+                _ => continue,
+            };
+            let width = usize::try_from(unit).unwrap_or(1);
+            if !matches!(kind, 3 | 4 | 16) {
+                continue;
+            }
+            for k in 0..usize::try_from(n).map_err(|_| bad("too many entries"))? {
+                let at = data + k * width;
+                chunks[slot].push(match width {
+                    2 => u16_at(at)?,
+                    4 => u32_at(at)?,
+                    _ => u64_at(at)?,
+                });
+            }
+        }
+        for (offsets, lengths) in [(&chunks[0], &chunks[1]), (&chunks[2], &chunks[3])] {
+            if offsets.len() == lengths.len()
+                && offsets
+                    .iter()
+                    .zip(lengths)
+                    .any(|(&o, &l)| o.checked_add(l).is_none_or(|end| end > bytes.len() as u64))
+            {
+                return Err(bad("strip or tile outside the file"));
             }
         }
         let link = entries + usize::try_from(count).map_err(|_| bad("too many entries"))? * entry_len;
