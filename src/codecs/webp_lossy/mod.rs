@@ -1190,6 +1190,7 @@ impl<R: Read> Vp8Decoder<R> {
         self.read_frame_header()?;
 
         let mut dead = [false; 8];
+        let mut first_bad_row = None::<usize>;
         'rows: for mby in 0..self.mbheight as usize {
             let p = mby % self.num_partitions as usize;
             self.left = PreviousMacroBlock::default();
@@ -1197,7 +1198,10 @@ impl<R: Read> Vp8Decoder<R> {
             for mbx in 0..self.mbwidth as usize {
                 let mut mb = match self.read_macroblock_header(mbx) {
                     Ok(mb) => mb,
-                    Err(_) if partial && !self.macroblocks.is_empty() => break 'rows,
+                    Err(_) if partial && !self.macroblocks.is_empty() => {
+                        first_bad_row.get_or_insert(mby);
+                        break 'rows;
+                    }
                     Err(e) => return Err(e),
                 };
                 // A damaged residual partition leaves its rows predicted without residuals; the modes still come from the first partition
@@ -1209,6 +1213,7 @@ impl<R: Read> Vp8Decoder<R> {
                         Ok(blocks) => blocks,
                         Err(_) if partial && !self.macroblocks.is_empty() => {
                             dead[p] = true;
+                            first_bad_row.get_or_insert(mby);
                             self.clear_complexity(&mb, mbx);
                             [0i32; 384]
                         }
@@ -1229,6 +1234,13 @@ impl<R: Read> Vp8Decoder<R> {
 
         let decoded = self.macroblocks.len();
         self.fill_gray_from(decoded);
+        if partial {
+            let first_bad_row = first_bad_row.or((decoded < self.mbwidth as usize * self.mbheight as usize).then(|| decoded / self.mbwidth as usize));
+            if let Some(row) = first_bad_row {
+                let height = usize::from(self.frame.height);
+                crate::report::record_rows((row * 16).min(height), height);
+            }
+        }
 
         //do loop filtering
         for mby in 0..self.mbheight as usize {
