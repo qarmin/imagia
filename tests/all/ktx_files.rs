@@ -254,7 +254,14 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
             .run()
             .unwrap();
         for (zlib, mips) in [(false, false), (true, false), (false, true), (true, true)] {
-            let bytes = image.encode(Encode::Ktx2Block { format, zlib, mips }).unwrap();
+            let bytes = image
+                .encode(Encode::Ktx2Block {
+                    format,
+                    zlib,
+                    mips,
+                    srgb: false,
+                })
+                .unwrap();
             let back = Decode::new(&bytes).run().unwrap();
             assert_eq!(
                 back.as_u8().unwrap(),
@@ -268,7 +275,13 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
                 1
             };
             assert_eq!(levels, expected, "{format:?} level count");
-            let bytes = image.encode(Encode::Ktx2BlockZstd { format, mips }).unwrap();
+            let bytes = image
+                .encode(Encode::Ktx2BlockZstd {
+                    format,
+                    mips,
+                    srgb: false,
+                })
+                .unwrap();
             assert_eq!(
                 u32::from_le_bytes(bytes[44..48].try_into().unwrap()),
                 2,
@@ -289,6 +302,7 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
             format: BlockFormat::Bc7,
             zlib: false,
             mips: false,
+            srgb: false,
         })
         .unwrap();
     std::fs::write(format!("{dir}/bc7.ktx2"), bytes).unwrap();
@@ -333,7 +347,13 @@ fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
     let image = Image::from_u8(13, 9, ColorType::Rgb, rgb).unwrap();
     let via_pkm = Decode::new(&image.encode(Encode::Pkm).unwrap()).run().unwrap();
     for (zlib, mips) in [(false, false), (true, false), (false, true), (true, true)] {
-        let bytes = image.encode(Encode::Ktx2Etc1 { zlib, mips }).unwrap();
+        let bytes = image
+            .encode(Encode::Ktx2Etc1 {
+                zlib,
+                mips,
+                srgb: false,
+            })
+            .unwrap();
         assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 147, "vkFormat");
         let back = Decode::new(&bytes).run().unwrap();
         assert_eq!(
@@ -352,6 +372,7 @@ fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
             .encode(Encode::Ktx2Etc1 {
                 zlib: false,
                 mips: true,
+                srgb: false,
             })
             .unwrap(),
     )
@@ -436,4 +457,61 @@ fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
         .map(|(a, b)| a.abs_diff(*b))
         .max();
     assert!(worst <= Some(1), "{worst:?}");
+}
+
+#[test]
+fn ktx2_srgb_block_formats_only_change_the_tag() {
+    use imgalifier::{BlockFormat, Encode, Image};
+    let rgba: Vec<u8> = (0..13 * 9 * 4)
+        .map(|i| ((i / 4 % 13) * 19 + (i % 4) * 7) as u8)
+        .collect();
+    let image = Image::from_u8(13, 9, ColorType::Rgba, rgba).unwrap();
+    let vk = |b: &[u8]| u32::from_le_bytes(b[12..16].try_into().unwrap());
+    for (format, unorm) in [
+        (BlockFormat::Bc1, 133u32),
+        (BlockFormat::Bc2, 135),
+        (BlockFormat::Bc3, 137),
+        (BlockFormat::Bc7, 145),
+    ] {
+        let encode = |srgb| {
+            image
+                .encode(Encode::Ktx2Block {
+                    format,
+                    zlib: false,
+                    mips: false,
+                    srgb,
+                })
+                .unwrap()
+        };
+        let (linear, tagged) = (encode(false), encode(true));
+        assert_eq!((vk(&linear), vk(&tagged)), (unorm, unorm + 1), "{format:?}");
+        assert_eq!(
+            Decode::new(&linear).run().unwrap().as_u8().unwrap(),
+            Decode::new(&tagged).run().unwrap().as_u8().unwrap(),
+            "{format:?}"
+        );
+    }
+    for format in [BlockFormat::Bc4, BlockFormat::Bc5] {
+        assert!(
+            image
+                .encode(Encode::Ktx2BlockZstd {
+                    format,
+                    mips: false,
+                    srgb: true
+                })
+                .is_err()
+        );
+    }
+    #[cfg(feature = "pkm")]
+    {
+        let bytes = image
+            .encode(Encode::Ktx2Etc1 {
+                zlib: false,
+                mips: false,
+                srgb: true,
+            })
+            .unwrap();
+        assert_eq!(vk(&bytes), 148);
+        Decode::new(&bytes).run().unwrap();
+    }
 }

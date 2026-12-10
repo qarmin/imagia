@@ -676,6 +676,7 @@ pub(crate) fn encode2(image: &Image, zlib: Supercompression, mips: bool) -> Resu
 pub(crate) fn encode2_blocks(
     image: &Image,
     format: BlockFormat,
+    srgb: bool,
     zlib: Supercompression,
     mips: bool,
     threads: usize,
@@ -692,7 +693,10 @@ pub(crate) fn encode2_blocks(
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
     }
     let has_alpha = matches!(image.color(), ColorType::Rgba | ColorType::GrayAlpha);
-    let vk_format = match format {
+    if srgb && matches!(format, BlockFormat::Bc4 | BlockFormat::Bc5) {
+        return Err(Error::unsupported(CODEC, "BC4 and BC5 have no sRGB vkFormat"));
+    }
+    let unorm = match format {
         BlockFormat::Bc1 if has_alpha => 133,
         BlockFormat::Bc1 => 131,
         BlockFormat::Bc2 => 135,
@@ -701,19 +705,24 @@ pub(crate) fn encode2_blocks(
         BlockFormat::Bc5 => 141,
         BlockFormat::Bc7 => 145,
     };
+    let vk_format = unorm + u32::from(srgb);
     let bytes = super::bcn_enc::block_bytes(format);
     Ok(write2(
         vk_format,
         1,
-        &block_dfd(format, has_alpha),
+        &block_dfd(format, has_alpha, srgb),
         (image.width(), image.height(), bytes),
         &levels,
         zlib,
     ))
 }
 
+fn transfer(srgb: bool) -> u32 {
+    if srgb { 2 } else { 1 }
+}
+
 /// Khronos Data Format Descriptor of a BC format (colour models BC1A 128 to BC7 134): colour model, then one sample per 64-bit half, bit lengths minus one.
-fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
+fn block_dfd(format: BlockFormat, has_alpha: bool, srgb: bool) -> Vec<u8> {
     let (model, bytes, samples): (u32, u32, &[(u32, u32, u32)]) = match format {
         BlockFormat::Bc1 if has_alpha => (128, 8, &[(0, 63, 1)]),
         BlockFormat::Bc1 => (128, 8, &[(0, 63, 0)]),
@@ -726,7 +735,7 @@ fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
     let size = 24 + 16 * samples.len();
     let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
-    out.extend(words(&[model | 1 << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    out.extend(words(&[model | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
     for &(offset, length, channel) in samples {
         out.extend(words(&[offset | length << 16 | channel << 24, 0, 0, u32::MAX]));
     }
@@ -735,7 +744,7 @@ fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
 
 /// KTX 2.0 with ETC1 blocks stored as `ETC2_R8G8B8_UNORM_BLOCK` (ETC1 is a subset of ETC2), one level or a box-filtered
 /// mip chain; alpha is dropped and gray becomes RGB.
-pub(crate) fn encode2_etc1(image: &Image, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2_etc1(image: &Image, srgb: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
     let rgb = image.to_color(ColorType::Rgb);
     let Pixels::U8(samples) = rgb.pixels() else {
         return Err(Error::unsupported(CODEC, "ETC1 needs 8-bit input"));
@@ -751,10 +760,10 @@ pub(crate) fn encode2_etc1(image: &Image, zlib: Supercompression, mips: bool) ->
     let size = 24 + 16;
     let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
     // colour model ETC2, one 64-bit sample of channel ETC2_COLOR
-    descriptor.extend(words(&[161 | 1 << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
+    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
     descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
     Ok(write2(
-        147,
+        147 + u32::from(srgb),
         1,
         &descriptor,
         (rgb.width(), rgb.height(), 8),
@@ -792,8 +801,7 @@ pub(crate) fn encode2_astc(
     let size = 24 + 16;
     let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
     // colour model ASTC, linear (1) or sRGB (2) transfer, 16 byte blocks, one 128-bit ASTC_DATA sample
-    let transfer = if srgb { 2 } else { 1 };
-    descriptor.extend(words(&[162 | transfer << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
+    descriptor.extend(words(&[162 | transfer(srgb) << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
     descriptor.extend(words(&[127 << 16, 0, 0, u32::MAX]));
     Ok(write2(
         157 + 2 * index as u32 + u32::from(srgb),

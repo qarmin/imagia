@@ -366,16 +366,21 @@ pub enum Encode {
         format: BlockFormat,
         zlib: bool,
         mips: bool,
+        /// Tag the blocks as the sRGB vkFormat (sRGB transfer function in the descriptor); refused for BC4 and BC5, which have none.
+        srgb: bool,
     },
     /// `Ktx2Block` with the levels Zstandard compressed (supercompression scheme 2).
     Ktx2BlockZstd {
         format: BlockFormat,
         mips: bool,
+        srgb: bool,
     },
     /// KTX 2.0 with lossy ETC1 blocks (`ETC2_R8G8B8_UNORM_BLOCK`; 8-bit RGB, alpha dropped), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
     Ktx2Etc1 {
         zlib: bool,
         mips: bool,
+        /// Tag the blocks as `ETC2_R8G8B8_SRGB_BLOCK` (sRGB transfer function in the descriptor).
+        srgb: bool,
     },
     /// KTX 2.0 with lossy ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, footprint as in [`Encode::Astc`]; 8-bit input), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
     Ktx2Astc {

@@ -101,8 +101,11 @@ pub enum Encoder {
     Ktx2Zlib,
     Ktx2Zstd,
     Ktx2Block,
+    Ktx2BlockSrgb,
     Ktx2BlockZstd,
+    Ktx2BlockZstdSrgb,
     Ktx2Etc1,
+    Ktx2Etc1Srgb,
     Ktx2Astc,
     Ktx2AstcSrgb,
     Astc,
@@ -803,18 +806,21 @@ impl Reader<'_> {
                     Encode::Ktx2Zstd
                 }
             }
-            Encoder::Ktx2Block => Encode::Ktx2Block {
+            Encoder::Ktx2Block | Encoder::Ktx2BlockSrgb => Encode::Ktx2Block {
                 format: self.block(),
                 zlib: false,
                 mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2BlockSrgb,
             },
-            Encoder::Ktx2BlockZstd => Encode::Ktx2BlockZstd {
+            Encoder::Ktx2BlockZstd | Encoder::Ktx2BlockZstdSrgb => Encode::Ktx2BlockZstd {
                 format: self.block(),
                 mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2BlockZstdSrgb,
             },
-            Encoder::Ktx2Etc1 => Encode::Ktx2Etc1 {
+            Encoder::Ktx2Etc1 | Encoder::Ktx2Etc1Srgb => Encode::Ktx2Etc1 {
                 zlib: false,
                 mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2Etc1Srgb,
             },
             Encoder::Ktx2Astc | Encoder::Ktx2AstcSrgb => {
                 let Footprint { width, height } =
@@ -946,8 +952,11 @@ impl Encoder {
                 | Self::Exr
                 | Self::DdsBlock
                 | Self::Ktx2Block
+                | Self::Ktx2BlockSrgb
                 | Self::Ktx2BlockZstd
+                | Self::Ktx2BlockZstdSrgb
                 | Self::Ktx2Etc1
+                | Self::Ktx2Etc1Srgb
                 | Self::Ktx2Astc
                 | Self::Ktx2AstcSrgb
                 | Self::Astc
@@ -1072,9 +1081,12 @@ mod tests {
             Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
             Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
             Encode::Ktx2Zstd | Encode::Ktx2ZstdMips => Encoder::Ktx2Zstd,
-            Encode::Ktx2Block { .. } => Encoder::Ktx2Block,
-            Encode::Ktx2BlockZstd { .. } => Encoder::Ktx2BlockZstd,
-            Encode::Ktx2Etc1 { .. } => Encoder::Ktx2Etc1,
+            Encode::Ktx2Block { srgb: false, .. } => Encoder::Ktx2Block,
+            Encode::Ktx2Block { srgb: true, .. } => Encoder::Ktx2BlockSrgb,
+            Encode::Ktx2BlockZstd { srgb: false, .. } => Encoder::Ktx2BlockZstd,
+            Encode::Ktx2BlockZstd { srgb: true, .. } => Encoder::Ktx2BlockZstdSrgb,
+            Encode::Ktx2Etc1 { srgb: false, .. } => Encoder::Ktx2Etc1,
+            Encode::Ktx2Etc1 { srgb: true, .. } => Encoder::Ktx2Etc1Srgb,
             Encode::Ktx2Astc { srgb: false, .. } => Encoder::Ktx2Astc,
             Encode::Ktx2Astc { srgb: true, .. } => Encoder::Ktx2AstcSrgb,
             Encode::Astc { .. } => Encoder::Astc,
