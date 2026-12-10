@@ -263,6 +263,29 @@ pub struct EncodeArgs {
     /// DDS block compression [default: bc1]
     #[arg(long, value_enum)]
     pub block: Option<BlockFormatArg>,
+    /// JPEG 2000 code-block style bits: 1 bypass, 2 reset, 4 terminate each pass, 8 causal, 32 segmentation symbols [default: 0]
+    #[arg(long)]
+    pub style: Option<u8>,
+    /// JPEG 2000 quality layers [default: 1]
+    #[arg(long)]
+    pub layers: Option<u8>,
+    /// ASTC block footprint WxH [default: 6x6]
+    #[arg(long, value_parser = parse_footprint)]
+    pub footprint: Option<Footprint>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Footprint {
+    pub width: u8,
+    pub height: u8,
+}
+
+fn parse_footprint(s: &str) -> Result<Footprint, String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH, e.g. 6x6")?;
+    Ok(Footprint {
+        width: w.trim().parse().map_err(|e| format!("{e}"))?,
+        height: h.trim().parse().map_err(|e| format!("{e}"))?,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,10 +316,13 @@ enum Param {
     Dither,
     Hotspot,
     Block,
+    Style,
+    Layers,
+    Footprint,
 }
 
 impl Param {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 29] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -323,6 +349,9 @@ impl Param {
         Self::Dither,
         Self::Hotspot,
         Self::Block,
+        Self::Style,
+        Self::Layers,
+        Self::Footprint,
     ];
 
     const fn flag(self) -> &'static str {
@@ -353,6 +382,9 @@ impl Param {
             Self::Dither => "--dither",
             Self::Hotspot => "--hotspot",
             Self::Block => "--block",
+            Self::Style => "--style",
+            Self::Layers => "--layers",
+            Self::Footprint => "--footprint",
         }
     }
 
@@ -390,6 +422,9 @@ impl EncodeArgs {
             Param::Dither => self.dither.is_some(),
             Param::Hotspot => self.hotspot.is_some(),
             Param::Block => self.block.is_some(),
+            Param::Style => self.style.is_some(),
+            Param::Layers => self.layers.is_some(),
+            Param::Footprint => self.footprint.is_some(),
         }
     }
 
@@ -573,10 +608,23 @@ impl Reader<'_> {
             Encoder::WebpLossy => Encode::WebpLossy {
                 quality: self.quality(),
             },
-            Encoder::Jpeg2000 => Encode::Jpeg2000 {
-                resolutions: self.take(Param::Resolutions, a.resolutions, 6),
-                codeblock: self.take(Param::Codeblock, a.codeblock, 64),
-            },
+            Encoder::Jpeg2000 => {
+                let (resolutions, codeblock) = (
+                    self.take(Param::Resolutions, a.resolutions, 6),
+                    self.take(Param::Codeblock, a.codeblock, 64),
+                );
+                if a.style.is_some() || a.layers.is_some() || a.tile.is_some() {
+                    Encode::Jpeg2000With {
+                        resolutions,
+                        codeblock,
+                        style: self.take(Param::Style, a.style, 0),
+                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
+                        layers: self.take(Param::Layers, a.layers, 1),
+                    }
+                } else {
+                    Encode::Jpeg2000 { resolutions, codeblock }
+                }
+            }
             Encoder::Jpeg2000Lossy => Encode::Jpeg2000Lossy {
                 quality: self.quality(),
                 resolutions: self.take(Param::Resolutions, a.resolutions, 6),
@@ -665,10 +713,14 @@ impl Reader<'_> {
             Encoder::Ktx => Encode::Ktx,
             Encoder::Ktx2 => Encode::Ktx2,
             Encoder::Ktx2Zlib => Encode::Ktx2Zlib,
-            Encoder::Astc => Encode::Astc {
-                block_width: 6,
-                block_height: 6,
-            },
+            Encoder::Astc => {
+                let Footprint { width, height } =
+                    self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
+                Encode::Astc {
+                    block_width: width,
+                    block_height: height,
+                }
+            }
             Encoder::Vtf => Encode::Vtf,
             Encoder::GimpPat => Encode::GimpPat,
             Encoder::GimpBrush => Encode::GimpBrush,
@@ -779,6 +831,7 @@ impl Encoder {
                 | Self::Hdr
                 | Self::Exr
                 | Self::DdsBlock
+                | Self::Astc
                 | Self::Palm
                 | Self::Pkm
                 | Self::Hrz
