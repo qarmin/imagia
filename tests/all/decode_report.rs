@@ -132,6 +132,22 @@ fn cut_top_down_bmp_reports_the_rows_read() {
     );
 }
 
+#[cfg(feature = "bmp")]
+#[test]
+fn cut_rle_bmp_reports_the_rows_read() {
+    let data: Vec<u8> = (0..64 * 64).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::new(64, 64, 8, ColorType::Gray, imgalifier::Pixels::U8(data)).unwrap();
+    let mut bytes = image.encode(Encode::BmpRle).unwrap();
+    bytes[22..26].copy_from_slice(&(-64_i32).to_le_bytes());
+    let report = Decode::new(&bytes[..bytes.len() / 2])
+        .format(imgalifier::Format::Bmp)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 64);
+    assert!((20..44).contains(&extent.valid_rows), "{extent:?}");
+}
+
 #[cfg(feature = "jpeg")]
 #[test]
 fn damaged_jpeg_with_restarts_reports_the_leading_rows() {

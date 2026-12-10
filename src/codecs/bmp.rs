@@ -155,13 +155,19 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
 
 fn rle_indices(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
     let mut out = vec![0u8; info.width * info.height];
-    match rle_fill(info, data, &mut out) {
+    let mut row = 0;
+    let result = rle_fill(info, data, &mut out, &mut row);
+    if partial && info.top_down && !matches!(result, Ok(true)) {
+        crate::report::record_rows(row.min(info.height), info.height);
+    }
+    match result {
         Err(_) if partial => Ok(out),
-        result => result.map(|()| out),
+        result => result.map(|_| out),
     }
 }
 
-fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
+/// Returns whether the end-of-bitmap marker (or the last row) was reached; `row` is the row the stream had reached.
+fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result<bool> {
     let (w, h) = (info.width, info.height);
     let (mut x, mut y, mut pos) = (0usize, 0usize, 0usize);
     let four = info.compression == 2;
@@ -172,6 +178,7 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
     };
     let truncated = || Error::corrupt(CODEC, "truncated RLE data");
     while pos < data.len() {
+        *row = y;
         let (count, value) = (
             *data.get(pos).ok_or_else(truncated)?,
             *data.get(pos + 1).ok_or_else(truncated)?,
@@ -194,7 +201,7 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
                 x = 0;
                 y += 1;
             }
-            1 => break,
+            1 => return Ok(true),
             2 => {
                 x += usize::from(*data.get(pos).ok_or_else(truncated)?);
                 y += usize::from(*data.get(pos + 1).ok_or_else(truncated)?);
@@ -217,10 +224,10 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
             }
         }
         if y >= h {
-            break;
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image>> {
