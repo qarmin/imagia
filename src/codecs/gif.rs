@@ -38,8 +38,15 @@ impl<'a> Reader<'a> {
         Ok(usize::from(u16::from_le_bytes([s[0], s[1]])))
     }
 
-    fn palette(&mut self, packed: u8) -> Result<Vec<[u8; 3]>> {
+    /// With `partial`, a table cut by the end of the file is padded with black entries.
+    fn palette(&mut self, packed: u8, partial: bool) -> Result<Vec<[u8; 3]>> {
         let n = 2usize << (packed & 7);
+        if partial && self.b.len().saturating_sub(self.at) < n * 3 {
+            let mut table: Vec<[u8; 3]> = self.b[self.at.min(self.b.len())..].as_chunks::<3>().0.to_vec();
+            table.resize(n, [0; 3]);
+            self.at = self.b.len();
+            return Ok(table);
+        }
         Ok(self.take(n * 3)?.as_chunks::<3>().0.to_vec())
     }
 
@@ -209,6 +216,17 @@ fn repaired_palette_and_code(partial: bool, palette: &mut Vec<[u8; 3]>, min_code
     }
 }
 
+/// With `partial`, a file cut inside or right after a colour table has no pixels: the screen is filled with the first
+/// table entry.
+fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions) -> Result<Image> {
+    if !options.partial || w == 0 || h == 0 {
+        return Err(corrupt("truncated data"));
+    }
+    options.limits.check(w as u32, h as u32, 3, 1)?;
+    let fill = palette.first().copied().unwrap_or([0; 3]);
+    Image::from_u8(w as u32, h as u32, ColorType::Rgb, fill.repeat(w * h))
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(corrupt("missing header"));
@@ -218,13 +236,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let packed = r.u8()?;
     r.take(2)?;
     let global = if packed & 0x80 != 0 {
-        r.palette(packed)?
+        r.palette(packed, options.partial)?
     } else {
         Vec::new()
     };
     let mut transparent = None;
     loop {
-        match r.u8()? {
+        let block = match r.u8() {
+            Ok(block) => block,
+            Err(_) if options.partial => return blank_screen(screen_w, screen_h, &global, options),
+            Err(e) => return Err(e),
+        };
+        match block {
             0x21 => {
                 let label = r.u8()?;
                 let data = match r.blocks() {
@@ -245,7 +268,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
     let local_packed = r.u8()?;
     let mut palette = if local_packed & 0x80 != 0 {
-        r.palette(local_packed)?
+        r.palette(local_packed, options.partial)?
     } else {
         global
     };
@@ -260,7 +283,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
     options.limits.check(w as u32, h as u32, 1, 1)?;
-    let min_code = repaired_palette_and_code(options.partial, &mut palette, r.u8()?);
+    let Ok(min_code) = r.u8() else {
+        return blank_screen(screen_w, screen_h, &palette, options);
+    };
+    let min_code = repaired_palette_and_code(options.partial, &mut palette, min_code);
     let data = r.image_blocks(options.partial)?;
     let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
     let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
@@ -334,7 +360,7 @@ impl Frames {
         let packed = r.u8()?;
         r.take(2)?;
         let global = if packed & 0x80 != 0 {
-            r.palette(packed)?
+            r.palette(packed, options.partial)?
         } else {
             Vec::new()
         };
@@ -388,7 +414,7 @@ impl Frames {
         let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
         let local_packed = r.u8()?;
         let mut palette = if local_packed & 0x80 != 0 {
-            r.palette(local_packed)?
+            r.palette(local_packed, self.options.partial)?
         } else {
             self.global.clone()
         };

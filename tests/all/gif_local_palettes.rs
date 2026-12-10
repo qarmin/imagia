@@ -175,3 +175,15 @@ fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
     damaged[at + 10] = 0xFF;
     assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
 }
+
+#[test]
+fn partial_decode_of_a_cut_colour_table_fills_the_screen_with_the_first_entry() {
+    let gif = gif_with_local_palette(2, [1, 2]);
+    let table_start = 13 + 10;
+    for cut in [table_start + 1, table_start + 3 * 4, table_start + 3 * 4 + 1] {
+        let bytes = &gif[..cut];
+        imgalifier::decode(bytes).unwrap_err();
+        let image = Decode::new(bytes).partial(true).run().unwrap();
+        assert_eq!((image.width(), image.height()), (2, 1), "cut {cut}");
+    }
+}
