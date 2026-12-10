@@ -275,7 +275,13 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     options.limits.check(w as u32, h as u32, 4, 2)?;
     let (kind, start) = kind_of(bytes)?;
-    decode_level(kind, &bytes[start..], w, h, options)
+    let data = &bytes[start..];
+    let len = level_len(kind, w, h);
+    if options.partial && data.len() < len {
+        let padded = [data, &vec![0; len - data.len()]].concat();
+        return decode_level(kind, &padded, w, h, options);
+    }
+    decode_level(kind, data, w, h, options)
 }
 
 fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOptions) -> Result<Image> {

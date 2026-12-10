@@ -223,34 +223,60 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     let wanted = mode.colour_channels() + usize::from(has_alpha);
     let mut planes = Vec::with_capacity(plane_len * wanted);
     match compression {
-        0 => planes.extend_from_slice(r.take(plane_len * wanted)?),
+        0 => match r.take(plane_len * wanted) {
+            Ok(raw) => planes.extend_from_slice(raw),
+            Err(_) if options.partial => planes.extend_from_slice(&bytes[r.at.min(bytes.len())..]),
+            Err(e) => return Err(e),
+        },
         1 => {
-            let counts: Vec<usize> = (0..channels * h)
-                .map(|_| if version == 2 { r.u32() } else { r.u16() })
-                .collect::<Result<_>>()?;
+            let mut counts = Vec::with_capacity(channels * h);
+            for _ in 0..channels * h {
+                match if version == 2 { r.u32() } else { r.u16() } {
+                    Ok(count) => counts.push(count),
+                    Err(_) if options.partial => break,
+                    Err(e) => return Err(e),
+                }
+            }
+            if counts.len() < channels * h && !options.partial {
+                return Err(Error::corrupt(CODEC, "truncated row counts"));
+            }
             let mut start = r.at;
             for (n, &count) in counts.iter().enumerate().take(wanted * h) {
-                let row = bytes
-                    .get(start..start + count)
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
-                packbits(row, &mut planes, row_len)?;
+                let packed = bytes
+                    .get(start..start.saturating_add(count))
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))
+                    .and_then(|row| packbits(row, &mut planes, row_len));
+                match packed {
+                    Ok(()) => {}
+                    Err(_) if options.partial => {
+                        planes.truncate(n * row_len);
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                }
                 start += count;
                 debug_assert_eq!(planes.len(), (n + 1) * row_len);
             }
         }
         2 | 3 => {
-            let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels)
-                .map_err(|e| Error::corrupt(CODEC, format!("zlib: {e:?}")))?;
-            if raw.len() < plane_len * wanted {
+            let raw =
+                match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels) {
+                    Ok(raw) => raw,
+                    Err(e) if options.partial => e.output,
+                    Err(e) => return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))),
+                };
+            if raw.len() < plane_len * wanted && !options.partial {
                 return Err(Error::corrupt(CODEC, "short ZIP data"));
             }
-            planes.extend_from_slice(&raw[..plane_len * wanted]);
+            planes.extend_from_slice(&raw[..raw.len().min(plane_len * wanted)]);
             if compression == 3 {
+                planes.resize(plane_len * wanted, 0);
                 undo_prediction(&mut planes, w, bps);
             }
         }
         other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
     }
+    planes.resize(plane_len * wanted, 0);
     let (w32, h32) = (w as u32, h as u32);
     let pixels = w * h;
     if mode == Mode::Bitmap {

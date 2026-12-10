@@ -88,30 +88,57 @@ fn unpack(depth: u8, p: &[u8]) -> [u8; 4] {
     }
 }
 
-fn read_pixels(data: &[u8], count: usize, bytes_per_pixel: usize, rle: bool) -> Result<Vec<u8>> {
+fn read_pixels(data: &[u8], count: usize, bytes_per_pixel: usize, rle: bool, partial: bool) -> Result<Vec<u8>> {
+    let total = count * bytes_per_pixel;
     let truncated = || Error::corrupt(CODEC, "truncated pixel data");
     if !rle {
-        return Ok(data.get(..count * bytes_per_pixel).ok_or_else(truncated)?.to_vec());
+        return match data.get(..total) {
+            Some(raw) => Ok(raw.to_vec()),
+            None if partial => {
+                let mut out = data[..data.len() / bytes_per_pixel * bytes_per_pixel].to_vec();
+                out.resize(total, 0);
+                Ok(out)
+            }
+            None => Err(truncated()),
+        };
     }
-    let mut out = Vec::with_capacity(count * bytes_per_pixel);
+    let mut out = Vec::with_capacity(total);
     let mut pos = 0;
-    while out.len() < count * bytes_per_pixel {
-        let packet = *data.get(pos).ok_or_else(truncated)?;
+    while out.len() < total {
+        let Some(&packet) = data.get(pos) else {
+            if partial {
+                break;
+            }
+            return Err(truncated());
+        };
         pos += 1;
         let n = usize::from(packet & 0x7F) + 1;
         if packet & 0x80 != 0 {
-            let p = data.get(pos..pos + bytes_per_pixel).ok_or_else(truncated)?;
+            let Some(p) = data.get(pos..pos + bytes_per_pixel) else {
+                if partial {
+                    break;
+                }
+                return Err(truncated());
+            };
             pos += bytes_per_pixel;
             for _ in 0..n {
                 out.extend_from_slice(p);
             }
         } else {
-            let raw = data.get(pos..pos + n * bytes_per_pixel).ok_or_else(truncated)?;
-            pos += n * bytes_per_pixel;
-            out.extend_from_slice(raw);
+            let wanted = n * bytes_per_pixel;
+            match data.get(pos..pos + wanted) {
+                Some(raw) => out.extend_from_slice(raw),
+                None if partial => {
+                    let have = (data.len() - pos) / bytes_per_pixel * bytes_per_pixel;
+                    out.extend_from_slice(&data[pos..pos + have]);
+                    break;
+                }
+                None => return Err(truncated()),
+            }
+            pos += wanted;
         }
     }
-    out.truncate(count * bytes_per_pixel);
+    out.resize(total, 0);
     Ok(out)
 }
 
@@ -194,7 +221,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .ok_or_else(|| Error::corrupt(CODEC, "truncated colour map"))?;
     let data = &bytes[map_start + map_bytes..];
     let bytes_per_pixel = usize::from(h.depth).div_ceil(8);
-    let raw = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8)?;
+    let raw = read_pixels(data, w * ht, bytes_per_pixel, h.kind >= 8, options.partial)?;
     let indexed = h.kind & 3 == 1;
     let gray = h.kind & 3 == 3;
     let rgba_of = |p: &[u8]| -> [u8; 4] {

@@ -253,6 +253,19 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .and_then(|p| p.checked_mul(h.color.channels()))
         .ok_or_else(|| Error::corrupt(CODEC, "size overflows"))?;
     let data = bytes.get(h.data.min(bytes.len())..).unwrap_or_default();
+    let binary_len = match (h.xv332, h.bitmap, h.ascii) {
+        (true, ..) => count / 3,
+        (_, true, false) => (h.width as usize).div_ceil(8) * h.height as usize,
+        (_, false, false) => count * if h.maxval > 255 { 2 } else { 1 },
+        _ => 0,
+    };
+    let padded;
+    let data = if options.partial && data.len() < binary_len {
+        padded = [data, &vec![0; binary_len - data.len()]].concat();
+        &padded[..]
+    } else {
+        data
+    };
     let truncated = || Error::corrupt(CODEC, "truncated data");
     if h.xv332 {
         let indices = data.get(..count / 3).ok_or_else(truncated)?;

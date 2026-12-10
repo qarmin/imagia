@@ -14,10 +14,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let height = u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
     options.limits.check(width, height, 4, 2)?;
     let samples = width as usize * height as usize * 4;
-    let data = bytes[HEADER..]
-        .get(..samples * 2)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
-    let pixels = data.as_chunks::<2>().0.iter().map(|&s| u16::from_be_bytes(s)).collect();
+    let body = &bytes[HEADER..];
+    let data = match body.get(..samples * 2) {
+        Some(data) => data,
+        None if options.partial => body,
+        None => return Err(Error::corrupt(CODEC, "truncated data")),
+    };
+    let mut pixels: Vec<u16> = data.as_chunks::<2>().0.iter().map(|&s| u16::from_be_bytes(s)).collect();
+    pixels.resize(samples, 0);
     Image::from_u16(width, height, 16, ColorType::Rgba, pixels)
 }
 
