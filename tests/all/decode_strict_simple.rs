@@ -1,5 +1,11 @@
 //! `Decode::strict` for QOI, farbfeld, PNM and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
-#![cfg(all(feature = "qoi", feature = "farbfeld", feature = "jpeg2000", feature = "pnm"))]
+#![cfg(all(
+    feature = "qoi",
+    feature = "farbfeld",
+    feature = "jpeg2000",
+    feature = "pnm",
+    feature = "psd"
+))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
@@ -53,6 +59,11 @@ fn farbfeld_size_is_checked() {
 #[test]
 fn jpeg2000_codestream_eoc_is_checked() {
     check("jpeg2000", "j2k", true);
+}
+
+#[test]
+fn psd_image_data_size_is_checked() {
+    check("psd", "psd", false);
 }
 
 #[test]

@@ -31,6 +31,8 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Pnm => pnm(bytes),
         #[cfg(feature = "dds")]
         Format::Dds => dds(bytes),
+        #[cfg(feature = "psd")]
+        Format::Psd => psd(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
@@ -420,6 +422,58 @@ fn farbfeld(bytes: &[u8]) -> Result<()> {
     match (bytes.len() as u64).cmp(&expected) {
         std::cmp::Ordering::Less => Err(bad("file is shorter than the pixel data")),
         std::cmp::Ordering::Greater => Err(bad("data after the pixels")),
+        std::cmp::Ordering::Equal => Ok(()),
+    }
+}
+
+/// The four length-prefixed sections fit in the file; raw image data has exactly `channels * height * row` bytes and RLE data ends where its byte counts say. ZIP data is not checked.
+#[cfg(feature = "psd")]
+fn psd(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("psd", m);
+    let head = bytes.get(..26).ok_or_else(|| bad("truncated header"))?;
+    let big = match u16::from_be_bytes([head[4], head[5]]) {
+        1 => false,
+        2 => true,
+        _ => return Err(bad("bad version")),
+    };
+    let channels = u64::from(u16::from_be_bytes([head[12], head[13]]));
+    let height = u64::from(u32::from_be_bytes([head[14], head[15], head[16], head[17]]));
+    let width = u64::from(u32::from_be_bytes([head[18], head[19], head[20], head[21]]));
+    let depth = u64::from(u16::from_be_bytes([head[22], head[23]]));
+    let be = |at: usize, len: usize| -> Option<u64> {
+        bytes
+            .get(at..at.checked_add(len)?)
+            .map(|b| b.iter().fold(0, |n, &x| n << 8 | u64::from(x)))
+    };
+    let mut at = 26_u64;
+    for (index, width_of_length) in [(0, 4), (1, 4), (2, if big { 8 } else { 4 })] {
+        let length = be(at as usize, width_of_length).ok_or_else(|| bad("truncated section length"))?;
+        at = at.saturating_add(width_of_length as u64).saturating_add(length);
+        if at > bytes.len() as u64 {
+            return Err(bad(["color mode data", "image resources", "layer and mask info"][index]));
+        }
+    }
+    let at = at as usize;
+    let compression = be(at, 2).ok_or_else(|| bad("missing image data"))?;
+    let body = at + 2;
+    let expected = match compression {
+        0 => body as u64 + channels * height * (width * depth).div_ceil(8),
+        1 => {
+            let count_size = if big { 4 } else { 2 };
+            let table = channels * height;
+            let mut total = body as u64 + table * count_size as u64;
+            for row in 0..table {
+                let count =
+                    be(body + (row as usize) * count_size, count_size).ok_or_else(|| bad("truncated row counts"))?;
+                total += count;
+            }
+            total
+        }
+        _ => return Ok(()),
+    };
+    match (bytes.len() as u64).cmp(&expected) {
+        std::cmp::Ordering::Less => Err(bad("file is shorter than the image data")),
+        std::cmp::Ordering::Greater => Err(bad("data after the image data")),
         std::cmp::Ordering::Equal => Ok(()),
     }
 }
