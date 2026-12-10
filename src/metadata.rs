@@ -344,8 +344,11 @@ fn png(bytes: &[u8]) -> Metadata {
             b"tEXt" => {
                 if let Some(text) = body.strip_prefix(b"Comment\0") {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
+                } else if meta.exif.is_none() {
+                    meta.exif = crate::meta::png_raw_profile_exif(body);
                 }
             }
+            b"zTXt" if meta.exif.is_none() => meta.exif = crate::meta::png_raw_profile_exif(body),
             b"iTXt" => {
                 if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0") {
                     meta.xmp = png_itxt_text(rest);
