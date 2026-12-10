@@ -1003,13 +1003,17 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
             });
         }
         images.push(image);
-        if ifd.next == 0 || !seen.insert(ifd.next) || ifd.next >= bytes.len() {
+        if ifd.next == 0 || !seen.insert(ifd.next) {
             break;
         }
-        ifd = match Ifd::parse_with(bytes, Some(ifd.next), partial) {
-            Ok(next) => next,
-            Err(_) => break,
+        let linked = Ifd::parse_with(bytes, Some(ifd.next), partial)
+            .ok()
+            .filter(|next| !partial || (next.has(256) && next.has(257)));
+        ifd = match linked.or_else(|| partial.then(|| ifd.scan_next(&seen)).flatten()) {
+            Some(next) => next,
+            None => break,
         };
+        seen.insert(ifd.at);
     }
     Ok(images)
 }

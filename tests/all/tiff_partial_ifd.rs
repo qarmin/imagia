@@ -67,3 +67,60 @@ fn damaged_bigtiff_directory_offset_is_found_by_scanning() {
         assert_eq!(back.as_u8(), image.as_u8());
     }
 }
+
+/// Little endian classic TIFF of 8x8 gray pages stored uncompressed, each directory followed by its pixels.
+fn two_page_file() -> (Vec<u8>, usize) {
+    let mut out = b"II*\0\0\0\0\0".to_vec();
+    let mut link = 4;
+    let mut second = 0;
+    for page in 0..2u8 {
+        let at = out.len();
+        out[link..link + 4].copy_from_slice(&(at as u32).to_le_bytes());
+        if page == 1 {
+            second = at;
+        }
+        let entries: [(u16, u16, u32); 7] = [
+            (256, 3, 8),
+            (257, 3, 8),
+            (258, 3, 8),
+            (262, 3, 1),
+            (273, 4, (at + 2 + 7 * 12 + 4) as u32),
+            (278, 3, 8),
+            (279, 4, 64),
+        ];
+        out.extend_from_slice(&7u16.to_le_bytes());
+        for (tag, kind, value) in entries {
+            out.extend_from_slice(&tag.to_le_bytes());
+            out.extend_from_slice(&kind.to_le_bytes());
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        link = out.len();
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend((0..64u8).map(|i| i.wrapping_mul(3).wrapping_add(page * 100)));
+    }
+    (out, second)
+}
+
+#[test]
+fn damaged_link_to_a_later_page_is_found_by_scanning() {
+    let (bytes, second) = two_page_file();
+    let first_link = 8 + 2 + 7 * 12;
+    assert_eq!(
+        u32::from_le_bytes(bytes[first_link..first_link + 4].try_into().unwrap()) as usize,
+        second
+    );
+    let pages = |data: &[u8], partial: bool| {
+        imgalifier::Decode::new(data)
+            .partial(partial)
+            .frames()
+            .map(|f| f.into_iter().map(|f| f.image).collect::<Vec<_>>())
+    };
+    assert_eq!(pages(&bytes, false).unwrap().len(), 2);
+    let mut damaged = bytes.clone();
+    damaged[first_link..first_link + 4].copy_from_slice(&0xFFFF_FF00u32.to_le_bytes());
+    assert_eq!(pages(&damaged, false).unwrap().len(), 1);
+    let recovered = pages(&damaged, true).unwrap();
+    assert_eq!(recovered.len(), 2);
+    assert_eq!(recovered[1].as_u8(), pages(&bytes, false).unwrap()[1].as_u8());
+}
