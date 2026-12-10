@@ -175,7 +175,8 @@ pub(super) fn decode(
         }
         let value = |k: usize, row: usize, index: usize| {
             let first = row_start[row];
-            let at = first * sample_bytes + prefix[k] * row_total[row];
+            let row_bytes = row_total[row];
+            let at = first * sample_bytes + row_bytes * prefix[k];
             sample(&samples[at..], &channels[k], index - first)
         };
         let mut start = 0usize;
