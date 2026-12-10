@@ -712,15 +712,15 @@ pub(crate) fn encode2_blocks(
     ))
 }
 
-/// Khronos Data Format Descriptor of a BC format: colour model, then one sample per 64-bit half, bit lengths minus one.
+/// Khronos Data Format Descriptor of a BC format (colour models BC1A 128 to BC7 134): colour model, then one sample per 64-bit half, bit lengths minus one.
 fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
     let (model, bytes, samples): (u32, u32, &[(u32, u32, u32)]) = match format {
-        BlockFormat::Bc1 if has_alpha => (129, 8, &[(0, 63, 1)]),
+        BlockFormat::Bc1 if has_alpha => (128, 8, &[(0, 63, 1)]),
         BlockFormat::Bc1 => (128, 8, &[(0, 63, 0)]),
-        BlockFormat::Bc2 => (130, 16, &[(0, 63, 15), (64, 63, 0)]),
-        BlockFormat::Bc3 => (131, 16, &[(0, 63, 15), (64, 63, 0)]),
-        BlockFormat::Bc4 => (132, 8, &[(0, 63, 0)]),
-        BlockFormat::Bc5 => (133, 16, &[(0, 63, 0), (64, 63, 1)]),
+        BlockFormat::Bc2 => (129, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc3 => (130, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc4 => (131, 8, &[(0, 63, 0)]),
+        BlockFormat::Bc5 => (132, 16, &[(0, 63, 0), (64, 63, 1)]),
         BlockFormat::Bc7 => (134, 16, &[(0, 127, 0)]),
     };
     let size = 24 + 16 * samples.len();
