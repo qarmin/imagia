@@ -98,7 +98,7 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let stream = codestream::parse(codestream_bytes(bytes)?)?;
+    let stream = codestream::parse(codestream_bytes(bytes)?, options.partial)?;
     let siz = &stream.siz;
     let jp2 = jp2::parse(bytes)?;
     let channel_count = if jp2.palette.is_some() {
@@ -131,10 +131,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut comps: Vec<Component> = (0..siz.comps.len())
         .map(|c| {
             let (_, _, w, h) = component_size(siz, c);
+            let fill = if options.partial && !siz.comps[c].signed {
+                1i32 << siz.comps[c].precision.saturating_sub(1)
+            } else {
+                0
+            };
             Component {
                 w,
                 h,
-                samples: vec![0; w * h],
+                samples: vec![fill; w * h],
             }
         })
         .collect();
@@ -155,7 +160,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 &tile.params,
                 &tile.data,
                 tile.packed.as_deref(),
-                tile.truncated,
+                tile.truncated || options.partial,
                 inner_threads,
             )?;
             let array = tile.params.global.mct == Mct::Array && tile.params.multi.has_stages();
@@ -168,7 +173,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         });
         for decoded in decoded_tiles {
             // An array transform brings its own offsets instead of the DC level shift (as OpenJPEG decodes it).
-            let (decoded, array) = decoded?;
+            let (decoded, array) = match decoded {
+                Ok(tile) => tile,
+                Err(_) if options.partial => continue,
+                Err(e) => return Err(e),
+            };
             for (c, info) in siz.comps.iter().enumerate() {
                 let rect = (
                     decoded.rect.0.div_ceil(info.dx),
