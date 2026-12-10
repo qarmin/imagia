@@ -13,6 +13,7 @@ thread_local! {
         feature = "qoi",
         feature = "farbfeld",
         feature = "pnm",
+        feature = "dds",
         feature = "tga",
         feature = "jpeg",
         feature = "tiff",

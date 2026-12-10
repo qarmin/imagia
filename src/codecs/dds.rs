@@ -134,6 +134,15 @@ fn level_len(kind: Kind, w: usize, h: usize) -> usize {
     }
 }
 
+fn valid_rows(kind: Kind, w: usize, h: usize, have: usize) -> usize {
+    let block_rows = h.div_ceil(4);
+    match kind {
+        Kind::Masks { bits, .. } => (have * 8 / (w * bits as usize).max(1)).min(h),
+        Kind::Rgba16 => (have / (w * 8)).min(h),
+        _ => (have / (level_len(kind, w, h) / block_rows).max(1) * 4).min(h),
+    }
+}
+
 /// Every image of the file in storage order: per array slice, per cube face, per mip level (volume textures: per mip level, per depth slice).
 pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
@@ -301,6 +310,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let data = &bytes[start..];
     let len = level_len(kind, w, h);
     if options.partial && data.len() < len {
+        crate::report::record_rows(valid_rows(kind, w, h, data.len()), h);
         let padded = [data, &vec![0; len - data.len()]].concat();
         return decode_level(kind, &padded, w, h, options);
     }

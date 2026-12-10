@@ -292,3 +292,20 @@ fn fill_unrecovered_rows_by_mode() {
     let (_, transparent) = fill(FillMode::Transparent);
     assert!(transparent.as_u8().unwrap()[20 * row..].iter().all(|&s| s == 0));
 }
+
+#[cfg(feature = "dds")]
+#[test]
+fn cut_dds_reports_the_rows_read() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Dds)
+        .unwrap();
+    let report = Decode::new(&bytes[..=(128 + (bytes.len() - 128) / 2)])
+        .format(imgalifier::Format::Dds)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+}
