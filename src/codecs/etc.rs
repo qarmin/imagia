@@ -76,20 +76,11 @@ pub(super) fn colour_block(block: [u8; 8], kind: Colour) -> [[u8; 4]; 16] {
     let opaque = kind != Colour::Etc2PunchThrough || diff_bit;
     let differential = diff_bit || kind == Colour::Etc2PunchThrough;
     if differential && kind != Colour::Etc1 {
-        let base = |shift: u32| bits(word, 63 - shift, 5);
-        let delta = |shift: u32| {
-            let d = bits(word, 63 - shift - 5, 3);
-            if d >= 4 { d - 8 } else { d }
-        };
-        let (r, g, b) = (base(0) + delta(0), base(8) + delta(8), base(16) + delta(16));
-        if !(0..32).contains(&r) {
-            return t_mode(word, opaque);
-        }
-        if !(0..32).contains(&g) {
-            return h_mode(word, opaque);
-        }
-        if !(0..32).contains(&b) {
-            return planar(word);
+        match special_mode(word) {
+            Some(Special::T) => return t_mode(word, opaque),
+            Some(Special::H) => return h_mode(word, opaque),
+            Some(Special::Planar) => return planar(word),
+            None => {}
         }
     }
     let flip = block[3] & 1 != 0;
@@ -131,6 +122,32 @@ pub(super) fn colour_block(block: [u8; 8], kind: Colour) -> [[u8; 4]; 16] {
         }
     }
     out
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Special {
+    T,
+    H,
+    Planar,
+}
+
+/// The ETC2 mode a differential block selects by an out of range base plus delta (red: T, green: H, blue: planar).
+fn special_mode(word: u64) -> Option<Special> {
+    let base = |shift: u32| bits(word, 63 - shift, 5);
+    let delta = |shift: u32| {
+        let d = bits(word, 63 - shift - 5, 3);
+        if d >= 4 { d - 8 } else { d }
+    };
+    let out_of_range = |shift: u32| !(0..32).contains(&(base(shift) + delta(shift)));
+    if out_of_range(0) {
+        Some(Special::T)
+    } else if out_of_range(8) {
+        Some(Special::H)
+    } else if out_of_range(16) {
+        Some(Special::Planar)
+    } else {
+        None
+    }
 }
 
 fn paint(word: u64, colours: [[i32; 3]; 4], opaque: bool) -> [[u8; 4]; 16] {
@@ -314,8 +331,9 @@ fn encode_etc1_block(pixels: &[[u8; 3]; 16]) -> [u8; 8] {
     out
 }
 
-/// ETC1 individual blocks (flip 0, a 4-bit base colour per half block) of 8-bit RGB samples, row-major block order.
-pub(super) fn encode_etc1_blocks(samples: &[u8], w: usize, h: usize) -> Vec<u8> {
+/// ETC1 individual blocks (flip 0, a 4-bit base colour per half block) of 8-bit RGB samples, row-major block order; with
+/// `etc2` each block may instead use the ETC2 T, H or planar mode when that has a smaller error.
+pub(super) fn encode_etc1_blocks(samples: &[u8], w: usize, h: usize, etc2: bool) -> Vec<u8> {
     let (blocks_x, blocks_y) = (w.div_ceil(4), h.div_ceil(4));
     let mut out = Vec::with_capacity(blocks_x * blocks_y * 8);
     for by in 0..blocks_y {
@@ -327,7 +345,11 @@ pub(super) fn encode_etc1_blocks(samples: &[u8], w: usize, h: usize) -> Vec<u8> 
                     pixels[y * 4 + x].copy_from_slice(&samples[at..at + 3]);
                 }
             }
-            out.extend_from_slice(&encode_etc1_block(&pixels));
+            out.extend_from_slice(&if etc2 {
+                encode_etc2_block(&pixels)
+            } else {
+                encode_etc1_block(&pixels)
+            });
         }
     }
     out
@@ -481,8 +503,260 @@ pub(super) fn encode_etc2_rgba_blocks(samples: &[u8], w: usize, h: usize) -> Vec
                 }
             }
             out.extend_from_slice(&encode_eac_alpha_block(&alpha));
-            out.extend_from_slice(&encode_etc1_block(&colour));
+            out.extend_from_slice(&encode_etc2_block(&colour));
         }
     }
     out
+}
+
+fn put(word: &mut u64, high: u32, count: u32, value: i32) {
+    let mask = (1u64 << count) - 1;
+    *word = (*word & !(mask << (high + 1 - count))) | ((value as u64 & mask) << (high + 1 - count));
+}
+
+/// Sets the bits that carry no data in `mode` so that the block selects it; `None` when no setting does.
+fn select_mode(word: u64, free: &[u32], mode: Special) -> Option<u64> {
+    (0..1u32 << free.len()).find_map(|combo| {
+        let mut candidate = word | 1 << 33;
+        for (i, &bit) in free.iter().enumerate() {
+            candidate = (candidate & !(1 << bit)) | u64::from(combo >> i & 1) << bit;
+        }
+        (special_mode(candidate) == Some(mode)).then_some(candidate)
+    })
+}
+
+fn block_error(block: [u8; 8], pixels: &[[u8; 3]; 16]) -> i64 {
+    let decoded = colour_block(block, Colour::Etc2);
+    decoded
+        .iter()
+        .zip(pixels)
+        .map(|(d, p)| (0..3).map(|c| (i64::from(d[c]) - i64::from(p[c])).pow(2)).sum::<i64>())
+        .sum()
+}
+
+fn nearest(palette: &[[i32; 3]; 4], pixel: [u8; 3]) -> (i64, u64) {
+    let mut best = (i64::MAX, 0);
+    for (i, colour) in palette.iter().enumerate() {
+        let cost: i64 = (0..3)
+            .map(|c| (i64::from(clamp(colour[c])) - i64::from(pixel[c])).pow(2))
+            .sum();
+        if cost < best.0 {
+            best = (cost, i as u64);
+        }
+    }
+    best
+}
+
+fn assign(palette: &[[i32; 3]; 4], pixels: &[[u8; 3]; 16]) -> (i64, u64) {
+    let mut error = 0;
+    let mut indices = 0u64;
+    for (y, row) in pixels.chunks(4).enumerate() {
+        for (x, pixel) in row.iter().enumerate() {
+            let (cost, i) = nearest(palette, *pixel);
+            error += cost;
+            let k = x * 4 + y;
+            indices |= ((i >> 1) << (16 + k)) | ((i & 1) << k);
+        }
+    }
+    (error, indices)
+}
+
+fn quant4(v: f64) -> i32 {
+    ((v * 15.0 / 255.0).round() as i32).clamp(0, 15)
+}
+
+/// Two cluster centres of the pixels (2-means from the farthest pair).
+fn two_means(pixels: &[[u8; 3]; 16]) -> [[f64; 3]; 2] {
+    let dist = |a: &[f64; 3], b: &[f64; 3]| (0..3).map(|c| (a[c] - b[c]).powi(2)).sum::<f64>();
+    let float = |p: &[u8; 3]| p.map(f64::from);
+    let mut centres = [float(&pixels[0]), float(&pixels[0])];
+    let mut far = 0.0;
+    for a in pixels {
+        for b in pixels {
+            let d = dist(&float(a), &float(b));
+            if d > far {
+                far = d;
+                centres = [float(a), float(b)];
+            }
+        }
+    }
+    for _ in 0..4 {
+        let mut sums = [[0.0; 3]; 2];
+        let mut counts = [0.0; 2];
+        for p in pixels {
+            let p = float(p);
+            let k = usize::from(dist(&p, &centres[1]) < dist(&p, &centres[0]));
+            counts[k] += 1.0;
+            for c in 0..3 {
+                sums[k][c] += p[c];
+            }
+        }
+        for k in 0..2 {
+            if counts[k] > 0.0 {
+                centres[k] = sums[k].map(|v| v / counts[k]);
+            }
+        }
+    }
+    centres
+}
+
+fn encode_t_block(pixels: &[[u8; 3]; 16], c1: [i32; 3], c2: [i32; 3]) -> Option<(i64, [u8; 8])> {
+    let (e1, e2) = (c1.map(expand4), c2.map(expand4));
+    let mut best: Option<(i64, [u8; 8])> = None;
+    for (j, &d) in DISTANCES.iter().enumerate() {
+        let (error, indices) = assign(&[e1, e2.map(|v| v + d), e2, e2.map(|v| v - d)], pixels);
+        if best.is_some_and(|b| b.0 <= error) {
+            continue;
+        }
+        let mut word = indices;
+        put(&mut word, 60, 2, c1[0] >> 2);
+        put(&mut word, 57, 2, c1[0] & 3);
+        put(&mut word, 55, 4, c1[1]);
+        put(&mut word, 51, 4, c1[2]);
+        put(&mut word, 47, 4, c2[0]);
+        put(&mut word, 43, 4, c2[1]);
+        put(&mut word, 39, 4, c2[2]);
+        put(&mut word, 35, 2, j as i32 >> 1);
+        put(&mut word, 32, 1, j as i32 & 1);
+        if let Some(word) = select_mode(word, &[63, 62, 61, 58], Special::T) {
+            best = Some((error, word.to_be_bytes()));
+        }
+    }
+    best
+}
+
+fn encode_h_block(pixels: &[[u8; 3]; 16], c1: [i32; 3], c2: [i32; 3]) -> Option<(i64, [u8; 8])> {
+    let key = |c: &[i32; 3]| (c[0] << 8) | (c[1] << 4) | c[2];
+    let order = i32::from(key(&c1) >= key(&c2));
+    let (e1, e2) = (c1.map(expand4), c2.map(expand4));
+    let mut best: Option<(i64, [u8; 8])> = None;
+    for (j, &d) in DISTANCES.iter().enumerate() {
+        if j as i32 & 1 != order {
+            continue;
+        }
+        let (error, indices) = assign(
+            &[
+                e1.map(|v| v + d),
+                e1.map(|v| v - d),
+                e2.map(|v| v + d),
+                e2.map(|v| v - d),
+            ],
+            pixels,
+        );
+        if best.is_some_and(|b| b.0 <= error) {
+            continue;
+        }
+        let mut word = indices;
+        put(&mut word, 62, 4, c1[0]);
+        put(&mut word, 58, 3, c1[1] >> 1);
+        put(&mut word, 52, 1, c1[1] & 1);
+        put(&mut word, 51, 1, c1[2] >> 3);
+        put(&mut word, 49, 3, c1[2] & 7);
+        put(&mut word, 46, 4, c2[0]);
+        put(&mut word, 42, 4, c2[1]);
+        put(&mut word, 38, 4, c2[2]);
+        put(&mut word, 34, 1, j as i32 >> 2);
+        put(&mut word, 32, 1, (j as i32 >> 1) & 1);
+        if let Some(word) = select_mode(word, &[63, 55, 54, 53, 50], Special::H) {
+            best = Some((error, word.to_be_bytes()));
+        }
+    }
+    best
+}
+
+fn encode_planar_block(pixels: &[[u8; 3]; 16]) -> Option<(i64, [u8; 8])> {
+    let (mut o, mut h, mut v) = ([0; 3], [0; 3], [0; 3]);
+    for c in 0..3 {
+        let (mut sum, mut sx, mut sy) = (0.0, 0.0, 0.0);
+        for (i, p) in pixels.iter().enumerate() {
+            let value = f64::from(p[c]);
+            sum += value;
+            sx += (i % 4) as f64 * value - 1.5 * value;
+            sy += (i / 4) as f64 * value - 1.5 * value;
+        }
+        let (bx, by) = (sx / 20.0, sy / 20.0);
+        let origin = sum / 16.0 - 1.5 * bx - 1.5 * by;
+        let quant = |value: f64, max: f64| (value.clamp(0.0, 255.0) * max / 255.0).round() as i32;
+        let max = if c == 1 { 127.0 } else { 63.0 };
+        o[c] = quant(origin, max);
+        h[c] = quant(origin + 4.0 * bx, max);
+        v[c] = quant(origin + 4.0 * by, max);
+    }
+    let mut word = 0u64;
+    put(&mut word, 62, 6, o[0]);
+    put(&mut word, 56, 1, o[1] >> 6);
+    put(&mut word, 54, 6, o[1] & 63);
+    put(&mut word, 48, 1, o[2] >> 5);
+    put(&mut word, 44, 2, (o[2] >> 3) & 3);
+    put(&mut word, 41, 3, o[2] & 7);
+    put(&mut word, 38, 5, h[0] >> 1);
+    put(&mut word, 32, 1, h[0] & 1);
+    put(&mut word, 31, 7, h[1]);
+    put(&mut word, 24, 6, h[2]);
+    put(&mut word, 18, 6, v[0]);
+    put(&mut word, 12, 7, v[1]);
+    put(&mut word, 5, 6, v[2]);
+    let word = select_mode(word, &[63, 55, 47, 46, 45, 42], Special::Planar)?;
+    let block = word.to_be_bytes();
+    Some((block_error(block, pixels), block))
+}
+
+/// The best of the ETC1 individual block and the ETC2 T, H and planar modes by squared error.
+fn encode_etc2_block(pixels: &[[u8; 3]; 16]) -> [u8; 8] {
+    let plain = encode_etc1_block(pixels);
+    let mut best = (block_error(plain, pixels), plain);
+    let mut consider = |candidate: Option<(i64, [u8; 8])>| {
+        if let Some(c) = candidate.filter(|c| c.0 < best.0) {
+            best = c;
+        }
+    };
+    consider(encode_planar_block(pixels));
+    let centres = two_means(pixels);
+    let [a, b] = centres.map(|c| c.map(quant4));
+    consider(encode_h_block(pixels, a, b));
+    consider(encode_t_block(pixels, a, b));
+    consider(encode_t_block(pixels, b, a));
+    best.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode_of(block: [u8; 8]) -> Option<Special> {
+        let word = u64::from_be_bytes(block);
+        (word >> 33 & 1 == 1).then(|| special_mode(word)).flatten()
+    }
+
+    #[test]
+    fn planar_blocks_follow_a_colour_ramp() {
+        let pixels: [[u8; 3]; 16] = std::array::from_fn(|i| {
+            [
+                (20 + (i % 4) * 30) as u8,
+                (200 - (i / 4) * 40) as u8,
+                (60 + i * 6) as u8,
+            ]
+        });
+        let (error, block) = encode_planar_block(&pixels).unwrap();
+        assert_eq!(mode_of(block), Some(Special::Planar));
+        assert!(error < 16 * 3 * 16, "error {error}");
+        assert!(block_error(encode_etc1_block(&pixels), &pixels) > error);
+        assert_eq!(encode_etc2_block(&pixels), block);
+    }
+
+    #[test]
+    fn t_and_h_blocks_follow_two_colour_pixels() {
+        let (a, b) = ([240u8, 20, 30], [20u8, 30, 220]);
+        let pixels: [[u8; 3]; 16] = std::array::from_fn(|i| if (i * 7 + i / 3) % 5 < 2 { a } else { b });
+        let [ca, cb] = [a, b].map(|c| c.map(|v| quant4(f64::from(v))));
+        let (t_error, t) = encode_t_block(&pixels, ca, cb).unwrap();
+        let (h_error, h) = encode_h_block(&pixels, ca, cb).unwrap();
+        assert_eq!(mode_of(t), Some(Special::T));
+        assert_eq!(mode_of(h), Some(Special::H));
+        assert!(h_error < 16 * 3 * 64, "H error {h_error}");
+        assert!(t_error < block_error(encode_etc1_block(&pixels), &pixels) * 4);
+        let best = encode_etc2_block(&pixels);
+        assert!(block_error(best, &pixels) <= h_error.min(t_error));
+        assert!(block_error(best, &pixels) < block_error(encode_etc1_block(&pixels), &pixels));
+    }
 }

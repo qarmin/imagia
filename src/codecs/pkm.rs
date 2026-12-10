@@ -143,6 +143,6 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for value in [blocks_x * 4, blocks_y * 4, w, h] {
         out.extend_from_slice(&(value as u16).to_be_bytes());
     }
-    out.extend(etc::encode_etc1_blocks(samples, w, h));
+    out.extend(etc::encode_etc1_blocks(samples, w, h, false));
     Ok(out)
 }

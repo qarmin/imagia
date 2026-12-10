@@ -764,7 +764,7 @@ pub(crate) fn encode2_etc1(
         levels.push(if alpha {
             super::etc::encode_etc2_rgba_blocks(&level, w, h)
         } else {
-            super::etc::encode_etc1_blocks(&level, w, h)
+            super::etc::encode_etc1_blocks(&level, w, h, true)
         });
         (w, h) = ((w / 2).max(1), (h / 2).max(1));
     }

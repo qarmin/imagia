@@ -313,7 +313,7 @@ fn jxl_brob_exif(bytes: &[u8], segment: &Segment) -> Option<Vec<u8>> {
     #[cfg(not(feature = "jxl"))]
     {
         let _ = (bytes, segment);
-        return None;
+        None
     }
     #[cfg(feature = "jxl")]
     {

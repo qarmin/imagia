@@ -375,7 +375,7 @@ pub enum Encode {
         mips: bool,
         srgb: bool,
     },
-    /// KTX 2.0 with lossy ETC1 colour blocks (`ETC2_R8G8B8_UNORM_BLOCK`; 8-bit RGB, alpha dropped), or with `alpha` `ETC2_R8G8B8A8_UNORM_BLOCK` (an EAC alpha block per ETC1 colour block), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    /// KTX 2.0 with lossy ETC1 or ETC2 (T, H, planar) colour blocks (`ETC2_R8G8B8_UNORM_BLOCK`; 8-bit RGB, alpha dropped), or with `alpha` `ETC2_R8G8B8A8_UNORM_BLOCK` (an EAC alpha block per ETC1 colour block), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
     Ktx2Etc1 {
         zlib: bool,
         mips: bool,
