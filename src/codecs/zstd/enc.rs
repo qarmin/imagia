@@ -1,6 +1,7 @@
 //! Zstandard compression: greedy hash-chain LZ77, sequences coded with predefined, repeated-symbol or fitted FSE tables, literals Huffman
 //! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, content checksum, no dictionary.
 
+use super::huff::Table;
 use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
 
 const WINDOW_LOG: u32 = 17;
@@ -186,6 +187,9 @@ struct Stream {
 /// The tables of the last compressed block that was written: literal length, offset and match length.
 type Tables = [Option<Stream>; 3];
 
+/// Sequence tables and the Huffman table that a following block may repeat.
+type State = (Tables, Option<Table>);
+
 fn ceil_log2(n: usize) -> u32 {
     usize::BITS - n.saturating_sub(1).leading_zeros()
 }
@@ -310,10 +314,10 @@ fn encode_sequences(sequences: &[Sequence], previous: &Tables) -> (Vec<u8>, Tabl
     (out, [Some(ll_stream), Some(of_stream), Some(ml_stream)])
 }
 
-fn literals_section(literals: &[u8], out: &mut Vec<u8>) {
-    if let Some(section) = super::huff::literals_section(literals) {
+fn literals_section(literals: &[u8], previous: Option<&Table>, out: &mut Vec<u8>) -> Option<Table> {
+    if let Some((section, table)) = super::huff::literals_section(literals, previous) {
         out.extend_from_slice(&section);
-        return;
+        return Some(table);
     }
     let size = literals.len();
     let rle = size > 1 && literals.iter().all(|&b| b == literals[0]);
@@ -324,6 +328,7 @@ fn literals_section(literals: &[u8], out: &mut Vec<u8>) {
         _ => out.extend_from_slice(&((size << 4) | 12 | kind).to_le_bytes()[..3]),
     }
     out.extend_from_slice(if rle { &literals[..1] } else { literals });
+    previous.cloned()
 }
 
 fn block_header(out: &mut Vec<u8>, last: bool, kind: u32, size: usize) {
@@ -335,8 +340,8 @@ fn compressed_block(
     data: &[u8],
     range: std::ops::Range<usize>,
     matcher: &mut Matcher<'_>,
-    previous: &Tables,
-) -> Option<(Vec<u8>, Tables)> {
+    previous: &State,
+) -> Option<(Vec<u8>, State)> {
     let mut sequences = Vec::new();
     let mut literals = Vec::new();
     let (mut at, mut run_start) = (range.start, range.start);
@@ -366,7 +371,7 @@ fn compressed_block(
         return None;
     }
     let mut body = Vec::new();
-    literals_section(&literals, &mut body);
+    let huffman = literals_section(&literals, previous.1.as_ref(), &mut body);
     let n = sequences.len();
     match n {
         0..128 => body.push(n as u8),
@@ -376,9 +381,9 @@ fn compressed_block(
             body.extend_from_slice(&((n - 0x7F00) as u16).to_le_bytes());
         }
     }
-    let (encoded, tables) = encode_sequences(&sequences, previous);
+    let (encoded, tables) = encode_sequences(&sequences, &previous.0);
     body.extend_from_slice(&encoded);
-    Some((body, tables))
+    Some((body, (tables, huffman)))
 }
 
 pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
@@ -392,7 +397,7 @@ pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&(data.len() as u64).to_le_bytes());
     }
     let mut matcher = Matcher::new(data);
-    let mut tables = Tables::default();
+    let mut state = State::default();
     let mut start = 0;
     loop {
         let end = (start + MAX_BLOCK).min(data.len());
@@ -405,11 +410,11 @@ pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
                 matcher.insert(p);
             }
         } else {
-            match compressed_block(data, start..end, &mut matcher, &tables) {
+            match compressed_block(data, start..end, &mut matcher, &state) {
                 Some((body, used)) if body.len() < block.len() => {
                     block_header(&mut out, last, 2, body.len());
                     out.extend_from_slice(&body);
-                    tables = used;
+                    state = used;
                 }
                 _ => {
                     block_header(&mut out, last, 0, block.len());
@@ -539,6 +544,40 @@ mod tests {
             );
             assert_eq!(out.stdout, data, "{n} {spread}");
         }
+    }
+
+    #[test]
+    fn treeless_literals_reuse_the_previous_table_and_round_trip() {
+        let first = skewed(3000, 60);
+        let (_, table) = super::super::huff::literals_section(&first, None).unwrap();
+        let second: Vec<u8> = skewed(3000, 60).into_iter().rev().take(200).collect();
+        let (section, _) = super::super::huff::literals_section(&second, Some(&table)).unwrap();
+        assert_eq!(section[0] & 3, 3, "second block does not reuse the table");
+
+        let mut data = Vec::new();
+        for k in 0..8 {
+            let mut part = skewed(60_000, 90);
+            for p in part.chunks_mut(5000) {
+                p[..40].copy_from_slice(&[k; 40]);
+            }
+            data.extend(part);
+        }
+        let packed = compress(&data);
+        assert_eq!(decompress(&packed, usize::MAX).unwrap(), data);
+        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+            return;
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_treeless");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("data.zst");
+        std::fs::write(&file, &packed).unwrap();
+        let out = std::process::Command::new("zstd")
+            .arg("-dc")
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.stdout, data);
     }
 
     #[test]

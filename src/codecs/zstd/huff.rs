@@ -192,36 +192,25 @@ fn encode_stream(symbols: &[u8], lengths: &[u8; 256], codes: &[u16; 256]) -> Vec
     w.finish()
 }
 
-/// A complete literals section (header included) with Huffman coded literals, or `None` when it does not pay off.
-pub(super) fn literals_section(literals: &[u8]) -> Option<Vec<u8>> {
+/// The code lengths of the last Huffman table written, which a treeless literals section reuses.
+#[derive(Clone)]
+pub(super) struct Table {
+    lengths: [u8; 256],
+    max_bits: u32,
+}
+
+fn section(literals: &[u8], table: &Table, description: Option<&[u8]>) -> Option<Vec<u8>> {
     let size = literals.len();
-    if size < 32 {
-        return None;
-    }
-    let mut histogram = [0_usize; 256];
-    for &b in literals {
-        histogram[usize::from(b)] += 1;
-    }
-    if histogram.iter().filter(|&&c| c > 0).count() < 2 {
-        return None;
-    }
-    let lengths = code_lengths(&histogram);
-    let max_bits = u32::from(*lengths.iter().max().expect("non-empty"));
-    let last = lengths.iter().rposition(|&l| l > 0).expect("symbols present");
-    let weights: Vec<u8> = lengths[..last]
-        .iter()
-        .map(|&l| if l == 0 { 0 } else { (max_bits + 1 - u32::from(l)) as u8 })
-        .collect();
-    let mut body = tree_description(&weights)?;
-    let codes = canonical_codes(&lengths, max_bits);
+    let codes = canonical_codes(&table.lengths, table.max_bits);
+    let mut body = description.map_or_else(Vec::new, <[u8]>::to_vec);
     let single = size < 1024;
     if single {
-        body.extend_from_slice(&encode_stream(literals, &lengths, &codes));
+        body.extend_from_slice(&encode_stream(literals, &table.lengths, &codes));
     } else {
         let each = size.div_ceil(4);
         let streams: Vec<Vec<u8>> = literals
             .chunks(each)
-            .map(|c| encode_stream(c, &lengths, &codes))
+            .map(|c| encode_stream(c, &table.lengths, &codes))
             .collect();
         if streams.len() != 4 {
             return None;
@@ -243,8 +232,41 @@ pub(super) fn literals_section(literals: &[u8]) -> Option<Vec<u8>> {
     if body.len() >= 1 << field {
         return None;
     }
-    let h = 2 | (format << 2) | ((size as u64) << 4) | ((body.len() as u64) << (4 + field));
+    let kind = if description.is_some() { 2 } else { 3 };
+    let h = kind | (format << 2) | ((size as u64) << 4) | ((body.len() as u64) << (4 + field));
     let mut out = h.to_le_bytes()[..header].to_vec();
     out.extend_from_slice(&body);
-    (out.len() < size).then_some(out)
+    Some(out)
+}
+
+/// A complete literals section (header included) with Huffman coded literals, or `None` when it does not pay off.
+/// Either a new table is written or the previous one is reused (treeless), whichever is shorter.
+pub(super) fn literals_section(literals: &[u8], previous: Option<&Table>) -> Option<(Vec<u8>, Table)> {
+    let size = literals.len();
+    if size < 32 {
+        return None;
+    }
+    let mut histogram = [0_usize; 256];
+    for &b in literals {
+        histogram[usize::from(b)] += 1;
+    }
+    let reusable = previous.filter(|p| (0..256).all(|s| histogram[s] == 0 || p.lengths[s] > 0));
+    let mut best = reusable.and_then(|prev| section(literals, prev, None).map(|out| (out, prev.clone())));
+    if histogram.iter().filter(|&&c| c > 0).count() >= 2 {
+        let lengths = code_lengths(&histogram);
+        let max_bits = u32::from(*lengths.iter().max().expect("non-empty"));
+        let last = lengths.iter().rposition(|&l| l > 0).expect("symbols present");
+        let weights: Vec<u8> = lengths[..last]
+            .iter()
+            .map(|&l| if l == 0 { 0 } else { (max_bits + 1 - u32::from(l)) as u8 })
+            .collect();
+        if let Some(description) = tree_description(&weights) {
+            let table = Table { lengths, max_bits };
+            let new = section(literals, &table, Some(&description));
+            if let Some(out) = new.filter(|out| best.as_ref().is_none_or(|(b, _)| out.len() < b.len())) {
+                best = Some((out, table));
+            }
+        }
+    }
+    best.filter(|(out, _)| out.len() < size)
 }
