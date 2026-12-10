@@ -236,7 +236,7 @@ fn bc7_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
     if error == 0 || rgba.iter().any(|p| p[3] != 255) {
         return block;
     }
-    match super::bcn_enc_mode1::block(rgba) {
+    match super::bcn_enc_subsets::block(rgba) {
         Some((e, b)) if e < error => b,
         _ => block,
     }

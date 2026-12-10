@@ -100,8 +100,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### MIFF, DDS
 - MIFF: larger and 16-bit LZMA files.
-- DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 modes 0, 2, 3 and 4 from an encoder.
-- DDS encoders: BC7 modes other than 6 and 1 (0, 2, 3, 7 partitions, 4 and 5 rotation, alpha with partitions), BC6H modes other than 10.
+- DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 modes 0, 2 and 4 from an encoder.
+- DDS encoders: BC7 modes other than 6, 1 and 3 (0, 2, 7 partitions, 4 and 5 rotation, alpha with partitions), BC6H modes other than 10.
 
 ### KTX, ASTC
 - KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing.

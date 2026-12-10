@@ -938,6 +938,40 @@ fn bc7_two_subset_blocks_beat_a_single_line() {
 }
 
 #[test]
+fn bc7_four_colour_blocks_use_mode_3() {
+    use imgalifier::BlockFormat;
+    let (w, h) = (32u32, 16u32);
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let left = (x % 4) + (y % 4) < 4;
+            let odd = (x + y) % 2 == 1;
+            let colour: [u8; 3] = match (left, odd) {
+                (true, false) => [201, 37, 113],
+                (true, true) => [187, 59, 101],
+                (false, false) => [19, 143, 241],
+                (false, true) => [33, 121, 229],
+            };
+            data.extend_from_slice(&colour);
+        }
+    }
+    let image = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
+    let bytes = image
+        .encode(Encode::DdsBlock {
+            format: BlockFormat::Bc7,
+        })
+        .unwrap();
+    let modes: std::collections::BTreeSet<u32> = bytes[148..].chunks(16).map(|b| b[0].trailing_zeros()).collect();
+    assert!(modes.contains(&3), "{modes:?}");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/dds_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("mode3.dds"), &bytes).unwrap();
+    let back = Decode::new(&bytes).run().unwrap();
+    let db = psnr(image.as_u8().unwrap(), back.to_color(ColorType::Rgb).as_u8().unwrap());
+    assert!(db > 45.0, "{db} dB");
+}
+
+#[test]
 fn dds_block_encoders_round_trip_with_good_quality() {
     use imgalifier::BlockFormat;
     for (format, color, min_psnr) in [
