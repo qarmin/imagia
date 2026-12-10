@@ -107,6 +107,21 @@ fn translucent_pictures_keep_their_alpha() {
 }
 
 #[test]
+fn alpha_unrelated_to_colour_uses_its_own_weights() {
+    let (w, h) = (32u32, 32u32);
+    let mut samples = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            samples.extend([(x * 7) as u8, (x * 7) as u8, (20 + x * 5) as u8, (y * 8) as u8]);
+        }
+    }
+    let image = Image::from_u8(w, h, ColorType::Rgba, samples).unwrap();
+    let back = round_trip(&image, (8, 8));
+    let q = psnr(&image, &back);
+    assert!(q > 32.0, "{q:.1} dB");
+}
+
+#[test]
 fn unknown_footprints_are_refused() {
     let image = smooth(8, 8, ColorType::Rgb);
     let how = Encode::Astc {

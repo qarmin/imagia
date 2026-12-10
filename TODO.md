@@ -110,7 +110,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### KTX, ASTC
 - KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads.
-- ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no dual-plane, multi-partition or HDR blocks, no void-extent regions and picks endpoints from the principal axis only.
+- ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no multi-partition or HDR blocks, dual plane only for alpha, and picks endpoints from the principal axis only.
 
 ### AVIF / HEIF
 - HEVC inter prediction (P/B slices), `tmap` gain map encoder, `mini`, grid/overlay produced by `MP4Box` (tool), chroma-derived matrices 11 and 13, AVC/VVC payloads, an AV1 encoder, an HEVC encoder for HEIC.

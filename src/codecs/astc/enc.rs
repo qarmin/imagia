@@ -1,6 +1,6 @@
 //! ASTC LDR encoder for the 2D footprints: void-extent blocks for flat colour, otherwise one partition and one weight
-//! plane with RGB (colour endpoint mode 8) or RGBA (mode 12) direct endpoints. Per block a few weight grid sizes and
-//! quantisation ranges are tried; endpoints come from the principal axis of the texels, are refined by least squares
+//! plane with RGB (colour endpoint mode 8) or RGBA (mode 12) direct endpoints; translucent blocks also try a second
+//! weight plane for alpha. Per block a few weight grid sizes and quantisation ranges are tried; endpoints come from the principal axis of the texels, are refined by least squares
 //! against the quantised weights, and the candidate with the smallest error after the real block decoder wins.
 
 use std::sync::OnceLock;
@@ -14,6 +14,8 @@ use crate::{ColorType, Error, Image, Result};
 const CODEC: &str = "astc";
 const RGB_MODE: u32 = 8;
 const RGBA_MODE: u32 = 12;
+/// Colour component selector of the second weight plane: alpha.
+const ALPHA_PLANE: u32 = 3;
 
 type Rgba = [u8; 4];
 
@@ -168,21 +170,27 @@ struct Config {
     gh: u32,
     range: usize,
     weight_bits: u32,
+    dual: bool,
 }
 
-/// Weight grid and range choices a footprint can use, for opaque (6 values) or translucent (8 values) endpoints.
-fn configs(bw: u32, bh: u32, values: u32) -> Vec<Config> {
+/// Weight grid and range choices a footprint can use, for opaque (6 values) or translucent (8 values) endpoints;
+/// `dual` selects the two weight plane modes (alpha gets its own weights).
+fn configs(bw: u32, bh: u32, values: u32, dual: bool) -> Vec<Config> {
+    let planes = 1 + u32::from(dual);
     let mut all: Vec<Config> = Vec::new();
     for mode in 0..2048 {
-        let Some((gw, gh, range, false)) = block_mode(mode) else {
+        let Some((gw, gh, range, is_dual)) = block_mode(mode) else {
             continue;
         };
-        let count = gw * gh;
+        if is_dual != dual {
+            continue;
+        }
+        let count = gw * gh * planes;
         let weight_bits = RANGES[range].stream_bits(count);
         if gw > bw || gh > bh || count > 64 || !(24..=96).contains(&weight_bits) {
             continue;
         }
-        let colour_bits = 128 - 17 - weight_bits;
+        let colour_bits = 128 - 17 - 2 * u32::from(dual) - weight_bits;
         if RANGES[MIN_COLOUR_RANGE].stream_bits(values) > colour_bits {
             continue;
         }
@@ -193,6 +201,7 @@ fn configs(bw: u32, bh: u32, values: u32) -> Vec<Config> {
                 gh,
                 range,
                 weight_bits,
+                dual,
             });
         }
     }
@@ -222,6 +231,7 @@ fn configs(bw: u32, bh: u32, values: u32) -> Vec<Config> {
 struct Candidates {
     rgb: Vec<Config>,
     rgba: Vec<Config>,
+    rgba_dual: Vec<Config>,
 }
 
 fn flat_block(colour: Rgba) -> [u8; 16] {
@@ -255,11 +265,14 @@ fn assemble(config: Config, mode: u32, colour: &[u32], colour_range: usize, weig
     block |= colour_stream << 17;
     let (weight_stream, _) = sequence(weights, RANGES[config.range]);
     block |= weight_stream.reverse_bits();
+    if config.dual {
+        block |= u128::from(ALPHA_PLANE) << (128 - config.weight_bits - 2);
+    }
     block.to_le_bytes()
 }
 
 fn colour_range_for(config: Config, values: u32) -> usize {
-    let colour_bits = 128 - 17 - config.weight_bits;
+    let colour_bits = 128 - 17 - 2 * u32::from(config.dual) - config.weight_bits;
     (MIN_COLOUR_RANGE..RANGES.len())
         .rev()
         .find(|&r| RANGES[r].stream_bits(values) <= colour_bits)
@@ -340,21 +353,23 @@ fn principal_ends(pixels: &[Rgba], channels: usize) -> [[f32; 4]; 2] {
     ends
 }
 
-/// Ideal weights (0..1) of the texels for the endpoints.
-fn ideal_weights(pixels: &[Rgba], ends: &[[f32; 4]; 2], channels: usize) -> Vec<f32> {
+/// Ideal weights (0..1) of the texels for the endpoints, measured over the channels of one weight plane.
+fn ideal_weights(pixels: &[Rgba], ends: &[[f32; 4]; 2], plane: Range2) -> Vec<f32> {
     let d: [f32; 4] = std::array::from_fn(|c| ends[1][c] - ends[0][c]);
-    let len2: f32 = (0..channels).map(|c| d[c] * d[c]).sum();
+    let len2: f32 = plane.clone().map(|c| d[c] * d[c]).sum();
     pixels
         .iter()
         .map(|p| {
             if len2 < 1e-3 {
                 return 0.0;
             }
-            let t: f32 = (0..channels).map(|c| (f32::from(p[c]) - ends[0][c]) * d[c]).sum();
+            let t: f32 = plane.clone().map(|c| (f32::from(p[c]) - ends[0][c]) * d[c]).sum();
             (t / len2).clamp(0.0, 1.0)
         })
         .collect()
 }
+
+type Range2 = std::ops::Range<usize>;
 
 fn try_config(
     pixels: &[Rgba],
@@ -365,6 +380,11 @@ fn try_config(
 ) -> Option<([u8; 16], u64)> {
     let channels = if cem == RGBA_MODE { 4 } else { 3 };
     let values = 2 * channels as u32;
+    let planes: Vec<Range2> = if config.dual {
+        vec![0..3, 3..4]
+    } else {
+        std::iter::once(0..channels).collect()
+    };
     let colour_range = colour_range_for(config, values);
     let weight_table = &tables().weight[config.range];
     let taps = infill_taps(footprint.width, footprint.height, config.gw, config.gh);
@@ -376,31 +396,39 @@ fn try_config(
         let swapped = real[1][..3].iter().sum::<f32>() < real[0][..3].iter().sum::<f32>();
         let (colour, real) = if swapped {
             let mut c = colour;
-            for k in 0..channels {
+            for k in 0..3 {
                 c.swap(2 * k, 2 * k + 1);
             }
-            (c, [real[1], real[0]])
+            let mut r = [real[1], real[0]];
+            if channels == 4 {
+                (r[0][3], r[1][3]) = (real[0][3], real[1][3]);
+            }
+            (c, r)
         } else {
             (colour, real)
         };
-        let ideal = ideal_weights(pixels, &real, channels);
-        let mut num = vec![0.0f32; grid_len];
-        let mut den = vec![0.0f32; grid_len];
-        for (t, tap) in taps.iter().enumerate() {
-            for &(k, w) in tap {
-                if w > 0 && k < grid_len {
-                    num[k] += w as f32 * ideal[t];
-                    den[k] += w as f32;
+        let mut indices = vec![0u32; grid_len * planes.len()];
+        let mut grids = Vec::new();
+        for (p, plane) in planes.iter().enumerate() {
+            let ideal = ideal_weights(pixels, &real, plane.clone());
+            let mut num = vec![0.0f32; grid_len];
+            let mut den = vec![0.0f32; grid_len];
+            for (t, tap) in taps.iter().enumerate() {
+                for &(k, w) in tap {
+                    if w > 0 && k < grid_len {
+                        num[k] += w as f32 * ideal[t];
+                        den[k] += w as f32;
+                    }
                 }
             }
-        }
-        let mut indices = Vec::with_capacity(grid_len);
-        let mut grid = Vec::with_capacity(grid_len);
-        for k in 0..grid_len {
-            let target = if den[k] > 0.0 { num[k] / den[k] } else { 0.0 };
-            let (index, value) = weight_table.nearest(target * 64.0);
-            indices.push(index);
-            grid.push(value);
+            let mut grid = Vec::with_capacity(grid_len);
+            for k in 0..grid_len {
+                let target = if den[k] > 0.0 { num[k] / den[k] } else { 0.0 };
+                let (index, value) = weight_table.nearest(target * 64.0);
+                indices[k * planes.len() + p] = index;
+                grid.push(value);
+            }
+            grids.push(grid);
         }
         let block = assemble(config, cem, &colour[..values as usize], colour_range, &indices);
         let error = block_error(&block, footprint, pixels);
@@ -410,23 +438,30 @@ fn try_config(
         if round == 2 {
             break;
         }
-        let texel_weights: Vec<f32> = taps
-            .iter()
-            .map(|tap| {
-                let sum: u32 = tap.iter().map(|&(k, w)| grid.get(k).copied().unwrap_or(0) * w).sum();
-                ((sum + 8) >> 4) as f32 / 64.0
-            })
-            .collect();
-        let Some(refined) = least_squares_ends(pixels, &texel_weights, channels) else {
-            break;
-        };
+        let mut refined = ends;
+        for (plane, grid) in planes.iter().zip(&grids) {
+            let texel_weights: Vec<f32> = taps
+                .iter()
+                .map(|tap| {
+                    let sum: u32 = tap.iter().map(|&(k, w)| grid.get(k).copied().unwrap_or(0) * w).sum();
+                    ((sum + 8) >> 4) as f32 / 64.0
+                })
+                .collect();
+            let Some(plane_ends) = least_squares_ends(pixels, &texel_weights, plane.clone()) else {
+                return best;
+            };
+            for c in plane.clone() {
+                refined[0][c] = plane_ends[0][c];
+                refined[1][c] = plane_ends[1][c];
+            }
+        }
         ends = refined;
     }
     best
 }
 
-/// Endpoints that minimise the squared error of `e0 (1 - w) + e1 w` against the texels, per channel.
-fn least_squares_ends(pixels: &[Rgba], weights: &[f32], channels: usize) -> Option<[[f32; 4]; 2]> {
+/// Endpoints that minimise the squared error of `e0 (1 - w) + e1 w` against the texels, for the channels of a plane.
+fn least_squares_ends(pixels: &[Rgba], weights: &[f32], channels: Range2) -> Option<[[f32; 4]; 2]> {
     let (mut a11, mut a12, mut a22) = (0.0f32, 0.0f32, 0.0f32);
     for &w in weights {
         let (u, v) = (1.0 - w, w);
@@ -439,7 +474,7 @@ fn least_squares_ends(pixels: &[Rgba], weights: &[f32], channels: usize) -> Opti
         return None;
     }
     let mut ends = [[255.0f32; 4]; 2];
-    for c in 0..channels {
+    for c in channels {
         let (mut b1, mut b2) = (0.0f32, 0.0f32);
         for (p, &w) in pixels.iter().zip(weights) {
             let value = f32::from(p[c]);
@@ -465,8 +500,16 @@ fn encode_block(pixels: &[Rgba], footprint: Footprint, candidates: &Candidates) 
     let channels = if alpha { 4 } else { 3 };
     let start = principal_ends(pixels, channels);
     let mut best: Option<([u8; 16], u64)> = None;
-    for &config in list {
-        if let Some((block, error)) = try_config(pixels, footprint, config, cem, &start)
+    let mut dual_start = principal_ends(pixels, 3);
+    let (lo, hi) = pixels
+        .iter()
+        .fold((255u8, 0u8), |(lo, hi), p| (lo.min(p[3]), hi.max(p[3])));
+    dual_start[0][3] = f32::from(lo);
+    dual_start[1][3] = f32::from(hi);
+    let dual: &[Config] = if alpha && lo != hi { &candidates.rgba_dual } else { &[] };
+    for &config in list.iter().chain(dual) {
+        let start = if config.dual { &dual_start } else { &start };
+        if let Some((block, error)) = try_config(pixels, footprint, config, cem, start)
             && best.as_ref().is_none_or(|b| error < b.1)
         {
             best = Some((block, error));
@@ -509,8 +552,9 @@ pub(crate) fn encode(image: &Image, bw: u32, bh: u32, threads: usize) -> Result<
         profile: Profile::Ldr,
     };
     let candidates = Candidates {
-        rgb: configs(bw, bh, 6),
-        rgba: configs(bw, bh, 8),
+        rgb: configs(bw, bh, 6, false),
+        rgba: configs(bw, bh, 8, false),
+        rgba_dual: configs(bw, bh, 8, true),
     };
     let blocks_x = w.div_ceil(bw as usize);
     let blocks_y = h.div_ceil(bh as usize);
