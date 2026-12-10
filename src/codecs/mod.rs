@@ -18,6 +18,8 @@ mod avs;
 mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
+#[cfg(feature = "dds")]
+mod bcn_enc_mode1;
 #[cfg(feature = "biorad")]
 mod biorad;
 #[cfg(feature = "bmp")]

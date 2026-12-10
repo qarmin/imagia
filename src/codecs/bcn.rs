@@ -199,7 +199,7 @@ const ANCHOR_3_2: [u8; 64] = [
 ];
 
 const WEIGHTS_2: [u32; 4] = [0, 21, 43, 64];
-const WEIGHTS_3: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
+pub(super) const WEIGHTS_3: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
 const WEIGHTS_4: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
 
 fn weight(index: u32, bits: usize) -> u32 {
@@ -260,7 +260,7 @@ const MODES: [Mode; 8] = [
     mode(2, 6, 0, false, 5, 5, true, false, 2, 0),
 ];
 
-fn subset_of(subsets: usize, partition: usize, pixel: usize) -> usize {
+pub(super) fn subset_of(subsets: usize, partition: usize, pixel: usize) -> usize {
     match subsets {
         1 => 0,
         2 => usize::from((PARTITIONS_2[partition] >> pixel) & 1),
@@ -277,7 +277,7 @@ fn subset_of(subsets: usize, partition: usize, pixel: usize) -> usize {
     }
 }
 
-fn anchor(subsets: usize, partition: usize, subset: usize) -> usize {
+pub(super) fn anchor(subsets: usize, partition: usize, subset: usize) -> usize {
     match (subsets, subset) {
         (_, 0) => 0,
         (2, _) => usize::from(ANCHOR_2[partition]),

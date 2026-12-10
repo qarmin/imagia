@@ -1,4 +1,4 @@
-//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 only).
+//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (modes 6 and, for opaque blocks, 1).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
 use super::bcn;
@@ -212,7 +212,7 @@ fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
     ]
 }
 
-fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
+fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> (u64, [u8; 16]) {
     let (mut lo, mut hi) = ([255.0f32; 4], [0.0f32; 4]);
     for p in rgba {
         for c in 0..4 {
@@ -228,7 +228,18 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
         }
     }
     let (_, index) = bc7_assign(rgba, &best.1);
-    bc7_pack(best.1, index).to_le_bytes()
+    (best.0, bc7_pack(best.1, index).to_le_bytes())
+}
+
+fn bc7_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
+    let (error, block) = bc7_mode6_block(rgba);
+    if error == 0 || rgba.iter().any(|p| p[3] != 255) {
+        return block;
+    }
+    match super::bcn_enc_mode1::block(rgba) {
+        Some((e, b)) if e < error => b,
+        _ => block,
+    }
 }
 
 type Bc7Ends = [([u8; 4], u8); 2];
@@ -440,7 +451,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
                         [block[i][0], block[i][1], block[i][2], 255]
                     })));
                 }
-                BlockFormat::Bc7 => out.extend_from_slice(&bc7_mode6_block(&block)),
+                BlockFormat::Bc7 => out.extend_from_slice(&bc7_block(&block)),
                 BlockFormat::Bc4 => out.extend_from_slice(&bc4_block(&channel(0))),
                 BlockFormat::Bc5 => {
                     out.extend_from_slice(&bc4_block(&channel(0)));

@@ -907,6 +907,37 @@ fn bc7_mode_6_is_near_exact_on_smooth_pictures() {
 }
 
 #[test]
+fn bc7_two_subset_blocks_beat_a_single_line() {
+    use imgalifier::BlockFormat;
+    let (w, h) = (32u32, 16u32);
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            let left = (x % 4) + (y % 4) < 4;
+            let (a, b) = if left {
+                ([220u8, 30, 20], [180u8, 60, 50])
+            } else {
+                ([20u8, 40, 230], [60u8, 80, 190])
+            };
+            let t = ((x * 7 + y * 3) % 8) as f32 / 7.0;
+            let c: [u8; 3] = std::array::from_fn(|i| (f32::from(a[i]) * (1.0 - t) + f32::from(b[i]) * t) as u8);
+            data.extend_from_slice(&c);
+        }
+    }
+    let image = Image::from_u8(w, h, ColorType::Rgb, data).unwrap();
+    let bytes = image
+        .encode(Encode::DdsBlock {
+            format: BlockFormat::Bc7,
+        })
+        .unwrap();
+    let modes: std::collections::BTreeSet<u32> = bytes[148..].chunks(16).map(|b| b[0].trailing_zeros()).collect();
+    assert!(modes.contains(&1), "{modes:?}");
+    let back = Decode::new(&bytes).run().unwrap();
+    let db = psnr(image.as_u8().unwrap(), back.to_color(ColorType::Rgb).as_u8().unwrap());
+    assert!(db > 38.0, "{db} dB");
+}
+
+#[test]
 fn dds_block_encoders_round_trip_with_good_quality() {
     use imgalifier::BlockFormat;
     for (format, color, min_psnr) in [
