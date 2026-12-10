@@ -355,6 +355,36 @@ fn bc6h_encoder_round_trips_hdr_gradients() {
     assert!(worst < 0.3, "worst absolute error {worst}");
 }
 
+#[test]
+fn bc6h_encoder_handles_two_region_blocks() {
+    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    let (w, h) = (16u32, 8u32);
+    let data: Vec<f32> = (0..(w * h) as usize)
+        .flat_map(|i| {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let t = (x % 4) as f32 * 0.1 + y as f32 * 0.02;
+            if (x / 2) % 2 == 0 {
+                [0.5 + t, 0.2 + t, 0.1]
+            } else {
+                [40.0 + t, 90.0, 300.0 - t * 5.0]
+            }
+        })
+        .collect();
+    let image = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
+    let file = image.encode(EncodeFloat::DdsBc6h).unwrap();
+    let dir = std::path::Path::new("tmp/test_out/bc6h");
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("two_regions.dds"), &file).unwrap();
+    let back = imgalifier::decode_float(&file).unwrap();
+    let worst = back
+        .data()
+        .iter()
+        .zip(&data)
+        .map(|(a, b)| (a - b).abs() / b.abs().max(1.0))
+        .fold(0.0f32, f32::max);
+    assert!(worst < 0.15, "worst relative error {worst}");
+}
+
 #[cfg(feature = "jxl")]
 #[test]
 fn jxl_decodes_to_float_close_to_the_integer_samples() {

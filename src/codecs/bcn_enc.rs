@@ -1,7 +1,6 @@
 //! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 and, for opaque blocks, modes 0 to 3).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
-use super::bcn;
 use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
@@ -473,7 +472,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
     Ok(out)
 }
 
-/// BC6H (unsigned, mode 10 blocks only) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// BC6H (unsigned, all modes) DDS file with a DX10 header from a linear float picture; alpha is dropped and
 /// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
 pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
@@ -523,7 +522,7 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> 
         let mut row = Vec::with_capacity(bw * 16);
         for bx in 0..bw {
             let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            row.extend_from_slice(&bcn::bc6h_mode10_block(&block));
+            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block));
         }
         row
     });

@@ -185,7 +185,7 @@ const PARTITIONS_3: [[u16; 2]; 64] = [
     [10, 65520],
     [2254, 29456],
 ];
-const ANCHOR_2: [u8; 64] = [
+pub(super) const ANCHOR_2: [u8; 64] = [
     15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2,
     15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15,
 ];
@@ -200,7 +200,7 @@ const ANCHOR_3_2: [u8; 64] = [
 
 pub(super) const WEIGHTS_2: [u32; 4] = [0, 21, 43, 64];
 pub(super) const WEIGHTS_3: [u32; 8] = [0, 9, 18, 27, 37, 46, 55, 64];
-const WEIGHTS_4: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
+pub(super) const WEIGHTS_4: [u32; 16] = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64];
 
 fn weight(index: u32, bits: usize) -> u32 {
     match bits {
@@ -406,7 +406,7 @@ const BZ: u8 = 11;
 
 /// A run of header bits: component, highest and lowest bit it fills, and whether the stream order is reversed.
 #[derive(Clone, Copy)]
-struct Field(u8, u8, u8, bool);
+pub(super) struct Field(pub(super) u8, pub(super) u8, pub(super) u8, pub(super) bool);
 
 const fn f(id: u8, hi: u8, lo: u8) -> Field {
     Field(id, hi, lo, false)
@@ -417,7 +417,7 @@ const fn r(id: u8, hi: u8, lo: u8) -> Field {
 }
 
 #[rustfmt::skip]
-const BC6H_LAYOUTS: [&[Field]; 14] = [
+pub(super) const BC6H_LAYOUTS: [&[Field]; 14] = [
     &[
         f(GY, 4, 4), f(BY, 4, 4), f(BZ, 4, 4), f(RW, 9, 0), f(GW, 9, 0), f(BW, 9, 0), f(RX, 4, 0), f(GZ, 4, 4),
         f(GY, 3, 0), f(GX, 4, 0), f(BZ, 0, 0), f(GZ, 3, 0), f(BX, 4, 0), f(BZ, 1, 1), f(BY, 3, 0), f(RY, 4, 0),
@@ -508,8 +508,8 @@ fn bc6h_mode(first: u8) -> Option<(usize, usize)> {
     Some((index, 5))
 }
 
-const BC6H_WIDTH: [u32; 14] = [10, 7, 11, 11, 11, 9, 8, 8, 8, 6, 10, 11, 12, 16];
-const BC6H_DELTA: [[u32; 3]; 14] = [
+pub(super) const BC6H_WIDTH: [u32; 14] = [10, 7, 11, 11, 11, 9, 8, 8, 8, 6, 10, 11, 12, 16];
+pub(super) const BC6H_DELTA: [[u32; 3]; 14] = [
     [5, 5, 5],
     [6, 6, 6],
     [5, 4, 4],
@@ -531,7 +531,7 @@ fn sign_extend(v: i32, bits: u32) -> i32 {
     (v << shift) >> shift
 }
 
-fn unquantize(v: i32, bits: u32, signed: bool) -> i32 {
+pub(super) fn unquantize(v: i32, bits: u32, signed: bool) -> i32 {
     if signed {
         if bits >= 16 {
             return v;
@@ -556,7 +556,7 @@ fn unquantize(v: i32, bits: u32, signed: bool) -> i32 {
     }
 }
 
-fn to_half(v: i32, signed: bool) -> u16 {
+pub(super) fn to_half(v: i32, signed: bool) -> u16 {
     if signed {
         let scaled = (v.abs() * 31) >> 5;
         (scaled | if v < 0 { 0x8000 } else { 0 }) as u16
@@ -671,73 +671,4 @@ pub(super) fn f32_to_half_unsigned(v: f32) -> u16 {
     let mant = bits & 0x7F_FFFF;
     let half = ((exp as u32) << 10) | (mant >> 13);
     (half + ((mant >> 12) & 1)).min(0x7BFF) as u16
-}
-
-/// One BC6H block (unsigned, mode 10: one region, 10-bit endpoints stored as they are, 4-bit indices) for 16 linear
-/// RGB pixels. Endpoints are the two pixels farthest apart, indices are picked by the nearest linear value.
-#[cfg(feature = "dds")]
-pub(super) fn bc6h_mode10_block(pixels: &[[f32; 3]; 16]) -> [u8; 16] {
-    let halves: [[u16; 3]; 16] = std::array::from_fn(|i| pixels[i].map(f32_to_half_unsigned));
-    let quant = |h: u16| ((f32::from(h) - 15.5) / 31.0).round().clamp(0.0, 1023.0) as u16;
-    let (mut first, mut second, mut widest) = (0, 0, -1.0f32);
-    for i in 0..16 {
-        for j in i + 1..16 {
-            let distance: f32 = (0..3).map(|c| (pixels[i][c] - pixels[j][c]).powi(2)).sum();
-            if distance > widest {
-                (first, second, widest) = (i, j, distance);
-            }
-        }
-    }
-    let ends = [first, second].map(|i| halves[i].map(quant));
-    let decoded = |e: u16| unquantize(i32::from(e), 10, false);
-    let palette = |ends: &[[u16; 3]; 2], k: usize| -> [f32; 3] {
-        let w = WEIGHTS_4[k] as i32;
-        std::array::from_fn(|c| {
-            let u = (decoded(ends[0][c]) * (64 - w) + decoded(ends[1][c]) * w + 32) >> 6;
-            half_to_f32(to_half(u, false))
-        })
-    };
-    let mut ends = ends;
-    let mut index = [0usize; 16];
-    for (i, p) in pixels.iter().enumerate() {
-        index[i] = (0..16)
-            .min_by(|&a, &b| {
-                let error = |k: usize| -> f32 {
-                    let q = palette(&ends, k);
-                    (0..3).map(|c| (q[c] - p[c].clamp(0.0, 65504.0)).powi(2)).sum()
-                };
-                error(a).total_cmp(&error(b))
-            })
-            .unwrap_or(0);
-    }
-    if index[0] >= 8 {
-        ends.swap(0, 1);
-        for k in &mut index {
-            *k = 15 - *k;
-        }
-    }
-    let mut values = [0u32; 12];
-    for c in 0..3 {
-        values[c] = u32::from(ends[0][c]);
-        values[3 + c] = u32::from(ends[1][c]);
-    }
-    let mut bits = 0u128;
-    let mut at = 0u32;
-    let mut put = |value: u32, count: u32| {
-        bits |= u128::from(value & ((1u32 << count) - 1)) << at;
-        at += count;
-    };
-    put(3, 5);
-    for &Field(id, hi, lo, reversed) in BC6H_LAYOUTS[10] {
-        let count = u32::from(hi - lo + 1);
-        let mut v = (values[usize::from(id)] >> lo) & ((1u32 << count) - 1);
-        if reversed {
-            v = v.reverse_bits() >> (32 - count);
-        }
-        put(v, count);
-    }
-    for (i, &k) in index.iter().enumerate() {
-        put(k as u32, if i == 0 { 3 } else { 4 });
-    }
-    bits.to_le_bytes()
 }

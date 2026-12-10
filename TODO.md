@@ -13,7 +13,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: `pix` (needs ImageMagick newer than 7.1.2-18 or a real file), Degas STE palettes, TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, `src/meta/exif` against a HEIC with EXIF, MakerNote parsing against camera files.
 - DICOM YBR_PARTIAL_420 and YBR_PARTIAL_422 (`dicom.rs` `decode_native_subsampled`, `ybr_to_rgb`): sample order of 2x2 blocks and the matrix against a real file or pydicom/dcmtk; JPEG-compressed frames with these photometrics are not converted.
-- BC7 encoder modes 0, 2, 4, 5 and 7 (`bcn_enc_subsets.rs`, `bcn_enc_alpha.rs`): decode a written file with Pillow or bcdec (only our own decoder checked it).
+- BC7 encoder modes 0, 2, 4, 5 and 7 (`bcn_enc_subsets.rs`, `bcn_enc_alpha.rs`) and the BC6H modes 0 to 9 and 11 to 13 (`bcn_enc_bc6h.rs`): decode a written file with Pillow or bcdec (only our own decoder checked it).
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`), `Encode::HeifJpeg` and `Encode::HeifUncompressed` pixels (needs a libheif with libjpeg and the uncompressed codec).
@@ -102,7 +102,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ### MIFF, DDS
 - MIFF: larger and 16-bit LZMA files.
 - DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 mode 4 from an encoder.
-- DDS encoders: BC6H modes other than 10.
+- DDS encoders: signed BC6H, a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
 - KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing.
