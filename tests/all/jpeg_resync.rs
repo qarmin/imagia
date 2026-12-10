@@ -1,0 +1,47 @@
+#![cfg(feature = "jpeg")]
+#![allow(clippy::unwrap_used)]
+
+use imgalifier::{ColorType, Decode, Encode, Image, Subsampling};
+
+fn picture(w: u32, h: u32) -> Image {
+    let data: Vec<u8> = (0..w as usize * h as usize * 3)
+        .map(|i| {
+            ((i / 3 % w as usize) * 3 + (i / 3 / w as usize) * 2) as u8
+                ^ ((i as u32).wrapping_mul(2_654_435_761) >> 29) as u8
+        })
+        .collect();
+    Image::from_u8(w, h, ColorType::Rgb, data).unwrap()
+}
+
+fn marker_offsets(bytes: &[u8]) -> Vec<usize> {
+    (0..bytes.len() - 1)
+        .filter(|&i| bytes[i] == 0xFF && (0xD0..=0xD7).contains(&bytes[i + 1]))
+        .collect()
+}
+
+#[test]
+fn damaged_restart_interval_is_skipped() {
+    let image = picture(64, 64);
+    let encode = Encode::JpegRestart {
+        quality: 85,
+        subsampling: Subsampling::S444,
+        interval: 4,
+        optimize: false,
+    };
+    let bytes = image.encode(encode).unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let markers = marker_offsets(&bytes);
+    assert_eq!(markers.len(), 15);
+    let (from, to) = (markers[4] + 2, markers[5]);
+    for fill in [[0xFF, 0x00], [0x00, 0x00], [0xAA, 0x55]] {
+        let mut copy = bytes.clone();
+        for (k, byte) in copy[from..to].iter_mut().enumerate() {
+            *byte = fill[k % 2];
+        }
+        let got = Decode::new(&copy).partial(true).run().unwrap();
+        assert_eq!((got.width(), got.height()), (64, 64));
+        let stride = 64 * 3;
+        let (a, b) = (whole.samples_u16(), got.samples_u16());
+        assert_eq!(a[24 * stride..], b[24 * stride..], "fill {fill:?}");
+    }
+}

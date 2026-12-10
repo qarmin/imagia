@@ -80,6 +80,8 @@ mod jpeg_hierarchical;
 #[cfg(feature = "jpeg-lossless")]
 mod jpeg_lossless_extended;
 mod jpeg_restart;
+#[cfg(feature = "jpeg")]
+mod jpeg_resync;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpegls_extras;

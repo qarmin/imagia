@@ -230,6 +230,26 @@ impl Bits<'_> {
         Err(corrupt("invalid Huffman code"))
     }
 
+    /// Position of the next RSTn marker at or after the read position (stops at any other marker), as its number 0 to 7.
+    fn find_restart(&mut self) -> Option<u8> {
+        let mut at = self.at;
+        if self.marker.is_some() {
+            self.marker = None;
+        }
+        loop {
+            at += self.data.get(at..)?.iter().position(|&b| b == 0xFF)?;
+            match *self.data.get(at + 1)? {
+                0x00 => at += 2,
+                0xFF => at += 1,
+                m @ 0xD0..=0xD7 => {
+                    self.at = at;
+                    return Some(m - 0xD0);
+                }
+                _ => return None,
+            }
+        }
+    }
+
     fn restart(&mut self, expected: u8) -> Result<()> {
         self.acc = 0;
         self.count = 0;
@@ -1016,17 +1036,32 @@ fn decode_sequential<const AVX2: bool>(
     };
     let mut preds = [0_i32; MAX_COMPS_IN_SCAN];
     let restart = scan.restart_interval;
-    let mut mcu_count = 0_usize;
     let mut next_rst = 0_u8;
     let mut failed = false;
+    let mut resume: Option<(usize, u8)> = None;
+    let mut fresh = false;
     for my in 0..geo.mcus_y {
         for mx in 0..geo.mcus_x {
+            let index = my * geo.mcus_x + mx;
+            if let Some((at, number)) = resume
+                && index >= at
+            {
+                resume = None;
+                failed = false;
+                fresh = true;
+                preds = [0; MAX_COMPS_IN_SCAN];
+                next_rst = (number + 1) & 7;
+            }
             if !failed {
                 let mut step = Ok(());
-                if restart != 0 && mcu_count != 0 && mcu_count.is_multiple_of(restart) {
-                    step = bits.restart(next_rst);
-                    next_rst = (next_rst + 1) & 7;
-                    preds = [0; MAX_COMPS_IN_SCAN];
+                if restart != 0 && index != 0 && index.is_multiple_of(restart) {
+                    if fresh {
+                        fresh = false;
+                    } else {
+                        step = bits.restart(next_rst);
+                        next_rst = (next_rst + 1) & 7;
+                        preds = [0; MAX_COMPS_IN_SCAN];
+                    }
                 }
                 if step.is_ok() {
                     let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
@@ -1035,12 +1070,20 @@ fn decode_sequential<const AVX2: bool>(
                 if step.is_ok() && partial && bits.overrun() {
                     step = Err(corrupt("truncated scan"));
                 }
-                mcu_count += 1;
                 if let Err(e) = step {
-                    if !partial || mcu_count == 1 {
+                    if !partial || index == 0 {
                         return Err(e);
                     }
                     failed = true;
+                    if restart != 0
+                        && let Some(number) = bits.find_restart()
+                    {
+                        // The marker ends interval `index / restart` unless whole intervals were lost with it.
+                        let interval = index / restart;
+                        let skipped = (usize::from(number) + 8 - interval % 8) % 8;
+                        resume = Some(((interval + 1 + skipped) * restart, number));
+                        bits.restart(number)?;
+                    }
                 }
             }
             if failed {
