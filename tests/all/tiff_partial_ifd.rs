@@ -48,3 +48,22 @@ fn damaged_directory_offset_is_found_by_scanning() {
         assert_eq!(back.as_u8(), image.as_u8());
     }
 }
+
+#[test]
+fn damaged_bigtiff_directory_offset_is_found_by_scanning() {
+    let image = picture();
+    let bytes = image
+        .encode(Encode::BigTiff {
+            compression: imgalifier::TiffCompression::None,
+            tile: None,
+        })
+        .unwrap();
+    assert_eq!(&bytes[2..4], &43u16.to_le_bytes());
+    for bad in [u64::MAX - 7, 0, 5] {
+        let mut damaged = bytes.clone();
+        damaged[8..16].copy_from_slice(&bad.to_le_bytes());
+        Decode::new(&damaged).run().unwrap_err();
+        let back = Decode::new(&damaged).partial(true).run().unwrap();
+        assert_eq!(back.as_u8(), image.as_u8());
+    }
+}

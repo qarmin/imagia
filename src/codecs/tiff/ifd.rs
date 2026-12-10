@@ -35,8 +35,8 @@ fn type_size(kind: u16) -> Option<usize> {
     })
 }
 
-/// Offset of the first classic directory that looks real: ascending known tags, known types, ImageWidth and
-/// ImageLength present.
+/// Offset of the first classic or BigTIFF directory that looks real: ascending known tags, known types,
+/// ImageWidth and ImageLength present.
 fn scan_directory(data: &[u8]) -> Option<usize> {
     let little = match data.get(..2)? {
         b"II" => true,
@@ -51,37 +51,58 @@ fn scan_directory(data: &[u8]) -> Option<usize> {
             u16::from_be_bytes([b[0], b[1]])
         })
     };
-    if u16_of(2)? != 42 {
-        return None;
-    }
-    (8..data.len().saturating_sub(2)).step_by(2).find(|&at| {
-        let Some(count) = u16_of(at).map(usize::from) else {
-            return false;
-        };
-        if !(4..=300).contains(&count) || at + 2 + count * 12 > data.len() {
-            return false;
-        }
-        let mut previous = None;
-        let (mut width, mut height) = (false, false);
-        for i in 0..count {
-            let e = at + 2 + i * 12;
-            let (Some(tag), Some(kind)) = (u16_of(e), u16_of(e + 2)) else {
+    let u64_of = |at: usize| -> Option<u64> {
+        let b: [u8; 8] = data.get(at..at + 8)?.try_into().ok()?;
+        Some(if little {
+            u64::from_le_bytes(b)
+        } else {
+            u64::from_be_bytes(b)
+        })
+    };
+    let big = match u16_of(2)? {
+        42 => false,
+        43 => true,
+        _ => return None,
+    };
+    let (count_size, entry_size) = if big { (8, 20) } else { (2, 12) };
+    (8..data.len().saturating_sub(count_size))
+        .step_by(if big { 1 } else { 2 })
+        .find(|&at| {
+            let count = if big {
+                u64_of(at).and_then(|c| usize::try_from(c).ok())
+            } else {
+                u16_of(at).map(usize::from)
+            };
+            let Some(count) = count else {
                 return false;
             };
-            if previous.is_some_and(|p| p >= tag) || type_size(kind).is_none() {
+            if !(4..=300).contains(&count) || at + count_size + count * entry_size > data.len() {
                 return false;
             }
-            previous = Some(tag);
-            width |= tag == 256;
-            height |= tag == 257;
-        }
-        width && height
-    })
+            let mut previous = None;
+            let (mut width, mut height) = (false, false);
+            for i in 0..count {
+                let e = at + count_size + i * entry_size;
+                let (Some(tag), Some(kind)) = (u16_of(e), u16_of(e + 2)) else {
+                    return false;
+                };
+                if previous.is_some_and(|p| p >= tag) || type_size(kind).is_none() {
+                    return false;
+                }
+                previous = Some(tag);
+                width |= tag == 256;
+                height |= tag == 257;
+            }
+            width && height
+        })
 }
 
 impl<'a> Ifd<'a> {
     pub fn u16_at(&self, at: usize) -> Result<u16> {
-        let b = self.data.get(at..at + 2).ok_or_else(|| corrupt("truncated file"))?;
+        let b = at
+            .checked_add(2)
+            .and_then(|end| self.data.get(at..end))
+            .ok_or_else(|| corrupt("truncated file"))?;
         Ok(if self.little {
             u16::from_le_bytes([b[0], b[1]])
         } else {
@@ -90,7 +111,10 @@ impl<'a> Ifd<'a> {
     }
 
     pub fn u32_at(&self, at: usize) -> Result<u32> {
-        let b = self.data.get(at..at + 4).ok_or_else(|| corrupt("truncated file"))?;
+        let b = at
+            .checked_add(4)
+            .and_then(|end| self.data.get(at..end))
+            .ok_or_else(|| corrupt("truncated file"))?;
         let b = [b[0], b[1], b[2], b[3]];
         Ok(if self.little {
             u32::from_le_bytes(b)
@@ -100,7 +124,10 @@ impl<'a> Ifd<'a> {
     }
 
     fn u64_at(&self, at: usize) -> Result<u64> {
-        let b = self.data.get(at..at + 8).ok_or_else(|| corrupt("truncated file"))?;
+        let b = at
+            .checked_add(8)
+            .and_then(|end| self.data.get(at..end))
+            .ok_or_else(|| corrupt("truncated file"))?;
         let b = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
         Ok(if self.little {
             u64::from_le_bytes(b)
@@ -113,7 +140,7 @@ impl<'a> Ifd<'a> {
     /// With `partial`, an entry count larger than the file or an entry table cut off by the end of the file keeps
     /// the entries that are present instead of failing.
     /// With `partial`, a first directory that is missing, out of the file or without ImageWidth/ImageLength is
-    /// searched for by scanning the file for a plausible classic directory.
+    /// searched for by scanning the file for a plausible classic or BigTIFF directory.
     pub fn parse_with(data: &'a [u8], offset: Option<usize>, partial: bool) -> Result<Self> {
         let first = Self::parse_at(data, offset, partial);
         if !partial || offset.is_some() || first.as_ref().is_ok_and(|ifd| ifd.has(256) && ifd.has(257)) {
