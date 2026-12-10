@@ -142,3 +142,36 @@ fn partial_decode_skips_unknown_bytes_before_an_image() {
     let intact = Decode::new(&bytes).frames().unwrap();
     assert!(frames[0].image == intact[0].image);
 }
+
+#[test]
+fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
+    use imgalifier::{ColorType, Image};
+
+    let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
+    let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let mut at = 13;
+    if bytes[10] & 0x80 != 0 {
+        at += 3 * (2usize << (bytes[10] & 7));
+    }
+    while bytes[at] == 0x21 {
+        at += 2;
+        while bytes[at] != 0 {
+            at += usize::from(bytes[at]) + 1;
+        }
+        at += 1;
+    }
+    assert_eq!(bytes[at], 0x2C);
+    assert_eq!(bytes[at + 9] & 0x80, 0, "test expects the global palette");
+
+    let mut damaged = bytes.clone();
+    damaged[at + 5..at + 9].fill(0);
+    imgalifier::decode(&damaged).unwrap_err();
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+
+    let mut damaged = bytes;
+    damaged[at + 10] = 0xFF;
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+}

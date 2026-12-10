@@ -180,6 +180,35 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
     Ok(())
 }
 
+/// With `partial`, an empty frame or one entirely outside the screen is taken to cover the whole screen.
+fn repaired_frame(
+    partial: bool,
+    screen: (usize, usize),
+    (left, top, w, h): (usize, usize, usize, usize),
+) -> (usize, usize, usize, usize) {
+    let broken = w == 0 || h == 0 || (screen.0 > 0 && left >= screen.0) || (screen.1 > 0 && top >= screen.1);
+    if partial && broken && screen.0 > 0 && screen.1 > 0 {
+        (0, 0, screen.0, screen.1)
+    } else {
+        (left, top, w, h)
+    }
+}
+
+/// With `partial`, a missing colour table becomes a gray ramp and a bad minimum code size is guessed from the table.
+fn repaired_palette_and_code(partial: bool, palette: &mut Vec<[u8; 3]>, min_code: u8) -> u8 {
+    if !partial {
+        return min_code;
+    }
+    if palette.is_empty() {
+        *palette = (0..=255u8).map(|v| [v; 3]).collect();
+    }
+    if (1..=11).contains(&min_code) {
+        min_code
+    } else {
+        (palette.len().max(4).ilog2() as u8).clamp(2, 8)
+    }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(corrupt("missing header"));
@@ -215,11 +244,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
     let local_packed = r.u8()?;
-    let palette = if local_packed & 0x80 != 0 {
+    let mut palette = if local_packed & 0x80 != 0 {
         r.palette(local_packed)?
     } else {
         global
     };
+    let (left, top, w, h) = repaired_frame(options.partial, (screen_w, screen_h), (left, top, w, h));
     let (screen_w, screen_h) = if screen_w == 0 || screen_h == 0 {
         (left + w, top + h)
     } else {
@@ -230,7 +260,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
     options.limits.check(w as u32, h as u32, 1, 1)?;
-    let min_code = r.u8()?;
+    let min_code = repaired_palette_and_code(options.partial, &mut palette, r.u8()?);
     let data = r.image_blocks(options.partial)?;
     let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
     let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
@@ -357,16 +387,17 @@ impl Frames {
         let (screen_w, screen_h) = (self.screen_w, self.screen_h);
         let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
         let local_packed = r.u8()?;
-        let palette = if local_packed & 0x80 != 0 {
+        let mut palette = if local_packed & 0x80 != 0 {
             r.palette(local_packed)?
         } else {
             self.global.clone()
         };
+        let (left, top, w, h) = repaired_frame(self.options.partial, (screen_w, screen_h), (left, top, w, h));
         if w == 0 || h == 0 {
             return Err(corrupt("empty frame"));
         }
         self.options.limits.check(w as u32, h as u32, 1, 1)?;
-        let min_code = r.u8()?;
+        let min_code = repaired_palette_and_code(self.options.partial, &mut palette, r.u8()?);
         let data = r.image_blocks(self.options.partial)?;
         let indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
         let previous = (self.disposal == 3).then(|| self.canvas.clone());
