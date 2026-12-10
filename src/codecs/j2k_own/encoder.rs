@@ -155,6 +155,9 @@ struct BandBlocks {
 pub(crate) struct Profile {
     /// High-throughput block coding (T.814, cleanup pass only) instead of the MQ coder.
     pub ht: bool,
+    /// With `ht` and a quantisation step: the cleanup pass one bit plane higher plus significance propagation and
+    /// magnitude refinement passes (isolated magnitudes of 1 are lost).
+    pub ht_refine: bool,
     /// RPCL progression order (the packets of one precinct per resolution are the same as with LRCP).
     pub rpcl: bool,
     /// Code-block style bits of the COD marker for the MQ coder (`t1::STYLE_*`; ignored with `ht`).
@@ -172,6 +175,7 @@ pub(crate) struct Profile {
 fn encode_band(
     plane: &dwt::Band<i32>,
     ht: bool,
+    refine: bool,
     style: u8,
     orientation: Orientation,
     max_planes: u32,
@@ -206,7 +210,22 @@ fn encode_band(
         for y in 0..h {
             values.extend_from_slice(&plane.data[(y0 + y) * plane.w + x0..][..w]);
         }
-        let (segments, numbps, passes, pass_ends) = if ht {
+        let refined = if refine && max_planes >= 2 {
+            ht_enc::encode_block_refined(&values, w, h)
+        } else {
+            None
+        };
+        let (segments, numbps, passes, pass_ends) = if let Some((cleanup, refinement)) = refined {
+            let numbps = 32
+                - values
+                    .iter()
+                    .map(|v| v.unsigned_abs())
+                    .max()
+                    .unwrap_or(0)
+                    .leading_zeros();
+            let ends = vec![cleanup.len() as u32, refinement.len() as u32, refinement.len() as u32];
+            (vec![cleanup, refinement], numbps, 3, ends)
+        } else if ht {
             let (data, numbps) = ht_enc::encode_block(&values, w, h);
             let ends = vec![data.len() as u32; usize::from(numbps > 0)];
             (vec![data], numbps, u32::from(numbps > 0), ends)
@@ -225,7 +244,7 @@ fn encode_band(
         }
         // an HT cleanup pass sits at bit plane 0 whatever the block's magnitudes are (they are coded in the segment itself)
         let zero_planes = if ht && passes > 0 {
-            max_planes - 1
+            max_planes - if passes == 3 { 2 } else { 1 }
         } else {
             max_planes - numbps
         };
@@ -448,6 +467,7 @@ pub(crate) fn encode_with(
     profile: Profile,
 ) -> Result<Vec<u8>> {
     let ht = profile.ht;
+    let refine = ht && profile.ht_refine && step.is_some();
     let style = if ht { 0 } else { profile.style };
     let layers = profile.layers.max(1);
     let order = if profile.rpcl { 2 } else { profile.order };
@@ -576,6 +596,7 @@ pub(crate) fn encode_with(
             resolutions.push(vec![encode_band(
                 ll,
                 ht,
+                refine,
                 style,
                 Orientation::Ll,
                 max_planes(0),
@@ -593,6 +614,7 @@ pub(crate) fn encode_with(
                     encoded.push(encode_band(
                         band,
                         ht,
+                        refine,
                         style,
                         orientations[k],
                         max_planes(first + k),
@@ -654,7 +676,7 @@ pub(crate) fn encode_with(
         let packets: Vec<Vec<u8>> = sequence
             .into_iter()
             .filter(|&(_, r, _)| !is_empty(r))
-            .map(|(layer, r, c)| packet(&mut states[c][r], layer, style))
+            .map(|(layer, r, c)| packet(&mut states[c][r], layer, if ht { t1::STYLE_HT } else { style }))
             .collect();
         let parts = (profile.tile_parts.clamp(1, 255) as usize).min(packets.len().max(1));
         let per_part = packets.len().div_ceil(parts).max(1);

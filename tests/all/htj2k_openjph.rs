@@ -33,7 +33,11 @@ fn ext(color: ColorType) -> &'static str {
 }
 
 fn expand(path: &Path, out: &Path) -> Option<Vec<u8>> {
-    let status = Command::new("ojph_expand")
+    expand_with("ojph_expand".as_ref(), path, out)
+}
+
+fn expand_with(tool: &Path, path: &Path, out: &Path) -> Option<Vec<u8>> {
+    let status = Command::new(tool)
         .arg("-i")
         .arg(path)
         .arg("-o")
@@ -190,6 +194,79 @@ fn our_decoder_reads_openjph_lossless_files() {
             assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
             let decoded = decode(&std::fs::read(&path).unwrap()).unwrap();
             assert_eq!(decoded.pixels(), image.pixels(), "{name} {order}");
+        }
+    }
+}
+
+#[test]
+fn refined_streams_decode_like_openjph_and_stay_close_to_the_source() {
+    let dir = test_dir();
+    // the packaged OpenJPH 0.26.0 decodes the significance propagation pass differently from OpenJPH master
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tools/openjph-build/src/apps/ojph_expand/ojph_expand");
+    let tool = if tool.exists() {
+        tool
+    } else {
+        PathBuf::from("ojph_expand_master_missing")
+    };
+    for (name, w, h, color) in [
+        ("rgb", 64, 48, ColorType::Rgb),
+        ("gray", 97, 71, ColorType::Gray),
+        ("small", 9, 7, ColorType::Gray),
+    ] {
+        let image = picture(w, h, color);
+        let Pixels::U8(source) = image.pixels() else {
+            unreachable!()
+        };
+        for quality in [95u8, 60] {
+            let bytes = image
+                .encode(Encode::Htj2kLossyRefined {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            let plain = image
+                .encode(Encode::Htj2kLossy {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            assert!(
+                w < 20 || bytes.len() < plain.len(),
+                "{name} q{quality}: {} >= {}",
+                bytes.len(),
+                plain.len()
+            );
+            let decoded = decode(&bytes).unwrap();
+            let Pixels::U8(ours) = decoded.pixels() else {
+                unreachable!()
+            };
+            let mean = source
+                .iter()
+                .zip(ours)
+                .map(|(&a, &b)| u64::from(a.abs_diff(b)))
+                .sum::<u64>() as f64
+                / source.len() as f64;
+            assert!(
+                mean < if quality > 80 { 3.0 } else { 12.0 },
+                "{name} q{quality}: mean error {mean}"
+            );
+            let path = dir.join(format!("refined_{name}_{quality}.j2c"));
+            std::fs::write(&path, &bytes).unwrap();
+            let Some(pnm) = expand_with(
+                &tool,
+                &path,
+                &dir.join(format!("refined_{name}_{quality}.{}", ext(color))),
+            ) else {
+                eprintln!("ojph_expand not installed, skipped");
+                return;
+            };
+            let theirs = netpbm_samples(&pnm);
+            assert_eq!(theirs.len(), ours.len());
+            let worst = theirs.iter().zip(ours).map(|(&a, &b)| a.abs_diff(b)).max().unwrap();
+            assert!(
+                worst <= 2,
+                "{name} q{quality}: OpenJPH and our decoder differ by {worst}"
+            );
         }
     }
 }

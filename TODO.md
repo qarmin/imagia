@@ -35,6 +35,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - ASTC encoder (`Encode::Astc`, `astc/enc.rs`, partitions in `astc/enc/part.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
+- HTJ2K `Encode::Htj2kLossyRefined` (`ht_enc.rs` `encode_block_refined`, `tests/all/htj2k_openjph.rs`): decodes identically in our decoder and OpenJPH master (`scripts/build_openjph.sh`); the packaged OpenJPH 0.26.0 `ojph_expand` decodes the significance propagation pass differently (differences up to 36 grey levels), find out which side the standard supports (OpenJPEG has no HT encoder to compare, Kakadu).
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
 - Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, `decode_gain_map` on Ultra HDR JPEG and HEIC (AVIF `tmap` files of `avifgainmaputil combine` decode to the alternate picture), `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails.
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
@@ -96,7 +97,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Own encoder gaps against OpenJPEG: tile-parts split by resolution or layer boundaries (now an even packet count), layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
 
 ### HTJ2K
-- Encoder gaps: SigProp and MagRef passes (cleanup only now), several quality layers and tiles, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.
+- Encoder gaps: SigProp and MagRef passes only in the lossy `Htj2kLossyRefined` (one pair after a cleanup pass one bit plane up; no lossless use, no further bit planes, no rate-distortion choice), several quality layers, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.
 
 ### JPEG XL
 - Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.

@@ -244,6 +244,11 @@ pub enum Encode {
         quality: u8,
         decompositions: u8,
     },
+    /// [`Encode::Htj2kLossy`] with the cleanup pass one bit plane higher plus one significance propagation and one magnitude refinement pass per block: smaller files, magnitudes of 1 without a significant neighbour become 0.
+    Htj2kLossyRefined {
+        quality: u8,
+        decompositions: u8,
+    },
     Jxl,
     /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
@@ -507,7 +512,9 @@ impl Encode {
             | Self::Jpeg2000Lossy { .. }
             | Self::Jpeg2000LossyTiled { .. }
             | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kTiled { .. } => Format::Htj2k,
+            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kLossyRefined { .. } | Self::Htj2kTiled { .. } => {
+                Format::Htj2k
+            }
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
