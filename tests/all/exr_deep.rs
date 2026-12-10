@@ -1,6 +1,6 @@
 //! A hand-built deep scanline EXR: the samples of a pixel are composited front to back whatever their order in the file.
 #![cfg(feature = "exr")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 fn attribute(out: &mut Vec<u8>, name: &str, kind: &str, value: &[u8]) {
     out.extend_from_slice(name.as_bytes());
