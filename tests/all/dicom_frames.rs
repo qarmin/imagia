@@ -9,7 +9,7 @@
     feature = "jpeg2000",
     feature = "rle"
 ))]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use imgalifier::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
 use imgalifier::{ColorType, Encode, Image};
@@ -147,4 +147,84 @@ fn sequential_scan_band_fields_are_ignored() {
     let shape = shape(&image, Photometric::Monochrome2);
     let expected = decode_frame(TransferSyntax::JpegExtended, &stream, shape).unwrap();
     assert!(decode_frame(TransferSyntax::JpegExtended, &patched, shape).unwrap() == expected);
+}
+
+fn element(group: u16, element: u16, vr: &[u8; 2], value: &[u8]) -> Vec<u8> {
+    let mut out = [group.to_le_bytes(), element.to_le_bytes()].concat();
+    out.extend_from_slice(vr);
+    if vr == b"OB" {
+        out.extend_from_slice(&[0, 0]);
+        out.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    } else {
+        out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+    }
+    out.extend_from_slice(value);
+    out
+}
+
+/// A native explicit VR little endian 8-bit colour file with `frame` as its pixel data.
+fn dicom_file(photometric: &str, w: u16, h: u16, frame: &[u8]) -> Vec<u8> {
+    let uid = |s: &str| format!("{s}\0").into_bytes();
+    let mut meta = element(2, 2, b"UI", &uid("1.2.840.10008.5.1.4.1.1.7"));
+    meta.extend(element(2, 3, b"UI", &uid("1.2.3.4")));
+    meta.extend(element(2, 0x10, b"UI", &uid("1.2.840.10008.1.2.1")));
+    let mut file = vec![0u8; 128];
+    file.extend_from_slice(b"DICM");
+    file.extend(element(2, 0, b"UL", &(meta.len() as u32).to_le_bytes()));
+    file.extend(meta);
+    file.extend(element(8, 0x16, b"UI", &uid("1.2.840.10008.5.1.4.1.1.7")));
+    file.extend(element(8, 0x18, b"UI", &uid("1.2.3.4")));
+    let us = |v: u16| v.to_le_bytes();
+    file.extend(element(0x28, 2, b"US", &us(3)));
+    let mut photo = photometric.as_bytes().to_vec();
+    photo.resize(photo.len().next_multiple_of(2), b' ');
+    file.extend(element(0x28, 4, b"CS", &photo));
+    file.extend(element(0x28, 6, b"US", &us(0)));
+    file.extend(element(0x28, 8, b"IS", b"1 "));
+    file.extend(element(0x28, 0x10, b"US", &us(h)));
+    file.extend(element(0x28, 0x11, b"US", &us(w)));
+    for (tag, value) in [(0x100, 8), (0x101, 8), (0x102, 7), (0x103, 0)] {
+        file.extend(element(0x28, tag, b"US", &us(value)));
+    }
+    file.extend(element(0x7FE0, 0x10, b"OB", frame));
+    file
+}
+
+#[test]
+fn subsampled_ybr_422_frames_match_dcmtk() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/dicom_frames");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (w, h) = (8u16, 4u16);
+    let frame: Vec<u8> = (0..u32::from(w) * u32::from(h) * 2)
+        .map(|i| 16 + (i.wrapping_mul(2654435761) >> 9) as u8 % 220)
+        .collect();
+    for (name, photometric) in [
+        ("YBR_FULL_422", Photometric::YbrFull422),
+        ("YBR_PARTIAL_422", Photometric::YbrPartial422),
+    ] {
+        let path = dir.join(format!("{name}.dcm"));
+        let out = dir.join(format!("{name}.ppm"));
+        std::fs::write(&path, dicom_file(name, w, h, &frame)).unwrap();
+        let Ok(run) = std::process::Command::new("dcm2pnm")
+            .arg("+op")
+            .arg(&path)
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("dcm2pnm not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        let ppm = std::fs::read(&out).unwrap();
+        let reference = &ppm[ppm.len() - frame.len() / 2 * 3..];
+        let shape = FrameShape {
+            photometric,
+            ..FrameShape::new(u32::from(w), u32::from(h), 8, ColorType::Rgb)
+        };
+        let ours = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, shape)
+            .unwrap()
+            .to_le_bytes();
+        let worst = reference.iter().zip(&ours).map(|(&a, &b)| a.abs_diff(b)).max().unwrap();
+        assert!(worst <= 3, "{name}: dcmtk and we differ by {worst}");
+    }
 }
