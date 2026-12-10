@@ -156,3 +156,20 @@ fn damaged_jpeg_with_restarts_reports_the_leading_rows() {
         assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
     }
 }
+
+#[cfg(feature = "tiff")]
+#[test]
+fn damaged_tiff_strip_reports_the_rows_before_it() {
+    let data: Vec<u8> = (0..256 * 256 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let mut bytes = Image::from_u8(256, 256, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Tiff)
+        .unwrap();
+    let damaged = bytes.len() * 3 / 4;
+    bytes[damaged..damaged + 400].fill(0xFF);
+    let report = Decode::new(&bytes).format(imgalifier::Format::Tiff).run_report();
+    assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
+    let extent = report.extent.unwrap();
+    assert_eq!(extent.total_rows, 256);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 256, "{extent:?}");
+}

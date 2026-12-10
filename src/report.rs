@@ -14,7 +14,8 @@ thread_local! {
         feature = "farbfeld",
         feature = "pnm",
         feature = "tga",
-        feature = "jpeg"
+        feature = "jpeg",
+        feature = "tiff"
     )),
     allow(dead_code, reason = "no reporting codec enabled")
 )]

@@ -522,6 +522,7 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     let batch = crate::threading::resolve(codec.options.threads).clamp(1, 16);
     let partial = codec.options.partial;
     let mut failed = 0;
+    let mut first_failed = usize::MAX;
     let mut first = 0;
     while first < total {
         let last = (first + batch).min(total);
@@ -529,7 +530,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
         for index in first..last {
             match chunk_job(g, c, codec, bytes, per_plane, across, index) {
                 Ok(job) => jobs.push(job),
-                Err(_) if partial => failed += 1,
+                Err(_) if partial => {
+                    failed += 1;
+                    first_failed = first_failed.min(index % per_plane / across * c.size.1);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -543,7 +547,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
                     Sink::Planes(planes) => place_chunk(g, job, &raw, &mut planes[job.plane]),
                     Sink::Words(words) => place_chunk_words(g, job, &raw, words),
                 },
-                Err(_) if partial => failed += 1,
+                Err(_) if partial => {
+                    failed += 1;
+                    first_failed = first_failed.min(job.y0);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -551,6 +558,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     }
     if failed > 0 && failed == total {
         return Err(corrupt("no strip or tile could be decoded"));
+    }
+    if failed > 0 {
+        let valid_rows = first_failed.min(g.height);
+        crate::report::record_rows(valid_rows, g.height);
     }
     Ok(())
 }
