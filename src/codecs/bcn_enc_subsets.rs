@@ -1,7 +1,7 @@
-//! BC7 modes 0 to 3 encoder (opaque blocks, two or three subsets chosen from the partition tables). Mode 0 has 4-bit
+//! BC7 modes 0 to 3 (opaque blocks) and 7 (RGBA) encoder, two or three subsets chosen from the partition tables. Mode 0 has 4-bit
 //! endpoints with a p-bit each and 3-bit indices, mode 1 6-bit endpoints with a shared p-bit per subset and 3-bit
 //! indices, mode 2 5-bit endpoints without p-bits and 2-bit indices, mode 3 7-bit endpoints with a p-bit each and
-//! 2-bit indices.
+//! 2-bit indices, mode 7 5-bit RGBA endpoints with a p-bit each and 2-bit indices.
 
 use super::bcn::{WEIGHTS_2, WEIGHTS_3, anchor, subset_of};
 
@@ -13,6 +13,7 @@ struct Mode {
     bits: u32,
     p: Parity,
     index_bits: u32,
+    channels: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,6 +23,16 @@ enum Parity {
     Each,
 }
 
+const MODE7: Mode = Mode {
+    number: 7,
+    subsets: 2,
+    partitions: 64,
+    bits: 5,
+    p: Parity::Each,
+    index_bits: 2,
+    channels: 4,
+};
+
 const MODE0: Mode = Mode {
     number: 0,
     subsets: 3,
@@ -29,6 +40,7 @@ const MODE0: Mode = Mode {
     bits: 4,
     p: Parity::Each,
     index_bits: 3,
+    channels: 3,
 };
 const MODE1: Mode = Mode {
     number: 1,
@@ -37,6 +49,7 @@ const MODE1: Mode = Mode {
     bits: 6,
     p: Parity::Shared,
     index_bits: 3,
+    channels: 3,
 };
 const MODE2: Mode = Mode {
     number: 2,
@@ -45,6 +58,7 @@ const MODE2: Mode = Mode {
     bits: 5,
     p: Parity::None,
     index_bits: 2,
+    channels: 3,
 };
 const MODE3: Mode = Mode {
     number: 3,
@@ -53,6 +67,7 @@ const MODE3: Mode = Mode {
     bits: 7,
     p: Parity::Each,
     index_bits: 2,
+    channels: 3,
 };
 
 impl Mode {
@@ -73,7 +88,7 @@ impl Mode {
     }
 }
 
-type Rgb = [u8; 3];
+type Rgb = [u8; 4];
 
 /// Endpoints of one subset: values without the p-bit and the p-bit of the low and high endpoint.
 #[derive(Clone, Copy, Default)]
@@ -93,7 +108,7 @@ fn decoded(v: u8, p: u8, mode: Mode) -> u32 {
     shifted | shifted >> mode.width()
 }
 
-fn palette(ends: Ends, mode: Mode) -> Vec<[u32; 3]> {
+fn palette(ends: Ends, mode: Mode) -> Vec<[u32; 4]> {
     mode.weights()
         .iter()
         .map(|&w| {
@@ -115,7 +130,7 @@ fn assign(pixels: &[Rgb], ends: Ends, mode: Mode) -> (u64, Vec<usize>) {
                 .iter()
                 .enumerate()
                 .map(|(k, entry)| {
-                    let e: u64 = (0..3)
+                    let e: u64 = (0..mode.channels)
                         .map(|c| u64::from(entry[c].abs_diff(u32::from(px[c])).pow(2)))
                         .sum();
                     (k, e)
@@ -143,7 +158,7 @@ fn quantise_channel(target: f32, p: u8, mode: Mode) -> u8 {
         .unwrap_or(guess)
 }
 
-fn quantise(low: [f32; 3], high: [f32; 3], p: [u8; 2], mode: Mode) -> Ends {
+fn quantise(low: [f32; 4], high: [f32; 4], p: [u8; 2], mode: Mode) -> Ends {
     Ends {
         low: std::array::from_fn(|c| quantise_channel(low[c], p[0], mode)),
         high: std::array::from_fn(|c| quantise_channel(high[c], p[1], mode)),
@@ -151,44 +166,44 @@ fn quantise(low: [f32; 3], high: [f32; 3], p: [u8; 2], mode: Mode) -> Ends {
     }
 }
 
-fn mean_and_axis(pixels: &[Rgb]) -> ([f32; 3], [f32; 3], f32) {
+fn mean_and_axis(pixels: &[Rgb]) -> ([f32; 4], [f32; 4], f32) {
     let n = pixels.len() as f32;
-    let mut mean = [0.0f32; 3];
+    let mut mean = [0.0f32; 4];
     for p in pixels {
-        for c in 0..3 {
+        for c in 0..4 {
             mean[c] += f32::from(p[c]) / n;
         }
     }
-    let mut covariance = [[0.0f32; 3]; 3];
+    let mut covariance = [[0.0f32; 4]; 4];
     for p in pixels {
-        let d: [f32; 3] = std::array::from_fn(|c| f32::from(p[c]) - mean[c]);
-        for i in 0..3 {
-            for j in 0..3 {
+        let d: [f32; 4] = std::array::from_fn(|c| f32::from(p[c]) - mean[c]);
+        for i in 0..4 {
+            for j in 0..4 {
                 covariance[i][j] += d[i] * d[j];
             }
         }
     }
-    let mut axis = [1.0f32; 3];
+    let mut axis = [1.0f32; 4];
     for _ in 0..8 {
-        let next: [f32; 3] = std::array::from_fn(|i| (0..3).map(|j| covariance[i][j] * axis[j]).sum());
+        let next: [f32; 4] = std::array::from_fn(|i| (0..4).map(|j| covariance[i][j] * axis[j]).sum());
         let length = next.iter().map(|v| v * v).sum::<f32>().sqrt();
         if length < 1e-6 {
             break;
         }
         axis = next.map(|v| v / length);
     }
-    let along: f32 = (0..3)
-        .map(|i| axis[i] * (0..3).map(|j| covariance[i][j] * axis[j]).sum::<f32>())
+    let along: f32 = (0..4)
+        .map(|i| axis[i] * (0..4).map(|j| covariance[i][j] * axis[j]).sum::<f32>())
         .sum();
-    let total: f32 = (0..3).map(|i| covariance[i][i]).sum();
+    let total: f32 = (0..4).map(|i| covariance[i][i]).sum();
     (mean, axis, (total - along).max(0.0))
 }
 
-fn principal_ends(pixels: &[Rgb]) -> [[f32; 3]; 2] {
+fn principal_ends(pixels: &[Rgb]) -> [[f32; 4]; 2] {
     let (mean, axis, _) = mean_and_axis(pixels);
     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
     for p in pixels {
-        let t: f32 = (0..3).map(|c| (f32::from(p[c]) - mean[c]) * axis[c]).sum();
+        let t: f32 = (0..4).map(|c| (f32::from(p[c]) - mean[c]) * axis[c]).sum();
         lo = lo.min(t);
         hi = hi.max(t);
     }
@@ -222,14 +237,14 @@ fn fit_subset(pixels: &[Rgb], mode: Mode) -> (u64, Ends, Vec<usize>) {
         }
         let (_, index) = assign(pixels, q, mode);
         let (mut aa, mut ab, mut bb) = (0.0f32, 0.0f32, 0.0f32);
-        let (mut ax, mut bx) = ([0.0f32; 3], [0.0f32; 3]);
+        let (mut ax, mut bx) = ([0.0f32; 4], [0.0f32; 4]);
         for (px, &k) in pixels.iter().zip(&index) {
             let t = mode.weights()[k] as f32 / 64.0;
             let (w, v) = (1.0 - t, t);
             aa += w * w;
             ab += w * v;
             bb += v * v;
-            for c in 0..3 {
+            for c in 0..4 {
                 ax[c] += w * f32::from(px[c]);
                 bx[c] += v * f32::from(px[c]);
             }
@@ -249,10 +264,10 @@ fn fit_subset(pixels: &[Rgb], mode: Mode) -> (u64, Ends, Vec<usize>) {
     while improved && error > 0 {
         improved = false;
         for end in 0..2 {
-            for c in 0..4 {
+            for c in 0..=mode.channels {
                 for delta in [-1i32, 1] {
                     let mut trial = ends;
-                    if c == 3 {
+                    if c == mode.channels {
                         if delta == 1 || mode.p == Parity::None {
                             continue;
                         }
@@ -362,7 +377,7 @@ fn pack(candidate: Candidate) -> [u8; 16] {
     };
     put(1 << mode.number, mode.number + 1);
     put(partition as u32, mode.partition_bits());
-    for c in 0..3 {
+    for c in 0..mode.channels {
         for e in &ends[..mode.subsets] {
             put(u32::from(e.low[c]), mode.bits);
             put(u32::from(e.high[c]), mode.bits);
@@ -400,21 +415,23 @@ fn ranked_partitions(rgb: &[Rgb; 16], subsets: usize, limit: usize) -> Vec<usize
     ranked.into_iter().take(CANDIDATES).map(|(_, p)| p).collect()
 }
 
-/// The block's total squared error and its bytes; `None` for a block that is not opaque.
+/// The block's total squared error and its bytes, a two or three subset mode for opaque blocks and mode 7 otherwise.
 pub(super) fn block(rgba: &[[u8; 4]; 16]) -> Option<(u64, [u8; 16])> {
-    if rgba.iter().any(|p| p[3] != 255) {
-        return None;
-    }
-    let rgb: [Rgb; 16] = std::array::from_fn(|i| [rgba[i][0], rgba[i][1], rgba[i][2]]);
+    let rgb: [Rgb; 16] = *rgba;
     let two = ranked_partitions(&rgb, 2, 64);
-    let three = ranked_partitions(&rgb, 3, 64);
-    let three_low = ranked_partitions(&rgb, 3, 16);
-    let tries = two
-        .iter()
-        .flat_map(|&p| [(MODE1, p), (MODE3, p)])
-        .chain(three.iter().map(|&p| (MODE2, p)))
-        .chain(three_low.iter().map(|&p| (MODE0, p)));
+    let tries: Vec<(Mode, usize)> = if rgba.iter().any(|p| p[3] != 255) {
+        two.iter().map(|&p| (MODE7, p)).collect()
+    } else {
+        let three = ranked_partitions(&rgb, 3, 64);
+        let three_low = ranked_partitions(&rgb, 3, 16);
+        two.iter()
+            .flat_map(|&p| [(MODE1, p), (MODE3, p)])
+            .chain(three.iter().map(|&p| (MODE2, p)))
+            .chain(three_low.iter().map(|&p| (MODE0, p)))
+            .collect()
+    };
     let best = tries
+        .into_iter()
         .map(|(mode, partition)| fit_partition(&rgb, partition, mode))
         .min_by_key(|c| c.error)?;
     Some((best.error, pack(best)))
@@ -449,5 +466,33 @@ mod tests {
             assert!(error < 16 * 3 * 64, "partition {partition}: {error}");
         }
         assert!(used.contains(&0) || used.contains(&2), "{used:?}");
+    }
+
+    #[test]
+    fn translucent_two_region_blocks_use_mode_7() {
+        let mut used = std::collections::BTreeSet::new();
+        for partition in [1usize, 9, 30, 50] {
+            let rgba: [[u8; 4]; 16] = std::array::from_fn(|i| {
+                let shade = (i as u8 % 4) * 6;
+                if subset_of(2, partition, i) == 0 {
+                    [200 + shade / 2, 40, 30 + shade, 100 + shade]
+                } else {
+                    [20, 180 + shade, 90, 230 - shade]
+                }
+            });
+            let (error, bytes) = block(&rgba).unwrap();
+            used.insert(bytes[0].trailing_zeros());
+            let back = bc7_block(&bytes);
+            let diff: u64 = (0..16)
+                .map(|i| {
+                    (0..4)
+                        .map(|c| u64::from(back[i][c].abs_diff(rgba[i][c]).pow(2)))
+                        .sum::<u64>()
+                })
+                .sum();
+            assert_eq!(diff, error);
+            assert!(error < 16 * 4 * 16, "partition {partition}: {error}");
+        }
+        assert_eq!(used.into_iter().collect::<Vec<_>>(), [7]);
     }
 }

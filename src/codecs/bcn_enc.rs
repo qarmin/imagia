@@ -233,7 +233,7 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> (u64, [u8; 16]) {
 
 fn bc7_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
     let (error, block) = bc7_mode6_block(rgba);
-    if error == 0 || rgba.iter().any(|p| p[3] != 255) {
+    if error == 0 {
         return block;
     }
     match super::bcn_enc_subsets::block(rgba) {
