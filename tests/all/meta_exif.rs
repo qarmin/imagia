@@ -171,6 +171,30 @@ fn formats() -> Vec<(&'static str, Vec<u8>)> {
         ("webp", with_metadata(&image.encode(Encode::Webp).unwrap())),
         ("jxl", with_metadata(&image.encode(Encode::Jxl).unwrap())),
     ]
+    .into_iter()
+    .chain(heif_files(&with_metadata(&image.encode(jpeg).unwrap())))
+    .collect()
+}
+
+/// HEIC and AVIF files made by libheif and libavif from a JPEG with EXIF (their EXIF items are not ours).
+fn heif_files(jpeg: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+    let dir = test_dir("heif_tools");
+    let source = dir.join("in.jpg");
+    std::fs::write(&source, jpeg).unwrap();
+    let mut files = Vec::new();
+    for (name, tool) in [("heic", "heif-enc"), ("avif", "avifenc")] {
+        let path = dir.join(format!("made.{name}"));
+        let args: Vec<&std::ffi::OsStr> = if tool == "heif-enc" {
+            vec!["-o".as_ref(), path.as_os_str(), source.as_os_str()]
+        } else {
+            vec![source.as_os_str(), path.as_os_str()]
+        };
+        match Command::new(tool).args(args).output() {
+            Ok(run) if run.status.success() => files.push((name, std::fs::read(&path).unwrap())),
+            _ => eprintln!("{tool} not usable, {name} skipped"),
+        }
+    }
+    files
 }
 
 #[test]
