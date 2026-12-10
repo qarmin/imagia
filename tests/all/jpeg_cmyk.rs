@@ -245,3 +245,34 @@ fn cmyk_transforms_equal_jpegtran() {
     let _ = std::fs::remove_file(&input);
     assert!(compared > 0);
 }
+
+fn without_adobe_marker(jpeg: &[u8]) -> Vec<u8> {
+    let mut pos = 2;
+    while jpeg[pos] == 0xFF {
+        let len = usize::from(jpeg[pos + 2]) << 8 | usize::from(jpeg[pos + 3]);
+        if jpeg[pos + 1] == 0xEE && jpeg[pos + 4..].starts_with(b"Adobe") {
+            return [&jpeg[..pos], &jpeg[pos + 2 + len..]].concat();
+        }
+        pos += 2 + len;
+    }
+    panic!("no Adobe marker");
+}
+
+#[test]
+fn cmyk_without_adobe_marker_is_not_inverted() {
+    let (w, h) = (37, 21);
+    let ink = gradient(w, h);
+    let jpeg = imgalifier::encode_jpeg_cmyk(w, h, &ink, 95, false).unwrap();
+    let plain = without_adobe_marker(&jpeg);
+    let (_, _, inverted) = imgalifier::decode_jpeg_cmyk(&jpeg).unwrap();
+    let (rw, rh, direct) = imgalifier::decode_jpeg_cmyk(&plain).unwrap();
+    assert_eq!((rw, rh), (w, h));
+    for (a, b) in inverted.iter().zip(&direct) {
+        assert_eq!(*a, 255 - *b);
+    }
+    let rgb = imgalifier::decode(&plain).unwrap();
+    assert_eq!((rgb.width(), rgb.height()), (w, h));
+    let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("cmyk_no_adobe.jpg"), &plain).unwrap();
+}
