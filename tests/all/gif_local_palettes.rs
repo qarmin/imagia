@@ -109,3 +109,36 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert!(intact == full);
 }
+
+#[test]
+fn partial_decode_skips_unknown_bytes_before_an_image() {
+    use imgalifier::{ColorType, Image};
+
+    let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
+    let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let mut at = 13;
+    if bytes[10] & 0x80 != 0 {
+        at += 3 * (2usize << (bytes[10] & 7));
+    }
+    while bytes[at] == 0x21 {
+        at += 2;
+        while bytes[at] != 0 {
+            at += usize::from(bytes[at]) + 1;
+        }
+        at += 1;
+    }
+    assert_eq!(bytes[at], 0x2C);
+    let mut damaged = bytes[..at].to_vec();
+    damaged.extend_from_slice(&[0x55, 0x00, 0x7F, 0x13]);
+    damaged.extend_from_slice(&bytes[at..]);
+
+    Decode::new(&damaged).run().unwrap_err();
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+    let frames = Decode::new(&damaged).partial(true).frames().unwrap();
+    assert_eq!(frames.len(), 1);
+    let intact = Decode::new(&bytes).frames().unwrap();
+    assert!(frames[0].image == intact[0].image);
+}

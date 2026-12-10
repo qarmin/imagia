@@ -198,13 +198,18 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         match r.u8()? {
             0x21 => {
                 let label = r.u8()?;
-                let data = r.blocks()?;
+                let data = match r.blocks() {
+                    Ok(data) => data,
+                    Err(_) if options.partial => continue,
+                    Err(e) => return Err(e),
+                };
                 if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
                     transparent = Some(data[3]);
                 }
             }
             0x2C => break,
             0x3B => return Err(corrupt("no image in the file")),
+            _ if options.partial => {}
             _ => return Err(corrupt("unknown block")),
         }
     }
@@ -332,7 +337,11 @@ impl Frames {
             match r.u8()? {
                 0x21 => {
                     let label = r.u8()?;
-                    let data = r.blocks()?;
+                    let data = match r.blocks() {
+                        Ok(data) => data,
+                        Err(_) if self.options.partial => continue,
+                        Err(e) => return Err(e),
+                    };
                     if label == 0xF9 && data.len() >= 4 {
                         self.disposal = (data[0] >> 2) & 7;
                         self.transparent = (data[0] & 1 != 0).then_some(data[3]);
@@ -341,6 +350,7 @@ impl Frames {
                 }
                 0x2C => break,
                 0x3B => return Err(corrupt("end of file")),
+                _ if self.options.partial => {}
                 _ => return Err(corrupt("unknown block")),
             }
         }
