@@ -130,8 +130,6 @@ mod ops_filter;
 mod pkm_etc;
 #[cfg(feature = "png")]
 mod png_resync;
-#[cfg(feature = "webp")]
-mod webp_resync;
 #[cfg(feature = "proc")]
 mod proc;
 mod psd_oiio_files;
@@ -170,9 +168,9 @@ mod thumbnails;
 mod tiff_compressions;
 #[cfg(feature = "tiff")]
 mod tiff_damaged_files;
+mod tiff_old_jpeg;
 #[cfg(feature = "tiff")]
 mod tiff_partial_ifd;
-mod tiff_old_jpeg;
 mod tiff_planar_jpeg;
 #[cfg(feature = "tiff")]
 mod tiff_planar_ycbcr;
@@ -182,3 +180,5 @@ mod tiff_reference_black_white;
 mod tiff_variants;
 mod tiff_ycbcr;
 mod vtf_files;
+#[cfg(feature = "webp")]
+mod webp_resync;

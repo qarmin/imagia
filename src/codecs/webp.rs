@@ -47,13 +47,16 @@ fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
         let mut end = (at + 8).saturating_add(size).min(bytes.len());
         let data_chunk = matches!(&head[..4], b"VP8 " | b"VP8L" | b"ALPH" | b"ANMF");
         let overruns = (at + 8).saturating_add(size) > bytes.len();
-        if partial && overruns && !data_chunk
-            && let Some(next) = next_known_chunk(bytes, at + 8) {
-                end = next;
-                chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
-                at = next;
-                continue;
-            }
+        if partial
+            && overruns
+            && !data_chunk
+            && let Some(next) = next_known_chunk(bytes, at + 8)
+        {
+            end = next;
+            chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
+            at = next;
+            continue;
+        }
         chunks.push(([head[0], head[1], head[2], head[3]], &bytes[at + 8..end]));
         at = (at + 8).saturating_add(size).saturating_add(size & 1);
     }

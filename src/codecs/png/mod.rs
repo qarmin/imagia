@@ -893,12 +893,10 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !filter::unfilter(kind, bpp, cur, prev) {
-                if options.partial {
-                    return Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }));
-                }
+            if !filter::unfilter(kind, bpp, cur, prev) && !options.partial {
                 return Err(corrupt(format!("unknown filter {kind}")));
             }
+            // The row stays as stored (filter None) and the rows below are decoded from it.
             let y = pass.y0 + j * pass.dy;
             let row_base = y * wu;
             if direct && pass.dx == 1 {

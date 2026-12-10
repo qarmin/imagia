@@ -50,3 +50,49 @@ fn damaged_length_of_an_idat_chunk_keeps_its_data() {
     let got = Decode::new(&bytes).partial(true).run().unwrap();
     assert_eq!(got.samples_u16(), image.samples_u16());
 }
+
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in data {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+fn stored_png(width: u32, height: u32, raw: &[u8]) -> Vec<u8> {
+    let mut z = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = raw.chunks(60000).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        z.push(u8::from(i + 1 == blocks.len()));
+        z.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        z.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+        z.extend_from_slice(block);
+    }
+    z.extend_from_slice(&adler32(raw).to_be_bytes());
+    let mut ihdr = width.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 0, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend(chunk(*b"IHDR", &ihdr, 13));
+    out.extend(chunk(*b"IDAT", &z, z.len() as u32));
+    out.extend(chunk(*b"IEND", &[], 0));
+    out
+}
+
+#[test]
+fn rows_after_an_invalid_filter_type_are_still_decoded() {
+    let (w, h) = (16usize, 20usize);
+    let mut raw = Vec::new();
+    for y in 0..h {
+        raw.push(0);
+        raw.extend((0..w).map(|x| (x * 9 + y * 5) as u8));
+    }
+    let good = stored_png(w as u32, h as u32, &raw);
+    raw[10 * (w + 1)] = 9;
+    let bytes = stored_png(w as u32, h as u32, &raw);
+    Decode::new(&bytes).run().unwrap_err();
+    let got = Decode::new(&bytes).partial(true).run().unwrap();
+    let want = Decode::new(&good).run().unwrap();
+    assert_eq!(got.samples_u16(), want.samples_u16());
+}

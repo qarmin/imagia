@@ -1242,7 +1242,12 @@ fn old_style_jpeg_chunks(
 }
 
 fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
-    decode_ifd(&Ifd::parse_with(bytes, None, options.partial)?, bytes, options, want_float)
+    decode_ifd(
+        &Ifd::parse_with(bytes, None, options.partial)?,
+        bytes,
+        options,
+        want_float,
+    )
 }
 
 fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
