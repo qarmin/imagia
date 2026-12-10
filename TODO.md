@@ -194,7 +194,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Fuzz targets: more than an hour per target in CI.
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
 - CI: a matrix refresh job that needs the encoders image; seed the fuzz smoke job's corpus (`just fuzz-seeds`).
-- `cargo clippy --all-targets --all-features -- -D warnings` fails with 69 findings (`chunks_exact` with a constant size, `is_multiple_of`, `trivially_copy_pass_by_ref`, string indexing in `gain_map.rs`, unsafe blocks without a safety comment in `jxl_dec/vardct/transform.rs`, ...); the CI `quality` job stays red until they are fixed.
 
 ## API
 - Public module layout: whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
