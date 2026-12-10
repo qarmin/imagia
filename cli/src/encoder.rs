@@ -99,6 +99,7 @@ pub enum Encoder {
     Ktx,
     Ktx2,
     Ktx2Zlib,
+    Ktx2Zstd,
     Astc,
     Vtf,
     GimpPat,
@@ -152,6 +153,7 @@ pub enum TiffCompressionArg {
     Lzw,
     PackBits,
     Deflate,
+    Zstd,
     CcittG4,
 }
 
@@ -507,6 +509,7 @@ impl Reader<'_> {
             TiffCompressionArg::Lzw => TiffCompression::Lzw,
             TiffCompressionArg::PackBits => TiffCompression::PackBits,
             TiffCompressionArg::Deflate => TiffCompression::Deflate,
+            TiffCompressionArg::Zstd => TiffCompression::Zstd,
             TiffCompressionArg::CcittG4 => TiffCompression::CcittG4,
         }
     }
@@ -736,6 +739,7 @@ impl Reader<'_> {
                     Encode::Ktx2
                 }
             }
+            Encoder::Ktx2Zstd => Encode::Ktx2Zstd,
             Encoder::Astc => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -973,6 +977,7 @@ mod tests {
             Encode::Ktx => Encoder::Ktx,
             Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
             Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
+            Encode::Ktx2Zstd => Encoder::Ktx2Zstd,
             Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,

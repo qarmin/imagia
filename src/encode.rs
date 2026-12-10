@@ -8,7 +8,7 @@ pub enum Subsampling {
     S420,
 }
 
-/// Strip compression of the TIFF encoder; LZW and Deflate use the horizontal predictor.
+/// Strip compression of the TIFF encoder; LZW, Deflate and Zstd use the horizontal predictor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TiffCompression {
     None,
@@ -16,6 +16,8 @@ pub enum TiffCompression {
     PackBits,
     #[default]
     Deflate,
+    /// Zstandard (compression 50000), predictor 2 like Deflate.
+    Zstd,
     /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
     CcittG4,
 }
@@ -326,6 +328,8 @@ pub enum Encode {
     Ktx2,
     /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
     Ktx2Zlib,
+    /// KTX 2.0 as `Ktx2` with the level Zstandard compressed (supercompression scheme 2).
+    Ktx2Zstd,
     /// KTX 2.0 as `Ktx2`/`Ktx2Zlib` (`zlib`) with a box-filtered mip chain down to 1x1; decoders read the first level.
     Ktx2Mips {
         zlib: bool,
@@ -463,7 +467,7 @@ impl Encode {
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
-            Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib | Self::Ktx2Mips { .. } => Format::Ktx,
+            Self::Ktx | Self::Ktx2 | Self::Ktx2Zlib | Self::Ktx2Zstd | Self::Ktx2Mips { .. } => Format::Ktx,
             Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,

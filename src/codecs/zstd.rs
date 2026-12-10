@@ -7,6 +7,9 @@ const SKIPPABLE: u32 = 0x184D_2A50;
 const MAX_BLOCK: usize = 128 << 10;
 const HUF_MAX_BITS: u32 = 11;
 
+mod enc;
+pub(crate) use enc::compress;
+
 type Fail = &'static str;
 
 const LL_DEFAULT: [i16; 36] = [

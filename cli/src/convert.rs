@@ -152,6 +152,7 @@ fn float_encoder(encoder: Encoder, how: &Encode) -> Option<EncodeFloat> {
             half: false,
             zlib: true,
         }),
+        Encoder::Ktx2Zstd => Some(EncodeFloat::Ktx2Zstd { half: false }),
         _ => None,
     }
 }

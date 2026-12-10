@@ -641,7 +641,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
         EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
-        EncodeFloat::Ktx2 { .. } | EncodeFloat::Ktx2Mips { .. } => Format::Ktx,
+        EncodeFloat::Ktx2 { .. } | EncodeFloat::Ktx2Zstd { .. } | EncodeFloat::Ktx2Mips { .. } => Format::Ktx,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -667,9 +667,13 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         #[cfg(feature = "dds")]
         EncodeFloat::DdsBc6hSigned => Ok(bcn_enc::encode_bc6h(image, threads, true)),
         #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2 { half, zlib } => ktx::encode2_float(image, half, zlib, false),
+        EncodeFloat::Ktx2 { half, zlib } => ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), false),
         #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2Mips { half, zlib } => ktx::encode2_float(image, half, zlib, true),
+        EncodeFloat::Ktx2Zstd { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, false),
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2Mips { half, zlib } => {
+            ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), true)
+        }
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
@@ -883,11 +887,13 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "ktx")]
         Encode::Ktx => ktx::encode(image),
         #[cfg(feature = "ktx")]
-        Encode::Ktx2 => ktx::encode2(image, false, false),
+        Encode::Ktx2 => ktx::encode2(image, ktx::Supercompression::None, false),
         #[cfg(feature = "ktx")]
-        Encode::Ktx2Zlib => ktx::encode2(image, true, false),
+        Encode::Ktx2Zlib => ktx::encode2(image, ktx::Supercompression::Zlib, false),
         #[cfg(feature = "ktx")]
-        Encode::Ktx2Mips { zlib } => ktx::encode2(image, zlib, true),
+        Encode::Ktx2Zstd => ktx::encode2(image, ktx::Supercompression::Zstd, false),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Mips { zlib } => ktx::encode2(image, ktx::Supercompression::zlib(zlib), true),
         #[cfg(feature = "astc")]
         Encode::Astc {
             block_width,

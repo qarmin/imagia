@@ -24,12 +24,16 @@ fn tag_value(compression: TiffCompression) -> u32 {
         TiffCompression::Lzw => 5,
         TiffCompression::Deflate => 8,
         TiffCompression::PackBits => 32773,
+        TiffCompression::Zstd => 50000,
         TiffCompression::CcittG4 => 4,
     }
 }
 
 fn uses_predictor(compression: TiffCompression) -> bool {
-    matches!(compression, TiffCompression::Lzw | TiffCompression::Deflate)
+    matches!(
+        compression,
+        TiffCompression::Lzw | TiffCompression::Deflate | TiffCompression::Zstd
+    )
 }
 
 struct BitWriter {
@@ -162,6 +166,7 @@ fn compress_strip(
         TiffCompression::Lzw => lzw_encode(&data),
         TiffCompression::PackBits => packbits_encode(&data),
         TiffCompression::Deflate => miniz_oxide::deflate::compress_to_vec_zlib(&data, 2),
+        TiffCompression::Zstd => crate::codecs::zstd::compress(&data),
     }
 }
 

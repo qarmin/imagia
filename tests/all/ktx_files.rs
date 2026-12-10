@@ -90,14 +90,14 @@ fn half_floats_keep_their_range() {
 }
 
 #[test]
-fn ktx2_writer_round_trips_stored_and_zlib() {
+fn ktx2_writer_round_trips_stored_zlib_and_zstd() {
     use imgalifier::{Encode, Image};
     for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
         let n = 7 * 5 * color.channels();
         let narrow = Image::from_u8(7, 5, color, (0..n).map(|i| (i * 13) as u8).collect()).unwrap();
         let wide = Image::from_u16(7, 5, 16, color, (0..n).map(|i| (i * 1999) as u16).collect()).unwrap();
         for image in [narrow, wide] {
-            for how in [Encode::Ktx2, Encode::Ktx2Zlib] {
+            for how in [Encode::Ktx2, Encode::Ktx2Zlib, Encode::Ktx2Zstd] {
                 let bytes = image.encode(how).unwrap();
                 assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ktx));
                 assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{how:?} {color:?}");
@@ -135,6 +135,8 @@ fn ktx2_float_writer_round_trips_half_and_float() {
                 let back = decode_float(&bytes).unwrap();
                 assert_eq!(back, image, "{color:?} half={half} zlib={zlib}");
             }
+            let bytes = image.encode(EncodeFloat::Ktx2Zstd { half }).unwrap();
+            assert_eq!(decode_float(&bytes).unwrap(), image, "{color:?} half={half} zstd");
         }
     }
     let big = FloatImage::new(2, 1, ColorType::Gray, vec![1.0e6, -1.0e-9]).unwrap();

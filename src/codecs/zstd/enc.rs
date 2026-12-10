@@ -1,0 +1,365 @@
+//! Zstandard compression: greedy hash-chain LZ77, sequences coded with the predefined FSE tables, literals stored raw
+//! (or as one RLE run). One frame with a 128 KiB window, no checksum, no dictionary.
+
+use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
+
+const WINDOW_LOG: u32 = 17;
+const WINDOW: usize = 1 << WINDOW_LOG;
+const MIN_MATCH: usize = 4;
+const HASH_BITS: u32 = 16;
+const CHAIN_DEPTH: usize = 24;
+
+struct Sequence {
+    literals: usize,
+    offset: usize,
+    length: usize,
+}
+
+struct Matcher<'a> {
+    data: &'a [u8],
+    head: Vec<u32>,
+    prev: Vec<u32>,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            head: vec![0; 1 << HASH_BITS],
+            prev: vec![0; WINDOW],
+        }
+    }
+
+    fn hash(&self, at: usize) -> usize {
+        let [a, b, c, d] = [0, 1, 2, 3].map(|k| self.data[at + k]);
+        let word = u32::from_le_bytes([a, b, c, d]);
+        (word.wrapping_mul(0x9E37_79B1) >> (32 - HASH_BITS)) as usize
+    }
+
+    fn insert(&mut self, at: usize) {
+        if at + MIN_MATCH <= self.data.len() {
+            let h = self.hash(at);
+            self.prev[at & (WINDOW - 1)] = self.head[h];
+            self.head[h] = at as u32 + 1;
+        }
+    }
+
+    /// Longest match at `at` of at most `limit` bytes as (offset, length).
+    fn find(&self, at: usize, limit: usize) -> Option<(usize, usize)> {
+        if limit < MIN_MATCH || at + MIN_MATCH > self.data.len() {
+            return None;
+        }
+        let mut best = (0, 0);
+        let mut candidate = self.head[self.hash(at)];
+        let mut last = at;
+        for _ in 0..CHAIN_DEPTH {
+            if candidate == 0 {
+                break;
+            }
+            let pos = candidate as usize - 1;
+            if pos >= last || at - pos > WINDOW {
+                break;
+            }
+            last = pos;
+            let length = self.data[pos..pos + limit]
+                .iter()
+                .zip(&self.data[at..at + limit])
+                .take_while(|(a, b)| a == b)
+                .count();
+            if length > best.1 {
+                best = (at - pos, length);
+                if length == limit {
+                    break;
+                }
+            }
+            candidate = self.prev[pos & (WINDOW - 1)];
+        }
+        (best.1 >= MIN_MATCH).then_some(best)
+    }
+}
+
+/// LSB-first bit writer; `finish` appends the end marker the backward reader expects.
+#[derive(Default)]
+struct BitWriter {
+    bytes: Vec<u8>,
+    acc: u64,
+    bits: u32,
+}
+
+impl BitWriter {
+    fn put(&mut self, value: u32, n: u32) {
+        debug_assert!(n == 0 || u64::from(value) < 1 << n);
+        self.acc |= u64::from(value) << self.bits;
+        self.bits += n;
+        while self.bits >= 8 {
+            self.bytes.push(self.acc as u8);
+            self.acc >>= 8;
+            self.bits -= 8;
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        self.put(1, 1);
+        if self.bits > 0 {
+            self.bytes.push(self.acc as u8);
+        }
+        self.bytes
+    }
+}
+
+/// Encoder view of a decoding table: the cells that carry each symbol.
+struct Cells<'a> {
+    fse: &'a Fse,
+    by_symbol: Vec<Vec<u16>>,
+}
+
+/// Per sequence state of one stream plus the bits that lead from it to the next sequence's state.
+struct Track {
+    states: Vec<u16>,
+    update: Vec<(u32, u32)>,
+}
+
+impl<'a> Cells<'a> {
+    fn new(fse: &'a Fse, symbols: usize) -> Self {
+        let mut by_symbol = vec![Vec::new(); symbols];
+        for (state, entry) in fse.table.iter().enumerate() {
+            by_symbol[usize::from(entry.symbol)].push(state as u16);
+        }
+        Self { fse, by_symbol }
+    }
+
+    fn track(&self, symbols: &[usize]) -> Track {
+        let n = symbols.len();
+        let mut states = vec![0_u16; n];
+        let mut update = vec![(0, 0); n];
+        states[n - 1] = self.by_symbol[symbols[n - 1]][0];
+        for i in (0..n - 1).rev() {
+            let next = u32::from(states[i + 1]);
+            let cell = self.by_symbol[symbols[i]]
+                .iter()
+                .copied()
+                .find(|&c| {
+                    let e = self.fse.table[usize::from(c)];
+                    let base = u32::from(e.baseline);
+                    next >= base && next < base + (1 << e.bits)
+                })
+                .expect("predefined tables reach every state");
+            let e = self.fse.table[usize::from(cell)];
+            states[i] = cell;
+            update[i] = (next - u32::from(e.baseline), u32::from(e.bits));
+        }
+        Track { states, update }
+    }
+}
+
+fn length_code(value: usize, table: &[(u32, u32)], direct: usize, bias: usize) -> (usize, u32, u32) {
+    if value - bias < direct {
+        return (value - bias, 0, 0);
+    }
+    let index = table
+        .iter()
+        .rposition(|&(base, _)| base as usize <= value)
+        .expect("value above the first base");
+    let (base, bits) = table[index];
+    (direct + index, bits, value as u32 - base)
+}
+
+fn encode_sequences(sequences: &[Sequence]) -> Vec<u8> {
+    let n = sequences.len();
+    let ll_fse = Fse::from_counts(&LL_DEFAULT, 6).expect("predefined table");
+    let of_fse = Fse::from_counts(&OF_DEFAULT, 5).expect("predefined table");
+    let ml_fse = Fse::from_counts(&ML_DEFAULT, 6).expect("predefined table");
+    let mut ll_sym = Vec::with_capacity(n);
+    let mut of_sym = Vec::with_capacity(n);
+    let mut ml_sym = Vec::with_capacity(n);
+    let mut extras = Vec::with_capacity(n);
+    for s in sequences {
+        let (ll, ll_bits, ll_extra) = length_code(s.literals, &LL_CODES, 16, 0);
+        let (ml, ml_bits, ml_extra) = length_code(s.length, &ML_CODES, 32, 3);
+        let of_value = s.offset + 3;
+        let of = (usize::BITS - 1 - of_value.leading_zeros()) as usize;
+        ll_sym.push(ll);
+        ml_sym.push(ml);
+        of_sym.push(of);
+        extras.push((
+            (ll_bits, ll_extra),
+            (ml_bits, ml_extra),
+            (of as u32, (of_value - (1 << of)) as u32),
+        ));
+    }
+    let ll = Cells::new(&ll_fse, 36).track(&ll_sym);
+    let of = Cells::new(&of_fse, 32).track(&of_sym);
+    let ml = Cells::new(&ml_fse, 53).track(&ml_sym);
+    let mut w = BitWriter::default();
+    for i in (0..n).rev() {
+        if i + 1 < n {
+            for t in [&of, &ml, &ll] {
+                w.put(t.update[i].0, t.update[i].1);
+            }
+        }
+        let ((lb, lx), (mb, mx), (ob, ox)) = extras[i];
+        w.put(lx, lb);
+        w.put(mx, mb);
+        w.put(ox, ob);
+    }
+    w.put(u32::from(ml.states[0]), ml_fse.log);
+    w.put(u32::from(of.states[0]), of_fse.log);
+    w.put(u32::from(ll.states[0]), ll_fse.log);
+    w.finish()
+}
+
+fn literals_section(literals: &[u8], out: &mut Vec<u8>) {
+    let size = literals.len();
+    match size {
+        0..32 => out.push((size << 3) as u8),
+        32..4096 => out.extend_from_slice(&((size << 4) | 4).to_le_bytes()[..2]),
+        _ => out.extend_from_slice(&((size << 4) | 12).to_le_bytes()[..3]),
+    }
+    out.extend_from_slice(literals);
+}
+
+fn block_header(out: &mut Vec<u8>, last: bool, kind: u32, size: usize) {
+    let header = u32::from(last) | (kind << 1) | ((size as u32) << 3);
+    out.extend_from_slice(&header.to_le_bytes()[..3]);
+}
+
+fn compressed_block(data: &[u8], range: std::ops::Range<usize>, matcher: &mut Matcher<'_>) -> Option<Vec<u8>> {
+    let mut sequences = Vec::new();
+    let mut literals = Vec::new();
+    let (mut at, mut run_start) = (range.start, range.start);
+    while at < range.end {
+        match matcher.find(at, range.end - at) {
+            Some((offset, length)) => {
+                literals.extend_from_slice(&data[run_start..at]);
+                sequences.push(Sequence {
+                    literals: at - run_start,
+                    offset,
+                    length,
+                });
+                for p in at..at + length {
+                    matcher.insert(p);
+                }
+                at += length;
+                run_start = at;
+            }
+            None => {
+                matcher.insert(at);
+                at += 1;
+            }
+        }
+    }
+    literals.extend_from_slice(&data[run_start..range.end]);
+    if sequences.is_empty() {
+        return None;
+    }
+    let mut body = Vec::new();
+    literals_section(&literals, &mut body);
+    let n = sequences.len();
+    match n {
+        0..128 => body.push(n as u8),
+        128..0x7F00 => body.extend_from_slice(&[(n >> 8) as u8 + 128, n as u8]),
+        _ => {
+            body.push(255);
+            body.extend_from_slice(&((n - 0x7F00) as u16).to_le_bytes());
+        }
+    }
+    body.push(0);
+    body.extend_from_slice(&encode_sequences(&sequences));
+    Some(body)
+}
+
+pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
+    let mut out = MAGIC.to_le_bytes().to_vec();
+    let window_byte = ((WINDOW_LOG - 10) << 3) as u8;
+    if u32::try_from(data.len()).is_ok() {
+        out.extend_from_slice(&[0x80, window_byte]);
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    } else {
+        out.extend_from_slice(&[0xC0, window_byte]);
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+    }
+    let mut matcher = Matcher::new(data);
+    let mut start = 0;
+    loop {
+        let end = (start + MAX_BLOCK).min(data.len());
+        let last = end == data.len();
+        let block = &data[start..end];
+        if !block.is_empty() && block.iter().all(|&b| b == block[0]) {
+            block_header(&mut out, last, 1, block.len());
+            out.push(block[0]);
+            for p in start..end {
+                matcher.insert(p);
+            }
+        } else {
+            match compressed_block(data, start..end, &mut matcher) {
+                Some(body) if body.len() < block.len() => {
+                    block_header(&mut out, last, 2, body.len());
+                    out.extend_from_slice(&body);
+                }
+                _ => {
+                    block_header(&mut out, last, 0, block.len());
+                    out.extend_from_slice(block);
+                }
+            }
+        }
+        if last {
+            return out;
+        }
+        start = end;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::zstd::decompress;
+
+    fn sample(n: usize) -> Vec<u8> {
+        let mut state = 12345_u32;
+        (0..n)
+            .map(|i| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                if i % 7 < 4 {
+                    (i / 50) as u8
+                } else {
+                    (state >> 24) as u8 & 0x0F
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn round_trips_through_the_own_decoder() {
+        for n in [0, 1, 5, 100, 4000, 130_000, 400_000] {
+            let data = sample(n);
+            let packed = compress(&data);
+            assert_eq!(decompress(&packed, usize::MAX).unwrap(), data, "{n} bytes");
+        }
+        let zeros = vec![0_u8; 300_000];
+        assert_eq!(decompress(&compress(&zeros), usize::MAX).unwrap(), zeros);
+        let text = b"abcabcabcabc hello hello hello world ".repeat(5000);
+        let packed = compress(&text);
+        assert!(packed.len() < text.len() / 10);
+        assert_eq!(decompress(&packed, usize::MAX).unwrap(), text);
+    }
+
+    #[test]
+    fn read_by_the_zstd_tool() {
+        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+            return;
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_enc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = sample(300_000);
+        let (src, packed) = (dir.join("data.bin"), dir.join("data.bin.zst"));
+        std::fs::write(&src, &data).unwrap();
+        std::fs::write(&packed, compress(&data)).unwrap();
+        let out = std::process::Command::new("zstd")
+            .arg("-dc")
+            .arg(&packed)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.stdout, data);
+    }
+}

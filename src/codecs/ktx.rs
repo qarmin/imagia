@@ -586,7 +586,22 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+const SUPERCOMPRESSION_ZSTD: u32 = 2;
 const SUPERCOMPRESSION_ZLIB: u32 = 3;
+
+/// Level compression of the KTX 2.0 writer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Supercompression {
+    None,
+    Zlib,
+    Zstd,
+}
+
+impl Supercompression {
+    pub(crate) fn zlib(zlib: bool) -> Self {
+        if zlib { Self::Zlib } else { Self::None }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Ktx2Samples {
@@ -622,7 +637,7 @@ fn dfd(channels: usize, sample_bytes: usize, samples: Ktx2Samples) -> Vec<u8> {
 }
 
 /// KTX 2.0 with UNORM formats; gray-alpha has no `vkFormat` that reads back as gray-alpha, so it is written as RGBA.
-pub(crate) fn encode2(image: &Image, zlib: bool, mips: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2(image: &Image, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
     if image.color() == ColorType::GrayAlpha {
         return encode2(&image.to_color(ColorType::Rgba), zlib, mips);
     }
@@ -656,7 +671,7 @@ fn rounded_mean<T: Copy + Into<u32>>(samples: &[T]) -> u32 {
 }
 
 /// KTX 2.0 with half or 32-bit float samples (`R16_SFLOAT` .. `R32G32B32A32_SFLOAT`).
-pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool, mips: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
     if image.color() == ColorType::GrayAlpha {
         let data = image
             .data()
@@ -747,22 +762,24 @@ fn write2(
     samples: Ktx2Samples,
     (width, height, channels): (u32, u32, usize),
     raw_levels: &[Vec<u8>],
-    zlib: bool,
+    supercompression: Supercompression,
 ) -> Vec<u8> {
     let texel = channels * sample_bytes;
     let stored: Vec<Vec<u8>> = raw_levels
         .iter()
-        .map(|raw| {
-            if zlib {
-                miniz_oxide::deflate::compress_to_vec_zlib(raw, 6)
-            } else {
-                raw.clone()
-            }
+        .map(|raw| match supercompression {
+            Supercompression::None => raw.clone(),
+            Supercompression::Zlib => miniz_oxide::deflate::compress_to_vec_zlib(raw, 6),
+            Supercompression::Zstd => super::zstd::compress(raw),
         })
         .collect();
     let descriptor = dfd(channels, sample_bytes, samples);
     let dfd_at = HEADER2 + 24 * raw_levels.len();
-    let align = if zlib { 1 } else { lcm(texel, 4) };
+    let align = if supercompression == Supercompression::None {
+        lcm(texel, 4)
+    } else {
+        1
+    };
     let mut at = (dfd_at + descriptor.len()).next_multiple_of(align);
     let mut offsets = vec![0; stored.len()];
     for (offset, level) in offsets.iter_mut().zip(&stored).rev() {
@@ -771,7 +788,11 @@ fn write2(
     }
     let mut out = Vec::with_capacity(at);
     out.extend_from_slice(&MAGIC2);
-    let scheme = if zlib { SUPERCOMPRESSION_ZLIB } else { 0 };
+    let scheme = match supercompression {
+        Supercompression::None => 0,
+        Supercompression::Zlib => SUPERCOMPRESSION_ZLIB,
+        Supercompression::Zstd => SUPERCOMPRESSION_ZSTD,
+    };
     let fields = [
         format,
         sample_bytes as u32,
