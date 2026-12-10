@@ -79,3 +79,21 @@ fn cmyk_encoder_rejects_bad_input() {
     imgalifier::encode_jpeg_cmyk(4, 4, &[0; 10], 90, false).unwrap_err();
     imgalifier::encode_jpeg_cmyk(0, 4, &[], 90, false).unwrap_err();
 }
+
+#[test]
+fn subsampled_ycck_reads_back_close_and_plain_cmyk_refuses_it() {
+    use imgalifier::Subsampling;
+    let (w, h) = (45, 29);
+    let ink = gradient(w, h);
+    for subsampling in [Subsampling::S422, Subsampling::S420] {
+        let full = imgalifier::encode_jpeg_cmyk(w, h, &ink, 95, true).unwrap();
+        let jpeg = imgalifier::encode_jpeg_cmyk_with(w, h, &ink, 95, true, subsampling).unwrap();
+        assert!(jpeg.len() < full.len(), "{subsampling:?}");
+        let (rw, rh, back) = imgalifier::decode_jpeg_cmyk(&jpeg).unwrap();
+        assert_eq!((rw, rh), (w, h));
+        let sum: u64 = ink.iter().zip(&back).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+        let mean = sum as f64 / ink.len() as f64;
+        assert!(mean < 6.0, "{subsampling:?} mean error {mean}");
+        imgalifier::encode_jpeg_cmyk_with(w, h, &ink, 95, false, subsampling).unwrap_err();
+    }
+}

@@ -120,7 +120,21 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 /// result back.
 #[cfg(feature = "jpeg")]
 pub fn encode_jpeg_cmyk(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bool) -> Result<Vec<u8>> {
-    codecs::jpeg::enc_cmyk::encode(width, height, cmyk, quality, ycck)
+    codecs::jpeg::enc_cmyk::encode(width, height, cmyk, quality, ycck, Subsampling::S444)
+}
+
+/// `encode_jpeg_cmyk` with chroma subsampling of the Cb and Cr planes of a YCCK file (Y and K keep full resolution);
+/// plain CMYK (`ycck` false) accepts only `Subsampling::S444`.
+#[cfg(feature = "jpeg")]
+pub fn encode_jpeg_cmyk_with(
+    width: u32,
+    height: u32,
+    cmyk: &[u8],
+    quality: u8,
+    ycck: bool,
+    subsampling: Subsampling,
+) -> Result<Vec<u8>> {
+    codecs::jpeg::enc_cmyk::encode(width, height, cmyk, quality, ycck, subsampling)
 }
 
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.

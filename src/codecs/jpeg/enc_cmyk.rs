@@ -1,13 +1,20 @@
 //! Four-component 8-bit JPEG from ink amounts: Adobe CMYK (transform 0) or YCCK (transform 2), values inverted as
-//! Photoshop writes them. Shares the float DCT and optimal Huffman writer of the 12-bit encoder; no subsampling.
+//! Photoshop writes them. Shares the float DCT and optimal Huffman writer of the 12-bit encoder; YCCK may subsample the chroma planes.
 
 use super::enc12::{Geometry, Plane, Stream, write_stream};
-use crate::{Error, Result};
+use crate::{Error, Result, Subsampling};
 
 const CODEC: &str = "jpeg";
 
 /// `cmyk` is interleaved C, M, Y, K with 0 for no ink; `ycck` stores the inks themselves as YCbCr (the Adobe inversion cancels libjpeg's 255 - RGB) plus K.
-pub(crate) fn encode(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    width: u32,
+    height: u32,
+    cmyk: &[u8],
+    quality: u8,
+    ycck: bool,
+    subsampling: Subsampling,
+) -> Result<Vec<u8>> {
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 {
         return Err(Error::unsupported(CODEC, "empty image"));
@@ -17,8 +24,16 @@ pub(crate) fn encode(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bo
     }
     let frame_w = u16::try_from(w).map_err(|_| Error::unsupported(CODEC, "width above 65535"))?;
     let frame_h = u16::try_from(h).map_err(|_| Error::unsupported(CODEC, "height above 65535"))?;
-    let (mcus_x, mcus_y) = (w.div_ceil(8), h.div_ceil(8));
-    let (full_w, full_h) = (mcus_x * 8, mcus_y * 8);
+    let (ymh, ymv) = match subsampling {
+        Subsampling::S444 => (1, 1),
+        Subsampling::S422 => (2, 1),
+        Subsampling::S420 => (2, 2),
+    };
+    if !ycck && (ymh, ymv) != (1, 1) {
+        return Err(Error::unsupported(CODEC, "chroma subsampling needs YCCK"));
+    }
+    let (mcus_x, mcus_y) = (w.div_ceil(8 * ymh), h.div_ceil(8 * ymv));
+    let (full_w, full_h) = (mcus_x * 8 * ymh, mcus_y * 8 * ymv);
 
     let mut data = vec![vec![0f32; full_w * full_h]; 4];
     for y in 0..full_h {
@@ -43,13 +58,40 @@ pub(crate) fn encode(width: u32, height: u32, cmyk: &[u8], quality: u8, ycck: bo
     let planes: Vec<Plane> = data
         .into_iter()
         .zip(tables)
-        .map(|(data, table)| Plane {
-            h: 1,
-            v: 1,
-            stride: full_w,
-            rows: full_h,
-            data,
-            table,
+        .enumerate()
+        .map(|(c, (data, table))| {
+            if ycck && (c == 1 || c == 2) && (ymh, ymv) != (1, 1) {
+                let (cw, ch) = (mcus_x * 8, mcus_y * 8);
+                let mut sub = vec![0f32; cw * ch];
+                for y in 0..ch {
+                    for x in 0..cw {
+                        let mut sum = 0.0;
+                        for dy in 0..ymv {
+                            for dx in 0..ymh {
+                                sum += data[(y * ymv + dy) * full_w + x * ymh + dx];
+                            }
+                        }
+                        sub[y * cw + x] = sum / (ymh * ymv) as f32;
+                    }
+                }
+                Plane {
+                    h: 1,
+                    v: 1,
+                    stride: cw,
+                    rows: ch,
+                    data: sub,
+                    table,
+                }
+            } else {
+                Plane {
+                    h: ymh,
+                    v: ymv,
+                    stride: full_w,
+                    rows: full_h,
+                    data,
+                    table,
+                }
+            }
         })
         .collect();
     let mut adobe = b"Adobe".to_vec();
