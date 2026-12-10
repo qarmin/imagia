@@ -786,3 +786,32 @@ fn partial_decode_completes_cut_pixel_data() {
         assert!(equal * 2 > a.len(), "{name}: only {equal} of {} samples kept", a.len());
     }
 }
+
+#[test]
+fn partial_decode_keeps_the_start_of_supercompressed_levels() {
+    use imgalifier::{Encode, Image};
+    let mut state = 12345_u32;
+    let data: Vec<u8> = (0..400 * 400 * 4)
+        .map(|_| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 24) as u8
+        })
+        .collect();
+    let image = Image::from_u8(400, 400, ColorType::Rgba, data).unwrap();
+    for how in [Encode::Ktx2Zlib, Encode::Ktx2Zstd] {
+        let bytes = image.encode(how).unwrap();
+        let cut = &bytes[..bytes.len() - bytes.len() / 8];
+        assert!(Decode::new(cut).run().is_err(), "{how:?}: strict accepted a cut file");
+        let partial = Decode::new(cut)
+            .partial(true)
+            .run()
+            .unwrap_or_else(|e| panic!("{how:?}: {e}"));
+        let (a, b) = (image.as_u8().unwrap(), partial.as_u8().unwrap());
+        let kept = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        assert!(
+            kept * 10 > a.len() * 6,
+            "{how:?}: only {kept} of {} bytes kept",
+            a.len()
+        );
+    }
+}

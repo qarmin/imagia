@@ -435,10 +435,6 @@ fn zero_padded(data: &[u8], target: usize, partial: bool) -> Cow<'_, [u8]> {
     }
 }
 
-fn scheme_of(bytes: &[u8]) -> u32 {
-    u32_at(bytes, 12 + 4 * 8, true).unwrap_or(u32::MAX)
-}
-
 fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.len() < HEADER2 + 24 {
         return Err(truncated());
@@ -467,7 +463,7 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
     );
     let level = match bytes.get(at..at.saturating_add(len)) {
         Some(level) => level,
-        None if options.partial && scheme_of(bytes) == 0 => bytes.get(at..).unwrap_or_default(),
+        None if options.partial => bytes.get(at..).unwrap_or_default(),
         None => return Err(truncated()),
     };
     let stride = match payload {
@@ -490,6 +486,11 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
     };
     let data = match scheme {
         0 => zero_padded(level, required, options.partial),
+        2 if options.partial => Cow::Owned(super::zstd::decompress_partial(level, required)),
+        3 if options.partial => Cow::Owned(
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full_len.max(required))
+                .unwrap_or_else(|e| e.output),
+        ),
         2 => Cow::Owned(
             super::zstd::decompress(level, required.max(full_len.min(required)))
                 .map_err(|e| Error::corrupt(CODEC, format!("zstd: {e}")))?,
@@ -500,6 +501,10 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Resul
         ),
         1 => return Err(Error::unsupported(CODEC, "BasisLZ supercompression")),
         other => return Err(Error::unsupported(CODEC, format!("supercompression scheme {other}"))),
+    };
+    let data = match zero_padded(&data, required, options.partial) {
+        Cow::Owned(padded) => Cow::Owned(padded),
+        Cow::Borrowed(_) => data,
     };
     if data.len() < required {
         return Err(truncated());

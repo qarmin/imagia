@@ -396,6 +396,19 @@ fn le(data: &[u8], n: usize) -> Result<u64, Fail> {
 /// Decompresses all frames; stops once `limit` bytes are out.
 pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     let mut out = Vec::new();
+    decompress_into(data, limit, &mut out)?;
+    Ok(out)
+}
+
+/// Like `decompress`, but returns the whole blocks decoded before a cut or damaged one.
+pub(crate) fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = decompress_into(data, limit, &mut out);
+    out.truncate(limit);
+    out
+}
+
+fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), Fail> {
     let mut at = 0;
     while at < data.len() && out.len() < limit {
         let magic = le(&data[at..], 4)? as u32;
@@ -406,10 +419,10 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
         if magic != MAGIC {
             return Err("not a zstd frame");
         }
-        at = frame(data, at + 4, &mut out, limit)?;
+        at = frame(data, at + 4, out, limit)?;
     }
     out.truncate(limit);
-    Ok(out)
+    Ok(())
 }
 
 fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<usize, Fail> {
@@ -463,7 +476,11 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
                     return Err("zstd block too large");
                 }
                 let block = data.get(at..at + size).ok_or("truncated zstd block")?;
-                compressed_block(block, out, start, &mut state)?;
+                let before = out.len();
+                if let Err(e) = compressed_block(block, out, start, &mut state) {
+                    out.truncate(before);
+                    return Err(e);
+                }
                 at += size;
             }
             _ => return Err("reserved zstd block type"),

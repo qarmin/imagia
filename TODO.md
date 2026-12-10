@@ -17,7 +17,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Lossless CR3 (`crx.rs`, `cr3.rs`): files of other bit depths than 14, the `FF11`/`FF12` (codec version 2) header layout, files with more than two tiles or tile rows, the white balance of the R10 and R50 V against LibRaw's.
 - `Decode::partial` of HEIF/AVIF grids (`heif/decode.rs` `decode_grid`: failing tiles gray and opaque; tested with a cut HEIC file only, no AVIF test, no libheif comparison).
 - `Decode::partial` of QOI, farbfeld, PNM, TGA, DDS, PSD (`tests/all/raster_partial.rs`) and JPEG-LS (`jpegls/decode.rs`: rows before a cut or bad code kept, a damaged restart interval skipped, `tests/all/jpegls_partial.rs`): checked on cut or damaged own files only, not with files damaged by another tool or CharLS output.
-- KTX `Decode::partial` (`ktx.rs` `zero_padded`: cut pixel data of KTX 1.1 and stored KTX 2.0 files completed with zeros, a missing image size or level index ignored; `tests/all/ktx_files.rs`): own and hand-built files only.
+- KTX `Decode::partial` (`ktx.rs` `zero_padded`: cut pixel data of KTX 1.1 and stored KTX 2.0 files completed with zeros, zlib levels keep the inflated prefix and Zstandard levels the whole blocks before the cut (`zstd::decompress_partial`), a missing image size or level index ignored; `tests/all/ktx_files.rs`): own and hand-built files only.
 - GIF `Decode::partial` skipping unknown bytes and damaged extension blocks before an image (`gif.rs`, `tests/all/gif_local_palettes.rs`): own files only.
 - PNG `Decode::partial` resync after a damaged chunk length (`png/mod.rs` `Chunks::find_chunk`, invalid filter type continued in `decode_pixels`, `tests/all/png_resync.rs`): own files only, compare with a file damaged by another tool.
 - TIFF `Decode::partial` with an entry count beyond the file or a cut entry table (`tiff/ifd.rs` `parse_with`, `tests/all/tiff_partial_ifd.rs`): own files only.
@@ -128,7 +128,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), `Decode::run_float` for the other images (`Decode::frames` gives every image as 8/16-bit), `Decode::partial` of Zstandard/zlib supercompressed levels (stored and KTX 1.1 files are done), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), `Decode::run_float` for the other images (`Decode::frames` gives every image as 8/16-bit), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
 - ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no HDR blocks, no per-partition endpoint modes (2 or 3 partitions share one RGB or RGBA direct mode, no 4 partitions, no dual plane with partitions), dual plane only for alpha, and picks endpoints from the principal axis only; the partition seed search ranks seeds by texel spread, not by the real error.
 
 ### AVIF / HEIF
