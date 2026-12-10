@@ -78,3 +78,25 @@ fn pnm_raster_size_is_checked() {
     }
     assert!(checked >= 10, "{checked}");
 }
+
+#[cfg(feature = "dds")]
+#[test]
+fn dds_size_is_checked() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/dds");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        let bytes = std::fs::read(&path).unwrap();
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        let name = path.display();
+        assert!(strict_ok(&bytes), "{name}");
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+        checked += 1;
+    }
+    assert!(checked >= 10, "{checked}");
+}

@@ -29,6 +29,8 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Farbfeld => farbfeld(bytes),
         #[cfg(feature = "pnm")]
         Format::Pnm => pnm(bytes),
+        #[cfg(feature = "dds")]
+        Format::Dds => dds(bytes),
         #[cfg(any(feature = "avif", feature = "heif", feature = "jxl", feature = "jpeg2000"))]
         Format::Avif | Format::Heif | Format::Jxl | Format::Jpeg2000 => boxes(format, bytes),
         _ => Ok(()),
@@ -523,5 +525,17 @@ fn pnm(bytes: &[u8]) -> Result<()> {
         std::cmp::Ordering::Less => Err(bad("file is shorter than the raster")),
         std::cmp::Ordering::Greater => Err(bad("data after the raster")),
         std::cmp::Ordering::Equal => Ok(()),
+    }
+}
+
+/// DDS: the file holds exactly the mip chain, faces and array slices the header announces.
+#[cfg(feature = "dds")]
+fn dds(bytes: &[u8]) -> Result<()> {
+    match super::dds::expected_len(bytes)? {
+        Some(expected) if expected != bytes.len() => Err(broken(
+            "dds",
+            &format!("file is {} bytes, the header describes {expected}", bytes.len()),
+        )),
+        _ => Ok(()),
     }
 }

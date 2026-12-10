@@ -123,6 +123,47 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
     Ok((kind, HEADER))
 }
 
+/// Exact file size implied by the header (all mip levels of all faces and array slices); `None` for volume textures.
+pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
+    if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let caps2 = le32(bytes, 112);
+    if caps2 & 0x20_0000 != 0 {
+        return Ok(None);
+    }
+    let (kind, start) = kind_of(bytes)?;
+    let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
+    let levels = if le32(bytes, 8) & 0x2_0000 != 0 {
+        le32(bytes, 28).max(1)
+    } else {
+        1
+    };
+    let faces = if caps2 & 0x200 != 0 {
+        (caps2 & 0xFC00).count_ones() as usize
+    } else {
+        1
+    };
+    let slices = if start > HEADER {
+        (le32(bytes, HEADER + 12) as usize).max(1)
+    } else {
+        1
+    };
+    let mut total = 0usize;
+    for level in 0..levels.min(32) {
+        let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+        total += match kind {
+            Kind::Bc1 | Kind::Bc4 { .. } => lw.div_ceil(4) * lh.div_ceil(4) * 8,
+            Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc5 { .. } | Kind::Bc6h { .. } | Kind::Bc7 => {
+                lw.div_ceil(4) * lh.div_ceil(4) * 16
+            }
+            Kind::Masks { bits, .. } => (lw * lh * bits as usize).div_ceil(8),
+            Kind::Rgba16 => lw * lh * 8,
+        };
+    }
+    Ok(Some(start + total * faces * slices))
+}
+
 /// BC6H keeps its full range (signed and above 1.0); every other layout is the integer decode divided by its maximum.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if bytes.len() >= HEADER
