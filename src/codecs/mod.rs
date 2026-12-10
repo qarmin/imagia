@@ -629,7 +629,7 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Pfm => Format::Pnm,
         EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
-        EncodeFloat::DdsBc6h => Format::Dds,
+        EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -651,7 +651,9 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
-        EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads)),
+        EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads, false)),
+        #[cfg(feature = "dds")]
+        EncodeFloat::DdsBc6hSigned => Ok(bcn_enc::encode_bc6h(image, threads, true)),
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })

@@ -124,6 +124,8 @@ pub enum EncodeFloat {
     Tiff,
     /// DDS with BC6H (unsigned half-float blocks, DX10 header), lossy; alpha is dropped and gray becomes RGB.
     DdsBc6h,
+    /// Like `DdsBc6h` with signed half-float blocks (DXGI BC6H_SF16); negative samples are kept.
+    DdsBc6hSigned,
 }
 
 /// OpenEXR compression of the written file.

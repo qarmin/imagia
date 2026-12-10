@@ -385,6 +385,38 @@ fn bc6h_encoder_handles_two_region_blocks() {
     assert!(worst < 0.15, "worst relative error {worst}");
 }
 
+#[test]
+fn signed_bc6h_encoder_keeps_negative_samples() {
+    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    let (w, h) = (16u32, 8u32);
+    let data: Vec<f32> = (0..(w * h) as usize)
+        .flat_map(|i| {
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let t = (x % 4) as f32 * 0.05 + y as f32 * 0.02;
+            if (x / 2) % 2 == 0 {
+                [-2.0 + t, 1.0 + t, -0.5]
+            } else {
+                [3.0 - t, -4.0, 2.0 + t]
+            }
+        })
+        .collect();
+    let image = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
+    let file = image.encode(EncodeFloat::DdsBc6hSigned).unwrap();
+    assert_eq!(u32::from_le_bytes(file[128..132].try_into().unwrap()), 96);
+    let dir = std::path::Path::new("tmp/test_out/bc6h");
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(dir.join("signed.dds"), &file).unwrap();
+    let back = imgalifier::decode_float(&file).unwrap();
+    assert_eq!((back.width(), back.height()), (w, h));
+    let worst = back
+        .data()
+        .iter()
+        .zip(&data)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(worst < 0.5, "worst absolute error {worst}");
+}
+
 #[cfg(feature = "jxl")]
 #[test]
 fn jxl_decodes_to_float_close_to_the_integer_samples() {

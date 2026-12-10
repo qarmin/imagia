@@ -1,4 +1,4 @@
-//! Unsigned BC6H encoder over all 14 modes: one region (modes 10 to 13) or two regions from the 32 partitions (modes 0
+//! BC6H encoder (unsigned or signed) over all 14 modes: one region (modes 10 to 13) or two regions from the 32 partitions (modes 0
 //! to 9). Per region the endpoints are the two farthest pixels, quantised to the mode's width; delta modes store the
 //! other endpoints relative to the first one, clamped to the delta width. The candidate with the lowest linear squared
 //! error wins.
@@ -32,20 +32,38 @@ const TWO_REGION_MODES: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const ONE_REGION_MODES: [usize; 4] = [10, 11, 12, 13];
 const PARTITIONS_TRIED: usize = 2;
 
-fn f32_to_half(v: f32) -> u16 {
-    super::bcn::f32_to_half_unsigned(v)
+/// Half-float value as a sign and magnitude integer (negative values only when `signed`).
+fn f32_to_half(v: f32, signed: bool) -> i32 {
+    let magnitude = i32::from(super::bcn::f32_to_half_unsigned(v.abs()));
+    if signed && v < 0.0 {
+        -magnitude
+    } else if v < 0.0 {
+        0
+    } else {
+        magnitude
+    }
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|c| (a[c] - b[c]).powi(2)).sum()
 }
 
-fn quantise(half: u16, bits: u32) -> i32 {
+fn quantise(half: i32, bits: u32, signed: bool) -> i32 {
+    if signed {
+        let magnitude = half.abs() as f32;
+        let q = if bits >= 16 {
+            magnitude * 32.0 / 31.0
+        } else {
+            magnitude * (1u32 << (bits - 1)) as f32 / 31744.0
+        };
+        let q = (q.round() as i32).clamp(0, (1 << (bits - 1)) - 1);
+        return if half < 0 { -q } else { q };
+    }
     let max = (1i32 << bits) - 1;
     let q = if bits >= 15 {
-        f32::from(half) * 64.0 / 31.0
+        half as f32 * 64.0 / 31.0
     } else {
-        f32::from(half) * (1u32 << bits) as f32 / 31744.0 - 0.5
+        half as f32 * (1u32 << bits) as f32 / 31744.0 - 0.5
     };
     (q.round() as i32).clamp(0, max)
 }
@@ -68,13 +86,13 @@ struct Candidate {
     block: [u8; 16],
 }
 
-fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
+fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool) -> Candidate {
     let two = mode < 10;
     let subsets = if two { 2 } else { 1 };
     let (index_bits, width) = (if two { 3 } else { 4 }, BC6H_WIDTH[mode]);
     let subset = |pixel: usize| if two { subset_of(2, partition, pixel) } else { 0 };
     let anchors = [0, if two { usize::from(ANCHOR_2[partition]) } else { 0 }];
-    let halves: [[u16; 3]; 16] = std::array::from_fn(|i| pixels[i].map(f32_to_half));
+    let halves: [[i32; 3]; 16] = std::array::from_fn(|i| pixels[i].map(|v| f32_to_half(v, signed)));
 
     let mut ends = [[[0i32; 3]; 2]; 2];
     for s in 0..subsets {
@@ -83,7 +101,7 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
         if distance(pixels[anchors[s]], pixels[b]) < distance(pixels[anchors[s]], pixels[a]) {
             std::mem::swap(&mut a, &mut b);
         }
-        ends[s] = [a, b].map(|i| halves[i].map(|h| quantise(h, width)));
+        ends[s] = [a, b].map(|i| halves[i].map(|h| quantise(h, width, signed)));
     }
 
     let delta_mode = mode != 9 && mode != 10;
@@ -95,8 +113,21 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
             for e in 1..4 {
                 let bits = BC6H_DELTA[mode][c];
                 let (low, high) = (-(1i32 << (bits - 1)), (1i32 << (bits - 1)) - 1);
-                let max = (1i32 << width) - 1;
-                let delta = (ends[e / 2][e % 2][c] - base).clamp(low.max(-base), high.min(max - base));
+                let (floor, ceiling) = if signed {
+                    (-(1i32 << (width - 1)), (1i32 << (width - 1)) - 1)
+                } else {
+                    (0, (1i32 << width) - 1)
+                };
+                // a negative sum below 16 bits is read back differently by Pillow and bcdec, so it is never written
+                let floor = if signed && width < 16 { 0 } else { floor };
+                let (lower, upper) = (low.max(floor - base), high.min(ceiling - base));
+                if lower > upper {
+                    return Candidate {
+                        error: f32::INFINITY,
+                        block: [0; 16],
+                    };
+                }
+                let delta = (ends[e / 2][e % 2][c] - base).clamp(lower, upper);
                 ends[e / 2][e % 2][c] = base + delta;
                 values[e * 3 + c] = (delta as u32) & ((1u32 << bits) - 1);
             }
@@ -114,9 +145,9 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
         std::array::from_fn(|k| {
             let w = weights.get(k).copied().unwrap_or(64) as i32;
             std::array::from_fn(|c| {
-                let a = unquantize(ends[s][0][c], width, false);
-                let b = unquantize(ends[s][1][c], width, false);
-                half_to_f32(to_half((a * (64 - w) + b * w + 32) >> 6, false))
+                let a = unquantize(ends[s][0][c], width, signed);
+                let b = unquantize(ends[s][1][c], width, signed);
+                half_to_f32(to_half((a * (64 - w) + b * w + 32) >> 6, signed))
             })
         })
     });
@@ -126,7 +157,7 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
     let mut error = 0.0f32;
     for (p, target) in pixels.iter().enumerate() {
         let s = subset(p);
-        let target = target.map(|v| v.clamp(0.0, 65504.0));
+        let target = target.map(|v| v.clamp(if signed { -65504.0 } else { 0.0 }, 65504.0));
         let usable = if anchors.contains(&p) && (p == 0 || s == 1) {
             count / 2
         } else {
@@ -168,7 +199,7 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize) -> Candidate {
     }
 }
 
-fn best(pixels: &Pixels, modes: &[usize]) -> Candidate {
+fn best(pixels: &Pixels, modes: &[usize], signed: bool) -> Candidate {
     let mut best: Option<Candidate> = None;
     let mut consider = |c: Candidate| {
         if best.as_ref().is_none_or(|b| c.error < b.error) {
@@ -176,7 +207,7 @@ fn best(pixels: &Pixels, modes: &[usize]) -> Candidate {
         }
     };
     for &mode in modes.iter().filter(|&&m| m >= 10) {
-        consider(encode_mode(pixels, mode, 0));
+        consider(encode_mode(pixels, mode, 0, signed));
     }
     if modes.iter().any(|&m| m < 10) {
         let mut ranked: Vec<(f32, usize)> = (0..32)
@@ -193,17 +224,17 @@ fn best(pixels: &Pixels, modes: &[usize]) -> Candidate {
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
         for &(_, partition) in ranked.iter().take(PARTITIONS_TRIED) {
             for &mode in modes.iter().filter(|&&m| m < 10) {
-                consider(encode_mode(pixels, mode, partition));
+                consider(encode_mode(pixels, mode, partition, signed));
             }
         }
     }
-    best.unwrap_or_else(|| encode_mode(pixels, 10, 0))
+    best.unwrap_or_else(|| encode_mode(pixels, 10, 0, signed))
 }
 
-/// One BC6H block (unsigned) for 16 linear RGB pixels, row-major.
-pub(super) fn block(pixels: &Pixels) -> [u8; 16] {
+/// One BC6H block (BC6H_UF16 or, with `signed`, BC6H_SF16) for 16 linear RGB pixels, row-major.
+pub(super) fn block(pixels: &Pixels, signed: bool) -> [u8; 16] {
     let modes: Vec<usize> = TWO_REGION_MODES.iter().chain(&ONE_REGION_MODES).copied().collect();
-    best(pixels, &modes).block
+    best(pixels, &modes, signed).block
 }
 
 #[cfg(test)]
@@ -211,10 +242,11 @@ mod tests {
     use super::super::bcn::bc6h_block;
     use super::*;
 
-    fn decoded_error(pixels: &Pixels, block: &[u8; 16]) -> f32 {
-        let out = bc6h_block(block, false);
+    fn decoded_error(pixels: &Pixels, block: &[u8; 16], signed: bool) -> f32 {
+        let out = bc6h_block(block, signed);
+        let low = if signed { -65504.0 } else { 0.0 };
         (0..16)
-            .map(|i| distance(out[i].map(half_to_f32), pixels[i].map(|v| v.clamp(0.0, 65504.0))))
+            .map(|i| distance(out[i].map(half_to_f32), pixels[i].map(|v| v.clamp(low, 65504.0))))
             .sum()
     }
 
@@ -241,8 +273,8 @@ mod tests {
         for mode in 0..14 {
             for n in 0..10 {
                 let pixels = random_pixels(&mut seed, n % 2 == 0);
-                let c = best(&pixels, &[mode]);
-                let decoded = decoded_error(&pixels, &c.block);
+                let c = best(&pixels, &[mode], false);
+                let decoded = decoded_error(&pixels, &c.block, false);
                 assert!(
                     (decoded - c.error).abs() <= 1e-3 * (1.0 + c.error),
                     "mode {mode}: {decoded} vs {}",
@@ -258,11 +290,38 @@ mod tests {
         let mut wins = 0;
         for _ in 0..40 {
             let pixels = random_pixels(&mut seed, true);
-            let single = best(&pixels, &[10]).error;
-            let all = decoded_error(&pixels, &block(&pixels));
+            let single = best(&pixels, &[10], false).error;
+            let all = decoded_error(&pixels, &block(&pixels, false), false);
             assert!(all <= single * 1.0001 + 1e-6, "{all} vs {single}");
             wins += usize::from(all < single * 0.5);
         }
         assert!(wins >= 20, "only {wins} blocks improved");
+    }
+
+    #[test]
+    fn signed_blocks_decode_to_the_reported_error() {
+        let mut seed = 5;
+        let mut used = [false; 14];
+        for n in 0..140 {
+            let mut pixels = random_pixels(&mut seed, n % 2 == 0);
+            for p in pixels.iter_mut().flatten() {
+                *p = (*p - 4.0) * if n % 3 == 0 { 0.01 } else { 1.0 };
+            }
+            let mode = n % 14;
+            let c = best(&pixels, &[mode], true);
+            if c.error.is_infinite() {
+                continue;
+            }
+            used[mode] = true;
+            let decoded = decoded_error(&pixels, &c.block, true);
+            assert!(
+                (decoded - c.error).abs() <= 1e-3 * (1.0 + c.error),
+                "mode {mode}: {decoded} vs {}",
+                c.error
+            );
+            let all = decoded_error(&pixels, &block(&pixels, true), true);
+            assert!(all <= decoded * 1.0001 + 1e-6, "{all} vs {decoded}");
+        }
+        assert!(used.iter().filter(|&&u| u).count() >= 10, "{used:?}");
     }
 }

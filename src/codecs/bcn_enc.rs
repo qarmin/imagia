@@ -472,9 +472,9 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
     Ok(out)
 }
 
-/// BC6H (unsigned, all modes) DDS file with a DX10 header from a linear float picture; alpha is dropped and
-/// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
-pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> {
+/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
+pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();
@@ -508,8 +508,8 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> 
     for _ in 0..4 {
         put(&mut out, 0);
     }
-    // DXT10 header: DXGI_FORMAT_BC6H_UF16, 2D texture, no flags, one array element, alpha mode unknown
-    for v in [95, 3, 0, 1, 0] {
+    // DXT10 header: DXGI_FORMAT_BC6H_UF16 or _SF16, 2D texture, no flags, one array element, alpha mode unknown
+    for v in [if signed { 96 } else { 95 }, 3, 0, 1, 0] {
         put(&mut out, v);
     }
     let block_rows: Vec<usize> = (0..bh).collect();
@@ -522,7 +522,7 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> 
         let mut row = Vec::with_capacity(bw * 16);
         for bx in 0..bw {
             let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block));
+            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block, signed));
         }
         row
     });
