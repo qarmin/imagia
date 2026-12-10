@@ -18,12 +18,11 @@ jobs:
 
       - name: Setup rust
         run: |
-          rustup toolchain install nightly --profile minimal --component rustfmt
           rustup default stable
-          rustup component add clippy
+          rustup component add clippy rustfmt
 
       - name: Check the format
-        run: cargo +nightly fmt --check
+        run: cargo fmt --all --check
 
       - name: Run clippy
         run: |

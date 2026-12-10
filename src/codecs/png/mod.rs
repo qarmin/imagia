@@ -3,6 +3,7 @@
 //! 9-15 bits are written as 16-bit with their values unchanged (they read back as 16-bit).
 
 mod deflate;
+pub(crate) use deflate::Deflate;
 mod filter;
 mod stream;
 #[cfg(feature = "fuzzing")]
@@ -1137,24 +1138,23 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
     Ok(out)
 }
 
-/// Deflate level (0-10) and a fixed filter type for every row; `None` picks the best filter per row.
+/// Compressor and a fixed filter type for every row; `None` picks the best filter per row.
 #[derive(Clone, Copy)]
 pub(crate) struct Settings {
-    pub level: u8,
+    pub deflate: deflate::Deflate,
     pub filter: Option<u8>,
     /// Upper bound on the threads of filtering and deflate; 0 uses all CPUs, 1 stays on the calling thread.
     pub threads: usize,
 }
 
 pub(crate) const DEFAULT: Settings = Settings {
-    level: 4,
+    deflate: deflate::Deflate::Auto,
     filter: None,
     threads: 0,
 };
 
 fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp: usize, filter: Option<u8>) {
     let zeros = vec![0u8; stride];
-    let mut scratch = vec![0u8; stride];
     for (n, line) in out.chunks_exact_mut(1 + stride).enumerate() {
         let y = first_row + n;
         let cur = &data[y * stride..(y + 1) * stride];
@@ -1169,7 +1169,7 @@ fn filter_band(out: &mut [u8], data: &[u8], first_row: usize, stride: usize, bpp
                 filter::filter(kind, bpp, cur, prev, row);
                 kind
             }
-            None => filter::filter_best(bpp, cur, prev, row, &mut scratch),
+            None => filter::filter_best(bpp, cur, prev, row),
         };
     }
 }
@@ -1204,7 +1204,7 @@ fn filter_rows(
 fn compress_rows(data: &[u8], h: usize, stride: usize, bpp: usize, settings: Settings) -> Vec<u8> {
     let mut filtered = Vec::with_capacity(h * (1 + stride));
     filter_rows(&mut filtered, data, h, stride, bpp, settings.filter, settings.threads);
-    deflate::compress_zlib(&filtered, settings.level, settings.threads)
+    deflate::compress_with(&filtered, settings.deflate, settings.threads)
 }
 
 struct FramePlan {
@@ -1382,50 +1382,113 @@ struct Palette {
     stride: usize,
 }
 
+/// Colour index of packed RGB(A) pixels: open addressing over 512 slots, enough for the 256 colours a palette holds.
+struct ColourIndex {
+    keys: [u32; 512],
+    values: [u16; 512],
+    used: [bool; 512],
+}
+
+impl ColourIndex {
+    fn new() -> Self {
+        Self {
+            keys: [0; 512],
+            values: [0; 512],
+            used: [false; 512],
+        }
+    }
+
+    /// The index of `key`, or `next` after inserting it.
+    fn get_or_insert(&mut self, key: u32, next: u16) -> u16 {
+        let mut slot = (key.wrapping_mul(0x9E37_79B1) >> 23) as usize;
+        loop {
+            if !self.used[slot] {
+                self.used[slot] = true;
+                self.keys[slot] = key;
+                self.values[slot] = next;
+                return next;
+            }
+            if self.keys[slot] == key {
+                return self.values[slot];
+            }
+            slot = (slot + 1) & 511;
+        }
+    }
+}
+
+/// Palette indices of `samples` (`C` bytes per pixel) and the distinct pixels in order of appearance; `None` above 256.
+fn index_colours<const C: usize>(samples: &[u8]) -> Option<(Vec<u8>, Vec<[u8; C]>)> {
+    let mut index = ColourIndex::new();
+    let mut colours: Vec<[u8; C]> = Vec::new();
+    let mut indices = Vec::with_capacity(samples.len() / C);
+    let mut last: Option<(u32, u8)> = None;
+    for px in samples.as_chunks::<C>().0 {
+        let key = px.iter().fold(0u32, |k, &b| (k << 8) | u32::from(b));
+        let i = match last {
+            Some((k, i)) if k == key => i,
+            _ => {
+                let next = colours.len() as u16;
+                let i = index.get_or_insert(key, next);
+                if i == next {
+                    if next == 256 {
+                        return None;
+                    }
+                    colours.push(*px);
+                }
+                last = Some((key, i as u8));
+                i as u8
+            }
+        };
+        indices.push(i);
+    }
+    Some((indices, colours))
+}
+
 /// RGB or RGBA 8-bit images with at most 256 distinct colours; RGBA keeps a full-length `tRNS` so it decodes as RGBA.
 fn palettise(image: &Image) -> Option<Palette> {
-    let (Pixels::U8(samples), channels) = (image.pixels(), image.color().channels()) else {
+    let Pixels::U8(samples) = image.pixels() else {
         return None;
     };
-    if !matches!(image.color(), ColorType::Rgb | ColorType::Rgba) {
-        return None;
-    }
-    let (w, h) = (image.width() as usize, image.height() as usize);
-    let mut index = std::collections::HashMap::new();
-    let mut colours: Vec<&[u8]> = Vec::new();
-    let mut indices = Vec::with_capacity(w * h);
-    for px in samples.chunks_exact(channels) {
-        let next = colours.len();
-        let i = *index.entry(px).or_insert(next);
-        if i == next {
-            if next == 256 {
-                return None;
-            }
-            colours.push(px);
+    let (indices, plte, trns, count) = match image.color() {
+        ColorType::Rgb => {
+            let (indices, colours) = index_colours::<3>(samples)?;
+            (indices, colours.as_flattened().to_vec(), Vec::new(), colours.len())
         }
-        indices.push(i as u8);
-    }
-    let depth = match colours.len() {
+        ColorType::Rgba => {
+            let (indices, colours) = index_colours::<4>(samples)?;
+            let plte = colours.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
+            (indices, plte, colours.iter().map(|c| c[3]).collect(), colours.len())
+        }
+        ColorType::Gray | ColorType::GrayAlpha => return None,
+    };
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let depth: u8 = match count {
         0..=2 => 1,
         3..=4 => 2,
         5..=16 => 4,
         _ => 8,
     };
     let stride = (w * usize::from(depth)).div_ceil(8);
-    let mut packed = vec![0u8; stride * h];
-    for y in 0..h {
-        for x in 0..w {
-            let bit = x * usize::from(depth);
-            packed[y * stride + bit / 8] |= indices[y * w + x] << (8 - usize::from(depth) - bit % 8);
+    let packed = if depth == 8 {
+        indices
+    } else {
+        let per_byte = 8 / usize::from(depth);
+        let mut packed = Vec::with_capacity(stride * h);
+        for row in indices.chunks_exact(w) {
+            for group in row.chunks(per_byte) {
+                packed.push(
+                    group
+                        .iter()
+                        .enumerate()
+                        .fold(0u8, |acc, (i, &v)| acc | (v << (8 - usize::from(depth) * (i + 1)))),
+                );
+            }
         }
-    }
+        packed
+    };
     Some(Palette {
-        plte: colours.iter().flat_map(|c| c[..3].iter().copied()).collect(),
-        trns: if channels == 4 {
-            colours.iter().map(|c| c[3]).collect()
-        } else {
-            Vec::new()
-        },
+        plte,
+        trns,
         depth,
         packed,
         stride,
@@ -1437,6 +1500,10 @@ fn encode_palette(image: &Image, palette: &Palette, settings: Settings) -> Vec<u
     header.extend_from_slice(&image.width().to_be_bytes());
     header.extend_from_slice(&image.height().to_be_bytes());
     header.extend_from_slice(&[palette.depth, 3, 0, 0, 0]);
+    let settings = Settings {
+        filter: Some(settings.filter.unwrap_or(0)),
+        ..settings
+    };
     let compressed = compress_rows(&palette.packed, image.height() as usize, palette.stride, 1, settings);
     let mut out = Vec::with_capacity(compressed.len() + 64 + palette.plte.len() * 2);
     out.extend_from_slice(SIGNATURE);
@@ -1450,6 +1517,7 @@ fn encode_palette(image: &Image, palette: &Palette, settings: Settings) -> Vec<u
     out
 }
 
+#[cfg(any(feature = "ico", feature = "icns"))]
 pub(crate) fn encode(image: &Image) -> Vec<u8> {
     encode_with(image, DEFAULT)
 }
@@ -1487,8 +1555,12 @@ pub(crate) fn encode_with(image: &Image, settings: Settings) -> Vec<u8> {
         return out;
     }
     if let Some(palette) = palettise(image) {
-        let direct = encode_direct(image, settings);
         let indexed = encode_palette(image, &palette, settings);
+        // Above this size the palette always wins, so the direct encoding is only tried for small pictures.
+        if image.pixel_count() > 64 * 64 {
+            return indexed;
+        }
+        let direct = encode_direct(image, settings);
         return if indexed.len() < direct.len() { indexed } else { direct };
     }
     encode_direct(image, settings)
@@ -1512,7 +1584,7 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
         }
         filter_rows(&mut filtered, &rows, pass.height, stride, bpp, None, threads);
     }
-    let compressed = deflate::compress_zlib(&filtered, 4, threads);
+    let compressed = deflate::compress_with(&filtered, deflate::Deflate::Level(4), threads);
     let mut out = Vec::with_capacity(compressed.len() + 64);
     out.extend_from_slice(SIGNATURE);
     write_chunk(&mut out, *b"IHDR", &header(image, depth, 1));
@@ -1521,9 +1593,9 @@ pub(crate) fn encode_interlaced(image: &Image, threads: usize) -> Vec<u8> {
     out
 }
 
-fn pixel_bytes(image: &Image) -> (u8, Vec<u8>) {
+fn pixel_bytes(image: &Image) -> (u8, std::borrow::Cow<'_, [u8]>) {
     match image.pixels() {
-        Pixels::U8(v) => (8, v.clone()),
+        Pixels::U8(v) => (8, std::borrow::Cow::Borrowed(v)),
         Pixels::U16(v) => (16, v.iter().flat_map(|s| s.to_be_bytes()).collect()),
     }
 }

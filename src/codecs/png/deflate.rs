@@ -50,8 +50,40 @@ fn deflate_block(piece: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
     }
 }
 
+/// Which compressor writes the stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Deflate {
+    /// miniz_oxide at a level 0 to 10 in parallel blocks, except level 1: fdeflate, a few times faster than miniz's
+    /// level 1 and about as small on photos, much larger on drawings and text.
+    Level(u8),
+    /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's level 1, else level 4.
+    Auto,
+}
+
+/// Bytes `Deflate::Auto` compresses both ways to decide; smaller inputs always take level 4.
+const SAMPLE: usize = 64 * 1024;
+
+fn fast_is_enough(data: &[u8]) -> bool {
+    if data.len() < 4 * SAMPLE {
+        return false;
+    }
+    let sample = &data[data.len() / 2 - SAMPLE / 2..][..SAMPLE];
+    let fast = fdeflate::compress_to_vec(sample).len();
+    let level1 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 1).len();
+    fast * 100 <= level1 * 105
+}
+
+pub(super) fn compress_with(data: &[u8], how: Deflate, threads: usize) -> Vec<u8> {
+    match how {
+        Deflate::Level(1) => fdeflate::compress_to_vec(data),
+        Deflate::Level(level) => compress_zlib(data, level, threads),
+        Deflate::Auto if fast_is_enough(data) => fdeflate::compress_to_vec(data),
+        Deflate::Auto => compress_zlib(data, 4, threads),
+    }
+}
+
 /// A zlib stream of `data`; `threads` is the upper bound of worker threads (1 compresses on the calling thread).
-pub(super) fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
+fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
     let workers = threading::resolve(threads);
     if workers <= 1 || data.len() < 2 * BLOCK {
         return miniz_oxide::deflate::compress_to_vec_zlib(data, level);
@@ -147,5 +179,24 @@ mod tests {
     #[test]
     fn adler_of_known_text() {
         assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
+    }
+
+    #[test]
+    fn every_choice_inflates_back() {
+        let mut state = 7u32;
+        let noisy: Vec<u8> = (0..600_000)
+            .map(|i| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((i / 3) as u8).wrapping_add((state >> 29) as u8)
+            })
+            .collect();
+        let text: Vec<u8> = b"the quick brown fox ".iter().copied().cycle().take(600_000).collect();
+        for data in [&noisy, &text] {
+            for how in [Deflate::Auto, Deflate::Level(1), Deflate::Level(4), Deflate::Level(0)] {
+                let z = compress_with(data, how, 2);
+                assert_eq!(&miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap(), data);
+            }
+        }
+        assert!(!fast_is_enough(&text));
     }
 }

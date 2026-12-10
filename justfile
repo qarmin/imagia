@@ -4,21 +4,21 @@ default:
     @just --list
 
 ## fix
-# fmt + clippy --fix + fmt
+# clippy --fix, then nightly fmt and stable fmt
 [group('fix')]
 fix:
-    cargo +nightly fmt
     cargo clippy --fix --allow-dirty --allow-staged --all-features --all-targets
-    cargo +nightly fmt
-    # stable rustfmt warns that the nightly-only import options in .rustfmt.toml aren't
-    # available on this channel - harmless noise on every run, so it's silenced here.
-    cargo fmt 2>/dev/null
+    # nightly groups imports (options in .rustfmt.toml), stable has the last word because CI checks with it; stable
+    # warns about those nightly-only options, so its stderr is dropped
+    cargo +nightly fmt --all
+    cargo fmt --all 2>/dev/null
 
 ## test
 # unit and integration tests of both crates, with every feature
 [group('test')]
 test:
     cargo test --profile rdebug --all-features
+    cargo test --profile rdebug -p imgalifier-cli
 
 # differential tests against other implementations (separate crate `verify/` with its own Cargo.lock)
 [group('test')]
@@ -46,6 +46,7 @@ test-differential:
 [group('test')]
 clippy:
     cargo clippy --all-targets --all-features
+    cargo clippy -p imgalifier-cli --all-targets
     cargo clippy --manifest-path verify/Cargo.toml --all-targets
 
 # Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
@@ -225,3 +226,66 @@ check-no-c:
 [group('corpus')]
 matrix *args:
     python3 -I scripts/format_matrix.py {{args}}
+
+## cli
+# release build of the CLI without debug symbols
+cli_release_env := "RUSTFLAGS='' CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_STRIP=symbols"
+
+# Installs the `imgalifier` command: `localhost` with cargo install, otherwise over ssh (a bare IP means $USER@IP, the local user name) into ~/.cargo/bin, built for the detected architecture against glibc 2.28 (needs cargo-zigbuild)
+[group('cli')]
+install target="localhost":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "{{ target }}" = localhost ]; then
+        {{ cli_release_env }} cargo install --locked --path cli
+        exit
+    fi
+    just _cli_deploy "{{ target }}"
+
+# Installs on `target` as `install` does and runs `imgalifier bench` there at once; the report is printed and saved in tmp/bench/cli/
+[group('cli')]
+test-perf target *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest=$(just _cli_dest "{{ target }}")
+    just _cli_deploy "$dest"
+    mkdir -p tmp/bench/cli
+    report="tmp/bench/cli/${dest#*@}-$(date +%Y%m%d-%H%M%S).txt"
+    ssh "$dest" '~/.cargo/bin/imgalifier bench {{ args }}' | tee "$report"
+    echo "saved $report"
+
+alias test_perf := test-perf
+
+_cli_dest target:
+    #!/usr/bin/env bash
+    if [[ "{{ target }}" == *@* ]]; then echo "{{ target }}"; else echo "${USER:-$(whoami)}@{{ target }}"; fi
+
+_cli_deploy target:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest=$(just _cli_dest "{{ target }}")
+    triple=$(just _cli_target "$dest")
+    echo "Detected $triple on $dest"
+    {{ cli_release_env }} cargo zigbuild --release -p imgalifier-cli --target "$triple.2.28"
+    # removing first, scp into a running binary fails with "Text file busy"
+    ssh "$dest" 'mkdir -p ~/.cargo/bin && rm -f ~/.cargo/bin/imgalifier'
+    scp -O "target/$triple/release/imgalifier" "$dest:.cargo/bin/imgalifier"
+    ssh "$dest" '~/.cargo/bin/imgalifier --version'
+
+# Checks the glibc loader rather than `uname -m`, because a 64-bit kernel can run a 32-bit userland
+_cli_target dest:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    arch=$(ssh {{ dest }} 'if [ -e /lib/ld-linux-aarch64.so.1 ]; then echo aarch64; elif [ -e /lib/ld-linux-armhf.so.3 ]; then echo armhf; else uname -m; fi')
+    case "$arch" in
+        aarch64|arm64) echo aarch64-unknown-linux-gnu ;;
+        armhf|armv7l) echo armv7-unknown-linux-gnueabihf ;;
+        x86_64) echo x86_64-unknown-linux-gnu ;;
+        *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+    esac
+
+# Runs the armv7 build of the CLI under qemu-arm (default `roundtrip`), to catch 32-bit ARM failures without a board; times under qemu mean nothing
+[group('cli')]
+cli-qemu-armv7 *args="roundtrip":
+    {{ cli_release_env }} cargo zigbuild --release -p imgalifier-cli --target armv7-unknown-linux-gnueabihf.2.28
+    qemu-arm -L /usr/arm-linux-gnueabihf target/armv7-unknown-linux-gnueabihf/release/imgalifier {{ args }}

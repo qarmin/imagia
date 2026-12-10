@@ -24,6 +24,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
 - `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imgalifier decodes it" column is bit-exact.
+- `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imgalifier bench` on a real armv7 board (only run under `qemu-arm` so far).
 - `png::filter::sse2` (inverse Sub/Average/Paeth, `sub_narrow`, `paeth_forward`): check the intrinsics compile without `unsafe` warnings and measure against the scalar loops on large RGB and grayscale PNGs and the encoder.
 
 ## Damaged files (recovery for tools like czkawka)
@@ -131,6 +132,9 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Zstandard: a faster backward bit reader, multi-symbol Huffman literals, interleaved literal streams.
 - WebP lossless decoding (1.8x `image-webp`): table building for many prefix groups and the per-pixel loop in `vp8l::decode_image`; lossy: the RGBA intermediate and page faults.
 - JPEG: CMYK/YCCK files take the slow float path.
+- armv7 (i.MX6, Cortex-A9, measured with `tmp/scratch/rust/arm_jpeg_png`, single thread, 765x990 report page): JPEG encode of RGBA q75 129 ms against 112 ms of `jpeg-encoder` 0.7.1, JPEG decode 87 ms against 70 ms of zune-jpeg, PNG decode 89 ms against 67 ms of `png` 0.18. Needs NEON (armv7 and aarch64) for colour conversion, DCT/IDCT and PNG unfiltering, or faster scalar code where the 32-bit target hurts.
+- PNG encode has no fast mode: even `PngWith { level: 1 }` goes through miniz_oxide and per-row adaptive filtering, 675 ms on armv7 and 26 ms on x86 for the 765x990 page where `image`'s default (`png` 0.18 with fdeflate) takes 151 ms and 2.8 ms (files 9x larger). Add a fast level (fdeflate, one fixed filter) and make it the choice for low levels.
+- `Image::to_color` RGBA to RGB: 115 ms on armv7 and 6 ms on x86 for 0.75 MP, far above a copy; add a direct 8-bit path.
 - `Image::resize`: threads, premultiplied alpha, no byte copy in the 16-bit path.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
@@ -169,3 +173,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## proc
 - Text drawing (needs a bundled bitmap font), hole contours in `find_contours`, contour simplification (Douglas-Peucker), convex hull, FFT based template matching, multi-threaded and SIMD versions of the slow loops (morphology, template matching, Harris).
+
+## Command line (`cli/`)
+- `process` subcommand: crop, rotate, flip, gray, levels and the `proc` functions (morphology, Canny, ...) on a file, kept out of `convert`.

@@ -49,6 +49,17 @@ pub(super) fn unfilter(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> boo
         }
         return true;
     }
+    if matches!(kind, 1 | 3 | 4) && cur.len().is_multiple_of(bpp) && prev.len() >= cur.len() {
+        match bpp {
+            1 => return unfilter_pixels::<1>(kind, cur, prev),
+            2 => return unfilter_pixels::<2>(kind, cur, prev),
+            3 => return unfilter_pixels::<3>(kind, cur, prev),
+            4 => return unfilter_pixels::<4>(kind, cur, prev),
+            6 => return unfilter_pixels::<6>(kind, cur, prev),
+            8 => return unfilter_pixels::<8>(kind, cur, prev),
+            _ => {}
+        }
+    }
     unfilter_scalar(kind, bpp, cur, prev)
 }
 
@@ -76,6 +87,43 @@ fn average_narrow(bpp: usize, cur: &mut [u8], prev: &[u8]) {
             *c = c.wrapping_add(avg(l0, prev[prev.len() - 1]));
         }
     }
+}
+
+/// Sub, Average and Paeth a pixel at a time with the left and upper-left pixels in locals: no bounds checks, and the
+/// bytes of a pixel go in parallel.
+#[inline(always)]
+fn unfilter_pixels<const B: usize>(kind: u8, cur: &mut [u8], prev: &[u8]) -> bool {
+    let pixels = cur.as_chunks_mut::<B>().0.iter_mut().zip(prev.as_chunks::<B>().0);
+    let (mut left, mut upleft) = ([0_u8; B], [0_u8; B]);
+    match kind {
+        1 => {
+            for (px, _) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(left[k]);
+                }
+                *px = left;
+            }
+        }
+        3 => {
+            for (px, up) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(left[k].midpoint(up[k]));
+                }
+                *px = left;
+            }
+        }
+        4 => {
+            for (px, up) in pixels {
+                for k in 0..B {
+                    left[k] = px[k].wrapping_add(paeth_select(left[k], up[k], upleft[k]));
+                }
+                *px = left;
+                upleft = *up;
+            }
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
@@ -305,24 +353,82 @@ pub(super) fn filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u
             #[cfg(not(target_arch = "x86_64"))]
             let start = head;
             for i in start..n {
-                out[i] = cur[i].wrapping_sub(paeth(cur[i - bpp], prev[i], prev[i - bpp]));
+                out[i] = cur[i].wrapping_sub(paeth_select(cur[i - bpp], prev[i], prev[i - bpp]));
             }
         }
     }
 }
 
+/// `paeth` without branches, so loops over it vectorise.
+#[inline(always)]
+fn paeth_select(a: u8, b: u8, c: u8) -> u8 {
+    let (a16, b16, c16) = (i16::from(a), i16::from(b), i16::from(c));
+    let pa = (b16 - c16).abs();
+    let pb = (a16 - c16).abs();
+    let pc = (a16 + b16 - 2 * c16).abs();
+    let nearer = if pb < pa { b } else { a };
+    if pc < pa.min(pb) { c } else { nearer }
+}
+
+#[inline(always)]
+fn cost(residual: u8) -> u32 {
+    u32::from((residual as i8).unsigned_abs())
+}
+
+/// Sum of absolute residuals of every filter kind, computed without storing the filtered row.
+fn costs(bpp: usize, cur: &[u8], prev: &[u8]) -> [u32; 5] {
+    let n = cur.len();
+    let prev = &prev[..n];
+    let head = bpp.min(n);
+    let (cur_head, cur_tail) = cur.split_at(head);
+    let (prev_head, prev_tail) = prev.split_at(head);
+    let left = &cur[..n - head];
+    let upleft = &prev[..n - head];
+
+    let none: u32 = cur.iter().map(|&x| cost(x)).sum();
+    let sub: u32 = cur_head.iter().map(|&x| cost(x)).sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(left)
+            .map(|(&x, &a)| cost(x.wrapping_sub(a)))
+            .sum::<u32>();
+    let up: u32 = cur.iter().zip(prev).map(|(&x, &b)| cost(x.wrapping_sub(b))).sum();
+    let average: u32 = cur_head
+        .iter()
+        .zip(prev_head)
+        .map(|(&x, &b)| cost(x.wrapping_sub(b / 2)))
+        .sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(prev_tail)
+            .zip(left)
+            .map(|((&x, &b), &a)| cost(x.wrapping_sub(a.midpoint(b))))
+            .sum::<u32>();
+    let paeth: u32 = cur_head
+        .iter()
+        .zip(prev_head)
+        .map(|(&x, &b)| cost(x.wrapping_sub(b)))
+        .sum::<u32>()
+        + cur_tail
+            .iter()
+            .zip(prev_tail)
+            .zip(left.iter().zip(upleft))
+            .map(|((&x, &b), (&a, &c))| cost(x.wrapping_sub(paeth_select(a, b, c))))
+            .sum::<u32>();
+    [none, sub, up, average, paeth]
+}
+
 /// Picks the filter with the smallest sum of absolute residuals (the usual heuristic) and writes it to `out`.
-pub(super) fn filter_best(bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u8], scratch: &mut [u8]) -> u8 {
-    let mut best = (u64::MAX, 0);
-    for kind in 0..5u8 {
-        filter(kind, bpp, cur, prev, scratch);
-        let cost: u64 = scratch.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum();
-        if cost < best.0 {
-            best = (cost, kind);
-            out.copy_from_slice(scratch);
+pub(super) fn filter_best(bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u8]) -> u8 {
+    let costs = costs(bpp, cur, prev);
+    let mut best = 0;
+    for kind in 1..5 {
+        if costs[kind] < costs[best] {
+            best = kind;
         }
     }
-    best.1
+    filter(best as u8, bpp, cur, prev, out);
+    best as u8
 }
 
 /// Dispatched (SIMD) inverse filters against the scalar ones, and every forward filter against its inverse.
@@ -354,6 +460,17 @@ pub fn fuzz_filters_match_scalar(data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn branchless_paeth_matches_for_every_input() {
+        for a in 0..=255u8 {
+            for b in 0..=255u8 {
+                for c in 0..=255u8 {
+                    assert_eq!(paeth_select(a, b, c), paeth(a, b, c), "{a} {b} {c}");
+                }
+            }
+        }
+    }
 
     fn reference_filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8]) -> Vec<u8> {
         (0..cur.len())
@@ -408,9 +525,23 @@ mod tests {
                 for kind in 1..5u8 {
                     let mut fast = cur.clone();
                     let mut slow = cur.clone();
+                    let mut pixelwise = cur.clone();
                     assert!(unfilter(kind, bpp, &mut fast, &prev));
                     assert!(unfilter_scalar(kind, bpp, &mut slow, &prev));
+                    assert!(
+                        match bpp {
+                            1 => unfilter_pixels::<1>(kind, &mut pixelwise, &prev),
+                            2 => unfilter_pixels::<2>(kind, &mut pixelwise, &prev),
+                            3 => unfilter_pixels::<3>(kind, &mut pixelwise, &prev),
+                            4 => unfilter_pixels::<4>(kind, &mut pixelwise, &prev),
+                            6 => unfilter_pixels::<6>(kind, &mut pixelwise, &prev),
+                            _ => unfilter_pixels::<8>(kind, &mut pixelwise, &prev),
+                        } || kind == 2
+                    );
                     assert_eq!(fast, slow, "kind {kind} bpp {bpp} pixels {pixels}");
+                    if kind != 2 {
+                        assert_eq!(pixelwise, slow, "pixelwise kind {kind} bpp {bpp} pixels {pixels}");
+                    }
                 }
             }
         }

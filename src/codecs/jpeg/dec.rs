@@ -1882,7 +1882,7 @@ fn upsample_row<const AVX2: bool>(
         (1, 1) => out.copy_from_slice(&c.row(y)[..out.len()]),
         (2, 1) if do_fancy && dw > 2 => {
             let src = row(y);
-            if AVX2 && dw >= 18 {
+            if (AVX2 || !cfg!(target_arch = "x86_64")) && dw >= 18 {
                 upsample_fancy_simd::<false>(src, src, out);
                 return;
             }
@@ -1907,7 +1907,7 @@ fn upsample_row<const AVX2: bool>(
                 (r + 1).min(c.height - 1)
             };
             let (near, far) = (row(r), row(other));
-            if AVX2 && dw >= 18 {
+            if (AVX2 || !cfg!(target_arch = "x86_64")) && dw >= 18 {
                 upsample_fancy_simd::<true>(near, far, out);
                 return;
             }
@@ -1986,7 +1986,7 @@ fn upsample_fancy_simd<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) 
     #[expect(unsafe_code)]
     let done = unsafe { super::simd_x86::upsample_h2_fancy::<V2>(near, far, out) };
     #[cfg(not(target_arch = "x86_64"))]
-    let done = 1;
+    let done = upsample_h2_fancy_inner::<V2>(near, far, out);
     for i in done..dw {
         if 2 * i < out.len() {
             out[2 * i] = even(i) as u8;
@@ -1995,6 +1995,33 @@ fn upsample_fancy_simd<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) 
             out[2 * i + 1] = odd(i) as u8;
         }
     }
+}
+
+/// The inner pairs `1..` of `upsample_fancy_simd` as one loop LLVM vectorizes (NEON); returns the first pair left.
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+#[inline(always)]
+fn upsample_h2_fancy_inner<const V2: bool>(near: &[u8], far: &[u8], out: &mut [u8]) -> usize {
+    let pairs = out.as_chunks_mut::<2>().0;
+    let end = pairs.len().min(near.len() - 1);
+    if end <= 1 {
+        return 1;
+    }
+    let taps = near
+        .iter()
+        .zip(far)
+        .zip(near[1..].iter().zip(&far[1..]))
+        .zip(near[2..].iter().zip(&far[2..]));
+    for (p, (((&n0, &f0), (&n1, &f1)), (&n2, &f2))) in pairs[1..end].iter_mut().zip(taps) {
+        *p = if V2 {
+            let s = |n: u8, f: u8| u16::from(n) * 3 + u16::from(f);
+            let (a, b, c) = (s(n0, f0), s(n1, f1), s(n2, f2));
+            [((b * 3 + a + 8) >> 4) as u8, ((b * 3 + c + 7) >> 4) as u8]
+        } else {
+            let (a, b, c) = (u16::from(n0), u16::from(n1), u16::from(n2));
+            [((b * 3 + a + 1) >> 2) as u8, ((b * 3 + c + 2) >> 2) as u8]
+        };
+    }
+    end
 }
 
 #[inline(always)]
@@ -2013,6 +2040,11 @@ fn interleave(even: &[u8], odd: &[u8], out: &mut [u8]) {
 /// `jdcolor.c` `ycc_rgb_convert` with its fixed-point tables (computed inline, identical values).
 #[inline(always)]
 fn ycc_to_rgb<const AVX2: bool>(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
+    #[cfg(not(target_arch = "x86_64"))]
+    if !AVX2 {
+        ycc_to_rgb_per_pixel(y, cb, cr, out);
+        return;
+    }
     const N: usize = 16;
     #[inline(always)]
     fn block(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
@@ -2072,6 +2104,26 @@ fn ycc_to_rgb<const AVX2: bool>(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) 
     }
 }
 
+/// The same as the blocked `ycc_to_rgb`, as one loop over pixels: LLVM vectorizes its 3-byte stores into
+/// interleaved ones (NEON `vst3`) where the blocked form ends in a byte store per sample.
+#[cfg_attr(target_arch = "x86_64", allow(dead_code))]
+#[inline(always)]
+fn ycc_to_rgb_per_pixel(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
+    // The constants above 2^15 split off whole multiples of 2^16 (91881 = 2^16 + 26345, 116130 = 2^17 - 14942,
+    // -46802 = -2^16 + 18734), so the products are 16x16 bit and the sums stay in i16.
+    #[inline(always)]
+    fn high(x: i32) -> i16 {
+        ((x + 32768) >> 16) as i16
+    }
+    for (px, ((&y, &cb), &cr)) in out.as_chunks_mut::<3>().0.iter_mut().zip(y.iter().zip(cb).zip(cr)) {
+        let (y, u, v) = (i16::from(y), i16::from(cb) - 128, i16::from(cr) - 128);
+        let (wu, wv) = (i32::from(u), i32::from(v));
+        px[0] = (y + v + high(26345 * wv)).clamp(0, 255) as u8;
+        px[1] = (y - v + high(-22554 * wu + 18734 * wv)).clamp(0, 255) as u8;
+        px[2] = (y + 2 * u + high(-14942 * wu)).clamp(0, 255) as u8;
+    }
+}
+
 const CONST_BITS: i32 = 13;
 const PASS1_BITS: i32 = 2;
 
@@ -2090,7 +2142,7 @@ fn clamp_sample(x: i32) -> u8 {
 fn idct<const AVX2: bool>(
     block: &[i16; 64],
     q: &[i32; 64],
-    q16: &[i16; 64],
+    #[cfg_attr(not(target_arch = "x86_64"), allow(unused_variables))] q16: &[i16; 64],
     ssize: usize,
     out: &mut [u8],
     stride: usize,
@@ -2342,6 +2394,27 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
 mod tests {
     use super::*;
     use crate::Subsampling;
+
+    #[test]
+    fn per_pixel_ycc_matches_libjpeg_tables_for_every_input() {
+        let cb: Vec<u8> = (0..=255).collect();
+        let mut out = [0_u8; 256 * 3];
+        for y in 0..=255_u8 {
+            for cr in 0..=255_u8 {
+                ycc_to_rgb_per_pixel(&[y; 256], &cb, &[cr; 256], &mut out);
+                for (u, px) in out.as_chunks::<3>().0.iter().enumerate() {
+                    let (y, u, v) = (i32::from(y), u as i32 - 128, i32::from(cr) - 128);
+                    let want = [
+                        y + ((91881 * v + 32768) >> 16),
+                        y + ((-22554 * u + 32768 - 46802 * v) >> 16),
+                        y + ((116130 * u + 32768) >> 16),
+                    ]
+                    .map(|c| c.clamp(0, 255) as u8);
+                    assert_eq!(*px, want, "y {y} cb {u} cr {v}");
+                }
+            }
+        }
+    }
 
     fn photo(w: u32, h: u32, channels: usize, seed: u32) -> Vec<u8> {
         let mut s = seed | 1;

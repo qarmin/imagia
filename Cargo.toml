@@ -17,6 +17,7 @@ exclude = [
     "/fuzz",
     "/verify",
     "/bench",
+    "/cli",
     "/benchmark-results",
     "/patches",
     "/.github",
@@ -226,7 +227,7 @@ required-features = ["raw"]
 
 [workspace]
 resolver = "3"
-members = ["bench"]
+members = ["bench", "cli"]
 exclude = ["fuzz", "verify"]
 
 # Build profiles

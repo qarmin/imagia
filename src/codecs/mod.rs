@@ -685,6 +685,7 @@ const fn scales_low_depth(how: Encode) -> bool {
     )
 }
 
+#[allow(unused_variables, reason = "without codec features no encoder reads them")]
 pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u8>> {
     let scaled;
     let image = if image.bits() < 8 && scales_low_depth(how) {
@@ -763,7 +764,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::PngWith { level, filter } => Ok(png::encode_with(
             image,
             png::Settings {
-                level: level.min(10),
+                deflate: png::Deflate::Level(level.min(10)),
                 threads,
                 filter: match filter {
                     crate::PngFilter::Adaptive => None,

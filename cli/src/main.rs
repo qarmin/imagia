@@ -1,0 +1,96 @@
+#![allow(clippy::print_stdout, clippy::print_stderr)]
+
+mod bench;
+mod compare;
+mod convert;
+mod encoder;
+mod export;
+mod fit;
+mod info;
+mod machine;
+mod report;
+mod roundtrip;
+mod source;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use crate::encoder::Encoder;
+
+#[derive(Parser)]
+#[command(
+    name = "imgalifier",
+    version,
+    about = "Convert, inspect and benchmark images with imgalifier"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Decode a file and write it in another format
+    Convert(convert::ConvertArgs),
+    /// Show format, size, pixel layout and metadata of files
+    Info {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// List formats and encoders compiled into this binary
+    Formats,
+    /// Write the image with every encoder into a directory
+    ExportAll(export::ExportArgs),
+    /// Encode with every encoder, decode back and compare with what was encoded
+    Roundtrip(roundtrip::RoundtripArgs),
+    /// Time encoding and decoding of every encoder; prints a report to copy and compare
+    Bench(bench::BenchArgs),
+    /// Compare reports printed by `bench` (pasted into text files)
+    BenchCompare(compare::CompareArgs),
+}
+
+/// Which encoders a command runs.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct Selection {
+    /// Only these encoders (comma separated)
+    #[arg(long, value_enum, value_delimiter = ',')]
+    only: Vec<Encoder>,
+    /// Skip these encoders (comma separated)
+    #[arg(long, value_enum, value_delimiter = ',')]
+    skip: Vec<Encoder>,
+}
+
+impl Selection {
+    pub fn encoders(&self) -> Vec<Encoder> {
+        Encoder::enabled()
+            .filter(|e| self.only.is_empty() || self.only.contains(e))
+            .filter(|e| !self.skip.contains(e))
+            .collect()
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::Convert(args) => convert::run(&args).map(|()| true),
+        Command::Info { files } => Ok(info::run(&files)),
+        Command::Formats => {
+            info::formats();
+            Ok(true)
+        }
+        Command::ExportAll(args) => export::run(&args),
+        Command::Roundtrip(args) => roundtrip::run(&args),
+        Command::Bench(args) => bench::run(&args).map(|()| true),
+        Command::BenchCompare(args) => compare::run(&args).map(|()| true),
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
