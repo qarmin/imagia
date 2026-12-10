@@ -305,6 +305,26 @@ impl Encoder {
     }
 }
 
+impl Encoder {
+    /// Predictable termination (T.800 D.4.2, style 0x10): the registers are shifted out completely, so a decoder can
+    /// check that the segment ended where expected. The last byte written is not part of the segment.
+    pub(crate) fn finish_predictable(mut self) -> Vec<u8> {
+        let mut k = 12 - self.ct as i32;
+        while k > 0 {
+            self.c <<= self.ct;
+            self.ct = 0;
+            self.byte_out();
+            k -= self.ct as i32;
+        }
+        if *self.last() != 0xFF {
+            self.byte_out();
+        }
+        self.out.pop();
+        self.out.remove(0);
+        self.out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

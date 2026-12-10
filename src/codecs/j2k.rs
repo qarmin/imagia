@@ -28,8 +28,12 @@ pub(crate) fn encode_with_options(
     order: u8,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    const SUPPORTED: u8 =
-        t1::STYLE_BYPASS | t1::STYLE_RESET | t1::STYLE_TERMINATE_ALL | t1::STYLE_CAUSAL | t1::STYLE_SEGMENTATION;
+    const SUPPORTED: u8 = t1::STYLE_BYPASS
+        | t1::STYLE_RESET
+        | t1::STYLE_TERMINATE_ALL
+        | t1::STYLE_PREDICTABLE
+        | t1::STYLE_CAUSAL
+        | t1::STYLE_SEGMENTATION;
     if style & !SUPPORTED != 0 {
         return Err(Error::unsupported("jpeg2000", format!("code-block style {style:#04x}")));
     }

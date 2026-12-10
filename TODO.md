@@ -27,6 +27,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG-LS point transform (`decode_scan` `shift` and `encode_jpegls_point_transform`, the encoder is read back only by our decoder; decoded samples are shifted left, coded MAXVAL is 2^(P-Pt)-1 unless an LSE type 1 gives it; refused with mapping tables and HP transforms): decoder tested on a hand-patched stream, check against T.87 (A.? and C.2.4.1.1) and a reader that supports it.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3, also written by `encode_jpegls_mapped` (read only by our decoder; CharLS decodes mapping tables of its own files).
 - 12-bit CMYK JPEG (`encode_jpeg_cmyk16`, `decode_jpeg_cmyk16`): only read back by our decoder; check with libjpeg (12-bit build) or another reader.
+- JPEG 2000 predictable termination (style 0x10, `mq::Encoder::finish_predictable`): decoded by our decoder and OpenJPEG, never checked with a decoder that verifies the predictable termination pattern (OpenJPEG ignores it).
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
@@ -75,7 +76,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
-- Own encoder gaps against OpenJPEG: predictable termination (style 0x10), several tile-parts, layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
+- Own encoder gaps against OpenJPEG: several tile-parts, layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
 
 ### HTJ2K
 - Encoder gaps: SigProp and MagRef passes (cleanup only now), several quality layers and tiles, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.

@@ -8,7 +8,7 @@ use std::process::Command;
 
 use imgalifier::{ColorType, Encode, Image, Pixels, decode};
 
-const STYLES: [u8; 9] = [0x01, 0x02, 0x04, 0x08, 0x20, 0x05, 0x0D, 0x2F, 0x27];
+const STYLES: [u8; 12] = [0x01, 0x02, 0x04, 0x08, 0x20, 0x05, 0x0D, 0x2F, 0x27, 0x10, 0x14, 0x3F];
 
 fn picture(w: u32, h: u32, bits: u8, color: ColorType) -> Image {
     let max = (1u32 << bits) - 1;
@@ -50,7 +50,7 @@ fn every_supported_style_round_trips() {
 #[test]
 fn unsupported_styles_are_refused() {
     let image = picture(8, 8, 8, ColorType::Gray);
-    for style in [0x10, 0x40, 0x80] {
+    for style in [0x40, 0x80] {
         let how = Encode::Jpeg2000With {
             resolutions: 1,
             codeblock: 64,

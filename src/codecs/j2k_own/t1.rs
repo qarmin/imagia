@@ -12,6 +12,7 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
+pub(crate) const STYLE_PREDICTABLE: u8 = 0x10;
 /// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
 pub(crate) const STYLE_HT: u8 = 0x40;
 
@@ -619,7 +620,12 @@ impl SegmentedEncoder {
         let bytes = if self.raw_pass {
             std::mem::replace(&mut self.raw, RawWriter::new()).finish()
         } else {
-            std::mem::replace(&mut self.mq, Encoder::new()).finish()
+            let mq = std::mem::replace(&mut self.mq, Encoder::new());
+            if self.style & STYLE_PREDICTABLE != 0 {
+                mq.finish_predictable()
+            } else {
+                mq.finish()
+            }
         };
         self.segments.push(bytes);
     }
