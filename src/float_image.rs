@@ -132,6 +132,8 @@ pub enum EncodeFloat {
     Ktx2Zstd { half: bool },
     /// `Ktx2` with a box-filtered mip chain down to 1x1.
     Ktx2Mips { half: bool, zlib: bool },
+    /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
+    Ktx2ZstdMips { half: bool },
 }
 
 /// OpenEXR compression of the written file.

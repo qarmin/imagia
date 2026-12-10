@@ -214,3 +214,23 @@ fn ktx2_mip_chain_is_box_filtered_and_laid_out_smallest_first() {
     assert_eq!(level1, [2.5, 4.5]);
     assert_eq!(levels.len(), 3);
 }
+
+#[test]
+fn ktx2_zstd_mip_chain_round_trips() {
+    use imgalifier::{Encode, EncodeFloat, FloatImage, Image};
+    let data: Vec<u8> = (0..15 * 9 * 4).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::from_u8(15, 9, ColorType::Rgba, data).unwrap();
+    let bytes = image.encode(Encode::Ktx2ZstdMips).unwrap();
+    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
+    assert_eq!(
+        u32::from_le_bytes(bytes[44..48].try_into().unwrap()),
+        2,
+        "supercompression scheme"
+    );
+    let levels = level_table(&bytes);
+    assert_eq!(levels.iter().map(|l| l.2).collect::<Vec<_>>(), [540, 112, 24, 4]);
+    let floats = FloatImage::new(4, 2, ColorType::Gray, (0..8).map(|i| i as f32).collect()).unwrap();
+    let bytes = floats.encode(EncodeFloat::Ktx2ZstdMips { half: false }).unwrap();
+    assert_eq!(decode_float(&bytes).unwrap(), floats);
+    assert_eq!(level_table(&bytes).len(), 3);
+}

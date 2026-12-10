@@ -739,7 +739,13 @@ impl Reader<'_> {
                     Encode::Ktx2
                 }
             }
-            Encoder::Ktx2Zstd => Encode::Ktx2Zstd,
+            Encoder::Ktx2Zstd => {
+                if self.take(Param::Mips, a.mips, false) {
+                    Encode::Ktx2ZstdMips
+                } else {
+                    Encode::Ktx2Zstd
+                }
+            }
             Encoder::Astc => {
                 let Footprint { width, height } =
                     self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
@@ -977,7 +983,7 @@ mod tests {
             Encode::Ktx => Encoder::Ktx,
             Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
             Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
-            Encode::Ktx2Zstd => Encoder::Ktx2Zstd,
+            Encode::Ktx2Zstd | Encode::Ktx2ZstdMips => Encoder::Ktx2Zstd,
             Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,

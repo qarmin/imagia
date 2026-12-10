@@ -641,7 +641,10 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
         EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
-        EncodeFloat::Ktx2 { .. } | EncodeFloat::Ktx2Zstd { .. } | EncodeFloat::Ktx2Mips { .. } => Format::Ktx,
+        EncodeFloat::Ktx2 { .. }
+        | EncodeFloat::Ktx2Zstd { .. }
+        | EncodeFloat::Ktx2Mips { .. }
+        | EncodeFloat::Ktx2ZstdMips { .. } => Format::Ktx,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -674,6 +677,8 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Ktx2Mips { half, zlib } => {
             ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), true)
         }
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2ZstdMips { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, true),
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
@@ -893,6 +898,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "ktx")]
         Encode::Ktx2Zstd => ktx::encode2(image, ktx::Supercompression::Zstd, false),
         #[cfg(feature = "ktx")]
+        Encode::Ktx2ZstdMips => ktx::encode2(image, ktx::Supercompression::Zstd, true),
         Encode::Ktx2Mips { zlib } => ktx::encode2(image, ktx::Supercompression::zlib(zlib), true),
         #[cfg(feature = "astc")]
         Encode::Astc {
