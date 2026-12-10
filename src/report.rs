@@ -37,6 +37,17 @@ pub struct Extent {
     pub total_rows: usize,
 }
 
+impl Extent {
+    /// Share of rows read from the file, 0.0 to 1.0 (1.0 for an empty picture).
+    pub fn fraction(&self) -> f64 {
+        if self.total_rows == 0 {
+            1.0
+        } else {
+            self.valid_rows as f64 / self.total_rows as f64
+        }
+    }
+}
+
 /// How much of a file could be read, from the best to the worst case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -64,6 +75,22 @@ pub struct DecodeReport {
     pub partial_error: Option<Error>,
     /// For `Partial`: the decoded extent, when the codec reports it (PNG without interlacing so far).
     pub extent: Option<Extent>,
+}
+
+impl DecodeReport {
+    /// Share of the picture read from the file: 1.0 for `Intact` and `Tolerated`, the extent's fraction for `Partial` (`None` when the codec reports no extent), 0.0 for `Lost`.
+    pub fn recovered_fraction(&self) -> Option<f64> {
+        match self.verdict {
+            Verdict::Intact | Verdict::Tolerated => Some(1.0),
+            Verdict::Partial => self.extent.map(|e| e.fraction()),
+            Verdict::Lost => Some(0.0),
+        }
+    }
+
+    /// Whether the file is worth repairing: not lost and at least `min_fraction` of it recovered (a `Partial` file without a reported extent counts as unknown and passes only when `min_fraction` is 0).
+    pub fn is_repairable(&self, min_fraction: f64) -> bool {
+        self.verdict != Verdict::Lost && self.recovered_fraction().unwrap_or(0.0) >= min_fraction
+    }
 }
 
 impl Decode<'_> {

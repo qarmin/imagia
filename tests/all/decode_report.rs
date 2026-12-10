@@ -130,6 +130,9 @@ fn cut_top_down_bmp_reports_the_rows_read() {
             total_rows: 64
         }
     );
+    assert_eq!(report.recovered_fraction(), Some(20.0 / 64.0));
+    assert!(report.is_repairable(0.3));
+    assert!(!report.is_repairable(0.5));
 }
 
 #[cfg(feature = "bmp")]
