@@ -24,6 +24,7 @@ mod corpus_round_trip;
 mod corpus_threads;
 mod damage_partial;
 mod dds_encoders;
+mod dds_partial;
 mod dds_snorm;
 mod decode_report;
 mod decode_strict;

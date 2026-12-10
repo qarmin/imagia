@@ -164,26 +164,43 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
     };
     let mut at = start;
     let mut images = Vec::new();
-    let mut take = |lw: usize, lh: usize, images: &mut Vec<Image>| -> Result<()> {
+    // Returns false once a partial decode has run out of data.
+    let mut take = |lw: usize, lh: usize, images: &mut Vec<Image>| -> Result<bool> {
         options.limits.check(lw as u32, lh as u32, 4, 2)?;
         let len = level_len(kind, lw, lh);
-        let data = bytes
-            .get(at..at.saturating_add(len))
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
-        images.push(decode_level(kind, data, lw, lh, options)?);
-        at += len;
-        Ok(())
-    };
-    if volume {
-        for level in 0..levels {
-            for _ in 0..(depth >> level).max(1) {
-                take((w >> level).max(1), (h >> level).max(1), &mut images)?;
+        let rest = bytes.get(at..).unwrap_or_default();
+        if rest.len() < len {
+            if !options.partial || (rest.is_empty() && !images.is_empty()) {
+                return if options.partial {
+                    Ok(false)
+                } else {
+                    Err(Error::corrupt(CODEC, "truncated data"))
+                };
             }
+            let padded = [rest, &vec![0; len - rest.len()]].concat();
+            images.push(decode_level(kind, &padded, lw, lh, options)?);
+            return Ok(false);
         }
-    } else {
-        for _ in 0..slices * faces {
+        images.push(decode_level(kind, &rest[..len], lw, lh, options)?);
+        at += len;
+        Ok(true)
+    };
+    'all: {
+        if volume {
             for level in 0..levels {
-                take((w >> level).max(1), (h >> level).max(1), &mut images)?;
+                for _ in 0..(depth >> level).max(1) {
+                    if !take((w >> level).max(1), (h >> level).max(1), &mut images)? {
+                        break 'all;
+                    }
+                }
+            }
+        } else {
+            for _ in 0..slices * faces {
+                for level in 0..levels {
+                    if !take((w >> level).max(1), (h >> level).max(1), &mut images)? {
+                        break 'all;
+                    }
+                }
             }
         }
     }
@@ -236,10 +253,16 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         }
         options.limits.check(w as u32, h as u32, 3, 4)?;
         let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
-        let blocks = bytes
-            .get(start..)
-            .and_then(|d| d.get(..bw * bh * 16))
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+        let rest = bytes.get(start..).unwrap_or_default();
+        let padded;
+        let blocks = match rest.get(..bw * bh * 16) {
+            Some(blocks) => blocks,
+            None if options.partial => {
+                padded = [rest, &vec![0; bw * bh * 16 - rest.len()]].concat();
+                &padded
+            }
+            None => return Err(Error::corrupt(CODEC, "truncated data")),
+        };
         let mut rgb = vec![0f32; w * h * 3];
         let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 8 {
             options.threads
