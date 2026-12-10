@@ -48,6 +48,34 @@ impl Extent {
     }
 }
 
+/// What replaces the rows of a partial picture that were not read from the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FillMode {
+    /// Every sample zero, alpha too.
+    Zeros,
+    /// Mid-gray, alpha fully opaque.
+    Gray,
+    /// The last valid row repeated (mid-gray when no row is valid).
+    PreviousRow,
+    /// Colour zero and alpha zero (plain zeros for pictures without alpha).
+    Transparent,
+}
+
+fn fill_rows<T: Copy>(samples: &mut [T], row_len: usize, valid_rows: usize, mode: FillMode, pixel: &[T]) {
+    let start = valid_rows * row_len;
+    if mode == FillMode::PreviousRow && valid_rows > 0 {
+        let (head, tail) = samples.split_at_mut(start);
+        let last = &head[start - row_len..];
+        for row in tail.chunks_exact_mut(row_len) {
+            row.copy_from_slice(last);
+        }
+    } else {
+        for (i, sample) in samples[start..].iter_mut().enumerate() {
+            *sample = pixel[i % pixel.len()];
+        }
+    }
+}
+
 /// How much of a file could be read, from the best to the worst case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -90,6 +118,36 @@ impl DecodeReport {
     /// Whether the file is worth repairing: not lost and at least `min_fraction` of it recovered (a `Partial` file without a reported extent counts as unknown and passes only when `min_fraction` is 0).
     pub fn is_repairable(&self, min_fraction: f64) -> bool {
         self.verdict != Verdict::Lost && self.recovered_fraction().unwrap_or(0.0) >= min_fraction
+    }
+}
+
+impl DecodeReport {
+    /// Replaces the rows after [`Extent::valid_rows`] of a `Partial` picture by `mode`; does nothing without an image or extent. The row count is rescaled when the picture was decoded at a smaller scale.
+    pub fn fill_unrecovered(&mut self, mode: FillMode) {
+        let (Some(image), Some(extent)) = (self.image.as_mut(), self.extent) else {
+            return;
+        };
+        if self.verdict != Verdict::Partial || extent.total_rows == 0 {
+            return;
+        }
+        let height = image.height() as usize;
+        let valid = (extent.valid_rows * height / extent.total_rows).min(height);
+        let channels = image.channels();
+        let row_len = image.width() as usize * channels;
+        let max = image.max_value();
+        let alpha = image.color().has_alpha();
+        let value = |c: usize| match mode {
+            FillMode::Zeros | FillMode::Transparent => 0,
+            FillMode::Gray | FillMode::PreviousRow if alpha && c == channels - 1 => max,
+            FillMode::Gray | FillMode::PreviousRow => max.div_ceil(2),
+        };
+        let pixel: Vec<u16> = (0..channels).map(value).collect();
+        if let Some(v) = image.as_u8_mut() {
+            let pixel: Vec<u8> = pixel.iter().map(|&s| s as u8).collect();
+            fill_rows(v, row_len, valid, mode, &pixel);
+        } else if let Some(v) = image.as_u16_mut() {
+            fill_rows(v, row_len, valid, mode, &pixel);
+        }
     }
 }
 

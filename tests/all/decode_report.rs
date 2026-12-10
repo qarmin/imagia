@@ -260,3 +260,35 @@ fn damaged_tile_part_reports_the_tile_rows_before_it() {
     let extent = report.extent.unwrap();
     assert_eq!((extent.valid_rows, extent.total_rows), (128, 256));
 }
+
+#[cfg(feature = "bmp")]
+#[test]
+fn fill_unrecovered_rows_by_mode() {
+    use imgalifier::FillMode;
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Bmp)
+        .unwrap();
+    bytes[22..26].copy_from_slice(&(-64_i32).to_le_bytes());
+    let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let cut = &bytes[..offset + 64 * 3 * 20 + 7];
+    let row = 64 * 3;
+    let fill = |mode| {
+        let mut report = Decode::new(cut).format(imgalifier::Format::Bmp).run_report();
+        let before = report.image.clone().unwrap();
+        report.fill_unrecovered(mode);
+        (before, report.image.unwrap())
+    };
+    let (before, zeros) = fill(FillMode::Zeros);
+    let (b, z) = (before.as_u8().unwrap(), zeros.as_u8().unwrap());
+    assert_eq!(b[..20 * row], z[..20 * row]);
+    assert!(z[20 * row..].iter().all(|&s| s == 0));
+    let (_, gray) = fill(FillMode::Gray);
+    assert!(gray.as_u8().unwrap()[20 * row..].iter().all(|&s| s == 128));
+    let (_, prev) = fill(FillMode::PreviousRow);
+    let p = prev.as_u8().unwrap();
+    assert_eq!(p[63 * row..], b[19 * row..20 * row]);
+    let (_, transparent) = fill(FillMode::Transparent);
+    assert!(transparent.as_u8().unwrap()[20 * row..].iter().all(|&s| s == 0));
+}
