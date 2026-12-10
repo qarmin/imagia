@@ -1,4 +1,4 @@
-//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (modes 6 and, for opaque blocks, 1).
+//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 and, for opaque blocks, modes 0 to 3).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
 use super::bcn;
