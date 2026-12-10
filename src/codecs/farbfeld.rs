@@ -17,7 +17,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let body = &bytes[HEADER..];
     let data = match body.get(..samples * 2) {
         Some(data) => data,
-        None if options.partial => body,
+        None if options.partial => {
+            crate::report::record_rows(body.len() / (width as usize * 8).max(1), height as usize);
+            body
+        }
         None => return Err(Error::corrupt(CODEC, "truncated data")),
     };
     let mut pixels: Vec<u16> = data.as_chunks::<2>().0.iter().map(|&s| u16::from_be_bytes(s)).collect();

@@ -53,3 +53,48 @@ fn cut_png_reports_the_rows_read() {
 
     assert!(Decode::new(&bytes).run_report().extent.is_none());
 }
+
+fn extent_of_cut(format: imgalifier::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imgalifier::Extent {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(encode)
+        .unwrap();
+    let report = Decode::new(&bytes[..keep(bytes.len())]).format(format).run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    report.extent.unwrap()
+}
+
+#[cfg(feature = "qoi")]
+#[test]
+fn cut_qoi_reports_the_rows_read() {
+    let extent = extent_of_cut(imgalifier::Format::Qoi, Encode::Qoi, |n| n / 2);
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+}
+
+#[cfg(feature = "farbfeld")]
+#[test]
+fn cut_farbfeld_reports_the_rows_read() {
+    let extent = extent_of_cut(imgalifier::Format::Farbfeld, Encode::Farbfeld, |n| 16 + (n - 16) / 4);
+    assert_eq!(
+        extent,
+        imgalifier::Extent {
+            valid_rows: 16,
+            total_rows: 64
+        }
+    );
+}
+
+#[cfg(feature = "pnm")]
+#[test]
+fn cut_pnm_reports_the_rows_read() {
+    let extent = extent_of_cut(imgalifier::Format::Pnm, Encode::Pnm, |n| n - 64 * 3 * 10 - 5);
+    assert_eq!(
+        extent,
+        imgalifier::Extent {
+            valid_rows: 53,
+            total_rows: 64
+        }
+    );
+}

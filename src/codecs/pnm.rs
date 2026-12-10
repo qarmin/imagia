@@ -270,6 +270,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     let padded;
     let data = if options.partial && data.len() < binary_len {
+        let row_bytes = binary_len / (h.height as usize).max(1);
+        crate::report::record_rows(data.len() / row_bytes.max(1), h.height as usize);
         padded = [data, &vec![0; binary_len - data.len()]].concat();
         &padded[..]
     } else {

@@ -11,8 +11,8 @@ fn hash(px: [u8; 4]) -> usize {
     (usize::from(px[0]) * 3 + usize::from(px[1]) * 5 + usize::from(px[2]) * 7 + usize::from(px[3]) * 11) % 64
 }
 
-/// Decodes into `out`; `data` ends with 8 padding bytes so chunk reads need no checks, the caller compares the returned position with the real length.
-fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
+/// Decodes into `out`, returns the end position and the pixels decoded; `data` ends with 8 padding bytes so chunk reads need no checks, the caller compares the returned position with the real length.
+fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> (usize, usize) {
     let real_len = data.len() - 8;
     let mut index = [[0u8; 4]; 64];
     let mut px = [0, 0, 0, 255];
@@ -65,7 +65,7 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
         }
         i += repeat;
     }
-    if i < count { usize::MAX } else { pos }
+    (if i < count { usize::MAX } else { pos }, i)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
@@ -96,13 +96,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     padded.extend_from_slice(data);
     padded.extend_from_slice(&[0; 8]);
     let mut out = vec![0u8; pixels * channels];
-    let consumed = if channels == 3 {
+    let (consumed, decoded) = if channels == 3 {
         decode_pixels::<3>(&padded, &mut out)
     } else {
         decode_pixels::<4>(&padded, &mut out)
     };
-    if consumed > data.len() && !options.partial {
-        return Err(Error::corrupt(CODEC, "truncated data"));
+    if consumed > data.len() {
+        if !options.partial {
+            return Err(Error::corrupt(CODEC, "truncated data"));
+        }
+        crate::report::record_rows(decoded / width.max(1) as usize, height as usize);
     }
     Image::from_u8(width, height, color, out)
 }
