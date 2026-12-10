@@ -265,3 +265,79 @@ fn deep_files_of_oiiotool_flatten_like_oiiotool() {
         assert!(worst < 1e-5, "{deep}: worst difference {worst}");
     }
 }
+
+/// Scanline and tiled files of every compression and sample type written by `oiiotool` decode like `oiiotool`'s own
+/// uncompressed copy of them; skipped without the tool.
+#[test]
+fn oiiotool_files_of_every_compression_decode_like_oiiotool() {
+    use std::process::Command;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/exr_oiio");
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| -> Option<()> {
+        let out = Command::new("oiiotool").args(args).current_dir(&dir).output().ok()?;
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Some(())
+    };
+    let source = [
+        "--pattern",
+        "noise:type=gaussian:mean=0.5:stddev=0.2",
+        "75x41",
+        "4",
+        "--pattern",
+        "fill:top=0,0,0,1:bottom=1,1,1,1",
+        "75x41",
+        "4",
+        "--add",
+        "-o",
+        "src.exr",
+    ];
+    if run(&source).is_none() {
+        eprintln!("oiiotool not installed, skipped");
+        return;
+    }
+    for compression in [
+        "none", "rle", "zips", "zip", "piz", "pxr24", "b44", "b44a", "dwaa", "dwab",
+    ] {
+        for (kind, extra) in [("half", vec!["-d", "half"]), ("float", vec!["-d", "float"])] {
+            for tiled in [false, true] {
+                if kind == "float" && matches!(compression, "b44" | "b44a" | "dwaa" | "dwab") {
+                    continue;
+                }
+                let name = format!("{compression}_{kind}_{}", if tiled { "tiled" } else { "scan" });
+                let (file, plain) = (format!("{name}.exr"), format!("{name}_plain.exr"));
+                let mut args = vec!["src.exr"];
+                args.extend(&extra);
+                args.extend(["--compression", compression]);
+                if tiled {
+                    args.extend(["--tile", "16", "16"]);
+                }
+                args.extend(["-o", &file]);
+                run(&args).unwrap();
+                run(&[&file, "-d", "float", "--compression", "none", "-o", &plain]).unwrap();
+                let ours = imgalifier::decode_float(&std::fs::read(dir.join(&file)).unwrap()).unwrap();
+                let reference = imgalifier::decode_float(&std::fs::read(dir.join(&plain)).unwrap()).unwrap();
+                assert_eq!(
+                    (ours.width(), ours.height(), ours.channels()),
+                    (reference.width(), reference.height(), reference.channels()),
+                    "{name}"
+                );
+                let worst = ours
+                    .data()
+                    .iter()
+                    .zip(reference.data())
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0f32, f32::max);
+                let limit = if matches!(compression, "dwaa" | "dwab") {
+                    0.05
+                } else {
+                    1e-6
+                };
+                assert!(worst <= limit, "{name}: worst difference {worst}");
+            }
+        }
+    }
+}
