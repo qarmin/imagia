@@ -338,6 +338,11 @@ pub(crate) fn ktx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Ima
     guard("ktx", || ktx::decode_pages(bytes, options))
 }
 
+#[cfg(feature = "ktx")]
+pub(crate) fn ktx_pages_float(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::FloatImage>> {
+    guard("ktx", || ktx::decode_pages_float(bytes, options))
+}
+
 #[cfg(feature = "dds")]
 pub(crate) fn dds_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     guard("dds", || dds::decode_pages(bytes, options))

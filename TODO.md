@@ -4,7 +4,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 
 ## Verify (code exists, never built or never compared with a real reader)
 
-- KTX `Decode::frames` (`ktx.rs` `decode_pages`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
+- KTX `Decode::frames` and `Decode::frames_float` (`ktx.rs` `decode_pages`, `decode_pages_float`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
 - OpenEXR `Decode::partial` (`exr/mod.rs`: a cut file or a damaged offset table is rebuilt by scanning the chunks, a chunk failing to unpack is left black; scanline and tiled single-part files tested with the corpus, multi-part and deep files only use the table): compare with a file damaged by another tool and OpenEXR's reconstruction (`exrcheck`).
 - JPEG 2000 `Decode::partial` (`j2k_own/decoder.rs`, `codestream::parse`: tiles after a damaged tile-part are gray, a failing tile is gray, a bad packet ends its tile): tested with own tiled files only; compare with `opj_decompress -allow-partial` on a truncated file.
@@ -132,7 +132,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), `Decode::run_float` for the other images (`Decode::frames` gives every image as 8/16-bit), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), and a better T/H/planar search (endpoints come from 2-means only, no refinement).
 - ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no HDR blocks, no per-partition endpoint modes (2 or 3 partitions share one RGB or RGBA direct mode, no 4 partitions, no dual plane with partitions), dual plane only for alpha, and picks endpoints from the principal axis only; the partition seed search ranks seeds by texel spread, not by the real error.
 
 ### AVIF / HEIF

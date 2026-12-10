@@ -242,6 +242,24 @@ impl<'a> Decode<'a> {
         crate::animation::frame_iter(format, self.bytes, &options)
     }
 
+    /// Every image of a KTX texture like [`Decode::frames`] but with the range of [`Decode::run_float`]; other formats give
+    /// `run_float` as the only image.
+    pub fn frames_float(self) -> Result<Vec<crate::FloatImage>> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        #[cfg(feature = "ktx")]
+        if format == Format::Ktx {
+            let options = codecs::DecodeOptions {
+                scale: Scale::Full,
+                ..self.options()
+            };
+            return codecs::ktx_pages_float(self.bytes, &options);
+        }
+        self.run_float().map(|image| vec![image])
+    }
+
     pub fn run_float(self) -> Result<crate::FloatImage> {
         let format = match self.format {
             Some(f) => f,

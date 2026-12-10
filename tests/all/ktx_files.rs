@@ -815,3 +815,30 @@ fn partial_decode_keeps_the_start_of_supercompressed_levels() {
         );
     }
 }
+
+#[test]
+fn float_frames_hold_every_mip_level_with_full_range() {
+    use imgalifier::{EncodeFloat, FloatImage, Image};
+    let data: Vec<f32> = (0..8 * 6 * 3).map(|i| (i as f32 - 60.0) * 0.5).collect();
+    let image = FloatImage::new(8, 6, ColorType::Rgb, data).unwrap();
+    let bytes = image
+        .encode(EncodeFloat::Ktx2Mips {
+            half: false,
+            zlib: false,
+        })
+        .unwrap();
+    let frames = Decode::new(&bytes).frames_float().unwrap();
+    let sizes: Vec<_> = frames.iter().map(|f| (f.width(), f.height())).collect();
+    assert_eq!(sizes, [(8, 6), (4, 3), (2, 1), (1, 1)]);
+    assert_eq!(frames[0], image);
+    assert!(frames[1].data().iter().any(|&v| v < -1.0));
+
+    let rgb = Image::from_u8(5, 4, ColorType::Rgb, vec![200; 5 * 4 * 3]).unwrap();
+    let bytes = rgb.encode(imgalifier::Encode::Ktx2Mips { zlib: false }).unwrap();
+    let frames = Decode::new(&bytes).frames_float().unwrap();
+    assert_eq!(frames.len(), 3);
+    assert!((frames[1].data()[0] - 200.0 / 255.0).abs() < 1e-3);
+
+    let png = rgb.encode(imgalifier::Encode::Png).unwrap();
+    assert_eq!(Decode::new(&png).frames_float().unwrap().len(), 1);
+}

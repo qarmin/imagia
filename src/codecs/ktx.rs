@@ -685,7 +685,37 @@ fn decode_texture(texture: &Texture<'_>, options: &DecodeOptions) -> Result<Imag
 
 /// Half, float, packed float and BC6H textures keep their full range; the rest is the integer decode scaled to 0..1.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
-    let texture = parse(bytes, options, FIRST)?;
+    decode_texture_float(&parse(bytes, options, FIRST)?, options)
+}
+
+/// Like [`decode_pages`] with the range of [`decode_float`].
+pub(crate) fn decode_pages_float(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<FloatImage>> {
+    let first = parse(bytes, options, Pick { level: 0, all: true })?;
+    let mut images = Vec::new();
+    let mut total = 0u64;
+    for level in 0..first.levels {
+        let texture = if level == 0 {
+            None
+        } else {
+            Some(parse(bytes, options, Pick { level, all: true })?)
+        };
+        let texture = texture.as_ref().unwrap_or(&first);
+        total += (texture.w * texture.h * 16 * texture.images) as u64;
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "texture bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        for index in 0..texture.images {
+            images.push(decode_texture_float(&texture.view(index), options)?);
+        }
+    }
+    Ok(images)
+}
+
+fn decode_texture_float(texture: &Texture<'_>, options: &DecodeOptions) -> Result<FloatImage> {
     let (w, h) = (texture.w, texture.h);
     let (color, mut data) = match texture.payload {
         Payload::Blocks(Block::Bc6h { signed }) => (
@@ -696,12 +726,12 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             ColorType::Rgba,
             astc::decode_blocks_float(CODEC, footprint, &texture.data, w, h, options.threads)?.into_data(),
         ),
-        Payload::Plain(p) => match plain_samples(&texture, p) {
+        Payload::Plain(p) => match plain_samples(texture, p) {
             Samples::Float(f) => (p.color, f),
-            Samples::Int(_) => return decode(bytes, options).map(|image| FloatImage::from_image(&image)),
+            Samples::Int(_) => return decode_texture(texture, options).map(|image| FloatImage::from_image(&image)),
         },
         Payload::Blocks(_) | Payload::Astc(_) => {
-            return decode(bytes, options).map(|image| FloatImage::from_image(&image));
+            return decode_texture(texture, options).map(|image| FloatImage::from_image(&image));
         }
     };
     if texture.flip {
