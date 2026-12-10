@@ -857,37 +857,46 @@ pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Imag
 }
 
 /// Width, height and the ink amounts (0 none, 255 full) of a four-component 8-bit stream, interleaved C, M, Y, K.
+pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<u8>)> {
+    let (w, h, bits, wide) = decode_cmyk16(data, limits)?;
+    if bits != 8 {
+        return Err(unsupported("8-bit CMYK output of a stream with another precision"));
+    }
+    Ok((w, h, wide.into_iter().map(|v| v as u8).collect()))
+}
+
+/// Width, height, precision (8 or 12) and the ink amounts (0 none, `2^bits - 1` full) of a four-component stream.
 /// Adobe streams store inverted values and YCCK is converted to CMYK first, the same steps `assemble` takes before it
 /// converts to RGB.
-pub(crate) fn decode_cmyk(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<u8>)> {
+pub(crate) fn decode_cmyk16(data: &[u8], limits: &Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
-    if f.precision != 8 || f.comps.len() != 4 {
-        return Err(unsupported(
-            "CMYK output of streams that are not 8-bit with four components",
-        ));
+    if f.comps.len() != 4 {
+        return Err(unsupported("CMYK output of streams without four components"));
     }
     let planes = full_planes(&f, &quant, 8);
     let (w, h) = (f.width, f.height);
+    let max = (1i32 << f.precision) - 1;
+    let half = f64::from(1u32 << (f.precision - 1));
     let inverted = adobe_transform.is_some();
     let ycck = adobe_transform == Some(2);
     let mut out = Vec::with_capacity(w * h * 4);
     for i in 0..w * h {
         let mut cmy = [planes[0][i], planes[1][i], planes[2][i]];
         if ycck {
-            let (y, cb, cr) = (f64::from(cmy[0]), f64::from(cmy[1] - 128), f64::from(cmy[2] - 128));
+            let (y, cb, cr) = (f64::from(cmy[0]), f64::from(cmy[1]) - half, f64::from(cmy[2]) - half);
             let rgb = [
                 (y + 1.402 * cr).round() as i32,
                 (y - 0.344_136 * cb - 0.714_136 * cr).round() as i32,
                 (y + 1.772 * cb).round() as i32,
             ];
-            cmy = rgb.map(|v| 255 - v.clamp(0, 255));
+            cmy = rgb.map(|v| max - v.clamp(0, max));
         }
         for v in cmy.into_iter().chain([planes[3][i]]) {
-            let v = v.clamp(0, 255);
-            out.push((if inverted { 255 - v } else { v }) as u8);
+            let v = v.clamp(0, max);
+            out.push((if inverted { max - v } else { v }) as u16);
         }
     }
-    Ok((w, h, out))
+    Ok((w, h, f.precision, out))
 }
 
 /// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.

@@ -26,6 +26,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
 - JPEG-LS point transform (`decode_scan` `shift` and `encode_jpegls_point_transform`, the encoder is read back only by our decoder; decoded samples are shifted left, coded MAXVAL is 2^(P-Pt)-1 unless an LSE type 1 gives it; refused with mapping tables and HP transforms): decoder tested on a hand-patched stream, check against T.87 (A.? and C.2.4.1.1) and a reader that supports it.
 - JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3, also written by `encode_jpegls_mapped` (read only by our decoder; CharLS decodes mapping tables of its own files).
+- 12-bit CMYK JPEG (`encode_jpeg_cmyk16`, `decode_jpeg_cmyk16`): only read back by our decoder; check with libjpeg (12-bit build) or another reader.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
@@ -66,7 +67,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG
 - Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); a native arithmetic entropy decoder in `dec.rs` instead of the `wide::coefficients` pass.
-- CMYK output without RGB conversion for 12-bit streams and in `decode` (`decode_jpeg_cmyk` is 8-bit only and not compiled).
+- CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: non-default arithmetic conditioning for progressive scans and per-table values, CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling) for 12-bit, CMYK, other sampling, recompression, and the EXIF thumbnail.
 - Partial decode: a cut inside a progressive scan keeps nothing of that scan; modes beyond a single sequential Huffman scan.

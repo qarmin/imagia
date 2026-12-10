@@ -56,3 +56,8 @@ fn is_arithmetic(bytes: &[u8]) -> bool {
 pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
     wide::decode_cmyk(bytes, limits)
 }
+
+/// `decode_cmyk` for 8 and 12-bit streams: width, height, precision and the ink amounts.
+pub(crate) fn decode_cmyk16(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
+    wide::decode_cmyk16(bytes, limits)
+}

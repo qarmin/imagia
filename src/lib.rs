@@ -115,6 +115,20 @@ pub fn decode_jpeg_cmyk(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     Ok((w as u32, h as u32, data))
 }
 
+/// Width, height, precision (8 or 12) and interleaved C, M, Y, K ink amounts (0 none, `2^bits - 1` full) of a CMYK or
+/// YCCK JPEG, like `decode_jpeg_cmyk` but also for 12-bit extended sequential streams.
+#[cfg(feature = "jpeg")]
+pub fn decode_jpeg_cmyk16(bytes: &[u8]) -> Result<(u32, u32, u8, Vec<u16>)> {
+    let (w, h, bits, data) = codecs::jpeg::decode_cmyk16(bytes, &Limits::default())?;
+    Ok((w as u32, h as u32, bits as u8, data))
+}
+
+/// `encode_jpeg_cmyk` for samples of `bits` (8 or 12) bits: 12-bit streams are extended sequential (SOF1).
+#[cfg(feature = "jpeg")]
+pub fn encode_jpeg_cmyk16(width: u32, height: u32, bits: u8, cmyk: &[u16], quality: u8, ycck: bool) -> Result<Vec<u8>> {
+    codecs::jpeg::enc_cmyk::encode_bits(width, height, bits, cmyk, quality, ycck, Subsampling::S444)
+}
+
 /// Baseline JPEG of interleaved C, M, Y, K ink amounts (0 none, 255 full) with an Adobe marker, as Photoshop writes
 /// them (inverted samples); `ycck` stores the inks as YCbCr plus K instead of plain CMYK. `decode_jpeg_cmyk` reads the
 /// result back.

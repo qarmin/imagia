@@ -15,6 +15,27 @@ pub(crate) fn encode(
     ycck: bool,
     subsampling: Subsampling,
 ) -> Result<Vec<u8>> {
+    let wide: Vec<u16> = cmyk.iter().map(|&v| u16::from(v)).collect();
+    encode_bits(width, height, 8, &wide, quality, ycck, subsampling)
+}
+
+/// `encode` for samples of `bits` (8 or 12) bits, 0 for no ink and `2^bits - 1` for full ink.
+pub(crate) fn encode_bits(
+    width: u32,
+    height: u32,
+    bits: u8,
+    cmyk: &[u16],
+    quality: u8,
+    ycck: bool,
+    subsampling: Subsampling,
+) -> Result<Vec<u8>> {
+    if !matches!(bits, 8 | 12) {
+        return Err(Error::unsupported(CODEC, "CMYK precision other than 8 or 12 bits"));
+    }
+    let (max, half) = (f32::from((1u16 << bits) - 1), f32::from(1u16 << (bits - 1)));
+    if cmyk.iter().any(|&v| f32::from(v) > max) {
+        return Err(Error::unsupported(CODEC, "CMYK sample above the precision"));
+    }
     let (w, h) = (width as usize, height as usize);
     if w == 0 || h == 0 {
         return Err(Error::unsupported(CODEC, "empty image"));
@@ -39,13 +60,13 @@ pub(crate) fn encode(
     for y in 0..full_h {
         for x in 0..full_w {
             let at = (y.min(h - 1) * w + x.min(w - 1)) * 4;
-            let ink = |c: usize| f32::from(255 - cmyk[at + c]);
+            let ink = |c: usize| max - f32::from(cmyk[at + c]);
             let i = y * full_w + x;
             if ycck {
                 let (r, g, b) = (f32::from(cmyk[at]), f32::from(cmyk[at + 1]), f32::from(cmyk[at + 2]));
                 data[0][i] = 0.299 * r + 0.587 * g + 0.114 * b;
-                data[1][i] = -0.168_736 * r - 0.331_264 * g + 0.5 * b + 128.0;
-                data[2][i] = 0.5 * r - 0.418_688 * g - 0.081_312 * b + 128.0;
+                data[1][i] = -0.168_736 * r - 0.331_264 * g + 0.5 * b + half;
+                data[2][i] = 0.5 * r - 0.418_688 * g - 0.081_312 * b + half;
             } else {
                 for c in 0..3 {
                     data[c][i] = ink(c);
@@ -106,7 +127,7 @@ pub(crate) fn encode(
         },
         quality,
         Stream {
-            precision: 8,
+            precision: bits,
             app14: Some(&adobe),
         },
     )
