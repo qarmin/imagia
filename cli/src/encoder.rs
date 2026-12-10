@@ -108,6 +108,8 @@ pub enum Encoder {
     Ktx2Etc1Srgb,
     Ktx2Etc2Rgba,
     Ktx2Etc2RgbaSrgb,
+    Ktx2Etc2A1,
+    Ktx2Etc2A1Srgb,
     Ktx2EacR11,
     Ktx2EacRg11,
     Ktx2EacR11Signed,
@@ -831,6 +833,11 @@ impl Reader<'_> {
                     srgb: matches!(encoder, Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2RgbaSrgb),
                 }
             }
+            Encoder::Ktx2Etc2A1 | Encoder::Ktx2Etc2A1Srgb => Encode::Ktx2Etc2A1 {
+                zlib: false,
+                mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2Etc2A1Srgb,
+            },
             Encoder::Ktx2EacR11 | Encoder::Ktx2EacRg11 | Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed => {
                 Encode::Ktx2Eac {
                     two_channels: matches!(encoder, Encoder::Ktx2EacRg11 | Encoder::Ktx2EacRg11Signed),
@@ -976,6 +983,8 @@ impl Encoder {
                 | Self::Ktx2Etc1Srgb
                 | Self::Ktx2Etc2Rgba
                 | Self::Ktx2Etc2RgbaSrgb
+                | Self::Ktx2Etc2A1
+                | Self::Ktx2Etc2A1Srgb
                 | Self::Ktx2EacR11
                 | Self::Ktx2EacRg11
                 | Self::Ktx2EacR11Signed
@@ -1128,6 +1137,8 @@ mod tests {
                 srgb: true,
                 ..
             } => Encoder::Ktx2Etc2RgbaSrgb,
+            Encode::Ktx2Etc2A1 { srgb: false, .. } => Encoder::Ktx2Etc2A1,
+            Encode::Ktx2Etc2A1 { srgb: true, .. } => Encoder::Ktx2Etc2A1Srgb,
             Encode::Ktx2Eac {
                 two_channels: false,
                 signed: false,

@@ -591,6 +591,65 @@ fn ktx2_etc2_rgba_blocks_keep_alpha() {
 
 #[test]
 #[cfg(feature = "pkm")]
+fn ktx2_etc2_punch_through_blocks_keep_the_cutout() {
+    use imgalifier::{Encode, Image};
+    let (w, h) = (23usize, 14usize);
+    let rgba: Vec<u8> = (0..w * h * 4)
+        .map(|i| {
+            let (x, y) = (i / 4 % w, i / 4 / w);
+            match i % 4 {
+                0 => (x * 11 + y * 3) as u8,
+                1 => (255 - x * 9) as u8,
+                2 => (y * 17) as u8,
+                _ => {
+                    if (x as i64 - 11).pow(2) + (y as i64 - 7).pow(2) < 40 {
+                        255
+                    } else {
+                        0
+                    }
+                }
+            }
+        })
+        .collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, rgba.clone()).unwrap();
+    for (zlib, mips, srgb) in [(false, false, false), (true, false, true), (false, true, false)] {
+        let bytes = image.encode(Encode::Ktx2Etc2A1 { zlib, mips, srgb }).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
+            149 + u32::from(srgb),
+            "vkFormat"
+        );
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!(back.color(), ColorType::Rgba);
+        if mips {
+            continue;
+        }
+        let got = back.as_u8().unwrap();
+        let mut worst = 0;
+        for p in 0..w * h {
+            assert_eq!(got[p * 4 + 3], rgba[p * 4 + 3], "alpha of pixel {p}");
+            if rgba[p * 4 + 3] != 0 {
+                for c in 0..3 {
+                    worst = worst.max(got[p * 4 + c].abs_diff(rgba[p * 4 + c]));
+                }
+            }
+        }
+        assert!(worst <= 40, "colour error {worst}");
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = image
+        .encode(Encode::Ktx2Etc2A1 {
+            zlib: true,
+            mips: true,
+            srgb: false,
+        })
+        .unwrap();
+    std::fs::write(format!("{dir}/etc2_a1.ktx2"), file).unwrap();
+}
+
+#[test]
+#[cfg(feature = "pkm")]
 fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
     use imgalifier::{Encode, Image};
     let (w, h) = (13usize, 9usize);

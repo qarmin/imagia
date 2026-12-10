@@ -791,6 +791,37 @@ pub(crate) fn encode2_etc1(
     ))
 }
 
+/// KTX 2.0 with ETC2 punch-through alpha blocks (`ETC2_R8G8B8A1_UNORM_BLOCK`; alpha below 128 is transparent), one level or a
+/// box-filtered mip chain; gray becomes RGB.
+pub(crate) fn encode2_etc2_a1(image: &Image, srgb: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    let rgba = image.to_color(ColorType::Rgba);
+    let Pixels::U8(samples) = rgba.pixels() else {
+        return Err(Error::unsupported(CODEC, "ETC2 needs 8-bit input"));
+    };
+    let dims = (rgba.width(), rgba.height(), rgba.channels());
+    let (mut w, mut h) = (rgba.width() as usize, rgba.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(super::etc::encode_etc2_a1_blocks(&level, w, h));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 32;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2; samples: ETC2_COLOR (channel 2) and ETC2_ALPHA (channel 15, linear), 63 bits wide each
+    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
+    descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    descriptor.extend(words(&[63 << 16 | 15 << 24 | 1 << 28, 0, 0, u32::MAX]));
+    Ok(write2(
+        149 + u32::from(srgb),
+        1,
+        &descriptor,
+        (rgba.width(), rgba.height(), 8),
+        &levels,
+        zlib,
+    ))
+}
+
 /// KTX 2.0 with EAC blocks (`SNORM` when `signed`): `ETC2_EAC_R11_UNORM_BLOCK` from the first channel, or with `two_channels`
 /// `ETC2_EAC_RG11_UNORM_BLOCK` from the first two (gray is expanded to RGB first); 8-bit samples are widened to 11 bits.
 pub(crate) fn encode2_eac(

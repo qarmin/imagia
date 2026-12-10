@@ -970,6 +970,10 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             srgb,
         } => ktx::encode2_etc1(image, alpha, srgb, ktx::Supercompression::zlib(zlib), mips),
         #[cfg(feature = "ktx")]
+        Encode::Ktx2Etc2A1 { zlib, mips, srgb } => {
+            ktx::encode2_etc2_a1(image, srgb, ktx::Supercompression::zlib(zlib), mips)
+        }
+        #[cfg(feature = "ktx")]
         Encode::Ktx2Eac {
             two_channels,
             signed,

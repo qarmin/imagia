@@ -384,6 +384,12 @@ pub enum Encode {
         /// Tag the blocks as `ETC2_R8G8B8_SRGB_BLOCK` (sRGB transfer function in the descriptor).
         srgb: bool,
     },
+    /// KTX 2.0 with lossy ETC2 punch-through alpha blocks (`ETC2_R8G8B8A1_UNORM_BLOCK`, or `_SRGB_BLOCK` with `srgb`; 8-bit RGBA, alpha below 128 is transparent), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Etc2A1 {
+        zlib: bool,
+        mips: bool,
+        srgb: bool,
+    },
     /// KTX 2.0 with lossy unsigned EAC blocks, one channel (`ETC2_EAC_R11_UNORM_BLOCK`, from the first channel) or with `two_channels` two (`ETC2_EAC_RG11_UNORM_BLOCK`, from red and green); 8-bit input widened to 11 bits, stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
     Ktx2Eac {
         two_channels: bool,
@@ -547,6 +553,7 @@ impl Encode {
             | Self::Ktx2Block { .. }
             | Self::Ktx2BlockZstd { .. }
             | Self::Ktx2Etc1 { .. }
+            | Self::Ktx2Etc2A1 { .. }
             | Self::Ktx2Eac { .. }
             | Self::Ktx2Astc { .. } => Format::Ktx,
             Self::Astc { .. } => Format::Astc,
