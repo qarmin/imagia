@@ -1,6 +1,6 @@
 //! Lossless JPEG transformations (`jpegtran` style): the quantised coefficients are decoded, their blocks moved and
 //! their signs or positions changed in the DCT domain, and the result is entropy-coded again with optimal Huffman
-//! tables. Huffman or arithmetic files, 8-bit gray or three components, sequential or progressive (the output is baseline Huffman); the sides that a mirror moves must be multiples of the MCU
+//! tables. Huffman or arithmetic files, 8-bit gray, three or four (CMYK, YCCK) components, sequential or progressive (the output is baseline Huffman); the sides that a mirror moves must be multiples of the MCU
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
 use super::dec::{CoefComp, Coefficients, read_coefficients};
@@ -439,19 +439,25 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
         segment(&mut out, marker, &body);
     }
     let wide = comps.iter().any(|c| c.quant.iter().any(|&q| q > 255));
-    let mut seen = Vec::new();
-    for (ci, c) in comps.iter().enumerate() {
-        let tq = u8::from(ci != 0);
-        if seen.contains(&tq) {
-            continue;
-        }
-        seen.push(tq);
-        let mut payload = vec![u8::from(wide) << 4 | tq];
+    let mut distinct: Vec<[u16; 64]> = Vec::new();
+    let mut quant_slot = Vec::new();
+    for c in &comps {
+        let slot = distinct.iter().position(|q| *q == c.quant).unwrap_or_else(|| {
+            distinct.push(c.quant);
+            distinct.len() - 1
+        });
+        quant_slot.push(slot as u8);
+    }
+    if distinct.len() > 4 {
+        return Err(Error::unsupported(CODEC, "more than four quantisation tables"));
+    }
+    for (tq, quant) in distinct.iter().enumerate() {
+        let mut payload = vec![u8::from(wide) << 4 | tq as u8];
         for &natural in &NATURAL_ORDER {
             if wide {
-                payload.extend_from_slice(&c.quant[natural].to_be_bytes());
+                payload.extend_from_slice(&quant[natural].to_be_bytes());
             } else {
-                payload.push(c.quant[natural] as u8);
+                payload.push(quant[natural] as u8);
             }
         }
         segment(&mut out, 0xDB, &payload);
@@ -461,7 +467,7 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
     sof.extend_from_slice(&(width as u16).to_be_bytes());
     sof.push(comps.len() as u8);
     for (ci, c) in comps.iter().enumerate() {
-        sof.extend_from_slice(&[c.id, (c.h as u8) << 4 | c.v as u8, u8::from(ci > 0)]);
+        sof.extend_from_slice(&[c.id, (c.h as u8) << 4 | c.v as u8, quant_slot[ci]]);
     }
     segment(&mut out, if wide { 0xC1 } else { 0xC0 }, &sof);
     for (index, table) in tables.iter().enumerate() {

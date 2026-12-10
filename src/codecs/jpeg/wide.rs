@@ -752,10 +752,10 @@ fn upsample_fancy(src: &[i32], pw: usize, w: usize, h: usize, rx: usize, ry: usi
     out
 }
 
-/// The quantised coefficients of an 8-bit gray or three-component stream (any entropy coding the decoder knows), for the
-/// lossless transformations.
+/// The quantised coefficients of an 8-bit gray, three or four-component stream (any entropy coding the decoder knows),
+/// for the lossless transformations.
 pub(super) fn coefficients(data: &[u8], limits: &Limits) -> Result<super::dec::Coefficients> {
-    coefficients_with_transform(data, limits).map(|(c, _)| c)
+    coefficients_of_components(data, limits, true).map(|(c, _)| c)
 }
 
 /// The coefficients and the Adobe colour transform byte, if the stream has one.
@@ -763,12 +763,20 @@ pub(super) fn coefficients_with_transform(
     data: &[u8],
     limits: &Limits,
 ) -> Result<(super::dec::Coefficients, Option<u8>)> {
+    coefficients_of_components(data, limits, false)
+}
+
+fn coefficients_of_components(
+    data: &[u8],
+    limits: &Limits,
+    four: bool,
+) -> Result<(super::dec::Coefficients, Option<u8>)> {
     use super::dec::{CoefComp, Coefficients};
     let (f, quant, adobe_transform) = parse(data, limits)?;
     let gray_ok = f.comps.len() == 1 && f.comps[0].h == 1 && f.comps[0].v == 1;
-    if f.precision != 8 || !(gray_ok || f.comps.len() == 3) {
+    if f.precision != 8 || !(gray_ok || f.comps.len() == 3 || (four && f.comps.len() == 4)) {
         return Err(unsupported(
-            "coefficients of 12-bit, CMYK or oddly sampled gray streams",
+            "coefficients of 12-bit, four-component (outside the transformations) or oddly sampled gray streams",
         ));
     }
     let comps = f
