@@ -164,6 +164,20 @@ fn mips_option_writes_a_ktx2_mip_chain() {
 
     let result = run(&["convert", path(&input), path(&dir.join("x.png")), "--mips", "true"]);
     assert!(!result.status.success());
+
+    let block_output = dir.join("block_mips.ktx2");
+    let result = run(&[
+        "convert",
+        path(&input),
+        path(&block_output),
+        "--encoder",
+        "ktx2-block",
+        "--mips",
+        "true",
+    ]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let bytes = std::fs::read(&block_output).unwrap();
+    assert!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()) > 1);
 }
 
 #[test]

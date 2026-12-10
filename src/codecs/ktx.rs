@@ -672,14 +672,25 @@ pub(crate) fn encode2(image: &Image, zlib: Supercompression, mips: bool) -> Resu
     ))
 }
 
-/// KTX 2.0 with BC1 to BC5 or BC7 blocks (UNORM, linear transfer function), one level.
+/// KTX 2.0 with BC1 to BC5 or BC7 blocks (UNORM, linear transfer function), one level or a box-filtered mip chain.
 pub(crate) fn encode2_blocks(
     image: &Image,
     format: BlockFormat,
     zlib: Supercompression,
+    mips: bool,
     threads: usize,
 ) -> Result<Vec<u8>> {
-    let blocks = super::bcn_enc::encode_blocks(image, format, threads)?;
+    let dims = (image.width(), image.height(), image.channels());
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "block compression needs 8-bit input"));
+    };
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        let level = Image::from_u8(w, h, image.color(), level)?;
+        levels.push(super::bcn_enc::encode_blocks(&level, format, threads)?);
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
     let has_alpha = matches!(image.color(), ColorType::Rgba | ColorType::GrayAlpha);
     let vk_format = match format {
         BlockFormat::Bc1 if has_alpha => 133,
@@ -696,7 +707,7 @@ pub(crate) fn encode2_blocks(
         1,
         &block_dfd(format, has_alpha),
         (image.width(), image.height(), bytes),
-        &[blocks],
+        &levels,
         zlib,
     ))
 }

@@ -140,7 +140,7 @@ fn float_encoder(encoder: Encoder, how: &Encode) -> Option<EncodeFloat> {
             zlib: *zlib,
         });
     }
-    if let (Encoder::Ktx2Zstd, Encode::Ktx2ZstdMips) = (encoder, how) {
+    if matches!((encoder, how), (Encoder::Ktx2Zstd, Encode::Ktx2ZstdMips)) {
         return Some(EncodeFloat::Ktx2ZstdMips { half: false });
     }
     match encoder {

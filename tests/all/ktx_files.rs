@@ -253,14 +253,21 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
         let via_dds = Decode::new(&image.encode(Encode::DdsBlock { format }).unwrap())
             .run()
             .unwrap();
-        for zlib in [false, true] {
-            let bytes = image.encode(Encode::Ktx2Block { format, zlib }).unwrap();
+        for (zlib, mips) in [(false, false), (true, false), (false, true), (true, true)] {
+            let bytes = image.encode(Encode::Ktx2Block { format, zlib, mips }).unwrap();
             let back = Decode::new(&bytes).run().unwrap();
             assert_eq!(
                 back.as_u8().unwrap(),
                 via_dds.as_u8().unwrap(),
-                "{format:?} zlib={zlib}"
+                "{format:?} zlib={zlib} mips={mips}"
             );
+            let levels = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
+            let expected = if mips {
+                image.width().max(image.height()).ilog2() + 1
+            } else {
+                1
+            };
+            assert_eq!(levels, expected, "{format:?} level count");
         }
     }
     let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
@@ -269,6 +276,7 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
         .encode(Encode::Ktx2Block {
             format: BlockFormat::Bc7,
             zlib: false,
+            mips: false,
         })
         .unwrap();
     std::fs::write(format!("{dir}/bc7.ktx2"), bytes).unwrap();

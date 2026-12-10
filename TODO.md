@@ -17,7 +17,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - DNG floating point and 32-bit integer samples (`samples.rs` `wide`, `dng.rs`): the floating point predictors (3, 34894, 34895, byte plane order and step) and the default white level of 1.0 for floats, against a file from the DNG SDK or Lightroom (HDR merge) and a LibRaw rendering.
 - KTX 2.0 writer (`ktx.rs` `encode2`, `encode2_float`, `Encode::Ktx2`/`Ktx2Zlib`/`Ktx2Zstd`/`Ktx2Mips`, `EncodeFloat::Ktx2`/`Ktx2Mips`): only read back by our own decoder; check with `ktx info`/`ktx validate` or another reader (data format descriptor, level alignment, level order of the mip chain).
 - Zstandard encoder (`zstd/enc.rs`, `zstd/huff.rs` Huffman literals with direct and FSE coded weights, one and four streams, TIFF 50000 and KTX 2.0 scheme 2): read by the `zstd` tool (also the Huffman literals) and libtiff's `tiffcp`; no KTX reader other than ours has read a Zstandard level yet.
-- KTX 2.0 block writer (`Encode::Ktx2Block`, `ktx.rs` `encode2_blocks`/`block_dfd`): data format descriptor of the BC models (sample offsets and channel ids) and level alignment only read back by our decoder (which ignores the descriptor); check with `ktx validate`.
+- KTX 2.0 block writer (`Encode::Ktx2Block`, `ktx.rs` `encode2_blocks`/`block_dfd`): data format descriptor of the BC models (sample offsets and channel ids) level alignment and mip chain only read back by our decoder (which ignores the descriptor); check with `ktx validate`.
 - ASTC encoder (`Encode::Astc`, `astc/enc.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
@@ -110,7 +110,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 ### KTX, ASTC
-- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads with mip levels, Zstandard, ETC or ASTC.
+- KTX: Basis Universal payloads (vkFormat 0 with BasisLZ/ETC1S or UASTC), other mip levels, array layers, cube faces and depth slices (only the first image is decoded), KTX 2.0 writing of block-compressed payloads with Zstandard, BC6H, ETC or ASTC.
 - ASTC: 3D footprints; the encoder (`astc/enc.rs`) has no multi-partition or HDR blocks, dual plane only for alpha, and picks endpoints from the principal axis only.
 
 ### AVIF / HEIF

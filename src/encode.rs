@@ -350,10 +350,11 @@ pub enum Encode {
     },
     /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
     Ktx2ZstdMips,
-    /// KTX 2.0 with BC1 to BC5 or BC7 blocks (as `DdsBlock`, 8-bit input), one level, stored or zlib compressed.
+    /// KTX 2.0 with BC1 to BC5 or BC7 blocks (as `DdsBlock`, 8-bit input), stored or zlib compressed, with a box-filtered mip chain down to 1x1 when `mips` is set.
     Ktx2Block {
         format: BlockFormat,
         zlib: bool,
+        mips: bool,
     },
     /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
     Astc {

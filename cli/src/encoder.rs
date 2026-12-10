@@ -780,6 +780,7 @@ impl Reader<'_> {
             Encoder::Ktx2Block => Encode::Ktx2Block {
                 format: self.block(),
                 zlib: false,
+                mips: self.take(Param::Mips, a.mips, false),
             },
             Encoder::Astc => {
                 let Footprint { width, height } =
