@@ -1,5 +1,12 @@
 //! `Decode::strict` reports damage that the default decode tolerates; every committed file of the checked formats passes it untouched.
-#![cfg(all(feature = "png", feature = "jpeg", feature = "gif", feature = "webp"))]
+#![cfg(all(
+    feature = "png",
+    feature = "jpeg",
+    feature = "gif",
+    feature = "webp",
+    feature = "bmp",
+    feature = "tiff"
+))]
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
@@ -66,4 +73,38 @@ fn png_bad_crc_is_reported() {
     let ihdr_crc = 8 + 8 + 13;
     bytes[ihdr_crc] ^= 0xFF;
     assert!(!strict_ok(&bytes), "{name}");
+}
+
+#[test]
+fn bmp_size_field_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("bmp", "bmp") {
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        let mut padded = bytes.clone();
+        padded.extend_from_slice(b"garbage!!");
+        assert!(!strict_ok(&padded), "{name}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 5);
+}
+
+#[test]
+fn tiff_ifd_chain_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("tiff", "tif") {
+        if Decode::new(&bytes).run().is_err() {
+            continue;
+        }
+        assert!(strict_ok(&bytes), "{name}");
+        checked += 1;
+    }
+    assert!(checked > 5);
+    let mut looped = vec![b'I', b'I', 42, 0, 8, 0, 0, 0, 0, 0, 8, 0, 0, 0];
+    assert!(!strict_ok(&looped));
+    looped.truncate(9);
+    assert!(!strict_ok(&looped));
 }

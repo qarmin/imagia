@@ -19,6 +19,10 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Gif => gif(bytes),
         #[cfg(feature = "webp")]
         Format::Webp => webp(bytes),
+        #[cfg(feature = "bmp")]
+        Format::Bmp => bmp(bytes),
+        #[cfg(feature = "tiff")]
+        Format::Tiff => tiff(bytes),
         _ => Ok(()),
     }
 }
@@ -162,6 +166,110 @@ fn webp(bytes: &[u8]) -> Result<()> {
     }
     if bytes.len() > end + (end & 1) {
         return Err(bad("data after the RIFF chunk"));
+    }
+    Ok(())
+}
+
+/// The file size field (0 means "not set") matches the file.
+#[cfg(feature = "bmp")]
+fn bmp(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("bmp", m);
+    if !bytes.starts_with(b"BM") {
+        return Err(bad("bad signature"));
+    }
+    let size = bytes.get(2..6).ok_or_else(|| bad("truncated header"))?;
+    let size = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize;
+    if size == 0 || size == bytes.len() {
+        Ok(())
+    } else if size > bytes.len() {
+        Err(bad("file is shorter than the size field"))
+    } else {
+        Err(bad("data after the size given in the header"))
+    }
+}
+
+/// The IFD chain stays inside the file and has no loop, and every entry's out-of-line value lies inside the file.
+#[cfg(feature = "tiff")]
+fn tiff(bytes: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken("tiff", m);
+    let little = match bytes.get(..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => return Err(bad("bad byte order mark")),
+    };
+    let u16_at = |at: usize| -> Result<u64> {
+        let b = bytes.get(at..at + 2).ok_or_else(|| bad("truncated IFD"))?;
+        Ok(u64::from(if little {
+            u16::from_le_bytes([b[0], b[1]])
+        } else {
+            u16::from_be_bytes([b[0], b[1]])
+        }))
+    };
+    let u32_at = |at: usize| -> Result<u64> {
+        let b: [u8; 4] = bytes
+            .get(at..at + 4)
+            .ok_or_else(|| bad("truncated IFD"))?
+            .try_into()
+            .unwrap_or_default();
+        Ok(u64::from(if little {
+            u32::from_le_bytes(b)
+        } else {
+            u32::from_be_bytes(b)
+        }))
+    };
+    let u64_at = |at: usize| -> Result<u64> {
+        let b: [u8; 8] = bytes
+            .get(at..at + 8)
+            .ok_or_else(|| bad("truncated IFD"))?
+            .try_into()
+            .unwrap_or_default();
+        Ok(if little {
+            u64::from_le_bytes(b)
+        } else {
+            u64::from_be_bytes(b)
+        })
+    };
+    let big = match u16_at(2)? {
+        42 => false,
+        43 => true,
+        _ => return Err(bad("bad version")),
+    };
+    let (mut next, inline) = if big { (u64_at(8)?, 8) } else { (u32_at(4)?, 4) };
+    let entry_len = if big { 20 } else { 12 };
+    let mut seen = Vec::new();
+    while next != 0 {
+        if seen.contains(&next) {
+            return Err(bad("loop in the IFD chain"));
+        }
+        seen.push(next);
+        let at = usize::try_from(next).map_err(|_| bad("IFD offset out of range"))?;
+        let (count, head) = if big { (u64_at(at)?, 8) } else { (u16_at(at)?, 2) };
+        let entries = at + head;
+        for i in 0..usize::try_from(count).map_err(|_| bad("too many entries"))? {
+            let entry = entries + i * entry_len;
+            let kind = u16_at(entry + 2)?;
+            let (n, value) = if big {
+                (u64_at(entry + 4)?, entry + 12)
+            } else {
+                (u32_at(entry + 4)?, entry + 8)
+            };
+            let unit = match kind {
+                1 | 2 | 6 | 7 | 16 => 1,
+                3 | 8 => 2,
+                4 | 9 | 11 | 13 => 4,
+                5 | 10 | 12 | 17 | 18 => 8,
+                _ => continue,
+            };
+            let total = n.checked_mul(unit).ok_or_else(|| bad("entry too large"))?;
+            if total > inline {
+                let offset = if big { u64_at(value)? } else { u32_at(value)? };
+                if offset.checked_add(total).is_none_or(|end| end > bytes.len() as u64) {
+                    return Err(bad("entry value outside the file"));
+                }
+            }
+        }
+        let link = entries + usize::try_from(count).map_err(|_| bad("too many entries"))? * entry_len;
+        next = if big { u64_at(link)? } else { u32_at(link)? };
     }
     Ok(())
 }

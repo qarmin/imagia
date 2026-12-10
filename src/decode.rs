@@ -183,7 +183,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
