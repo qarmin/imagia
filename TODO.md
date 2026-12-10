@@ -5,6 +5,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Verify (code exists, never built or never compared with a real reader)
 
 - KTX `Decode::frames` (`ktx.rs` `decode_pages`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
+- DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
 - Kodak DCR white balance (`kodak_dcr.rs`): compare the multipliers of tag `0x0848 + 0x03FC` with LibRaw's.
 - Detection of TIFF-based raw files by content (`format.rs` `is_camera_raw`): run it over a wide non-raw TIFF corpus for false positives.

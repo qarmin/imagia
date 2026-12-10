@@ -123,6 +123,73 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
     Ok((kind, HEADER))
 }
 
+fn level_len(kind: Kind, w: usize, h: usize) -> usize {
+    match kind {
+        Kind::Bc1 | Kind::Bc4 { .. } => w.div_ceil(4) * h.div_ceil(4) * 8,
+        Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc5 { .. } | Kind::Bc6h { .. } | Kind::Bc7 => {
+            w.div_ceil(4) * h.div_ceil(4) * 16
+        }
+        Kind::Masks { bits, .. } => (w * h * bits as usize).div_ceil(8),
+        Kind::Rgba16 => w * h * 8,
+    }
+}
+
+/// Every image of the file in storage order: per array slice, per cube face, per mip level (volume textures: per mip level, per depth slice).
+pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
+    if w == 0 || h == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    let caps2 = le32(bytes, 112);
+    let (kind, start) = kind_of(bytes)?;
+    let levels = if le32(bytes, 8) & 0x2_0000 != 0 {
+        (le32(bytes, 28) as usize).clamp(1, 32)
+    } else {
+        1
+    };
+    let volume = caps2 & 0x20_0000 != 0;
+    let depth = if volume { (le32(bytes, 24) as usize).max(1) } else { 1 };
+    let faces = if caps2 & 0x200 != 0 {
+        (caps2 & 0xFC00).count_ones() as usize
+    } else {
+        1
+    };
+    let slices = if start > HEADER {
+        (le32(bytes, HEADER + 12) as usize).max(1)
+    } else {
+        1
+    };
+    let mut at = start;
+    let mut images = Vec::new();
+    let mut take = |lw: usize, lh: usize, images: &mut Vec<Image>| -> Result<()> {
+        options.limits.check(lw as u32, lh as u32, 4, 2)?;
+        let len = level_len(kind, lw, lh);
+        let data = bytes
+            .get(at..at.saturating_add(len))
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+        images.push(decode_level(kind, data, lw, lh, options)?);
+        at += len;
+        Ok(())
+    };
+    if volume {
+        for level in 0..levels {
+            for _ in 0..(depth >> level).max(1) {
+                take((w >> level).max(1), (h >> level).max(1), &mut images)?;
+            }
+        }
+    } else {
+        for _ in 0..slices * faces {
+            for level in 0..levels {
+                take((w >> level).max(1), (h >> level).max(1), &mut images)?;
+            }
+        }
+    }
+    Ok(images)
+}
+
 /// Exact file size implied by the header (all mip levels of all faces and array slices); `None` for volume textures.
 pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
     if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
@@ -152,14 +219,7 @@ pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
     let mut total = 0usize;
     for level in 0..levels.min(32) {
         let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-        total += match kind {
-            Kind::Bc1 | Kind::Bc4 { .. } => lw.div_ceil(4) * lh.div_ceil(4) * 8,
-            Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc5 { .. } | Kind::Bc6h { .. } | Kind::Bc7 => {
-                lw.div_ceil(4) * lh.div_ceil(4) * 16
-            }
-            Kind::Masks { bits, .. } => (lw * lh * bits as usize).div_ceil(8),
-            Kind::Rgba16 => lw * lh * 8,
-        };
+        total += level_len(kind, lw, lh);
     }
     Ok(Some(start + total * faces * slices))
 }
@@ -215,7 +275,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     options.limits.check(w as u32, h as u32, 4, 2)?;
     let (kind, start) = kind_of(bytes)?;
-    let data = &bytes[start..];
+    decode_level(kind, &bytes[start..], w, h, options)
+}
+
+fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOptions) -> Result<Image> {
     let truncated = || Error::corrupt(CODEC, "truncated data");
     let (w32, h32) = (w as u32, h as u32);
     match kind {
