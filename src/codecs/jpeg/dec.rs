@@ -1164,6 +1164,7 @@ fn decode_sequential<const AVX2: bool>(
     let mut failed = false;
     let mut resume: Option<(usize, u8)> = None;
     let mut fresh = false;
+    let mut first_failed_row: Option<usize> = None;
     for my in 0..geo.mcus_y {
         for mx in 0..geo.mcus_x {
             let index = my * geo.mcus_x + mx;
@@ -1199,6 +1200,7 @@ fn decode_sequential<const AVX2: bool>(
                         return Err(e);
                     }
                     failed = true;
+                    first_failed_row.get_or_insert(my);
                     if restart != 0
                         && let Some(number) = bits.find_restart()
                     {
@@ -1219,6 +1221,10 @@ fn decode_sequential<const AVX2: bool>(
         }
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
+    if partial {
+        let valid = first_failed_row.map_or(out.height, |row| (row * frame.comps[0].strip_rows).min(out.height));
+        crate::report::record_rows(valid, out.height);
+    }
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 #![cfg(feature = "png")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image, Verdict};
+use imgalifier::{ColorType, Decode, Encode, Image, Subsampling, Verdict};
 
 fn encoded() -> Vec<u8> {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
@@ -104,6 +104,31 @@ fn cut_pnm_reports_the_rows_read() {
 fn cut_tga_reports_the_rows_read() {
     for encode in [Encode::Tga, Encode::TgaRle] {
         let extent = extent_of_cut(imgalifier::Format::Tga, encode, |n| 18 + (n - 18) / 2);
+        assert_eq!(extent.total_rows, 64);
+        assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+    }
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn damaged_jpeg_with_restarts_reports_the_leading_rows() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::from_u8(64, 64, ColorType::Rgb, data).unwrap();
+    {
+        let interval = 4_u16;
+        let mut bytes = image
+            .encode(Encode::JpegRestart {
+                quality: 90,
+                subsampling: Subsampling::S420,
+                interval,
+                optimize: false,
+            })
+            .unwrap();
+        let at = bytes.len() / 2;
+        bytes[at..at + 8].fill(0xFF);
+        let report = Decode::new(&bytes).format(imgalifier::Format::Jpeg).run_report();
+        assert_eq!(report.verdict, Verdict::Partial);
+        let extent = report.extent.unwrap();
         assert_eq!(extent.total_rows, 64);
         assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
     }
