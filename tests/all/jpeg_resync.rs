@@ -45,3 +45,30 @@ fn damaged_restart_interval_is_skipped() {
         assert_eq!(a[24 * stride..], b[24 * stride..], "fill {fill:?}");
     }
 }
+
+fn with_comment(bytes: &[u8], segment: &[u8]) -> Vec<u8> {
+    let mut out = bytes[..2].to_vec();
+    out.extend_from_slice(segment);
+    out.extend_from_slice(&bytes[2..]);
+    out
+}
+
+#[test]
+fn damaged_app_and_comment_segments_are_skipped() {
+    let image = picture(32, 32);
+    let bytes = image
+        .encode(Encode::Jpeg {
+            quality: 85,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let past_the_end = [0xFF, 0xFE, 0xFF, 0xF0, b'a', b'b', b'c'];
+    let wrong_length = [0xFF, 0xE1, 0x00, 0x03, b'a', b'b', b'c', b'd', b'e', b'f'];
+    for segment in [&past_the_end[..], &wrong_length[..]] {
+        let damaged = with_comment(&bytes, segment);
+        Decode::new(&damaged).run().unwrap_err();
+        let got = Decode::new(&damaged).partial(true).run().unwrap();
+        assert_eq!(got.samples_u16(), whole.samples_u16());
+    }
+}

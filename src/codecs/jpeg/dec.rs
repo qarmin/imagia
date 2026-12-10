@@ -433,9 +433,20 @@ struct Parser<'a> {
     data: &'a [u8],
     at: usize,
     stream: Stream,
+    partial: bool,
 }
 
 impl Parser<'_> {
+    /// First offset at or after `from` that starts a marker this parser knows, for skipping damaged segments.
+    fn next_known_marker(&self, from: usize) -> usize {
+        let d = self.data;
+        (from..d.len().saturating_sub(1))
+            .find(|&i| {
+                d[i] == 0xFF && matches!(d[i + 1], 0xC0..=0xC2 | 0xC4 | 0xDA | 0xDB | 0xDD | 0xD9 | 0xE0..=0xEF | 0xFE)
+            })
+            .unwrap_or(d.len())
+    }
+
     /// Reads markers up to the next SOF, SOS (`at` moved to its entropy-coded data) or EOI.
     fn next(&mut self, frame: Option<&Frame>) -> Result<Next> {
         let data = self.data;
@@ -446,6 +457,13 @@ impl Parser<'_> {
             let marker = match data.get(self.at..self.at + 2) {
                 Some([0xFF, m]) => *m,
                 None if frame.is_some() => return Ok(Next::End),
+                _ if self.partial => {
+                    self.at = self.next_known_marker(self.at);
+                    if self.at >= data.len() {
+                        return Ok(Next::End);
+                    }
+                    continue;
+                }
                 _ => return Err(corrupt("expected a marker")),
             };
             match marker {
@@ -460,9 +478,13 @@ impl Parser<'_> {
                 *data.get(self.at + 2).ok_or_else(|| corrupt("short"))?,
                 *data.get(self.at + 3).ok_or_else(|| corrupt("short"))?,
             ]));
-            let seg = data
-                .get(self.at + 4..self.at + 2 + len)
-                .ok_or_else(|| corrupt("segment past the end"))?;
+            let Some(seg) = data.get(self.at + 4..self.at + 2 + len) else {
+                if self.partial && matches!(marker, 0xE0..=0xEF | 0xFE) {
+                    self.at = self.next_known_marker(self.at + 2);
+                    continue;
+                }
+                return Err(corrupt("segment past the end"));
+            };
             let next = self.at + 2 + len;
             match marker {
                 0xDE => return Err(unsupported("hierarchical frames (DHP)")),
@@ -616,7 +638,7 @@ fn read_frame(seg: &[u8], marker: u8) -> Result<Frame> {
     })
 }
 
-fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
+fn read_header(data: &[u8], partial: bool) -> Result<(Frame, Parser<'_>, Scan)> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("no SOI"));
     }
@@ -629,6 +651,7 @@ fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
             restart_interval: 0,
             adobe_transform: None,
         },
+        partial,
     };
     let mut frame = None;
     let scan = loop {
@@ -784,7 +807,7 @@ fn decode_impl<const AVX2: bool>(
     threads: usize,
 ) -> Result<Image> {
     let threads = crate::threading::resolve(threads);
-    let (mut frame, mut parser, first) = read_header(data)?;
+    let (mut frame, mut parser, first) = read_header(data, partial)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
     let (geo, mut out) = prepare(&mut frame, scale, rgb);
@@ -862,7 +885,7 @@ pub(super) struct Coefficients {
 /// Entropy-decodes every scan of a Huffman stream (sequential or progressive) into coefficient blocks without the IDCT,
 /// for the lossless transformations.
 pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coefficients> {
-    let (frame, mut parser, first) = read_header(data)?;
+    let (frame, mut parser, first) = read_header(data, false)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 2)?;
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
