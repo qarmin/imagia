@@ -12,7 +12,7 @@ use crate::{Error, Image, Result};
 const CODEC: &str = "jpeg-ls";
 
 pub(crate) fn encode(image: &Image, near: u8) -> Result<Vec<u8>> {
-    encode::encode(image, i32::from(near), encode::Ilv::Line, encode::Extras::default())
+    encode::encode(image, i32::from(near), encode::Ilv::Line, &encode::Extras::default())
 }
 
 /// Line-interleaved scan with a restart marker after every `rows` rows (contexts and the first-row neighbours reset).
@@ -21,7 +21,7 @@ pub(crate) fn encode_restart(image: &Image, near: u8, rows: u16) -> Result<Vec<u
         restart_rows: usize::from(rows),
         ..Default::default()
     };
-    encode::encode(image, i32::from(near), encode::Ilv::Line, extras)
+    encode::encode(image, i32::from(near), encode::Ilv::Line, &extras)
 }
 
 /// RGB image with the HP1, HP2 or HP3 colour transform (an APP8 `mrfx` segment tells the decoder).
@@ -36,17 +36,35 @@ pub(crate) fn encode_hp(image: &Image, near: u8, transform: u8) -> Result<Vec<u8
         hp_transform: transform,
         ..Default::default()
     };
-    encode::encode(image, i32::from(near), encode::Ilv::Line, extras)
+    encode::encode(image, i32::from(near), encode::Ilv::Line, &extras)
 }
 
 /// One scan per component instead of one line-interleaved scan.
 pub(crate) fn encode_separate_scans(image: &Image, near: u8) -> Result<Vec<u8>> {
-    encode::encode(image, i32::from(near), encode::Ilv::Separate, encode::Extras::default())
+    encode::encode(
+        image,
+        i32::from(near),
+        encode::Ilv::Separate,
+        &encode::Extras::default(),
+    )
 }
 
 /// One scan with the three components interleaved sample by sample.
 pub(crate) fn encode_sample_interleaved(image: &Image, near: u8) -> Result<Vec<u8>> {
-    encode::encode(image, i32::from(near), encode::Ilv::Sample, encode::Extras::default())
+    encode::encode(image, i32::from(near), encode::Ilv::Sample, &encode::Extras::default())
+}
+
+/// Lossless scan of palette indices with a mapping table (LSE types 2 and 3) that the decoder applies to every
+/// component; the table's entries become the samples (8 bit when all fit, else 16 bit).
+pub(crate) fn encode_mapped(indices: &Image, table: &[u16]) -> Result<Vec<u8>> {
+    if table.is_empty() || table.len() > 65535 {
+        return Err(Error::unsupported(CODEC, "mapping table needs 1 to 65535 entries"));
+    }
+    let extras = encode::Extras {
+        table: table.to_vec(),
+        ..Default::default()
+    };
+    encode::encode(indices, 0, encode::Ilv::Line, &extras)
 }
 
 fn corrupt(m: impl std::fmt::Display) -> Error {

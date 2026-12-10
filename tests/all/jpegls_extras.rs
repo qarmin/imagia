@@ -222,3 +222,32 @@ fn oversize_sides_round_trip() {
         assert!(Decode::new(&bytes).limits(limits).run().unwrap() == image, "{w}x{h}");
     }
 }
+
+#[test]
+fn mapping_tables_round_trip() {
+    let indices: Vec<u16> = noisy(21, 13, 1, 8, 9);
+    let image = Image::from_samples(21, 13, 8, ColorType::Gray, indices.clone()).unwrap();
+    let narrow: Vec<u16> = (0..256).map(|i| 255 - i).collect();
+    let decoded = Decode::new(&imgalifier::encode_jpegls_mapped(&image, &narrow).unwrap())
+        .run()
+        .unwrap();
+    assert_eq!(decoded.bits(), 8);
+    let expected: Vec<u16> = indices.iter().map(|&i| narrow[usize::from(i)]).collect();
+    assert_eq!(decoded.samples_u16(), expected);
+
+    let wide_indices = noisy(40, 30, 1, 16, 4).iter().map(|&v| v % 40000).collect::<Vec<_>>();
+    let image = Image::from_samples(40, 30, 16, ColorType::Gray, wide_indices.clone()).unwrap();
+    let wide: Vec<u16> = (0..40000u32).map(|i| (i * 3 + 7) as u16).collect();
+    let bytes = imgalifier::encode_jpegls_mapped(&image, &wide).unwrap();
+    assert!(
+        bytes.windows(2).filter(|w| *w == [0xFF, 0xF8]).count() >= 2,
+        "table split into LSE type 2 and 3"
+    );
+    let decoded = Decode::new(&bytes).run().unwrap();
+    assert_eq!(decoded.bits(), 16);
+    let expected: Vec<u16> = wide_indices.iter().map(|&i| wide[usize::from(i)]).collect();
+    assert_eq!(decoded.samples_u16(), expected);
+
+    imgalifier::encode_jpegls_mapped(&image, &wide[..100]).unwrap_err();
+    imgalifier::encode_jpegls_mapped(&image, &[]).unwrap_err();
+}

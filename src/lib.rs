@@ -137,6 +137,14 @@ pub fn encode_jpeg_cmyk_with(
     codecs::jpeg::enc_cmyk::encode(width, height, cmyk, quality, ycck, subsampling)
 }
 
+/// Lossless JPEG-LS file of palette indices (any depth of 2 to 16 bits) with a mapping table (T.87 LSE types 2 and 3):
+/// readers apply `table` to every sample, so decoding gives the table's entries (8 bit when all fit, else 16 bit).
+/// Every index must be below `table.len()`.
+#[cfg(feature = "jpeg-ls")]
+pub fn encode_jpegls_mapped(indices: &Image, table: &[u16]) -> Result<Vec<u8>> {
+    codecs::jpegls::encode_mapped(indices, table)
+}
+
 /// The own JPEG decoder without the zune-jpeg fallback, for the benchmark's identity check.
 #[cfg(feature = "jpeg")]
 #[doc(hidden)]

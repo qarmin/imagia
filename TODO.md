@@ -22,7 +22,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
 - Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, `decode_gain_map` on Ultra HDR JPEG and HEIC (AVIF `tmap` files of `avifgainmaputil combine` decode to the alternate picture), `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails.
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
-- JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3.
+- JPEG-LS LSE type 3 layout against T.87 C.2.4.1.3, also written by `encode_jpegls_mapped` (read only by our decoder; CharLS decodes mapping tables of its own files).
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
@@ -95,7 +95,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### JPEG-LS
-- Encoder: mapping tables, extended (type 3) LSE segments, restart intervals in units other than rows if T.87 allows them.
+- Encoder: restart intervals in units other than rows if T.87 allows them.
 - Decoder: a non-zero point transform in the scan header (refused now; needs a hand-built reference stream and the MAXVAL default under a point transform from T.87).
 
 ### OpenEXR
