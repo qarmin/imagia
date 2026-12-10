@@ -621,8 +621,11 @@ fn dfd(channels: usize, sample_bytes: usize, samples: Ktx2Samples) -> Vec<u8> {
     out
 }
 
-/// KTX 2.0 with UNORM formats; gray-alpha has no matching `vkFormat` that reads back as gray-alpha.
+/// KTX 2.0 with UNORM formats; gray-alpha has no `vkFormat` that reads back as gray-alpha, so it is written as RGBA.
 pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
+    if image.color() == ColorType::GrayAlpha {
+        return encode2(&image.to_color(ColorType::Rgba), zlib);
+    }
     let wide = image.bits() == 16;
     if image.bits() != 8 && !wide {
         return Err(Error::unsupported(CODEC, "only 8 and 16 bits"));
@@ -630,11 +633,10 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
     let format: u32 = match (image.color(), wide) {
         (ColorType::Gray, false) => 9,
         (ColorType::Rgb, false) => 23,
-        (ColorType::Rgba, false) => 37,
+        (ColorType::Rgba | ColorType::GrayAlpha, false) => 37,
         (ColorType::Gray, true) => 70,
         (ColorType::Rgb, true) => 84,
-        (ColorType::Rgba, true) => 91,
-        (ColorType::GrayAlpha, _) => return Err(Error::unsupported(CODEC, "gray-alpha in KTX 2.0")),
+        (ColorType::Rgba | ColorType::GrayAlpha, true) => 91,
     };
     let sample_bytes = if wide { 2 } else { 1 };
     let raw: Vec<u8> = match image.pixels() {
@@ -647,11 +649,21 @@ pub(crate) fn encode2(image: &Image, zlib: bool) -> Result<Vec<u8>> {
 
 /// KTX 2.0 with half or 32-bit float samples (`R16_SFLOAT` .. `R32G32B32A32_SFLOAT`).
 pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: bool) -> Result<Vec<u8>> {
+    if image.color() == ColorType::GrayAlpha {
+        let data = image
+            .data()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[g, a]| [g, g, g, a])
+            .collect();
+        let rgba = FloatImage::new(image.width(), image.height(), ColorType::Rgba, data)?;
+        return encode2_float(&rgba, half, zlib);
+    }
     let base = match image.color() {
         ColorType::Gray => 0,
         ColorType::Rgb => 2,
-        ColorType::Rgba => 3,
-        ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray-alpha in KTX 2.0")),
+        ColorType::Rgba | ColorType::GrayAlpha => 3,
     };
     let (format, sample_bytes) = if half { (76 + 7 * base, 2) } else { (100 + 3 * base, 4) };
     let raw: Vec<u8> = if half {

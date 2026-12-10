@@ -104,8 +104,10 @@ fn ktx2_writer_round_trips_stored_and_zlib() {
             }
         }
     }
-    let ga = Image::from_u8(2, 2, ColorType::GrayAlpha, vec![0; 8]).unwrap();
-    ga.encode(Encode::Ktx2).unwrap_err();
+    let ga = Image::from_u8(2, 1, ColorType::GrayAlpha, vec![10, 200, 30, 40]).unwrap();
+    let back = Decode::new(&ga.encode(Encode::Ktx2).unwrap()).run().unwrap();
+    assert_eq!(back.color(), ColorType::Rgba);
+    assert_eq!(back.as_u8().unwrap(), [10, 10, 10, 200, 30, 30, 30, 40]);
 }
 
 #[test]
@@ -146,9 +148,13 @@ fn ktx2_float_writer_round_trips_half_and_float() {
     .unwrap();
     assert_eq!(back.data(), [f32::INFINITY, -0.0]);
     let ga = FloatImage::new(1, 1, ColorType::GrayAlpha, vec![0.0, 1.0]).unwrap();
-    ga.encode(EncodeFloat::Ktx2 {
-        half: false,
-        zlib: false,
-    })
-    .unwrap_err();
+    let bytes = ga
+        .encode(EncodeFloat::Ktx2 {
+            half: false,
+            zlib: false,
+        })
+        .unwrap();
+    let back = decode_float(&bytes).unwrap();
+    assert_eq!(back.color(), ColorType::Rgba);
+    assert_eq!(back.data(), [0.0, 0.0, 0.0, 1.0]);
 }
