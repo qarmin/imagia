@@ -16,7 +16,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - BC7 encoder modes 0, 2, 4, 5 and 7 (`bcn_enc_subsets.rs`, `bcn_enc_alpha.rs`) and the BC6H modes 0 to 9 and 11 to 13 (`bcn_enc_bc6h.rs`): decode a written file with Pillow or bcdec (only our own decoder checked it). Signed BC6H (`EncodeFloat::DdsBc6hSigned`): only a one-region/two-region sample read by Pillow (clamped to 8 bit, matches); compare with bcdec and a DirectX reader on negative values.
 - DNG floating point and 32-bit integer samples (`samples.rs` `wide`, `dng.rs`): the floating point predictors (3, 34894, 34895, byte plane order and step) and the default white level of 1.0 for floats, against a file from the DNG SDK or Lightroom (HDR merge) and a LibRaw rendering.
 - KTX 2.0 writer (`ktx.rs` `encode2`, `encode2_float`, `Encode::Ktx2`/`Ktx2Zlib`/`Ktx2Zstd`/`Ktx2Mips`, `EncodeFloat::Ktx2`/`Ktx2Mips`): only read back by our own decoder; check with `ktx info`/`ktx validate` or another reader (data format descriptor, level alignment, level order of the mip chain).
-- Zstandard encoder (`zstd/enc.rs`, `zstd/huff.rs` Huffman literals with direct and FSE coded weights, one and four streams, sequence tables fitted to the data or one repeated symbol, TIFF 50000 and KTX 2.0 scheme 2): read by the `zstd` tool (also the Huffman literals) and libtiff's `tiffcp`; no KTX reader other than ours has read a Zstandard level yet.
+- Zstandard encoder (`zstd/enc.rs`, `zstd/huff.rs` Huffman literals with direct and FSE coded weights, one and four streams, sequence tables fitted to the data, one repeated symbol or repeated from the previous block, TIFF 50000 and KTX 2.0 scheme 2): read by the `zstd` tool (also the Huffman literals) and libtiff's `tiffcp`; no KTX reader other than ours has read a Zstandard level yet.
 - KTX 2.0 block writer (`Encode::Ktx2Block`/`Ktx2BlockZstd`, `EncodeFloat::Ktx2Bc6h`, `Encode::Ktx2Astc` (vkFormat 157 + 2 per footprint, colour model ASTC 162, one 128-bit sample, all from memory), `Encode::Ktx2Etc1` (colour model ETC2 161 with sample channel 2 from memory), `ktx.rs` `encode2_blocks`/`encode2_bc6h`/`encode2_etc1`/`block_dfd`; colour model numbers BC1A 128 to BC7 134 and the BC6H sample flags and limits from memory of khr_df.h): data format descriptor of the BC models (sample offsets and channel ids) level alignment and mip chain only read back by our decoder (which ignores the descriptor); check with `ktx validate`.
 - ASTC encoder (`Encode::Astc`, `astc/enc.rs`, partitions in `astc/enc/part.rs`): only decoded by our own decoder; decode a written file with `astcenc -dl` and compare.
 - VTF (`vtf.rs`): RGBA16161616, RGBA16161616F, ATI1N, versions 7.0/7.1, volume textures with mips.
@@ -91,7 +91,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Parallel inflate and unfiltering, a priming dictionary for the parallel deflate blocks.
 
 ### TIFF
-- Zstandard encoder: treeless/repeated Huffman tables across blocks, repeated sequence tables (mode 3), repeat offsets, levels; the same for KTX 2.0.
+- Zstandard encoder: treeless/repeated Huffman tables across blocks, repeat offsets, levels; the same for KTX 2.0.
 - Partial decode for the cases not listed under Verify.
 - Corpus: old-style LZW written by libtiff, truncated files.
 
