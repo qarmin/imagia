@@ -733,6 +733,36 @@ fn block_dfd(format: BlockFormat, has_alpha: bool) -> Vec<u8> {
     out
 }
 
+/// KTX 2.0 with ETC1 blocks stored as `ETC2_R8G8B8_UNORM_BLOCK` (ETC1 is a subset of ETC2), one level or a box-filtered
+/// mip chain; alpha is dropped and gray becomes RGB.
+pub(crate) fn encode2_etc1(image: &Image, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    let rgb = image.to_color(ColorType::Rgb);
+    let Pixels::U8(samples) = rgb.pixels() else {
+        return Err(Error::unsupported(CODEC, "ETC1 needs 8-bit input"));
+    };
+    let dims = (rgb.width(), rgb.height(), 3);
+    let (mut w, mut h) = (rgb.width() as usize, rgb.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(super::etc::encode_etc1_blocks(&level, w, h));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 16;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2, one 64-bit sample of channel ETC2_COLOR
+    descriptor.extend(words(&[161 | 1 << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
+    descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    Ok(write2(
+        147,
+        1,
+        &descriptor,
+        (rgb.width(), rgb.height(), 8),
+        &levels,
+        zlib,
+    ))
+}
+
 /// KTX 2.0 with BC6H blocks (`BC6H_UFLOAT_BLOCK` or `BC6H_SFLOAT_BLOCK`) from a float picture, one level or a box-filtered
 /// mip chain; alpha is dropped and gray becomes RGB.
 pub(crate) fn encode2_bc6h(

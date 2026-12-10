@@ -322,3 +322,38 @@ fn ktx2_bc6h_blocks_decode_like_the_dds_encoder() {
         }
     }
 }
+
+#[test]
+#[cfg(feature = "pkm")]
+fn ktx2_etc1_blocks_decode_like_the_pkm_encoder() {
+    use imgalifier::{Encode, Image};
+    let rgb: Vec<u8> = (0..13 * 9 * 3)
+        .map(|i| ((i / 3 % 13) * 17 + (i / 39) * 9 + (i % 3) * 40) as u8)
+        .collect();
+    let image = Image::from_u8(13, 9, ColorType::Rgb, rgb).unwrap();
+    let via_pkm = Decode::new(&image.encode(Encode::Pkm).unwrap()).run().unwrap();
+    for (zlib, mips) in [(false, false), (true, false), (false, true), (true, true)] {
+        let bytes = image.encode(Encode::Ktx2Etc1 { zlib, mips }).unwrap();
+        assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 147, "vkFormat");
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!(
+            back.as_u8().unwrap(),
+            via_pkm.as_u8().unwrap(),
+            "zlib={zlib} mips={mips}"
+        );
+        let levels = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
+        assert_eq!(levels, if mips { 4 } else { 1 });
+    }
+    let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        format!("{dir}/etc1.ktx2"),
+        image
+            .encode(Encode::Ktx2Etc1 {
+                zlib: false,
+                mips: true,
+            })
+            .unwrap(),
+    )
+    .unwrap();
+}
