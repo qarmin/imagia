@@ -977,11 +977,17 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
 pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     let mut images = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut ifd = Ifd::parse(bytes)?;
+    let partial = options.partial;
+    let mut ifd = Ifd::parse_with(bytes, None, partial)?;
     seen.insert(ifd.at);
     let mut total = 0u64;
     loop {
-        let image = match decode_ifd(&ifd, bytes, options, false)? {
+        let decoded = match decode_ifd(&ifd, bytes, options, false) {
+            Ok(decoded) => decoded,
+            Err(_) if partial && !images.is_empty() => break,
+            Err(e) => return Err(e),
+        };
+        let image = match decoded {
             Decoded::Image(image) => image,
             Decoded::Float(f) => f.to_image(16)?,
         };
@@ -1000,7 +1006,7 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
         if ifd.next == 0 || !seen.insert(ifd.next) || ifd.next >= bytes.len() {
             break;
         }
-        ifd = match Ifd::parse_at(bytes, Some(ifd.next)) {
+        ifd = match Ifd::parse_with(bytes, Some(ifd.next), partial) {
             Ok(next) => next,
             Err(_) => break,
         };
@@ -1236,7 +1242,7 @@ fn old_style_jpeg_chunks(
 }
 
 fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
-    decode_ifd(&Ifd::parse(bytes)?, bytes, options, want_float)
+    decode_ifd(&Ifd::parse_with(bytes, None, options.partial)?, bytes, options, want_float)
 }
 
 fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {

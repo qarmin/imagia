@@ -65,12 +65,10 @@ impl<'a> Ifd<'a> {
         })
     }
 
-    pub fn parse(data: &'a [u8]) -> Result<Self> {
-        Self::parse_at(data, None)
-    }
-
     /// The directory at `offset`, or the first one when `None`.
-    pub fn parse_at(data: &'a [u8], offset: Option<usize>) -> Result<Self> {
+    /// With `partial`, an entry count larger than the file or an entry table cut off by the end of the file keeps
+    /// the entries that are present instead of failing.
+    pub fn parse_with(data: &'a [u8], offset: Option<usize>, partial: bool) -> Result<Self> {
         let little = match data.get(..2) {
             Some(b"II") => true,
             Some(b"MM") => false,
@@ -105,17 +103,23 @@ impl<'a> Ifd<'a> {
             (offset.map_or_else(|| ifd.u32_at(4).map(|v| v as usize), Ok)?, 2, 12, 4)
         };
         ifd.at = at;
-        let count = if big {
+        let mut count = if big {
             ifd.u64_at(at)?
         } else {
             u64::from(ifd.u16_at(at)?)
         };
         at += count_size;
         if count.saturating_mul(entry_size as u64) > data.len() as u64 {
-            return Err(corrupt("IFD larger than the file"));
+            if !partial {
+                return Err(corrupt("IFD larger than the file"));
+            }
+            count = (data.len() / entry_size) as u64;
         }
         for i in 0..count as usize {
             let e = at + i * entry_size;
+            if partial && e + entry_size > data.len() {
+                break;
+            }
             let tag = ifd.u16_at(e)?;
             let kind = ifd.u16_at(e + 2)?;
             let n = if big {

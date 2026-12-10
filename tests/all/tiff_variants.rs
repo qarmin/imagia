@@ -114,12 +114,15 @@ fn tiffcp_variants_decode_like_their_source() {
         let expected = decode(corpus.join(format!("src00-64x48-{base}.tif")));
         assert_eq!(decode(data.join(format!("{variant}.tif"))), expected, "{variant}");
     }
-    let jpeg = decode(data.join("jpeg-tiled.tif"));
-    let raw = decode(corpus.join("src00-64x48-rgb-raw.tif"));
-    assert_eq!(
-        (jpeg.width(), jpeg.height(), jpeg.channels()),
-        (raw.width(), raw.height(), 3)
-    );
+    #[cfg(feature = "jpeg")]
+    {
+        let jpeg = decode(data.join("jpeg-tiled.tif"));
+        let raw = decode(corpus.join("src00-64x48-rgb-raw.tif"));
+        assert_eq!(
+            (jpeg.width(), jpeg.height(), jpeg.channels()),
+            (raw.width(), raw.height(), 3)
+        );
+    }
 }
 
 #[test]
