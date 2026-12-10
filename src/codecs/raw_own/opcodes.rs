@@ -1,6 +1,6 @@
 //! DNG opcode lists (DNG 1.7.1.0, chapter 7): parsing of the big-endian lists and the opcodes that change sample
 //! values: `MapPolynomial` (8), `GainMap` (9), `FixVignetteRadial` (3), `ScalePerRow` (12), `ScalePerColumn` (13),
-//! `MapTable` (7), `DeltaPerRow` (10) and `DeltaPerColumn` (11).
+//! `MapTable` (7), `DeltaPerRow` (10) and `DeltaPerColumn` (11); `TrimBounds` (14) is read for the crop of the developed picture.
 //! They run on values normalised to 0..1, list 2 on the raw planes after levels, list 3 on the demosaiced picture,
 //! both in the coordinates of the active area. `FixBadPixelsConstant` (4) and `FixBadPixelsList` (5) of list 1 replace
 //! stored samples by the mean of the nearest good samples of the same colour. Geometric opcodes (warps) and the others
@@ -104,6 +104,10 @@ pub enum Opcode {
     ScalePerColumn {
         area: OpcodeArea,
         scales: Vec<f32>,
+    },
+    /// Crop of the developed picture to `[top, left, bottom, right]` (bottom and right exclusive).
+    TrimBounds {
+        rect: [u32; 4],
     },
     /// Samples equal to `constant` are bad.
     FixBadPixelsConstant {
@@ -237,6 +241,9 @@ fn parse_one(id: u32, data: &[u8]) -> Option<Opcode> {
                 Opcode::DeltaPerColumn { area, deltas }
             })
         }
+        14 => Some(Opcode::TrimBounds {
+            rect: [p.u32()?, p.u32()?, p.u32()?, p.u32()?],
+        }),
         4 => {
             let constant = p.u32()?;
             p.u32()?;

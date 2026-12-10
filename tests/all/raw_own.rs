@@ -1358,3 +1358,25 @@ fn default_scale_stretches_the_developed_picture() {
     let image = mosaic.develop(Tone::Linear).unwrap();
     assert_eq!((image.width(), image.height()), (w * 2, h));
 }
+
+#[test]
+fn trim_bounds_crops_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut list = 1u32.to_be_bytes().to_vec();
+    for v in [14u32, 0x0103_0000, 0, 16, 2, 4, 12, 10] {
+        list.extend(v.to_be_bytes());
+    }
+    let file = build_dng(&layout, &[data], vec![undefined(51022, list)]);
+    let image = raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap();
+    assert_eq!((image.width(), image.height()), (6, 10));
+}
