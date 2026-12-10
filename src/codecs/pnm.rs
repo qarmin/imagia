@@ -186,10 +186,19 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let little = scale < 0.0;
     let (w, h, channels) = (w as usize, h as usize, color.channels());
     let row = w * channels;
-    let body = bytes
-        .get(t.binary_start()..)
-        .and_then(|b| b.get(..row.checked_mul(h)?.checked_mul(4)?))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?;
+    let body_len = row
+        .checked_mul(h)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| Error::corrupt(CODEC, "size overflows"))?;
+    let data = bytes.get(t.binary_start().min(bytes.len())..).unwrap_or_default();
+    let padded;
+    let body = if options.partial && data.len() < body_len {
+        padded = [data, &vec![0; body_len - data.len()]].concat();
+        &padded[..body_len]
+    } else {
+        data.get(..body_len)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?
+    };
     let mut out = vec![0f32; row * h];
     for (y, line) in body.chunks_exact(row * 4).enumerate() {
         let dest = &mut out[(h - 1 - y) * row..][..row];
@@ -287,6 +296,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             match digits.next() {
                 Some(b'0') => samples.push(1),
                 Some(b'1') => samples.push(0),
+                _ if options.partial => samples.push(1),
                 Some(_) => return Err(Error::corrupt(CODEC, "bad bitmap digit")),
                 None => return Err(truncated()),
             }
@@ -294,14 +304,23 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else if h.ascii {
         let mut t = Tokens { bytes: data, at: 0 };
         samples.reserve(count);
+        let mut damaged = false;
         for _ in 0..count {
-            let v = t.number().map_err(|_| truncated())?;
-            samples.push(
-                u16::try_from(v)
-                    .ok()
-                    .filter(|&v| u32::from(v) <= h.maxval)
-                    .ok_or_else(|| Error::corrupt(CODEC, "sample above the maximum value"))?,
-            );
+            let number = if damaged { Err(truncated()) } else { t.number() };
+            let v = match number {
+                Ok(v) => v,
+                Err(_) if options.partial => {
+                    damaged = true;
+                    0
+                }
+                Err(_) => return Err(truncated()),
+            };
+            let v = u16::try_from(v).ok().filter(|&v| u32::from(v) <= h.maxval);
+            samples.push(match v {
+                Some(v) => v,
+                None if options.partial => h.maxval as u16,
+                None => return Err(Error::corrupt(CODEC, "sample above the maximum value")),
+            });
         }
     } else if h.maxval < 256 {
         if h.maxval == 255 {

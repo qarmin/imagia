@@ -1,4 +1,4 @@
-//! `Decode::partial` of QOI, farbfeld, binary PNM, TGA, DDS and PSD files cut at three quarters: the picture keeps its size and the part that was read.
+//! `Decode::partial` of QOI, farbfeld, PNM (ASCII, binary, PFM), TGA, DDS and PSD files cut at three quarters: the picture keeps its size and the part that was read.
 #![cfg(all(
     feature = "qoi",
     feature = "farbfeld",
@@ -16,15 +16,11 @@ use imgalifier::{Decode, Format};
 const DIRS: [(&str, &[&str], Format); 6] = [
     ("tests/corpus/qoi", &["qoi"], Format::Qoi),
     ("tests/corpus/farbfeld", &["ff"], Format::Farbfeld),
-    ("tests/corpus/pnm", &["ppm", "pgm", "pbm", "pam"], Format::Pnm),
+    ("tests/corpus/pnm", &["ppm", "pgm", "pbm", "pam", "pfm"], Format::Pnm),
     ("tests/corpus/tga", &["tga"], Format::Tga),
     ("tests/corpus/dds", &["dds"], Format::Dds),
     ("tests/corpus/psd", &["psd"], Format::Psd),
 ];
-
-fn is_ascii_pnm(name: &str) -> bool {
-    name.contains("ascii")
-}
 
 #[test]
 fn cut_files_keep_the_part_that_was_read() {
@@ -36,7 +32,7 @@ fn cut_files_keep_the_part_that_was_read() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().to_string();
             let extension = path.extension().unwrap().to_string_lossy().to_lowercase();
-            if !extensions.contains(&extension.as_str()) || is_ascii_pnm(&name) || name.contains("cmyk") {
+            if !extensions.contains(&extension.as_str()) || name.contains("cmyk") {
                 continue;
             }
             let bytes = std::fs::read(&path).unwrap();
