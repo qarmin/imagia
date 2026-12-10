@@ -315,13 +315,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
 }
 
-/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present.
-fn pixel_rows(data: &[u8], stride: usize, h: usize, partial: bool) -> Result<std::borrow::Cow<'_, [u8]>> {
+/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present; only top-down files report an extent (the rows read lead the picture).
+fn pixel_rows(
+    data: &[u8],
+    stride: usize,
+    h: usize,
+    top_down: bool,
+    partial: bool,
+) -> Result<std::borrow::Cow<'_, [u8]>> {
     let need = stride * h;
     if let Some(rows) = data.get(..need) {
         return Ok(rows.into());
     }
     if partial && data.len() >= stride {
+        if top_down {
+            crate::report::record_rows(data.len() / stride, h);
+        }
         let mut padded = data.to_vec();
         padded.resize(need, 0);
         return Ok(padded.into());
@@ -336,7 +345,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
     let indices = if info.compression == 1 || info.compression == 2 {
         rle_indices(info, data, partial)?
     } else {
-        let rows = pixel_rows(data, stride, h, partial)?;
+        let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
         let mut v = Vec::with_capacity(w * h);
         for row in rows.chunks_exact(stride) {
             v.extend((0..w).map(|x| match bpp {
@@ -381,7 +390,7 @@ fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, part
     let (w, h) = (info.width, info.height);
     let bytes_per_pixel = info.bpp as usize / 8;
     let stride = (w * info.bpp as usize).div_ceil(32) * 4;
-    let rows = pixel_rows(data, stride, h, partial)?;
+    let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
     let with_alpha_mask = info.masks[3].bits > 0;
     let channels = if with_alpha_mask { 4 } else { 3 };
     let mut out = vec![0u8; w * h * channels];

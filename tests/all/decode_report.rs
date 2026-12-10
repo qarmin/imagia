@@ -109,6 +109,29 @@ fn cut_tga_reports_the_rows_read() {
     }
 }
 
+#[cfg(feature = "bmp")]
+#[test]
+fn cut_top_down_bmp_reports_the_rows_read() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Bmp)
+        .unwrap();
+    bytes[22..26].copy_from_slice(&(-64_i32).to_le_bytes());
+    let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
+    let report = Decode::new(&bytes[..offset + 64 * 3 * 20 + 7])
+        .format(imgalifier::Format::Bmp)
+        .run_report();
+    assert_eq!(report.verdict, Verdict::Partial);
+    assert_eq!(
+        report.extent.unwrap(),
+        imgalifier::Extent {
+            valid_rows: 20,
+            total_rows: 64
+        }
+    );
+}
+
 #[cfg(feature = "jpeg")]
 #[test]
 fn damaged_jpeg_with_restarts_reports_the_leading_rows() {
