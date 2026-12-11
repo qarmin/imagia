@@ -84,7 +84,9 @@ fn jpeg_decoder(b: &[u8]) -> Result<Out> {
 }
 
 fn image_crate(b: &[u8]) -> Result<Out> {
-    let img = image::load_from_memory(b)?;
+    // TGA has no signature, so the format cannot be guessed from the content
+    let img = image::load_from_memory(b)
+        .or_else(|e| image::load_from_memory_with_format(b, image::ImageFormat::Tga).map_err(|_| e))?;
     let (width, height) = (img.width() as usize, img.height() as usize);
     let channels = usize::from(img.color().channel_count());
     let data = match channels {
@@ -125,6 +127,14 @@ fn png_crate(b: &[u8]) -> Result<Out> {
 fn tiff_crate(b: &[u8]) -> Result<Out> {
     let mut d = tiff::decoder::Decoder::new(Cursor::new(b))?;
     let (w, h) = d.dimensions()?;
+    // the crate returns these as packed bits, separate planes or raw CMYK/YCbCr, which are not comparable with 8-bit RGB
+    use tiff::ColorType as C;
+    let color = d.colortype()?;
+    let packed = matches!(color, C::Gray(b) | C::GrayA(b) | C::RGB(b) | C::RGBA(b) | C::Palette(b) if b < 8);
+    let planar = d.find_tag_unsigned::<u16>(tiff::tags::Tag::PlanarConfiguration)? == Some(2);
+    if packed || planar || matches!(color, C::CMYK(_) | C::CMYKA(_) | C::YCbCr(_)) {
+        return Err(anyhow!("not interleaved 8-bit samples ({color:?}, planar {planar})"));
+    }
     let data = match d.read_image()? {
         tiff::decoder::DecodingResult::U8(v) => v,
         tiff::decoder::DecodingResult::U16(v) => v.iter().map(|&x| (x >> 8) as u8).collect(),

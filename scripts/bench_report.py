@@ -15,7 +15,7 @@ from benchlib import results  # noqa: E402
 from benchlib.impls import ROOT  # noqa: E402
 
 OURS = ("own", "wrapper")
-TIMED = ("ok", "limit_hit", "mismatch")
+TIMED = ("ok", "limit_hit", "mismatch", "known_diff")
 
 
 def geomean(values):
@@ -178,6 +178,17 @@ def problems_section(rows):
     return out + [""]
 
 
+def known_section(rows):
+    shown = Counter((r["implementation"], r["format"], r["note"]) for r in rows if r["status"] in ("known_diff", "unsupported"))
+    if not shown:
+        return []
+    out = ["## Known differences and limits", "", "Outputs that differ from the in-process reference for a known reason (`known_diff`, timed but not used as a speed reference) and files a tool reports as unsupported (`unsupported`, no timing); rules in `scripts/benchlib/known.py`. Cases known to fail are not run; `--no-known` runs everything.", "",
+           "| implementation | format | rows | reason |", "|---|---|---|---|"]
+    for (impl, fmt, note), n in sorted(shown.items()):
+        out.append(f"| {impl} | {fmt} | {n} | {note.removeprefix('known: ').replace('|', chr(92) + '|')} |")
+    return out + [""]
+
+
 def build(paths, formats=None, modes=None):
     rows = [r for r in load(paths) if (not formats or r["format"] in formats) and (not modes or r["mode"] in modes)]
     lines = ["# Benchmark report", "", f"Source: {', '.join(Path(p).name for p in map(Path, paths))}, {len(rows)} rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). "
@@ -198,7 +209,7 @@ def build(paths, formats=None, modes=None):
             no_result += empty
         if mode == "ultrafast":
             lines += ["Ultrafast timings were taken with several jobs running at once (shared caches, memory bandwidth, turbo clocks): use them to find crashes, mismatches and large gaps, not for exact ratios.", ""]
-    lines += no_result_section(no_result) + problems_section(rows)
+    lines += no_result_section(no_result) + known_section(rows) + problems_section(rows)
     return "\n".join(lines) + "\n"
 
 

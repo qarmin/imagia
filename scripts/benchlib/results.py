@@ -4,6 +4,8 @@ import threading
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from . import known
+
 ROOT = Path(__file__).resolve().parents[2]
 
 COLUMNS = ["timestamp", "mode", "machine", "format", "file", "size", "operation", "group", "implementation", "kind", "version", "mt_capable",
@@ -31,7 +33,7 @@ def read_rows(path):
     latest = {}
     for r in rows:
         latest[key_of(r)] = r
-    return list(latest.values())
+    return [r for r in map(known.reclassify, latest.values()) if r]
 
 
 def rewrite(path, rows):

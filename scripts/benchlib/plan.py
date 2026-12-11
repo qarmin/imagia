@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import known
 from .impls import ROOT, REGISTRY
 
 TMP = ROOT / "tmp"
@@ -83,7 +84,7 @@ def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=
             files = [(f, p) for f, p in files if seen.setdefault(f, []).append(p) or len(seen[f]) <= 2]
         for fmt, rel in files:
             for impl in REGISTRY:
-                if impl.op == "decode" and fmt in impl.formats and impl_ok(impl):
+                if impl.op == "decode" and fmt in impl.formats and impl_ok(impl) and not known.skipped(impl.name, "decode", fmt, rel):
                     plan += variants(impl, fmt, rel)
     if op in (None, "encode"):
         sources = [s for s in encode_sources() if file_ok(s)]

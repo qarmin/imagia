@@ -33,7 +33,7 @@ class Impl:
     tool: str = ""
     build: object = None
     out_ext: str = ""
-    alt_ext: str = ""
+    alt_ext: str = ""  # comma separated extensions tried in order when the first output extension fails
     kind_by_format: dict = field(default_factory=dict)
     note: str = ""
     # how a thread count reaches the implementation, shown in the docs and the CSV note column
@@ -245,6 +245,7 @@ def build_registry():
     r.append(rust_dec("dcmnorm-jpegls", ["jpeg-ls"], "external", "no", "dcmnorm-jpegls", "single-threaded crate"))
     r.append(rust_dec("image", IMAGE_CRATE_FORMATS, "external", "no", "image", "single-threaded crate"))
     r.append(tool_dec("djxl", "djxl", ["jxl"], "yes", b_djxl, "ppm", "--num_threads=0 (none) or N"))
+    r[-1].alt_ext = "pgm,pam"
     r.append(tool_dec("opj_decompress", "opj_decompress", ["jpeg2000", "htj2k"], "yes", b_opj_dec, "pnm", "-threads N"))
     r.append(tool_dec("ojph_expand", "ojph_expand", ["htj2k"], "no", b_ojph_dec, "ppm", "no thread option"))
     r[-1].alt_ext = "pgm"

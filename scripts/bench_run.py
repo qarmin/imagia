@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bench_report  # noqa: E402
-from benchlib import execute, plan, results  # noqa: E402
+from benchlib import execute, known, plan, results  # noqa: E402
 from benchlib.impls import ROOT  # noqa: E402
 
 MODES = {
@@ -41,13 +41,14 @@ def parse():
     ap.add_argument("--largest", action="store_true", help="decode: only the largest file of each format")
     ap.add_argument("--smoke", action="store_true", help="2 images per format; results go to tmp/test_out/bench_smoke instead of benchmark-results")
     ap.add_argument("--csv", help="result file (default benchmark-results/<mode>.csv)")
-    ap.add_argument("--rerun", choices=["all", "failed"], help="all: ignore the CSV; failed: redo error, limit_hit, timeout and tool_missing rows")
+    ap.add_argument("--rerun", choices=["all", "failed"], help="all: ignore the CSV; failed: redo error, mismatch, limit_hit, timeout and tool_missing rows")
     ap.add_argument("--limit", type=float, help="per item time limit in seconds (default depends on the mode)")
     ap.add_argument("--hard-cap", type=float, default=120.0, help="seconds after which a process is killed (default 120)")
     ap.add_argument("--iters", type=int, help="measured iterations (default depends on the mode)")
     ap.add_argument("--mt-threads", type=int, default=4, help="threads of the multi-thread variants (default 4: more threads cost start-up and resources for little gain)")
     ap.add_argument("--jobs", type=int, default=6, help="ultrafast: concurrent single-threaded jobs (default 6)")
     ap.add_argument("--summary-every", type=int, default=0, help="print the status summary every N items (default never; SIGUSR1 prints it at any time)")
+    ap.add_argument("--no-known", action="store_true", help="also run and report the cases listed in scripts/benchlib/known.py as unsupported or known differences")
     ap.add_argument("--dry-run", action="store_true", help="only count the planned items")
     return ap.parse_args()
 
@@ -98,6 +99,7 @@ def start_log(mode):
 
 def main():
     a = parse()
+    known.ENABLED = not a.no_known
     if a.command == "list":
         return list_impls()
     if a.command == "run" and not a.dry_run:
@@ -124,7 +126,7 @@ def main():
     def pending(k):
         if a.rerun == "all" or k not in by_key:
             return True
-        return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES
+        return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES | {"mismatch"}
 
     todo = [(it, k) for it, (k, _) in zip(items, keys) if pending(k)]
     already = len(items) - len(todo)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from . import known
 from .impls import DECODE_REF, ROOT, version_of
 from .plan import TMP, size_of
 from .results import COLUMNS  # noqa: F401  (rows follow COLUMNS)
@@ -94,12 +95,17 @@ def pnm_source(rel):
     cache.mkdir(parents=True, exist_ok=True)
     out = cache / (rel.replace("/", "_") + ".pnm")
     if not out.exists():
-        subprocess.run([str(BIN), "to-pnm", str(TMP / rel), str(out)], check=True, capture_output=True)
+        # jobs run concurrently: a half written cache file must never be visible
+        partial = out.with_name(f"{out.name}.{os.getpid()}.{threading.get_ident()}")
+        subprocess.run([str(BIN), "to-pnm", str(TMP / rel), str(partial)], check=True, capture_output=True)
+        os.replace(partial, out)
     with out.open("rb") as f:
         suffix = ".pgm" if f.read(2) == b"P5" else ".ppm"
     named = out.with_suffix(suffix)
-    if not named.exists():
+    try:
         named.symlink_to(out)
+    except FileExistsError:
+        pass
     return str(named)
 
 
@@ -139,7 +145,7 @@ def run_tool(cfg, item, core, slot):
     src = str(TMP / item.file)
     ctx = {"pnm": pnm_source(item.file)} if impl.op != "decode" else {}
     argv, env = impl.build(src, str(out), t, ctx)
-    alt = [impl.alt_ext] if impl.alt_ext else []
+    alt = impl.alt_ext.split(",")[::-1] if impl.alt_ext else []
     env = {**(SINGLE_THREAD_ENV if t == 1 else {}), **env}
     pin = core if t == 1 else None
     start = time.perf_counter()
@@ -154,7 +160,7 @@ def run_tool(cfg, item, core, slot):
             row.update(status="timeout", note=f"killed after {cfg.hard_cap_s:.0f} s hard cap")
             finish_ratio(row, wall_sum, cpu_sum)
             return row
-        if rc != 0 and alt:
+        while rc != 0 and alt:
             out = workdir / f"out.{alt.pop()}"
             argv, env2 = impl.build(src, str(out), t, ctx)
             wall, cpu, rc, _, err, timed_out = run_proc(argv, env2 if not env else {**env, **env2}, pin, cfg.hard_cap_s)
@@ -204,6 +210,5 @@ def run_item(cfg, item, core, slot):
         row = base_row(cfg, item, core)
         row.update(status="tool_missing", note=f"tool missing: {item.impl.tool}", threads_requested=1, version="tool missing")
         return row
-    if item.impl.rust_id:
-        return run_rust(cfg, item, core)
-    return run_tool(cfg, item, core, slot)
+    row = run_rust(cfg, item, core) if item.impl.rust_id else run_tool(cfg, item, core, slot)
+    return known.reclassify(row)

@@ -24,7 +24,7 @@ just bench-report                    # markdown tables of benchmark-results/*.cs
 python3 -I scripts/bench_run.py list # implementation table with versions
 ```
 
-Other options: `--limit <s>` per-item limit, `--hard-cap <s>` (default 120) after which a process group is killed, `--iters N`, `--rerun failed` (redo error, limit_hit, timeout and tool_missing rows) or `--rerun all` (deletes the old rows first, so nothing stale such as removed thread counts or old versions stays; with `--format/--file/--impl/--op` only the matching rows are replaced), `--dry-run`, `--summary-every N`. Send `kill -USR1 <pid>` (the pid is printed at the start) for a summary at any time.
+Other options: `--limit <s>` per-item limit, `--hard-cap <s>` (default 120) after which a process group is killed, `--iters N`, `--rerun failed` (redo error, mismatch, limit_hit, timeout and tool_missing rows) or `--rerun all` (deletes the old rows first, so nothing stale such as removed thread counts or old versions stays; with `--format/--file/--impl/--op` only the matching rows are replaced), `--dry-run`, `--summary-every N`. Send `kill -USR1 <pid>` (the pid is printed at the start) for a summary at any time.
 
 Progress line per finished item:
 
@@ -110,8 +110,9 @@ Parameters of the encoders are chosen to be comparable, not best: JPEG quality 9
 Known limits of the numbers:
 
 - Tools are timed as whole processes (start-up of 5 to 50 ms, reading, writing a PPM/PNG file), the in-process Rust rows time only the decode or encode call (the file is read before). Small files favour the in-process rows.
-- Corpus files with hostile variants (unusual J2K progression orders, subsampled components, HEIC without a decoding plugin) produce `error` rows for the tools that cannot read them; that is information, not a harness failure.
-- `oiiotool` writes slightly different 8-bit values for several formats (the check reports a low PSNR), `mismatch` rows of external tools are not a defect of imagia by themselves; the reference of the check is another decoder, see the `check` column.
+- Corpus files with hostile variants (unusual J2K progression orders, subsampled components, HEIC without a decoding plugin) that a tool cannot read are listed in `scripts/benchlib/known.py` as `skip` rules: the item is not planned, because it could only produce an `error` row. The same file lists `diff` rules, outputs that differ from the reference by a convention (alpha, EXIF orientation, float scaling, `oiiotool` writing other 8-bit values); such rows are timed, stored as `known_diff`, shown in the report section "Known differences" with the reason and never used as a speed reference. Only a `mismatch` or `error` that no rule explains is a problem. A reason that starts with "unverified" was not checked against a third decoder. `--no-known` runs and reports everything. Reading the CSV applies the rules, so adding one also cleans old rows.
+- The in-process reference of the check refuses what it cannot return as interleaved 8-bit samples (the `tiff` crate: packed bits, separate planes, raw CMYK or YCbCr); the check then says `reference tiff failed` and the item is not a mismatch.
+- `magick` is skipped for a format when `magick -list format` does not list it as readable on the machine (JPEG XL, OpenEXR, ...).
 - Rows made with another thread count (the earlier runs used all 24 logical cores) stay in the CSV as separate rows and show up as separate thread variants in the report. The multi-thread rows depend on turbo clocks and other load: run the slow mode on an idle machine.
 
 Every `run` also tees its console output to `tmp/bench_logs/<mode>-<time>.log` and, when it ends, writes `benchmark-results/<mode>.md` (the report of that CSV, starting with a table of all problems with their notes). The console shows one line per item and a short final count; `--summary-every N` or SIGUSR1 prints the status view on demand.
