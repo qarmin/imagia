@@ -333,11 +333,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         let rgb = cmyk_to_rgb_planes(&cmyk, max);
         return Image::from_planes(width as u32, height as u32, precision as u8, ColorType::Rgb, &rgb);
     }
-    if jp2.enumerated_colourspace == Some(ENUMCS_SYCC) && planes.len() == 3 {
+    if planes.len() == 3 && (jp2.enumerated_colourspace == Some(ENUMCS_SYCC) || chroma_subsampled(&channels)) {
         let rgb = sycc_to_rgb_planes(&planes, precision, max);
         return Image::from_planes(width as u32, height as u32, precision as u8, color, &rgb);
     }
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
+}
+
+/// opj_decompress treats three components with subsampled chroma as sYCC whatever the colour specification says.
+fn chroma_subsampled(channels: &[Channel]) -> bool {
+    channels.len() == 3 && channels[0].dx == channels[0].dy && channels[1].dx != 1
 }
 
 const ENUMCS_SYCC: u32 = 18;
