@@ -3,8 +3,8 @@
 #![cfg(feature = "raw")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::raw::{self, Tone};
-use imgalifier::{ColorType, Decode, Encode, Format, Image};
+use imagia::raw::{self, Tone};
+use imagia::{ColorType, Decode, Encode, Format, Image};
 
 struct Tag {
     tag: u16,
@@ -150,9 +150,9 @@ fn build_dng(layout: &Layout, chunks: &[Vec<u8>], extra: Vec<Tag>) -> Vec<u8> {
     out
 }
 
-/// With `IMGALIFIER_SAVE_SEEDS` set, the built files go to `tmp/test_out/raw_own_seeds/` as fuzzer seeds (`just fuzz-seeds`).
+/// With `IMAGIA_SAVE_SEEDS` set, the built files go to `tmp/test_out/raw_own_seeds/` as fuzzer seeds (`just fuzz-seeds`).
 fn save_seed(file: &[u8]) {
-    if std::env::var_os("IMGALIFIER_SAVE_SEEDS").is_none() {
+    if std::env::var_os("IMAGIA_SAVE_SEEDS").is_none() {
         return;
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/raw_own_seeds");
@@ -1130,9 +1130,9 @@ fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
     canon.extend(boxed(b"CMT1", &tiff));
     let mut cr3 = boxed(b"ftyp", b"crx \0\0\0\x01crx isom");
     cr3.extend(boxed(b"moov", &boxed(b"uuid", &canon)));
-    let meta = imgalifier::metadata(&cr3).unwrap();
+    let meta = imagia::metadata(&cr3).unwrap();
     assert_eq!(meta.exif.as_deref(), Some(&tiff[..]));
-    assert_eq!(meta.orientation, Some(imgalifier::ops::Orientation::Rotate90));
+    assert_eq!(meta.orientation, Some(imagia::ops::Orientation::Rotate90));
 
     let mut mrw = b"\0MRM".to_vec();
     let mut blocks = b"\0TTW".to_vec();
@@ -1140,8 +1140,8 @@ fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
     blocks.extend(&tiff);
     mrw.extend((blocks.len() as u32).to_be_bytes());
     mrw.extend(blocks);
-    let meta = imgalifier::metadata(&mrw).unwrap();
-    assert_eq!(meta.orientation, Some(imgalifier::ops::Orientation::Rotate90));
+    let meta = imagia::metadata(&mrw).unwrap();
+    assert_eq!(meta.orientation, Some(imagia::ops::Orientation::Rotate90));
 }
 
 #[test]
@@ -1320,7 +1320,7 @@ fn olympus_interlaced_rows_and_the_phase_from_the_thumbnail() {
         .unwrap()
         .encode(Encode::Jpeg {
             quality: 95,
-            subsampling: imgalifier::Subsampling::S444,
+            subsampling: imagia::Subsampling::S444,
         })
         .unwrap();
     let identity: Vec<u8> = [256_i16, 0, 0, 0, 256, 0, 0, 0, 256]

@@ -167,8 +167,8 @@ fn is_lossless_jpeg(path: &Path) -> Result<bool> {
 /// Lossless JPEG (SOF3) frames; Bits Stored is the largest sample's bit count rounded up to even (sensors
 /// are 10/12/14-bit), since writers often put P = 16 for data of fewer bits.
 fn load_lossless_jpeg(path: &Path) -> Result<Image> {
-    let decoded = imgalifier::decode(&std::fs::read(path)?)?;
-    let image = Image::from_imgalifier(&decoded)?;
+    let decoded = imagia::decode(&std::fs::read(path)?)?;
+    let image = Image::from_imagia(&decoded)?;
     let max = image.samples.iter().copied().max().unwrap_or(1);
     let bits = ((16 - max.leading_zeros()).max(2) as u8)
         .next_multiple_of(2)

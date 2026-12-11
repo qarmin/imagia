@@ -8,7 +8,7 @@ use turbojpeg_sys as tj;
 
 #[cfg(feature = "c-reference")]
 use super::gray;
-use super::imgalifier::{ImgalifierDecoder, ImgalifierEncoder, gray_or_rgb};
+use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
 use super::{Decoder, Encoder, Format, Lang, Library};
 #[cfg(feature = "c-reference")]
 use crate::image::Photometric;
@@ -33,14 +33,14 @@ const ZUNE: Library = Library {
     lang: Lang::Rust,
     safe: false,
 };
-const BACKEND: &str = "imgalifier (port of libjpeg-turbo)";
+const BACKEND: &str = "imagia (port of libjpeg-turbo)";
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
     let mut all: Vec<Box<dyn Encoder>> = (1..=7)
         .map(|predictor| {
-            Box::new(ImgalifierEncoder {
-                name: format!("imgalifier sv{predictor}"),
-                how: imgalifier::Encode::JpegLossless { predictor },
+            Box::new(ImagiaEncoder {
+                name: format!("imagia sv{predictor}"),
+                how: imagia::Encode::JpegLossless { predictor },
                 format: Format::JpegLossless,
                 ts: transfer_syntax(predictor),
                 backend: BACKEND,
@@ -55,7 +55,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
     let mut all: Vec<Box<dyn Decoder>> = vec![
-        Box::new(ImgalifierDecoder {
+        Box::new(ImagiaDecoder {
             format: Format::JpegLossless,
             backend: BACKEND,
         }),

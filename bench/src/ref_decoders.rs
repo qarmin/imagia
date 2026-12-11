@@ -41,8 +41,8 @@ fn always(_: &[u8]) -> bool {
     true
 }
 
-pub fn imgalifier(b: &[u8]) -> Result<Out> {
-    let image = imgalifier::decode(b)?;
+pub fn imagia(b: &[u8]) -> Result<Out> {
+    let image = imagia::decode(b)?;
     let shift = image.bits().saturating_sub(8);
     let data = image.samples_u16().iter().map(|&v| (v >> shift) as u8).collect();
     Ok(Out {
@@ -259,7 +259,7 @@ pub fn decoders() -> Vec<Decoder> {
         decode,
     };
     vec![
-        d("imgalifier", &[], always, imgalifier),
+        d("imagia", &[], always, imagia),
         d("zune-jpeg", &[], is_jpeg, zune_jpeg),
         d("jpeg-decoder", &[], is_jpeg, jpeg_decoder),
         d("image (jpeg)", &["jpeg"], is_jpeg, image_crate),

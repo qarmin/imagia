@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image};
+use imagia::{ColorType, Encode, Image};
 
 fn source() -> (Image, std::path::PathBuf) {
     let (w, h) = (64u32, 48u32);
@@ -38,7 +38,7 @@ fn ten_bit_avif_keeps_its_precision() {
     if !ok {
         return;
     }
-    let back = imgalifier::decode(&std::fs::read(out).unwrap()).unwrap();
+    let back = imagia::decode(&std::fs::read(out).unwrap()).unwrap();
     assert_eq!((back.bits(), back.width(), back.height()), (16, 64, 48));
     let error = mean_error(&image, &back);
     assert!(error < 100.0, "mean error {error}");
@@ -59,7 +59,7 @@ fn ten_bit_heic_keeps_its_precision() {
     if !ok {
         return;
     }
-    let back = imgalifier::decode(&std::fs::read(out).unwrap()).unwrap();
+    let back = imagia::decode(&std::fs::read(out).unwrap()).unwrap();
     assert_eq!((back.bits(), back.width(), back.height()), (16, 64, 48));
     let error = mean_error(&image, &back);
     assert!(error < 1500.0, "mean error {error}");

@@ -2,7 +2,7 @@
 #![cfg(feature = "astc")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Format, Image, decode};
+use imagia::{ColorType, Encode, Format, Image, decode};
 
 const FOOTPRINTS: [(u8, u8); 14] = [
     (4, 4),

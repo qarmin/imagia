@@ -1,6 +1,6 @@
 #![no_main]
 
-use imgalifier::{ColorType, Encode, Image, Subsampling};
+use imagia::{ColorType, Encode, Image, Subsampling};
 
 const CODECS: [Encode; 8] = [
     Encode::Png,

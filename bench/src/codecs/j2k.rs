@@ -10,13 +10,13 @@ use openjp2::{
 #[cfg(feature = "c-reference")]
 use openjpeg_sys as opj;
 
-use super::imgalifier::{ImgalifierDecoder, ImgalifierEncoder, gray_or_rgb};
+use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
 use super::{Decoder, Encoder, Format, Lang, Library, gray};
 use crate::image::{Image, Shape};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.90";
 
-const BACKEND: &str = "imgalifier (openjp2)";
+const BACKEND: &str = "imagia (openjp2)";
 pub const OPENJP2: Library = Library {
     name: "openjp2 (Rust port of OpenJPEG)",
     version: "0.7.2",
@@ -96,9 +96,9 @@ enum Impl {
 }
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
-    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImgalifierEncoder {
-        name: "imgalifier j2k r6 cb64".into(),
-        how: imgalifier::Encode::JPEG2000_DEFAULT,
+    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImagiaEncoder {
+        name: "imagia j2k r6 cb64".into(),
+        how: imagia::Encode::JPEG2000_DEFAULT,
         format: Format::Jpeg2000,
         ts: TS,
         backend: BACKEND,
@@ -111,7 +111,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
     };
     for &imp in imps {
         for options in VARIANTS {
-            // imgalifier is openjp2 with the default options
+            // imagia is openjp2 with the default options
             if imp == Impl::Openjp2 && options == Options::DEFAULT {
                 continue;
             }
@@ -133,7 +133,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
     let mut all: Vec<Box<dyn Decoder>> = vec![
-        Box::new(ImgalifierDecoder {
+        Box::new(ImagiaDecoder {
             format: Format::Jpeg2000,
             backend: BACKEND,
         }),

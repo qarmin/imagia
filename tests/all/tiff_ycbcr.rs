@@ -44,13 +44,13 @@ fn file(subsampling: [u16; 2]) -> Vec<u8> {
 
 #[test]
 fn unsubsampled_ycbcr_is_converted() {
-    let image = imgalifier::decode(&file([1, 1])).unwrap();
+    let image = imagia::decode(&file([1, 1])).unwrap();
     assert_eq!(image.as_u8().unwrap(), &[100, 100, 100, 151, 0, 50]);
 }
 
 #[test]
 fn subsampled_ycbcr_replicates_the_chroma() {
-    let image = imgalifier::decode(&file([2, 2])).unwrap();
+    let image = imagia::decode(&file([2, 2])).unwrap();
     let samples = image.as_u8().unwrap();
     assert_eq!(samples.len(), 6);
     for (got, want) in samples.iter().zip([201u8, 49, 100, 229, 77, 128]) {
@@ -60,5 +60,5 @@ fn subsampled_ycbcr_replicates_the_chroma() {
 
 #[test]
 fn odd_subsampling_factors_are_refused() {
-    imgalifier::decode(&file([3, 1])).unwrap_err();
+    imagia::decode(&file([3, 1])).unwrap_err();
 }

@@ -1,7 +1,7 @@
 //! The own lossy JPEG XL encoder: decoded by the own decoder, jxl-oxide and libjxl (`djxl`) when installed.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{ColorType, Encode, Image, decode};
+use imagia::{ColorType, Encode, Image, decode};
 
 use crate::jxl_reference;
 

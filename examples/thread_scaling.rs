@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use imgalifier::{Batch, Decode};
+use imagia::{Batch, Decode};
 
 fn main() {
     let files: Vec<(String, Vec<u8>)> = std::env::args()

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{Batch, ColorType, Decode, Encode, Image};
+use imagia::{Batch, ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32, seed: u32) -> Image {
     let mut state = seed;
@@ -40,7 +40,7 @@ fn png_single_thread_matches_default_encoder_output_for_small_images() {
 fn tiff_encode_threads_round_trip() {
     let image = picture(1200, 1000, 3);
     let how = Encode::TiffWith {
-        compression: imgalifier::TiffCompression::Deflate,
+        compression: imagia::TiffCompression::Deflate,
     };
     for threads in [1, 4] {
         let bytes = image.encode_threaded(how, threads).unwrap();
@@ -95,9 +95,9 @@ fn batch_encode_keeps_order() {
 fn dds_block_compression_is_identical_for_any_thread_count() {
     let image = picture(1100, 1000, 5);
     for format in [
-        imgalifier::BlockFormat::Bc1,
-        imgalifier::BlockFormat::Bc3,
-        imgalifier::BlockFormat::Bc7,
+        imagia::BlockFormat::Bc1,
+        imagia::BlockFormat::Bc3,
+        imagia::BlockFormat::Bc7,
     ] {
         let one = image.encode_threaded(Encode::DdsBlock { format }, 1).unwrap();
         let many = image.encode_threaded(Encode::DdsBlock { format }, 4).unwrap();

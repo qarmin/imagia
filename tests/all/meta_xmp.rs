@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::meta::{Xmp, XmpValue};
-use imgalifier::{
+use imagia::meta::{Xmp, XmpValue};
+use imagia::{
     ColorType, Encode, Image, Kind, Metadata, Subsampling, decode, edit_xmp, edit_xmp_file, embed_metadata, inspect,
     read_xmp,
 };
@@ -124,16 +124,12 @@ fn files_are_edited_without_touching_pixels() {
     for (name, file) in files() {
         let pixels = decode(&file).unwrap();
         let edited = edit_xmp(&file, |xmp| {
-            xmp.set("xmp:CreatorTool", "imgalifier")?;
+            xmp.set("xmp:CreatorTool", "imagia")?;
             xmp.set("dc:creator", ["Somebody"].as_slice())
         })
         .unwrap();
         let xmp = read_xmp(&edited).unwrap().unwrap();
-        assert_eq!(
-            xmp.get("xmp:CreatorTool").unwrap().as_text(),
-            Some("imgalifier"),
-            "{name}"
-        );
+        assert_eq!(xmp.get("xmp:CreatorTool").unwrap().as_text(), Some("imagia"), "{name}");
         assert_eq!(
             xmp.get("dc:creator"),
             Some(XmpValue::List(vec!["Somebody".into()])),

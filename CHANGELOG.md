@@ -4,7 +4,8 @@
 - Reading, listing, changing and removing metadata (EXIF tags by name, XMP properties, IPTC datasets, comments, ICC) of JPEG, PNG, APNG, WebP, GIF, JPEG XL, TIFF, BigTIFF, HEIF and AVIF files without touching the pixel data, as `Cow` results, in place or on files
 - `Decode::strict` reports damage that decoders tolerate by default (PNG chunk checksums and data after IEND, JPEG without EOI, GIF without trailer, WebP with a wrong RIFF size, trailing data)
 - One common interface for all formats (`decode`, `Decode`, `Encode`, `Image`, `Limits`, `Batch`, metadata, orientation, scaling) instead of a separate crate with its own API for each one; every format is behind its own cargo feature
-- `imgalifier-cli`: the `imgalifier` command with `convert`, `info`, `formats`, `export-all`, `roundtrip`, `bench` and `bench-compare`, with a built-in photo so it runs on a board with nothing but the binary
+- `imagia-cli`: the `imagia` command with `convert`, `info`, `formats`, `export-all`, `roundtrip`, `bench` and `bench-compare`, with a built-in photo so it runs on a board with nothing but the binary
+- Renamed the project from `imgalifier` to `imagia`: the crate, `imagia-cli` and the `imagia` command, `imagia-bench`, the `IMAGIA_*` environment variables and all type names
 - Fixed: PSB files did not compile on 32-bit targets (layer section length shifted by 32 bits in `usize`)
 
 ## Version 0.1.0 - 03.11.2026r

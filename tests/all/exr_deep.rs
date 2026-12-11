@@ -76,7 +76,7 @@ fn deep_samples_are_composited_front_to_back() {
     let front = [0.5, 0.0, 0.0, 0.5, 1.0];
     let lines = vec![vec![vec![back, front], vec![]], vec![vec![front], vec![back]]];
     let file = deep_file(2, &lines);
-    let image = imgalifier::decode_float(&file).unwrap();
+    let image = imagia::decode_float(&file).unwrap();
     assert_eq!((image.width(), image.height()), (2, 2));
     let data = image.data();
     let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
@@ -188,10 +188,10 @@ fn deep_tiles_decode_like_deep_scanlines() {
         vec![vec![front], vec![back], vec![front, other, back]],
         vec![vec![], vec![other], vec![back]],
     ];
-    let expected = imgalifier::decode_float(&deep_file(3, &lines)).unwrap();
+    let expected = imagia::decode_float(&deep_file(3, &lines)).unwrap();
     for (tw, th) in [(2, 2), (1, 1), (3, 1), (1, 3), (8, 8)] {
         for row_reset in [false, true] {
-            let tiled = imgalifier::decode_float(&deep_tiled_file(3, &lines, tw, th, row_reset)).unwrap();
+            let tiled = imagia::decode_float(&deep_tiled_file(3, &lines, tw, th, row_reset)).unwrap();
             assert_eq!(tiled, expected, "tile {tw}x{th} row reset {row_reset}");
         }
     }
@@ -249,8 +249,8 @@ fn deep_files_of_oiiotool_flatten_like_oiiotool() {
         ("a", "a_flat"),
         ("a_tiled", "a_flat"),
     ] {
-        let ours = imgalifier::decode_float(&std::fs::read(dir.join(format!("{deep}.exr"))).unwrap()).unwrap();
-        let reference = imgalifier::decode_float(&std::fs::read(dir.join(format!("{flat}.exr"))).unwrap()).unwrap();
+        let ours = imagia::decode_float(&std::fs::read(dir.join(format!("{deep}.exr"))).unwrap()).unwrap();
+        let reference = imagia::decode_float(&std::fs::read(dir.join(format!("{flat}.exr"))).unwrap()).unwrap();
         assert_eq!(
             (ours.width(), ours.height(), ours.channels()),
             (reference.width(), reference.height(), reference.channels()),
@@ -318,8 +318,8 @@ fn oiiotool_files_of_every_compression_decode_like_oiiotool() {
                 args.extend(["-o", &file]);
                 run(&args).unwrap();
                 run(&[&file, "-d", "float", "--compression", "none", "-o", &plain]).unwrap();
-                let ours = imgalifier::decode_float(&std::fs::read(dir.join(&file)).unwrap()).unwrap();
-                let reference = imgalifier::decode_float(&std::fs::read(dir.join(&plain)).unwrap()).unwrap();
+                let ours = imagia::decode_float(&std::fs::read(dir.join(&file)).unwrap()).unwrap();
+                let reference = imagia::decode_float(&std::fs::read(dir.join(&plain)).unwrap()).unwrap();
                 assert_eq!(
                     (ours.width(), ours.height(), ours.channels()),
                     (reference.width(), reference.height(), reference.channels()),

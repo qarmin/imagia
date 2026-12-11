@@ -2,7 +2,7 @@
 #![cfg(feature = "miff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Image};
+use imagia::{ColorType, Decode, Image};
 
 fn header(channels: u32, depth: u32, alpha: bool) -> Vec<u8> {
     format!(

@@ -193,7 +193,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         return Err(Error::unsupported(CODEC, "only 8-bit gray and RGB"));
     };
     let (w, h) = (image.width(), image.height());
-    let name = b"imgalifier\0";
+    let name = b"imagia\0";
     let header_size = (HEADER + name.len()) as u32;
     let fields: [u32; 25] = [
         header_size,

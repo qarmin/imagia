@@ -3,7 +3,7 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image, metadata};
+use imagia::{ColorType, Decode, Encode, Image, metadata};
 
 fn picture(color: ColorType, bits: u8) -> Image {
     let n = color.channels();
@@ -66,7 +66,5 @@ fn unknown_codes_fall_back_to_srgb() {
 #[test]
 fn lf_frame_of_the_last_level_is_an_error_not_a_panic() {
     let data = std::fs::read("tests/regressions/jxl-lf-frame-level.bin").unwrap();
-    let _ = imgalifier::Decode::new(&data[1..])
-        .format(imgalifier::Format::Jxl)
-        .run();
+    let _ = imagia::Decode::new(&data[1..]).format(imagia::Format::Jxl).run();
 }

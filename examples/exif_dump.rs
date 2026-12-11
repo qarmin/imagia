@@ -1,7 +1,7 @@
 //! Prints every EXIF entry `read_exif` finds as one tab-separated line: file, directory, tag id, values (`scripts/verify_exif_exiftool.py` compares them with exiftool).
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use imgalifier::{Ifd, Value, read_exif};
+use imagia::{Ifd, Value, read_exif};
 
 fn group(ifd: Ifd) -> &'static str {
     match ifd {

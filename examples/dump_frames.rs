@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::io::Write;
 
-use imgalifier::{ColorType, Decode};
+use imagia::{ColorType, Decode};
 
 fn main() {
     let path = std::env::args().nth(1).expect("path");

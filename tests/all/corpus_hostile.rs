@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Error, Format, Limits};
+use imagia::{Decode, Error, Format, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,

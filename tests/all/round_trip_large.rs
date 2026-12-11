@@ -3,7 +3,7 @@
 #![cfg(all(feature = "all", feature = "slow-tests"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{ColorType, Decode, Encode, Error, Image};
+use imagia::{ColorType, Decode, Encode, Error, Image};
 
 const ENCODERS: &[Encode] = &[
     Encode::Png,
@@ -32,7 +32,7 @@ const ENCODERS: &[Encode] = &[
 
 /// Gradient, shapes and noise: smooth areas, edges and texture in one picture.
 fn picture(width: u32, height: u32, bits: u8, color: ColorType, seed: u64) -> Image {
-    let max = u64::from(imgalifier::max_value(bits));
+    let max = u64::from(imagia::max_value(bits));
     let channels = color.channels();
     let mut state = seed | 1;
     let mut next = move || {

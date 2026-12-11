@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 fn corpus_files() -> Vec<std::path::PathBuf> {
     let dir =
-        std::env::var("IMGALIFIER_DIFF_DIR").map_or_else(|_| crate::repo_root().join("tests/corpus/webp"), Into::into);
+        std::env::var("IMAGIA_DIFF_DIR").map_or_else(|_| crate::repo_root().join("tests/corpus/webp"), Into::into);
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
     let extra = crate::repo_root().join("tests/data/webp_anim");
     files.extend(std::fs::read_dir(extra).unwrap().map(|e| e.unwrap().path()));
@@ -24,7 +24,7 @@ fn matches_image_webp_bit_for_bit() {
         if !is_lossless(&bytes) {
             continue;
         }
-        let ours = imgalifier::decode(&bytes).unwrap();
+        let ours = imagia::decode(&bytes).unwrap();
         let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
         let mut expected = vec![0; reference.output_buffer_size().unwrap()];
         reference.read_image(&mut expected).unwrap();
@@ -35,7 +35,7 @@ fn matches_image_webp_bit_for_bit() {
 }
 
 fn panicked(bytes: &[u8]) -> bool {
-    matches!(imgalifier::decode(bytes), Err(imgalifier::Error::Panic { .. }))
+    matches!(imagia::decode(bytes), Err(imagia::Error::Panic { .. }))
 }
 
 #[test]
@@ -58,8 +58,8 @@ fn damaged_streams_are_errors_not_panics() {
     }
 }
 
-fn encode_webp(image: &imgalifier::Image) -> Vec<u8> {
-    image.encode(imgalifier::Encode::Webp).unwrap()
+fn encode_webp(image: &imagia::Image) -> Vec<u8> {
+    image.encode(imagia::Encode::Webp).unwrap()
 }
 
 fn xorshift(state: &mut u32) -> u32 {
@@ -69,8 +69,8 @@ fn xorshift(state: &mut u32) -> u32 {
     *state
 }
 
-fn generated_images() -> Vec<imgalifier::Image> {
-    use imgalifier::{ColorType, Image};
+fn generated_images() -> Vec<imagia::Image> {
+    use imagia::{ColorType, Image};
     let mut state = 12345;
     let mut images = Vec::new();
     for (w, h, channels, color) in [
@@ -108,7 +108,7 @@ fn generated_images() -> Vec<imgalifier::Image> {
 fn encoder_round_trips() {
     for image in generated_images() {
         let bytes = encode_webp(&image);
-        let back = imgalifier::decode(&bytes).unwrap();
+        let back = imagia::decode(&bytes).unwrap();
         let channels = image.color().channels();
         let expected = image.as_u8().unwrap();
         let got = back.as_u8().unwrap();
@@ -119,8 +119,8 @@ fn encoder_round_trips() {
                 &got[i * back.color().channels()..],
             );
             match image.color() {
-                imgalifier::ColorType::Gray => assert!(g[0] == e[0] && g[1] == e[0] && g[2] == e[0]),
-                imgalifier::ColorType::GrayAlpha => assert!(g[0] == e[0] && g[2] == e[0] && g[3] == e[1]),
+                imagia::ColorType::Gray => assert!(g[0] == e[0] && g[1] == e[0] && g[2] == e[0]),
+                imagia::ColorType::GrayAlpha => assert!(g[0] == e[0] && g[2] == e[0] && g[3] == e[1]),
                 _ => assert_eq!(&g[..channels], e, "{w}x{h} pixel {i}"),
             }
         }
@@ -155,14 +155,14 @@ fn encoder_output_decodes_with_libwebp() {
         );
         let pam = std::fs::read(&out).unwrap();
         let header_end = pam.windows(7).position(|w| w == b"ENDHDR\n").unwrap() + 7;
-        let ours = imgalifier::decode(&std::fs::read(&src).unwrap()).unwrap();
+        let ours = imagia::decode(&std::fs::read(&src).unwrap()).unwrap();
         assert_eq!(
             &pam[header_end..],
             ours.as_u8()
                 .unwrap()
                 .chunks(ours.color().channels())
                 .flat_map(|p| {
-                    if ours.color() == imgalifier::ColorType::Rgb {
+                    if ours.color() == imagia::ColorType::Rgb {
                         vec![p[0], p[1], p[2], 255]
                     } else {
                         p.to_vec()
@@ -179,16 +179,16 @@ fn encoder_corpus_images_round_trip() {
     let mut total = (0usize, 0usize);
     for path in corpus_files() {
         let bytes = std::fs::read(&path).unwrap();
-        let Ok(image) = imgalifier::decode(&bytes) else {
+        let Ok(image) = imagia::decode(&bytes) else {
             continue;
         };
         let encoded = encode_webp(&image);
-        let back = imgalifier::decode(&encoded).unwrap();
+        let back = imagia::decode(&encoded).unwrap();
         assert_eq!(back.as_u8(), image.as_u8(), "{path:?}");
         let mut theirs = Vec::new();
         let (w, h) = (image.width(), image.height());
         let color = match image.color() {
-            imgalifier::ColorType::Rgba => image_webp::ColorType::Rgba8,
+            imagia::ColorType::Rgba => image_webp::ColorType::Rgba8,
             _ => image_webp::ColorType::Rgb8,
         };
         image_webp::WebPEncoder::new(&mut theirs)
@@ -208,14 +208,14 @@ fn every_corpus_file_matches_image_webp() {
         let bytes = std::fs::read(&path).unwrap();
         let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
         let mut expected = vec![0; reference.output_buffer_size().unwrap()];
-        let ours = imgalifier::Decode::new(&bytes).run().unwrap();
+        let ours = imagia::Decode::new(&bytes).run().unwrap();
         reference.read_image(&mut expected).unwrap();
         assert_eq!(ours.as_u8().unwrap(), &expected[..], "{path:?}");
         lossy += usize::from(!is_lossless(&bytes));
         if reference.is_animated() {
             animated += 1;
             let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
-            let frames = imgalifier::Decode::new(&bytes).frames().unwrap();
+            let frames = imagia::Decode::new(&bytes).frames().unwrap();
             assert_eq!(frames.len() as u32, reference.num_frames());
             for (n, frame) in frames.iter().enumerate() {
                 let mut buf = vec![0; reference.output_buffer_size().unwrap()];
@@ -229,7 +229,7 @@ fn every_corpus_file_matches_image_webp() {
     assert!(animated >= 8, "{animated} animated files");
 }
 
-fn smooth_image(w: u32, h: u32, color: imgalifier::ColorType) -> imgalifier::Image {
+fn smooth_image(w: u32, h: u32, color: imagia::ColorType) -> imagia::Image {
     let channels = color.channels();
     let mut data = Vec::new();
     for y in 0..h {
@@ -244,7 +244,7 @@ fn smooth_image(w: u32, h: u32, color: imgalifier::ColorType) -> imgalifier::Ima
             }
         }
     }
-    imgalifier::Image::from_u8(w, h, color, data).unwrap()
+    imagia::Image::from_u8(w, h, color, data).unwrap()
 }
 
 fn psnr(a: &[u8], b: &[u8]) -> f64 {
@@ -259,7 +259,7 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn lossy_encoder_round_trips_with_quality_and_exact_alpha() {
-    use imgalifier::ColorType;
+    use imagia::ColorType;
     for (w, h, color) in [
         (64, 48, ColorType::Rgb),
         (37, 29, ColorType::Rgb),
@@ -270,10 +270,10 @@ fn lossy_encoder_round_trips_with_quality_and_exact_alpha() {
         let image = smooth_image(w, h, color);
         let mut last = 0;
         for quality in [20u8, 60, 95] {
-            let bytes = image.encode(imgalifier::Encode::WebpLossy { quality }).unwrap();
+            let bytes = image.encode(imagia::Encode::WebpLossy { quality }).unwrap();
             assert!(bytes.len() >= last, "{color:?} q{quality} smaller than a lower quality");
             last = bytes.len();
-            let back = imgalifier::decode(&bytes).unwrap();
+            let back = imagia::decode(&bytes).unwrap();
             assert_eq!((back.width(), back.height()), (w, h));
             let (a, b) = (image.to_color(ColorType::Rgba), back.to_color(ColorType::Rgba));
             let (a, b) = (a.as_u8().unwrap(), b.as_u8().unwrap());
@@ -302,7 +302,7 @@ fn lossy_encoder_round_trips_with_quality_and_exact_alpha() {
 
 #[test]
 fn lossy_output_decodes_with_libwebp() {
-    use imgalifier::ColorType;
+    use imagia::ColorType;
     if std::process::Command::new("dwebp").arg("-version").output().is_err() {
         return;
     }
@@ -314,7 +314,7 @@ fn lossy_output_decodes_with_libwebp() {
         let out = dir.join(format!("lossy{n}.pam"));
         std::fs::write(
             &src,
-            image.encode(imgalifier::Encode::WebpLossy { quality: 80 }).unwrap(),
+            image.encode(imagia::Encode::WebpLossy { quality: 80 }).unwrap(),
         )
         .unwrap();
         let status = std::process::Command::new("dwebp")
@@ -326,7 +326,7 @@ fn lossy_output_decodes_with_libwebp() {
         assert!(status.status.success(), "{}", String::from_utf8_lossy(&status.stderr));
         let pam = std::fs::read(&out).unwrap();
         let header_end = pam.windows(7).position(|w| w == b"ENDHDR\n").unwrap() + 7;
-        let ours = imgalifier::decode(&std::fs::read(&src).unwrap())
+        let ours = imagia::decode(&std::fs::read(&src).unwrap())
             .unwrap()
             .to_color(ColorType::Rgba);
         let diff = pam[header_end..]
@@ -352,9 +352,9 @@ fn channel_correlated_images_round_trip_through_the_cross_colour_transform() {
             data.extend_from_slice(&[r as u8, g.clamp(0, 255) as u8, b as u8]);
         }
     }
-    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, data).unwrap();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, data).unwrap();
     let bytes = encode_webp(&image);
-    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+    assert_eq!(imagia::decode(&bytes).unwrap(), image);
 }
 
 #[test]
@@ -373,9 +373,9 @@ fn entropy_image_streams_decode_with_image_webp() {
             data.extend_from_slice(&[v, if noisy { (v >> 2) ^ y as u8 } else { 90 }, (y / 2) as u8]);
         }
     }
-    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, data.clone()).unwrap();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, data.clone()).unwrap();
     let bytes = encode_webp(&image);
-    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+    assert_eq!(imagia::decode(&bytes).unwrap(), image);
     let mut reference = image_webp::WebPDecoder::new(Cursor::new(&bytes[..])).unwrap();
     let mut expected = vec![0; reference.output_buffer_size().unwrap()];
     reference.read_image(&mut expected).unwrap();
@@ -384,7 +384,7 @@ fn entropy_image_streams_decode_with_image_webp() {
 
 #[test]
 fn partial_decode_keeps_the_rows_before_a_truncated_lossless_stream() {
-    use imgalifier::{ColorType, Decode, Image, Pixels};
+    use imagia::{ColorType, Decode, Image, Pixels};
 
     let (w, h) = (64usize, 64usize);
     let mut state = 777u32;
@@ -395,11 +395,11 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lossless_stream() {
         })
         .collect();
     let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap();
-    let bytes = original.encode(imgalifier::Encode::Webp).unwrap();
+    let bytes = original.encode(imagia::Encode::Webp).unwrap();
     let full = Decode::new(&bytes).run().unwrap();
 
     let cut = &bytes[..bytes.len() * 6 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
     let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
@@ -415,7 +415,7 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lossless_stream() {
 
 #[test]
 fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
-    use imgalifier::{ColorType, Decode, Image, Pixels};
+    use imagia::{ColorType, Decode, Image, Pixels};
 
     let (w, h) = (64usize, 64usize);
     let mut state = 4242u32;
@@ -426,11 +426,11 @@ fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
         })
         .collect();
     let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap();
-    let bytes = original.encode(imgalifier::Encode::WebpLossy { quality: 90 }).unwrap();
+    let bytes = original.encode(imagia::Encode::WebpLossy { quality: 90 }).unwrap();
     let full = Decode::new(&bytes).run().unwrap();
 
     let cut = &bytes[..bytes.len() * 6 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
     let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
@@ -446,7 +446,7 @@ fn partial_decode_keeps_the_macroblocks_before_a_truncated_lossy_stream() {
 
 #[test]
 fn fast_mode_is_lossless_and_independent_of_threads() {
-    use imgalifier::{ColorType, Encode, Image};
+    use imagia::{ColorType, Encode, Image};
     for (w, h, color) in [
         (1u32, 1u32, ColorType::Rgb),
         (37, 21, ColorType::Rgba),
@@ -466,14 +466,14 @@ fn fast_mode_is_lossless_and_independent_of_threads() {
         let one = image.encode_threaded(Encode::WebpFast, 1).unwrap();
         assert_eq!(one, image.encode_threaded(Encode::WebpFast, 4).unwrap(), "{w}x{h}");
         assert!(
-            imgalifier::decode(&one).unwrap().to_color(color) == image,
+            imagia::decode(&one).unwrap().to_color(color) == image,
             "{w}x{h} {color:?}"
         );
         let mut reference = image_webp::WebPDecoder::new(Cursor::new(&one[..])).unwrap();
         let mut expected = vec![0; reference.output_buffer_size().unwrap()];
         reference.read_image(&mut expected).unwrap();
         assert_eq!(
-            imgalifier::decode(&one)
+            imagia::decode(&one)
                 .unwrap()
                 .to_color(if reference.has_alpha() {
                     ColorType::Rgba
@@ -503,11 +503,11 @@ fn lossy_files_match_image_webp() {
         if reference.read_image(&mut expected).is_err() {
             continue;
         }
-        let ours = imgalifier::decode(&bytes).unwrap();
+        let ours = imagia::decode(&bytes).unwrap();
         let ours = ours.to_color(if reference.has_alpha() {
-            imgalifier::ColorType::Rgba
+            imagia::ColorType::Rgba
         } else {
-            imgalifier::ColorType::Rgb
+            imagia::ColorType::Rgb
         });
         assert!(ours.as_u8().unwrap() == &expected[..], "{path:?}");
         checked += 1;

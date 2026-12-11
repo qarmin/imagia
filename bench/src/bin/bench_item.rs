@@ -4,7 +4,7 @@
 //! bench_item decode <impl> <file> [--threads N] [--warmup W] [--iters I] [--limit-ms L] [--ref <impl>]
 //! bench_item encode <impl> <source file> [--fmt <name>] [--threads N] [--warmup W] [--iters I] [--limit-ms L]
 //! bench_item check <ref impl> <file> <pnm>      external decoder output against an in-process decode
-//! bench_item check-enc <source file> <encoded>  decode an external encoder's output with imgalifier
+//! bench_item check-enc <source file> <encoded>  decode an external encoder's output with imagia
 //! bench_item to-pnm <file> <out.pnm>            source picture for external encoders
 //! ```
 
@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
-use imgalifier::{ColorType, Encode, Image};
+use imagia::{ColorType, Encode, Image};
 use ref_decoders::Out;
 use serde_json::{Value, json};
 
@@ -167,8 +167,8 @@ fn jxl_oxide_render(bytes: &[u8], threads: usize) -> Result<usize> {
 /// The timed decode of an implementation, without conversions only needed for comparing.
 fn decode_fn<'a>(id: &str, bytes: &'a [u8], threads: usize) -> Result<Box<dyn FnMut() -> Result<()> + 'a>> {
     Ok(match id {
-        "imgalifier" => Box::new(move || {
-            imgalifier::Decode::new(bytes)
+        "imagia" => Box::new(move || {
+            imagia::Decode::new(bytes)
                 .threads(threads)
                 .run()
                 .map(drop)
@@ -184,7 +184,7 @@ fn decode_fn<'a>(id: &str, bytes: &'a [u8], threads: usize) -> Result<Box<dyn Fn
 
 fn decode_norm(id: &str, bytes: &[u8], threads: usize) -> Result<Out> {
     match id {
-        "imgalifier" => Ok(norm_image(&imgalifier::Decode::new(bytes).threads(threads).run()?)),
+        "imagia" => Ok(norm_image(&imagia::Decode::new(bytes).threads(threads).run()?)),
         other => (find_matrix(matrix_name(other)?)?.decode)(bytes),
     }
 }
@@ -284,7 +284,7 @@ fn plain(image: &Image) -> Result<(u32, u32, usize, &[u8])> {
 }
 
 fn ours_encode(fmt: &str) -> Result<Encode> {
-    use imgalifier::{Subsampling, TiffCompression};
+    use imagia::{Subsampling, TiffCompression};
     Ok(match fmt {
         "jpeg" => Encode::Jpeg {
             quality: 90,
@@ -301,7 +301,7 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "png" => Encode::Png,
         "png-optimized" => Encode::PngWith {
             level: 10,
-            filter: imgalifier::PngFilter::Adaptive,
+            filter: imagia::PngFilter::Adaptive,
         },
         "tiff" => Encode::Tiff,
         "tiff-lzw" => Encode::TiffWith {
@@ -325,14 +325,14 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "miff" => Encode::Miff,
         "dds" => Encode::Dds,
         "pcx" => Encode::Pcx,
-        other => bail!("unknown imgalifier encoder {other}"),
+        other => bail!("unknown imagia encoder {other}"),
     })
 }
 
 fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec<u8>> {
     let (width, height, channels, data) = plain(image)?;
     Ok(match id {
-        "imgalifier" => image.encode_threaded(ours_encode(fmt)?, threads)?,
+        "imagia" => image.encode_threaded(ours_encode(fmt)?, threads)?,
         "png" => {
             let mut out = Vec::new();
             let mut e = png::Encoder::new(&mut out, width, height);
@@ -407,7 +407,7 @@ fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec
 }
 
 fn run_encode(id: &str, file: &str, o: &Opts) -> Result<Value> {
-    let source = imgalifier::decode(&std::fs::read(file)?)?;
+    let source = imagia::decode(&std::fs::read(file)?)?;
     let mut size = 0;
     let mut t = guarded(|| {
         measure(o, || {
@@ -425,11 +425,11 @@ fn run_encode(id: &str, file: &str, o: &Opts) -> Result<Value> {
 }
 
 fn check_encoded(source: &Image, encoded: &[u8]) -> (String, bool) {
-    match guarded(|| imgalifier::decode(encoded).map_err(Into::into)) {
+    match guarded(|| imagia::decode(encoded).map_err(Into::into)) {
         Ok(back) => compare(&norm_image(source), &norm_image(&back)),
         Err(e) => (
             format!(
-                "imgalifier cannot decode the output: {}",
+                "imagia cannot decode the output: {}",
                 e.to_string().chars().take(60).collect::<String>()
             ),
             true,
@@ -572,11 +572,11 @@ fn real_main(args: &[String]) -> Result<Value> {
             Ok(json!({ "check": check, "status": if fine { "ok" } else { "mismatch" } }))
         }
         ("check-enc", [source, encoded]) => {
-            let (check, fine) = check_encoded(&imgalifier::decode(&std::fs::read(source)?)?, &std::fs::read(encoded)?);
+            let (check, fine) = check_encoded(&imagia::decode(&std::fs::read(source)?)?, &std::fs::read(encoded)?);
             Ok(json!({ "check": check, "status": if fine { "ok" } else { "mismatch" } }))
         }
         ("to-pnm", [file, out]) => {
-            write_pnm(&imgalifier::decode(&std::fs::read(file)?)?, out)?;
+            write_pnm(&imagia::decode(&std::fs::read(file)?)?, out)?;
             Ok(json!({ "status": "ok" }))
         }
         _ => bail!("bad arguments"),

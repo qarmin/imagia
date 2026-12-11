@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 
-pub const MARKER: &str = "# imgalifier-bench v1";
+pub const MARKER: &str = "# imagia-bench v1";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Timing {
@@ -203,7 +203,7 @@ mod tests {
 
     pub fn sample() -> Report {
         Report {
-            build: "imgalifier-cli 0.1.0 git=abc profile=release groups=all".to_owned(),
+            build: "imagia-cli 0.1.0 git=abc profile=release groups=all".to_owned(),
             machine: "target=x cpu=\"Some CPU\" cores=4 ram=1.0G simd=neon".to_owned(),
             source: "builtin 64x48 rgb8".to_owned(),
             source_hash: "0123456789abcdef".to_owned(),
@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn parse_ignores_surrounding_and_wrapped_lines() {
         let text = format!(
-            "user@board:~$ imgalifier bench\nprogress junk\n{}\nuser@board:~$ \n",
+            "user@board:~$ imagia bench\nprogress junk\n{}\nuser@board:~$ \n",
             sample()
                 .render()
                 .replace("png ", "  png ")

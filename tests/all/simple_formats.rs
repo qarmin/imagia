@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use imgalifier::{ColorType, Decode, Encode, Format, Frame, Image, Pixels};
+use imagia::{ColorType, Decode, Encode, Format, Frame, Image, Pixels};
 
 fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
     let mut state = seed | 1;
@@ -24,7 +24,7 @@ fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
 }
 
 fn image(width: u32, height: u32, bits: u8, color: ColorType, seed: u32) -> Image {
-    let max = imgalifier::max_value(bits);
+    let max = imagia::max_value(bits);
     let samples = noise(width as usize * height as usize * color.channels(), max, seed);
     Image::from_samples(width, height, bits, color, samples).unwrap()
 }
@@ -416,7 +416,7 @@ fn damaged_input_is_an_error_not_a_panic() {
         for cut in 0..bytes.len().min(400) {
             let result = Decode::new(&bytes[..cut]).format(format).run();
             assert!(
-                !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                !matches!(result, Err(imagia::Error::Panic { .. })),
                 "{format:?} cut at {cut}"
             );
         }
@@ -425,7 +425,7 @@ fn damaged_input_is_an_error_not_a_panic() {
             damaged[at] ^= 0xFF;
             let result = Decode::new(&damaged).format(format).run();
             assert!(
-                !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                !matches!(result, Err(imagia::Error::Panic { .. })),
                 "{format:?} flip at {at}"
             );
         }
@@ -449,7 +449,7 @@ fn fuzz_regressions_never_panic_in_the_simple_codecs() {
             ] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
-                    !matches!(result, Err(imgalifier::Error::Panic { .. })),
+                    !matches!(result, Err(imagia::Error::Panic { .. })),
                     "{path:?} as {format:?}"
                 );
             }
@@ -580,22 +580,22 @@ fn miff_reads_uncompressed_direct_class_only() {
     }
     let image = Decode::new(&file("", &[0x12, 0x34, 0xFF, 0xFF])).run().unwrap();
     assert_eq!((image.width(), image.bits(), image.channels()), (2, 16, 1));
-    assert_eq!(image.pixels(), &imgalifier::Pixels::U16(vec![0x1234, 0xFFFF]));
+    assert_eq!(image.pixels(), &imagia::Pixels::U16(vec![0x1234, 0xFFFF]));
     assert!(matches!(
         Decode::new(&file("compression=BZip", &[0; 4])).run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
     assert!(matches!(
         Decode::new(&file("compression=LZMA", &[0; 4])).run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
     assert!(matches!(
         Decode::new(&file("compression=JPEG", &[0; 4])).run(),
-        Err(imgalifier::Error::Unsupported { .. })
+        Err(imagia::Error::Unsupported { .. })
     ));
     assert!(matches!(
         Decode::new(&file("", &[0; 3])).run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
 }
 
@@ -615,7 +615,7 @@ fn icns_reads_the_largest_png_and_refuses_other_icon_types() {
     .concat();
     assert!(matches!(
         Decode::new(&legacy).run(),
-        Err(imgalifier::Error::Unsupported { .. })
+        Err(imagia::Error::Unsupported { .. })
     ));
 }
 
@@ -644,10 +644,7 @@ fn icns_reads_legacy_rle_icons_with_their_masks() {
     assert_eq!(Decode::new(&opaque).run().unwrap().color(), ColorType::Rgb);
     let literal = [chunk(b"is32", &[0u8; 5])].concat();
     let broken = [b"icns".as_slice(), &(literal.len() as u32 + 8).to_be_bytes(), &literal].concat();
-    assert!(matches!(
-        Decode::new(&broken).run(),
-        Err(imgalifier::Error::Corrupt { .. })
-    ));
+    assert!(matches!(Decode::new(&broken).run(), Err(imagia::Error::Corrupt { .. })));
 }
 
 #[test]
@@ -665,21 +662,21 @@ fn pgx_reads_both_byte_orders_and_shifts_signed_samples() {
     let big = Decode::new(b"PG ML + 12 2 1\n\x0f\xff\x01\x02").run().unwrap();
     assert_eq!(
         (big.bits(), big.pixels()),
-        (12, &imgalifier::Pixels::U16(vec![0x0fff, 0x0102]))
+        (12, &imagia::Pixels::U16(vec![0x0fff, 0x0102]))
     );
     let little = Decode::new(b"PG LM + 16 1 1\r\n\x02\x01").run().unwrap();
-    assert_eq!(little.pixels(), &imgalifier::Pixels::U16(vec![0x0102]));
+    assert_eq!(little.pixels(), &imagia::Pixels::U16(vec![0x0102]));
     let signed = Decode::new(b"PG ML - 8 3 1\n\x80\x00\x7f").run().unwrap();
-    assert_eq!(signed.pixels(), &imgalifier::Pixels::U8(vec![0, 128, 255]));
+    assert_eq!(signed.pixels(), &imagia::Pixels::U8(vec![0, 128, 255]));
     let signed12 = Decode::new(b"PG LM - 12 2 1\n\x00\xf8\xff\x07").run().unwrap();
-    assert_eq!(signed12.pixels(), &imgalifier::Pixels::U16(vec![0, 4095]));
+    assert_eq!(signed12.pixels(), &imagia::Pixels::U16(vec![0, 4095]));
     assert!(matches!(
         Decode::new(b"PG ML - 12 1 1\n\x10\x00").run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
     assert!(matches!(
         Decode::new(b"PG ML + 12 1 1\n\x20\x00").run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
 }
 
@@ -879,7 +876,7 @@ fn psnr(a: &[u8], b: &[u8]) -> f64 {
 
 #[test]
 fn bc7_mode_6_is_near_exact_on_smooth_pictures() {
-    use imgalifier::BlockFormat;
+    use imagia::BlockFormat;
     let (w, h) = (40u32, 28u32);
     let mut data = Vec::new();
     for y in 0..h {
@@ -908,7 +905,7 @@ fn bc7_mode_6_is_near_exact_on_smooth_pictures() {
 
 #[test]
 fn bc7_two_subset_blocks_beat_a_single_line() {
-    use imgalifier::BlockFormat;
+    use imagia::BlockFormat;
     let (w, h) = (32u32, 16u32);
     let mut data = Vec::new();
     for y in 0..h {
@@ -939,7 +936,7 @@ fn bc7_two_subset_blocks_beat_a_single_line() {
 
 #[test]
 fn bc7_four_colour_blocks_use_mode_3() {
-    use imgalifier::BlockFormat;
+    use imagia::BlockFormat;
     let (w, h) = (32u32, 16u32);
     let mut data = Vec::new();
     for y in 0..h {
@@ -973,7 +970,7 @@ fn bc7_four_colour_blocks_use_mode_3() {
 
 #[test]
 fn dds_block_encoders_round_trip_with_good_quality() {
-    use imgalifier::BlockFormat;
+    use imagia::BlockFormat;
     for (format, color, min_psnr) in [
         (BlockFormat::Bc1, ColorType::Rgb, 22.0),
         (BlockFormat::Bc1, ColorType::Gray, 30.0),
@@ -1024,7 +1021,7 @@ fn bc1_punch_through_alpha_survives() {
     let image = Image::from_u8(8, 8, ColorType::Rgba, data).unwrap();
     let bytes = image
         .encode(Encode::DdsBlock {
-            format: imgalifier::BlockFormat::Bc1,
+            format: imagia::BlockFormat::Bc1,
         })
         .unwrap();
     let back = Decode::new(&bytes).run().unwrap().to_color(ColorType::Rgba);
@@ -1035,7 +1032,7 @@ fn bc1_punch_through_alpha_survives() {
 
 #[test]
 fn pillow_reads_the_block_compressed_files() {
-    use imgalifier::BlockFormat;
+    use imagia::BlockFormat;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/dds_enc");
     std::fs::create_dir_all(&dir).unwrap();
     for (n, (format, color)) in [
@@ -1164,7 +1161,7 @@ fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
 fn mtv_round_trips_and_matches_imagemagick() {
     let image = Image::from_u8(5, 3, ColorType::Rgb, (0..45).map(|v| v * 5).collect()).unwrap();
     let bytes = image.encode(Encode::Mtv).unwrap();
-    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Mtv));
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Mtv));
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
     let rgba = Image::from_u8(2, 2, ColorType::Rgba, vec![9; 16]).unwrap();
     assert_eq!(
@@ -1190,15 +1187,15 @@ fn dcx_pages_round_trip_and_imagemagick_reads_them() {
         Image::from_u8(9, 4, ColorType::Gray, (0..36).map(|v| (v * 7) as u8).collect()).unwrap(),
         Image::from_u8(3, 3, ColorType::Rgb, vec![200; 27]).unwrap(),
     ];
-    let frames: Vec<imgalifier::Frame> = pages
+    let frames: Vec<imagia::Frame> = pages
         .iter()
-        .map(|p| imgalifier::Frame {
+        .map(|p| imagia::Frame {
             image: p.clone(),
             delay_ms: 0,
         })
         .collect();
-    let bytes = imgalifier::encode_frames(&frames, Encode::Dcx, 0).unwrap();
-    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Dcx));
+    let bytes = imagia::encode_frames(&frames, Encode::Dcx, 0).unwrap();
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Dcx));
     let back = Decode::new(&bytes).frames().unwrap();
     assert_eq!(back.len(), 3);
     for (a, b) in pages.iter().zip(&back) {
@@ -1254,7 +1251,7 @@ fn viff_round_trips_and_matches_imagemagick() {
         let n = 7 * 5 * color.channels();
         let image = Image::from_u8(7, 5, color, (0..n).map(|v| (v * 11) as u8).collect()).unwrap();
         let bytes = image.encode(Encode::Viff).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Viff));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Viff));
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?}");
         Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/enc_{color:?}.xv"));
@@ -1300,7 +1297,7 @@ fn viff_colour_map_matches_imagemagick() {
 fn hrz_round_trips_and_matches_imagemagick() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(root.join("tests/data/rgb-256x240.hrz")).unwrap();
-    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Hrz));
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Hrz));
     let image = Decode::new(&bytes).run().unwrap();
     assert_eq!(
         (image.width(), image.height(), image.color()),
@@ -1314,10 +1311,7 @@ fn hrz_round_trips_and_matches_imagemagick() {
     {
         assert_eq!(out.stdout, image.as_u8().unwrap());
     }
-    Decode::new(&bytes[1..])
-        .format(imgalifier::Format::Hrz)
-        .run()
-        .unwrap_err();
+    Decode::new(&bytes[1..]).format(imagia::Format::Hrz).run().unwrap_err();
     Image::from_u8(4, 4, ColorType::Rgb, vec![0; 48])
         .unwrap()
         .encode(Encode::Hrz)
@@ -1334,11 +1328,7 @@ fn palm_bitmaps_match_imagemagick() {
             continue;
         }
         let bytes = std::fs::read(&path).unwrap();
-        assert_eq!(
-            imgalifier::Format::detect(&bytes),
-            Some(imgalifier::Format::Palm),
-            "{path:?}"
-        );
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Palm), "{path:?}");
         let image = Decode::new(&bytes).run().unwrap();
         let expected = std::fs::read(path.with_extension("ref")).unwrap();
         assert_eq!((image.width(), image.height()), (61, 37));
@@ -1367,7 +1357,7 @@ fn palm_encoder_round_trips_and_imagemagick_reads_it() {
     .unwrap();
     for (image, exact) in [(few, true), (many, false)] {
         let bytes = image.encode(Encode::Palm).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Palm));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Palm));
         let back = Decode::new(&bytes).run().unwrap();
         if exact {
             assert_eq!(back, image);
@@ -1391,7 +1381,7 @@ fn otb_matches_imagemagick_and_round_trips() {
     for name in ["gray-61x37", "rect-200x130"] {
         let path = root.join(format!("tests/data/otb/{name}.otb"));
         let bytes = std::fs::read(&path).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Otb));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Otb));
         let image = Decode::new(&bytes).run().unwrap();
         assert_eq!(image.encode(Encode::Otb).unwrap(), bytes, "{name}");
         if let Ok(out) = std::process::Command::new("magick")
@@ -1403,7 +1393,7 @@ fn otb_matches_imagemagick_and_round_trips() {
             assert_eq!(out.stdout, ours, "{name}");
         }
         Decode::new(&bytes[..bytes.len() - 1])
-            .format(imgalifier::Format::Otb)
+            .format(imagia::Format::Otb)
             .run()
             .unwrap_err();
     }
@@ -1414,7 +1404,7 @@ fn mat_matches_imagemagick_and_round_trips() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for name in ["rgb8", "gray8"] {
         let bytes = std::fs::read(root.join(format!("tests/data/mat/{name}.mat"))).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Mat));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Mat));
         let image = Decode::new(&bytes).run().unwrap();
         let expected = std::fs::read(root.join(format!("tests/data/mat/{name}.ref"))).unwrap();
         assert_eq!(image.as_u8().unwrap(), expected, "{name}");
@@ -1442,8 +1432,8 @@ fn mat_matches_imagemagick_and_round_trips() {
                 .output();
             if let (true, Ok(out)) = (readable, converted) {
                 let expected: Vec<u8> = match image.pixels() {
-                    imgalifier::Pixels::U8(v) => v.clone(),
-                    imgalifier::Pixels::U16(v) => v.iter().flat_map(|s| s.to_ne_bytes()).collect(),
+                    imagia::Pixels::U8(v) => v.clone(),
+                    imagia::Pixels::U16(v) => v.iter().flat_map(|s| s.to_ne_bytes()).collect(),
                 };
                 assert_eq!(out.stdout, expected, "{color:?} {}", image.bits());
             }
@@ -1511,14 +1501,14 @@ fn pix_round_trips_and_is_detected() {
         .map(|i| if i % 300 < 250 { 9 } else { (i % 256) as u8 })
         .collect();
     for image in [
-        imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, rgb).unwrap(),
-        imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Gray, gray).unwrap(),
+        imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, rgb).unwrap(),
+        imagia::Image::from_u8(w, h, imagia::ColorType::Gray, gray).unwrap(),
     ] {
         let bytes = image.encode(Encode::Pix).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Pix));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Pix));
         assert_eq!(Decode::new(&bytes).run().unwrap(), image);
         Decode::new(&bytes[..bytes.len() - 1])
-            .format(imgalifier::Format::Pix)
+            .format(imagia::Format::Pix)
             .run()
             .unwrap_err();
     }
@@ -1533,11 +1523,11 @@ fn rle_variants_of_tga_sun_and_bmp_round_trip_and_shrink_flat_images() {
             if p % w < 100 { 0x80 } else { (p * 13 + i % 3 * 5) as u8 }
         })
         .collect();
-    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, rgb).unwrap();
-    let gray = imgalifier::Image::from_u8(
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, rgb).unwrap();
+    let gray = imagia::Image::from_u8(
         w,
         h,
-        imgalifier::ColorType::Gray,
+        imagia::ColorType::Gray,
         (0..w * h)
             .map(|i| if i % 10 < 6 { 0x80 } else { (i % 251) as u8 })
             .collect(),
@@ -1561,9 +1551,9 @@ fn rle_variants_of_tga_sun_and_bmp_round_trip_and_shrink_flat_images() {
 fn ico_with_png_payload_round_trips() {
     for (w, h) in [(256u32, 256u32), (48, 31)] {
         let data: Vec<u8> = (0..w * h * 4).map(|i| (i * 31 % 253) as u8).collect();
-        let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgba, data).unwrap();
+        let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgba, data).unwrap();
         let bytes = image.encode(Encode::IcoPng).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ico));
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Ico));
         assert_eq!(&bytes[22..30], b"\x89PNG\r\n\x1a\n");
         assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{w}x{h}");
     }
@@ -1582,12 +1572,12 @@ fn quantized_gif_keeps_the_picture_close() {
             ]
         })
         .collect();
-    let image = imgalifier::Image::from_u8(w, h, imgalifier::ColorType::Rgb, data.clone()).unwrap();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, data.clone()).unwrap();
     image.encode(Encode::Gif).unwrap_err();
     let mean_error = |dither: bool| {
         let bytes = image.encode(Encode::GifQuantized { dither }).unwrap();
-        assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Gif));
-        let back = Decode::new(&bytes).run().unwrap().to_color(imgalifier::ColorType::Rgb);
+        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Gif));
+        let back = Decode::new(&bytes).run().unwrap().to_color(imagia::ColorType::Rgb);
         let back = back.as_u8().unwrap();
         let total: u64 = back.iter().zip(&data).map(|(&a, &b)| u64::from(a.abs_diff(b))).sum();
         total as f64 / data.len() as f64
@@ -1598,11 +1588,10 @@ fn quantized_gif_keeps_the_picture_close() {
 
 #[test]
 fn ascii_pnm_round_trips() {
-    let rgb =
-        imgalifier::Image::from_u8(23, 5, ColorType::Rgb, (0..23 * 5 * 3).map(|i| (i * 7) as u8).collect()).unwrap();
-    let gray = imgalifier::Image::from_u8(9, 4, ColorType::Gray, (0..36).map(|i| (i * 9) as u8).collect()).unwrap();
-    let deep = imgalifier::Image::from_u16(5, 3, 16, ColorType::Gray, (0..15).map(|i| i * 4001).collect()).unwrap();
-    let bits = imgalifier::Image::new(
+    let rgb = imagia::Image::from_u8(23, 5, ColorType::Rgb, (0..23 * 5 * 3).map(|i| (i * 7) as u8).collect()).unwrap();
+    let gray = imagia::Image::from_u8(9, 4, ColorType::Gray, (0..36).map(|i| (i * 9) as u8).collect()).unwrap();
+    let deep = imagia::Image::from_u16(5, 3, 16, ColorType::Gray, (0..15).map(|i| i * 4001).collect()).unwrap();
+    let bits = imagia::Image::new(
         11,
         3,
         1,
@@ -1622,7 +1611,7 @@ fn ascii_pnm_round_trips() {
 fn ilbm_round_trips_and_reads_palette_files() {
     for (w, h) in [(1u32, 1u32), (17, 5), (64, 9)] {
         let flat = |c: ColorType, n: usize| {
-            imgalifier::Image::from_u8(
+            imagia::Image::from_u8(
                 w,
                 h,
                 c,
@@ -1638,7 +1627,7 @@ fn ilbm_round_trips_and_reads_palette_files() {
             flat(ColorType::Rgba, 4),
         ] {
             let bytes = image.encode(Encode::Ilbm).unwrap();
-            assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ilbm));
+            assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Ilbm));
             assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {:?}", image.color());
         }
     }
@@ -1780,7 +1769,7 @@ fn miff_rle_round_trips_and_reads_hand_made_packets() {
 
 #[test]
 fn ico_with_several_sizes_opens_with_the_largest() {
-    let frame = |size: u32, v: u8| imgalifier::Frame {
+    let frame = |size: u32, v: u8| imagia::Frame {
         image: Image::from_u8(
             size,
             size,
@@ -1795,12 +1784,12 @@ fn ico_with_several_sizes_opens_with_the_largest() {
         if how == Encode::IcoPng && !cfg!(feature = "png") {
             continue;
         }
-        let bytes = imgalifier::encode_frames(&frames, how, 0).unwrap();
+        let bytes = imagia::encode_frames(&frames, how, 0).unwrap();
         assert_eq!(u16::from_le_bytes([bytes[4], bytes[5]]), 3);
         let largest = Decode::new(&bytes).run().unwrap();
         assert_eq!(largest, frames[1].image, "{how:?}");
     }
-    imgalifier::encode_frames(&[], Encode::Ico, 0).unwrap_err();
+    imagia::encode_frames(&[], Encode::Ico, 0).unwrap_err();
 }
 
 #[test]
@@ -1831,7 +1820,7 @@ fn cursor_files_carry_the_hotspot() {
         ),
         (3, 5)
     );
-    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ico));
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Ico));
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
     image.encode(Encode::Cur { x: 16, y: 0 }).unwrap_err();
 }
@@ -1911,10 +1900,7 @@ fn degas_round_trips_all_resolutions_packed_and_plain() {
     }
     image(320, 200, 8, ColorType::Rgb, 3).encode(Encode::Degas).unwrap_err();
     image(100, 100, 8, ColorType::Rgb, 3).encode(Encode::Degas).unwrap_err();
-    assert_eq!(
-        imgalifier::Format::from_extension("pc1"),
-        Some(imgalifier::Format::Degas)
-    );
+    assert_eq!(imagia::Format::from_extension("pc1"), Some(imagia::Format::Degas));
 }
 
 #[test]
@@ -1935,7 +1921,7 @@ fn gem_round_trips_mono_and_palette_images_with_repeated_lines() {
     let gray = Image::from_u8(9, 9, ColorType::Gray, (0..81).map(|i| (i % 4 * 80) as u8).collect()).unwrap();
     assert_eq!(round_trip(Encode::Gem, &gray), gray);
     image(40, 40, 8, ColorType::Rgb, 5).encode(Encode::Gem).unwrap_err();
-    assert_eq!(imgalifier::Format::from_extension("img"), Some(imgalifier::Format::Gem));
+    assert_eq!(imagia::Format::from_extension("img"), Some(imagia::Format::Gem));
 }
 
 #[test]
@@ -1984,7 +1970,7 @@ fn koala_bitmaps_round_trip_through_the_c64_palette() {
     }
     file[10002] = 6;
     let img = Decode::new(&file).run().unwrap();
-    assert_eq!(imgalifier::Format::detect(&file), Some(imgalifier::Format::Koala));
+    assert_eq!(imagia::Format::detect(&file), Some(imagia::Format::Koala));
     assert_eq!((img.width(), img.height(), img.color()), (320, 200, ColorType::Rgb));
     assert_eq!(round_trip(Encode::Koala, &img), img);
     image(320, 200, 8, ColorType::Rgb, 2).encode(Encode::Koala).unwrap_err();
@@ -1999,16 +1985,13 @@ fn macpaint_round_trips_and_is_detected_by_its_structure() {
     let img = Image::new(576, 720, 1, ColorType::Gray, Pixels::U8(bits)).unwrap();
     let bytes = img.encode(Encode::MacPaint).unwrap();
     assert!(bytes.len() > 512);
-    assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::MacPaint));
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::MacPaint));
     assert_eq!(Decode::new(&bytes).run().unwrap(), img);
     Image::new(10, 10, 1, ColorType::Gray, Pixels::U8(vec![0; 100]))
         .unwrap()
         .encode(Encode::MacPaint)
         .unwrap_err();
-    assert_eq!(
-        imgalifier::Format::from_extension("pntg"),
-        Some(imgalifier::Format::MacPaint)
-    );
+    assert_eq!(imagia::Format::from_extension("pntg"), Some(imagia::Format::MacPaint));
 }
 
 #[test]
@@ -2080,10 +2063,7 @@ fn tga_and_pcx_palette_encoders_round_trip() {
 fn xpm2_files_decode_like_xpm3() {
     let xpm2 = "! XPM2\n2 2 2 1\n  c #FF0000\n. c #0000FF\n .\n. \n";
     let img = Decode::new(xpm2.as_bytes()).run().unwrap();
-    assert_eq!(
-        imgalifier::Format::detect(xpm2.as_bytes()),
-        Some(imgalifier::Format::Xpm)
-    );
+    assert_eq!(imagia::Format::detect(xpm2.as_bytes()), Some(imagia::Format::Xpm));
     assert_eq!(img.as_u8().unwrap(), &[255, 0, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0]);
 }
 
@@ -2130,7 +2110,7 @@ fn miff_pseudo_class_images_are_expanded_through_the_colour_map() {
     .concat();
     assert!(matches!(
         Decode::new(&bad_index).run(),
-        Err(imgalifier::Error::Corrupt { .. })
+        Err(imagia::Error::Corrupt { .. })
     ));
 }
 
@@ -2294,7 +2274,7 @@ fn xcursor_animation_frames_round_trip() {
             delay_ms: 120,
         },
     ];
-    let bytes = imgalifier::encode_frames(&frames, Encode::Xcursor, 0).unwrap();
+    let bytes = imagia::encode_frames(&frames, Encode::Xcursor, 0).unwrap();
     assert_eq!(Format::detect(&bytes), Some(Format::Xcursor));
     assert_eq!(Decode::new(&bytes).run().unwrap(), a);
     let decoded = Decode::new(&bytes).frames().unwrap();
@@ -2306,7 +2286,7 @@ fn xcursor_animation_frames_round_trip() {
         decoded[1].image.as_u8().unwrap(),
         [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255]
     );
-    imgalifier::encode_frames(&[], Encode::Xcursor, 0).unwrap_err();
+    imagia::encode_frames(&[], Encode::Xcursor, 0).unwrap_err();
 }
 
 #[test]
@@ -2542,10 +2522,7 @@ fn neochrome_round_trips_all_resolutions() {
     image(100, 100, 8, ColorType::Rgb, 3)
         .encode(Encode::Neochrome)
         .unwrap_err();
-    assert_eq!(
-        imgalifier::Format::from_extension("neo"),
-        Some(imgalifier::Format::Neochrome)
-    );
+    assert_eq!(imagia::Format::from_extension("neo"), Some(imagia::Format::Neochrome));
 }
 
 #[test]
@@ -2561,7 +2538,7 @@ fn neochrome_reads_hand_built_ste_file() {
     let samples = img.as_u8().unwrap();
     assert_eq!(&samples[..3], &[255, 0, 0]);
     assert_eq!(&samples[3..6], &[0, 0, 0]);
-    assert_eq!(imgalifier::Format::detect(&file), Some(imgalifier::Format::Neochrome));
+    assert_eq!(imagia::Format::detect(&file), Some(imagia::Format::Neochrome));
 }
 
 #[test]

@@ -12,8 +12,8 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::meta::{Exif, Ifd, Tag, Value};
-use imgalifier::{
+use imagia::meta::{Exif, Ifd, Tag, Value};
+use imagia::{
     ColorType, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, edit_exif, edit_exif_file,
     embed_metadata, inspect, read_exif, strip_metadata,
 };
@@ -86,7 +86,7 @@ fn values_grow_shrink_and_disappear() {
     exif.set("Make", "A much longer name of the maker").unwrap();
     exif.set("Make", "S").unwrap();
     exif.set("Model", "Camera 9000 mark two").unwrap();
-    exif.set("Software", "imgalifier").unwrap();
+    exif.set("Software", "imagia").unwrap();
     exif.set("Artist", "Somebody").unwrap();
     exif.set(Tag::USER_COMMENT, Value::user_comment("zażółć")).unwrap();
     let back = Exif::parse(exif.as_bytes()).unwrap();
@@ -481,12 +481,12 @@ fn metadata_after_a_transform_describes_the_new_pixels() {
         })
         .unwrap();
     let block = exif_with_thumbnail(&exif, &jpeg);
-    let mut xmp = imgalifier::meta::Xmp::new();
+    let mut xmp = imagia::meta::Xmp::new();
     xmp.set("tiff:Orientation", "6").unwrap();
     let meta = Metadata {
         exif: Some(block),
         xmp: Some(xmp.into_bytes()),
-        orientation: Some(imgalifier::ops::Orientation::Rotate90),
+        orientation: Some(imagia::ops::Orientation::Rotate90),
         ..Metadata::default()
     };
     let after = meta.after_transform();
@@ -494,7 +494,7 @@ fn metadata_after_a_transform_describes_the_new_pixels() {
     assert_eq!(exif.orientation(), Some(1));
     assert!(exif.thumbnail().is_none());
     assert_eq!(exif.get("Make").unwrap().as_str(), Some("ACME"));
-    let xmp = imgalifier::meta::Xmp::parse(after.xmp.as_deref().unwrap()).unwrap();
+    let xmp = imagia::meta::Xmp::parse(after.xmp.as_deref().unwrap()).unwrap();
     assert_eq!(xmp.get("tiff:Orientation").unwrap().as_text(), Some("1"));
-    assert_eq!(after.orientation, Some(imgalifier::ops::Orientation::Normal));
+    assert_eq!(after.orientation, Some(imagia::ops::Orientation::Normal));
 }

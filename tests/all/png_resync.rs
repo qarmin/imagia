@@ -1,7 +1,7 @@
 #![cfg(feature = "png")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;

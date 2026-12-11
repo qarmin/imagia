@@ -1,5 +1,5 @@
 //! Decodes every file of a manifest with every Rust decoder that can read it and prints one TSV line per
-//! (file, decoder): `ok` (same pixels as imgalifier), `diff<N>` (largest 8-bit sample difference to imgalifier), `layout`
+//! (file, decoder): `ok` (same pixels as imagia), `diff<N>` (largest 8-bit sample difference to imagia), `layout`
 //! (other size or channel count), `ERR <message>` or `panic`. `scripts/format_matrix.py` turns it into FORMATS_MATRIX.md.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -50,13 +50,13 @@ pub fn matrix(manifest: &Path, base: &Path) -> Result<String> {
         let reference = run(&decoders[0], &bytes);
         let folder = name.split('/').next().unwrap_or("");
         let applicable = |d: &&Decoder| {
-            d.name == "imgalifier" || ((d.folders.is_empty() || d.folders.contains(&folder)) && (d.applies)(&bytes))
+            d.name == "imagia" || ((d.folders.is_empty() || d.folders.contains(&folder)) && (d.applies)(&bytes))
         };
         for d in decoders.iter().filter(applicable) {
             let result = match (&run(d, &bytes), &reference) {
                 (Err(e), _) => e.clone(),
-                (Ok(_), Err(_)) if d.name != "imgalifier" => "decoded (imgalifier failed)".into(),
-                (Ok(_), _) if d.name == "imgalifier" => "ok".into(),
+                (Ok(_), Err(_)) if d.name != "imagia" => "decoded (imagia failed)".into(),
+                (Ok(_), _) if d.name == "imagia" => "ok".into(),
                 (Ok(o), Ok(r)) => compare(r, o),
                 (Ok(_), Err(_)) => unreachable!(),
             };

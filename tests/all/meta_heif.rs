@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::{
+use imagia::{
     ColorType, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect, metadata,
     strip_metadata, strip_metadata_file,
 };
@@ -139,13 +139,13 @@ fn files_of_real_encoders_are_stripped() {
             subsampling: Subsampling::S444,
         })
         .unwrap();
-    let jpeg = imgalifier::edit_exif(&jpeg, |e| {
+    let jpeg = imagia::edit_exif(&jpeg, |e| {
         e.set("Make", "Maker")?;
         e.set("Orientation", 1_u16)?;
         e.set("GPS:GPSLatitudeRef", "N")
     })
     .unwrap();
-    let jpeg = imgalifier::edit_xmp(&jpeg, |x| x.set("dc:creator", ["Alice"].as_slice())).unwrap();
+    let jpeg = imagia::edit_xmp(&jpeg, |x| x.set("dc:creator", ["Alice"].as_slice())).unwrap();
     let source = d.join("in.jpg");
     std::fs::write(&source, &jpeg).unwrap();
     let heic = d.join("a.heic");
@@ -221,18 +221,18 @@ fn files_of_real_encoders_are_stripped() {
 fn exif_and_xmp_of_heif_and_avif_are_edited() {
     for (name, file) in files() {
         let pixels = decode(&file).unwrap();
-        let edited = imgalifier::edit_exif(&file, |e| {
+        let edited = imagia::edit_exif(&file, |e| {
             e.set("Artist", "Somebody")?;
             e.set("Make", "A maker with a longer name")
         })
         .unwrap();
-        let exif = imgalifier::read_exif(&edited).unwrap().unwrap();
+        let exif = imagia::read_exif(&edited).unwrap().unwrap();
         assert_eq!(exif.get("Artist").unwrap().as_str(), Some("Somebody"), "{name}");
         assert_eq!(exif.orientation(), Some(6), "{name}: the other tags stay");
         assert_eq!(inspect(&edited).unwrap().segments_of(Kind::Exif).count(), 1, "{name}");
         assert_eq!(decode(&edited).unwrap(), pixels, "{name}");
 
-        let emptied = imgalifier::edit_exif(&edited, |e| {
+        let emptied = imagia::edit_exif(&edited, |e| {
             for entry in e.entries() {
                 if entry.removable() {
                     e.remove(entry.tag)?;
@@ -241,15 +241,15 @@ fn exif_and_xmp_of_heif_and_avif_are_edited() {
             Ok(())
         })
         .unwrap();
-        assert!(imgalifier::read_exif(&emptied).unwrap().is_none(), "{name}");
+        assert!(imagia::read_exif(&emptied).unwrap().is_none(), "{name}");
         assert_eq!(decode(&emptied).unwrap(), pixels, "{name}");
 
-        let xmp = imgalifier::edit_xmp(&file, |x| x.set("dc:creator", ["Me"].as_slice())).unwrap();
-        let read = imgalifier::read_xmp(&xmp).unwrap().unwrap();
+        let xmp = imagia::edit_xmp(&file, |x| x.set("dc:creator", ["Me"].as_slice())).unwrap();
+        let read = imagia::read_xmp(&xmp).unwrap().unwrap();
         assert_eq!(read.get("dc:creator").unwrap().as_text(), Some("Me"), "{name}");
         assert_eq!(decode(&xmp).unwrap(), pixels, "{name}");
         assert!(matches!(
-            imgalifier::edit_exif(&file, |_| Ok(())).unwrap(),
+            imagia::edit_exif(&file, |_| Ok(())).unwrap(),
             std::borrow::Cow::Borrowed(_)
         ));
     }

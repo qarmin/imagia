@@ -1,8 +1,8 @@
-//! imgalifier codecs as dicom-rs pixel data adapters. Works on any `PixelDataObject` (a dicom-object
+//! imagia codecs as dicom-rs pixel data adapters. Works on any `PixelDataObject` (a dicom-object
 //! `FileDicomObject` is one):
 //!
 //! ```ignore
-//! let adapter = imgalifier::dicom_rs::Adapter::for_uid(obj.meta().transfer_syntax()).unwrap();
+//! let adapter = imagia::dicom_rs::Adapter::for_uid(obj.meta().transfer_syntax()).unwrap();
 //! let mut native = Vec::new();
 //! adapter.decode_frame(&obj, 0, &mut native)?;
 //! ```

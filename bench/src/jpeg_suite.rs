@@ -1,4 +1,4 @@
-//! Lossy JPEG: full and DCT-scaled decoding, encoding and data-hub's thumbnail, for imgalifier and the
+//! Lossy JPEG: full and DCT-scaled decoding, encoding and data-hub's thumbnail, for imagia and the
 //! alternatives, on JPEG files as they come and on variants (subsampling, progressive, restarts, quality)
 //! encoded from the corpus images.
 
@@ -8,7 +8,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use fast_image_resize::images::Image as FirImage;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use imgalifier::{ColorType, Image as FImage, Scale};
+use imagia::{ColorType, Image as FImage, Scale};
 use serde::Serialize;
 
 use crate::alloc::peak_during;
@@ -57,11 +57,11 @@ impl Op {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum Imp {
-    /// imgalifier: its own decoder (DCT-scaled) and encoder, `thumbnail()`.
-    Imgalifier,
+    /// imagia: its own decoder (DCT-scaled) and encoder, `thumbnail()`.
+    Imagia,
     /// jpeg-decoder (with its own scaled IDCT), jpeg-encoder.
     JpegDecoder,
-    /// Full decode by imgalifier, then fast_image_resize bilinear to the scaled size.
+    /// Full decode by imagia, then fast_image_resize bilinear to the scaled size.
     FullThenResize,
     /// image-rs 0.25 (zune-jpeg 0.5.15 from crates.io) and its JPEG encoder: data-hub without `fastjpeg`.
     ImageRs,
@@ -79,9 +79,9 @@ pub enum Imp {
 impl Imp {
     fn label(self) -> &'static str {
         match self {
-            Self::Imgalifier => "imgalifier",
+            Self::Imagia => "imagia",
             Self::JpegDecoder => "jpeg-decoder",
-            Self::FullThenResize => "imgalifier 1/1 + resize",
+            Self::FullThenResize => "imagia 1/1 + resize",
             Self::ImageRs => "image-rs (+fir)",
             Self::Zenjpeg => "zenjpeg",
             Self::MozjpegFast => "mozjpeg-rs fastest",
@@ -101,18 +101,18 @@ impl Imp {
 
     fn for_op(op: Op) -> Vec<Self> {
         let mut v = match op {
-            Op::Decode => vec![Self::Imgalifier, Self::JpegDecoder, Self::ImageRs, Self::Zenjpeg],
+            Op::Decode => vec![Self::Imagia, Self::JpegDecoder, Self::ImageRs, Self::Zenjpeg],
             Op::DecodeHalf | Op::DecodeQuarter | Op::DecodeEighth => {
-                vec![Self::Imgalifier, Self::JpegDecoder, Self::FullThenResize]
+                vec![Self::Imagia, Self::JpegDecoder, Self::FullThenResize]
             }
             Op::Encode => vec![
-                Self::Imgalifier,
+                Self::Imagia,
                 Self::ImageRs,
                 Self::Zenjpeg,
                 Self::MozjpegFast,
                 Self::Mozjpeg,
             ],
-            Op::Thumbnail => vec![Self::Imgalifier, Self::JpegDecoder, Self::ImageRs],
+            Op::Thumbnail => vec![Self::Imagia, Self::JpegDecoder, Self::ImageRs],
         };
         #[cfg(feature = "c-reference")]
         v.push(Self::Turbo);
@@ -130,14 +130,14 @@ pub struct Pixels {
 }
 
 impl Pixels {
-    pub fn from_imgalifier(img: &FImage) -> Result<Self> {
+    pub fn from_imagia(img: &FImage) -> Result<Self> {
         Self::from_owned(img.clone())
     }
 
     /// Takes the samples over without copying when the image is already 8-bit gray or RGB.
     fn from_owned(img: FImage) -> Result<Self> {
         let img = if img.bits() > 8 {
-            imgalifier::ops::window(&img, imgalifier::ops::auto_window(&img))
+            imagia::ops::window(&img, imagia::ops::auto_window(&img))
         } else {
             img
         };
@@ -147,7 +147,7 @@ impl Pixels {
             _ => img,
         };
         let (width, height, channels) = (img.width(), img.height(), img.channels());
-        if let imgalifier::Pixels::U8(data) = img.into_pixels() {
+        if let imagia::Pixels::U8(data) = img.into_pixels() {
             return Ok(Self {
                 width,
                 height,
@@ -159,7 +159,7 @@ impl Pixels {
     }
 
     #[allow(dead_code)]
-    fn from_imgalifier_copy(img: &FImage) -> Result<Self> {
+    fn from_imagia_copy(img: &FImage) -> Result<Self> {
         let img = img.clone();
         Ok(Self {
             width: img.width(),
@@ -237,10 +237,10 @@ fn jpeg_decoder(input: &[u8], scale: Scale) -> Result<Pixels> {
 
 fn image_rs_decode(input: &[u8]) -> Result<Pixels> {
     let img = image::load_from_memory_with_format(input, image::ImageFormat::Jpeg)?;
-    Pixels::from_imgalifier(&img_to_imgalifier(img)?)
+    Pixels::from_imagia(&img_to_imagia(img)?)
 }
 
-fn img_to_imgalifier(img: image::DynamicImage) -> Result<FImage> {
+fn img_to_imagia(img: image::DynamicImage) -> Result<FImage> {
     let (w, h) = (img.width(), img.height());
     Ok(match img {
         image::DynamicImage::ImageLuma8(b) => FImage::from_u8(w, h, ColorType::Gray, b.into_raw())?,
@@ -339,7 +339,7 @@ fn image_rs_thumbnail(input: &[u8]) -> Result<Vec<u8>> {
 }
 
 fn jpeg_decoder_thumbnail(input: &[u8]) -> Result<Vec<u8>> {
-    let info = imgalifier::info(input)?;
+    let info = imagia::info(input)?;
     let scale = Scale::largest_keeping(info.width, info.height, 512);
     jpeg_encoder_encode(&jpeg_decoder(input, scale)?)
 }
@@ -347,7 +347,7 @@ fn jpeg_decoder_thumbnail(input: &[u8]) -> Result<Vec<u8>> {
 #[cfg(feature = "c-reference")]
 mod turbo {
     use anyhow::{Result, anyhow};
-    use imgalifier::Scale;
+    use imagia::Scale;
     use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor, Subsamp};
 
     use super::Pixels;
@@ -509,19 +509,19 @@ pub fn identity_extra_inputs(inputs: &[(String, Vec<u8>)]) -> Result<Vec<(String
     Ok(out)
 }
 
-/// imgalifier's JPEG decoder against libjpeg-turbo, pixel for pixel, at every scale; also counts the inputs the
+/// imagia's JPEG decoder against libjpeg-turbo, pixel for pixel, at every scale; also counts the inputs the
 /// own decoder rejects (they go to the zune-jpeg fallback).
 #[cfg(feature = "c-reference")]
 pub fn decoder_identity(inputs: &[(String, Vec<u8>)]) -> Result<String> {
     let mut out = String::new();
     let (mut same, mut total, mut fallback) = (0, 0, 0);
     for (name, jpeg) in inputs {
-        if let Err(e) = imgalifier::decode_jpeg_without_fallback(jpeg, Scale::Full) {
+        if let Err(e) = imagia::decode_jpeg_without_fallback(jpeg, Scale::Full) {
             fallback += 1;
             out.push_str(&format!("FALLBACK {name}: {e}\n"));
         }
         for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
-            let ours = Pixels::from_imgalifier(&imgalifier::decode_scaled(jpeg, scale)?)?;
+            let ours = Pixels::from_imagia(&imagia::decode_scaled(jpeg, scale)?)?;
             let theirs = turbo::decode(jpeg, scale)?;
             total += 1;
             if (ours.width, ours.height, ours.channels) == (theirs.width, theirs.height, theirs.channels)
@@ -545,7 +545,7 @@ pub fn decoder_identity(inputs: &[(String, Vec<u8>)]) -> Result<String> {
         }
     }
     out.push_str(&format!(
-        "imgalifier JPEG decoder: {same}/{total} decodes pixel-identical to libjpeg-turbo, {fallback}/{} inputs \
+        "imagia JPEG decoder: {same}/{total} decodes pixel-identical to libjpeg-turbo, {fallback}/{} inputs \
          through the zune-jpeg fallback\n",
         inputs.len()
     ));
@@ -578,7 +578,7 @@ pub fn turbo_op(op: &str, bytes: &[u8], decoded: &Pixels) -> Result<usize> {
     })
 }
 
-/// imgalifier's JPEG encoder against libjpeg-turbo, byte for byte, over qualities and subsamplings.
+/// imagia's JPEG encoder against libjpeg-turbo, byte for byte, over qualities and subsamplings.
 #[cfg(feature = "c-reference")]
 pub fn encoder_identity(sources: &[(String, FImage)]) -> Result<String> {
     use turbojpeg::Subsamp;
@@ -586,7 +586,7 @@ pub fn encoder_identity(sources: &[(String, FImage)]) -> Result<String> {
     let (mut same, mut total) = (0, 0);
     let mut cases = Vec::new();
     for (name, image) in sources {
-        let p = Pixels::from_imgalifier(image)?;
+        let p = Pixels::from_imagia(image)?;
         // Odd crops exercise the edge replication and the dummy blocks of partial MCUs.
         for (w, h) in [
             (p.width, p.height),
@@ -616,18 +616,18 @@ pub fn encoder_identity(sources: &[(String, FImage)]) -> Result<String> {
             ColorType::Rgb
         };
         let img = FImage::from_u8(p.width, p.height, color, p.data.clone())?;
-        let modes: &[(imgalifier::Subsampling, Subsamp)] = if p.channels == 1 {
-            &[(imgalifier::Subsampling::S420, Subsamp::Gray)]
+        let modes: &[(imagia::Subsampling, Subsamp)] = if p.channels == 1 {
+            &[(imagia::Subsampling::S420, Subsamp::Gray)]
         } else {
             &[
-                (imgalifier::Subsampling::S420, Subsamp::Sub2x2),
-                (imgalifier::Subsampling::S422, Subsamp::Sub2x1),
-                (imgalifier::Subsampling::S444, Subsamp::None),
+                (imagia::Subsampling::S420, Subsamp::Sub2x2),
+                (imagia::Subsampling::S422, Subsamp::Sub2x1),
+                (imagia::Subsampling::S444, Subsamp::None),
             ]
         };
         for &(ours, theirs) in modes {
             for q in [50_u8, 75, 90, 95, 100] {
-                let a = img.encode(&imgalifier::Encode::Jpeg {
+                let a = img.encode(&imagia::Encode::Jpeg {
                     quality: q,
                     subsampling: ours,
                 })?;
@@ -651,7 +651,7 @@ pub fn encoder_identity(sources: &[(String, FImage)]) -> Result<String> {
         }
     }
     out.push_str(&format!(
-        "imgalifier JPEG encoder: {same}/{total} outputs byte-identical to libjpeg-turbo\n"
+        "imagia JPEG encoder: {same}/{total} outputs byte-identical to libjpeg-turbo\n"
     ));
     Ok(out)
 }
@@ -659,10 +659,10 @@ pub fn encoder_identity(sources: &[(String, FImage)]) -> Result<String> {
 fn run(op: Op, imp: Imp, input: &[u8], decoded: &Pixels, decoded_image: &FImage) -> Result<Output> {
     if let Some(scale) = op.scale() {
         return Ok(Output::Pixels(match imp {
-            Imp::Imgalifier => Pixels::from_owned(imgalifier::decode_scaled(input, scale)?)?,
+            Imp::Imagia => Pixels::from_owned(imagia::decode_scaled(input, scale)?)?,
             Imp::JpegDecoder => jpeg_decoder(input, scale)?,
             Imp::FullThenResize => {
-                let full = Pixels::from_owned(imgalifier::decode(input)?)?;
+                let full = Pixels::from_owned(imagia::decode(input)?)?;
                 let (w, h) = scaled_size(full.width, full.height, scale);
                 resize(&full, w, h, FilterType::Bilinear)?
             }
@@ -674,12 +674,12 @@ fn run(op: Op, imp: Imp, input: &[u8], decoded: &Pixels, decoded_image: &FImage)
         }));
     }
     Ok(Output::Jpeg(match (op, imp) {
-        (Op::Encode, Imp::Imgalifier) => decoded_image.to_jpeg(90)?,
+        (Op::Encode, Imp::Imagia) => decoded_image.to_jpeg(90)?,
         (Op::Encode, Imp::ImageRs) => image_rs_encode(decoded)?,
         (Op::Encode, Imp::Zenjpeg) => zenjpeg_encode(decoded)?,
         (Op::Encode, Imp::MozjpegFast) => mozjpeg_encode(decoded, true)?,
         (Op::Encode, Imp::Mozjpeg) => mozjpeg_encode(decoded, false)?,
-        (Op::Thumbnail, Imp::Imgalifier) => imgalifier::thumbnail(input, 512, 90)?,
+        (Op::Thumbnail, Imp::Imagia) => imagia::thumbnail(input, 512, 90)?,
         (Op::Thumbnail, Imp::JpegDecoder) => jpeg_decoder_thumbnail(input)?,
         (Op::Thumbnail, Imp::ImageRs) => image_rs_thumbnail(input)?,
         #[cfg(feature = "c-reference")]
@@ -766,7 +766,7 @@ pub fn inputs(sources: &[(String, FImage, Option<Vec<u8>>)]) -> Result<Vec<(Stri
         if let Some(jpeg) = original {
             out.push((format!("{name} [plik]"), jpeg.clone()));
         }
-        let p = Pixels::from_imgalifier(image)?;
+        let p = Pixels::from_imagia(image)?;
         let color = if p.channels == 1 {
             jpeg_encoder::ColorType::Luma
         } else {
@@ -909,7 +909,7 @@ pub fn bench(inputs: &[(String, Vec<u8>)], runs: usize, max_seconds: f64) -> Res
     Ok(rows)
 }
 
-/// What an input is, from its `[...]` label: the dimension the imgalifier / libjpeg-turbo ratios are split by.
+/// What an input is, from its `[...]` label: the dimension the imagia / libjpeg-turbo ratios are split by.
 #[cfg(feature = "c-reference")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InputKind {
@@ -971,11 +971,11 @@ impl InputKind {
     }
 }
 
-/// imgalifier time / libjpeg-turbo time per operation and kind of input, over the inputs both finished.
+/// imagia time / libjpeg-turbo time per operation and kind of input, over the inputs both finished.
 #[cfg(feature = "c-reference")]
 fn ratios_by_kind(rows: &[Row]) -> String {
     let mut out = String::from(
-        "\n## imgalifier / libjpeg-turbo według rodzaju wejścia (suma czasów, wejścia zmierzone u obu)\n\n| operacja |",
+        "\n## imagia / libjpeg-turbo według rodzaju wejścia (suma czasów, wejścia zmierzone u obu)\n\n| operacja |",
     );
     for kind in InputKind::ALL {
         let _ = write!(out, " {} |", kind.label());
@@ -992,10 +992,7 @@ fn ratios_by_kind(rows: &[Row]) -> String {
         let _ = write!(out, "| {} |", op.label());
         for kind in InputKind::ALL {
             let (mut frey, mut turbo) = (0.0, 0.0);
-            for r in rows
-                .iter()
-                .filter(|r| r.op == op && r.implementation == Imp::Imgalifier)
-            {
+            for r in rows.iter().filter(|r| r.op == op && r.implementation == Imp::Imagia) {
                 if InputKind::of(&r.input) != Some(kind) {
                     continue;
                 }

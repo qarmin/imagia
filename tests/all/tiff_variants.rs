@@ -2,7 +2,7 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode};
+use imagia::{ColorType, Decode};
 
 /// Little-endian TIFF with one strip. `entries` are (tag, type, value) with SHORT/LONG values stored inline.
 fn tiff(entries: &[(u16, u16, u32)], strip: &[u8], extra: &[u8]) -> Vec<u8> {

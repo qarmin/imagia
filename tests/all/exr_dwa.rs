@@ -6,10 +6,10 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, FloatImage};
+use imagia::{Decode, FloatImage};
 
 fn decode(path: &Path) -> FloatImage {
-    imgalifier::decode_float(&std::fs::read(path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    imagia::decode_float(&std::fs::read(path).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
 /// Distance in half float steps (units in the last place of a 10 bit mantissa) and the number of samples that differ.
@@ -86,7 +86,7 @@ fn dwa_corpus_files_match_openexr() {
 fn damaged_dwa_files_never_panic() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(root.join("tests/data/exr_dwa/half-rgba-dwaa.exr")).unwrap();
-    let limits = imgalifier::Limits::default();
+    let limits = imagia::Limits::default();
     for at in (0..bytes.len()).step_by(3) {
         for value in [0u8, 0xFF] {
             let mut damaged = bytes.clone();

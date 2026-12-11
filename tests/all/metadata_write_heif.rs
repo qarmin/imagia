@@ -2,7 +2,7 @@
 #![cfg(feature = "heif")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{Cicp, ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
+use imagia::{Cicp, ColorType, Encode, Image, Metadata, Subsampling, decode, embed_metadata, metadata};
 
 fn file() -> Vec<u8> {
     let data: Vec<u8> = (0..32 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect();

@@ -940,7 +940,7 @@ def gen_extra(out: Output, m: Master):
 
     bgr = b"".join(bytes([b, g, r]) for r, g, b in triples)
     a1r5g5b5 = b"".join((0x8000 | (r >> 3) << 10 | (g >> 3) << 5 | b >> 3).to_bytes(2, "little") for r, g, b in triples)
-    extension = (495).to_bytes(2, "little") + b"imgalifier corpus".ljust(41, b"\0") + bytes(495 - 2 - 41 - 1) + bytes([3])
+    extension = (495).to_bytes(2, "little") + b"imagia corpus".ljust(41, b"\0") + bytes(495 - 2 - 41 - 1) + bytes([3])
     bgra = b"".join(bytes([b, g, r, 255 - i * 3 % 256]) for i, (r, g, b) in enumerate(triples))
     put("tga", "rgb-15bit", "tga", tga(2, 16, a1r5g5b5, 0x20 | 1), 3, 8)
     put("tga", "rgb-extension-area", "tga", tga(2, 24, bgr, 0x20, extension), 3, 8)
@@ -1430,7 +1430,7 @@ def main():
         for r in sorted(rows):
             f.write("\t".join(map(str, r)) + "\n")
     with open(root / "bench.tsv", "w") as f:
-        f.write("# category<TAB>path, input of `imgalifier-bench --manifest`\n")
+        f.write("# category<TAB>path, input of `imagia-bench --manifest`\n")
         for r in sorted(rows):
             f.write(f"{r[1]}\t{r[0]}\n")
     if not args.bench:

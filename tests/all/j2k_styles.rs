@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, Pixels, decode};
+use imagia::{ColorType, Encode, Image, Pixels, decode};
 
 const STYLES: [u8; 12] = [0x01, 0x02, 0x04, 0x08, 0x20, 0x05, 0x0D, 0x2F, 0x27, 0x10, 0x14, 0x3F];
 

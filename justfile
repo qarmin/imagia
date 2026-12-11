@@ -18,7 +18,7 @@ fix:
 [group('test')]
 test:
     cargo test --profile rdebug --all-features
-    cargo test --profile rdebug -p imgalifier-cli
+    cargo test --profile rdebug -p imagia-cli
 
 # differential tests against other implementations (separate crate `verify/` with its own Cargo.lock)
 [group('test')]
@@ -39,14 +39,14 @@ stress-corpus *kinds:
 [group('test')]
 test-differential:
     cargo test --release --manifest-path verify/Cargo.toml -- jxl_own_differential:: j2k_own_differential::
-    IMGALIFIER_DIFF_DIR=$PWD/tmp/stress_corpus/jxl cargo test --release --manifest-path verify/Cargo.toml jxl_own_differential::
-    IMGALIFIER_DIFF_DIR=$PWD/tmp/stress_corpus/j2k cargo test --release --manifest-path verify/Cargo.toml j2k_own_differential::
+    IMAGIA_DIFF_DIR=$PWD/tmp/stress_corpus/jxl cargo test --release --manifest-path verify/Cargo.toml jxl_own_differential::
+    IMAGIA_DIFF_DIR=$PWD/tmp/stress_corpus/j2k cargo test --release --manifest-path verify/Cargo.toml j2k_own_differential::
 
 # clippy on every target with every feature
 [group('test')]
 clippy:
     cargo clippy --all-targets --all-features
-    cargo clippy -p imgalifier-cli --all-targets
+    cargo clippy -p imagia-cli --all-targets
     cargo clippy --manifest-path verify/Cargo.toml --all-targets
 
 # Own raw decoder against LibRaw and rawler over every tmp/raw_samples/<ext> folder (fetch the samples with scripts/fetch_raw_samples.py)
@@ -143,7 +143,7 @@ corpus-bench-sizes sizes:
 
 ## bench system
 # Slow, fast and ultrafast benchmark of every format and implementation (see doc/benchmarks.md). Results are appended to benchmark-results/<mode>.csv and a run resumes where it stopped.
-# Filters for all recipes: `--format jpeg,png`, `--file q90`, `--impl djxl,imgalifier`, `--op decode|encode`; `--smoke` runs 2 files per format into tmp/test_out/bench_smoke;
+# Filters for all recipes: `--format jpeg,png`, `--file q90`, `--impl djxl,imagia`, `--op decode|encode`; `--smoke` runs 2 files per format into tmp/test_out/bench_smoke;
 # `--rerun failed|all`, `--limit <seconds per item>`, `--jobs <ultrafast concurrency>`, `--dry-run`. Needs `just corpus-bench` once.
 
 # reference tools that are not packaged (oxipng, libjpeg-turbo 3) into tmp/tools
@@ -154,7 +154,7 @@ bench-tools:
 # in-process runner of the benchmark system
 [group('bench')]
 bench-build:
-    cargo build --release -p imgalifier-bench --bin bench_item
+    cargo build --release -p imagia-bench --bin bench_item
 
 # normal benchmark: every file, every implementation, 1 warm-up + 5 iterations, single-thread (pinned) and multi-thread variants, 20 s limit per item
 [group('bench')]
@@ -181,20 +181,20 @@ bench-status mode="slow" *args:
 bench-report *args:
     python3 -I scripts/bench_report.py {{args}}
 
-# Resize comparison (imgalifier, fast_image_resize, pic-scale-safe) into tmp/bench/latest/resize.md
+# Resize comparison (imagia, fast_image_resize, pic-scale-safe) into tmp/bench/latest/resize.md
 [group('bench')]
 bench-resize *args: corpus-bench
-    cargo run --release -p imgalifier-bench -- resize --manifest tmp/bench_corpus/bench.tsv {{args}}
+    cargo run --release -p imagia-bench -- resize --manifest tmp/bench_corpus/bench.tsv {{args}}
 
-# Lossless encoder comparison (imgalifier, png, tiff, image-webp, jxl-encoder) into tmp/bench/latest/encoders.md
+# Lossless encoder comparison (imagia, png, tiff, image-webp, jxl-encoder) into tmp/bench/latest/encoders.md
 [group('bench')]
 bench-encoders *args: corpus-bench
-    cargo run --release -p imgalifier-bench -- encoders --manifest tmp/bench_corpus/bench.tsv {{args}}
+    cargo run --release -p imagia-bench -- encoders --manifest tmp/bench_corpus/bench.tsv {{args}}
 
-# Codec benchmark (imgalifier against the Rust alternatives) on the generated benchmark files
+# Codec benchmark (imagia against the Rust alternatives) on the generated benchmark files
 [group('bench')]
 bench-codecs *args: corpus-bench
-    cargo run --release -p imgalifier-bench -- bench --manifest tmp/bench_corpus/bench.tsv {{args}}
+    cargo run --release -p imagia-bench -- bench --manifest tmp/bench_corpus/bench.tsv {{args}}
 
 # Corpus files as seeds for the `decode`, `frames`, `threads` and `by_format` fuzz targets (by_format gets a zero selector byte, all seeds start as JPEG)
 [group('fuzz')]
@@ -202,8 +202,8 @@ fuzz-seeds:
     mkdir -p fuzz/corpus/decode
     find tests/corpus -type f -not -name '*.tsv' -exec cp -n {} fuzz/corpus/decode/ \;
     mkdir -p fuzz/corpus/raw_own
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --test all raw_own::
-    IMGALIFIER_SAVE_SEEDS=1 cargo test --features raw --lib crx_tracks_decode
+    IMAGIA_SAVE_SEEDS=1 cargo test --features raw --test all raw_own::
+    IMAGIA_SAVE_SEEDS=1 cargo test --features raw --lib crx_tracks_decode
     cp -n tmp/test_out/raw_own_seeds/* fuzz/corpus/raw_own/
     mkdir -p fuzz/corpus/frames
     find tests/animation tests/data/webp_anim -type f -exec cp -n {} fuzz/corpus/frames/ \;
@@ -218,11 +218,11 @@ fuzz-seeds:
 check-no-c:
     #!/usr/bin/env bash
     set -euo pipefail
-    bad=$(cargo tree -p imgalifier --features all -e normal,build --prefix none | sed 's/ v[0-9].*//' | sort -u | grep -E -- '-sys$|^cc$|^cmake$|nasm|^bindgen$|^pkg-config$' || true)
-    if [ -n "$bad" ]; then echo "C dependencies in imgalifier: $bad"; exit 1; fi
-    echo "imgalifier: no C dependencies"
+    bad=$(cargo tree -p imagia --features all -e normal,build --prefix none | sed 's/ v[0-9].*//' | sort -u | grep -E -- '-sys$|^cc$|^cmake$|nasm|^bindgen$|^pkg-config$' || true)
+    if [ -n "$bad" ]; then echo "C dependencies in imagia: $bad"; exit 1; fi
+    echo "imagia: no C dependencies"
 
-# FORMATS_MATRIX.md and .tsv: every corpus file decoded by imgalifier and the Rust alternatives (versions from Cargo.lock); fails on regressions, `just matrix --accept` stores them anyway
+# FORMATS_MATRIX.md and .tsv: every corpus file decoded by imagia and the Rust alternatives (versions from Cargo.lock); fails on regressions, `just matrix --accept` stores them anyway
 [group('corpus')]
 matrix *args:
     python3 -I scripts/format_matrix.py {{args}}
@@ -231,7 +231,7 @@ matrix *args:
 # release build of the CLI without debug symbols
 cli_release_env := "RUSTFLAGS='' CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_STRIP=symbols"
 
-# Installs the `imgalifier` command: `localhost` with cargo install, otherwise over ssh (a bare IP means $USER@IP, the local user name) into ~/.cargo/bin, built for the detected architecture against glibc 2.28 (needs cargo-zigbuild)
+# Installs the `imagia` command: `localhost` with cargo install, otherwise over ssh (a bare IP means $USER@IP, the local user name) into ~/.cargo/bin, built for the detected architecture against glibc 2.28 (needs cargo-zigbuild)
 [group('cli')]
 install target="localhost":
     #!/usr/bin/env bash
@@ -242,7 +242,7 @@ install target="localhost":
     fi
     just _cli_deploy "{{ target }}"
 
-# Installs on `target` as `install` does and runs `imgalifier bench` there at once; the report is printed and saved in tmp/bench/cli/
+# Installs on `target` as `install` does and runs `imagia bench` there at once; the report is printed and saved in tmp/bench/cli/
 [group('cli')]
 test-perf target *args:
     #!/usr/bin/env bash
@@ -251,7 +251,7 @@ test-perf target *args:
     just _cli_deploy "$dest"
     mkdir -p tmp/bench/cli
     report="tmp/bench/cli/${dest#*@}-$(date +%Y%m%d-%H%M%S).txt"
-    ssh "$dest" '~/.cargo/bin/imgalifier bench {{ args }}' | tee "$report"
+    ssh "$dest" '~/.cargo/bin/imagia bench {{ args }}' | tee "$report"
     echo "saved $report"
 
 alias test_perf := test-perf
@@ -266,11 +266,11 @@ _cli_deploy target:
     dest=$(just _cli_dest "{{ target }}")
     triple=$(just _cli_target "$dest")
     echo "Detected $triple on $dest"
-    {{ cli_release_env }} cargo zigbuild --release -p imgalifier-cli --target "$triple.2.28"
+    {{ cli_release_env }} cargo zigbuild --release -p imagia-cli --target "$triple.2.28"
     # removing first, scp into a running binary fails with "Text file busy"
-    ssh "$dest" 'mkdir -p ~/.cargo/bin && rm -f ~/.cargo/bin/imgalifier'
-    scp -O "target/$triple/release/imgalifier" "$dest:.cargo/bin/imgalifier"
-    ssh "$dest" '~/.cargo/bin/imgalifier --version'
+    ssh "$dest" 'mkdir -p ~/.cargo/bin && rm -f ~/.cargo/bin/imagia'
+    scp -O "target/$triple/release/imagia" "$dest:.cargo/bin/imagia"
+    ssh "$dest" '~/.cargo/bin/imagia --version'
 
 # Checks the glibc loader rather than `uname -m`, because a 64-bit kernel can run a 32-bit userland
 _cli_target dest:
@@ -287,5 +287,5 @@ _cli_target dest:
 # Runs the armv7 build of the CLI under qemu-arm (default `roundtrip`), to catch 32-bit ARM failures without a board; times under qemu mean nothing
 [group('cli')]
 cli-qemu-armv7 *args="roundtrip":
-    {{ cli_release_env }} cargo zigbuild --release -p imgalifier-cli --target armv7-unknown-linux-gnueabihf.2.28
-    qemu-arm -L /usr/arm-linux-gnueabihf target/armv7-unknown-linux-gnueabihf/release/imgalifier {{ args }}
+    {{ cli_release_env }} cargo zigbuild --release -p imagia-cli --target armv7-unknown-linux-gnueabihf.2.28
+    qemu-arm -L /usr/arm-linux-gnueabihf target/armv7-unknown-linux-gnueabihf/release/imagia {{ args }}

@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use imgalifier::{Scale, decode, decode_scaled};
+use imagia::{Scale, decode, decode_scaled};
 
-fn mean_abs_diff(a: &imgalifier::Image, b: &imgalifier::Image) -> f64 {
+fn mean_abs_diff(a: &imagia::Image, b: &imagia::Image) -> f64 {
     let (a, b) = (a.samples_u16(), b.samples_u16());
     a.iter().zip(&b).map(|(&x, &y)| f64::from(x.abs_diff(y))).sum::<f64>() / a.len() as f64
 }
 
-fn box_average(image: &imgalifier::Image, factor: usize) -> imgalifier::Image {
+fn box_average(image: &imagia::Image, factor: usize) -> imagia::Image {
     let (w, h, ch) = (image.width() as usize, image.height() as usize, image.channels());
     let (ow, oh) = (w.div_ceil(factor), h.div_ceil(factor));
     let samples = image.samples_u16();
@@ -30,7 +30,7 @@ fn box_average(image: &imgalifier::Image, factor: usize) -> imgalifier::Image {
             }
         }
     }
-    imgalifier::Image::from_samples(ow as u32, oh as u32, image.bits(), image.color(), out).unwrap()
+    imagia::Image::from_samples(ow as u32, oh as u32, image.bits(), image.color(), out).unwrap()
 }
 
 #[test]

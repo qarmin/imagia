@@ -1,7 +1,7 @@
 //! Pure-Rust HEIF/HEIC decoder.
 //!
 //! The crate is split into a codec-independent part (container, grid, alpha, transforms, colour conversion;
-//! reused by `imgalifier-avif`) and the HEVC still-picture decoder behind the `hevc` feature.
+//! reused by `imagia-avif`) and the HEVC still-picture decoder behind the `hevc` feature.
 
 #[cfg(feature = "heif")]
 pub(crate) mod adapter;

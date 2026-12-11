@@ -1,6 +1,6 @@
 //! Writes the decoded pixels as an 8 or 16-bit PNG with the samples scaled to the full range of the container: `dump_png <input> <output.png>`.
 #![allow(clippy::unwrap_used)]
-use imgalifier::{Decode, Image, Pixels};
+use imagia::{Decode, Image, Pixels};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

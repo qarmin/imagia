@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, Pixels, decode};
+use imagia::{ColorType, Encode, Image, Pixels, decode};
 
 fn test_dir() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/htj2k_openjph");

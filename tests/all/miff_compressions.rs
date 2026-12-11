@@ -3,9 +3,9 @@
 #![cfg(all(feature = "miff", feature = "tiff"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::Decode;
+use imagia::Decode;
 
-fn decode(name: &str) -> imgalifier::Image {
+fn decode(name: &str) -> imagia::Image {
     let path = format!("{}/tests/data/compressed/{name}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(&path).expect(&path);
     Decode::new(&bytes).run().expect(&path)

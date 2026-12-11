@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Error, Limits};
+use imagia::{Decode, Error, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
@@ -77,7 +77,7 @@ fn damaged_committed_jpeg_files_never_panic() {
 
 #[test]
 fn damaged_generated_jpeg_variants_never_panic() {
-    use imgalifier::{ColorType, Encode, Image, Subsampling};
+    use imagia::{ColorType, Encode, Image, Subsampling};
 
     let (w, h) = (80u32, 56u32);
     let pixel = |x: usize, y: usize, c: usize| ((x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4)) as u8;
@@ -132,7 +132,7 @@ fn damaged_generated_jpeg_variants_never_panic() {
 
 #[test]
 fn partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest() {
-    use imgalifier::{ColorType, Image, Pixels};
+    use imagia::{ColorType, Image, Pixels};
 
     let (w, h) = (64usize, 64usize);
     let mut seed = 12345_u32;
@@ -166,7 +166,7 @@ fn partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest() {
 
 #[test]
 fn partial_decode_of_a_truncated_progressive_file_keeps_the_scans_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, Subsampling};
+    use imagia::{ColorType, Encode, Image, Pixels, Subsampling};
 
     let (w, h) = (64usize, 64usize);
     let mut seed = 777_u32;

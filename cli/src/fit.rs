@@ -1,6 +1,6 @@
-use imgalifier::dicom::{FrameShape, TransferSyntax, decode_frame};
-use imgalifier::ops::{Filter, to_8bit};
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::dicom::{FrameShape, TransferSyntax, decode_frame};
+use imagia::ops::{Filter, to_8bit};
+use imagia::{ColorType, Decode, Encode, Image};
 
 use crate::encoder::Encoder;
 
@@ -52,7 +52,7 @@ fn reshape(image: &Image, encoder: Encoder) -> anyhow::Result<Option<Image>> {
     Ok(Some(resized))
 }
 
-type Variant = (&'static str, fn(&Image) -> imgalifier::Result<Image>);
+type Variant = (&'static str, fn(&Image) -> imagia::Result<Image>);
 
 const VARIANTS: [Variant; 7] = [
     ("8-bit", |i| Ok(to_8bit(i))),
@@ -66,11 +66,11 @@ const VARIANTS: [Variant; 7] = [
     }),
 ];
 
-fn quantize(image: &Image) -> imgalifier::Result<Image> {
+fn quantize(image: &Image) -> imagia::Result<Image> {
     let gif = to_8bit(image)
         .to_color(ColorType::Rgb)
         .encode(Encode::GifQuantized { dither: true })?;
-    Ok(imgalifier::decode(&gif)?.to_color(ColorType::Rgb))
+    Ok(imagia::decode(&gif)?.to_color(ColorType::Rgb))
 }
 
 /// Encodes `image`, and when the encoder refuses it, the nearest variant it accepts: the size some formats require,
@@ -108,7 +108,7 @@ pub fn fit_and_encode(image: &Image, encoder: Encoder, how: Encode, threads: usi
 }
 
 /// Decodes what `fit_and_encode` wrote; DICOM RLE has no header, so the shape comes from the encoded picture.
-pub fn decode(fitted: &Fitted, encoder: Encoder, threads: usize) -> imgalifier::Result<Image> {
+pub fn decode(fitted: &Fitted, encoder: Encoder, threads: usize) -> imagia::Result<Image> {
     if encoder == Encoder::Rle {
         let i = &fitted.image;
         let shape = FrameShape::new(i.width(), i.height(), i.bits(), i.color());

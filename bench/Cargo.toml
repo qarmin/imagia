@@ -1,18 +1,18 @@
 [package]
-name = "imgalifier-bench"
+name = "imagia-bench"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
-default-run = "imgalifier-bench"
+default-run = "imagia-bench"
 
 [features]
 default = []
-# C/C++ reference implementations, for comparison only (imgalifier itself never links C).
+# C/C++ reference implementations, for comparison only (imagia itself never links C).
 c-reference = ["dep:charls", "dep:openjpeg-sys", "dep:jpegxl-rs", "dep:turbojpeg-sys", "dep:turbojpeg", "dep:cc"]
 
 [dependencies]
-imgalifier = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs"] }
+imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs"] }
 codecsls = "=0.1.0"
 dcmnorm-jpegls = "0.26"
 openjp2 = { version = "=0.7.2", default-features = false }

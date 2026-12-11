@@ -5,7 +5,7 @@
 #![cfg(feature = "ktx")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, decode_float};
+use imagia::{ColorType, Decode, decode_float};
 
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/data/ktx/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -91,7 +91,7 @@ fn half_floats_keep_their_range() {
 
 #[test]
 fn ktx2_writer_round_trips_stored_zlib_and_zstd() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
         let n = 7 * 5 * color.channels();
         let narrow = Image::from_u8(7, 5, color, (0..n).map(|i| (i * 13) as u8).collect()).unwrap();
@@ -99,7 +99,7 @@ fn ktx2_writer_round_trips_stored_zlib_and_zstd() {
         for image in [narrow, wide] {
             for how in [Encode::Ktx2, Encode::Ktx2Zlib, Encode::Ktx2Zstd] {
                 let bytes = image.encode(how).unwrap();
-                assert_eq!(imgalifier::Format::detect(&bytes), Some(imgalifier::Format::Ktx));
+                assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Ktx));
                 assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{how:?} {color:?}");
             }
         }
@@ -112,7 +112,7 @@ fn ktx2_writer_round_trips_stored_zlib_and_zstd() {
 
 #[test]
 fn ktx2_writer_file_for_external_readers() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let rgb: Vec<u8> = (0..16 * 9 * 3).map(|i| (i * 7 % 256) as u8).collect();
     let image = Image::from_u8(16, 9, ColorType::Rgb, rgb).unwrap();
     let dir = format!("{}/tmp/test_out/ktx2", env!("CARGO_MANIFEST_DIR"));
@@ -123,7 +123,7 @@ fn ktx2_writer_file_for_external_readers() {
 
 #[test]
 fn ktx2_float_writer_round_trips_half_and_float() {
-    use imgalifier::{EncodeFloat, FloatImage};
+    use imagia::{EncodeFloat, FloatImage};
     for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
         let n = 6 * 5 * color.channels();
         let exact: Vec<f32> = (0..n).map(|i| (i as f32 - 40.0) * 0.25).collect();
@@ -171,7 +171,7 @@ fn level_table(bytes: &[u8]) -> Vec<(usize, usize, usize)> {
 
 #[test]
 fn ktx2_mip_chain_is_box_filtered_and_laid_out_smallest_first() {
-    use imgalifier::{Encode, EncodeFloat, FloatImage, Image};
+    use imagia::{Encode, EncodeFloat, FloatImage, Image};
     let data: Vec<u8> = (0..15).map(|i| (i * 17) as u8).collect();
     let image = Image::from_u8(5, 3, ColorType::Gray, data.clone()).unwrap();
     for zlib in [false, true] {
@@ -217,7 +217,7 @@ fn ktx2_mip_chain_is_box_filtered_and_laid_out_smallest_first() {
 
 #[test]
 fn ktx2_zstd_mip_chain_round_trips() {
-    use imgalifier::{Encode, EncodeFloat, FloatImage, Image};
+    use imagia::{Encode, EncodeFloat, FloatImage, Image};
     let data: Vec<u8> = (0..15 * 9 * 4).map(|i| (i * 7 % 251) as u8).collect();
     let image = Image::from_u8(15, 9, ColorType::Rgba, data).unwrap();
     let bytes = image.encode(Encode::Ktx2ZstdMips).unwrap();
@@ -237,7 +237,7 @@ fn ktx2_zstd_mip_chain_round_trips() {
 
 #[test]
 fn ktx2_block_writer_round_trips_through_our_decoder() {
-    use imgalifier::{BlockFormat, Encode, Image};
+    use imagia::{BlockFormat, Encode, Image};
     let rgba: Vec<u8> = (0..13 * 9 * 4)
         .map(|i| ((i / 4 % 13) * 19 + (i % 4) * 7) as u8)
         .collect();
@@ -311,7 +311,7 @@ fn ktx2_block_writer_round_trips_through_our_decoder() {
 #[test]
 #[cfg(feature = "dds")]
 fn ktx2_bc6h_blocks_decode_like_the_dds_encoder() {
-    use imgalifier::{EncodeFloat, FloatImage};
+    use imagia::{EncodeFloat, FloatImage};
     let (w, h) = (13u32, 9u32);
     let data: Vec<f32> = (0..w * h * 3).map(|i| ((i * 37) % 101) as f32 * 0.07 - 2.0).collect();
     let image = FloatImage::new(w, h, ColorType::Rgb, data).unwrap();
@@ -340,7 +340,7 @@ fn ktx2_bc6h_blocks_decode_like_the_dds_encoder() {
 #[test]
 #[cfg(feature = "pkm")]
 fn ktx2_etc2_blocks_are_no_worse_than_the_pkm_etc1_encoder() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let rgb: Vec<u8> = (0..13 * 9 * 3)
         .map(|i| ((i / 3 % 13) * 17 + (i / 39) * 9 + (i % 3) * 40) as u8)
         .collect();
@@ -390,7 +390,7 @@ fn ktx2_etc2_blocks_are_no_worse_than_the_pkm_etc1_encoder() {
 
 #[test]
 fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let rgb: Vec<u8> = (0..21 * 14 * 3)
         .map(|i| ((i / 3 % 21) * 11 + (i / 63) * 9 + (i % 3) * 40) as u8)
         .collect();
@@ -470,7 +470,7 @@ fn ktx2_astc_blocks_decode_like_the_astc_encoder() {
 
 #[test]
 fn ktx2_srgb_block_formats_only_change_the_tag() {
-    use imgalifier::{BlockFormat, Encode, Image};
+    use imagia::{BlockFormat, Encode, Image};
     let rgba: Vec<u8> = (0..13 * 9 * 4)
         .map(|i| ((i / 4 % 13) * 19 + (i % 4) * 7) as u8)
         .collect();
@@ -527,7 +527,7 @@ fn ktx2_srgb_block_formats_only_change_the_tag() {
 #[test]
 #[cfg(feature = "pkm")]
 fn ktx2_etc2_rgba_blocks_keep_alpha() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let (w, h) = (13usize, 9usize);
     let rgba: Vec<u8> = (0..w * h * 4)
         .map(|i| match i % 4 {
@@ -592,7 +592,7 @@ fn ktx2_etc2_rgba_blocks_keep_alpha() {
 #[test]
 #[cfg(feature = "pkm")]
 fn ktx2_etc2_punch_through_blocks_keep_the_cutout() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let (w, h) = (23usize, 14usize);
     let rgba: Vec<u8> = (0..w * h * 4)
         .map(|i| {
@@ -651,7 +651,7 @@ fn ktx2_etc2_punch_through_blocks_keep_the_cutout() {
 #[test]
 #[cfg(feature = "pkm")]
 fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let (w, h) = (13usize, 9usize);
     let rgb: Vec<u8> = (0..w * h * 3)
         .map(|i| match i % 3 {
@@ -715,7 +715,7 @@ fn ktx2_eac_r11_and_rg11_blocks_decode_close_to_the_source() {
 
 #[test]
 fn frames_hold_every_mip_level_of_ktx2() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let rgb: Vec<u8> = (0..21 * 14 * 3)
         .map(|i| ((i / 3 % 21) * 11 + (i / 63) * 9 + (i % 3) * 40) as u8)
         .collect();
@@ -789,7 +789,7 @@ fn partial_decode_completes_cut_pixel_data() {
 
 #[test]
 fn partial_decode_keeps_the_start_of_supercompressed_levels() {
-    use imgalifier::{Encode, Image};
+    use imagia::{Encode, Image};
     let mut state = 12345_u32;
     let data: Vec<u8> = (0..400 * 400 * 4)
         .map(|_| {
@@ -818,7 +818,7 @@ fn partial_decode_keeps_the_start_of_supercompressed_levels() {
 
 #[test]
 fn float_frames_hold_every_mip_level_with_full_range() {
-    use imgalifier::{EncodeFloat, FloatImage, Image};
+    use imagia::{EncodeFloat, FloatImage, Image};
     let data: Vec<f32> = (0..8 * 6 * 3).map(|i| (i as f32 - 60.0) * 0.5).collect();
     let image = FloatImage::new(8, 6, ColorType::Rgb, data).unwrap();
     let bytes = image
@@ -834,11 +834,11 @@ fn float_frames_hold_every_mip_level_with_full_range() {
     assert!(frames[1].data().iter().any(|&v| v < -1.0));
 
     let rgb = Image::from_u8(5, 4, ColorType::Rgb, vec![200; 5 * 4 * 3]).unwrap();
-    let bytes = rgb.encode(imgalifier::Encode::Ktx2Mips { zlib: false }).unwrap();
+    let bytes = rgb.encode(imagia::Encode::Ktx2Mips { zlib: false }).unwrap();
     let frames = Decode::new(&bytes).frames_float().unwrap();
     assert_eq!(frames.len(), 3);
     assert!((frames[1].data()[0] - 200.0 / 255.0).abs() < 1e-3);
 
-    let png = rgb.encode(imgalifier::Encode::Png).unwrap();
+    let png = rgb.encode(imagia::Encode::Png).unwrap();
     assert_eq!(Decode::new(&png).frames_float().unwrap().len(), 1);
 }

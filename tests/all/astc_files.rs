@@ -5,7 +5,7 @@
 #![cfg(feature = "astc")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Format};
+use imagia::{ColorType, Decode, Format};
 
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/data/astc/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -52,7 +52,7 @@ fn srgb_ktx2() {
 #[test]
 fn hdr_profile_float_decode() {
     for name in ["hdr_pic_5x5.astc", "hdr_rand_4x4.astc", "hdr_void_8x6.astc"] {
-        let image = imgalifier::decode_float(&read(name)).unwrap();
+        let image = imagia::decode_float(&read(name)).unwrap();
         let reference: Vec<f32> = read(&format!("{name}.f32"))
             .as_chunks::<4>()
             .0

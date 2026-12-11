@@ -72,7 +72,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     out[4..6].copy_from_slice(&1u16.to_le_bytes());
     let ramp_max: i16 = if image.bits() == 8 { 255 } else { i16::MAX };
     out[8..10].copy_from_slice(&ramp_max.to_le_bytes());
-    out[18..28].copy_from_slice(b"imgalifier");
+    out[18..28].copy_from_slice(b"imagia");
     out[FILE_ID_AT..FILE_ID_AT + 2].copy_from_slice(&FILE_ID.to_le_bytes());
     out[58..60].copy_from_slice(&ramp_max.to_le_bytes());
     match image.pixels() {

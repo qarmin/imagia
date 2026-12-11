@@ -1,6 +1,6 @@
 //! Re-encodes every frame of an animation: `encode_frames <input> <gif|apng|webp|webpl|jxl> <output>`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-use imgalifier::{Decode, Encode, encode_frames};
+use imagia::{Decode, Encode, encode_frames};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

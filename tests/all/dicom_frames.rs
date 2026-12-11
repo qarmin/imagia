@@ -11,11 +11,11 @@
 ))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
-use imgalifier::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
-use imgalifier::{ColorType, Encode, Image};
+use imagia::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
+use imagia::{ColorType, Encode, Image};
 
 fn picture(w: u32, h: u32, bits: u8, color: ColorType) -> Image {
-    let max = u32::from(imgalifier::max_value(bits));
+    let max = u32::from(imagia::max_value(bits));
     let samples = (0..w * h * color.channels() as u32)
         .map(|i| ((i.wrapping_mul(2654435761) >> 7) % (max + 1)) as u16)
         .collect();
@@ -75,7 +75,7 @@ fn ybr_full_lossless_frames_come_out_as_rgb() {
         TransferSyntax::JpegLsLossless,
         TransferSyntax::RleLossless,
     ] {
-        let stream = imgalifier::dicom::encode_frame(ts, &image).unwrap();
+        let stream = imagia::dicom::encode_frame(ts, &image).unwrap();
         for photometric in [Photometric::YbrFull, Photometric::YbrFull422] {
             let rgb = decode_frame(ts, &stream, shape(&image, photometric)).unwrap();
             assert_eq!(rgb.samples_u16(), expected, "{ts:?} {photometric:?}");
@@ -137,7 +137,7 @@ fn sequential_scan_band_fields_are_ignored() {
     let image = picture(24, 16, 12, ColorType::Gray);
     let how = Encode::Jpeg12 {
         quality: 90,
-        subsampling: imgalifier::Subsampling::S444,
+        subsampling: imagia::Subsampling::S444,
     };
     let stream = image.encode(how).unwrap();
     let mut patched = stream.clone();

@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, Subsampling, edit_exif, thumbnail_image};
+use imagia::{ColorType, Encode, Image, Subsampling, edit_exif, thumbnail_image};
 
 #[test]
 fn rotated_heic_avif_and_jxl_come_out_upright() {

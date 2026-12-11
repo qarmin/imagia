@@ -3,7 +3,7 @@
 #![cfg(feature = "dds")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn check(name: &str, channels: usize) {
     let dir = format!("{}/tests/data/dds_encoders", env!("CARGO_MANIFEST_DIR"));

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use codecsls::jpegls::{self, FrameInfo, Interleave};
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn lcg(state: &mut u64) -> u32 {
     *state = state

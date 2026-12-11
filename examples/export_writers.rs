@@ -10,9 +10,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use imgalifier::{
-    BlockFormat, ColorType, Decode, Encode, EncodeFloat, ExrCompression, FloatImage, Image, TiffCompression,
-};
+use imagia::{BlockFormat, ColorType, Decode, Encode, EncodeFloat, ExrCompression, FloatImage, Image, TiffCompression};
 
 fn float_picture(w: u32, h: u32, channels: u32) -> FloatImage {
     let mut data = Vec::with_capacity((w * h * channels) as usize);
@@ -174,7 +172,7 @@ fn main() {
     write("unci16.heif", wide.encode(Encode::HeifUncompressed).unwrap(), false);
     let heif_jpeg = Encode::HeifJpeg {
         quality: 90,
-        subsampling: imgalifier::Subsampling::S420,
+        subsampling: imagia::Subsampling::S420,
     };
     write("jpeg.heif", picture.encode(heif_jpeg).unwrap(), false);
     std::fs::write(dir.join("manifest.tsv"), manifest).unwrap();

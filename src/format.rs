@@ -1,6 +1,6 @@
 macro_rules! formats {
     ($($(#[$meta:meta])* $variant:ident,)*) => {
-        /// Every format imgalifier knows, whether or not its feature is enabled.
+        /// Every format imagia knows, whether or not its feature is enabled.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum Format {
             $($(#[$meta])* $variant,)*

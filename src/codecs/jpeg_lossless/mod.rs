@@ -4,7 +4,7 @@
 
 //! Lossless JPEG (T.81 process 14), predictors 1-7, 2-16 bits, gray and RGB. The encoder is a port of
 //! libjpeg-turbo's `jclossls.c`, `jclhuff.c` and `jchuff.c` `jpeg_gen_optimal_table`: its entropy-coded
-//! data is byte-identical to libjpeg-turbo's (checked by imgalifier-bench). RGB shares one Huffman table, as
+//! data is byte-identical to libjpeg-turbo's (checked by imagia-bench). RGB shares one Huffman table, as
 //! libjpeg-turbo does for `JCS_RGB`. The decoder takes every stream libjpeg-turbo does, plus arithmetic coding (SOF11)
 //! and subsampled components (`general`, repeated to the frame size) and hierarchical files (`hierarchical`).
 

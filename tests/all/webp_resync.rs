@@ -1,7 +1,7 @@
 #![cfg(feature = "webp")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn picture(color: ColorType, channels: usize) -> Image {
     let data: Vec<u8> = (0..48 * 32 * channels).map(|i| (i * 7 % 251) as u8).collect();
@@ -72,16 +72,16 @@ fn damaged_alpha_chunk_leaves_the_picture_opaque() {
 }
 
 fn animation() -> Vec<u8> {
-    let frames: Vec<imgalifier::Frame> = (0..3u8)
+    let frames: Vec<imagia::Frame> = (0..3u8)
         .map(|k| {
             let data: Vec<u8> = (0..48 * 32 * 3).map(|i| (i * 7 % 251) as u8 ^ (k * 40)).collect();
-            imgalifier::Frame {
+            imagia::Frame {
                 image: Image::from_u8(48, 32, ColorType::Rgb, data).unwrap(),
                 delay_ms: 100,
             }
         })
         .collect();
-    imgalifier::encode_frames(&frames, Encode::Webp, 0).unwrap()
+    imagia::encode_frames(&frames, Encode::Webp, 0).unwrap()
 }
 
 fn partial_frames(bytes: &[u8]) -> Vec<Vec<u16>> {

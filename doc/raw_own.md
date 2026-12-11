@@ -1,6 +1,6 @@
 # Camera raw decoder (`raw`)
 
-The camera raw decoder of the crate, written in this repository (it replaced the `rawler` dependency, which is now only a verification reference, see below). The code lives in `src/codecs/raw_own/`, the public surface in `imgalifier::raw` (`decode_mosaic`, `RawMosaic`, `Tone`, `Maker`) and `Format::Raw` of `Decode`.
+The camera raw decoder of the crate, written in this repository (it replaced the `rawler` dependency, which is now only a verification reference, see below). The code lives in `src/codecs/raw_own/`, the public surface in `imagia::raw` (`decode_mosaic`, `RawMosaic`, `Tone`, `Maker`) and `Format::Raw` of `Decode`.
 
 Status: DNG, Canon CR2, Canon CR3 (lossless and compact CRX), Sony ARW, Nikon NEF/NRW, Pentax PEF, Fujifilm RAF (uncompressed, packed, SuperCCD), Panasonic RW2, Olympus ORF (uncompressed), Kodak KDC (EasyShare Z and P series), Kodak DCR (compression 65000), Hasselblad 3FR and FFF, Phase One IIQ, Minolta MRW, Epson ERF, Mamiya MEF, Leaf MOS and plain TIFF CFA files (see `FORMATS.md` and the format notes below); every other maker is detected (`raw::detect`) and fails with `Error::Unsupported` naming it.
 

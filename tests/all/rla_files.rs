@@ -5,7 +5,7 @@
 #![cfg(all(feature = "rla", feature = "softimage", feature = "png"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{Decode, decode_float};
+use imagia::{Decode, decode_float};
 
 fn dir() -> String {
     format!("{}/tests/data/rla", env!("CARGO_MANIFEST_DIR"))

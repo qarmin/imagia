@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Encode, Metadata, Subsampling, decode, embed_metadata, metadata};
+use imagia::{Encode, Metadata, Subsampling, decode, embed_metadata, metadata};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

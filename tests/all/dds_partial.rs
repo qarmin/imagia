@@ -2,7 +2,7 @@
 #![cfg(feature = "dds")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(format!("{}/tests/corpus/dds/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -42,8 +42,8 @@ fn missing_levels_and_faces_are_dropped() {
 
 #[test]
 fn cut_bc6h_float_file_keeps_the_blocks_before_the_cut() {
-    let image = imgalifier::FloatImage::new(8, 8, ColorType::Rgb, vec![0.5; 8 * 8 * 3]).unwrap();
-    let bytes = image.encode(imgalifier::EncodeFloat::DdsBc6h).unwrap();
+    let image = imagia::FloatImage::new(8, 8, ColorType::Rgb, vec![0.5; 8 * 8 * 3]).unwrap();
+    let bytes = image.encode(imagia::EncodeFloat::DdsBc6h).unwrap();
     let cut = &bytes[..bytes.len() - 16];
     Decode::new(cut).run_float().unwrap_err();
     let partial = Decode::new(cut).partial(true).run_float().unwrap();

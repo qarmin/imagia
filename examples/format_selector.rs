@@ -2,7 +2,7 @@
 //! `fuzz/fuzz_targets/by_format.rs` uses for it (index among the enabled formats, 0 when unknown). Used by `scripts/seed_by_format.sh`.
 #![expect(clippy::print_stdout, reason = "developer tool")]
 
-use imgalifier::Format;
+use imagia::Format;
 
 fn main() {
     let enabled: Vec<Format> = Format::enabled().collect();

@@ -1,4 +1,4 @@
-"""Every encapsulated DICOM file under the given directories: the first four frames decoded by imgalifier
+"""Every encapsulated DICOM file under the given directories: the first four frames decoded by imagia
 (`examples/dicom_frame`) and by pydicom's pixel handlers (pylibjpeg-libjpeg, -openjpeg, -rle), samples compared.
 
 Usage: uv run --no-project --with pydicom --with numpy --with pylibjpeg --with pylibjpeg-libjpeg

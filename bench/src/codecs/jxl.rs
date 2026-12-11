@@ -6,7 +6,7 @@ use anyhow::{Result, anyhow, ensure};
 #[cfg(feature = "c-reference")]
 use jpegxl_rs::encode::{ColorEncoding, EncoderFrame, EncoderSpeed, ImageInfo};
 
-use super::imgalifier::{ImgalifierDecoder, ImgalifierEncoder, eight_or_sixteen};
+use super::imagia::{ImagiaDecoder, ImagiaEncoder, eight_or_sixteen};
 use super::{Decoder, Encoder, Format, Lang, Library, gray};
 use crate::image::{Image, Shape};
 
@@ -31,12 +31,12 @@ enum Impl {
     JxlEncoder(u8),
 }
 
-const BACKEND: &str = "imgalifier (zune-jpegxl / jxl-oxide)";
+const BACKEND: &str = "imagia (zune-jpegxl / jxl-oxide)";
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
-    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImgalifierEncoder {
-        name: "imgalifier jxl".into(),
-        how: imgalifier::Encode::Jxl,
+    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImagiaEncoder {
+        name: "imagia jxl".into(),
+        how: imagia::Encode::Jxl,
         format: Format::JpegXl,
         ts: TS,
         backend: BACKEND,
@@ -57,7 +57,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 }
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
-    let mut all: Vec<Box<dyn Decoder>> = vec![Box::new(ImgalifierDecoder {
+    let mut all: Vec<Box<dyn Decoder>> = vec![Box::new(ImagiaDecoder {
         format: Format::JpegXl,
         backend: BACKEND,
     })];

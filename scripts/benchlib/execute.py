@@ -85,7 +85,7 @@ def finish_ratio(row, wall, cpu):
 
 
 def decode_ref(impl, fmt):
-    return DECODE_REF.get(fmt, "imgalifier")
+    return DECODE_REF.get(fmt, "imagia")
 
 
 def pnm_source(rel):

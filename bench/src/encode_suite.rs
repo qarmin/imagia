@@ -3,7 +3,7 @@ use std::io::Cursor;
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
-use imgalifier::{ColorType, Encode, Image};
+use imagia::{ColorType, Encode, Image};
 
 struct Plain<'a> {
     width: u32,
@@ -38,35 +38,35 @@ struct Entry {
     encode: Encoder,
 }
 
-fn imgalifier_png(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_png(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Png, 1)?)
 }
 
-fn imgalifier_tiff(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_tiff(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Tiff, 1)?)
 }
 
-fn imgalifier_webp(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_webp(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Webp, 1)?)
 }
 
-fn imgalifier_jxl(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_jxl(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Jxl, 1)?)
 }
 
-fn imgalifier_qoi(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_qoi(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::Qoi, 1)?)
 }
 
-fn imgalifier_jpegls(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_jpegls(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::JpegLs, 1)?)
 }
 
-fn imgalifier_j2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_j2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::JPEG2000_DEFAULT, 1)?)
 }
 
-fn imgalifier_htj2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
+fn imagia_htj2k(image: &Image, _: &Plain<'_>) -> Result<Vec<u8>> {
     Ok(image.encode_threaded(Encode::HTJ2K_DEFAULT, 1)?)
 }
 
@@ -138,19 +138,19 @@ fn jxl_encoder_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
 fn entries() -> Vec<Entry> {
     let e = |format, name, encode| Entry { format, name, encode };
     vec![
-        e("PNG", "imgalifier", imgalifier_png),
+        e("PNG", "imagia", imagia_png),
         e("PNG", "png crate (Fast)", png_crate_fast),
         e("PNG", "png crate (High)", png_crate_high),
-        e("TIFF Deflate", "imgalifier", imgalifier_tiff),
+        e("TIFF Deflate", "imagia", imagia_tiff),
         e("TIFF Deflate", "tiff crate", tiff_crate),
-        e("WebP lossless", "imgalifier", imgalifier_webp),
+        e("WebP lossless", "imagia", imagia_webp),
         e("WebP lossless", "image-webp", image_webp_crate),
-        e("JPEG XL lossless", "imgalifier", imgalifier_jxl),
+        e("JPEG XL lossless", "imagia", imagia_jxl),
         e("JPEG XL lossless", "jxl-encoder (effort 3)", jxl_encoder_crate),
-        e("QOI", "imgalifier", imgalifier_qoi),
-        e("JPEG-LS", "imgalifier", imgalifier_jpegls),
-        e("JPEG 2000 lossless", "imgalifier", imgalifier_j2k),
-        e("HTJ2K lossless", "imgalifier", imgalifier_htj2k),
+        e("QOI", "imagia", imagia_qoi),
+        e("JPEG-LS", "imagia", imagia_jpegls),
+        e("JPEG 2000 lossless", "imagia", imagia_j2k),
+        e("HTJ2K lossless", "imagia", imagia_htj2k),
     ]
 }
 
@@ -166,9 +166,9 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
     Ok((last.context("no run")?, best))
 }
 
-/// Number of differing samples after decoding with imgalifier; `None` when the shape does not match.
+/// Number of differing samples after decoding with imagia; `None` when the shape does not match.
 fn decoded_diff(bytes: &[u8], p: &Plain<'_>) -> Result<Option<usize>> {
-    let decoded = imgalifier::decode(bytes)?;
+    let decoded = imagia::decode(bytes)?;
     if decoded.width() != p.width || decoded.height() != p.height || decoded.bits() != 8 {
         return Ok(None);
     }
@@ -179,10 +179,10 @@ fn decoded_diff(bytes: &[u8], p: &Plain<'_>) -> Result<Option<usize>> {
     Ok(Some(data.iter().zip(p.data).filter(|(a, b)| a != b).count()))
 }
 
-/// Markdown table: output size, encode time and whether imgalifier decodes the result to the same samples.
+/// Markdown table: output size, encode time and whether imagia decodes the result to the same samples.
 pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
     let mut table = String::from(
-        "| image | size | format | encoder | bytes | ratio | time ms | imgalifier decodes it |\n|---|---|---|---|---|---|---|---|\n",
+        "| image | size | format | encoder | bytes | ratio | time ms | imagia decodes it |\n|---|---|---|---|---|---|---|---|\n",
     );
     let mut rows = 0;
     let entries = entries();

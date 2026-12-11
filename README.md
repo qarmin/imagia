@@ -1,4 +1,4 @@
-# imgalifier
+# imagia
 
 Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
@@ -6,19 +6,19 @@ This crate combines many external projects: ports of C libraries (libjpeg-turbo,
 
 This crate addresses several issues I encountered while using `image-rs`:
 
-- **Configuration and control:** `image-rs` has no setting for how many threads a decode or encode may use; each wrapped crate decides on its own. A program that handles many pictures at once cannot bound its total CPU use, and one that wants a single thread per picture has nothing to ask for. Limits and panic handling depend on the individual decoders too, so a damaged or hostile file can still allocate a lot or panic inside a codec and take the caller down. Imgalifier makes these choices explicit and the same for every format: `Decode::threads` and `Image::encode_threaded` cap the threads of one picture (1 never spawns a thread), `Batch` splits one thread budget between many pictures and the work inside each of them, `Limits` on side, pixel count and memory are on by default, and the `catch-panics` feature turns a panic inside a codec into `Error::Panic`.
+- **Configuration and control:** `image-rs` has no setting for how many threads a decode or encode may use; each wrapped crate decides on its own. A program that handles many pictures at once cannot bound its total CPU use, and one that wants a single thread per picture has nothing to ask for. Limits and panic handling depend on the individual decoders too, so a damaged or hostile file can still allocate a lot or panic inside a codec and take the caller down. Imagia makes these choices explicit and the same for every format: `Decode::threads` and `Image::encode_threaded` cap the threads of one picture (1 never spawns a thread), `Batch` splits one thread budget between many pictures and the work inside each of them, `Limits` on side, pixel count and memory are on by default, and the `catch-panics` feature turns a panic inside a codec into `Error::Panic`.
 
-- **Fragmentation of the ecosystem:** `image-rs` combines separate crates (`png`, `tiff`, `image-webp`, `zune-jpeg` and others) with different maintainers, release cycles, dependencies and conventions. Limits, decoding quality and other options can therefore differ from format to format, and keeping everything consistent and well optimised is hard. Nearly all codecs of Imgalifier live in one crate with one code style, one set of Clippy rules and one test setup. The exceptions are plain dependencies: `htj2k` and `fast_image_resize`.
+- **Fragmentation of the ecosystem:** `image-rs` combines separate crates (`png`, `tiff`, `image-webp`, `zune-jpeg` and others) with different maintainers, release cycles, dependencies and conventions. Limits, decoding quality and other options can therefore differ from format to format, and keeping everything consistent and well optimised is hard. Nearly all codecs of Imagia live in one crate with one code style, one set of Clippy rules and one test setup. The exceptions are plain dependencies: `htj2k` and `fast_image_resize`.
 
-- **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imgalifier decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones.
+- **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imagia decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones.
 
-- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imgalifier aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
+- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imagia aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
 
 I do not want to belittle the work of the `image-rs` maintainers, quite the opposite: I have used their library for a long time and appreciate both the work that went into it and its continued development.
 
 Still, I eventually reached the point where the limitations I ran into, together with the growing accessibility of AI-assisted development tools, made it realistic to build a library that fits my requirements better.
 
-I am not trying to convince anyone to switch to Imgalifier, but I believe it can be a better fit than `image-rs` for many use cases.
+I am not trying to convince anyone to switch to Imagia, but I believe it can be a better fit than `image-rs` for many use cases.
 
 ## Codecs and what implements them
 
@@ -53,39 +53,39 @@ Some rare formats (Amiga, C64, MSX, Atari and similar) were written from the for
 ## Use
 
 ```rust
-let image = imgalifier::decode(&bytes)?;                                       // format from the header
-let small = imgalifier::decode_scaled(&bytes, imgalifier::Scale::Quarter)?;    // JPEG: in the DCT, others: averaging
-let jpeg = image.encode(imgalifier::Encode::Jpeg { quality: 90, subsampling: imgalifier::Subsampling::S420 })?;
+let image = imagia::decode(&bytes)?;                                       // format from the header
+let small = imagia::decode_scaled(&bytes, imagia::Scale::Quarter)?;    // JPEG: in the DCT, others: averaging
+let jpeg = image.encode(imagia::Encode::Jpeg { quality: 90, subsampling: imagia::Subsampling::S420 })?;
 let png = image.to_png()?;
-let thumbnail = imgalifier::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
-let image = imgalifier::Decode::new(&bytes).limits(imgalifier::Limits::none()).run()?;
-let upright = imgalifier::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
-let photo = imgalifier::decode_file("photo.cr2")?;                             // reads the file with a size limit, RAW by extension
-let thumb = imgalifier::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
+let thumbnail = imagia::thumbnail(&bytes, 512, 90)?;                       // JPEG bytes
+let image = imagia::Decode::new(&bytes).limits(imagia::Limits::none()).run()?;
+let upright = imagia::Decode::new(&bytes).orient(true).run()?;           // applies the EXIF orientation
+let photo = imagia::decode_file("photo.cr2")?;                             // reads the file with a size limit, RAW by extension
+let thumb = imagia::thumbnail_image(&bytes, 512, 512)?;                    // upright, fits 512x512, thumb.original_width/height
 let rgba = thumb.image.into_rgba8();                                           // plain RGBA bytes, e.g. for a GUI buffer
-let lossless = imgalifier::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
-let frames = imgalifier::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
-let animation = imgalifier::encode_frames(&frames, imgalifier::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
-let meta = imgalifier::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, comments
-let tagged = imgalifier::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, HEIF, AVIF
-let report = imgalifier::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
-let clean = imgalifier::strip_metadata(&bytes, imgalifier::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
-let edited = imgalifier::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
-let srgb = imgalifier::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
-let hdr = imgalifier::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
+let lossless = imagia::auto_orient_jpeg(&bytes)?;                      // JPEG: turns it upright in the DCT domain, no re-encoding
+let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
+let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
+let meta = imagia::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, comments
+let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, HEIF, AVIF
+let report = imagia::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
+let clean = imagia::strip_metadata(&bytes, imagia::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
+let edited = imagia::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
+let srgb = imagia::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
+let hdr = imagia::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
 ```
 
 Threads are chosen per call, never by a cargo feature: `Decode::threads(n)` and `Image::encode_threaded(how, n)` parallelise inside one picture (1 = no thread is spawned, 0 = all CPUs), `Batch` runs many pictures side by side and splits one budget between the two levels:
 
 ```rust
-let single = imgalifier::Decode::new(&bytes).threads(1).run()?;                // one thread, nothing spawned
-let results = imgalifier::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 workers shared by all images
-let results = imgalifier::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
+let single = imagia::Decode::new(&bytes).threads(1).run()?;                // one thread, nothing spawned
+let results = imagia::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 workers shared by all images
+let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
 ```
 
 Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
 
-`Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imgalifier::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
+`Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imagia::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
 ### Features
 
@@ -144,7 +144,7 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 ## Layout
 
 - `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
-- `cli/` - the `imgalifier` command (`imgalifier-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
+- `cli/` - the `imagia` command (`imagia-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
 - `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
 - `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)

@@ -4,7 +4,7 @@
 
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, Subsampling};
+use imagia::{ColorType, Encode, Image, Subsampling};
 
 fn picture(w: u32, h: u32, color: ColorType) -> Image {
     let n = color.channels();
@@ -19,7 +19,7 @@ fn restart_intervals_keep_the_pixels() {
     for color in [ColorType::Gray, ColorType::Rgb] {
         for subsampling in [Subsampling::S444, Subsampling::S420, Subsampling::S422] {
             let image = picture(75, 53, color);
-            let plain = imgalifier::decode(
+            let plain = imagia::decode(
                 &image
                     .encode(Encode::Jpeg {
                         quality: 80,
@@ -38,7 +38,7 @@ fn restart_intervals_keep_the_pixels() {
                     })
                     .unwrap();
                 assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
-                let back = imgalifier::decode(&bytes).unwrap();
+                let back = imagia::decode(&bytes).unwrap();
                 assert_eq!(
                     back, plain,
                     "{color:?} {subsampling:?} interval {interval} optimize {optimize}"
@@ -80,7 +80,7 @@ fn twelve_bit_encoder_round_trips_and_ffmpeg_reads_it() {
                     subsampling,
                 })
                 .unwrap();
-            let back = imgalifier::decode(&bytes).unwrap();
+            let back = imagia::decode(&bytes).unwrap();
             assert_eq!((back.width(), back.height(), back.bits()), (w, h, 12));
             let (a, b) = (image.samples_u16(), back.samples_u16());
             let mean = a.iter().zip(&b).map(|(&x, &y)| f64::from(x.abs_diff(y))).sum::<f64>() / a.len() as f64;
@@ -110,7 +110,7 @@ fn progressive_restart_intervals_keep_the_pixels() {
     for color in [ColorType::Gray, ColorType::Rgb] {
         for subsampling in [Subsampling::S444, Subsampling::S420] {
             let image = picture(75, 53, color);
-            let plain = imgalifier::decode(
+            let plain = imagia::decode(
                 &image
                     .encode(Encode::JpegProgressive {
                         quality: 80,
@@ -128,7 +128,7 @@ fn progressive_restart_intervals_keep_the_pixels() {
                     })
                     .unwrap();
                 assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
-                let back = imgalifier::decode(&bytes).unwrap();
+                let back = imagia::decode(&bytes).unwrap();
                 assert_eq!(back, plain, "{color:?} {subsampling:?} interval {interval}");
                 let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
                 std::fs::create_dir_all(&dir).unwrap();
@@ -163,7 +163,7 @@ fn arithmetic_restart_intervals_keep_the_pixels() {
                         subsampling,
                     }
                 };
-                let plain = imgalifier::decode(&image.encode(plain).unwrap()).unwrap();
+                let plain = imagia::decode(&image.encode(plain).unwrap()).unwrap();
                 for interval in [1u16, 3, 7, 1000] {
                     let bytes = image
                         .encode(Encode::JpegArithmeticRestart {
@@ -174,7 +174,7 @@ fn arithmetic_restart_intervals_keep_the_pixels() {
                         })
                         .unwrap();
                     assert!(bytes.windows(2).any(|w| w == [0xFF, 0xDD]));
-                    let back = imgalifier::decode(&bytes).unwrap();
+                    let back = imagia::decode(&bytes).unwrap();
                     assert_eq!(
                         back, plain,
                         "{color:?} {subsampling:?} progressive {progressive} interval {interval}"
@@ -191,7 +191,7 @@ fn arithmetic_conditioning_keeps_the_pixels() {
     for color in [ColorType::Gray, ColorType::Rgb] {
         for subsampling in [Subsampling::S444, Subsampling::S420] {
             let image = picture(75, 53, color);
-            let plain = imgalifier::decode(
+            let plain = imagia::decode(
                 &image
                     .encode(Encode::JpegArithmetic {
                         quality: 80,
@@ -223,7 +223,7 @@ fn arithmetic_conditioning_keeps_the_pixels() {
                 assert_eq!(bytes[dac + 5], dc_u << 4 | dc_l, "DAC DC byte");
                 assert_eq!(bytes[dac + 7], ac_kx, "DAC AC byte");
                 assert_eq!(
-                    imgalifier::decode(&bytes).unwrap(),
+                    imagia::decode(&bytes).unwrap(),
                     plain,
                     "{color:?} {subsampling:?} L={dc_l} U={dc_u} Kx={ac_kx}"
                 );
@@ -254,7 +254,7 @@ fn progressive_arithmetic_conditioning_decodes_like_the_default() {
         (ColorType::Rgb, Subsampling::S420),
     ] {
         let image = picture(40, 33, color);
-        let plain = imgalifier::decode(
+        let plain = imagia::decode(
             &image
                 .encode(Encode::JpegArithmeticProgressive {
                     quality: 80,
@@ -277,7 +277,7 @@ fn progressive_arithmetic_conditioning_decodes_like_the_default() {
                 .unwrap();
             assert!(bytes.windows(2).any(|m| m == [0xFF, 0xCA]), "SOF10");
             assert_eq!(
-                imgalifier::decode(&bytes).unwrap(),
+                imagia::decode(&bytes).unwrap(),
                 plain,
                 "{color:?} {subsampling:?} L={dc_l} U={dc_u} Kx={ac_kx}"
             );
@@ -315,8 +315,8 @@ fn djpeg_reads_progressive_arithmetic_conditioning() {
         return;
     };
     assert!(status.success());
-    let theirs = imgalifier::decode(&std::fs::read(&ppm).unwrap()).unwrap();
-    assert_eq!(theirs, imgalifier::decode(&bytes).unwrap());
+    let theirs = imagia::decode(&std::fs::read(&ppm).unwrap()).unwrap();
+    assert_eq!(theirs, imagia::decode(&bytes).unwrap());
 }
 
 #[test]
@@ -324,7 +324,7 @@ fn chroma_tables_take_their_own_arithmetic_conditioning() {
     for progressive in [false, true] {
         for subsampling in [Subsampling::S444, Subsampling::S420] {
             let image = picture(40, 33, ColorType::Rgb);
-            let plain = imgalifier::decode(
+            let plain = imagia::decode(
                 &image
                     .encode(Encode::JpegArithmeticConditioned {
                         quality: 80,
@@ -357,7 +357,7 @@ fn chroma_tables_take_their_own_arithmetic_conditioning() {
                 "DAC entries"
             );
             assert_eq!(
-                imgalifier::decode(&bytes).unwrap(),
+                imagia::decode(&bytes).unwrap(),
                 plain,
                 "{subsampling:?} progressive={progressive}"
             );

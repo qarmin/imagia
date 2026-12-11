@@ -32,16 +32,16 @@ fn file(bitpix: u32, bzero: Option<&str>, data: &[u8]) -> Vec<u8> {
 #[test]
 fn thirty_two_bit_signed_and_unsigned() {
     let signed: Vec<u8> = [i32::MIN, 0, i32::MAX].iter().flat_map(|v| v.to_be_bytes()).collect();
-    let image = imgalifier::decode(&file(32, None, &signed)).unwrap();
+    let image = imagia::decode(&file(32, None, &signed)).unwrap();
     assert_eq!(image.samples_u16(), [0, 32768, 65535]);
     let unsigned: Vec<u8> = [i32::MIN, 0, i32::MAX].iter().flat_map(|v| v.to_be_bytes()).collect();
-    let image = imgalifier::decode(&file(32, Some("2147483648"), &unsigned)).unwrap();
+    let image = imagia::decode(&file(32, Some("2147483648"), &unsigned)).unwrap();
     assert_eq!(image.samples_u16(), [0, 32768, 65535]);
 }
 
 #[test]
 fn sixty_four_bit_signed() {
     let data: Vec<u8> = [i64::MIN, 0, i64::MAX].iter().flat_map(|v| v.to_be_bytes()).collect();
-    let image = imgalifier::decode(&file(64, None, &data)).unwrap();
+    let image = imagia::decode(&file(64, None, &data)).unwrap();
     assert_eq!(image.samples_u16(), [0, 32768, 65535]);
 }

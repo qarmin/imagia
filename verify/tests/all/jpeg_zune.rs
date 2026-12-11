@@ -1,7 +1,7 @@
 //! The own JPEG decoder against zune-jpeg with libjpeg-turbo-compatible output, scaled or not.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use imgalifier::{ColorType, Encode, Image, Scale, Subsampling, decode_jpeg_without_fallback};
+use imagia::{ColorType, Encode, Image, Scale, Subsampling, decode_jpeg_without_fallback};
 
 const SCALES: [Scale; 4] = [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth];
 

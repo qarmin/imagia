@@ -20,7 +20,7 @@ pub struct Settings {
     pub cross_decode: bool,
 }
 
-const REFERENCE_DECODERS: [&str; 2] = ["imgalifier", "zlib-rs"];
+const REFERENCE_DECODERS: [&str; 2] = ["imagia", "zlib-rs"];
 
 fn wanted(decoder: &dyn Decoder, settings: &Settings) -> bool {
     settings.cross_decode || REFERENCE_DECODERS.contains(&decoder.name().as_str())

@@ -2,7 +2,7 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn picture() -> Image {
     let data: Vec<u8> = (0..40 * 30 * 3).map(|i| (i * 7 % 251) as u8).collect();
@@ -54,7 +54,7 @@ fn damaged_bigtiff_directory_offset_is_found_by_scanning() {
     let image = picture();
     let bytes = image
         .encode(Encode::BigTiff {
-            compression: imgalifier::TiffCompression::None,
+            compression: imagia::TiffCompression::None,
             tile: None,
         })
         .unwrap();
@@ -111,7 +111,7 @@ fn damaged_link_to_a_later_page_is_found_by_scanning() {
         second
     );
     let pages = |data: &[u8], partial: bool| {
-        imgalifier::Decode::new(data)
+        imagia::Decode::new(data)
             .partial(partial)
             .frames()
             .map(|f| f.into_iter().map(|f| f.image).collect::<Vec<_>>())

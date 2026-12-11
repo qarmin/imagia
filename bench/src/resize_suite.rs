@@ -4,8 +4,8 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use fast_image_resize::images::Image as FirImage;
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use imgalifier::ops::Filter;
-use imgalifier::{ColorType, Image};
+use imagia::ops::Filter;
+use imagia::{ColorType, Image};
 use pic_scale_safe::{ImageSize, ResamplingFunction};
 
 const SCALES: [(u32, u32); 3] = [(1, 2), (1, 4), (3, 2)];
@@ -47,17 +47,17 @@ const KERNELS: [Kernel; 4] = [
 
 #[derive(Debug, Clone, Copy)]
 enum Imp {
-    Imgalifier,
+    Imagia,
     FastImageResize,
     PicScaleSafe,
 }
 
 impl Imp {
-    const ALL: [Self; 3] = [Self::Imgalifier, Self::FastImageResize, Self::PicScaleSafe];
+    const ALL: [Self; 3] = [Self::Imagia, Self::FastImageResize, Self::PicScaleSafe];
 
     fn label(self) -> &'static str {
         match self {
-            Self::Imgalifier => "imgalifier",
+            Self::Imagia => "imagia",
             Self::FastImageResize => "fast_image_resize",
             Self::PicScaleSafe => "pic-scale-safe",
         }
@@ -116,7 +116,7 @@ fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<
 
 fn run(imp: Imp, image: &Image, p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<u8>> {
     match imp {
-        Imp::Imgalifier => {
+        Imp::Imagia => {
             let out = image.resize(w as u32, h as u32, k.ours)?;
             out.as_u8().map(<[u8]>::to_vec).context("resize output is not 8 bit")
         }
@@ -154,10 +154,10 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
     Ok((last.context("no run")?, best))
 }
 
-/// Markdown table: time per implementation and PSNR against imgalifier (the reference column), for three filters.
+/// Markdown table: time per implementation and PSNR against imagia (the reference column), for three filters.
 pub fn bench(sources: &[(String, Image)], runs: usize) -> Result<String> {
     let mut table = String::from(
-        "| image | size | target | filter | implementation | time ms | PSNR vs imgalifier dB |\n|---|---|---|---|---|---|---|\n",
+        "| image | size | target | filter | implementation | time ms | PSNR vs imagia dB |\n|---|---|---|---|---|---|---|\n",
     );
     let mut rows = 0;
     for (id, image) in sources {

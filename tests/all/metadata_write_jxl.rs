@@ -2,7 +2,7 @@
 #![cfg(feature = "jxl")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Image, Metadata, decode, embed_metadata, metadata};
+use imagia::{ColorType, Encode, Image, Metadata, decode, embed_metadata, metadata};
 
 #[test]
 fn exif_and_xmp_are_written_into_jpeg_xl() {

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::Args;
-use imgalifier::{Encode, Image};
+use imagia::{Encode, Image};
 
 use crate::Selection;
 use crate::encoder::Encoder;
@@ -127,10 +127,10 @@ pub fn run(args: &BenchArgs) -> Result<()> {
     let machine = Machine::detect();
     let mut report = Report {
         build: format!(
-            "imgalifier-cli {} git={} profile={} groups={}",
+            "imagia-cli {} git={} profile={} groups={}",
             env!("CARGO_PKG_VERSION"),
-            env!("IMGALIFIER_GIT"),
-            env!("IMGALIFIER_PROFILE"),
+            env!("IMAGIA_GIT"),
+            env!("IMAGIA_PROFILE"),
             groups()
         ),
         machine: machine.line(),

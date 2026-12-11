@@ -3,7 +3,7 @@
 #![cfg(feature = "heif")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Format, Image, Subsampling};
+use imagia::{ColorType, Encode, Format, Image, Subsampling};
 
 #[test]
 fn jpeg_item_round_trips_within_jpeg_error() {
@@ -22,7 +22,7 @@ fn jpeg_item_round_trips_within_jpeg_error() {
         })
         .unwrap();
     assert_eq!(Format::detect(&bytes), Some(Format::Heif));
-    let back = imgalifier::decode(&bytes).unwrap();
+    let back = imagia::decode(&bytes).unwrap();
     assert_eq!((back.width(), back.height()), (w, h));
     let (a, b) = (image.to_color(ColorType::Rgb), back.to_color(ColorType::Rgb));
     let (a, b) = (a.as_u8().unwrap(), b.as_u8().unwrap());
@@ -39,7 +39,7 @@ fn uncompressed_item_is_lossless() {
         let image = Image::from_u8(w, h, color, data).unwrap();
         let bytes = image.encode(Encode::HeifUncompressed).unwrap();
         assert_eq!(Format::detect(&bytes), Some(Format::Heif));
-        let back = imgalifier::decode(&bytes).unwrap();
+        let back = imagia::decode(&bytes).unwrap();
         assert_eq!(
             back.to_color(ColorType::Rgba),
             image.to_color(ColorType::Rgba),

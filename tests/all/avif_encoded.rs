@@ -3,7 +3,7 @@
 //! (grid, rotation, mirror, clean aperture) and mangled inputs.
 
 use common::{ItemSpec, build, bx, clap, grid_payload, ispe, nclx, single_item};
-use imgalifier::codecs::avif::{Av1Backend, Decoder, Error, Limits, RgbaImage, avif_info, decode_avif};
+use imagia::codecs::avif::{Av1Backend, Decoder, Error, Limits, RgbaImage, avif_info, decode_avif};
 
 use crate::avif_common as common;
 

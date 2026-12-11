@@ -1,7 +1,7 @@
 #![cfg(feature = "png")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, ErrorKind, Image};
+use imagia::{ColorType, Decode, Encode, ErrorKind, Image};
 
 fn png() -> Vec<u8> {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();

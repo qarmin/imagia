@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, decode, decode_gain_map};
+use imagia::{ColorType, Encode, Image, decode, decode_gain_map};
 
 fn srgb_to_linear(v: u16) -> f32 {
     let v = f32::from(v) / 255.0;

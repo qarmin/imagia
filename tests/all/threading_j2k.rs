@@ -7,7 +7,7 @@
 ))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{Batch, ColorType, Decode, Encode, Image};
+use imagia::{Batch, ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32, color: ColorType) -> Image {
     let channels = color.channels();
@@ -89,11 +89,11 @@ fn mixed_format_batch_matches_single_decodes_for_every_budget() {
     }
 }
 
-/// Every corpus file (or `IMGALIFIER_DIFF_DIR`, e.g. the T.803 conformance streams) decodes the same with 1 and 4
+/// Every corpus file (or `IMAGIA_DIFF_DIR`, e.g. the T.803 conformance streams) decodes the same with 1 and 4
 /// threads: tiles and the code-blocks of a resolution are decoded in parallel.
 #[test]
 fn jpeg2000_files_decode_the_same_with_threads() {
-    let dir = std::env::var("IMGALIFIER_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jpeg2000".into());
+    let dir = std::env::var("IMAGIA_DIFF_DIR").unwrap_or_else(|_| "tests/corpus/jpeg2000".into());
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };

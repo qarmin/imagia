@@ -1,7 +1,7 @@
 //! jxl-oxide as the reference decoder of the differential tests.
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Image};
+use imagia::{ColorType, Image};
 
 fn render(image: &jxl_oxide::JxlImage, index: usize) -> Result<(Image, u32), String> {
     let (w, h) = (image.width(), image.height());

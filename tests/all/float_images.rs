@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use imgalifier::{ColorType, Decode, EncodeFloat, FloatImage, decode_float};
+use imagia::{ColorType, Decode, EncodeFloat, FloatImage, decode_float};
 
 fn read(rel: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(rel)).unwrap()
@@ -143,7 +143,7 @@ fn bc6h_keeps_its_range() {
 
 #[test]
 fn exr_encoder_compressions() {
-    use imgalifier::ExrCompression::{None, Piz, Pxr24, Rle, Zip, Zips};
+    use imagia::ExrCompression::{None, Piz, Pxr24, Rle, Zip, Zips};
     let (w, h) = (37usize, 41usize);
     let samples: Vec<f32> = (0..w * h * 4)
         .map(|i| match (i / 4) % 11 {
@@ -183,7 +183,7 @@ fn exr_encoder_compressions() {
 
 #[test]
 fn exr_piz_encoder_shapes() {
-    use imgalifier::ExrCompression::{None, Piz};
+    use imagia::ExrCompression::{None, Piz};
     for (w, h) in [(1usize, 1usize), (1, 40), (40, 1), (2, 3), (63, 70), (130, 65)] {
         for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb] {
             let n = w * h * color.channels();
@@ -219,7 +219,7 @@ fn exr_piz_encoder_shapes() {
 
 #[test]
 fn exr_b44_encoder_is_read_like_oiiotool() {
-    use imgalifier::ExrCompression::{B44, None};
+    use imagia::ExrCompression::{B44, None};
     for (w, h) in [(37usize, 21usize), (64, 64), (5, 3)] {
         let samples: Vec<f32> = (0..w * h * 3)
             .map(|i| {
@@ -278,7 +278,7 @@ fn exr_b44_encoder_is_read_like_oiiotool() {
 
 #[test]
 fn exr_b44a_stores_flat_blocks_in_three_bytes() {
-    use imgalifier::ExrCompression::{B44, B44A};
+    use imagia::ExrCompression::{B44, B44A};
     let (w, h) = (32usize, 32usize);
     let mut samples = vec![0.5f32; w * h];
     for (i, v) in samples.iter_mut().enumerate().filter(|(i, _)| i % w >= 24) {
@@ -300,7 +300,7 @@ fn exr_b44a_stores_flat_blocks_in_three_bytes() {
 
 #[test]
 fn exr_tiled_encoder_matches_the_scanline_encoder() {
-    use imgalifier::ExrCompression::{None, Piz, Rle, Zip, Zips};
+    use imagia::ExrCompression::{None, Piz, Rle, Zip, Zips};
     for (w, h) in [(1usize, 1usize), (37, 41), (64, 64), (130, 17)] {
         let samples: Vec<f32> = (0..w * h * 3)
             .map(|i| ((i * 7919) % 1000) as f32 * 0.0137 - 3.0)
@@ -331,7 +331,7 @@ fn exr_tiled_encoder_matches_the_scanline_encoder() {
 
 #[test]
 fn bc6h_encoder_round_trips_hdr_gradients() {
-    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    use imagia::{ColorType, EncodeFloat, FloatImage};
     let (w, h) = (22u32, 13u32);
     let data: Vec<f32> = (0..(w * h) as usize)
         .flat_map(|i| {
@@ -344,7 +344,7 @@ fn bc6h_encoder_round_trips_hdr_gradients() {
     let image = FloatImage::new(w, h, ColorType::Rgb, data.clone()).unwrap();
     let file = image.encode(EncodeFloat::DdsBc6h).unwrap();
     assert_eq!(&file[84..88], b"DX10");
-    let back = imgalifier::decode_float(&file).unwrap();
+    let back = imagia::decode_float(&file).unwrap();
     assert_eq!((back.width(), back.height()), (w, h));
     let worst = back
         .data()
@@ -357,7 +357,7 @@ fn bc6h_encoder_round_trips_hdr_gradients() {
 
 #[test]
 fn bc6h_encoder_handles_two_region_blocks() {
-    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    use imagia::{ColorType, EncodeFloat, FloatImage};
     let (w, h) = (16u32, 8u32);
     let data: Vec<f32> = (0..(w * h) as usize)
         .flat_map(|i| {
@@ -375,7 +375,7 @@ fn bc6h_encoder_handles_two_region_blocks() {
     let dir = std::path::Path::new("tmp/test_out/bc6h");
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("two_regions.dds"), &file).unwrap();
-    let back = imgalifier::decode_float(&file).unwrap();
+    let back = imagia::decode_float(&file).unwrap();
     let worst = back
         .data()
         .iter()
@@ -387,7 +387,7 @@ fn bc6h_encoder_handles_two_region_blocks() {
 
 #[test]
 fn signed_bc6h_encoder_keeps_negative_samples() {
-    use imgalifier::{ColorType, EncodeFloat, FloatImage};
+    use imagia::{ColorType, EncodeFloat, FloatImage};
     let (w, h) = (16u32, 8u32);
     let data: Vec<f32> = (0..(w * h) as usize)
         .flat_map(|i| {
@@ -406,7 +406,7 @@ fn signed_bc6h_encoder_keeps_negative_samples() {
     let dir = std::path::Path::new("tmp/test_out/bc6h");
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("signed.dds"), &file).unwrap();
-    let back = imgalifier::decode_float(&file).unwrap();
+    let back = imagia::decode_float(&file).unwrap();
     assert_eq!((back.width(), back.height()), (w, h));
     let worst = back
         .data()
@@ -420,7 +420,7 @@ fn signed_bc6h_encoder_keeps_negative_samples() {
 #[cfg(feature = "jxl")]
 #[test]
 fn jxl_decodes_to_float_close_to_the_integer_samples() {
-    use imgalifier::{ColorType, Decode, Encode, Image};
+    use imagia::{ColorType, Decode, Encode, Image};
     let data: Vec<u8> = (0..16 * 9 * 3).map(|i| (i * 5) as u8).collect();
     let image = Image::from_u8(16, 9, ColorType::Rgb, data.clone()).unwrap();
     let bytes = image.encode(Encode::Jxl).unwrap();

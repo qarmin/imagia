@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Markdown report of a benchmark CSV: per format and operation, imgalifier against the best reference with the same thread situation.
+"""Markdown report of a benchmark CSV: per format and operation, imagia against the best reference with the same thread situation.
 
 Usage: python3 -I scripts/bench_report.py [csv ...] [--out file.md] [--format jpeg,png]   (default CSV: every file of benchmark-results/)
 """
@@ -48,7 +48,7 @@ def sizes_of(rs):
 
 
 def baseline_of(impls):
-    """Per-file times of the imgalifier single-thread row of a section (the 1.00 of the scale)."""
+    """Per-file times of the imagia single-thread row of a section (the 1.00 of the scale)."""
     ours = [(len(times), name, times) for (name, kind, _, t), times in impls.items() if kind in OURS and t == 1 and times]
     return max(ours, key=lambda o: (o[0], o[1]))[1:] if ours else (None, {})
 
@@ -67,7 +67,7 @@ def section(title, rows):
     if not shown:
         return out + ["No implementation produced a result.", ""], no_result
     out += [f"Scale: {base_name} with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files)." if base
-            else "No imgalifier single-thread result in this group, no scale.", "",
+            else "No imagia single-thread result in this group, no scale.", "",
             "| implementation | kind | mt_capable | threads | files | geomean ms | ratio | cpu/wall | output KB | size ratio | check | not ok |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for k in shown:
         name, kind, mt, t = k
@@ -143,10 +143,10 @@ def summary_lines(rows, mode):
     ratios = group_ratios([r for r in rows if r["mode"] == mode])
     lone = defaultdict(set)
     out = [f"## Summary, mode {mode}", "",
-           "Ratio = time of imgalifier divided by the time of the fastest other implementation of the same file (geometric mean over the files), compared at the same thread count "
-           "(an implementation without threads counts with its one-thread row). Below 1 imgalifier is faster, above 1 slower; the name is the usual fastest other. "
+           "Ratio = time of imagia divided by the time of the fastest other implementation of the same file (geometric mean over the files), compared at the same thread count "
+           "(an implementation without threads counts with its one-thread row). Below 1 imagia is faster, above 1 slower; the name is the usual fastest other. "
            f"On par means {ON_PAR[0]} to {ON_PAR[1]}. Other implementations with a mismatching output are not counted.", ""]
-    for (name, t), groups in sorted(ratios.items(), key=lambda kv: (kv[0][1], kv[0][0] != "imgalifier", kv[0][0])):
+    for (name, t), groups in sorted(ratios.items(), key=lambda kv: (kv[0][1], kv[0][0] != "imagia", kv[0][0])):
         faster = sorted((v[0], k) for k, v in groups.items() if v[0] < ON_PAR[0])
         par = sorted((v[0], k) for k, v in groups.items() if ON_PAR[0] <= v[0] <= ON_PAR[1])
         slower = sorted((v[0], k) for k, v in groups.items() if v[0] > ON_PAR[1])

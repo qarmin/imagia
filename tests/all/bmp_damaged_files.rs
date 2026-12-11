@@ -1,7 +1,7 @@
 #![cfg(feature = "bmp")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn gradient(w: u32, h: u32) -> Image {
     let data = (0..w * h * 3).map(|i| (i * 7 % 251) as u8 | 1).collect();

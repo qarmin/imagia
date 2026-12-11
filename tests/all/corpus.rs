@@ -1,7 +1,7 @@
 //! Decodes every file of `tests/corpus` (made by `scripts/make_corpus.py`) and checks the size against `manifest.tsv`.
-//! Files of formats that imgalifier does not decode yet, or whose feature is off, are skipped. Variants that the
+//! Files of formats that imagia does not decode yet, or whose feature is off, are skipped. Variants that the
 //! decoders cannot handle yet are listed with a reason in `tests/corpus_known_failures.tsv`; a listed file that starts to decode
-//! fails the test so the list only shrinks. `IMGALIFIER_CORPUS_REPORT=file` writes one line per file.
+//! fails the test so the list only shrinks. `IMAGIA_CORPUS_REPORT=file` writes one line per file.
 #![cfg(feature = "all")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use imgalifier::{Decode, Error, Format};
+use imagia::{Decode, Error, Format};
 
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus")
@@ -84,7 +84,7 @@ fn corpus_decodes() {
         };
         writeln!(report, "{path}\t{status}").unwrap();
     }
-    if let Ok(target) = std::env::var("IMGALIFIER_CORPUS_REPORT") {
+    if let Ok(target) = std::env::var("IMAGIA_CORPUS_REPORT") {
         std::fs::write(target, &report).unwrap();
     }
     eprintln!("{decoded} corpus files decoded");

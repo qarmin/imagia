@@ -2,7 +2,7 @@
 #![cfg(feature = "bmp")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Format, Image, decode, info};
+use imagia::{ColorType, Encode, Format, Image, decode, info};
 
 fn picture(color: ColorType) -> Image {
     let (w, h) = (23u32, 11u32);

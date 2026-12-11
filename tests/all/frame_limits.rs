@@ -1,7 +1,7 @@
 //! `Limits::max_bytes` bounds the total of all frames or pages, not only each one.
 #![cfg(all(feature = "gif", feature = "png", feature = "tiff", feature = "pcx"))]
 #![allow(clippy::unwrap_used)]
-use imgalifier::{ColorType, Decode, Encode, Error, Frame, Image, Limits, encode_frames};
+use imagia::{ColorType, Decode, Encode, Error, Frame, Image, Limits, encode_frames};
 
 const SIDE: u32 = 16;
 const FRAMES: usize = 6;

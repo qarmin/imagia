@@ -5,13 +5,13 @@ use anyhow::{Context, Result, anyhow, ensure};
 use charls::{CharLS, InterleaveMode};
 use codecsls::jpegls::{self, FrameInfo, Interleave};
 
-use super::imgalifier::{ImgalifierDecoder, ImgalifierEncoder, any};
+use super::imagia::{ImagiaDecoder, ImagiaEncoder, any};
 use super::{Decoder, Encoder, Format, Lang, Library, gray};
 use crate::image::{Image, Photometric, Shape};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.80";
 
-const BACKEND: &str = "imgalifier (codecsls)";
+const BACKEND: &str = "imagia (codecsls)";
 const CODECSLS: Library = Library {
     name: "codecsls",
     version: "0.1.0",
@@ -84,9 +84,9 @@ impl Impl {
 }
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
-    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImgalifierEncoder {
-        name: "imgalifier jpeg-ls".into(),
-        how: imgalifier::Encode::JpegLs,
+    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImagiaEncoder {
+        name: "imagia jpeg-ls".into(),
+        how: imagia::Encode::JpegLs,
         format: Format::JpegLs,
         ts: TS,
         backend: BACKEND,
@@ -112,7 +112,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
     let mut all: Vec<Box<dyn Decoder>> = vec![
-        Box::new(ImgalifierDecoder {
+        Box::new(ImagiaDecoder {
             format: Format::JpegLs,
             backend: BACKEND,
         }),

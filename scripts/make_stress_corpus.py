@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stress corpus for the own JPEG XL and JPEG 2000 decoders: many encoder option combinations of cjxl and opj_compress on small and odd-sized pictures.
 
-Usage: python3 -I scripts/make_stress_corpus.py [jxl|j2k] ...   (output: tmp/stress_corpus/{jxl,j2k}; the differential tests read it through IMGALIFIER_DIFF_DIR)
+Usage: python3 -I scripts/make_stress_corpus.py [jxl|j2k] ...   (output: tmp/stress_corpus/{jxl,j2k}; the differential tests read it through IMAGIA_DIFF_DIR)
 """
 import shutil
 import zlib

@@ -1,7 +1,7 @@
 #![cfg(feature = "jpeg-ls")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Format, Image};
+use imagia::{ColorType, Decode, Encode, Format, Image};
 
 fn picture(w: u32, h: u32) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * 3)

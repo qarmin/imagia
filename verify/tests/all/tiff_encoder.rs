@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use std::process::Command;
 
-use imgalifier::{ColorType, Decode, Encode, Frame, Image, TiffCompression, encode_frames};
+use imagia::{ColorType, Decode, Encode, Frame, Image, TiffCompression, encode_frames};
 
 const COMPRESSIONS: [TiffCompression; 4] = [
     TiffCompression::None,
@@ -53,7 +53,7 @@ fn every_compression_round_trips() {
                 ] {
                     let image = sample_image(w, h, color, sixteen, kind);
                     let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
-                    let back = imgalifier::decode(&bytes).unwrap();
+                    let back = imagia::decode(&bytes).unwrap();
                     assert_eq!(
                         back, image,
                         "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h}"
@@ -116,7 +116,7 @@ fn multi_page_round_trip() {
         for (a, b) in pages.iter().zip(&back) {
             assert_eq!(a, &b.image, "{compression:?}");
         }
-        assert_eq!(&imgalifier::decode(&bytes).unwrap(), &pages[0]);
+        assert_eq!(&imagia::decode(&bytes).unwrap(), &pages[0]);
     }
 }
 
@@ -169,7 +169,7 @@ fn damaged_page_chains_do_not_panic_or_loop() {
     for at in 0..bytes.len().min(400) {
         let saved = bytes[at];
         bytes[at] ^= 0xFF;
-        let _ = Decode::new(&bytes).limits(imgalifier::Limits::default()).frames();
+        let _ = Decode::new(&bytes).limits(imagia::Limits::default()).frames();
         bytes[at] = saved;
     }
     let first_ifd_end = u32::from_le_bytes(bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].try_into().unwrap());
@@ -177,7 +177,7 @@ fn damaged_page_chains_do_not_panic_or_loop() {
     bytes[8 + 2 + 11 * 12..8 + 2 + 11 * 12 + 4].copy_from_slice(&8u32.to_le_bytes());
     assert_eq!(
         Decode::new(&bytes)
-            .limits(imgalifier::Limits::default())
+            .limits(imagia::Limits::default())
             .frames()
             .unwrap()
             .len(),
@@ -201,7 +201,7 @@ fn tiled_files_round_trip_and_libtiff_reads_them() {
             let image = sample_image(w, h, color, sixteen, kind);
             let bytes = image.encode(Encode::TiffTiled { compression, tile }).unwrap();
             let label = format!("{compression:?} {color:?} 16={sixteen} {w}x{h} tile {tile}");
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{label}");
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{label}");
             if have_tiffcp {
                 let (src, dst) = (dir.join("in.tif"), dir.join("out.tif"));
                 std::fs::write(&src, &bytes).unwrap();
@@ -213,7 +213,7 @@ fn tiled_files_round_trip_and_libtiff_reads_them() {
                     .unwrap();
                 assert!(status.success(), "tiffcp rejects {label}");
                 assert_eq!(
-                    imgalifier::decode(&std::fs::read(&dst).unwrap()).unwrap(),
+                    imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(),
                     image,
                     "{label}"
                 );
@@ -247,7 +247,7 @@ fn bigtiff_round_trips_and_libtiff_reads_it() {
             let bytes = image.encode(Encode::BigTiff { compression, tile }).unwrap();
             let label = format!("{compression:?} {color:?} 16={sixteen} {w}x{h} tile {tile:?}");
             assert_eq!(&bytes[..4], b"II+\0", "{label}");
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{label}");
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{label}");
             if have_tiffcp {
                 let (src, dst) = (dir.join("in.tif"), dir.join("out.tif"));
                 std::fs::write(&src, &bytes).unwrap();
@@ -259,7 +259,7 @@ fn bigtiff_round_trips_and_libtiff_reads_it() {
                     .unwrap();
                 assert!(status.success(), "tiffcp rejects {label}");
                 assert_eq!(
-                    imgalifier::decode(&std::fs::read(&dst).unwrap()).unwrap(),
+                    imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(),
                     image,
                     "{label}"
                 );
@@ -274,7 +274,7 @@ fn low_depth_gray_round_trips_in_every_compression() {
         for (w, h) in [(1u32, 1u32), (13, 7), (64, 40)] {
             let max = (1u16 << bits) - 1;
             let data: Vec<u8> = (0..w * h).map(|i| ((i * 5 + i / w) as u16 % (max + 1)) as u8).collect();
-            let image = Image::new(w, h, bits, ColorType::Gray, imgalifier::Pixels::U8(data)).unwrap();
+            let image = Image::new(w, h, bits, ColorType::Gray, imagia::Pixels::U8(data)).unwrap();
             for compression in COMPRESSIONS {
                 let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
                 assert_eq!(
@@ -306,7 +306,7 @@ fn ccitt_g4_round_trips_and_libtiff_reads_it() {
             compression: TiffCompression::CcittG4,
         })
         .unwrap();
-    let back = imgalifier::decode(&bytes).unwrap();
+    let back = imagia::decode(&bytes).unwrap();
     assert_eq!(back.as_u8(), image.as_u8());
     let dir = crate::repo_root().join("tmp/test_out/tiff_g4");
     std::fs::create_dir_all(&dir).unwrap();
@@ -318,7 +318,7 @@ fn ccitt_g4_round_trips_and_libtiff_reads_it() {
         .status()
     {
         assert!(status.success());
-        let raw = imgalifier::decode(&std::fs::read(dir.join("out.tif")).unwrap()).unwrap();
+        let raw = imagia::decode(&std::fs::read(dir.join("out.tif")).unwrap()).unwrap();
         assert_eq!(raw.as_u8(), image.as_u8());
     }
 }
@@ -334,7 +334,7 @@ fn many_strip_files_round_trip_through_the_parallel_batches() {
         ] {
             let image = sample_image(w, h, color, sixteen, kind);
             let bytes = image.encode(Encode::TiffWith { compression }).unwrap();
-            let back = imgalifier::decode(&bytes).unwrap();
+            let back = imagia::decode(&bytes).unwrap();
             assert_eq!(
                 back, image,
                 "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h}"
@@ -353,7 +353,7 @@ fn many_tile_files_round_trip_through_the_parallel_batches() {
         ] {
             let image = sample_image(w, h, color, sixteen, kind);
             let bytes = image.encode(Encode::TiffTiled { compression, tile }).unwrap();
-            let back = imgalifier::decode(&bytes).unwrap();
+            let back = imagia::decode(&bytes).unwrap();
             assert_eq!(
                 back, image,
                 "{compression:?} {color:?} 16={sixteen} kind {kind} {w}x{h} tile {tile}"

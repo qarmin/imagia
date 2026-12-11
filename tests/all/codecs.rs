@@ -1,8 +1,8 @@
 #![cfg(feature = "all")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use imgalifier::dicom::{FrameShape, TransferSyntax, decode_frame, encode_frame};
-use imgalifier::{ColorType, Decode, Encode, Error, Format, Image, Limits, Scale};
+use imagia::dicom::{FrameShape, TransferSyntax, decode_frame, encode_frame};
+use imagia::{ColorType, Decode, Encode, Error, Format, Image, Limits, Scale};
 
 fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
     let mut state = seed | 1;
@@ -18,7 +18,7 @@ fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
 
 /// Smooth gradient plus a little noise, closer to a photograph than pure noise.
 fn photo(width: u32, height: u32, bits: u8, color: ColorType, seed: u32) -> Image {
-    let max = imgalifier::max_value(bits);
+    let max = imagia::max_value(bits);
     let c = color.channels();
     let n = noise(width as usize * height as usize * c, 7, seed);
     let mut samples = Vec::with_capacity(n.len());
@@ -79,7 +79,7 @@ fn lossless_round_trips_on_photo_like_images() {
                 .encode(*how)
                 .unwrap_or_else(|e| panic!("{how:?} {bits}-bit {color:?}: {e}"));
             assert_eq!(Format::detect(&bytes), Some(how.format()), "{how:?}");
-            let back = imgalifier::decode(&bytes).unwrap_or_else(|e| panic!("{how:?} {bits}-bit {color:?}: {e}"));
+            let back = imagia::decode(&bytes).unwrap_or_else(|e| panic!("{how:?} {bits}-bit {color:?}: {e}"));
             let back = if matches!(how, Encode::Png | Encode::Jxl | Encode::Tiff) && back.bits() != image.bits() {
                 Image::from_samples(
                     back.width(),
@@ -121,7 +121,7 @@ fn rle_round_trips_through_dicom_frames() {
 
 #[test]
 fn optimized_huffman_jpeg_is_smaller_with_identical_pixels() {
-    use imgalifier::Subsampling;
+    use imagia::Subsampling;
     for (color, subsampling) in [
         (ColorType::Rgb, Subsampling::S420),
         (ColorType::Rgb, Subsampling::S444),
@@ -151,7 +151,7 @@ fn optimized_huffman_jpeg_is_smaller_with_identical_pixels() {
 
 #[test]
 fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
-    use imgalifier::Subsampling;
+    use imagia::Subsampling;
     for (w, h, color, subsampling) in [
         (67, 43, ColorType::Rgb, Subsampling::S420),
         (64, 64, ColorType::Rgb, Subsampling::S444),
@@ -186,7 +186,7 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
 
 #[test]
 fn progressive_jpeg_is_byte_identical_to_cjpeg() {
-    use imgalifier::Subsampling;
+    use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     if std::process::Command::new("cjpeg").arg("-version").output().is_err() {
         return;
@@ -231,7 +231,7 @@ fn progressive_jpeg_is_byte_identical_to_cjpeg() {
 
 #[test]
 fn arithmetic_progressive_jpeg_is_byte_identical_to_cjpeg() {
-    use imgalifier::Subsampling;
+    use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     if std::process::Command::new("cjpeg").arg("-version").output().is_err() {
         return;
@@ -279,7 +279,7 @@ fn arithmetic_progressive_jpeg_is_byte_identical_to_cjpeg() {
 
 #[test]
 fn arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman() {
-    use imgalifier::Subsampling;
+    use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let have_cjpeg = std::process::Command::new("cjpeg").arg("-version").output().is_ok();
     for name in [
@@ -335,7 +335,7 @@ fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
     let image = photo(1003, 517, 8, ColorType::Rgb, 9);
     let jpeg = image.to_jpeg(95).unwrap();
     assert_eq!(Format::detect(&jpeg), Some(Format::Jpeg));
-    let back = imgalifier::decode(&jpeg).unwrap();
+    let back = imagia::decode(&jpeg).unwrap();
     assert_eq!((back.width(), back.height(), back.color()), (1003, 517, ColorType::Rgb));
     let a = image.samples_u16();
     let b = back.samples_u16();
@@ -351,7 +351,7 @@ fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
         (Scale::Quarter, 251, 130),
         (Scale::Eighth, 126, 65),
     ] {
-        let small = imgalifier::decode_scaled(&jpeg, scale).unwrap();
+        let small = imagia::decode_scaled(&jpeg, scale).unwrap();
         assert_eq!((small.width(), small.height()), (w, h), "{scale:?}");
     }
 }
@@ -360,7 +360,7 @@ fn jpeg_lossy_round_trip_is_close_and_scales_in_the_dct() {
 fn other_formats_scale_by_averaging() {
     let image = photo(100, 50, 12, ColorType::Gray, 3);
     let bytes = image.encode(Encode::JpegLs).unwrap();
-    let small = imgalifier::decode_scaled(&bytes, Scale::Quarter).unwrap();
+    let small = imagia::decode_scaled(&bytes, Scale::Quarter).unwrap();
     assert_eq!((small.width(), small.height(), small.bits()), (25, 13, 12));
 }
 
@@ -374,8 +374,8 @@ fn thumbnails_from_lossy_lossless_and_16_bit() {
         deep.encode(Encode::JPEG_LOSSLESS_SV1).unwrap(),
         deep.encode(Encode::JpegLs).unwrap(),
     ] {
-        let thumb = imgalifier::thumbnail(&input, 512, 90).unwrap();
-        let t = imgalifier::decode(&thumb).unwrap();
+        let thumb = imagia::thumbnail(&input, 512, 90).unwrap();
+        let t = imagia::decode(&thumb).unwrap();
         assert!(
             t.width() >= 512 && t.height() >= 512 && t.width() <= 1000,
             "{}x{}",
@@ -414,13 +414,13 @@ fn garbage_is_an_error_not_a_panic() {
     ] {
         let bytes = image.encode(how).unwrap();
         for cut in [bytes.len() / 3, bytes.len() / 2, bytes.len() - 3] {
-            let _ = imgalifier::decode(&bytes[..cut]);
+            let _ = imagia::decode(&bytes[..cut]);
         }
         let mut flipped = bytes;
         for i in (20..flipped.len()).step_by(97) {
             flipped[i] ^= 0x5A;
         }
-        let _ = imgalifier::decode(&flipped);
+        let _ = imagia::decode(&flipped);
     }
 }
 
@@ -430,7 +430,7 @@ fn fuzz_regressions_are_errors() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let data = std::fs::read(entry.unwrap().path()).unwrap();
         // The fuzz target's selector byte comes first.
-        let _ = imgalifier::decode(&data[1..]);
+        let _ = imagia::decode(&data[1..]);
         let _ = Decode::new(&data[1..]).format(Format::JpegLossless).run();
     }
 }
@@ -447,7 +447,7 @@ fn raw_rejects_the_huge_tiff_entry_regression_file() {
 
 #[test]
 fn extensions_and_media_types() {
-    use imgalifier::Format;
+    use imagia::Format;
     assert_eq!(Format::from_extension(".JPG"), Some(Format::Jpeg));
     assert_eq!(Format::from_extension("tiff"), Some(Format::Tiff));
     assert_eq!(Format::from_extension("lbm"), Some(Format::Ilbm));

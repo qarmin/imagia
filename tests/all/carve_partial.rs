@@ -1,7 +1,7 @@
 #![cfg(all(feature = "png", feature = "jpeg", feature = "gif"))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image, Subsampling};
+use imagia::{ColorType, Decode, Encode, Image, Subsampling};
 
 fn picture() -> Image {
     let data: Vec<u8> = (0..40 * 30 * 3).map(|i| (i * 7 % 251) as u8).collect();
@@ -60,12 +60,12 @@ fn jpeg_without_frame_header_is_decoded_with_a_size_hint() {
         let damaged = without_frame_header(&file);
         Decode::new(&damaged).partial(true).run().unwrap_err();
         Decode::new(&damaged)
-            .format(imgalifier::Format::Jpeg)
+            .format(imagia::Format::Jpeg)
             .partial(true)
             .run()
             .unwrap_err();
         let fixed = Decode::new(&damaged)
-            .format(imgalifier::Format::Jpeg)
+            .format(imagia::Format::Jpeg)
             .partial(true)
             .size_hint(40, 30)
             .run()

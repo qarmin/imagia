@@ -1,9 +1,9 @@
-//! Decodes one encapsulated DICOM frame with `imgalifier::dicom::decode_frame` and writes its samples as little-endian
+//! Decodes one encapsulated DICOM frame with `imagia::dicom::decode_frame` and writes its samples as little-endian
 //! u16: `dicom_frame <transfer syntax uid> <columns> <rows> <bits stored> <samples per pixel> <photometric> <frame>
 //! <out.raw>`.
 #![allow(clippy::unwrap_used)]
-use imgalifier::ColorType;
-use imgalifier::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
+use imagia::ColorType;
+use imagia::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();

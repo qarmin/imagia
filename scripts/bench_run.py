@@ -132,7 +132,7 @@ def main():
         print(f"{len(todo)} items to run" if todo else "nothing to do, every item is in the CSV (use --rerun failed or --rerun all)")
         return
     if not execute.BIN.exists():
-        sys.exit(f"{execute.BIN} is missing: cargo build --release -p imgalifier-bench --bin bench_item")
+        sys.exit(f"{execute.BIN} is missing: cargo build --release -p imagia-bench --bin bench_item")
     if a.rerun == "all":
         filtered = any((a.format, a.file, a.impl, a.op))
         planned = {k[:7] + k[8:] for k, _ in keys}

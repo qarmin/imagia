@@ -1,4 +1,4 @@
-"""Cross-check of the dumped streams (`imgalifier dump`) against DCMTK.
+"""Cross-check of the dumped streams (`imagia dump`) against DCMTK.
 
 1. Every JPEG Lossless / JPEG-LS / RLE stream is wrapped in a DICOM file and decoded by DCMTK
    (dcmdjpeg / dcmdjpls / dcmdrle); the pixels must equal the native ones.
@@ -26,11 +26,11 @@ TS_RLE = "1.2.840.10008.1.2.5"
 
 
 def transfer_syntax(encoder: str) -> str | None:
-    if m := re.match(r"(imgalifier|libjpeg-turbo)_sv(\d)$", encoder):
+    if m := re.match(r"(imagia|libjpeg-turbo)_sv(\d)$", encoder):
         return TS_SV1 if m.group(2) == "1" else TS_P14
-    if encoder.startswith(("imgalifier_jpeg-ls", "codecsls", "dcmnorm-jpegls", "charls")):
+    if encoder.startswith(("imagia_jpeg-ls", "codecsls", "dcmnorm-jpegls", "charls")):
         return TS_LS
-    if encoder in ("imgalifier_rle", "rle-rust"):
+    if encoder in ("imagia_rle", "rle-rust"):
         return TS_RLE
     return None
 
