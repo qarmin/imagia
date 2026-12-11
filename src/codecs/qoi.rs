@@ -11,8 +11,8 @@ fn hash(px: [u8; 4]) -> usize {
     (usize::from(px[0]) * 3 + usize::from(px[1]) * 5 + usize::from(px[2]) * 7 + usize::from(px[3]) * 11) % 64
 }
 
-/// Decodes into `out`; `data` ends with 8 padding bytes so chunk reads need no checks, the caller compares the returned position with the real length.
-fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
+/// Decodes into `out`, returns the end position and the pixels decoded; `data` ends with 8 padding bytes so chunk reads need no checks, the caller compares the returned position with the real length.
+fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> (usize, usize) {
     let real_len = data.len() - 8;
     let mut index = [[0u8; 4]; 64];
     let mut px = [0, 0, 0, 255];
@@ -50,6 +50,9 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
                 _ => run = usize::from(b & 0x3F),
             },
         }
+        if pos > real_len {
+            break;
+        }
         index[hash(px)] = px;
         if run == 0 {
             out[i * CH..(i + 1) * CH].copy_from_slice(&px[..CH]);
@@ -62,11 +65,12 @@ fn decode_pixels<const CH: usize>(data: &[u8], out: &mut [u8]) -> usize {
         }
         i += repeat;
     }
-    if i < count { usize::MAX } else { pos }
+    (if i < count { usize::MAX } else { pos }, i)
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    if bytes.len() < HEADER + END.len() || &bytes[..4] != b"qoif" {
+    let min_len = if options.partial { HEADER } else { HEADER + END.len() };
+    if bytes.len() < min_len || &bytes[..4] != b"qoif" {
         return Err(Error::corrupt(CODEC, "missing header"));
     }
     let width = u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
@@ -78,22 +82,30 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     options.limits.check(width, height, channels, 1)?;
     let pixels = width as usize * height as usize;
-    let data = &bytes[HEADER..bytes.len() - END.len()];
+    let body = &bytes[HEADER..];
+    let data = if body.ends_with(&END) || !options.partial {
+        &body[..body.len() - END.len()]
+    } else {
+        body
+    };
     // a run chunk of one byte covers at most 62 pixels
-    if pixels / 62 > data.len() {
+    if pixels / 62 > data.len() && !options.partial {
         return Err(Error::corrupt(CODEC, "data too short for the image size"));
     }
     let mut padded = Vec::with_capacity(data.len() + 8);
     padded.extend_from_slice(data);
     padded.extend_from_slice(&[0; 8]);
     let mut out = vec![0u8; pixels * channels];
-    let consumed = if channels == 3 {
+    let (consumed, decoded) = if channels == 3 {
         decode_pixels::<3>(&padded, &mut out)
     } else {
         decode_pixels::<4>(&padded, &mut out)
     };
     if consumed > data.len() {
-        return Err(Error::corrupt(CODEC, "truncated data"));
+        if !options.partial {
+            return Err(Error::corrupt(CODEC, "truncated data"));
+        }
+        crate::report::record_rows(decoded / width.max(1) as usize, height as usize);
     }
     Image::from_u8(width, height, color, out)
 }

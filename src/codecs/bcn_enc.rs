@@ -1,7 +1,6 @@
-//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 only).
+//! Block compression encoders for DDS: BC1 (opaque four-colour or punch-through three-colour blocks), BC3, BC4, BC5 and BC7 (mode 6 and, for opaque blocks, modes 0 to 3).
 //! Endpoints come from the bounding box of the block's colours, refined once by least squares.
 
-use super::bcn;
 use crate::{BlockFormat, ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
@@ -212,7 +211,7 @@ fn bc7_principal_ends(rgba: &[[u8; 4]; 16]) -> [[f32; 4]; 2] {
     ]
 }
 
-fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
+fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> (u64, [u8; 16]) {
     let (mut lo, mut hi) = ([255.0f32; 4], [0.0f32; 4]);
     for p in rgba {
         for c in 0..4 {
@@ -228,7 +227,24 @@ fn bc7_mode6_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
         }
     }
     let (_, index) = bc7_assign(rgba, &best.1);
-    bc7_pack(best.1, index).to_le_bytes()
+    (best.0, bc7_pack(best.1, index).to_le_bytes())
+}
+
+fn bc7_block(rgba: &[[u8; 4]; 16]) -> [u8; 16] {
+    let (error, block) = bc7_mode6_block(rgba);
+    if error == 0 {
+        return block;
+    }
+    let mut best = (error, block);
+    for candidate in [super::bcn_enc_subsets::block(rgba), super::bcn_enc_alpha::block(rgba)]
+        .into_iter()
+        .flatten()
+    {
+        if candidate.0 < best.0 {
+            best = candidate;
+        }
+    }
+    best.1
 }
 
 type Bc7Ends = [([u8; 4], u8); 2];
@@ -359,30 +375,18 @@ fn bc7_refine(rgba: &[[u8; 4]; 16], ends: &mut [[f32; 4]; 2]) -> (u64, Bc7Ends) 
     best
 }
 
-pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
-    let Pixels::U8(samples) = image.pixels() else {
-        return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
-    };
-    if image.bits() != 8 {
-        return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
-    }
-    let (w, h) = (image.width() as usize, image.height() as usize);
-    let channels = image.channels();
-    let pixel = |x: usize, y: usize| -> [u8; 4] {
-        let at = (y.min(h - 1) * w + x.min(w - 1)) * channels;
-        let s = &samples[at..at + channels];
-        match image.color() {
-            ColorType::Gray => [s[0], s[0], s[0], 255],
-            ColorType::GrayAlpha => [s[0], s[0], s[0], s[1]],
-            ColorType::Rgb => [s[0], s[1], s[2], 255],
-            ColorType::Rgba => [s[0], s[1], s[2], s[3]],
-        }
-    };
-    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
-    let block_size = match format {
+pub(crate) const fn block_bytes(format: BlockFormat) -> usize {
+    match format {
         BlockFormat::Bc1 | BlockFormat::Bc4 => 8,
         BlockFormat::Bc2 | BlockFormat::Bc3 | BlockFormat::Bc5 | BlockFormat::Bc7 => 16,
-    };
+    }
+}
+
+pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let block_size = block_bytes(format);
+    let blocks = encode_blocks(image, format, threads)?;
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
     put(124);
@@ -411,6 +415,32 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
         // DXT10 header: DXGI_FORMAT_BC7_UNORM, 2D texture, no flags, one array element, alpha mode unknown
         [98, 3, 0, 1, 0].into_iter().for_each(&mut put);
     }
+    out.extend_from_slice(&blocks);
+    Ok(out)
+}
+
+/// The compressed 4x4 blocks in row-major order, without any container.
+pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) -> Result<Vec<u8>> {
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
+    };
+    if image.bits() != 8 {
+        return Err(Error::unsupported(CODEC, "block compression takes 8-bit images"));
+    }
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let channels = image.channels();
+    let pixel = |x: usize, y: usize| -> [u8; 4] {
+        let at = (y.min(h - 1) * w + x.min(w - 1)) * channels;
+        let s = &samples[at..at + channels];
+        match image.color() {
+            ColorType::Gray => [s[0], s[0], s[0], 255],
+            ColorType::GrayAlpha => [s[0], s[0], s[0], s[1]],
+            ColorType::Rgb => [s[0], s[1], s[2], 255],
+            ColorType::Rgba => [s[0], s[1], s[2], s[3]],
+        }
+    };
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let block_size = block_bytes(format);
     let block_rows: Vec<usize> = (0..bh).collect();
     let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 4 {
         threads
@@ -440,7 +470,7 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
                         [block[i][0], block[i][1], block[i][2], 255]
                     })));
                 }
-                BlockFormat::Bc7 => out.extend_from_slice(&bc7_mode6_block(&block)),
+                BlockFormat::Bc7 => out.extend_from_slice(&bc7_block(&block)),
                 BlockFormat::Bc4 => out.extend_from_slice(&bc4_block(&channel(0))),
                 BlockFormat::Bc5 => {
                     out.extend_from_slice(&bc4_block(&channel(0)));
@@ -450,15 +480,11 @@ pub(crate) fn encode(image: &Image, format: BlockFormat, threads: usize) -> Resu
         }
         out
     });
-    for row in encoded {
-        out.extend_from_slice(&row);
-    }
-    Ok(out)
+    Ok(encoded.concat())
 }
 
-/// BC6H (unsigned, mode 10 blocks only) DDS file with a DX10 header from a linear float picture; alpha is dropped and
-/// gray becomes RGB. Negative samples become 0, samples above 65504 are clamped.
-pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> {
+/// The BC6H blocks in row-major order, without any container.
+pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     let channels = image.channels();
     let data = image.data();
@@ -469,6 +495,28 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> 
             _ => [s[0], s[1], s[2]],
         }
     };
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let block_rows: Vec<usize> = (0..bh).collect();
+    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 {
+        threads
+    } else {
+        1
+    };
+    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
+        let mut row = Vec::with_capacity(bw * 16);
+        for bx in 0..bw {
+            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
+            row.extend_from_slice(&super::bcn_enc_bc6h::block(&block, signed));
+        }
+        row
+    });
+    encoded.concat()
+}
+
+/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
+pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
+    let (w, h) = (image.width() as usize, image.height() as usize);
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
     let mut out = b"DDS ".to_vec();
     let put = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -492,26 +540,10 @@ pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize) -> Vec<u8> 
     for _ in 0..4 {
         put(&mut out, 0);
     }
-    // DXT10 header: DXGI_FORMAT_BC6H_UF16, 2D texture, no flags, one array element, alpha mode unknown
-    for v in [95, 3, 0, 1, 0] {
+    // DXT10 header: DXGI_FORMAT_BC6H_UF16 or _SF16, 2D texture, no flags, one array element, alpha mode unknown
+    for v in [if signed { 96 } else { 95 }, 3, 0, 1, 0] {
         put(&mut out, v);
     }
-    let block_rows: Vec<usize> = (0..bh).collect();
-    let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 16 {
-        threads
-    } else {
-        1
-    };
-    let encoded = crate::threading::map_parallel(&block_rows, row_threads, |&by| {
-        let mut row = Vec::with_capacity(bw * 16);
-        for bx in 0..bw {
-            let block: [[f32; 3]; 16] = std::array::from_fn(|i| pixel(bx * 4 + i % 4, by * 4 + i / 4));
-            row.extend_from_slice(&bcn::bc6h_mode10_block(&block));
-        }
-        row
-    });
-    for row in encoded {
-        out.extend_from_slice(&row);
-    }
+    out.extend(encode_bc6h_blocks(image, threads, signed));
     out
 }

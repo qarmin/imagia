@@ -17,7 +17,9 @@ mod matching;
 mod morphology;
 
 pub use binary::{adaptive_threshold, otsu_level, threshold_otsu, threshold_value};
-pub use components::{ComponentStats, Components, Connectivity, Contour, connected_components, find_contours};
+pub use components::{
+    ComponentStats, Components, Connectivity, Contour, connected_components, convex_hull, find_contours,
+};
 pub use distance::{DistanceMap, IntegralImage, distance_transform};
 pub use draw::Canvas;
 pub use edges::canny;

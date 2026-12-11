@@ -97,7 +97,7 @@ mod tests {
             (width, height)
         );
         let at = r.bit_position() / 8;
-        frame_decode::decode_modular_frame(body, at, &preamble.header, &crate::Limits::default(), threads)
+        frame_decode::decode_modular_frame(body, at, &preamble.header, &crate::Limits::default(), threads, false)
             .expect("frame")
             .channels
     }

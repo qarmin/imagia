@@ -9,6 +9,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let limits = crate::codecs::heif::Limits {
         max_pixels: options.limits.max_pixels,
         max_threads: options.threads,
+        partial: options.partial,
         ..Default::default()
     };
     let decoder = crate::codecs::heif::Decoder::new(
@@ -42,6 +43,7 @@ pub(crate) fn decode_gain_map(bytes: &[u8], options: &DecodeOptions) -> Result<c
     let limits = crate::codecs::heif::Limits {
         max_pixels: options.limits.max_pixels,
         max_threads: options.threads,
+        partial: options.partial,
         ..Default::default()
     };
     let decoder = crate::codecs::heif::Decoder::new(

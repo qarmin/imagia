@@ -90,10 +90,6 @@ fn field(bytes: &[u8], at: usize) -> usize {
     usize::from(u16::from_be_bytes([bytes[at], bytes[at + 1]]))
 }
 
-fn clamp(value: i32) -> u8 {
-    value.clamp(0, 255) as u8
-}
-
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < HEADER || &bytes[..4] != b"PKM " || !matches!(&bytes[4..6], b"10" | b"20") {
         return Err(Error::corrupt(CODEC, "bad magic or truncated header"));
@@ -130,65 +126,6 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     Image::new(w as u32, h as u32, texture.bits(), texture.color(), pixels)
 }
 
-fn encode_block(pixels: &[[u8; 3]; 16]) -> [u8; BLOCK] {
-    let mut out = [0u8; BLOCK];
-    let mut nibbles = [[0u8; 3]; 2];
-    let mut tables = [0usize; 2];
-    let mut indices = 0u32;
-    for sub in 0..2 {
-        let cells: [(usize, usize); 8] = std::array::from_fn(|i| (sub * 2 + i / 4, i % 4));
-        let mut sums = [0i32; 3];
-        for &(x, y) in &cells {
-            for channel in 0..3 {
-                sums[channel] += i32::from(pixels[y * 4 + x][channel]);
-            }
-        }
-        let mut base = [0i32; 3];
-        for channel in 0..3 {
-            let nibble = (sums[channel] * 15 + 4 * 255) / (8 * 255);
-            nibbles[sub][channel] = nibble as u8;
-            base[channel] = nibble * 17;
-        }
-        let mut best = (i64::MAX, 0usize, [0usize; 8]);
-        for (table, modifiers) in etc::ETC1_MODIFIERS.iter().enumerate() {
-            let mut error = 0i64;
-            let mut picks = [0usize; 8];
-            for (cell, &(x, y)) in cells.iter().enumerate() {
-                let pixel = pixels[y * 4 + x];
-                let mut cell_best = (i64::MAX, 0usize);
-                for (index, modifier) in modifiers.iter().enumerate() {
-                    let cost: i64 = (0..3)
-                        .map(|c| {
-                            let d = i64::from(clamp(base[c] + modifier)) - i64::from(pixel[c]);
-                            d * d
-                        })
-                        .sum();
-                    if cost < cell_best.0 {
-                        cell_best = (cost, index);
-                    }
-                }
-                error += cell_best.0;
-                picks[cell] = cell_best.1;
-            }
-            if error < best.0 {
-                best = (error, table, picks);
-            }
-        }
-        tables[sub] = best.1;
-        for (cell, &(x, y)) in cells.iter().enumerate() {
-            let bit = x * 4 + y;
-            let index = best.2[cell] as u32;
-            indices |= ((index >> 1) << (16 + bit)) | ((index & 1) << bit);
-        }
-    }
-    for channel in 0..3 {
-        out[channel] = (nibbles[0][channel] << 4) | nibbles[1][channel];
-    }
-    out[3] = ((tables[0] as u8) << 5) | ((tables[1] as u8) << 2);
-    out[4..].copy_from_slice(&indices.to_be_bytes());
-    out
-}
-
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "only 8-bit RGB"));
@@ -206,17 +143,6 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     for value in [blocks_x * 4, blocks_y * 4, w, h] {
         out.extend_from_slice(&(value as u16).to_be_bytes());
     }
-    for by in 0..blocks_y {
-        for bx in 0..blocks_x {
-            let mut pixels = [[0u8; 3]; 16];
-            for y in 0..4 {
-                for x in 0..4 {
-                    let at = ((by * 4 + y).min(h - 1) * w + (bx * 4 + x).min(w - 1)) * 3;
-                    pixels[y * 4 + x].copy_from_slice(&samples[at..at + 3]);
-                }
-            }
-            out.extend_from_slice(&encode_block(&pixels));
-        }
-    }
+    out.extend(etc::encode_etc1_blocks(samples, w, h, false));
     Ok(out)
 }

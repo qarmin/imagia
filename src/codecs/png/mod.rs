@@ -170,6 +170,37 @@ impl<'a> Chunks<'a> {
         self.lenient = lenient;
         self
     }
+
+    /// The length stays inside the file and the next chunk header looks like one (or the file ends there).
+    fn header_is_sound(&self, len: usize, kind: [u8; 4]) -> bool {
+        if !kind.iter().all(u8::is_ascii_alphabetic) {
+            return false;
+        }
+        let end = self.at + 12 + len;
+        end == self.bytes.len()
+            || self
+                .bytes
+                .get(end + 4..end + 8)
+                .is_some_and(|k| k.iter().all(u8::is_ascii_alphabetic))
+    }
+
+    /// First offset at or after `from` where a whole chunk with a valid CRC starts.
+    fn find_chunk(&self, from: usize) -> Option<usize> {
+        (from..self.bytes.len().saturating_sub(11)).find(|&p| {
+            let len =
+                u32::from_be_bytes([self.bytes[p], self.bytes[p + 1], self.bytes[p + 2], self.bytes[p + 3]]) as usize;
+            let kind = &self.bytes[p + 4..p + 8];
+            if !kind.iter().all(u8::is_ascii_alphabetic) {
+                return false;
+            }
+            let Some(body) = self.bytes.get(p + 8..p + 8 + len) else {
+                return false;
+            };
+            self.bytes
+                .get(p + 8 + len..p + 12 + len)
+                .is_some_and(|crc| u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) == crc32(&[kind, body]))
+        })
+    }
 }
 
 impl<'a> Iterator for Chunks<'a> {
@@ -179,6 +210,17 @@ impl<'a> Iterator for Chunks<'a> {
         let head = self.bytes.get(self.at..self.at + 8)?;
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = [head[4], head[5], head[6], head[7]];
+        if self.lenient
+            && !self.header_is_sound(len, kind)
+            && let Some(next) = self.find_chunk(self.at + 4)
+        {
+            let start = self.at + 8;
+            self.at = next;
+            if kind.iter().all(u8::is_ascii_alphabetic) && next >= start + 4 {
+                return Some(Ok((kind, &self.bytes[start..next - 4])));
+            }
+            return self.next();
+        }
         let Some(body) = self.bytes.get(self.at + 8..self.at + 8 + len) else {
             if !self.lenient {
                 return None;
@@ -321,42 +363,38 @@ fn be32(b: &[u8], at: usize) -> u32 {
 
 fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
     let mut info: Option<Info> = None;
+    let mut palette: Vec<[u8; 3]> = Vec::new();
+    let mut trns: Vec<u8> = Vec::new();
     let mut idat = Vec::new();
     let mut seen_idat = false;
     let mut animation_frames = None;
     let mut frames: Vec<AnimFrame> = Vec::new();
     for chunk in Chunks::new(bytes)?.lenient(lenient) {
         let (kind, body) = chunk?;
-        if info.is_none() && &kind != b"IHDR" {
+        if info.is_none() && !seen_idat && &kind != b"IHDR" && !lenient {
             return Err(corrupt("IHDR is not first"));
         }
         match &kind {
             b"IHDR" => {
                 if info.is_some() {
+                    if lenient {
+                        continue;
+                    }
                     return Err(corrupt("second IHDR"));
                 }
-                info = Some(parse_header(body)?);
+                match parse_header(body) {
+                    Ok(header) => info = Some(header),
+                    Err(_) if lenient => {}
+                    Err(e) => return Err(e),
+                }
             }
             b"PLTE" if !seen_idat => {
-                let info = info.as_mut().expect("checked above");
                 if body.len() % 3 != 0 || body.len() > 768 {
                     return Err(corrupt("bad PLTE"));
                 }
-                info.palette = body.as_chunks::<3>().0.to_vec();
+                palette = body.as_chunks::<3>().0.to_vec();
             }
-            b"tRNS" if !seen_idat => {
-                let info = info.as_mut().expect("checked above");
-                let wanted = match info.kind {
-                    0 => 2,
-                    2 => 6,
-                    _ => 0,
-                };
-                if info.kind == 3 {
-                    info.trns = body.to_vec();
-                } else if wanted != 0 && body.len() >= wanted {
-                    info.trns = body[..wanted].to_vec();
-                }
-            }
+            b"tRNS" if !seen_idat => trns = body.to_vec(),
             b"acTL" if with_frames && !seen_idat && body.len() == 8 => animation_frames = Some(be32(body, 0)),
             b"fcTL" if with_frames && body.len() == 26 => frames.push(AnimFrame {
                 width: be32(body, 4),
@@ -383,10 +421,21 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
             _ => {}
         }
     }
-    let info = info.ok_or_else(|| corrupt("no IHDR"))?;
     if !seen_idat {
-        return Err(corrupt("no image data"));
+        return Err(corrupt(if info.is_some() { "no image data" } else { "no IHDR" }));
     }
+    let mut info = match info {
+        Some(info) => info,
+        None if lenient => guess_header(&idat, !palette.is_empty()).ok_or_else(|| corrupt("no IHDR"))?,
+        None => return Err(corrupt("no IHDR")),
+    };
+    info.trns = match info.kind {
+        3 => trns,
+        0 if trns.len() >= 2 => trns[..2].to_vec(),
+        2 if trns.len() >= 6 => trns[..6].to_vec(),
+        _ => Vec::new(),
+    };
+    info.palette = palette;
     if info.kind == 3 && info.palette.is_empty() {
         return Err(corrupt("palette image without PLTE"));
     }
@@ -395,6 +444,50 @@ fn parse(bytes: &[u8], with_frames: bool, lenient: bool) -> Result<Parsed> {
         idat,
         animation_frames,
         frames,
+    })
+}
+
+/// Header of a file whose IHDR is missing or damaged: 8-bit samples, the row length found by requiring a valid filter type at the start of every row.
+fn guess_header(idat: &[u8], indexed: bool) -> Option<Info> {
+    const LIMIT: usize = 1 << 27;
+    let data = match crate::codecs::inflate_zlib_with_limit(idat, LIMIT) {
+        Ok(v) => v,
+        Err(e) if !e.output.is_empty() => e.output,
+        Err(_) => return None,
+    };
+    let kinds: &[(u8, usize)] = if indexed {
+        &[(3, 1)]
+    } else {
+        &[(2, 3), (6, 4), (0, 1), (4, 2)]
+    };
+    let rows_valid = |stride: usize| data.iter().step_by(stride).all(|&f| f <= 4);
+    let mut best: Option<(usize, usize, u8)> = None;
+    for exact in [true, false] {
+        for &(kind, bpp) in kinds {
+            for width in 1..=data.len().saturating_sub(1).min(1 << 16) {
+                let stride = 1 + width * bpp;
+                if best.is_some_and(|(s, _, _)| s <= stride) || stride > data.len() {
+                    continue;
+                }
+                if (data.len() % stride == 0 || !exact) && rows_valid(stride) {
+                    best = Some((stride, width, kind));
+                }
+            }
+        }
+        if best.is_some() {
+            break;
+        }
+    }
+    let (stride, width, kind) = best?;
+    let height = data.len().div_ceil(stride);
+    Some(Info {
+        width: width as u32,
+        height: height as u32,
+        depth: 8,
+        kind,
+        interlaced: false,
+        palette: Vec::new(),
+        trns: Vec::new(),
     })
 }
 
@@ -805,6 +898,9 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
         if !options.partial {
             return Err(corrupt("image data is truncated"));
         }
+        if plan.len() == 1 {
+            crate::report::record_rows(raw.len() / (1 + stride_of(wu)), hu);
+        }
         raw.resize(expected, 0);
     }
     raw.truncate(expected);
@@ -851,12 +947,10 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
                 &head[start - stride..start]
             };
             let cur = &mut tail[..stride];
-            if !filter::unfilter(kind, bpp, cur, prev) {
-                if options.partial {
-                    return Ok((color, if wide { Pixels::U16(out16) } else { Pixels::U8(out8) }));
-                }
+            if !filter::unfilter(kind, bpp, cur, prev) && !options.partial {
                 return Err(corrupt(format!("unknown filter {kind}")));
             }
+            // The row stays as stored (filter None) and the rows below are decoded from it.
             let y = pass.y0 + j * pass.dy;
             let row_base = y * wu;
             if direct && pass.dx == 1 {

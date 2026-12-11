@@ -87,6 +87,8 @@ fn main() {
                     dc_l: 1,
                     dc_u: 3,
                     ac_kx: 8,
+                    chroma: Some((0, 2, 12)),
+                    progressive: false,
                 },
                 _ => panic!("unknown jpeg kind"),
             }

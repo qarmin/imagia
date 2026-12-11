@@ -51,6 +51,7 @@ pub(crate) fn decode_vardct_frame(
     limits: &crate::Limits,
     threads: usize,
     lf_frame: Option<&[SamplePlane; 3]>,
+    partial: bool,
 ) -> Result<VarDctFrame> {
     let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
     let header = FrameHeader::parse(&mut head, image)?;
@@ -61,7 +62,7 @@ pub(crate) fn decode_vardct_frame(
     let toc = Toc::parse(&mut head, &header)?;
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;
-    if start + toc.total_size > data.len() {
+    if start + toc.total_size > data.len() && (!partial || toc.is_single()) {
         return Err(bad("truncated frame"));
     }
 
@@ -231,7 +232,11 @@ pub(crate) fn decode_vardct_frame(
             },
         );
         for (group, result) in results.into_iter().enumerate() {
-            let (samples, group_pieces) = result?;
+            let (samples, group_pieces) = match result {
+                Ok(decoded) => decoded,
+                Err(_) if partial => continue,
+                Err(e) => return Err(e),
+            };
             ctx.place_group(&mut planes, group as u32, &samples, lf_image.shifts);
             pieces.extend(group_pieces);
         }

@@ -28,6 +28,11 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
+    fn take_u32_section(&mut self) -> Result<&'a [u8]> {
+        let n = self.u32()?;
+        self.take(n)
+    }
+
     fn u16(&mut self) -> Result<usize> {
         let s = self.take(2)?;
         Ok(usize::from(u16::from_be_bytes([s[0], s[1]])))
@@ -169,6 +174,55 @@ fn extra_channel(section: &[u8], version: usize) -> ExtraChannel {
     }
 }
 
+/// Offset of the compression field of the image data section when the sections before it are damaged: a raw
+/// section is the exact file tail, an RLE one starts with a plausible row count table that ends at the file end.
+fn find_image_data(
+    bytes: &[u8],
+    from: usize,
+    channels: usize,
+    h: usize,
+    row_len: usize,
+    version: usize,
+) -> Option<usize> {
+    let raw_len = row_len.checked_mul(h)?.checked_mul(channels)?;
+    if let Some(p) = bytes.len().checked_sub(raw_len + 2).filter(|&p| p >= from)
+        && bytes[p] == 0
+        && bytes[p + 1] == 0
+    {
+        return Some(p);
+    }
+    let wide = if version == 2 { 4 } else { 2 };
+    let table = channels.checked_mul(h)?.checked_mul(wide)?;
+    let max_row = 2 * row_len + 2;
+    let end_of_rle = |p: usize| -> Option<usize> {
+        if bytes[p] != 0 || bytes[p + 1] != 1 {
+            return None;
+        }
+        let mut sum = 0usize;
+        for c in bytes[p + 2..p + 2 + table].chunks_exact(wide) {
+            let count = c.iter().fold(0, |acc, &v| acc << 8 | usize::from(v));
+            if !(2..=max_row).contains(&count) {
+                return None;
+            }
+            sum += count;
+        }
+        Some(p + 2 + table + sum).filter(|&end| end <= bytes.len())
+    };
+    // layer data may hold a table of the same shape, so the one ending at the file end wins
+    let mut candidates = (from..bytes.len().saturating_sub(2 + table)).filter_map(|p| Some((p, end_of_rle(p)?)));
+    let exact = candidates.clone().find(|&(_, end)| end == bytes.len());
+    if let Some((p, _)) = exact {
+        return Some(p);
+    }
+    let raw_start = row_len
+        .checked_mul(h)?
+        .checked_mul(channels)?
+        .checked_add(2)
+        .and_then(|n| bytes.len().checked_sub(n))
+        .filter(|&p| p >= from && bytes[p] == 0 && bytes[p + 1] == 0);
+    raw_start.or_else(|| candidates.next_back().map(|(p, _)| p))
+}
+
 enum Decoded {
     Integer(Image),
     Float(FloatImage),
@@ -203,54 +257,101 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         return Err(Error::corrupt(CODEC, "fewer channels than the colour mode needs"));
     }
     options.limits.check(w as u32, h as u32, 4, 4)?;
-    let mode_len = r.u32()?;
-    let palette = r.take(mode_len)?;
-    let resources_len = r.u32()?;
-    let resources = r.take(resources_len)?;
-    let layers = if version == 2 {
-        let hi = r.u32()? as u64;
-        let lo = r.u32()? as u64;
-        usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
-    } else {
-        r.u32()?
-    };
-    let extra = extra_channel(r.take(layers)?, version);
-    let compression = r.u16()?;
-    let bps = (depth / 8).max(1);
     let row_len = (w * depth).div_ceil(8);
+    let sections = (|| -> Result<(&[u8], &[u8], ExtraChannel, usize)> {
+        let palette = r.take_u32_section()?;
+        let resources = r.take_u32_section()?;
+        let layers = if version == 2 {
+            let hi = r.u32()? as u64;
+            let lo = r.u32()? as u64;
+            usize::try_from((hi << 32) | lo).map_err(|_| Error::corrupt(CODEC, "layer section larger than memory"))?
+        } else {
+            r.u32()?
+        };
+        let extra = extra_channel(r.take(layers)?, version);
+        Ok((palette, resources, extra, r.u16()?))
+    })();
+    let none = &bytes[..0];
+    let (palette, resources, extra, compression) = match sections {
+        Ok(found) if found.3 <= 3 || !options.partial => found,
+        _ if options.partial => {
+            let mode_section = bytes
+                .get(26..)
+                .and_then(|b| b.get(..4))
+                .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize);
+            let palette = mode_section
+                .and_then(|n| bytes.get(30..30usize.checked_add(n)?))
+                .unwrap_or(none);
+            r.at = find_image_data(bytes, 30, channels, h, row_len, version).unwrap_or(bytes.len());
+            (palette, none, ExtraChannel::Unknown, r.u16().unwrap_or(0))
+        }
+        Ok(found) => found,
+        Err(e) => return Err(e),
+    };
+    let bps = (depth / 8).max(1);
     let plane_len = row_len * h;
     let has_alpha = channels > mode.colour_channels() && extra != ExtraChannel::Selection && mode != Mode::Cmyk;
     let wanted = mode.colour_channels() + usize::from(has_alpha);
     let mut planes = Vec::with_capacity(plane_len * wanted);
     match compression {
-        0 => planes.extend_from_slice(r.take(plane_len * wanted)?),
+        0 => match r.take(plane_len * wanted) {
+            Ok(raw) => planes.extend_from_slice(raw),
+            Err(_) if options.partial => planes.extend_from_slice(&bytes[r.at.min(bytes.len())..]),
+            Err(e) => return Err(e),
+        },
         1 => {
-            let counts: Vec<usize> = (0..channels * h)
-                .map(|_| if version == 2 { r.u32() } else { r.u16() })
-                .collect::<Result<_>>()?;
+            let mut counts = Vec::with_capacity(channels * h);
+            for _ in 0..channels * h {
+                match if version == 2 { r.u32() } else { r.u16() } {
+                    Ok(count) => counts.push(count),
+                    Err(_) if options.partial => break,
+                    Err(e) => return Err(e),
+                }
+            }
+            if counts.len() < channels * h && !options.partial {
+                return Err(Error::corrupt(CODEC, "truncated row counts"));
+            }
             let mut start = r.at;
             for (n, &count) in counts.iter().enumerate().take(wanted * h) {
-                let row = bytes
-                    .get(start..start + count)
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
-                packbits(row, &mut planes, row_len)?;
+                let packed = bytes
+                    .get(start..start.saturating_add(count))
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))
+                    .and_then(|row| packbits(row, &mut planes, row_len));
+                match packed {
+                    Ok(()) => {}
+                    Err(_) if options.partial => {
+                        planes.truncate(n * row_len);
+                        break;
+                    }
+                    Err(e) => return Err(e),
+                }
                 start += count;
                 debug_assert_eq!(planes.len(), (n + 1) * row_len);
             }
         }
         2 | 3 => {
-            let raw = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels)
-                .map_err(|e| Error::corrupt(CODEC, format!("zlib: {e:?}")))?;
-            if raw.len() < plane_len * wanted {
+            let raw =
+                match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels) {
+                    Ok(raw) => raw,
+                    Err(e) if options.partial => e.output,
+                    Err(e) => return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))),
+                };
+            if raw.len() < plane_len * wanted && !options.partial {
                 return Err(Error::corrupt(CODEC, "short ZIP data"));
             }
-            planes.extend_from_slice(&raw[..plane_len * wanted]);
+            planes.extend_from_slice(&raw[..raw.len().min(plane_len * wanted)]);
             if compression == 3 {
+                planes.resize(plane_len * wanted, 0);
                 undo_prediction(&mut planes, w, bps);
             }
         }
         other => return Err(Error::unsupported(CODEC, format!("compression {other}"))),
     }
+    if planes.len() < plane_len * wanted {
+        let last_plane = planes.len().saturating_sub(plane_len * (wanted - 1));
+        crate::report::record_rows(last_plane / row_len.max(1), h);
+    }
+    planes.resize(plane_len * wanted, 0);
     let (w32, h32) = (w as u32, h as u32);
     let pixels = w * h;
     if mode == Mode::Bitmap {

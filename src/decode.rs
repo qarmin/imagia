@@ -125,6 +125,7 @@ pub struct Decode<'a> {
     orient: bool,
     srgb: bool,
     raw_preview: bool,
+    size_hint: Option<(u32, u32)>,
 }
 
 impl<'a> Decode<'a> {
@@ -140,6 +141,7 @@ impl<'a> Decode<'a> {
             orient: false,
             srgb: false,
             raw_preview: false,
+            size_hint: None,
         }
     }
 
@@ -152,6 +154,7 @@ impl<'a> Decode<'a> {
             strict: self.strict,
             raw_preview: self.raw_preview,
             orient: self.orient,
+            size_hint: self.size_hint,
         }
     }
 
@@ -177,13 +180,28 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data. Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, farbfeld, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
+    /// With [`Decode::partial`]: width and height of the picture for JPEG files whose frame header (SOF) is destroyed. The sampling is guessed (4:2:0, 4:4:4 or 4:2:2 for three components, whichever decodes without errors), missing tables fall back to the Annex K ones. Other formats ignore it.
+    pub fn size_hint(mut self, width: u32, height: u32) -> Self {
+        self.size_hint = Some((width, height));
+        self
+    }
+
+    /// Every anomaly the strict checks find, not just the first: all bad CRCs, a missing IEND and trailing data for PNG (with chunk offsets); the first one only for the other formats (see [`Decode::strict`]). Empty for a file that passes them. Does not decode.
+    pub fn anomalies(&self) -> Result<Vec<Error>> {
+        let format = match self.format {
+            Some(format) => format,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        Ok(codecs::strict::anomalies(format, self.bytes))
+    }
+
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
@@ -214,7 +232,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); other formats
+    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF and DCX; every mip level, array layer, cube face and depth slice of a KTX texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
         let format = match self.format {
@@ -242,6 +260,24 @@ impl<'a> Decode<'a> {
         crate::animation::frame_iter(format, self.bytes, &options)
     }
 
+    /// Every image of a KTX texture like [`Decode::frames`] but with the range of [`Decode::run_float`]; other formats give
+    /// `run_float` as the only image.
+    pub fn frames_float(self) -> Result<Vec<crate::FloatImage>> {
+        #[cfg(feature = "ktx")]
+        if match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        } == Format::Ktx
+        {
+            let options = codecs::DecodeOptions {
+                scale: Scale::Full,
+                ..self.options()
+            };
+            return codecs::ktx_pages_float(self.bytes, &options);
+        }
+        self.run_float().map(|image| vec![image])
+    }
+
     pub fn run_float(self) -> Result<crate::FloatImage> {
         let format = match self.format {
             Some(f) => f,
@@ -261,6 +297,33 @@ impl<'a> Decode<'a> {
     }
 
     pub fn run(self) -> Result<Image> {
+        if !self.partial || self.format.is_some() {
+            return self.run_at_start();
+        }
+        let carve = self.clone();
+        match self.run_at_start() {
+            Ok(image) => Ok(image),
+            Err(error) => carve.carve(error),
+        }
+    }
+
+    /// Partial mode with an unknown or failing start: the largest picture decoded from a later image signature.
+    fn carve(self, error: Error) -> Result<Image> {
+        let mut best: Option<Image> = None;
+        for at in carve_offsets(self.bytes) {
+            let mut attempt = self.clone();
+            attempt.bytes = &self.bytes[at..];
+            if let Ok(image) = attempt.run_at_start() {
+                let area = |i: &Image| u64::from(i.width()) * u64::from(i.height());
+                if best.as_ref().is_none_or(|b| area(&image) > area(b)) {
+                    best = Some(image);
+                }
+            }
+        }
+        best.ok_or(error)
+    }
+
+    fn run_at_start(self) -> Result<Image> {
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -288,4 +351,31 @@ impl<'a> Decode<'a> {
             _ => image,
         })
     }
+}
+
+const CARVE_SIGNATURES: [&[u8]; 8] = [
+    b"\x89PNG\r\n\x1a\n",
+    b"GIF87a",
+    b"GIF89a",
+    b"\xFF\xD8\xFF",
+    b"qoif",
+    b"farbfeld",
+    b"8BPS",
+    b"DDS ",
+];
+
+/// Offsets after the start where a strong image signature begins (at most 8, in file order).
+fn carve_offsets(bytes: &[u8]) -> Vec<usize> {
+    let mut found = Vec::new();
+    for at in 1..bytes.len() {
+        let rest = &bytes[at..];
+        let riff = rest.len() >= 12 && &rest[..4] == b"RIFF" && &rest[8..12] == b"WEBP";
+        if riff || CARVE_SIGNATURES.iter().any(|s| rest.starts_with(s)) {
+            found.push(at);
+            if found.len() == 8 {
+                break;
+            }
+        }
+    }
+    found
 }

@@ -30,6 +30,7 @@ struct Chunk {
     y: usize,
     width: usize,
     height: usize,
+    plane: usize,
 }
 
 fn chunks(
@@ -38,6 +39,7 @@ fn chunks(
     width: usize,
     height: usize,
     spp: usize,
+    planes: usize,
     bits: u8,
     compressed: bool,
     partial: bool,
@@ -64,16 +66,18 @@ fn chunks(
     let counts = uints(tiff, ifd, counts_tag);
     let across = width.div_ceil(cw);
     let down = height.div_ceil(ch);
-    let expected = across * down;
+    let per_plane = across * down;
+    let expected = per_plane * planes;
     if offsets.len() != expected {
         return Err(unsupported(format!(
-            "{} chunk offsets for {expected} chunks (planar or damaged)",
+            "{} chunk offsets for {expected} chunks (damaged)",
             offsets.len()
         )));
     }
     let stride = (cw * spp * usize::from(bits)).div_ceil(8);
     let mut list = Vec::with_capacity(expected);
     for (i, &offset) in offsets.iter().enumerate() {
+        let (plane, i) = (i / per_plane, i % per_plane);
         let (x, y) = ((i % across) * cw, (i / across) * ch);
         let given = counts.get(i).copied().and_then(|c| usize::try_from(c).ok());
         let len = match (compressed, given) {
@@ -95,6 +99,7 @@ fn chunks(
             y,
             width: cw,
             height: if tiled { ch } else { ch.min(height - y) },
+            plane,
         });
     }
     Ok(list)
@@ -112,7 +117,42 @@ fn build_cfa(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Option<Cfa>> {
     if rows == 0 || cols == 0 || rows * cols != pattern.len() || rows > 16 || cols > 16 {
         return Err(corrupt("CFAPattern size"));
     }
+    if let Some(layout) = first_uint(tiff, ifd, 50711)
+        && layout != 1
+    {
+        return Err(unsupported(format!("CFALayout {layout} (staggered sensor)")));
+    }
+    let plane_colours = ifd.get(50710).map_or(&[][..], |e| tiff.bytes(e));
+    let pattern = if plane_colours.is_empty() {
+        pattern
+    } else {
+        pattern
+            .iter()
+            .map(|&p| {
+                plane_colours
+                    .get(usize::from(p))
+                    .copied()
+                    .ok_or_else(|| corrupt("CFAPlaneColor"))
+            })
+            .collect::<Result<Vec<u8>>>()?
+    };
     Ok(Some(Cfa { rows, cols, pattern }))
+}
+
+/// How samples of more than 16 bits and floating point ones are brought into 16 bits.
+#[derive(Clone, Copy)]
+pub(super) struct Wide {
+    pub float: bool,
+    pub scale: f64,
+}
+
+impl Default for Wide {
+    fn default() -> Self {
+        Self {
+            float: false,
+            scale: 1.0,
+        }
+    }
 }
 
 /// The strips or tiles of a raw directory decoded into one `w * h * spp` sample buffer.
@@ -123,17 +163,32 @@ pub(super) fn read_image(
     h: usize,
     spp: usize,
     bits: u8,
+    wide: Wide,
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
     let compression = u16::try_from(first_uint(tiff, raw, 259).unwrap_or(1)).unwrap_or(0);
+    let planar = spp > 1 && first_uint(tiff, raw, 284) == Some(2);
+    let (chunk_spp, planes) = if planar { (1, spp) } else { (spp, 1) };
     let format = Format {
         compression,
         bits,
-        spp,
+        spp: chunk_spp,
         predictor: u16::try_from(first_uint(tiff, raw, 317).unwrap_or(1)).unwrap_or(0),
         little: tiff.little,
+        float: wide.float,
+        scale: wide.scale,
     };
-    let list = chunks(tiff, raw, w, h, spp, bits, compression != 1, options.partial)?;
+    let list = chunks(
+        tiff,
+        raw,
+        w,
+        h,
+        chunk_spp,
+        planes,
+        bits,
+        compression != 1,
+        options.partial,
+    )?;
     let decoded = crate::threading::map_parallel(&list, options.threads, |c| {
         let data = tiff
             .data
@@ -148,11 +203,18 @@ pub(super) fn read_image(
             Err(_) if options.partial => continue,
             Err(e) => return Err(e),
         };
-        let copy_width = chunk.width.min(w - chunk.x) * spp;
+        let copy_width = chunk.width.min(w - chunk.x);
         for row in 0..chunk.height.min(h - chunk.y) {
-            let from = row * chunk.width * spp;
+            let from = row * chunk.width * chunk_spp;
             let to = ((chunk.y + row) * w + chunk.x) * spp;
-            pixels[to..to + copy_width].copy_from_slice(&data[from..from + copy_width]);
+            if planar {
+                for x in 0..copy_width {
+                    pixels[to + x * spp + chunk.plane] = data[from + x];
+                }
+            } else {
+                let n = copy_width * spp;
+                pixels[to..to + n].copy_from_slice(&data[from..from + n]);
+            }
         }
     }
     Ok(pixels)
@@ -167,7 +229,7 @@ pub(super) fn read_cfa_image(
     bits: u8,
     options: &DecodeOptions,
 ) -> Result<Vec<u16>> {
-    read_image(tiff, raw, w, h, 1, bits, options)
+    read_image(tiff, raw, w, h, 1, bits, Wide::default(), options)
 }
 
 /// Parses a DNG into its mosaic. `main` is the directory chain walker of the whole file.
@@ -259,15 +321,39 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         Some(&b) if bits_list.iter().all(|&v| v == b) && (8..=32).contains(&b) => b as u8,
         _ => return Err(corrupt("BitsPerSample")),
     };
-    if spp == 0 || spp > 4 || (first_uint(tiff, raw, 284) == Some(2) && spp > 1) {
-        return Err(unsupported("planar or more than four samples per pixel"));
+    if spp == 0 || spp > 4 {
+        return Err(unsupported("more than four samples per pixel"));
     }
-    if first_uint(tiff, raw, 339).is_some_and(|f| f != 1) || bits > 16 {
-        return Err(unsupported("floating point or 32-bit integer samples"));
+    let float = match first_uint(tiff, raw, 339) {
+        None | Some(1) => false,
+        Some(3) => true,
+        Some(f) => return Err(unsupported(format!("SampleFormat {f}"))),
+    };
+    let wide_samples = float || bits > 16;
+    if wide_samples && !matches!(bits, 16 | 24 | 32) {
+        return Err(unsupported(format!("{bits} bits per sample of this kind")));
     }
+    let mut white = lookup_floats(50717);
+    if white.is_empty() {
+        white = vec![
+            if float {
+                1.0
+            } else {
+                f64::from((1_u32 << bits.min(31)) - 1)
+            };
+            spp
+        ];
+    } else if white.len() < spp {
+        white = vec![white[0]; spp];
+    }
+    let scale = match white.iter().copied().fold(0.0, f64::max) {
+        top if wide_samples && top > 0.0 => 65535.0 / top,
+        _ => 1.0,
+    };
     options.limits.check(width, height, spp, 2)?;
     let (w, h) = (width as usize, height as usize);
-    let mut pixels = read_image(tiff, raw, w, h, spp, bits, options)?;
+    let mut pixels = read_image(tiff, raw, w, h, spp, bits, Wide { float, scale }, options)?;
+    let bits = if wide_samples { 16 } else { bits };
 
     let cfa = if first_uint(tiff, raw, 262) == Some(PHOTOMETRIC_CFA) {
         build_cfa(tiff, raw)?
@@ -288,7 +374,11 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         }
     };
     let (area_w, area_h) = (area[3] - area[1], area[2] - area[0]);
-    let table: Vec<u16> = uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect();
+    let table: Vec<u16> = if wide_samples {
+        Vec::new()
+    } else {
+        uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect()
+    };
     let mut opcode_list1 = raw.get(51008).map_or_default(|e| opcodes::parse(tiff.bytes(e)));
     if let Some(&last) = table.last() {
         for op in &mut opcode_list1 {
@@ -336,11 +426,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             _ => return Err(corrupt("BlackLevel count")),
         };
     }
-    let mut white = lookup_floats(50717);
-    if white.is_empty() {
-        white = vec![f64::from((1_u32 << bits) - 1); spp];
-    } else if white.len() < spp {
-        white = vec![white[0]; spp];
+    if wide_samples {
+        for v in black.iter_mut().chain(&mut white) {
+            *v *= scale;
+        }
     }
 
     let colour_planes = if spp == 1 { cfa.as_ref().map_or(1, |_| 3) } else { spp };
@@ -370,8 +459,8 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         crop,
         black_repeat,
         black,
-        black_delta_h: floats(tiff, raw, 50715),
-        black_delta_v: floats(tiff, raw, 50716),
+        black_delta_h: floats(tiff, raw, 50715).iter().map(|v| v * scale).collect(),
+        black_delta_v: floats(tiff, raw, 50716).iter().map(|v| v * scale).collect(),
         white,
         calibrations: colour.calibrations,
         analog_balance: colour.analog_balance,
@@ -384,6 +473,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         opcode_list2: raw.get(51009).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         opcode_list3: raw.get(51022).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
         orientation,
+        default_scale: default_scale(&lookup_floats(50718)),
     })
 }
 
@@ -428,4 +518,12 @@ pub(super) fn preview_jpegs<'a>(tiff: &Tiff<'a>) -> Vec<&'a [u8]> {
     found.sort_by_key(|&(area, _)| std::cmp::Reverse(area));
     found.dedup_by_key(|(_, bytes)| bytes.as_ptr());
     found.into_iter().map(|(_, bytes)| bytes).collect()
+}
+
+/// `DefaultScale` as horizontal and vertical factors; anything unusable means square pixels.
+fn default_scale(values: &[f64]) -> [f64; 2] {
+    match values {
+        [x, y] if x.is_finite() && y.is_finite() && *x > 0.0 && *y > 0.0 && *x <= 16.0 && *y <= 16.0 => [*x, *y],
+        _ => [1.0, 1.0],
+    }
 }

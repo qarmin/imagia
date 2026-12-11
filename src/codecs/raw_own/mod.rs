@@ -31,6 +31,7 @@ mod sony;
 mod sony_arw1;
 mod superccd;
 mod tiff;
+mod warp;
 
 pub use develop::Tone;
 pub use makers::{Maker, detect};

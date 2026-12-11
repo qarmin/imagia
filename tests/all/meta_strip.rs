@@ -273,3 +273,127 @@ fn exiftool_agrees_about_what_is_left() {
         assert_eq!(decode(&stripped).unwrap(), decode(&original).unwrap(), "{name}");
     }
 }
+
+fn png_with_text_chunk(png: &[u8], keyword: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
+    let mut text = format!("\nexif\n{:8}\n", tiff.len() + 6).into_bytes();
+    let hex: String = b"Exif\0\0".iter().chain(tiff).map(|b| format!("{b:02x}")).collect();
+    for line in hex.as_bytes().chunks(72) {
+        text.extend_from_slice(line);
+        text.push(b'\n');
+    }
+    let mut body = keyword.to_vec();
+    body.push(0);
+    if compress {
+        body.push(0);
+        body.extend(miniz_oxide::deflate::compress_to_vec_zlib(&text, 6));
+    } else {
+        body.extend(text);
+    }
+    let mut out = png[..33].to_vec();
+    out.extend((body.len() as u32).to_be_bytes());
+    out.extend(if compress { b"zTXt" } else { b"tEXt" });
+    out.extend(&body);
+    out.extend([0; 4]);
+    out.extend(&png[33..]);
+    out
+}
+
+fn png_with_itxt_chunk(png: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
+    let mut text = format!("\nexif\n{:8}\n", tiff.len() + 6).into_bytes();
+    let hex: String = b"Exif\0\0".iter().chain(tiff).map(|b| format!("{b:02x}")).collect();
+    text.extend_from_slice(hex.as_bytes());
+    text.push(b'\n');
+    let mut body = b"Raw profile type exif\0".to_vec();
+    body.extend([u8::from(compress), 0, b'e', b'n', 0, b'x', 0]);
+    if compress {
+        body.extend(miniz_oxide::deflate::compress_to_vec_zlib(&text, 6));
+    } else {
+        body.extend(text);
+    }
+    let mut out = png[..33].to_vec();
+    out.extend((body.len() as u32).to_be_bytes());
+    out.extend(b"iTXt");
+    out.extend(&body);
+    out.extend([0; 4]);
+    out.extend(&png[33..]);
+    out
+}
+
+#[test]
+fn imagemagick_raw_profile_itxt_chunks_keep_the_orientation() {
+    let plain = image().encode(Encode::Png).unwrap();
+    let tiff = exif_with_orientation(6);
+    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    assert!(expected.is_some());
+    for compress in [false, true] {
+        let file = png_with_itxt_chunk(&plain, compress, &tiff);
+        assert_eq!(imgalifier::metadata(&file).unwrap().orientation, expected);
+        let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+        assert!(stripped.len() < file.len());
+        assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+        assert_eq!(decode(&stripped).unwrap(), decode(&plain).unwrap());
+    }
+}
+
+#[test]
+fn imagemagick_raw_profile_text_chunks_keep_the_orientation() {
+    let plain = image().encode(Encode::Png).unwrap();
+    let tiff = exif_with_orientation(6);
+    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    assert!(expected.is_some());
+    for (keyword, compress) in [
+        (&b"Raw profile type exif"[..], false),
+        (b"Raw profile type exif", true),
+        (b"Raw profile type APP1", true),
+    ] {
+        let file = png_with_text_chunk(&plain, keyword, compress, &tiff);
+        assert_eq!(imgalifier::metadata(&file).unwrap().orientation, expected);
+        let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+        assert!(stripped.len() < file.len());
+        assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+        assert_eq!(decode(&stripped).unwrap(), decode(&plain).unwrap());
+    }
+}
+
+/// A Brotli stream of one uncompressed meta-block.
+fn brotli_stored(data: &[u8]) -> Vec<u8> {
+    let head = ((data.len() as u32 - 1) << 4) | (1 << 20);
+    let mut out = head.to_le_bytes()[..3].to_vec();
+    out.extend(data);
+    out.push(0x03);
+    out
+}
+
+#[test]
+fn brotli_compressed_jxl_exif_keeps_the_orientation() {
+    let plain = image().encode(Encode::Jxl).unwrap();
+    let container = if plain.starts_with(&[0xFF, 0x0A]) {
+        let mut c = vec![0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+        c.extend([
+            0, 0, 0, 20, b'f', b't', b'y', b'p', b'j', b'x', b'l', b' ', 0, 0, 0, 0, b'j', b'x', b'l', b' ',
+        ]);
+        c.extend(((plain.len() + 8) as u32).to_be_bytes());
+        c.extend(b"jxlc");
+        c.extend(&plain);
+        c
+    } else {
+        plain.clone()
+    };
+    let mut exif = vec![0; 4];
+    exif.extend(exif_with_orientation(6));
+    let mut body = b"Exif".to_vec();
+    body.extend(brotli_stored(&exif));
+    let mut file = container;
+    file.extend(((body.len() + 8) as u32).to_be_bytes());
+    file.extend(b"brob");
+    file.extend(&body);
+    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    assert!(expected.is_some());
+    let meta = imgalifier::metadata(&file).unwrap();
+    assert_eq!(meta.orientation, expected);
+    assert!(meta.exif.is_some());
+    let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+    assert!(stripped.len() < file.len());
+    assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+    assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
+}

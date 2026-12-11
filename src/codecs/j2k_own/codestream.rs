@@ -376,7 +376,8 @@ fn apply(params: &mut Params, marker: u8, body: &[u8], components: usize, in_til
 /// Markers 0xFF30 to 0xFF3F are reserved and have no length field (T.800 table A.2).
 const RESERVED_WITHOUT_SEGMENT: std::ops::RangeInclusive<u8> = 0x30..=0x3F;
 
-pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
+/// With `partial`, a damaged marker segment or tile-part after the main header ends the walk and keeps the tiles read so far.
+pub(super) fn parse(data: &[u8], partial: bool) -> Result<Codestream> {
     if !data.starts_with(&[0xFF, 0x4F]) {
         return Err(corrupt("no SOC marker"));
     }
@@ -386,133 +387,145 @@ pub(super) fn parse(data: &[u8]) -> Result<Codestream> {
     let mut tiles: Vec<Option<Tile>> = Vec::new();
     let mut ppm: Vec<(u8, Vec<u8>)> = Vec::new();
     let mut part_tiles: Vec<usize> = Vec::new();
-    while let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) {
-        if marker == 0xD9 {
-            break;
-        }
-        if RESERVED_WITHOUT_SEGMENT.contains(&marker) {
-            at += 2;
-            continue;
-        }
-        let len = data
-            .get(at + 2..at + 4)
-            .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-            .ok_or_else(|| corrupt("truncated marker"))?;
-        let body = data
-            .get(at + 4..at + 2 + len)
-            .ok_or_else(|| corrupt("marker segment past the end"))?;
-        match marker {
-            0x51 => {
-                let s = parse_siz(body)?;
-                let count = s
-                    .tiles_across()
-                    .checked_mul(s.tiles_down())
-                    .ok_or_else(|| corrupt("tile count"))?;
-                if count > 65535 {
-                    return Err(corrupt("more than 65535 tiles"));
-                }
-                tiles = (0..count).map(|_| None).collect();
-                main = Some(Params {
-                    global: Global {
-                        progression: 0,
-                        poc: Vec::new(),
-                        poc_in_tile: false,
-                        layers: 1,
-                        mct: Mct::None,
-                        sop: false,
-                        eph: false,
-                    },
-                    coding: Vec::new(),
-                    quant: Vec::new(),
-                    roi: vec![0; s.comps.len()],
-                    multi: super::mct::Markers::default(),
-                });
-                siz = Some(s);
+    let walked: Result<()> = (|| {
+        while let (Some(&0xFF), Some(&marker)) = (data.get(at), data.get(at + 1)) {
+            if marker == 0xD9 {
+                break;
             }
-            0x90 => {
-                let s = siz.as_ref().ok_or_else(|| corrupt("tile-part before SIZ"))?;
-                let params = main.clone().ok_or_else(|| corrupt("tile-part before SIZ"))?;
-                if params.coding.is_empty() || params.quant.is_empty() {
-                    return Err(corrupt("tile-part before COD and QCD"));
-                }
-                let mut r = Reader { d: body, at: 0 };
-                let (index, psot, _part, _parts) = (usize::from(r.u16()?), r.u32()? as usize, r.u8()?, r.u8()?);
-                if index >= tiles.len() {
-                    return Err(corrupt("tile index outside the grid"));
-                }
-                let declared = if psot == 0 {
-                    data.len()
-                } else {
-                    at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))?
-                };
-                let end = declared.min(data.len());
-                if end < at + 2 + len {
-                    return Err(corrupt("tile-part length"));
-                }
-                part_tiles.push(index);
-                let cut_short = declared > data.len();
-                let slot = tiles[index].get_or_insert(Tile {
-                    params,
-                    data: Vec::new(),
-                    packed: None,
-                    ppt: Vec::new(),
-                    truncated: false,
-                });
-                slot.truncated |= cut_short;
-                let mut pos = at + 2 + len;
-                loop {
-                    if psot != 0 && pos >= end {
-                        break;
-                    }
-                    let (Some(&0xFF), Some(&m)) = (data.get(pos), data.get(pos + 1)) else {
-                        return Err(corrupt("tile-part header without SOD"));
-                    };
-                    if m == 0x93 {
-                        pos += 2;
-                        break;
-                    }
-                    if RESERVED_WITHOUT_SEGMENT.contains(&m) {
-                        pos += 2;
-                        continue;
-                    }
-                    let l = data
-                        .get(pos + 2..pos + 4)
-                        .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-                        .ok_or_else(|| corrupt("truncated tile-part header"))?;
-                    let b = data
-                        .get(pos + 4..pos + 2 + l)
-                        .ok_or_else(|| corrupt("tile-part header past the end"))?;
-                    if m == 0x61 {
-                        let (&index, rest) = b.split_first().ok_or_else(|| corrupt("empty PPT"))?;
-                        slot.ppt.push((index, rest.to_vec()));
-                    } else {
-                        apply(&mut slot.params, m, b, s.comps.len(), true)?;
-                    }
-                    pos += 2 + l;
-                }
-                let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) {
-                    end - 2
-                } else {
-                    end
-                };
-                slot.data
-                    .extend_from_slice(data.get(pos..stop).ok_or_else(|| corrupt("tile-part data"))?);
-                at = end;
+            if RESERVED_WITHOUT_SEGMENT.contains(&marker) {
+                at += 2;
                 continue;
             }
-            0x60 => {
-                let (&index, rest) = body.split_first().ok_or_else(|| corrupt("empty PPM"))?;
-                ppm.push((index, rest.to_vec()));
-            }
-            _ => {
-                if let (Some(s), Some(p)) = (siz.as_ref(), main.as_mut()) {
-                    apply(p, marker, body, s.comps.len(), false)?;
+            let len = data
+                .get(at + 2..at + 4)
+                .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
+                .ok_or_else(|| corrupt("truncated marker"))?;
+            let body = data
+                .get(at + 4..at + 2 + len)
+                .ok_or_else(|| corrupt("marker segment past the end"))?;
+            match marker {
+                0x51 => {
+                    let s = parse_siz(body)?;
+                    let count = s
+                        .tiles_across()
+                        .checked_mul(s.tiles_down())
+                        .ok_or_else(|| corrupt("tile count"))?;
+                    if count > 65535 {
+                        return Err(corrupt("more than 65535 tiles"));
+                    }
+                    tiles = (0..count).map(|_| None).collect();
+                    main = Some(Params {
+                        global: Global {
+                            progression: 0,
+                            poc: Vec::new(),
+                            poc_in_tile: false,
+                            layers: 1,
+                            mct: Mct::None,
+                            sop: false,
+                            eph: false,
+                        },
+                        coding: Vec::new(),
+                        quant: Vec::new(),
+                        roi: vec![0; s.comps.len()],
+                        multi: super::mct::Markers::default(),
+                    });
+                    siz = Some(s);
+                }
+                0x90 => {
+                    let s = siz.as_ref().ok_or_else(|| corrupt("tile-part before SIZ"))?;
+                    let params = main.clone().ok_or_else(|| corrupt("tile-part before SIZ"))?;
+                    if params.coding.is_empty() || params.quant.is_empty() {
+                        return Err(corrupt("tile-part before COD and QCD"));
+                    }
+                    let mut r = Reader { d: body, at: 0 };
+                    let (index, psot, _part, _parts) = (usize::from(r.u16()?), r.u32()? as usize, r.u8()?, r.u8()?);
+                    if index >= tiles.len() {
+                        return Err(corrupt("tile index outside the grid"));
+                    }
+                    let declared = if psot == 0 {
+                        data.len()
+                    } else {
+                        at.checked_add(psot).ok_or_else(|| corrupt("tile-part length"))?
+                    };
+                    let end = declared.min(data.len());
+                    if end < at + 2 + len {
+                        return Err(corrupt("tile-part length"));
+                    }
+                    part_tiles.push(index);
+                    let cut_short = declared > data.len();
+                    let slot = tiles[index].get_or_insert(Tile {
+                        params,
+                        data: Vec::new(),
+                        packed: None,
+                        ppt: Vec::new(),
+                        truncated: false,
+                    });
+                    slot.truncated |= cut_short;
+                    let mut pos = at + 2 + len;
+                    loop {
+                        if psot != 0 && pos >= end {
+                            break;
+                        }
+                        let (Some(&0xFF), Some(&m)) = (data.get(pos), data.get(pos + 1)) else {
+                            return Err(corrupt("tile-part header without SOD"));
+                        };
+                        if m == 0x93 {
+                            pos += 2;
+                            break;
+                        }
+                        if RESERVED_WITHOUT_SEGMENT.contains(&m) {
+                            pos += 2;
+                            continue;
+                        }
+                        let l = data
+                            .get(pos + 2..pos + 4)
+                            .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
+                            .ok_or_else(|| corrupt("truncated tile-part header"))?;
+                        let b = data
+                            .get(pos + 4..pos + 2 + l)
+                            .ok_or_else(|| corrupt("tile-part header past the end"))?;
+                        if m == 0x61 {
+                            let (&index, rest) = b.split_first().ok_or_else(|| corrupt("empty PPT"))?;
+                            slot.ppt.push((index, rest.to_vec()));
+                        } else {
+                            apply(&mut slot.params, m, b, s.comps.len(), true)?;
+                        }
+                        pos += 2 + l;
+                    }
+                    let stop = if psot == 0 && data.ends_with(&[0xFF, 0xD9]) {
+                        end - 2
+                    } else {
+                        end
+                    };
+                    slot.data
+                        .extend_from_slice(data.get(pos..stop).ok_or_else(|| corrupt("tile-part data"))?);
+                    at = end;
+                    continue;
+                }
+                0x60 => {
+                    let (&index, rest) = body.split_first().ok_or_else(|| corrupt("empty PPM"))?;
+                    ppm.push((index, rest.to_vec()));
+                }
+                _ => {
+                    if let (Some(s), Some(p)) = (siz.as_ref(), main.as_mut()) {
+                        apply(p, marker, body, s.comps.len(), false)?;
+                    }
                 }
             }
+            at += 2 + len;
         }
-        at += 2 + len;
+        Ok(())
+    })();
+    if let Err(e) = walked
+        && (!partial || siz.is_none() || tiles.iter().all(Option::is_none))
+    {
+        return Err(e);
     }
-    collect_packed_headers(&mut tiles, ppm, &part_tiles)?;
+    if let Err(e) = collect_packed_headers(&mut tiles, ppm, &part_tiles)
+        && !partial
+    {
+        return Err(e);
+    }
     Ok(Codestream {
         siz: siz.ok_or_else(|| corrupt("no SIZ"))?,
         tiles,

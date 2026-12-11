@@ -8,7 +8,7 @@ pub enum Subsampling {
     S420,
 }
 
-/// Strip compression of the TIFF encoder; LZW and Deflate use the horizontal predictor.
+/// Strip compression of the TIFF encoder; LZW, Deflate and Zstd use the horizontal predictor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TiffCompression {
     None,
@@ -16,6 +16,8 @@ pub enum TiffCompression {
     PackBits,
     #[default]
     Deflate,
+    /// Zstandard (compression 50000), predictor 2 like Deflate.
+    Zstd,
     /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
     CcittG4,
 }
@@ -91,14 +93,17 @@ pub enum Encode {
         interval: u16,
         progressive: bool,
     },
-    /// Sequential arithmetic JPEG with non-default DAC conditioning for every table: DC thresholds 2^`dc_l` and
-    /// 2^`dc_u` (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63); same pixels as `JpegArithmetic`.
+    /// Sequential (SOF9) or, with `progressive`, SOF10 arithmetic JPEG with non-default DAC conditioning: DC thresholds 2^`dc_l` and
+    /// 2^`dc_u` (0 <= l <= u <= 15) and the AC band split `ac_kx` (1 to 63) for the luma tables, and the same triple
+    /// in `chroma` for the chroma tables (`None` = as luma); same pixels as `JpegArithmetic`.
     JpegArithmeticConditioned {
         quality: u8,
         subsampling: Subsampling,
         dc_l: u8,
         dc_u: u8,
         ac_kx: u8,
+        chroma: Option<(u8, u8, u8)>,
+        progressive: bool,
     },
     /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
     Jpeg12 {
@@ -186,19 +191,61 @@ pub enum Encode {
         resolutions: u8,
         codeblock: u8,
     },
+    /// Lossless JPEG 2000 with code-block style bits of the COD marker (T.800 table A.19): 0x01 selective arithmetic
+    /// bypass, 0x02 reset context probabilities, 0x04 terminate on each pass, 0x08 vertically causal contexts, 0x20
+    /// segmentation symbols (0x10 predictable termination and 0x40 HT are refused), and square tiles of `tile` samples
+    /// (0: one tile; any size for an image of at most 32768 pixels), and `layers` quality layers (0 and 1: one; the coding passes are spread over the layers by bit plane; refused with the bypass style), and the packet progression `order` (0 LRCP, 1 RLCP, 2 RPCL, 3 PCRL, 4 CPRL).
+    Jpeg2000With {
+        resolutions: u8,
+        codeblock: u8,
+        style: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+    },
+    /// Lossless JPEG 2000 with every tile split into `parts` tile-parts (1 to 255, the packets divided evenly in progression order), with `tile`, `layers` and `order` as in [`Self::Jpeg2000With`].
+    Jpeg2000TileParts {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        parts: u8,
+    },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
         quality: u8,
         resolutions: u8,
         codeblock: u8,
     },
+    /// [`Self::Jpeg2000Lossy`] in square tiles of `tile` samples (any size, 0 for one tile, at most 32768 pixels of image), every tile split into `parts` tile-parts (1 to 255).
+    Jpeg2000LossyTiled {
+        quality: u8,
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        parts: u8,
+    },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
     },
+    /// HTJ2K in square tiles of `tile` samples (any size, 0 for one tile, at most 32768 pixels of image), every tile split into `parts` tile-parts (1 to 255), lossless when `quality` is `None`, otherwise as `Htj2kLossy`.
+    Htj2kTiled {
+        decompositions: u8,
+        rpcl: bool,
+        quality: Option<u8>,
+        tile: u32,
+        parts: u8,
+    },
     /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
     /// 100 with the step sizes of `Jpeg2000Lossy`.
     Htj2kLossy {
+        quality: u8,
+        decompositions: u8,
+    },
+    /// [`Encode::Htj2kLossy`] with the cleanup pass one bit plane higher plus one significance propagation and one magnitude refinement pass per block: smaller files, magnitudes of 1 without a significant neighbour become 0.
+    Htj2kLossyRefined {
         quality: u8,
         decompositions: u8,
     },
@@ -310,6 +357,69 @@ pub enum Encode {
     Msp,
     /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
     Ktx,
+    /// Khronos KTX 2.0: 8 or 16-bit gray, RGB or RGBA (UNORM, with a data format descriptor), one level, stored.
+    Ktx2,
+    /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
+    Ktx2Zlib,
+    /// KTX 2.0 as `Ktx2` with the level Zstandard compressed (supercompression scheme 2).
+    Ktx2Zstd,
+    /// KTX 2.0 as `Ktx2`/`Ktx2Zlib` (`zlib`) with a box-filtered mip chain down to 1x1; decoders read the first level.
+    Ktx2Mips {
+        zlib: bool,
+    },
+    /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
+    Ktx2ZstdMips,
+    /// KTX 2.0 with BC1 to BC5 or BC7 blocks (as `DdsBlock`, 8-bit input), stored or zlib compressed, with a box-filtered mip chain down to 1x1 when `mips` is set.
+    Ktx2Block {
+        format: BlockFormat,
+        zlib: bool,
+        mips: bool,
+        /// Tag the blocks as the sRGB vkFormat (sRGB transfer function in the descriptor); refused for BC4 and BC5, which have none.
+        srgb: bool,
+    },
+    /// `Ktx2Block` with the levels Zstandard compressed (supercompression scheme 2).
+    Ktx2BlockZstd {
+        format: BlockFormat,
+        mips: bool,
+        srgb: bool,
+    },
+    /// KTX 2.0 with lossy ETC1 or ETC2 (T, H, planar) colour blocks (`ETC2_R8G8B8_UNORM_BLOCK`; 8-bit RGB, alpha dropped), or with `alpha` `ETC2_R8G8B8A8_UNORM_BLOCK` (an EAC alpha block per ETC1 colour block), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Etc1 {
+        zlib: bool,
+        mips: bool,
+        /// Store alpha as EAC blocks (`ETC2_R8G8B8A8`).
+        alpha: bool,
+        /// Tag the blocks as `ETC2_R8G8B8_SRGB_BLOCK` (sRGB transfer function in the descriptor).
+        srgb: bool,
+    },
+    /// KTX 2.0 with lossy ETC2 punch-through alpha blocks (`ETC2_R8G8B8A1_UNORM_BLOCK`, or `_SRGB_BLOCK` with `srgb`; 8-bit RGBA, alpha below 128 is transparent), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Etc2A1 {
+        zlib: bool,
+        mips: bool,
+        srgb: bool,
+    },
+    /// KTX 2.0 with lossy unsigned EAC blocks, one channel (`ETC2_EAC_R11_UNORM_BLOCK`, from the first channel) or with `two_channels` two (`ETC2_EAC_RG11_UNORM_BLOCK`, from red and green); 8-bit input widened to 11 bits, stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Eac {
+        two_channels: bool,
+        /// Signed blocks (`ETC2_EAC_R11_SNORM_BLOCK`/`RG11_SNORM`): 0..=255 spreads over -1023..=1023.
+        signed: bool,
+        zlib: bool,
+        mips: bool,
+    },
+    /// KTX 2.0 with lossy ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, footprint as in [`Encode::Astc`]; 8-bit input), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
+    Ktx2Astc {
+        block_width: u8,
+        block_height: u8,
+        /// Tag the blocks as `ASTC_*_SRGB_BLOCK` (sRGB transfer function in the descriptor); the blocks are the same.
+        srgb: bool,
+        zlib: bool,
+        mips: bool,
+    },
+    /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
+    Astc {
+        block_width: u8,
+        block_height: u8,
+    },
     /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
     Vtf,
     /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
@@ -397,8 +507,14 @@ impl Encode {
             Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
-            Self::Jpeg2000 { .. } | Self::Jpeg2000Lossy { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } | Self::Htj2kLossy { .. } => Format::Htj2k,
+            Self::Jpeg2000 { .. }
+            | Self::Jpeg2000With { .. }
+            | Self::Jpeg2000Lossy { .. }
+            | Self::Jpeg2000LossyTiled { .. }
+            | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
+            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kLossyRefined { .. } | Self::Htj2kTiled { .. } => {
+                Format::Htj2k
+            }
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
@@ -438,7 +554,19 @@ impl Encode {
             Self::Softimage => Format::Softimage,
             Self::Rla => Format::Rla,
             Self::Msp => Format::Msp,
-            Self::Ktx => Format::Ktx,
+            Self::Ktx
+            | Self::Ktx2
+            | Self::Ktx2Zlib
+            | Self::Ktx2Zstd
+            | Self::Ktx2Mips { .. }
+            | Self::Ktx2ZstdMips
+            | Self::Ktx2Block { .. }
+            | Self::Ktx2BlockZstd { .. }
+            | Self::Ktx2Etc1 { .. }
+            | Self::Ktx2Etc2A1 { .. }
+            | Self::Ktx2Eac { .. }
+            | Self::Ktx2Astc { .. } => Format::Ktx,
+            Self::Astc { .. } => Format::Astc,
             Self::Vtf => Format::Vtf,
             Self::GimpPat => Format::GimpPat,
             Self::GimpBrush => Format::GimpBrush,

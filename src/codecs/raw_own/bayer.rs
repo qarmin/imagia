@@ -84,6 +84,7 @@ impl Bayer {
             opcode_list2: Vec::new(),
             opcode_list3: Vec::new(),
             orientation: self.orientation,
+            default_scale: [1.0, 1.0],
         })
     }
 }

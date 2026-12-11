@@ -344,11 +344,16 @@ fn png(bytes: &[u8]) -> Metadata {
             b"tEXt" => {
                 if let Some(text) = body.strip_prefix(b"Comment\0") {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
+                } else if meta.exif.is_none() {
+                    meta.exif = crate::meta::png_raw_profile_exif(b"tEXt", body);
                 }
             }
+            b"zTXt" if meta.exif.is_none() => meta.exif = crate::meta::png_raw_profile_exif(b"zTXt", body),
             b"iTXt" => {
                 if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0") {
                     meta.xmp = png_itxt_text(rest);
+                } else if meta.exif.is_none() {
+                    meta.exif = crate::meta::png_raw_profile_exif(b"iTXt", body);
                 }
             }
             #[cfg(feature = "png")]
@@ -683,6 +688,7 @@ fn jxl(bytes: &[u8]) -> Metadata {
                 let offset = u32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
                 meta.exif = body.get(4usize.saturating_add(offset)..).map(<[u8]>::to_vec);
             }
+            b"brob" if meta.exif.is_none() => meta.exif = crate::meta::jxl_brob_exif_body(body),
             b"xml " => meta.xmp = Some(body.to_vec()),
             _ => {}
         }

@@ -1,9 +1,9 @@
 //! DirectDraw Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
-//! with channel masks, DXT1-5 (BC1-BC3), BC4 and BC5 (as gray and as RGB with a zero blue channel), and the same through
+//! with channel masks, DXT1-5 (BC1-BC3), BC4 and BC5, unsigned and signed (-127..127 to 0..255; as gray and as RGB with a zero blue channel), and the same through
 //! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 
 use super::DecodeOptions;
-use super::bcn::{bc1_block, bc4_block};
+use super::bcn::{bc1_block, bc4_block, bc4_block_signed};
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "dds";
@@ -13,6 +13,14 @@ fn le32(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
 
+fn bc4(signed: bool, block: &[u8]) -> [u8; 16] {
+    if signed {
+        bc4_block_signed(block)
+    } else {
+        bc4_block(block)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     Bc1,
@@ -20,8 +28,12 @@ enum Kind {
     Bc3,
     /// DXT5 with red in the alpha block (Doom 3 normal maps).
     Rxgb,
-    Bc4,
-    Bc5,
+    Bc4 {
+        signed: bool,
+    },
+    Bc5 {
+        signed: bool,
+    },
     Bc6h {
         signed: bool,
     },
@@ -56,8 +68,10 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
         b"DXT2" | b"DXT3" => Kind::Bc2,
         b"DXT4" | b"DXT5" => Kind::Bc3,
         b"RXGB" => Kind::Rxgb,
-        b"ATI1" | b"BC4U" => Kind::Bc4,
-        b"ATI2" | b"BC5U" => Kind::Bc5,
+        b"ATI1" | b"BC4U" => Kind::Bc4 { signed: false },
+        b"BC4S" => Kind::Bc4 { signed: true },
+        b"ATI2" | b"BC5U" => Kind::Bc5 { signed: false },
+        b"BC5S" => Kind::Bc5 { signed: true },
         b"DX10" => {
             if bytes.len() < HEADER + 20 {
                 return Err(Error::corrupt(CODEC, "truncated DX10 header"));
@@ -72,8 +86,10 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
                 70..=72 => Kind::Bc1,
                 73..=75 => Kind::Bc2,
                 76..=78 => Kind::Bc3,
-                79 | 80 => Kind::Bc4,
-                82 | 83 => Kind::Bc5,
+                79 | 80 => Kind::Bc4 { signed: false },
+                81 => Kind::Bc4 { signed: true },
+                82 | 83 => Kind::Bc5 { signed: false },
+                84 => Kind::Bc5 { signed: true },
                 94 | 95 => Kind::Bc6h { signed: false },
                 96 => Kind::Bc6h { signed: true },
                 97..=99 => Kind::Bc7,
@@ -107,6 +123,133 @@ fn kind_of(bytes: &[u8]) -> Result<(Kind, usize)> {
     Ok((kind, HEADER))
 }
 
+fn level_len(kind: Kind, w: usize, h: usize) -> usize {
+    match kind {
+        Kind::Bc1 | Kind::Bc4 { .. } => w.div_ceil(4) * h.div_ceil(4) * 8,
+        Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc5 { .. } | Kind::Bc6h { .. } | Kind::Bc7 => {
+            w.div_ceil(4) * h.div_ceil(4) * 16
+        }
+        Kind::Masks { bits, .. } => (w * h * bits as usize).div_ceil(8),
+        Kind::Rgba16 => w * h * 8,
+    }
+}
+
+fn valid_rows(kind: Kind, w: usize, h: usize, have: usize) -> usize {
+    let block_rows = h.div_ceil(4);
+    match kind {
+        Kind::Masks { bits, .. } => (have * 8 / (w * bits as usize).max(1)).min(h),
+        Kind::Rgba16 => (have / (w * 8)).min(h),
+        _ => (have / (level_len(kind, w, h) / block_rows).max(1) * 4).min(h),
+    }
+}
+
+/// Every image of the file in storage order: per array slice, per cube face, per mip level (volume textures: per mip level, per depth slice).
+pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
+    if w == 0 || h == 0 {
+        return Err(Error::corrupt(CODEC, "empty image"));
+    }
+    let caps2 = le32(bytes, 112);
+    let (kind, start) = kind_of(bytes)?;
+    let levels = if le32(bytes, 8) & 0x2_0000 != 0 {
+        (le32(bytes, 28) as usize).clamp(1, 32)
+    } else {
+        1
+    };
+    let volume = caps2 & 0x20_0000 != 0;
+    let depth = if volume { (le32(bytes, 24) as usize).max(1) } else { 1 };
+    let faces = if caps2 & 0x200 != 0 {
+        (caps2 & 0xFC00).count_ones() as usize
+    } else {
+        1
+    };
+    let slices = if start > HEADER {
+        (le32(bytes, HEADER + 12) as usize).max(1)
+    } else {
+        1
+    };
+    let mut at = start;
+    let mut images = Vec::new();
+    // Returns false once a partial decode has run out of data.
+    let mut take = |lw: usize, lh: usize, images: &mut Vec<Image>| -> Result<bool> {
+        options.limits.check(lw as u32, lh as u32, 4, 2)?;
+        let len = level_len(kind, lw, lh);
+        let rest = bytes.get(at..).unwrap_or_default();
+        if rest.len() < len {
+            if !options.partial || (rest.is_empty() && !images.is_empty()) {
+                return if options.partial {
+                    Ok(false)
+                } else {
+                    Err(Error::corrupt(CODEC, "truncated data"))
+                };
+            }
+            let padded = [rest, &vec![0; len - rest.len()]].concat();
+            images.push(decode_level(kind, &padded, lw, lh, options)?);
+            return Ok(false);
+        }
+        images.push(decode_level(kind, &rest[..len], lw, lh, options)?);
+        at += len;
+        Ok(true)
+    };
+    'all: {
+        if volume {
+            for level in 0..levels {
+                for _ in 0..(depth >> level).max(1) {
+                    if !take((w >> level).max(1), (h >> level).max(1), &mut images)? {
+                        break 'all;
+                    }
+                }
+            }
+        } else {
+            for _ in 0..slices * faces {
+                for level in 0..levels {
+                    if !take((w >> level).max(1), (h >> level).max(1), &mut images)? {
+                        break 'all;
+                    }
+                }
+            }
+        }
+    }
+    Ok(images)
+}
+
+/// Exact file size implied by the header (all mip levels of all faces and array slices); `None` for volume textures.
+pub(crate) fn expected_len(bytes: &[u8]) -> Result<Option<usize>> {
+    if bytes.len() < HEADER || !bytes.starts_with(b"DDS ") || le32(bytes, 4) != 124 {
+        return Err(Error::corrupt(CODEC, "missing header"));
+    }
+    let caps2 = le32(bytes, 112);
+    if caps2 & 0x20_0000 != 0 {
+        return Ok(None);
+    }
+    let (kind, start) = kind_of(bytes)?;
+    let (h, w) = (le32(bytes, 12) as usize, le32(bytes, 16) as usize);
+    let levels = if le32(bytes, 8) & 0x2_0000 != 0 {
+        le32(bytes, 28).max(1)
+    } else {
+        1
+    };
+    let faces = if caps2 & 0x200 != 0 {
+        (caps2 & 0xFC00).count_ones() as usize
+    } else {
+        1
+    };
+    let slices = if start > HEADER {
+        (le32(bytes, HEADER + 12) as usize).max(1)
+    } else {
+        1
+    };
+    let mut total = 0usize;
+    for level in 0..levels.min(32) {
+        let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
+        total += level_len(kind, lw, lh);
+    }
+    Ok(Some(start + total * faces * slices))
+}
+
 /// BC6H keeps its full range (signed and above 1.0); every other layout is the integer decode divided by its maximum.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if bytes.len() >= HEADER
@@ -119,10 +262,16 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         }
         options.limits.check(w as u32, h as u32, 3, 4)?;
         let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
-        let blocks = bytes
-            .get(start..)
-            .and_then(|d| d.get(..bw * bh * 16))
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+        let rest = bytes.get(start..).unwrap_or_default();
+        let padded;
+        let blocks = match rest.get(..bw * bh * 16) {
+            Some(blocks) => blocks,
+            None if options.partial => {
+                padded = [rest, &vec![0; bw * bh * 16 - rest.len()]].concat();
+                &padded
+            }
+            None => return Err(Error::corrupt(CODEC, "truncated data")),
+        };
         let mut rgb = vec![0f32; w * h * 3];
         let row_threads = if w * h >= crate::threading::MIN_PARALLEL_BYTES / 8 {
             options.threads
@@ -159,11 +308,25 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     options.limits.check(w as u32, h as u32, 4, 2)?;
     let (kind, start) = kind_of(bytes)?;
     let data = &bytes[start..];
+    let len = level_len(kind, w, h);
+    if options.partial && data.len() < len {
+        crate::report::record_rows(valid_rows(kind, w, h, data.len()), h);
+        let padded = [data, &vec![0; len - data.len()]].concat();
+        return decode_level(kind, &padded, w, h, options);
+    }
+    decode_level(kind, data, w, h, options)
+}
+
+fn decode_level(kind: Kind, data: &[u8], w: usize, h: usize, options: &DecodeOptions) -> Result<Image> {
     let truncated = || Error::corrupt(CODEC, "truncated data");
     let (w32, h32) = (w as u32, h as u32);
     match kind {
-        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc4 | Kind::Bc5 | Kind::Bc7 => {
-            let block_size = if matches!(kind, Kind::Bc1 | Kind::Bc4) { 8 } else { 16 };
+        Kind::Bc1 | Kind::Bc2 | Kind::Bc3 | Kind::Rxgb | Kind::Bc4 { .. } | Kind::Bc5 { .. } | Kind::Bc7 => {
+            let block_size = if matches!(kind, Kind::Bc1 | Kind::Bc4 { .. }) {
+                8
+            } else {
+                16
+            };
             let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
             let blocks = data.get(..bw * bh * block_size).ok_or_else(truncated)?;
             let mut rgba = vec![[0u8; 4]; w * h];
@@ -202,10 +365,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                             }
                             px
                         }
-                        Kind::Bc4 => bc4_block(block).map(|v| [v, v, v, 255]),
+                        Kind::Bc4 { signed } => bc4(signed, block).map(|v| [v, v, v, 255]),
                         Kind::Bc7 => super::bcn::bc7_block(block),
                         _ => {
-                            let (r, g) = (bc4_block(block), bc4_block(&block[8..]));
+                            let signed = matches!(kind, Kind::Bc5 { signed: true });
+                            let (r, g) = (bc4(signed, block), bc4(signed, &block[8..]));
                             std::array::from_fn(|i| [r[i], g[i], 0, 255])
                         }
                     };
@@ -219,8 +383,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             });
             let punch = punch.load(std::sync::atomic::Ordering::Relaxed);
             match kind {
-                Kind::Bc4 => Image::from_u8(w32, h32, ColorType::Gray, rgba.iter().map(|p| p[0]).collect()),
-                Kind::Bc5 => Image::from_u8(
+                Kind::Bc4 { .. } => Image::from_u8(w32, h32, ColorType::Gray, rgba.iter().map(|p| p[0]).collect()),
+                Kind::Bc5 { .. } => Image::from_u8(
                     w32,
                     h32,
                     ColorType::Rgb,

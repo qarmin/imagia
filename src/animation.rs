@@ -111,6 +111,16 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
             .into_iter()
             .map(|image| Frame { image, delay_ms: 0 })
             .collect()),
+        #[cfg(feature = "ktx")]
+        Format::Ktx => Ok(crate::codecs::ktx_pages(bytes, options)?
+            .into_iter()
+            .map(|image| Frame { image, delay_ms: 0 })
+            .collect()),
+        #[cfg(feature = "dds")]
+        Format::Dds => Ok(crate::codecs::dds_pages(bytes, options)?
+            .into_iter()
+            .map(|image| Frame { image, delay_ms: 0 })
+            .collect()),
         #[cfg(feature = "tiff")]
         Format::Tiff => Ok(crate::codecs::tiff_pages(bytes, options)?
             .into_iter()

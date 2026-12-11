@@ -13,7 +13,7 @@ fn decode(name: &str) -> imgalifier::Image {
 
 #[test]
 fn miff_lzma_and_bzip_match_zip() {
-    for kind in ["rgb", "cmyk", "pal"] {
+    for kind in ["rgb", "rgb16", "cmyk", "pal"] {
         let zip = decode(&format!("{kind}_zip.miff"));
         assert_eq!(decode(&format!("{kind}_lzma.miff")), zip, "{kind}");
         assert_eq!(decode(&format!("{kind}_bzip.miff")), zip, "{kind}");

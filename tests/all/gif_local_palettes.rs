@@ -109,3 +109,95 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert!(intact == full);
 }
+
+#[test]
+fn partial_decode_skips_unknown_bytes_before_an_image() {
+    use imgalifier::{ColorType, Image};
+
+    let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
+    let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let mut at = 13;
+    if bytes[10] & 0x80 != 0 {
+        at += 3 * (2usize << (bytes[10] & 7));
+    }
+    while bytes[at] == 0x21 {
+        at += 2;
+        while bytes[at] != 0 {
+            at += usize::from(bytes[at]) + 1;
+        }
+        at += 1;
+    }
+    assert_eq!(bytes[at], 0x2C);
+    let mut damaged = bytes[..at].to_vec();
+    damaged.extend_from_slice(&[0x55, 0x00, 0x7F, 0x13]);
+    damaged.extend_from_slice(&bytes[at..]);
+
+    Decode::new(&damaged).run().unwrap_err();
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+    let frames = Decode::new(&damaged).partial(true).frames().unwrap();
+    assert_eq!(frames.len(), 1);
+    let intact = Decode::new(&bytes).frames().unwrap();
+    assert!(frames[0].image == intact[0].image);
+}
+
+#[test]
+fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
+    use imgalifier::{ColorType, Image};
+
+    let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
+    let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
+    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let full = Decode::new(&bytes).run().unwrap();
+
+    let mut at = 13;
+    if bytes[10] & 0x80 != 0 {
+        at += 3 * (2usize << (bytes[10] & 7));
+    }
+    while bytes[at] == 0x21 {
+        at += 2;
+        while bytes[at] != 0 {
+            at += usize::from(bytes[at]) + 1;
+        }
+        at += 1;
+    }
+    assert_eq!(bytes[at], 0x2C);
+    assert_eq!(bytes[at + 9] & 0x80, 0, "test expects the global palette");
+
+    let mut damaged = bytes.clone();
+    damaged[at + 5..at + 9].fill(0);
+    imgalifier::decode(&damaged).unwrap_err();
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+
+    let mut damaged = bytes;
+    damaged[at + 10] = 0xFF;
+    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+}
+
+#[test]
+fn partial_decode_of_a_cut_colour_table_fills_the_screen_with_the_first_entry() {
+    let gif = gif_with_local_palette(2, [1, 2]);
+    let table_start = 13 + 10;
+    for cut in [table_start + 1, table_start + 3 * 4, table_start + 3 * 4 + 1] {
+        let bytes = &gif[..cut];
+        imgalifier::decode(bytes).unwrap_err();
+        let image = Decode::new(bytes).partial(true).run().unwrap();
+        assert_eq!((image.width(), image.height()), (2, 1), "cut {cut}");
+    }
+}
+
+#[test]
+fn partial_frames_of_a_file_cut_before_the_first_image_give_one_blank_screen() {
+    let mut gif = b"GIF89a".to_vec();
+    gif.extend_from_slice(&[2, 0, 1, 0, 0x80, 0, 0]);
+    gif.extend_from_slice(&[9, 8, 7, 1, 2, 3]);
+    Decode::new(&gif).frames().unwrap_err();
+    let frames = Decode::new(&gif).partial(true).frames().unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        frames[0].image.as_u8().unwrap(),
+        [9, 8, 7, 255, 9, 8, 7, 255].as_slice()
+    );
+}

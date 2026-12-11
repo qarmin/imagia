@@ -1,4 +1,4 @@
-//! Khronos KTX 1.1 and KTX 2.0 textures, first mip level, first array layer, cube face and depth slice. KTX 1.1: a
+//! Khronos KTX 1.1 and KTX 2.0 textures; `Decode::run` gives the first mip level, array layer, cube face and depth slice, `Decode::frames` every image. KTX 1.1: a
 //! 64-byte header in either byte order, key/value data, then per level a `u32` image size and the rows padded to 4
 //! bytes. KTX 2.0: an 80-byte little-endian header, a level index (largest level first), levels supercompressed with
 //! Zstandard or zlib or stored, rows packed. Uncompressed 8/16-bit unsigned, half and float samples (also
@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use super::texture::{self, Block};
 use super::{DecodeOptions, astc};
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{BlockFormat, ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "ktx";
 const HEADER: usize = 64;
@@ -71,6 +71,32 @@ struct Texture<'a> {
     stride: usize,
     little: bool,
     flip: bool,
+    levels: usize,
+    /// Images of this level (array elements, faces and depth slices) at `chunk` bytes per element and face, `full` per slice.
+    images: usize,
+    slices: usize,
+    chunk: usize,
+    full: usize,
+}
+
+impl Texture<'_> {
+    fn view(&self, index: usize) -> Texture<'_> {
+        let at = (index / self.slices) * self.chunk + (index % self.slices) * self.full;
+        Texture {
+            payload: self.payload,
+            w: self.w,
+            h: self.h,
+            data: Cow::Borrowed(&self.data[at..]),
+            stride: self.stride,
+            little: self.little,
+            flip: self.flip,
+            levels: self.levels,
+            images: self.images,
+            slices: self.slices,
+            chunk: self.chunk,
+            full: self.full,
+        }
+    }
 }
 
 const fn plain(sample: Sample, stored: usize, color: ColorType) -> Payload {
@@ -105,8 +131,10 @@ fn gl_compressed(internal: u32) -> Result<Payload> {
         0x83F1 | 0x8C4D => Block::Bc1 { alpha: true },
         0x83F2 | 0x8C4E => Block::Bc2,
         0x83F3 | 0x8C4F => Block::Bc3,
-        0x8DBB => Block::Bc4,
-        0x8DBD => Block::Bc5,
+        0x8DBB => Block::Bc4 { signed: false },
+        0x8DBC => Block::Bc4 { signed: true },
+        0x8DBD => Block::Bc5 { signed: false },
+        0x8DBE => Block::Bc5 { signed: true },
         0x8E8C | 0x8E8D => Block::Bc7,
         0x8E8E => Block::Bc6h { signed: true },
         0x8E8F => Block::Bc6h { signed: false },
@@ -175,8 +203,10 @@ fn vk_format(format: u32) -> Result<Payload> {
         133 | 134 => block(Block::Bc1 { alpha: true }),
         135 | 136 => block(Block::Bc2),
         137 | 138 => block(Block::Bc3),
-        139 => block(Block::Bc4),
-        141 => block(Block::Bc5),
+        139 => block(Block::Bc4 { signed: false }),
+        140 => block(Block::Bc4 { signed: true }),
+        141 => block(Block::Bc5 { signed: false }),
+        142 => block(Block::Bc5 { signed: true }),
         143 => block(Block::Bc6h { signed: false }),
         144 => block(Block::Bc6h { signed: true }),
         145 | 146 => block(Block::Bc7),
@@ -277,7 +307,18 @@ fn image_bytes(payload: Payload, w: usize, h: usize, stride: usize) -> Option<us
     }
 }
 
-fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+/// Which image of the file to open: a mip level, and whether the data must hold every image of that level.
+#[derive(Clone, Copy)]
+struct Pick {
+    level: usize,
+    all: bool,
+}
+
+fn level_dim(size: usize, level: usize) -> usize {
+    size.checked_shr(level as u32).unwrap_or(0).max(1)
+}
+
+fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.len() < HEADER {
         return Err(truncated());
     }
@@ -293,70 +334,179 @@ fn parse_ktx1<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
     } else {
         gl_plain(gl_type, gl_format)?
     };
-    let (w, h) = dimensions(field(6)?, field(7)?, payload, options)?;
+    let (w0, h0) = dimensions(field(6)?, field(7)?, payload, options)?;
+    let (depth, elements, faces, levels) = (
+        (field(8)? as usize).max(1),
+        field(9)? as usize,
+        (field(10)? as usize).max(1),
+        (field(11)? as usize).max(1),
+    );
+    if pick.level >= levels {
+        return Err(Error::corrupt(CODEC, "mip level out of range"));
+    }
     let key_value = field(12)? as usize;
-    let kv = bytes
-        .get(HEADER..HEADER.saturating_add(key_value))
-        .ok_or_else(truncated)?;
-    let start = HEADER + key_value;
-    let image_size = u32_at(bytes, start, little)? as usize;
+    let kv = match bytes.get(HEADER..HEADER.saturating_add(key_value)) {
+        Some(kv) => kv,
+        None if options.partial => bytes.get(HEADER..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
+    let level_layout = |level: usize| -> Result<(usize, usize, usize)> {
+        let (w, h) = (level_dim(w0, level), level_dim(h0, level));
+        let stride = match payload {
+            Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
+            Payload::Blocks(_) | Payload::Astc(_) => 0,
+        };
+        let full = match payload {
+            Payload::Plain(_) => stride.checked_mul(h),
+            _ => image_bytes(payload, w, h, stride),
+        };
+        let full = full.ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+        Ok((w, h, full))
+    };
+    let mut start = HEADER + key_value;
+    for _ in 0..pick.level {
+        let size = u32_at(bytes, start, little)? as usize;
+        let span = if faces > 1 && elements == 0 {
+            size.next_multiple_of(4).saturating_mul(faces)
+        } else {
+            size
+        };
+        start = start.saturating_add(4).saturating_add(span.next_multiple_of(4));
+    }
+    let (w, h, full) = level_layout(pick.level)?;
+    let image_size = match u32_at(bytes, start, little) {
+        Ok(size) => size as usize,
+        Err(_) if options.partial => usize::MAX,
+        Err(e) => return Err(e),
+    };
     let stride = match payload {
         Payload::Plain(p) => (w * p.stored * p.sample.bytes()).next_multiple_of(4),
         Payload::Blocks(_) | Payload::Astc(_) => 0,
     };
     let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
-    if image_size < needed {
+    if image_size < needed && !options.partial {
         return Err(Error::corrupt(CODEC, "image size smaller than the pixel data"));
     }
-    let data = bytes
-        .get(start + 4..(start + 4).saturating_add(image_size))
-        .ok_or_else(truncated)?;
+    let slice_depth = level_dim(depth, pick.level);
+    let chunk = full.saturating_mul(slice_depth).next_multiple_of(4);
+    let images = elements.max(1) * faces * slice_depth;
+    let len = if pick.all && faces > 1 && elements == 0 {
+        image_size.next_multiple_of(4).saturating_mul(faces)
+    } else {
+        image_size
+    };
+    let wanted = (elements.max(1) * faces - 1)
+        .saturating_mul(chunk)
+        .saturating_add(full.saturating_mul(slice_depth));
+    let from = start.saturating_add(4);
+    let data = match bytes.get(from..from.saturating_add(len)) {
+        Some(data) => data,
+        None if options.partial => bytes.get(from..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
+    let target = if pick.all { wanted } else { needed };
+    if data.len() < target && !options.partial {
+        return Err(truncated());
+    }
     Ok(Texture {
         payload,
         w,
         h,
-        data: Cow::Borrowed(data),
+        data: zero_padded(data, target, options.partial),
         stride,
         little,
         flip: rows_up(kv, little, false),
+        levels,
+        images,
+        slices: slice_depth,
+        chunk,
+        full,
     })
 }
 
-fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+/// With `partial`, pixel data cut short is completed with zeros up to `target` bytes.
+fn zero_padded(data: &[u8], target: usize, partial: bool) -> Cow<'_, [u8]> {
+    if partial && data.len() < target {
+        let mut padded = data.to_vec();
+        padded.resize(target, 0);
+        Cow::Owned(padded)
+    } else {
+        Cow::Borrowed(data)
+    }
+}
+
+fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.len() < HEADER2 + 24 {
         return Err(truncated());
     }
     let field = |index: usize| u32_at(bytes, 12 + 4 * index, true);
     let payload = vk_format(field(0)?)?;
-    let (w, h) = dimensions(field(2)?, field(3)?, payload, options)?;
+    let (w0, h0) = dimensions(field(2)?, field(3)?, payload, options)?;
+    let (depth, layers, faces, levels) = (
+        (field(4)? as usize).max(1),
+        (field(5)? as usize).max(1),
+        (field(6)? as usize).max(1),
+        (field(7)? as usize).max(1),
+    );
+    if pick.level >= levels {
+        return Err(Error::corrupt(CODEC, "mip level out of range"));
+    }
+    let (w, h) = (level_dim(w0, pick.level), level_dim(h0, pick.level));
     let scheme = field(8)?;
     let (kv_at, kv_len) = (field(11)? as usize, field(12)? as usize);
     let kv = bytes.get(kv_at..kv_at.saturating_add(kv_len)).unwrap_or_default();
-    let (at, len, full) = (
-        u64_at(bytes, HEADER2)?,
-        u64_at(bytes, HEADER2 + 8)?,
-        u64_at(bytes, HEADER2 + 16)?,
+    let entry = HEADER2 + 24 * pick.level;
+    let (at, len, full_len) = (
+        u64_at(bytes, entry)?,
+        u64_at(bytes, entry + 8)?,
+        u64_at(bytes, entry + 16)?,
     );
-    let level = bytes.get(at..at.saturating_add(len)).ok_or_else(truncated)?;
+    let level = match bytes.get(at..at.saturating_add(len)) {
+        Some(level) => level,
+        None if options.partial => bytes.get(at..).unwrap_or_default(),
+        None => return Err(truncated()),
+    };
     let stride = match payload {
         Payload::Plain(p) => w * p.stored * p.sample.bytes(),
         Payload::Blocks(_) | Payload::Astc(_) => 0,
     };
     let needed = image_bytes(payload, w, h, stride).ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    let full = match payload {
+        Payload::Plain(_) => stride.checked_mul(h),
+        _ => Some(needed),
+    }
+    .ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?;
+    let slice_depth = level_dim(depth, pick.level);
+    let images = layers * faces * slice_depth;
+    let required = if pick.all {
+        full.checked_mul(images)
+            .ok_or_else(|| Error::corrupt(CODEC, "image size overflow"))?
+    } else {
+        needed
+    };
     let data = match scheme {
-        0 => Cow::Borrowed(level),
+        0 => zero_padded(level, required, options.partial),
+        2 if options.partial => Cow::Owned(super::zstd::decompress_partial(level, required)),
+        3 if options.partial => Cow::Owned(
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full_len.max(required))
+                .unwrap_or_else(|e| e.output),
+        ),
         2 => Cow::Owned(
-            super::zstd::decompress(level, needed.max(full.min(needed)))
+            super::zstd::decompress(level, required.max(full_len.min(required)))
                 .map_err(|e| Error::corrupt(CODEC, format!("zstd: {e}")))?,
         ),
         3 => Cow::Owned(
-            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full.max(needed))
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(level, full_len.max(required))
                 .map_err(|e| Error::corrupt(CODEC, format!("zlib: {:?}", e.status)))?,
         ),
         1 => return Err(Error::unsupported(CODEC, "BasisLZ supercompression")),
         other => return Err(Error::unsupported(CODEC, format!("supercompression scheme {other}"))),
     };
-    if data.len() < needed {
+    let data = match zero_padded(&data, required, options.partial) {
+        Cow::Owned(padded) => Cow::Owned(padded),
+        Cow::Borrowed(_) => data,
+    };
+    if data.len() < required {
         return Err(truncated());
     }
     Ok(Texture {
@@ -367,18 +517,25 @@ fn parse_ktx2<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a
         stride,
         little: true,
         flip: rows_up(kv, true, true),
+        levels,
+        images,
+        slices: slice_depth,
+        chunk: full * slice_depth,
+        full,
     })
 }
 
-fn parse<'a>(bytes: &'a [u8], options: &DecodeOptions) -> Result<Texture<'a>> {
+fn parse<'a>(bytes: &'a [u8], options: &DecodeOptions, pick: Pick) -> Result<Texture<'a>> {
     if bytes.starts_with(&MAGIC) {
-        parse_ktx1(bytes, options)
+        parse_ktx1(bytes, options, pick)
     } else if bytes.starts_with(&MAGIC2) {
-        parse_ktx2(bytes, options)
+        parse_ktx2(bytes, options, pick)
     } else {
         Err(Error::corrupt(CODEC, "bad magic"))
     }
 }
+
+const FIRST: Pick = Pick { level: 0, all: false };
 
 fn unsigned_float(value: u32, mantissa_bits: u32) -> f32 {
     let (exp, mant) = ((value >> mantissa_bits) & 31, value & ((1 << mantissa_bits) - 1));
@@ -468,7 +625,37 @@ fn flipped(image: Image) -> Result<Image> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let texture = parse(bytes, options)?;
+    decode_texture(&parse(bytes, options, FIRST)?, options)
+}
+
+/// Every image of the file: per mip level (largest first) the array elements, then faces, then depth slices.
+pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    let first = parse(bytes, options, Pick { level: 0, all: true })?;
+    let mut images = Vec::new();
+    let mut total = 0u64;
+    for level in 0..first.levels {
+        let texture = if level == 0 {
+            None
+        } else {
+            Some(parse(bytes, options, Pick { level, all: true })?)
+        };
+        let texture = texture.as_ref().unwrap_or(&first);
+        total += (texture.w * texture.h * 4 * texture.images) as u64;
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "texture bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        for index in 0..texture.images {
+            images.push(decode_texture(&texture.view(index), options)?);
+        }
+    }
+    Ok(images)
+}
+
+fn decode_texture(texture: &Texture<'_>, options: &DecodeOptions) -> Result<Image> {
     let (w32, h32) = (texture.w as u32, texture.h as u32);
     let image = match texture.payload {
         Payload::Blocks(block) => texture::decode(CODEC, block, &texture.data, texture.w, texture.h, options.threads)?,
@@ -479,7 +666,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         Payload::Astc(footprint) => {
             astc::decode_blocks(CODEC, footprint, &texture.data, texture.w, texture.h, options.threads)?
         }
-        Payload::Plain(p) => match plain_samples(&texture, p) {
+        Payload::Plain(p) => match plain_samples(texture, p) {
             Samples::Int(s) if p.sample == Sample::U8 => {
                 Image::from_u8(w32, h32, p.color, s.into_iter().map(|v| v as u8).collect())?
             }
@@ -498,7 +685,37 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 
 /// Half, float, packed float and BC6H textures keep their full range; the rest is the integer decode scaled to 0..1.
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
-    let texture = parse(bytes, options)?;
+    decode_texture_float(&parse(bytes, options, FIRST)?, options)
+}
+
+/// Like [`decode_pages`] with the range of [`decode_float`].
+pub(crate) fn decode_pages_float(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<FloatImage>> {
+    let first = parse(bytes, options, Pick { level: 0, all: true })?;
+    let mut images = Vec::new();
+    let mut total = 0u64;
+    for level in 0..first.levels {
+        let texture = if level == 0 {
+            None
+        } else {
+            Some(parse(bytes, options, Pick { level, all: true })?)
+        };
+        let texture = texture.as_ref().unwrap_or(&first);
+        total += (texture.w * texture.h * 16 * texture.images) as u64;
+        if total > options.limits.max_bytes {
+            return Err(Error::LimitExceeded {
+                what: "texture bytes",
+                value: total,
+                limit: options.limits.max_bytes,
+            });
+        }
+        for index in 0..texture.images {
+            images.push(decode_texture_float(&texture.view(index), options)?);
+        }
+    }
+    Ok(images)
+}
+
+fn decode_texture_float(texture: &Texture<'_>, options: &DecodeOptions) -> Result<FloatImage> {
     let (w, h) = (texture.w, texture.h);
     let (color, mut data) = match texture.payload {
         Payload::Blocks(Block::Bc6h { signed }) => (
@@ -509,12 +726,12 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             ColorType::Rgba,
             astc::decode_blocks_float(CODEC, footprint, &texture.data, w, h, options.threads)?.into_data(),
         ),
-        Payload::Plain(p) => match plain_samples(&texture, p) {
+        Payload::Plain(p) => match plain_samples(texture, p) {
             Samples::Float(f) => (p.color, f),
-            Samples::Int(_) => return decode(bytes, options).map(|image| FloatImage::from_image(&image)),
+            Samples::Int(_) => return decode_texture(texture, options).map(|image| FloatImage::from_image(&image)),
         },
         Payload::Blocks(_) | Payload::Astc(_) => {
-            return decode(bytes, options).map(|image| FloatImage::from_image(&image));
+            return decode_texture(texture, options).map(|image| FloatImage::from_image(&image));
         }
     };
     if texture.flip {
@@ -580,4 +797,544 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         }
     }
     Ok(out)
+}
+
+const SUPERCOMPRESSION_ZSTD: u32 = 2;
+const SUPERCOMPRESSION_ZLIB: u32 = 3;
+
+/// Level compression of the KTX 2.0 writer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Supercompression {
+    None,
+    Zlib,
+    Zstd,
+}
+
+impl Supercompression {
+    pub(crate) fn zlib(zlib: bool) -> Self {
+        if zlib { Self::Zlib } else { Self::None }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Ktx2Samples {
+    Unorm,
+    Float,
+}
+
+fn dfd(channels: usize, sample_bytes: usize, samples: Ktx2Samples) -> Vec<u8> {
+    let size = 24 + 16 * channels;
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model RGBSDA, BT.709 primaries, linear transfer, straight alpha
+    out.extend(words(&[1 | 1 << 8 | 1 << 16, 0, (channels * sample_bytes) as u32, 0]));
+    let (flags, lower, upper) = match samples {
+        Ktx2Samples::Unorm => (0, 0, if sample_bytes == 1 { 255 } else { 65535 }),
+        Ktx2Samples::Float => (0xC0, (-1.0f32).to_bits(), 1.0f32.to_bits()),
+    };
+    for c in 0..channels {
+        let kind = if channels.is_multiple_of(2) && c == channels - 1 {
+            15
+        } else {
+            c as u32
+        };
+        let bits = sample_bytes * 8;
+        out.extend(words(&[
+            (c * bits) as u32 | (bits as u32 - 1) << 16 | (kind | flags) << 24,
+            0,
+            lower,
+            upper,
+        ]));
+    }
+    out
+}
+
+/// KTX 2.0 with UNORM formats; gray-alpha has no `vkFormat` that reads back as gray-alpha, so it is written as RGBA.
+pub(crate) fn encode2(image: &Image, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    if image.color() == ColorType::GrayAlpha {
+        return encode2(&image.to_color(ColorType::Rgba), zlib, mips);
+    }
+    let wide = image.bits() == 16;
+    if image.bits() != 8 && !wide {
+        return Err(Error::unsupported(CODEC, "only 8 and 16 bits"));
+    }
+    let format: u32 = match (image.color(), wide) {
+        (ColorType::Gray, false) => 9,
+        (ColorType::Rgb, false) => 23,
+        (ColorType::Rgba | ColorType::GrayAlpha, false) => 37,
+        (ColorType::Gray, true) => 70,
+        (ColorType::Rgb, true) => 84,
+        (ColorType::Rgba | ColorType::GrayAlpha, true) => 91,
+    };
+    let sample_bytes = if wide { 2 } else { 1 };
+    let dims = (image.width(), image.height(), image.channels());
+    let levels: Vec<Vec<u8>> = match image.pixels() {
+        Pixels::U8(samples) => mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8),
+        Pixels::U16(samples) => mip_chain(samples, dims, mips, |s| rounded_mean(s) as u16)
+            .into_iter()
+            .map(|level| level.iter().flat_map(|v| v.to_le_bytes()).collect())
+            .collect(),
+    };
+    Ok(write2(
+        format,
+        sample_bytes,
+        &dfd(dims.2, sample_bytes, Ktx2Samples::Unorm),
+        (dims.0, dims.1, dims.2 * sample_bytes),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with BC1 to BC5 or BC7 blocks (UNORM, linear transfer function), one level or a box-filtered mip chain.
+pub(crate) fn encode2_blocks(
+    image: &Image,
+    format: BlockFormat,
+    srgb: bool,
+    zlib: Supercompression,
+    mips: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let dims = (image.width(), image.height(), image.channels());
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "block compression needs 8-bit input"));
+    };
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        let level = Image::from_u8(w, h, image.color(), level)?;
+        levels.push(super::bcn_enc::encode_blocks(&level, format, threads)?);
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let has_alpha = matches!(image.color(), ColorType::Rgba | ColorType::GrayAlpha);
+    if srgb && matches!(format, BlockFormat::Bc4 | BlockFormat::Bc5) {
+        return Err(Error::unsupported(CODEC, "BC4 and BC5 have no sRGB vkFormat"));
+    }
+    let unorm = match format {
+        BlockFormat::Bc1 if has_alpha => 133,
+        BlockFormat::Bc1 => 131,
+        BlockFormat::Bc2 => 135,
+        BlockFormat::Bc3 => 137,
+        BlockFormat::Bc4 => 139,
+        BlockFormat::Bc5 => 141,
+        BlockFormat::Bc7 => 145,
+    };
+    let vk_format = unorm + u32::from(srgb);
+    let bytes = super::bcn_enc::block_bytes(format);
+    Ok(write2(
+        vk_format,
+        1,
+        &block_dfd(format, has_alpha, srgb),
+        (image.width(), image.height(), bytes),
+        &levels,
+        zlib,
+    ))
+}
+
+fn transfer(srgb: bool) -> u32 {
+    if srgb { 2 } else { 1 }
+}
+
+/// Khronos Data Format Descriptor of a BC format (colour models BC1A 128 to BC7 134): colour model, then one sample per 64-bit half, bit lengths minus one.
+fn block_dfd(format: BlockFormat, has_alpha: bool, srgb: bool) -> Vec<u8> {
+    let (model, bytes, samples): (u32, u32, &[(u32, u32, u32)]) = match format {
+        BlockFormat::Bc1 if has_alpha => (128, 8, &[(0, 63, 1)]),
+        BlockFormat::Bc1 => (128, 8, &[(0, 63, 0)]),
+        BlockFormat::Bc2 => (129, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc3 => (130, 16, &[(0, 63, 15), (64, 63, 0)]),
+        BlockFormat::Bc4 => (131, 8, &[(0, 63, 0)]),
+        BlockFormat::Bc5 => (132, 16, &[(0, 63, 0), (64, 63, 1)]),
+        BlockFormat::Bc7 => (134, 16, &[(0, 127, 0)]),
+    };
+    let size = 24 + 16 * samples.len();
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut out = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    out.extend(words(&[model | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    for &(offset, length, channel) in samples {
+        out.extend(words(&[offset | length << 16 | channel << 24, 0, 0, u32::MAX]));
+    }
+    out
+}
+
+/// KTX 2.0 with ETC1 colour blocks stored as `ETC2_R8G8B8_UNORM_BLOCK` (ETC1 is a subset of ETC2), or with `alpha` as
+/// `ETC2_R8G8B8A8_UNORM_BLOCK` (EAC alpha block plus ETC1 colour block), one level or a box-filtered mip chain; without
+/// `alpha` the alpha channel is dropped and gray becomes RGB.
+pub(crate) fn encode2_etc1(
+    image: &Image,
+    alpha: bool,
+    srgb: bool,
+    zlib: Supercompression,
+    mips: bool,
+) -> Result<Vec<u8>> {
+    let channels = if alpha { ColorType::Rgba } else { ColorType::Rgb };
+    let rgb = image.to_color(channels);
+    let Pixels::U8(samples) = rgb.pixels() else {
+        return Err(Error::unsupported(CODEC, "ETC1 needs 8-bit input"));
+    };
+    let dims = (rgb.width(), rgb.height(), rgb.channels());
+    let (mut w, mut h) = (rgb.width() as usize, rgb.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(if alpha {
+            super::etc::encode_etc2_rgba_blocks(&level, w, h)
+        } else {
+            super::etc::encode_etc1_blocks(&level, w, h, true)
+        });
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = if alpha { 24 + 32 } else { 24 + 16 };
+    let bytes: u32 = if alpha { 16 } else { 8 };
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2; samples: ETC2_ALPHA (channel 15) when present, then ETC2_COLOR (channel 2), 64 bits each
+    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    if alpha {
+        descriptor.extend(words(&[63 << 16 | 15 << 24, 0, 0, u32::MAX]));
+        descriptor.extend(words(&[64 | 63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    } else {
+        descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    }
+    let vk_format = if alpha { 151 } else { 147 } + u32::from(srgb);
+    Ok(write2(
+        vk_format,
+        1,
+        &descriptor,
+        (rgb.width(), rgb.height(), bytes as usize),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with ETC2 punch-through alpha blocks (`ETC2_R8G8B8A1_UNORM_BLOCK`; alpha below 128 is transparent), one level or a
+/// box-filtered mip chain; gray becomes RGB.
+pub(crate) fn encode2_etc2_a1(image: &Image, srgb: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    let rgba = image.to_color(ColorType::Rgba);
+    let Pixels::U8(samples) = rgba.pixels() else {
+        return Err(Error::unsupported(CODEC, "ETC2 needs 8-bit input"));
+    };
+    let dims = (rgba.width(), rgba.height(), rgba.channels());
+    let (mut w, mut h) = (rgba.width() as usize, rgba.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(super::etc::encode_etc2_a1_blocks(&level, w, h));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 32;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2; samples: ETC2_COLOR (channel 2) and ETC2_ALPHA (channel 15, linear), 63 bits wide each
+    descriptor.extend(words(&[161 | transfer(srgb) << 8 | 1 << 16, 3 | 3 << 8, 8, 0]));
+    descriptor.extend(words(&[63 << 16 | 2 << 24, 0, 0, u32::MAX]));
+    descriptor.extend(words(&[63 << 16 | 15 << 24 | 1 << 28, 0, 0, u32::MAX]));
+    Ok(write2(
+        149 + u32::from(srgb),
+        1,
+        &descriptor,
+        (rgba.width(), rgba.height(), 8),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with EAC blocks (`SNORM` when `signed`): `ETC2_EAC_R11_UNORM_BLOCK` from the first channel, or with `two_channels`
+/// `ETC2_EAC_RG11_UNORM_BLOCK` from the first two (gray is expanded to RGB first); 8-bit samples are widened to 11 bits.
+pub(crate) fn encode2_eac(
+    image: &Image,
+    two_channels: bool,
+    signed: bool,
+    zlib: Supercompression,
+    mips: bool,
+) -> Result<Vec<u8>> {
+    let source = if two_channels {
+        image.to_color(ColorType::Rgb)
+    } else {
+        image.clone()
+    };
+    let Pixels::U8(samples) = source.pixels() else {
+        return Err(Error::unsupported(CODEC, "EAC needs 8-bit input"));
+    };
+    let dims = (source.width(), source.height(), source.channels());
+    let channels = if two_channels { 2 } else { 1 };
+    let (mut w, mut h) = (source.width() as usize, source.height() as usize);
+    let mut levels = Vec::new();
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        levels.push(super::etc::encode_eac_blocks(&level, (w, h), dims.2, channels, signed));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 16 * channels;
+    let bytes = 8 * channels as u32;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ETC2; one 64-bit sample per channel (EAC_R 13, EAC_G 14)
+    descriptor.extend(words(&[161 | 1 << 8 | 1 << 16, 3 | 3 << 8, bytes, 0]));
+    for channel in 0..channels as u32 {
+        descriptor.extend(words(&[
+            (64 * channel) | (63 << 16) | (13 + channel) << 24 | u32::from(signed) << 30,
+            0,
+            if signed { (-1023i32) as u32 } else { 0 },
+            if signed { 1023 } else { u32::MAX },
+        ]));
+    }
+    Ok(write2(
+        match (two_channels, signed) {
+            (false, false) => 153,
+            (false, true) => 154,
+            (true, false) => 155,
+            (true, true) => 156,
+        },
+        1,
+        &descriptor,
+        (source.width(), source.height(), bytes as usize),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, colour model ASTC 162) from the ASTC encoder, one level or a box-filtered mip chain.
+pub(crate) fn encode2_astc(
+    image: &Image,
+    (bw, bh): (u32, u32),
+    srgb: bool,
+    zlib: Supercompression,
+    mips: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let index = astc::SIZES
+        .iter()
+        .position(|&size| size == (bw, bh))
+        .ok_or_else(|| Error::unsupported(CODEC, format!("ASTC block footprint {bw}x{bh}")))?;
+    let Pixels::U8(samples) = image.pixels() else {
+        return Err(Error::unsupported(CODEC, "ASTC in KTX 2.0 needs 8-bit input"));
+    };
+    let dims = (image.width(), image.height(), image.channels());
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(samples, dims, mips, |s| rounded_mean(s) as u8) {
+        let level = Image::from_u8(w, h, image.color(), level)?;
+        let file = astc::enc::encode(&level, bw, bh, threads)?;
+        levels.push(file[16..].to_vec());
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let size = 24 + 16;
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model ASTC, linear (1) or sRGB (2) transfer, 16 byte blocks, one 128-bit ASTC_DATA sample
+    descriptor.extend(words(&[162 | transfer(srgb) << 8 | 1 << 16, 3 | 1 << 8, 16, 0]));
+    descriptor.extend(words(&[127 << 16, 0, 0, u32::MAX]));
+    Ok(write2(
+        157 + 2 * index as u32 + u32::from(srgb),
+        1,
+        &descriptor,
+        (image.width(), image.height(), 16),
+        &levels,
+        zlib,
+    ))
+}
+
+/// KTX 2.0 with BC6H blocks (`BC6H_UFLOAT_BLOCK` or `BC6H_SFLOAT_BLOCK`) from a float picture, one level or a box-filtered
+/// mip chain; alpha is dropped and gray becomes RGB.
+pub(crate) fn encode2_bc6h(
+    image: &FloatImage,
+    signed: bool,
+    zlib: Supercompression,
+    mips: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    let channels = image.channels();
+    let dims = (image.width(), image.height(), channels);
+    let mut levels = Vec::new();
+    let (mut w, mut h) = (image.width(), image.height());
+    for level in mip_chain(image.data(), dims, mips, |s| s.iter().sum::<f32>() / s.len() as f32) {
+        let level = FloatImage::new(w, h, image.color(), level)?;
+        levels.push(super::bcn_enc::encode_bc6h_blocks(&level, threads, signed));
+        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+    }
+    let size = 24 + 16;
+    let words = |list: &[u32]| list.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut descriptor = words(&[(size + 4) as u32, 0, 2 | (size as u32) << 16]);
+    // colour model BC6H, one 128-bit sample flagged float (and signed)
+    descriptor.extend(words(&[133 | 1 << 8 | 1 << 16, 3 | 3 << 8, 16, 0]));
+    let flags = 0x80 | if signed { 0x40 } else { 0 };
+    let (lower, upper) = if signed { (-1.0f32, 1.0f32) } else { (0.0, 1.0) };
+    descriptor.extend(words(&[127 << 16 | flags << 24, 0, lower.to_bits(), upper.to_bits()]));
+    Ok(write2(
+        if signed { 144 } else { 143 },
+        1,
+        &descriptor,
+        (image.width(), image.height(), 16),
+        &levels,
+        zlib,
+    ))
+}
+
+fn rounded_mean<T: Copy + Into<u32>>(samples: &[T]) -> u32 {
+    let count = samples.len() as u32;
+    (samples.iter().map(|&v| v.into()).sum::<u32>() + count / 2) / count
+}
+
+/// KTX 2.0 with half or 32-bit float samples (`R16_SFLOAT` .. `R32G32B32A32_SFLOAT`).
+pub(crate) fn encode2_float(image: &FloatImage, half: bool, zlib: Supercompression, mips: bool) -> Result<Vec<u8>> {
+    if image.color() == ColorType::GrayAlpha {
+        let data = image
+            .data()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[g, a]| [g, g, g, a])
+            .collect();
+        let rgba = FloatImage::new(image.width(), image.height(), ColorType::Rgba, data)?;
+        return encode2_float(&rgba, half, zlib, mips);
+    }
+    let base = match image.color() {
+        ColorType::Gray => 0,
+        ColorType::Rgb => 2,
+        ColorType::Rgba | ColorType::GrayAlpha => 3,
+    };
+    let (format, sample_bytes) = if half { (76 + 7 * base, 2) } else { (100 + 3 * base, 4) };
+    let dims = (image.width(), image.height(), image.channels());
+    let chain = mip_chain(image.data(), dims, mips, |s| s.iter().sum::<f32>() / s.len() as f32);
+    let levels: Vec<Vec<u8>> = chain
+        .into_iter()
+        .map(|level| {
+            if half {
+                level.iter().flat_map(|&v| f32_to_half(v).to_le_bytes()).collect()
+            } else {
+                level.iter().flat_map(|v| v.to_le_bytes()).collect()
+            }
+        })
+        .collect();
+    Ok(write2(
+        format,
+        sample_bytes,
+        &dfd(dims.2, sample_bytes, Ktx2Samples::Float),
+        (dims.0, dims.1, dims.2 * sample_bytes),
+        &levels,
+        zlib,
+    ))
+}
+
+/// Box-filtered levels from the full size down to 1x1 (only the first when `mips` is false); `mean` averages the 1 to 4
+/// samples of one channel under a texel (an odd size ignores its last row or column, as floor-sized levels do).
+fn mip_chain<T: Copy>(
+    first: &[T],
+    (width, height, channels): (u32, u32, usize),
+    mips: bool,
+    mean: impl Fn(&[T]) -> T,
+) -> Vec<Vec<T>> {
+    let mut levels = vec![first.to_vec()];
+    let (mut w, mut h) = (width as usize, height as usize);
+    while mips && (w > 1 || h > 1) {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let Some(src) = levels.last() else { break };
+        let mut next = Vec::with_capacity(nw * nh * channels);
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..channels {
+                    let mut taps = [src[0]; 4];
+                    let mut n = 0;
+                    for sy in (2 * y)..(2 * y + 2).min(h) {
+                        for sx in (2 * x)..(2 * x + 2).min(w) {
+                            taps[n] = src[(sy * w + sx) * channels + c];
+                            n += 1;
+                        }
+                    }
+                    next.push(mean(&taps[..n]));
+                }
+            }
+        }
+        levels.push(next);
+        (w, h) = (nw, nh);
+    }
+    levels
+}
+
+fn f32_to_half(v: f32) -> u16 {
+    let sign = if v.is_sign_negative() { 0x8000 } else { 0 };
+    let a = v.abs();
+    if a.is_nan() {
+        return 0x7E00;
+    }
+    if a >= 65520.0 {
+        return sign | 0x7C00;
+    }
+    if a < 6.103_515_6e-5 {
+        return sign | (a * 16_777_216.0).round() as u16;
+    }
+    let bits = a.to_bits();
+    let half = ((((bits >> 23) as i32 - 112) as u32) << 10) | ((bits & 0x7F_FFFF) >> 13);
+    sign | (half + ((bits >> 12) & 1)) as u16
+}
+
+fn write2(
+    format: u32,
+    type_size: usize,
+    descriptor: &[u8],
+    (width, height, texel): (u32, u32, usize),
+    raw_levels: &[Vec<u8>],
+    supercompression: Supercompression,
+) -> Vec<u8> {
+    let stored: Vec<Vec<u8>> = raw_levels
+        .iter()
+        .map(|raw| match supercompression {
+            Supercompression::None => raw.clone(),
+            Supercompression::Zlib => miniz_oxide::deflate::compress_to_vec_zlib(raw, 6),
+            Supercompression::Zstd => super::zstd::compress(raw),
+        })
+        .collect();
+    let dfd_at = HEADER2 + 24 * raw_levels.len();
+    let align = if supercompression == Supercompression::None {
+        lcm(texel, 4)
+    } else {
+        1
+    };
+    let mut at = (dfd_at + descriptor.len()).next_multiple_of(align);
+    let mut offsets = vec![0; stored.len()];
+    for (offset, level) in offsets.iter_mut().zip(&stored).rev() {
+        *offset = at;
+        at = (at + level.len()).next_multiple_of(align);
+    }
+    let mut out = Vec::with_capacity(at);
+    out.extend_from_slice(&MAGIC2);
+    let scheme = match supercompression {
+        Supercompression::None => 0,
+        Supercompression::Zlib => SUPERCOMPRESSION_ZLIB,
+        Supercompression::Zstd => SUPERCOMPRESSION_ZSTD,
+    };
+    let fields = [
+        format,
+        type_size as u32,
+        width,
+        height,
+        0,
+        0,
+        1,
+        raw_levels.len() as u32,
+        scheme,
+        dfd_at as u32,
+        descriptor.len() as u32,
+        0,
+        0,
+    ];
+    for value in fields {
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&[0; 16]);
+    for ((offset, level), raw) in offsets.iter().zip(&stored).zip(raw_levels) {
+        for value in [*offset as u64, level.len() as u64, raw.len() as u64] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(descriptor);
+    for (offset, level) in offsets.iter().zip(&stored).rev() {
+        out.resize(*offset, 0);
+        out.extend_from_slice(level);
+    }
+    out
+}
+
+const fn lcm(a: usize, b: usize) -> usize {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    a / x * b
 }

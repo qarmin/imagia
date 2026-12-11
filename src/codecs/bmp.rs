@@ -155,13 +155,19 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
 
 fn rle_indices(info: &Info, data: &[u8], partial: bool) -> Result<Vec<u8>> {
     let mut out = vec![0u8; info.width * info.height];
-    match rle_fill(info, data, &mut out) {
+    let mut row = 0;
+    let result = rle_fill(info, data, &mut out, &mut row);
+    if partial && info.top_down && !matches!(result, Ok(true)) {
+        crate::report::record_rows(row.min(info.height), info.height);
+    }
+    match result {
         Err(_) if partial => Ok(out),
-        result => result.map(|()| out),
+        result => result.map(|_| out),
     }
 }
 
-fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
+/// Returns whether the end-of-bitmap marker (or the last row) was reached; `row` is the row the stream had reached.
+fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result<bool> {
     let (w, h) = (info.width, info.height);
     let (mut x, mut y, mut pos) = (0usize, 0usize, 0usize);
     let four = info.compression == 2;
@@ -172,6 +178,7 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
     };
     let truncated = || Error::corrupt(CODEC, "truncated RLE data");
     while pos < data.len() {
+        *row = y;
         let (count, value) = (
             *data.get(pos).ok_or_else(truncated)?,
             *data.get(pos + 1).ok_or_else(truncated)?,
@@ -194,7 +201,7 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
                 x = 0;
                 y += 1;
             }
-            1 => break,
+            1 => return Ok(true),
             2 => {
                 x += usize::from(*data.get(pos).ok_or_else(truncated)?);
                 y += usize::from(*data.get(pos + 1).ok_or_else(truncated)?);
@@ -217,10 +224,10 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8]) -> Result<()> {
             }
         }
         if y >= h {
-            break;
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
 
 fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image>> {
@@ -247,7 +254,59 @@ fn decode_embedded(bytes: &[u8], options: &DecodeOptions) -> Option<Result<Image
     )
 }
 
+/// A bare DIB (as `.dib` files and the clipboard hold it): an info header of a known size, one plane and a valid depth.
+pub(crate) fn is_dib(bytes: &[u8]) -> bool {
+    let header = bytes.get(..4).map(|h| u32::from_le_bytes([h[0], h[1], h[2], h[3]]));
+    match header {
+        Some(12) => bytes.len() > 12 && bytes[8] == 1 && bytes[9] == 0 && matches!(bytes[10], 1 | 4 | 8 | 24),
+        Some(40 | 52 | 56 | 64 | 108 | 124) => {
+            bytes.len() >= 40
+                && bytes[12..14] == [1, 0]
+                && matches!(bytes[14], 1 | 4 | 8 | 16 | 24 | 32)
+                && bytes[15] == 0
+                && le32(bytes, 4).is_ok_and(|w| (1..100_000).contains(&(w as i32)))
+                && le32(bytes, 8).is_ok_and(|h| (h as i32).unsigned_abs() > 0 && (h as i32).unsigned_abs() < 100_000)
+        }
+        _ => false,
+    }
+}
+
+/// The same bitmap with a file header in front, so a bare DIB goes through the ordinary reader.
+fn dib_with_file_header(dib: &[u8]) -> Result<Vec<u8>> {
+    let header = le32(dib, 0)? as usize;
+    let (bpp, compression, used, entry) = if header == 12 {
+        (le16(dib, 10)?, 0, 0, 3)
+    } else {
+        (le16(dib, 14)?, le32(dib, 16)?, le32(dib, 32)? as usize, 4)
+    };
+    let palette = if bpp <= 8 {
+        (if used > 0 { used } else { 1 << bpp }).min(1 << bpp) * entry
+    } else {
+        0
+    };
+    let masks = if header == 40 {
+        match compression {
+            3 => 12,
+            6 => 16,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    let offset = FILE_HEADER + header + masks + palette;
+    let mut out = Vec::with_capacity(dib.len() + FILE_HEADER);
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&((dib.len() + FILE_HEADER) as u32).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(offset as u32).to_le_bytes());
+    out.extend_from_slice(dib);
+    Ok(out)
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    if !bytes.starts_with(b"BM") && is_dib(bytes) {
+        return decode(&dib_with_file_header(bytes)?, options);
+    }
     if let Some(embedded) = decode_embedded(bytes, options) {
         return embedded;
     }
@@ -263,13 +322,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
 }
 
-/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present.
-fn pixel_rows(data: &[u8], stride: usize, h: usize, partial: bool) -> Result<std::borrow::Cow<'_, [u8]>> {
+/// With `partial`, a truncated pixel array is padded with zero rows as long as at least one row is present; only top-down files report an extent (the rows read lead the picture).
+fn pixel_rows(
+    data: &[u8],
+    stride: usize,
+    h: usize,
+    top_down: bool,
+    partial: bool,
+) -> Result<std::borrow::Cow<'_, [u8]>> {
     let need = stride * h;
     if let Some(rows) = data.get(..need) {
         return Ok(rows.into());
     }
     if partial && data.len() >= stride {
+        if top_down {
+            crate::report::record_rows(data.len() / stride, h);
+        }
         let mut padded = data.to_vec();
         padded.resize(need, 0);
         return Ok(padded.into());
@@ -284,7 +352,7 @@ fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, par
     let indices = if info.compression == 1 || info.compression == 2 {
         rle_indices(info, data, partial)?
     } else {
-        let rows = pixel_rows(data, stride, h, partial)?;
+        let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
         let mut v = Vec::with_capacity(w * h);
         for row in rows.chunks_exact(stride) {
             v.extend((0..w).map(|x| match bpp {
@@ -329,7 +397,7 @@ fn decode_direct(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, part
     let (w, h) = (info.width, info.height);
     let bytes_per_pixel = info.bpp as usize / 8;
     let stride = (w * info.bpp as usize).div_ceil(32) * 4;
-    let rows = pixel_rows(data, stride, h, partial)?;
+    let rows = pixel_rows(data, stride, h, info.top_down, partial)?;
     let with_alpha_mask = info.masks[3].bits > 0;
     let channels = if with_alpha_mask { 4 } else { 3 };
     let mut out = vec![0u8; w * h * channels];

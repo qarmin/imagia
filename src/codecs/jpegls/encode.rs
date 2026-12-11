@@ -9,11 +9,14 @@ pub(super) enum Ilv {
     Sample,
 }
 
-/// Optional stream features: restart interval in rows (0 = none) and HP colour transform (0 = none).
-#[derive(Clone, Copy, Default)]
+/// Optional stream features: restart interval in rows (0 = none), HP colour transform (0 = none), a mapping table
+/// (empty = none) that every component refers to and the point transform (low bits dropped before coding).
+#[derive(Clone, Default)]
 pub(super) struct Extras {
     pub restart_rows: usize,
     pub hp_transform: u8,
+    pub table: Vec<u16>,
+    pub shift: u8,
 }
 
 struct Encoder {
@@ -196,7 +199,7 @@ fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
     out.extend_from_slice(body);
 }
 
-pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Result<Vec<u8>> {
+pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: &Extras) -> Result<Vec<u8>> {
     let (w, h, bits, nc) = (
         image.width() as usize,
         image.height() as usize,
@@ -210,7 +213,14 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
         return Err(Error::unsupported(CODEC, "empty image"));
     }
     let oversize = w > 65535 || h > 65535;
-    let maxval = (1i32 << bits) - 1;
+    let shift = extras.shift;
+    if shift != 0 && (shift >= bits - 1 || extras.hp_transform != 0 || !extras.table.is_empty()) {
+        return Err(Error::unsupported(
+            CODEC,
+            "point transform must stay below bits - 1 and excludes HP transforms and mapping tables",
+        ));
+    }
+    let maxval = (1i32 << (bits - shift)) - 1;
     let params = Params::new(Preset::default_for(maxval, near), near)
         .map_err(|_| Error::unsupported(CODEC, "near value out of range"))?;
     let mut planes: Vec<Vec<i32>> = vec![Vec::with_capacity(w * h); nc];
@@ -226,8 +236,22 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
             }
         }
     }
+    if shift != 0 {
+        planes.iter_mut().flatten().for_each(|v| *v >>= shift);
+    }
     if extras.restart_rows > usize::from(u16::MAX) {
         return Err(Error::unsupported(CODEC, "restart interval above 65535 rows"));
+    }
+    if !extras.table.is_empty() {
+        if extras.hp_transform != 0 || near != 0 {
+            return Err(Error::unsupported(
+                CODEC,
+                "mapping tables need a lossless stream without HP transform",
+            ));
+        }
+        if planes.iter().flatten().any(|&v| v as usize >= extras.table.len()) {
+            return Err(Error::unsupported(CODEC, "sample outside the mapping table"));
+        }
     }
     if extras.hp_transform != 0 {
         for i in 0..w * h {
@@ -262,7 +286,22 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
         lse.extend_from_slice(&(w as u32).to_be_bytes());
         marker(&mut out, 0xF8, &lse);
     }
-    if bits > 12 {
+    let table_id = u8::from(!extras.table.is_empty());
+    if !extras.table.is_empty() {
+        let width = if extras.table.iter().all(|&v| v <= 0xFF) { 1 } else { 2 };
+        let per_segment = 65530 / usize::from(width);
+        for (i, chunk) in extras.table.chunks(per_segment).enumerate() {
+            let mut lse = vec![if i == 0 { 2 } else { 3 }, 1, width];
+            for &v in chunk {
+                if width == 2 {
+                    lse.push((v >> 8) as u8);
+                }
+                lse.push(v as u8);
+            }
+            marker(&mut out, 0xF8, &lse);
+        }
+    }
+    if bits - shift > 12 {
         let p = Preset::default_for(maxval, near);
         let mut lse = vec![1];
         for v in [p.maxval, p.t1, p.t2, p.t3, p.reset] {
@@ -281,7 +320,7 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
             if extras.restart_rows != 0 {
                 marker(&mut out, 0xDD, &dri);
             }
-            marker(&mut out, 0xDA, &[1, c as u8 + 1, 0, near as u8, 0, 0]);
+            marker(&mut out, 0xDA, &[1, c as u8 + 1, table_id, near as u8, 0, shift]);
             let mut enc = Encoder {
                 stats: Stats::new(params.range),
                 params: Params::new(Preset::default_for(maxval, near), near)?,
@@ -319,9 +358,9 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: Extras) -> Resu
     }
     let mut sos = vec![nc as u8];
     for c in 0..nc {
-        sos.extend_from_slice(&[c as u8 + 1, 0]);
+        sos.extend_from_slice(&[c as u8 + 1, table_id]);
     }
-    sos.extend_from_slice(&[near as u8, if ilv == Ilv::Sample { 2 } else { u8::from(nc > 1) }, 0]);
+    sos.extend_from_slice(&[near as u8, if ilv == Ilv::Sample { 2 } else { u8::from(nc > 1) }, shift]);
     if extras.restart_rows != 0 {
         marker(&mut out, 0xDD, &dri);
     }

@@ -277,6 +277,7 @@ pub struct Vp8Decoder<R> {
 
     partitions: [ArithmeticDecoder; 8],
     num_partitions: u8,
+    partial: bool,
 
     segment_tree_nodes: [TreeNode; 3],
     token_probs: Box<TokenProbTreeNodes>,
@@ -336,6 +337,7 @@ impl<R: Read> Vp8Decoder<R> {
             ],
 
             num_partitions: 1,
+            partial: false,
 
             segment_tree_nodes: SEGMENT_TREE_NODE_DEFAULTS,
             token_probs: Box::new(COEFF_PROB_NODES),
@@ -377,7 +379,12 @@ impl<R: Read> Vp8Decoder<R> {
     fn init_partitions(&mut self, n: usize) -> Result<(), DecodingError> {
         if n > 1 {
             let mut sizes = vec![0; 3 * n - 3];
-            self.r.read_exact(sizes.as_mut_slice())?;
+            if let Err(e) = self.r.read_exact(sizes.as_mut_slice()) {
+                if self.partial {
+                    return self.init_empty_partitions(0, n);
+                }
+                return Err(e.into());
+            }
 
             for (i, s) in sizes.chunks(3).enumerate() {
                 let size = { s }
@@ -387,8 +394,23 @@ impl<R: Read> Vp8Decoder<R> {
                 let size = size as usize;
                 let mut buf = vec![[0; 4]; size.div_ceil(4)];
                 let bytes: &mut [u8] = buf.as_mut_slice().as_flattened_mut();
-                self.r.read_exact(&mut bytes[..size])?;
-                self.partitions[i].init(buf, size)?;
+                if self.partial {
+                    let mut got = 0;
+                    while got < size {
+                        match self.r.read(&mut bytes[got..size]) {
+                            Ok(0) | Err(_) => break,
+                            Ok(read) => got += read,
+                        }
+                    }
+                    buf.truncate(got.div_ceil(4));
+                    self.partitions[i].init(buf, got)?;
+                    if got < size {
+                        return self.init_empty_partitions(i + 1, n);
+                    }
+                } else {
+                    self.r.read_exact(&mut bytes[..size])?;
+                    self.partitions[i].init(buf, size)?;
+                }
             }
         }
 
@@ -399,6 +421,14 @@ impl<R: Read> Vp8Decoder<R> {
         chunks.as_mut_slice().as_flattened_mut()[..size].copy_from_slice(&buf);
         self.partitions[n - 1].init(chunks, size)?;
 
+        Ok(())
+    }
+
+    /// The file ends before partitions `from..n` start: they stay empty and their rows are concealed.
+    fn init_empty_partitions(&mut self, from: usize, n: usize) -> Result<(), DecodingError> {
+        for i in from..n {
+            self.partitions[i].init(Vec::new(), 0)?;
+        }
         Ok(())
     }
 
@@ -1124,28 +1154,21 @@ impl<R: Read> Vp8Decoder<R> {
     /// Decodes the current frame; with `partial` a truncated or damaged macroblock stream keeps the
     /// macroblocks read so far and fills the rest with mid gray
     pub fn decode_frame(r: R, partial: bool) -> Result<Frame, DecodingError> {
-        let decoder = Self::new(r);
+        let mut decoder = Self::new(r);
+        decoder.partial = partial;
         decoder.decode_frame_(partial)
     }
 
-    fn read_macroblock(&mut self, mbx: usize, partition: usize) -> Result<(MacroBlock, [i32; 384]), DecodingError> {
-        let mut mb = self.read_macroblock_header(mbx)?;
-        let blocks = if !mb.coeffs_skipped {
-            self.read_residual_data(&mut mb, mbx, partition)?
-        } else {
-            if mb.luma_mode != LumaMode::B {
-                self.left.complexity[0] = 0;
-                self.top[mbx].complexity[0] = 0;
-            }
+    fn clear_complexity(&mut self, mb: &MacroBlock, mbx: usize) {
+        if mb.luma_mode != LumaMode::B {
+            self.left.complexity[0] = 0;
+            self.top[mbx].complexity[0] = 0;
+        }
 
-            for i in 1usize..9 {
-                self.left.complexity[i] = 0;
-                self.top[mbx].complexity[i] = 0;
-            }
-
-            [0i32; 384]
-        };
-        Ok((mb, blocks))
+        for i in 1usize..9 {
+            self.left.complexity[i] = 0;
+            self.top[mbx].complexity[i] = 0;
+        }
     }
 
     fn fill_gray_from(&mut self, first: usize) {
@@ -1166,15 +1189,36 @@ impl<R: Read> Vp8Decoder<R> {
     fn decode_frame_(mut self, partial: bool) -> Result<Frame, DecodingError> {
         self.read_frame_header()?;
 
+        let mut dead = [false; 8];
+        let mut first_bad_row = None::<usize>;
         'rows: for mby in 0..self.mbheight as usize {
             let p = mby % self.num_partitions as usize;
             self.left = PreviousMacroBlock::default();
 
             for mbx in 0..self.mbwidth as usize {
-                let (mb, blocks) = match self.read_macroblock(mbx, p) {
-                    Ok(read) => read,
-                    Err(_) if partial && !self.macroblocks.is_empty() => break 'rows,
+                let mut mb = match self.read_macroblock_header(mbx) {
+                    Ok(mb) => mb,
+                    Err(_) if partial && !self.macroblocks.is_empty() => {
+                        first_bad_row.get_or_insert(mby);
+                        break 'rows;
+                    }
                     Err(e) => return Err(e),
+                };
+                // A damaged residual partition leaves its rows predicted without residuals; the modes still come from the first partition
+                let blocks = if mb.coeffs_skipped || dead[p] {
+                    self.clear_complexity(&mb, mbx);
+                    [0i32; 384]
+                } else {
+                    match self.read_residual_data(&mut mb, mbx, p) {
+                        Ok(blocks) => blocks,
+                        Err(_) if partial && !self.macroblocks.is_empty() => {
+                            dead[p] = true;
+                            first_bad_row.get_or_insert(mby);
+                            self.clear_complexity(&mb, mbx);
+                            [0i32; 384]
+                        }
+                        Err(e) => return Err(e),
+                    }
                 };
 
                 self.intra_predict_luma(mbx, mby, &mb, &blocks);
@@ -1190,6 +1234,13 @@ impl<R: Read> Vp8Decoder<R> {
 
         let decoded = self.macroblocks.len();
         self.fill_gray_from(decoded);
+        if partial {
+            let first_bad_row = first_bad_row.or((decoded < self.mbwidth as usize * self.mbheight as usize).then(|| decoded / self.mbwidth as usize));
+            if let Some(row) = first_bad_row {
+                let height = usize::from(self.frame.height);
+                crate::report::record_rows((row * 16).min(height), height);
+            }
+        }
 
         //do loop filtering
         for mby in 0..self.mbheight as usize {
@@ -1221,5 +1272,48 @@ fn set_chroma_border(left_border: &mut [u8], top_border: &mut [u8], chroma_block
         .zip(&chroma_block[8 * stride + 1..][..8])
     {
         *top = w;
+    }
+}
+
+#[cfg(test)]
+mod partition_tests {
+    use super::Vp8Decoder;
+    use super::ColorType;
+    use super::encoder::encode_frame_lossy_partitions;
+
+    fn frame(partitions: usize) -> Vec<u8> {
+        let (w, h) = (64usize, 128usize);
+        let rgb: Vec<u8> = (0..w * h * 3)
+            .map(|i| ((i / 3 % w * 3 + i / 3 / w * 2 + i % 3 * 50) ^ (i * 2_654_435_761 >> 27)) as u8)
+            .collect();
+        let mut out = Vec::new();
+        encode_frame_lossy_partitions(&mut out, &rgb, w as u32, h as u32, ColorType::Rgb8, 80, partitions).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_cut_in_an_earlier_partition_keeps_the_other_rows() {
+        let data = frame(4);
+        let first = (u32::from_le_bytes([data[0], data[1], data[2], 0]) >> 5) as usize;
+        let sizes = 10 + first;
+        let size = |i: usize| u32::from_le_bytes([data[sizes + 3 * i], data[sizes + 3 * i + 1], data[sizes + 3 * i + 2], 0]) as usize;
+        let second = sizes + 9 + size(0);
+        let cut = second + size(1) / 2;
+        let whole = Vp8Decoder::decode_frame(&data[..], false).unwrap();
+        assert!(Vp8Decoder::decode_frame(&data[..cut], false).is_err());
+        let partial = Vp8Decoder::decode_frame(&data[..cut], true).unwrap();
+        let stride = usize::from(whole.width.div_ceil(16)) * 16;
+        assert_eq!(whole.ybuf[..stride * 12], partial.ybuf[..stride * 12]);
+        assert_ne!(whole.ybuf, partial.ybuf);
+    }
+
+    #[test]
+    fn partitions_do_not_change_the_picture() {
+        let single = Vp8Decoder::decode_frame(&frame(1)[..], false).unwrap();
+        for n in [2, 4, 8] {
+            let split = Vp8Decoder::decode_frame(&frame(n)[..], false).unwrap();
+            assert_eq!(single.ybuf, split.ybuf);
+            assert_eq!(single.ubuf, split.ubuf);
+        }
     }
 }

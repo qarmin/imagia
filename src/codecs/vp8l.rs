@@ -534,10 +534,11 @@ fn decode_image(
         bits.check()
     })();
     *bits = local;
-    if let Err(e) = decoded
-        && !(partial && n > 0)
-    {
-        return Err(e);
+    if let Err(e) = decoded {
+        if !(partial && n > 0) {
+            return Err(e);
+        }
+        crate::report::record_rows(n / width, height);
     }
     Ok(out)
 }

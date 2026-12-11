@@ -281,6 +281,11 @@ impl Encoder {
         }
     }
 
+    /// Bytes that decode everything coded so far: those written plus the up to four still held in the registers.
+    pub(crate) fn len_estimate(&self) -> u32 {
+        self.out.len() as u32 - 1 + 5
+    }
+
     /// Terminates the stream (T.800 C.2.9) and returns its bytes without the dummy byte and a trailing 0xFF.
     pub(crate) fn finish(mut self) -> Vec<u8> {
         let temp = self.c + self.a;
@@ -295,6 +300,26 @@ impl Encoder {
         if *self.last() == 0xFF {
             self.out.pop();
         }
+        self.out.remove(0);
+        self.out
+    }
+}
+
+impl Encoder {
+    /// Predictable termination (T.800 D.4.2, style 0x10): the registers are shifted out completely, so a decoder can
+    /// check that the segment ended where expected. The last byte written is not part of the segment.
+    pub(crate) fn finish_predictable(mut self) -> Vec<u8> {
+        let mut k = 12 - self.ct as i32;
+        while k > 0 {
+            self.c <<= self.ct;
+            self.ct = 0;
+            self.byte_out();
+            k -= self.ct as i32;
+        }
+        if *self.last() != 0xFF {
+            self.byte_out();
+        }
+        self.out.pop();
         self.out.remove(0);
         self.out
     }

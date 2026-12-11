@@ -35,6 +35,8 @@ pub struct Limits {
     pub max_grid_tiles: usize,
     /// Worker threads for grid tiles and colour conversion; 0 uses the available parallelism, 1 disables threading.
     pub max_threads: usize,
+    /// A grid tile that fails to decode is left mid gray (opaque) instead of failing the picture.
+    pub partial: bool,
 }
 
 impl Default for Limits {
@@ -45,6 +47,7 @@ impl Default for Limits {
             max_pixels: 1 << 28,
             max_grid_tiles: 4096,
             max_threads: 0,
+            partial: false,
         }
     }
 }

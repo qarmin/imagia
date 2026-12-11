@@ -134,7 +134,7 @@ pub(super) fn develop(m: &RawMosaic, interleaved: bool, tone: Tone, threads: usi
     if fuji_width < 2 || rows < 2 {
         return Err(super::corrupt("SuperCCD sensor too small"));
     }
-    let picture = develop::develop(&diamond(m, interleaved), Tone::Linear, threads)?;
+    let picture = develop::develop_square(&diamond(m, interleaved), Tone::Linear, threads)?;
     let (size_w, size_h) = (picture.width() as usize, picture.height() as usize);
     let linear = picture.samples_u16();
     let table = develop::output_table(tone);

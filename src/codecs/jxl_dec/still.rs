@@ -379,7 +379,7 @@ fn render_plain_frame(
         channels,
         size: frame_bytes,
         ..
-    } = decode_modular_frame(body, at, image, &options.limits, options.threads)?;
+    } = decode_modular_frame(body, at, image, &options.limits, options.threads, options.partial)?;
     let size = (fh.width as usize, fh.height as usize);
     let coded = (fh.coded_width() as usize, fh.coded_height() as usize);
     let colour_format = SampleFormat::of(&meta.bit_depth);
@@ -429,7 +429,7 @@ struct XybFrame {
 
 /// Decodes an XYB encoded modular frame: channels arrive as Y, X, B - Y and are scaled by the LF dequantisation factors.
 fn decode_modular_xyb_frame(body: &[u8], at: usize, header: &ImageHeader, options: &DecodeOptions) -> Result<XybFrame> {
-    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads)?;
+    let mut frame = decode_modular_frame(body, at, header, &options.limits, options.threads, options.partial)?;
     if frame.header.encoded_color_channels != 3 {
         return Err(Error::unsupported(CODEC, "XYB modular frame without 3 colour channels"));
     }
@@ -561,6 +561,7 @@ fn render_vardct_frame(
                 &options.limits,
                 options.threads,
                 lf_frames.get(probe.lf_level as usize).and_then(Option::as_ref),
+                options.partial,
             )?;
             let lf = f.lf_global;
             XybFrame {

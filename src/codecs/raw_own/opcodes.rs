@@ -1,9 +1,10 @@
 //! DNG opcode lists (DNG 1.7.1.0, chapter 7): parsing of the big-endian lists and the opcodes that change sample
-//! values: `MapPolynomial` (8), `GainMap` (9), `FixVignetteRadial` (3), `ScalePerRow` (12) and `ScalePerColumn` (13).
+//! values: `MapPolynomial` (8), `GainMap` (9), `FixVignetteRadial` (3), `ScalePerRow` (12), `ScalePerColumn` (13),
+//! `MapTable` (7), `DeltaPerRow` (10) and `DeltaPerColumn` (11); `TrimBounds` (6), `WarpRectilinear` (1) and `WarpFisheye` (2) are read
+//! for the crop and the lens correction of the developed picture (`warp.rs`).
 //! They run on values normalised to 0..1, list 2 on the raw planes after levels, list 3 on the demosaiced picture,
 //! both in the coordinates of the active area. `FixBadPixelsConstant` (4) and `FixBadPixelsList` (5) of list 1 replace
-//! stored samples by the mean of the nearest good samples of the same colour. Geometric opcodes (warps) and the others
-//! are skipped.
+//! stored samples by the mean of the nearest good samples of the same colour. The others are skipped.
 
 /// The image region an opcode works on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +81,18 @@ pub enum Opcode {
         area: OpcodeArea,
         grid: GainGrid,
     },
+    MapTable {
+        area: OpcodeArea,
+        table: Vec<u16>,
+    },
+    DeltaPerRow {
+        area: OpcodeArea,
+        deltas: Vec<f32>,
+    },
+    DeltaPerColumn {
+        area: OpcodeArea,
+        deltas: Vec<f32>,
+    },
     FixVignetteRadial {
         k: [f64; 5],
         centre: [f64; 2],
@@ -91,6 +104,20 @@ pub enum Opcode {
     ScalePerColumn {
         area: OpcodeArea,
         scales: Vec<f32>,
+    },
+    /// Crop of the developed picture to `[top, left, bottom, right]` (bottom and right exclusive).
+    TrimBounds {
+        rect: [u32; 4],
+    },
+    /// Lens correction of the developed picture: per plane `kr0..kr3, kt0, kt1`, optical centre in 0..1.
+    WarpRectilinear {
+        planes: Vec<[f64; 6]>,
+        centre: [f64; 2],
+    },
+    /// Fisheye lens correction of the developed picture: per plane `kr0..kr3` (as `WarpRectilinear` with zero tangential terms).
+    WarpFisheye {
+        planes: Vec<[f64; 6]>,
+        centre: [f64; 2],
     },
     /// Samples equal to `constant` are bad.
     FixBadPixelsConstant {
@@ -200,6 +227,59 @@ fn parse_one(id: u32, data: &[u8]) -> Option<Opcode> {
                 Opcode::ScalePerColumn { area, scales }
             })
         }
+        7 => {
+            let area = p.area()?;
+            let count = p.u32()? as usize;
+            if count == 0 || count > 65536 || count * 2 > data.len() {
+                return None;
+            }
+            let table = (0..count)
+                .map(|_| Some(u16::from_be_bytes(data.get(p.at..p.at + 2)?.try_into().ok()?)).inspect(|_| p.at += 2))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Opcode::MapTable { area, table })
+        }
+        10 | 11 => {
+            let area = p.area()?;
+            let count = p.u32()? as usize;
+            if count > MAX_VALUES || count * 4 > data.len() {
+                return None;
+            }
+            let deltas = (0..count).map(|_| p.f32()).collect::<Option<Vec<_>>>()?;
+            Some(if id == 10 {
+                Opcode::DeltaPerRow { area, deltas }
+            } else {
+                Opcode::DeltaPerColumn { area, deltas }
+            })
+        }
+        1 => {
+            let count = p.u32()? as usize;
+            if count == 0 || count > 4 {
+                return None;
+            }
+            let planes = (0..count)
+                .map(|_| Some([p.f64()?, p.f64()?, p.f64()?, p.f64()?, p.f64()?, p.f64()?]))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Opcode::WarpRectilinear {
+                planes,
+                centre: [p.f64()?, p.f64()?],
+            })
+        }
+        2 => {
+            let count = p.u32()? as usize;
+            if count == 0 || count > 4 {
+                return None;
+            }
+            let planes = (0..count)
+                .map(|_| Some([p.f64()?, p.f64()?, p.f64()?, p.f64()?, 0.0, 0.0]))
+                .collect::<Option<Vec<_>>>()?;
+            Some(Opcode::WarpFisheye {
+                planes,
+                centre: [p.f64()?, p.f64()?],
+            })
+        }
+        6 => Some(Opcode::TrimBounds {
+            rect: [p.u32()?, p.u32()?, p.u32()?, p.u32()?],
+        }),
         4 => {
             let constant = p.u32()?;
             p.u32()?;
@@ -313,6 +393,18 @@ pub(super) fn apply(ops: &[Opcode], x: usize, y: usize, width: usize, height: us
             Opcode::MapPolynomial { area, coefficients } if area.covers_plane(plane) && area.contains(x, y) => {
                 coefficients.iter().rev().fold(0.0, |acc, c| acc * v + c)
             }
+            Opcode::MapTable { area, table } if area.covers_plane(plane) && area.contains(x, y) => {
+                let index = ((v.clamp(0.0, 1.0) * 65535.0).round() as usize).min(table.len() - 1);
+                f64::from(table[index]) / 65535.0
+            }
+            Opcode::DeltaPerRow { area, deltas } if area.covers_plane(plane) && area.contains(x, y) => {
+                let index = (y - area.top as usize) / area.row_pitch.max(1) as usize;
+                v + deltas.get(index).map_or(0.0, |&d| f64::from(d))
+            }
+            Opcode::DeltaPerColumn { area, deltas } if area.covers_plane(plane) && area.contains(x, y) => {
+                let index = (x - area.left as usize) / area.col_pitch.max(1) as usize;
+                v + deltas.get(index).map_or(0.0, |&d| f64::from(d))
+            }
             Opcode::GainMap { area, grid } if area.covers_plane(plane) && area.contains(x, y) => {
                 let u = (x as f64 + 0.5) / width as f64;
                 let w = (y as f64 + 0.5) / height as f64;
@@ -389,6 +481,27 @@ mod tests {
         assert!((left - 0.3 * (1.0 + 0.05)).abs() < 1e-9, "{left}");
         assert!((right - 0.3 * (1.0 + 0.95)).abs() < 1e-9, "{right}");
         assert_eq!(apply(&ops, 0, 0, 10, 10, 1, 0.4), 0.4);
+    }
+
+    #[test]
+    fn table_and_deltas_change_values() {
+        let mut table = area(4, 4);
+        table.extend(2_u32.to_be_bytes());
+        for v in [0_u16, 65535] {
+            table.extend(v.to_be_bytes());
+        }
+        let mut row = area(4, 4);
+        row.extend(2_u32.to_be_bytes());
+        for d in [0.0_f32, 0.25] {
+            row.extend(d.to_be_bytes());
+        }
+        let ops = parse(&list(&[(7, table), (10, row.clone()), (11, row)]));
+        assert_eq!(ops.len(), 3);
+        assert!((apply(&ops[..1], 0, 0, 4, 4, 0, 0.4) - 1.0).abs() < 1e-9);
+        assert_eq!(apply(&ops[..1], 0, 0, 4, 4, 0, 0.0), 0.0);
+        assert!((apply(&ops[1..2], 0, 1, 4, 4, 0, 0.5) - 0.75).abs() < 1e-9);
+        assert!((apply(&ops[2..], 1, 0, 4, 4, 0, 0.5) - 0.75).abs() < 1e-9);
+        assert!((apply(&ops[2..], 0, 0, 4, 4, 0, 0.5) - 0.5).abs() < 1e-9);
     }
 
     #[test]

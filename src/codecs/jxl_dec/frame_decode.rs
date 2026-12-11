@@ -87,6 +87,7 @@ pub(crate) fn decode_modular_frame(
     image: &ImageHeader,
     limits: &crate::Limits,
     threads: usize,
+    partial: bool,
 ) -> Result<ModularFrame> {
     let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
     let header = FrameHeader::parse(&mut head, image)?;
@@ -102,7 +103,7 @@ pub(crate) fn decode_modular_frame(
     let toc = Toc::parse(&mut head, &header)?;
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;
-    if start + toc.total_size > data.len() {
+    if start + toc.total_size > data.len() && (!partial || toc.is_single()) {
         return Err(bad("truncated frame"));
     }
 
@@ -181,20 +182,20 @@ pub(crate) fn decode_modular_frame(
         pieces.push(global.decode_group(r, tree, GroupKind::Pass { pass: 0, group: 0 }, stream)?);
     } else {
         for lf in 0..num_lf {
-            jobs.push((
-                GroupKind::Lf(lf),
-                1 + num_lf + lf,
-                section_bytes(data, start, &toc, Section::LfGroup(lf))?,
-            ));
+            match section_bytes(data, start, &toc, Section::LfGroup(lf)) {
+                Ok(bytes) => jobs.push((GroupKind::Lf(lf), 1 + num_lf + lf, bytes)),
+                Err(_) if partial => {}
+                Err(e) => return Err(e),
+            }
         }
         for pass in 0..header.passes.num_passes {
             for group in 0..num_groups {
                 let stream = 1 + 3 * num_lf + 17 + pass * num_groups + group;
-                jobs.push((
-                    GroupKind::Pass { pass, group },
-                    stream,
-                    section_bytes(data, start, &toc, Section::GroupPass { pass, group })?,
-                ));
+                match section_bytes(data, start, &toc, Section::GroupPass { pass, group }) {
+                    Ok(bytes) => jobs.push((GroupKind::Pass { pass, group }, stream, bytes)),
+                    Err(_) if partial => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
@@ -203,7 +204,11 @@ pub(crate) fn decode_modular_frame(
         global.decode_group(&mut r, tree, kind, stream)
     });
     for result in decoded {
-        pieces.push(result?);
+        match result {
+            Ok(piece) => pieces.push(piece),
+            Err(_) if partial => {}
+            Err(e) => return Err(e),
+        }
     }
     for p in pieces {
         global.apply(p);

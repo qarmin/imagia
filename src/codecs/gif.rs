@@ -38,8 +38,15 @@ impl<'a> Reader<'a> {
         Ok(usize::from(u16::from_le_bytes([s[0], s[1]])))
     }
 
-    fn palette(&mut self, packed: u8) -> Result<Vec<[u8; 3]>> {
+    /// With `partial`, a table cut by the end of the file is padded with black entries.
+    fn palette(&mut self, packed: u8, partial: bool) -> Result<Vec<[u8; 3]>> {
         let n = 2usize << (packed & 7);
+        if partial && self.b.len().saturating_sub(self.at) < n * 3 {
+            let mut table: Vec<[u8; 3]> = self.b[self.at.min(self.b.len())..].as_chunks::<3>().0.to_vec();
+            table.resize(n, [0; 3]);
+            self.at = self.b.len();
+            return Ok(table);
+        }
         Ok(self.take(n * 3)?.as_chunks::<3>().0.to_vec())
     }
 
@@ -180,6 +187,46 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
     Ok(())
 }
 
+/// With `partial`, an empty frame or one entirely outside the screen is taken to cover the whole screen.
+fn repaired_frame(
+    partial: bool,
+    screen: (usize, usize),
+    (left, top, w, h): (usize, usize, usize, usize),
+) -> (usize, usize, usize, usize) {
+    let broken = w == 0 || h == 0 || (screen.0 > 0 && left >= screen.0) || (screen.1 > 0 && top >= screen.1);
+    if partial && broken && screen.0 > 0 && screen.1 > 0 {
+        (0, 0, screen.0, screen.1)
+    } else {
+        (left, top, w, h)
+    }
+}
+
+/// With `partial`, a missing colour table becomes a gray ramp and a bad minimum code size is guessed from the table.
+fn repaired_palette_and_code(partial: bool, palette: &mut Vec<[u8; 3]>, min_code: u8) -> u8 {
+    if !partial {
+        return min_code;
+    }
+    if palette.is_empty() {
+        *palette = (0..=255u8).map(|v| [v; 3]).collect();
+    }
+    if (1..=11).contains(&min_code) {
+        min_code
+    } else {
+        (palette.len().max(4).ilog2() as u8).clamp(2, 8)
+    }
+}
+
+/// With `partial`, a file cut inside or right after a colour table has no pixels: the screen is filled with the first
+/// table entry.
+fn blank_screen(w: usize, h: usize, palette: &[[u8; 3]], options: &DecodeOptions) -> Result<Image> {
+    if !options.partial || w == 0 || h == 0 {
+        return Err(corrupt("truncated data"));
+    }
+    options.limits.check(w as u32, h as u32, 3, 1)?;
+    let fill = palette.first().copied().unwrap_or([0; 3]);
+    Image::from_u8(w as u32, h as u32, ColorType::Rgb, fill.repeat(w * h))
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(corrupt("missing header"));
@@ -189,32 +236,43 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let packed = r.u8()?;
     r.take(2)?;
     let global = if packed & 0x80 != 0 {
-        r.palette(packed)?
+        r.palette(packed, options.partial)?
     } else {
         Vec::new()
     };
     let mut transparent = None;
     loop {
-        match r.u8()? {
+        let block = match r.u8() {
+            Ok(block) => block,
+            Err(_) if options.partial => return blank_screen(screen_w, screen_h, &global, options),
+            Err(e) => return Err(e),
+        };
+        match block {
             0x21 => {
                 let label = r.u8()?;
-                let data = r.blocks()?;
+                let data = match r.blocks() {
+                    Ok(data) => data,
+                    Err(_) if options.partial => continue,
+                    Err(e) => return Err(e),
+                };
                 if label == 0xF9 && data.len() >= 4 && data[0] & 1 != 0 {
                     transparent = Some(data[3]);
                 }
             }
             0x2C => break,
             0x3B => return Err(corrupt("no image in the file")),
+            _ if options.partial => {}
             _ => return Err(corrupt("unknown block")),
         }
     }
     let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
     let local_packed = r.u8()?;
-    let palette = if local_packed & 0x80 != 0 {
-        r.palette(local_packed)?
+    let mut palette = if local_packed & 0x80 != 0 {
+        r.palette(local_packed, options.partial)?
     } else {
         global
     };
+    let (left, top, w, h) = repaired_frame(options.partial, (screen_w, screen_h), (left, top, w, h));
     let (screen_w, screen_h) = if screen_w == 0 || screen_h == 0 {
         (left + w, top + h)
     } else {
@@ -225,7 +283,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     }
     options.limits.check(screen_w as u32, screen_h as u32, 4, 1)?;
     options.limits.check(w as u32, h as u32, 1, 1)?;
-    let min_code = r.u8()?;
+    let Ok(min_code) = r.u8() else {
+        return blank_screen(screen_w, screen_h, &palette, options);
+    };
+    let min_code = repaired_palette_and_code(options.partial, &mut palette, min_code);
     let data = r.image_blocks(options.partial)?;
     let indices = lzw_decode(&data, min_code, w * h, options.partial)?;
     let covers = left == 0 && top == 0 && w >= screen_w && h >= screen_h;
@@ -299,7 +360,7 @@ impl Frames {
         let packed = r.u8()?;
         r.take(2)?;
         let global = if packed & 0x80 != 0 {
-            r.palette(packed)?
+            r.palette(packed, options.partial)?
         } else {
             Vec::new()
         };
@@ -323,6 +384,18 @@ impl Frames {
         })
     }
 
+    /// With `partial`, a file cut before its first image gives one screen of the first global table entry.
+    fn blank_frame(&self) -> Option<(Image, u32)> {
+        if !self.options.partial || self.at < self.bytes.len() {
+            return None;
+        }
+        let fill = self.global.first()?;
+        let pixel = [fill[0], fill[1], fill[2], 255];
+        let canvas = pixel.repeat(self.screen_w * self.screen_h);
+        let image = Image::from_u8(self.screen_w as u32, self.screen_h as u32, ColorType::Rgba, canvas).ok()?;
+        Some((image, 0))
+    }
+
     fn frame_bytes(&self) -> u64 {
         (self.screen_w * self.screen_h * 4) as u64
     }
@@ -332,7 +405,11 @@ impl Frames {
             match r.u8()? {
                 0x21 => {
                     let label = r.u8()?;
-                    let data = r.blocks()?;
+                    let data = match r.blocks() {
+                        Ok(data) => data,
+                        Err(_) if self.options.partial => continue,
+                        Err(e) => return Err(e),
+                    };
                     if label == 0xF9 && data.len() >= 4 {
                         self.disposal = (data[0] >> 2) & 7;
                         self.transparent = (data[0] & 1 != 0).then_some(data[3]);
@@ -341,22 +418,24 @@ impl Frames {
                 }
                 0x2C => break,
                 0x3B => return Err(corrupt("end of file")),
+                _ if self.options.partial => {}
                 _ => return Err(corrupt("unknown block")),
             }
         }
         let (screen_w, screen_h) = (self.screen_w, self.screen_h);
         let (left, top, w, h) = (r.u16()?, r.u16()?, r.u16()?, r.u16()?);
         let local_packed = r.u8()?;
-        let palette = if local_packed & 0x80 != 0 {
-            r.palette(local_packed)?
+        let mut palette = if local_packed & 0x80 != 0 {
+            r.palette(local_packed, self.options.partial)?
         } else {
             self.global.clone()
         };
+        let (left, top, w, h) = repaired_frame(self.options.partial, (screen_w, screen_h), (left, top, w, h));
         if w == 0 || h == 0 {
             return Err(corrupt("empty frame"));
         }
         self.options.limits.check(w as u32, h as u32, 1, 1)?;
-        let min_code = r.u8()?;
+        let min_code = repaired_palette_and_code(self.options.partial, &mut palette, r.u8()?);
         let data = r.image_blocks(self.options.partial)?;
         let indices = lzw_decode(&data, min_code, w * h, self.options.partial)?;
         let previous = (self.disposal == 3).then(|| self.canvas.clone());
@@ -421,7 +500,10 @@ impl Iterator for Frames {
             }
             Err(e) => {
                 self.done = true;
-                (self.produced == 0).then_some(Err(e))
+                if self.produced > 0 {
+                    return None;
+                }
+                Some(self.blank_frame().ok_or(e))
             }
         }
     }

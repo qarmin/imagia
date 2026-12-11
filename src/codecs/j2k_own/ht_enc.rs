@@ -266,14 +266,157 @@ pub(crate) fn encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>
         return (Vec::new(), 0);
     }
     let numbps = 32 - largest.leading_zeros();
-    let at = |x: usize, y: usize| {
-        if y < h {
-            sign_magnitude(coefficients[y * w + x])
-        } else {
-            0
-        }
-    };
+    (
+        cleanup_segment(w, h, &|x, y| sign_magnitude(coefficients[y * w + x])),
+        numbps,
+    )
+}
 
+/// Encodes the block as a cleanup pass one bit plane above the end (magnitudes halved) followed by one significance
+/// propagation and one magnitude refinement pass at the last bit plane. Returns the cleanup segment and the segment
+/// of the two refinement passes, or `None` when no magnitude reaches 2 (use [`encode_block`]). Samples of magnitude 1
+/// without a significant neighbour after the cleanup pass are lost (decoded as 0).
+pub(crate) fn encode_block_refined(coefficients: &[i32], w: usize, h: usize) -> Option<(Vec<u8>, Vec<u8>)> {
+    if w == 0 || h == 0 || coefficients.iter().all(|c| c.unsigned_abs() < 2) {
+        return None;
+    }
+    let halved = |x: usize, y: usize| {
+        let c = coefficients[y * w + x];
+        sign_magnitude(if c < 0 { -(c.abs() >> 1) } else { c >> 1 })
+    };
+    let cleanup = cleanup_segment(w, h, &halved);
+    let mut significant: Vec<bool> = coefficients.iter().map(|c| c.unsigned_abs() >= 2).collect();
+    let mut propagation = Forward::new();
+    let mut refinement = Reverse::new();
+    let at = |significant: &[bool], x: isize, y: isize| {
+        x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && significant[y as usize * w + x as usize]
+    };
+    let before = significant.clone();
+    let mut y0 = 0;
+    while y0 < h {
+        let mut x0 = 0;
+        while x0 < w {
+            let mut found = Vec::new();
+            for x in x0..(x0 + 4).min(w) {
+                for y in y0..(y0 + 4).min(h) {
+                    if significant[y * w + x] {
+                        continue;
+                    }
+                    let (xi, yi) = (x as isize, y as isize);
+                    let neighbour = (-1..=1).any(|dy| (-1..=1).any(|dx| at(&significant, xi + dx, yi + dy)));
+                    if !neighbour {
+                        continue;
+                    }
+                    let one = coefficients[y * w + x] != 0;
+                    propagation.bit(one);
+                    if one {
+                        significant[y * w + x] = true;
+                        found.push((x, y));
+                    }
+                }
+            }
+            for (x, y) in found {
+                propagation.bit(coefficients[y * w + x] < 0);
+            }
+            x0 += 4;
+        }
+        y0 += 4;
+    }
+    let mut y0 = 0;
+    while y0 < h {
+        for x in 0..w {
+            for y in y0..(y0 + 4).min(h) {
+                if before[y * w + x] {
+                    refinement.bit(coefficients[y * w + x].unsigned_abs() & 1 != 0);
+                }
+            }
+        }
+        y0 += 4;
+    }
+    let mut segment = propagation.finish();
+    segment.extend(refinement.finish().iter().rev());
+    Some((cleanup, segment))
+}
+
+/// Bits written forwards with a stuffed zero bit after every 0xFF byte (the reader of the significance propagation
+/// pass).
+struct Forward {
+    buf: Vec<u8>,
+    acc: u32,
+    used: u32,
+}
+
+impl Forward {
+    fn new() -> Self {
+        Self {
+            buf: Vec::new(),
+            acc: 0,
+            used: 0,
+        }
+    }
+
+    fn bit(&mut self, bit: bool) {
+        self.acc |= u32::from(bit) << self.used;
+        self.used += 1;
+        let capacity = if self.buf.last() == Some(&0xFF) { 7 } else { 8 };
+        if self.used == capacity {
+            self.buf.push(self.acc as u8);
+            self.acc = 0;
+            self.used = 0;
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        if self.used > 0 {
+            self.buf.push(self.acc as u8);
+        }
+        if self.buf.last() == Some(&0xFF) {
+            self.buf.push(0);
+        }
+        self.buf
+    }
+}
+
+/// Bits in the order the magnitude refinement pass reads them (the segment holds them backwards): the byte after one
+/// above 0x8F that is 0x7F in its low seven bits carries seven bits.
+struct Reverse {
+    buf: Vec<u8>,
+    acc: u32,
+    used: u32,
+    after_high: bool,
+}
+
+impl Reverse {
+    fn new() -> Self {
+        Self {
+            buf: Vec::new(),
+            acc: 0,
+            used: 0,
+            after_high: true,
+        }
+    }
+
+    fn bit(&mut self, bit: bool) {
+        self.acc |= u32::from(bit) << self.used;
+        self.used += 1;
+        if self.after_high && self.used == 7 && self.acc == 0x7F || self.used == 8 {
+            self.buf.push(self.acc as u8);
+            self.after_high = self.acc > 0x8F;
+            self.acc = 0;
+            self.used = 0;
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        if self.used > 0 {
+            self.buf.push(self.acc as u8);
+        }
+        self.buf
+    }
+}
+
+fn cleanup_segment(w: usize, h: usize, at: &dyn Fn(usize, usize) -> u32) -> Vec<u8> {
+    let at = |x: usize, y: usize| if y < h { at(x, y) } else { 0 };
     let mut coder = Coder {
         mel: Mel::new(),
         vlc: Vlc::new(),
@@ -425,5 +568,47 @@ pub(crate) fn encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>
     let length = out.len();
     out[length - 1] = (num_bytes >> 4) as u8;
     out[length - 2] = (out[length - 2] & 0xF0) | (num_bytes & 0xF) as u8;
-    (out, numbps)
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codecs::j2k_own::ht_dec::decode_block_half;
+
+    fn noise(state: &mut u32) -> u32 {
+        *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *state >> 16
+    }
+
+    #[test]
+    fn refinement_passes_read_back_what_is_representable() {
+        let mut state = 1;
+        for round in 0..400 {
+            let (w, h) = (1 + noise(&mut state) as usize % 64, 1 + noise(&mut state) as usize % 64);
+            let spread = [2, 5, 40, 1000][round % 4];
+            let values: Vec<i32> = (0..w * h)
+                .map(|_| {
+                    let r = noise(&mut state);
+                    if r.is_multiple_of(3) {
+                        0
+                    } else {
+                        (r >> 3) as i32 % spread - spread / 2
+                    }
+                })
+                .collect();
+            let Some((cleanup, refinement)) = encode_block_refined(&values, w, h) else {
+                assert!(values.iter().all(|v| v.unsigned_abs() < 2));
+                continue;
+            };
+            let decoded = decode_block_half(&[&cleanup, &refinement], w, h, 2, 3, false).unwrap();
+            for (&c, &d) in values.iter().zip(&decoded) {
+                if c.unsigned_abs() >= 2 || c == 0 {
+                    assert_eq!(d, if c == 0 { 0 } else { 2 * c + c.signum() }, "round {round} {w}x{h}");
+                } else {
+                    assert!(d == 0 || d == 3 * c, "round {round} {w}x{h}");
+                }
+            }
+        }
+    }
 }

@@ -169,20 +169,28 @@ fn new_encoder() -> (Encoder, Stats) {
     )
 }
 
-/// DAC conditioning shared by every table: DC thresholds 2^l / 2^u and the AC band split kx (default 0, 1, 5).
+/// DAC conditioning of one table: DC thresholds 2^l / 2^u and the AC band split kx (default 0, 1, 5).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Cond {
+pub(super) struct TableCond {
     pub dc_l: u8,
     pub dc_u: u8,
     pub ac_kx: u8,
 }
 
-impl Cond {
+impl TableCond {
     pub(super) const DEFAULT: Self = Self {
         dc_l: 0,
         dc_u: 1,
         ac_kx: 5,
     };
+}
+
+/// Conditioning of the luma (table 0) and chroma (table 1) DC and AC tables.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Cond(pub [TableCond; 2]);
+
+impl Cond {
+    pub(super) const DEFAULT: Self = Self([TableCond::DEFAULT; 2]);
 }
 
 struct Dc {
@@ -230,9 +238,10 @@ fn encode_dc(e: &mut Encoder, stats: &mut Stats, dc: &mut Dc, ci: usize, t: usiz
         }
     }
     e.encode(stats, Bin::Dc(t, st), 0);
-    if m < (1 << dc.cond.dc_l) >> 1 {
+    let cond = dc.cond.0[t];
+    if m < (1 << cond.dc_l) >> 1 {
         dc.context[ci] = 0;
-    } else if m > (1 << dc.cond.dc_u) >> 1 {
+    } else if m > (1 << cond.dc_u) >> 1 {
         dc.context[ci] += 8;
     }
     st += 14;
@@ -400,7 +409,7 @@ pub(super) fn encode_scan(stash: &[Stored], restarts: Restarts) -> Vec<u8> {
             &mut e,
             &mut stats,
             t,
-            usize::from(restarts.cond.ac_kx),
+            usize::from(restarts.cond.0[t].ac_kx),
             &block,
             1,
             63,
@@ -442,7 +451,7 @@ pub(super) fn encode_progressive_scan(
                 &mut e,
                 &mut stats,
                 t,
-                usize::from(restarts.cond.ac_kx),
+                usize::from(restarts.cond.0[t].ac_kx),
                 block,
                 ss,
                 se,

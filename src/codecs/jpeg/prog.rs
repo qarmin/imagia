@@ -255,6 +255,7 @@ pub(super) fn append_scans(
     single: bool,
     arithmetic: bool,
     restart: usize,
+    cond: super::arith_enc::Cond,
 ) -> Result<()> {
     let blocks: Vec<[i16; 64]> = stash.iter().map(coefficients).collect();
     let mut grids: Vec<Vec<usize>> = comps
@@ -338,10 +339,11 @@ pub(super) fn append_scans(
             for table in 0..2u8 {
                 let used = |f: &dyn Fn(&Scan) -> bool| f(scan) && scan.comps.iter().any(|&c| comps[c].table == table);
                 if used(&|s| s.ss == 0 && s.ah == 0) {
-                    dac.extend_from_slice(&[table, 0x10]);
+                    let c = cond.0[usize::from(table)];
+                    dac.extend_from_slice(&[table, c.dc_u << 4 | c.dc_l]);
                 }
                 if used(&|s| s.se > 0) {
-                    dac.extend_from_slice(&[0x10 | table, 0x05]);
+                    dac.extend_from_slice(&[0x10 | table, cond.0[usize::from(table)].ac_kx]);
                 }
             }
             if !dac.is_empty() {
@@ -368,7 +370,7 @@ pub(super) fn append_scans(
                 super::arith_enc::Restarts {
                     interval: restart,
                     blocks_per_mcu,
-                    cond: super::arith_enc::Cond::DEFAULT,
+                    cond,
                 },
             ));
             continue;

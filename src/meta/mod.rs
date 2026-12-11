@@ -254,7 +254,7 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     let orientation = if keep_orientation {
         report
             .segments_of(Kind::Exif)
-            .find_map(|s| tiff_header::orientation(bytes.get(s.payload.clone())?))
+            .find_map(|s| segment_orientation(bytes, report.format, s))
             .filter(|&o| o != 1)
     } else {
         None
@@ -280,6 +280,63 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
         }
     }
     apply_edits(bytes, report.format, edits)
+}
+
+pub(crate) fn png_raw_profile_exif(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(feature = "png")]
+    return if kind == b"iTXt" {
+        png::raw_profile_exif_itxt(chunk)
+    } else {
+        png::raw_profile_exif(chunk)
+    };
+    #[cfg(not(feature = "png"))]
+    {
+        let _ = (kind, chunk);
+        None
+    }
+}
+
+pub(crate) fn jxl_brob_exif_body(body: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(feature = "jxl")]
+    {
+        jxl::brob_exif(body)
+    }
+    #[cfg(not(feature = "jxl"))]
+    {
+        let _ = body;
+        None
+    }
+}
+
+/// The TIFF data of a Brotli-compressed JPEG XL `Exif` box.
+fn jxl_brob_exif(bytes: &[u8], segment: &Segment) -> Option<Vec<u8>> {
+    #[cfg(not(feature = "jxl"))]
+    {
+        let _ = (bytes, segment);
+        None
+    }
+    #[cfg(feature = "jxl")]
+    {
+        let header = if util::be32(bytes, segment.range.start) == Some(1) {
+            16
+        } else {
+            8
+        };
+        jxl::brob_exif(bytes.get(segment.range.start + header..segment.range.end)?)
+    }
+}
+
+fn segment_orientation(bytes: &[u8], format: Format, segment: &Segment) -> Option<u16> {
+    #[cfg(feature = "png")]
+    if format == Format::Png && segment.payload.is_empty() {
+        let chunk = bytes.get(segment.range.start + 8..segment.range.end.checked_sub(4)?)?;
+        let kind = bytes.get(segment.range.start + 4..segment.range.start + 8)?;
+        return tiff_header::orientation(&png_raw_profile_exif(kind, chunk)?);
+    }
+    if format == Format::Jxl && segment.label == "brob" && segment.payload.is_empty() {
+        return tiff_header::orientation(&jxl_brob_exif(bytes, segment)?);
+    }
+    tiff_header::orientation(bytes.get(segment.payload.clone())?)
 }
 
 #[cfg(feature = "metadata")]

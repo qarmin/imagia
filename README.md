@@ -115,6 +115,28 @@ Compared one image at a time, single-threaded, against the fastest other tool or
 
 Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
 
+## What to check before integrating
+
+The gaps most likely to matter in an application (the full list is in `TODO.md`, per format in `FORMATS.md`):
+
+- **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
+- **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
+- **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no ICC profile, HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
+- **No encoders for AVIF and for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
+- **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS is not implemented.
+- **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode or a repair writer yet.
+- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`, 3D ASTC, Basis Universal KTX2.
+- **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
+- **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
+- **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
+- **API stability**: the crate is pre-1.0; the module layout of `codecs::*` (for example `codecs::heif::container` and `codecs::jpeg`) may still change.
+
+## Crate structure
+
+Right now the whole project is one monolithic crate: every codec lives in `src/codecs/<format>/` and shares the `Image` type, `Limits`, the threading helpers and the SIMD kernels. Cargo features keep unused formats out of the build, but you cannot depend on a single codec on its own.
+
+If users need it, I can split part or all of the codecs into separate crates (for example JPEG, PNG, WebP, JPEG XL, JPEG 2000, the camera RAW decoder, the HEVC and AV1 decoders) so they can be reused independently, with the shared types in a small core crate. Open an issue with the codec you want to reuse and why.
+
 ## Compared with image-rs
 
 `doc/comparison.md` lists the differences in formats, threads, limits and speed.

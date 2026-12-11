@@ -81,7 +81,7 @@ fn build_dng(layout: &Layout, chunks: &[Vec<u8>], extra: Vec<Tag>) -> Vec<u8> {
         shorts(33421, &[2, 2]),
         bytes(33422, &[0, 1, 1, 2]),
         bytes(50706, &[1, 4, 0, 0]),
-        longs(50717, &[(1_u32 << layout.bits) - 1]),
+        longs(50717, &[u32::MAX >> (32 - u32::from(layout.bits).min(32))]),
         srationals(50721, &[0.6, -0.1, -0.1, -0.3, 1.1, 0.2, -0.1, 0.2, 0.6]),
         shorts(50778, &[21]),
         srationals(50728, &[0.5, 1.0, 0.6]),
@@ -325,6 +325,101 @@ fn deflate_with_the_horizontal_predictor_decodes_exactly() {
         Vec::new(),
     );
     assert_eq!(raw::decode_mosaic(&file).unwrap().samples, samples);
+}
+
+fn wide_layout(w: u32, h: u32, bits: u16, compression: u16, predictor: u16) -> Layout {
+    Layout {
+        width: w,
+        height: h,
+        bits,
+        compression,
+        predictor,
+        chunk: (w, h),
+        tiled: false,
+    }
+}
+
+/// Forward floating point predictor of DNG: byte planes (most significant first) and byte differences with `step`.
+fn float_predict(samples: &[u32], bytes: usize, step: usize) -> Vec<u8> {
+    let mut planes: Vec<u8> = (0..bytes)
+        .flat_map(|k| samples.iter().map(move |s| (s >> (8 * (bytes - 1 - k))) as u8))
+        .collect();
+    for i in (step..planes.len()).rev() {
+        planes[i] = planes[i].wrapping_sub(planes[i - step]);
+    }
+    planes
+}
+
+fn f32_ramp(w: u32, h: u32) -> Vec<f32> {
+    (0..w * h)
+        .map(|i| (i % w) as f32 / w as f32 * 0.5 + (i / w) as f32 / h as f32 * 0.5)
+        .collect()
+}
+
+#[test]
+fn float_samples_with_the_floating_point_predictor_are_scaled_to_sixteen_bits() {
+    let (w, h) = (16, 8);
+    let values = f32_ramp(w, h);
+    for (predictor, factor) in [(3, 1), (34894, 2), (34895, 4)] {
+        let mut bytes = Vec::new();
+        for row in values.chunks(w as usize) {
+            let bits: Vec<u32> = row.iter().map(|v| v.to_bits()).collect();
+            bytes.extend(float_predict(&bits, 4, factor));
+        }
+        let file = build_dng(
+            &wide_layout(w, h, 32, 8, predictor),
+            &[miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 6)],
+            vec![shorts(339, &[3]), srationals(50717, &[1.0])],
+        );
+        let mosaic = raw::decode_mosaic(&file).unwrap();
+        assert_eq!(mosaic.bits, 16);
+        assert_eq!(mosaic.white, [65535.0]);
+        let expected: Vec<u16> = values.iter().map(|v| (v * 65535.0).round() as u16).collect();
+        assert_eq!(mosaic.samples, expected, "predictor {predictor}");
+    }
+}
+
+#[test]
+fn uncompressed_half_floats_follow_the_white_level() {
+    let (w, h) = (8, 4);
+    let halves: Vec<u16> = (0..w * h).map(|i| (0x3800 + i * 8) as u16).collect();
+    let data: Vec<u8> = halves.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(
+        &wide_layout(w, h, 16, 1, 1),
+        &[data],
+        vec![shorts(339, &[3]), srationals(50717, &[2.0])],
+    );
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    for (&h, &got) in halves.iter().zip(&mosaic.samples) {
+        let (exp, mant) = (i32::from((h >> 10) & 31), f64::from(h & 0x3FF));
+        let value = (1.0 + mant / 1024.0) * 2f64.powi(exp - 15);
+        assert_eq!(got, (value / 2.0 * 65535.0).round() as u16);
+    }
+}
+
+#[test]
+fn thirty_two_bit_integers_are_scaled_by_the_default_white_level() {
+    let (w, h) = (8, 4);
+    let values: Vec<u32> = (0..w * h).map(|i: u32| i.wrapping_mul(0x0800_0001)).collect();
+    let mut deltas = values.clone();
+    for row in deltas.chunks_mut(w as usize) {
+        for i in (1..row.len()).rev() {
+            row[i] = row[i].wrapping_sub(row[i - 1]);
+        }
+    }
+    let data: Vec<u8> = deltas.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(
+        &wide_layout(w, h, 32, 8, 2),
+        &[miniz_oxide::deflate::compress_to_vec_zlib(&data, 6)],
+        Vec::new(),
+    );
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    let expected: Vec<u16> = values
+        .iter()
+        .map(|&v| (f64::from(v) * 65535.0 / f64::from(u32::MAX)).round() as u16)
+        .collect();
+    assert_eq!(mosaic.samples, expected);
+    assert_eq!(mosaic.white, [65535.0]);
 }
 
 #[test]
@@ -989,6 +1084,38 @@ fn linear_raw_with_jpeg_xl_tiles_decodes_exactly() {
 }
 
 #[test]
+fn planar_linear_raw_is_interleaved() {
+    let (w, h) = (8, 6);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let samples: Vec<u16> = (0..w * h * 3).map(|i| (i * 37 % 60000) as u16).collect();
+    let planes: Vec<Vec<u8>> = (0..3)
+        .map(|p| {
+            (0..(w * h) as usize)
+                .flat_map(|i| samples[i * 3 + p].to_le_bytes())
+                .collect()
+        })
+        .collect();
+    let extra = vec![
+        shorts(262, &[34892]),
+        shorts(277, &[3]),
+        shorts(258, &[16, 16, 16]),
+        shorts(284, &[2]),
+    ];
+    let file = build_dng(&layout, &planes, extra);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.planes, 3);
+    assert_eq!(mosaic.samples, samples);
+}
+
+#[test]
 fn metadata_of_cr3_and_mrw_containers_comes_from_their_tiff_blocks() {
     let tiff = build_tiff(b"II*\0\0\0\0\0", vec![shorts(274, &[6]), ascii(271, "Canon")], &[]);
     let boxed = |kind: &[u8; 4], body: &[u8]| {
@@ -1242,4 +1369,155 @@ fn olympus_interlaced_rows_and_the_phase_from_the_thumbnail() {
     );
     let preview = Decode::new(&file).format(Format::Raw).raw_preview(true).run().unwrap();
     assert_eq!((preview.width(), preview.height()), (w as u32, h as u32));
+}
+
+#[test]
+fn default_scale_stretches_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(&layout, &[data], vec![srationals(50718, &[2.0, 1.0])]);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.default_scale, [2.0, 1.0]);
+    let image = mosaic.develop(Tone::Linear).unwrap();
+    assert_eq!((image.width(), image.height()), (w * 2, h));
+}
+
+#[test]
+fn cfa_plane_colour_remaps_the_pattern_values() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(&layout, &[data], vec![bytes(50710, &[2, 1, 0])]);
+    let mosaic = raw::decode_mosaic(&file).unwrap();
+    assert_eq!(mosaic.cfa.as_ref().unwrap().pattern, [2, 1, 1, 0]);
+}
+
+#[test]
+fn staggered_cfa_layout_is_refused() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let file = build_dng(&layout, std::slice::from_ref(&data), vec![shorts(50711, &[1])]);
+    raw::decode_mosaic(&file).unwrap();
+    let file = build_dng(&layout, &[data], vec![shorts(50711, &[3])]);
+    raw::decode_mosaic(&file).unwrap_err();
+}
+
+#[test]
+fn trim_bounds_crops_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let mut list = 1u32.to_be_bytes().to_vec();
+    for v in [6u32, 0x0103_0000, 0, 16, 2, 4, 12, 10] {
+        list.extend(v.to_be_bytes());
+    }
+    let file = build_dng(&layout, &[data], vec![undefined(51022, list)]);
+    let image = raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap();
+    assert_eq!((image.width(), image.height()), (6, 10));
+}
+
+#[test]
+fn warp_rectilinear_resamples_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let develop = |kr0: f64| {
+        let mut params = 1u32.to_be_bytes().to_vec();
+        for v in [kr0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.5] {
+            params.extend(v.to_be_bytes());
+        }
+        let mut list = 1u32.to_be_bytes().to_vec();
+        for v in [1u32, 0x0103_0000, 0, params.len() as u32] {
+            list.extend(v.to_be_bytes());
+        }
+        list.extend(params);
+        let file = build_dng(&layout, std::slice::from_ref(&data), vec![undefined(51022, list)]);
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    let plain = {
+        let file = build_dng(&layout, std::slice::from_ref(&data), Vec::new());
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    assert_eq!(develop(1.0).pixels(), plain.pixels());
+    assert_ne!(develop(0.5).pixels(), plain.pixels());
+}
+
+#[test]
+fn warp_fisheye_resamples_the_developed_picture() {
+    let (w, h) = (16, 16);
+    let layout = Layout {
+        width: w,
+        height: h,
+        bits: 16,
+        compression: 1,
+        predictor: 1,
+        chunk: (w, h),
+        tiled: false,
+    };
+    let data: Vec<u8> = test_samples(w, h, 16).iter().flat_map(|s| s.to_le_bytes()).collect();
+    let develop = |opcode: u32, k: [f64; 4]| {
+        let mut params = 1u32.to_be_bytes().to_vec();
+        for v in k.into_iter().chain([0.5, 0.5]) {
+            params.extend(v.to_be_bytes());
+        }
+        let mut list = 1u32.to_be_bytes().to_vec();
+        for v in [opcode, 0x0103_0000, 0, params.len() as u32] {
+            list.extend(v.to_be_bytes());
+        }
+        list.extend(params);
+        let file = build_dng(&layout, std::slice::from_ref(&data), vec![undefined(51022, list)]);
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    let plain = {
+        let file = build_dng(&layout, std::slice::from_ref(&data), Vec::new());
+        raw::decode_mosaic(&file).unwrap().develop(Tone::Linear).unwrap()
+    };
+    assert_eq!(develop(2, [1.0, 0.0, 0.0, 0.0]).width(), plain.width());
+    assert_ne!(develop(2, [1.0, 0.0, 0.0, 0.0]).pixels(), plain.pixels());
+    assert_ne!(
+        develop(2, [1.0, 0.0, 0.0, 0.0]).pixels(),
+        develop(2, [0.5, 0.0, 0.0, 0.0]).pixels()
+    );
 }

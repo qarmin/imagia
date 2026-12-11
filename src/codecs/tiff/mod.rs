@@ -522,6 +522,7 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     let batch = crate::threading::resolve(codec.options.threads).clamp(1, 16);
     let partial = codec.options.partial;
     let mut failed = 0;
+    let mut first_failed = usize::MAX;
     let mut first = 0;
     while first < total {
         let last = (first + batch).min(total);
@@ -529,7 +530,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
         for index in first..last {
             match chunk_job(g, c, codec, bytes, per_plane, across, index) {
                 Ok(job) => jobs.push(job),
-                Err(_) if partial => failed += 1,
+                Err(_) if partial => {
+                    failed += 1;
+                    first_failed = first_failed.min(index % per_plane / across * c.size.1);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -543,7 +547,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
                     Sink::Planes(planes) => place_chunk(g, job, &raw, &mut planes[job.plane]),
                     Sink::Words(words) => place_chunk_words(g, job, &raw, words),
                 },
-                Err(_) if partial => failed += 1,
+                Err(_) if partial => {
+                    failed += 1;
+                    first_failed = first_failed.min(job.y0);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -551,6 +558,10 @@ fn read_chunks(g: &Geometry, c: &Chunks, codec: &Codec, bytes: &[u8], sink: &mut
     }
     if failed > 0 && failed == total {
         return Err(corrupt("no strip or tile could be decoded"));
+    }
+    if failed > 0 {
+        let valid_rows = first_failed.min(g.height);
+        crate::report::record_rows(valid_rows, g.height);
     }
     Ok(())
 }
@@ -977,11 +988,17 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
 pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
     let mut images = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut ifd = Ifd::parse(bytes)?;
+    let partial = options.partial;
+    let mut ifd = Ifd::parse_with(bytes, None, partial)?;
     seen.insert(ifd.at);
     let mut total = 0u64;
     loop {
-        let image = match decode_ifd(&ifd, bytes, options, false)? {
+        let decoded = match decode_ifd(&ifd, bytes, options, false) {
+            Ok(decoded) => decoded,
+            Err(_) if partial && !images.is_empty() => break,
+            Err(e) => return Err(e),
+        };
+        let image = match decoded {
             Decoded::Image(image) => image,
             Decoded::Float(f) => f.to_image(16)?,
         };
@@ -997,13 +1014,17 @@ pub(crate) fn decode_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<
             });
         }
         images.push(image);
-        if ifd.next == 0 || !seen.insert(ifd.next) || ifd.next >= bytes.len() {
+        if ifd.next == 0 || !seen.insert(ifd.next) {
             break;
         }
-        ifd = match Ifd::parse_at(bytes, Some(ifd.next)) {
-            Ok(next) => next,
-            Err(_) => break,
+        let linked = Ifd::parse_with(bytes, Some(ifd.next), partial)
+            .ok()
+            .filter(|next| !partial || (next.has(256) && next.has(257)));
+        ifd = match linked.or_else(|| partial.then(|| ifd.scan_next(&seen)).flatten()) {
+            Some(next) => next,
+            None => break,
         };
+        seen.insert(ifd.at);
     }
     Ok(images)
 }
@@ -1236,7 +1257,12 @@ fn old_style_jpeg_chunks(
 }
 
 fn decode_inner(bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {
-    decode_ifd(&Ifd::parse(bytes)?, bytes, options, want_float)
+    decode_ifd(
+        &Ifd::parse_with(bytes, None, options.partial)?,
+        bytes,
+        options,
+        want_float,
+    )
 }
 
 fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool) -> Result<Decoded> {

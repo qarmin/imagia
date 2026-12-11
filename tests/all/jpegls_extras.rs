@@ -222,3 +222,75 @@ fn oversize_sides_round_trip() {
         assert!(Decode::new(&bytes).limits(limits).run().unwrap() == image, "{w}x{h}");
     }
 }
+
+#[test]
+fn mapping_tables_round_trip() {
+    let indices: Vec<u16> = noisy(21, 13, 1, 8, 9);
+    let image = Image::from_samples(21, 13, 8, ColorType::Gray, indices.clone()).unwrap();
+    let narrow: Vec<u16> = (0..256).map(|i| 255 - i).collect();
+    let decoded = Decode::new(&imgalifier::encode_jpegls_mapped(&image, &narrow).unwrap())
+        .run()
+        .unwrap();
+    assert_eq!(decoded.bits(), 8);
+    let expected: Vec<u16> = indices.iter().map(|&i| narrow[usize::from(i)]).collect();
+    assert_eq!(decoded.samples_u16(), expected);
+
+    let wide_indices = noisy(40, 30, 1, 16, 4).iter().map(|&v| v % 40000).collect::<Vec<_>>();
+    let image = Image::from_samples(40, 30, 16, ColorType::Gray, wide_indices.clone()).unwrap();
+    let wide: Vec<u16> = (0..40000u32).map(|i| (i * 3 + 7) as u16).collect();
+    let bytes = imgalifier::encode_jpegls_mapped(&image, &wide).unwrap();
+    assert!(
+        bytes.windows(2).filter(|w| *w == [0xFF, 0xF8]).count() >= 2,
+        "table split into LSE type 2 and 3"
+    );
+    let decoded = Decode::new(&bytes).run().unwrap();
+    assert_eq!(decoded.bits(), 16);
+    let expected: Vec<u16> = wide_indices.iter().map(|&i| wide[usize::from(i)]).collect();
+    assert_eq!(decoded.samples_u16(), expected);
+
+    imgalifier::encode_jpegls_mapped(&image, &wide[..100]).unwrap_err();
+    imgalifier::encode_jpegls_mapped(&image, &[]).unwrap_err();
+}
+
+#[test]
+fn point_transform_scales_samples_up() {
+    for (channels, color) in [(1, ColorType::Gray), (3, ColorType::Rgb)] {
+        let samples = noisy(21, 13, channels, 6, 9);
+        let narrow = Image::from_samples(21, 13, 6, color, samples.clone()).unwrap();
+        let mut bytes = narrow.encode(Encode::JpegLs).unwrap();
+        let sof = find(&bytes, &[0xFF, 0xF7]);
+        bytes[sof + 4] = 8;
+        let sos = find(&bytes, &[0xFF, 0xDA]);
+        let len = usize::from(bytes[sos + 2]) << 8 | usize::from(bytes[sos + 3]);
+        bytes[sos + 1 + len] = 2;
+        let wide = Decode::new(&bytes).run().unwrap();
+        let expected = Image::from_samples(21, 13, 8, color, samples.iter().map(|&v| v << 2).collect()).unwrap();
+        assert_eq!(wide, expected, "{channels} channels");
+    }
+}
+
+#[test]
+fn point_transform_encoder_drops_low_bits() {
+    for (channels, color) in [(1, ColorType::Gray), (3, ColorType::Rgb)] {
+        for (bits, shift) in [(8u8, 2u8), (8, 5), (16, 4), (12, 1)] {
+            let samples = noisy(21, 13, channels, bits, 3);
+            let image = Image::from_samples(21, 13, bits, color, samples.clone()).unwrap();
+            let bytes = imgalifier::encode_jpegls_point_transform(&image, 0, shift).unwrap();
+            let expected = Image::from_samples(
+                21,
+                13,
+                bits,
+                color,
+                samples.iter().map(|&v| v >> shift << shift).collect(),
+            )
+            .unwrap();
+            assert_eq!(
+                Decode::new(&bytes).run().unwrap(),
+                expected,
+                "{channels} ch {bits} bits shift {shift}"
+            );
+        }
+    }
+    let image = Image::from_samples(4, 4, 8, ColorType::Gray, vec![0; 16]).unwrap();
+    imgalifier::encode_jpegls_point_transform(&image, 0, 7).unwrap_err();
+}

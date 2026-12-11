@@ -19,9 +19,62 @@ pub enum Error {
     Panic { codec: &'static str, message: String },
 }
 
+/// Stable classification of an [`Error`] for tools that sort files (see [`Error::kind`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorKind {
+    UnknownFormat,
+    Unsupported,
+    /// The data ends before the structure is complete.
+    Truncated,
+    /// A CRC, Adler or other checksum does not match.
+    BadChecksum,
+    /// The signature or the header is missing or invalid.
+    BadHeader,
+    /// Other damaged data.
+    Corrupt,
+    LimitExceeded,
+    InvalidArgument,
+    Io,
+    /// A panic inside a codec, caught by the `catch-panics` feature.
+    Internal,
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
+    /// Classifies the error; damage kinds are derived from the codec's message, so a codec that words its error differently gives [`ErrorKind::Corrupt`].
+    #[must_use]
+    pub fn kind(&self) -> ErrorKind {
+        match self {
+            Self::UnknownFormat => ErrorKind::UnknownFormat,
+            Self::FeatureDisabled { .. } | Self::Unsupported { .. } => ErrorKind::Unsupported,
+            Self::LimitExceeded { .. } => ErrorKind::LimitExceeded,
+            Self::InvalidArgument(_) => ErrorKind::InvalidArgument,
+            Self::File { .. } => ErrorKind::Io,
+            Self::Panic { .. } => ErrorKind::Internal,
+            Self::Corrupt { message, .. } => {
+                let message = message.to_ascii_lowercase();
+                let has = |words: &[&str]| words.iter().any(|word| message.contains(word));
+                if has(&[
+                    "truncated",
+                    "unexpected end",
+                    "unexpected eof",
+                    "ends early",
+                    "too short",
+                    "past the end",
+                ]) {
+                    ErrorKind::Truncated
+                } else if has(&["crc", "checksum", "adler"]) {
+                    ErrorKind::BadChecksum
+                } else if has(&["magic", "signature", "header", "not a "]) {
+                    ErrorKind::BadHeader
+                } else {
+                    ErrorKind::Corrupt
+                }
+            }
+        }
+    }
+
     pub(crate) fn corrupt(codec: &'static str, message: impl std::fmt::Display) -> Self {
         Self::Corrupt {
             codec,

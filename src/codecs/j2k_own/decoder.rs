@@ -98,7 +98,7 @@ fn inverse_mct(planes: &mut Planes) -> Result<()> {
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
-    let stream = codestream::parse(codestream_bytes(bytes)?)?;
+    let stream = codestream::parse(codestream_bytes(bytes)?, options.partial)?;
     let siz = &stream.siz;
     let jp2 = jp2::parse(bytes)?;
     let channel_count = if jp2.palette.is_some() {
@@ -131,10 +131,15 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mut comps: Vec<Component> = (0..siz.comps.len())
         .map(|c| {
             let (_, _, w, h) = component_size(siz, c);
+            let fill = if options.partial && !siz.comps[c].signed {
+                1i32 << siz.comps[c].precision.saturating_sub(1)
+            } else {
+                0
+            };
             Component {
                 w,
                 h,
-                samples: vec![0; w * h],
+                samples: vec![fill; w * h],
             }
         })
         .collect();
@@ -146,6 +151,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         .filter_map(|(index, tile)| tile.as_ref().map(|t| (index, t)))
         .collect();
     let inner_threads = (workers / work.len().clamp(1, workers.max(1))).max(1);
+    let mut bad_tiles: Vec<bool> = stream
+        .tiles
+        .iter()
+        .map(|tile| tile.as_ref().is_none_or(|t| t.truncated))
+        .collect();
     // Batches of `workers` tiles bound the memory of decoded tiles that wait to be placed.
     for batch in work.chunks(workers.max(1)) {
         let decoded_tiles = crate::threading::map_parallel(batch, workers, |&(index, tile)| {
@@ -155,7 +165,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 &tile.params,
                 &tile.data,
                 tile.packed.as_deref(),
-                tile.truncated,
+                tile.truncated || options.partial,
                 inner_threads,
             )?;
             let array = tile.params.global.mct == Mct::Array && tile.params.multi.has_stages();
@@ -166,9 +176,16 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
             }
             Ok::<_, crate::Error>((decoded, array))
         });
-        for decoded in decoded_tiles {
+        for (&(index, _), decoded) in batch.iter().zip(decoded_tiles) {
             // An array transform brings its own offsets instead of the DC level shift (as OpenJPEG decodes it).
-            let (decoded, array) = decoded?;
+            let (decoded, array) = match decoded {
+                Ok(tile) => tile,
+                Err(_) if options.partial => {
+                    bad_tiles[index] = true;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             for (c, info) in siz.comps.iter().enumerate() {
                 let rect = (
                     decoded.rect.0.div_ceil(info.dx),
@@ -202,6 +219,12 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                 }
             }
         }
+    }
+    if options.partial
+        && let Some(first) = bad_tiles.iter().position(|&bad| bad)
+    {
+        let tile_top = siz.tile_y0 + first / siz.tiles_across() * siz.tile_h;
+        crate::report::record_rows(tile_top.max(siz.y0) - siz.y0, height);
     }
     let max = (1i32 << precision) - 1;
     let mut channels: Vec<Channel> = comps

@@ -2,6 +2,7 @@
 
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
 mod animation;
+mod astc_encode;
 mod astc_files;
 #[cfg(feature = "avif")]
 mod avif_common;
@@ -11,6 +12,8 @@ mod avif_encoded;
 mod avif_regressions;
 mod avif_sequence;
 mod bmp_damaged_files;
+mod bmp_dib;
+mod carve_partial;
 #[cfg(feature = "all")]
 mod codecs;
 #[cfg(feature = "all")]
@@ -20,14 +23,21 @@ mod corpus_hostile;
 #[cfg(feature = "all")]
 mod corpus_round_trip;
 mod corpus_threads;
+mod damage_partial;
 mod dds_encoders;
+mod dds_partial;
+mod dds_snorm;
+mod decode_report;
 mod decode_strict;
+mod decode_strict_simple;
 mod dicom_frames;
 #[cfg(feature = "dicom-rs")]
 mod dicom_rs_adapter;
+mod error_kind;
 mod exif;
 mod exr_deep;
 mod exr_dwa;
+mod exr_partial;
 mod fits_wide;
 #[cfg(all(
     feature = "exr",
@@ -40,6 +50,7 @@ mod fits_wide;
 mod float_images;
 mod format_list;
 mod frame_limits;
+mod gain_map_libavif;
 #[cfg(feature = "gif")]
 mod gif_local_palettes;
 mod hdr_xyze;
@@ -56,10 +67,15 @@ mod heif_mini;
 mod heif_pipeline;
 #[cfg(feature = "heif")]
 mod heif_unci_compression;
+mod heif_unci_libheif;
 mod high_bit_depth;
+#[cfg(feature = "htj2k")]
+mod htj2k_openjph;
 mod icc;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
+mod j2k_partial;
+mod j2k_styles;
 #[cfg(all(feature = "jpeg", feature = "png"))]
 mod jpeg_12bit;
 mod jpeg_cmyk;
@@ -69,10 +85,17 @@ mod jpeg_hierarchical;
 #[cfg(feature = "jpeg-lossless")]
 mod jpeg_lossless_extended;
 mod jpeg_restart;
+#[cfg(feature = "jpeg")]
+mod jpeg_resync;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpegls_extras;
+#[cfg(feature = "jpeg-ls")]
+mod jpegls_partial;
 mod jxl_cicp;
+mod jxl_float_libjxl;
+#[cfg(feature = "jxl")]
+mod jxl_partial;
 mod ktx_files;
 mod low_depth_encode;
 mod meta_exif;
@@ -110,11 +133,14 @@ mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
 mod pkm_etc;
+#[cfg(feature = "png")]
+mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
+mod raster_partial;
 mod raw_encode;
 mod raw_own;
 mod readme_example;
@@ -148,6 +174,8 @@ mod tiff_compressions;
 #[cfg(feature = "tiff")]
 mod tiff_damaged_files;
 mod tiff_old_jpeg;
+#[cfg(feature = "tiff")]
+mod tiff_partial_ifd;
 mod tiff_planar_jpeg;
 #[cfg(feature = "tiff")]
 mod tiff_planar_ycbcr;
@@ -157,3 +185,5 @@ mod tiff_reference_black_white;
 mod tiff_variants;
 mod tiff_ycbcr;
 mod vtf_files;
+#[cfg(feature = "webp")]
+mod webp_resync;

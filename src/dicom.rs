@@ -278,13 +278,20 @@ pub enum Photometric {
     Rgb,
     YbrFull,
     YbrFull422,
+    YbrPartial420,
+    YbrPartial422,
     YbrRct,
     YbrIct,
-    /// Any other value (YBR_PARTIAL_420, retired ones): decoded as the codestream says.
+    /// Any other value (retired ones): decoded as the codestream says.
     Other,
 }
 
 impl Photometric {
+    /// Whether native frames store the chroma at reduced resolution.
+    const fn is_subsampled(self) -> bool {
+        matches!(self, Self::YbrFull422 | Self::YbrPartial420 | Self::YbrPartial422)
+    }
+
     /// Accepts DICOM's trailing space padding.
     pub fn from_dicom(value: &str) -> Self {
         match value.trim_end_matches(['\0', ' ']) {
@@ -294,6 +301,8 @@ impl Photometric {
             "RGB" => Self::Rgb,
             "YBR_FULL" => Self::YbrFull,
             "YBR_FULL_422" => Self::YbrFull422,
+            "YBR_PARTIAL_420" => Self::YbrPartial420,
+            "YBR_PARTIAL_422" => Self::YbrPartial422,
             "YBR_RCT" => Self::YbrRct,
             "YBR_ICT" => Self::YbrIct,
             _ => Self::Other,
@@ -349,7 +358,7 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
         TransferSyntax::ExplicitVrBigEndian => {
             return Err(Error::unsupported("native", "big endian pixel data"));
         }
-        TransferSyntax::RleLossless => ybr_full_to_rgb(decode_rle(frame, shape)?, shape)?,
+        TransferSyntax::RleLossless => ybr_to_rgb(decode_rle(frame, shape)?, shape)?,
         _ => {
             let format = ts.format().ok_or_else(|| Error::unsupported("dicom", ts.uid()))?;
             let frame = trim_padding(frame);
@@ -369,7 +378,7 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
                         None => image,
                     }
                 }
-                _ => ybr_full_to_rgb(decode(frame)?, shape)?,
+                _ => ybr_to_rgb(decode(frame)?, shape)?,
             }
         }
     };
@@ -389,8 +398,8 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
 }
 
 fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
-    if shape.photometric == Photometric::YbrFull422 && shape.color == ColorType::Rgb {
-        return decode_native_ybr_422(frame, shape);
+    if shape.color == ColorType::Rgb && shape.photometric.is_subsampled() {
+        return decode_native_subsampled(frame, shape);
     }
     let len = shape.width as usize
         * shape.height as usize
@@ -406,17 +415,22 @@ fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
         shape.color,
         data,
     )?;
-    ybr_full_to_rgb(retag(image, shape.bits_stored), shape)
+    ybr_to_rgb(retag(image, shape.bits_stored), shape)
 }
 
-/// YBR_FULL_422 native frames store Y1 Y2 Cb Cr for each pair of pixels (PS3.5 8.2.1 and PS3.3 C.7.6.3.1.2).
-fn decode_native_ybr_422(frame: &[u8], shape: FrameShape) -> Result<Image> {
+/// Native frames of the subsampled YBR photometrics (PS3.5 8.2.1): YBR_FULL_422 and YBR_PARTIAL_422 store Y1 Y2 Cb Cr
+/// for each pair of pixels, YBR_PARTIAL_420 stores Y1 Y2 Y3 Y4 Cb Cr for each 2x2 block (Y1 Y2 the upper row).
+fn decode_native_subsampled(frame: &[u8], shape: FrameShape) -> Result<Image> {
     let (w, h) = (shape.width as usize, shape.height as usize);
-    if !w.is_multiple_of(2) {
-        return Err(Error::corrupt("native", "YBR_FULL_422 with an odd number of columns"));
+    let quad = shape.photometric == Photometric::YbrPartial420;
+    if !w.is_multiple_of(2) || (quad && !h.is_multiple_of(2)) {
+        return Err(Error::corrupt(
+            "native",
+            "subsampled YBR frame with an odd number of columns or rows",
+        ));
     }
     let wide = shape.bits_stored > 8;
-    let len = w * h * 2 * if wide { 2 } else { 1 };
+    let len = if quad { w * h * 3 / 2 } else { w * h * 2 } * if wide { 2 } else { 1 };
     let data = frame
         .get(..len)
         .ok_or_else(|| Error::corrupt("native", format!("{} bytes, {len} expected", frame.len())))?;
@@ -425,12 +439,25 @@ fn decode_native_ybr_422(frame: &[u8], shape: FrameShape) -> Result<Image> {
     } else {
         data.iter().map(|&b| u16::from(b)).collect()
     };
-    let full: Vec<u16> = samples
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|&[y1, y2, cb, cr]| [y1, cb, cr, y2, cb, cr])
-        .collect();
+    let mut full = vec![0u16; w * h * 3];
+    let mut put = |x: usize, y: usize, ycc: [u16; 3]| full[(y * w + x) * 3..][..3].copy_from_slice(&ycc);
+    if quad {
+        for (block, s) in samples.as_chunks::<6>().0.iter().enumerate() {
+            let (x, y) = (block % (w / 2) * 2, block / (w / 2) * 2);
+            let &[y1, y2, y3, y4, cb, cr] = s;
+            put(x, y, [y1, cb, cr]);
+            put(x + 1, y, [y2, cb, cr]);
+            put(x, y + 1, [y3, cb, cr]);
+            put(x + 1, y + 1, [y4, cb, cr]);
+        }
+    } else {
+        for (pair, s) in samples.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (pair % (w / 2) * 2, pair / (w / 2));
+            let &[y1, y2, cb, cr] = s;
+            put(x, y, [y1, cb, cr]);
+            put(x + 1, y, [y2, cb, cr]);
+        }
+    }
     let image = Image::from_samples(
         shape.width,
         shape.height,
@@ -439,10 +466,14 @@ fn decode_native_ybr_422(frame: &[u8], shape: FrameShape) -> Result<Image> {
         full,
     )?;
     let full_shape = FrameShape {
-        photometric: Photometric::YbrFull,
+        photometric: if quad || shape.photometric == Photometric::YbrPartial422 {
+            Photometric::YbrPartial422
+        } else {
+            Photometric::YbrFull
+        },
         ..shape
     };
-    ybr_full_to_rgb(retag(image, shape.bits_stored), full_shape)
+    ybr_to_rgb(retag(image, shape.bits_stored), full_shape)
 }
 
 /// Deflated Image Frame Compression: a raw deflate stream (RFC 1951), zlib-wrapped ones are accepted too.
@@ -500,15 +531,18 @@ fn mark_rgb_jpeg(data: &[u8], shape: FrameShape) -> Option<Vec<u8>> {
     None
 }
 
-/// YBR_FULL samples of the lossless syntaxes (and native frames) to RGB with the full-range matrix of PS3.3 C.7.6.3.1.2.
-fn ybr_full_to_rgb(image: Image, shape: FrameShape) -> Result<Image> {
-    match shape.photometric {
+/// YBR_FULL and YBR_PARTIAL samples of the lossless syntaxes (and native frames) to RGB with the matrices of
+/// PS3.3 C.7.6.3.1.2; partial range puts Y in 16 to 235 and Cb, Cr in 16 to 240 (scaled for deeper samples).
+fn ybr_to_rgb(image: Image, shape: FrameShape) -> Result<Image> {
+    let partial = match shape.photometric {
         // Lossless JPEG, JPEG-LS and RLE codestreams labelled YBR_FULL_422 hold full-size chroma (PS3.5 8.2.1).
-        Photometric::YbrFull | Photometric::YbrFull422 if image.channels() == 3 => {}
+        Photometric::YbrFull | Photometric::YbrFull422 if image.channels() == 3 => false,
+        Photometric::YbrPartial420 | Photometric::YbrPartial422 if image.channels() == 3 => true,
         _ => return Ok(image),
-    }
+    };
     let (bits, max) = (image.bits(), i32::from(crate::max_value(image.bits())));
     let half = f64::from(1u32 << (bits - 1));
+    let scale = f64::from(1u32 << bits.saturating_sub(8));
     let samples: Vec<u16> = image
         .samples_u16()
         .as_chunks::<3>()
@@ -516,8 +550,13 @@ fn ybr_full_to_rgb(image: Image, shape: FrameShape) -> Result<Image> {
         .iter()
         .flat_map(|&[y, cb, cr]| {
             let (y, cb, cr) = (f64::from(y), f64::from(cb) - half, f64::from(cr) - half);
-            [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb]
-                .map(|v| (v.round() as i32).clamp(0, max) as u16)
+            let rgb = if partial {
+                let y = 1.1644 * (y - 16.0 * scale);
+                [y + 1.5960 * cr, y - 0.3917 * cb - 0.8129 * cr, y + 2.0172 * cb]
+            } else {
+                [y + 1.402 * cr, y - 0.344_136 * cb - 0.714_136 * cr, y + 1.772 * cb]
+            };
+            rgb.map(|v| (v.round() as i32).clamp(0, max) as u16)
         })
         .collect();
     Image::from_samples(image.width(), image.height(), bits, ColorType::Rgb, samples)
@@ -645,6 +684,39 @@ mod tests {
         );
         let odd = FrameShape { width: 3, ..shape };
         decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, odd).unwrap_err();
+    }
+
+    #[test]
+    fn native_ybr_partial_420_shares_chroma_per_block() {
+        let shape = FrameShape {
+            photometric: Photometric::YbrPartial420,
+            ..FrameShape::new(2, 2, 8, ColorType::Rgb)
+        };
+        let gray = decode_frame(
+            TransferSyntax::ExplicitVrLittleEndian,
+            &[16, 126, 180, 235, 128, 128],
+            shape,
+        )
+        .unwrap();
+        assert_eq!(
+            gray.samples_u16(),
+            vec![0, 0, 0, 128, 128, 128, 191, 191, 191, 255, 255, 255]
+        );
+        let tall = FrameShape { height: 3, ..shape };
+        decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[0; 12], tall).unwrap_err();
+        let short = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[0; 5], shape);
+        short.unwrap_err();
+    }
+
+    #[test]
+    fn native_ybr_partial_422_pairs() {
+        let shape = FrameShape {
+            photometric: Photometric::YbrPartial422,
+            ..FrameShape::new(2, 1, 8, ColorType::Rgb)
+        };
+        let image = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[16, 235, 128, 240], shape).unwrap();
+        // Cr 240 adds 1.596 * 112 to red
+        assert_eq!(image.samples_u16(), vec![179, 0, 0, 255, 164, 255]);
     }
 
     #[test]

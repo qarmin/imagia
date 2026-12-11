@@ -1,7 +1,7 @@
 //! DNG files written by `Encode::Dng` read back by the raw decoder.
 
 #![cfg(feature = "raw")]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use imgalifier::{ColorType, Encode, Format, Image};
 
@@ -43,4 +43,33 @@ fn the_exif_of_a_tiff_based_raw_is_a_standalone_block_without_image_pointers() {
     let ids: Vec<u16> = parsed.entries().iter().map(|e| e.tag.id).collect();
     assert!(ids.contains(&50706), "DNGVersion kept");
     assert!(!ids.iter().any(|id| [273, 279, 324, 325, 330].contains(id)), "{ids:?}");
+}
+
+#[test]
+fn exiftool_reads_the_written_dng_without_warnings() {
+    let image = Image::from_u8(32, 24, ColorType::Rgb, vec![90; 32 * 24 * 3]).unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/dng_enc");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("exiftool.dng");
+    std::fs::write(&path, image.encode(Encode::Dng).unwrap()).unwrap();
+    let Ok(run) = std::process::Command::new("exiftool")
+        .arg("-a")
+        .arg("-G1")
+        .arg(&path)
+        .output()
+    else {
+        eprintln!("exiftool not installed, skipped");
+        return;
+    };
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert!(!text.contains("Warning") && !text.contains("Error"), "{text}");
+    for expected in [
+        "DNG Version",
+        "CFA Pattern",
+        "White Level",
+        "Color Matrix 1",
+        "Photometric Interpretation",
+    ] {
+        assert!(text.contains(expected), "{expected} missing in\n{text}");
+    }
 }

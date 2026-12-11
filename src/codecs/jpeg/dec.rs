@@ -230,6 +230,26 @@ impl Bits<'_> {
         Err(corrupt("invalid Huffman code"))
     }
 
+    /// Position of the next RSTn marker at or after the read position (stops at any other marker), as its number 0 to 7.
+    fn find_restart(&mut self) -> Option<u8> {
+        let mut at = self.at;
+        if self.marker.is_some() {
+            self.marker = None;
+        }
+        loop {
+            at += self.data.get(at..)?.iter().position(|&b| b == 0xFF)?;
+            match *self.data.get(at + 1)? {
+                0x00 => at += 2,
+                0xFF => at += 1,
+                m @ 0xD0..=0xD7 => {
+                    self.at = at;
+                    return Some(m - 0xD0);
+                }
+                _ => return None,
+            }
+        }
+    }
+
     fn restart(&mut self, expected: u8) -> Result<()> {
         self.acc = 0;
         self.count = 0;
@@ -384,6 +404,18 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// A damaged or cut-away DQT leaves a table zero; the Annex K.1 tables (quality 50) are the best guess.
+    fn default_missing_quant(&mut self, frame: &Frame) {
+        for c in &frame.comps {
+            let table = &mut self.qt[c.tq];
+            if table.iter().all(|&q| q == 0) {
+                *table = if c.tq == 0 { enc::LUMA_QUANT } else { enc::CHROMA_QUANT };
+            }
+        }
+    }
+}
+
 const MAX_COMPS_IN_SCAN: usize = 4;
 /// Every scan walks the whole image, so a stream of empty scan headers would be a cheap way to burn CPU; real
 /// progressive files have about ten.
@@ -409,13 +441,34 @@ enum Next {
     End,
 }
 
+/// Width, height and the sampling of the first component of a frame whose SOF is missing.
+#[derive(Clone, Copy)]
+pub(crate) struct Assumed {
+    pub width: usize,
+    pub height: usize,
+    pub sampling: (usize, usize),
+}
+
 struct Parser<'a> {
     data: &'a [u8],
     at: usize,
     stream: Stream,
+    partial: bool,
+    /// Frame assumed when a scan comes before any SOF: width, height and the sampling of the first component.
+    assumed: Option<Assumed>,
 }
 
 impl Parser<'_> {
+    /// First offset at or after `from` that starts a marker this parser knows, for skipping damaged segments.
+    fn next_known_marker(&self, from: usize) -> usize {
+        let d = self.data;
+        (from..d.len().saturating_sub(1))
+            .find(|&i| {
+                d[i] == 0xFF && matches!(d[i + 1], 0xC0..=0xC2 | 0xC4 | 0xDA | 0xDB | 0xDD | 0xD9 | 0xE0..=0xEF | 0xFE)
+            })
+            .unwrap_or(d.len())
+    }
+
     /// Reads markers up to the next SOF, SOS (`at` moved to its entropy-coded data) or EOI.
     fn next(&mut self, frame: Option<&Frame>) -> Result<Next> {
         let data = self.data;
@@ -426,6 +479,13 @@ impl Parser<'_> {
             let marker = match data.get(self.at..self.at + 2) {
                 Some([0xFF, m]) => *m,
                 None if frame.is_some() => return Ok(Next::End),
+                _ if self.partial => {
+                    self.at = self.next_known_marker(self.at);
+                    if self.at >= data.len() {
+                        return Ok(Next::End);
+                    }
+                    continue;
+                }
                 _ => return Err(corrupt("expected a marker")),
             };
             match marker {
@@ -440,9 +500,13 @@ impl Parser<'_> {
                 *data.get(self.at + 2).ok_or_else(|| corrupt("short"))?,
                 *data.get(self.at + 3).ok_or_else(|| corrupt("short"))?,
             ]));
-            let seg = data
-                .get(self.at + 4..self.at + 2 + len)
-                .ok_or_else(|| corrupt("segment past the end"))?;
+            let Some(seg) = data.get(self.at + 4..self.at + 2 + len) else {
+                if self.partial && matches!(marker, 0xE0..=0xEF | 0xFE) {
+                    self.at = self.next_known_marker(self.at + 2);
+                    continue;
+                }
+                return Err(corrupt("segment past the end"));
+            };
             let next = self.at + 2 + len;
             match marker {
                 0xDE => return Err(unsupported("hierarchical frames (DHP)")),
@@ -497,7 +561,17 @@ impl Parser<'_> {
                 }
                 0xEE if seg.starts_with(b"Adobe") => self.stream.adobe_transform = seg.get(11).copied(),
                 0xDA => {
-                    let frame = frame.ok_or_else(|| corrupt("SOS before SOF"))?;
+                    let Some(frame) = frame else {
+                        let Some(Assumed {
+                            width,
+                            height,
+                            sampling,
+                        }) = self.assumed
+                        else {
+                            return Err(corrupt("SOS before SOF"));
+                        };
+                        return Ok(Next::Frame(assumed_frame(seg, width, height, sampling)?));
+                    };
                     let scan = self.read_scan(seg, frame, next)?;
                     self.at = next;
                     return Ok(Next::Scan(scan));
@@ -505,6 +579,24 @@ impl Parser<'_> {
                 _ => {}
             }
             self.at = next;
+        }
+    }
+
+    /// The next scan of a partial decode: a segment that fails to parse is skipped up to the next known marker, a second
+    /// SOF ends the stream.
+    fn next_scan_lenient(&mut self, frame: &Frame) -> Option<Scan> {
+        loop {
+            let before = self.at;
+            match self.next(Some(frame)) {
+                Ok(Next::Scan(s)) => return Some(s),
+                Ok(Next::End | Next::Frame(_)) => return None,
+                Err(_) => {
+                    self.at = self.next_known_marker(before.max(self.at) + 2);
+                    if self.at >= self.data.len() {
+                        return None;
+                    }
+                }
+            }
         }
     }
 
@@ -555,6 +647,34 @@ impl Parser<'_> {
     }
 }
 
+/// A baseline frame named by the components of the first SOS, for a stream whose SOF is gone.
+fn assumed_frame(sos: &[u8], width: usize, height: usize, sampling: (usize, usize)) -> Result<Frame> {
+    let ns = usize::from(*sos.first().ok_or_else(|| corrupt("short SOS"))?);
+    if !matches!(ns, 1 | 3) || sos.len() < 1 + 2 * ns {
+        return Err(corrupt("SOS component count"));
+    }
+    let comps = (0..ns)
+        .map(|k| Component {
+            id: sos[1 + 2 * k],
+            h: if k == 0 && ns == 3 { sampling.0 } else { 1 },
+            v: if k == 0 && ns == 3 { sampling.1 } else { 1 },
+            tq: usize::from(k > 0),
+            ssize: 8,
+            plane: Vec::new(),
+            stride: 0,
+            strip_rows: 0,
+            width: 0,
+            height: 0,
+        })
+        .collect();
+    Ok(Frame {
+        width,
+        height,
+        process: Process::Sequential,
+        comps,
+    })
+}
+
 fn read_frame(seg: &[u8], marker: u8) -> Result<Frame> {
     if seg.len() < 6 || seg[0] != 8 {
         return Err(unsupported("precision other than 8"));
@@ -596,8 +716,9 @@ fn read_frame(seg: &[u8], marker: u8) -> Result<Frame> {
     })
 }
 
-fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
-    if !data.starts_with(&[0xFF, 0xD8]) {
+fn read_header(data: &[u8], partial: bool, assumed: Option<Assumed>) -> Result<(Frame, Parser<'_>, Scan)> {
+    let has_soi = data.starts_with(&[0xFF, 0xD8]);
+    if !has_soi && !partial {
         return Err(corrupt("no SOI"));
     }
     let mut parser = Parser {
@@ -609,7 +730,12 @@ fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
             restart_interval: 0,
             adobe_transform: None,
         },
+        partial,
+        assumed,
     };
+    if !has_soi {
+        parser.at = parser.next_known_marker(0);
+    }
     let mut frame = None;
     let scan = loop {
         match parser.next(frame.as_ref())? {
@@ -620,6 +746,9 @@ fn read_header(data: &[u8]) -> Result<(Frame, Parser<'_>, Scan)> {
         }
     };
     let frame = frame.ok_or_else(|| corrupt("no SOF"))?;
+    if partial {
+        parser.stream.default_missing_quant(&frame);
+    }
     check_layout(&frame, &parser.stream)?;
     Ok((frame, parser, scan))
 }
@@ -646,11 +775,18 @@ fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
 }
 
 pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_with(data, scale, limits, false, 1)
+    decode_with(data, scale, limits, false, 1, None)
 }
 
 /// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray; multi-scan and progressive files keep the scans decoded before the damage.
-pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: bool, threads: usize) -> Result<Image> {
+pub(crate) fn decode_with(
+    data: &[u8],
+    scale: Scale,
+    limits: &Limits,
+    partial: bool,
+    threads: usize,
+    assumed: Option<Assumed>,
+) -> Result<Image> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")
@@ -658,20 +794,27 @@ pub(crate) fn decode_with(data: &[u8], scale: Scale, limits: &Limits, partial: b
     {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { decode_avx2(data, scale, limits, partial, threads) };
+        return unsafe { decode_avx2(data, scale, limits, partial, threads, assumed) };
     }
-    decode_impl::<false>(data, scale, limits, partial, threads)
+    decode_impl::<false>(data, scale, limits, partial, threads, assumed)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn decode_avx2(data: &[u8], scale: Scale, limits: &Limits, partial: bool, threads: usize) -> Result<Image> {
-    decode_impl::<true>(data, scale, limits, partial, threads)
+fn decode_avx2(
+    data: &[u8],
+    scale: Scale,
+    limits: &Limits,
+    partial: bool,
+    threads: usize,
+    assumed: Option<Assumed>,
+) -> Result<Image> {
+    decode_impl::<true>(data, scale, limits, partial, threads, assumed)
 }
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn decode_portable(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<false>(data, scale, limits, false, 1)
+    decode_impl::<false>(data, scale, limits, false, 1, None)
 }
 
 /// The MCU grid and per-component geometry shared by the sequential and the buffered paths.
@@ -762,9 +905,10 @@ fn decode_impl<const AVX2: bool>(
     limits: &Limits,
     partial: bool,
     threads: usize,
+    assumed: Option<Assumed>,
 ) -> Result<Image> {
     let threads = crate::threading::resolve(threads);
-    let (mut frame, mut parser, first) = read_header(data)?;
+    let (mut frame, mut parser, first) = read_header(data, partial, assumed)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
     let (geo, mut out) = prepare(&mut frame, scale, rgb);
@@ -835,13 +979,14 @@ pub(super) struct CoefComp {
 pub(super) struct Coefficients {
     pub width: usize,
     pub height: usize,
+    pub precision: u8,
     pub comps: Vec<CoefComp>,
 }
 
 /// Entropy-decodes every scan of a Huffman stream (sequential or progressive) into coefficient blocks without the IDCT,
 /// for the lossless transformations.
 pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coefficients> {
-    let (frame, mut parser, first) = read_header(data)?;
+    let (frame, mut parser, first) = read_header(data, false, None)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 2)?;
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
@@ -898,6 +1043,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         })
         .collect();
     Ok(Coefficients {
+        precision: 8,
         width: frame.width,
         height: frame.height,
         comps,
@@ -912,6 +1058,9 @@ pub(super) fn decode_coefficients(
     scale: Scale,
     limits: &Limits,
 ) -> Result<Image> {
+    if coefficients.precision != 8 {
+        return Err(unsupported("precision other than 8"));
+    }
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")
@@ -1011,17 +1160,33 @@ fn decode_sequential<const AVX2: bool>(
     };
     let mut preds = [0_i32; MAX_COMPS_IN_SCAN];
     let restart = scan.restart_interval;
-    let mut mcu_count = 0_usize;
     let mut next_rst = 0_u8;
     let mut failed = false;
+    let mut resume: Option<(usize, u8)> = None;
+    let mut fresh = false;
+    let mut first_failed_row: Option<usize> = None;
     for my in 0..geo.mcus_y {
         for mx in 0..geo.mcus_x {
+            let index = my * geo.mcus_x + mx;
+            if let Some((at, number)) = resume
+                && index >= at
+            {
+                resume = None;
+                failed = false;
+                fresh = true;
+                preds = [0; MAX_COMPS_IN_SCAN];
+                next_rst = (number + 1) & 7;
+            }
             if !failed {
                 let mut step = Ok(());
-                if restart != 0 && mcu_count != 0 && mcu_count.is_multiple_of(restart) {
-                    step = bits.restart(next_rst);
-                    next_rst = (next_rst + 1) & 7;
-                    preds = [0; MAX_COMPS_IN_SCAN];
+                if restart != 0 && index != 0 && index.is_multiple_of(restart) {
+                    if fresh {
+                        fresh = false;
+                    } else {
+                        step = bits.restart(next_rst);
+                        next_rst = (next_rst + 1) & 7;
+                        preds = [0; MAX_COMPS_IN_SCAN];
+                    }
                 }
                 if step.is_ok() {
                     let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
@@ -1030,12 +1195,21 @@ fn decode_sequential<const AVX2: bool>(
                 if step.is_ok() && partial && bits.overrun() {
                     step = Err(corrupt("truncated scan"));
                 }
-                mcu_count += 1;
                 if let Err(e) = step {
-                    if !partial || mcu_count == 1 {
+                    if !partial || index == 0 {
                         return Err(e);
                     }
                     failed = true;
+                    first_failed_row.get_or_insert(my);
+                    if restart != 0
+                        && let Some(number) = bits.find_restart()
+                    {
+                        // The marker ends interval `index / restart` unless whole intervals were lost with it.
+                        let interval = index / restart;
+                        let skipped = (usize::from(number) + 8 - interval % 8) % 8;
+                        resume = Some(((interval + 1 + skipped) * restart, number));
+                        bits.restart(number)?;
+                    }
                 }
             }
             if failed {
@@ -1047,6 +1221,10 @@ fn decode_sequential<const AVX2: bool>(
         }
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
+    if partial {
+        let valid = first_failed_row.map_or(out.height, |row| (row * frame.comps[0].strip_rows).min(out.height));
+        crate::report::record_rows(valid, out.height);
+    }
     Ok(())
 }
 
@@ -1248,34 +1426,46 @@ fn collect_coefficients(
     let mut latched: Vec<Option<[u16; 64]>> = vec![None; frame.comps.len()];
     let mut scan = Some(first);
     let mut scans = 0;
+    let mut broken = vec![false; frame.comps.len()];
     while let Some(s) = scan {
         scans += 1;
         if scans > MAX_SCANS {
             return Err(corrupt(format!("more than {MAX_SCANS} scans")));
         }
-        for &ci in &s.comps {
-            latched[ci].get_or_insert(parser.stream.qt[frame.comps[ci].tq]);
+        let mut stop_at = s.start;
+        // A refinement adds bits to coefficients a lost scan never set, which would only add noise.
+        let skip = partial && s.ah != 0 && s.comps.iter().any(|&ci| broken[ci]);
+        if !skip {
+            for &ci in &s.comps {
+                latched[ci].get_or_insert(parser.stream.qt[frame.comps[ci].tq]);
+            }
+            let mut bits = Bits {
+                data: parser.data,
+                at: s.start,
+                acc: 0,
+                count: 0,
+                marker: None,
+                padded: 0,
+            };
+            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
+            if partial && (decoded.is_err() || bits.overrun()) {
+                for &ci in &s.comps {
+                    broken[ci] = true;
+                }
+            } else {
+                decoded?;
+            }
+            stop_at = bits.at;
         }
-        let mut bits = Bits {
-            data: parser.data,
-            at: s.start,
-            acc: 0,
-            count: 0,
-            marker: None,
-            padded: 0,
-        };
-        let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
-        if partial && (decoded.is_err() || bits.overrun()) {
-            break;
-        }
-        decoded?;
-        parser.skip_entropy(bits.at);
-        scan = match parser.next(Some(frame)) {
-            Ok(Next::Scan(s)) => Some(s),
-            Ok(Next::End) => None,
-            Ok(Next::Frame(_)) => return Err(corrupt("second SOF")),
-            Err(_) if partial => None,
-            Err(e) => return Err(e),
+        parser.skip_entropy(stop_at);
+        scan = if partial {
+            parser.next_scan_lenient(frame)
+        } else {
+            match parser.next(Some(frame))? {
+                Next::Scan(s) => Some(s),
+                Next::End => None,
+                Next::Frame(_) => return Err(corrupt("second SOF")),
+            }
         };
     }
     Ok((coefs, latched, widths))

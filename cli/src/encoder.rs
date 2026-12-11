@@ -97,6 +97,26 @@ pub enum Encoder {
     Rla,
     Msp,
     Ktx,
+    Ktx2,
+    Ktx2Zlib,
+    Ktx2Zstd,
+    Ktx2Block,
+    Ktx2BlockSrgb,
+    Ktx2BlockZstd,
+    Ktx2BlockZstdSrgb,
+    Ktx2Etc1,
+    Ktx2Etc1Srgb,
+    Ktx2Etc2Rgba,
+    Ktx2Etc2RgbaSrgb,
+    Ktx2Etc2A1,
+    Ktx2Etc2A1Srgb,
+    Ktx2EacR11,
+    Ktx2EacRg11,
+    Ktx2EacR11Signed,
+    Ktx2EacRg11Signed,
+    Ktx2Astc,
+    Ktx2AstcSrgb,
+    Astc,
     Vtf,
     GimpPat,
     GimpBrush,
@@ -149,6 +169,7 @@ pub enum TiffCompressionArg {
     Lzw,
     PackBits,
     Deflate,
+    Zstd,
     CcittG4,
 }
 
@@ -194,7 +215,7 @@ pub struct EncodeArgs {
     /// Optimised Huffman tables (jpeg-restart) [default: false]
     #[arg(long)]
     pub optimize: Option<bool>,
-    /// Progressive scans (jpeg-arithmetic-restart) [default: false]
+    /// Progressive scans (jpeg-arithmetic-restart, jpeg-arithmetic-conditioned) [default: false]
     #[arg(long)]
     pub progressive: Option<bool>,
     /// Arithmetic DC conditioning lower bound [default: 0]
@@ -206,6 +227,15 @@ pub struct EncodeArgs {
     /// Arithmetic AC conditioning [default: 5]
     #[arg(long)]
     pub ac_kx: Option<u8>,
+    /// Arithmetic DC lower bound of the chroma tables [default: --dc-l]
+    #[arg(long)]
+    pub chroma_dc_l: Option<u8>,
+    /// Arithmetic DC upper bound of the chroma tables [default: --dc-u]
+    #[arg(long)]
+    pub chroma_dc_u: Option<u8>,
+    /// Arithmetic AC conditioning of the chroma tables [default: --ac-kx]
+    #[arg(long)]
+    pub chroma_ac_kx: Option<u8>,
     /// Lossless JPEG predictor 1-7 [default: 1]
     #[arg(long)]
     pub predictor: Option<u8>,
@@ -260,6 +290,38 @@ pub struct EncodeArgs {
     /// DDS block compression [default: bc1]
     #[arg(long, value_enum)]
     pub block: Option<BlockFormatArg>,
+    /// JPEG 2000 code-block style bits: 1 bypass, 2 reset, 4 terminate each pass, 8 causal, 32 segmentation symbols [default: 0]
+    #[arg(long)]
+    pub style: Option<u8>,
+    /// JPEG 2000 quality layers [default: 1]
+    #[arg(long)]
+    pub layers: Option<u8>,
+    /// JPEG 2000 progression order 0-4: LRCP, RLCP, RPCL, PCRL, CPRL [default: 0]
+    #[arg(long)]
+    pub progression: Option<u8>,
+    /// JPEG 2000 tile-parts per tile, 1-255 [default: 1]
+    #[arg(long)]
+    pub tile_parts: Option<u8>,
+    /// ASTC block footprint WxH [default: 6x6]
+    #[arg(long, value_parser = parse_footprint)]
+    pub footprint: Option<Footprint>,
+    /// KTX 2.0 mip chain down to 1x1 [default: false]
+    #[arg(long)]
+    pub mips: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Footprint {
+    pub width: u8,
+    pub height: u8,
+}
+
+fn parse_footprint(s: &str) -> Result<Footprint, String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH, e.g. 6x6")?;
+    Ok(Footprint {
+        width: w.trim().parse().map_err(|e| format!("{e}"))?,
+        height: h.trim().parse().map_err(|e| format!("{e}"))?,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,6 +334,9 @@ enum Param {
     DcL,
     DcU,
     AcKx,
+    ChromaDcL,
+    ChromaDcU,
+    ChromaAcKx,
     Predictor,
     Near,
     RestartRows,
@@ -290,10 +355,16 @@ enum Param {
     Dither,
     Hotspot,
     Block,
+    Style,
+    Layers,
+    Progression,
+    TileParts,
+    Footprint,
+    Mips,
 }
 
 impl Param {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 35] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -302,6 +373,9 @@ impl Param {
         Self::DcL,
         Self::DcU,
         Self::AcKx,
+        Self::ChromaDcL,
+        Self::ChromaDcU,
+        Self::ChromaAcKx,
         Self::Predictor,
         Self::Near,
         Self::RestartRows,
@@ -320,6 +394,12 @@ impl Param {
         Self::Dither,
         Self::Hotspot,
         Self::Block,
+        Self::Style,
+        Self::Layers,
+        Self::Progression,
+        Self::TileParts,
+        Self::Footprint,
+        Self::Mips,
     ];
 
     const fn flag(self) -> &'static str {
@@ -332,6 +412,9 @@ impl Param {
             Self::DcL => "--dc-l",
             Self::DcU => "--dc-u",
             Self::AcKx => "--ac-kx",
+            Self::ChromaDcL => "--chroma-dc-l",
+            Self::ChromaDcU => "--chroma-dc-u",
+            Self::ChromaAcKx => "--chroma-ac-kx",
             Self::Predictor => "--predictor",
             Self::Near => "--near",
             Self::RestartRows => "--restart-rows",
@@ -350,11 +433,17 @@ impl Param {
             Self::Dither => "--dither",
             Self::Hotspot => "--hotspot",
             Self::Block => "--block",
+            Self::Style => "--style",
+            Self::Layers => "--layers",
+            Self::Progression => "--progression",
+            Self::TileParts => "--tile-parts",
+            Self::Footprint => "--footprint",
+            Self::Mips => "--mips",
         }
     }
 
-    const fn bit(self) -> u32 {
-        1 << self as u32
+    const fn bit(self) -> u64 {
+        1 << self as u64
     }
 }
 
@@ -369,6 +458,9 @@ impl EncodeArgs {
             Param::DcL => self.dc_l.is_some(),
             Param::DcU => self.dc_u.is_some(),
             Param::AcKx => self.ac_kx.is_some(),
+            Param::ChromaDcL => self.chroma_dc_l.is_some(),
+            Param::ChromaDcU => self.chroma_dc_u.is_some(),
+            Param::ChromaAcKx => self.chroma_ac_kx.is_some(),
             Param::Predictor => self.predictor.is_some(),
             Param::Near => self.near.is_some(),
             Param::RestartRows => self.restart_rows.is_some(),
@@ -387,6 +479,12 @@ impl EncodeArgs {
             Param::Dither => self.dither.is_some(),
             Param::Hotspot => self.hotspot.is_some(),
             Param::Block => self.block.is_some(),
+            Param::Style => self.style.is_some(),
+            Param::Layers => self.layers.is_some(),
+            Param::Progression => self.progression.is_some(),
+            Param::TileParts => self.tile_parts.is_some(),
+            Param::Footprint => self.footprint.is_some(),
+            Param::Mips => self.mips.is_some(),
         }
     }
 
@@ -420,7 +518,7 @@ impl EncodeArgs {
 
 struct Reader<'a> {
     args: &'a EncodeArgs,
-    used: Cell<u32>,
+    used: Cell<u64>,
 }
 
 impl Reader<'_> {
@@ -455,6 +553,7 @@ impl Reader<'_> {
             TiffCompressionArg::Lzw => TiffCompression::Lzw,
             TiffCompressionArg::PackBits => TiffCompression::PackBits,
             TiffCompressionArg::Deflate => TiffCompression::Deflate,
+            TiffCompressionArg::Zstd => TiffCompression::Zstd,
             TiffCompressionArg::CcittG4 => TiffCompression::CcittG4,
         }
     }
@@ -521,13 +620,32 @@ impl Reader<'_> {
                 interval: self.interval(),
                 progressive: self.take(Param::Progressive, a.progressive, false),
             },
-            Encoder::JpegArithmeticConditioned => Encode::JpegArithmeticConditioned {
-                quality: self.quality(),
-                subsampling: self.subsampling(),
-                dc_l: self.take(Param::DcL, a.dc_l, 0),
-                dc_u: self.take(Param::DcU, a.dc_u, 1),
-                ac_kx: self.take(Param::AcKx, a.ac_kx, 5),
-            },
+            Encoder::JpegArithmeticConditioned => {
+                let (dc_l, dc_u, ac_kx) = (
+                    self.take(Param::DcL, a.dc_l, 0),
+                    self.take(Param::DcU, a.dc_u, 1),
+                    self.take(Param::AcKx, a.ac_kx, 5),
+                );
+                let chroma = (a.chroma_dc_l, a.chroma_dc_u, a.chroma_ac_kx);
+                let chroma = if chroma == (None, None, None) {
+                    None
+                } else {
+                    Some((
+                        self.take(Param::ChromaDcL, chroma.0, dc_l),
+                        self.take(Param::ChromaDcU, chroma.1, dc_u),
+                        self.take(Param::ChromaAcKx, chroma.2, ac_kx),
+                    ))
+                };
+                Encode::JpegArithmeticConditioned {
+                    quality: self.quality(),
+                    subsampling: self.subsampling(),
+                    dc_l,
+                    dc_u,
+                    ac_kx,
+                    chroma,
+                    progressive: self.take(Param::Progressive, a.progressive, false),
+                }
+            }
             Encoder::Jpeg12 => Encode::Jpeg12 {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
@@ -570,23 +688,82 @@ impl Reader<'_> {
             Encoder::WebpLossy => Encode::WebpLossy {
                 quality: self.quality(),
             },
-            Encoder::Jpeg2000 => Encode::Jpeg2000 {
-                resolutions: self.take(Param::Resolutions, a.resolutions, 6),
-                codeblock: self.take(Param::Codeblock, a.codeblock, 64),
-            },
-            Encoder::Jpeg2000Lossy => Encode::Jpeg2000Lossy {
-                quality: self.quality(),
-                resolutions: self.take(Param::Resolutions, a.resolutions, 6),
-                codeblock: self.take(Param::Codeblock, a.codeblock, 64),
-            },
-            Encoder::Htj2k => Encode::Htj2k {
-                decompositions: self.take(Param::Decompositions, a.decompositions, 5),
-                rpcl: self.take(Param::Rpcl, a.rpcl, true),
-            },
-            Encoder::Htj2kLossy => Encode::Htj2kLossy {
-                quality: self.quality(),
-                decompositions: self.take(Param::Decompositions, a.decompositions, 5),
-            },
+            Encoder::Jpeg2000 => {
+                let (resolutions, codeblock) = (
+                    self.take(Param::Resolutions, a.resolutions, 6),
+                    self.take(Param::Codeblock, a.codeblock, 64),
+                );
+                if a.tile_parts.is_some() {
+                    Encode::Jpeg2000TileParts {
+                        resolutions,
+                        codeblock,
+                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
+                        layers: self.take(Param::Layers, a.layers, 1),
+                        order: self.take(Param::Progression, a.progression, 0),
+                        parts: self.take(Param::TileParts, a.tile_parts, 1),
+                    }
+                } else if a.style.is_some() || a.layers.is_some() || a.tile.is_some() || a.progression.is_some() {
+                    Encode::Jpeg2000With {
+                        resolutions,
+                        codeblock,
+                        style: self.take(Param::Style, a.style, 0),
+                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
+                        layers: self.take(Param::Layers, a.layers, 1),
+                        order: self.take(Param::Progression, a.progression, 0),
+                    }
+                } else {
+                    Encode::Jpeg2000 { resolutions, codeblock }
+                }
+            }
+            Encoder::Jpeg2000Lossy => {
+                let (quality, resolutions, codeblock) = (
+                    self.quality(),
+                    self.take(Param::Resolutions, a.resolutions, 6),
+                    self.take(Param::Codeblock, a.codeblock, 64),
+                );
+                let tile = self.take(Param::Tile, a.tile, 0);
+                let parts = self.take(Param::TileParts, a.tile_parts, 1);
+                if tile == 0 && parts <= 1 {
+                    Encode::Jpeg2000Lossy {
+                        quality,
+                        resolutions,
+                        codeblock,
+                    }
+                } else {
+                    Encode::Jpeg2000LossyTiled {
+                        quality,
+                        resolutions,
+                        codeblock,
+                        tile: u32::from(tile),
+                        parts,
+                    }
+                }
+            }
+            Encoder::Htj2k | Encoder::Htj2kLossy => {
+                let lossy = matches!(encoder, Encoder::Htj2kLossy);
+                let decompositions = self.take(Param::Decompositions, a.decompositions, 5);
+                let quality = lossy.then(|| self.quality());
+                let rpcl = if lossy {
+                    false
+                } else {
+                    self.take(Param::Rpcl, a.rpcl, true)
+                };
+                let parts = self.take(Param::TileParts, a.tile_parts, 1);
+                match (self.take(Param::Tile, a.tile, 0), quality) {
+                    (0, None) if parts <= 1 => Encode::Htj2k { decompositions, rpcl },
+                    (0, Some(quality)) if parts <= 1 => Encode::Htj2kLossy {
+                        quality,
+                        decompositions,
+                    },
+                    (tile, quality) => Encode::Htj2kTiled {
+                        decompositions,
+                        rpcl,
+                        quality,
+                        tile: u32::from(tile),
+                        parts,
+                    },
+                }
+            }
             Encoder::Jxl => Encode::Jxl,
             Encoder::JxlLossy => Encode::JxlLossy {
                 quality: self.quality(),
@@ -660,6 +837,74 @@ impl Reader<'_> {
             Encoder::Rla => Encode::Rla,
             Encoder::Msp => Encode::Msp,
             Encoder::Ktx => Encode::Ktx,
+            Encoder::Ktx2 | Encoder::Ktx2Zlib => {
+                let zlib = encoder == Encoder::Ktx2Zlib;
+                if self.take(Param::Mips, a.mips, false) {
+                    Encode::Ktx2Mips { zlib }
+                } else if zlib {
+                    Encode::Ktx2Zlib
+                } else {
+                    Encode::Ktx2
+                }
+            }
+            Encoder::Ktx2Zstd => {
+                if self.take(Param::Mips, a.mips, false) {
+                    Encode::Ktx2ZstdMips
+                } else {
+                    Encode::Ktx2Zstd
+                }
+            }
+            Encoder::Ktx2Block | Encoder::Ktx2BlockSrgb => Encode::Ktx2Block {
+                format: self.block(),
+                zlib: false,
+                mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2BlockSrgb,
+            },
+            Encoder::Ktx2BlockZstd | Encoder::Ktx2BlockZstdSrgb => Encode::Ktx2BlockZstd {
+                format: self.block(),
+                mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2BlockZstdSrgb,
+            },
+            Encoder::Ktx2Etc1 | Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb => {
+                Encode::Ktx2Etc1 {
+                    zlib: false,
+                    mips: self.take(Param::Mips, a.mips, false),
+                    alpha: matches!(encoder, Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb),
+                    srgb: matches!(encoder, Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2RgbaSrgb),
+                }
+            }
+            Encoder::Ktx2Etc2A1 | Encoder::Ktx2Etc2A1Srgb => Encode::Ktx2Etc2A1 {
+                zlib: false,
+                mips: self.take(Param::Mips, a.mips, false),
+                srgb: encoder == Encoder::Ktx2Etc2A1Srgb,
+            },
+            Encoder::Ktx2EacR11 | Encoder::Ktx2EacRg11 | Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed => {
+                Encode::Ktx2Eac {
+                    two_channels: matches!(encoder, Encoder::Ktx2EacRg11 | Encoder::Ktx2EacRg11Signed),
+                    signed: matches!(encoder, Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed),
+                    zlib: false,
+                    mips: self.take(Param::Mips, a.mips, false),
+                }
+            }
+            Encoder::Ktx2Astc | Encoder::Ktx2AstcSrgb => {
+                let Footprint { width, height } =
+                    self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
+                Encode::Ktx2Astc {
+                    block_width: width,
+                    block_height: height,
+                    srgb: encoder == Encoder::Ktx2AstcSrgb,
+                    zlib: false,
+                    mips: self.take(Param::Mips, a.mips, false),
+                }
+            }
+            Encoder::Astc => {
+                let Footprint { width, height } =
+                    self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
+                Encode::Astc {
+                    block_width: width,
+                    block_height: height,
+                }
+            }
             Encoder::Vtf => Encode::Vtf,
             Encoder::GimpPat => Encode::GimpPat,
             Encoder::GimpBrush => Encode::GimpBrush,
@@ -691,8 +936,7 @@ impl Reader<'_> {
 impl Encoder {
     pub fn name(self) -> String {
         self.to_possible_value()
-            .map(|v| v.get_name().to_owned())
-            .unwrap_or_default()
+            .map_or_else(String::new, |v| v.get_name().to_owned())
     }
 
     pub fn all() -> &'static [Self] {
@@ -732,6 +976,7 @@ impl Encoder {
         };
         match ext.as_str() {
             "pfm" => return Ok(Self::Pfm),
+            "ktx2" => return Ok(Self::Ktx2),
             "cur" => return Ok(Self::Cur),
             "dng" => return Ok(Self::Dng),
             _ => {}
@@ -770,6 +1015,23 @@ impl Encoder {
                 | Self::Hdr
                 | Self::Exr
                 | Self::DdsBlock
+                | Self::Ktx2Block
+                | Self::Ktx2BlockSrgb
+                | Self::Ktx2BlockZstd
+                | Self::Ktx2BlockZstdSrgb
+                | Self::Ktx2Etc1
+                | Self::Ktx2Etc1Srgb
+                | Self::Ktx2Etc2Rgba
+                | Self::Ktx2Etc2RgbaSrgb
+                | Self::Ktx2Etc2A1
+                | Self::Ktx2Etc2A1Srgb
+                | Self::Ktx2EacR11
+                | Self::Ktx2EacRg11
+                | Self::Ktx2EacR11Signed
+                | Self::Ktx2EacRg11Signed
+                | Self::Ktx2Astc
+                | Self::Ktx2AstcSrgb
+                | Self::Astc
                 | Self::Palm
                 | Self::Pkm
                 | Self::Hrz
@@ -824,10 +1086,12 @@ mod tests {
             Encode::Webp => Encoder::Webp,
             Encode::WebpFast => Encoder::WebpFast,
             Encode::WebpLossy { .. } => Encoder::WebpLossy,
-            Encode::Jpeg2000 { .. } => Encoder::Jpeg2000,
-            Encode::Jpeg2000Lossy { .. } => Encoder::Jpeg2000Lossy,
-            Encode::Htj2k { .. } => Encoder::Htj2k,
-            Encode::Htj2kLossy { .. } => Encoder::Htj2kLossy,
+            Encode::Jpeg2000 { .. } | Encode::Jpeg2000With { .. } | Encode::Jpeg2000TileParts { .. } => {
+                Encoder::Jpeg2000
+            }
+            Encode::Jpeg2000Lossy { .. } | Encode::Jpeg2000LossyTiled { .. } => Encoder::Jpeg2000Lossy,
+            Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
+            Encode::Htj2kLossy { .. } | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
             Encode::JxlCicp { .. } => Encoder::JxlCicp,
@@ -886,6 +1150,58 @@ mod tests {
             Encode::Rla => Encoder::Rla,
             Encode::Msp => Encoder::Msp,
             Encode::Ktx => Encoder::Ktx,
+            Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
+            Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
+            Encode::Ktx2Zstd | Encode::Ktx2ZstdMips => Encoder::Ktx2Zstd,
+            Encode::Ktx2Block { srgb: false, .. } => Encoder::Ktx2Block,
+            Encode::Ktx2Block { srgb: true, .. } => Encoder::Ktx2BlockSrgb,
+            Encode::Ktx2BlockZstd { srgb: false, .. } => Encoder::Ktx2BlockZstd,
+            Encode::Ktx2BlockZstd { srgb: true, .. } => Encoder::Ktx2BlockZstdSrgb,
+            Encode::Ktx2Etc1 {
+                alpha: false,
+                srgb: false,
+                ..
+            } => Encoder::Ktx2Etc1,
+            Encode::Ktx2Etc1 {
+                alpha: false,
+                srgb: true,
+                ..
+            } => Encoder::Ktx2Etc1Srgb,
+            Encode::Ktx2Etc1 {
+                alpha: true,
+                srgb: false,
+                ..
+            } => Encoder::Ktx2Etc2Rgba,
+            Encode::Ktx2Etc1 {
+                alpha: true,
+                srgb: true,
+                ..
+            } => Encoder::Ktx2Etc2RgbaSrgb,
+            Encode::Ktx2Etc2A1 { srgb: false, .. } => Encoder::Ktx2Etc2A1,
+            Encode::Ktx2Etc2A1 { srgb: true, .. } => Encoder::Ktx2Etc2A1Srgb,
+            Encode::Ktx2Eac {
+                two_channels: false,
+                signed: false,
+                ..
+            } => Encoder::Ktx2EacR11,
+            Encode::Ktx2Eac {
+                two_channels: true,
+                signed: false,
+                ..
+            } => Encoder::Ktx2EacRg11,
+            Encode::Ktx2Eac {
+                two_channels: false,
+                signed: true,
+                ..
+            } => Encoder::Ktx2EacR11Signed,
+            Encode::Ktx2Eac {
+                two_channels: true,
+                signed: true,
+                ..
+            } => Encoder::Ktx2EacRg11Signed,
+            Encode::Ktx2Astc { srgb: false, .. } => Encoder::Ktx2Astc,
+            Encode::Ktx2Astc { srgb: true, .. } => Encoder::Ktx2AstcSrgb,
+            Encode::Astc { .. } => Encoder::Astc,
             Encode::Vtf => Encoder::Vtf,
             Encode::GimpPat => Encoder::GimpPat,
             Encode::GimpBrush => Encoder::GimpBrush,

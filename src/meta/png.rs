@@ -70,6 +70,67 @@ fn text_kind(data: &[u8]) -> Kind {
     }
 }
 
+/// The TIFF block of an ImageMagick `Raw profile type exif`/`APP1` text chunk (tEXt or zTXt): the text holds the
+/// profile name, its length and the bytes as hex digits; an `Exif\0\0` prefix is dropped.
+pub(crate) fn raw_profile_exif(chunk: &[u8]) -> Option<Vec<u8>> {
+    let keyword_end = chunk.iter().position(|&b| b == 0)?;
+    if !matches!(
+        &chunk[..keyword_end],
+        b"Raw profile type exif" | b"Raw profile type APP1"
+    ) {
+        return None;
+    }
+    let rest = &chunk[keyword_end + 1..];
+    let text = match rest.first() {
+        Some(b'0'..=b'9' | b'a'..=b'f' | b'\n' | b' ') | None => rest.to_vec(),
+        Some(_) => return raw_profile_compressed(rest),
+    };
+    parse_raw_profile(&text)
+}
+
+/// The same for an iTXt chunk: keyword, compression flag and method, language and translated keyword, then the text.
+pub(crate) fn raw_profile_exif_itxt(chunk: &[u8]) -> Option<Vec<u8>> {
+    let keyword = chunk.iter().position(|&b| b == 0)?;
+    if !matches!(&chunk[..keyword], b"Raw profile type exif" | b"Raw profile type APP1") {
+        return None;
+    }
+    let compressed = *chunk.get(keyword + 1)? != 0;
+    let language = keyword + 3;
+    let translated = language + chunk.get(language..)?.iter().position(|&b| b == 0)? + 1;
+    let text = translated + chunk.get(translated..)?.iter().position(|&b| b == 0)? + 1;
+    let text = chunk.get(text..)?;
+    if compressed {
+        return raw_profile_compressed(&[&[0], text].concat());
+    }
+    parse_raw_profile(text)
+}
+
+fn raw_profile_compressed(rest: &[u8]) -> Option<Vec<u8>> {
+    #[cfg(feature = "png")]
+    if rest.first() == Some(&0) {
+        let text = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(rest.get(1..)?, 1 << 26).ok()?;
+        return parse_raw_profile(&text);
+    }
+    let _ = rest;
+    None
+}
+
+fn parse_raw_profile(text: &[u8]) -> Option<Vec<u8>> {
+    let mut tokens = text.split(|b| b.is_ascii_whitespace()).filter(|t| !t.is_empty());
+    tokens.next()?;
+    let len: usize = std::str::from_utf8(tokens.next()?).ok()?.parse().ok()?;
+    let nibbles = tokens
+        .flatten()
+        .map(|&b| char::from(b).to_digit(16).map(|d| d as u8))
+        .collect::<Option<Vec<u8>>>()?;
+    let mut data: Vec<u8> = nibbles.as_chunks::<2>().0.iter().map(|p| p[0] << 4 | p[1]).collect();
+    data.truncate(len);
+    if data.starts_with(b"Exif\0\0") {
+        data.drain(..6);
+    }
+    Some(data)
+}
+
 fn crc32(parts: &[&[u8]]) -> u32 {
     let mut crc = u32::MAX;
     for &byte in parts.iter().copied().flatten() {

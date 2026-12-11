@@ -18,6 +18,12 @@ mod avs;
 mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
+#[cfg(feature = "dds")]
+mod bcn_enc_alpha;
+#[cfg(feature = "dds")]
+mod bcn_enc_bc6h;
+#[cfg(feature = "dds")]
+mod bcn_enc_subsets;
 #[cfg(feature = "biorad")]
 mod biorad;
 #[cfg(feature = "bmp")]
@@ -162,7 +168,7 @@ mod sgi;
 mod sixel;
 #[cfg(feature = "softimage")]
 mod softimage;
-mod strict;
+pub(crate) mod strict;
 #[cfg(feature = "sun")]
 mod sun;
 #[cfg(feature = "ktx")]
@@ -223,6 +229,17 @@ pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
     };
 }
 
+/// A bare DIB (a `.dib` file) has no signature either.
+pub(crate) fn is_dib(bytes: &[u8]) -> bool {
+    #[cfg(feature = "bmp")]
+    return bmp::is_dib(bytes);
+    #[cfg(not(feature = "bmp"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
+
 /// TGA has no signature, so detection asks the codec when it is compiled in.
 pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
     #[cfg(feature = "tga")]
@@ -250,6 +267,8 @@ pub(crate) struct DecodeOptions {
     pub raw_preview: bool,
     /// Camera RAW: apply the orientation of the file.
     pub orient: bool,
+    /// Partial decode of JPEG without a frame header: width and height of the picture.
+    pub size_hint: Option<(u32, u32)>,
 }
 
 impl Default for DecodeOptions {
@@ -262,6 +281,7 @@ impl Default for DecodeOptions {
             strict: false,
             raw_preview: false,
             orient: false,
+            size_hint: None,
         }
     }
 }
@@ -314,6 +334,21 @@ pub(crate) fn ico_encode_images(images: &[&Image], png: bool) -> Result<Vec<u8>>
 #[cfg(feature = "pcx")]
 pub(crate) fn dcx_encode_pages(images: &[&Image]) -> Result<Vec<u8>> {
     guard("pcx", || pcx::encode_dcx(images))
+}
+
+#[cfg(feature = "ktx")]
+pub(crate) fn ktx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    guard("ktx", || ktx::decode_pages(bytes, options))
+}
+
+#[cfg(feature = "ktx")]
+pub(crate) fn ktx_pages_float(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::FloatImage>> {
+    guard("ktx", || ktx::decode_pages_float(bytes, options))
+}
+
+#[cfg(feature = "dds")]
+pub(crate) fn dds_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
+    guard("dds", || dds::decode_pages(bytes, options))
 }
 
 #[cfg(feature = "tiff")]
@@ -623,7 +658,12 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Pfm => Format::Pnm,
         EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
-        EncodeFloat::DdsBc6h => Format::Dds,
+        EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
+        EncodeFloat::Ktx2 { .. }
+        | EncodeFloat::Ktx2Zstd { .. }
+        | EncodeFloat::Ktx2Mips { .. }
+        | EncodeFloat::Ktx2ZstdMips { .. }
+        | EncodeFloat::Ktx2Bc6h { .. } => Format::Ktx,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -645,7 +685,23 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
-        EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads)),
+        EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads, false)),
+        #[cfg(feature = "dds")]
+        EncodeFloat::DdsBc6hSigned => Ok(bcn_enc::encode_bc6h(image, threads, true)),
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2 { half, zlib } => ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), false),
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2Zstd { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, false),
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2Mips { half, zlib } => {
+            ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), true)
+        }
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2ZstdMips { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, true),
+        #[cfg(feature = "ktx")]
+        EncodeFloat::Ktx2Bc6h { signed, zlib, mips } => {
+            ktx::encode2_bc6h(image, signed, ktx::Supercompression::zlib(zlib), mips, threads)
+        }
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
@@ -733,7 +789,18 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             dc_l,
             dc_u,
             ac_kx,
-        } => jpeg::enc::encode_arithmetic_conditioned(image, quality, subsampling, dc_l, dc_u, ac_kx),
+            chroma,
+            progressive,
+        } => jpeg::enc::encode_arithmetic_conditioned(
+            image,
+            quality,
+            subsampling,
+            dc_l,
+            dc_u,
+            ac_kx,
+            chroma,
+            progressive,
+        ),
         #[cfg(feature = "jpeg")]
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
@@ -795,11 +862,69 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000 { resolutions, codeblock } => j2k::encode(image, resolutions, codeblock, threads),
         #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000With {
+            resolutions,
+            codeblock,
+            style,
+            tile,
+            layers,
+            order,
+        } => j2k::encode_with_options(image, resolutions, codeblock, style, tile, layers, order, threads),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000TileParts {
+            resolutions,
+            codeblock,
+            tile,
+            layers,
+            order,
+            parts,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            None,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                tile_parts: u32::from(parts),
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Lossy {
             quality,
             resolutions,
             codeblock,
         } => j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality)),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000LossyTiled {
+            quality,
+            resolutions,
+            codeblock,
+            tile,
+            parts,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            Some(quality),
+            j2k_own::encoder::Profile {
+                tile,
+                tile_parts: u32::from(parts),
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kTiled {
+            decompositions,
+            rpcl,
+            quality,
+            tile,
+            parts,
+        } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, parts, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]
@@ -807,6 +932,11 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             quality,
             decompositions,
         } => htj2k::encode(image, decompositions, false, Some(quality), threads),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kLossyRefined {
+            quality,
+            decompositions,
+        } => htj2k::encode_refined(image, decompositions, quality, threads),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
@@ -849,6 +979,65 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Msp => msp::encode(image),
         #[cfg(feature = "ktx")]
         Encode::Ktx => ktx::encode(image),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2 => ktx::encode2(image, ktx::Supercompression::None, false),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Zlib => ktx::encode2(image, ktx::Supercompression::Zlib, false),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Zstd => ktx::encode2(image, ktx::Supercompression::Zstd, false),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Block {
+            format,
+            zlib,
+            mips,
+            srgb,
+        } => ktx::encode2_blocks(image, format, srgb, ktx::Supercompression::zlib(zlib), mips, threads),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2BlockZstd { format, mips, srgb } => {
+            ktx::encode2_blocks(image, format, srgb, ktx::Supercompression::Zstd, mips, threads)
+        }
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Etc1 {
+            zlib,
+            mips,
+            alpha,
+            srgb,
+        } => ktx::encode2_etc1(image, alpha, srgb, ktx::Supercompression::zlib(zlib), mips),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Etc2A1 { zlib, mips, srgb } => {
+            ktx::encode2_etc2_a1(image, srgb, ktx::Supercompression::zlib(zlib), mips)
+        }
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Eac {
+            two_channels,
+            signed,
+            zlib,
+            mips,
+        } => ktx::encode2_eac(image, two_channels, signed, ktx::Supercompression::zlib(zlib), mips),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Astc {
+            block_width,
+            block_height,
+            srgb,
+            zlib,
+            mips,
+        } => ktx::encode2_astc(
+            image,
+            (u32::from(block_width), u32::from(block_height)),
+            srgb,
+            ktx::Supercompression::zlib(zlib),
+            mips,
+            threads,
+        ),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2ZstdMips => ktx::encode2(image, ktx::Supercompression::Zstd, true),
+        #[cfg(feature = "ktx")]
+        Encode::Ktx2Mips { zlib } => ktx::encode2(image, ktx::Supercompression::zlib(zlib), true),
+        #[cfg(feature = "astc")]
+        Encode::Astc {
+            block_width,
+            block_height,
+        } => astc::enc::encode(image, u32::from(block_width), u32::from(block_height), threads),
         #[cfg(feature = "vtf")]
         Encode::Vtf => vtf::encode(image),
         #[cfg(feature = "gimppat")]

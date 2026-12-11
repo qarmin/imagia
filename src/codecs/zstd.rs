@@ -1,11 +1,16 @@
 //! Zstandard decompression (RFC 8878): frames of raw, RLE and compressed blocks with Huffman coded literals and FSE
-//! coded sequences. Used by TIFF compression 50000. Dictionaries are refused; the content checksum is not verified.
+//! coded sequences. Used by TIFF compression 50000. Dictionaries are refused; the content checksum is verified when present.
 
 const MAGIC: u32 = 0xFD2F_B528;
 const SKIPPABLE_MASK: u32 = 0xFFFF_FFF0;
 const SKIPPABLE: u32 = 0x184D_2A50;
 const MAX_BLOCK: usize = 128 << 10;
 const HUF_MAX_BITS: u32 = 11;
+
+mod enc;
+mod huff;
+mod xxh;
+pub(crate) use enc::compress;
 
 type Fail = &'static str;
 
@@ -391,6 +396,19 @@ fn le(data: &[u8], n: usize) -> Result<u64, Fail> {
 /// Decompresses all frames; stops once `limit` bytes are out.
 pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     let mut out = Vec::new();
+    decompress_into(data, limit, &mut out)?;
+    Ok(out)
+}
+
+/// Like `decompress`, but returns the whole blocks decoded before a cut or damaged one.
+pub(crate) fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let _ = decompress_into(data, limit, &mut out);
+    out.truncate(limit);
+    out
+}
+
+fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), Fail> {
     let mut at = 0;
     while at < data.len() && out.len() < limit {
         let magic = le(&data[at..], 4)? as u32;
@@ -401,10 +419,10 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
         if magic != MAGIC {
             return Err("not a zstd frame");
         }
-        at = frame(data, at + 4, &mut out, limit)?;
+        at = frame(data, at + 4, out, limit)?;
     }
     out.truncate(limit);
-    Ok(out)
+    Ok(())
 }
 
 fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<usize, Fail> {
@@ -434,6 +452,7 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
         reps: [1, 4, 8],
         ..Frame::default()
     };
+    let mut finished = false;
     loop {
         let header = le(data.get(at..).unwrap_or_default(), 3)? as usize;
         at += 3;
@@ -457,17 +476,29 @@ fn frame(data: &[u8], mut at: usize, out: &mut Vec<u8>, limit: usize) -> Result<
                     return Err("zstd block too large");
                 }
                 let block = data.get(at..at + size).ok_or("truncated zstd block")?;
-                compressed_block(block, out, start, &mut state)?;
+                let before = out.len();
+                if let Err(e) = compressed_block(block, out, start, &mut state) {
+                    out.truncate(before);
+                    return Err(e);
+                }
                 at += size;
             }
             _ => return Err("reserved zstd block type"),
         }
-        if last || out.len() >= limit {
+        if last {
+            finished = true;
+            break;
+        }
+        if out.len() >= limit {
             break;
         }
     }
     if descriptor & 4 != 0 {
+        let stored = le(data.get(at..).unwrap_or_default(), 4)?;
         at += 4;
+        if finished && xxh::xxh64(&out[start..]) & 0xFFFF_FFFF != stored {
+            return Err("zstd content checksum mismatch");
+        }
     }
     Ok(at)
 }

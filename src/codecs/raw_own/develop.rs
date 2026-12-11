@@ -109,6 +109,39 @@ fn normalise_mosaic(mosaic: &RawMosaic, threads: usize) -> (Vec<f32>, usize, usi
 }
 
 pub(super) fn develop(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<Image> {
+    let mut image = develop_square(mosaic, tone, threads)?;
+    for op in &mosaic.opcode_list3 {
+        match op {
+            opcodes::Opcode::WarpRectilinear { planes, centre } => {
+                image = super::warp::warp_rectilinear(&image, planes, *centre)?;
+            }
+            opcodes::Opcode::WarpFisheye { planes, centre } => {
+                image = super::warp::warp_fisheye(&image, planes, *centre)?;
+            }
+            opcodes::Opcode::TrimBounds {
+                rect: [top, left, bottom, right],
+            } => {
+                let (bottom, right) = ((*bottom).min(image.height()), (*right).min(image.width()));
+                if *top < bottom && *left < right {
+                    image = image.crop(*left, *top, right - left, bottom - top)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    let [sx, sy] = mosaic.default_scale;
+    if (sx - 1.0).abs() < 1e-9 && (sy - 1.0).abs() < 1e-9 {
+        return Ok(image);
+    }
+    let scaled = |n: u32, s: f64| ((f64::from(n) * s).round() as u32).max(1);
+    image.resize(
+        scaled(image.width(), sx),
+        scaled(image.height(), sy),
+        crate::ops::Filter::Lanczos3,
+    )
+}
+
+pub(super) fn develop_square(mosaic: &RawMosaic, tone: Tone, threads: usize) -> Result<Image> {
     let fixed;
     let mosaic = if mosaic.planes == 1 && !mosaic.opcode_list1.is_empty() {
         let mut copy = mosaic.clone();
@@ -497,6 +530,7 @@ mod tests {
             opcode_list2: Vec::new(),
             opcode_list3: Vec::new(),
             orientation: 1,
+            default_scale: [1.0, 1.0],
         };
         let image = develop(&mosaic, Tone::Linear, 1).unwrap();
         assert!(

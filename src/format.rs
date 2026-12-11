@@ -411,7 +411,7 @@ impl Format {
             Self::Heif => &["heic", "heif", "hif"],
             Self::Raw => &[
                 "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "mrw",
-                "erf", "mef", "mos", "3fr", "fff", "iiq", "kdc", "dcr",
+                "erf", "mef", "mos", "3fr", "fff", "iiq", "kdc", "dcr", "rwl",
             ],
             Self::Rle => &["rle"],
             Self::Qoi => &["qoi"],
@@ -726,6 +726,9 @@ impl Format {
         }
         if looks_like_pcx(bytes) {
             return Some(Self::Pcx);
+        }
+        if crate::codecs::is_dib(bytes) {
+            return Some(Self::Bmp);
         }
         if crate::codecs::looks_like_tga(bytes) {
             return Some(Self::Tga);

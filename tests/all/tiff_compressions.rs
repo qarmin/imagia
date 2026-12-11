@@ -62,3 +62,47 @@ fn tiff_jpeg_xl_matches_the_source() {
         decode("compressed", "lzw_16bit.tif")
     );
 }
+
+#[test]
+fn tiff_zstd_writer_round_trips_and_libtiff_reads_it() {
+    use imgalifier::{Encode, TiffCompression};
+    let image = decode("compressed", "lzw.tif");
+    let wide = decode("compressed", "lzw_16bit.tif");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_zstd_writer");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, image) in [("8bit", &image), ("16bit", &wide)] {
+        let bytes = image
+            .encode(Encode::TiffWith {
+                compression: TiffCompression::Zstd,
+            })
+            .unwrap();
+        assert_eq!(&Decode::new(&bytes).run().unwrap(), image, "{name}");
+        let path = dir.join(format!("{name}.tif"));
+        std::fs::write(&path, &bytes).unwrap();
+        let Ok(info) = std::process::Command::new("tiffinfo").arg(&path).output() else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&info.stdout).to_string() + &String::from_utf8_lossy(&info.stderr);
+        assert!(
+            text.contains("ZSTD") && !text.to_lowercase().contains("error"),
+            "{name}: {text}"
+        );
+        let plain = dir.join(format!("{name}_plain.tif"));
+        let copy = std::process::Command::new("tiffcp")
+            .args(["-c", "none"])
+            .arg(&path)
+            .arg(&plain)
+            .output()
+            .unwrap();
+        assert!(
+            copy.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&copy.stderr)
+        );
+        assert_eq!(
+            &Decode::new(&std::fs::read(&plain).unwrap()).run().unwrap(),
+            image,
+            "{name} via tiffcp"
+        );
+    }
+}

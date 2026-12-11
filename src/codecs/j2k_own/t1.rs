@@ -12,6 +12,7 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
+pub(crate) const STYLE_PREDICTABLE: u8 = 0x10;
 /// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
 pub(crate) const STYLE_HT: u8 = 0x40;
 
@@ -530,7 +531,8 @@ pub(crate) fn encode_block(
     encode_block_generic(coefficients, w, h, orientation, style)
 }
 
-/// The encoder on the shared block model: every style, and the oracle of the fast one.
+/// The encoder on the shared block model: every style, and the oracle of the fast one. The segments of a block with
+/// the termination or bypass style are joined (the lengths are lost, so only single codeword styles round trip).
 pub(super) fn encode_block_generic(
     coefficients: &[i32],
     w: usize,
@@ -538,17 +540,168 @@ pub(super) fn encode_block_generic(
     orientation: Orientation,
     style: u8,
 ) -> (Vec<u8>, u32, u32) {
+    let (segments, numbps, passes, _) = encode_block_segments(coefficients, w, h, orientation, style);
+    (segments.concat(), numbps, passes)
+}
+
+/// Raw (bypass) bits, most significant first; the byte after a 0xFF carries 7 bits (T.800 D.6).
+struct RawWriter {
+    out: Vec<u8>,
+    current: u8,
+    used: u8,
+    capacity: u8,
+}
+
+impl RawWriter {
+    fn new() -> Self {
+        Self {
+            out: Vec::new(),
+            current: 0,
+            used: 0,
+            capacity: 8,
+        }
+    }
+
+    fn bit(&mut self, bit: u8) {
+        self.current = (self.current << 1) | bit;
+        self.used += 1;
+        if self.used == self.capacity {
+            self.out.push(self.current);
+            self.capacity = if self.current == 0xFF { 7 } else { 8 };
+            self.current = 0;
+            self.used = 0;
+        }
+    }
+
+    fn len_estimate(&self) -> u32 {
+        (self.out.len() + usize::from(self.used > 0)) as u32
+    }
+
+    /// Pads the last byte with alternating 0 and 1 bits and drops a trailing 0xFF (a segment must not end with one).
+    fn finish(mut self) -> Vec<u8> {
+        let mut pad = 0;
+        while self.used != 0 {
+            self.bit(pad);
+            pad ^= 1;
+        }
+        if self.out.last() == Some(&0xFF) {
+            self.out.pop();
+        }
+        self.out
+    }
+}
+
+/// Encoder that ends a codeword segment where `segment_of` does: MQ segments are flushed, raw ones padded.
+struct SegmentedEncoder {
+    style: u8,
+    pass: u32,
+    mq: Encoder,
+    raw: RawWriter,
+    raw_pass: bool,
+    segments: Vec<Vec<u8>>,
+    /// Per pass: bytes of its codeword segment needed to decode it (an estimate until the segment is closed).
+    pass_ends: Vec<u32>,
+}
+
+impl SegmentedEncoder {
+    fn new(style: u8) -> Self {
+        Self {
+            style,
+            pass: 0,
+            mq: Encoder::new(),
+            raw: RawWriter::new(),
+            raw_pass: false,
+            segments: Vec::new(),
+            pass_ends: Vec::new(),
+        }
+    }
+
+    fn terminate(&mut self) {
+        let bytes = if self.raw_pass {
+            std::mem::replace(&mut self.raw, RawWriter::new()).finish()
+        } else {
+            let mq = std::mem::replace(&mut self.mq, Encoder::new());
+            if self.style & STYLE_PREDICTABLE != 0 {
+                mq.finish_predictable()
+            } else {
+                mq.finish()
+            }
+        };
+        self.segments.push(bytes);
+    }
+}
+
+impl BitIo for SegmentedEncoder {
+    fn code(&mut self, states: &mut ContextStates, cx: usize, bit: u8) -> u8 {
+        if self.raw_pass {
+            self.raw.bit(bit);
+        } else {
+            self.mq.encode(states, cx, bit);
+        }
+        bit
+    }
+
+    fn end_pass(&mut self) {
+        let (_, room) = segment_of(self.pass, self.style);
+        self.pass += 1;
+        // The bytes written so far plus the ones still pending in the coder registers.
+        let estimate = if self.raw_pass {
+            self.raw.len_estimate()
+        } else {
+            self.mq.len_estimate()
+        };
+        self.pass_ends.push(estimate);
+        if room == 1 {
+            self.terminate();
+            self.raw_pass = is_raw(self.pass, self.style);
+        }
+    }
+
+    fn raw(&self) -> bool {
+        self.raw_pass
+    }
+}
+
+/// Encodes a block into its codeword segments: one without the termination and bypass styles, otherwise as many as
+/// `segment_of` gives for the coded passes. Returns the segments, the number of magnitude bit planes, the passes and
+/// for each pass the bytes of its segment that decode it (the segment length for the last pass of a segment).
+pub(crate) fn encode_block_segments(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+) -> (Vec<Vec<u8>>, u32, u32, Vec<u32>) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
-        return (Vec::new(), 0, 0);
+        return (Vec::new(), 0, 0, Vec::new());
     }
     let passes = 3 * numbps - 2;
     let mut block = Block::new(w, h, orientation, style, Some(coefficients));
     let mut states = ContextStates::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = SegmentedEncoder::new(style);
     block.run(&mut encoder, &mut states, numbps, passes);
-    (encoder.finish(), numbps, passes)
+    if segment_of(passes - 1, style).1 != 1 {
+        encoder.terminate();
+    }
+    let mut pass_ends = encoder.pass_ends;
+    for pass in 0..passes as usize {
+        let (segment, _) = segment_of(pass as u32, style);
+        let length = encoder.segments[segment].len() as u32;
+        let previous = if pass > 0 && segment_of(pass as u32 - 1, style).0 == segment {
+            pass_ends[pass - 1]
+        } else {
+            0
+        };
+        let last = segment_of(pass as u32, style).1 == 1 || pass as u32 == passes - 1;
+        pass_ends[pass] = if last {
+            length
+        } else {
+            pass_ends[pass].clamp(previous, length)
+        };
+    }
+    (encoder.segments, numbps, passes, pass_ends)
 }
 
 #[cfg(test)]

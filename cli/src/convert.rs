@@ -133,11 +133,29 @@ impl ConvertArgs {
     }
 }
 
-fn float_encoder(encoder: Encoder) -> Option<EncodeFloat> {
+fn float_encoder(encoder: Encoder, how: &Encode) -> Option<EncodeFloat> {
+    if let (Encoder::Ktx2 | Encoder::Ktx2Zlib, Encode::Ktx2Mips { zlib }) = (encoder, how) {
+        return Some(EncodeFloat::Ktx2Mips {
+            half: false,
+            zlib: *zlib,
+        });
+    }
+    if matches!((encoder, how), (Encoder::Ktx2Zstd, Encode::Ktx2ZstdMips)) {
+        return Some(EncodeFloat::Ktx2ZstdMips { half: false });
+    }
     match encoder {
         Encoder::Exr => Some(EncodeFloat::Exr { half: false }),
         Encoder::Hdr => Some(EncodeFloat::Hdr),
         Encoder::Pfm => Some(EncodeFloat::Pfm),
+        Encoder::Ktx2 => Some(EncodeFloat::Ktx2 {
+            half: false,
+            zlib: false,
+        }),
+        Encoder::Ktx2Zlib => Some(EncodeFloat::Ktx2 {
+            half: false,
+            zlib: true,
+        }),
+        Encoder::Ktx2Zstd => Some(EncodeFloat::Ktx2Zstd { half: false }),
         _ => None,
     }
 }
@@ -146,8 +164,23 @@ fn is_float_input(bytes: &[u8]) -> bool {
     match Format::detect(bytes) {
         Some(Format::Exr | Format::Hdr) => true,
         Some(Format::Pnm) => bytes.starts_with(b"PF") || bytes.starts_with(b"Pf"),
+        Some(Format::Ktx) => is_float_ktx(bytes),
         _ => false,
     }
+}
+
+fn le32(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// KTX 2.0 by `vkFormat` (half, float, packed float, BC6H), KTX 1.1 by `glType` or the BC6H `glInternalFormat`.
+fn is_float_ktx(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"\xABKTX 20") {
+        return le32(bytes, 12)
+            .is_some_and(|v| matches!(v, 76 | 83 | 90 | 97 | 100 | 103 | 106 | 109 | 122 | 123 | 143 | 144));
+    }
+    le32(bytes, 16).is_some_and(|t| matches!(t, 0x140B | 0x1406))
+        || le32(bytes, 28).is_some_and(|f| matches!(f, 0x8E8E | 0x8E8F))
 }
 
 fn has_frames(format: Format) -> bool {
@@ -171,8 +204,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 fn numbered(path: &Path, index: usize) -> PathBuf {
     let stem = path
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let name = match path.extension() {
         Some(ext) => format!("{stem}_{index:03}.{}", ext.to_string_lossy()),
         None => format!("{stem}_{index:03}"),
@@ -189,7 +221,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     let (encoder, how) = args.encode.resolve(&args.output)?;
     let input_format = Format::detect(&bytes).map_or_else(|| "unknown".to_owned(), |f| format!("{f:?}"));
 
-    if let Some(float_how) = float_encoder(encoder)
+    if let Some(float_how) = float_encoder(encoder, &how)
         && args.keeps_float()
         && is_float_input(&bytes)
     {
