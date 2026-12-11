@@ -1,7 +1,7 @@
 #![cfg(feature = "jpeg")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image, Subsampling};
+use imagia::{ColorType, Decode, Encode, Image, Subsampling};
 
 fn picture(w: u32, h: u32) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * 3)
@@ -166,9 +166,9 @@ fn missing_soi_and_quantisation_tables_fall_back_to_the_defaults() {
     let whole = Decode::new(&bytes).run().unwrap();
 
     let no_soi = &bytes[2..];
-    Decode::new(no_soi).format(imgalifier::Format::Jpeg).run().unwrap_err();
+    Decode::new(no_soi).format(imagia::Format::Jpeg).run().unwrap_err();
     let got = Decode::new(no_soi)
-        .format(imgalifier::Format::Jpeg)
+        .format(imagia::Format::Jpeg)
         .partial(true)
         .run()
         .unwrap();

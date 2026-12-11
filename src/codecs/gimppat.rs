@@ -61,7 +61,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "only 8 bits"));
     };
-    let name = b"imgalifier\0";
+    let name = b"imagia\0";
     let header_size = (FIXED_HEADER + name.len()) as u32;
     let mut out = Vec::with_capacity(header_size as usize + samples.len());
     for value in [header_size, 1, image.width(), image.height(), image.channels() as u32] {

@@ -1,7 +1,7 @@
 #![cfg(feature = "png")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image, Subsampling, Verdict};
+use imagia::{ColorType, Decode, Encode, Image, Subsampling, Verdict};
 
 fn encoded() -> Vec<u8> {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
@@ -31,12 +31,12 @@ fn trailing_data_is_tolerated() {
 fn cut_file_is_partial_and_garbage_is_lost() {
     let bytes = encoded();
     let report = Decode::new(&bytes[..bytes.len() / 2])
-        .format(imgalifier::Format::Png)
+        .format(imagia::Format::Png)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial);
     assert!(report.image.is_some() && report.error.is_some() && report.partial_error.is_none());
 
-    let report = Decode::new(&bytes[..20]).format(imgalifier::Format::Png).run_report();
+    let report = Decode::new(&bytes[..20]).format(imagia::Format::Png).run_report();
     assert_eq!(report.verdict, Verdict::Lost);
     assert!(report.image.is_none() && report.partial_error.is_some());
 }
@@ -45,7 +45,7 @@ fn cut_file_is_partial_and_garbage_is_lost() {
 fn cut_png_reports_the_rows_read() {
     let bytes = encoded();
     let report = Decode::new(&bytes[..bytes.len() / 2])
-        .format(imgalifier::Format::Png)
+        .format(imagia::Format::Png)
         .run_report();
     let extent = report.extent.unwrap();
     assert_eq!(extent.total_rows, 64);
@@ -54,7 +54,7 @@ fn cut_png_reports_the_rows_read() {
     assert!(Decode::new(&bytes).run_report().extent.is_none());
 }
 
-fn extent_of_cut(format: imgalifier::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imgalifier::Extent {
+fn extent_of_cut(format: imagia::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imagia::Extent {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
         .unwrap()
@@ -68,7 +68,7 @@ fn extent_of_cut(format: imgalifier::Format, encode: Encode, keep: impl Fn(usize
 #[cfg(feature = "qoi")]
 #[test]
 fn cut_qoi_reports_the_rows_read() {
-    let extent = extent_of_cut(imgalifier::Format::Qoi, Encode::Qoi, |n| n / 2);
+    let extent = extent_of_cut(imagia::Format::Qoi, Encode::Qoi, |n| n / 2);
     assert_eq!(extent.total_rows, 64);
     assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
@@ -76,10 +76,10 @@ fn cut_qoi_reports_the_rows_read() {
 #[cfg(feature = "farbfeld")]
 #[test]
 fn cut_farbfeld_reports_the_rows_read() {
-    let extent = extent_of_cut(imgalifier::Format::Farbfeld, Encode::Farbfeld, |n| 16 + (n - 16) / 4);
+    let extent = extent_of_cut(imagia::Format::Farbfeld, Encode::Farbfeld, |n| 16 + (n - 16) / 4);
     assert_eq!(
         extent,
-        imgalifier::Extent {
+        imagia::Extent {
             valid_rows: 16,
             total_rows: 64
         }
@@ -89,10 +89,10 @@ fn cut_farbfeld_reports_the_rows_read() {
 #[cfg(feature = "pnm")]
 #[test]
 fn cut_pnm_reports_the_rows_read() {
-    let extent = extent_of_cut(imgalifier::Format::Pnm, Encode::Pnm, |n| n - 64 * 3 * 10 - 5);
+    let extent = extent_of_cut(imagia::Format::Pnm, Encode::Pnm, |n| n - 64 * 3 * 10 - 5);
     assert_eq!(
         extent,
-        imgalifier::Extent {
+        imagia::Extent {
             valid_rows: 53,
             total_rows: 64
         }
@@ -103,7 +103,7 @@ fn cut_pnm_reports_the_rows_read() {
 #[test]
 fn cut_tga_reports_the_rows_read() {
     for encode in [Encode::Tga, Encode::TgaRle] {
-        let extent = extent_of_cut(imgalifier::Format::Tga, encode, |n| 18 + (n - 18) / 2);
+        let extent = extent_of_cut(imagia::Format::Tga, encode, |n| 18 + (n - 18) / 2);
         assert_eq!(extent.total_rows, 64);
         assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
     }
@@ -120,12 +120,12 @@ fn cut_top_down_bmp_reports_the_rows_read() {
     bytes[22..26].copy_from_slice(&(-64_i32).to_le_bytes());
     let offset = u32::from_le_bytes(bytes[10..14].try_into().unwrap()) as usize;
     let report = Decode::new(&bytes[..offset + 64 * 3 * 20 + 7])
-        .format(imgalifier::Format::Bmp)
+        .format(imagia::Format::Bmp)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial);
     assert_eq!(
         report.extent.unwrap(),
-        imgalifier::Extent {
+        imagia::Extent {
             valid_rows: 20,
             total_rows: 64
         }
@@ -139,11 +139,11 @@ fn cut_top_down_bmp_reports_the_rows_read() {
 #[test]
 fn cut_rle_bmp_reports_the_rows_read() {
     let data: Vec<u8> = (0..64 * 64).map(|i| (i * 7 % 251) as u8).collect();
-    let image = Image::new(64, 64, 8, ColorType::Gray, imgalifier::Pixels::U8(data)).unwrap();
+    let image = Image::new(64, 64, 8, ColorType::Gray, imagia::Pixels::U8(data)).unwrap();
     let mut bytes = image.encode(Encode::BmpRle).unwrap();
     bytes[22..26].copy_from_slice(&(-64_i32).to_le_bytes());
     let report = Decode::new(&bytes[..bytes.len() / 2])
-        .format(imgalifier::Format::Bmp)
+        .format(imagia::Format::Bmp)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial);
     let extent = report.extent.unwrap();
@@ -168,7 +168,7 @@ fn damaged_jpeg_with_restarts_reports_the_leading_rows() {
             .unwrap();
         let at = bytes.len() / 2;
         bytes[at..at + 8].fill(0xFF);
-        let report = Decode::new(&bytes).format(imgalifier::Format::Jpeg).run_report();
+        let report = Decode::new(&bytes).format(imagia::Format::Jpeg).run_report();
         assert_eq!(report.verdict, Verdict::Partial);
         let extent = report.extent.unwrap();
         assert_eq!(extent.total_rows, 64);
@@ -186,7 +186,7 @@ fn damaged_tiff_strip_reports_the_rows_before_it() {
         .unwrap();
     let damaged = bytes.len() * 3 / 4;
     bytes[damaged..damaged + 400].fill(0xFF);
-    let report = Decode::new(&bytes).format(imgalifier::Format::Tiff).run_report();
+    let report = Decode::new(&bytes).format(imagia::Format::Tiff).run_report();
     assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
     let extent = report.extent.unwrap();
     assert_eq!(extent.total_rows, 256);
@@ -222,7 +222,7 @@ fn cut_lossy_webp_reports_the_rows_read() {
         .encode(Encode::WebpLossy { quality: 80 })
         .unwrap();
     let report = Decode::new(&bytes[..bytes.len() * 2 / 3])
-        .format(imgalifier::Format::Webp)
+        .format(imagia::Format::Webp)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
     let extent = report.extent.unwrap();
@@ -241,7 +241,7 @@ fn cut_lossless_webp_reports_the_rows_read() {
         .encode(Encode::Webp)
         .unwrap();
     let report = Decode::new(&bytes[..bytes.len() * 2 / 3])
-        .format(imgalifier::Format::Webp)
+        .format(imagia::Format::Webp)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial, "{:?}", report.partial_error);
     let extent = report.extent.unwrap();
@@ -284,7 +284,7 @@ fn damaged_tile_part_reports_the_tile_rows_before_it() {
 #[cfg(feature = "bmp")]
 #[test]
 fn fill_unrecovered_rows_by_mode() {
-    use imgalifier::FillMode;
+    use imagia::FillMode;
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let mut bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
         .unwrap()
@@ -295,7 +295,7 @@ fn fill_unrecovered_rows_by_mode() {
     let cut = &bytes[..offset + 64 * 3 * 20 + 7];
     let row = 64 * 3;
     let fill = |mode| {
-        let mut report = Decode::new(cut).format(imgalifier::Format::Bmp).run_report();
+        let mut report = Decode::new(cut).format(imagia::Format::Bmp).run_report();
         let before = report.image.clone().unwrap();
         report.fill_unrecovered(mode);
         (before, report.image.unwrap())
@@ -322,7 +322,7 @@ fn cut_dds_reports_the_rows_read() {
         .encode(Encode::Dds)
         .unwrap();
     let report = Decode::new(&bytes[..=(128 + (bytes.len() - 128) / 2)])
-        .format(imgalifier::Format::Dds)
+        .format(imagia::Format::Dds)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial);
     let extent = report.extent.unwrap();
@@ -339,7 +339,7 @@ fn cut_psd_reports_the_rows_of_the_last_plane() {
         .encode(Encode::Psd)
         .unwrap();
     let report = Decode::new(&bytes[..bytes.len() * 9 / 10])
-        .format(imgalifier::Format::Psd)
+        .format(imagia::Format::Psd)
         .run_report();
     assert_eq!(report.verdict, Verdict::Partial);
     let extent = report.extent.unwrap();

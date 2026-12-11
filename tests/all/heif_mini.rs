@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use common::MiniSpec;
-use imgalifier::codecs::heif::{
+use imagia::codecs::heif::{
     ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage,
 };
 

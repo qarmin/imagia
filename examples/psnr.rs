@@ -1,15 +1,12 @@
 //! Prints the PSNR in dB between two images of the same size: `psnr <a> <b>`.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let load = |path: &str| Decode::new(&std::fs::read(path).unwrap()).run().unwrap();
     let (a, b) = (load(&args[1]), load(&args[2]));
-    let (a, b) = (
-        a.to_color(imgalifier::ColorType::Rgb),
-        b.to_color(imgalifier::ColorType::Rgb),
-    );
+    let (a, b) = (a.to_color(imagia::ColorType::Rgb), b.to_color(imagia::ColorType::Rgb));
     let (x, y) = (a.as_u8().unwrap(), b.as_u8().unwrap());
     let mse = x
         .iter()

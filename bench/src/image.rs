@@ -122,13 +122,13 @@ impl Image {
 }
 
 impl Image {
-    pub fn to_imgalifier(&self) -> imgalifier::Image {
+    pub fn to_imagia(&self) -> imagia::Image {
         let color = match self.shape.photometric {
-            Photometric::Monochrome => imgalifier::ColorType::Gray,
-            Photometric::Rgb => imgalifier::ColorType::Rgb,
+            Photometric::Monochrome => imagia::ColorType::Gray,
+            Photometric::Rgb => imagia::ColorType::Rgb,
         };
         let s = self.shape;
-        imgalifier::Image::from_samples(
+        imagia::Image::from_samples(
             u32::from(s.width),
             u32::from(s.height),
             s.bits,
@@ -138,10 +138,10 @@ impl Image {
         .unwrap_or_else(|e| panic!("bench image is always valid: {e}"))
     }
 
-    pub fn from_imgalifier(image: &imgalifier::Image) -> Result<Self> {
+    pub fn from_imagia(image: &imagia::Image) -> Result<Self> {
         let photometric = match image.color() {
-            imgalifier::ColorType::Gray => Photometric::Monochrome,
-            imgalifier::ColorType::Rgb => Photometric::Rgb,
+            imagia::ColorType::Gray => Photometric::Monochrome,
+            imagia::ColorType::Rgb => Photometric::Rgb,
             other => anyhow::bail!("{other:?}"),
         };
         let shape = Shape {

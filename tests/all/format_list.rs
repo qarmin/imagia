@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use imgalifier::{Decode, Error, Format, FormatGroup};
+use imagia::{Decode, Error, Format, FormatGroup};
 
 #[test]
 fn all_lists_every_variant_once_in_declaration_order() {

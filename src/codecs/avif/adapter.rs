@@ -1,4 +1,4 @@
-//! AVIF decoding through imgalifier-avif (pure Rust, AV1 by a vendored rav1d). 8-bit RGB(A) output.
+//! AVIF decoding through imagia-avif (pure Rust, AV1 by a vendored rav1d). 8-bit RGB(A) output.
 
 use crate::codecs::DecodeOptions;
 use crate::{Error, Image, Result};

@@ -62,11 +62,11 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG XL `brob` Exif boxes (`meta/jxl.rs` `brob_exif`, orientation kept when stripping, `metadata().exif`): checked only against a hand-built stored-block Brotli stream; compare with a file from `cjxl`/exiftool with compressed metadata.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
-- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMGALIFIER_BIG_HEIC` (a HEIC of 4 megapixels or more).
+- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMAGIA_BIG_HEIC` (a HEIC of 4 megapixels or more).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
-- `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imgalifier decodes it" column is bit-exact.
-- `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imgalifier bench` on a real armv7 board (only run under `qemu-arm` so far).
+- `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imagia decodes it" column is bit-exact.
+- `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
 - `png::filter::sse2` (inverse Sub/Average/Paeth, `sub_narrow`, `paeth_forward`): check the intrinsics compile without `unsafe` warnings and measure against the scalar loops on large RGB and grayscale PNGs and the encoder.
 
 ## Damaged files (recovery for tools like czkawka)
@@ -183,7 +183,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG (multi-thread too), libjxl (`c-reference` feature), OpenJPH.
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.
 - Full runs of `just bench-slow`, `bench-fast`, `bench-ultrafast` (`doc/benchmarks.md`) on an idle machine, then the numbers in `README.md`.
-- Harness issues: install `cjpegli`; ffmpeg decodes our JPEG lossless RGB file differently from imgalifier and libjpeg-turbo 3 (PSNR 13, which side is right); `oiiotool` rows of png, sgi, psd and dds report PSNR 11.8 and its 8-bit output differs for several formats; fits float32 differs from every tool (PSNR 6); raw and resize items in the main harness.
+- Harness issues: install `cjpegli`; ffmpeg decodes our JPEG lossless RGB file differently from imagia and libjpeg-turbo 3 (PSNR 13, which side is right); `oiiotool` rows of png, sgi, psd and dds report PSNR 11.8 and its 8-bit output differs for several formats; fits float32 differs from every tool (PSNR 6); raw and resize items in the main harness.
 
 ## Decoder differences found by `scripts/compare_tree.py` (libheif with HEVC from `scripts/build_heif_reference.sh`)
 - AVIF grids whose `dimg` list mixes colour and alpha tiles (`color_grid_alpha_grid_tile_shared_in_dimg.avif`, `..._shared_tiles.avif`).

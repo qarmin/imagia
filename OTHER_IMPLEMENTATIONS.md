@@ -1,6 +1,6 @@
 # Other implementations
 
-Notes on the other decoders, encoders and tools imgalifier was compared with: what they do differently, which bugs and conventions we met, what they offer that we do not (and the reverse). Everything here was observed during the pixel-comparison survey (`scripts/survey_tree.py`, `scripts/compare_tree.py`), the benchmarks (`bench/`, `benchmark-results/`) or while porting code. Statements that were not re-checked against the current version of the other project are marked "unverified". Specifications that decide disputes are listed in `doc/standards.md`; open differences still to resolve are in `TODO.md`; deliberate choices are in `DECISIONS.md`.
+Notes on the other decoders, encoders and tools imagia was compared with: what they do differently, which bugs and conventions we met, what they offer that we do not (and the reverse). Everything here was observed during the pixel-comparison survey (`scripts/survey_tree.py`, `scripts/compare_tree.py`), the benchmarks (`bench/`, `benchmark-results/`) or while porting code. Statements that were not re-checked against the current version of the other project are marked "unverified". Specifications that decide disputes are listed in `doc/standards.md`; open differences still to resolve are in `TODO.md`; deliberate choices are in `DECISIONS.md`.
 
 How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most 1/255 per sample (rounding), DIFF is a real difference, SIZE is a different canvas, REFFAIL is a reference that could not decode the file, a `-ffmpeg` suffix means only RGB was compared.
 
@@ -13,7 +13,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - Unassociates TIFF premultiplied alpha (ExtraSamples 1) and keeps CMYK+alpha as RGBA; the TIFF decoder had neither (fixed, see TIFF below).
 
 ### PIL / Pillow
-- Ignores `tRNS` on grayscale PNG. Low-bit-depth images are expanded to 8 bits, whereas imgalifier keeps the raw range (`bits()` is 1 or 4), so comparisons must scale.
+- Ignores `tRNS` on grayscale PNG. Low-bit-depth images are expanded to 8 bits, whereas imagia keeps the raw range (`bits()` is 1 or 4), so comparisons must scale.
 
 ### OpenImageIO (`oiiotool`)
 - Reference for EXR. EXR alpha is premultiplied; compare with `oiio:UnassociatedAlpha` set, otherwise every pixel with alpha < 1 differs.

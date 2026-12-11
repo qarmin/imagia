@@ -4,7 +4,7 @@
 #![cfg(feature = "jpeg-ls")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn noisy(w: u32, h: u32, channels: usize, bits: u8, seed: u64) -> Vec<u16> {
     let mut s = seed;
@@ -194,9 +194,9 @@ fn streams_of_other_encoders_decode_to_the_source() {
 #[test]
 fn charls_oversize_width_segment() {
     let bytes = std::fs::read("tests/data/jpegls/charls_oversize_width.jls").unwrap();
-    let limits = imgalifier::Limits {
+    let limits = imagia::Limits {
         max_side: 66000,
-        ..imgalifier::Limits::default()
+        ..imagia::Limits::default()
     };
     let image = Decode::new(&bytes).limits(limits).run().unwrap();
     assert_eq!((image.width(), image.height()), (66000, 1));
@@ -204,16 +204,16 @@ fn charls_oversize_width_segment() {
         .flat_map(|y| (0..66000_u32).map(move |x| ((x / 6000 * 20 + y * 90) % 256) as u16))
         .collect();
     assert!(image.samples_u16() == expected);
-    let info = imgalifier::info(&bytes).unwrap();
+    let info = imagia::info(&bytes).unwrap();
     assert_eq!((info.width, info.height), (66000, 1));
     assert!(Decode::new(&bytes).run().is_err(), "the default limits stop at 65535");
 }
 
 #[test]
 fn oversize_sides_round_trip() {
-    let limits = imgalifier::Limits {
+    let limits = imagia::Limits {
         max_side: 70000,
-        ..imgalifier::Limits::default()
+        ..imagia::Limits::default()
     };
     for (w, h) in [(70000, 2), (3, 66000)] {
         let image = Image::from_samples(w, h, 8, ColorType::Gray, noisy(w, h, 1, 8, 9)).unwrap();
@@ -228,7 +228,7 @@ fn mapping_tables_round_trip() {
     let indices: Vec<u16> = noisy(21, 13, 1, 8, 9);
     let image = Image::from_samples(21, 13, 8, ColorType::Gray, indices.clone()).unwrap();
     let narrow: Vec<u16> = (0..256).map(|i| 255 - i).collect();
-    let decoded = Decode::new(&imgalifier::encode_jpegls_mapped(&image, &narrow).unwrap())
+    let decoded = Decode::new(&imagia::encode_jpegls_mapped(&image, &narrow).unwrap())
         .run()
         .unwrap();
     assert_eq!(decoded.bits(), 8);
@@ -238,7 +238,7 @@ fn mapping_tables_round_trip() {
     let wide_indices = noisy(40, 30, 1, 16, 4).iter().map(|&v| v % 40000).collect::<Vec<_>>();
     let image = Image::from_samples(40, 30, 16, ColorType::Gray, wide_indices.clone()).unwrap();
     let wide: Vec<u16> = (0..40000u32).map(|i| (i * 3 + 7) as u16).collect();
-    let bytes = imgalifier::encode_jpegls_mapped(&image, &wide).unwrap();
+    let bytes = imagia::encode_jpegls_mapped(&image, &wide).unwrap();
     assert!(
         bytes.windows(2).filter(|w| *w == [0xFF, 0xF8]).count() >= 2,
         "table split into LSE type 2 and 3"
@@ -248,8 +248,8 @@ fn mapping_tables_round_trip() {
     let expected: Vec<u16> = wide_indices.iter().map(|&i| wide[usize::from(i)]).collect();
     assert_eq!(decoded.samples_u16(), expected);
 
-    imgalifier::encode_jpegls_mapped(&image, &wide[..100]).unwrap_err();
-    imgalifier::encode_jpegls_mapped(&image, &[]).unwrap_err();
+    imagia::encode_jpegls_mapped(&image, &wide[..100]).unwrap_err();
+    imagia::encode_jpegls_mapped(&image, &[]).unwrap_err();
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn point_transform_encoder_drops_low_bits() {
         for (bits, shift) in [(8u8, 2u8), (8, 5), (16, 4), (12, 1)] {
             let samples = noisy(21, 13, channels, bits, 3);
             let image = Image::from_samples(21, 13, bits, color, samples.clone()).unwrap();
-            let bytes = imgalifier::encode_jpegls_point_transform(&image, 0, shift).unwrap();
+            let bytes = imagia::encode_jpegls_point_transform(&image, 0, shift).unwrap();
             let expected = Image::from_samples(
                 21,
                 13,
@@ -292,5 +292,5 @@ fn point_transform_encoder_drops_low_bits() {
         }
     }
     let image = Image::from_samples(4, 4, 8, ColorType::Gray, vec![0; 16]).unwrap();
-    imgalifier::encode_jpegls_point_transform(&image, 0, 7).unwrap_err();
+    imagia::encode_jpegls_point_transform(&image, 0, 7).unwrap_err();
 }

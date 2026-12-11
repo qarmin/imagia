@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Format};
+use imagia::{Decode, Format};
 
 const DIRS: [(&str, &[&str], Format); 6] = [
     ("tests/corpus/qoi", &["qoi"], Format::Qoi),

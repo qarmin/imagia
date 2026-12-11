@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::decode_float;
+use imagia::decode_float;
 
 fn pfm(w: usize, h: usize, channels: usize) -> Vec<u8> {
     let mut out = format!("{}\n{w} {h}\n-1.0\n", if channels == 3 { "PF" } else { "Pf" }).into_bytes();

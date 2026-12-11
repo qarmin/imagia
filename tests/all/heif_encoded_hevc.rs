@@ -5,8 +5,8 @@
 #![cfg(feature = "hevc")]
 
 use common::{ItemSpec, MiniSpec, build, bx, clap, coded_item, grid_payload, ispe, nclx};
-use imgalifier::codecs::heif::hevc::HevcBackend;
-use imgalifier::codecs::heif::{Decoder, Error, Limits, RgbaImage, decode_heic, heic_info};
+use imagia::codecs::heif::hevc::HevcBackend;
+use imagia::codecs::heif::{Decoder, Error, Limits, RgbaImage, decode_heic, heic_info};
 
 use crate::heif_common as common;
 
@@ -350,6 +350,6 @@ fn partial_grid_leaves_a_damaged_or_missing_tile_gray() {
 fn partial_grid_of_the_public_api() {
     let file = grid_file((64, 64), 4);
     let cut = &file[..file.len() - TILES[3].len() / 2];
-    let img = imgalifier::Decode::new(cut).partial(true).run().unwrap();
+    let img = imagia::Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((img.width(), img.height()), (64, 64));
 }

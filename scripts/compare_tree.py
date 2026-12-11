@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares imgalifier's pixels with reference decoders (ImageMagick, djxl, oiiotool, heif-convert, avifdec, opj_decompress) for the OK rows of a survey TSV from scripts/survey_tree.py.
+"""Compares imagia's pixels with reference decoders (ImageMagick, djxl, oiiotool, heif-convert, avifdec, opj_decompress) for the OK rows of a survey TSV from scripts/survey_tree.py.
 
 Usage: python3 -I scripts/compare_tree.py SURVEY.tsv OUT.tsv [PATH|@LISTFILE...]   (without paths every OK file is checked)
 Build first: cargo build --release --example dump_png --features all

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 const MAX_FILE_BYTES: u64 = 4 << 20;
 

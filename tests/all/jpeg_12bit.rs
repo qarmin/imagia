@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn mean_error(jpeg: &str, master: &str) -> Option<f64> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
@@ -41,8 +41,8 @@ fn twelve_bit_jpeg_matches_its_master() {
 #[cfg(feature = "jpeg")]
 #[test]
 fn dicom_jpeg_extended_12_bit_frame() {
-    use imgalifier::ColorType;
-    use imgalifier::dicom::{FrameShape, TransferSyntax, decode_frame};
+    use imagia::ColorType;
+    use imagia::dicom::{FrameShape, TransferSyntax, decode_frame};
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg/src00-61x37-cjpeg-12bit-gray.jpg");
     let Ok(frame) = std::fs::read(path) else {
         return;
@@ -54,7 +54,7 @@ fn dicom_jpeg_extended_12_bit_frame() {
 
 #[test]
 fn twelve_bit_jpeg_transforms_match_the_pixel_transforms() {
-    use imgalifier::ops::Orientation;
+    use imagia::ops::Orientation;
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg");
     let mut checked = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -74,7 +74,7 @@ fn twelve_bit_jpeg_transforms_match_the_pixel_transforms() {
             Orientation::Transverse,
             Orientation::Rotate270,
         ] {
-            let moved = imgalifier::transform_jpeg(&jpeg, op).unwrap();
+            let moved = imagia::transform_jpeg(&jpeg, op).unwrap();
             let got = Decode::new(&moved).run().unwrap();
             assert_eq!(got.bits(), 12, "{name} {op:?}");
             let expected = source.apply_orientation(op);

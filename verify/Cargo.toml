@@ -1,5 +1,5 @@
 [package]
-name = "imgalifier-verify"
+name = "imagia-verify"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
@@ -7,7 +7,7 @@ publish = false
 autotests = false
 
 [dependencies]
-imgalifier = { path = "..", features = ["all", "fuzzing"] }
+imagia = { path = "..", features = ["all", "fuzzing"] }
 png = "0.18"
 
 [dev-dependencies]

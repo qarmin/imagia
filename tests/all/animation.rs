@@ -2,16 +2,16 @@
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 
-use imgalifier::{ColorType, Decode, Limits};
+use imagia::{ColorType, Decode, Limits};
 
 const DELAYS: [u32; 5] = [100, 150, 80, 200, 50];
 
-fn frames(name: &str) -> Vec<imgalifier::Frame> {
+fn frames(name: &str) -> Vec<imagia::Frame> {
     let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation").join(name)).unwrap();
     Decode::new(&bytes).frames().unwrap()
 }
 
-fn squares(frame: &imgalifier::Frame) -> String {
+fn squares(frame: &imagia::Frame) -> String {
     let rgba = frame.image.to_color(ColorType::Rgba);
     let (w, samples) = (rgba.width() as usize, rgba.as_u8().unwrap());
     (0..5)
@@ -74,19 +74,13 @@ fn damaged_animations_never_panic() {
         let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation").join(name)).unwrap();
         for cut in 0..bytes.len() {
             let result = Decode::new(&bytes[..cut]).frames();
-            assert!(
-                !matches!(result, Err(imgalifier::Error::Panic { .. })),
-                "{name} cut {cut}"
-            );
+            assert!(!matches!(result, Err(imagia::Error::Panic { .. })), "{name} cut {cut}");
         }
         for at in 0..bytes.len() {
             let mut damaged = bytes.clone();
             damaged[at] ^= 0x5A;
             let result = Decode::new(&damaged).frames();
-            assert!(
-                !matches!(result, Err(imgalifier::Error::Panic { .. })),
-                "{name} byte {at}"
-            );
+            assert!(!matches!(result, Err(imagia::Error::Panic { .. })), "{name} byte {at}");
         }
     }
 }
@@ -107,7 +101,7 @@ fn damaged_animations_never_panic_in_the_lazy_iterator() {
                 return;
             };
             for item in iter.take(64) {
-                assert!(!matches!(item, Err(imgalifier::Error::Panic { .. })), "{name} {what}");
+                assert!(!matches!(item, Err(imagia::Error::Panic { .. })), "{name} {what}");
             }
         };
         for cut in 0..bytes.len() {
@@ -123,7 +117,7 @@ fn damaged_animations_never_panic_in_the_lazy_iterator() {
 
 #[cfg(feature = "gif")]
 mod gif_encoder {
-    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+    use imagia::{ColorType, Decode, Encode, Frame, Image, encode_frames};
 
     fn frame(seed: u32, delay_ms: u32, transparent: bool, many_colors: bool) -> Frame {
         let (w, h) = (37u32, 23u32);
@@ -270,7 +264,7 @@ mod gif_encoder {
 
 #[cfg(feature = "png")]
 mod apng_encoder {
-    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+    use imagia::{ColorType, Decode, Encode, Frame, Image, encode_frames};
 
     fn frame(seed: u32, delay_ms: u32, alpha: bool, still_left: bool) -> Frame {
         let (w, h) = (41u32, 19u32);
@@ -508,7 +502,7 @@ mod apng_encoder {
 
 #[cfg(feature = "webp")]
 mod webp_encoder {
-    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+    use imagia::{ColorType, Decode, Encode, Frame, Image, encode_frames};
 
     fn frame(seed: u32, delay_ms: u32, alpha: bool, still_left: bool) -> Frame {
         let (w, h) = (41u32, 19u32);
@@ -750,24 +744,20 @@ mod webp_encoder {
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
 #[test]
 fn loop_counts_are_read_back() {
-    let frame = |v: u8| imgalifier::Frame {
-        image: imgalifier::Image::from_u8(6, 6, ColorType::Rgb, vec![v; 6 * 6 * 3]).unwrap(),
+    let frame = |v: u8| imagia::Frame {
+        image: imagia::Image::from_u8(6, 6, ColorType::Rgb, vec![v; 6 * 6 * 3]).unwrap(),
         delay_ms: 100,
     };
     let frames = [frame(10), frame(200)];
     for loops in [0u16, 3] {
-        for how in [
-            imgalifier::Encode::Gif,
-            imgalifier::Encode::Png,
-            imgalifier::Encode::Webp,
-        ] {
-            let bytes = imgalifier::encode_frames(&frames, how, loops).unwrap();
-            assert_eq!(imgalifier::animation_loops(&bytes), Some(loops), "{how:?} {loops}");
+        for how in [imagia::Encode::Gif, imagia::Encode::Png, imagia::Encode::Webp] {
+            let bytes = imagia::encode_frames(&frames, how, loops).unwrap();
+            assert_eq!(imagia::animation_loops(&bytes), Some(loops), "{how:?} {loops}");
         }
     }
-    let still = frame(1).image.encode(imgalifier::Encode::Gif).unwrap();
-    assert_eq!(imgalifier::animation_loops(&still), Some(1));
-    assert_eq!(imgalifier::animation_loops(b"garbage"), None);
+    let still = frame(1).image.encode(imagia::Encode::Gif).unwrap();
+    assert_eq!(imagia::animation_loops(&still), Some(1));
+    assert_eq!(imagia::animation_loops(b"garbage"), None);
 }
 
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
@@ -775,18 +765,14 @@ fn loop_counts_are_read_back() {
 fn lazy_iterator_matches_frames_for_encoded_animations() {
     let frame = |seed: u32| {
         let data = (0..12 * 9 * 3).map(|i| (i * 11 + seed * 70) as u8).collect();
-        imgalifier::Frame {
-            image: imgalifier::Image::from_u8(12, 9, ColorType::Rgb, data).unwrap(),
+        imagia::Frame {
+            image: imagia::Image::from_u8(12, 9, ColorType::Rgb, data).unwrap(),
             delay_ms: 40 + seed * 10,
         }
     };
     let src: Vec<_> = (0..4).map(frame).collect();
-    for how in [
-        imgalifier::Encode::Gif,
-        imgalifier::Encode::Png,
-        imgalifier::Encode::Webp,
-    ] {
-        let bytes = imgalifier::encode_frames(&src, how, 0).unwrap();
+    for how in [imagia::Encode::Gif, imagia::Encode::Png, imagia::Encode::Webp] {
+        let bytes = imagia::encode_frames(&src, how, 0).unwrap();
         let eager = Decode::new(&bytes).frames().unwrap();
         let lazy = Decode::new(&bytes)
             .frame_iter()
@@ -800,7 +786,7 @@ fn lazy_iterator_matches_frames_for_encoded_animations() {
 
 #[cfg(feature = "jxl")]
 mod jxl_encoder {
-    use imgalifier::{ColorType, Decode, Encode, Frame, Image, encode_frames};
+    use imagia::{ColorType, Decode, Encode, Frame, Image, encode_frames};
 
     fn frame(seed: u32, delay_ms: u32, color: ColorType) -> Frame {
         let (w, h) = (37u32, 21u32);
@@ -829,7 +815,7 @@ mod jxl_encoder {
                     assert_eq!(a.delay_ms, b.delay_ms, "{color:?}");
                     assert_eq!(a.image, b.image, "{color:?}");
                 }
-                assert_eq!(imgalifier::animation_loops(&bytes), Some(loops), "{color:?} {loops}");
+                assert_eq!(imagia::animation_loops(&bytes), Some(loops), "{color:?} {loops}");
             }
         }
         encode_frames(&[], Encode::Jxl, 0).unwrap_err();
@@ -872,8 +858,8 @@ mod jxl_encoder {
 #[cfg(feature = "jxl")]
 #[test]
 fn jxl_limits_apply_before_decoding() {
-    use imgalifier::{Decode, Encode, Limits};
-    let image = imgalifier::Image::from_u8(300, 200, ColorType::Rgb, vec![7; 300 * 200 * 3]).unwrap();
+    use imagia::{Decode, Encode, Limits};
+    let image = imagia::Image::from_u8(300, 200, ColorType::Rgb, vec![7; 300 * 200 * 3]).unwrap();
     let bytes = image.encode(Encode::Jxl).unwrap();
     let tight = Limits {
         max_pixels: 1000,

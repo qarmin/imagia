@@ -2,7 +2,7 @@
 #![cfg(all(feature = "tiff", feature = "jpeg"))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Image, Subsampling};
+use imagia::{ColorType, Encode, Image, Subsampling};
 
 fn entry(out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: u32) {
     out.extend_from_slice(&tag.to_le_bytes());
@@ -48,12 +48,12 @@ fn interchange_stream_is_decoded_like_the_jpeg() {
         })
         .unwrap();
     let tiff = tiff_with(&jpeg, 16, 16);
-    assert_eq!(imgalifier::decode(&tiff).unwrap(), imgalifier::decode(&jpeg).unwrap());
+    assert_eq!(imagia::decode(&tiff).unwrap(), imagia::decode(&jpeg).unwrap());
     let wrong_size = tiff_with(&jpeg, 20, 16);
-    imgalifier::decode(&wrong_size).unwrap_err();
+    imagia::decode(&wrong_size).unwrap_err();
     let mut without = tiff;
     without[8 + 2 + 12 * 7..][..2].copy_from_slice(&999u16.to_le_bytes());
-    imgalifier::decode(&without).unwrap_err();
+    imagia::decode(&without).unwrap_err();
 }
 
 /// Quantization tables, DC and AC Huffman tables (each without its id byte) and the entropy-coded scan of a baseline
@@ -154,14 +154,14 @@ fn tables_and_strip_without_interchange_stream_decode_like_the_jpeg() {
             subsampling: Subsampling::S420,
         })
         .unwrap();
-    let expected = imgalifier::decode(&jpeg).unwrap();
+    let expected = imagia::decode(&jpeg).unwrap();
     assert_eq!(
-        imgalifier::decode(&tiff_with_tables(&jpeg, 40, 24, None)).unwrap(),
+        imagia::decode(&tiff_with_tables(&jpeg, 40, 24, None)).unwrap(),
         expected
     );
     let full_range = tiff_with_tables(&jpeg, 40, 24, Some([0, 255, 128, 255, 128, 255]));
-    assert_eq!(imgalifier::decode(&full_range).unwrap(), expected);
-    let studio = imgalifier::decode(&tiff_with_tables(&jpeg, 40, 24, Some([16, 235, 128, 240, 128, 240]))).unwrap();
+    assert_eq!(imagia::decode(&full_range).unwrap(), expected);
+    let studio = imagia::decode(&tiff_with_tables(&jpeg, 40, 24, Some([16, 235, 128, 240, 128, 240]))).unwrap();
     let (a, b) = (studio.as_u8().unwrap(), expected.as_u8().unwrap());
     let stretched = a.iter().zip(b).filter(|&(&s, &e)| e < 16 && s == 0).count();
     assert!(stretched > 0 && a != b, "studio range must expand the decoded values");

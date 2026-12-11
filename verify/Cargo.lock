@@ -572,7 +572,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "imgalifier"
+name = "imagia"
 version = "0.1.0"
 dependencies = [
  "atomig",
@@ -591,14 +591,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "imgalifier-verify"
+name = "imagia-verify"
 version = "0.1.0"
 dependencies = [
  "codecsls",
  "htj2k",
  "image",
  "image-webp",
- "imgalifier",
+ "imagia",
  "jpeg-encoder",
  "jxl-oxide",
  "miniz_oxide 0.9.1",

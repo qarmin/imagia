@@ -3,7 +3,7 @@
 pub enum Error {
     #[error("unknown or unsupported image format")]
     UnknownFormat,
-    #[error("{what} needs the `{feature}` feature of imgalifier")]
+    #[error("{what} needs the `{feature}` feature of imagia")]
     FeatureDisabled { what: &'static str, feature: &'static str },
     #[error("{codec}: corrupt or invalid data: {message}")]
     Corrupt { codec: &'static str, message: String },

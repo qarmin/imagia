@@ -1,4 +1,4 @@
-"""Compares imgalifier's pixels (examples/dump_raw) with PIL / ImageMagick for the corpus folders given as arguments.
+"""Compares imagia's pixels (examples/dump_raw) with PIL / ImageMagick for the corpus folders given as arguments.
 Usage: cargo build --all-features --example dump_raw && python3 -I scripts/compare_with_pil.py gif bmp ..."""
 import subprocess,glob
 from PIL import Image

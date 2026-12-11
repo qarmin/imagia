@@ -5,7 +5,7 @@
 #![cfg(feature = "psd")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn fnv1a(bytes: impl Iterator<Item = u8>) -> u64 {
     bytes.fold(0xcbf2_9ce4_8422_2325, |h, b| {

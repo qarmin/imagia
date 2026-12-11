@@ -4,7 +4,7 @@
 #![cfg(feature = "pkm")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn check(name: &str) {
     let dir = format!("{}/tests/data/pkm_etc", env!("CARGO_MANIFEST_DIR"));

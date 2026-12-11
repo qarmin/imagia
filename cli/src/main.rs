@@ -21,9 +21,9 @@ use crate::encoder::Encoder;
 
 #[derive(Parser)]
 #[command(
-    name = "imgalifier",
+    name = "imagia",
     version,
-    about = "Convert, inspect and benchmark images with imgalifier"
+    about = "Convert, inspect and benchmark images with imagia"
 )]
 struct Cli {
     #[command(subcommand)]

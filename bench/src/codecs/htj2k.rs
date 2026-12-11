@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow, ensure};
 use htj2k::codestream::{Codestream, Encoder as HtEncoder};
 use htj2k::types::Point;
 
-use super::imgalifier::{ImgalifierDecoder, ImgalifierEncoder, gray_or_rgb};
+use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
 #[cfg(feature = "c-reference")]
 use super::j2k::OpenjpegDecoder;
 use super::j2k::openjp2_decoder;
@@ -88,12 +88,12 @@ enum Impl {
     OpenJph,
 }
 
-const BACKEND: &str = "imgalifier (htj2k)";
+const BACKEND: &str = "imagia (htj2k)";
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
-    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImgalifierEncoder {
-        name: "imgalifier htj2k d5 rpcl".into(),
-        how: imgalifier::Encode::HTJ2K_DEFAULT,
+    let mut all: Vec<Box<dyn Encoder>> = vec![Box::new(ImagiaEncoder {
+        name: "imagia htj2k d5 rpcl".into(),
+        how: imagia::Encode::HTJ2K_DEFAULT,
         format: Format::Htj2k,
         ts: TS_LOSSLESS_RPCL,
         backend: BACKEND,
@@ -107,7 +107,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
     for &imp in imps {
         for options in VARIANTS {
             for color in [false, true] {
-                // imgalifier is htj2k with d5 b64x64 rpcl
+                // imagia is htj2k with d5 b64x64 rpcl
                 if imp == Impl::Rust
                     && options
                         == (Options {
@@ -128,7 +128,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
     let mut all: Vec<Box<dyn Decoder>> = vec![
-        Box::new(ImgalifierDecoder {
+        Box::new(ImagiaDecoder {
             format: Format::Htj2k,
             backend: BACKEND,
         }),

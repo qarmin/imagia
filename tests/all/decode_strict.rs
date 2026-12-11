@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn files(dir: &str, extension: &str) -> Vec<(String, Vec<u8>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);

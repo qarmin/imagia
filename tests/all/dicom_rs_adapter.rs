@@ -4,9 +4,9 @@
 use std::borrow::Cow;
 
 use dicom_encoding::adapters::{EncodeOptions, PixelDataObject, PixelDataReader, PixelDataWriter, RawPixelData};
-use imgalifier::dicom::{RetiredJpeg, TransferSyntax};
-use imgalifier::dicom_rs::Adapter;
-use imgalifier::{ColorType, Encode, Image};
+use imagia::dicom::{RetiredJpeg, TransferSyntax};
+use imagia::dicom_rs::Adapter;
+use imagia::{ColorType, Encode, Image};
 
 struct Object {
     ts: TransferSyntax,
@@ -93,7 +93,7 @@ impl PixelDataObject for Object {
 }
 
 fn picture(w: u32, h: u32, bits: u8, color: ColorType) -> Image {
-    let max = u32::from(imgalifier::max_value(bits));
+    let max = u32::from(imagia::max_value(bits));
     let samples = (0..w * h * color.channels() as u32)
         .map(|i| {
             let (x, y) = (i % (w * 3), i / (w * 3));

@@ -25,13 +25,13 @@ const DCMTK_PORT: Library = Library {
     safe: true,
 };
 
-const BACKEND: &str = "imgalifier (port of DCMTK dcrleenc.h)";
+const BACKEND: &str = "imagia (port of DCMTK dcrleenc.h)";
 
 pub fn encoders() -> Vec<Box<dyn Encoder>> {
     vec![
-        Box::new(super::imgalifier::ImgalifierEncoder {
-            name: "imgalifier rle".into(),
-            how: imgalifier::Encode::Rle,
+        Box::new(super::imagia::ImagiaEncoder {
+            name: "imagia rle".into(),
+            how: imagia::Encode::Rle,
             format: Format::Rle,
             ts: TS,
             backend: BACKEND,
@@ -43,7 +43,7 @@ pub fn encoders() -> Vec<Box<dyn Encoder>> {
 
 pub fn decoders() -> Vec<Box<dyn Decoder>> {
     vec![
-        Box::new(super::imgalifier::ImgalifierDecoder {
+        Box::new(super::imagia::ImagiaDecoder {
             format: Format::Rle,
             backend: BACKEND,
         }),

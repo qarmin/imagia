@@ -1,6 +1,6 @@
 # Third-party code and licences
 
-imgalifier brings many separate projects together in one crate: vendored source trees, Rust ports of C libraries, ports of other Rust crates, code adapted from them, and plain Cargo dependencies. This file lists every one of them: where it came from, what was changed, which licence applies and where the licence text is. The MIT licence in `LICENSE` covers the code written for this repository; everything listed here keeps its own licence, the texts are in `licenses/` (or next to the code, where stated).
+imagia brings many separate projects together in one crate: vendored source trees, Rust ports of C libraries, ports of other Rust crates, code adapted from them, and plain Cargo dependencies. This file lists every one of them: where it came from, what was changed, which licence applies and where the licence text is. The MIT licence in `LICENSE` covers the code written for this repository; everything listed here keeps its own licence, the texts are in `licenses/` (or next to the code, where stated).
 
 Nothing in the repository or in the published crate is under a copyleft licence and no C or C++ source is included. The only copyleft crate that can be built with the repository is `rawler` (LGPL-2.1) in the separate `verify/` crate, used by one verification example and never by the library.
 
@@ -16,7 +16,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 
 | component | where | kind | licence | text |
 |---|---|---|---|---|
-| imgalifier itself | everything not listed below | own | MIT | `LICENSE` |
+| imagia itself | everything not listed below | own | MIT | `LICENSE` |
 | libjpeg-turbo | `src/codecs/jpeg/`, `src/codecs/jpeg_lossless/` | port | IJG License and Modified (3-clause) BSD License | `licenses/libjpeg-turbo-LICENSE.md`, `licenses/libjpeg-IJG-README.txt` |
 | DCMTK `DcmRLEEncoder` | `src/codecs/rle.rs` | port | BSD-3-Clause | `licenses/dcmtk-COPYRIGHT.txt` |
 | heifer-hevc-dec 0.3.26 | `src/codecs/heif/hevc/` | copied into the tree | MIT OR Apache-2.0, used under MIT | `licenses/heifer-hevc-dec-LICENSE-MIT` |
@@ -113,7 +113,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Test data
 
-- `corpuss/` holds photographs of the maintainer with all metadata removed (`scripts/sanitize_corpus.py`). `cli/assets/bench_source.jpg` is `corpuss/photo_01.jpg` shrunk and re-encoded by `imgalifier convert`. `tests/corpus/`, `tests/corpus_broken/` and `tests/data/` are generated from them by `scripts/make_corpus.py` and similar scripts, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg, DCMTK, OpenImageIO and the other tools named in the scripts, with invented alpha channels and widened bit depths. The encoders are tools only: nothing of them is distributed, and the output of an encoder is not a derivative of it.
+- `corpuss/` holds photographs of the maintainer with all metadata removed (`scripts/sanitize_corpus.py`). `cli/assets/bench_source.jpg` is `corpuss/photo_01.jpg` shrunk and re-encoded by `imagia convert`. `tests/corpus/`, `tests/corpus_broken/` and `tests/data/` are generated from them by `scripts/make_corpus.py` and similar scripts, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg, DCMTK, OpenImageIO and the other tools named in the scripts, with invented alpha channels and widened bit depths. The encoders are tools only: nothing of them is distributed, and the output of an encoder is not a derivative of it.
 - `tests/heif_fixtures/*.jpg` (Pillow, `scripts/make_test_jpegs.py`), `tests/heif_fixtures/hevc/*.mp4` (ffmpeg and libx265, `scripts/make_test_hevc.py`) and `tests/avif_fixtures/encoded/*.avif` (ffmpeg and libaom, `scripts/make_test_avifs.py`) are synthetic (colour blocks, gradients, flat fills) and MIT like the tests. The files carry the encoder's version string in their metadata (x265 is GPL-2.0, libaom BSD-2-Clause, ffmpeg LGPL-2.1 or GPL).
 - Two files are mutated copies of public samples and are NOT covered by the MIT licence. They are excluded from the published crate (`exclude` in `Cargo.toml`) and the tests that use them skip themselves when the files are missing.
 

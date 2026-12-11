@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};
-use imgalifier::{BlockFormat, Encode, Format, PngFilter, Subsampling, TiffCompression};
+use imagia::{BlockFormat, Encode, Format, PngFilter, Subsampling, TiffCompression};
 
 /// Every encoder of the library; within a format the first one is the default for its file extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ValueEnum)]

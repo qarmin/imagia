@@ -2,7 +2,7 @@ use crate::ops::{auto_window, window};
 use crate::{ColorType, Decode, Encode, Error, Format, Image, Result, Scale, decode_scaled, info};
 
 /// JPEG thumbnail whose sides are both at least `min_side` (unless the image is smaller), from any format
-/// imgalifier decodes. JPEG input shrinks in the DCT domain (1/2, 1/4, 1/8), everything else is averaged
+/// imagia decodes. JPEG input shrinks in the DCT domain (1/2, 1/4, 1/8), everything else is averaged
 /// down by the same factors after decoding. Images above 8 bits are windowed to the 0.5-99.5 percentile
 /// range, alpha is dropped.
 pub fn thumbnail(bytes: &[u8], min_side: u32, quality: u8) -> Result<Vec<u8>> {

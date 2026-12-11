@@ -1,6 +1,6 @@
 pub mod deflate;
 pub mod htj2k;
-pub mod imgalifier;
+pub mod imagia;
 pub mod j2k;
 pub mod jpeg_lossless;
 pub mod jpegls;

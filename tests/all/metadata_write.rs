@@ -2,7 +2,7 @@
 #![cfg(all(feature = "jpeg", feature = "png", feature = "webp", feature = "tiff"))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{
+use imagia::{
     ColorType, Encode, EncodeOptions, Image, Metadata, Subsampling, decode, embed_metadata, metadata, read_exif,
 };
 
@@ -188,7 +188,7 @@ fn embedding_exif_into_a_tiff_twice_keeps_the_pixels_and_the_last_iso() {
 #[cfg(feature = "tiff")]
 #[test]
 fn icc_and_xmp_keep_the_pixels_of_every_tiff_layout() {
-    use imgalifier::TiffCompression;
+    use imagia::TiffCompression;
 
     let image = Image::from_u8(
         70,
@@ -277,7 +277,7 @@ fn big_endian_exif_is_turned_little_endian_and_a_block_without_a_header_is_refus
 #[cfg(feature = "tiff")]
 #[test]
 fn exif_keeps_the_pixels_of_every_tiff_layout() {
-    use imgalifier::TiffCompression;
+    use imagia::TiffCompression;
 
     let image = Image::from_u8(
         70,
@@ -330,9 +330,9 @@ fn icc_xmp_and_exif_together_survive_in_a_tiff() {
 /// Fuzz find: a JPEG segment length below 2 sliced past the segment.
 #[test]
 fn jpeg_segment_length_below_two_is_an_error() {
-    let meta = imgalifier::Metadata {
+    let meta = imagia::Metadata {
         xmp: Some(b"<x/>".to_vec()),
-        ..imgalifier::Metadata::default()
+        ..imagia::Metadata::default()
     };
-    imgalifier::embed_metadata(&[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, 0xD9, 0, 0], &meta).unwrap_err();
+    imagia::embed_metadata(&[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, 0xD9, 0, 0], &meta).unwrap_err();
 }

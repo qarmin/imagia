@@ -609,7 +609,7 @@ mod tests {
         assert_eq!((decoded.width, decoded.height), (204, 30));
         assert_eq!(decoded.samples, mosaic);
         assert_eq!(decoded.cfa.map(|c| c.pattern), Some(vec![0, 1, 1, 2]));
-        if std::env::var_os("IMGALIFIER_SAVE_SEEDS").is_some() {
+        if std::env::var_os("IMAGIA_SAVE_SEEDS").is_some() {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/raw_own_seeds");
             std::fs::create_dir_all(&dir).expect("seed folder");
             std::fs::write(dir.join("crx_lossless.cr3"), &file).expect("seed");
@@ -632,7 +632,7 @@ mod tests {
         let (file, mosaic) = synthetic_cr3(102, 46, 102, 3);
         let decoded = decode(&file, &DecodeOptions::default()).expect("synthetic compact CR3");
         assert_eq!(decoded.samples, mosaic);
-        if std::env::var_os("IMGALIFIER_SAVE_SEEDS").is_some() {
+        if std::env::var_os("IMAGIA_SAVE_SEEDS").is_some() {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/raw_own_seeds");
             std::fs::create_dir_all(&dir).expect("seed folder");
             std::fs::write(dir.join("crx_compact.cr3"), &file).expect("seed");

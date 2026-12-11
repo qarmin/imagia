@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Format};
+use imagia::{Decode, Format};
 
 fn table_range(bytes: &[u8]) -> Option<(usize, usize)> {
     let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());

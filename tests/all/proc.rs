@@ -1,8 +1,8 @@
 #![cfg(feature = "proc")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::proc::*;
-use imgalifier::{ColorType, Image};
+use imagia::proc::*;
+use imagia::{ColorType, Image};
 
 fn gray(w: u32, h: u32, f: impl Fn(u32, u32) -> u8) -> Image {
     let data = (0..h)

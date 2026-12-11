@@ -2,7 +2,7 @@
 #![cfg(feature = "all")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 const ENCODERS: &[Encode] = &[
     Encode::Png,
@@ -119,7 +119,7 @@ fn eight_bit_only_lossy_encoders_take_low_depth_images() {
     let image = low_depth_gray(1);
     let jpeg = image.encode(Encode::Jpeg {
         quality: 90,
-        subsampling: imgalifier::Subsampling::S420,
+        subsampling: imagia::Subsampling::S420,
     });
     let back = Decode::new(&jpeg.unwrap()).run().unwrap();
     let expected = image.convert_bits(8).unwrap().samples_u16();

@@ -1,7 +1,7 @@
 #![no_main]
 
-use imgalifier::raw::{self, Tone};
-use imgalifier::{Decode, Format, Limits};
+use imagia::raw::{self, Tone};
+use imagia::{Decode, Format, Limits};
 
 const LIMITS: Limits = Limits { max_side: 4096, max_pixels: 1 << 22, max_bytes: 1 << 26 };
 

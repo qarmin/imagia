@@ -193,7 +193,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     body.extend_from_slice(&[1, 0, 1, 0, b'M', 0, 0, 0]);
     put_element(&mut body, kind, &data);
     let mut out = vec![b' '; 124];
-    let text = b"MATLAB 5.0 MAT-file, written by imgalifier";
+    let text = b"MATLAB 5.0 MAT-file, written by imagia";
     out[..text.len()].copy_from_slice(text);
     out.extend_from_slice(&[0, 1, b'I', b'M']);
     put_element(&mut out, MI_MATRIX, &body);

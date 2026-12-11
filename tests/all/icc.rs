@@ -1,7 +1,7 @@
 //! ICC to sRGB conversion with synthetic matrix/TRC profiles.
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Image, to_srgb};
+use imagia::{ColorType, Image, to_srgb};
 
 fn xyz(v: [f64; 3]) -> Vec<u8> {
     let mut d = b"XYZ \0\0\0\0".to_vec();
@@ -133,7 +133,7 @@ fn sixteen_bit_and_errors() {
 #[cfg(feature = "png")]
 #[test]
 fn decode_applies_the_embedded_profile_on_request() {
-    use imgalifier::{Decode, Encode, Metadata, embed_metadata};
+    use imagia::{Decode, Encode, Metadata, embed_metadata};
     let p3 = rgb_profile(
         [0.515_1, 0.241_2, -0.001_1],
         [0.292_0, 0.692_2, 0.041_9],

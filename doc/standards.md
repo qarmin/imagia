@@ -1,6 +1,6 @@
 # Standards and specifications
 
-Documents to check when imgalifier and a reference decoder disagree (the open items in `TODO.md`, the differences listed in `OTHER_IMPLEMENTATIONS.md`). The URLs come from a web search and were not all opened; none of the standards below is vendored, only the ones in the local `references/` directory exist on the maintainer's machine. Where a standard is paywalled the link points to the free preview, draft or sample.
+Documents to check when imagia and a reference decoder disagree (the open items in `TODO.md`, the differences listed in `OTHER_IMPLEMENTATIONS.md`). The URLs come from a web search and were not all opened; none of the standards below is vendored, only the ones in the local `references/` directory exist on the maintainer's machine. Where a standard is paywalled the link points to the free preview, draft or sample.
 
 ### In the local `references/` directory (git-ignored, never distributed)
 

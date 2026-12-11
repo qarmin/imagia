@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use imgalifier::raw::{self, Tone};
+use imagia::raw::{self, Tone};
 
 fn write_pgm(path: &str, width: u32, height: u32, samples: &[u16]) -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
@@ -17,7 +17,7 @@ fn write_pgm(path: &str, width: u32, height: u32, samples: &[u16]) -> std::io::R
     out.flush()
 }
 
-fn write_ppm(path: &str, image: &imgalifier::Image) -> std::io::Result<()> {
+fn write_ppm(path: &str, image: &imagia::Image) -> std::io::Result<()> {
     let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
     write!(out, "P6\n{} {}\n65535\n", image.width(), image.height())?;
     for s in image.samples_u16() {

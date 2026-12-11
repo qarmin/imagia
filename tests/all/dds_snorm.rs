@@ -2,7 +2,7 @@
 #![cfg(feature = "dds")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode};
+use imagia::{ColorType, Decode};
 
 const SNORM_BLOCK: [u8; 8] = [0x81, 0x7F, 0x88, 0x0F, 0, 0, 0, 0];
 

@@ -3,7 +3,7 @@
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn segment(marker: u8, body: &[u8]) -> Vec<u8> {
     let mut out = vec![0xFF, marker];

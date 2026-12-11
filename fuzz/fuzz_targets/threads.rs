@@ -1,15 +1,15 @@
 #![no_main]
 
-use imgalifier::{Decode, Limits};
+use imagia::{Decode, Limits};
 
 const LIMITS: Limits = Limits { max_side: 4096, max_pixels: 1 << 22, max_bytes: 1 << 26 };
 
-fn decode(data: &[u8], threads: usize, partial: bool) -> Result<imgalifier::Image, imgalifier::Error> {
+fn decode(data: &[u8], threads: usize, partial: bool) -> Result<imagia::Image, imagia::Error> {
     Decode::new(data).limits(LIMITS).threads(threads).partial(partial).run()
 }
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
-    if imgalifier::Format::detect(data) == Some(imgalifier::Format::Raw) {
+    if imagia::Format::detect(data) == Some(imagia::Format::Raw) {
         return;
     }
     for partial in [false, true] {

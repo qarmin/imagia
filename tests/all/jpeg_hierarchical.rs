@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn read(name: &str) -> Vec<u8> {
     std::fs::read(

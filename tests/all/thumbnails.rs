@@ -3,7 +3,7 @@
 #![cfg(feature = "jpeg")]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{ColorType, Encode, Image, Subsampling};
+use imagia::{ColorType, Encode, Image, Subsampling};
 
 fn exif_with_orientation(value: u16) -> Vec<u8> {
     let mut exif = b"II*\0\x08\0\0\0\x01\0".to_vec();
@@ -24,9 +24,9 @@ fn jpeg(width: u32, height: u32, orientation: Option<u16>) -> Vec<u8> {
         .unwrap();
     match orientation {
         None => bytes,
-        Some(value) => imgalifier::embed_metadata(
+        Some(value) => imagia::embed_metadata(
             &bytes,
-            &imgalifier::Metadata {
+            &imagia::Metadata {
                 exif: Some(exif_with_orientation(value)),
                 ..Default::default()
             },
@@ -37,19 +37,19 @@ fn jpeg(width: u32, height: u32, orientation: Option<u16>) -> Vec<u8> {
 
 #[test]
 fn thumbnail_fits_and_reports_the_original_size() {
-    let thumb = imgalifier::thumbnail_image(&jpeg(256, 128, None), 64, 64).unwrap();
+    let thumb = imagia::thumbnail_image(&jpeg(256, 128, None), 64, 64).unwrap();
     assert_eq!((thumb.image.width(), thumb.image.height()), (64, 32));
     assert_eq!((thumb.original_width, thumb.original_height), (256, 128));
 }
 
 #[test]
 fn thumbnail_is_upright_and_never_enlarged() {
-    let thumb = imgalifier::thumbnail_image(&jpeg(256, 128, Some(6)), 64, 64).unwrap();
+    let thumb = imagia::thumbnail_image(&jpeg(256, 128, Some(6)), 64, 64).unwrap();
     assert_eq!((thumb.image.width(), thumb.image.height()), (32, 64));
     assert_eq!((thumb.original_width, thumb.original_height), (128, 256));
-    let small = imgalifier::thumbnail_image(&jpeg(20, 10, None), 64, 64).unwrap();
+    let small = imagia::thumbnail_image(&jpeg(20, 10, None), 64, 64).unwrap();
     assert_eq!((small.image.width(), small.image.height()), (20, 10));
-    imgalifier::thumbnail_image(&jpeg(20, 10, None), 0, 64).unwrap_err();
+    imagia::thumbnail_image(&jpeg(20, 10, None), 0, 64).unwrap_err();
 }
 
 #[test]
@@ -58,20 +58,18 @@ fn files_are_read_with_a_size_limit_and_the_path_in_errors() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("a.jpg");
     std::fs::write(&path, jpeg(32, 16, None)).unwrap();
-    let image = imgalifier::decode_file(&path).unwrap();
+    let image = imagia::decode_file(&path).unwrap();
     assert_eq!((image.width(), image.height()), (32, 16));
-    let thumb = imgalifier::thumbnail_file(&path, 16, 16).unwrap();
+    let thumb = imagia::thumbnail_file(&path, 16, 16).unwrap();
     assert_eq!(thumb.image.width(), 16);
     assert!(matches!(
-        imgalifier::read_file(&path, 10),
-        Err(imgalifier::Error::LimitExceeded { what: "file size", .. })
+        imagia::read_file(&path, 10),
+        Err(imagia::Error::LimitExceeded { what: "file size", .. })
     ));
     let broken = dir.join("broken.jpg");
     std::fs::write(&broken, b"not an image").unwrap();
-    let error = imgalifier::decode_file(&broken).unwrap_err().to_string();
+    let error = imagia::decode_file(&broken).unwrap_err().to_string();
     assert!(error.contains("broken.jpg"), "{error}");
-    let missing = imgalifier::decode_file(dir.join("missing.jpg"))
-        .unwrap_err()
-        .to_string();
+    let missing = imagia::decode_file(dir.join("missing.jpg")).unwrap_err().to_string();
     assert!(missing.contains("missing.jpg"), "{missing}");
 }

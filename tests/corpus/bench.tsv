@@ -1,4 +1,4 @@
-# category<TAB>path, input of `imgalifier-bench --manifest`
+# category<TAB>path, input of `imagia-bench --manifest`
 avif	avif/src00-61x37-avifenc-12bit.avif
 avif	avif/src00-61x37-avifenc-400-10bit.avif
 avif	avif/src00-61x37-avifenc-420-12bit.avif

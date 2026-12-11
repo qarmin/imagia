@@ -1,6 +1,6 @@
 //! Neighbourhood filters, equalisation, trimming, channel extraction and bilevel conversion.
 #![allow(clippy::unwrap_used)]
-use imgalifier::{ColorType, Image};
+use imagia::{ColorType, Image};
 
 fn gray(w: u32, h: u32, v: Vec<u8>) -> Image {
     Image::from_u8(w, h, ColorType::Gray, v).unwrap()

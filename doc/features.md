@@ -10,7 +10,7 @@ Every format, function and adapter is behind its own Cargo feature (`default = [
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
 | `raw` | the own clean-room camera RAW decoder (`doc/raw_own.md`) |
 | `resize` | `Image::resize` through `fast_image_resize` |
-| `proc` | `imageproc`-like processing in `imgalifier::proc`: morphology, perspective/affine warps, connected components and contours, drawing (`Canvas`), Canny, Harris and FAST corners, Hough lines, template matching, distance transform, integral image, Otsu and adaptive thresholds |
+| `proc` | `imageproc`-like processing in `imagia::proc`: morphology, perspective/affine warps, connected components and contours, drawing (`Canvas`), Canny, Harris and FAST corners, Hough lines, template matching, distance transform, integral image, Otsu and adaptive thresholds |
 | `image-rs` | conversions between `Image` and `image::DynamicImage` |
 | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
@@ -23,4 +23,4 @@ The published package leaves out `bench/`, `fuzz/`, `verify/`, `corpuss/`, `tmp/
 
 ## Using it in Czkawka
 
-Instead of `libheif_rs::integration::image::register_all_decoding_hooks()`, decode with `imgalifier::decode` (features `heif`, `avif`) and turn the result into an `image::DynamicImage` with `DynamicImage::from(image)` (feature `image-rs`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature (see `DECISIONS.md`).
+Instead of `libheif_rs::integration::image::register_all_decoding_hooks()`, decode with `imagia::decode` (features `heif`, `avif`) and turn the result into an `image::DynamicImage` with `DynamicImage::from(image)` (feature `image-rs`). Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature (see `DECISIONS.md`).

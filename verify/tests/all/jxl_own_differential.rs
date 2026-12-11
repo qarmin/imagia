@@ -1,7 +1,7 @@
 //! Differential test: the own JPEG XL decoder against jxl-oxide (through `decode`) on the corpus.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imgalifier::{Image, decode};
+use imagia::{Image, decode};
 
 use crate::jxl_reference;
 
@@ -55,7 +55,7 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
     let mut exact = 0;
     let mut problems = Vec::new();
     let mut entries: Vec<_> = std::fs::read_dir(
-        std::env::var_os("IMGALIFIER_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
+        std::env::var_os("IMAGIA_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
     )
     .unwrap()
     .map(|e| e.unwrap().path())
@@ -97,7 +97,7 @@ fn own_decoder_matches_jxl_oxide_on_the_corpus() {
 #[test]
 fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
     let mut entries: Vec<_> = std::fs::read_dir(
-        std::env::var_os("IMGALIFIER_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
+        std::env::var_os("IMAGIA_DIFF_DIR").map_or_else(|| crate::repo_root().join("tests/corpus/jxl"), Into::into),
     )
     .unwrap()
     .map(|e| e.unwrap().path())
@@ -111,7 +111,7 @@ fn own_decoder_frames_match_jxl_oxide_on_the_corpus() {
         let Ok(reference) = jxl_reference::decode_frames(&bytes) else {
             continue;
         };
-        let own = match imgalifier::Decode::new(&bytes).frames() {
+        let own = match imagia::Decode::new(&bytes).frames() {
             Ok(own) => own,
             Err(e) => {
                 problems.push(format!("{name}: {e}"));

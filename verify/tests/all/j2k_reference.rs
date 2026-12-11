@@ -1,7 +1,7 @@
 //! openjp2 as the reference of the own JPEG 2000 codec (the library itself no longer links it).
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Image};
+use imagia::{ColorType, Image};
 use openjp2::{ColorSpace, CoreImage, CoreImageComp, DecodeParameters, EncodeParameters, Image as J2kImage};
 
 type Result<T> = std::result::Result<T, String>;

@@ -1,9 +1,7 @@
 //! End-to-end tests of the container and the shared pipeline using a fake one-byte-per-sample codec.
 
 use common::{ItemSpec, build, bx, full, pack_bits};
-use imgalifier::codecs::heif::{
-    ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, YuvImage,
-};
+use imagia::codecs::heif::{ChromaFormat, CodecBackend, ColorInfo, Decoder, Error, FourCc, Limits, Result, YuvImage};
 
 use crate::heif_common as common;
 
@@ -36,7 +34,7 @@ fn hvcc_prop() -> Vec<u8> {
     bx(*b"hvcC", &[1])
 }
 
-fn decode(file: &[u8]) -> Result<imgalifier::codecs::heif::RgbaImage> {
+fn decode(file: &[u8]) -> Result<imagia::codecs::heif::RgbaImage> {
     Decoder::new(file, FakeCodec, Limits::default())?.decode_primary()
 }
 

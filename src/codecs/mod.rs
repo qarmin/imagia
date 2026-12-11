@@ -606,7 +606,7 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Tga => full(tga::decode(bytes, options)),
             #[cfg(feature = "rle")]
             Format::Rle => Err(Error::InvalidArgument(
-                "RLE has no header: use imgalifier::dicom::decode_frame".into(),
+                "RLE has no header: use imagia::dicom::decode_frame".into(),
             )),
             #[allow(unreachable_patterns)]
             other => disabled(other, "decoding"),

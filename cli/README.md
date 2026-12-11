@@ -1,16 +1,16 @@
-# imgalifier-cli
+# imagia-cli
 
-The `imgalifier` command: the [imgalifier](https://github.com/qarmin/imgalifier) library from a shell.
+The `imagia` command: the [imagia](https://github.com/qarmin/imagia) library from a shell.
 
 ```
-imgalifier convert in.heic out.png                 # encoder from the extension
-imgalifier convert in.png out.jpg --encoder jpeg-progressive --quality 85 --fit 1920x1080
-imgalifier info photo.cr2
-imgalifier formats                                 # what this binary reads and writes
-imgalifier export-all [image] -o dir/              # the image with every encoder
-imgalifier roundtrip [image]                       # encode, decode, compare, for every encoder
-imgalifier bench [image] > board.txt               # timing report, copyable from the terminal
-imgalifier bench-compare pc.txt board.txt          # times of reports side by side
+imagia convert in.heic out.png                 # encoder from the extension
+imagia convert in.png out.jpg --encoder jpeg-progressive --quality 85 --fit 1920x1080
+imagia info photo.cr2
+imagia formats                                 # what this binary reads and writes
+imagia export-all [image] -o dir/              # the image with every encoder
+imagia roundtrip [image]                       # encode, decode, compare, for every encoder
+imagia bench [image] > board.txt               # timing report, copyable from the terminal
+imagia bench-compare pc.txt board.txt          # times of reports side by side
 ```
 
 Without an image, `export-all`, `roundtrip` and `bench` use a photo built into the binary, so a board needs nothing but the binary. Parameters of encoders are flags (`--quality`, `--subsampling`, `--near`, `--compression`, ...); a flag the chosen encoder does not take is an error. When an encoder refuses the picture (bit depth, channels, colours, a fixed size of a retro format), `convert`, `export-all`, `roundtrip` and `bench` give it the nearest picture it accepts and say what was changed.
@@ -21,7 +21,7 @@ Without an image, `export-all`, `roundtrip` and `bench` use a photo built into t
 
 ## Installing on another machine
 
-From the repository: `just install` installs locally, `just install 192.168.1.50` (or `user@host`) builds for the architecture found over ssh (x86_64, aarch64, armv7) against glibc 2.28 with `cargo zigbuild` and copies the binary to `~/.cargo/bin/imgalifier` there; both build a release without debug symbols. `just test-perf 192.168.1.50 [bench flags]` does the same and runs `imgalifier bench` there at once, printing the report and saving it in `tmp/bench/cli/`. `just cli-qemu-armv7` runs the armv7 build under `qemu-arm`.
+From the repository: `just install` installs locally, `just install 192.168.1.50` (or `user@host`) builds for the architecture found over ssh (x86_64, aarch64, armv7) against glibc 2.28 with `cargo zigbuild` and copies the binary to `~/.cargo/bin/imagia` there; both build a release without debug symbols. `just test-perf 192.168.1.50 [bench flags]` does the same and runs `imagia bench` there at once, printing the report and saving it in `tmp/bench/cli/`. `just cli-qemu-armv7` runs the armv7 build under `qemu-arm`.
 
 ## Features
 

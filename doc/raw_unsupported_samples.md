@@ -1,6 +1,6 @@
 # Raw samples the own decoder does not decode yet
 
-The 39 files of the raw.pixls.us survey (458 samples, `just verify-raw-parallel`) that `imgalifier::raw` reports as unsupported, plus one that LibRaw cannot read, so work on them can start without a new survey. All are CC0 from https://raw.pixls.us/ and never committed.
+The 39 files of the raw.pixls.us survey (458 samples, `just verify-raw-parallel`) that `imagia::raw` reports as unsupported, plus one that LibRaw cannot read, so work on them can start without a new survey. All are CC0 from https://raw.pixls.us/ and never committed.
 
 Download them into `tmp/raw_samples/<ext>/` (same names as the crawl) and check them against LibRaw:
 

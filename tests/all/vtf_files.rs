@@ -4,7 +4,7 @@
 #![cfg(all(feature = "vtf", feature = "png"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Image};
+use imagia::{ColorType, Decode, Image};
 
 fn rgba(image: &Image) -> Vec<[u8; 4]> {
     let samples = image.as_u8().expect("8-bit");

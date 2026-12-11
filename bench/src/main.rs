@@ -127,17 +127,17 @@ fn main() -> Result<()> {
             }
         }
         "verify" => {
-            // Every lossless JPEG frame of the manifest: imgalifier against jpeg-decoder, sample for sample.
+            // Every lossless JPEG frame of the manifest: imagia against jpeg-decoder, sample for sample.
             let (mut same, mut differ, mut skipped) = (0, 0, 0);
             for (_, path) in corpus::read_manifest(&args.manifest)? {
                 let Ok(bytes) = corpus::load_jpeg(&path) else {
                     continue;
                 };
-                if imgalifier::Format::detect(&bytes) != Some(imgalifier::Format::JpegLossless) {
+                if imagia::Format::detect(&bytes) != Some(imagia::Format::JpegLossless) {
                     skipped += 1;
                     continue;
                 }
-                let ours = imgalifier::decode(&bytes).map(|i| i.samples_u16());
+                let ours = imagia::decode(&bytes).map(|i| i.samples_u16());
                 let mut d = jpeg_decoder::Decoder::new(std::io::Cursor::new(&bytes));
                 let theirs = d.decode().map(|p| {
                     let n = ours.as_ref().map_or(0, Vec::len);
@@ -167,7 +167,7 @@ fn main() -> Result<()> {
             println!(
                 "lossless JPEG frames: {same} identical to jpeg-decoder, {differ} different, {skipped} other formats skipped"
             );
-            // Every encapsulated DICOM file: imgalifier's dicom-rs adapter against dicom-pixeldata, frame 0.
+            // Every encapsulated DICOM file: imagia's dicom-rs adapter against dicom-pixeldata, frame 0.
             let (mut same, mut differ, mut other) = (0, 0, 0);
             let mut lossy_diffs: Vec<(u8, f64)> = Vec::new();
             for (_, path) in corpus::read_manifest(&args.manifest)? {
@@ -177,7 +177,7 @@ fn main() -> Result<()> {
                 let Ok(obj) = dicom_object::open_file(&path) else {
                     continue;
                 };
-                let Some(adapter) = imgalifier::dicom_rs::Adapter::for_uid(obj.meta().transfer_syntax()) else {
+                let Some(adapter) = imagia::dicom_rs::Adapter::for_uid(obj.meta().transfer_syntax()) else {
                     other += 1;
                     continue;
                 };
@@ -186,7 +186,7 @@ fn main() -> Result<()> {
                 let ours_ok = adapter.decode_frame(&obj, 0, &mut ours);
                 use dicom_pixeldata::PixelDecoder as _;
                 let theirs = obj.decode_pixel_data_frame(0).map(|d| d.data().to_vec());
-                let lossy = !imgalifier::dicom::TransferSyntax::from_uid(obj.meta().transfer_syntax())
+                let lossy = !imagia::dicom::TransferSyntax::from_uid(obj.meta().transfer_syntax())
                     .is_some_and(|ts| ts.is_lossless());
                 match (ours_ok, theirs) {
                     (Ok(()), Ok(t)) if t == ours => same += 1,
@@ -229,7 +229,7 @@ fn main() -> Result<()> {
             // `--frames N` evenly spaced frames per multi-frame file, plus `manifest.tsv` with relative paths.
             std::fs::create_dir_all(&args.out)?;
             let mut manifest = String::from(
-                "# built by `imgalifier-bench make-corpus`; JPEG frames without APPn/COM segments, no DICOM headers\n",
+                "# built by `imagia-bench make-corpus`; JPEG frames without APPn/COM segments, no DICOM headers\n",
             );
             let mut counters: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
             for (category, path) in corpus::read_manifest(&args.manifest)? {
@@ -246,7 +246,7 @@ fn main() -> Result<()> {
                 for i in picks {
                     let jpeg = corpus::strip_jpeg_metadata(&frames[i]);
                     anyhow::ensure!(
-                        imgalifier::decode(&jpeg).is_ok(),
+                        imagia::decode(&jpeg).is_ok(),
                         "{} frame {i} does not decode",
                         path.display()
                     );
@@ -262,7 +262,7 @@ fn main() -> Result<()> {
         }
         "seeds" => {
             // Small images in every format, as fuzzing seeds (`fuzz/corpus/decode`).
-            use imgalifier::{ColorType, Encode, Image};
+            use imagia::{ColorType, Encode, Image};
             std::fs::create_dir_all(&args.out)?;
             let mut n = 0;
             for (w, h, bits, color) in [
@@ -272,7 +272,7 @@ fn main() -> Result<()> {
                 (9, 7, 16, ColorType::Rgb),
                 (33, 2, 8, ColorType::Rgba),
             ] {
-                let max = imgalifier::max_value(bits);
+                let max = imagia::max_value(bits);
                 let samples = (0..w * h * color.channels() as u32)
                     .map(|i| ((i * 2654435761) >> 7) as u16 & max)
                     .collect();
@@ -316,9 +316,9 @@ fn main() -> Result<()> {
                 };
                 let original = corpus::load_jpeg(&path)
                     .ok()
-                    .filter(|b| imgalifier::Format::detect(b) == Some(imgalifier::Format::Jpeg));
+                    .filter(|b| imagia::Format::detect(b) == Some(imagia::Format::Jpeg));
                 let sample = s.remove(0);
-                sources.push((sample.id.clone(), sample.image.to_imgalifier(), original));
+                sources.push((sample.id.clone(), sample.image.to_imagia(), original));
             }
             let mut inputs = jpeg_suite::inputs(&sources)?;
             inputs.extend(jpeg_suite::identity_extra_inputs(&inputs)?);
@@ -346,7 +346,7 @@ fn main() -> Result<()> {
                 }
                 *t += 1;
                 for s in corpus::load(&category, &path, 1)? {
-                    sources.push((s.id.clone(), s.image.to_imgalifier()));
+                    sources.push((s.id.clone(), s.image.to_imagia()));
                 }
             }
             print!("{}", jpeg_suite::encoder_identity(&sources)?);
@@ -360,23 +360,23 @@ fn main() -> Result<()> {
             };
             let n: usize = rest.first().map_or(Ok(20), |s| s.parse())?;
             let bytes = std::fs::read(file)?;
-            let decoded = imgalifier::decode(&bytes)?;
-            let half = imgalifier::decode_scaled(&bytes, imgalifier::Scale::Half)?;
+            let decoded = imagia::decode(&bytes)?;
+            let half = imagia::decode_scaled(&bytes, imagia::Scale::Half)?;
             #[cfg(feature = "c-reference")]
             let (pix_full, pix_half) = (
-                jpeg_suite::Pixels::from_imgalifier(&decoded)?,
-                jpeg_suite::Pixels::from_imgalifier(&half)?,
+                jpeg_suite::Pixels::from_imagia(&decoded)?,
+                jpeg_suite::Pixels::from_imagia(&half)?,
             );
             let start = std::time::Instant::now();
             let mut sink = 0_usize;
             for _ in 0..n {
                 sink += match op.as_str() {
-                    "decode" => imgalifier::decode(&bytes)?.pixel_count(),
-                    "half" => imgalifier::decode_scaled(&bytes, imgalifier::Scale::Half)?.pixel_count(),
-                    "quarter" => imgalifier::decode_scaled(&bytes, imgalifier::Scale::Quarter)?.pixel_count(),
-                    "eighth" => imgalifier::decode_scaled(&bytes, imgalifier::Scale::Eighth)?.pixel_count(),
+                    "decode" => imagia::decode(&bytes)?.pixel_count(),
+                    "half" => imagia::decode_scaled(&bytes, imagia::Scale::Half)?.pixel_count(),
+                    "quarter" => imagia::decode_scaled(&bytes, imagia::Scale::Quarter)?.pixel_count(),
+                    "eighth" => imagia::decode_scaled(&bytes, imagia::Scale::Eighth)?.pixel_count(),
                     "encode" => decoded.to_jpeg(90)?.len(),
-                    "thumb" => imgalifier::thumbnail(&bytes, 512, 90)?.len(),
+                    "thumb" => imagia::thumbnail(&bytes, 512, 90)?.len(),
                     "encode-half" => half.to_jpeg(90)?.len(),
                     #[cfg(feature = "c-reference")]
                     op if op.starts_with("turbo-") => jpeg_suite::turbo_op(
@@ -394,11 +394,11 @@ fn main() -> Result<()> {
             // Any files: detected format, decoded size, time; files without a signature are tried as camera raw.
             for path in std::env::args().skip(2).filter(|a| !a.starts_with("--")) {
                 let bytes = std::fs::read(&path)?;
-                let format = imgalifier::Format::detect(&bytes).unwrap_or(imgalifier::Format::Raw);
+                let format = imagia::Format::detect(&bytes).unwrap_or(imagia::Format::Raw);
                 let start = std::time::Instant::now();
-                let result = imgalifier::Decode::new(&bytes)
+                let result = imagia::Decode::new(&bytes)
                     .format(format)
-                    .limits(imgalifier::Limits::none())
+                    .limits(imagia::Limits::none())
                     .run();
                 let ms = start.elapsed().as_secs_f64() * 1e3;
                 match result {
@@ -439,8 +439,8 @@ fn main() -> Result<()> {
                 };
                 let original = corpus::load_jpeg(&path)
                     .ok()
-                    .filter(|b| imgalifier::Format::detect(b) == Some(imgalifier::Format::Jpeg));
-                sources.push((sample.id.clone(), sample.image.to_imgalifier(), original));
+                    .filter(|b| imagia::Format::detect(b) == Some(imagia::Format::Jpeg));
+                sources.push((sample.id.clone(), sample.image.to_imagia(), original));
             }
             #[allow(unused_mut)]
             let mut inputs = jpeg_suite::inputs(&sources)?;
@@ -472,7 +472,7 @@ fn main() -> Result<()> {
                 match corpus::load(&category, &path, 1) {
                     Ok(mut s) if !s.is_empty() => {
                         let sample = s.remove(0);
-                        sources.push((sample.id.clone(), sample.image.to_imgalifier()));
+                        sources.push((sample.id.clone(), sample.image.to_imagia()));
                     }
                     Ok(_) => {}
                     Err(e) => eprintln!("skip {}: {e:#}", path.display()),
@@ -481,7 +481,7 @@ fn main() -> Result<()> {
             let table = resize_suite::bench(&sources, args.runs)?;
             std::fs::create_dir_all(&args.out)?;
             let header = format!(
-                "# Resize: imgalifier, fast_image_resize, pic-scale-safe (Lanczos3, 8 bit)\n\nCommand: `{}`. One thread, best of {} runs, CPU: {}.\n\n",
+                "# Resize: imagia, fast_image_resize, pic-scale-safe (Lanczos3, 8 bit)\n\nCommand: `{}`. One thread, best of {} runs, CPU: {}.\n\n",
                 std::env::args().collect::<Vec<_>>().join(" "),
                 args.runs,
                 cpu_name()
@@ -501,7 +501,7 @@ fn main() -> Result<()> {
                 match corpus::load(&category, &path, 1) {
                     Ok(mut s) if !s.is_empty() => {
                         let sample = s.remove(0);
-                        sources.push((sample.id.clone(), sample.image.to_imgalifier()));
+                        sources.push((sample.id.clone(), sample.image.to_imagia()));
                     }
                     Ok(_) => {}
                     Err(e) => eprintln!("skip {}: {e:#}", path.display()),
@@ -510,7 +510,7 @@ fn main() -> Result<()> {
             let table = encode_suite::bench(&sources, args.runs)?;
             std::fs::create_dir_all(&args.out)?;
             let header = format!(
-                "# Lossless encoders: imgalifier against the Rust alternatives (8 bit)\n\nCommand: `{}`. One thread, bit-exactness checked by decoding with imgalifier, best of {} runs, CPU: {}.\n\n",
+                "# Lossless encoders: imagia against the Rust alternatives (8 bit)\n\nCommand: `{}`. One thread, bit-exactness checked by decoding with imagia, best of {} runs, CPU: {}.\n\n",
                 std::env::args().collect::<Vec<_>>().join(" "),
                 args.runs,
                 cpu_name()
@@ -623,7 +623,7 @@ fn main() -> Result<()> {
         }
         _ => {
             eprintln!(
-                "imgalifier-bench list | encoders [--manifest] [--runs] [--out] [--per-category N] | resize [--manifest] [--runs] [--out] [--per-category N] | compare <before.json> <after.json> | jpeg [--manifest] [--runs] [--out] [--per-category N] | bench [--manifest corpus.tsv] [--out DIR] [--frames N] [--runs N] [--jobs N] [--only a,b] [--skip a,b] [--limit N] [--synthetic12] [--no-decode-timing] [--max-seconds S (default 10)] [--per-category N] [--quick: 1 file and 1 frame per category, runs 1, --max-seconds 3, no J2K/HTJ2K option variants, only the reference decoder of each format]"
+                "imagia-bench list | encoders [--manifest] [--runs] [--out] [--per-category N] | resize [--manifest] [--runs] [--out] [--per-category N] | compare <before.json> <after.json> | jpeg [--manifest] [--runs] [--out] [--per-category N] | bench [--manifest corpus.tsv] [--out DIR] [--frames N] [--runs N] [--jobs N] [--only a,b] [--skip a,b] [--limit N] [--synthetic12] [--no-decode-timing] [--max-seconds S (default 10)] [--per-category N] [--quick: 1 file and 1 frame per category, runs 1, --max-seconds 3, no J2K/HTJ2K option variants, only the reference decoder of each format]"
             );
         }
     }

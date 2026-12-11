@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::meta::Iptc;
-use imgalifier::{
+use imagia::meta::Iptc;
+use imagia::{
     ColorType, Encode, Image, Kind, MetadataKinds, Subsampling, decode, edit_exif, edit_iptc, edit_iptc_file, edit_xmp,
     inspect, read_iptc, strip_metadata,
 };

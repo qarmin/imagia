@@ -16,7 +16,7 @@ if TOOLS_BIN.is_dir():
 PIL_CONVERT = Path(__file__).resolve().parent / "pil_convert.py"
 
 # kind: own = code in this repository; wrapper = our API over third-party code (htj2k, vendored rav1d);
-# dependency = that third-party crate called directly; external = reference that imgalifier does not use.
+# dependency = that third-party crate called directly; external = reference that imagia does not use.
 # mt: yes / partial (only some stages or modes) / no. It is the declared capability, the measured proof is cpu_wall_ratio.
 
 
@@ -57,7 +57,7 @@ OIIO_FORMATS = ["cineon", "sgi", "jpeg", "png", "tiff", "webp", "bmp", "gif", "t
 FFMPEG_DECODE_FORMATS = ["jpeg", "png", "tiff", "webp", "jpeg2000", "bmp", "gif", "tga", "pnm", "qoi", "dpx", "exr", "sgi", "pcx", "dds", "fits", "xwd", "sun",
                          "jpeg-lossless", "jpeg-ls", "xbm", "xpm", "wbmp", "psd", "pix"]
 
-# in-process reference used for the correctness column of decode items (default: imgalifier itself)
+# in-process reference used for the correctness column of decode items (default: imagia itself)
 DECODE_REF = {"jpeg": "zune-jpeg", "png": "png", "tiff": "tiff", "webp": "image-webp", "jxl": "jxl-oxide", "jpeg-ls": "codecsls", "jpeg2000": "openjp2"}
 for _f in IMAGE_CRATE_FORMATS:
     DECODE_REF[_f] = "image"
@@ -208,7 +208,7 @@ def tool_dec(name, tool, formats, mt, build, ext, how, note=""):
     return Impl(name, "decode", formats, "external", mt, "decode", tool=tool, build=build, out_ext=ext, threads_how=how, note=note)
 
 
-# (op, group) per imgalifier encoder name: lossless targets are `encode`, lossy ones `encode-lossy`
+# (op, group) per imagia encoder name: lossless targets are `encode`, lossy ones `encode-lossy`
 OURS_ENCODERS = [
     ("jpeg", "encode-lossy", "jpeg-baseline", "jpeg", "own", "partial"),
     ("jpeg-optimized", "encode-lossy", "jpeg-optimized", "jpeg", "own", "partial"),
@@ -230,16 +230,16 @@ SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "farbfeld", "psd", "sgi", "sun", "miff
 
 def build_registry():
     r = []
-    r.append(rust_dec("imgalifier", ALL_DECODE_FORMATS, "own", "partial", "imgalifier", "Decode::threads(N)",
+    r.append(rust_dec("imagia", ALL_DECODE_FORMATS, "own", "partial", "imagia", "Decode::threads(N)",
                       {"jpeg2000": "own", "jxl": "own", "htj2k": "wrapper", "avif": "wrapper"},
                       "htj2k: htj2k crate, avif: vendored rav1d"))
     r.append(rust_dec("zune-jpeg", ["jpeg"], "external", "no", "zune-jpeg", "single-threaded crate"))
     r.append(rust_dec("jpeg-decoder", ["jpeg"], "external", "no", "jpeg-decoder", "single-threaded here (its rayon feature is off)"))
     r.append(rust_dec("png", ["png"], "external", "no", "png", "single-threaded crate"))
     r.append(rust_dec("tiff", ["tiff"], "external", "no", "tiff", "single-threaded crate"))
-    r.append(rust_dec("image-webp", ["webp"], "dependency", "no", "image-webp", "single-threaded crate (used by imgalifier for animated WebP)"))
+    r.append(rust_dec("image-webp", ["webp"], "dependency", "no", "image-webp", "single-threaded crate (used by imagia for animated WebP)"))
     r.append(rust_dec("jxl-oxide", ["jxl"], "dependency", "yes", "jxl-oxide", "JxlThreadPool::none() or rayon pool of N"))
-    r.append(rust_dec("openjp2", ["jpeg2000"], "dependency", "partial", "openjp2", "supports threads, the harness leaves them off (used by imgalifier for JPEG 2000)"))
+    r.append(rust_dec("openjp2", ["jpeg2000"], "dependency", "partial", "openjp2", "supports threads, the harness leaves them off (used by imagia for JPEG 2000)"))
     r.append(rust_dec("hayro-jpeg2000", ["jpeg2000"], "external", "no", "hayro-jpeg2000", "single-threaded crate"))
     r.append(rust_dec("codecsls", ["jpeg-ls"], "external", "no", "codecsls", "single-threaded crate"))
     r.append(rust_dec("dcmnorm-jpegls", ["jpeg-ls"], "external", "no", "dcmnorm-jpegls", "single-threaded crate"))
@@ -268,7 +268,7 @@ def build_registry():
                                 ("tgatoppm", "tga", "ppm"), ("bmptopnm", "bmp", "pnm")]:
         r.append(tool_dec(tool_name, tool_name, [fmt], "no", b_piped(tool_name), ext, "no thread option (Netpbm)"))
     for name, op, group, fmt, kind, mt in OURS_ENCODERS:
-        r.append(Impl("imgalifier", op, [fmt], kind, mt, group, rust_id="imgalifier", rust_fmt=name,
+        r.append(Impl("imagia", op, [fmt], kind, mt, group, rust_id="imagia", rust_fmt=name,
                       threads_how="Image::encode_threaded(how, N)", note=f"Encode variant {name}"))
     crate = lambda name, op, group, fmt, mt, how="single-threaded crate", kind="external": Impl(name, op, [fmt], kind, mt, group, rust_id=name, threads_how=how)
     r += [
@@ -362,7 +362,7 @@ def version_of(impl):
                 pass
         else:
             v = "tool missing"
-    elif impl.rust_id.startswith("imgalifier"):
+    elif impl.rust_id.startswith("imagia"):
         v = git_version()
     else:
         v = crate_versions().get(impl.rust_id.replace("-oxide", "-oxide").replace("zune-jpeg", "zune-jpeg"), "?")

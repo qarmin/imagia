@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Error, Limits};
+use imagia::{Decode, Error, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
@@ -85,7 +85,7 @@ fn damaged_committed_modern_files_never_panic() {
 
 #[test]
 fn damaged_generated_modern_files_never_panic() {
-    use imgalifier::{ColorType, Encode, Image, Subsampling};
+    use imagia::{ColorType, Encode, Image, Subsampling};
 
     let (w, h) = (40u32, 24u32);
     let pixel = |x: usize, y: usize, c: usize| ((x * 5 + y * 3 + c * 50) as u32 ^ ((x * y) as u32 >> 3)) as u8;

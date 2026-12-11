@@ -5,9 +5,9 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::Decode;
+use imagia::Decode;
 
-fn decode(dir: &str, name: &str) -> imgalifier::Image {
+fn decode(dir: &str, name: &str) -> imagia::Image {
     let path = format!("{}/tests/data/{dir}/{name}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(&path).expect(&path);
     Decode::new(&bytes).run().expect(&path)
@@ -65,7 +65,7 @@ fn tiff_jpeg_xl_matches_the_source() {
 
 #[test]
 fn tiff_zstd_writer_round_trips_and_libtiff_reads_it() {
-    use imgalifier::{Encode, TiffCompression};
+    use imagia::{Encode, TiffCompression};
     let image = decode("compressed", "lzw.tif");
     let wide = decode("compressed", "lzw_16bit.tif");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/tiff_zstd_writer");

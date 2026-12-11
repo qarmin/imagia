@@ -3,7 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, Write};
 
-use imgalifier::{Decode, Pixels};
+use imagia::{Decode, Pixels};
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));

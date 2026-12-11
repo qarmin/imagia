@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Args;
-use imgalifier::Image;
+use imagia::Image;
 
 use crate::Selection;
 use crate::encoder::Encoder;

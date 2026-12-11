@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Error, Limits};
+use imagia::{Decode, Error, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
@@ -81,7 +81,7 @@ fn damaged_committed_raster_files_never_panic() {
 
 #[test]
 fn damaged_generated_pngs_of_every_filter_never_panic() {
-    use imgalifier::{ColorType, Encode, Image, PngFilter};
+    use imagia::{ColorType, Encode, Image, PngFilter};
 
     let (w, h) = (300u32, 200u32);
     let data: Vec<u8> = (0..(w * h * 4) as usize)
@@ -113,7 +113,7 @@ fn damaged_generated_pngs_of_every_filter_never_panic() {
 
 #[test]
 fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
-    use imgalifier::{ColorType, Encode, Image};
+    use imagia::{ColorType, Encode, Image};
 
     let (w, h) = (96u32, 64u32);
     let pixel = |x: usize, y: usize, c: usize| ((x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4)) as u8;
@@ -152,7 +152,7 @@ fn damaged_generated_bmp_gif_and_webp_files_never_panic() {
 
 #[test]
 fn damaged_generated_interlaced_sixteen_bit_and_palette_pngs_never_panic() {
-    use imgalifier::{ColorType, Encode, Image};
+    use imagia::{ColorType, Encode, Image};
 
     let (w, h) = (96u32, 64u32);
     let pixel = |x: usize, y: usize, c: usize| (x * 3 + y * 5 + c * 40) as u32 ^ ((x * y) as u32 >> 4);

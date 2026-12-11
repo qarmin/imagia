@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use imgalifier::ops::Filter;
-use imgalifier::{Decode, Image};
+use imagia::ops::Filter;
+use imagia::{Decode, Image};
 
 /// `corpuss/photo_01.jpg` shrunk to 2048 pixels on the longer side, used when no input file is given.
 const BUILTIN: &[u8] = include_bytes!("../assets/bench_source.jpg");
@@ -57,10 +57,10 @@ pub fn describe(image: &Image) -> String {
 
 pub fn color_name(image: &Image) -> String {
     let color = match image.color() {
-        imgalifier::ColorType::Gray => "gray",
-        imgalifier::ColorType::GrayAlpha => "graya",
-        imgalifier::ColorType::Rgb => "rgb",
-        imgalifier::ColorType::Rgba => "rgba",
+        imagia::ColorType::Gray => "gray",
+        imagia::ColorType::GrayAlpha => "graya",
+        imagia::ColorType::Rgb => "rgb",
+        imagia::ColorType::Rgba => "rgba",
     };
     format!("{color}{}", image.bits())
 }

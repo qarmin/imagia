@@ -1,6 +1,6 @@
 //! Pixel adjustments and canvas changes.
 #![allow(clippy::unwrap_used)]
-use imgalifier::{ColorType, Image};
+use imagia::{ColorType, Image};
 
 #[test]
 fn invert_keeps_alpha_and_is_an_involution() {

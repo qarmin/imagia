@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 use std::io::Cursor;
 
-use imgalifier::{ColorType, Decode, Image, Pixels};
+use imagia::{ColorType, Decode, Image, Pixels};
 
 fn reference(bytes: &[u8]) -> Option<(u32, u32, ColorType, Pixels)> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
@@ -39,7 +39,7 @@ fn reference(bytes: &[u8]) -> Option<(u32, u32, ColorType, Pixels)> {
 }
 
 fn assert_same(bytes: &[u8], name: &str) {
-    let ours = imgalifier::decode(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let ours = imagia::decode(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
     let (w, h, color, pixels) = reference(bytes).unwrap();
     assert_eq!((ours.width(), ours.height(), ours.color()), (w, h, color), "{name}");
     assert_eq!(ours.pixels(), &pixels, "{name}");
@@ -145,7 +145,7 @@ fn own_encoder_is_read_back_by_png_crate() {
                 let (rw, rh, rcolor, pixels) = reference(&bytes).unwrap();
                 assert_eq!((rw, rh, rcolor), (w, h, color));
                 assert_eq!(&pixels, img.pixels());
-                assert_eq!(imgalifier::decode(&bytes).unwrap(), img);
+                assert_eq!(imagia::decode(&bytes).unwrap(), img);
             }
         }
     }
@@ -157,12 +157,12 @@ fn truncated_and_damaged_files_do_not_panic() {
     for entry in std::fs::read_dir(dir).unwrap() {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap();
         for cut in (0..bytes.len()).step_by(bytes.len() / 40 + 1) {
-            let _ = imgalifier::decode(&bytes[..cut]);
+            let _ = imagia::decode(&bytes[..cut]);
         }
         for at in (0..bytes.len()).step_by(bytes.len() / 60 + 1) {
             let mut damaged = bytes.clone();
             damaged[at] ^= 0x5A;
-            if let Err(imgalifier::Error::Panic { .. }) = imgalifier::decode(&damaged) {
+            if let Err(imagia::Error::Panic { .. }) = imagia::decode(&damaged) {
                 panic!("panic at {at}");
             }
         }
@@ -174,7 +174,7 @@ fn bad_crc_in_a_critical_chunk_is_an_error() {
     let img = Image::from_u8(2, 2, ColorType::Gray, vec![1, 2, 3, 4]).unwrap();
     let mut bytes = img.to_png().unwrap();
     bytes[29] ^= 1;
-    imgalifier::decode(&bytes).unwrap_err();
+    imagia::decode(&bytes).unwrap_err();
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
     let bytes = original.to_png().unwrap();
 
     let cut = &bytes[..bytes.len() * 7 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
     let Pixels::U8(got) = image.pixels() else {
@@ -195,7 +195,7 @@ fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
 
     let mut crc_damaged = bytes.clone();
     crc_damaged[29] ^= 1;
-    imgalifier::decode(&crc_damaged).unwrap_err();
+    imagia::decode(&crc_damaged).unwrap_err();
     let image = Decode::new(&crc_damaged).partial(true).run().unwrap();
     assert!(image == original);
 
@@ -238,7 +238,7 @@ fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
     damaged.extend_from_slice(&crc.to_be_bytes());
     damaged.extend_from_slice(&bytes[idat_start + 12 + len..]);
 
-    imgalifier::decode(&damaged).unwrap_err();
+    imagia::decode(&damaged).unwrap_err();
     let got = Decode::new(&damaged).partial(true).run().unwrap();
     let Pixels::U8(got) = got.pixels() else {
         panic!("8-bit pixels expected")
@@ -252,10 +252,10 @@ fn partial_decode_of_a_truncated_interlaced_file_keeps_the_first_passes() {
     let (w, h) = (64usize, 64usize);
     let data = pattern(w * h * 3, 5);
     let original = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone()).unwrap();
-    let bytes = original.encode(imgalifier::Encode::PngInterlaced).unwrap();
+    let bytes = original.encode(imagia::Encode::PngInterlaced).unwrap();
 
     let cut = &bytes[..bytes.len() * 7 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
     let Pixels::U8(got) = image.pixels() else {
@@ -282,7 +282,7 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_leading_rows() {
     let bytes = original.to_png().unwrap();
 
     let cut = &bytes[..bytes.len() * 7 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
     let Pixels::U16(got) = image.pixels() else {
@@ -299,7 +299,7 @@ fn partial_decode_of_a_truncated_rgba_file_keeps_the_leading_rows() {
     let bytes = original.to_png().unwrap();
 
     let cut = &bytes[..bytes.len() * 7 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
     let Pixels::U8(got) = image.pixels() else {
@@ -318,7 +318,7 @@ fn partial_decode_of_a_truncated_gray_and_gray_alpha_file_keeps_the_leading_rows
         let bytes = original.to_png().unwrap();
 
         let cut = &bytes[..bytes.len() * 7 / 10];
-        imgalifier::decode(cut).unwrap_err();
+        imagia::decode(cut).unwrap_err();
         let image = Decode::new(cut).partial(true).run().unwrap();
         assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{color:?}");
         let Pixels::U8(got) = image.pixels() else {
@@ -344,7 +344,7 @@ fn partial_decode_of_a_truncated_palette_file_keeps_the_leading_rows() {
     assert!(bytes.windows(4).any(|w| w == b"PLTE"));
 
     let cut = &bytes[..bytes.len() * 7 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width() as usize, image.height() as usize), (w, h));
     let Pixels::U8(got) = image.pixels() else {
@@ -362,11 +362,11 @@ fn partial_decode_of_a_truncated_low_depth_gray_file_keeps_the_leading_rows() {
             .map(|&v| ((v as u32 % (255 / step + 1)) * step) as u8)
             .collect();
         let original = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
-        let bytes = original.encode(imgalifier::Encode::Png).unwrap();
+        let bytes = original.encode(imagia::Encode::Png).unwrap();
         assert_eq!(bytes[24], depth, "step {step}");
 
         let cut = &bytes[..bytes.len() * 7 / 10];
-        imgalifier::decode(cut).unwrap_err();
+        imagia::decode(cut).unwrap_err();
         let image = Decode::new(cut).partial(true).run().unwrap();
         assert_eq!((image.width() as usize, image.height() as usize), (w, h), "step {step}");
         let Pixels::U8(got) = image.pixels() else {
@@ -382,12 +382,12 @@ fn trailing_bytes_after_iend_do_not_change_the_decode() {
     let data = pattern(w * h * 3, 5);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     for tail in [&b"\0"[..], &b"garbage after the end"[..], &[0u8; 64][..]] {
         let mut padded = bytes.clone();
         padded.extend_from_slice(tail);
-        let image = imgalifier::decode(&padded).unwrap();
+        let image = imagia::decode(&padded).unwrap();
         let Pixels::U8(got) = image.pixels() else {
             panic!("8-bit pixels expected")
         };
@@ -401,7 +401,7 @@ fn empty_idat_chunks_between_data_chunks_are_skipped() {
     let data = pattern(w * h * 3, 9);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let mut out = bytes[..8].to_vec();
     let mut idat = Vec::new();
@@ -424,7 +424,7 @@ fn empty_idat_chunks_between_data_chunks_are_skipped() {
             _ => push_chunk(&mut out, kind, body),
         }
     }
-    let image = imgalifier::decode(&out).unwrap();
+    let image = imagia::decode(&out).unwrap();
     let Pixels::U8(got) = image.pixels() else {
         panic!("8-bit pixels expected")
     };
@@ -458,7 +458,7 @@ fn palette_encoding_for_few_colours() {
             "{colors} colours should be indexed"
         );
         assert_eq!(
-            imgalifier::Decode::new(&bytes).run().unwrap(),
+            imagia::Decode::new(&bytes).run().unwrap(),
             image,
             "{colors} {color:?}"
         );
@@ -497,10 +497,10 @@ fn interlaced_encoder_matches_png_crate() {
                 Image::from_u8(w as u32, h as u32, color, pixels[..n].to_vec())
             }
             .unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
             assert_eq!(bytes[28], 1, "interlace flag");
             assert_eq!(
-                imgalifier::Decode::new(&bytes).run().unwrap(),
+                imagia::Decode::new(&bytes).run().unwrap(),
                 image,
                 "{w}x{h} {color:?}"
             );
@@ -511,16 +511,16 @@ fn interlaced_encoder_matches_png_crate() {
 
 #[test]
 fn fixed_filters_and_levels_are_read_back_by_png_crate() {
-    use imgalifier::PngFilter::{Adaptive, Average, None, Paeth, Sub, Up};
+    use imagia::PngFilter::{Adaptive, Average, None, Paeth, Sub, Up};
     let (w, h) = (53usize, 29usize);
     for color in [ColorType::Gray, ColorType::Rgb, ColorType::Rgba] {
         let n = w * h * color.channels();
         let image = Image::from_u8(w as u32, h as u32, color, pattern(n, 7)[..n].to_vec()).unwrap();
         for filter in [Adaptive, None, Sub, Up, Average, Paeth] {
             for level in [0u8, 1, 6, 10] {
-                let bytes = image.encode(imgalifier::Encode::PngWith { level, filter }).unwrap();
+                let bytes = image.encode(imagia::Encode::PngWith { level, filter }).unwrap();
                 assert_eq!(
-                    imgalifier::Decode::new(&bytes).run().unwrap(),
+                    imagia::Decode::new(&bytes).run().unwrap(),
                     image,
                     "{color:?} {filter:?} {level}"
                 );
@@ -538,16 +538,16 @@ fn gray_with_few_levels_is_stored_at_a_low_depth_and_decodes_identically() {
             .map(|i| ((i as u32 * 7 % (255 / step + 1)) * step) as u8)
             .collect();
         let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+        let bytes = image.encode(imagia::Encode::Png).unwrap();
         assert_eq!(bytes[24], depth, "step {step}");
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "step {step}");
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "step {step}");
         assert_same(&bytes, &format!("step {step}"));
     }
 }
 
 #[test]
 fn large_images_take_the_banded_filter_path_and_stay_exact_for_every_filter() {
-    use imgalifier::{Encode, PngFilter};
+    use imagia::{Encode, PngFilter};
     let (w, h) = (1100u32, 1000u32);
     let n = (w * h) as usize * 4;
     let data: Vec<u8> = (0..n)
@@ -566,7 +566,7 @@ fn large_images_take_the_banded_filter_path_and_stay_exact_for_every_filter() {
         PngFilter::Paeth,
     ] {
         let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
         let (rw, rh, color, pixels) = reference(&bytes).unwrap();
         assert_eq!((rw, rh, color), (w, h, ColorType::Rgba), "{filter:?}");
         assert_eq!(&pixels, image.pixels(), "{filter:?}");
@@ -575,7 +575,7 @@ fn large_images_take_the_banded_filter_path_and_stay_exact_for_every_filter() {
 
 #[test]
 fn large_sixteen_bit_images_stay_exact_for_every_filter() {
-    use imgalifier::{Encode, PngFilter};
+    use imagia::{Encode, PngFilter};
     let (w, h) = (700u32, 800u32);
     let n = (w * h) as usize * 3;
     let data: Vec<u16> = (0..n)
@@ -593,7 +593,7 @@ fn large_sixteen_bit_images_stay_exact_for_every_filter() {
         PngFilter::Paeth,
     ] {
         let bytes = image.encode(Encode::PngWith { level: 1, filter }).unwrap();
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{filter:?}");
         let (rw, rh, color, pixels) = reference(&bytes).unwrap();
         assert_eq!((rw, rh, color), (w, h, ColorType::Rgb), "{filter:?}");
         assert_eq!(&pixels, image.pixels(), "{filter:?}");
@@ -615,10 +615,10 @@ fn large_interlaced_images_match_png_crate() {
             })
             .collect();
         let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+        let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
         assert_eq!(
-            imgalifier::Decode::new(&bytes).run().unwrap(),
+            imagia::Decode::new(&bytes).run().unwrap(),
             image,
             "{w}x{h} {color:?}"
         );
@@ -638,9 +638,9 @@ fn large_low_depth_gray_images_decode_identically() {
             })
             .collect();
         let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+        let bytes = image.encode(imagia::Encode::Png).unwrap();
         assert_eq!(bytes[24], depth, "step {step}");
-        assert_eq!(imgalifier::Decode::new(&bytes).run().unwrap(), image, "step {step}");
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "step {step}");
         assert_same(&bytes, &format!("step {step}"));
     }
 }
@@ -708,12 +708,12 @@ fn idat_split_into_tiny_chunks_with_unknown_chunks_decodes_identically() {
     ] {
         let data = pattern(w * h * color.channels(), 11);
         let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
-        for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
+        for encode in [imagia::Encode::Png, imagia::Encode::PngInterlaced] {
             let bytes = image.encode(encode).unwrap();
             for idat_size in [1usize, 2, 7, 100] {
                 let split = rechunk(&bytes, idat_size);
                 let name = format!("{w}x{h} {color:?} idat {idat_size}");
-                assert_eq!(imgalifier::Decode::new(&split).run().unwrap(), image, "{name}");
+                assert_eq!(imagia::Decode::new(&split).run().unwrap(), image, "{name}");
                 assert_same(&split, &name);
             }
         }
@@ -731,10 +731,10 @@ fn large_sixteen_bit_interlaced_images_match_png_crate() {
             })
             .collect();
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
+        let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
         assert_eq!(
-            imgalifier::Decode::new(&bytes).run().unwrap(),
+            imagia::Decode::new(&bytes).run().unwrap(),
             image,
             "{w}x{h} {color:?}"
         );
@@ -750,12 +750,12 @@ fn sixteen_bit_idat_split_into_tiny_chunks_decodes_identically() {
             .map(|i| ((i as u32 * 2477) ^ (i as u32 >> 3)) as u16)
             .collect();
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
-        for encode in [imgalifier::Encode::Png, imgalifier::Encode::PngInterlaced] {
+        for encode in [imagia::Encode::Png, imagia::Encode::PngInterlaced] {
             let bytes = image.encode(encode).unwrap();
             for idat_size in [1usize, 3, 64] {
                 let split = rechunk(&bytes, idat_size);
                 let name = format!("{w}x{h} {color:?} 16-bit idat {idat_size}");
-                assert_eq!(imgalifier::Decode::new(&split).run().unwrap(), image, "{name}");
+                assert_eq!(imagia::Decode::new(&split).run().unwrap(), image, "{name}");
                 assert_same(&split, &name);
             }
         }
@@ -768,7 +768,7 @@ fn bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical() {
     let data = pattern(w * h * 3, 9);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let mut text = Vec::new();
     push_chunk(&mut text, *b"tEXt", b"Comment\0hello");
@@ -777,7 +777,7 @@ fn bad_crc_in_an_ancillary_chunk_is_ignored_unless_it_is_critical() {
     let mut damaged = bytes[..33].to_vec();
     damaged.extend_from_slice(&text);
     damaged.extend_from_slice(&bytes[33..]);
-    let image = imgalifier::decode(&damaged).unwrap();
+    let image = imagia::decode(&damaged).unwrap();
     let Pixels::U8(got) = image.pixels() else {
         panic!("8-bit pixels expected")
     };
@@ -790,11 +790,11 @@ fn bad_crc_in_a_critical_chunk_is_rejected() {
     let data = pattern(w * h * 3, 11);
     let mut bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data)
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let iend_crc_end = bytes.len() - 12;
     bytes[iend_crc_end - 1] ^= 0xFF;
-    imgalifier::decode(&bytes).unwrap_err();
+    imagia::decode(&bytes).unwrap_err();
 }
 
 #[test]
@@ -803,10 +803,10 @@ fn missing_iend_chunk_still_decodes() {
     let data = pattern(w * h * 3, 13);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let cut = &bytes[..bytes.len() - 12];
-    let image = imgalifier::decode(cut).unwrap();
+    let image = imagia::decode(cut).unwrap();
     let Pixels::U8(got) = image.pixels() else {
         panic!("8-bit pixels expected")
     };
@@ -819,7 +819,7 @@ fn unknown_ancillary_chunks_before_idat_are_skipped() {
     let data = pattern(w * h * 3, 15);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let mut extra = Vec::new();
     push_chunk(&mut extra, *b"teSt", b"private data");
@@ -827,7 +827,7 @@ fn unknown_ancillary_chunks_before_idat_are_skipped() {
     let mut padded = bytes[..33].to_vec();
     padded.extend_from_slice(&extra);
     padded.extend_from_slice(&bytes[33..]);
-    let image = imgalifier::decode(&padded).unwrap();
+    let image = imagia::decode(&padded).unwrap();
     let Pixels::U8(got) = image.pixels() else {
         panic!("8-bit pixels expected")
     };
@@ -840,7 +840,7 @@ fn unknown_ancillary_chunk_between_idat_and_iend_is_skipped() {
     let data = pattern(w * h * 3, 17);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data.clone())
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let mut extra = Vec::new();
     push_chunk(&mut extra, *b"teSt", b"after the image data");
@@ -848,7 +848,7 @@ fn unknown_ancillary_chunk_between_idat_and_iend_is_skipped() {
     let mut padded = bytes[..split].to_vec();
     padded.extend_from_slice(&extra);
     padded.extend_from_slice(&bytes[split..]);
-    let image = imgalifier::decode(&padded).unwrap();
+    let image = imagia::decode(&padded).unwrap();
     let Pixels::U8(got) = image.pixels() else {
         panic!("8-bit pixels expected")
     };
@@ -860,7 +860,7 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
     let (w, h) = (24usize, 16usize);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 19))
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     for (bad_w, bad_h) in [(0u32, 16u32), (24, 0), (0x8000_0000, 16), (24, u32::MAX)] {
         let mut ihdr = Vec::new();
@@ -871,7 +871,7 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
         push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
-            imgalifier::decode(&patched).is_err(),
+            imagia::decode(&patched).is_err(),
             "{bad_w}x{bad_h} must be rejected"
         );
     }
@@ -882,11 +882,11 @@ fn truncated_png_never_panics_and_is_rejected_at_every_cut() {
     let (w, h) = (24usize, 16usize);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 23))
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     for cut in 0..bytes.len() - 12 {
         assert!(
-            imgalifier::decode(&bytes[..cut]).is_err(),
+            imagia::decode(&bytes[..cut]).is_err(),
             "cut at {cut} must be rejected"
         );
     }
@@ -897,11 +897,11 @@ fn png_without_any_idat_chunk_is_rejected() {
     let (w, h) = (24usize, 16usize);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 29))
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     let mut headerless = bytes[..33].to_vec();
     push_chunk(&mut headerless, *b"IEND", &[]);
-    imgalifier::decode(&headerless).unwrap_err();
+    imagia::decode(&headerless).unwrap_err();
 }
 
 #[test]
@@ -909,7 +909,7 @@ fn invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected() {
     let (w, h) = (24usize, 16usize);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 31))
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     for (depth, colour) in [(4u8, 2u8), (1, 6), (8, 1), (8, 5), (3, 0), (8, 7), (0, 2), (32, 2)] {
         let mut ihdr = Vec::new();
@@ -920,7 +920,7 @@ fn invalid_colour_type_and_bit_depth_combinations_in_ihdr_are_rejected() {
         push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
-            imgalifier::decode(&patched).is_err(),
+            imagia::decode(&patched).is_err(),
             "depth {depth} colour type {colour} must be rejected"
         );
     }
@@ -931,7 +931,7 @@ fn unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected() {
     let (w, h) = (24usize, 16usize);
     let bytes = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(w * h * 3, 37))
         .unwrap()
-        .encode(imgalifier::Encode::Png)
+        .encode(imagia::Encode::Png)
         .unwrap();
     for (compression, filter, interlace) in [(1u8, 0u8, 0u8), (0, 1, 0), (0, 0, 2), (0, 0, 255)] {
         let mut ihdr = Vec::new();
@@ -942,7 +942,7 @@ fn unknown_compression_filter_or_interlace_method_in_ihdr_is_rejected() {
         push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
         assert!(
-            imgalifier::decode(&patched).is_err(),
+            imagia::decode(&patched).is_err(),
             "methods {compression}/{filter}/{interlace} must be rejected"
         );
     }
@@ -955,9 +955,9 @@ fn single_row_and_single_column_images_round_trip_for_every_colour_type() {
             let data = pattern(w * h * color.channels(), 77);
             let bytes = Image::from_u8(w as u32, h as u32, color, data.clone())
                 .unwrap()
-                .encode(imgalifier::Encode::Png)
+                .encode(imagia::Encode::Png)
                 .unwrap();
-            let image = imgalifier::decode(&bytes).unwrap();
+            let image = imagia::decode(&bytes).unwrap();
             let Pixels::U8(got) = image.pixels() else {
                 panic!("8-bit pixels expected")
             };
@@ -973,8 +973,8 @@ fn single_row_and_single_column_sixteen_bit_images_round_trip_and_match_png_crat
             let n = (w * h) as usize * color.channels();
             let data: Vec<u16> = (0..n).map(|i| (i as u32 * 2549 + 11) as u16).collect();
             let image = Image::from_u16(w, h, 16, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::Png).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{w}x{h} {color:?}");
+            let bytes = image.encode(imagia::Encode::Png).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{w}x{h} {color:?}");
             let (rw, rh, rcolor, pixels) = reference(&bytes).unwrap();
             assert_eq!((rw, rh, rcolor), (w, h, color), "{w}x{h} {color:?}");
             assert_eq!(&pixels, image.pixels(), "{w}x{h} {color:?}");
@@ -990,9 +990,9 @@ fn low_depth_gray_images_with_every_row_remainder_round_trip_and_match_png_crate
             let h = 5usize;
             let data: Vec<u8> = (0..w * h).map(|i| ((i as u32 * 7 + 3) % levels * step) as u8).collect();
             let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::Png).unwrap();
+            let bytes = image.encode(imagia::Encode::Png).unwrap();
             assert_eq!(bytes[24], depth, "step {step} width {w}");
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "step {step} width {w}");
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "step {step} width {w}");
             assert_same(&bytes, &format!("step {step} width {w}"));
         }
     }
@@ -1004,8 +1004,8 @@ fn interlaced_images_up_to_nine_by_nine_with_empty_adam7_passes_match_png_crate(
         for h in 1usize..=9 {
             let n = w * h * 3;
             let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, pattern(n, (w * 31 + h) as u32)).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{w}x{h}");
             assert_same(&bytes, &format!("{w}x{h}"));
         }
     }
@@ -1017,8 +1017,8 @@ fn interlaced_sixteen_bit_rgba_images_with_empty_adam7_passes_match_png_crate() 
         let n = (w * h) as usize * 4;
         let data: Vec<u16> = (0..n).map(|i| (i as u32 * 4093 + 29) as u16).collect();
         let image = Image::from_u16(w, h, 16, ColorType::Rgba, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-        assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{w}x{h}");
+        let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+        assert_eq!(imagia::decode(&bytes).unwrap(), image, "{w}x{h}");
         assert_same(&bytes, &format!("{w}x{h}"));
     }
 }
@@ -1030,8 +1030,8 @@ fn interlaced_eight_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_match
             let n = (w * h) as usize * color.channels();
             let data: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
             let image = Image::from_u8(w, h, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }
@@ -1044,8 +1044,8 @@ fn interlaced_eight_bit_rgb_and_rgba_images_with_empty_adam7_passes_match_png_cr
             let n = (w * h) as usize * color.channels();
             let data: Vec<u8> = (0..n).map(|i| (i * 53 + 7) as u8).collect();
             let image = Image::from_u8(w, h, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }
@@ -1058,8 +1058,8 @@ fn interlaced_sixteen_bit_gray_and_gray_alpha_images_with_empty_adam7_passes_mat
             let n = (w * h) as usize * color.channels();
             let data: Vec<u16> = (0..n).map(|i| (i as u32 * 2713 + 41) as u16).collect();
             let image = Image::from_u16(w, h, 16, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }
@@ -1071,8 +1071,8 @@ fn interlaced_sixteen_bit_rgb_images_with_empty_adam7_passes_match_png_crate() {
         let n = (w * h) as usize * ColorType::Rgb.channels();
         let data: Vec<u16> = (0..n).map(|i| (i as u32 * 3911 + 17) as u16).collect();
         let image = Image::from_u16(w, h, 16, ColorType::Rgb, data).unwrap();
-        let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-        assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "Rgb {w}x{h}");
+        let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+        assert_eq!(imagia::decode(&bytes).unwrap(), image, "Rgb {w}x{h}");
         assert_same(&bytes, &format!("Rgb {w}x{h}"));
     }
 }
@@ -1083,8 +1083,8 @@ fn interlaced_single_row_and_column_eight_bit_images_match_png_crate() {
         for (w, h) in [(1u32, 33u32), (33, 1), (1, 2), (2, 1)] {
             let n = (w * h) as usize * color.channels();
             let image = Image::from_u8(w, h, color, pattern(n, 7)[..n].to_vec()).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }
@@ -1097,8 +1097,8 @@ fn interlaced_single_row_and_column_sixteen_bit_images_match_png_crate() {
             let n = (w * h) as usize * color.channels();
             let data: Vec<u16> = (0..n).map(|i| (i as u16).wrapping_mul(2657).wrapping_add(11)).collect();
             let image = Image::from_u16(w, h, 16, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::PngInterlaced).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }
@@ -1111,8 +1111,8 @@ fn non_interlaced_sixteen_bit_wide_and_tall_images_match_png_crate() {
             let n = (w * h) as usize * color.channels();
             let data: Vec<u16> = (0..n).map(|i| (i as u16).wrapping_mul(1237).wrapping_add(5)).collect();
             let image = Image::from_u16(w, h, 16, color, data).unwrap();
-            let bytes = image.encode(imgalifier::Encode::Png).unwrap();
-            assert_eq!(imgalifier::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
+            let bytes = image.encode(imagia::Encode::Png).unwrap();
+            assert_eq!(imagia::decode(&bytes).unwrap(), image, "{color:?} {w}x{h}");
             assert_same(&bytes, &format!("{color:?} {w}x{h}"));
         }
     }

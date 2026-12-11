@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use imgalifier::codecs::avif::decode_avif;
+use imagia::codecs::avif::decode_avif;
 
 fn assert_prompt_error(name: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

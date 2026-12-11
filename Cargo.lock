@@ -932,7 +932,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "imgalifier"
+name = "imagia"
 version = "0.1.0"
 dependencies = [
  "atomig",
@@ -955,7 +955,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "imgalifier-bench"
+name = "imagia-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -973,7 +973,7 @@ dependencies = [
  "htj2k",
  "image",
  "image-webp",
- "imgalifier",
+ "imagia",
  "jpeg-decoder",
  "jpeg-encoder",
  "jpegxl-rs",
@@ -996,12 +996,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "imgalifier-cli"
+name = "imagia-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "imgalifier",
+ "imagia",
 ]
 
 [[package]]

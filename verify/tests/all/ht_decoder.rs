@@ -69,7 +69,7 @@ fn encode(rng: &mut Rng, w: usize, h: usize, mm: u32) -> Option<Vec<u8>> {
 fn compare(cleanup: &[u8], refinement: &[u8], w: usize, h: usize, mm: u32, passes: u32, causal: bool, what: &str) {
     let numbps = 29 - mm;
     let segments: [&[u8]; 2] = [cleanup, refinement];
-    let own = imgalifier::ht_decode_block_half(&segments, w, h, numbps, passes, causal);
+    let own = imagia::ht_decode_block_half(&segments, w, h, numbps, passes, causal);
     let want = reference(cleanup, refinement, w, h, mm, passes, causal);
     assert_eq!(own, want, "{what}: {w}x{h} mm {mm} passes {passes} causal {causal}");
 }

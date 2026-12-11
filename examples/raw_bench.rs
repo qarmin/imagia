@@ -6,8 +6,8 @@
 
 use std::time::Instant;
 
-use imgalifier::raw::{self, Tone};
-use imgalifier::{Decode, Format};
+use imagia::raw::{self, Tone};
+use imagia::{Decode, Format};
 
 fn best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
     let mut best = f64::MAX;
@@ -35,7 +35,7 @@ fn main() {
             Ok(image) => format!("preview {}x{} {preview_ms:.1} ms", image.width(), image.height()),
             Err(e) => format!("preview error {e}"),
         };
-        if let Ok(meta) = imgalifier::metadata(&bytes) {
+        if let Ok(meta) = imagia::metadata(&bytes) {
             let exif = meta.exif.as_ref().map_or(0, Vec::len);
             preview.push_str(&format!("\texif {exif} bytes, orientation {:?}", meta.orientation));
         }

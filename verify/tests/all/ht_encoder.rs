@@ -18,7 +18,7 @@ fn reference(coefficients: &[i32], w: usize, h: usize, k_max: u32) -> Vec<u8> {
 }
 
 fn check(coefficients: &[i32], w: usize, h: usize, what: &str) {
-    let (own, numbps) = imgalifier::fuzz_ht_encode_block(coefficients, w, h);
+    let (own, numbps) = imagia::fuzz_ht_encode_block(coefficients, w, h);
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap();
     if largest == 0 {
         assert!(own.is_empty() && numbps == 0, "{what}: all zero");

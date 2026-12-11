@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
-use imgalifier::ops::Filter;
-use imgalifier::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames};
+use imagia::ops::Filter;
+use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames};
 
 use crate::encoder::{EncodeArgs, Encoder};
 use crate::fit::fit_and_encode;
@@ -266,7 +266,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
     let fitted = fit_and_encode(&image, encoder, how, args.threads)
         .with_context(|| format!("encoding as {}", encoder.name()))?;
     let out = match metadata {
-        Some(metadata) => imgalifier::embed_metadata(&fitted.bytes, &metadata).context("embedding metadata")?,
+        Some(metadata) => imagia::embed_metadata(&fitted.bytes, &metadata).context("embedding metadata")?,
         None => fitted.bytes,
     };
     write(&args.output, &out)?;

@@ -1,6 +1,6 @@
 //! Hand-built GIF files with local palettes of every size (2 to 256 entries) and with indices past the palette end.
 #![allow(clippy::unwrap_used)]
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn pack_codes(codes: &[u16], width: u32) -> Vec<u8> {
     let (mut out, mut bits, mut nbits) = (Vec::new(), 0u32, 0u32);
@@ -63,7 +63,7 @@ fn local_palettes_of_every_size_decode_as_frames() {
         let gif = gif_with_local_palette(table_bits, [0, (colors - 1) as u16]);
         let frames = Decode::new(&gif).frames().unwrap();
         assert_eq!(frames.len(), 1, "{colors} colours");
-        let rgba = frames[0].image.to_color(imgalifier::ColorType::Rgba);
+        let rgba = frames[0].image.to_color(imagia::ColorType::Rgba);
         let samples = rgba.as_u8().unwrap();
         let last = colour(colors - 1);
         assert_eq!(&samples[4..8], &[last[0], last[1], last[2], 255], "{colors} colours");
@@ -81,7 +81,7 @@ fn an_index_past_the_palette_end_is_black() {
 
 #[test]
 fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
-    use imgalifier::{ColorType, Image, Pixels};
+    use imagia::{ColorType, Image, Pixels};
 
     let (w, h) = (64usize, 64usize);
     let mut state = 12345u32;
@@ -92,11 +92,11 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
         })
         .collect();
     let original = Image::from_u8(w as u32, h as u32, ColorType::Gray, data).unwrap();
-    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let bytes = original.encode(imagia::Encode::Gif).unwrap();
     let full = Decode::new(&bytes).run().unwrap();
 
     let cut = &bytes[..bytes.len() * 6 / 10];
-    imgalifier::decode(cut).unwrap_err();
+    imagia::decode(cut).unwrap_err();
     let image = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((image.width(), image.height()), (full.width(), full.height()));
     let (Pixels::U8(got), Pixels::U8(want)) = (image.pixels(), full.pixels()) else {
@@ -112,11 +112,11 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
 
 #[test]
 fn partial_decode_skips_unknown_bytes_before_an_image() {
-    use imgalifier::{ColorType, Image};
+    use imagia::{ColorType, Image};
 
     let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
     let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
-    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let bytes = original.encode(imagia::Encode::Gif).unwrap();
     let full = Decode::new(&bytes).run().unwrap();
 
     let mut at = 13;
@@ -145,11 +145,11 @@ fn partial_decode_skips_unknown_bytes_before_an_image() {
 
 #[test]
 fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
-    use imgalifier::{ColorType, Image};
+    use imagia::{ColorType, Image};
 
     let data: Vec<u8> = (0..16 * 16).map(|i| (i % 7) as u8 * 30).collect();
     let original = Image::from_u8(16, 16, ColorType::Gray, data).unwrap();
-    let bytes = original.encode(imgalifier::Encode::Gif).unwrap();
+    let bytes = original.encode(imagia::Encode::Gif).unwrap();
     let full = Decode::new(&bytes).run().unwrap();
 
     let mut at = 13;
@@ -168,7 +168,7 @@ fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
 
     let mut damaged = bytes.clone();
     damaged[at + 5..at + 9].fill(0);
-    imgalifier::decode(&damaged).unwrap_err();
+    imagia::decode(&damaged).unwrap_err();
     assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
 
     let mut damaged = bytes;
@@ -182,7 +182,7 @@ fn partial_decode_of_a_cut_colour_table_fills_the_screen_with_the_first_entry() 
     let table_start = 13 + 10;
     for cut in [table_start + 1, table_start + 3 * 4, table_start + 3 * 4 + 1] {
         let bytes = &gif[..cut];
-        imgalifier::decode(bytes).unwrap_err();
+        imagia::decode(bytes).unwrap_err();
         let image = Decode::new(bytes).partial(true).run().unwrap();
         assert_eq!((image.width(), image.height()), (2, 1), "cut {cut}");
     }

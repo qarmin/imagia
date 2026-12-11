@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use imgalifier::{ColorType, Encode, Image, decode};
+use imagia::{ColorType, Encode, Image, decode};
 
 #[test]
 fn libheif_reads_uncompressed_heif_exactly() {

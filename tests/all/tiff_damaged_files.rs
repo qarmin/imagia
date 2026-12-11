@@ -2,7 +2,7 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
-use imgalifier::{Decode, Error, Limits};
+use imagia::{Decode, Error, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
@@ -50,7 +50,7 @@ fn damaged_committed_tiff_files_never_panic() {
 
 #[test]
 fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
-    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+    use imagia::{ColorType, Encode, Image, TiffCompression};
 
     let (w, h) = (900u32, 700u32);
     let mut state = 0x9E37_79B9u32;
@@ -98,7 +98,7 @@ fn damaged_many_strip_files_never_panic_in_the_parallel_batches() {
 
 #[test]
 fn damaged_tiled_and_bigtiff_files_never_panic() {
-    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+    use imagia::{ColorType, Encode, Image, TiffCompression};
 
     let (w, h) = (300u32, 200u32);
     let data: Vec<u8> = (0..(w * h * 3) as usize).map(|i| ((i * 7) ^ (i / 300)) as u8).collect();
@@ -153,7 +153,7 @@ fn damaged_tiled_and_bigtiff_files_never_panic() {
 
 #[test]
 fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
-    use imgalifier::{ColorType, Encode, Image, TiffCompression};
+    use imagia::{ColorType, Encode, Image, TiffCompression};
 
     let (w, h) = (120u32, 90u32);
     let gray16: Vec<u16> = (0..(w * h) as usize)
@@ -197,7 +197,7 @@ fn damaged_sixteen_bit_gray_and_rgba_tiffs_never_panic() {
 
 #[test]
 fn partial_decode_skips_damaged_strips_and_keeps_the_rest() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (900usize, 700usize);
     let data: Vec<u8> = (0..w * h * 3).map(|i| ((i / (w * 3)) * 7 + i % 3) as u8).collect();
@@ -228,7 +228,7 @@ fn partial_decode_skips_damaged_strips_and_keeps_the_rest() {
 
 #[test]
 fn partial_decode_of_a_truncated_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (900usize, 700usize);
     let data: Vec<u8> = (0..w * h * 3).map(|i| ((i / (w * 3)) * 7 + i % 3) as u8).collect();
@@ -255,7 +255,7 @@ fn partial_decode_of_a_truncated_file_keeps_the_strips_before_the_cut() {
 
 #[test]
 fn partial_decode_of_a_truncated_deflate_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (900usize, 700usize);
     let mut state = 0x2545_F491u32;
@@ -288,7 +288,7 @@ fn partial_decode_of_a_truncated_deflate_file_keeps_the_strips_before_the_cut() 
 
 #[test]
 fn partial_decode_of_a_truncated_lzw_or_packbits_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (900usize, 700usize);
     let mut state = 0x1357_9BDFu32;
@@ -326,7 +326,7 @@ fn partial_decode_of_a_truncated_lzw_or_packbits_file_keeps_the_strips_before_th
 
 #[test]
 fn partial_decode_of_a_truncated_gray_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (1200usize, 900usize);
     let mut state = 0x0BAD_5EEDu32;
@@ -361,7 +361,7 @@ fn partial_decode_of_a_truncated_gray_file_keeps_the_strips_before_the_cut() {
 
 #[test]
 fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (1024usize, 1024usize);
     let mut state = 0x0DEC_0DEDu32;
@@ -395,7 +395,7 @@ fn partial_decode_of_a_truncated_tiled_file_keeps_the_tiles_before_the_cut() {
 
 #[test]
 fn partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_row() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (1024usize, 1024usize);
     let mut state = 0x7117_ED01u32;
@@ -430,7 +430,7 @@ fn partial_decode_of_a_truncated_compressed_tiled_file_keeps_the_leading_tile_ro
 
 #[test]
 fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (900usize, 700usize);
     let mut state = 0x16B1_7D0Cu32;
@@ -463,7 +463,7 @@ fn partial_decode_of_a_truncated_sixteen_bit_file_keeps_the_strips_before_the_cu
 
 #[test]
 fn partial_decode_of_a_truncated_rgba_file_keeps_the_strips_before_the_cut() {
-    use imgalifier::{ColorType, Encode, Image, Pixels, TiffCompression};
+    use imagia::{ColorType, Encode, Image, Pixels, TiffCompression};
 
     let (w, h) = (700usize, 500usize);
     let mut state = 0x4B6A_0021u32;

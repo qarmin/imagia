@@ -1,10 +1,10 @@
-# imgalifier compared with image-rs
+# imagia compared with image-rs
 
 The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` features and source); the speed numbers are from `benchmark-results/fast.md` (one measured run per file, single thread, one machine), so read them as a rough guide, not as a precise benchmark. Everything not listed as "yes" for `image` is not available there, or only through another crate.
 
 ## Goals
 
-| | imgalifier | image-rs |
+| | imagia | image-rs |
 |---|---|---|
 | Aim | many codecs behind one API, own pure-Rust implementations | common formats, a stable ecosystem API (`DynamicImage`, `ImageDecoder`) |
 | C/C++ dependencies | none | none by default; decoding AVIF needs `dav1d` (feature `avif-native`) |
@@ -15,7 +15,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 
 ## Formats
 
-| format | imgalifier | image 0.25 |
+| format | imagia | image 0.25 |
 |---|---|---|
 | JPEG | decode (also scaled in the DCT), encode, progressive, 12-bit, arithmetic, CMYK, lossless transforms (`auto_orient_jpeg`) | decode (`zune-jpeg`), encode (baseline) |
 | JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K | yes | no |
@@ -34,7 +34,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 
 ## Speed against the crates image-rs is built on
 
-Ratio = time of imgalifier divided by the time of the other implementation, single thread, below 1 imgalifier is faster.
+Ratio = time of imagia divided by the time of the other implementation, single thread, below 1 imagia is faster.
 
 | operation | other | ratio |
 |---|---|---|
@@ -50,6 +50,6 @@ Ratio = time of imgalifier divided by the time of the other implementation, sing
 | encode lossless WebP | `image-webp` | 68.4 |
 | decode JPEG XL | `djxl` (libjxl) | 3.18 |
 
-What this means: our decoders of the common formats (PNG, TIFF, JPEG, WebP) are currently slower than the specialised crates, and the formats only imgalifier offers (JPEG 2000, JPEG XL decoding, HEIC) are slower than their C references (`opj_decompress`, `djxl`). The strengths are the number of formats and the threading (with 4 threads JPEG XL, JPEG 2000 and PNG encoding speed up, see the multi-thread tables). Checks of pixel equality against the references are in the `check` column of the reports.
+What this means: our decoders of the common formats (PNG, TIFF, JPEG, WebP) are currently slower than the specialised crates, and the formats only imagia offers (JPEG 2000, JPEG XL decoding, HEIC) are slower than their C references (`opj_decompress`, `djxl`). The strengths are the number of formats and the threading (with 4 threads JPEG XL, JPEG 2000 and PNG encoding speed up, see the multi-thread tables). Checks of pixel equality against the references are in the `check` column of the reports.
 
 Regenerate the numbers with `just bench-fast` and `just bench-report`.

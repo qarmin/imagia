@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use imgalifier::{Decode, Encode, Error, Image};
+use imagia::{Decode, Encode, Error, Image};
 
 const ENCODERS: &[Encode] = &[
     Encode::Png,
@@ -64,8 +64,7 @@ fn same_values(original: &Image, decoded: &Image) -> bool {
         let alpha = match (original.color().has_alpha(), decoded.color().has_alpha()) {
             (true, true) => q[cb - 1] == p[ca - 1],
             (false, true) => {
-                q[cb - 1] == imgalifier::max_value(decoded.bits())
-                    || q[cb - 1] == imgalifier::max_value(original.bits())
+                q[cb - 1] == imagia::max_value(decoded.bits()) || q[cb - 1] == imagia::max_value(original.bits())
             }
             (false, false) => true,
             (true, false) => false,

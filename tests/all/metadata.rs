@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 
-use imgalifier::ops::Orientation;
+use imagia::ops::Orientation;
 
 fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/metadata").join(name)).unwrap()
@@ -12,7 +12,7 @@ fn fixture(name: &str) -> Vec<u8> {
 fn every_container_gives_exif_orientation_icc_and_xmp() {
     let (icc, xmp) = (fixture("icc.bin"), fixture("xmp.bin"));
     for name in ["tagged.jpg", "tagged.png", "tagged.webp", "tagged.tif"] {
-        let meta = imgalifier::metadata(&fixture(name)).unwrap();
+        let meta = imagia::metadata(&fixture(name)).unwrap();
         assert_eq!(meta.orientation, Some(Orientation::Rotate90), "{name}");
         assert_eq!(meta.icc.as_deref(), Some(&icc[..]), "{name} icc");
         assert_eq!(meta.xmp.as_deref(), Some(&xmp[..]), "{name} xmp");
@@ -32,7 +32,7 @@ fn jxl_container_boxes() {
     let Ok(bytes) = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/metadata/tagged.jxl")) else {
         return;
     };
-    let meta = imgalifier::metadata(&bytes).unwrap();
+    let meta = imagia::metadata(&bytes).unwrap();
     assert_eq!(meta.orientation, Some(Orientation::Rotate90));
     assert!(meta.xmp.as_deref().is_some_and(|x| x.windows(5).any(|w| w == b"hello")));
 }
@@ -44,7 +44,7 @@ fn heif_and_avif_items() {
         let Ok(bytes) = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/metadata").join(name)) else {
             continue;
         };
-        let meta = imgalifier::metadata(&bytes).unwrap();
+        let meta = imagia::metadata(&bytes).unwrap();
         assert_eq!(meta.orientation, Some(Orientation::Rotate90), "{name}");
         assert!(
             meta.xmp.as_deref().is_some_and(|x| x.windows(5).any(|w| w == b"hello")),
@@ -57,8 +57,8 @@ fn heif_and_avif_items() {
 fn plain_files_and_garbage() {
     let jpeg = fixture("tagged.jpg");
     let plain = &jpeg[..2];
-    assert_eq!(imgalifier::metadata(plain).unwrap(), imgalifier::Metadata::default());
-    imgalifier::metadata(b"not an image").unwrap_err();
+    assert_eq!(imagia::metadata(plain).unwrap(), imagia::Metadata::default());
+    imagia::metadata(b"not an image").unwrap_err();
     for name in [
         "tagged.jpg",
         "tagged.png",
@@ -72,12 +72,12 @@ fn plain_files_and_garbage() {
             continue;
         };
         for cut in 0..bytes.len() {
-            let _ = imgalifier::metadata(&bytes[..cut]);
+            let _ = imagia::metadata(&bytes[..cut]);
         }
         for at in 0..bytes.len().min(400) {
             let mut damaged = bytes.clone();
             damaged[at] ^= 0xFF;
-            let _ = imgalifier::metadata(&damaged);
+            let _ = imagia::metadata(&damaged);
         }
     }
 }
@@ -86,8 +86,8 @@ fn plain_files_and_garbage() {
 fn decode_can_apply_the_orientation() {
     for name in ["tagged.jpg", "tagged.png", "tagged.webp", "tagged.tif"] {
         let bytes = fixture(name);
-        let plain = imgalifier::Decode::new(&bytes).run().unwrap();
-        let upright = imgalifier::Decode::new(&bytes).orient(true).run().unwrap();
+        let plain = imagia::Decode::new(&bytes).run().unwrap();
+        let upright = imagia::Decode::new(&bytes).orient(true).run().unwrap();
         assert_eq!((plain.width(), plain.height()), (8, 4), "{name}");
         assert_eq!((upright.width(), upright.height()), (4, 8), "{name}");
     }
@@ -96,8 +96,8 @@ fn decode_can_apply_the_orientation() {
 #[cfg(feature = "psd")]
 #[test]
 fn psd_image_resources() {
-    let image = imgalifier::Image::from_u8(4, 4, imgalifier::ColorType::Gray, vec![9; 16]).unwrap();
-    let plain = image.encode(imgalifier::Encode::Psd).unwrap();
+    let image = imagia::Image::from_u8(4, 4, imagia::ColorType::Gray, vec![9; 16]).unwrap();
+    let plain = image.encode(imagia::Encode::Psd).unwrap();
     assert_eq!(&plain[26..34], &[0; 8], "no colour mode data and no resources expected");
     let resource = |id: u16, name: &[u8], data: &[u8]| {
         let mut r = b"8BIM".to_vec();
@@ -122,22 +122,22 @@ fn psd_image_resources() {
     bytes.extend_from_slice(&(resources.len() as u32).to_be_bytes());
     bytes.extend_from_slice(&resources);
     bytes.extend_from_slice(&plain[34..]);
-    let meta = imgalifier::metadata(&bytes).unwrap();
+    let meta = imagia::metadata(&bytes).unwrap();
     assert_eq!(meta.icc.as_deref(), Some(&b"PROFILE"[..]));
     assert_eq!(meta.exif.as_deref(), Some(&b"II*\0"[..]));
     assert_eq!(meta.xmp.as_deref(), Some(&b"<xmp/>"[..]));
-    assert_eq!(imgalifier::decode(&bytes).unwrap(), image);
+    assert_eq!(imagia::decode(&bytes).unwrap(), image);
 }
 
 #[test]
 fn run_with_metadata_gives_both() {
     for name in ["tagged.jpg", "tagged.png", "tagged.webp", "tagged.tif"] {
         let bytes = fixture(name);
-        let (image, meta) = imgalifier::Decode::new(&bytes).run_with_metadata().unwrap();
-        assert_eq!(image, imgalifier::Decode::new(&bytes).run().unwrap(), "{name}");
-        assert_eq!(meta, imgalifier::metadata(&bytes).unwrap(), "{name}");
+        let (image, meta) = imagia::Decode::new(&bytes).run_with_metadata().unwrap();
+        assert_eq!(image, imagia::Decode::new(&bytes).run().unwrap(), "{name}");
+        assert_eq!(meta, imagia::metadata(&bytes).unwrap(), "{name}");
     }
-    imgalifier::Decode::new(b"nonsense").run_with_metadata().unwrap_err();
+    imagia::Decode::new(b"nonsense").run_with_metadata().unwrap_err();
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn gif_xmp_and_bmp_v5_profile() {
     gif.extend_from_slice(&[0x01]);
     gif.extend_from_slice(&[0xFF, 0xFE]);
     gif.extend_from_slice(&[0x00, 0x00, 0x3B]);
-    assert_eq!(imgalifier::metadata(&gif).unwrap().xmp.as_deref(), Some(&xmp[..]));
+    assert_eq!(imagia::metadata(&gif).unwrap().xmp.as_deref(), Some(&xmp[..]));
 
     let profile = b"profile-bytes";
     let mut bmp = b"BM".to_vec();
@@ -163,12 +163,12 @@ fn gif_xmp_and_bmp_v5_profile() {
     dib[116..120].copy_from_slice(&(profile.len() as u32).to_le_bytes());
     bmp.extend(dib);
     bmp.extend_from_slice(profile);
-    assert_eq!(imgalifier::metadata(&bmp).unwrap().icc.as_deref(), Some(&profile[..]));
+    assert_eq!(imagia::metadata(&bmp).unwrap().icc.as_deref(), Some(&profile[..]));
 }
 
 #[test]
 fn comments_of_gif_jpeg_png_and_tga() {
-    use imgalifier::{ColorType, Encode, Image};
+    use imagia::{ColorType, Encode, Image};
     let image = Image::from_u8(8, 8, ColorType::Rgb, (0..192u32).map(|i| i as u8).collect()).unwrap();
 
     let mut gif = image.encode(Encode::Gif).unwrap();
@@ -177,16 +177,16 @@ fn comments_of_gif_jpeg_png_and_tga() {
         at..at,
         [0x21, 0xFE, 5, b'h', b'e', b'l', b'l', b'o', 3, b'!', b'!', b'!', 0],
     );
-    assert_eq!(imgalifier::metadata(&gif).unwrap().comments, ["hello!!!"]);
+    assert_eq!(imagia::metadata(&gif).unwrap().comments, ["hello!!!"]);
 
     let mut jpeg = image
         .encode(Encode::Jpeg {
             quality: 80,
-            subsampling: imgalifier::Subsampling::S444,
+            subsampling: imagia::Subsampling::S444,
         })
         .unwrap();
     jpeg.splice(2..2, [0xFF, 0xFE, 0, 8, b'a', b' ', b'n', b'o', b't', b'e']);
-    assert_eq!(imgalifier::metadata(&jpeg).unwrap().comments, ["a note"]);
+    assert_eq!(imagia::metadata(&jpeg).unwrap().comments, ["a note"]);
 
     let mut png = image.encode(Encode::Png).unwrap();
     let mut chunk = vec![0, 0, 0, 12];
@@ -194,7 +194,7 @@ fn comments_of_gif_jpeg_png_and_tga() {
     chunk.extend_from_slice(body);
     chunk.extend_from_slice(&[0; 4]);
     png.splice(33..33, chunk);
-    assert_eq!(imgalifier::metadata(&png).unwrap().comments, ["hi!!"]);
+    assert_eq!(imagia::metadata(&png).unwrap().comments, ["hi!!"]);
 
     let mut tga = image.encode(Encode::Tga).unwrap();
     tga[0] = 4;
@@ -216,7 +216,7 @@ fn comments_of_gif_jpeg_png_and_tga() {
     tga.extend_from_slice(&extension);
     tga.extend_from_slice(&offset.to_le_bytes());
     tga.extend_from_slice(&footer[4..]);
-    let meta = imgalifier::metadata(&tga).unwrap();
+    let meta = imagia::metadata(&tga).unwrap();
     assert_eq!(meta.comments, ["id01", "line 1", "line 2"]);
     assert_eq!(meta.created.as_deref(), Some("2021-03-14 15:09:26"));
     assert_eq!(meta.software.as_deref(), Some("Editor 1.23b"));
@@ -226,26 +226,26 @@ fn comments_of_gif_jpeg_png_and_tga() {
 fn comments_of_pnm_headers() {
     let ppm = b"P6\n# first\n#second\n2 1\n# before maxval\n255\n\x00\x00\x00\xff\xff\xff";
     assert_eq!(
-        imgalifier::metadata(ppm).unwrap().comments,
+        imagia::metadata(ppm).unwrap().comments,
         ["first", "second", "before maxval"]
     );
     let pbm = b"P1\n# bits\n2 1\n10\n";
-    assert_eq!(imgalifier::metadata(pbm).unwrap().comments, ["bits"]);
+    assert_eq!(imagia::metadata(pbm).unwrap().comments, ["bits"]);
     let pam = b"P7\n# note\nWIDTH 1\nHEIGHT 1\nDEPTH 1\nMAXVAL 255\nTUPLTYPE GRAYSCALE\nENDHDR\n\x07";
-    assert_eq!(imgalifier::metadata(pam).unwrap().comments, ["note"]);
+    assert_eq!(imagia::metadata(pam).unwrap().comments, ["note"]);
 }
 
 #[test]
 fn cicp_of_png() {
-    let image = imgalifier::Image::from_u8(2, 1, imgalifier::ColorType::Rgb, vec![0; 6]).unwrap();
-    let mut png = image.encode(imgalifier::Encode::Png).unwrap();
-    assert_eq!(imgalifier::metadata(&png).unwrap().cicp, None);
+    let image = imagia::Image::from_u8(2, 1, imagia::ColorType::Rgb, vec![0; 6]).unwrap();
+    let mut png = image.encode(imagia::Encode::Png).unwrap();
+    assert_eq!(imagia::metadata(&png).unwrap().cicp, None);
     let mut chunk = vec![0, 0, 0, 4];
     chunk.extend_from_slice(b"cICP");
     chunk.extend_from_slice(&[9, 16, 0, 1]);
     chunk.extend_from_slice(&[0; 4]);
     png.splice(33..33, chunk);
-    let cicp = imgalifier::metadata(&png).unwrap().cicp.unwrap();
+    let cicp = imagia::metadata(&png).unwrap().cicp.unwrap();
     assert_eq!(
         (cicp.primaries, cicp.transfer, cicp.matrix, cicp.full_range),
         (9, 16, 0, true)
@@ -254,40 +254,40 @@ fn cicp_of_png() {
 
 #[test]
 fn cicp_is_written_into_png_and_replaced() {
-    let image = imgalifier::Image::from_u8(2, 1, imgalifier::ColorType::Rgb, vec![0; 6]).unwrap();
-    let png = image.encode(imgalifier::Encode::Png).unwrap();
-    let meta = imgalifier::Metadata {
-        cicp: Some(imgalifier::Cicp {
+    let image = imagia::Image::from_u8(2, 1, imagia::ColorType::Rgb, vec![0; 6]).unwrap();
+    let png = image.encode(imagia::Encode::Png).unwrap();
+    let meta = imagia::Metadata {
+        cicp: Some(imagia::Cicp {
             primaries: 12,
             transfer: 13,
             matrix: 6,
             full_range: false,
         }),
-        ..imgalifier::Metadata::default()
+        ..imagia::Metadata::default()
     };
-    let with = imgalifier::embed_metadata(&png, &meta).unwrap();
-    assert_eq!(imgalifier::metadata(&with).unwrap().cicp, meta.cicp);
-    let other = imgalifier::Metadata {
-        cicp: Some(imgalifier::Cicp {
+    let with = imagia::embed_metadata(&png, &meta).unwrap();
+    assert_eq!(imagia::metadata(&with).unwrap().cicp, meta.cicp);
+    let other = imagia::Metadata {
+        cicp: Some(imagia::Cicp {
             primaries: 9,
             transfer: 16,
             matrix: 0,
             full_range: true,
         }),
-        ..imgalifier::Metadata::default()
+        ..imagia::Metadata::default()
     };
-    let again = imgalifier::embed_metadata(&with, &other).unwrap();
-    assert_eq!(imgalifier::metadata(&again).unwrap().cicp, other.cicp);
+    let again = imagia::embed_metadata(&with, &other).unwrap();
+    assert_eq!(imagia::metadata(&again).unwrap().cicp, other.cicp);
     assert_eq!(again.windows(4).filter(|w| w == b"cICP").count(), 1);
-    assert_eq!(imgalifier::decode(&again).unwrap(), image);
+    assert_eq!(imagia::decode(&again).unwrap(), image);
 }
 
 #[cfg(feature = "jxl")]
 #[test]
 fn cicp_of_jxl_enum_colour_encoding_is_srgb_or_absent() {
-    let image = imgalifier::Image::from_u8(8, 8, imgalifier::ColorType::Rgb, vec![90; 8 * 8 * 3]).unwrap();
-    let bytes = image.encode(imgalifier::Encode::Jxl).unwrap();
-    let cicp = imgalifier::metadata(&bytes).unwrap().cicp;
+    let image = imagia::Image::from_u8(8, 8, imagia::ColorType::Rgb, vec![90; 8 * 8 * 3]).unwrap();
+    let bytes = image.encode(imagia::Encode::Jxl).unwrap();
+    let cicp = imagia::metadata(&bytes).unwrap().cicp;
     if let Some(cicp) = cicp {
         assert_eq!((cicp.primaries, cicp.transfer), (1, 13));
     }

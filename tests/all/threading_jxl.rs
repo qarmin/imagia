@@ -1,4 +1,4 @@
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 #[test]
 fn jxl_output_does_not_depend_on_threads() {

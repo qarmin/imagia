@@ -1,6 +1,6 @@
 # Benchmarks
 
-One system measures decoding and encoding of every format we have, with imgalifier's own code, our wrappers around third-party crates, the third-party crates themselves and the installed command line tools. Three modes share the same item plan and the same CSV layout:
+One system measures decoding and encoding of every format we have, with imagia's own code, our wrappers around third-party crates, the third-party crates themselves and the installed command line tools. Three modes share the same item plan and the same CSV layout:
 
 | mode | recipe | per item | threads | concurrency | use |
 |---|---|---|---|---|---|
@@ -36,7 +36,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 
 ## Results
 
-`benchmark-results/slow.csv`, `fast.csv` and `ultrafast.csv` are committed text files; every finished item is appended and flushed at once, so an interrupted run loses nothing. A run reads the CSV first and skips every item whose key is already in it (mode, format, file, operation, group, implementation, threads requested, version, machine); a new `imgalifier` version (the tree hash of `src/`, with `-dirty` for uncommitted changes), a new tool version or another machine therefore re-runs the item, and the newest row of a key wins. Columns:
+`benchmark-results/slow.csv`, `fast.csv` and `ultrafast.csv` are committed text files; every finished item is appended and flushed at once, so an interrupted run loses nothing. A run reads the CSV first and skips every item whose key is already in it (mode, format, file, operation, group, implementation, threads requested, version, machine); a new `imagia` version (the tree hash of `src/`, with `-dirty` for uncommitted changes), a new tool version or another machine therefore re-runs the item, and the newest row of a key wins. Columns:
 
 | column | meaning |
 |---|---|
@@ -51,7 +51,7 @@ and a summary (done, remaining, remaining per format, problems, slowest items) e
 | iterations, median_ms, min_ms | measured runs; external tools are timed as whole processes (start-up and writing the output file included), in-process rows time the call only |
 | status | `ok`, `limit_hit`, `error`, `mismatch`, `timeout`, `tool_missing` |
 | output_bytes | encoders: size of the output |
-| check | decoders: against an in-process reference decoder of the same file (`zune-jpeg` for JPEG, `png`, `tiff`, `image-webp`, `jxl-oxide`, `openjp2`, `codecsls`, `image` for the simple formats, else imgalifier itself), 8-bit samples; `exact` or `psnr <dB>`, below 35 dB is a `mismatch`; encoders: imgalifier decodes the output and compares it with the source (`exact` for lossless, PSNR for lossy) |
+| check | decoders: against an in-process reference decoder of the same file (`zune-jpeg` for JPEG, `png`, `tiff`, `image-webp`, `jxl-oxide`, `openjp2`, `codecsls`, `image` for the simple formats, else imagia itself), 8-bit samples; `exact` or `psnr <dB>`, below 35 dB is a `mismatch`; encoders: imagia decodes the output and compares it with the source (`exact` for lossless, PSNR for lossy) |
 | note | error message, `limit hit, N iteration(s)`, `tool missing: <tool>` |
 
 Kinds: `own` (code in this repository), `wrapper` (our API over third-party code: AVIF the vendored rav1d), `dependency` (that third-party crate called directly, the ones planned to be replaced: image-webp; jxl-oxide and openjp2 stay as references), `external` (a reference we do not use: zune-jpeg, jpeg-decoder, png, tiff, hayro-jpeg2000, codecsls, image, jxl-encoder, jpeg-encoder, mozjpeg-rs and the tools). Formats served only by dependencies (camera RAW through rawler, resizing through fast_image_resize) have no corpus files in this plan yet.
@@ -70,7 +70,7 @@ Every row says whether the implementation can use threads at all and what it did
 
 Yes, in two layers, both used for every single-thread item.
 
-1. Native switches where they exist (preferred): `djxl`/`cjxl --num_threads=0`, `opj_decompress`/`opj_compress -threads 1`, `dwebp`/`cwebp` without `-mt`, `ffmpeg -threads 1 -filter_threads 1`, `magick -limit thread 1` with `MAGICK_THREAD_LIMIT=1`, `oiiotool --threads 1`, `avifdec -j 1`, `heif-dec --codec-threads 1`, `OMP_NUM_THREADS=1` and `RAYON_NUM_THREADS=1` in the environment of every child, `jxl_oxide::JxlThreadPool::none()`, `jxl-encoder` `with_threads(1)`, `Decode::threads(1)` and `Image::encode_threaded(how, 1)` for imgalifier. `cjpeg`, `djpeg`, `ojph_*` and the single-threaded crates have no thread option and need none.
+1. Native switches where they exist (preferred): `djxl`/`cjxl --num_threads=0`, `opj_decompress`/`opj_compress -threads 1`, `dwebp`/`cwebp` without `-mt`, `ffmpeg -threads 1 -filter_threads 1`, `magick -limit thread 1` with `MAGICK_THREAD_LIMIT=1`, `oiiotool --threads 1`, `avifdec -j 1`, `heif-dec --codec-threads 1`, `OMP_NUM_THREADS=1` and `RAYON_NUM_THREADS=1` in the environment of every child, `jxl_oxide::JxlThreadPool::none()`, `jxl-encoder` `with_threads(1)`, `Decode::threads(1)` and `Image::encode_threaded(how, 1)` for imagia. `cjpeg`, `djpeg`, `ojph_*` and the single-threaded crates have no thread option and need none.
 2. Universal enforcement on top: the single-thread variant runs under `taskset -c <one core>` (CPU affinity inherited by every child, in-process runner included), so even a tool without a switch cannot use more than one core, and the `cpu_wall_ratio` column proves it (about 1.0 in every single-thread row). Pinning makes any leftover threads time-slice on one core, which costs a little (context switches) and gives an honest single-core number; native switches are preferred because they also avoid that overhead. The core is the highest-numbered allowed one (ultrafast: one distinct core per job, counted down from it).
 
 Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`, the number is in `threads_requested`); every tool gets that count explicitly instead of its automatic one, because starting and feeding all 24 logical cores costs more than it gains on these image sizes.
@@ -81,9 +81,9 @@ Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`
 
 | operation | implementations | kind | mt_capable | single-thread switch |
 |---|---|---|---|---|
-| decode, 38 formats | imgalifier (`Decode::threads`) | own; wrapper for JPEG 2000, HTJ2K, JPEG XL, AVIF | partial | `Decode::threads(1)` |
-| decode JPEG XL | imgalifier, jxl-oxide, djxl | own, dependency, external | yes | pool none / `--num_threads=0` |
-| decode JPEG 2000, HTJ2K | imgalifier, openjp2, hayro-jpeg2000, opj_decompress, ojph_expand | own, dependency, external | own and opj yes, openjp2 partial (off in the harness), others no | `-threads 1` |
+| decode, 38 formats | imagia (`Decode::threads`) | own; wrapper for JPEG 2000, HTJ2K, JPEG XL, AVIF | partial | `Decode::threads(1)` |
+| decode JPEG XL | imagia, jxl-oxide, djxl | own, dependency, external | yes | pool none / `--num_threads=0` |
+| decode JPEG 2000, HTJ2K | imagia, openjp2, hayro-jpeg2000, opj_decompress, ojph_expand | own, dependency, external | own and opj yes, openjp2 partial (off in the harness), others no | `-threads 1` |
 | decode JPEG | zune-jpeg, jpeg-decoder, djpeg (libjpeg-turbo) | external | no | none needed |
 | decode PNG, TIFF, WebP | png, tiff, image-webp (dependency), dwebp | external | no (dwebp partial) | no `-mt` |
 | decode JPEG-LS | codecsls, dcmnorm-jpegls | external | no | none needed |
@@ -93,9 +93,9 @@ Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`
 | decode JPEG lossless | djpeg of libjpeg-turbo 3 (`tmp/tools/ljt`), ffmpeg | external | no, yes | none needed |
 | decode DCX, DDS, PSD | pillow (`scripts/benchlib/pil_convert.py`, includes about 50 ms of Python start and PIL import) | external | no | none needed |
 | decode and encode simple formats | Netpbm tools (xbmtopbm, xpmtoppm, wbmptopbm, mtvtoppm, avstopam, rasttopnm, pcxtoppm, sgitopnm, xwdtopnm, fitstopnm, tgatoppm, bmptopnm; pnmtorast, ppmtopcx, pnmtosgi, ppmtobmp, ppmtotga, pamtoqoi) | external | no | none needed |
-| encode PNG optimized | oxipng, optipng -o2, pngcrush against imgalifier `PngWith { level: 10 }` | external | oxipng yes, others no | `--threads 1` |
+| encode PNG optimized | oxipng, optipng -o2, pngcrush against imagia `PngWith { level: 10 }` | external | oxipng yes, others no | `--threads 1` |
 | encode JPEG-LS | ffmpeg `-c jpegls` | external | yes | `-threads 1` |
-| encode | imgalifier (23 encoder settings through `Image::encode_threaded`) | own; wrapper for JPEG 2000, HTJ2K | yes for PNG, TIFF, JPEG XL, partial for JPEG, WebP, JPEG 2000, HTJ2K, no for the simple formats | `encode_threaded(how, 1)` |
+| encode | imagia (23 encoder settings through `Image::encode_threaded`) | own; wrapper for JPEG 2000, HTJ2K | yes for PNG, TIFF, JPEG XL, partial for JPEG, WebP, JPEG 2000, HTJ2K, no for the simple formats | `encode_threaded(how, 1)` |
 | encode JPEG | jpeg-encoder, mozjpeg-rs, cjpeg (baseline, `-optimize`, `-progressive`), cjpegli | external | no, cjpegli yes | none / `--num_threads=0` |
 | encode PNG, TIFF, WebP | png, tiff, image-webp (dependency), cwebp (lossless, `-q 75`), oxipng | external | no, cwebp partial, oxipng yes | no `-mt` / `--threads 1` |
 | encode JPEG XL, JPEG 2000, HTJ2K | jxl-encoder (effort 3), cjxl (`-e 3`), opj_compress, ojph_compress | external | yes, yes, yes, no | `with_threads(1)`, `--num_threads=0`, `-threads 1` |
@@ -105,13 +105,13 @@ Parameters of the encoders are chosen to be comparable, not best: JPEG quality 9
 
 ## Reading the results
 
-`just bench-report` writes, per mode, format and group, a table per implementation and thread variant (files, geometric mean of the medians, ratio, mean cpu/wall, not-ok statuses). The ratio is the geometric mean over the common files of the time divided by the time of the imgalifier single-thread row of the same group, so imgalifier with 1 thread is 1.00, below 1 is faster than it and above 1 slower. At the end come the `No results` table (tool missing, error, timeout rows, kept out of the group tables) and the `Problems` table with the notes; a group where only one implementation has results says so.
+`just bench-report` writes, per mode, format and group, a table per implementation and thread variant (files, geometric mean of the medians, ratio, mean cpu/wall, not-ok statuses). The ratio is the geometric mean over the common files of the time divided by the time of the imagia single-thread row of the same group, so imagia with 1 thread is 1.00, below 1 is faster than it and above 1 slower. At the end come the `No results` table (tool missing, error, timeout rows, kept out of the group tables) and the `Problems` table with the notes; a group where only one implementation has results says so.
 
 Known limits of the numbers:
 
 - Tools are timed as whole processes (start-up of 5 to 50 ms, reading, writing a PPM/PNG file), the in-process Rust rows time only the decode or encode call (the file is read before). Small files favour the in-process rows.
 - Corpus files with hostile variants (unusual J2K progression orders, subsampled components, HEIC without a decoding plugin) produce `error` rows for the tools that cannot read them; that is information, not a harness failure.
-- `oiiotool` writes slightly different 8-bit values for several formats (the check reports a low PSNR), `mismatch` rows of external tools are not a defect of imgalifier by themselves; the reference of the check is another decoder, see the `check` column.
+- `oiiotool` writes slightly different 8-bit values for several formats (the check reports a low PSNR), `mismatch` rows of external tools are not a defect of imagia by themselves; the reference of the check is another decoder, see the `check` column.
 - Rows made with another thread count (the earlier runs used all 24 logical cores) stay in the CSV as separate rows and show up as separate thread variants in the report. The multi-thread rows depend on turbo clocks and other load: run the slow mode on an idle machine.
 
 Every `run` also tees its console output to `tmp/bench_logs/<mode>-<time>.log` and, when it ends, writes `benchmark-results/<mode>.md` (the report of that CSV, starting with a table of all problems with their notes). The console shows one line per item and a short final count; `--summary-every N` or SIGUSR1 prints the status view on demand.

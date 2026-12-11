@@ -10,30 +10,30 @@ from collections import defaultdict
 from pathlib import Path
 
 ROWS = [
-    ("lossless JPEG SV1", "imgalifier sv1"),
+    ("lossless JPEG SV1", "imagia sv1"),
     ("lossless JPEG SV1", "libjpeg-turbo sv1"),
-    ("lossless JPEG SV7", "imgalifier sv7"),
+    ("lossless JPEG SV7", "imagia sv7"),
     ("lossless JPEG SV7", "libjpeg-turbo sv7"),
-    ("JPEG-LS", "imgalifier jpeg-ls"),
+    ("JPEG-LS", "imagia jpeg-ls"),
     ("JPEG-LS", "dcmnorm-jpegls"),
     ("JPEG-LS", "charls"),
-    ("JPEG 2000", "imgalifier j2k r6 cb64"),
+    ("JPEG 2000", "imagia j2k r6 cb64"),
     ("JPEG 2000", "openjpeg-c r6 cb64"),
-    ("HTJ2K", "imgalifier htj2k d5 rpcl"),
+    ("HTJ2K", "imagia htj2k d5 rpcl"),
     ("HTJ2K", "openjph-cpp d5 b64x64 rpcl"),
-    ("JPEG XL", "imgalifier jxl"),
+    ("JPEG XL", "imagia jxl"),
     ("JPEG XL", "jxl-encoder e1"),
     ("JPEG XL", "libjxl e1"),
     ("JPEG XL", "libjxl e3"),
     ("JPEG XL", "libjxl e7"),
     ("JPEG XL", "libjxl e9"),
-    ("RLE", "imgalifier rle"),
+    ("RLE", "imagia rle"),
     ("Deflate", "deflate l6"),
 ]
 
 
 def reference_decoder(fmt: str) -> str:
-    return "zlib-rs" if fmt == "Deflate" else "imgalifier"
+    return "zlib-rs" if fmt == "Deflate" else "imagia"
 
 
 def matches(row_name: str, encoder: str) -> bool:
@@ -82,7 +82,7 @@ def main() -> int:
         "# Podsumowanie",
         "",
         "Współczynnik kompresji (bajty natywne / skompresowane) na kategorię; MP/s po całym korpusie, "
-        "dekodowanie dekoderem imgalifier (Deflate: zlib-rs). Pogrubione: najlepszy współczynnik w kolumnie. 'za wolny': jedno kodowanie obrazu tej kategorii przekracza limit czasu.",
+        "dekodowanie dekoderem imagia (Deflate: zlib-rs). Pogrubione: najlepszy współczynnik w kolumnie. 'za wolny': jedno kodowanie obrazu tej kategorii przekracza limit czasu.",
         "",
         "| format | koder | język | " + " | ".join(categories) + " | kodowanie MP/s | dekodowanie MP/s |",
         "|---|---|---|" + "---|" * len(categories) + "---|---|",

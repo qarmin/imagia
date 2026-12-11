@@ -1,7 +1,7 @@
 #![no_main]
 
-use imgalifier::ColorType;
-use imgalifier::dicom::{FrameShape, Photometric, RetiredJpeg, TransferSyntax, decode_frame};
+use imagia::ColorType;
+use imagia::dicom::{FrameShape, Photometric, RetiredJpeg, TransferSyntax, decode_frame};
 
 const PHOTOMETRIC: [Photometric; 6] = [
     Photometric::Monochrome2,

@@ -1,7 +1,7 @@
 #![cfg(all(feature = "png", feature = "tiff"))]
 #![allow(clippy::unwrap_used)]
 
-use imgalifier::{Batch, ColorType, Decode, Encode, Image};
+use imagia::{Batch, ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32, seed: u32) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * 3)

@@ -5,7 +5,7 @@
 #![cfg(feature = "unci-compression")]
 
 use common::{ItemSpec, build, bx, full};
-use imgalifier::codecs::heif::{CodecBackend, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage};
+use imagia::codecs::heif::{CodecBackend, Decoder, Error, FourCc, Limits, Result, RgbaImage, YuvImage};
 
 use crate::heif_common as common;
 

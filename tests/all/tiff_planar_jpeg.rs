@@ -2,7 +2,7 @@
 #![cfg(all(feature = "tiff", feature = "jpeg"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn entry(tag: u16, kind: u16, count: u32, value: u32) -> [u8; 12] {
     let mut e = [0u8; 12];

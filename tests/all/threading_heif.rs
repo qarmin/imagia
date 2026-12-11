@@ -1,10 +1,10 @@
-use imgalifier::Decode;
+use imagia::Decode;
 
 /// The in-loop filters only split pictures of 4 megapixels or more, so this needs a real large HEIC:
-/// `IMGALIFIER_BIG_HEIC=/path/to/photo.heic cargo test --features heif --test threading_heif`.
+/// `IMAGIA_BIG_HEIC=/path/to/photo.heic cargo test --features heif --test threading_heif`.
 #[test]
 fn heic_filter_bands_match_the_serial_decode() {
-    let Ok(path) = std::env::var("IMGALIFIER_BIG_HEIC") else {
+    let Ok(path) = std::env::var("IMAGIA_BIG_HEIC") else {
         return;
     };
     let bytes = std::fs::read(path).unwrap();

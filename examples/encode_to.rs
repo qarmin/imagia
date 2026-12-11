@@ -1,6 +1,6 @@
 //! Re-encodes a decoded file: `encode_to <input> <format> <output>` (miff, icns, pgx, hdr, exr, gif, ...).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr, clippy::string_slice)]
-use imgalifier::{Decode, Encode};
+use imagia::{Decode, Encode};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -20,11 +20,11 @@ fn main() {
         "webpf" => Encode::WebpFast,
         "jpegn" => Encode::Jpeg {
             quality: 80,
-            subsampling: imgalifier::Subsampling::S420,
+            subsampling: imagia::Subsampling::S420,
         },
         "jpego" => Encode::JpegOptimized {
             quality: 80,
-            subsampling: imgalifier::Subsampling::S420,
+            subsampling: imagia::Subsampling::S420,
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
         "rle" => Encode::Rle,
@@ -55,9 +55,9 @@ fn main() {
             let (quality, subsampling) = (
                 85,
                 match b[3] {
-                    b'4' => imgalifier::Subsampling::S444,
-                    b'2' => imgalifier::Subsampling::S422,
-                    _ => imgalifier::Subsampling::S420,
+                    b'4' => imagia::Subsampling::S444,
+                    b'2' => imagia::Subsampling::S422,
+                    _ => imagia::Subsampling::S420,
                 },
             );
             match b[2] {
@@ -95,7 +95,7 @@ fn main() {
         }
         "jpeg12" => Encode::Jpeg12 {
             quality: 85,
-            subsampling: imgalifier::Subsampling::S444,
+            subsampling: imagia::Subsampling::S444,
         },
         "jls" => Encode::JpegLs,
         "j2kll" => Encode::Jpeg2000 {

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::io::Write;
 
-use imgalifier::{Decode, Pixels};
+use imagia::{Decode, Pixels};
 fn main() {
     let path = std::env::args().nth(1).expect("path");
     let image = Decode::new(&std::fs::read(path).unwrap()).run().unwrap();

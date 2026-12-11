@@ -4,7 +4,7 @@
 
 use std::io::Cursor;
 
-use imgalifier::{ColorType, Decode, Image, Pixels};
+use imagia::{ColorType, Decode, Image, Pixels};
 use tiff::decoder::{Decoder, DecodingResult};
 
 fn from_u8(w: u32, h: u32, color: ColorType, v: Vec<u8>) -> Result<Image, String> {
@@ -459,7 +459,7 @@ fn our_encoder_is_read_back_by_the_tiff_crate() {
             let max = (1u32 << bits) - 1;
             let samples: Vec<u16> = pattern(n, max, w ^ h).iter().map(|&v| v as u16).collect();
             let image = Image::from_samples(w, h, bits, color, samples).unwrap();
-            let file = image.encode(imgalifier::Encode::Tiff).unwrap();
+            let file = image.encode(imagia::Encode::Tiff).unwrap();
             assert_eq!(ours(&file).unwrap(), image, "{color:?} {bits} {w}x{h}");
             if color != ColorType::GrayAlpha {
                 assert_eq!(reference(&file).unwrap(), image, "tiff crate: {color:?} {bits} {w}x{h}");

@@ -1,7 +1,7 @@
-//! imgalifier itself: the encoder and decoder each format gets in the library.
+//! imagia itself: the encoder and decoder each format gets in the library.
 
 use anyhow::Result;
-use imgalifier::dicom::{FrameShape, TransferSyntax, decode_frame};
+use imagia::dicom::{FrameShape, TransferSyntax, decode_frame};
 
 use super::{Decoder, Encoder, Format, Lang, Library};
 use crate::image::{Image, Photometric, Shape};
@@ -15,16 +15,16 @@ pub fn library(backend: &'static str) -> Library {
     }
 }
 
-pub struct ImgalifierEncoder {
+pub struct ImagiaEncoder {
     pub name: String,
-    pub how: imgalifier::Encode,
+    pub how: imagia::Encode,
     pub format: Format,
     pub ts: &'static str,
     pub backend: &'static str,
     pub supports: fn(Shape) -> bool,
 }
 
-impl Encoder for ImgalifierEncoder {
+impl Encoder for ImagiaEncoder {
     fn name(&self) -> String {
         self.name.clone()
     }
@@ -41,11 +41,11 @@ impl Encoder for ImgalifierEncoder {
         (self.supports)(shape)
     }
     fn encode(&self, image: &Image) -> Result<Vec<u8>> {
-        Ok(image.to_imgalifier().encode(self.how)?)
+        Ok(image.to_imagia().encode(self.how)?)
     }
 }
 
-pub struct ImgalifierDecoder {
+pub struct ImagiaDecoder {
     pub format: Format,
     pub backend: &'static str,
 }
@@ -62,9 +62,9 @@ fn transfer_syntax(format: Format) -> TransferSyntax {
     }
 }
 
-impl Decoder for ImgalifierDecoder {
+impl Decoder for ImagiaDecoder {
     fn name(&self) -> String {
-        "imgalifier".into()
+        "imagia".into()
     }
     fn format(&self) -> Format {
         self.format
@@ -77,11 +77,11 @@ impl Decoder for ImgalifierDecoder {
     }
     fn decode(&self, stream: &[u8], shape: Shape) -> Result<Image> {
         let color = match shape.photometric {
-            Photometric::Monochrome => imgalifier::ColorType::Gray,
-            Photometric::Rgb => imgalifier::ColorType::Rgb,
+            Photometric::Monochrome => imagia::ColorType::Gray,
+            Photometric::Rgb => imagia::ColorType::Rgb,
         };
         let frame = FrameShape::new(u32::from(shape.width), u32::from(shape.height), shape.bits, color);
-        Image::from_imgalifier(&decode_frame(transfer_syntax(self.format), stream, frame)?)
+        Image::from_imagia(&decode_frame(transfer_syntax(self.format), stream, frame)?)
     }
 }
 

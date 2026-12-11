@@ -14,7 +14,7 @@ fn main() -> Result<()> {
     let threads: usize = threads.parse()?;
     let reps: usize = reps.parse()?;
     let run: Box<dyn Fn() -> Result<usize>> = match kind.as_str() {
-        "jxl-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
+        "jxl-own" => Box::new(|| Ok(imagia::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jxl-oxide" => Box::new(|| {
             let pool = if threads == 1 {
                 jxl_oxide::JxlThreadPool::none()
@@ -29,8 +29,8 @@ fn main() -> Result<()> {
             let planes = render.image_all_channels();
             Ok(planes.buf().iter().map(|v| v.to_bits() as usize & 1).sum::<usize>() + planes.width())
         }),
-        "j2k-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
-        "jpeg-own" => Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
+        "j2k-own" => Box::new(|| Ok(imagia::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
+        "jpeg-own" => Box::new(|| Ok(imagia::Decode::new(&bytes).threads(threads).run()?.width() as usize)),
         "jpeg-zune" => Box::new(|| {
             let mut decoder = zune_jpeg::JpegDecoder::new(zune_core::bytestream::ZCursor::new(&bytes));
             Ok(decoder.decode()?.len())
@@ -40,7 +40,7 @@ fn main() -> Result<()> {
             Ok(decoder.decode()?.len())
         }),
         "png-own" | "tiff-own" | "webp-own" => {
-            Box::new(|| Ok(imgalifier::Decode::new(&bytes).threads(threads).run()?.width() as usize))
+            Box::new(|| Ok(imagia::Decode::new(&bytes).threads(threads).run()?.width() as usize))
         }
         "png-crate" => Box::new(|| {
             let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info()?;
@@ -59,14 +59,14 @@ fn main() -> Result<()> {
             Ok(buf.len())
         }),
         "webpfast-enc" | "webp-image-enc" | "tiff-deflate-enc" | "tiff-crate-enc" => {
-            let image = imgalifier::decode(&bytes)?;
+            let image = imagia::decode(&bytes)?;
             let (w, h) = (image.width(), image.height());
-            let rgb = image.to_color(imgalifier::ColorType::Rgb);
+            let rgb = image.to_color(imagia::ColorType::Rgb);
             let raw: Vec<u8> = rgb.as_u8().unwrap().to_vec();
             let kind = kind.clone();
             Box::new(move || match kind.as_str() {
-                "webpfast-enc" => Ok(image.encode_threaded(imgalifier::Encode::WebpFast, threads)?.len()),
-                "tiff-deflate-enc" => Ok(image.encode_threaded(imgalifier::Encode::Tiff, threads)?.len()),
+                "webpfast-enc" => Ok(image.encode_threaded(imagia::Encode::WebpFast, threads)?.len()),
+                "tiff-deflate-enc" => Ok(image.encode_threaded(imagia::Encode::Tiff, threads)?.len()),
                 "webp-image-enc" => {
                     let mut out = Vec::new();
                     image_webp::WebPEncoder::new(&mut out).encode(&raw, w, h, image_webp::ColorType::Rgb8)?;

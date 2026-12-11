@@ -11,7 +11,7 @@ impl Machine {
     pub fn detect() -> Self {
         let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
         Self {
-            target: env!("IMGALIFIER_TARGET"),
+            target: env!("IMAGIA_TARGET"),
             cpu: cpu_name(&cpuinfo),
             cores: std::thread::available_parallelism().map_or(1, usize::from),
             ram_gib: ram_gib(),

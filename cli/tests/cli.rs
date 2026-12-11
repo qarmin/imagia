@@ -13,10 +13,7 @@ fn out_dir(name: &str) -> PathBuf {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_imgalifier"))
-        .args(args)
-        .output()
-        .unwrap()
+    Command::new(env!("CARGO_BIN_EXE_imagia")).args(args).output().unwrap()
 }
 
 fn ok(args: &[&str]) -> String {
@@ -100,11 +97,11 @@ fn bench_report_compares_with_itself() {
         "--only",
         "png,jpeg,qoi",
     ]);
-    assert!(report.starts_with("# imgalifier-bench v1"), "{report}");
+    assert!(report.starts_with("# imagia-bench v1"), "{report}");
     let a = dir.join("a.txt");
     let b = dir.join("b.txt");
     std::fs::write(&a, &report).unwrap();
-    std::fs::write(&b, format!("$ ./imgalifier bench\n{report}$ exit\n")).unwrap();
+    std::fs::write(&b, format!("$ ./imagia bench\n{report}$ exit\n")).unwrap();
     let compared = ok(&["bench-compare", path(&a), path(&b)]);
     for metric in ["enc_t1", "dec_t1", "enc_t2", "dec_t2"] {
         assert!(compared.contains(metric), "{compared}");

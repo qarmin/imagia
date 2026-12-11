@@ -5,7 +5,7 @@
 #![cfg(feature = "nrrd")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{Decode, decode_float};
+use imagia::{Decode, decode_float};
 
 #[test]
 fn nrrd_files_match_pynrrd() {

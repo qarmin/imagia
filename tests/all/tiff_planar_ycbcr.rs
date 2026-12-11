@@ -2,7 +2,7 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode};
+use imagia::{ColorType, Decode};
 
 fn entry(tag: u16, kind: u16, count: u32, value: u32) -> [u8; 12] {
     let mut e = [0u8; 12];
@@ -206,13 +206,13 @@ fn damaged_planar_files_never_panic() {
     ];
     for file in &files {
         for len in 0..file.len() {
-            let _ = Decode::new(&file[..len]).limits(imgalifier::Limits::default()).run();
+            let _ = Decode::new(&file[..len]).limits(imagia::Limits::default()).run();
         }
         for at in 0..file.len() {
             for value in [0u8, 0xFF] {
                 let mut damaged = file.clone();
                 damaged[at] = value;
-                let _ = Decode::new(&damaged).limits(imgalifier::Limits::default()).run();
+                let _ = Decode::new(&damaged).limits(imagia::Limits::default()).run();
             }
         }
     }

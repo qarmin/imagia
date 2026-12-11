@@ -8,7 +8,7 @@
 - The own JPEG XL decoder follows `jxl-render` where the spec leaves room: features (patches, splines, noise) are drawn at coded resolution before upsampling, the noise seed counts the visible frames, LF chroma from luma runs before adaptive LF smoothing, unsubsampled channels of subsampled frames are padded to even sizes, and YCbCr frames use the JPEG matrix with the +128/255 offset.
 - `dicom` and `dicom_rs` adapters are kept. `all` means every codec only; `resize`, `metadata`, `image-rs` and `dicom-rs` are functions or adapters and are enabled separately (the groups of `Cargo.toml` list formats only).
 - No tooling is specific to one format (HEIC/AVIF compare, inspect and timing recipes were removed): format-independent tools are `examples/survey.rs`, `dump_decoded`, the `bench/` crate and the `scripts/verify_<format>_*` checks.
-- The `image-rs` feature only converts between `Image` and `image::DynamicImage` (`TryFrom`/`From`); there are no decoding hooks registered with the `image` crate. Callers decode with `imgalifier` and convert.
+- The `image-rs` feature only converts between `Image` and `image::DynamicImage` (`TryFrom`/`From`); there are no decoding hooks registered with the `image` crate. Callers decode with `imagia` and convert.
 - Every other implementation used as a test oracle (`zune-jpeg` and `zune-core` from git, `openjp2`, `jxl-oxide`, `png`, `tiff`, `image-webp`, `codecsls`, `jpeg-encoder`, `proptest`, `rawler`) lives only in `verify/` (publish = false, own `Cargo.lock`, not a workspace member); the library has no dev-dependencies, so the published package builds and tests without git revisions. No runtime dependency may come from a git revision.
 - Third-party code is vendored with patches only when we change it, as with rav1d (`patches/<name>/` with a README like `patches/rav1d/README.md`).
 
@@ -75,7 +75,7 @@
 - Size limits are on by default (`Limits::default()`: 65535 per side, 2^28 pixels, 1 GiB of samples) and a caller who needs more passes `Limits::none()` or its own values. Catching codec panics is opt-in through the `catch-panics` feature (a panic then comes back as `Error::Panic`); it is a compile-time choice because `guard` has 30 call sites without access to the call's options. Tests that feed damaged files run with `--all-features` or `catch-panics`.
 - Features come in groups by how widely a format is used: `common`, `professional` (medical, scientific, cinema), `uncommon`, `retro`; every format keeps its own feature. There are no `dicom`, `photo` or `simple` groups.
 
-- Benchmark groups compare equal effort: `webp-lossless` (imgalifier `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
+- Benchmark groups compare equal effort: `webp-lossless` (imagia `Encode::Webp` against libwebp tools) and `webp-lossless-fast` (`Encode::WebpFast` against `image-webp`, which only does subtract green, one predictor and one prefix code). Result tables show output size (geometric mean KB and ratio).
 - Benchmark rows of one CSV must come from one machine: the `machine` column (processor model and thread count, no host name) is part of the key and the report mixes machines, so never merge runs from another host into `benchmark-results/`.
 
 ## PNG encoding

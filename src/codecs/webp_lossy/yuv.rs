@@ -349,7 +349,7 @@ const YUV_FIX: i32 = 16;
 const YUV_HALF: i32 = 1 << (YUV_FIX - 1);
 
 /// converts the whole image to yuv data and pads it to whole macroblocks by repeating the last column and row (the original
-/// version of this function dropped odd trailing rows and columns and padded with zeros; changed for imgalifier)
+/// version of this function dropped odd trailing rows and columns and padded with zeros; changed for imagia)
 pub(crate) fn convert_image_yuv<const BPP: usize>(
     image_data: &[u8],
     width: u16,

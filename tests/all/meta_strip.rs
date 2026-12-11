@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use imgalifier::{
+use imagia::{
     ColorType, Encode, Format, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect,
     strip_metadata, strip_metadata_file, strip_metadata_in_place,
 };
@@ -74,8 +74,8 @@ fn exif_and_xmp_are_removed_and_orientation_is_kept() {
         assert_eq!(exif.len(), 1, "{name}: a minimal EXIF block with the orientation stays");
         assert!(exif[0].range.len() < 60, "{name}");
         assert_eq!(
-            imgalifier::metadata(&stripped).unwrap().orientation,
-            imgalifier::metadata(&file).unwrap().orientation,
+            imagia::metadata(&stripped).unwrap().orientation,
+            imagia::metadata(&file).unwrap().orientation,
             "{name}"
         );
         assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap(), "{name}");
@@ -323,14 +323,14 @@ fn png_with_itxt_chunk(png: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
 fn imagemagick_raw_profile_itxt_chunks_keep_the_orientation() {
     let plain = image().encode(Encode::Png).unwrap();
     let tiff = exif_with_orientation(6);
-    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    let expected = imagia::metadata(&with_metadata(&plain)).unwrap().orientation;
     assert!(expected.is_some());
     for compress in [false, true] {
         let file = png_with_itxt_chunk(&plain, compress, &tiff);
-        assert_eq!(imgalifier::metadata(&file).unwrap().orientation, expected);
+        assert_eq!(imagia::metadata(&file).unwrap().orientation, expected);
         let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
         assert!(stripped.len() < file.len());
-        assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+        assert_eq!(imagia::metadata(&stripped).unwrap().orientation, expected);
         assert_eq!(decode(&stripped).unwrap(), decode(&plain).unwrap());
     }
 }
@@ -339,7 +339,7 @@ fn imagemagick_raw_profile_itxt_chunks_keep_the_orientation() {
 fn imagemagick_raw_profile_text_chunks_keep_the_orientation() {
     let plain = image().encode(Encode::Png).unwrap();
     let tiff = exif_with_orientation(6);
-    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    let expected = imagia::metadata(&with_metadata(&plain)).unwrap().orientation;
     assert!(expected.is_some());
     for (keyword, compress) in [
         (&b"Raw profile type exif"[..], false),
@@ -347,10 +347,10 @@ fn imagemagick_raw_profile_text_chunks_keep_the_orientation() {
         (b"Raw profile type APP1", true),
     ] {
         let file = png_with_text_chunk(&plain, keyword, compress, &tiff);
-        assert_eq!(imgalifier::metadata(&file).unwrap().orientation, expected);
+        assert_eq!(imagia::metadata(&file).unwrap().orientation, expected);
         let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
         assert!(stripped.len() < file.len());
-        assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+        assert_eq!(imagia::metadata(&stripped).unwrap().orientation, expected);
         assert_eq!(decode(&stripped).unwrap(), decode(&plain).unwrap());
     }
 }
@@ -387,13 +387,13 @@ fn brotli_compressed_jxl_exif_keeps_the_orientation() {
     file.extend(((body.len() + 8) as u32).to_be_bytes());
     file.extend(b"brob");
     file.extend(&body);
-    let expected = imgalifier::metadata(&with_metadata(&plain)).unwrap().orientation;
+    let expected = imagia::metadata(&with_metadata(&plain)).unwrap().orientation;
     assert!(expected.is_some());
-    let meta = imgalifier::metadata(&file).unwrap();
+    let meta = imagia::metadata(&file).unwrap();
     assert_eq!(meta.orientation, expected);
     assert!(meta.exif.is_some());
     let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
     assert!(stripped.len() < file.len());
-    assert_eq!(imgalifier::metadata(&stripped).unwrap().orientation, expected);
+    assert_eq!(imagia::metadata(&stripped).unwrap().orientation, expected);
     assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
 }

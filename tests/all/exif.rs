@@ -1,6 +1,6 @@
 //! Parsed EXIF: typed values from hand-built TIFF structures in both byte orders.
 #![allow(clippy::unwrap_used)]
-use imgalifier::meta::{Exif, Ifd, Tag, Value};
+use imagia::meta::{Exif, Ifd, Tag, Value};
 
 struct Builder {
     little: bool,

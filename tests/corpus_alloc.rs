@@ -7,7 +7,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use imgalifier::{Decode, Format, Limits};
+use imagia::{Decode, Format, Limits};
 
 struct Counting;
 

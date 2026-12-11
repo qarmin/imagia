@@ -1,6 +1,6 @@
 #![cfg(feature = "jpeg2000")]
 
-use imgalifier::{ColorType, Decode, Encode, Image, Pixels};
+use imagia::{ColorType, Decode, Encode, Image, Pixels};
 
 fn picture(w: u32, h: u32) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * 3)

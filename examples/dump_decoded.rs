@@ -1,6 +1,6 @@
 //! Writes the decoded pixels as PNG for comparing with other tools: `dump_decoded <input> <output.png>`.
 #![allow(clippy::unwrap_used)]
-use imgalifier::Decode;
+use imagia::Decode;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

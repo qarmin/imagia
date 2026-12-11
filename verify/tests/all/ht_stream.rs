@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-use imgalifier::{ColorType, Decode, Encode, Image};
+use imagia::{ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32) -> Image {
     let data = (0..w * h).map(|i| ((i % w) * 5 + (i / w) * 3 + (i * 7 % 11)) as u8).collect();
@@ -67,8 +67,8 @@ fn own_block_round_trip() {
                 ((s >> 16) as i32 % 200) - 100
             })
             .collect();
-        let (bytes, numbps) = imgalifier::fuzz_ht_encode_block(&block, w, h);
-        let got = imgalifier::ht_decode_block_half(&[&bytes], w, h, 1, 1, false).expect("decodes");
+        let (bytes, numbps) = imagia::fuzz_ht_encode_block(&block, w, h);
+        let got = imagia::ht_decode_block_half(&[&bytes], w, h, 1, 1, false).expect("decodes");
         let back: Vec<i32> = got.iter().map(|&v| v / 2).collect();
         assert_eq!(back, block, "{w}x{h} numbps {numbps}");
     }

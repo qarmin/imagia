@@ -2,7 +2,7 @@
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imgalifier::{ColorType, Decode};
+use imagia::{ColorType, Decode};
 
 struct Entry {
     tag: u16,

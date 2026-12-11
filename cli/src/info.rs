@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use imgalifier::{Decode, Format, Metadata};
+use imagia::{Decode, Format, Metadata};
 
 use crate::encoder::Encoder;
 use crate::source::describe;
@@ -28,7 +28,7 @@ fn show(path: &PathBuf) -> Result<()> {
         Some(f) => println!("  format:    {f:?} ({}, feature `{}`)", f.mime_type(), f.feature()),
         None => println!("  format:    not detected from the bytes"),
     }
-    if let Ok(info) = imgalifier::info(&bytes) {
+    if let Ok(info) = imagia::info(&bytes) {
         println!(
             "  header:    {}x{}, {} bits, {} channels",
             info.width, info.height, info.bits, info.channels

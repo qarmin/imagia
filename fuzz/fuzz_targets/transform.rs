@@ -1,6 +1,6 @@
 #![no_main]
 
-use imgalifier::codecs::heif::{apply_transformative_properties, Clap, Property, RgbaImage};
+use imagia::codecs::heif::{apply_transformative_properties, Clap, Property, RgbaImage};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let mut it = data.iter().copied();
