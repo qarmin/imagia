@@ -1091,7 +1091,9 @@ mod tests {
             }
             Encode::Jpeg2000Lossy { .. } | Encode::Jpeg2000LossyTiled { .. } => Encoder::Jpeg2000Lossy,
             Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
-            Encode::Htj2kLossy { .. } | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
+            Encode::Htj2kLossy { .. }
+            | Encode::Htj2kLossyRefined { .. }
+            | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
             Encode::JxlCicp { .. } => Encoder::JxlCicp,
