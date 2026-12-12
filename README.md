@@ -155,7 +155,7 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 
 ## License
 
-The code written for this repository is [MIT](LICENSE). Ported and vendored code keeps its own licence (BSD-2-Clause, BSD-3-Clause, IJG, MIT, Apache-2.0), listed with the text of each in [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/`. The origin and licence of every test file is in [TEST_DATA.md](TEST_DATA.md). No copyleft code is part of the library.
+The code written for this repository is [MIT](LICENSE). Ported and vendored code keeps its own licence (BSD-2-Clause, BSD-3-Clause, IJG, MIT, Apache-2.0), listed with the text of each in [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/`. The test data written here is [CC BY 4.0](LICENSE_CC_BY_4_TEST_FILES); the origin and licence of every test file is in [TEST_DATA.md](TEST_DATA.md). No copyleft code is part of the library.
 
 ## AI
 

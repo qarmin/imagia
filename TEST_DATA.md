@@ -1,8 +1,8 @@
 # Test data: origin and licence of every file
 
-Everything under `tests/`, `corpuss/` and `cli/assets/` that is not Rust code, with where it came from and under which licence. Files not named as third party here were produced for this repository and are MIT like the rest (`LICENSE`). The output of an encoder or converter is not a derivative of the tool, so the licence of the tool (x265 is GPL-2.0, ffmpeg LGPL-2.1 or GPL, ImageMagick has its own licence) does not carry over to the files it wrote; several files keep the tool's version string in their metadata.
+Everything under `tests/`, `corpuss/` and `cli/assets/` that is not Rust code, with where it came from and under which licence. Files not named as third party here were produced for this repository and are licensed CC BY 4.0, Copyright (c) 2026 Rafał Mikrut (`LICENSE_CC_BY_4_TEST_FILES`), the same way as the test files of czkawka; the Rust code is MIT (`LICENSE`). The output of an encoder or converter is not a derivative of the tool, so the licence of the tool (x265 is GPL-2.0, ffmpeg LGPL-2.1 or GPL, ImageMagick has its own licence) does not carry over to the files it wrote; several files keep the tool's version string in their metadata.
 
-The Rust code of the tests is MIT and covered by `LICENSE`. Code that was ported or adapted is listed in `THIRD_PARTY.md`, this file is about data only.
+The Rust code of the tests is MIT and covered by `LICENSE`; the data written here is CC BY 4.0, the crate's `license` field names both. Code that was ported or adapted is listed in `THIRD_PARTY.md`, this file is about data only.
 
 ## Third-party files
 
@@ -19,7 +19,7 @@ The `.ref`, `.u8`, `.f32`, `.rgba`, `.t2d`, `.bcdec` and `expected.txt` files ne
 
 ## Made from the maintainer's photograph
 
-`corpuss/photo_01.jpg` is a photograph taken by the maintainer, with all metadata removed (`scripts/sanitize_corpus.py`, checked by `scripts/check_corpus_metadata.py`). It is MIT. `cli/assets/bench_source.jpg` is the same photo shrunk and re-encoded by `imagia convert`, `tests/data/rgb-256x240.hrz` a 256x240 version of it.
+`corpuss/photo_01.jpg` is a photograph taken by the maintainer, with all metadata removed (`scripts/sanitize_corpus.py`, checked by `scripts/check_corpus_metadata.py`). It is CC BY 4.0. `cli/assets/bench_source.jpg` is the same photo shrunk and re-encoded by `imagia convert`, `tests/data/rgb-256x240.hrz` a 256x240 version of it.
 
 | path | content | made by |
 |---|---|---|
@@ -41,6 +41,14 @@ The `.ref`, `.u8`, `.f32`, `.rgba`, `.t2d`, `.bcdec` and `expected.txt` files ne
 | `tests/avif_fixtures/encoded/`, `sequence/` | colour blocks, gradients and a moving square | `scripts/make_test_avifs.py` (ffmpeg, libaom) |
 | `tests/regressions/*.bin` | small inputs that once crashed a decoder; no foreign text in them, the seed of each was not recorded | written here or reduced from the fuzz targets |
 | `tests/corpus_known_failures.tsv` | list of file names | written here |
+
+## Provenance not recorded
+
+The licence of these files is CC BY 4.0 as above, but the script that wrote them was lost (it lived in the git-ignored `tmp/scratch/python/` and the tests still name it), so how each one was made is only known from the test that reads it and from looking at the pictures (all are the maintainer's photo or synthetic patterns, no third-party picture is recognisable):
+
+- `tests/data/astc/` (26), `ktx/` (28), `pkm_etc/` (16), `dds_encoders/` (6): ASTC, KTX, PKM and DDS files and their reference samples; encoders named in the test headers (astcenc, etcpak, quicktex, texture2ddecoder, bcdec).
+- `tests/data/nrrd/` (22 files, without the 3 pynrrd ones), `palm/` (22), `mat/` (4), `otb/` (2), `rla/*.rla` (8), `vtf/{cube,frames}_*` and the srctools references (11), `exr_dwa/` (19), `zstd/` (6), `jpeg_hierarchical/` (14), `jpeg_lossless/` (9), `jpegls/thorfdbg_*` and `charls_*` (8), `tiff/` and `compressed/` (44), `webp_anim/` (8).
+- `tests/regressions/` (7), `tests/avif_fixtures/sequence/` (12), `tests/avif_fixtures/hang_no_picture.avif` (the fuzzer seed).
 
 ## Not in the repository
 

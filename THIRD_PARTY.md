@@ -32,7 +32,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 | Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `licenses/libavif-COPYING-BSD-2-Clause`, see `TEST_DATA.md` |
 | Cargo dependencies | `Cargo.toml` | dependency, downloaded by Cargo | each crate's own licence | the crate's package |
 
-The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG`) names every licence of code that is compiled into a build with all features; the dependencies bring their own.
+The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG AND CC-BY-4.0`) names every licence of code that is compiled into a build with all features, plus CC-BY-4.0 for the test data in the package; the dependencies bring their own.
 
 ## Origin of every format
 
@@ -113,7 +113,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Test data
 
-Every file under `tests/`, `corpuss/` and `cli/assets/` is described in [TEST_DATA.md](TEST_DATA.md): what it is, how it was made and under which licence. In short: almost all of it was made from the maintainer's photograph, synthetic patterns or random blocks (MIT); a few files are third party (pynrrd and srctools samples under MIT, and two AVIF files under BSD-2-Clause and CC-BY-4.0 that are excluded from the published crate).
+Every file under `tests/`, `corpuss/` and `cli/assets/` is described in [TEST_DATA.md](TEST_DATA.md): what it is, how it was made and under which licence. In short: almost all of it was made from the maintainer's photograph, synthetic patterns or random blocks (CC BY 4.0, `LICENSE_CC_BY_4_TEST_FILES`); a few files are third party (pynrrd and srctools samples under MIT, and two AVIF files under BSD-2-Clause and CC-BY-4.0 that are excluded from the published crate).
 
 ## Optional dependencies
 

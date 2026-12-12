@@ -193,7 +193,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Tests, fuzzing, CI
 
-- `TEST_DATA.md`: the scripts of the ASTC, KTX, NRRD, VTF, PKM, DDS-encoder, RLA and PSD-OIIO fixtures live in the git-ignored `tmp/scratch/python/`; commit them to `scripts/` so every file is reproducible, and record the seed of `tests/avif_fixtures/hang_no_picture.avif` and of the files in `tests/regressions/`; `tests/data/jpegls/thorfdbg_*` and `tests/data/jpeg_hierarchical/` need a script that names the `jpeg` command lines.
+- Test fixtures without a generator (list in `TEST_DATA.md`, "Provenance not recorded"): their scripts were lost (the tests still name `tmp/scratch/python/<format>/testdata.py`); write new scripts in `scripts/` that regenerate them and the reference files, fix the test headers, and record the seeds of `hang_no_picture.avif` and `tests/regressions/`.
 - `tests/all/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
 - Fuzz targets: more than an hour per target in CI.
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
