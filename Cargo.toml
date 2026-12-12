@@ -253,6 +253,12 @@ codegen-units = 1
 strip = "symbols"
 opt-level = 3
 
+# release speed with the checks of a debug build (tests: `cargo test --profile release-checked`)
+[profile.release-checked]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true
+
 # fast iterative release (local dev, no LTO)
 [profile.fast_release]
 inherits = "release"

@@ -39,8 +39,8 @@ jobs:
 
       - name: Run tests
         run: |
-          cargo test --release --all-features
-          cargo test --release --all-features --features catch-panics --lib
+          cargo test --profile release-checked --all-features
+          cargo test --profile release-checked --all-features --features catch-panics --lib
           cargo test --release --manifest-path verify/Cargo.toml
 
   features:
