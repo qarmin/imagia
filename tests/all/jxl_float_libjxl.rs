@@ -66,12 +66,21 @@ fn float_jxl_matches_djxl() {
         let jxl = dir.join(format!("{name}.jxl"));
         let reference = dir.join(format!("{name}_ref.pfm"));
         std::fs::write(&source, pfm(w, h, channels)).unwrap();
-        let Ok(run) = crate::external::command("cjxl").arg(&source).arg(&jxl).args(extra).output() else {
+        let Ok(run) = crate::external::command("cjxl")
+            .arg(&source)
+            .arg(&jxl)
+            .args(extra)
+            .output()
+        else {
             eprintln!("cjxl not installed, skipped");
             return;
         };
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
-        let run = crate::external::command("djxl").arg(&jxl).arg(&reference).output().unwrap();
+        let run = crate::external::command("djxl")
+            .arg(&jxl)
+            .arg(&reference)
+            .output()
+            .unwrap();
         assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
         let (rw, rh, rc, expected) = read_pfm(&std::fs::read(&reference).unwrap());
         let ours = decode_float(&std::fs::read(&jxl).unwrap()).unwrap();

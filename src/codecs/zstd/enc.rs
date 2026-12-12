@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn huffman_literals_are_read_by_the_zstd_tool() {
-        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+        if crate::external::command("zstd").arg("-V").output().is_err() {
             return;
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_huff");
@@ -532,7 +532,7 @@ mod tests {
             let data = skewed(n, spread);
             let packed = dir.join(format!("{n}_{spread}.zst"));
             std::fs::write(&packed, compress(&data)).unwrap();
-            let out = std::process::Command::new("zstd")
+            let out = crate::external::command("zstd")
                 .arg("-dc")
                 .arg(&packed)
                 .output()
@@ -564,18 +564,14 @@ mod tests {
         }
         let packed = compress(&data);
         assert_eq!(decompress(&packed, usize::MAX).unwrap(), data);
-        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+        if crate::external::command("zstd").arg("-V").output().is_err() {
             return;
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_treeless");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("data.zst");
         std::fs::write(&file, &packed).unwrap();
-        let out = std::process::Command::new("zstd")
-            .arg("-dc")
-            .arg(&file)
-            .output()
-            .unwrap();
+        let out = crate::external::command("zstd").arg("-dc").arg(&file).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.stdout, data);
     }
@@ -622,7 +618,7 @@ mod tests {
                 }
             })
             .collect();
-        let tool = std::process::Command::new("zstd").arg("-V").output().is_ok();
+        let tool = crate::external::command("zstd").arg("-V").output().is_ok();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_fse");
         std::fs::create_dir_all(&dir).unwrap();
         for (k, data) in [record, text, blocks, many_blocks].iter().enumerate() {
@@ -631,11 +627,7 @@ mod tests {
             if tool {
                 let path = dir.join(format!("{k}.zst"));
                 std::fs::write(&path, &packed).unwrap();
-                let out = std::process::Command::new("zstd")
-                    .arg("-dc")
-                    .arg(&path)
-                    .output()
-                    .unwrap();
+                let out = crate::external::command("zstd").arg("-dc").arg(&path).output().unwrap();
                 assert!(out.status.success(), "{k}: {}", String::from_utf8_lossy(&out.stderr));
                 assert_eq!(&out.stdout, data, "input {k}");
             }
@@ -644,7 +636,7 @@ mod tests {
 
     #[test]
     fn read_by_the_zstd_tool() {
-        if std::process::Command::new("zstd").arg("-V").output().is_err() {
+        if crate::external::command("zstd").arg("-V").output().is_err() {
             return;
         }
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_enc");
@@ -653,7 +645,7 @@ mod tests {
         let (src, packed) = (dir.join("data.bin"), dir.join("data.bin.zst"));
         std::fs::write(&src, &data).unwrap();
         std::fs::write(&packed, compress(&data)).unwrap();
-        let out = std::process::Command::new("zstd")
+        let out = crate::external::command("zstd")
             .arg("-dc")
             .arg(&packed)
             .output()

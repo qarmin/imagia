@@ -105,3 +105,7 @@
 - TIFF Deflate encoding uses miniz_oxide level 2 with the horizontal predictor: on a 2048x1536 RGB photo it is faster than the tiff crate (61 vs 87 ms) and 31 percent smaller; level 3 was 8 percent smaller still but slower than the tiff crate, level 1 is 20 percent larger than level 2.
 
 - Signed BC6H encoder (`bcn_enc_bc6h.rs`): in delta modes below 16 bits the other endpoints are never written with a negative sum, because Pillow and bcdec decode a wrapped negative sum differently; blocks with mostly negative colours therefore fall back to modes 9, 10 and 13.
+
+## External programs in tests
+- `cargo test` and `cargo nextest` never start an external program (ImageMagick, exiftool, libjpeg-turbo, OpenJPEG, OpenImageIO, ffmpeg, ...): the tests are tests of this repository and must run on a machine with nothing but Rust. Every call goes through `external::command` (`tests/all/external.rs`, also compiled into the lib tests), which names a program that does not exist unless `IMAGIA_EXTERNAL_TESTS=1` is set; the callers already treat that as "tool missing" and skip the comparison, the checks of our own code still run.
+- `just external-tests` sets the switch, requires every tool (`scripts/check_external_tools.sh`, a missing tool is an error, never a skip) and runs the whole suite; `scripts/install_external_tools.sh` installs them on Debian or Ubuntu. CI runs it as its own job, so the comparisons cannot be ignored.

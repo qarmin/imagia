@@ -32,14 +32,25 @@ fn tiff() -> Vec<u8> {
 }
 
 fn exiftool(path: &Path, args: &[&str]) -> String {
-    let out = crate::external::command("exiftool").args(args).arg(path).output().unwrap();
+    let out = crate::external::command("exiftool")
+        .args(args)
+        .arg(path)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn tag(path: &Path, args: &[&str]) {
     let mut all = vec!["-q", "-m", "-overwrite_original"];
     all.extend_from_slice(args);
-    assert!(crate::external::command("exiftool").args(all).arg(path).status().unwrap().success());
+    assert!(
+        crate::external::command("exiftool")
+            .args(all)
+            .arg(path)
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 const TAGS: &[&str] = &[
@@ -163,7 +174,11 @@ fn big_tiff_and_multi_page_files_are_stripped() {
             assert_eq!(a, b, "{name}");
         }
     }
-    let pages = crate::external::command("magick").arg("identify").arg(&multi).output().unwrap();
+    let pages = crate::external::command("magick")
+        .arg("identify")
+        .arg(&multi)
+        .output()
+        .unwrap();
     assert_eq!(
         String::from_utf8_lossy(&pages.stdout).lines().count(),
         2,

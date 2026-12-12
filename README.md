@@ -151,7 +151,7 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 
 ## Tests
 
-`just test` runs everything; no external files are needed (fixtures and the corpus are committed). Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
+`just test` runs everything; no external files or programs are needed (fixtures and the corpus are committed, `cargo test` never starts an external tool). Comparisons with ImageMagick, exiftool, libjpeg-turbo, OpenJPEG and the like are `just external-tests` (`scripts/install_external_tools.sh` installs them on Debian or Ubuntu), a separate CI job. Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
 
 ## License
 

@@ -25,6 +25,12 @@ test:
 test-verify *filter:
     cargo test --release --manifest-path verify/Cargo.toml -- {{filter}}
 
+# comparisons with external programs (ImageMagick, exiftool, libjpeg-turbo, OpenJPEG, ...); `cargo test` never starts them, a missing tool fails here; `bash scripts/install_external_tools.sh` installs them on Debian or Ubuntu
+[group('test')]
+external-tests:
+    bash scripts/check_external_tools.sh
+    PATH=$PWD/tmp/tools/ljt/bin:$PWD/tmp/tools/bin:$PATH LD_LIBRARY_PATH=$PWD/tmp/tools/ljt/lib IMAGIA_EXTERNAL_TESTS=1 cargo test --profile release-checked --all-features --lib --test all
+
 # slow tests (large image round trips), meant for CI
 [group('test')]
 test-slow:

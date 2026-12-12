@@ -16,6 +16,9 @@ pub mod dicom;
 pub mod dicom_rs;
 mod encode;
 mod error;
+#[cfg(test)]
+#[path = "../tests/all/external.rs"]
+mod external;
 mod float_image;
 mod format;
 mod gain_map;

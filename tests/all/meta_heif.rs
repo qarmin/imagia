@@ -127,7 +127,10 @@ fn exiftool_sees_the_same_after_stripping() {
 #[test]
 fn files_of_real_encoders_are_stripped() {
     let tools = ["heif-enc", "avifenc", "exiftool"];
-    if tools.iter().any(|t| crate::external::command(t).arg("--version").output().is_err()) {
+    if tools
+        .iter()
+        .any(|t| crate::external::command(t).arg("--version").output().is_err())
+    {
         eprintln!("heif-enc, avifenc or exiftool not installed, skipped");
         return;
     }

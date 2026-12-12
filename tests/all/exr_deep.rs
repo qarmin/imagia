@@ -272,7 +272,11 @@ fn oiiotool_files_of_every_compression_decode_like_oiiotool() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/exr_oiio");
     std::fs::create_dir_all(&dir).unwrap();
     let run = |args: &[&str]| -> Option<()> {
-        let out = crate::external::command("oiiotool").args(args).current_dir(&dir).output().ok()?;
+        let out = crate::external::command("oiiotool")
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .ok()?;
         assert!(
             out.status.success(),
             "{args:?}: {}",

@@ -44,7 +44,14 @@ fn rotated_heic_avif_and_jxl_come_out_upright() {
         } else {
             vec![source.as_os_str(), path.as_os_str()]
         };
-        assert!(crate::external::command(tool).args(args).output().unwrap().status.success());
+        assert!(
+            crate::external::command(tool)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
         let bytes = std::fs::read(&path).unwrap();
         let thumb = thumbnail_image(&bytes, 1000, 1000).unwrap();
         let pair = (thumb.image.width(), thumb.image.height());

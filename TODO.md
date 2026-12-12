@@ -3,6 +3,7 @@
 Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md`, format status in `FORMATS.md`, what was verified and measured in `doc/status.md`, decoder comparison in `FORMATS_MATRIX.md`, other implementations in `OTHER_IMPLEMENTATIONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
+- CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
 
 - KTX `Decode::frames` and `Decode::frames_float` (`ktx.rs` `decode_pages`, `decode_pages_float`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.

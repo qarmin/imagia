@@ -34,15 +34,22 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install exiftool for the metadata tests
-        run: sudo apt-get install -y libimage-exiftool-perl
-
       - name: Run tests
         run: |
           cargo test --profile release-checked --all-features
           cargo test --profile release-checked --features all,metadata,resize,catch-panics --test all
           cargo test --profile release-checked --all-features --features catch-panics --lib
           cargo test --release --manifest-path verify/Cargo.toml
+
+  external-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: extractions/setup-just@v2
+      - name: Install the external programs
+        run: bash scripts/install_external_tools.sh
+      - name: Compare with the external programs
+        run: just external-tests
 
   features:
     runs-on: ubuntu-latest
