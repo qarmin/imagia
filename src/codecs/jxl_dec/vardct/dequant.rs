@@ -479,15 +479,23 @@ fn into_matrix(kind: TransformType, encoding: Encoding) -> Result<Triple<Vec<f32
 }
 
 /// All dequantisation matrices of a frame.
-pub(crate) struct DequantMatrices {
+pub(crate) struct DequantMatrices(std::sync::Arc<MatrixData>);
+
+struct MatrixData {
     matrices: Vec<Triple<Vec<f32>>>,
     transposed: Vec<Triple<Vec<f32>>>,
 }
 
+static DEFAULT_MATRICES: std::sync::OnceLock<std::sync::Arc<MatrixData>> = std::sync::OnceLock::new();
+
 impl DequantMatrices {
     /// The built-in matrices (all-default flag set).
     pub(crate) fn defaults() -> Result<Self> {
-        Self::build(SET_LIST.iter().map(|&k| default_encoding(k)).collect())
+        if let Some(data) = DEFAULT_MATRICES.get() {
+            return Ok(Self(data.clone()));
+        }
+        let built = Self::build(SET_LIST.iter().map(|&k| default_encoding(k)).collect())?;
+        Ok(Self(DEFAULT_MATRICES.get_or_init(|| built.0).clone()))
     }
 
     /// Reads the set from the LF global section; `first_stream_index` is `1 + 3 * num_lf_groups`.
@@ -526,16 +534,16 @@ impl DequantMatrices {
                 })
             })
             .collect();
-        Ok(Self { matrices, transposed })
+        Ok(Self(std::sync::Arc::new(MatrixData { matrices, transposed })))
     }
 
     /// Weights in raster order of the block as stored (width `dequant_matrix_size().0`).
     pub(crate) fn get(&self, channel: usize, kind: TransformType) -> &[f32] {
-        &self.matrices[kind.dequant_index()][channel]
+        &self.0.matrices[kind.dequant_index()][channel]
     }
 
     pub(crate) fn get_transposed(&self, channel: usize, kind: TransformType) -> &[f32] {
-        &self.transposed[kind.dequant_index()][channel]
+        &self.0.transposed[kind.dequant_index()][channel]
     }
 }
 
