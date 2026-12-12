@@ -1,7 +1,11 @@
-//! Runtime thread control shared by every codec. There is no cargo feature: each call states how many threads it may
-//! use (`Decode::threads`, `Image::encode_threaded`, [`Batch`]), 1 never spawns anything, 0 means all CPUs.
+//! Runtime thread control shared by every codec: each call states how many threads it may use (`Decode::threads`,
+//! `Image::encode_threaded`, [`Batch`]), 1 never spawns anything, 0 means all CPUs. By default the loops run on scoped
+//! std threads; with the cargo feature `rayon` they run on rayon's pool instead (any `n` above 1 only switches the
+//! parallelism on, the pool size decides how many workers there are, 0 means the size of the current pool).
 
+#[cfg(not(feature = "rayon"))]
 use std::sync::Mutex;
+#[cfg(not(feature = "rayon"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::{Decode, Encode, EncodeFloat, FloatImage, Image, Result};
@@ -13,6 +17,9 @@ pub(crate) const MIN_PARALLEL_BYTES: usize = 1 << 20;
 /// The number of threads a call may use: 0 asks for the available parallelism.
 pub(crate) fn resolve(requested: usize) -> usize {
     match requested {
+        #[cfg(feature = "rayon")]
+        0 => rayon::current_num_threads(),
+        #[cfg(not(feature = "rayon"))]
         0 => std::thread::available_parallelism().map_or(1, usize::from),
         n => n,
     }
@@ -34,6 +41,17 @@ pub(crate) fn map_parallel<T: Sync, R: Send>(items: &[T], threads: usize, f: imp
     if workers <= 1 {
         return items.iter().map(f).collect();
     }
+    #[cfg(feature = "rayon")]
+    {
+        use rayon::prelude::*;
+        items.par_iter().map(&f).collect()
+    }
+    #[cfg(not(feature = "rayon"))]
+    map_scoped(items, workers, f)
+}
+
+#[cfg(not(feature = "rayon"))]
+fn map_scoped<T: Sync, R: Send>(items: &[T], workers: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = AtomicUsize::new(0);
     let (next_ref, f_ref) = (&next, &f);
     let parts: Vec<Vec<(usize, R)>> = std::thread::scope(|scope| {
@@ -78,6 +96,19 @@ pub(crate) fn for_each_chunk_mut<T: Send>(
         }
         return;
     }
+    #[cfg(feature = "rayon")]
+    {
+        use rayon::prelude::*;
+        data.par_chunks_mut(chunk_len)
+            .enumerate()
+            .for_each(|(n, chunk)| f(n, chunk));
+    }
+    #[cfg(not(feature = "rayon"))]
+    chunks_scoped(data, chunk_len, workers, f);
+}
+
+#[cfg(not(feature = "rayon"))]
+fn chunks_scoped<T: Send>(data: &mut [T], chunk_len: usize, workers: usize, f: impl Fn(usize, &mut [T]) + Sync) {
     let queue = Mutex::new(data.chunks_mut(chunk_len).enumerate());
     let (queue_ref, f_ref) = (&queue, &f);
     std::thread::scope(|scope| {
@@ -194,6 +225,8 @@ impl Batch {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
 
     #[test]
@@ -274,10 +307,20 @@ mod tests {
             running.fetch_sub(1, Ordering::SeqCst);
         };
         let items = [0usize; 6];
-        Batch::new().threads(4).run(&items, |_, inner| {
-            let parts = [0usize; 8];
-            map_parallel(&parts, inner, |_| enter());
-        });
+        let run = || {
+            Batch::new().threads(4).run(&items, |_, inner| {
+                let parts = [0usize; 8];
+                map_parallel(&parts, inner, |_| enter());
+            });
+        };
+        #[cfg(feature = "rayon")]
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap()
+            .install(run);
+        #[cfg(not(feature = "rayon"))]
+        run();
         assert!(peak.load(Ordering::SeqCst) <= 4);
         peak.store(0, Ordering::SeqCst);
         Batch::new().threads(1).run(&items, |_, inner| {

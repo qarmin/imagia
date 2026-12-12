@@ -40,6 +40,7 @@ jobs:
       - name: Run tests
         run: |
           cargo test --profile release-checked --all-features
+          cargo test --profile release-checked --features all,metadata,resize,catch-panics --test all
           cargo test --profile release-checked --all-features --features catch-panics --lib
           cargo test --release --manifest-path verify/Cargo.toml
 

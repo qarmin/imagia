@@ -38,6 +38,8 @@ default = []
 slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
+# parallel loops of every codec use rayon's work stealing pool instead of std threads spawned per call; `Decode::threads(1)` still means no parallelism
+rayon = ["dep:rayon"]
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
 metadata = []
 # conversions between `Image` and `image::DynamicImage` (image-rs)
@@ -164,6 +166,8 @@ bitdepth_16 = []
 [dependencies]
 # #[derive(Error)] for `Error`
 thiserror = "2"
+# feature `rayon`: parallel loops run on rayon's pool (the global one or `ThreadPool::install`) instead of threads spawned per call
+rayon = { version = "1.12", optional = true }
 # `Image::resize` (feature `resize`): SIMD resampling with Lanczos, bicubic and other filters
 fast_image_resize = { version = "6", optional = true }
 # dicom-rs adapters (feature `dicom-rs`): the PixelDataReader/PixelDataWriter traits implemented by `dicom_rs::Adapter`
