@@ -6,7 +6,7 @@ The Rust code of the tests is MIT and covered by `LICENSE`. Code that was ported
 
 ## Third-party files
 
-These are the only files that were not made from the maintainer's photograph, synthetic patterns or random bytes.
+These are the only files that were not made from the maintainer's photograph, synthetic patterns or random bytes. Every one has a known licence.
 
 | files | origin | licence | in the published crate |
 |---|---|---|---|
@@ -14,12 +14,8 @@ These are the only files that were not made from the maintainer's photograph, sy
 | `tests/data/vtf/srctools_*.vtf` (a8, argb8888, bgr888_bluescreen, bgra4444, dxt1) and their `.png` references | the VTF samples of the tests of https://github.com/TeamSpen210/srctools; the `.png` is what srctools decodes them to | MIT, Copyright (c) 2021 Spencer Brown (`licenses/srctools-LICENSE-MIT`; the licence excludes only its `libsquish/` directory, which is not involved) | yes |
 | `tests/avif_fixtures/empty_av1_item.avif` | `tests/data/color_nogrid_alpha_nogrid_gainmap_grid.avif` of https://github.com/AOMediaCodec/libavif, one byte changed | BSD-2-Clause, Copyright 2019 Joe Drago (`licenses/libavif-COPYING-BSD-2-Clause`) | no, excluded |
 | `tests/avif_fixtures/hang_no_picture.avif` | most likely a fuzzer mutation of a `plum-blossom-small.*.avif` of https://github.com/link-u/avif-sample-images (same length as `...profile2.10bpc.yuv422.alpha-limited.avif`, 46% identical bytes); the seed was not recorded | CC-BY-4.0, Ryo Hirafuji ([@ledyba-z](https://github.com/ledyba-z)); changed by fuzzing | no, excluded |
-| `tests/data/psd_oiio/psd_123.psd`, `psd_bitmap.psd`, `psd_indexed_trans.psd` | the `psd/` directory of https://github.com/AcademySoftwareFoundation/OpenImageIO-images; two of them carry the name "Daniel Wyatt" and a 2007 date in their metadata | unknown: OpenImageIO-images lists the origin of `psd/` as "unknown" and says many of its images have separate licences | no, excluded; the tests skip them when missing |
-| `tests/data/rla/A4.pic`, `tests/data/rla/astone64.pic` | the `softimage/` directory of OpenImageIO-images | unknown: listed there as "Origin unknown" | no, excluded; the test skips them when missing |
 
 The `.ref`, `.u8`, `.f32`, `.rgba`, `.t2d`, `.bcdec` and `expected.txt` files next to the files above are decoded pixels of other decoders (pynrrd, srctools, OpenImageIO, texture2ddecoder, bcdec, astcenc and others) or hashes of them; they are raw samples without creative content of the tool.
-
-The 5 files with an unknown licence cannot be shown to be free to redistribute. They are kept only in the git repository for the comparison tests; replace them with files written here to remove the question.
 
 ## Made from the maintainer's photograph
 
@@ -36,8 +32,9 @@ The 5 files with an unknown licence cannot be shown to be free to redistribute. 
 | `tests/data/tiff/`, `compressed/`, `zstd/` | files of `tests/corpus/tiff/` re-encoded with the compressions of the file names (G3, G4, LZW, LZMA, Zstandard, WebP, JPEG 2000, JPEG XL, SGILog, planar, tiled, predictors), and MIFF with bzip, lzma and zip | `scripts/make_tiff_variants.sh` (tiffcp), tifffile/imagecodecs, ImageMagick |
 | `tests/data/float/`, `exr/`, `exr_dwa/` | a corner gradient plus noise as float and half images; the `.ref.exr` files are the same pixels after oiiotool rewrote them with ZIP, `float/` the same picture as PFM, FITS and TIFF | `scripts/make_float_fixtures.sh`, `scripts/make_exr_fixtures.sh` (oiiotool, OpenEXR; the version string stays in the files) |
 | `tests/data/psd_gray*.psd`, `psd_rgb*.psd`, `psd_oiio/imagemagick_*.psd` | one small picture as PSD with raw, zip and zip-with-prediction compression, 8 and 16 bit | `scripts/make_psd_zip_fixtures.py`, ImageMagick |
+| `tests/data/psd_oiio/magick_*.psd`, `tests/data/rla/imagia_*.pic` (+ `.u8`) | the photo as a layered PSD, a 1-bit PSD, an indexed PSD with a transparent index, and two Softimage PIC files written by this crate; the reference is what OpenImageIO reads | `scripts/make_psd_oiio_fixtures.sh` |
 | `tests/data/astc/`, `ktx/`, `pkm_etc/`, `dds_encoders/`, `bc6h*`, `bc7*` | random blocks and generated pictures (noise and stripes, not photographs; the ASTC picture was looked at) encoded with astcenc 5.6 (Apache-2.0), etcpak, quicktex and bc7enc; references decoded by astcenc, texture2ddecoder, bcdec and Pillow | `scripts/make_bc_fixtures.py`, other scripts in `tmp/scratch/python/` named in the tests (not in the repository) |
-| `tests/data/palm/`, `mat/`, `otb/`, `rla/*.rla`, `vtf/{cube,frames}_*`, `nrrd/` except the pynrrd files, `webp_anim/` | the photo or generated pictures written by ImageMagick, OpenImageIO, SimpleITK, pynrrd (the files are written by it, only the volume is pynrrd's) and srctools | `scripts/make_webp_anim_fixtures.sh` and the Python scripts named in the tests |
+| `tests/data/palm/`, `mat/`, `otb/`, `rla/*.rla` (+ `.f32`), `vtf/{cube,frames}_*`, `nrrd/` except the pynrrd files, `webp_anim/` | the photo or generated pictures written by ImageMagick, OpenImageIO, SimpleITK, pynrrd (the files are written by it, only the volume is pynrrd's) and srctools | `scripts/make_webp_anim_fixtures.sh` and the Python scripts named in the tests |
 | `tests/animation/` | five 16x12 frames with a square | `scripts/make_animation_fixtures.py` |
 | `tests/metadata/` | a tiny picture with EXIF, XMP, IPTC and ICC data invented for the test | `scripts/make_metadata_fixtures.py` |
 | `tests/heif_fixtures/*.jpg`, `hevc/*.mp4` | colour blocks, gradients and flat fills | `scripts/make_test_jpegs.py` (Pillow), `scripts/make_test_hevc.py` (ffmpeg, libx265) |

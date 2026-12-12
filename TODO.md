@@ -3,6 +3,7 @@
 Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md`, format status in `FORMATS.md`, what was verified and measured in `doc/status.md`, decoder comparison in `FORMATS_MATRIX.md`, other implementations in `OTHER_IMPLEMENTATIONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
+- `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
 
 - KTX `Decode::frames` and `Decode::frames_float` (`ktx.rs` `decode_pages`, `decode_pages_float`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
@@ -192,8 +193,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Tests, fuzzing, CI
 
-- Test files of unknown licence (`tests/data/psd_oiio/psd_{123,bitmap,indexed_trans}.psd`, `tests/data/rla/{A4,astone64}.pic`, from OpenImageIO-images, see `TEST_DATA.md`): replace them with files written here (a PSD with a palette and transparency, a 1-bit PSD, a 4 channel PSD, two Softimage PIC files) and regenerate the `.u8` and `expected.txt` references, then drop them from `exclude` in `Cargo.toml`.
-- `TEST_DATA.md`: the scripts of the ASTC, KTX, NRRD, VTF, PKM, DDS-encoder, RLA and PSD-OIIO fixtures live in the git-ignored `tmp/scratch/python/`; commit them to `scripts/` so every file is reproducible, and record the seed of `tests/avif_fixtures/hang_no_picture.avif` and of the files in `tests/regressions/`.
+- `TEST_DATA.md`: the scripts of the ASTC, KTX, NRRD, VTF, PKM, DDS-encoder, RLA and PSD-OIIO fixtures live in the git-ignored `tmp/scratch/python/`; commit them to `scripts/` so every file is reproducible, and record the seed of `tests/avif_fixtures/hang_no_picture.avif` and of the files in `tests/regressions/`; `tests/data/jpegls/thorfdbg_*` and `tests/data/jpeg_hierarchical/` need a script that names the `jpeg` command lines.
 - `tests/all/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
 - Fuzz targets: more than an hour per target in CI.
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).

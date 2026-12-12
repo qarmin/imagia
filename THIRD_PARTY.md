@@ -113,7 +113,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Test data
 
-Every file under `tests/`, `corpuss/` and `cli/assets/` is described in [TEST_DATA.md](TEST_DATA.md): what it is, how it was made and under which licence. In short: almost all of it was made from the maintainer's photograph, synthetic patterns or random blocks (MIT); a few files are third party (pynrrd and srctools samples under MIT, two AVIF files under BSD-2-Clause and CC-BY-4.0, and five files of OpenImageIO-images of unknown licence that are excluded from the published crate).
+Every file under `tests/`, `corpuss/` and `cli/assets/` is described in [TEST_DATA.md](TEST_DATA.md): what it is, how it was made and under which licence. In short: almost all of it was made from the maintainer's photograph, synthetic patterns or random blocks (MIT); a few files are third party (pynrrd and srctools samples under MIT, and two AVIF files under BSD-2-Clause and CC-BY-4.0 that are excluded from the published crate).
 
 ## Optional dependencies
 

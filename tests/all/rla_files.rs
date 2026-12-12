@@ -1,6 +1,6 @@
 //! Wavefront RLA files written by OpenImageIO (8 and 16-bit integer, float, a data window inside the full window) decode
 //! to OpenImageIO's float read (`.f32`: a line `width height channels`, then little-endian f32), and two Softimage PIC
-//! files of OpenImageIO's test images decode to its 8-bit read (`.u8`, the same layout with bytes)
+//! files written by this crate from the maintainer's photo decode to its 8-bit read (`.u8`, the same layout with bytes)
 //! (`tmp/scratch/python/oiio/testdata.py`).
 #![cfg(all(feature = "rla", feature = "softimage", feature = "png"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -48,11 +48,10 @@ fn rla_files_match_openimageio() {
 
 #[test]
 fn softimage_files_match_openimageio() {
-    for name in ["A4.pic", "astone64.pic"] {
-        let Ok(bytes) = std::fs::read(format!("{}/{name}", dir())) else {
-            continue;
-        };
-        let ours = Decode::new(&bytes).run().unwrap();
+    for name in ["imagia_rgb.pic", "imagia_rgb_flat.pic"] {
+        let ours = Decode::new(&std::fs::read(format!("{}/{name}", dir())).unwrap())
+            .run()
+            .unwrap();
         let reference = std::fs::read(format!("{}/{name}.u8", dir())).unwrap();
         let split = reference.iter().position(|&b| b == b'\n').unwrap();
         let dims = format!("{} {} {}", ours.width(), ours.height(), ours.channels());
