@@ -96,11 +96,20 @@ vendor-rav1d path:
     scripts/vendor_rav1d.sh {{path}}
 
 ## release
-# `just publish`: tests, clippy, a dry run of `imagia` and a package listing of `imagia-cli` (its dry run needs imagia on crates.io), then asks; only a capital Y publishes `imagia` and then `imagia-cli`. Needs `cargo login` and a clean git tree.
+# `just publish`: tests, clippy, a dry run of `imagia` and a package listing of `imagia-cli` (its dry run needs imagia on crates.io), then asks; only a capital Y publishes `imagia` and then `imagia-cli`. Fails unless the branch is master with a clean tree. Needs `cargo login`.
 [group('release')]
 publish:
     #!/usr/bin/env bash
     set -euo pipefail
+    branch=$(git branch --show-current)
+    if [ "$branch" != "master" ]; then
+        echo "publish only from the master branch, this is '$branch'" >&2
+        exit 1
+    fi
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "publish needs a clean working tree" >&2
+        exit 1
+    fi
     version=$(cargo pkgid -p imagia | sed 's/.*[#@]//')
     cargo test --profile release-checked --all-features
     cargo test --release --manifest-path verify/Cargo.toml

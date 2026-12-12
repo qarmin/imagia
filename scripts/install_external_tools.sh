@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    libimage-exiftool-perl imagemagick zstd openjpeg-tools openimageio-tools libjpeg-turbo-progs webp libheif-examples \
+    libimage-exiftool-perl imagemagick zstd libopenjp2-tools openjph-tools openimageio-tools libjpeg-turbo-progs webp libheif-examples \
     libavif-bin libtiff-tools ffmpeg libjxl-tools dcmtk python3-pil cmake g++ git curl
 [ -x tmp/tools/openjph-build/src/apps/ojph_expand/ojph_expand ] || bash scripts/build_openjph.sh
 [ -x tmp/tools/ljt/bin/djpeg ] || bash scripts/build_libjpeg_turbo.sh
