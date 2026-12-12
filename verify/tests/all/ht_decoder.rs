@@ -78,6 +78,7 @@ fn encode(rng: &mut Rng, w: usize, h: usize, mm: u32) -> Option<Vec<u8>> {
     Some(coded)
 }
 
+#[allow(clippy::too_many_arguments, reason = "one flat call per fixture")]
 fn compare(cleanup: &[u8], refinement: &[u8], w: usize, h: usize, mm: u32, passes: u32, causal: bool, what: &str) {
     let numbps = 29 - mm;
     let segments: [&[u8]; 2] = [cleanup, refinement];
@@ -117,13 +118,22 @@ fn refinement_passes_match_crate() {
         };
         let len = (rng.next() % 600 + 1) as usize;
         let mut refinement: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
-        if rng.next() % 2 == 0 {
+        if rng.next().is_multiple_of(2) {
             for b in &mut refinement {
                 *b &= 0x7F;
             }
         }
         let passes = 2 + rng.next() % 2;
-        compare(&coded, &refinement, w, h, mm, passes, rng.next() % 2 == 0, "refinement");
+        compare(
+            &coded,
+            &refinement,
+            w,
+            h,
+            mm,
+            passes,
+            rng.next().is_multiple_of(2),
+            "refinement",
+        );
     }
 }
 
@@ -140,6 +150,15 @@ fn random_segments_agree_with_crate() {
         let refinement: Vec<u8> = (0..rng.next() % 100).map(|_| rng.next() as u8).collect();
         let mm = rng.next() % 29;
         let passes = 1 + rng.next() % 3;
-        compare(&cleanup, &refinement, w, h, mm, passes, rng.next() % 2 == 0, "random");
+        compare(
+            &cleanup,
+            &refinement,
+            w,
+            h,
+            mm,
+            passes,
+            rng.next().is_multiple_of(2),
+            "random",
+        );
     }
 }
