@@ -636,6 +636,12 @@ pub(super) fn decode_tile(
         (siz.tile_x0 + (p + 1) * siz.tile_w).min(siz.x1),
         (siz.tile_y0 + (q + 1) * siz.tile_h).min(siz.y1),
     );
+    let samples = (rect.2 - rect.0) * (rect.3 - rect.1) * siz.comps.len();
+    let threads = if samples >= crate::threading::MIN_PARALLEL_BYTES / 4 {
+        threads
+    } else {
+        1
+    };
     let mut comps = Vec::with_capacity(siz.comps.len());
     for (c, info) in siz.comps.iter().enumerate() {
         let tc = (
