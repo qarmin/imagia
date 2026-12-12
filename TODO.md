@@ -5,6 +5,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 ## Verify (code exists, never built or never compared with a real reader)
 - CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
+- CI jobs `test`, `test-std-threads` and `verify` (nextest, `Swatinem/rust-cache`): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.
 
 - KTX `Decode::frames` and `Decode::frames_float` (`ktx.rs` `decode_pages`, `decode_pages_float`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
