@@ -25,6 +25,12 @@ test:
 test-verify *filter:
     cargo test --release --manifest-path verify/Cargo.toml -- {{filter}}
 
+# comparisons with external programs (ImageMagick, exiftool, libjpeg-turbo, OpenJPEG, ...); `cargo test` never starts them, a missing tool fails here; `bash scripts/install_external_tools.sh` installs them on Debian or Ubuntu
+[group('test')]
+external-tests:
+    bash scripts/check_external_tools.sh
+    PATH=$PWD/tmp/tools/ljt/bin:$PWD/tmp/tools/bin:$PATH LD_LIBRARY_PATH=$PWD/tmp/tools/ljt/lib IMAGIA_EXTERNAL_TESTS=1 cargo test --profile release-checked --all-features --lib --test all
+
 # slow tests (large image round trips), meant for CI
 [group('test')]
 test-slow:
@@ -84,36 +90,41 @@ upgrade:
     for manifest in Cargo.toml verify/Cargo.toml fuzz/Cargo.toml; do cargo update --manifest-path "$manifest"; done
 
 ## vendoring
-# Re-vendor rav1d from a local checkout (see THIRD_PARTY.md)
+# Re-vendor rav1d from a local checkout (see LICENSE_THIRD_PARTY)
 [group('vendoring')]
 vendor-rav1d path:
     scripts/vendor_rav1d.sh {{path}}
 
 ## release
-# `just publish`: dry run (tests, clippy, `cargo publish --dry-run`). `just publish --force` publishes for real.
-# Needs `cargo login` and a clean git tree.
-
-# dry run of publishing; add --force to really publish
+# `just publish`: tests, clippy, a dry run of `imagia` and a package listing of `imagia-cli` (its dry run needs imagia on crates.io), then asks; only a capital Y publishes `imagia` and then `imagia-cli`. Fails unless the branch is master with a clean tree. Needs `cargo login`.
 [group('release')]
-publish *args:
+publish:
     #!/usr/bin/env bash
     set -euo pipefail
-    force=0
-    for arg in {{args}}; do
-        case "$arg" in
-            --force) force=1 ;;
-            *) echo "unknown argument '$arg' (the only supported one is --force)" >&2; exit 2 ;;
-        esac
-    done
-    cargo test --all-features
+    branch=$(git branch --show-current)
+    if [ "$branch" != "master" ]; then
+        echo "publish only from the master branch, this is '$branch'" >&2
+        exit 1
+    fi
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "publish needs a clean working tree" >&2
+        exit 1
+    fi
+    version=$(cargo pkgid -p imagia | sed 's/.*[#@]//')
+    cargo test --profile release-checked --all-features
     cargo test --release --manifest-path verify/Cargo.toml
     cargo clippy --all-targets --all-features -- -D warnings
-    if [ "$force" = 1 ]; then
-        cargo publish
-    else
-        cargo publish --dry-run
-        echo "dry run ok; run 'just publish --force' to publish for real"
+    echo "== dry run: imagia $version"
+    cargo publish --dry-run -p imagia
+    echo "== package listing: imagia-cli"
+    cargo package -p imagia-cli --list
+    read -r -p "Publish imagia $version and then imagia-cli to crates.io? Type Y to confirm: " answer
+    if [ "$answer" != "Y" ]; then
+        echo "Not published."
+        exit 1
     fi
+    cargo publish -p imagia
+    cargo publish -p imagia-cli
 
 ## corpus
 # Strip metadata from corpuss/ in place (originals are copied to tmp/backups/corpus_originals)

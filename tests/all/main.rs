@@ -38,6 +38,7 @@ mod exif;
 mod exr_deep;
 mod exr_dwa;
 mod exr_partial;
+mod external;
 mod fits_wide;
 #[cfg(all(
     feature = "exr",
@@ -134,6 +135,7 @@ mod nrrd_files;
 mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
+mod par;
 mod pkm_etc;
 #[cfg(feature = "png")]
 mod png_resync;

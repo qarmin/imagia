@@ -171,7 +171,7 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
         let (pa, pb) = (dir.join("prog_a.jpg"), dir.join("prog_b.jpg"));
         std::fs::write(&pa, &plain).unwrap();
         std::fs::write(&pb, &progressive).unwrap();
-        let djpeg = |path: &std::path::Path| std::process::Command::new("djpeg").arg(path).output();
+        let djpeg = |path: &std::path::Path| crate::external::command("djpeg").arg(path).output();
         if let (Ok(x), Ok(y)) = (djpeg(&pa), djpeg(&pb)) {
             assert!(x.status.success() && y.status.success(), "djpeg failed on {w}x{h}");
             assert_eq!(x.stdout, y.stdout, "libjpeg decodes {w}x{h} differently");
@@ -188,7 +188,7 @@ fn progressive_jpeg_has_identical_pixels_and_libjpeg_reads_it() {
 fn progressive_jpeg_is_byte_identical_to_cjpeg() {
     use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    if std::process::Command::new("cjpeg").arg("-version").output().is_err() {
+    if crate::external::command("cjpeg").arg("-version").output().is_err() {
         return;
     }
     for name in [
@@ -209,7 +209,7 @@ fn progressive_jpeg_is_byte_identical_to_cjpeg() {
             }
             for quality in [40u8, 75, 98] {
                 let ours = image.encode(Encode::JpegProgressive { quality, subsampling }).unwrap();
-                let theirs = std::process::Command::new("cjpeg")
+                let theirs = crate::external::command("cjpeg")
                     .args([
                         "-progressive",
                         "-dct",
@@ -233,7 +233,7 @@ fn progressive_jpeg_is_byte_identical_to_cjpeg() {
 fn arithmetic_progressive_jpeg_is_byte_identical_to_cjpeg() {
     use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    if std::process::Command::new("cjpeg").arg("-version").output().is_err() {
+    if crate::external::command("cjpeg").arg("-version").output().is_err() {
         return;
     }
     for name in [
@@ -256,7 +256,7 @@ fn arithmetic_progressive_jpeg_is_byte_identical_to_cjpeg() {
                 let ours = image
                     .encode(Encode::JpegArithmeticProgressive { quality, subsampling })
                     .unwrap();
-                let theirs = std::process::Command::new("cjpeg")
+                let theirs = crate::external::command("cjpeg")
                     .args([
                         "-progressive",
                         "-arithmetic",
@@ -281,7 +281,7 @@ fn arithmetic_progressive_jpeg_is_byte_identical_to_cjpeg() {
 fn arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman() {
     use imagia::Subsampling;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let have_cjpeg = std::process::Command::new("cjpeg").arg("-version").output().is_ok();
+    let have_cjpeg = crate::external::command("cjpeg").arg("-version").output().is_ok();
     for name in [
         "src00-61x37-ppm-binary.ppm",
         "src00-64x48-ppm-binary.ppm",
@@ -309,7 +309,7 @@ fn arithmetic_jpeg_is_byte_identical_to_cjpeg_and_decodes_like_huffman() {
                 let worst = a.iter().zip(&b).map(|(&x, &y)| x.abs_diff(y)).max().unwrap();
                 assert!(worst <= 3, "{name} {sample} q{quality}: decoders differ by {worst}");
                 if have_cjpeg {
-                    let theirs = std::process::Command::new("cjpeg")
+                    let theirs = crate::external::command("cjpeg")
                         .args([
                             "-arithmetic",
                             "-dct",

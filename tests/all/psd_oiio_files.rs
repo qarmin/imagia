@@ -1,7 +1,9 @@
 //! PSD files decode to the samples OpenImageIO reads (unassociated alpha): Photoshop composites with transparency
 //! un-matted from white, a transparent palette index and a bitmap (OpenImageIO's RGB taken from our 1-bit gray); for
 //! ImageMagick files, which store straight colours with the transparency flag, ImageMagick's layer is the reference.
-//! `expected.txt` holds `name width height channels fnv1a64` of the 8-bit reference (`tmp/scratch/python/oiio/psd_testdata.py`).
+//! `expected.txt` holds `name width height channels fnv1a64` of the 8-bit reference, with the colour of fully transparent
+//! pixels set to 0 (OpenImageIO keeps whatever the file holds there). The `magick_*` files are written by ImageMagick from
+//! the maintainer's photo (`scripts/make_psd_oiio_fixtures.sh`); `magick_indexed_trans.psd` gets its transparency index resource added.
 #![cfg(feature = "psd")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

@@ -54,6 +54,11 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
     let image =
         J2kImage::from_bytes_with(bytes, DecodeParameters::new().strict(true)).map_err(|e| ToString::to_string(&e))?;
     let comps = image.components();
+    if comps.iter().any(|c| c.dx != 1 || c.dy != 1) {
+        // opj_decompress converts subsampled sYCC to RGB in the application, not in openjp2; tests/all/j2k_subsampled
+        // compares our output with the tool's
+        return Err(ToString::to_string(&"subsampled components"));
+    }
     let full = comps
         .iter()
         .find(|c| c.dx == 1 && c.dy == 1)

@@ -221,7 +221,7 @@ fn cmyk_transforms_equal_jpegtran() {
         let jpeg = imagia::encode_jpeg_cmyk_with(w, h, &ink, 90, ycck, subsampling).unwrap();
         std::fs::write(&input, &jpeg).unwrap();
         for (orientation, args) in ops {
-            let Ok(out) = std::process::Command::new("jpegtran")
+            let Ok(out) = crate::external::command("jpegtran")
                 .args(args)
                 .args(["-copy", "all"])
                 .arg(&input)

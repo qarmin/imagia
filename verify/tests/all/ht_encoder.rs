@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 fn lcg(state: &mut u64) -> u32 {
-    *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
     (*state >> 33) as u32
 }
 
@@ -27,7 +29,11 @@ fn check(coefficients: &[i32], w: usize, h: usize, what: &str) {
     assert_eq!(numbps, 32 - largest.leading_zeros(), "{what}: numbps");
     for k_max in [numbps, numbps + 1, numbps + 3, 30] {
         if (numbps..=30).contains(&k_max) {
-            assert_eq!(own, reference(coefficients, w, h, k_max), "{what} {w}x{h} k_max {k_max}");
+            assert_eq!(
+                own,
+                reference(coefficients, w, h, k_max),
+                "{what} {w}x{h} k_max {k_max}"
+            );
         }
     }
 }

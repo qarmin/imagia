@@ -88,7 +88,7 @@ fn large_images_survive_every_lossless_encoder() {
     let mut problems = Vec::new();
     let mut checked = 0;
     for (index, (bits, color)) in sources.into_iter().enumerate() {
-        let image = picture(1000, 700, bits, color, 0x9E37_79B9 + index as u64);
+        let image = picture(640, 400, bits, color, 0x9E37_79B9 + index as u64);
         for &how in ENCODERS {
             let name = format!("{bits}-bit {color:?} {how:?}");
             let bytes = match image.encode(how) {

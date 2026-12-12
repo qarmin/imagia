@@ -1,6 +1,6 @@
 //! VP8 key frame decoder and encoder, vendored from image-webp 0.2.5 (MIT OR Apache-2.0, Copyright the image-rs contributors;
-//! licences in `licenses/image-webp-*`). Changes: `support.rs` replaces the crate-level error types and byteorder-lite, the
-//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix. See THIRD_PARTY.md.
+//! licences in `LICENSE_THIRD_PARTY` (image-webp)). Changes: `support.rs` replaces the crate-level error types and byteorder-lite, the
+//! benchmark modules are removed, import paths are adapted, and the encoder's RGB to YUV conversion (`yuv.rs`) pads odd and partial-macroblock edges by repeating the last pixel and converts grey values with the luma matrix. See LICENSE_THIRD_PARTY.
 #![allow(
     dead_code,
     unused,

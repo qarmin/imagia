@@ -1,6 +1,8 @@
 //! Codec-independent decoding pipeline: item resolution, grids, alpha, colour conversion and transforms.
 
+#[cfg(not(feature = "rayon"))]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(not(feature = "rayon"))]
 use std::sync::mpsc;
 
 use crate::codecs::heif::container::{
@@ -511,6 +513,27 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
         Self::decode_tiles_parallel(ids, workers, &one, place)
     }
 
+    #[cfg(feature = "rayon")]
+    fn decode_tiles_parallel(
+        ids: &[u32],
+        workers: usize,
+        one: &(impl Fn(u32) -> Result<Option<Planes>> + Sync),
+        mut place: impl FnMut(usize, Option<Planes>) -> Result<()>,
+    ) -> Result<()> {
+        use rayon::prelude::*;
+        for (batch, batch_ids) in ids.chunks(workers.max(1)).enumerate() {
+            let decoded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                batch_ids.par_iter().map(|&id| one(id)).collect::<Vec<_>>()
+            }))
+            .map_err(|_| Error::Invalid("decoder panicked on this input"))?;
+            for (k, tile) in decoded.into_iter().enumerate() {
+                place(batch * workers.max(1) + k, tile?)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(not(feature = "rayon"))]
     fn decode_tiles_parallel(
         ids: &[u32],
         workers: usize,

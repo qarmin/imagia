@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::{
     ColorType, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect, metadata,
@@ -95,7 +94,7 @@ fn dir(name: &str) -> PathBuf {
 
 #[test]
 fn exiftool_sees_the_same_after_stripping() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
@@ -103,14 +102,14 @@ fn exiftool_sees_the_same_after_stripping() {
     for (name, file) in files() {
         let path = d.join(format!("a.{name}"));
         std::fs::write(&path, &file).unwrap();
-        let out = Command::new("exiftool")
+        let out = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s"])
             .arg(&path)
             .output()
             .unwrap();
         assert!(String::from_utf8_lossy(&out.stdout).contains("Orientation"), "{name}");
         assert!(strip_metadata_file(&path, MetadataKinds::privacy()).unwrap(), "{name}");
-        let out = Command::new("exiftool")
+        let out = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s", "-validate", "-warning"])
             .arg(&path)
             .output()
@@ -128,7 +127,10 @@ fn exiftool_sees_the_same_after_stripping() {
 #[test]
 fn files_of_real_encoders_are_stripped() {
     let tools = ["heif-enc", "avifenc", "exiftool"];
-    if tools.iter().any(|t| Command::new(t).arg("--version").output().is_err()) {
+    if tools
+        .iter()
+        .any(|t| crate::external::command(t).arg("--version").output().is_err())
+    {
         eprintln!("heif-enc, avifenc or exiftool not installed, skipped");
         return;
     }
@@ -150,27 +152,10 @@ fn files_of_real_encoders_are_stripped() {
     std::fs::write(&source, &jpeg).unwrap();
     let heic = d.join("a.heic");
     let avif = d.join("a.avif");
-    assert!(
-        Command::new("heif-enc")
-            .arg("-o")
-            .arg(&heic)
-            .arg(&source)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        Command::new("avifenc")
-            .arg(&source)
-            .arg(&avif)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    crate::external::run_ok(crate::external::command("heif-enc").arg("-o").arg(&heic).arg(&source));
+    crate::external::run_ok(crate::external::command("avifenc").arg(&source).arg(&avif));
     for path in [heic, avif] {
-        let before = Command::new("exiftool")
+        let before = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s"])
             .arg(&path)
             .output()
@@ -183,7 +168,7 @@ fn files_of_real_encoders_are_stripped() {
         );
         let original = std::fs::read(&path).unwrap();
         let size_of = |path: &Path| {
-            let out = Command::new("exiftool")
+            let out = crate::external::command("exiftool")
                 .args(["-ImageSize", "-s3"])
                 .arg(path)
                 .output()
@@ -197,7 +182,7 @@ fn files_of_real_encoders_are_stripped() {
             "{}",
             path.display()
         );
-        let after = Command::new("exiftool")
+        let after = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s", "-validate", "-warning"])
             .arg(&path)
             .output()

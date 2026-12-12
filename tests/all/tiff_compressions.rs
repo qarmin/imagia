@@ -79,7 +79,7 @@ fn tiff_zstd_writer_round_trips_and_libtiff_reads_it() {
         assert_eq!(&Decode::new(&bytes).run().unwrap(), image, "{name}");
         let path = dir.join(format!("{name}.tif"));
         std::fs::write(&path, &bytes).unwrap();
-        let Ok(info) = std::process::Command::new("tiffinfo").arg(&path).output() else {
+        let Ok(info) = crate::external::command("tiffinfo").arg(&path).output() else {
             continue;
         };
         let text = String::from_utf8_lossy(&info.stdout).to_string() + &String::from_utf8_lossy(&info.stderr);
@@ -88,7 +88,7 @@ fn tiff_zstd_writer_round_trips_and_libtiff_reads_it() {
             "{name}: {text}"
         );
         let plain = dir.join(format!("{name}_plain.tif"));
-        let copy = std::process::Command::new("tiffcp")
+        let copy = crate::external::command("tiffcp")
             .args(["-c", "none"])
             .arg(&path)
             .arg(&plain)

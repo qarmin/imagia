@@ -1,4 +1,4 @@
-// Port of zune-jpegxl (a port of libjxl's fast_lossless), (c) Caleb Etemesi, MIT OR Apache-2.0 OR Zlib, see `licenses/`.
+// Port of zune-jpegxl (a port of libjxl's fast_lossless), (c) Caleb Etemesi, MIT OR Apache-2.0 OR Zlib, see `LICENSE_THIRD_PARTY`.
 //! Fast lossless modular JPEG XL encoder: 8 or 16 bit gray, gray+alpha, RGB and RGBA, sRGB colour encoding.
 #![allow(
     clippy::all,

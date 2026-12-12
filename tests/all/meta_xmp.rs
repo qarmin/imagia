@@ -10,7 +10,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::meta::{Xmp, XmpValue};
 use imagia::{
@@ -164,7 +163,7 @@ fn test_dir(name: &str) -> PathBuf {
 
 #[test]
 fn exiftool_reads_and_writes_the_same_packets() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
@@ -172,7 +171,7 @@ fn exiftool_reads_and_writes_the_same_packets() {
     for (name, file) in files() {
         let path = dir.join(format!("a.{name}"));
         std::fs::write(&path, &file).unwrap();
-        let status = Command::new("exiftool")
+        let status = crate::external::command("exiftool")
             .args([
                 "-q",
                 "-m",
@@ -204,7 +203,7 @@ fn exiftool_reads_and_writes_the_same_packets() {
             Ok(())
         })
         .unwrap();
-        let out = Command::new("exiftool")
+        let out = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s", "-XMP:all"])
             .arg(&path)
             .output()

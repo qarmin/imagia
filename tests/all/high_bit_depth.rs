@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image};
 
@@ -29,7 +28,7 @@ fn mean_error(a: &Image, b: &Image) -> f64 {
 fn ten_bit_avif_keeps_its_precision() {
     let (image, dir) = source();
     let out = dir.join("ten.avif");
-    let ok = Command::new("avifenc")
+    let ok = crate::external::command("avifenc")
         .args(["-d", "10", "-s", "8", "--min", "0", "--max", "0", "-y", "444"])
         .arg(dir.join("src.png"))
         .arg(&out)
@@ -49,7 +48,7 @@ fn ten_bit_avif_keeps_its_precision() {
 fn ten_bit_heic_keeps_its_precision() {
     let (image, dir) = source();
     let out = dir.join("ten.heic");
-    let ok = Command::new("heif-enc")
+    let ok = crate::external::command("heif-enc")
         .args(["-b", "10", "-q", "95"])
         .arg(dir.join("src.png"))
         .arg("-o")

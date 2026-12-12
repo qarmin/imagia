@@ -2,7 +2,7 @@
 
 Pure-Rust image decoding and encoding with EXIF and other metadata handling in one crate. No C/C++ dependencies and few Rust dependencies. It is meant as an alternative to [image-rs](https://github.com/image-rs/image) with more codecs and with the functions and settings that users often had to write themselves: limits, panic catching, threads per call, metadata, orientation and scaling in one place.
 
-This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d in `vendor/`, patched), Rust code copied into the tree and modified (heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [THIRD_PARTY.md](THIRD_PARTY.md) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
+This crate combines many external projects: ports of C libraries (libjpeg-turbo, DCMTK, libjxl's `fast_lossless`), vendored Rust code (rav1d in `vendor/`, patched), Rust code copied into the tree and modified (heifer-hevc-dec, image-webp), parts of other Rust crates and plain Cargo dependencies, next to code written here from the specifications. [LICENSE_THIRD_PARTY](LICENSE_THIRD_PARTY) lists every origin, the licence of each part, which files are ported and where the licence texts are; the code written here is MIT.
 
 This crate addresses several issues I encountered while using `image-rs`:
 
@@ -22,7 +22,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 
 ## Codecs and what implements them
 
-"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `THIRD_PARTY.md` lists where the code of every format comes from and under which licence.
+"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `LICENSE_THIRD_PARTY` lists where the code of every format comes from and under which licence.
 
 | format | decode | encode | implementation |
 |---|---|---|---|
@@ -147,11 +147,15 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 - `cli/` - the `imagia` command (`imagia-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
 - `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
-- `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)
+- `LICENSE_MIT_CODE` (MIT, our own code), `LICENSE_THIRD_PARTY` (origin, licence and licence text of everything else), `LICENSE_CC_BY_4_TEST_FILES` (the test data and where each family comes from)
 
 ## Tests
 
-`just test` runs everything; no external files are needed (fixtures and the corpus are committed). Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
+`just test` runs everything; no external files or programs are needed (fixtures and the corpus are committed, `cargo test` never starts an external tool). Comparisons with ImageMagick, exiftool, libjpeg-turbo, OpenJPEG and the like are `just external-tests` (`scripts/install_external_tools.sh` installs them on Debian or Ubuntu), a separate CI job. Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
+
+## License
+
+The code written for this repository is [MIT](LICENSE_MIT_CODE). Ported and vendored code keeps its own licence (BSD-2-Clause, BSD-3-Clause, IJG, MIT, Apache-2.0), listed with the text of each in [LICENSE_THIRD_PARTY](LICENSE_THIRD_PARTY). The test data written here is [CC BY 4.0](LICENSE_CC_BY_4_TEST_FILES); what each test file is and where it came from is in the same file, the few test files of other authors are in [LICENSE_THIRD_PARTY](LICENSE_THIRD_PARTY). No copyleft code is part of the library.
 
 ## AI
 

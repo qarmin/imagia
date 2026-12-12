@@ -1,5 +1,5 @@
 //! Inputs found by fuzzing; each must return (an error) promptly instead of hanging or panicking. The files are
-//! derived from third-party samples and are not part of the published crate (see THIRD_PARTY.md, "Test data"), so the tests
+//! derived from third-party samples and are not part of the published crate (see LICENSE_THIRD_PARTY, "Test data"), so the tests
 //! skip themselves when they are missing.
 
 use std::path::Path;

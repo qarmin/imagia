@@ -312,11 +312,7 @@ fn lossy_output_decodes_with_libwebp() {
         let image = smooth_image(70, 41, color);
         let src = dir.join(format!("lossy{n}.webp"));
         let out = dir.join(format!("lossy{n}.pam"));
-        std::fs::write(
-            &src,
-            image.encode(imagia::Encode::WebpLossy { quality: 80 }).unwrap(),
-        )
-        .unwrap();
+        std::fs::write(&src, image.encode(imagia::Encode::WebpLossy { quality: 80 }).unwrap()).unwrap();
         let status = std::process::Command::new("dwebp")
             .args(["-pam", "-o"])
             .arg(&out)

@@ -10,7 +10,6 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::meta::{Exif, Ifd, Tag, Value};
 use imagia::{
@@ -189,7 +188,7 @@ fn heif_files(jpeg: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
         } else {
             vec![source.as_os_str(), path.as_os_str()]
         };
-        match Command::new(tool).args(args).output() {
+        match crate::external::command(tool).args(args).output() {
             Ok(run) if run.status.success() => files.push((name, std::fs::read(&path).unwrap())),
             _ => eprintln!("{tool} not usable, {name} skipped"),
         }
@@ -288,7 +287,7 @@ fn test_dir(name: &str) -> PathBuf {
 }
 
 fn exiftool(path: &Path) -> String {
-    let out = Command::new("exiftool")
+    let out = crate::external::command("exiftool")
         .args(["-a", "-G1", "-s", "-u", "-struct"])
         .arg(path)
         .output()
@@ -310,7 +309,7 @@ fn tag_lines(listing: &str) -> Vec<String> {
 
 #[test]
 fn exiftool_reads_what_was_written_and_nothing_else_changes() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
@@ -344,7 +343,7 @@ fn exiftool_reads_what_was_written_and_nothing_else_changes() {
         if name != "png" {
             assert_eq!(a, b, "{name}");
         }
-        let status = Command::new("exiftool")
+        let status = crate::external::command("exiftool")
             .arg("-validate")
             .arg("-warning")
             .arg(&path)
@@ -357,7 +356,7 @@ fn exiftool_reads_what_was_written_and_nothing_else_changes() {
 
 #[test]
 fn files_written_by_exiftool_are_edited_in_place() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
@@ -370,7 +369,7 @@ fn files_written_by_exiftool_are_edited_in_place() {
         })
         .unwrap();
     std::fs::write(&path, jpeg).unwrap();
-    let status = Command::new("exiftool")
+    let status = crate::external::command("exiftool")
         .args([
             "-q",
             "-overwrite_original",

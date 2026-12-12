@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::Path;
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image, decode};
 
@@ -24,7 +23,7 @@ fn libheif_reads_uncompressed_heif_exactly() {
         let heic = dir.join(format!("{name}.heic"));
         let png = dir.join(format!("{name}.png"));
         std::fs::write(&heic, image.encode(Encode::HeifUncompressed).unwrap()).unwrap();
-        let Ok(run) = Command::new("heif-dec").arg(&heic).arg(&png).output() else {
+        let Ok(run) = crate::external::command("heif-dec").arg(&heic).arg(&png).output() else {
             eprintln!("heif-dec not installed, skipped");
             return;
         };

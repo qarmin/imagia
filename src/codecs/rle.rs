@@ -1,5 +1,5 @@
-// Derived from DCMTK 3.6.9 `DcmRLEEncoder` (BSD-3-Clause, Copyright (C) 1994-2026 OFFIS e.V.). Text: licenses/dcmtk-COPYRIGHT.txt,
-// details in THIRD_PARTY.md. This port was changed (Rust, own API) and is not endorsed by OFFIS.
+// Derived from DCMTK 3.6.9 `DcmRLEEncoder` (BSD-3-Clause, Copyright (C) 1994-2026 OFFIS e.V.). Text: LICENSE_THIRD_PARTY (dcmtk-COPYRIGHT.txt),
+// details in LICENSE_THIRD_PARTY. This port was changed (Rust, own API) and is not endorsed by OFFIS.
 
 //! DICOM RLE Lossless (PS3.5 Annex G). The encoder is a port of DCMTK 3.6.9 `DcmRLEEncoder` (dcrleenc.h, used
 //! the way dcrlecce.cc does: one segment per byte plane, most significant first, runs restarted at every

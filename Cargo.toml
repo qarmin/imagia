@@ -4,7 +4,7 @@ description = "Pure-Rust image decoding and encoding in one crate: every format 
 readme = "README.md"
 keywords = ["image", "heic", "avif", "jpeg", "decoder"]
 categories = ["multimedia::images", "multimedia::encoding"]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG"
 authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
@@ -38,10 +38,10 @@ default = []
 slow-tests = []
 # exposes internals to the fuzz targets, not part of the public API
 fuzzing = []
+# parallel loops of every codec use rayon's work stealing pool instead of std threads spawned per call; `Decode::threads(1)` still means no parallelism
+rayon = ["dep:rayon"]
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
 metadata = []
-# conversions between `Image` and `image::DynamicImage` (image-rs)
-image-rs = ["dep:image"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
 heif = ["pipeline", "hevc", "unci-compression", "jpeg"]
 # AVIF: the shared pipeline with the vendored rav1d as AV1 backend
@@ -164,6 +164,8 @@ bitdepth_16 = []
 [dependencies]
 # #[derive(Error)] for `Error`
 thiserror = "2"
+# feature `rayon`: parallel loops run on rayon's pool (the global one or `ThreadPool::install`) instead of threads spawned per call
+rayon = { version = "1.12", optional = true }
 # `Image::resize` (feature `resize`): SIMD resampling with Lanczos, bicubic and other filters
 fast_image_resize = { version = "6", optional = true }
 # dicom-rs adapters (feature `dicom-rs`): the PixelDataReader/PixelDataWriter traits implemented by `dicom_rs::Adapter`
@@ -176,8 +178,6 @@ miniz_oxide = { version = "0.9", default-features = false, features = ["with-all
 fdeflate = { version = "0.3", optional = true }
 # Brotli decompression of HEIF `unci` (uncompressed) items and JPEG XL `brob` metadata boxes
 brotli-decompressor = { version = "6", default-features = false, features = ["std"], optional = true }
-# conversions between `Image` and `image::DynamicImage` (feature `image-rs`)
-image = { version = "0.25", default-features = false, optional = true }
 # dependencies of the vendored rav1d (the AV1 decoder of feature `avif`, all pure Rust)
 # atomic types for plain enums and integers in shared decoder state (#[derive(Atom)])
 atomig = { version = "0.4.3", features = ["derive"], optional = true }
@@ -252,6 +252,12 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 opt-level = 3
+
+# release speed with the checks of a debug build (tests: `cargo test --profile release-checked`)
+[profile.release-checked]
+inherits = "release"
+overflow-checks = true
+debug-assertions = true
 
 # fast iterative release (local dev, no LTO)
 [profile.fast_release]

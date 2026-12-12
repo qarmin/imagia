@@ -16,7 +16,15 @@ impl Rng {
 
 const STRIDE_PAD: usize = 8;
 
-fn reference(cleanup: &[u8], refinement: &[u8], w: usize, h: usize, mm: u32, passes: u32, causal: bool) -> Option<Vec<i32>> {
+fn reference(
+    cleanup: &[u8],
+    refinement: &[u8],
+    w: usize,
+    h: usize,
+    mm: u32,
+    passes: u32,
+    causal: bool,
+) -> Option<Vec<i32>> {
     let stride = w + STRIDE_PAD;
     let mut out = vec![0u32; stride * (h + 5) + 8];
     let mut coded = cleanup.to_vec();
@@ -54,7 +62,11 @@ fn encode(rng: &mut Rng, w: usize, h: usize, mm: u32) -> Option<Vec<u8>> {
                 return 0;
             }
             let bits = rng.next() % (31 - p + 1);
-            let mag = if bits == 0 { 0 } else { rng.next() & ((1u32 << bits) - 1) };
+            let mag = if bits == 0 {
+                0
+            } else {
+                rng.next() & ((1u32 << bits) - 1)
+            };
             ((rng.next() & 1) << 31) | (mag << p)
         })
         .collect();
@@ -66,6 +78,7 @@ fn encode(rng: &mut Rng, w: usize, h: usize, mm: u32) -> Option<Vec<u8>> {
     Some(coded)
 }
 
+#[allow(clippy::too_many_arguments, reason = "one flat call per fixture")]
 fn compare(cleanup: &[u8], refinement: &[u8], w: usize, h: usize, mm: u32, passes: u32, causal: bool, what: &str) {
     let numbps = 29 - mm;
     let segments: [&[u8]; 2] = [cleanup, refinement];
@@ -100,16 +113,27 @@ fn refinement_passes_match_crate() {
     for _ in 0..4000 {
         let (w, h) = block_size(&mut rng);
         let mm = rng.next() % 29;
-        let Some(coded) = encode(&mut rng, w, h, mm) else { continue };
+        let Some(coded) = encode(&mut rng, w, h, mm) else {
+            continue;
+        };
         let len = (rng.next() % 600 + 1) as usize;
         let mut refinement: Vec<u8> = (0..len).map(|_| rng.next() as u8).collect();
-        if rng.next() % 2 == 0 {
+        if rng.next().is_multiple_of(2) {
             for b in &mut refinement {
                 *b &= 0x7F;
             }
         }
         let passes = 2 + rng.next() % 2;
-        compare(&coded, &refinement, w, h, mm, passes, rng.next() % 2 == 0, "refinement");
+        compare(
+            &coded,
+            &refinement,
+            w,
+            h,
+            mm,
+            passes,
+            rng.next().is_multiple_of(2),
+            "refinement",
+        );
     }
 }
 
@@ -126,6 +150,15 @@ fn random_segments_agree_with_crate() {
         let refinement: Vec<u8> = (0..rng.next() % 100).map(|_| rng.next() as u8).collect();
         let mm = rng.next() % 29;
         let passes = 1 + rng.next() % 3;
-        compare(&cleanup, &refinement, w, h, mm, passes, rng.next() % 2 == 0, "random");
+        compare(
+            &cleanup,
+            &refinement,
+            w,
+            h,
+            mm,
+            passes,
+            rng.next().is_multiple_of(2),
+            "random",
+        );
     }
 }

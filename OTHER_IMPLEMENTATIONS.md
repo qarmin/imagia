@@ -40,7 +40,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - Our decoder falls back to the standard K.3 Huffman tables when a stream has no DHT (MJPEG-style frames), as libjpeg-turbo does. Files like that decoded as errors before.
 - `scripts/verify_jpeg_libjpeg.py` decodes our arithmetic, arithmetic progressive, progressive, restart-interval, arithmetic restart, progressive restart and conditioned-table streams (4:4:4, 4:2:2, 4:2:0) with `djpeg` (libjpeg-turbo): all pixel-identical to our decoder.
 - 12-bit lossy JPEG (`Encode::Jpeg12`): ffmpeg decodes our files within 4/4095 at most (mean 0.7); libjpeg-turbo 2.1 has no 12-bit `djpeg`, so no second exact reference.
-- libjpeg-turbo is the source of the vendored SIMD kernels (see `THIRD_PARTY.md`).
+- libjpeg-turbo is the source of the vendored SIMD kernels (see `LICENSE_THIRD_PARTY`).
 
 ### DCMTK (libijg, through `dcmcjpeg` and `dcmdjpeg`)
 - `scripts/verify_jpeg_dcmtk.py` wraps streams in DICOM and cross-checks both directions: lossless predictors 1 to 7, baseline 4:2:2 and 4:4:4, extended and progressive (DCMTK to ours), baseline, optimised Huffman and lossless 1 to 7 (ours to DCMTK). Every case is bit-identical, also for a 2048x1536 image, so the lossy IDCT and chroma upsampling equal libijg's. Only 8-bit gray and RGB are covered.
@@ -61,7 +61,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - `scripts/verify_webp_libwebp.py` encodes with `cwebp` under 19 option sets (lossless at several effort levels, near-lossless, lossy quality 30 to 90, sharp YUV, segments, filter strength, alpha quality, `-exact`) and decodes with ours and `dwebp`; it also decodes our three encoders' output with `dwebp`. Everything is bit-identical for small and 2048x1536 RGB and RGBA images and a 1200 px photo, so the lossy path (including fancy upsampling and alpha) equals libwebp.
 
 ### libwebp / image-webp
-- image-webp (vendored, see `THIRD_PARTY.md`) is the base of our VP8 code and was the reference for our VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
+- image-webp (vendored, see `LICENSE_THIRD_PARTY`) is the base of our VP8 code and was the reference for our VP8L code. Our VP8L decoder is faster after the bit-reader refill, fast Huffman table and cached prefix-group lookups.
 - Animated WebP: ImageMagick returns all frames, our still decode returns the first; no difference found.
 
 ## JPEG 2000
@@ -82,7 +82,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 ### libjxl (`cjxl`, `djxl`)
 - `scripts/verify_jxl_libjxl.py` encodes with `cjxl` under 38 option sets (lossless at effort 1 to 9, modular with predictors, group sizes, squeeze, palette, patches, progressive modes, faster decoding; lossy distance 0.5 to 8, effort 3 to 7, EPF, gaborish, noise, photon noise, dots, resampling, group order) and decodes with ours and `djxl`. Lossless files are identical; lossy files differ by at most 1/255 (mean 0.26), for small RGB, RGBA and a 1200 px photo.
 ### jxl-oxide / zune-jpegxl
-- Vendored pieces, see `THIRD_PARTY.md`.
+- Vendored pieces, see `LICENSE_THIRD_PARTY`.
 
 ## AVIF / AV1
 
@@ -117,7 +117,7 @@ How to read the verdicts used in the survey: SAME is bit-exact, CLOSE is at most
 - JPEG-compressed YCbCr: libtiff converts to RGB inside libjpeg and ignores ReferenceBlackWhite; we did apply it to the converted RGB (fixed). Other YCbCr files match `tiff2rgba` within 2/255; ImageMagick ignores the luma coefficients, so `-bt709` files differ from it.
 - CIELab: `tiff2rgba` differs from us by up to 27/255, ImageMagick by up to 4/255; the whitepoint and the transfer function are not specified by TIFF, so neither is wrong.
 - 32-bit float: the float API keeps the stored values (premultiplied for ExtraSamples 1); the integer API reduces to 16 bit and unassociates.
-- The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `THIRD_PARTY.md`).
+- The TIFF 6.0 and Adobe Technical Note 3 texts decide predictor behaviour (see `LICENSE_THIRD_PARTY`).
 
 ## EXR
 

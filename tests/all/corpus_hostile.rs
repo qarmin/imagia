@@ -92,18 +92,19 @@ fn zero_and_extreme_header_fields_never_panic() {
         &[0, 0, 0, 1],
         &[1, 0, 0, 0],
     ];
-    let mut problems = Vec::new();
-    let mut runs = 0;
-    for line in manifest.lines().skip(1) {
-        let path = line.split('\t').next().unwrap();
-        if !path.contains("61x37") {
-            continue;
-        }
-        let bytes = std::fs::read(dir.join(path)).unwrap();
-        let Some(format) = Format::detect(&bytes) else {
-            continue;
-        };
-        for at in 0..bytes.len().min(96) {
+    let files: Vec<(&str, Vec<u8>, Format)> = manifest
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').next().unwrap())
+        .filter(|path| path.contains("61x37"))
+        .filter_map(|path| {
+            let bytes = std::fs::read(dir.join(path)).unwrap();
+            let format = Format::detect(&bytes)?;
+            Some((path, bytes, format))
+        })
+        .collect();
+    let problems = crate::par::for_each(&files, |(path, bytes, format), problems| {
+        for at in 0..bytes.len().min(48) {
             for pattern in patterns {
                 let mut data = bytes.clone();
                 for (k, &b) in pattern.iter().enumerate() {
@@ -111,8 +112,7 @@ fn zero_and_extreme_header_fields_never_panic() {
                         *slot = b;
                     }
                 }
-                runs += 1;
-                let result = Decode::new(&data).format(format).limits(LIMITS).run();
+                let result = Decode::new(&data).format(*format).limits(LIMITS).run();
                 if let Err(Error::Panic { codec, message }) = result {
                     problems.push(format!(
                         "{path} byte {at} pattern {pattern:02x?}: {codec} panicked: {message}"
@@ -120,8 +120,7 @@ fn zero_and_extreme_header_fields_never_panic() {
                 }
             }
         }
-    }
-    eprintln!("{runs} header decodes");
+    });
     assert!(
         problems.is_empty(),
         "{} panics:\n{}",

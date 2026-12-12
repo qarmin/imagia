@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::Path;
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image, decode, decode_gain_map};
 
@@ -35,7 +34,7 @@ fn libavif_gain_map_files_decode_to_the_alternate_picture() {
     let (sdr_path, alt_path, avif) = (dir.join("sdr.png"), dir.join("alt.png"), dir.join("out.avif"));
     std::fs::write(&sdr_path, sdr.encode(Encode::Png).unwrap()).unwrap();
     std::fs::write(&alt_path, alt.encode(Encode::Png).unwrap()).unwrap();
-    let Ok(run) = Command::new("avifgainmaputil")
+    let Ok(run) = crate::external::command("avifgainmaputil")
         .arg("combine")
         .args([&sdr_path, &alt_path, &avif])
         .args(["-q", "90", "--qgain-map", "90"])

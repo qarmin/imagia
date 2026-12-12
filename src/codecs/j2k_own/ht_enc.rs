@@ -1,6 +1,6 @@
 // Derived from OpenJPH (https://github.com/aous72/OpenJPH, BSD-2-Clause; copyright Aous Naman, Kakadu Software and
-// the University of New South Wales) through its Rust port htj2k. Text: licenses/openjph-LICENSE-BSD-2-Clause.txt,
-// details in THIRD_PARTY.md.
+// the University of New South Wales) through its Rust port htj2k. Text: LICENSE_THIRD_PARTY (openjph-LICENSE-BSD-2-Clause.txt),
+// details in LICENSE_THIRD_PARTY.
 
 //! HT (ITU-T T.814) block encoder, cleanup pass only, scalar, for 32-bit samples. The codeword segment is written
 //! as OpenJPH writes it: MagSgn bytes, then MEL bytes, then the VLC bytes in reverse order, with the length of the
