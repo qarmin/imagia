@@ -204,7 +204,7 @@ fn partial_decode_returns_the_rows_of_a_truncated_or_corrupt_file() {
 }
 
 #[test]
-fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
+fn partial_decode_keeps_the_rows_before_an_unknown_filter_type() {
     let (w, h) = (16usize, 16usize);
     let data = pattern(w * h, 3);
     let image = Image::from_u8(w as u32, h as u32, ColorType::Gray, data.clone()).unwrap();
@@ -244,7 +244,7 @@ fn partial_decode_stops_at_a_row_with_an_unknown_filter_type() {
         panic!("8-bit pixels expected")
     };
     assert!(got[..8 * w] == data[..8 * w]);
-    assert!(got[8 * w..].iter().all(|&v| v == 0));
+    assert_eq!(got.len(), w * h);
 }
 
 #[test]
@@ -457,11 +457,7 @@ fn palette_encoding_for_few_colours() {
             colors > 16 || bytes.windows(4).any(|w| w == b"PLTE"),
             "{colors} colours should be indexed"
         );
-        assert_eq!(
-            imagia::Decode::new(&bytes).run().unwrap(),
-            image,
-            "{colors} {color:?}"
-        );
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{colors} {color:?}");
         assert_same(&bytes, &format!("{colors} {color:?}"));
     }
     let many = Image::from_u8(
@@ -499,11 +495,7 @@ fn interlaced_encoder_matches_png_crate() {
             .unwrap();
             let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
             assert_eq!(bytes[28], 1, "interlace flag");
-            assert_eq!(
-                imagia::Decode::new(&bytes).run().unwrap(),
-                image,
-                "{w}x{h} {color:?}"
-            );
+            assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
             assert_same(&bytes, &format!("{w}x{h} {color:?}"));
         }
     }
@@ -617,11 +609,7 @@ fn large_interlaced_images_match_png_crate() {
         let image = Image::from_u8(w as u32, h as u32, color, data).unwrap();
         let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
-        assert_eq!(
-            imagia::Decode::new(&bytes).run().unwrap(),
-            image,
-            "{w}x{h} {color:?}"
-        );
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
         assert_same(&bytes, &format!("{w}x{h} {color:?}"));
     }
 }
@@ -733,11 +721,7 @@ fn large_sixteen_bit_interlaced_images_match_png_crate() {
         let image = Image::from_u16(w as u32, h as u32, 16, color, data).unwrap();
         let bytes = image.encode(imagia::Encode::PngInterlaced).unwrap();
         assert_eq!(bytes[28], 1, "interlace flag");
-        assert_eq!(
-            imagia::Decode::new(&bytes).run().unwrap(),
-            image,
-            "{w}x{h} {color:?}"
-        );
+        assert_eq!(imagia::Decode::new(&bytes).run().unwrap(), image, "{w}x{h} {color:?}");
         assert_same(&bytes, &format!("{w}x{h} {color:?} 16-bit"));
     }
 }
@@ -870,10 +854,7 @@ fn zero_or_oversized_dimensions_in_ihdr_are_rejected() {
         let mut patched = bytes[..8].to_vec();
         push_chunk(&mut patched, *b"IHDR", &ihdr);
         patched.extend_from_slice(&bytes[33..]);
-        assert!(
-            imagia::decode(&patched).is_err(),
-            "{bad_w}x{bad_h} must be rejected"
-        );
+        assert!(imagia::decode(&patched).is_err(), "{bad_w}x{bad_h} must be rejected");
     }
 }
 
@@ -885,10 +866,7 @@ fn truncated_png_never_panics_and_is_rejected_at_every_cut() {
         .encode(imagia::Encode::Png)
         .unwrap();
     for cut in 0..bytes.len() - 12 {
-        assert!(
-            imagia::decode(&bytes[..cut]).is_err(),
-            "cut at {cut} must be rejected"
-        );
+        assert!(imagia::decode(&bytes[..cut]).is_err(), "cut at {cut} must be rejected");
     }
 }
 

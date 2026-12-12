@@ -2,7 +2,9 @@
 use imagia::{ColorType, Decode, Encode, Image};
 
 fn picture(w: u32, h: u32) -> Image {
-    let data = (0..w * h).map(|i| ((i % w) * 5 + (i / w) * 3 + (i * 7 % 11)) as u8).collect();
+    let data = (0..w * h)
+        .map(|i| ((i % w) * 5 + (i / w) * 3 + (i * 7 % 11)) as u8)
+        .collect();
     Image::from_u8(w, h, ColorType::Gray, data).unwrap()
 }
 
@@ -22,7 +24,12 @@ fn crate_decode(bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn own_stream_decodes_with_the_crate() {
     let img = picture(33, 21);
-    let bytes = img.encode(Encode::Htj2k { decompositions: 3, rpcl: false }).unwrap();
+    let bytes = img
+        .encode(Encode::Htj2k {
+            decompositions: 3,
+            rpcl: false,
+        })
+        .unwrap();
     assert_eq!(crate_decode(&bytes), img.as_u8().unwrap(), "crate decodes own stream");
 }
 

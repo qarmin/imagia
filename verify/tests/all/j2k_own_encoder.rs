@@ -138,14 +138,31 @@ fn own_htj2k_streams_decode_with_openjp2_and_the_own_decoder() {
         let image = picture(w, h, color, bits, 3);
         for rpcl in [false, true] {
             let name = format!("{w}x{h} {color:?} {bits} bits, rpcl {rpcl}");
-            let own = image.encode(Encode::Htj2k { decompositions: 4, rpcl }).unwrap();
+            let own = image
+                .encode(Encode::Htj2k {
+                    decompositions: 4,
+                    rpcl,
+                })
+                .unwrap();
             assert_eq!(decode(&own).unwrap(), image, "own round trip: {name}");
-            assert_eq!(j2k_reference::decode(&own).unwrap(), image, "openjp2 reads the stream: {name}");
+            assert_eq!(
+                j2k_reference::decode(&own).unwrap(),
+                image,
+                "openjp2 reads the stream: {name}"
+            );
         }
-        let lossy = image.encode(Encode::Htj2kLossy { quality: 80, decompositions: 4 }).unwrap();
+        let lossy = image
+            .encode(Encode::Htj2kLossy {
+                quality: 80,
+                decompositions: 4,
+            })
+            .unwrap();
         let (ours, theirs) = (decode(&lossy).unwrap(), j2k_reference::decode(&lossy).unwrap());
         let (p_own, p_ref) = (psnr(&image, &ours), psnr(&image, &theirs));
         eprintln!("{w}x{h} {color:?} {bits} bits lossy: PSNR own {p_own:.1}, openjp2 {p_ref:.1}");
-        assert!((p_own - p_ref).abs() < 0.5, "lossy decoders agree: {w}x{h} {color:?} {bits}");
+        assert!(
+            (p_own - p_ref).abs() < 0.5,
+            "lossy decoders agree: {w}x{h} {color:?} {bits}"
+        );
     }
 }

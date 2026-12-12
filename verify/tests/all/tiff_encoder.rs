@@ -212,11 +212,7 @@ fn tiled_files_round_trip_and_libtiff_reads_them() {
                     .status()
                     .unwrap();
                 assert!(status.success(), "tiffcp rejects {label}");
-                assert_eq!(
-                    imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(),
-                    image,
-                    "{label}"
-                );
+                assert_eq!(imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(), image, "{label}");
             }
         }
     }
@@ -258,11 +254,7 @@ fn bigtiff_round_trips_and_libtiff_reads_it() {
                     .status()
                     .unwrap();
                 assert!(status.success(), "tiffcp rejects {label}");
-                assert_eq!(
-                    imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(),
-                    image,
-                    "{label}"
-                );
+                assert_eq!(imagia::decode(&std::fs::read(&dst).unwrap()).unwrap(), image, "{label}");
             }
         }
     }
