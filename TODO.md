@@ -160,6 +160,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.
 
 ## Performance
+
+- PNG decode of a 3000x2000 RGB8 picture takes 18 ms on 1 thread and 30-34 ms with 2, 4, 8 or 24 (both backends, `scripts/bench_thread_backends.sh`): the banded decode is slower than the serial one; find the cost (bands redoing work, allocation, the join) or raise the size above which it goes parallel. JPEG 2000 encode scales poorly (286 ms on 1 thread, 114 ms on 24).
 - Own JPEG XL decoder: the weighted predictor and `decode_channel` (per-sample property lookup), EPF, the serial piece placement in `GlobalModular::apply` and the `GlobalModular::finish` inverse transforms; lossy: EPF copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample, Gaborish clones each plane (fuse into one tiled pass as libjxl does).
 - Own JPEG 2000 decoder: `t1::decode_block_half` and `mq::Decoder::decode`, serial packet parsing, per-resolution barriers.
 - SSE4.1 middle level and NEON (aarch64) behind the existing dispatch; kernels in order: YUV to RGB, IDCT, upsampling, forward DCT, CDEF, Wiener, PNG filters, inflate copy loops.
