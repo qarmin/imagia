@@ -134,6 +134,7 @@ mod nrrd_files;
 mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
+mod par;
 mod pkm_etc;
 #[cfg(feature = "png")]
 mod png_resync;

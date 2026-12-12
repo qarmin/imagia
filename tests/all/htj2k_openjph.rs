@@ -44,6 +44,9 @@ fn expand_with(tool: &Path, path: &Path, out: &Path) -> Option<Vec<u8>> {
         .arg(out)
         .output()
         .ok()?;
+    if String::from_utf8_lossy(&status.stderr).contains("error while loading shared libraries") {
+        return None;
+    }
     assert!(
         status.status.success(),
         "ojph_expand failed on {}: {}",

@@ -52,8 +52,7 @@ fn damage_file(name: &str, bytes: &[u8], problems: &mut Vec<String>) {
 #[test]
 fn damaged_committed_modern_files_never_panic() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut problems = Vec::new();
-    let mut files = 0;
+    let mut files = Vec::new();
     for dir in DIRS {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
@@ -62,19 +61,14 @@ fn damaged_committed_modern_files_never_panic() {
                 continue;
             }
             let bytes = std::fs::read(&path).unwrap();
-            if bytes.is_empty() {
-                continue;
+            if !bytes.is_empty() {
+                files.push((format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()), bytes));
             }
-            files += 1;
-            damage_file(
-                &format!("{dir}/{}", path.file_name().unwrap().to_string_lossy()),
-                &bytes,
-                &mut problems,
-            );
         }
     }
-    eprintln!("{files} files");
-    assert!(files > 0);
+    eprintln!("{} files", files.len());
+    assert!(!files.is_empty());
+    let problems = crate::par::for_each(&files, |(name, bytes), problems| damage_file(name, bytes, problems));
     assert!(
         problems.is_empty(),
         "{} panics:\n{}",
@@ -126,11 +120,13 @@ fn damaged_generated_modern_files_never_panic() {
             },
         ),
     ];
-    let mut problems = Vec::new();
-    for (name, encode) in encodings {
-        let bytes = rgb.encode(encode).unwrap();
-        damage_file(&format!("generated {name}"), &bytes, &mut problems);
-    }
+    let files: Vec<(&str, Vec<u8>)> = encodings
+        .into_iter()
+        .map(|(name, encode)| (name, rgb.encode(encode).unwrap()))
+        .collect();
+    let problems = crate::par::for_each(&files, |(name, bytes), problems| {
+        damage_file(&format!("generated {name}"), bytes, problems);
+    });
     assert!(
         problems.is_empty(),
         "{} panics:\n{}",
