@@ -152,25 +152,8 @@ fn files_of_real_encoders_are_stripped() {
     std::fs::write(&source, &jpeg).unwrap();
     let heic = d.join("a.heic");
     let avif = d.join("a.avif");
-    assert!(
-        crate::external::command("heif-enc")
-            .arg("-o")
-            .arg(&heic)
-            .arg(&source)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(
-        crate::external::command("avifenc")
-            .arg(&source)
-            .arg(&avif)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    crate::external::run_ok(crate::external::command("heif-enc").arg("-o").arg(&heic).arg(&source));
+    crate::external::run_ok(crate::external::command("avifenc").arg(&source).arg(&avif));
     for path in [heic, avif] {
         let before = crate::external::command("exiftool")
             .args(["-a", "-G1", "-s"])

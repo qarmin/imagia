@@ -32,3 +32,15 @@ pub fn command(tool: impl AsRef<std::ffi::OsStr>) -> Command {
     );
     Command::new(tool)
 }
+
+/// Runs the command and panics with its status and stderr when it does not succeed.
+#[allow(dead_code, reason = "which tests use it depends on the enabled features")]
+pub fn run_ok(command: &mut Command) {
+    let output = command.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{command:?} failed with {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
