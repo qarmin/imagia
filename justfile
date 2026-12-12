@@ -96,30 +96,26 @@ vendor-rav1d path:
     scripts/vendor_rav1d.sh {{path}}
 
 ## release
-# `just publish`: dry run (tests, clippy, `cargo publish --dry-run`). `just publish --force` publishes for real.
-# Needs `cargo login` and a clean git tree.
-
-# dry run of publishing; add --force to really publish
+# `just publish`: tests, clippy, a dry run of `imagia` and a package listing of `imagia-cli` (its dry run needs imagia on crates.io), then asks; only a capital Y publishes `imagia` and then `imagia-cli`. Needs `cargo login` and a clean git tree.
 [group('release')]
-publish *args:
+publish:
     #!/usr/bin/env bash
     set -euo pipefail
-    force=0
-    for arg in {{args}}; do
-        case "$arg" in
-            --force) force=1 ;;
-            *) echo "unknown argument '$arg' (the only supported one is --force)" >&2; exit 2 ;;
-        esac
-    done
-    cargo test --all-features
+    version=$(cargo pkgid -p imagia | sed 's/.*[#@]//')
+    cargo test --profile release-checked --all-features
     cargo test --release --manifest-path verify/Cargo.toml
     cargo clippy --all-targets --all-features -- -D warnings
-    if [ "$force" = 1 ]; then
-        cargo publish
-    else
-        cargo publish --dry-run
-        echo "dry run ok; run 'just publish --force' to publish for real"
+    echo "== dry run: imagia $version"
+    cargo publish --dry-run -p imagia
+    echo "== package listing: imagia-cli"
+    cargo package -p imagia-cli --list
+    read -r -p "Publish imagia $version and then imagia-cli to crates.io? Type Y to confirm: " answer
+    if [ "$answer" != "Y" ]; then
+        echo "Not published."
+        exit 1
     fi
+    cargo publish -p imagia
+    cargo publish -p imagia-cli
 
 ## corpus
 # Strip metadata from corpuss/ in place (originals are copied to tmp/backups/corpus_originals)
