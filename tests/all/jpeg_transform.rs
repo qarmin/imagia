@@ -40,7 +40,8 @@ fn jpegtran(bytes: &[u8], args: &[&str]) -> Option<Vec<u8>> {
     std::fs::create_dir_all(&dir).unwrap();
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let input = dir.join(format!(
-        "jpegtran_in_{}.jpg",
+        "jpegtran_in_{}_{}.jpg",
+        std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     std::fs::write(&input, bytes).unwrap();
