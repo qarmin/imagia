@@ -29,7 +29,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 | OpenJPH (through the Rust port htj2k 0.1.1) | `src/codecs/j2k_own/ht_dec.rs`, `src/codecs/j2k_own/ht_tables.rs` | port of the HT block decoder and its tables | BSD-2-Clause | `licenses/openjph-LICENSE-BSD-2-Clause.txt` |
 | crc32fast 1.5.0 | `src/codecs/png/mod.rs` (CRC-32 by carry-less multiplication) | constants and structure adapted (Intel white-paper method) | MIT OR Apache-2.0, used under MIT | `licenses/crc32fast-LICENSE-MIT`, `licenses/crc32fast-LICENSE-APACHE` |
 | jxl-oxide crates | `src/codecs/jxl_dec/` (tables and structure), `src/codecs/jxl_lossy/` (reuses them) | adapted | MIT OR Apache-2.0, used under MIT | `licenses/jxl-oxide-LICENSE-MIT`, `licenses/jxl-oxide-LICENSE-APACHE` |
-| Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `licenses/libavif-COPYING-BSD-2-Clause`, see "Test data" |
+| Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `licenses/libavif-COPYING-BSD-2-Clause`, see `TEST_DATA.md` |
 | Cargo dependencies | `Cargo.toml` | dependency, downloaded by Cargo | each crate's own licence | the crate's package |
 
 The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG`) names every licence of code that is compiled into a build with all features; the dependencies bring their own.
@@ -113,16 +113,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Test data
 
-- `corpuss/` holds photographs of the maintainer with all metadata removed (`scripts/sanitize_corpus.py`). `cli/assets/bench_source.jpg` is `corpuss/photo_01.jpg` shrunk and re-encoded by `imagia convert`. `tests/corpus/`, `tests/corpus_broken/` and `tests/data/` are generated from them by `scripts/make_corpus.py` and similar scripts, shrunk and re-encoded with Pillow, ImageMagick, ffmpeg, DCMTK, OpenImageIO and the other tools named in the scripts, with invented alpha channels and widened bit depths. The encoders are tools only: nothing of them is distributed, and the output of an encoder is not a derivative of it.
-- `tests/heif_fixtures/*.jpg` (Pillow, `scripts/make_test_jpegs.py`), `tests/heif_fixtures/hevc/*.mp4` (ffmpeg and libx265, `scripts/make_test_hevc.py`) and `tests/avif_fixtures/encoded/*.avif` (ffmpeg and libaom, `scripts/make_test_avifs.py`) are synthetic (colour blocks, gradients, flat fills) and MIT like the tests. The files carry the encoder's version string in their metadata (x265 is GPL-2.0, libaom BSD-2-Clause, ffmpeg LGPL-2.1 or GPL).
-- Two files are mutated copies of public samples and are NOT covered by the MIT licence. They are excluded from the published crate (`exclude` in `Cargo.toml`) and the tests that use them skip themselves when the files are missing.
-
-| file | derived from | licence of the original |
-|---|---|---|
-| `tests/avif_fixtures/empty_av1_item.avif` (1875 bytes) | `tests/data/color_nogrid_alpha_nogrid_gainmap_grid.avif` of https://github.com/AOMediaCodec/libavif (differs in 1 byte) | BSD-2-Clause, Copyright 2019 Joe Drago (`licenses/libavif-COPYING-BSD-2-Clause`) |
-| `tests/avif_fixtures/hang_no_picture.avif` (4200 bytes) | most likely a fuzzer mutation of a `plum-blossom-small.*.avif` file of https://github.com/link-u/avif-sample-images (the closest match, `plum-blossom-small.profile2.10bpc.yuv422.alpha-limited.avif`, has the same length and 46% identical bytes); the seed was not recorded | CC-BY-4.0, author Ryo Hirafuji ([@ledyba-z](https://github.com/ledyba-z)), https://creativecommons.org/licenses/by/4.0/ ; changed by fuzzing |
-
-- The large sample sets used for comparisons (HEIC/HEIF/AVIF files from nokiatech/heif_conformance, strukturag/libheif, AOMediaCodec/libavif, AOMediaCodec/av1-avif, link-u/avif-sample-images, KDE/kimageformats, Exiv2, exiftool, Pillow, pillow_heif and others, and the JPEG 2000 streams of hayro-jpeg2000) are NOT part of this repository and are not redistributed; they stay under the licences of their projects. Tests that read them skip themselves when the files are missing.
+Every file under `tests/`, `corpuss/` and `cli/assets/` is described in [TEST_DATA.md](TEST_DATA.md): what it is, how it was made and under which licence. In short: almost all of it was made from the maintainer's photograph, synthetic patterns or random blocks (MIT); a few files are third party (pynrrd and srctools samples under MIT, two AVIF files under BSD-2-Clause and CC-BY-4.0, and five files of OpenImageIO-images of unknown licence that are excluded from the published crate).
 
 ## Optional dependencies
 

@@ -191,6 +191,9 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - A reference decoder for HEIC with JPEG 2000 payload, brotli/zlib-compressed `unci` and the cgohlke sequence files.
 
 ## Tests, fuzzing, CI
+
+- Test files of unknown licence (`tests/data/psd_oiio/psd_{123,bitmap,indexed_trans}.psd`, `tests/data/rla/{A4,astone64}.pic`, from OpenImageIO-images, see `TEST_DATA.md`): replace them with files written here (a PSD with a palette and transparency, a 1-bit PSD, a 4 channel PSD, two Softimage PIC files) and regenerate the `.u8` and `expected.txt` references, then drop them from `exclude` in `Cargo.toml`.
+- `TEST_DATA.md`: the scripts of the ASTC, KTX, NRRD, VTF, PKM, DDS-encoder, RLA and PSD-OIIO fixtures live in the git-ignored `tmp/scratch/python/`; commit them to `scripts/` so every file is reproducible, and record the seed of `tests/avif_fixtures/hang_no_picture.avif` and of the files in `tests/regressions/`.
 - `tests/all/corpus.rs`: pixel-exact check against the source for lossless formats (needs the master saved or regenerated deterministically).
 - Fuzz targets: more than an hour per target in CI.
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).

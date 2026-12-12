@@ -147,11 +147,15 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 - `cli/` - the `imagia` command (`imagia-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
 - `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
-- `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `licenses/` (the licence texts)
+- `LICENSE` (MIT, our own code), `THIRD_PARTY.md` (origin and licence of everything else), `TEST_DATA.md` (origin and licence of every test file), `licenses/` (the licence texts)
 
 ## Tests
 
 `just test` runs everything; no external files are needed (fixtures and the corpus are committed). Large round-trip tests run with `just test-slow` (feature `slow-tests`, meant for CI).
+
+## License
+
+The code written for this repository is [MIT](LICENSE). Ported and vendored code keeps its own licence (BSD-2-Clause, BSD-3-Clause, IJG, MIT, Apache-2.0), listed with the text of each in [THIRD_PARTY.md](THIRD_PARTY.md) and `licenses/`. The origin and licence of every test file is in [TEST_DATA.md](TEST_DATA.md). No copyleft code is part of the library.
 
 ## AI
 
