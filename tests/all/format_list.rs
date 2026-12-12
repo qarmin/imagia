@@ -78,10 +78,9 @@ fn groups_match_the_cargo_feature_groups() {
 #[test]
 #[allow(clippy::print_stderr, clippy::unwrap_used)]
 fn imagemagick_files_match_the_extension_table() {
-    use std::process::Command;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/extension_table");
     std::fs::create_dir_all(&dir).unwrap();
-    if Command::new("magick").arg("-version").output().is_err() {
+    if crate::external::command("magick").arg("-version").output().is_err() {
         eprintln!("magick not installed, skipped");
         return;
     }
@@ -90,7 +89,7 @@ fn imagemagick_files_match_the_extension_table() {
         for extension in format.extensions() {
             let path = dir.join(format!("a.{extension}"));
             let _ = std::fs::remove_file(&path);
-            let run = Command::new("magick")
+            let run = crate::external::command("magick")
                 .args(["-size", "24x16", "gradient:red-blue"])
                 .arg(&path)
                 .output()

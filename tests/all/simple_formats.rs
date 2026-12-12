@@ -839,7 +839,7 @@ fn psd_encoder_round_trips_and_imagemagick_reads_it() {
         }
         let (src, png) = (dir.join(format!("{n}.psd")), dir.join(format!("{n}.pnm")));
         std::fs::write(&src, &bytes).unwrap();
-        let Ok(out) = std::process::Command::new("convert").arg(&src).arg(&png).output() else {
+        let Ok(out) = crate::external::command("convert").arg(&src).arg(&png).output() else {
             continue;
         };
         assert!(
@@ -1050,7 +1050,7 @@ fn pillow_reads_the_block_compressed_files() {
         let bytes = image.encode(Encode::DdsBlock { format }).unwrap();
         std::fs::write(&src, &bytes).unwrap();
         let script = "import sys\nfrom PIL import Image\nopen(sys.argv[2], 'wb').write(Image.open(sys.argv[1]).convert('RGBA').tobytes())";
-        let Ok(out) = std::process::Command::new("python3")
+        let Ok(out) = crate::external::command("python3")
             .args(["-I", "-c", script])
             .arg(&src)
             .arg(&raw)
@@ -1084,7 +1084,7 @@ fn cineon_corpus_matches_imagemagick() {
         let path = entry.unwrap().path();
         let bytes = std::fs::read(&path).unwrap();
         let image = Decode::new(&bytes).run().unwrap();
-        let Ok(out) = std::process::Command::new("magick")
+        let Ok(out) = crate::external::command("magick")
             .arg(&path)
             .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
             .output()
@@ -1131,7 +1131,7 @@ fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
         if channels == 1 {
             continue;
         }
-        let Ok(out) = std::process::Command::new("magick")
+        let Ok(out) = crate::external::command("magick")
             .arg(&path)
             .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
             .output()
@@ -1175,7 +1175,7 @@ fn mtv_round_trips_and_matches_imagemagick() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/enc.mtv");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
-    if let Ok(out) = std::process::Command::new("magick").arg(&path).arg("rgb:-").output() {
+    if let Ok(out) = crate::external::command("magick").arg(&path).arg("rgb:-").output() {
         assert_eq!(out.stdout, image.as_u8().unwrap());
     }
 }
@@ -1205,7 +1205,7 @@ fn dcx_pages_round_trip_and_imagemagick_reads_them() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/enc.dcx");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
-    if let Ok(out) = std::process::Command::new("magick")
+    if let Ok(out) = crate::external::command("magick")
         .args(["identify", "-format", "%wx%h "])
         .arg(&path)
         .output()
@@ -1262,7 +1262,7 @@ fn viff_round_trips_and_matches_imagemagick() {
             ColorType::Rgb => "rgb:-",
             _ => "rgba:-",
         };
-        if let Ok(out) = std::process::Command::new("magick")
+        if let Ok(out) = crate::external::command("magick")
             .arg(&path)
             .args(["-depth", "8", wanted])
             .output()
@@ -1284,7 +1284,7 @@ fn viff_round_trips_and_matches_imagemagick() {
 fn viff_colour_map_matches_imagemagick() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/viff/src00-61x37-palette.xv");
     let ours = Decode::new(&std::fs::read(&path).unwrap()).run().unwrap();
-    if let Ok(out) = std::process::Command::new("magick")
+    if let Ok(out) = crate::external::command("magick")
         .arg(&path)
         .args(["-depth", "8", "rgb:-"])
         .output()
@@ -1304,7 +1304,7 @@ fn hrz_round_trips_and_matches_imagemagick() {
         (256, 240, ColorType::Rgb)
     );
     assert_eq!(image.encode(Encode::Hrz).unwrap(), bytes);
-    if let Ok(out) = std::process::Command::new("magick")
+    if let Ok(out) = crate::external::command("magick")
         .arg(root.join("tests/data/rgb-256x240.hrz"))
         .args(["-depth", "8", "rgb:-"])
         .output()
@@ -1365,7 +1365,7 @@ fn palm_encoder_round_trips_and_imagemagick_reads_it() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/enc_{exact}.palm"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &bytes).unwrap();
-        if let Ok(out) = std::process::Command::new("magick")
+        if let Ok(out) = crate::external::command("magick")
             .arg(&path)
             .args(["-depth", "8", "rgb:-"])
             .output()
@@ -1384,7 +1384,7 @@ fn otb_matches_imagemagick_and_round_trips() {
         assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Otb));
         let image = Decode::new(&bytes).run().unwrap();
         assert_eq!(image.encode(Encode::Otb).unwrap(), bytes, "{name}");
-        if let Ok(out) = std::process::Command::new("magick")
+        if let Ok(out) = crate::external::command("magick")
             .arg(&path)
             .args(["-depth", "8", "gray:-"])
             .output()
@@ -1422,7 +1422,7 @@ fn mat_matches_imagemagick_and_round_trips() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &bytes).unwrap();
             let readable = matches!(color, ColorType::Gray | ColorType::Rgb);
-            let converted = std::process::Command::new("magick")
+            let converted = crate::external::command("magick")
                 .arg(&path)
                 .args([
                     "-depth",
@@ -1471,7 +1471,7 @@ fn dds_mip_chain_is_written_and_readable() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/mips.dds");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, &bytes).unwrap();
-    let Ok(out) = std::process::Command::new("python3")
+    let Ok(out) = crate::external::command("python3")
         .args(["-I", "-c", "from PIL import Image,DdsImagePlugin;import sys;im=Image.open(sys.argv[1]);im.load();print(im.size, im.mode, im.info.get('mipmap_count', None) if hasattr(im,'info') else None)"])
         .arg(&path)
         .output()
@@ -1750,7 +1750,7 @@ fn miff_rle_round_trips_and_reads_hand_made_packets() {
             let path = dir.join(format!("tmp/test_out/miff_zip_{}.miff", image.channels()));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &packed).unwrap();
-            if let Ok(out) = std::process::Command::new("magick")
+            if let Ok(out) = crate::external::command("magick")
                 .arg(&path)
                 .arg("-depth")
                 .arg("8")
@@ -2183,7 +2183,7 @@ fn utah_rle_matches_imagemagick() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("noise.rle");
     std::fs::write(&path, image.encode(Encode::UtahRle).unwrap()).unwrap();
-    if let Ok(out) = std::process::Command::new("magick")
+    if let Ok(out) = crate::external::command("magick")
         .arg(&path)
         .args(["-depth", "8", "rgb:-"])
         .output()

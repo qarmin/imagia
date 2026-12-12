@@ -201,11 +201,10 @@ fn deep_tiles_decode_like_deep_scanlines() {
 /// `oiiotool --flatten` gives; skipped without the tool.
 #[test]
 fn deep_files_of_oiiotool_flatten_like_oiiotool() {
-    use std::process::Command;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/exr_deep_oiio");
     std::fs::create_dir_all(&dir).unwrap();
     let run = |args: &[&str]| {
-        Command::new("oiiotool")
+        crate::external::command("oiiotool")
             .args(args)
             .current_dir(&dir)
             .output()
@@ -270,11 +269,10 @@ fn deep_files_of_oiiotool_flatten_like_oiiotool() {
 /// uncompressed copy of them; skipped without the tool.
 #[test]
 fn oiiotool_files_of_every_compression_decode_like_oiiotool() {
-    use std::process::Command;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/exr_oiio");
     std::fs::create_dir_all(&dir).unwrap();
     let run = |args: &[&str]| -> Option<()> {
-        let out = Command::new("oiiotool").args(args).current_dir(&dir).output().ok()?;
+        let out = crate::external::command("oiiotool").args(args).current_dir(&dir).output().ok()?;
         assert!(
             out.status.success(),
             "{args:?}: {}",

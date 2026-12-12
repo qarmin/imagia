@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::meta::Iptc;
 use imagia::{
@@ -102,14 +101,14 @@ fn test_dir(name: &str) -> PathBuf {
 
 #[test]
 fn exiftool_reads_and_writes_the_same_datasets() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
     let dir = test_dir("exiftool");
     let path = dir.join("a.jpg");
     std::fs::write(&path, jpeg()).unwrap();
-    let status = Command::new("exiftool")
+    let status = crate::external::command("exiftool")
         .args([
             "-q",
             "-overwrite_original",
@@ -133,7 +132,7 @@ fn exiftool_reads_and_writes_the_same_datasets() {
         i.remove("By-line").map(drop)
     })
     .unwrap();
-    let out = Command::new("exiftool")
+    let out = crate::external::command("exiftool")
         .args(["-a", "-G1", "-s", "-IPTC:all", "-charset", "iptc=UTF8"])
         .arg(&path)
         .output()

@@ -10,7 +10,6 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::{
     ColorType, Encode, Format, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect,
@@ -207,7 +206,7 @@ fn test_dir(name: &str) -> PathBuf {
 }
 
 fn exiftool(path: &Path) -> Option<String> {
-    let out = Command::new("exiftool")
+    let out = crate::external::command("exiftool")
         .args(["-a", "-G1", "-s"])
         .arg(path)
         .output()
@@ -219,7 +218,7 @@ fn exiftool(path: &Path) -> Option<String> {
 
 #[test]
 fn exiftool_agrees_about_what_is_left() {
-    if Command::new("exiftool").arg("-ver").output().is_err() {
+    if crate::external::command("exiftool").arg("-ver").output().is_err() {
         eprintln!("exiftool not installed, skipped");
         return;
     }
@@ -240,7 +239,7 @@ fn exiftool_agrees_about_what_is_left() {
     for (name, bytes) in sources {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
-        let status = Command::new("exiftool")
+        let status = crate::external::command("exiftool")
             .args([
                 "-q",
                 "-m",

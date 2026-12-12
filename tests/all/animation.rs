@@ -474,7 +474,7 @@ mod apng_encoder {
         let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, encode_frames(&src, Encode::Png, 0).unwrap()).unwrap();
-        let Ok(out) = std::process::Command::new("ffprobe")
+        let Ok(out) = crate::external::command("ffprobe")
             .args([
                 "-v",
                 "error",
@@ -629,7 +629,7 @@ mod webp_encoder {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/anim_blend.webp");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, &bytes).unwrap();
-        if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
+        if let Ok(out) = crate::external::command("webpmux").arg("-info").arg(&path).output() {
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(text.contains("Number of frames: 4"), "{text}");
         }
@@ -675,7 +675,7 @@ mod webp_encoder {
         let src: Vec<_> = (0..4).map(|i| frame(i, 100, true, true)).collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, encode_frames(&src, Encode::Webp, 0).unwrap()).unwrap();
-        let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() else {
+        let Ok(out) = crate::external::command("webpmux").arg("-info").arg(&path).output() else {
             return;
         };
         let text = String::from_utf8_lossy(&out.stdout);
@@ -726,11 +726,11 @@ mod webp_encoder {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tmp/test_out/anim_lossy_{alpha}.webp"));
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &bytes).unwrap();
-            if let Ok(out) = std::process::Command::new("webpmux").arg("-info").arg(&path).output() {
+            if let Ok(out) = crate::external::command("webpmux").arg("-info").arg(&path).output() {
                 let text = String::from_utf8_lossy(&out.stdout);
                 assert!(text.contains("Number of frames: 4"), "{text}");
             }
-            if let Ok(out) = std::process::Command::new("anim_dump")
+            if let Ok(out) = crate::external::command("anim_dump")
                 .args(["-folder", "tmp/test_out", "-prefix", "lossy_dump_"])
                 .arg(&path)
                 .output()

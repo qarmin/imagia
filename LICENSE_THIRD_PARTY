@@ -12,6 +12,8 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 - **own**: written for this repository from the format specification (see `doc/standards.md`); other implementations were used only as black-box references (`OTHER_IMPLEMENTATIONS.md`, `scripts/verify_*.py`, `scripts/compare_tree.py`), nothing was copied from them.
 - **dependency**: a crate that Cargo downloads; not part of this repository.
 
+The original copyright notices and licence texts of the vendored, ported, copied and adapted code are kept unchanged: in the headers of the files (for example `vendor/rav1d/rust_api.rs` keeps "Copyright (c) 2018 Luca Barbato") and in full under "Licence texts" at the end of this file. The changes made to that code in this repository are Copyright (c) 2026 Rafał Mikrut and are licensed under the same licence as the code they change.
+
 ## Licence summary
 
 | component | where | kind | licence | text |

@@ -3,7 +3,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::meta::Iptc;
 use imagia::{
@@ -12,7 +11,7 @@ use imagia::{
 };
 
 fn have(tool: &str, arg: &str) -> bool {
-    Command::new(tool).arg(arg).output().is_ok()
+    crate::external::command(tool).arg(arg).output().is_ok()
 }
 
 fn dir(name: &str) -> PathBuf {
@@ -33,14 +32,14 @@ fn tiff() -> Vec<u8> {
 }
 
 fn exiftool(path: &Path, args: &[&str]) -> String {
-    let out = Command::new("exiftool").args(args).arg(path).output().unwrap();
+    let out = crate::external::command("exiftool").args(args).arg(path).output().unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 fn tag(path: &Path, args: &[&str]) {
     let mut all = vec!["-q", "-m", "-overwrite_original"];
     all.extend_from_slice(args);
-    assert!(Command::new("exiftool").args(all).arg(path).status().unwrap().success());
+    assert!(crate::external::command("exiftool").args(all).arg(path).status().unwrap().success());
 }
 
 const TAGS: &[&str] = &[
@@ -125,7 +124,7 @@ fn big_tiff_and_multi_page_files_are_stripped() {
     let big = d.join("big.tif");
     let multi = d.join("multi.tif");
     assert!(
-        Command::new("magick")
+        crate::external::command("magick")
             .arg(&source)
             .arg(format!("tiff64:{}", big.display()))
             .status()
@@ -133,7 +132,7 @@ fn big_tiff_and_multi_page_files_are_stripped() {
             .success()
     );
     assert!(
-        Command::new("magick")
+        crate::external::command("magick")
             .arg(&source)
             .arg(&source)
             .arg(&multi)
@@ -164,7 +163,7 @@ fn big_tiff_and_multi_page_files_are_stripped() {
             assert_eq!(a, b, "{name}");
         }
     }
-    let pages = Command::new("magick").arg("identify").arg(&multi).output().unwrap();
+    let pages = crate::external::command("magick").arg("identify").arg(&multi).output().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&pages.stdout).lines().count(),
         2,

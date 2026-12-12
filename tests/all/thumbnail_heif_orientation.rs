@@ -10,7 +10,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::Path;
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image, Subsampling, edit_exif, thumbnail_image};
 
@@ -18,7 +17,7 @@ use imagia::{ColorType, Encode, Image, Subsampling, edit_exif, thumbnail_image};
 fn rotated_heic_avif_and_jxl_come_out_upright() {
     if ["heif-enc", "avifenc", "cjxl"]
         .iter()
-        .any(|t| Command::new(t).arg("--version").output().is_err())
+        .any(|t| crate::external::command(t).arg("--version").output().is_err())
     {
         eprintln!("heif-enc or avifenc not installed, skipped");
         return;
@@ -45,7 +44,7 @@ fn rotated_heic_avif_and_jxl_come_out_upright() {
         } else {
             vec![source.as_os_str(), path.as_os_str()]
         };
-        assert!(Command::new(tool).args(args).output().unwrap().status.success());
+        assert!(crate::external::command(tool).args(args).output().unwrap().status.success());
         let bytes = std::fs::read(&path).unwrap();
         let thumb = thumbnail_image(&bytes, 1000, 1000).unwrap();
         let pair = (thumb.image.width(), thumb.image.height());

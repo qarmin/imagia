@@ -2,8 +2,6 @@
 #![cfg(feature = "jpeg")]
 #![allow(clippy::unwrap_used)]
 
-use std::process::Command;
-
 use imagia::{ColorType, Encode, Image, Subsampling};
 
 fn picture(w: u32, h: u32, color: ColorType) -> Image {
@@ -47,7 +45,7 @@ fn restart_intervals_keep_the_pixels() {
                 std::fs::create_dir_all(&dir).unwrap();
                 let path = dir.join("restart.jpg");
                 std::fs::write(&path, &bytes).unwrap();
-                if let Ok(out) = Command::new("djpeg").args(["-pnm"]).arg(&path).output() {
+                if let Ok(out) = crate::external::command("djpeg").args(["-pnm"]).arg(&path).output() {
                     assert!(
                         out.status.success(),
                         "djpeg rejected {interval} {optimize}: {}",
@@ -89,7 +87,7 @@ fn twelve_bit_encoder_round_trips_and_ffmpeg_reads_it() {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out");
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("twelve.jpg"), &bytes).unwrap();
-            if let Ok(out) = Command::new("ffmpeg")
+            if let Ok(out) = crate::external::command("ffmpeg")
                 .args(["-v", "error", "-i"])
                 .arg(dir.join("twelve.jpg"))
                 .args(["-f", "null", "-"])
@@ -134,7 +132,7 @@ fn progressive_restart_intervals_keep_the_pixels() {
                 std::fs::create_dir_all(&dir).unwrap();
                 let path = dir.join("restart_progressive.jpg");
                 std::fs::write(&path, &bytes).unwrap();
-                if let Ok(out) = Command::new("djpeg").args(["-pnm"]).arg(&path).output() {
+                if let Ok(out) = crate::external::command("djpeg").args(["-pnm"]).arg(&path).output() {
                     assert!(
                         out.status.success() && out.stderr.is_empty(),
                         "djpeg: {}",
@@ -304,7 +302,7 @@ fn djpeg_reads_progressive_arithmetic_conditioning() {
     std::fs::create_dir_all(dir).unwrap();
     let (jpg, ppm) = (dir.join("a.jpg"), dir.join("a.ppm"));
     std::fs::write(&jpg, &bytes).unwrap();
-    let Ok(status) = Command::new("djpeg")
+    let Ok(status) = crate::external::command("djpeg")
         .arg("-dct")
         .arg("int")
         .arg("-outfile")

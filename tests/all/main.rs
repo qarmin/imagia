@@ -35,6 +35,7 @@ mod dicom_frames;
 mod dicom_rs_adapter;
 mod error_kind;
 mod exif;
+mod external;
 mod exr_deep;
 mod exr_dwa;
 mod exr_partial;

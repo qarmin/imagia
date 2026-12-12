@@ -4,7 +4,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 
 use std::path::Path;
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image, Pixels, decode};
 
@@ -83,7 +82,7 @@ fn openjpeg_reads_the_styled_streams() {
             order: 0,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
-        let Ok(run) = Command::new("opj_decompress")
+        let Ok(run) = crate::external::command("opj_decompress")
             .arg("-i")
             .arg(&path)
             .arg("-o")
@@ -231,7 +230,7 @@ fn odd_tiles_read_in_openjpeg_lossless_lossy_and_ht() {
         let path = dir.join(format!("odd_{name}.j2k"));
         let out = dir.join(format!("odd_{name}.ppm"));
         std::fs::write(&path, stream).unwrap();
-        let Ok(run) = Command::new("opj_decompress")
+        let Ok(run) = crate::external::command("opj_decompress")
             .arg("-i")
             .arg(&path)
             .arg("-o")
@@ -277,7 +276,7 @@ fn openjpeg_reads_the_tiled_streams() {
             order: 0,
         };
         std::fs::write(&path, image.encode(how).unwrap()).unwrap();
-        let Ok(run) = Command::new("opj_decompress")
+        let Ok(run) = crate::external::command("opj_decompress")
             .arg("-i")
             .arg(&path)
             .arg("-o")
@@ -379,7 +378,7 @@ fn openjpeg_reads_every_layer_prefix_with_growing_quality() {
         let mut previous = 0.0;
         for used in 1..=layers {
             let out = dir.join(format!("layers_{style:02x}_{used}.pgm"));
-            let Ok(run) = Command::new("opj_decompress")
+            let Ok(run) = crate::external::command("opj_decompress")
                 .arg("-i")
                 .arg(&path)
                 .arg("-o")
@@ -430,7 +429,7 @@ fn every_progression_order_round_trips_and_opens_in_openjpeg() {
             let path = dir.join(format!("order_{order}_{layers}_{tile}.j2k"));
             let out = dir.join(format!("order_{order}_{layers}_{tile}.ppm"));
             std::fs::write(&path, &stream).unwrap();
-            let Ok(run) = Command::new("opj_decompress")
+            let Ok(run) = crate::external::command("opj_decompress")
                 .arg("-i")
                 .arg(&path)
                 .arg("-o")
@@ -500,7 +499,7 @@ fn tile_parts_round_trip_and_read_in_openjpeg() {
         let path = dir.join(format!("parts_{name}.j2k"));
         let out = dir.join(format!("parts_{name}.ppm"));
         std::fs::write(&path, stream).unwrap();
-        let Ok(run) = Command::new("opj_decompress")
+        let Ok(run) = crate::external::command("opj_decompress")
             .arg("-i")
             .arg(&path)
             .arg("-o")
@@ -550,7 +549,7 @@ fn lossy_tile_parts_decode_like_a_single_part() {
         let path = dir.join(format!("lossy_parts_{tile}_{ht}.j2k"));
         let out = dir.join(format!("lossy_parts_{tile}_{ht}.ppm"));
         std::fs::write(&path, split).unwrap();
-        let Ok(run) = Command::new("opj_decompress")
+        let Ok(run) = crate::external::command("opj_decompress")
             .arg("-i")
             .arg(&path)
             .arg("-o")

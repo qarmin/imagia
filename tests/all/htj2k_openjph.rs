@@ -2,7 +2,6 @@
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use imagia::{ColorType, Encode, Image, Pixels, decode};
 
@@ -37,7 +36,7 @@ fn expand(path: &Path, out: &Path) -> Option<Vec<u8>> {
 }
 
 fn expand_with(tool: &Path, path: &Path, out: &Path) -> Option<Vec<u8>> {
-    let status = Command::new(tool)
+    let status = crate::external::command(tool)
         .arg("-i")
         .arg(path)
         .arg("-o")
@@ -183,7 +182,7 @@ fn our_decoder_reads_openjph_lossless_files() {
         std::fs::write(&source, pnm).unwrap();
         for order in ["LRCP", "RPCL", "CPRL"] {
             let path = dir.join(format!("ojph_{name}_{order}.j2c"));
-            let run = Command::new("ojph_compress")
+            let run = crate::external::command("ojph_compress")
                 .args(["-i"])
                 .arg(&source)
                 .arg("-o")

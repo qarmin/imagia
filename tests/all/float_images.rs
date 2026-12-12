@@ -166,12 +166,12 @@ fn exr_encoder_compressions() {
             }
             let path = format!("tmp/test_out/exr_enc_{compression:?}_{half}.exr");
             let plain = format!("tmp/test_out/exr_enc_plain_{half}.exr");
-            if std::process::Command::new("oiiotool").arg("--version").output().is_ok() {
+            if crate::external::command("oiiotool").arg("--version").output().is_ok() {
                 std::fs::create_dir_all("tmp/test_out").unwrap();
                 std::fs::write(&path, &bytes).unwrap();
                 std::fs::write(&plain, image.encode(EncodeFloat::Exr { half }).unwrap()).unwrap();
                 let tolerance = if compression == Pxr24 && !half { "0.001" } else { "0" };
-                let status = std::process::Command::new("oiiotool")
+                let status = crate::external::command("oiiotool")
                     .args([&path, &plain, "--fail", tolerance, "--diff"])
                     .status()
                     .unwrap();
@@ -255,14 +255,14 @@ fn exr_b44_encoder_is_read_like_oiiotool() {
             bytes.len(),
             plain.len()
         );
-        if std::process::Command::new("oiiotool").arg("--version").output().is_ok() {
+        if crate::external::command("oiiotool").arg("--version").output().is_ok() {
             std::fs::create_dir_all("tmp/test_out").unwrap();
             let (path, reference) = (
                 format!("tmp/test_out/b44_{w}x{h}.exr"),
                 format!("tmp/test_out/b44_{w}x{h}_ref.exr"),
             );
             std::fs::write(&path, &bytes).unwrap();
-            let status = std::process::Command::new("oiiotool")
+            let status = crate::external::command("oiiotool")
                 .args([&path, "-d", "half", "--compression", "none", "-o", &reference])
                 .status()
                 .unwrap();

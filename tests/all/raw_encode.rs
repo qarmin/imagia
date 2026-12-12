@@ -52,7 +52,7 @@ fn exiftool_reads_the_written_dng_without_warnings() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("exiftool.dng");
     std::fs::write(&path, image.encode(Encode::Dng).unwrap()).unwrap();
-    let Ok(run) = std::process::Command::new("exiftool")
+    let Ok(run) = crate::external::command("exiftool")
         .arg("-a")
         .arg("-G1")
         .arg(&path)

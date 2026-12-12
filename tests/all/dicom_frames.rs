@@ -205,7 +205,7 @@ fn subsampled_ybr_422_frames_match_dcmtk() {
         let path = dir.join(format!("{name}.dcm"));
         let out = dir.join(format!("{name}.ppm"));
         std::fs::write(&path, dicom_file(name, w, h, &frame)).unwrap();
-        let Ok(run) = std::process::Command::new("dcm2pnm")
+        let Ok(run) = crate::external::command("dcm2pnm")
             .arg("+op")
             .arg(&path)
             .arg(&out)
