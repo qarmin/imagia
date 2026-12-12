@@ -32,7 +32,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 | Test fixtures derived from libavif and avif-sample-images | `tests/avif_fixtures/empty_av1_item.avif`, `hang_no_picture.avif` | test data, excluded from the published crate | BSD-2-Clause, CC-BY-4.0 | `LICENSE_THIRD_PARTY` (libavif-COPYING-BSD-2-Clause), see `LICENSE_CC_BY_4_TEST_FILES` |
 | Cargo dependencies | `Cargo.toml` | dependency, downloaded by Cargo | each crate's own licence | the crate's package |
 
-The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG AND CC-BY-4.0`) names every licence of code that is compiled into a build with all features, plus CC-BY-4.0 for the test data in the package; the dependencies bring their own.
+The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG`) names every licence of code that is compiled into a build with all features (the images and test data are CC BY 4.0, see `LICENSE_CC_BY_4_TEST_FILES`, and are not named there); the dependencies bring their own.
 
 ## Origin of every format
 
