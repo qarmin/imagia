@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
 
       - name: Setup rust
         run: |
@@ -33,13 +34,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
       - name: Run tests
-        run: |
-          cargo test --profile release-checked --all-features
-          cargo test --profile release-checked --features all,metadata,resize,catch-panics --test all
-          cargo test --profile release-checked --all-features --features catch-panics --lib
-          cargo test --release --manifest-path verify/Cargo.toml
+        run: cargo nextest run --cargo-profile release-checked --all-features --no-fail-fast
+
+  test-std-threads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - name: Run the thread tests without rayon
+        run: cargo nextest run --cargo-profile release-checked --features all,metadata,resize,catch-panics --lib --test all --no-fail-fast -E 'test(threading) | test(threads)'
+
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: verify
+      - uses: taiki-e/install-action@nextest
+      - name: Compare with the reference crates
+        run: cargo nextest run --release --manifest-path verify/Cargo.toml --no-fail-fast
 
   external-tests:
     runs-on: ubuntu-latest
