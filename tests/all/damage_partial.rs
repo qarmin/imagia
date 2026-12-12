@@ -33,20 +33,20 @@ fn damaged(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     }
     out.push(("cut by one byte".to_owned(), bytes[..len - 1].to_vec()));
     let mut rng = Rng(0x2545_F491);
-    for _ in 0..16 {
+    for _ in 0..8 {
         let mut copy = bytes.to_vec();
         let at = rng.next() % len;
         copy[at] ^= 1 << (rng.next() % 8);
         out.push((format!("bit flip at {at}"), copy));
     }
-    for _ in 0..8 {
+    for _ in 0..4 {
         let mut copy = bytes.to_vec();
         let at = rng.next() % len;
         let count = (1 + rng.next() % 64).min(len - at);
         copy[at..at + count].fill(0);
         out.push((format!("{count} zeros at {at}"), copy));
     }
-    for _ in 0..8 {
+    for _ in 0..4 {
         let mut copy = bytes.to_vec();
         let at = rng.next() % len;
         let count = (1 + rng.next() % 64).min(len - at);

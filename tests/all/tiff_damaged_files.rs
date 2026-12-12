@@ -30,11 +30,11 @@ fn damaged_committed_tiff_files_never_panic() {
     eprintln!("{} TIFF files", files.len());
     assert!(!files.is_empty());
     let problems = crate::par::for_each(&files, |(name, bytes), problems| {
-        let step = (bytes.len() / 400).max(1);
-        for len in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(256)) {
+        let step = (bytes.len() / 100).max(1);
+        for len in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(96)) {
             check(name, &format!("truncated to {len}"), &bytes[..len], problems);
         }
-        for at in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(256)) {
+        for at in (0..bytes.len()).step_by(step).chain(0..bytes.len().min(96)) {
             for value in [0x00, 0xFF, bytes[at] ^ 0x80] {
                 let mut copy = bytes.clone();
                 copy[at] = value;

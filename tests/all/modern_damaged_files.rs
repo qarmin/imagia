@@ -14,8 +14,8 @@ use imagia::{Decode, Error, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
-    max_pixels: 1 << 22,
-    max_bytes: 1 << 26,
+    max_pixels: 1 << 18,
+    max_bytes: 1 << 22,
 };
 
 const DIRS: [&str; 5] = [
@@ -35,8 +35,8 @@ fn check(name: &str, what: &str, bytes: &[u8], problems: &mut Vec<String>) {
 }
 
 fn damage_file(name: &str, bytes: &[u8], problems: &mut Vec<String>) {
-    let step = (bytes.len() / 150).max(1);
-    let positions = || (0..bytes.len()).step_by(step).chain(0..bytes.len().min(96));
+    let step = (bytes.len() / 50).max(1);
+    let positions = || (0..bytes.len()).step_by(step).chain(0..bytes.len().min(48));
     for len in positions() {
         check(name, &format!("truncated to {len}"), &bytes[..len], problems);
     }

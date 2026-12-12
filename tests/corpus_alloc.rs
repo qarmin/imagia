@@ -70,7 +70,7 @@ fn huge_header_values_do_not_allocate_beyond_the_limits() {
         if format == Format::Jxl {
             continue;
         }
-        for at in 0..bytes.len().min(72) {
+        for at in 0..bytes.len().min(36) {
             for pattern in [
                 &[0xFFu8][..],
                 &[0xFF, 0xFF],

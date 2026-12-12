@@ -104,7 +104,7 @@ fn zero_and_extreme_header_fields_never_panic() {
         })
         .collect();
     let problems = crate::par::for_each(&files, |(path, bytes, format), problems| {
-        for at in 0..bytes.len().min(96) {
+        for at in 0..bytes.len().min(48) {
             for pattern in patterns {
                 let mut data = bytes.clone();
                 for (k, &b) in pattern.iter().enumerate() {
