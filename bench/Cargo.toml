@@ -12,7 +12,7 @@ default = []
 c-reference = ["dep:charls", "dep:openjpeg-sys", "dep:jpegxl-rs", "dep:turbojpeg-sys", "dep:turbojpeg", "dep:cc"]
 
 [dependencies]
-imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs", "image-rs"] }
+imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs"] }
 codecsls = "=0.1.0"
 dcmnorm-jpegls = "0.26"
 openjp2 = { version = "=0.7.2", default-features = false }

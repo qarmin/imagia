@@ -42,8 +42,6 @@ fuzzing = []
 rayon = ["dep:rayon"]
 # editing of EXIF tags (tag table with names and types, set/remove, compaction); reading and stripping need no feature
 metadata = []
-# conversions between `Image` and `image::DynamicImage` (image-rs)
-image-rs = ["dep:image"]
 # HEIF/HEIC: ISOBMFF container, shared pipeline, HEVC still-picture decoder, `unci` compression, JPEG items
 heif = ["pipeline", "hevc", "unci-compression", "jpeg"]
 # AVIF: the shared pipeline with the vendored rav1d as AV1 backend
@@ -180,8 +178,6 @@ miniz_oxide = { version = "0.9", default-features = false, features = ["with-all
 fdeflate = { version = "0.3", optional = true }
 # Brotli decompression of HEIF `unci` (uncompressed) items and JPEG XL `brob` metadata boxes
 brotli-decompressor = { version = "6", default-features = false, features = ["std"], optional = true }
-# conversions between `Image` and `image::DynamicImage` (feature `image-rs`)
-image = { version = "0.25", default-features = false, optional = true }
 # dependencies of the vendored rav1d (the AV1 decoder of feature `avif`, all pure Rust)
 # atomic types for plain enums and integers in shared decoder state (#[derive(Atom)])
 atomig = { version = "0.4.3", features = ["derive"], optional = true }

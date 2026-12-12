@@ -66,7 +66,6 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | DDS, BC1 to BC7 | `src/codecs/dds.rs`, `bcn.rs`, `bcn_enc.rs` | own, from the DirectX and Khronos descriptions; BC6H and BC7 are compared with Pillow, which uses bcdec (MIT or public domain), no bcdec code is known to be included | - |
 | MIFF bzip2 data | `src/codecs/bzip2.rs` | own decoder | - |
 | Resizing | `src/ops/resize.rs` | dependency `fast_image_resize` (feature `resize`) | MIT OR Apache-2.0 |
-| Conversions to the `image` crate | `src/ops/image_rs.rs` | own, uses the `image` crate (feature `image-rs`) | MIT OR Apache-2.0 |
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, ICNS, PGX, AVS, MIFF, HDR, FITS, DPX, Cineon, PSD, MTV, VIFF, HRZ, ILBM, Sixel, Degas, NEOchrome, GEM, ZX Spectrum SCR, Koala, Art Studio, Doodle, MSX, MacPaint, TIM, PIX, Palm, OTB, CUT, Xcursor, RLA, MSP, KTX, VTF, GIMP pattern and brush, PKM, FLI, NRRD, Bio-Rad, Utah RLE, Softimage, MATLAB MAT, DCX | `src/codecs/<name>.rs` | own | - |
 
 ## Vendored and ported components
