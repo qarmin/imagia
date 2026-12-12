@@ -1,6 +1,6 @@
 // Derived from libjpeg-turbo (IJG License and Modified BSD License; copyright of the Independent JPEG Group authors and
-// the libjpeg-turbo Project). Texts: licenses/libjpeg-turbo-LICENSE.md and licenses/libjpeg-IJG-README.txt, details in
-// THIRD_PARTY.md. This port was changed (Rust, no libjpeg API) and is not endorsed by the original authors.
+// the libjpeg-turbo Project). Texts: LICENSE_THIRD_PARTY (libjpeg-turbo-LICENSE.md) and LICENSE_THIRD_PARTY (libjpeg-IJG-README.txt), details in
+// LICENSE_THIRD_PARTY. This port was changed (Rust, no libjpeg API) and is not endorsed by the original authors.
 
 //! Progressive scans (T.81 G.1.2) written from the quantised blocks the optimising encoder stashes: the scan script of
 //! libjpeg's `jpeg_simple_progression` with per-scan optimal Huffman tables.

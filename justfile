@@ -84,7 +84,7 @@ upgrade:
     for manifest in Cargo.toml verify/Cargo.toml fuzz/Cargo.toml; do cargo update --manifest-path "$manifest"; done
 
 ## vendoring
-# Re-vendor rav1d from a local checkout (see THIRD_PARTY.md)
+# Re-vendor rav1d from a local checkout (see LICENSE_THIRD_PARTY)
 [group('vendoring')]
 vendor-rav1d path:
     scripts/vendor_rav1d.sh {{path}}

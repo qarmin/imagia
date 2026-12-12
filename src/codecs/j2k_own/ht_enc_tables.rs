@@ -1,6 +1,6 @@
 // Derived from OpenJPH (https://github.com/aous72/OpenJPH, BSD-2-Clause; copyright Aous Naman, Kakadu Software and
-// the University of New South Wales) through its Rust port htj2k. Text: licenses/openjph-LICENSE-BSD-2-Clause.txt,
-// details in THIRD_PARTY.md.
+// the University of New South Wales) through its Rust port htj2k. Text: LICENSE_THIRD_PARTY (openjph-LICENSE-BSD-2-Clause.txt),
+// details in LICENSE_THIRD_PARTY.
 
 //! Encoder tables of the HT block coder: the VLC source tables (Table 2 of ITU-T T.814) and the encoding tables
 //! built from them at compile time.

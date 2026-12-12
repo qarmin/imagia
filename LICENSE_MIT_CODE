@@ -1,6 +1,10 @@
+The MIT licence below covers all code and documentation written for this repository: the own parts of `src/`, `cli/`, `bench/`, `fuzz/`, `verify/`, `examples/`, `scripts/`, the Rust code of `tests/`, and the Markdown files.
+
+Not covered (see the files named here): ported, vendored and copied code and the tables taken from other projects - `LICENSE_THIRD_PARTY`; test data - `LICENSE_CC_BY_4_TEST_FILES` (and `LICENSE_THIRD_PARTY` for the few test files of other authors).
+
 MIT License
 
-Copyright (c) 2026 heifer contributors
+Copyright (c) 2026 Rafał Mikrut
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

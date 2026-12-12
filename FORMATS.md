@@ -1,6 +1,6 @@
 # Formats
 
-Every format we know of, whether imagia handles it, and which file is responsible. Where the code of each format comes from (own, ported, vendored, dependency) and under which licence is in `THIRD_PARTY.md`.
+Every format we know of, whether imagia handles it, and which file is responsible. Where the code of each format comes from (own, ported, vendored, dependency) and under which licence is in `LICENSE_THIRD_PARTY`.
 
 Test files for every format we can produce live in `tests/corpus/<corpus folder>/` (made by `scripts/make_corpus.py` from the photos in `corpuss/`, listed in `tests/corpus/manifest.tsv`). `tests/all/corpus.rs` decodes all of them; variants a decoder cannot handle yet are listed in `tests/corpus_known_failures.tsv`.
 

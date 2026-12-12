@@ -1,6 +1,6 @@
 // Derived from OpenJPH (https://github.com/aous72/OpenJPH, BSD-2-Clause; copyright of Aous Naman, Kakadu Software and
-// the University of New South Wales) through its Rust port htj2k. Text: licenses/openjph-LICENSE.txt, details in
-// THIRD_PARTY.md. Rewritten and changed for this crate; not endorsed by the original authors.
+// the University of New South Wales) through its Rust port htj2k. Text: LICENSE_THIRD_PARTY (openjph-LICENSE-BSD-2-Clause.txt), details in
+// LICENSE_THIRD_PARTY. Rewritten and changed for this crate; not endorsed by the original authors.
 
 //! VLC and UVLC decoding tables of the HT block decoder, built at compile time from the rows of Table 2 of ITU-T T.814.
 //!

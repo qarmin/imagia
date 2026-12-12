@@ -1,6 +1,6 @@
 // Derived from OpenJPH (https://github.com/aous72/OpenJPH, BSD-2-Clause; copyright of Aous Naman, Kakadu Software and
-// the University of New South Wales) through its Rust port htj2k. Text: licenses/openjph-LICENSE.txt, details in
-// THIRD_PARTY.md. Rewritten and changed for this crate; not endorsed by the original authors.
+// the University of New South Wales) through its Rust port htj2k. Text: LICENSE_THIRD_PARTY (openjph-LICENSE-BSD-2-Clause.txt), details in
+// LICENSE_THIRD_PARTY. Rewritten and changed for this crate; not endorsed by the original authors.
 
 //! High-throughput (HTJ2K, ITU-T T.814) code-block decoder: cleanup, significance propagation and magnitude refinement
 //! passes for blocks of up to 4096 samples, scalar. A block holds a cleanup segment (MEL, VLC and MagSgn streams) and
