@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Writes tests/corpus/icns/*.icns from the committed PNG corpus files and appends their manifest rows (run once)."""
+
 import struct
 from pathlib import Path
 

@@ -7,11 +7,14 @@
 //! Levels and white balance come from the unencrypted `0x7310` and `0x7313` tags of newer files. Derived from sample
 //! files and the ExifTool Sony tag tables; the block layout and curve were checked against LibRaw output.
 
-use super::bayer::{self, Bayer, GREEN, RED};
-use super::tiff::{Ifd, Tiff, first_uint, uints, words};
-use super::{RawMosaic, corrupt, dng, sony_arw1, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, Bayer, GREEN, RED},
+    corrupt, dng, sony_arw1,
+    tiff::{Ifd, Tiff, first_uint, uints, words},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const PHOTOMETRIC_CFA: u64 = 32803;
 const CURVE: u16 = 0x7010;

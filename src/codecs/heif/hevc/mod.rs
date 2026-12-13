@@ -27,9 +27,11 @@ use std::fmt;
 
 pub use hvcc::HevcConfig;
 
-use crate::codecs::heif::container::FourCc;
-use crate::codecs::heif::decode::CodecBackend;
-use crate::codecs::heif::image::{ChromaFormat, ColorInfo, YuvImage};
+use crate::codecs::heif::{
+    container::FourCc,
+    decode::CodecBackend,
+    image::{ChromaFormat, ColorInfo, YuvImage},
+};
 
 /// Errors produced while decoding an HEVC bitstream.
 #[derive(Debug, PartialEq, Eq)]

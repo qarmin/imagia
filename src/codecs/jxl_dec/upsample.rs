@@ -1,7 +1,9 @@
 //! Frame upsampling by 2, 4 or 8 with the 5x5 kernels of the image header (ported from `jxl-render` 0.12.4, MIT/Apache).
 
-use super::headers::CustomTransformData;
-use super::upsample_tables::{UP2, UP4, UP8};
+use super::{
+    headers::CustomTransformData,
+    upsample_tables::{UP2, UP4, UP8},
+};
 use crate::threading::map_parallel;
 
 const PAD: usize = 2;

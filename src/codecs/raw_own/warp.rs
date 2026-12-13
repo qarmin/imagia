@@ -1,7 +1,9 @@
 //! DNG `WarpRectilinear` (opcode 1) and `WarpFisheye` (opcode 2): lens corrections resampled bilinearly.
 
-use crate::Result;
-use crate::image::{Image, Pixels};
+use crate::{
+    Result,
+    image::{Image, Pixels},
+};
 
 /// Coefficients `kr0..kr3, kt0, kt1` of one plane.
 pub(super) type PlaneWarp = [f64; 6];

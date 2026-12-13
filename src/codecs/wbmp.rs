@@ -2,8 +2,7 @@
 //! matches the header exactly.
 
 use super::DecodeOptions;
-use crate::format::wbmp_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::wbmp_header};
 
 const CODEC: &str = "wbmp";
 

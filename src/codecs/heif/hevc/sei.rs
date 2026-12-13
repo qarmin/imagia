@@ -1,8 +1,7 @@
 //! Decoded picture hash SEI message (H.265 §D.2.19 / §D.3.19): an MD5, CRC or checksum of each
 //! decoded picture, written by the encoder so that decoders can check bit-exactness.
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::recon::Frame;
+use crate::codecs::heif::hevc::{Error, recon::Frame};
 
 /// A decoded picture hash, one value per colour component.
 #[derive(Debug, Clone, PartialEq, Eq)]

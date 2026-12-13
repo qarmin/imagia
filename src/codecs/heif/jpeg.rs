@@ -1,7 +1,9 @@
 //! JPEG (`jpeg`) items of HEIF files, decoded to full-range BT.601 YCbCr like libjpeg does.
 
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::image::{ChromaFormat, ColorInfo, YuvImage};
+use crate::codecs::heif::{
+    error::{Error, Result},
+    image::{ChromaFormat, ColorInfo, YuvImage},
+};
 
 pub fn decode(payload: &[u8], max_pixels: u64) -> Result<YuvImage> {
     let limits = crate::Limits {

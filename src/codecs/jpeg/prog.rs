@@ -6,8 +6,7 @@
 //! libjpeg's `jpeg_simple_progression` with per-scan optimal Huffman tables.
 
 use super::enc::Stored;
-use crate::Result;
-use crate::codecs::jpeg_huffman::optimal_table;
+use crate::{Result, codecs::jpeg_huffman::optimal_table};
 
 pub(super) struct Geo {
     pub h: usize,

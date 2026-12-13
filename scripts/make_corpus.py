@@ -9,6 +9,7 @@ with a box filter, so nothing recognisable remains.
 
 Usage: python3 -I scripts/make_corpus.py [--bench] [--only FORMAT_SUBSTRING]
 """
+
 import argparse
 import os
 import re
@@ -41,9 +42,11 @@ def run(*cmd: str) -> None:
 
 def ffmpeg_encoders() -> str:
     if "ffmpeg-enc" not in TOOLS:
-        TOOLS["ffmpeg-enc"] = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True
-        ).stdout if have("ffmpeg") else ""
+        TOOLS["ffmpeg-enc"] = (
+            subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+            if have("ffmpeg")
+            else ""
+        )
     return TOOLS["ffmpeg-enc"]
 
 
@@ -110,16 +113,15 @@ class Output:
         self.skipped.setdefault(fmt, why)
 
 
-
 def scrub_png(data: bytes) -> bytes:
     """Drops tIME and the date:* text chunks ImageMagick adds, so regenerating gives the same bytes."""
     out, at = [data[:8]], 8
     while at + 12 <= len(data):
-        n = int.from_bytes(data[at:at + 4], "big")
-        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + n]
+        n = int.from_bytes(data[at : at + 4], "big")
+        kind, body = data[at + 4 : at + 8], data[at + 8 : at + 8 + n]
         keep = kind != b"tIME" and not (kind in (b"tEXt", b"zTXt", b"iTXt") and body.startswith(b"date:"))
         if keep:
-            out.append(data[at:at + 12 + n])
+            out.append(data[at : at + 12 + n])
         at += 12 + n
     return b"".join(out)
 
@@ -132,10 +134,10 @@ def scrub_exr(data: bytes) -> bytes:
         name_end = out.index(0, at)
         name = bytes(out[at:name_end])
         type_end = out.index(0, name_end + 1)
-        size = int.from_bytes(out[type_end + 1:type_end + 5], "little")
+        size = int.from_bytes(out[type_end + 1 : type_end + 5], "little")
         start = type_end + 5
         if name in (b"Exif:ImageHistory", b"Software", b"capDate", b"DateTimeOriginal") or name.startswith(b"date:"):
-            out[start:start + size] = b"-" * size
+            out[start : start + size] = b"-" * size
         at = start + size
     return bytes(out)
 
@@ -147,8 +149,8 @@ def scrub_isobmff(data: bytes) -> bytes:
     def walk(start, end):
         at = start
         while at + 8 <= end:
-            size = int.from_bytes(out[at:at + 4], "big")
-            kind = bytes(out[at + 4:at + 8])
+            size = int.from_bytes(out[at : at + 4], "big")
+            kind = bytes(out[at + 4 : at + 8])
             if size < 8 or at + size > end:
                 return
             if kind in (b"moov", b"trak", b"mdia"):
@@ -156,7 +158,7 @@ def scrub_isobmff(data: bytes) -> bytes:
             elif kind in (b"mvhd", b"tkhd", b"mdhd"):
                 version = out[at + 8]
                 width = 8 if version == 1 else 4
-                out[at + 12:at + 12 + 2 * width] = bytes(2 * width)
+                out[at + 12 : at + 12 + 2 * width] = bytes(2 * width)
             at += size
 
     walk(0, len(out))
@@ -220,7 +222,17 @@ def gen_pillow(out: Output, m: Master):
     for sub, label in ((0, "444"), (1, "422"), (2, "420")):
         save("jpeg", f"{label}-q90", "jpg", m.rgb, 3, subsampling=sub, quality=90)
     save("jpeg", "420-q50-progressive", "jpg", m.rgb, 3, subsampling=2, quality=50, progressive=True)
-    save("jpeg", "444-q95-progressive-optimized", "jpg", m.rgb, 3, subsampling=0, quality=95, progressive=True, optimize=True)
+    save(
+        "jpeg",
+        "444-q95-progressive-optimized",
+        "jpg",
+        m.rgb,
+        3,
+        subsampling=0,
+        quality=95,
+        progressive=True,
+        optimize=True,
+    )
     save("jpeg", "420-restart-rows", "jpg", m.rgb, 3, subsampling=2, quality=85, restart_marker_rows=1)
     save("jpeg", "gray-q90", "jpg", m.gray, 1, quality=90)
     save("jpeg", "gray-progressive", "jpg", m.gray, 1, quality=75, progressive=True)
@@ -273,7 +285,16 @@ def gen_pillow(out: Output, m: Master):
     save("jpeg2000", "rgb-lossless", "jp2", m.rgb, 3, irreversible=False)
     save("jpeg2000", "gray-lossless", "j2k", m.gray, 1, irreversible=False)
     save("jpeg2000", "rgba-lossless", "jp2", m.rgba, 4, irreversible=False)
-    save("jpeg2000", "rgb-tiles-layers", "jp2", m.rgb, 3, tile_size=(32, 32), quality_mode="rates", quality_layers=[40, 10, 3])
+    save(
+        "jpeg2000",
+        "rgb-tiles-layers",
+        "jp2",
+        m.rgb,
+        3,
+        tile_size=(32, 32),
+        quality_mode="rates",
+        quality_layers=[40, 10, 3],
+    )
     save("dds", "rgb-uncompressed", "dds", m.rgba, 4)
 
 
@@ -302,7 +323,18 @@ def gen_magick(out: Output, m: Master):
     conv("png", "rgb-filter-none", "png", m.files["rgb"], 3, 8, "-define", "png:compression-filter=0")
     conv("png", "rgb-filter-paeth", "png", m.files["rgb"], 3, 8, "-define", "png:compression-filter=4")
     conv("tiff", "rgb16-lzw", "tif", m.files["rgb"], 3, 16, "-depth", "16", "-compress", "LZW")
-    conv("tiff", "rgb-tiled-deflate", "tif", m.files["rgb"], 3, 8, "-define", "tiff:tile-geometry=16x16", "-compress", "Zip")
+    conv(
+        "tiff",
+        "rgb-tiled-deflate",
+        "tif",
+        m.files["rgb"],
+        3,
+        8,
+        "-define",
+        "tiff:tile-geometry=16x16",
+        "-compress",
+        "Zip",
+    )
     conv("tiff", "rgb-planar", "tif", m.files["rgb"], 3, 8, "-interlace", "Plane", "-compress", "None")
     conv("tiff", "rgb-bigtiff", "tif", m.files["rgb"], 3, 8, prefix="TIFF64:")
     conv("tiff", "gray-predictor", "tif", m.files["gray"], 1, 8, "-define", "tiff:predictor=2", "-compress", "LZW")
@@ -310,36 +342,181 @@ def gen_magick(out: Output, m: Master):
     conv("tiff", "rgb-jpeg", "tif", m.files["rgb"], 3, 8, "-compress", "JPEG", "-quality", "85")
     conv("tiff", "rgb-lzw-lsb-fill-order", "tif", m.files["rgb"], 3, 8, "-compress", "LZW", "-endian", "MSB")
     conv("tiff", "rgb-little-endian", "tif", m.files["rgb"], 3, 8, "-endian", "LSB", "-compress", "None")
-    conv("tiff", "gray-float32", "tif", m.files["gray"], 1, 32, "-define", "quantum:format=floating-point", "-depth", "32", "-compress", "None")
+    conv(
+        "tiff",
+        "gray-float32",
+        "tif",
+        m.files["gray"],
+        1,
+        32,
+        "-define",
+        "quantum:format=floating-point",
+        "-depth",
+        "32",
+        "-compress",
+        "None",
+    )
     conv("bmp", "rgb-bmp3", "bmp", m.files["rgb"], 3, 8, prefix="BMP3:")
     conv("bmp", "rgb-rle8", "bmp", m.files["rgb"], 3, 8, "-colors", "256", "-compress", "RLE", prefix="BMP:")
-    conv("bmp", "rgb-bitfields565", "bmp", m.files["rgb"], 3, 8, "-define", "bmp:format=bmp4", "-define", "bmp3:alpha=false")
+    conv(
+        "bmp",
+        "rgb-bitfields565",
+        "bmp",
+        m.files["rgb"],
+        3,
+        8,
+        "-define",
+        "bmp:format=bmp4",
+        "-define",
+        "bmp3:alpha=false",
+    )
     conv("gif", "gray", "gif", m.files["gray"], 1, 8, "-colors", "256")
     conv("gif", "rgb-interlaced", "gif", m.files["rgb"], 3, 8, "-colors", "200", "-interlace", "GIF")
     conv("hdr", "rgb-radiance", "hdr", m.files["rgb"], 3, 32)
     conv("pnm", "ppm-ascii", "ppm", m.files["rgb"], 3, 8, "-compress", "None", prefix="PPM:")
     conv("pnm", "ppm-16bit", "ppm", m.files["rgb"], 3, 16, "-depth", "16")
     conv("pnm", "pgm-16bit", "pgm", m.files["gray"], 1, 16, "-depth", "16")
-    conv("pnm", "pfm-gray-float", "pfm", m.files["gray"], 1, 32, "-depth", "32", "-define", "quantum:format=floating-point")
-    conv("png", "gray2bit", "png", m.files["gray"], 1, 2, "-depth", "2", "-define", "png:bit-depth=2", "-define", "png:color-type=0")
-    conv("png", "gray4bit", "png", m.files["gray"], 1, 4, "-depth", "4", "-define", "png:bit-depth=4", "-define", "png:color-type=0")
-    conv("png", "palette4bit", "png", m.files["rgb"], 3, 8, "-colors", "16", "-define", "png:bit-depth=4", "-define", "png:color-type=3", prefix="PNG8:")
-    conv("png", "palette-trns", "png", m.files["rgba"], 4, 8, "-colors", "64", "-define", "png:color-type=3", prefix="PNG8:")
-    conv("png", "rgba16-interlaced", "png", m.files["rgba"], 4, 16, "-depth", "16", "-interlace", "PNG", prefix="PNG64:")
-    conv("png", "gray16-interlaced", "png", m.files["gray"], 1, 16, "-depth", "16", "-interlace", "PNG", "-define", "png:bit-depth=16")
+    conv(
+        "pnm",
+        "pfm-gray-float",
+        "pfm",
+        m.files["gray"],
+        1,
+        32,
+        "-depth",
+        "32",
+        "-define",
+        "quantum:format=floating-point",
+    )
+    conv(
+        "png",
+        "gray2bit",
+        "png",
+        m.files["gray"],
+        1,
+        2,
+        "-depth",
+        "2",
+        "-define",
+        "png:bit-depth=2",
+        "-define",
+        "png:color-type=0",
+    )
+    conv(
+        "png",
+        "gray4bit",
+        "png",
+        m.files["gray"],
+        1,
+        4,
+        "-depth",
+        "4",
+        "-define",
+        "png:bit-depth=4",
+        "-define",
+        "png:color-type=0",
+    )
+    conv(
+        "png",
+        "palette4bit",
+        "png",
+        m.files["rgb"],
+        3,
+        8,
+        "-colors",
+        "16",
+        "-define",
+        "png:bit-depth=4",
+        "-define",
+        "png:color-type=3",
+        prefix="PNG8:",
+    )
+    conv(
+        "png",
+        "palette-trns",
+        "png",
+        m.files["rgba"],
+        4,
+        8,
+        "-colors",
+        "64",
+        "-define",
+        "png:color-type=3",
+        prefix="PNG8:",
+    )
+    conv(
+        "png", "rgba16-interlaced", "png", m.files["rgba"], 4, 16, "-depth", "16", "-interlace", "PNG", prefix="PNG64:"
+    )
+    conv(
+        "png",
+        "gray16-interlaced",
+        "png",
+        m.files["gray"],
+        1,
+        16,
+        "-depth",
+        "16",
+        "-interlace",
+        "PNG",
+        "-define",
+        "png:bit-depth=16",
+    )
     conv("tiff", "gray-g4", "tif", m.files["gray"], 1, 1, "-monochrome", "-compress", "Group4")
     conv("tiff", "gray-g3", "tif", m.files["gray"], 1, 1, "-monochrome", "-compress", "Fax")
     conv("tiff", "gray-packbits", "tif", m.files["gray"], 1, 8, "-compress", "RLE")
     conv("tiff", "rgb-zip-predictor", "tif", m.files["rgb"], 3, 8, "-compress", "Zip", "-define", "tiff:predictor=2")
-    conv("tiff", "rgb16-zip-predictor", "tif", m.files["rgb"], 3, 16, "-depth", "16", "-compress", "Zip", "-define", "tiff:predictor=2")
+    conv(
+        "tiff",
+        "rgb16-zip-predictor",
+        "tif",
+        m.files["rgb"],
+        3,
+        16,
+        "-depth",
+        "16",
+        "-compress",
+        "Zip",
+        "-define",
+        "tiff:predictor=2",
+    )
     conv("tiff", "rgba-assoc-alpha", "tif", m.files["rgba"], 4, 8, "-compress", "LZW")
     conv("tiff", "gray-4bit", "tif", m.files["gray"], 1, 4, "-depth", "4", "-compress", "None")
     conv("tiff", "gray-32bit", "tif", m.files["gray"], 1, 32, "-depth", "32", "-compress", "None")
     conv("tiff", "rgb-lab", "tif", m.files["rgb"], 3, 8, "-colorspace", "Lab", "-compress", "None")
-    conv("tiff", "rgb-strips-rows1", "tif", m.files["rgb"], 3, 8, "-define", "tiff:rows-per-strip=1", "-compress", "LZW")
-    conv("tiff", "rgb-jpeg-ycbcr", "tif", m.files["rgb"], 3, 8, "-compress", "JPEG", "-sampling-factor", "2x2", "-quality", "80")
-    conv("tiff", "rgb-lzw-bigendian16", "tif", m.files["rgb"], 3, 16, "-depth", "16", "-endian", "MSB", "-compress", "LZW")
-    conv("pnm", "pfm-rgb-float", "pfm", m.files["rgb"], 3, 32, "-depth", "32", "-define", "quantum:format=floating-point")
+    conv(
+        "tiff", "rgb-strips-rows1", "tif", m.files["rgb"], 3, 8, "-define", "tiff:rows-per-strip=1", "-compress", "LZW"
+    )
+    conv(
+        "tiff",
+        "rgb-jpeg-ycbcr",
+        "tif",
+        m.files["rgb"],
+        3,
+        8,
+        "-compress",
+        "JPEG",
+        "-sampling-factor",
+        "2x2",
+        "-quality",
+        "80",
+    )
+    conv(
+        "tiff",
+        "rgb-lzw-bigendian16",
+        "tif",
+        m.files["rgb"],
+        3,
+        16,
+        "-depth",
+        "16",
+        "-endian",
+        "MSB",
+        "-compress",
+        "LZW",
+    )
+    conv(
+        "pnm", "pfm-rgb-float", "pfm", m.files["rgb"], 3, 32, "-depth", "32", "-define", "quantum:format=floating-point"
+    )
     conv("qoi", "rgb", "qoi", m.files["rgb"], 3, 8)
     conv("qoi", "rgba", "qoi", m.files["rgba"], 4, 8)
     conv("farbfeld", "rgba16", "ff", m.files["rgba"], 4, 16)
@@ -441,31 +618,262 @@ def gen_ffmpeg(out: Output, m: Master):
             return
         out.record(fmt, p, w, h, channels, bits)
 
-    ff("avif", "libaom-420-8bit", "avif", None, 3, 8, "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "30", enc_name="libaom-av1", pix="yuv420p")
-    ff("avif", "libaom-444-8bit", "avif", None, 3, 8, "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "20", enc_name="libaom-av1", pix="yuv444p")
-    ff("avif", "libaom-420-10bit", "avif", None, 3, 10, "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "30", enc_name="libaom-av1", pix="yuv420p10le")
-    ff("avif", "libaom-gray", "avif", None, 1, 8, "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "25", enc_name="libaom-av1", pix="gray", source=m.files["gray"])
-    ff("avif", "libaom-alpha", "avif", None, 4, 8, "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "30", enc_name="libaom-av1", pix="yuva420p", source=m.files["rgba"])
+    ff(
+        "avif",
+        "libaom-420-8bit",
+        "avif",
+        None,
+        3,
+        8,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "30",
+        enc_name="libaom-av1",
+        pix="yuv420p",
+    )
+    ff(
+        "avif",
+        "libaom-444-8bit",
+        "avif",
+        None,
+        3,
+        8,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "20",
+        enc_name="libaom-av1",
+        pix="yuv444p",
+    )
+    ff(
+        "avif",
+        "libaom-420-10bit",
+        "avif",
+        None,
+        3,
+        10,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "30",
+        enc_name="libaom-av1",
+        pix="yuv420p10le",
+    )
+    ff(
+        "avif",
+        "libaom-gray",
+        "avif",
+        None,
+        1,
+        8,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "25",
+        enc_name="libaom-av1",
+        pix="gray",
+        source=m.files["gray"],
+    )
+    ff(
+        "avif",
+        "libaom-alpha",
+        "avif",
+        None,
+        4,
+        8,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "30",
+        enc_name="libaom-av1",
+        pix="yuva420p",
+        source=m.files["rgba"],
+    )
     ff("avif", "svtav1-420", "avif", None, 3, 8, "-c:v", "libsvtav1", "-crf", "35", enc_name="libsvtav1", pix="yuv420p")
     ff("avif", "rav1e-420", "avif", None, 3, 8, "-c:v", "librav1e", "-qp", "100", enc_name="librav1e", pix="yuv420p")
     ff("webp", "ffmpeg-lossy", "webp", None, 3, 8, "-c:v", "libwebp", "-quality", "70", enc_name="libwebp")
-    ff("webp", "ffmpeg-lossless-alpha", "webp", None, 4, 8, "-c:v", "libwebp", "-lossless", "1", enc_name="libwebp", source=m.files["rgba"])
+    ff(
+        "webp",
+        "ffmpeg-lossless-alpha",
+        "webp",
+        None,
+        4,
+        8,
+        "-c:v",
+        "libwebp",
+        "-lossless",
+        "1",
+        enc_name="libwebp",
+        source=m.files["rgba"],
+    )
     ff("jxl", "lossless", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl")
     ff("jxl", "lossy-d1", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "1", enc_name="libjxl")
-    ff("jxl", "lossy-d3-effort3", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "3", "-effort", "3", enc_name="libjxl")
-    ff("jxl", "lossless-alpha", "jxl", None, 4, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl", source=m.files["rgba"])
-    ff("jxl", "gray-lossless", "jxl", None, 1, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl", source=m.files["gray"], pix="gray")
-    ff("jxl", "lossless-16bit", "jxl", None, 3, 16, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl", source=m.png16["rgb"], pix="rgb48le")
+    ff(
+        "jxl",
+        "lossy-d3-effort3",
+        "jxl",
+        None,
+        3,
+        8,
+        "-c:v",
+        "libjxl",
+        "-distance",
+        "3",
+        "-effort",
+        "3",
+        enc_name="libjxl",
+    )
+    ff(
+        "jxl",
+        "lossless-alpha",
+        "jxl",
+        None,
+        4,
+        8,
+        "-c:v",
+        "libjxl",
+        "-distance",
+        "0",
+        enc_name="libjxl",
+        source=m.files["rgba"],
+    )
+    ff(
+        "jxl",
+        "gray-lossless",
+        "jxl",
+        None,
+        1,
+        8,
+        "-c:v",
+        "libjxl",
+        "-distance",
+        "0",
+        enc_name="libjxl",
+        source=m.files["gray"],
+        pix="gray",
+    )
+    ff(
+        "jxl",
+        "lossless-16bit",
+        "jxl",
+        None,
+        3,
+        16,
+        "-c:v",
+        "libjxl",
+        "-distance",
+        "0",
+        enc_name="libjxl",
+        source=m.png16["rgb"],
+        pix="rgb48le",
+    )
     ff("jpeg2000", "ffmpeg-jpeg2000-lossless", "jp2", None, 3, 8, "-c:v", "jpeg2000", "-pred", "1", enc_name="jpeg2000")
     ff("jpeg-ls", "ffmpeg-lossless-rgb", "jls", None, 3, 8, "-c:v", "jpegls", enc_name="jpegls")
-    ff("jpeg-ls", "ffmpeg-near-lossless-gray", "jls", None, 1, 8, "-c:v", "jpegls", "-pred", "2", enc_name="jpegls", source=m.files["gray"], pix="gray")
+    ff(
+        "jpeg-ls",
+        "ffmpeg-near-lossless-gray",
+        "jls",
+        None,
+        1,
+        8,
+        "-c:v",
+        "jpegls",
+        "-pred",
+        "2",
+        enc_name="jpegls",
+        source=m.files["gray"],
+        pix="gray",
+    )
     ff("jpeg-lossless", "ffmpeg-ljpeg-rgb", "ljpg", None, 3, 8, "-c:v", "ljpeg", enc_name="ljpeg", pix="bgr24")
     ff("exr", "half-rgb", "exr", None, 3, 16, "-c:v", "exr", "-format", "half", enc_name="exr")
-    ff("exr", "float-rgb-zip16", "exr", None, 3, 32, "-c:v", "exr", "-format", "float", "-compression", "zip16", enc_name="exr")
-    ff("exr", "half-rgb-none", "exr", None, 3, 16, "-c:v", "exr", "-format", "half", "-compression", "none", enc_name="exr")
-    ff("exr", "half-rgb-zip1", "exr", None, 3, 16, "-c:v", "exr", "-format", "half", "-compression", "zip1", enc_name="exr")
-    ff("exr", "float-rgba-rle", "exr", None, 4, 32, "-c:v", "exr", "-format", "float", "-compression", "rle", enc_name="exr", source=m.files["rgba"])
-    ff("exr", "half-rgba-rle", "exr", None, 4, 16, "-c:v", "exr", "-format", "half", "-compression", "rle", enc_name="exr", source=m.files["rgba"])
+    ff(
+        "exr",
+        "float-rgb-zip16",
+        "exr",
+        None,
+        3,
+        32,
+        "-c:v",
+        "exr",
+        "-format",
+        "float",
+        "-compression",
+        "zip16",
+        enc_name="exr",
+    )
+    ff(
+        "exr",
+        "half-rgb-none",
+        "exr",
+        None,
+        3,
+        16,
+        "-c:v",
+        "exr",
+        "-format",
+        "half",
+        "-compression",
+        "none",
+        enc_name="exr",
+    )
+    ff(
+        "exr",
+        "half-rgb-zip1",
+        "exr",
+        None,
+        3,
+        16,
+        "-c:v",
+        "exr",
+        "-format",
+        "half",
+        "-compression",
+        "zip1",
+        enc_name="exr",
+    )
+    ff(
+        "exr",
+        "float-rgba-rle",
+        "exr",
+        None,
+        4,
+        32,
+        "-c:v",
+        "exr",
+        "-format",
+        "float",
+        "-compression",
+        "rle",
+        enc_name="exr",
+        source=m.files["rgba"],
+    )
+    ff(
+        "exr",
+        "half-rgba-rle",
+        "exr",
+        None,
+        4,
+        16,
+        "-c:v",
+        "exr",
+        "-format",
+        "half",
+        "-compression",
+        "rle",
+        enc_name="exr",
+        source=m.files["rgba"],
+    )
     ff("hdr", "radiance-ffmpeg", "hdr", None, 3, 32, "-c:v", "hdr", enc_name="hdr")
     ff("qoi", "ffmpeg-rgba", "qoi", None, 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
     ff("dpx", "rgb10-ffmpeg", "dpx", None, 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
@@ -493,63 +901,567 @@ def gen_cli(out: Output, m: Master):
         out.record(fmt, p, w, h, channels, bits)
 
     rgb, gray, rgba = m.files["rgb"], m.files["gray"], m.files["rgba"]
-    cli("avif", "avifenc-420-q60", "avif", "avifenc", lambda p: ["avifenc", "-q", "60", "-y", "420", str(rgb), str(p)], 3, 8)
+    cli(
+        "avif",
+        "avifenc-420-q60",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "-q", "60", "-y", "420", str(rgb), str(p)],
+        3,
+        8,
+    )
     cli("avif", "avifenc-444-lossless", "avif", "avifenc", lambda p: ["avifenc", "--lossless", str(rgb), str(p)], 3, 8)
-    cli("avif", "avifenc-422-10bit", "avif", "avifenc", lambda p: ["avifenc", "-d", "10", "-y", "422", "-q", "50", str(rgb), str(p)], 3, 10)
-    cli("avif", "avifenc-12bit", "avif", "avifenc", lambda p: ["avifenc", "-d", "12", "-q", "50", str(rgb), str(p)], 3, 12)
+    cli(
+        "avif",
+        "avifenc-422-10bit",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "-d", "10", "-y", "422", "-q", "50", str(rgb), str(p)],
+        3,
+        10,
+    )
+    cli(
+        "avif",
+        "avifenc-12bit",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "-d", "12", "-q", "50", str(rgb), str(p)],
+        3,
+        12,
+    )
     cli("avif", "avifenc-alpha", "avif", "avifenc", lambda p: ["avifenc", "-q", "60", str(rgba), str(p)], 4, 8)
-    cli("avif", "avifenc-gray-yuv400", "avif", "avifenc", lambda p: ["avifenc", "-y", "400", "-q", "60", str(gray), str(p)], 1, 8)
-    cli("avif", "avifenc-bt2020-pq-10bit", "avif", "avifenc", lambda p: ["avifenc", "-d", "10", "--cicp", "9/16/9", "-q", "50", str(rgb), str(p)], 3, 10)
-    cli("avif", "avifenc-matrix-identity", "avif", "avifenc", lambda p: ["avifenc", "--cicp", "1/13/0", "-y", "444", "-q", "70", str(rgb), str(p)], 3, 8)
-    cli("heif", "heif-enc-hevc-420", "heic", "heif-enc", lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(rgb)], 3, 8)
-    cli("heif", "heif-enc-hevc-lossless", "heic", "heif-enc", lambda p: ["heif-enc", "-L", "-o", str(p), str(rgb)], 3, 8)
-    cli("heif", "heif-enc-hevc-alpha", "heic", "heif-enc", lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(rgba)], 4, 8)
-    cli("heif", "heif-enc-hevc-10bit", "heic", "heif-enc", lambda p: ["heif-enc", "-b", "10", "-q", "60", "-o", str(p), str(m.png16["rgb"])], 3, 10)
-    cli("heif", "heif-enc-hevc-gray", "heic", "heif-enc", lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(gray)], 1, 8)
+    cli(
+        "avif",
+        "avifenc-gray-yuv400",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "-y", "400", "-q", "60", str(gray), str(p)],
+        1,
+        8,
+    )
+    cli(
+        "avif",
+        "avifenc-bt2020-pq-10bit",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "-d", "10", "--cicp", "9/16/9", "-q", "50", str(rgb), str(p)],
+        3,
+        10,
+    )
+    cli(
+        "avif",
+        "avifenc-matrix-identity",
+        "avif",
+        "avifenc",
+        lambda p: ["avifenc", "--cicp", "1/13/0", "-y", "444", "-q", "70", str(rgb), str(p)],
+        3,
+        8,
+    )
+    cli(
+        "heif",
+        "heif-enc-hevc-420",
+        "heic",
+        "heif-enc",
+        lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(rgb)],
+        3,
+        8,
+    )
+    cli(
+        "heif", "heif-enc-hevc-lossless", "heic", "heif-enc", lambda p: ["heif-enc", "-L", "-o", str(p), str(rgb)], 3, 8
+    )
+    cli(
+        "heif",
+        "heif-enc-hevc-alpha",
+        "heic",
+        "heif-enc",
+        lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(rgba)],
+        4,
+        8,
+    )
+    cli(
+        "heif",
+        "heif-enc-hevc-10bit",
+        "heic",
+        "heif-enc",
+        lambda p: ["heif-enc", "-b", "10", "-q", "60", "-o", str(p), str(m.png16["rgb"])],
+        3,
+        10,
+    )
+    cli(
+        "heif",
+        "heif-enc-hevc-gray",
+        "heic",
+        "heif-enc",
+        lambda p: ["heif-enc", "-q", "60", "-o", str(p), str(gray)],
+        1,
+        8,
+    )
     cli("jxl", "cjxl-lossless", "jxl", "cjxl", lambda p: ["cjxl", str(rgb), str(p), "-d", "0", "--quiet"], 3, 8)
     cli("jxl", "cjxl-d1-e9", "jxl", "cjxl", lambda p: ["cjxl", str(rgb), str(p), "-d", "1", "-e", "9", "--quiet"], 3, 8)
-    cli("jxl", "cjxl-vardct-d2-progressive", "jxl", "cjxl", lambda p: ["cjxl", str(rgb), str(p), "-d", "2", "-p", "--quiet"], 3, 8)
-    cli("jxl", "cjxl-modular-alpha", "jxl", "cjxl", lambda p: ["cjxl", str(rgba), str(p), "-d", "0", "-m", "1", "--quiet"], 4, 8)
+    cli(
+        "jxl",
+        "cjxl-vardct-d2-progressive",
+        "jxl",
+        "cjxl",
+        lambda p: ["cjxl", str(rgb), str(p), "-d", "2", "-p", "--quiet"],
+        3,
+        8,
+    )
+    cli(
+        "jxl",
+        "cjxl-modular-alpha",
+        "jxl",
+        "cjxl",
+        lambda p: ["cjxl", str(rgba), str(p), "-d", "0", "-m", "1", "--quiet"],
+        4,
+        8,
+    )
     cli("jxl", "cjxl-gray", "jxl", "cjxl", lambda p: ["cjxl", str(gray), str(p), "-d", "0", "--quiet"], 1, 8)
-    cli("jxl", "cjxl-16bit-lossless", "jxl", "cjxl", lambda p: ["cjxl", str(m.png16["rgb"]), str(p), "-d", "0", "--quiet"], 3, 16)
-    cli("jxl", "cjxl-lossless-jpeg-recompress", "jxl", "cjxl", lambda p: ["cjxl", str(m.workdir / "recompress.jpg"), str(p), "--quiet"], 3, 8)
-    cli("webp", "cwebp-lossy-q50", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-q", "50", str(rgb), "-o", str(p)], 3, 8)
-    cli("webp", "cwebp-near-lossless", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-near_lossless", "60", str(rgb), "-o", str(p)], 3, 8)
-    cli("webp", "cwebp-lossy-alpha-q", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-q", "60", "-alpha_q", "50", str(rgba), "-o", str(p)], 4, 8)
-    cli("webp", "cwebp-sharp-yuv", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-sharp_yuv", "-q", "80", str(rgb), "-o", str(p)], 3, 8)
-    cli("webp", "cwebp-lossless-z0", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-lossless", "-z", "0", str(rgb), "-o", str(p)], 3, 8)
-    cli("webp", "cwebp-lossless-z9-m6", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-lossless", "-z", "9", "-m", "6", str(rgb), "-o", str(p)], 3, 8)
-    cli("webp", "cwebp-lossless-exact-alpha", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-lossless", "-exact", str(rgba), "-o", str(p)], 4, 8)
+    cli(
+        "jxl",
+        "cjxl-16bit-lossless",
+        "jxl",
+        "cjxl",
+        lambda p: ["cjxl", str(m.png16["rgb"]), str(p), "-d", "0", "--quiet"],
+        3,
+        16,
+    )
+    cli(
+        "jxl",
+        "cjxl-lossless-jpeg-recompress",
+        "jxl",
+        "cjxl",
+        lambda p: ["cjxl", str(m.workdir / "recompress.jpg"), str(p), "--quiet"],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-lossy-q50",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-q", "50", str(rgb), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-near-lossless",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-near_lossless", "60", str(rgb), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-lossy-alpha-q",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-q", "60", "-alpha_q", "50", str(rgba), "-o", str(p)],
+        4,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-sharp-yuv",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-sharp_yuv", "-q", "80", str(rgb), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-lossless-z0",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-lossless", "-z", "0", str(rgb), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-lossless-z9-m6",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-lossless", "-z", "9", "-m", "6", str(rgb), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "webp",
+        "cwebp-lossless-exact-alpha",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-lossless", "-exact", str(rgba), "-o", str(p)],
+        4,
+        8,
+    )
     m.rgb.quantize(40).save(m.workdir / f"{m.name}_pal.png")
-    cli("webp", "cwebp-lossless-palette", "webp", "cwebp", lambda p: ["cwebp", "-quiet", "-lossless", "-z", "9", str(m.workdir / f"{m.name}_pal.png"), "-o", str(p)], 3, 8)
-    cli("jpeg2000", "opj-rgb-lossless-rpcl", "j2k", "opj_compress", lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_rgb.ppm"), "-o", str(p), "-p", "RPCL"], 3, 8)
-    cli("jpeg2000", "opj-rgb-lossy-r30-mct", "jp2", "opj_compress", lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_rgb.ppm"), "-o", str(p), "-r", "30", "-I"], 3, 8)
-    cli("jpeg2000", "opj-gray-precincts", "j2k", "opj_compress", lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_gray.pgm"), "-o", str(p), "-c", "[32,32],[32,32]", "-n", "3"], 1, 8)
-    cli("jpeg2000", "opj-gray-16bit-lossless", "j2k", "opj_compress", lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_gray16.pgm"), "-o", str(p)], 1, 16)
-    cli("jpeg2000", "opj-tiles-eph-sop", "j2k", "opj_compress", lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_rgb.ppm"), "-o", str(p), "-t", "32,32", "-EPH", "-SOP"], 3, 8)
-    cli("jpeg", "cjpeg-arithmetic", "jpg", "cjpeg", lambda p: ["cjpeg", "-arithmetic", "-quality", "85", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-420-dct-float-progressive", "jpg", "cjpeg", lambda p: ["cjpeg", "-dct", "float", "-progressive", "-sample", "2x2", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-sampling-1x2-440", "jpg", "cjpeg", lambda p: ["cjpeg", "-sample", "1x2", "-quality", "80", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-sampling-4x1-411", "jpg", "cjpeg", lambda p: ["cjpeg", "-sample", "4x1", "-quality", "80", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-restart-blocks-baseline-noopt", "jpg", "cjpeg", lambda p: ["cjpeg", "-restart", "3", "-baseline", "-quality", "70", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-12bit", "jpg", "cjpeg", lambda p: ["cjpeg", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-12bit-gray", "jpg", "cjpeg", lambda p: ["cjpeg", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")], 1, 12)
-    cli("jpeg", "cjpeg-12bit-422", "jpg", "cjpeg", lambda p: ["cjpeg", "-precision", "12", "-sample", "2x1", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-12bit-restart", "jpg", "cjpeg", lambda p: ["cjpeg", "-precision", "12", "-restart", "3", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-12bit-progressive", "jpg", "cjpeg", lambda p: ["cjpeg", "-progressive", "-precision", "12", "-sample", "2x1", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-arithmetic-progressive", "jpg", "cjpeg", lambda p: ["cjpeg", "-progressive", "-arithmetic", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-arithmetic-12bit-progressive-restart", "jpg", "cjpeg", lambda p: ["cjpeg", "-progressive", "-arithmetic", "-precision", "12", "-restart", "3", "-sample", "2x2", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-arithmetic-gray", "jpg", "cjpeg", lambda p: ["cjpeg", "-arithmetic", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")], 1, 8)
-    cli("jpeg", "cjpeg-arithmetic-420-restart", "jpg", "cjpeg", lambda p: ["cjpeg", "-arithmetic", "-sample", "2x2", "-restart", "2", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg", "cjpeg-arithmetic-12bit", "jpg", "cjpeg", lambda p: ["cjpeg", "-arithmetic", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 12)
-    cli("jpeg", "cjpeg-arithmetic-12bit-gray", "jpg", "cjpeg", lambda p: ["cjpeg", "-arithmetic", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")], 1, 12)
-    cli("jpeg-lossless", "cjpeg-lossless-psv1", "jpg", "cjpeg", lambda p: ["cjpeg", "-lossless", "1", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")], 3, 8)
-    cli("jpeg-lossless", "cjpeg-lossless-psv4-pt1", "jpg", "cjpeg", lambda p: ["cjpeg", "-lossless", "4,1", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")], 1, 8)
-    cli("jpeg-lossless", "cjpeg-lossless-psv7-16bit", "jpg", "cjpeg", lambda p: ["cjpeg", "-precision", "16", "-lossless", "7", "-outfile", str(p), str(m.workdir / f"{m.name}_gray16.pgm")], 1, 16)
+    cli(
+        "webp",
+        "cwebp-lossless-palette",
+        "webp",
+        "cwebp",
+        lambda p: ["cwebp", "-quiet", "-lossless", "-z", "9", str(m.workdir / f"{m.name}_pal.png"), "-o", str(p)],
+        3,
+        8,
+    )
+    cli(
+        "jpeg2000",
+        "opj-rgb-lossless-rpcl",
+        "j2k",
+        "opj_compress",
+        lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_rgb.ppm"), "-o", str(p), "-p", "RPCL"],
+        3,
+        8,
+    )
+    cli(
+        "jpeg2000",
+        "opj-rgb-lossy-r30-mct",
+        "jp2",
+        "opj_compress",
+        lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_rgb.ppm"), "-o", str(p), "-r", "30", "-I"],
+        3,
+        8,
+    )
+    cli(
+        "jpeg2000",
+        "opj-gray-precincts",
+        "j2k",
+        "opj_compress",
+        lambda p: [
+            "opj_compress",
+            "-i",
+            str(m.workdir / f"{m.name}_gray.pgm"),
+            "-o",
+            str(p),
+            "-c",
+            "[32,32],[32,32]",
+            "-n",
+            "3",
+        ],
+        1,
+        8,
+    )
+    cli(
+        "jpeg2000",
+        "opj-gray-16bit-lossless",
+        "j2k",
+        "opj_compress",
+        lambda p: ["opj_compress", "-i", str(m.workdir / f"{m.name}_gray16.pgm"), "-o", str(p)],
+        1,
+        16,
+    )
+    cli(
+        "jpeg2000",
+        "opj-tiles-eph-sop",
+        "j2k",
+        "opj_compress",
+        lambda p: [
+            "opj_compress",
+            "-i",
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+            "-o",
+            str(p),
+            "-t",
+            "32,32",
+            "-EPH",
+            "-SOP",
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-arithmetic", "-quality", "85", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-420-dct-float-progressive",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-dct",
+            "float",
+            "-progressive",
+            "-sample",
+            "2x2",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-sampling-1x2-440",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-sample",
+            "1x2",
+            "-quality",
+            "80",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-sampling-4x1-411",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-sample",
+            "4x1",
+            "-quality",
+            "80",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-restart-blocks-baseline-noopt",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-restart",
+            "3",
+            "-baseline",
+            "-quality",
+            "70",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-12bit",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-12bit-gray",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-precision", "12", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")],
+        1,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-12bit-422",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-precision",
+            "12",
+            "-sample",
+            "2x1",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-12bit-restart",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-precision",
+            "12",
+            "-restart",
+            "3",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-12bit-progressive",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-progressive",
+            "-precision",
+            "12",
+            "-sample",
+            "2x1",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-progressive",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-progressive", "-arithmetic", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-12bit-progressive-restart",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-progressive",
+            "-arithmetic",
+            "-precision",
+            "12",
+            "-restart",
+            "3",
+            "-sample",
+            "2x2",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-gray",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-arithmetic", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")],
+        1,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-420-restart",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-arithmetic",
+            "-sample",
+            "2x2",
+            "-restart",
+            "2",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-12bit",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-arithmetic",
+            "-precision",
+            "12",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        12,
+    )
+    cli(
+        "jpeg",
+        "cjpeg-arithmetic-12bit-gray",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-arithmetic",
+            "-precision",
+            "12",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_gray.pgm"),
+        ],
+        1,
+        12,
+    )
+    cli(
+        "jpeg-lossless",
+        "cjpeg-lossless-psv1",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-lossless", "1", "-outfile", str(p), str(m.workdir / f"{m.name}_rgb.ppm")],
+        3,
+        8,
+    )
+    cli(
+        "jpeg-lossless",
+        "cjpeg-lossless-psv4-pt1",
+        "jpg",
+        "cjpeg",
+        lambda p: ["cjpeg", "-lossless", "4,1", "-outfile", str(p), str(m.workdir / f"{m.name}_gray.pgm")],
+        1,
+        8,
+    )
+    cli(
+        "jpeg-lossless",
+        "cjpeg-lossless-psv7-16bit",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-precision",
+            "16",
+            "-lossless",
+            "7",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_gray16.pgm"),
+        ],
+        1,
+        16,
+    )
 
 
 def gen_more(out: Output, m: Master):
-    """Further variants from the missing-variant list of TODO.md: scans, progressions, layers, filters, compressions."""
+    """Further variants from the missing-variant list of docs/TODO.md: scans, progressions, layers, filters, compressions."""
     t = m.tag()
     w, h = m.size
     rgb, gray, rgba, graya = m.files["rgb"], m.files["gray"], m.files["rgba"], m.files["graya"]
@@ -583,23 +1495,91 @@ def gen_more(out: Output, m: Master):
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
 
     scans = m.workdir / "scans.txt"
-    scans.write_text("0 1 2: 0 0 0 1;\n0: 1 5 0 2;\n2: 1 63 0 1;\n1: 1 63 0 1;\n0: 6 63 0 2;\n0: 1 63 2 1;\n0: 0 0 1 0;\n2: 0 0 1 0;\n1: 0 0 1 0;\n")
+    scans.write_text(
+        "0 1 2: 0 0 0 1;\n0: 1 5 0 2;\n2: 1 63 0 1;\n1: 1 63 0 1;\n0: 6 63 0 2;\n0: 1 63 2 1;\n0: 0 0 1 0;\n2: 0 0 1 0;\n1: 0 0 1 0;\n"
+    )
     noninterleaved = m.workdir / "scans-baseline.txt"
     noninterleaved.write_text("0;\n1;\n2;\n")
     for q in (30, 75):
-        tool("jpeg", f"cjpeg-q{q}-optimize", "jpg", "cjpeg", ["-quality", q, "-optimize", "-outfile", lambda p: p, ppm], 3, 8)
-    tool("jpeg", "cjpeg-scans-spectral-successive", "jpg", "cjpeg", ["-scans", scans, "-outfile", lambda p: p, ppm], 3, 8)
-    tool("jpeg", "cjpeg-scans-non-interleaved-baseline", "jpg", "cjpeg", ["-baseline", "-scans", noninterleaved, "-outfile", lambda p: p, ppm], 3, 8)
+        tool(
+            "jpeg",
+            f"cjpeg-q{q}-optimize",
+            "jpg",
+            "cjpeg",
+            ["-quality", q, "-optimize", "-outfile", lambda p: p, ppm],
+            3,
+            8,
+        )
+    tool(
+        "jpeg", "cjpeg-scans-spectral-successive", "jpg", "cjpeg", ["-scans", scans, "-outfile", lambda p: p, ppm], 3, 8
+    )
+    tool(
+        "jpeg",
+        "cjpeg-scans-non-interleaved-baseline",
+        "jpg",
+        "cjpeg",
+        ["-baseline", "-scans", noninterleaved, "-outfile", lambda p: p, ppm],
+        3,
+        8,
+    )
     tool("jpeg", "cjpeg-gray-restart1", "jpg", "cjpeg", ["-restart", "1", "-outfile", lambda p: p, pgm], 1, 8)
-    tool("jpeg", "cjpeg-quality100-444-noopt", "jpg", "cjpeg", ["-quality", "100", "-sample", "1x1", "-baseline", "-outfile", lambda p: p, ppm], 3, 8)
+    tool(
+        "jpeg",
+        "cjpeg-quality100-444-noopt",
+        "jpg",
+        "cjpeg",
+        ["-quality", "100", "-sample", "1x1", "-baseline", "-outfile", lambda p: p, ppm],
+        3,
+        8,
+    )
     tool("jpeg", "cjpeg-sampling-2x4", "jpg", "cjpeg", ["-sample", "2x4", "-outfile", lambda p: p, ppm], 3, 8)
     tool("jpeg", "cjpeg-rgb-adobe", "jpg", "cjpeg", ["-rgb", "-outfile", lambda p: p, ppm], 3, 8)
-    tool("jpeg", "cjpeg-12bit-444-q100", "jpg", "cjpeg", ["-precision", "12", "-quality", "100", "-sample", "1x1", "-outfile", lambda p: p, ppm], 3, 12)
+    tool(
+        "jpeg",
+        "cjpeg-12bit-444-q100",
+        "jpg",
+        "cjpeg",
+        ["-precision", "12", "-quality", "100", "-sample", "1x1", "-outfile", lambda p: p, ppm],
+        3,
+        12,
+    )
     for psv in (2, 3, 5, 6):
-        tool("jpeg-lossless", f"cjpeg-lossless-psv{psv}", "jpg", "cjpeg", ["-lossless", psv, "-outfile", lambda p: p, pgm], 1, 8)
-    tool("jpeg-lossless", "cjpeg-lossless-psv1-restart", "jpg", "cjpeg", ["-lossless", "1", "-restart", "2", "-outfile", lambda p: p, pgm], 1, 8)
-    tool("jpeg-lossless", "cjpeg-lossless-psv1-pt3-rgb", "jpg", "cjpeg", ["-lossless", "1,3", "-outfile", lambda p: p, ppm], 3, 8)
-    tool("jpeg-lossless", "cjpeg-lossless-12bit-psv7", "jpg", "cjpeg", ["-precision", "12", "-lossless", "7", "-outfile", lambda p: p, pgm], 1, 12)
+        tool(
+            "jpeg-lossless",
+            f"cjpeg-lossless-psv{psv}",
+            "jpg",
+            "cjpeg",
+            ["-lossless", psv, "-outfile", lambda p: p, pgm],
+            1,
+            8,
+        )
+    tool(
+        "jpeg-lossless",
+        "cjpeg-lossless-psv1-restart",
+        "jpg",
+        "cjpeg",
+        ["-lossless", "1", "-restart", "2", "-outfile", lambda p: p, pgm],
+        1,
+        8,
+    )
+    tool(
+        "jpeg-lossless",
+        "cjpeg-lossless-psv1-pt3-rgb",
+        "jpg",
+        "cjpeg",
+        ["-lossless", "1,3", "-outfile", lambda p: p, ppm],
+        3,
+        8,
+    )
+    tool(
+        "jpeg-lossless",
+        "cjpeg-lossless-12bit-psv7",
+        "jpg",
+        "cjpeg",
+        ["-precision", "12", "-lossless", "7", "-outfile", lambda p: p, pgm],
+        1,
+        12,
+    )
 
     ppm_in = lambda p: ppm  # noqa: E731
     for name, args, ch, bits in (
@@ -632,27 +1612,139 @@ def gen_more(out: Output, m: Master):
 
     for name, ct, bits, ch, src in (
         ("gray16", 0, 16, 1, gray),
-        ("graya8", 4, 8, 2, graya), ("graya16", 4, 16, 2, graya), ("rgb8", 2, 8, 3, rgb), ("rgba8", 6, 8, 4, rgba),
+        ("graya8", 4, 8, 2, graya),
+        ("graya16", 4, 16, 2, graya),
+        ("rgb8", 2, 8, 3, rgb),
+        ("rgba8", 6, 8, 4, rgba),
     ):
-        magick("png", f"explicit-{name}", "png", src, ch, bits, "-define", f"png:color-type={ct}", "-define", f"png:bit-depth={bits}")
+        magick(
+            "png",
+            f"explicit-{name}",
+            "png",
+            src,
+            ch,
+            bits,
+            "-define",
+            f"png:color-type={ct}",
+            "-define",
+            f"png:bit-depth={bits}",
+        )
     for flt in (1, 2, 3):
         magick("png", f"rgb-filter-{flt}", "png", rgb, 3, 8, "-define", f"png:compression-filter={flt}")
-    magick("png", "rgb-filter-mixed-level9", "png", rgb, 3, 8, "-define", "png:compression-filter=5", "-define", "png:compression-level=9")
-    magick("png", "rgb-idat-split", "png", rgb, 3, 8, "-define", "png:compression-strategy=1", "-define", "png:compression-level=1")
-    tool("png", "pnmtopng-gamma-bkgd-trns", "png", "pnmtopng", ["-gamma", "0.45455", "-background", "#102030", "-transparent", "#000000", ppm], 4, 8, stdout=True)
+    magick(
+        "png",
+        "rgb-filter-mixed-level9",
+        "png",
+        rgb,
+        3,
+        8,
+        "-define",
+        "png:compression-filter=5",
+        "-define",
+        "png:compression-level=9",
+    )
+    magick(
+        "png",
+        "rgb-idat-split",
+        "png",
+        rgb,
+        3,
+        8,
+        "-define",
+        "png:compression-strategy=1",
+        "-define",
+        "png:compression-level=1",
+    )
+    tool(
+        "png",
+        "pnmtopng-gamma-bkgd-trns",
+        "png",
+        "pnmtopng",
+        ["-gamma", "0.45455", "-background", "#102030", "-transparent", "#000000", ppm],
+        4,
+        8,
+        stdout=True,
+    )
     tool("png", "pnmtopng-gray-trns", "png", "pnmtopng", ["-transparent", "#808080", pgm], 2, 8, stdout=True)
     tool("png", "pnmtopng-interlaced-rgb", "png", "pnmtopng", ["-interlace", ppm], 3, 8, stdout=True)
 
     magick("tiff", "multipage", "tif", rgb, 3, 8, "(", "+clone", "-negate", ")", "-compress", "LZW")
     magick("tiff", "rgba-associated", "tif", rgba, 4, 8, "-define", "tiff:alpha=associated", "-compress", "None")
     magick("tiff", "rgba-unassociated", "tif", rgba, 4, 8, "-define", "tiff:alpha=unassociated", "-compress", "None")
-    magick("tiff", "gray-float32-predictor3", "tif", gray, 1, 32, "-depth", "32", "-define", "quantum:format=floating-point", "-define", "tiff:predictor=3", "-compress", "LZW")
-    magick("tiff", "gray-float16", "tif", gray, 1, 16, "-depth", "16", "-define", "quantum:format=floating-point", "-compress", "None")
-    magick("tiff", "rgb-float64", "tif", rgb, 3, 64, "-depth", "64", "-define", "quantum:format=floating-point", "-compress", "None")
-    magick("tiff", "gray-signed16", "tif", gray, 1, 16, "-depth", "16", "-define", "quantum:format=signed", "-compress", "None")
+    magick(
+        "tiff",
+        "gray-float32-predictor3",
+        "tif",
+        gray,
+        1,
+        32,
+        "-depth",
+        "32",
+        "-define",
+        "quantum:format=floating-point",
+        "-define",
+        "tiff:predictor=3",
+        "-compress",
+        "LZW",
+    )
+    magick(
+        "tiff",
+        "gray-float16",
+        "tif",
+        gray,
+        1,
+        16,
+        "-depth",
+        "16",
+        "-define",
+        "quantum:format=floating-point",
+        "-compress",
+        "None",
+    )
+    magick(
+        "tiff",
+        "rgb-float64",
+        "tif",
+        rgb,
+        3,
+        64,
+        "-depth",
+        "64",
+        "-define",
+        "quantum:format=floating-point",
+        "-compress",
+        "None",
+    )
+    magick(
+        "tiff",
+        "gray-signed16",
+        "tif",
+        gray,
+        1,
+        16,
+        "-depth",
+        "16",
+        "-define",
+        "quantum:format=signed",
+        "-compress",
+        "None",
+    )
     magick("tiff", "rgb-odd-tiles", "tif", rgb, 3, 8, "-define", "tiff:tile-geometry=48x32", "-compress", "Zip")
     magick("tiff", "rgb-deflate-predictor", "tif", rgb, 3, 8, "-define", "tiff:predictor=2", "-compress", "Zip")
-    magick("tiff", "rgb16-deflate-predictor", "tif", rgb, 3, 16, "-depth", "16", "-define", "tiff:predictor=2", "-compress", "Zip")
+    magick(
+        "tiff",
+        "rgb16-deflate-predictor",
+        "tif",
+        rgb,
+        3,
+        16,
+        "-depth",
+        "16",
+        "-define",
+        "tiff:predictor=2",
+        "-compress",
+        "Zip",
+    )
     magick("tiff", "rgb-packbits", "tif", rgb, 3, 8, "-compress", "RLE")
     magick("tiff", "gray-g3", "tif", gray, 1, 1, "-monochrome", "-compress", "Fax")
     magick("tiff", "gray-g4", "tif", gray, 1, 1, "-monochrome", "-compress", "Group4")
@@ -677,8 +1769,24 @@ def gen_more(out: Output, m: Master):
         ("lossless-multithread", ["-lossless", "-mt"], 3, 8, rgb),
     ):
         tool("webp", f"cwebp-{name}", "webp", "cwebp", ["-quiet", *args, src, "-o", lambda p: p], ch, bits)
-    tool("webp", "img2webp-lossless-two-frames", "webp", "img2webp", ["-lossless", rgb, "-d", "100", rgb, "-o", lambda p: p], 3, 8)
-    tool("webp", "img2webp-lossy-two-frames", "webp", "img2webp", ["-lossy", "-q", "60", rgb, "-d", "100", rgba, "-o", lambda p: p], 4, 8)
+    tool(
+        "webp",
+        "img2webp-lossless-two-frames",
+        "webp",
+        "img2webp",
+        ["-lossless", rgb, "-d", "100", rgb, "-o", lambda p: p],
+        3,
+        8,
+    )
+    tool(
+        "webp",
+        "img2webp-lossy-two-frames",
+        "webp",
+        "img2webp",
+        ["-lossy", "-q", "60", rgb, "-d", "100", rgba, "-o", lambda p: p],
+        4,
+        8,
+    )
 
     for name, args, ch, bits, src in (
         ("444-10bit", ["-d", "10", "-y", "444", "-q", "60"], 3, 10, rgb),
@@ -696,7 +1804,16 @@ def gen_more(out: Output, m: Master):
     ):
         extra = [rgba if name.startswith("sequence") else None]
         files = [src, rgba] if name.startswith("sequence") else [src]
-        tool("avif", f"avifenc-{name}", "avif", "avifenc", [*args, *files, lambda p: p], ch, bits, size={"clap": (w - 2, h - 2), "irot-imir": (h, w)}.get(name))
+        tool(
+            "avif",
+            f"avifenc-{name}",
+            "avif",
+            "avifenc",
+            [*args, *files, lambda p: p],
+            ch,
+            bits,
+            size={"clap": (w - 2, h - 2), "irot-imir": (h, w)}.get(name),
+        )
 
     for name, args, ch, bits, src in (
         ("444", ["-p", "chroma=444", "-q", "60"], 3, 8, rgb),
@@ -714,12 +1831,46 @@ def gen_more(out: Output, m: Master):
     run("magick", str(gray), str(gif_b))
     rgba_gif = m.workdir / f"{m.name}_rgba.gif"
     run("magick", str(rgba), str(rgba_gif))
-    tool("gif", "gifsicle-animated-delay", "gif", "gifsicle", ["--delay", "10", "--loopcount=3", "--colors", "64", gif_a, gif_b, "-o", lambda p: p], 3, 8)
-    tool("gif", "gifsicle-interlaced-transparent", "gif", "gifsicle", ["--interlace", "--transparent", "#000000", "--colors", "32", gif_a, "-o", lambda p: p], 4, 8)
-    tool("gif", "gifsicle-disposal-background", "gif", "gifsicle", ["--disposal", "background", "--delay", "5", "--colors", "16", gif_a, rgba_gif, "-o", lambda p: p], 3, 8)
-    tool("gif", "gifsicle-optimized-frames", "gif", "gifsicle", ["-O3", "--delay", "5", "--colors", "16", gif_a, gif_a, "-o", lambda p: p], 3, 8)
+    tool(
+        "gif",
+        "gifsicle-animated-delay",
+        "gif",
+        "gifsicle",
+        ["--delay", "10", "--loopcount=3", "--colors", "64", gif_a, gif_b, "-o", lambda p: p],
+        3,
+        8,
+    )
+    tool(
+        "gif",
+        "gifsicle-interlaced-transparent",
+        "gif",
+        "gifsicle",
+        ["--interlace", "--transparent", "#000000", "--colors", "32", gif_a, "-o", lambda p: p],
+        4,
+        8,
+    )
+    tool(
+        "gif",
+        "gifsicle-disposal-background",
+        "gif",
+        "gifsicle",
+        ["--disposal", "background", "--delay", "5", "--colors", "16", gif_a, rgba_gif, "-o", lambda p: p],
+        3,
+        8,
+    )
+    tool(
+        "gif",
+        "gifsicle-optimized-frames",
+        "gif",
+        "gifsicle",
+        ["-O3", "--delay", "5", "--colors", "16", gif_a, gif_a, "-o", lambda p: p],
+        3,
+        8,
+    )
     magick("gif", "comment-extension", "gif", rgb, 3, 8, "-colors", "16", "-set", "comment", "hello")
-    magick("gif", "local-palettes", "gif", rgb, 3, 8, "(", "+clone", "-negate", ")", "-colors", "32", "-layers", "optimize")
+    magick(
+        "gif", "local-palettes", "gif", rgb, 3, 8, "(", "+clone", "-negate", ")", "-colors", "32", "-layers", "optimize"
+    )
 
     magick("bmp", "bmp3", "bmp", rgb, 3, 8, prefix="BMP3:")
     magick("bmp", "bmp4-rgba", "bmp", rgba, 4, 8, "-define", "bmp:format=bmp4")
@@ -744,22 +1895,77 @@ def gen_more(out: Output, m: Master):
     magick("pnm", "pam-rgba", "pam", rgba, 4, 8)
     magick("pnm", "pam-gray-alpha", "pam", graya, 2, 8)
     magick("pnm", "pfm-gray", "pfm", gray, 1, 32, "-depth", "32", "-define", "quantum:format=floating-point")
-    magick("pnm", "pfm-rgb-bigendian", "pfm", rgb, 3, 32, "-depth", "32", "-endian", "MSB", "-define", "quantum:format=floating-point")
+    magick(
+        "pnm",
+        "pfm-rgb-bigendian",
+        "pfm",
+        rgb,
+        3,
+        32,
+        "-depth",
+        "32",
+        "-endian",
+        "MSB",
+        "-define",
+        "quantum:format=floating-point",
+    )
 
     for comp in ("none", "rle", "zips", "zip", "piz", "pxr24", "b44", "b44a", "dwaa", "dwab"):
         for depth, label in (("half", "half"), ("float", "float")):
             if comp in ("pxr24", "b44", "b44a") and depth == "float" and comp != "pxr24":
                 continue
-            tool("exr", f"oiio-{label}-rgb-{comp}", "exr", "oiiotool", [rgb, "-d", depth, "--compression", comp, "-o", lambda p: p], 3, 16 if depth == "half" else 32)
-    tool("exr", "oiio-half-rgb-tiled32", "exr", "oiiotool", [rgb, "-d", "half", "--tile", "32", "32", "--compression", "zip", "-o", lambda p: p], 3, 16)
-    tool("exr", "oiio-float-gray-tiled-b44", "exr", "oiiotool", [gray, "-d", "half", "--tile", "16", "16", "--compression", "b44", "-o", lambda p: p], 1, 16)
-    tool("exr", "oiio-uint32-gray", "exr", "oiiotool", [gray, "-d", "uint32", "--compression", "zip", "-o", lambda p: p], 1, 16)
-    tool("exr", "oiio-half-rgba-piz", "exr", "oiiotool", [rgba, "-d", "half", "--compression", "piz", "-o", lambda p: p], 4, 16)
+            tool(
+                "exr",
+                f"oiio-{label}-rgb-{comp}",
+                "exr",
+                "oiiotool",
+                [rgb, "-d", depth, "--compression", comp, "-o", lambda p: p],
+                3,
+                16 if depth == "half" else 32,
+            )
+    tool(
+        "exr",
+        "oiio-half-rgb-tiled32",
+        "exr",
+        "oiiotool",
+        [rgb, "-d", "half", "--tile", "32", "32", "--compression", "zip", "-o", lambda p: p],
+        3,
+        16,
+    )
+    tool(
+        "exr",
+        "oiio-float-gray-tiled-b44",
+        "exr",
+        "oiiotool",
+        [gray, "-d", "half", "--tile", "16", "16", "--compression", "b44", "-o", lambda p: p],
+        1,
+        16,
+    )
+    tool(
+        "exr",
+        "oiio-uint32-gray",
+        "exr",
+        "oiiotool",
+        [gray, "-d", "uint32", "--compression", "zip", "-o", lambda p: p],
+        1,
+        16,
+    )
+    tool(
+        "exr",
+        "oiio-half-rgba-piz",
+        "exr",
+        "oiiotool",
+        [rgba, "-d", "half", "--compression", "piz", "-o", lambda p: p],
+        4,
+        16,
+    )
 
     magick("dds", "dxt1-mipmaps", "dds", rgb, 3, 8, "-define", "dds:compression=dxt1", "-define", "dds:mipmaps=3")
     magick("dds", "dxt5-mipmaps", "dds", rgba, 4, 8, "-define", "dds:compression=dxt5", "-define", "dds:mipmaps=3")
     magick("dds", "uncompressed-rgb", "dds", rgb, 3, 8, "-define", "dds:compression=none", "-define", "dds:mipmaps=0")
-    magick("dds", "uncompressed-mipmaps", "dds", rgba, 4, 8, "-define", "dds:compression=none", "-define", "dds:mipmaps=2")
+    magick(
+        "dds", "uncompressed-mipmaps", "dds", rgba, 4, 8, "-define", "dds:compression=none", "-define", "dds:mipmaps=2"
+    )
     magick("psd", "rgb16", "psd", rgb, 3, 16, "-depth", "16")
     magick("psd", "cmyk", "psd", rgb, 3, 8, "-colorspace", "CMYK")
     magick("psd", "gray-rle", "psd", gray, 1, 8)
@@ -792,7 +1998,9 @@ def gen_more(out: Output, m: Master):
         m.rgb.save(base, quality=85)
         target = out.path("jpeg", f"{t}-exif-orientation{orientation}", "jpg")
         if have("exiftool"):
-            subprocess.run(["exiftool", "-q", "-n", f"-Orientation={orientation}", "-o", str(target), str(base)], check=False)
+            subprocess.run(
+                ["exiftool", "-q", "-n", f"-Orientation={orientation}", "-o", str(target), str(base)], check=False
+            )
             if target.exists():
                 out.record("jpeg", target, w, h, 3, 8)
         else:
@@ -800,18 +2008,45 @@ def gen_more(out: Output, m: Master):
     for bits in (2, 5, 10):
         raw = m.workdir / f"{m.name}_gray{bits}.pgm"
         scale = (1 << bits) - 1
-        raw.write_bytes(f"P5\n{w} {h}\n{scale}\n".encode() + b"".join((p * scale // 255).to_bytes(1 if scale < 256 else 2, "big") for p in m.gray.tobytes()))
-        tool("jpeg-lossless", f"cjpeg-lossless-{bits}bit-psv1", "jpg", "cjpeg", ["-precision", max(bits, 2), "-lossless", "1", "-outfile", lambda p: p, raw], 1, bits)
+        raw.write_bytes(
+            f"P5\n{w} {h}\n{scale}\n".encode()
+            + b"".join((p * scale // 255).to_bytes(1 if scale < 256 else 2, "big") for p in m.gray.tobytes())
+        )
+        tool(
+            "jpeg-lossless",
+            f"cjpeg-lossless-{bits}bit-psv1",
+            "jpg",
+            "cjpeg",
+            ["-precision", max(bits, 2), "-lossless", "1", "-outfile", lambda p: p, raw],
+            1,
+            bits,
+        )
     tool("htj2k", "opj-ht-lossless", "j2k", "opj_compress", ["-i", ppm, "-o", lambda p: p, "-M", "64"], 3, 8)
     signed = m.workdir / f"{m.name}_signed.raw"
     signed.write_bytes(bytes((p - 128) & 255 for p in m.gray.tobytes()))
-    tool("jpeg2000", "opj-signed-gray", "j2k", "opj_compress", ["-i", signed, "-o", lambda p: p, "-F", f"{w},{h},1,8,s@1x1"], 1, 8)
+    tool(
+        "jpeg2000",
+        "opj-signed-gray",
+        "j2k",
+        "opj_compress",
+        ["-i", signed, "-o", lambda p: p, "-F", f"{w},{h},1,8,s@1x1"],
+        1,
+        8,
+    )
     ycc = m.rgb.convert("YCbCr")
     y_plane, cb_plane, cr_plane = (b.tobytes() for b in ycc.split())
     half = lambda band: band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()  # noqa: E731
     sub = m.workdir / f"{m.name}_ycc420.raw"
     sub.write_bytes(y_plane + half(ycc.split()[1]) + half(ycc.split()[2]))
-    tool("jpeg2000", "opj-subsampled-420", "j2k", "opj_compress", ["-i", sub, "-o", lambda p: p, "-F", f"{w},{h},3,8,u@1x1:2x2:2x2", "-n", "2"], 3, 8)
+    tool(
+        "jpeg2000",
+        "opj-subsampled-420",
+        "j2k",
+        "opj_compress",
+        ["-i", sub, "-o", lambda p: p, "-F", f"{w},{h},3,8,u@1x1:2x2:2x2", "-n", "2"],
+        3,
+        8,
+    )
 
     for name, args, ch, bits, src in (
         ("effort1", ["-d", "1", "-e", "1"], 3, 8, rgb),
@@ -835,15 +2070,31 @@ def gen_more(out: Output, m: Master):
         target = out.path(fmt, f"{t}-icc-profile", ext)
         m.rgb.save(target, icc_profile=icc.read_bytes(), **({"lossless": True} if fmt == "webp" else {}))
         out.record(fmt, target, w, h, 3, 8)
-    tool("png", "ffmpeg-apng-two-frames", "png", "ffmpeg", ["-v", "error", "-y", "-i", anim_gif, "-plays", "0", "-f", "apng", lambda p: p], 4, 8)
+    tool(
+        "png",
+        "ffmpeg-apng-two-frames",
+        "png",
+        "ffmpeg",
+        ["-v", "error", "-y", "-i", anim_gif, "-plays", "0", "-f", "apng", lambda p: p],
+        4,
+        8,
+    )
     if have("magick"):
         edge = m.workdir / "edge16383.png"
         run("magick", "-size", "16383x1", "gradient:red-blue", str(edge))
         edge_out = out.path("webp", f"{t}-edge-16383x1-lossless", "webp")
-        if have("cwebp") and subprocess.run(["cwebp", "-quiet", "-lossless", str(edge), "-o", str(edge_out)], capture_output=True).returncode == 0:
+        if (
+            have("cwebp")
+            and subprocess.run(
+                ["cwebp", "-quiet", "-lossless", str(edge), "-o", str(edge_out)], capture_output=True
+            ).returncode
+            == 0
+        ):
             out.record("webp", edge_out, 16383, 1, 3, 8)
     tool("avif", "avifenc-icc-profile", "avif", "avifenc", ["--icc", icc, "-q", "60", rgb, lambda p: p], 3, 8)
-    magick("ico", "png-256", "ico", rgba, 4, 8, "-resize", "256x256!", "-define", "icon:auto-resize=256", size=(256, 256))
+    magick(
+        "ico", "png-256", "ico", rgba, 4, 8, "-resize", "256x256!", "-define", "icon:auto-resize=256", size=(256, 256)
+    )
 
     if have("ppmtoilbm"):
         tool("ilbm", "ppmtoilbm-rgb24", "iff", "sh", ["-c", f"ppmtoilbm -24force {ppm} > $0", lambda p: p], 3, 8)
@@ -860,11 +2111,11 @@ def png_insert(data: bytes, chunks) -> bytes:
 
     out, at, done = [data[:8]], 8, False
     while at + 12 <= len(data):
-        n = int.from_bytes(data[at:at + 4], "big")
-        if data[at + 4:at + 8] == b"IDAT" and not done:
+        n = int.from_bytes(data[at : at + 4], "big")
+        if data[at + 4 : at + 8] == b"IDAT" and not done:
             out.extend(pack(k, b) for k, b in chunks)
             done = True
-        out.append(data[at:at + 12 + n])
+        out.append(data[at : at + 12 + n])
         at += 12 + n
     return b"".join(out)
 
@@ -872,8 +2123,8 @@ def png_insert(data: bytes, chunks) -> bytes:
 def plte_entries(data: bytes) -> int:
     at = 8
     while at + 12 <= len(data):
-        n = int.from_bytes(data[at:at + 4], "big")
-        if data[at + 4:at + 8] == b"PLTE":
+        n = int.from_bytes(data[at : at + 4], "big")
+        if data[at + 4 : at + 8] == b"PLTE":
             return n // 3
         at += 12 + n
     return 0
@@ -902,24 +2153,49 @@ def gen_extra(out: Output, m: Master):
 
     if have("magick"):
         rgb16 = magick_bytes("rgb16_chunks.png", str(m.files["rgb"]), "-depth", "16", "PNG48:")
-        gray16 = magick_bytes("gray16_chunks.png", str(m.files["gray"]), "-depth", "16", "-define", "png:bit-depth=16", "PNG:")
+        gray16 = magick_bytes(
+            "gray16_chunks.png", str(m.files["gray"]), "-depth", "16", "-define", "png:bit-depth=16", "PNG:"
+        )
         pal = magick_bytes("pal_hist.png", str(m.files["rgb"]), "-colors", "16", "PNG8:")
         chrm = b"".join(v.to_bytes(4, "big") for v in (31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000))
-        put("png", "rgb16-chrm-srgb-phys", "png", png_insert(rgb16, [(b"cHRM", chrm), (b"sRGB", b"\x00"), (b"pHYs", (2835).to_bytes(4, "big") * 2 + b"\x01")]), 3, 16)
+        put(
+            "png",
+            "rgb16-chrm-srgb-phys",
+            "png",
+            png_insert(
+                rgb16, [(b"cHRM", chrm), (b"sRGB", b"\x00"), (b"pHYs", (2835).to_bytes(4, "big") * 2 + b"\x01")]
+            ),
+            3,
+            16,
+        )
         put("png", "rgb16-sbit", "png", png_insert(rgb16, [(b"sBIT", bytes([14, 14, 14]))]), 3, 16)
         put("png", "rgb16-trns", "png", png_insert(rgb16, [(b"tRNS", bytes(6))]), 4, 16)
         put("png", "gray16-trns", "png", png_insert(gray16, [(b"tRNS", bytes(2))]), 2, 16)
-        put("png", "gray16-sbit-gama", "png", png_insert(gray16, [(b"gAMA", (45455).to_bytes(4, "big")), (b"sBIT", bytes([12]))]), 1, 16)
+        put(
+            "png",
+            "gray16-sbit-gama",
+            "png",
+            png_insert(gray16, [(b"gAMA", (45455).to_bytes(4, "big")), (b"sBIT", bytes([12]))]),
+            1,
+            16,
+        )
         hist = b"".join((100 + i).to_bytes(2, "big") for i in range(plte_entries(pal)))
         put("png", "palette-hist", "png", png_insert(pal, [(b"hIST", hist)]), 3, 8)
 
-    put("pnm", "ppm-header-comments", "ppm", b"P6\n# first comment\n# second comment\n" + f"{w} # width\n{h}\n# before maxval\n255\n".encode() + rgb8, 3, 8)
+    put(
+        "pnm",
+        "ppm-header-comments",
+        "ppm",
+        b"P6\n# first comment\n# second comment\n" + f"{w} # width\n{h}\n# before maxval\n255\n".encode() + rgb8,
+        3,
+        8,
+    )
     put("pnm", "pgm-header-comments", "pgm", b"P5\n# c\n" + f"{w} {h}\n255\n".encode() + gray8, 1, 8)
-    ascii_body = "\n".join("# row comment\n" + " ".join(str(v) for v in gray8[y * w:(y + 1) * w]) for y in range(h))
+    ascii_body = "\n".join("# row comment\n" + " ".join(str(v) for v in gray8[y * w : (y + 1) * w]) for y in range(h))
     put("pnm", "pgm-ascii-row-comments", "pgm", f"P2\n{w} {h}\n255\n{ascii_body}\n".encode(), 1, 8)
     floats = [v / 255 for v in rgb8]
     for name, scale, order in (("scale-2p5-le", -2.5, "<"), ("scale-0p5-be", 0.5, ">")):
-        rows = [floats[y * w * 3:(y + 1) * w * 3] for y in reversed(range(h))]
+        rows = [floats[y * w * 3 : (y + 1) * w * 3] for y in reversed(range(h))]
         body = b"".join(struct.pack(f"{order}{len(r)}f", *r) for r in rows)
         put("pnm", f"pfm-rgb-{name}", "pfm", f"PF\n{w} {h}\n{scale}\n".encode() + body, 3, 32)
 
@@ -932,7 +2208,13 @@ def gen_extra(out: Output, m: Master):
         put("ico", "cur-hotspot", "cur", bytes(data), 4, 8, size=side)
 
     def tga(pixel_type, bpp, pixels, descriptor, extension=None):
-        head = bytes([0, 0, pixel_type]) + bytes(9) + w.to_bytes(2, "little") + h.to_bytes(2, "little") + bytes([bpp, descriptor])
+        head = (
+            bytes([0, 0, pixel_type])
+            + bytes(9)
+            + w.to_bytes(2, "little")
+            + h.to_bytes(2, "little")
+            + bytes([bpp, descriptor])
+        )
         data = head + pixels
         if extension is not None:
             data += extension + len(data).to_bytes(4, "little") + bytes(4) + b"TRUEVISION-XFILE.\x00"
@@ -947,18 +2229,48 @@ def gen_extra(out: Output, m: Master):
     put("tga", "rgba-extension-alpha", "tga", tga(2, 32, bgra, 0x20 | 8, extension), 4, 8)
 
     def bmp(header_size, bit_count, compression, pixels, masks=b"", height=None):
-        info = struct.pack("<IiiHHIIiiII", header_size, w, height if height is not None else h, 1, bit_count, compression, len(pixels), 2835, 2835, 0, 0) + masks
+        info = (
+            struct.pack(
+                "<IiiHHIIiiII",
+                header_size,
+                w,
+                height if height is not None else h,
+                1,
+                bit_count,
+                compression,
+                len(pixels),
+                2835,
+                2835,
+                0,
+                0,
+            )
+            + masks
+        )
         offset = 14 + len(info)
         return b"BM" + struct.pack("<IHHI", offset + len(pixels), 0, 0, offset) + info + pixels
 
     stride24 = (w * 3 + 3) // 4 * 4
-    top_down = b"".join(bgr[y * w * 3:(y + 1) * w * 3].ljust(stride24, b"\0") for y in range(h))
+    top_down = b"".join(bgr[y * w * 3 : (y + 1) * w * 3].ljust(stride24, b"\0") for y in range(h))
     put("bmp", "rgb24-top-down", "bmp", bmp(40, 24, 0, top_down, height=-h), 3, 8)
     px32 = b"".join(bytes([b, g, r, 0]) for r, g, b in triples)
-    bottom_up = b"".join(px32[y * w * 4:(y + 1) * w * 4] for y in reversed(range(h)))
-    put("bmp", "bitfields32-rgb888-header40", "bmp", bmp(40, 32, 3, bottom_up, struct.pack("<III", 0xFF0000, 0x00FF00, 0x0000FF)), 3, 8)
+    bottom_up = b"".join(px32[y * w * 4 : (y + 1) * w * 4] for y in reversed(range(h)))
+    put(
+        "bmp",
+        "bitfields32-rgb888-header40",
+        "bmp",
+        bmp(40, 32, 3, bottom_up, struct.pack("<III", 0xFF0000, 0x00FF00, 0x0000FF)),
+        3,
+        8,
+    )
     pxa = b"".join(bytes([b, g, r, 255 - i * 5 % 256]) for i, (r, g, b) in enumerate(triples))
-    put("bmp", "bitfields32-argb-top-down", "bmp", bmp(56, 32, 3, pxa, struct.pack("<IIII", 0xFF0000, 0x00FF00, 0x0000FF, 0xFF000000), height=-h), 4, 8)
+    put(
+        "bmp",
+        "bitfields32-argb-top-down",
+        "bmp",
+        bmp(56, 32, 3, pxa, struct.pack("<IIII", 0xFF0000, 0x00FF00, 0x0000FF, 0xFF000000), height=-h),
+        4,
+        8,
+    )
     for kind, compression, fmt, kwargs in (("png", 5, "PNG", {}), ("jpeg", 4, "JPEG", {"quality": 90})):
         buf = io.BytesIO()
         m.rgb.save(buf, fmt, **kwargs)
@@ -1000,14 +2312,25 @@ def gen_extra(out: Output, m: Master):
         tables = m.workdir / "qtables16.txt"
         tables.write_text("\n".join(" ".join(["300"] * 8) for _ in range(8)) + "\n")
         p16 = out.path("jpeg", f"{t}-cjpeg-16bit-qtables", "jpg")
-        subprocess.run(["cjpeg", "-qtables", str(tables), "-outfile", str(p16), str(m.workdir / f"{m.name}_rgb.ppm")], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["cjpeg", "-qtables", str(tables), "-outfile", str(p16), str(m.workdir / f"{m.name}_rgb.ppm")],
+            check=True,
+            stderr=subprocess.DEVNULL,
+        )
         out.record("jpeg", p16, w, h, 3, 8)
 
     def tiff(samples_per_pixel, bits_per_sample, photometric, data, extra=()):
         entries = [
-            (256, 4, 1, w), (257, 4, 1, h), (258, 3, samples_per_pixel, bits_per_sample), (259, 3, 1, 1),
-            (262, 3, 1, photometric), (273, 4, 1, 0), (277, 3, 1, samples_per_pixel), (278, 4, 1, h),
-            (279, 4, 1, len(data)), (284, 3, 1, 1),
+            (256, 4, 1, w),
+            (257, 4, 1, h),
+            (258, 3, samples_per_pixel, bits_per_sample),
+            (259, 3, 1, 1),
+            (262, 3, 1, photometric),
+            (273, 4, 1, 0),
+            (277, 3, 1, samples_per_pixel),
+            (278, 4, 1, h),
+            (279, 4, 1, len(data)),
+            (284, 3, 1, 1),
         ]
         if extra:
             entries.append((338, 3, len(extra), tuple(extra)))
@@ -1039,6 +2362,7 @@ def gen_extra(out: Output, m: Master):
         if peak < 1e-32:
             return bytes(4)
         import math
+
         mantissa, exponent = math.frexp(peak)
         scale = mantissa * 256 / peak
         return bytes([int(r * scale), int(g * scale), int(b * scale), exponent + 128])
@@ -1056,8 +2380,17 @@ def gen_extra(out: Output, m: Master):
     def tiff_ycbcr(data, luma=None, reference=None):
         rat = lambda vals: b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)  # noqa: E731
         items = [
-            (256, 4, 1, [w]), (257, 4, 1, [h]), (258, 3, 3, [8, 8, 8]), (259, 3, 1, [1]), (262, 3, 1, [6]), (273, 4, 1, [8]),
-            (277, 3, 1, [3]), (278, 4, 1, [h]), (279, 4, 1, [len(data)]), (284, 3, 1, [1]), (530, 3, 2, [1, 1]),
+            (256, 4, 1, [w]),
+            (257, 4, 1, [h]),
+            (258, 3, 3, [8, 8, 8]),
+            (259, 3, 1, [1]),
+            (262, 3, 1, [6]),
+            (273, 4, 1, [8]),
+            (277, 3, 1, [3]),
+            (278, 4, 1, [h]),
+            (279, 4, 1, [len(data)]),
+            (284, 3, 1, [1]),
+            (530, 3, 2, [1, 1]),
         ]
         if luma:
             items.append((529, 5, 3, rat(luma)))
@@ -1077,10 +2410,21 @@ def gen_extra(out: Output, m: Master):
                 else:
                     field, tail = struct.pack("<I", tail_at + len(tail)), tail + raw
             rows += struct.pack("<HHI", tag, kind, count) + field
-        return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + struct.pack("<H", len(items)) + rows + bytes(4) + tail
+        return (
+            b"II*\0"
+            + struct.pack("<I", ifd_at)
+            + data
+            + bytes(len(data) % 2)
+            + struct.pack("<H", len(items))
+            + rows
+            + bytes(4)
+            + tail
+        )
 
     ycc = m.rgb.convert("YCbCr").tobytes()
-    studio = bytes(round(16 + v * 219 / 255) if i % 3 == 0 else round(128 + (v - 128) * 224 / 255) for i, v in enumerate(ycc))
+    studio = bytes(
+        round(16 + v * 219 / 255) if i % 3 == 0 else round(128 + (v - 128) * 224 / 255) for i, v in enumerate(ycc)
+    )
     put("tiff", "ycbcr-444-default", "tif", tiff_ycbcr(ycc), 3, 8)
     put("tiff", "ycbcr-444-bt709", "tif", tiff_ycbcr(ycc, luma=(0.2126, 0.7152, 0.0722)), 3, 8)
     put("tiff", "ycbcr-444-studio-range", "tif", tiff_ycbcr(studio, reference=(16, 235, 128, 240, 128, 240)), 3, 8)
@@ -1095,21 +2439,32 @@ def gen_extra(out: Output, m: Master):
 
     for name, spp, photometric, source in (("gray12", 1, 1, gray8), ("rgb12", 3, 2, rgb8)):
         row = w * spp
-        rows12 = b"".join(pack12([v << 4 | v >> 4 for v in source[y * row:(y + 1) * row]]) for y in range(h))
+        rows12 = b"".join(pack12([v << 4 | v >> 4 for v in source[y * row : (y + 1) * row]]) for y in range(h))
         put("tiff", f"{name}-packed", "tif", tiff(spp, 12, photometric, rows12), spp, 12)
     extra_rgb = b"".join(bytes([r, g, b, 255 - r, g ^ 0x55]) for r, g, b in triples)
     put("tiff", "rgb-two-extra-samples", "tif", tiff(5, 8, 2, extra_rgb, extra=(0, 0)), 3, 8)
-    put("tiff", "rgb-alpha-unassociated", "tif", tiff(4, 8, 2, b"".join(bytes([r, g, b, 200]) for r, g, b in triples), extra=(2,)), 4, 8)
+    put(
+        "tiff",
+        "rgb-alpha-unassociated",
+        "tif",
+        tiff(4, 8, 2, b"".join(bytes([r, g, b, 200]) for r, g, b in triples), extra=(2,)),
+        4,
+        8,
+    )
 
     row_bytes = (w + 7) // 8
     bits = m.gray.convert("1").tobytes()
     reverse = lambda b: int(f"{b:08b}"[::-1], 2)  # noqa: E731
     words = []
     for y in range(h):
-        row = bits[y * row_bytes:(y + 1) * row_bytes].ljust((row_bytes + 1) // 2 * 2, b"\0")
+        row = bits[y * row_bytes : (y + 1) * row_bytes].ljust((row_bytes + 1) // 2 * 2, b"\0")
         for i in range(0, len(row), 2):
             words.append(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}")
-    x10 = f"#define corpus_width {w}\n#define corpus_height {h}\nstatic short corpus_bits[] = {{\n" + ",".join(words) + "};\n"
+    x10 = (
+        f"#define corpus_width {w}\n#define corpus_height {h}\nstatic short corpus_bits[] = {{\n"
+        + ",".join(words)
+        + "};\n"
+    )
     put("xbm", "x10-short", "xbm", x10.encode(), 1, 1)
 
     planes = 4
@@ -1118,8 +2473,19 @@ def gen_extra(out: Output, m: Master):
     q = m.rgb.quantize(16)
     q.putpalette([c for rgbv in palette16 for c in rgbv])
     idx = q.tobytes()
-    pcx = bytearray([10, 5, 1, 1, 0, 0, 0, 0]) + (w - 1).to_bytes(2, "little") + (h - 1).to_bytes(2, "little") + (72).to_bytes(2, "little") * 2
-    pcx += bytes(c for rgbv in palette16 for c in rgbv) + bytes([0, planes]) + bpl.to_bytes(2, "little") + (1).to_bytes(2, "little") + bytes(58)
+    pcx = (
+        bytearray([10, 5, 1, 1, 0, 0, 0, 0])
+        + (w - 1).to_bytes(2, "little")
+        + (h - 1).to_bytes(2, "little")
+        + (72).to_bytes(2, "little") * 2
+    )
+    pcx += (
+        bytes(c for rgbv in palette16 for c in rgbv)
+        + bytes([0, planes])
+        + bpl.to_bytes(2, "little")
+        + (1).to_bytes(2, "little")
+        + bytes(58)
+    )
     for y in range(h):
         for plane in range(planes):
             line = bytearray(bpl)
@@ -1146,9 +2512,9 @@ def patch_dpx_packing(out: Output, m: Master):
         if target != current:
             copy[804:806] = target.to_bytes(2, order)
             for i in range(offset, len(copy) - 3, 4):
-                word = int.from_bytes(copy[i:i + 4], order)
+                word = int.from_bytes(copy[i : i + 4], order)
                 word = word >> 2 if current == 1 else word << 2 & 0xFFFFFFFF
-                copy[i:i + 4] = word.to_bytes(4, order)
+                copy[i : i + 4] = word.to_bytes(4, order)
         p = out.path("dpx", f"{t}-rgb10-{name}", "dpx")
         p.write_bytes(bytes(copy))
         out.record("dpx", p, w, h, 3, 10)
@@ -1160,14 +2526,14 @@ def jp2_with_icc(data: bytes, icc: bytes) -> bytes:
 
     at = 0
     while at + 8 <= len(data):
-        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        size, kind = struct.unpack(">I4s", data[at : at + 8])
         if kind == b"jp2h":
             inner, end = at + 8, at + size
             while inner + 8 <= end:
-                isize, ikind = struct.unpack(">I4s", data[inner:inner + 8])
+                isize, ikind = struct.unpack(">I4s", data[inner : inner + 8])
                 if ikind == b"colr":
                     colr = struct.pack(">I4sBBB", 11 + len(icc), b"colr", 2, 0, 0) + icc
-                    new_jp2h = data[at + 8:inner] + colr + data[inner + isize:end]
+                    new_jp2h = data[at + 8 : inner] + colr + data[inner + isize : end]
                     return data[:at] + struct.pack(">I4s", 8 + len(new_jp2h), b"jp2h") + new_jp2h + data[end:]
                 inner += isize
         at += max(size, 8)
@@ -1175,8 +2541,7 @@ def jp2_with_icc(data: bytes, icc: bytes) -> bytes:
 
 
 def gen_closeout(out: Output, m: Master):
-    """The remaining corpus gaps of TODO.md that tools in the container can fill."""
-    import struct
+    """The remaining corpus gaps of docs/TODO.md that tools in the container can fill."""
 
     t = m.tag()
     w, h = m.size
@@ -1222,7 +2587,9 @@ def gen_closeout(out: Output, m: Master):
         target.write_bytes(jp2_with_icc(base.read_bytes(), icc_data))
         base.unlink()
         out.record("jpeg2000", target, w, h, 3, 8)
-    tool("htj2k", "opj-ht-lossy-r20", "j2k", "opj_compress", ["-i", ppm, "-o", lambda p: p, "-M", "64", "-r", "20"], 3, 8)
+    tool(
+        "htj2k", "opj-ht-lossy-r20", "j2k", "opj_compress", ["-i", ppm, "-o", lambda p: p, "-M", "64", "-r", "20"], 3, 8
+    )
     tool("htj2k", "opj-ht-rgb16", "j2k", "opj_compress", ["-i", ppm16, "-o", lambda p: p, "-M", "64"], 3, 16)
     tool("htj2k", "ojph-rgb16", "j2c", "ojph_compress", ["-i", ppm16, "-o", lambda p: p], 3, 16)
 
@@ -1249,7 +2616,10 @@ def gen_closeout(out: Output, m: Master):
             run("magick", str(rgba), "-crop", f"{fw}x{fh}+{n * 3}+{n * 2}", "+repage", str(png))
             run("cwebp", "-quiet", "-q", "70", "-alpha_q", "80", str(png), "-o", str(webp))
             parts.append((webp, x, y))
-        for name, flags in (("lossy-alpha-blend", ("+50+{x}+{y}+0+b",) * 3), ("lossy-alpha-noblend-bg", ("+50+{x}+{y}+1-b",) * 3)):
+        for name, flags in (
+            ("lossy-alpha-blend", ("+50+{x}+{y}+0+b",) * 3),
+            ("lossy-alpha-noblend-bg", ("+50+{x}+{y}+1-b",) * 3),
+        ):
             p = out.path("webp", f"{t}-webpmux-{name}", "webp")
             cmd = ["webpmux"]
             for (webp, x, y), flag in zip(parts, flags):
@@ -1275,8 +2645,26 @@ def gen_closeout(out: Output, m: Master):
     if have("magick") and have("avifenc"):
         big = m.workdir / "grid128.png"
         run("magick", str(rgb), "-resize", "128x128!", str(big))
-        tool("avif", "avifenc-grid-2x2", "avif", "avifenc", ["--grid", "2x2", "-q", "60", big, lambda p: p], 3, 8, size=(128, 128))
-        tool("avif", "avifenc-grid-1x2", "avif", "avifenc", ["--grid", "1x2", "-q", "60", big, lambda p: p], 3, 8, size=(128, 128))
+        tool(
+            "avif",
+            "avifenc-grid-2x2",
+            "avif",
+            "avifenc",
+            ["--grid", "2x2", "-q", "60", big, lambda p: p],
+            3,
+            8,
+            size=(128, 128),
+        )
+        tool(
+            "avif",
+            "avifenc-grid-1x2",
+            "avif",
+            "avifenc",
+            ["--grid", "1x2", "-q", "60", big, lambda p: p],
+            3,
+            8,
+            size=(128, 128),
+        )
 
     if have("heif-enc"):
         for name, flags, exts in (
@@ -1291,7 +2679,9 @@ def gen_closeout(out: Output, m: Master):
         tool("heif", "heif-enc-unci-rgba", "heic", "heif-enc", ["-U", rgba, "-o", lambda p: p], 4, 8)
 
     if have("maketx"):
-        tool("exr", "maketx-mipmapped", "exr", "maketx", ["--format", "exr", "-d", "half", rgb, "-o", lambda p: p], 3, 16)
+        tool(
+            "exr", "maketx-mipmapped", "exr", "maketx", ["--format", "exr", "-d", "half", rgb, "-o", lambda p: p], 3, 16
+        )
     if have("oiiotool"):
         tool("exr", "oiiotool-multipart", "exr", "oiiotool", [rgb, rgb, "--siappend", "-o", lambda p: p], 3, 16)
 
@@ -1394,15 +2784,22 @@ def write_broken_set(target: Path, root: Path, rows):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", action="store_true", help="large files into tmp/bench_corpus (not committed)")
-    ap.add_argument("--bench-sizes", default="2048x1536", help="with --bench: comma separated WxH list, e.g. 4000x3000,10000x10000")
+    ap.add_argument(
+        "--bench-sizes", default="2048x1536", help="with --bench: comma separated WxH list, e.g. 4000x3000,10000x10000"
+    )
     ap.add_argument("--only", default="", help="only formats containing this substring")
     args = ap.parse_args()
 
-    sources = sorted(p for p in SOURCES.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"})
+    sources = sorted(
+        p for p in SOURCES.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"}
+    )
     if not sources:
         sys.exit("corpuss/ has no images")
     if args.bench:
-        root, sizes = ROOT / "tmp" / "bench_corpus", [tuple(map(int, v.split("x"))) for v in args.bench_sizes.split(",")]
+        root, sizes = (
+            ROOT / "tmp" / "bench_corpus",
+            [tuple(map(int, v.split("x"))) for v in args.bench_sizes.split(",")],
+        )
     else:
         root, sizes = ROOT / "tests" / "corpus", [(64, 48), (61, 37)]
     if root.exists():
@@ -1417,7 +2814,17 @@ def main():
                 work.mkdir()
                 m = Master(source, i, size, work)
                 prepare_extras(m)
-                for gen in (gen_pillow, gen_magick, gen_ffmpeg, gen_cli, gen_more, gen_extra, patch_dpx_packing, gen_closeout, gen_dicom):
+                for gen in (
+                    gen_pillow,
+                    gen_magick,
+                    gen_ffmpeg,
+                    gen_cli,
+                    gen_more,
+                    gen_extra,
+                    patch_dpx_packing,
+                    gen_closeout,
+                    gen_dicom,
+                ):
                     gen(out, m)
     for r in out.rows:
         scrub(root / r[0])

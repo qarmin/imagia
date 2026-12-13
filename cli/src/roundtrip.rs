@@ -4,10 +4,12 @@ use anyhow::Result;
 use clap::Args;
 use imagia::Image;
 
-use crate::Selection;
-use crate::encoder::Encoder;
-use crate::fit::{decode, fit_and_encode};
-use crate::source::{Source, describe};
+use crate::{
+    Selection,
+    encoder::Encoder,
+    fit::{decode, fit_and_encode},
+    source::{Source, describe},
+};
 
 #[derive(Debug, Clone, Args)]
 pub struct RoundtripArgs {

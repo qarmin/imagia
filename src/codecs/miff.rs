@@ -345,9 +345,9 @@ enum Compression {
 }
 
 fn zip_rows(raw: &[u8], row_bytes: usize) -> Result<Vec<u8>> {
-    use miniz_oxide::deflate::CompressionLevel;
-    use miniz_oxide::deflate::core::{
-        CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
+    use miniz_oxide::deflate::{
+        CompressionLevel,
+        core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params},
     };
     let flags = create_comp_flags_from_zip_params(CompressionLevel::DefaultLevel as i32, 1, 0);
     let mut compressor = CompressorOxide::new(flags);

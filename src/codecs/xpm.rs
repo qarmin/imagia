@@ -2,7 +2,7 @@
 //! for transparent, a few X11 colour names) and one string per row. Decodes to 8-bit RGB, or RGBA when a colour is
 //! `None`. Encodes 8-bit gray, gray-alpha, RGB and RGBA with at most 8464 colours and alpha of 0 or 255 only.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, fmt::Write as _};
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -372,8 +372,12 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     );
     for (i, color) in order.iter().enumerate() {
         match color {
-            Some([r, g, b]) => text.push_str(&format!("\"{} c #{r:02X}{g:02X}{b:02X}\",\n", key(i))),
-            None => text.push_str(&format!("\"{} c None\",\n", key(i))),
+            Some([r, g, b]) => {
+                let _ = writeln!(text, "\"{} c #{r:02X}{g:02X}{b:02X}\",", key(i));
+            }
+            None => {
+                let _ = writeln!(text, "\"{} c None\",", key(i));
+            }
         }
     }
     for (y, row) in pixels.chunks_exact(w).enumerate() {

@@ -3,11 +3,11 @@
 //! tables. Huffman or arithmetic files, 8-bit gray, three or four (CMYK, YCCK) components, sequential or progressive (the output is baseline Huffman); the sides that a mirror moves must be multiples of the MCU
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
-use super::dec::{CoefComp, Coefficients, read_coefficients};
-use super::enc::NATURAL_ORDER;
-use crate::codecs::jpeg_huffman::optimal_table;
-use crate::ops::Orientation;
-use crate::{Error, Limits, Result};
+use super::{
+    dec::{CoefComp, Coefficients, read_coefficients},
+    enc::NATURAL_ORDER,
+};
+use crate::{Error, Limits, Result, codecs::jpeg_huffman::optimal_table, ops::Orientation};
 
 const CODEC: &str = "jpeg";
 

@@ -8,8 +8,10 @@
 ))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
-use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 use imagia::{
     ColorType, Encode, Format, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, embed_metadata, inspect,

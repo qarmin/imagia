@@ -4,10 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use imagia::meta::Iptc;
 use imagia::{
     ColorType, Encode, Image, Kind, MetadataKinds, Subsampling, decode, edit_exif, edit_iptc, edit_iptc_file, edit_xmp,
-    inspect, read_iptc, strip_metadata,
+    inspect, meta::Iptc, read_iptc, strip_metadata,
 };
 
 fn jpeg() -> Vec<u8> {

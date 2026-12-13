@@ -1,9 +1,10 @@
 //! JPEG 2000 through the own codec in `j2k_own` (decoder: all of T.800 part 1 incl. progression order changes, JP2 palette and
 //! channel definitions; encoder: lossless reversible 5/3, one layer, MCT for RGB, raw codestreams as DICOM stores them).
 
-use super::DecodeOptions;
-use super::j2k_own::encoder::Profile;
-use super::j2k_own::t1;
+use super::{
+    DecodeOptions,
+    j2k_own::{encoder::Profile, t1},
+};
 #[cfg(any(feature = "fuzzing", test))]
 use crate::ColorType;
 use crate::{Error, Image, Result};

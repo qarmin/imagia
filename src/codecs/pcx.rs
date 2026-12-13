@@ -2,8 +2,7 @@
 //! they are gray, else to RGB; 1-bit images are 1-bit gray. Encodes 1-bit and 8-bit gray (gray palette), RGB and RGBA.
 
 use super::DecodeOptions;
-use crate::format::looks_like_pcx;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::looks_like_pcx};
 
 const CODEC: &str = "pcx";
 const HEADER: usize = 128;

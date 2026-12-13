@@ -1,6 +1,8 @@
 use super::FourCc;
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::reader::Reader;
+use crate::codecs::heif::{
+    error::{Error, Result},
+    reader::Reader,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Colr {

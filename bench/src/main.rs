@@ -16,8 +16,7 @@ mod resize_suite;
 #[global_allocator]
 static ALLOC: alloc::Counting = alloc::Counting;
 
-use std::path::PathBuf;
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, bail};
 
@@ -632,8 +631,7 @@ fn main() -> Result<()> {
 
 /// Per key (operation + implementation): summed time over the samples both runs have, and its change.
 fn compare(before: &str, after: &str) -> Result<String> {
-    use std::collections::BTreeMap;
-    use std::fmt::Write as _;
+    use std::{collections::BTreeMap, fmt::Write as _};
     /// (key, sample) -> (ms, bytes)
     type Runs = BTreeMap<(String, String), (f64, Option<f64>)>;
     fn load(path: &str) -> Result<Runs> {

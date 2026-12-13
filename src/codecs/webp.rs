@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use super::DecodeOptions;
-use super::webp_lossy::encoder::encode_frame_lossy;
-use super::webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder};
+use super::{
+    DecodeOptions,
+    webp_lossy::{ColorType as EncoderColor, UpsamplingMethod, Vp8Decoder, encoder::encode_frame_lossy},
+};
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "webp";

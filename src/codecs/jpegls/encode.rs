@@ -1,5 +1,8 @@
-use super::coder::{BitWriter, J, Params, Preset, Stats};
-use super::{CODEC, corrupt};
+use super::{
+    CODEC,
+    coder::{BitWriter, J, Params, Preset, Stats},
+    corrupt,
+};
 use crate::{Error, Image, Result};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

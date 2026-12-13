@@ -299,8 +299,7 @@ pub(crate) fn check_against_reference(data: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::reference::DIRECTIONS;
-    use super::*;
+    use super::{reference::DIRECTIONS, *};
 
     struct Rng(u64);
 

@@ -45,6 +45,10 @@ fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, d: &mut Vec<f32>) {
     d.clear();
     k = 0;
     for q in 0..n {
+        #[expect(
+            clippy::while_float,
+            reason = "z is a monotonic envelope, the loop ends at the sentinel entry"
+        )]
         while z[k + 1] < q as f32 {
             k += 1;
         }

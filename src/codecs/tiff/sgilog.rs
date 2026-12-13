@@ -13,7 +13,7 @@ const UV_V_START: f64 = 0.016940;
 const UV_NEUTRAL: (f64, f64) = (0.210526316, 0.473684211);
 
 /// Per `v` row of the 14-bit chroma index: the `u` of the row's left edge and the number of `u` squares, recovered
-/// from libtiff's decoding of all 16384 codes (`DECISIONS.md`).
+/// from libtiff's decoding of all 16384 codes (`docs/DECISIONS.md`).
 const UV_ROWS: [(f32, u16); 163] = [
     (0.247663, 4),
     (0.243779, 6),

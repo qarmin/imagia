@@ -3,11 +3,14 @@
 //! packed most significant bit first), Epson's packing with a padding byte after every 15 bytes (`32769`), and lossless
 //! JPEG (`7`). Levels and pattern come from the DNG and TIFF/EP tags when present. Derived from sample files.
 
-use super::bayer::{self, BLUE, Bayer, GREEN, RED};
-use super::tiff::{Ifd, Tiff, first_uint, floats, uints};
-use super::{Maker, RawMosaic, corrupt, dng, olympus, samples, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    Maker, RawMosaic,
+    bayer::{self, BLUE, Bayer, GREEN, RED},
+    corrupt, dng, olympus, samples,
+    tiff::{Ifd, Tiff, first_uint, floats, uints},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const PHOTOMETRIC_CFA: u64 = 32803;
 const EPSON_PACKED: u64 = 32769;

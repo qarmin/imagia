@@ -7,11 +7,14 @@
 //! from the data and the phase of red and blue from the embedded JPEG, as for Olympus. Found by locating LibRaw's
 //! first samples in the file and by reading the tag arrays of five files; LibRaw's mosaic is identical.
 
-use super::bayer::{self, BLUE, Bayer, Pattern, RED};
-use super::tiff::{Ifd, Tiff, first_uint};
-use super::{RawMosaic, corrupt, dng, preview_fit, samples, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, BLUE, Bayer, Pattern, RED},
+    corrupt, dng, preview_fit, samples,
+    tiff::{Ifd, Tiff, first_uint},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const ROWS_PER_STRIP: u16 = 0x0116;
 const STRIP_OFFSETS: u16 = 0xFD04;

@@ -9,6 +9,7 @@ never reach the repository (the original name stays only in the git-ignored back
 
 Usage: python3 -I scripts/sanitize_corpus.py [dir]   (default: corpuss)
 """
+
 import re
 import shutil
 import struct

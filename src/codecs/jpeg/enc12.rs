@@ -3,8 +3,7 @@
 //! scaled to 12 bits.
 
 use super::enc::{CHROMA_QUANT, LUMA_QUANT, NATURAL_ORDER};
-use crate::codecs::jpeg_huffman::optimal_table;
-use crate::{ColorType, Error, Image, Result, Subsampling};
+use crate::{ColorType, Error, Image, Result, Subsampling, codecs::jpeg_huffman::optimal_table};
 
 const CODEC: &str = "jpeg";
 const CENTER: f32 = 2048.0;

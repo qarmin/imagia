@@ -1,10 +1,12 @@
 //! One tile of a JPEG 2000 codestream: geometry of resolutions, subbands, precincts and code blocks (T.800 annex B),
 //! the packets in progression order (tier-2), code-block decoding, dequantisation and the inverse wavelet transform.
 
-use super::codestream::{Coding, Global, Params, Quant, Siz, corrupt, unsupported};
-use super::t1::{self, Orientation};
-use super::tagtree::{HeaderBits, TagTree};
-use super::{dwt, ht_dec};
+use super::{
+    codestream::{Coding, Global, Params, Quant, Siz, corrupt, unsupported},
+    dwt, ht_dec,
+    t1::{self, Orientation},
+    tagtree::{HeaderBits, TagTree},
+};
 use crate::Result;
 
 type Rect = (usize, usize, usize, usize);

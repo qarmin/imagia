@@ -1,4 +1,4 @@
-//! Clean-room camera raw decoder, written from published format documents (see `doc/raw_own.md` for the rules and the
+//! Clean-room camera raw decoder, written from published format documents (see `docs/FORMATS.md` for the rules and the
 //! document list). DNG and the maker formats listed there are decoded and developed (bilinear or Malvar-He-Cutler
 //! demosaicing, the DNG colour model); makers and variants that are not decoded yet are reported as unsupported.
 

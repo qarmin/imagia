@@ -26,7 +26,9 @@ TAGS = [
 
 
 def tags(exiftool, path, *options):
-    out = subprocess.run([exiftool, "-j", "-G1", "-n", "-a", *options, path], check=True, capture_output=True, text=True)
+    out = subprocess.run(
+        [exiftool, "-j", "-G1", "-n", "-a", *options, path], check=True, capture_output=True, text=True
+    )
     return json.loads(out.stdout)[0]
 
 
@@ -40,7 +42,9 @@ def main():
     for path in files:
         got = tags(exiftool, path)
         wrong = [f"{t}={got.get(t)!r} (want {want[t]!r})" for t in TAGS if got.get(t) != want[t]]
-        warnings = [f"{v}" for k, v in tags(exiftool, path, "-validate", "-warning", "-error").items() if k != "SourceFile"]
+        warnings = [
+            f"{v}" for k, v in tags(exiftool, path, "-validate", "-warning", "-error").items() if k != "SourceFile"
+        ]
         failures += bool(wrong)
         print(f"{path}\t{'OK' if not wrong else 'WRONG ' + '; '.join(wrong)}\t{' | '.join(map(str, warnings))}")
     sys.exit(1 if failures else 0)

@@ -3,8 +3,7 @@
 #![cfg(feature = "jpeg")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
-use imagia::ops::Orientation;
-use imagia::{ColorType, Decode, Encode, Image, Subsampling, auto_orient_jpeg, transform_jpeg};
+use imagia::{ColorType, Decode, Encode, Image, Subsampling, auto_orient_jpeg, ops::Orientation, transform_jpeg};
 
 const OPS: [(Orientation, &[&str]); 7] = [
     (Orientation::FlipHorizontal, &["-flip", "horizontal"]),

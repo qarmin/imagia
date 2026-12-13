@@ -1,11 +1,8 @@
-use std::fmt::Write as _;
-use std::time::Instant;
+use std::{fmt::Write as _, time::Instant};
 
 use anyhow::{Context, Result, bail};
-use fast_image_resize::images::Image as FirImage;
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use imagia::ops::Filter;
-use imagia::{ColorType, Image};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
+use imagia::{ColorType, Image, ops::Filter};
 use pic_scale_safe::{ImageSize, ResamplingFunction};
 
 const SCALES: [(u32, u32); 3] = [(1, 2), (1, 4), (3, 2)];

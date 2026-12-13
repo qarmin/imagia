@@ -1,11 +1,11 @@
 # TODO
 
-Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md`, format status in `FORMATS.md`, what was verified and measured in `doc/status.md`, decoder comparison in `FORMATS_MATRIX.md`, other implementations in `OTHER_IMPLEMENTATIONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
+Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIONS.md`, format status in `docs/FORMATS.md`, what was verified and measured in `docs/results/VERIFICATION.md`, decoder comparison in `docs/results/FORMATS_MATRIX.md`, other implementations in `docs/COMPARISONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
 - CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
-- CI jobs `test`, `test-std-threads` and `verify` (nextest, `Swatinem/rust-cache`): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.
+- CI jobs `test`, `test-std-threads` and `verify` (nextest): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.
 
 - KTX `Decode::frames` and `Decode::frames_float` (`ktx.rs` `decode_pages`, `decode_pages_float`): the layout of mip levels, cube faces (KTX 1.1 per-face `imageSize`), array layers and depth slices is only checked with hand-built KTX 1.1 and our own KTX 2.0 mip files; compare with `ktx extract` / libktx on a cube map and an array texture.
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
@@ -33,7 +33,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `DECISIONS.md
 - JPEG `Decode::partial` resync at the next RSTn marker after a Huffman error (`dec.rs` `decode_sequential`, `Bits::find_restart`) and skipping damaged APPn/COM segments (`Parser::next_known_marker`), a missing SOI and Annex K quantisation tables for a missing DQT (`read_header`, `Stream::default_missing_quant`): own files only, compare with a libjpeg-damaged file; a cut progressive file keeps its decoded scans (`cut_progressive_file_keeps_the_decoded_scans`), a progressive scan that fails to decode or whose header is damaged is skipped with the refinement scans of its components and later scans continue (`collect_coefficients`, `Parser::next_scan_lenient`, `damaged_progressive_scan_header_does_not_stop_the_later_scans`).
 - `Decode::size_hint` for a JPEG without SOF (`decode_without_frame` in `jpeg/mod.rs`, `Assumed` in `dec.rs`, `tests/all/carve_partial.rs`): own files with the SOF segment removed only; a stream cut by a real damage and the sampling guess on a file from another encoder are unchecked.
 - `Decode::partial` carving (`decode.rs` `carve_offsets`, `tests/all/carve_partial.rs`): the largest picture decoded from a later signature when the start is unknown or fails; own files only, an EXIF thumbnail is taken when the main image start is destroyed.
-- Own maker readers: Nikon prefix codes of categories never seen (lossy 12-bit: 11 and 12; lossy 14-bit: 12 to 14; lossless 12-bit: 10 to 12; split table: 10 to 12 and their dropped bits; find samples with large jumps and run `scripts/nef_prefix_codes.py`), 14-bit NEF with a split row (refused), Sony ARW lossless JPEG tiles (compression 7), unknown TIFF CFA files, and the rules resting on few files listed in `doc/status.md`.
+- Own maker readers: Nikon prefix codes of categories never seen (lossy 12-bit: 11 and 12; lossy 14-bit: 12 to 14; lossless 12-bit: 10 to 12; split table: 10 to 12 and their dropped bits; find samples with large jumps and run `scripts/nef_prefix_codes.py`), 14-bit NEF with a split row (refused), Sony ARW lossless JPEG tiles (compression 7), unknown TIFF CFA files, and the rules resting on few files listed in `docs/results/VERIFICATION.md`.
 - Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: `pix` (needs ImageMagick newer than 7.1.2-18 or a real file), Degas STE palettes, TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, MakerNote parsing against camera files.
 - DICOM YBR_PARTIAL_420 (`dicom.rs` `decode_native_subsampled`): the 2x2 block sample order; dcmtk refuses native 420 frames (the photometric is only valid for MPEG), so it needs an MPEG-2/H.264 file or another reader; JPEG-compressed frames with the YBR_PARTIAL photometrics are not converted.
@@ -88,15 +88,15 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - `Format::Raw::extensions()` lists 23 extensions (rwl checked with the Leica samples); check dcs, crw, ari, cap (no sample) and the other extensions `rawler` reads against sample files and add those that decode.
 - Extension aliases: ImageMagick-written files already match the table for 63 extensions (`tests/all/format_list.rs`, covering dib, cur, icb vda vst, the PNM family, psb, jp2 j2k j2c jpc, fits, dpx, cin, psd, miff, mat, pcx sgi ras xbm xpm xwd and more); still unchecked against real files from another writer: jfif ljpg jls jpx jph jhc hif avifs, the camera raw extensions, rle bw rgbe xyze icns fit cut xcursor pic rla msp ktx ktx2 vtf pat gbr pkm astc fli flc nrrd nhdr urle pix als iff lbm tim scr koa kla aas dd jj sc2 mac pntg macpaint img pi1-pi3 pc1-pc3 neo, and `ico`/`cur` frame handling.
 
-## Camera RAW (own decoder, `doc/raw_own.md`)
+## Camera RAW (own decoder, `docs/FORMATS.md`)
 - Drop `rawler` and its LGPL note from `LICENSE_THIRD_PARTY` once every format in the README table is covered by the own decoder; until then `Decode` fuzz targets keep skipping `Format::Raw`. Look at the colour estimate of the Sony RX10M2, RX1R and Epson R-D1 files, further from LibRaw than rawler's.
 - DNG gaps: samples of more than 16 bits keep only 16 bits of precision and no headroom above the white level (the mosaic holds `u16`; JPEG XL compressed float tiles are refused), CFA colours other than RGB (the pattern is developed only when RGB) and non-rectangular layouts (`CFALayout` 2 to 9, refused with an error now, `dng.rs` `build_cfa`), four-colour `ColorMatrix`/`ReductionMatrix`, `OpcodeList1` beyond the two bad pixel fixes, from lists 2 and 3 everything but `MapPolynomial`, `MapTable`, `GainMap`, `FixVignetteRadial`, `ScalePerRow`/`ScalePerColumn`, `DeltaPerRow`/`DeltaPerColumn`, `WarpRectilinear`, `WarpFisheye`, `TrimBounds` (`WarpRectilinear2`, bad pixel fixes), three calibrations (DNG 1.6), `ProfileHueSatMap` and tone curves, enhanced, depth and semantic IFDs, `Decode::partial` past a bad Huffman code in lossless JPEG; real files for JPEG XL tiles, `GainMap` (Android), `MaskedAreas` and `BlackLevelDeltaH/V`.
 - Developing: an edge-aware demosaic (AHD/RCD/Markesteijn style), highlight reconstruction, noise reduction, `BaselineExposure`, exposure/white balance/tone options, less memory than a whole-image `f32` plane, SIMD, threads beyond the final pass; compare sharpness and colour with LibRaw and `rawler` on a chart shot.
-- Maker formats still missing: compact CR3 with more than one row of tiles or the per-line quantisation flag (bit 27 of `FF03`; no sample), CR3 of other bit depths or encodings (roll burst `CSI_*.CR3`, encoding 3), dual pixel, CRM, CRW; Nikon small NEF (needs a published or file-borne luma curve), the D1X, the D5 second code table, the High Efficiency NEF of the Z50, Z5 and Z6 III (compressed tag without a `0x96` tag); the remaining older compressed ARW samples (rerun `just verify-raw`), SR2/SRF and the encrypted SR2 directory; compressed Olympus ORF (neither orf-cleanroom nor the patents specify the codec, `doc/raw_own.md`; needs an implementer not exposed to the reference decoders' code) and the new-style ORF levels and colour (`ImageProcessing` `0x2040`: `WB_RBLevels`, `ColorMatrix`, `BlackLevel2`); Fujifilm compressed RAF, SuperCCD SR F700, HS10, S2 Pro orientation; Samsung SRW 32770 with short data, 32772, 32773 and the EX2F colour; Kodak DCR/KDC other than the EasyShare Z and P files (DC50 compression 32867, DC120 and others) and the DCR colour matrices; Hasselblad FFF; Phase One RAW 1/2 and IIQ L16 (`RawFormat` 1, 2, 8); ARRI ARI; the Sony A100 ARW.
+- Maker formats still missing: compact CR3 with more than one row of tiles or the per-line quantisation flag (bit 27 of `FF03`; no sample), CR3 of other bit depths or encodings (roll burst `CSI_*.CR3`, encoding 3), dual pixel, CRM, CRW; Nikon small NEF (needs a published or file-borne luma curve), the D1X, the D5 second code table, the High Efficiency NEF of the Z50, Z5 and Z6 III (compressed tag without a `0x96` tag); the remaining older compressed ARW samples (rerun `just verify-raw`), SR2/SRF and the encrypted SR2 directory; compressed Olympus ORF (neither orf-cleanroom nor the patents specify the codec, `docs/FORMATS.md`; needs an implementer not exposed to the reference decoders' code) and the new-style ORF levels and colour (`ImageProcessing` `0x2040`: `WB_RBLevels`, `ColorMatrix`, `BlackLevel2`); Fujifilm compressed RAF, SuperCCD SR F700, HS10, S2 Pro orientation; Samsung SRW 32770 with short data, 32772, 32773 and the EX2F colour; Kodak DCR/KDC other than the EasyShare Z and P files (DC50 compression 32867, DC120 and others) and the DCR colour matrices; Hasselblad FFF; Phase One RAW 1/2 and IIQ L16 (`RawFormat` 1, 2, 8); ARRI ARI; the Sony A100 ARW.
 - Colour of maker formats: calibrated matrices (needs a compatibly licensed source or CC0 chart shots per camera); the preview estimate for previews rotated by the camera and letterboxed ones.
 - Metadata: rebase MakerNote offsets so the rebuilt EXIF of TIFF based raws can keep it; a CR3 sample with GPS; a `Decode::raw_preview` test with a real preview; RAF previews with their EXIF orientation.
 - Performance: compact CR3 is slower than LibRaw (subband entropy decoder); single-strip lossless JPEG (CR2), NEF/PEF Huffman streams and 12/14-bit unpacking are serial; the non-Bayer bilinear path reads through a bounds-checked tap table; no SIMD in the demosaic; compare with `rawler` and put the cases into `bench/`.
-- Samples: download support for https://rawdb.dnglab.org/ in `scripts/fetch_raw_samples.py` (see `doc/status.md`).
+- Samples: download support for https://rawdb.dnglab.org/ in `scripts/fetch_raw_samples.py` (see `docs/results/VERIFICATION.md`).
 - `scripts/verify_raw_libraw.py`: more reference columns (libopenraw, `dcraw_emu`, Adobe DNG Converter output), a colour error check (CIEDE2000 against a rendering of the as-shot neutral) instead of PSNR after a gain fit, a sample corpus with a SHA-256 manifest.
 
 ## Formats
@@ -182,12 +182,12 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - `Image::resize`: threads, premultiplied alpha, no byte copy in the 16-bit path.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
-## Benchmarks and comparison tables (`bench/`, `FORMATS_MATRIX.md`)
+## Benchmarks and comparison tables (`bench/`, `docs/results/FORMATS_MATRIX.md`)
 - `yuvutils-rs` against our AVX2 colour path; resize comparison for 16-bit images and `pic-scale` with its threaded scaler.
 - Encoder matrix: lossy WebP, other crates' J2K (`openjp2`), HTJ2K (`htj2k`), JPEG-LS (`codecsls`, `dcmnorm-jpegls`) and the C references, 16-bit, RGBA and palette sources, a PSNR column for lossy encoders.
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG (multi-thread too), libjxl (`c-reference` feature), OpenJPH.
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.
-- Full runs of `just bench-slow`, `bench-fast`, `bench-ultrafast` (`doc/benchmarks.md`) on an idle machine, then the numbers in `README.md`.
+- Full runs of `just bench-slow`, `bench-fast`, `bench-ultrafast` (`docs/results/BENCHMARKS.md`) on an idle machine, then the numbers in `README.md`.
 - Harness issues: install `cjpegli`; ffmpeg decodes our JPEG lossless RGB file differently from imagia and libjpeg-turbo 3 (PSNR 13, which side is right; the row is a `diff` rule in `scripts/benchlib/known.py` until settled); raw and resize items in the main harness; verify the "unverified" reasons of the `diff` rules in `scripts/benchlib/known.py` against a third decoder (cineon, fits, premultiplied alpha, RGBA PCX and PSD, 1-bit PCX, TIFF associated alpha, 16-bit gray J2K, `oiiotool` values).
 
 ## Decoder differences found by `scripts/compare_tree.py` (libheif with HEVC from `scripts/build_heif_reference.sh`)
@@ -220,3 +220,127 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Command line (`cli/`)
 - `process` subcommand: crop, rotate, flip, gray, levels and the `proc` functions (morphology, Canny, ...) on a file, kept out of `convert`.
+
+## Lints to fix gradually
+
+These clippy lints are set to `allow` in `Cargo.toml` because they fire in code that predates the lint set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
+
+- `doc_markdown`: 202 sites
+- `inline_always`: 127 sites
+- `many_single_char_names`: 90 sites
+- `single_match_else`: 22 sites
+- `cast_ptr_alignment`: 13 sites
+- `decimal_bitwise_operands`: 11 sites
+- `verbose_bit_mask`: 8 sites
+- `manual_ilog2`: 8 sites
+- `nonminimal_bool`: 7 sites
+- `redundant_closure_for_method_calls`: 6 sites
+- `if_not_else`: 5 sites
+- `tuple_array_conversions`: 5 sites
+- `manual_bit_width`: 4 sites
+- `naive_bytecount`: 4 sites
+- `imprecise_flops`: 3 sites
+
+## Code comments
+
+Open `TODO` / `FIXME` comments in the sources (resolve them, then remove the comment).
+
+- `src/codecs/jxl_enc/mod.rs:1178` Make this an encode_inner function
+- `src/codecs/jxl_enc/mod.rs:1648` Support XYB
+- `src/codecs/webp_lossy/encoder.rs:42` Consider merging this with the MacroBlock from the decoder
+- `src/codecs/webp_lossy/encoder.rs:221` encode this as per 9.3
+- `src/codecs/webp_lossy/encoder.rs:226` encode this
+- `src/codecs/webp_lossy/encoder.rs:244` work out when we want to update these probabilities
+- `src/codecs/webp_lossy/encoder.rs:261` set segment for macroblock
+- `src/codecs/webp_lossy/encoder.rs:334` change to get index from macroblock
+- `src/codecs/webp_lossy/mod.rs:160` Remove in the next API breaking release
+
+## Python lints to fix gradually
+
+These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
+
+- `ANN001` (unannotated-parameter): 530 sites
+- `ANN201` (missing-return-annotation-for-public-function): 199 sites
+- `PLR2004` (magic-value-comparison): 104 sites
+- `S603` (subprocess-without-shell-equals-true): 88 sites
+- `E501` (line-too-long): 82 sites
+- `PLW1510` (subprocess-run-without-check): 55 sites
+- `CPY001` (missing-copyright-notice): 52 sites
+- `S607` (start-process-with-partial-path): 45 sites
+- `PTH123` (builtin-open): 44 sites
+- `ANN202` (missing-return-annotation-for-private-function): 37 sites
+- `ARG001` (unused-function-parameter): 37 sites
+- `PTH110` (os-path-exists): 35 sites
+- `SIM115` (open-file-without-context-manager): 32 sites
+- `PTH118` (os-path-join): 29 sites
+- `INP001` (implicit-namespace-package): 26 sites
+- `PLR0913` (too-many-parameters): 22 sites
+- `PLR0917` (too-many-positional-parameters): 22 sites
+- `PTH119` (os-path-basename): 20 sites
+- `UP031` (printf-string-formatting): 20 sites
+- `C901` (complex-structure): 17 sites
+- `EXE001` (non-executable-file-with-shebang): 17 sites
+- `PTH120` (os-path-dirname): 17 sites
+- `ANN002` (unannotated-args): 15 sites
+- `RUF005` (collection-literal-concatenation): 14 sites
+- `PLR0915` (too-many-statements): 13 sites
+- `FBT003` (boolean-positional-value-in-call): 12 sites
+- `E731` (lambda-assignment): 12 sites
+- `B905` (zip-without-explicit-strict): 12 sites
+- `PLW2901` (redefined-for-or-with-target): 11 sites
+- `PTH100` (os-path-abspath): 10 sites
+- `PLR0912` (too-many-branches): 10 sites
+- `S108` (hardcoded-temp-file): 9 sites
+- `PLC0415` (import-outside-top-level): 9 sites
+- `RUF059` (unused-unpacked-variable): 9 sites
+- `E402` (module-import-not-at-top-of-file): 8 sites
+- `PTH107` (os-remove): 8 sites
+- `BLE001` (catch-exception-or-base-exception): 7 sites
+- `PTH103` (os-makedirs): 7 sites
+- `FBT002` (boolean-positional-parameter-default): 6 sites
+- `F841` (unused-variable): 6 sites
+- `RUF100` (unused-suppression-comment): 6 sites
+- `PERF401` (manual-list-comprehension): 4 sites
+- `ANN204` (missing-return-annotation-for-special-method): 4 sites
+- `TRY003` (raise-exception-with-message): 4 sites
+- `FBT001` (boolean-annotated-positional-parameter): 3 sites
+- `PTH207` (glob): 3 sites
+- `ISC004` (implicit-string-concatenation-in-collection-literal): 3 sites
+- `EM101` (string-literal-in-exception): 3 sites
+- `SIM105` (suppressible-exception): 3 sites
+- `S310` (suspicious-url-open-usage): 3 sites
+- `C408` (unnecessary-collection-call): 3 sites
+- `E741` (ambiguous-variable-name): 2 sites
+- `N803` (non-lowercase-parameter-name): 2 sites
+- `PLR0911` (too-many-return-statements): 2 sites
+- `ANN003` (unannotated-kwargs): 2 sites
+- `SIM102` (collapsible-if): 1 sites
+- `EM102` (f-string-in-exception): 1 sites
+- `B023` (function-uses-loop-variable): 1 sites
+- `S324` (hashlib-insecure-hash-function): 1 sites
+- `SIM108` (if-else-assignment-to-same-variable): 1 sites
+- `RUF034` (if-expr-with-identical-branches): 1 sites
+- `RET503` (implicit-return): 1 sites
+- `PIE810` (multiple-starts-ends-with): 1 sites
+- `B006` (mutable-parameter-default): 1 sites
+- `N802` (non-lowercase-function-name): 1 sites
+- `N806` (non-lowercase-variable-in-function): 1 sites
+- `PTH208` (os-listdir): 1 sites
+- `PTH202` (os-path-getsize): 1 sites
+- `PTH112` (os-path-isdir): 1 sites
+- `PTH105` (os-replace): 1 sites
+- `PLR1714` (repeated-equality-comparison): 1 sites
+- `PLW0127` (self-assigning-variable): 1 sites
+- `S311` (suspicious-non-cryptographic-random-usage): 1 sites
+- `TRY300` (try-consider-else): 1 sites
+- `S112` (try-except-continue): 1 sites
+- `C419` (unnecessary-comprehension-in-call): 1 sites
+- `RUF015` (unnecessary-iterable-allocation-for-first-element): 1 sites
+- `PLW0108` (unnecessary-lambda): 1 sites
+- `C405` (unnecessary-literal-set): 1 sites
+- `ARG005` (unused-lambda-parameter): 1 sites
+- `B007` (unused-loop-control-variable): 1 sites
+
+## Python type checking
+
+- `uv run pyrefly check` reports 53 errors (count at adoption of pyrefly); fix them and keep it at zero.

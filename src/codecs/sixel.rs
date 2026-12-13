@@ -6,8 +6,7 @@
 use std::collections::HashMap;
 
 use super::DecodeOptions;
-use crate::format::sixel_introducer;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::sixel_introducer};
 
 const CODEC: &str = "sixel";
 

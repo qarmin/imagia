@@ -6,8 +6,10 @@ use anyhow::{Result, anyhow, ensure};
 #[cfg(feature = "c-reference")]
 use jpegxl_rs::encode::{ColorEncoding, EncoderFrame, EncoderSpeed, ImageInfo};
 
-use super::imagia::{ImagiaDecoder, ImagiaEncoder, eight_or_sixteen};
-use super::{Decoder, Encoder, Format, Lang, Library, gray};
+use super::{
+    Decoder, Encoder, Format, Lang, Library, gray,
+    imagia::{ImagiaDecoder, ImagiaEncoder, eight_or_sixteen},
+};
 use crate::image::{Image, Shape};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.110";

@@ -2,8 +2,7 @@
 //! theirs. A plain `cargo test` never starts one: `command` then names a program that does not exist, which every
 //! caller already treats as "tool not installed". `just external-tests` sets `IMAGIA_EXTERNAL_TESTS=1`; a missing tool
 //! is then an error, so CI cannot silently skip a comparison.
-use std::path::Path;
-use std::process::Command;
+use std::{path::Path, process::Command};
 
 pub const SWITCH: &str = "IMAGIA_EXTERNAL_TESTS";
 

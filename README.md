@@ -12,7 +12,7 @@ This crate addresses several issues I encountered while using `image-rs`:
 
 - **Missing formats:** `image-rs` is meant as a convenient abstraction over format crates, but some formats, such as JPEG XL, were never integrated ([image-rs issue #1765](https://github.com/image-rs/image/issues/1765), closed as not planned in August 2025 after decoding hooks were merged). Hooks let users register their own decoders, which helps, but the format is still not built in. Imagia decodes JPEG XL itself and covers nearly all common image formats for decoding, plus many rare ones.
 
-- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imagia aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `FORMATS.md` and the table below say what is missing.
+- **Uneven codec coverage:** The features supported by the `image-rs` codecs differ from format to format: some cover most variants of a format, others only the common ones. Imagia aims at the full range of each format (bit depths, compressions, multiple pages, animations). Where it does not get there, `docs/FORMATS.md` and the table below say what is missing.
 
 I do not want to belittle the work of the `image-rs` maintainers, quite the opposite: I have used their library for a long time and appreciate both the work that went into it and its continued development.
 
@@ -22,7 +22,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 
 ## Codecs and what implements them
 
-"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `FORMATS.md` has every format with its limits, `FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `LICENSE_THIRD_PARTY` lists where the code of every format comes from and under which licence.
+"Own" is code in this repository (ported from a reference implementation or written here); everything else is named. `docs/FORMATS.md` has every format with its limits, `docs/results/FORMATS_MATRIX.md` compares our decoders with other Rust crates file by file, `LICENSE_THIRD_PARTY` lists where the code of every format comes from and under which licence.
 
 | format | decode | encode | implementation |
 |---|---|---|---|
@@ -37,7 +37,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | WebP | yes | yes | own |
 | AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
-| Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `doc/raw_own.md`) | partial (DNG only) | own decoder |
+| Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
 | Radiance HDR, PFM, DPX, FITS | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
@@ -46,9 +46,9 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | DICOM RLE | yes | yes | own |
 | resizing | | | `fast_image_resize` crate |
 
-Read "partial" as: the listed parts are not supported, the rest is. `FORMATS.md` has the details of every format.
+Read "partial" as: the listed parts are not supported, the rest is. `docs/FORMATS.md` has the details of every format.
 
-Some rare formats (Amiga, C64, MSX, Atari and similar) were written from the format descriptions and are not yet checked against another decoder; `FORMATS.md` marks each of them.
+Some rare formats (Amiga, C64, MSX, Atari and similar) were written from the format descriptions and are not yet checked against another decoder; `docs/FORMATS.md` marks each of them.
 
 ## Use
 
@@ -95,11 +95,13 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
 | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
 | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
-| `raw`, `resize` | the own clean-room camera RAW decoder (DNG, CR2, CR3, ARW, NEF, PEF, RAF, RW2, ORF, KDC, DCR, 3FR/FFF, IIQ, MRW, ERF, MEF, MOS so far, `doc/raw_own.md`); `Image::resize` through `fast_image_resize` |
-| `image`, `dicom-rs` | conversions for the `image` crate and decoding hooks, adapters for `dicom-rs` |
+| `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
+| `resize` | `Image::resize` through `fast_image_resize` |
+| `proc` | `imageproc`-like processing in `imagia::proc`: morphology, perspective/affine warps, connected components and contours, drawing (`Canvas`), Canny, Harris and FAST corners, Hough lines, template matching, distance transform, integral image, Otsu and adaptive thresholds |
+| `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
-| `all` | everything above except `catch-panics` |
+| `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
 
 Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
 
@@ -107,7 +109,7 @@ Without any feature you still get `Image`, colour conversions, windowing from 16
 
 ## Performance
 
-Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `doc/benchmarks.md`). In the latest fast run (1 thread): faster in 46 comparisons, on par (0.95 to 1.05) in 6, slower in 7. Roughly:
+Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `docs/results/BENCHMARKS.md`). In the latest fast run (1 thread): faster in 46 comparisons, on par (0.95 to 1.05) in 6, slower in 7. Roughly:
 
 - **Faster**: most simple formats (PNM, farbfeld, ICO, GIF, TGA, BMP, XWD, XPM, DDS encode), PNG encoding, JPEG XL lossless encoding, lossless JPEG and JPEG 2000 lossless encoding, TIFF deflate encoding, and everything that gains from threads.
 - **On par**: HDR, PNG decoding, WebP decoding, WebP lossless fast encoding, SGI, DDS decoding.
@@ -117,7 +119,7 @@ Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; co
 
 ## What to check before integrating
 
-The gaps most likely to matter in an application (the full list is in `TODO.md`, per format in `FORMATS.md`):
+The gaps most likely to matter in an application (the full list is in `docs/TODO.md`, per format in `docs/FORMATS.md`):
 
 - **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
 - **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
@@ -128,7 +130,7 @@ The gaps most likely to matter in an application (the full list is in `TODO.md`,
 - **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`, 3D ASTC, Basis Universal KTX2.
 - **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
 - **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
-- **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
+- **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `docs/TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
 - **API stability**: the crate is pre-1.0; the module layout of `codecs::*` (for example `codecs::heif::container` and `codecs::jpeg`) may still change.
 
 ## Crate structure
@@ -139,14 +141,59 @@ If users need it, I can split part or all of the codecs into separate crates (fo
 
 ## Compared with image-rs
 
-`doc/comparison.md` lists the differences in formats, threads, limits and speed.
+`docs/COMPARISONS.md` lists the differences in formats, threads, limits and speed.
+
+### Converting to and from `image::DynamicImage`
+
+Instead of `libheif_rs::integration::image::register_all_decoding_hooks()`, decode with `imagia::decode` (features `heif`, `avif`) and turn the result into an `image::DynamicImage` with the code from the code below. Orientation (`irot`/`imir`) is already applied, like with libheif. Threads are a runtime choice, not a feature (see `docs/DECISIONS.md`).
+
+Imagia has no feature for the `image` crate, so no dependency has to follow its releases. The conversion is short; copy it into your project and adjust it to your `image` version. They are free functions because a downstream crate cannot implement `From` between two foreign types. A 9-15 bit image becomes 16-bit (values unchanged).
+
+```rust
+use image::{DynamicImage, ImageBuffer};
+use imagia::{ColorType, Error, Image, Pixels};
+
+pub fn from_dynamic(img: DynamicImage) -> Result<Image, Error> {
+    let (w, h) = (img.width(), img.height());
+    match img {
+        DynamicImage::ImageLuma8(b) => Image::from_u8(w, h, ColorType::Gray, b.into_raw()),
+        DynamicImage::ImageLumaA8(b) => Image::from_u8(w, h, ColorType::GrayAlpha, b.into_raw()),
+        DynamicImage::ImageRgb8(b) => Image::from_u8(w, h, ColorType::Rgb, b.into_raw()),
+        DynamicImage::ImageRgba8(b) => Image::from_u8(w, h, ColorType::Rgba, b.into_raw()),
+        DynamicImage::ImageLuma16(b) => Image::from_u16(w, h, 16, ColorType::Gray, b.into_raw()),
+        DynamicImage::ImageLumaA16(b) => Image::from_u16(w, h, 16, ColorType::GrayAlpha, b.into_raw()),
+        DynamicImage::ImageRgb16(b) => Image::from_u16(w, h, 16, ColorType::Rgb, b.into_raw()),
+        DynamicImage::ImageRgba16(b) => Image::from_u16(w, h, 16, ColorType::Rgba, b.into_raw()),
+        other => Image::from_u16(w, h, 16, ColorType::Rgba, other.into_rgba16().into_raw()),
+    }
+}
+
+pub fn to_dynamic(img: Image) -> DynamicImage {
+    let (w, h, color) = (img.width(), img.height(), img.color());
+    match img.into_pixels() {
+        Pixels::U8(v) => match color {
+            ColorType::Gray => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageLuma8),
+            ColorType::GrayAlpha => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageLumaA8),
+            ColorType::Rgb => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageRgb8),
+            ColorType::Rgba => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageRgba8),
+        },
+        Pixels::U16(v) => match color {
+            ColorType::Gray => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageLuma16),
+            ColorType::GrayAlpha => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageLumaA16),
+            ColorType::Rgb => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageRgb16),
+            ColorType::Rgba => ImageBuffer::from_raw(w, h, v).map(DynamicImage::ImageRgba16),
+        },
+    }
+    .unwrap_or_else(|| DynamicImage::new_luma8(w, h))
+}
+```
 
 ## Layout
 
 - `src/` - the crate: `codecs/<format>/`, `ops/`, `simd/`
 - `cli/` - the `imagia` command (`imagia-cli`): convert, info, export to every format, round-trip check, a portable benchmark (`cli/README.md`)
 - `vendor/rav1d/`, `patches/rav1d/` - vendored AV1 decoder and our changes to it
-- `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `doc/benchmarks.md`) and helper scripts
+- `tests/`, `fuzz/`, `bench/`, `scripts/`, `justfile` - tests (`just test`), cargo-fuzz targets, the benchmark system (`just bench-fast`, `docs/results/BENCHMARKS.md`) and helper scripts
 - `LICENSE_MIT_CODE` (MIT, our own code), `LICENSE_THIRD_PARTY` (origin, licence and licence text of everything else), `LICENSE_CC_BY_4_TEST_FILES` (the test data and where each family comes from)
 
 ## Tests

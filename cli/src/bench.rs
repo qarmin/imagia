@@ -1,17 +1,21 @@
-use std::io::{IsTerminal as _, Write as _};
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::{
+    io::{IsTerminal as _, Write as _},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use anyhow::Result;
 use clap::Args;
 use imagia::{Encode, Image};
 
-use crate::Selection;
-use crate::encoder::Encoder;
-use crate::fit::{decode, fit_and_encode};
-use crate::machine::Machine;
-use crate::report::{Report, Row, Timing};
-use crate::source::{Source, hash};
+use crate::{
+    Selection,
+    encoder::Encoder,
+    fit::{decode, fit_and_encode},
+    machine::Machine,
+    report::{Report, Row, Timing},
+    source::{Source, hash},
+};
 
 const BUDGET: Duration = Duration::from_millis(300);
 const SLOW_BUDGET: Duration = Duration::from_secs(2);

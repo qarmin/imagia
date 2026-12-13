@@ -9,7 +9,7 @@ Nothing in the repository or in the published crate is under a copyleft licence 
 - **vendored**: a source tree copied into the repository and changed in place or by patches (`patches/<name>/`); the original notices stay in the files.
 - **port**: Rust code written by translating the algorithms and tables of another project; the other project's licence applies to the result and every ported file starts with a notice that names the origin.
 - **adapted**: code that began as a copy of a Rust crate and was rewritten or reduced.
-- **own**: written for this repository from the format specification (see `doc/standards.md`); other implementations were used only as black-box references (`OTHER_IMPLEMENTATIONS.md`, `scripts/verify_*.py`, `scripts/compare_tree.py`), nothing was copied from them.
+- **own**: written for this repository from the format specification (see `docs/FORMATS.md`); other implementations were used only as black-box references (`docs/COMPARISONS.md`, `scripts/verify_*.py`, `scripts/compare_tree.py`), nothing was copied from them.
 - **dependency**: a crate that Cargo downloads; not part of this repository.
 
 The original copyright notices and licence texts of the vendored, ported, copied and adapted code are kept unchanged: in the headers of the files (for example `vendor/rav1d/rust_api.rs` keeps "Copyright (c) 2018 Luca Barbato") and in full under "Licence texts" at the end of this file. The changes made to that code in this repository are Copyright (c) 2026 Rafał Mikrut and are licensed under the same licence as the code they change.
@@ -38,7 +38,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Origin of every format
 
-"own" means written for this repository from the specification. The long tail of old raster formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) was written from the published format descriptions and from the files other tools write; the layouts are checked against other decoders where one exists (`TODO.md`, section "Verify").
+"own" means written for this repository from the specification. The long tail of old raster formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) was written from the published format descriptions and from the files other tools write; the layouts are checked against other decoders where one exists (`docs/TODO.md`, section "Verify").
 
 | format | where | origin | licence of the origin |
 |---|---|---|---|
@@ -59,7 +59,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | AVIF | `src/codecs/avif/`, `vendor/rav1d/` | vendored rav1d (a Rust port of dav1d) with patches; own container and pipeline (`src/codecs/heif/`) | BSD-2-Clause |
 | HEIF / HEIC container, grids, overlays, `unci`, `mini`, transforms | `src/codecs/heif/` | own (ISO/IEC 14496-12, 23008-12, 23000-22, 23001-17); behaviour checked against libheif (LGPL-3.0), no code taken | - |
 | HEVC intra decoder | `src/codecs/heif/hevc/` | heifer-hevc-dec, copied into the tree | MIT OR Apache-2.0 |
-| Camera RAW | `src/codecs/raw_own/` | own, clean room (Adobe DNG Specification 1.7.1.0, TIFF 6.0, ITU-T T.81); no code or tables of rawler, rawloader, LibRaw, dcraw, RawSpeed or the DNG SDK were read; LibRaw and rawler are only run as black boxes to compare output, rules in `doc/raw_own.md` | - |
+| Camera RAW | `src/codecs/raw_own/` | own, clean room (Adobe DNG Specification 1.7.1.0, TIFF 6.0, ITU-T T.81); no code or tables of rawler, rawloader, LibRaw, dcraw, RawSpeed or the DNG SDK were read; LibRaw and rawler are only run as black boxes to compare output, rules in `docs/FORMATS.md` | - |
 | DNG writer | `src/codecs/dng.rs` | own | - |
 | DICOM RLE | `src/codecs/rle.rs`, `src/dicom.rs` | the encoder is a port of DCMTK 3.6.9 `DcmRLEEncoder`; the decoder and `dicom.rs` are own; the optional `dicom-rs` feature uses `dicom-encoding` and `dicom-core` | BSD-3-Clause; MIT OR Apache-2.0 |
 | OpenEXR | `src/codecs/exr/` | own (OpenEXR file layout and compression descriptions: RLE, ZIP, PIZ, PXR24, B44, DWA, deep scanlines), compared with oiiotool; deflate from `miniz_oxide` | - |

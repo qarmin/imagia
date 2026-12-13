@@ -1,12 +1,15 @@
 //! Meta-adaptive (MA) context tree of the modular mode.
 
-use std::collections::VecDeque;
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc};
 
 use super::predictor::Predictor;
-use crate::codecs::jxl_dec::bitreader::{BitReader, unpack_signed};
-use crate::codecs::jxl_dec::entropy::Decoder;
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::{BitReader, unpack_signed},
+        entropy::Decoder,
+    },
+};
 
 const CODEC: &str = "jxl";
 const MAX_DEPTH: usize = 2048;

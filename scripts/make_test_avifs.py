@@ -3,6 +3,7 @@
 Usage: python3 -I scripts/make_test_avifs.py tests/avif_fixtures/encoded
 Needs ffmpeg with libaom-av1 and Pillow. The fixtures are committed, rerun only to change them.
 """
+
 import subprocess
 import sys
 import tempfile
@@ -30,8 +31,25 @@ def gradient(path: Path, w: int, h: int) -> None:
 
 def encode(src: Path, out: Path, video_filter: str, extra: list[str] | None = None) -> None:
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf", video_filter,
-        "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "8", "-cpu-used", "8", *(extra or []), str(out),
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(src),
+        "-vf",
+        video_filter,
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "8",
+        "-cpu-used",
+        "8",
+        *(extra or []),
+        str(out),
     ]
     subprocess.run(cmd, check=True)
 
@@ -39,9 +57,29 @@ def encode(src: Path, out: Path, video_filter: str, extra: list[str] | None = No
 def encode_alpha(src: Path, out: Path, pix_fmt: str, extra: list[str] | None = None) -> None:
     graph = f"[0:v]format=rgba,split[c][a];[c]scale=out_color_matrix=bt709:out_range=pc,format={pix_fmt}[color];[a]alphaextract,format=gray,setparams=colorspace=bt709:range=pc[alpha]"
     cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-filter_complex", graph,
-        "-map", "[color]", "-map", "[alpha]", "-c:v", "libaom-av1", "-still-picture", "1", "-crf", "8", "-cpu-used", "8",
-        *(extra or []), str(out),
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        str(src),
+        "-filter_complex",
+        graph,
+        "-map",
+        "[color]",
+        "-map",
+        "[alpha]",
+        "-c:v",
+        "libaom-av1",
+        "-still-picture",
+        "1",
+        "-crf",
+        "8",
+        "-cpu-used",
+        "8",
+        *(extra or []),
+        str(out),
     ]
     subprocess.run(cmd, check=True)
 

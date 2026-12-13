@@ -3,8 +3,10 @@
 use std::num::Wrapping;
 
 use super::predictor::{Predictor, Weighted, WpHeader, predict_pixel};
-use crate::codecs::jxl_dec::bitreader::{BitReader, U32Dist};
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::bitreader::{BitReader, U32Dist},
+};
 
 const CODEC: &str = "jxl";
 

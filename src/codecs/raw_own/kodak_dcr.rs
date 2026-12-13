@@ -7,11 +7,14 @@
 //! chain ends exactly at the strip length; tag `0xFDE9` lists one offset per block) and by matching LibRaw's decoded
 //! samples through the inverse of that curve.
 
-use super::bayer::{self, Bayer, GREEN, RED};
-use super::tiff::{Ifd, Tiff, first_uint, floats, uints, words};
-use super::{RawMosaic, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, Bayer, GREEN, RED},
+    corrupt,
+    tiff::{Ifd, Tiff, first_uint, floats, uints, words},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const PHOTOMETRIC_CFA: u64 = 32803;
 const COMPRESSION: u64 = 65000;

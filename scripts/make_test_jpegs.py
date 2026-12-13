@@ -2,6 +2,7 @@
 
 Usage: python3 -I scripts/make_test_jpegs.py tests/heif_fixtures
 """
+
 import sys
 from pathlib import Path
 

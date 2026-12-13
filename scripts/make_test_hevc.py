@@ -6,6 +6,7 @@ containers (the sample of an MP4 and the data of a HEIF `hvc1` item are the same
 Usage: python3 -I scripts/make_test_hevc.py tests/heif_fixtures/hevc
 Needs ffmpeg with libx265 and Pillow. The fixtures are committed, rerun only to change them.
 """
+
 import subprocess
 import sys
 import tempfile
@@ -27,9 +28,24 @@ def blocks_png(path: Path, size: int, colours) -> None:
 def encode(src: Path, out: Path, video_filter: str) -> None:
     subprocess.run(
         [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vf", video_filter,
-            "-c:v", "libx265", "-tag:v", "hvc1", "-frames:v", "1",
-            "-x265-params", "log-level=error:crf=8:keyint=1", str(out),
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            str(src),
+            "-vf",
+            video_filter,
+            "-c:v",
+            "libx265",
+            "-tag:v",
+            "hvc1",
+            "-frames:v",
+            "1",
+            "-x265-params",
+            "log-level=error:crf=8:keyint=1",
+            str(out),
         ],
         check=True,
     )
@@ -43,7 +59,12 @@ def main(out: Path) -> None:
         blocks, alpha = tmp / "blocks.png", tmp / "alpha.png"
         blocks_png(blocks, 16, BLOCKS)
         blocks_png(alpha, 16, [(a, a, a) for a in ALPHA])
-        for name, pix_fmt in (("420_8bit", "yuv420p"), ("420_10bit", "yuv420p10le"), ("444_8bit", "yuv444p"), ("422_8bit", "yuv422p")):
+        for name, pix_fmt in (
+            ("420_8bit", "yuv420p"),
+            ("420_10bit", "yuv420p10le"),
+            ("444_8bit", "yuv444p"),
+            ("422_8bit", "yuv422p"),
+        ):
             encode(blocks, out / f"blocks_{name}.mp4", f"{rgb},format={pix_fmt}")
         encode(blocks, out / "blocks_420_limited.mp4", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p")
         encode(blocks, out / "blocks_mono_8bit.mp4", "format=gray")

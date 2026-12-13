@@ -1,8 +1,10 @@
 //! Global allocator that tracks the live and peak heap size, for the peak-memory column. Measurements run
 //! one at a time, so the global peak belongs to the operation being measured.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 pub struct Counting;
 

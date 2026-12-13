@@ -1,11 +1,12 @@
 //! Zstandard Huffman coded literals: length limited canonical code, tree description with direct or FSE coded weights,
 //! one stream or four.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::{cmp::Reverse, collections::BinaryHeap};
 
-use super::enc::{BitWriter, Cells};
-use super::{Fse, HUF_MAX_BITS};
+use super::{
+    Fse, HUF_MAX_BITS,
+    enc::{BitWriter, Cells},
+};
 
 const WEIGHT_LOG: u32 = 6;
 

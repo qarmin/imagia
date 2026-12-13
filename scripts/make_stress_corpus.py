@@ -3,10 +3,11 @@
 
 Usage: python3 -I scripts/make_stress_corpus.py [jxl|j2k] ...   (output: tmp/stress_corpus/{jxl,j2k}; the differential tests read it through IMAGIA_DIFF_DIR)
 """
+
 import shutil
-import zlib
 import subprocess
 import sys
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,16 +32,56 @@ def make_sources():
     SRC.mkdir(parents=True, exist_ok=True)
     if (SRC / ".done2").exists():
         return
-    for name, size in [("600x400", "600x400"), ("1x1", "1x1"), ("7x5", "7x5"), ("33x33", "33x33"), ("257x129", "257x129"), ("2100x40", "2100x40"), ("40x2100", "40x2100"), ("1100x1100", "1100x1100"), ("2100x2100", "2100x2100")]:
+    for name, size in [
+        ("600x400", "600x400"),
+        ("1x1", "1x1"),
+        ("7x5", "7x5"),
+        ("33x33", "33x33"),
+        ("257x129", "257x129"),
+        ("2100x40", "2100x40"),
+        ("40x2100", "40x2100"),
+        ("1100x1100", "1100x1100"),
+        ("2100x2100", "2100x2100"),
+    ]:
         magick(PHOTO, "-resize", f"{size}!", SRC / f"rgb{name}.png")
     base = SRC / "rgb600x400.png"
     magick(base, "-colorspace", "Gray", SRC / "gray600x400.png")
-    magick(base, "(", "-size", "600x400", "gradient:white-black", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", SRC / "rgba600x400.png")
-    magick(base, "-colorspace", "Gray", "(", "-size", "600x400", "gradient:white-black", ")", "-alpha", "off", "-compose", "CopyOpacity", "-composite", SRC / "graya600x400.png")
+    magick(
+        base,
+        "(",
+        "-size",
+        "600x400",
+        "gradient:white-black",
+        ")",
+        "-alpha",
+        "off",
+        "-compose",
+        "CopyOpacity",
+        "-composite",
+        SRC / "rgba600x400.png",
+    )
+    magick(
+        base,
+        "-colorspace",
+        "Gray",
+        "(",
+        "-size",
+        "600x400",
+        "gradient:white-black",
+        ")",
+        "-alpha",
+        "off",
+        "-compose",
+        "CopyOpacity",
+        "-composite",
+        SRC / "graya600x400.png",
+    )
     magick(base, "-depth", "16", SRC / "rgb16-600x400.png")
     magick(base, "-colorspace", "Gray", "-depth", "16", SRC / "gray16-600x400.png")
     magick(base, "-depth", "16", SRC / "rgb16-600x400.ppm")
-    magick(base, "-colorspace", "Gray", "-depth", "12", "-define", "quantum:format=unsigned", SRC / "gray12-600x400.pgm")
+    magick(
+        base, "-colorspace", "Gray", "-depth", "12", "-define", "quantum:format=unsigned", SRC / "gray12-600x400.pgm"
+    )
     magick(base, "-depth", "32", "-define", "quantum:format=floating-point", SRC / "float600x400.pfm")
     magick(base, "-colorspace", "Gray", "-depth", "16", SRC / "gray16-600x400.pgm")
     for gamma in (45455, 50000, 100000, 35714):
@@ -51,8 +92,44 @@ def make_sources():
         crc = zlib.crc32(b"gAMA" + chunk).to_bytes(4, "big")
         end = 8 + 8 + 13 + 4
         plain.write_bytes(data[:end] + (4).to_bytes(4, "big") + b"gAMA" + chunk + crc + data[end:])
-    magick("-size", "600x400", "xc:white", "-font", "DejaVu-Sans", "-pointsize", "22", "-fill", "black", *[a for y in range(1, 12) for a in ("-annotate", f"+10+{y * 32}", "Hello patches world, the quick brown fox jumps over the lazy dog")], SRC / "text600x400.png")
-    magick("-size", "300x200", "xc:red", "-size", "300x200", "xc:green", "-size", "300x200", "xc:blue", "-size", "300x200", "xc:yellow", "(", "-clone", "0-3", "-delete", "0-3", ")", SRC / "unused.png") if False else None
+    magick(
+        "-size",
+        "600x400",
+        "xc:white",
+        "-font",
+        "DejaVu-Sans",
+        "-pointsize",
+        "22",
+        "-fill",
+        "black",
+        *[
+            a
+            for y in range(1, 12)
+            for a in ("-annotate", f"+10+{y * 32}", "Hello patches world, the quick brown fox jumps over the lazy dog")
+        ],
+        SRC / "text600x400.png",
+    )
+    magick(
+        "-size",
+        "300x200",
+        "xc:red",
+        "-size",
+        "300x200",
+        "xc:green",
+        "-size",
+        "300x200",
+        "xc:blue",
+        "-size",
+        "300x200",
+        "xc:yellow",
+        "(",
+        "-clone",
+        "0-3",
+        "-delete",
+        "0-3",
+        ")",
+        SRC / "unused.png",
+    ) if False else None
     frames = []
     for i in range(5):
         f = SRC / f"frame{i}.png"
@@ -61,7 +138,25 @@ def make_sources():
     for disp in ("None", "Background", "Previous"):
         magick("-delay", "7", "-dispose", disp, *frames, "-loop", "0", SRC / f"anim-{disp.lower()}.gif")
     magick("-delay", "7", *frames, "-loop", "2", SRC / "anim-rgba.apng") if False else None
-    run(["ffmpeg", "-v", "error", "-y", "-framerate", "10", "-i", str(SRC / "frame%d.png").replace("frame%d", "frame%d"), "-start_number", "0", "-plays", "0", "-f", "apng", str(SRC / "anim.apng")])
+    run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-framerate",
+            "10",
+            "-i",
+            str(SRC / "frame%d.png").replace("frame%d", "frame%d"),
+            "-start_number",
+            "0",
+            "-plays",
+            "0",
+            "-f",
+            "apng",
+            str(SRC / "anim.apng"),
+        ]
+    )
     (SRC / ".done2").touch()
 
 
@@ -79,10 +174,31 @@ def jxl_cases():
         add(f"lossless-e{e}", rgb, "-d", 0, "-e", e)
         add(f"modular-lossy-e{e}", rgb, "-m", 1, "-d", 1, "-e", e)
         add(f"vardct-d1-e{e}", rgb, "-d", 1, "-e", e)
-    for i, a in enumerate((["-p"], ["--progressive_ac"], ["--qprogressive_ac"], ["--progressive_dc=1"], ["--progressive_dc=2"], ["-p", "-d", "0.5"], ["--progressive_dc=1", "-m", 1, "-d", 2], ["-m", 1, "-d", 0, "-p"], ["-m", 1, "-d", 0, "--responsive=1"])):
+    for i, a in enumerate(
+        (
+            ["-p"],
+            ["--progressive_ac"],
+            ["--qprogressive_ac"],
+            ["--progressive_dc=1"],
+            ["--progressive_dc=2"],
+            ["-p", "-d", "0.5"],
+            ["--progressive_dc=1", "-m", 1, "-d", 2],
+            ["-m", 1, "-d", 0, "-p"],
+            ["-m", 1, "-d", 0, "--responsive=1"],
+        )
+    ):
         add(f"progressive-{i}", rgb, *a)
-    for a in ("--patches=1", "--patches=1 --dots=1", "--patches=1 -m 1 -d 0", "--patches=1 -d 4 -e 9", "--patches=1 --dots=1 -d 1 -e 7", "--patches=1 -m 1 -d 2 -e 7"):
-        add("patches-" + a.replace(" ", "_").replace("--", ""), "text600x400.png", *a.split(), "-e", 7) if "-e" not in a else add("patches-" + a.replace(" ", "_").replace("--", ""), "text600x400.png", *a.split())
+    for a in (
+        "--patches=1",
+        "--patches=1 --dots=1",
+        "--patches=1 -m 1 -d 0",
+        "--patches=1 -d 4 -e 9",
+        "--patches=1 --dots=1 -d 1 -e 7",
+        "--patches=1 -m 1 -d 2 -e 7",
+    ):
+        add(
+            "patches-" + a.replace(" ", "_").replace("--", ""), "text600x400.png", *a.split(), "-e", 7
+        ) if "-e" not in a else add("patches-" + a.replace(" ", "_").replace("--", ""), "text600x400.png", *a.split())
     for iso in (50, 100, 800, 3200, 12800):
         add(f"photon-noise-{iso}", rgb, "-d", 1, "--photon_noise_iso", iso)
     add("noise-on", rgb, "-d", 2, "--noise=1")
@@ -90,7 +206,14 @@ def jxl_cases():
     for r in (2, 4, 8):
         add(f"resampling{r}-d2", rgb, "-d", 2, f"--resampling={r}")
         add(f"resampling{r}-modular", rgb, "-m", 1, "-d", 2, f"--resampling={r}")
-        add(f"resampling{r}-already-downsampled", "rgb257x129.png", "-d", 1, f"--resampling={r}", "--already_downsampled")
+        add(
+            f"resampling{r}-already-downsampled",
+            "rgb257x129.png",
+            "-d",
+            1,
+            f"--resampling={r}",
+            "--already_downsampled",
+        )
         add(f"resampling{r}-alpha-ec", "rgba600x400.png", "-d", 2, f"--resampling={r}", f"--ec_resampling={r}")
     for m in (0, 1):
         add(f"upsampling-mode{m}", rgb, "-d", 3, "--resampling=4", f"--upsampling_mode={m}")
@@ -103,17 +226,61 @@ def jxl_cases():
     for f in (1, 2, 3, 4):
         add(f"faster-decoding{f}", rgb, "-d", 1, f"--faster_decoding={f}")
         add(f"faster-decoding{f}-lossless", rgb, "-d", 0, f"--faster_decoding={f}")
-    sdr = ("RGB_D65_SRG_Rel_SRG", "RGB_D65_SRG_Rel_Lin", "RGB_D65_SRG_Per_SRG", "RGB_D65_SRG_Rel_709", "RGB_D65_202_Rel_SRG", "RGB_D65_202_Rel_709", "RGB_D65_202_Rel_Lin", "RGB_D65_DCI_Rel_SRG", "RGB_D65_DCI_Rel_709", "RGB_D65_DCI_Rel_Lin")
-    hdr = ("RGB_D65_202_Rel_PeQ", "RGB_D65_202_Rel_HLG", "RGB_D65_SRG_Rel_PeQ", "RGB_D65_DCI_Rel_PeQ", "RGB_D65_DCI_Rel_HLG", "RGB_D65_SRG_Rel_HLG")
+    sdr = (
+        "RGB_D65_SRG_Rel_SRG",
+        "RGB_D65_SRG_Rel_Lin",
+        "RGB_D65_SRG_Per_SRG",
+        "RGB_D65_SRG_Rel_709",
+        "RGB_D65_202_Rel_SRG",
+        "RGB_D65_202_Rel_709",
+        "RGB_D65_202_Rel_Lin",
+        "RGB_D65_DCI_Rel_SRG",
+        "RGB_D65_DCI_Rel_709",
+        "RGB_D65_DCI_Rel_Lin",
+    )
+    hdr = (
+        "RGB_D65_202_Rel_PeQ",
+        "RGB_D65_202_Rel_HLG",
+        "RGB_D65_SRG_Rel_PeQ",
+        "RGB_D65_DCI_Rel_PeQ",
+        "RGB_D65_DCI_Rel_HLG",
+        "RGB_D65_SRG_Rel_HLG",
+    )
     for cs in sdr + hdr:
         targets = (1000, 4000, 255) if cs in hdr else (255,)
         for it in targets:
-            add(f"hint-{cs}-it{it}-d1", "rgb16-600x400.ppm", "-d", 1, "-x", f"color_space={cs}", f"--intensity_target={it}")
-            add(f"hint-{cs}-it{it}-modular-lossy", "rgb16-600x400.ppm", "-m", 1, "-d", 2, "-x", f"color_space={cs}", f"--intensity_target={it}")
+            add(
+                f"hint-{cs}-it{it}-d1",
+                "rgb16-600x400.ppm",
+                "-d",
+                1,
+                "-x",
+                f"color_space={cs}",
+                f"--intensity_target={it}",
+            )
+            add(
+                f"hint-{cs}-it{it}-modular-lossy",
+                "rgb16-600x400.ppm",
+                "-m",
+                1,
+                "-d",
+                2,
+                "-x",
+                f"color_space={cs}",
+                f"--intensity_target={it}",
+            )
         add(f"hint-{cs}-lossless", "rgb16-600x400.ppm", "-d", 0, "-x", f"color_space={cs}")
     for cs in ("Gra_D65_Rel_SRG", "Gra_D65_Rel_Lin", "Gra_D65_Rel_709", "Gra_D65_Rel_PeQ", "Gra_D65_Rel_HLG"):
         for it in (255, 1000):
-            add(f"hint-{cs}-it{it}-d1", "gray16-600x400.pgm", "-d", 1, "-x", f"color_space={cs}", f"--intensity_target={it}")
+            add(
+                f"hint-{cs}-it{it}-d1",
+                "gray16-600x400.pgm",
+                "-d",
+                1,
+                "-x",
+                f"color_space={cs}",
+                f"--intensity_target={it}",
+            )
         add(f"hint-{cs}-lossless", "gray16-600x400.pgm", "-d", 0, "-x", f"color_space={cs}")
     for gamma in (45455, 50000, 100000, 35714):
         add(f"gamma{gamma}-d1", f"plain-gamma{gamma}.png", "-d", 1)
@@ -127,7 +294,14 @@ def jxl_cases():
         add(f"alpha-distance{a}", "rgba600x400.png", "-d", 1, "-a", a)
     for src in ("gray600x400.png", "rgba600x400.png", "graya600x400.png", "rgb16-600x400.png", "gray16-600x400.png"):
         s = src.split("600x400")[0].replace("-", "")
-        for tag, a in (("lossless", ["-d", 0]), ("d1", ["-d", 1]), ("d3-e8", ["-d", 3, "-e", 8]), ("modular-lossy", ["-m", 1, "-d", 2]), ("lossless-e1", ["-d", 0, "-e", 1]), ("lossless-e9", ["-d", 0, "-e", 9])):
+        for tag, a in (
+            ("lossless", ["-d", 0]),
+            ("d1", ["-d", 1]),
+            ("d3-e8", ["-d", 3, "-e", 8]),
+            ("modular-lossy", ["-m", 1, "-d", 2]),
+            ("lossless-e1", ["-d", 0, "-e", 1]),
+            ("lossless-e9", ["-d", 0, "-e", 9]),
+        ):
             add(f"{s}-{tag}" if "lossless" in tag else f"{s}-{tag}", src, *a)
     for bd in (8, 10, 12, 14):
         add(f"bitdepth{bd}-lossless", "rgb16-600x400.png", "-d", 0, f"--override_bitdepth={bd}")
@@ -137,7 +311,14 @@ def jxl_cases():
     add("float-lossless", "float600x400.pfm", "-d", 0)
     add("float-lossy", "float600x400.pfm", "-d", 1)
     for size in ("1x1", "7x5", "33x33", "257x129", "2100x40", "40x2100", "1100x1100"):
-        for tag, a in (("lossless", ["-d", 0, "-e", 3]), ("vardct", ["-d", 1, "-e", 7]), ("modular-lossy", ["-m", 1, "-d", 1, "-e", 5]), ("progressive", ["-p", "-d", 2]), ("lossless-e9", ["-d", 0, "-e", 9]), ("resampling2", ["-d", 2, "--resampling=2"])):
+        for tag, a in (
+            ("lossless", ["-d", 0, "-e", 3]),
+            ("vardct", ["-d", 1, "-e", 7]),
+            ("modular-lossy", ["-m", 1, "-d", 1, "-e", 5]),
+            ("progressive", ["-p", "-d", 2]),
+            ("lossless-e9", ["-d", 0, "-e", 9]),
+            ("resampling2", ["-d", 2, "--resampling=2"]),
+        ):
             add(f"size{size}-{tag}", f"rgb{size}.png", *a)
     add("size2100x2100-lossless", "rgb2100x2100.png", "-d", 0, "-e", 1)
     add("size2100x2100-vardct", "rgb2100x2100.png", "-d", 2, "-e", 3)
@@ -154,7 +335,11 @@ def jxl_cases():
     for jpg in sorted(JPEG_DIR.glob("*.jpg")):
         n = jpg.stem.split("2048x1536-")[-1]
         add(f"jpeg-recompress-{n}", jpg, "-j", 1, "-e", 3)
-    for jpg in [JPEG_DIR / "src00-2048x1536-420-q90.jpg", JPEG_DIR / "src00-2048x1536-gray-q90.jpg", JPEG_DIR / "src00-2048x1536-444-q90.jpg"]:
+    for jpg in [
+        JPEG_DIR / "src00-2048x1536-420-q90.jpg",
+        JPEG_DIR / "src00-2048x1536-gray-q90.jpg",
+        JPEG_DIR / "src00-2048x1536-444-q90.jpg",
+    ]:
         n = jpg.stem.split("2048x1536-")[-1]
         add(f"jpeg-recompress-e9-{n}", jpg, "-j", 1, "-e", 9)
         add(f"jpeg-pixels-{n}", jpg, "-j", 0, "-d", 1, "-e", 5)
@@ -187,14 +372,34 @@ def j2k_cases():
     for b in ("4,4", "8,8", "16,16", "32,32", "64,64", "32,128", "128,32", "4,1024", "1024,4", "64,16", "16,64"):
         add(f"cblk{b.replace(',', 'x')}-lossless", rgb, "-b", b)
         add(f"cblk{b.replace(',', 'x')}-lossy", rgb, "-b", b, "-I", "-r", 15)
-    for p in ("[32,32]", "[64,64],[128,128]", "[16,16],[32,32],[64,64]", "[128,32],[32,128]", "[256,256]", "[2,2]" if False else "[16,32]"):
+    for p in (
+        "[32,32]",
+        "[64,64],[128,128]",
+        "[16,16],[32,32],[64,64]",
+        "[128,32],[32,128]",
+        "[256,256]",
+        "[2,2]" if False else "[16,32]",
+    ):
         add(f"precinct-{p.replace('[', '').replace(']', '').replace(',', 'x')}", rgb, "-c", p, "-b", "16,16")
     for t in ("64,64", "100,100", "128,32", "1000,1000", "599,399", "300,200", "37,53"):
         add(f"tiles{t.replace(',', 'x')}-lossless", rgb, "-t", t)
         add(f"tiles{t.replace(',', 'x')}-lossy", rgb, "-t", t, "-I", "-r", 12)
     for p in ("LRCP", "RLCP", "RPCL", "PCRL", "CPRL"):
-        add(f"prog{p}-layers", rgb, "-p", p, "-r", "40,20,10,1" , "-n", 5)
-        add(f"prog{p}-tiles-precincts", rgb, "-p", p, "-t", "200,150", "-c", "[64,64],[64,64],[32,32]", "-n", 4, "-b", "16,16")
+        add(f"prog{p}-layers", rgb, "-p", p, "-r", "40,20,10,1", "-n", 5)
+        add(
+            f"prog{p}-tiles-precincts",
+            rgb,
+            "-p",
+            p,
+            "-t",
+            "200,150",
+            "-c",
+            "[64,64],[64,64],[32,32]",
+            "-n",
+            4,
+            "-b",
+            "16,16",
+        )
         add(f"prog{p}-gray-lossless", gray, "-p", p, "-n", 6)
         add(f"prog{p}-tile-parts-R", rgb, "-p", p, "-t", "200,200", "-TP", "R", "-n", 4)
     for tp in ("R", "L", "C"):
@@ -208,10 +413,25 @@ def j2k_cases():
         add(f"mode{m}-lossless", rgb, "-M", m)
         add(f"mode{m}-lossy", rgb, "-M", m, "-I", "-r", 20)
         add(f"mode{m}-gray16", "gray16-600x400.png", "-M", m)
-    for a in (["-SOP"], ["-EPH"], ["-SOP", "-EPH"], ["-SOP", "-EPH", "-t", "128,128", "-p", "RPCL", "-r", "20,5,1"], ["-PLT"], ["-TLM", "-t", "200,200", "-TP", "R"], ["-PLT", "-TLM", "-t", "200,200", "-TP", "R", "-SOP"]):
+    for a in (
+        ["-SOP"],
+        ["-EPH"],
+        ["-SOP", "-EPH"],
+        ["-SOP", "-EPH", "-t", "128,128", "-p", "RPCL", "-r", "20,5,1"],
+        ["-PLT"],
+        ["-TLM", "-t", "200,200", "-TP", "R"],
+        ["-PLT", "-TLM", "-t", "200,200", "-TP", "R", "-SOP"],
+    ):
         add("markers-" + "_".join(x.strip("-").replace(",", "x") for x in a), rgb, *a)
     layers = ("-n", 5, "-r", "30,15,8,4,1")
-    for i, poc in enumerate(("T0=0,0,2,3,3,RLCP/T0=0,0,5,5,3,LRCP", "T0=0,0,5,3,3,RPCL/T0=3,0,5,5,3,CPRL", "T0=0,0,5,5,1,LRCP/T0=0,1,5,5,3,RLCP", "T0=0,0,1,5,3,PCRL/T0=0,0,3,3,3,RLCP/T0=0,0,5,5,3,CPRL")):
+    for i, poc in enumerate(
+        (
+            "T0=0,0,2,3,3,RLCP/T0=0,0,5,5,3,LRCP",
+            "T0=0,0,5,3,3,RPCL/T0=3,0,5,5,3,CPRL",
+            "T0=0,0,5,5,1,LRCP/T0=0,1,5,5,3,RLCP",
+            "T0=0,0,1,5,3,PCRL/T0=0,0,3,3,3,RLCP/T0=0,0,5,5,3,CPRL",
+        )
+    ):
         add(f"poc-{i}", rgb, "-POC", poc, *layers)
         add(f"poc-{i}-lossy", rgb, "-POC", poc, "-I", "-n", 5, "-r", "40,20,10,5,2")
     tiled = ("-t", "300,200", *layers)
@@ -225,7 +445,16 @@ def j2k_cases():
         add(f"mct{mct}-lossy", rgb, "-mct", mct, "-I", "-r", 10)
     for off in ("3,7", "1,1", "100,50", "17,0"):
         add(f"offset{off.replace(',', '_')}", rgb, "-d", off)
-        add(f"offset{off.replace(',', '_')}-tiles", rgb, "-d", off, "-t", "128,128", "-T", "0,0" if off == "17,0" else off)
+        add(
+            f"offset{off.replace(',', '_')}-tiles",
+            rgb,
+            "-d",
+            off,
+            "-t",
+            "128,128",
+            "-T",
+            "0,0" if off == "17,0" else off,
+        )
     add("tile-offset", rgb, "-d", "50,60", "-T", "30,40", "-t", "200,200")
     add("subsampling-2x2", rgb, "-s", "2,2")
     add("subsampling-2x1", rgb, "-s", "2,1")
@@ -257,8 +486,52 @@ def j2k_cases():
     add("jp2-gray", gray, ext="jp2")
     add("jp2-rgba", "rgba600x400.png", ext="jp2")
     add("jp2-gray16", "gray16-600x400.png", ext="jp2")
-    add("combo-everything", rgb, "-t", "128,96", "-c", "[64,64],[32,32]", "-b", "32,16", "-p", "PCRL", "-r", "40,10,1", "-SOP", "-EPH", "-M", 5, "-n", 4, "-TP", "R", "-PLT")
-    add("combo-lossy-everything", rgb, "-I", "-t", "200,150", "-c", "[64,64],[32,32],[32,32]", "-b", "16,32", "-p", "RLCP", "-r", "40,10,3", "-SOP", "-EPH", "-M", 2, "-n", 4, "-TP", "L")
+    add(
+        "combo-everything",
+        rgb,
+        "-t",
+        "128,96",
+        "-c",
+        "[64,64],[32,32]",
+        "-b",
+        "32,16",
+        "-p",
+        "PCRL",
+        "-r",
+        "40,10,1",
+        "-SOP",
+        "-EPH",
+        "-M",
+        5,
+        "-n",
+        4,
+        "-TP",
+        "R",
+        "-PLT",
+    )
+    add(
+        "combo-lossy-everything",
+        rgb,
+        "-I",
+        "-t",
+        "200,150",
+        "-c",
+        "[64,64],[32,32],[32,32]",
+        "-b",
+        "16,32",
+        "-p",
+        "RLCP",
+        "-r",
+        "40,10,3",
+        "-SOP",
+        "-EPH",
+        "-M",
+        2,
+        "-n",
+        4,
+        "-TP",
+        "L",
+    )
     add("combo-roi-tiles", rgb, "-ROI", "c=0,U=6", "-t", "200,200", "-n", 4, "-p", "RPCL")
     return c
 
@@ -276,7 +549,14 @@ def run_j2k_case(case):
 
 def ffmpeg_j2k_cases():
     out = []
-    for name, args in [("ffmpeg-pred0", ["-pred", "0"]), ("ffmpeg-pred1", ["-pred", "1"]), ("ffmpeg-gray-tiles", ["-tile_width", "128", "-tile_height", "128"]), ("ffmpeg-layers", ["-layer_rates", "100,50,1"]), ("ffmpeg-prog-rpcl", ["-prog", "rpcl"]), ("ffmpeg-nopreds-sops", ["-sop", "1", "-eph", "1"])]:
+    for name, args in [
+        ("ffmpeg-pred0", ["-pred", "0"]),
+        ("ffmpeg-pred1", ["-pred", "1"]),
+        ("ffmpeg-gray-tiles", ["-tile_width", "128", "-tile_height", "128"]),
+        ("ffmpeg-layers", ["-layer_rates", "100,50,1"]),
+        ("ffmpeg-prog-rpcl", ["-prog", "rpcl"]),
+        ("ffmpeg-nopreds-sops", ["-sop", "1", "-eph", "1"]),
+    ]:
         for srcname in ("rgb600x400.png", "gray600x400.png"):
             f = OUT / "j2k" / f"{name}-{srcname.split('600')[0]}.jp2"
             r = run(["ffmpeg", "-v", "error", "-y", "-i", str(SRC / srcname), "-c", "jpeg2000", *args, str(f)])
@@ -291,9 +571,17 @@ def jp2_box(kind, payload):
 
 
 def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
-    header = jp2_box(b"ihdr", height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]))
+    header = jp2_box(
+        b"ihdr",
+        height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]),
+    )
     header += jp2_box(b"colr", bytes([1, 0, 0]) + enumcs.to_bytes(4, "big")) + b"".join(extra_boxes)
-    return (jp2_box(b"jP  ", bytes([0x0D, 0x0A, 0x87, 0x0A])) + jp2_box(b"ftyp", b"jp2 " + bytes(4) + b"jp2 ") + jp2_box(b"jp2h", header) + jp2_box(b"jp2c", codestream))
+    return (
+        jp2_box(b"jP  ", bytes([0x0D, 0x0A, 0x87, 0x0A]))
+        + jp2_box(b"ftyp", b"jp2 " + bytes(4) + b"jp2 ")
+        + jp2_box(b"jp2h", header)
+        + jp2_box(b"jp2c", codestream)
+    )
 
 
 def raw_codestream(png, *args, cache=[]):
@@ -307,7 +595,12 @@ def raw_codestream(png, *args, cache=[]):
 
 def palette_boxes(colors, depth, columns):
     """pclr and cmap for `columns` columns of 8-bit (or `depth`-bit) entries; entries are 3 or 4 byte rows."""
-    pclr = len(colors).to_bytes(2, "big") + bytes([columns]) + bytes([depth - 1] * columns) + b"".join(bytes(row[:columns]) for row in colors)
+    pclr = (
+        len(colors).to_bytes(2, "big")
+        + bytes([columns])
+        + bytes([depth - 1] * columns)
+        + b"".join(bytes(row[:columns]) for row in colors)
+    )
     cmap = b"".join((0).to_bytes(2, "big") + bytes([1, c]) for c in range(columns))
     return jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)
 
@@ -333,16 +626,38 @@ def jp2_special_cases():
         (out / f"palette-rgba-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
     deep_rows = [[(i * 257) % 65536, (i * 509) % 65536, (i * 31) % 65536] for i in range(256)]
     cs = raw_codestream(SRC / "indices256.pgm")
-    pclr = (256).to_bytes(2, "big") + bytes([3, 15, 15, 15]) + b"".join(b"".join(v.to_bytes(2, "big") for v in row) for row in deep_rows)
+    pclr = (
+        (256).to_bytes(2, "big")
+        + bytes([3, 15, 15, 15])
+        + b"".join(b"".join(v.to_bytes(2, "big") for v in row) for row in deep_rows)
+    )
     cmap = b"".join((0).to_bytes(2, "big") + bytes([1, c]) for c in range(3))
-    (out / "palette-rgb-16bit.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)))
+    (out / "palette-rgb-16bit.jp2").write_bytes(
+        jp2_file(cs, 600, 400, 1, 7, 16, jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap))
+    )
     rgba = raw_codestream(SRC / "rgba600x400.png")
-    for name, order in (("rgba", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)]), ("bgra", [(0, 0, 3), (1, 0, 2), (2, 0, 1), (3, 1, 0)]), ("argb", [(0, 1, 0), (1, 0, 1), (2, 0, 2), (3, 0, 3)]),
-                        ("abgr", [(0, 1, 0), (1, 0, 3), (2, 0, 2), (3, 0, 1)]), ("premultiplied", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 2, 0)]), ("unspecified", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 65535, 65535)])):
-        cdef = len(order).to_bytes(2, "big") + b"".join(c.to_bytes(2, "big") + t.to_bytes(2, "big") + a.to_bytes(2, "big") for c, t, a in order)
+    for name, order in (
+        ("rgba", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 1, 0)]),
+        ("bgra", [(0, 0, 3), (1, 0, 2), (2, 0, 1), (3, 1, 0)]),
+        ("argb", [(0, 1, 0), (1, 0, 1), (2, 0, 2), (3, 0, 3)]),
+        ("abgr", [(0, 1, 0), (1, 0, 3), (2, 0, 2), (3, 0, 1)]),
+        ("premultiplied", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 2, 0)]),
+        ("unspecified", [(0, 0, 1), (1, 0, 2), (2, 0, 3), (3, 65535, 65535)]),
+    ):
+        cdef = len(order).to_bytes(2, "big") + b"".join(
+            c.to_bytes(2, "big") + t.to_bytes(2, "big") + a.to_bytes(2, "big") for c, t, a in order
+        )
         (out / f"cdef-{name}.jp2").write_bytes(jp2_file(rgba, 600, 400, 4, 7, 16, jp2_box(b"cdef", cdef)))
     graya = raw_codestream(SRC / "graya600x400.png")
-    cdef = (2).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big") + (0).to_bytes(2, "big") + (1).to_bytes(2, "big")
+    cdef = (
+        (2).to_bytes(2, "big")
+        + (0).to_bytes(2, "big")
+        + (1).to_bytes(2, "big")
+        + (0).to_bytes(2, "big")
+        + (1).to_bytes(2, "big")
+        + (0).to_bytes(2, "big")
+        + (1).to_bytes(2, "big")
+    )
     (out / "cdef-alpha-first.jp2").write_bytes(jp2_file(graya, 600, 400, 2, 7, 17, jp2_box(b"cdef", cdef)))
 
 
@@ -360,7 +675,9 @@ def main():
         if kind == "j2k":
             failed += [("j2k",) + r for r in ffmpeg_j2k_cases()]
             jp2_special_cases()
-        print(f"{kind}: {len(list(d.iterdir()))} files, {sum(1 for f in failed if f[0] == kind)} cases the encoder refused")
+        print(
+            f"{kind}: {len(list(d.iterdir()))} files, {sum(1 for f in failed if f[0] == kind)} cases the encoder refused"
+        )
     for kind, name, why in failed:
         print(f"  refused {kind} {name}: {why}")
 

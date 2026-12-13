@@ -4,9 +4,7 @@
 use std::io::{Read, Write};
 
 use anyhow::{Result, ensure};
-use flate2::Compression;
-use flate2::read::DeflateDecoder;
-use flate2::write::DeflateEncoder;
+use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
 
 use super::{Decoder, Encoder, Format, Lang, Library};
 use crate::image::{Image, Shape};

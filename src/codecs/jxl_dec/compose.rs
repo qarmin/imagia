@@ -1,9 +1,11 @@
 //! Frame sequence composition: blends each decoded frame onto the canvas, keeps the reference slots and yields the visible canvases.
 
-use super::blend::{FrameBlend, ReferenceStore, blend_frame};
-use super::frame::{BlendMode, FrameHeader, FrameType};
-use super::headers::ImageHeader;
-use super::vardct::hf_dequant::SamplePlane;
+use super::{
+    blend::{FrameBlend, ReferenceStore, blend_frame},
+    frame::{BlendMode, FrameHeader, FrameType},
+    headers::ImageHeader,
+    vardct::hf_dequant::SamplePlane,
+};
 use crate::Result;
 
 /// A decoded frame at its own size: colour channels then extra channels.

@@ -7,8 +7,10 @@
 
 use std::borrow::Cow;
 
-use super::texture::{self, Block};
-use super::{DecodeOptions, astc};
+use super::{
+    DecodeOptions, astc,
+    texture::{self, Block},
+};
 use crate::{BlockFormat, ColorType, Error, FloatImage, Image, Pixels, Result};
 
 const CODEC: &str = "ktx";

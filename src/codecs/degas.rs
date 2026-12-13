@@ -7,8 +7,7 @@
 use std::collections::HashMap;
 
 use super::DecodeOptions;
-use crate::format::degas_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::degas_header};
 
 const CODEC: &str = "degas";
 const PICTURE: usize = 32000;

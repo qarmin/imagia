@@ -1,6 +1,8 @@
 """Writes tiny images with EXIF (orientation 6), an ICC profile and an XMP packet into tests/metadata (needs Pillow).
 Run: python3 -I scripts/make_metadata_fixtures.py"""
+
 from pathlib import Path
+
 from PIL import Image, ImageCms, PngImagePlugin
 
 out = Path(__file__).resolve().parent.parent / "tests" / "metadata"
@@ -14,20 +16,30 @@ exif[0x0112] = 6
 (out / "xmp.bin").write_bytes(xmp)
 info = PngImagePlugin.PngInfo()
 info.add_itxt("XML:com.adobe.xmp", xmp.decode("utf-8"))
-for ext, kw in [("jpg", {}), ("png", {"pnginfo": info}), ("webp", {}), ("tif", {"compression": "raw", "tiffinfo": {274: 6, 700: xmp}})]:
+for ext, kw in [
+    ("jpg", {}),
+    ("png", {"pnginfo": info}),
+    ("webp", {}),
+    ("tif", {"compression": "raw", "tiffinfo": {274: 6, 700: xmp}}),
+]:
     extra = {"xmp": xmp} if ext in ("jpg", "webp") else {}
     if ext != "tif":
         extra["exif"] = exif
     im.save(out / f"tagged.{ext}", icc_profile=icc, **extra, **kw)
 
-import shutil, subprocess, tempfile
+import shutil
+import subprocess
+import tempfile
 
 if shutil.which("cjxl") and shutil.which("exiftool"):
     with tempfile.TemporaryDirectory() as d:
         im.save(Path(d) / "a.png")
         target = out / "tagged.jxl"
         subprocess.run(["cjxl", str(Path(d) / "a.png"), str(target), "-d", "0", "--quiet"], check=True)
-        subprocess.run(["exiftool", "-overwrite_original", "-m", "-q", "-Orientation#=6", "-XMP-dc:Title=hello", str(target)], check=False)
+        subprocess.run(
+            ["exiftool", "-overwrite_original", "-m", "-q", "-Orientation#=6", "-XMP-dc:Title=hello", str(target)],
+            check=False,
+        )
 
 if shutil.which("exiftool"):
     root = Path(__file__).resolve().parent.parent / "tests" / "corpus"
@@ -36,4 +48,7 @@ if shutil.which("exiftool"):
         if source is not None:
             target = out / f"tagged.{ext}"
             shutil.copy(source, target)
-            subprocess.run(["exiftool", "-overwrite_original", "-m", "-q", "-Orientation#=6", "-XMP-dc:Title=hello", str(target)], check=False)
+            subprocess.run(
+                ["exiftool", "-overwrite_original", "-m", "-q", "-Orientation#=6", "-XMP-dc:Title=hello", str(target)],
+                check=False,
+            )

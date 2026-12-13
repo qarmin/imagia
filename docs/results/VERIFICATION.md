@@ -1,6 +1,6 @@
 # Verification state and measurements
 
-What was checked against which reference, measured numbers and background for the open items of `TODO.md`. Format support is in `FORMATS.md`, decisions in `DECISIONS.md`, own raw decoder notes in `doc/raw_own.md`.
+What was checked against which reference, measured numbers and background for the open items of `docs/TODO.md`. Format support is in `docs/FORMATS.md`, decisions in `docs/DECISIONS.md`, own raw decoder notes in `docs/FORMATS.md`.
 
 ## Verification state
 
@@ -9,7 +9,7 @@ What was checked against which reference, measured numbers and background for th
 - Phase One IIQ: mosaics of all 11 samples identical to LibRaw; Sv2 field lengths seen are 3 to 7 only; the black corrections `0x223`/`0x225` are folded into the mean of their two halves; developed picture against LibRaw 27.6 to 39 dB PSNR.
 - Kodak DCR: mosaics, crop and white level of the 5 samples identical to LibRaw; LibRaw takes the white balance from another tag than `0x0848 + 0x03FC` on the SLR/c sample.
 - Detection of TIFF-based raw files by content (`format.rs` `is_camera_raw`: CFA/linear raw photometric, raw compressions, 10-16 bit samples with a `Make`): checked on the 458 raw samples and the test suite.
-- Canon sRAW: compared with LibRaw by PSNR after a gain fit, 25 to 42 dB on 7 of 15 files; the chroma centre of the 7D, 60D and 50D files sits a few counts off 16384 (mean error 7-13 of 15 bits against LibRaw's RGB with fitted gains); the ColorData version rule for the older chroma scale (4 to 9) rests on 15 files; the gains LibRaw applies (`k_R`, `k_B` of `doc/raw_own.md`) are unknown, so the as-shot balance of sRAW files is the camera's own, and the exact match on LibRaw's RGB (up to its gains) was seen on the 6D file only; white level is the largest sample.
+- Canon sRAW: compared with LibRaw by PSNR after a gain fit, 25 to 42 dB on 7 of 15 files; the chroma centre of the 7D, 60D and 50D files sits a few counts off 16384 (mean error 7-13 of 15 bits against LibRaw's RGB with fitted gains); the ColorData version rule for the older chroma scale (4 to 9) rests on 15 files; the gains LibRaw applies (`k_R`, `k_B` of `docs/FORMATS.md`) are unknown, so the as-shot balance of sRAW files is the camera's own, and the exact match on LibRaw's RGB (up to its gains) was seen on the 6D file only; white level is the largest sample.
 - Lossless CR3: identical to LibRaw on 5 CC0 files, all 14-bit; the escape (41 zeros, 21 bits), the virtual first row (`1 << (bits - 1)`) and the run table are seen on those only; white balance from `ColorData` of the CTMD maker note equals LibRaw's on the Kiss M (version 16); on the R10 (48) and R50 V (65) only the developed picture was compared (per-channel gain within 6 % of LibRaw).
 - Maker readers resting on few files: Sony ARW1 prefix code of category 12 (`00000000001`) and the `sony_arw1` rule telling it from the 1-byte block code (width not a multiple of 32) on four files; the Canon Bayer phase rule (red in even stored columns) on 13 samples; Panasonic RW2 `RawFormat` 5 on one (GH5S); Leaf MOS on one; Olympus uncompressed ORF on 12 samples (phase choice by colour against the 160x120 thumbnail, old-style `BlackLevel` order, 16-bit word shift ignoring up to one in a thousand samples with stray low bits; the trailing 640x480 JPEG referenced from `RawInfo` `0x3000` is not found; the 15 added to the stated black level of `RawFormat` 4 is LibRaw's level on 14 files, not found in the file); the split code table of 12-bit lossy NEF (`LOSSY_12_SPLIT`) on one file (D5000); Nikon 14-bit lossy curve spacing 4 seen only on 12-bit files.
 - Own raw decoder overall: `scripts/verify_raw_libraw.py` is run by hand (`just verify-raw`), not in CI; the 12-bit DCT JPEG files of two Blackmagic cameras differ from LibRaw in a few hundred samples by up to 77 (16-bit scale); the colour pipeline is checked against a neutral synthetic scene and by PSNR against LibRaw and rawler only; `CFARepeatPatternDim` order (rows then columns) seen on 2x2 and 6x6 patterns only.
@@ -47,6 +47,13 @@ What was checked against which reference, measured numbers and background for th
 ## Raw sample sources
 
 - `scripts/fetch_raw_samples.py` reads only https://raw.pixls.us/ (CC0).
-- `doc/raw_unsupported_samples.md` lists the exact URLs of the samples the own decoder does not decode yet, by reason, with the command that fetches them.
+- `docs/results/RAW_UNSUPPORTED_SAMPLES.md` lists the exact URLs of the samples the own decoder does not decode yet, by reason, with the command that fetches them.
 - https://rawdb.dnglab.org/ (the dnglab sample database) has cameras missing there; its page is script driven, the download API is not worked out and the licence of each file has to be checked before use (do not assume CC0; never commit such files).
-- Documents for the maker formats (TIFF/EP, CIPA DC-008, maker or reverse-engineering write-ups) are listed in `doc/raw_own.md` and fetched by `scripts/fetch_raw_specs.sh`.
+- Documents for the maker formats (TIFF/EP, CIPA DC-008, maker or reverse-engineering write-ups) are listed in `docs/FORMATS.md` and fetched by `scripts/fetch_raw_specs.sh`.
+
+## Raw decoder verification
+
+- `just verify-raw` (or the commands in `scripts/verify_raw_libraw.py`): builds the LibRaw dump tool and the `raw_inspect` example, runs both over `tmp/raw_samples/`, and compares the unprocessed mosaic (exact; lossy DCT data may differ in rare samples), the CFA grid, levels and crop (informational), the linear development against LibRaw (PSNR after a per-channel gain fit; LibRaw demosaics bilinearly unless `LIBRAW_QUALITY=3` asks for AHD) and the sRGB development against `rawler`.
+- `tests/all/raw_own.rs`: hand-built DNGs for every sample coding (packed 12-bit, 16-bit both byte orders, lossless JPEG tiles with padding and a different JPEG shape, Deflate with predictor, linearization table), a neutral-scene colour check, round trip with `Encode::Dng`, damaged files.
+- `fuzz/fuzz_targets/raw_own.rs` (`just fuzz raw_own`): `decode_mosaic_limited`, `develop` and the `Decode` entry with the own backend on arbitrary bytes.
+- `tests/corpus_*`/`decode` fuzz targets skip `Format::Raw`; the `raw_own` target covers the decoder instead.

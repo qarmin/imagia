@@ -1,5 +1,4 @@
-use super::util::corrupt;
-use super::{Kind, Segment};
+use super::{Kind, Segment, util::corrupt};
 use crate::Result;
 
 const CODEC: &str = "gif metadata";

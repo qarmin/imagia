@@ -1,7 +1,9 @@
 //! Decodes every path read from stdin and prints one tab-separated line per file: `path OK w h channels bits pixel-hash` or `path ERR message`.
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
-use std::hash::{Hash, Hasher};
-use std::io::{BufRead, Write};
+use std::{
+    hash::{Hash, Hasher},
+    io::{BufRead, Write},
+};
 
 use imagia::{Decode, Pixels};
 

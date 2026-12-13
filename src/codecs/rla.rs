@@ -4,8 +4,10 @@
 //! channels of any bit count and float channels; auxiliary channels and mattes after the first are skipped.
 
 use super::DecodeOptions;
-use crate::format::{RLA_HEADER, RlaHeader, rla_header};
-use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
+use crate::{
+    ColorType, Error, FloatImage, Image, Pixels, Result,
+    format::{RLA_HEADER, RlaHeader, rla_header},
+};
 
 const CODEC: &str = "rla";
 const MAX_WIDTH: usize = 16000;

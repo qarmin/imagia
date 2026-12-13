@@ -1,10 +1,11 @@
 //! Output colour of XYB frames: the linear sRGB (D65) samples of the XYB conversion become the colour encoding named in the image header (primaries, white point, transfer function).
 //! No tone mapping and no gamut mapping: out of gamut values are clipped when the samples are stored, like libjxl does by default. Formulas follow libjxl and jxl-color (MIT or Apache-2.0).
 
-use super::headers::{ColourEncoding, colour_space, primaries, transfer, white_point};
-use super::vardct::hf_dequant::SamplePlane;
-use crate::threading::for_each_chunk_mut;
-use crate::{Error, Result};
+use super::{
+    headers::{ColourEncoding, colour_space, primaries, transfer, white_point},
+    vardct::hf_dequant::SamplePlane,
+};
+use crate::{Error, Result, threading::for_each_chunk_mut};
 
 const SRGB_PRIMARIES: [[f64; 2]; 3] = [
     [0.639_998_686, 0.330_010_138],

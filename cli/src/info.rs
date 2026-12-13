@@ -1,11 +1,9 @@
-use std::path::PathBuf;
-use std::time::Instant;
+use std::{path::PathBuf, time::Instant};
 
 use anyhow::{Context, Result};
 use imagia::{Decode, Format, Metadata};
 
-use crate::encoder::Encoder;
-use crate::source::describe;
+use crate::{encoder::Encoder, source::describe};
 
 /// Prints each file; `false` when any of them could not be read.
 pub fn run(files: &[PathBuf]) -> bool {

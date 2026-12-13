@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use imagia::ops::Filter;
-use imagia::{Decode, Image};
+use imagia::{Decode, Image, ops::Filter};
 
 /// `corpuss/photo_01.jpg` shrunk to 2048 pixels on the longer side, used when no input file is given.
 const BUILTIN: &[u8] = include_bytes!("../assets/bench_source.jpg");

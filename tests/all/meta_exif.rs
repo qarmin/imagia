@@ -8,13 +8,16 @@
 ))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
-use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
-use imagia::meta::{Exif, Ifd, Tag, Value};
 use imagia::{
     ColorType, Encode, Image, Kind, Metadata, MetadataKinds, Subsampling, decode, edit_exif, edit_exif_file,
-    embed_metadata, inspect, read_exif, strip_metadata,
+    embed_metadata, inspect,
+    meta::{Exif, Ifd, Tag, Value},
+    read_exif, strip_metadata,
 };
 
 fn image() -> Image {

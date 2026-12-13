@@ -5,14 +5,14 @@ The 39 files of the raw.pixls.us survey (458 samples, `just verify-raw-parallel`
 Download them into `tmp/raw_samples/<ext>/` (same names as the crawl) and check them against LibRaw:
 
 ```sh
-python3 -I scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' doc/raw_unsupported_samples.md)
+python3 -I scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' docs/results/RAW_UNSUPPORTED_SAMPLES.md)
 scripts/build_raw_tools.sh && cargo build --release --features raw --example raw_inspect && cargo build --release --manifest-path verify/Cargo.toml --example rawler_dump
 python3 -I scripts/verify_raw_libraw.py tmp/raw_samples/orf/<file>
 ```
 
 ## Olympus compressed ORF (16)
 
-All start the stream with a 39-zero-bit marker (US7259698B2); the codec itself is not specified anywhere we may read, see `doc/raw_own.md` and `TODO.md`.
+All start the stream with a 39-zero-bit marker (US7259698B2); the codec itself is not specified anywhere we may read, see `docs/FORMATS.md` and `docs/TODO.md`.
 
 - https://raw.pixls.us/data/OLYMPUS/E-M5%20Mark%20III/PB290154.ORF
 - https://raw.pixls.us/data/OLYMPUS/STYLUS1,1s/P4155261.ORF
@@ -33,7 +33,7 @@ All start the stream with a 39-zero-bit marker (US7259698B2); the codec itself i
 
 ## Fujifilm compressed RAF (14)
 
-The header layout known so far is in `doc/status.md`.
+The header layout known so far is in `docs/results/VERIFICATION.md`.
 
 - https://raw.pixls.us/data/FUJIFILM/X-E5/DSCF0204.RAF
 - https://raw.pixls.us/data/FUJIFILM/X-M5/DSCF0622_-_compressed.RAF
@@ -70,13 +70,13 @@ The header layout known so far is in `doc/status.md`.
 
 ## Nikon D1X, compressed NEF without a linearization tag (1)
 
-Earlier attempt described in `doc/status.md`.
+Earlier attempt described in `docs/results/VERIFICATION.md`.
 
 - https://raw.pixls.us/data/Nikon/D1X/D1x_20040730_ub20_035.NEF
 
 ## Samsung compressed SRW 32770 (1)
 
-Row offset table notes in `doc/status.md`.
+Row offset table notes in `docs/results/VERIFICATION.md`.
 
 - https://raw.pixls.us/data/Samsung/EK-GN120/20231015_094741.srw
 

@@ -5,8 +5,10 @@ use anyhow::{Context, Result, anyhow, ensure};
 use charls::{CharLS, InterleaveMode};
 use codecsls::jpegls::{self, FrameInfo, Interleave};
 
-use super::imagia::{ImagiaDecoder, ImagiaEncoder, any};
-use super::{Decoder, Encoder, Format, Lang, Library, gray};
+use super::{
+    Decoder, Encoder, Format, Lang, Library, gray,
+    imagia::{ImagiaDecoder, ImagiaEncoder, any},
+};
 use crate::image::{Image, Photometric, Shape};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.80";

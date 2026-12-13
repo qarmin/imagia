@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
-use super::properties::parse_property;
-use super::sequence::parse_moov;
-use super::{ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference, mini};
-use crate::codecs::heif::error::{Error, Limits, Result};
-use crate::codecs::heif::reader::Reader;
+use super::{
+    ConstructionMethod, Container, Extent, FourCc, Item, PropertyRef, Reference, mini, properties::parse_property,
+    sequence::parse_moov,
+};
+use crate::codecs::heif::{
+    error::{Error, Limits, Result},
+    reader::Reader,
+};
 
 pub(super) struct BoxHeader<'a> {
     pub(super) kind: FourCc,

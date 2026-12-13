@@ -2,8 +2,7 @@
 //! code as JPEG 2000 with the high-throughput block coder (`ht_dec`, `ht_enc`) in place of the MQ coder. The encoder
 //! writes cleanup passes only (with `encode_refined` also one significance propagation and one magnitude refinement pass), 64x64 blocks, reversible 5/3 (or irreversible 9/7 with a quality) and RCT/ICT for colour.
 
-use super::DecodeOptions;
-use super::j2k_own::encoder::Profile;
+use super::{DecodeOptions, j2k_own::encoder::Profile};
 use crate::{Image, Result};
 
 /// Lossless when `quality` is `None`, otherwise irreversible with the quantisation step of `j2k::step_for_quality`.

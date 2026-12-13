@@ -11,3 +11,5 @@ fuzz/artifacts
 fuzz/Cargo.lock
 __pycache__/
 /verify/target
+.venv/
+.ruff_cache/

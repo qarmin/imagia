@@ -10,15 +10,19 @@
 //! They are not registered in dicom-rs's transfer syntax registry: two adapters for one UID would make the
 //! choice depend on link order.
 
-use dicom_core::Tag;
-use dicom_core::ops::{AttributeAction, AttributeOp};
+use dicom_core::{
+    Tag,
+    ops::{AttributeAction, AttributeOp},
+};
 use dicom_encoding::adapters::{
     DecodeError, DecodeResult, EncodeError, EncodeOptions, EncodeResult, PixelDataObject, PixelDataReader,
     PixelDataWriter,
 };
 
-use crate::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame, encode_frame};
-use crate::{ColorType, Image};
+use crate::{
+    ColorType, Image,
+    dicom::{FrameShape, Photometric, TransferSyntax, decode_frame, encode_frame},
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Adapter {

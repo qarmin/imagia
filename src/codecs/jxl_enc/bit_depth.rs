@@ -9,11 +9,15 @@
 //! come with how they chose to support jpeg xl
 //!
 //!
-use core::fmt::Debug;
-use core::ops::{Add, BitXor, Shr, Sub};
+use core::{
+    fmt::Debug,
+    ops::{Add, BitXor, Shr, Sub},
+};
 
-use super::PrefixCode;
-use super::bit_writer::{BitWriter, encode_hybrid_unit_000};
+use super::{
+    PrefixCode,
+    bit_writer::{BitWriter, encode_hybrid_unit_000},
+};
 
 /// This trait encapsulates shared functions for the
 /// encoder which are generically initialized depending

@@ -146,14 +146,18 @@ mod bit_writer;
 mod color_convert;
 
 // A simple jpeg xl encoder
-use core::cmp::{max, min};
-use core::marker::PhantomData;
+use core::{
+    cmp::{max, min},
+    marker::PhantomData,
+};
 
-use self::bit_depth::{JxlBitEncoder, MoreThan14Bits, UpTo8Bits};
-use self::bit_writer::{BitWriter, BorrowingBitWriter, encode_hybrid_uint_lz77, encode_hybrid_unit_000};
-use self::color_convert::{
-    fill_row_g8, fill_row_g16, fill_row_ga8, fill_row_ga16, fill_row_rgb8, fill_row_rgb16, fill_row_rgba8,
-    fill_row_rgba16,
+use self::{
+    bit_depth::{JxlBitEncoder, MoreThan14Bits, UpTo8Bits},
+    bit_writer::{BitWriter, BorrowingBitWriter, encode_hybrid_uint_lz77, encode_hybrid_unit_000},
+    color_convert::{
+        fill_row_g8, fill_row_g16, fill_row_ga8, fill_row_ga16, fill_row_rgb8, fill_row_rgb16, fill_row_rgba8,
+        fill_row_rgba16,
+    },
 };
 
 const K_NUM_RAW_SYMBOLS: usize = 19;

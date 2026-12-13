@@ -102,7 +102,9 @@ def main() -> int:
                 cells.append("-")
         enc_mps = pixels[name] / seconds[name] / 1e6 if seconds[name] else 0
         dec_mps = dpx[name] / dsec[name] / 1e6 if dsec[name] else 0
-        lines.append(f"| {label} | `{name}` | {lang[name]} | " + " | ".join(cells) + f" | {enc_mps:.1f} | {dec_mps:.1f} |")
+        lines.append(
+            f"| {label} | `{name}` | {lang[name]} | " + " | ".join(cells) + f" | {enc_mps:.1f} | {dec_mps:.1f} |"
+        )
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0

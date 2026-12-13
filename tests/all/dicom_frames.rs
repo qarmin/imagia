@@ -11,8 +11,10 @@
 ))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
-use imagia::dicom::{FrameShape, Photometric, TransferSyntax, decode_frame};
-use imagia::{ColorType, Encode, Image};
+use imagia::{
+    ColorType, Encode, Image,
+    dicom::{FrameShape, Photometric, TransferSyntax, decode_frame},
+};
 
 fn picture(w: u32, h: u32, bits: u8, color: ColorType) -> Image {
     let max = u32::from(imagia::max_value(bits));

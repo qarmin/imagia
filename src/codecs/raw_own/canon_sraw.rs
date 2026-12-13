@@ -9,11 +9,15 @@
 //! green one is the same on every file, the others follow the white balance), so the result keeps the camera's white
 //! balance and the picture is developed with unit multipliers. Older bodies use other constants (see `rgb`).
 
-use super::tiff::{Ifd, Tiff, uints};
-use super::{RawMosaic, bayer, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
-use crate::codecs::jpeg_lossless::decode_interleaved;
+use super::{
+    RawMosaic, bayer, corrupt,
+    tiff::{Ifd, Tiff, uints},
+    unsupported,
+};
+use crate::{
+    Result,
+    codecs::{DecodeOptions, jpeg_lossless::decode_interleaved},
+};
 
 const SLICES: u16 = 0xC640;
 

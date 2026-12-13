@@ -1,10 +1,11 @@
 //! Whole-image JPEG 2000 decoding: JP2 box scan, tiles, inverse component transform, DC level shift, output planes.
 
-use super::codestream::{self, Mct, Siz, corrupt, unsupported};
-use super::jp2;
-use super::tile::{self, Planes};
-use crate::codecs::DecodeOptions;
-use crate::{ColorType, Image, Result};
+use super::{
+    codestream::{self, Mct, Siz, corrupt, unsupported},
+    jp2,
+    tile::{self, Planes},
+};
+use crate::{ColorType, Image, Result, codecs::DecodeOptions};
 
 /// The contiguous codestream of a JP2 file, or the data itself when it already starts with SOC.
 fn codestream_bytes(bytes: &[u8]) -> Result<&[u8]> {

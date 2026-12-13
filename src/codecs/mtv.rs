@@ -2,8 +2,7 @@
 //! file size matches the header exactly.
 
 use super::DecodeOptions;
-use crate::format::mtv_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::mtv_header};
 
 const CODEC: &str = "mtv";
 

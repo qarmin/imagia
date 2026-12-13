@@ -251,8 +251,7 @@ pub(crate) fn looks_like_tga(bytes: &[u8]) -> bool {
     };
 }
 
-use crate::error::guard;
-use crate::{Encode, Error, Format, Image, Info, Limits, Result, Scale};
+use crate::{Encode, Error, Format, Image, Info, Limits, Result, Scale, error::guard};
 
 // Which codecs read which fields depends on the enabled features.
 #[allow(dead_code, reason = "which fields a codec reads depends on the enabled features")]

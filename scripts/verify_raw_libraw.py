@@ -16,6 +16,7 @@ Per file it checks, in order of strictness:
   rawler   our sRGB output against rawler's (same fit, informational)
 Exit status 1 when any mosaic differs or any file fails to decode while LibRaw reads it.
 """
+
 import argparse
 import array
 import math
@@ -172,7 +173,9 @@ def check(path, args, summary):
         if ref.get("cfa6") and own.get("cfa6") and ref["cfa6"].split() != shifted_grid(own, ref):
             summary["cfa_diff"] += 1
             lines.append(f"cfa differs: ours {own['cfa6']} libraw {ref['cfa6']}")
-        lines.append(f"levels: ours black {own.get('black')} white {own.get('white')} | libraw black {ref.get('black')} cblack {ref.get('cblack')} maximum {ref.get('maximum')}")
+        lines.append(
+            f"levels: ours black {own.get('black')} white {own.get('white')} | libraw black {ref.get('black')} cblack {ref.get('cblack')} maximum {ref.get('maximum')}"
+        )
         flip = int(ref.get("flip", 0) or 0)
         ref_size = ref.get("developed", "")
         if flip in (5, 6) and "x" in ref_size:

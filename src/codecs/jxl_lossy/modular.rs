@@ -1,7 +1,9 @@
 //! Modular sub-bitstreams with a one-leaf tree: the DC image and the HF metadata of VarDCT frames.
 
-use super::bits::BitSink;
-use super::entropy::{Coder, pack_signed};
+use super::{
+    bits::BitSink,
+    entropy::{Coder, pack_signed},
+};
 use crate::codecs::jxl_dec::modular::predictor::{Predictor, neighbours, predict};
 
 /// A node of the one-sided MA tree in breadth first order (children of decision `i` follow all earlier nodes' children).

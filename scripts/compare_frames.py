@@ -1,6 +1,9 @@
 """Compares examples/dump_frames output with Pillow's frames (RGBA) for the files given as arguments.
 Usage: cargo build --all-features --example dump_frames && python3 -I scripts/compare_frames.py file.gif ..."""
-import subprocess, sys
+
+import subprocess
+import sys
+
 from PIL import Image, ImageSequence
 
 for path in sys.argv[1:]:
@@ -22,7 +25,9 @@ for path in sys.argv[1:]:
         if len(a) != len(b):
             status = "size mismatch"
             break
-        diff = max((abs(a[i + c] - b[i + c]) for i in range(0, len(a), 4) if a[i + 3] or b[i + 3] for c in range(4)), default=0)
+        diff = max(
+            (abs(a[i + c] - b[i + c]) for i in range(0, len(a), 4) if a[i + 3] or b[i + 3] for c in range(4)), default=0
+        )
         worst = max(worst, diff)
         if abs(d1 - d2) > 10:
             status = f"delay {d1} vs {d2}"

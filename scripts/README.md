@@ -24,8 +24,8 @@ Everything here is run from the repository root. Python scripts run with `python
 
 ## Comparison and reports
 
-- `format_matrix.py` - `FORMATS_MATRIX.md` (`just matrix`).
+- `format_matrix.py` - `docs/results/FORMATS_MATRIX.md` (`just matrix`).
 - `verify_dicom_pydicom.py` - every encapsulated frame of the pydicom test files decoded by `dicom::decode_frame` and by pydicom (pylibjpeg plugins); see its docstring.
 - `compare_with_pil.py`, `compare_frames.py` - pixels and animation frames against Pillow (use the `dump_raw` and `dump_frames` examples).
-- `bench_run.py`, `bench_report.py`, `benchlib/` - the slow, fast and ultrafast benchmark of every format and implementation with resumable CSV results, status and report (`just bench-slow`, `bench-fast`, `bench-ultrafast`, `bench-status`, `bench-report`; `doc/benchmarks.md`). `perf_own.sh` and `perf_own_corpus.sh` are the older preliminary table of the own JXL/J2K/JPEG decoders.
+- `bench_run.py`, `bench_report.py`, `benchlib/` - the slow, fast and ultrafast benchmark of every format and implementation with resumable CSV results, status and report (`just bench-slow`, `bench-fast`, `bench-ultrafast`, `bench-status`, `bench-report`; `docs/results/BENCHMARKS.md`). `perf_own.sh` and `perf_own_corpus.sh` are the older preliminary table of the own JXL/J2K/JPEG decoders.
 - `vendor_rav1d.sh` - refreshes `vendor/rav1d`.

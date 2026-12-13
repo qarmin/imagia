@@ -7,13 +7,15 @@
 //! probable mode list and the coefficient scan order), coding tree depths (for contexts),
 //! and luma QPs (prediction of the QP from neighbours).
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::bitreader::BitReader;
-use crate::codecs::heif::hevc::cabac::{ArithmeticDecoder, ContextModel};
-use crate::codecs::heif::hevc::contexts::{Contexts, ctx};
-use crate::codecs::heif::hevc::params::{Pps, Sps};
-use crate::codecs::heif::hevc::scan::{CtbLayout, ScanType, scan_order};
-use crate::codecs::heif::hevc::slice::SliceHeader;
+use crate::codecs::heif::hevc::{
+    Error,
+    bitreader::BitReader,
+    cabac::{ArithmeticDecoder, ContextModel},
+    contexts::{Contexts, ctx},
+    params::{Pps, Sps},
+    scan::{CtbLayout, ScanType, scan_order},
+    slice::SliceHeader,
+};
 
 /// `ctxIdxMap` for `sig_coeff_flag` in a 4×4 transform block (Table 9-39), by raster position.
 const SIG_MAP_4X4: [u8; 16] = [0, 1, 4, 5, 2, 3, 4, 5, 6, 6, 8, 8, 7, 7, 8, 8];

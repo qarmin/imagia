@@ -1,13 +1,19 @@
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use anyhow::Result;
 
-use crate::codecs::{Decoder, Encoder, Format};
-use crate::corpus::Sample;
-use crate::image::Image;
+use crate::{
+    codecs::{Decoder, Encoder, Format},
+    corpus::Sample,
+    image::Image,
+};
 
 pub struct Settings {
     pub runs: usize,

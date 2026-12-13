@@ -1,8 +1,10 @@
 //! Lossless hierarchical JPEG (SOF3 or SOF11 frames refined by SOF7 or SOF15 differential frames).
 
 use super::dec::{Component, Frame, corrupt, decode_components, replicate, unsupported};
-use crate::Result;
-use crate::codecs::jpeg_hierarchy::{self, Plane};
+use crate::{
+    Result,
+    codecs::jpeg_hierarchy::{self, Plane},
+};
 
 pub(super) fn decode(data: &[u8]) -> Result<Frame> {
     let (dhp, frames) = jpeg_hierarchy::split(data)?;

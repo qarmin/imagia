@@ -6,8 +6,10 @@
 
 use std::time::Instant;
 
-use imagia::raw::{self, Tone};
-use imagia::{Decode, Format};
+use imagia::{
+    Decode, Format,
+    raw::{self, Tone},
+};
 
 fn best_of<T>(runs: usize, mut f: impl FnMut() -> T) -> (f64, T) {
     let mut best = f64::MAX;

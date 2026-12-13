@@ -1,17 +1,25 @@
 //! Decoding of a whole VarDCT frame into XYB planes: sections, LF groups, HF global, pass groups.
 
-use super::global::{HfGlobal, VarDctLfGlobal};
-use super::groups::{LfGroupData, VarDctContext};
-use super::hf_dequant::SamplePlane;
-use crate::codecs::jxl_dec::bitreader::BitReader;
-use crate::codecs::jxl_dec::frame::{Encoding, FrameHeader, Section, Toc};
-use crate::codecs::jxl_dec::frame_decode::section_bytes;
-use crate::codecs::jxl_dec::headers::{ImageHeader, ec_type};
-use crate::codecs::jxl_dec::modular::image::{GlobalModular, GroupKind, Piece, pass_shifts};
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
-use crate::codecs::jxl_dec::modular::transform::{Channel, ChannelInfo};
-use crate::threading::map_parallel;
-use crate::{Error, Result};
+use super::{
+    global::{HfGlobal, VarDctLfGlobal},
+    groups::{LfGroupData, VarDctContext},
+    hf_dequant::SamplePlane,
+};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::BitReader,
+        frame::{Encoding, FrameHeader, Section, Toc},
+        frame_decode::section_bytes,
+        headers::{ImageHeader, ec_type},
+        modular::{
+            image::{GlobalModular, GroupKind, Piece, pass_shifts},
+            ma::MaConfig,
+            transform::{Channel, ChannelInfo},
+        },
+    },
+    threading::map_parallel,
+};
 
 const CODEC: &str = "jxl";
 

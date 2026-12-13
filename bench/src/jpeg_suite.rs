@@ -2,12 +2,10 @@
 //! alternatives, on JPEG files as they come and on variants (subsampling, progressive, restarts, quality)
 //! encoded from the corpus images.
 
-use std::fmt::Write as _;
-use std::time::Instant;
+use std::{fmt::Write as _, time::Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use fast_image_resize::images::Image as FirImage;
-use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
 use imagia::{ColorType, Image as FImage, Scale};
 use serde::Serialize;
 

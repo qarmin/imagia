@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Benchmark runner: `bench_run.py run <slow|fast|ultrafast> [filters]` and `bench_run.py status <mode> [filters]`; see doc/benchmarks.md."""
+"""Benchmark runner: `bench_run.py run <slow|fast|ultrafast> [filters]` and `bench_run.py status <mode> [filters]`; see docs/results/BENCHMARKS.md."""
+
 import argparse
-from collections import Counter
 import os
+import platform
 import queue
 import signal
-import platform
 import sys
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import bench_report  # noqa: E402
-from benchlib import execute, known, plan, results  # noqa: E402
-from benchlib.impls import ROOT  # noqa: E402
+import bench_report
+from benchlib import execute, known, plan, results
+from benchlib.impls import ROOT
 
 MODES = {
     # warm-up runs, measured iterations, per-item limit in seconds
@@ -39,16 +40,40 @@ def parse():
     ap.add_argument("--impl", help="comma separated substrings of the implementation name")
     ap.add_argument("--op", choices=["decode", "encode"])
     ap.add_argument("--largest", action="store_true", help="decode: only the largest file of each format")
-    ap.add_argument("--smoke", action="store_true", help="2 images per format; results go to tmp/test_out/bench_smoke instead of benchmark-results")
+    ap.add_argument(
+        "--smoke",
+        action="store_true",
+        help="2 images per format; results go to tmp/test_out/bench_smoke instead of benchmark-results",
+    )
     ap.add_argument("--csv", help="result file (default benchmark-results/<mode>.csv)")
-    ap.add_argument("--rerun", choices=["all", "failed"], help="all: ignore the CSV; failed: redo error, mismatch, limit_hit, timeout and tool_missing rows")
+    ap.add_argument(
+        "--rerun",
+        choices=["all", "failed"],
+        help="all: ignore the CSV; failed: redo error, mismatch, limit_hit, timeout and tool_missing rows",
+    )
     ap.add_argument("--limit", type=float, help="per item time limit in seconds (default depends on the mode)")
-    ap.add_argument("--hard-cap", type=float, default=120.0, help="seconds after which a process is killed (default 120)")
+    ap.add_argument(
+        "--hard-cap", type=float, default=120.0, help="seconds after which a process is killed (default 120)"
+    )
     ap.add_argument("--iters", type=int, help="measured iterations (default depends on the mode)")
-    ap.add_argument("--mt-threads", type=int, default=4, help="threads of the multi-thread variants (default 4: more threads cost start-up and resources for little gain)")
+    ap.add_argument(
+        "--mt-threads",
+        type=int,
+        default=4,
+        help="threads of the multi-thread variants (default 4: more threads cost start-up and resources for little gain)",
+    )
     ap.add_argument("--jobs", type=int, default=6, help="ultrafast: concurrent single-threaded jobs (default 6)")
-    ap.add_argument("--summary-every", type=int, default=0, help="print the status summary every N items (default never; SIGUSR1 prints it at any time)")
-    ap.add_argument("--no-known", action="store_true", help="also run and report the cases listed in scripts/benchlib/known.py as unsupported or known differences")
+    ap.add_argument(
+        "--summary-every",
+        type=int,
+        default=0,
+        help="print the status summary every N items (default never; SIGUSR1 prints it at any time)",
+    )
+    ap.add_argument(
+        "--no-known",
+        action="store_true",
+        help="also run and report the cases listed in scripts/benchlib/known.py as unsupported or known differences",
+    )
     ap.add_argument("--dry-run", action="store_true", help="only count the planned items")
     return ap.parse_args()
 
@@ -67,10 +92,14 @@ def cpu_model():
 def list_impls():
     from benchlib.impls import REGISTRY, version_of
 
-    print("| operation | group | implementation | kind | formats | mt_capable | how threads are set | version |\n|---|---|---|---|---|---|---|---|")
+    print(
+        "| operation | group | implementation | kind | formats | mt_capable | how threads are set | version |\n|---|---|---|---|---|---|---|---|"
+    )
     for i in REGISTRY:
         formats = ", ".join(i.formats) if len(i.formats) < 6 else f"{len(i.formats)} formats"
-        kind = i.kind + (" (" + ", ".join(f"{f}: {k}" for f, k in i.kind_by_format.items()) + ")" if i.kind_by_format else "")
+        kind = i.kind + (
+            " (" + ", ".join(f"{f}: {k}" for f, k in i.kind_by_format.items()) + ")" if i.kind_by_format else ""
+        )
         print(f"| {i.op} | {i.group} | {i.name} | {kind} | {formats} | {i.mt} | {i.threads_how} | {version_of(i)} |")
 
 
@@ -111,16 +140,29 @@ def main():
         cfg.limit_s = a.limit
     if a.iters:
         cfg.iters = a.iters
-    csv_path = Path(a.csv) if a.csv else (plan.TMP / "test_out" / "bench_smoke" if a.smoke else ROOT / "benchmark-results") / f"{a.mode}.csv"
+    csv_path = (
+        Path(a.csv)
+        if a.csv
+        else (plan.TMP / "test_out" / "bench_smoke" if a.smoke else ROOT / "benchmark-results") / f"{a.mode}.csv"
+    )
     if not any(r.is_dir() for r in plan.DEFAULT_CORPUS):
         sys.exit("no benchmark corpus: run `just corpus-bench` (tmp/bench_corpus) first")
-    items = plan.build_plan(a.mode, max(2, min(a.mt_threads, ncpu)), split(a.format), split(a.file), split(a.impl), a.op, a.smoke, largest=a.largest)
+    items = plan.build_plan(
+        a.mode,
+        max(2, min(a.mt_threads, ncpu)),
+        split(a.format),
+        split(a.file),
+        split(a.impl),
+        a.op,
+        a.smoke,
+        largest=a.largest,
+    )
     keys = [(results.key_of(execute.base_row(cfg, it, None)), it.format) for it in items]
     rows = results.read_rows(csv_path)
     print(f"{a.mode}: {len(items)} planned items, {len(rows)} rows in {csv_path} (machine {machine})")
     if a.command == "status":
         results.print_status(keys, rows)
-        return
+        return None
     by_key = {results.key_of(r): r for r in rows}
 
     def pending(k):
@@ -131,8 +173,12 @@ def main():
     todo = [(it, k) for it, (k, _) in zip(items, keys) if pending(k)]
     already = len(items) - len(todo)
     if a.dry_run or not todo:
-        print(f"{len(todo)} items to run" if todo else "nothing to do, every item is in the CSV (use --rerun failed or --rerun all)")
-        return
+        print(
+            f"{len(todo)} items to run"
+            if todo
+            else "nothing to do, every item is in the CSV (use --rerun failed or --rerun all)"
+        )
+        return None
     if not execute.BIN.exists():
         sys.exit(f"{execute.BIN} is missing: cargo build --release -p imagia-bench --bin bench_item")
     if a.rerun == "all":
@@ -182,12 +228,17 @@ def main():
             eta = elapsed / state["session"] * remaining
             ms = f"{float(row['median_ms']):.1f} ms" if row["median_ms"] else "-"
             note = f" ({row['note']})" if row["note"] and row["status"] != "ok" else ""
-            print(f"[{state['done']:>5}/{len(items)} | {100 * state['done'] // len(items):>2}% | elapsed {results.hms(elapsed)} | eta {results.hms(eta)}] "
-                  f"{item.label()} -> {ms} {row['status']}{note}", flush=True)
+            print(
+                f"[{state['done']:>5}/{len(items)} | {100 * state['done'] // len(items):>2}% | elapsed {results.hms(elapsed)} | eta {results.hms(eta)}] "
+                f"{item.label()} -> {ms} {row['status']}{note}",
+                flush=True,
+            )
         if a.summary_every and state["session"] % a.summary_every == 0:
             summary()
 
-    print(f"running {len(todo)} items{f' with {jobs} concurrent jobs on cores {allowed[-jobs:]}' if jobs > 1 else f' on core {allowed[-1]} (single-thread variants)'}; send SIGUSR1 (kill -USR1 {os.getpid()}) for a summary")
+    print(
+        f"running {len(todo)} items{f' with {jobs} concurrent jobs on cores {allowed[-jobs:]}' if jobs > 1 else f' on core {allowed[-1]} (single-thread variants)'}; send SIGUSR1 (kill -USR1 {os.getpid()}) for a summary"
+    )
     try:
         with ThreadPoolExecutor(jobs) as pool:
             list(pool.map(work, todo))

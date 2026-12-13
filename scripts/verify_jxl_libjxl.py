@@ -5,17 +5,55 @@ Usage: python3 -I scripts/verify_jxl_libjxl.py IMAGE.png...
 Build first: cargo build --release --example dump_png --features all
 Lossless sets must be identical; lossy ones print the largest and mean difference.
 """
-import os, subprocess, sys, tempfile
+
+import os
+import subprocess
+import sys
+import tempfile
+
 from PIL import Image, ImageChops, ImageStat
 
-SETS = [["-d", "0"], ["-d", "0", "-e", "1"], ["-d", "0", "-e", "3"], ["-d", "0", "-e", "9"], ["-d", "0", "-m", "1"], ["-d", "0", "-m", "1", "-P", "0"],
-        ["-d", "0", "-m", "1", "-P", "5"], ["-d", "0", "-m", "1", "-g", "0"], ["-d", "0", "-m", "1", "-g", "3"], ["-d", "0", "-I", "1"], ["-d", "0", "--patches=1"],
-        ["-d", "0", "-R", "1"], ["-d", "0", "-C", "0"], ["-d", "0", "--faster_decoding=4"], ["-d", "0", "-p"], ["-d", "0", "-e", "5", "--brotli_effort=11"],
-        ["-d", "0", "-m", "1", "-X", "0", "-Y", "0"], ["-d", "0", "-m", "1", "-E", "3"], ["-d", "1"], ["-d", "0.5"], ["-d", "3"], ["-d", "8"], ["-q", "50"],
-        ["-d", "1", "-e", "3"], ["-d", "1", "-e", "7"], ["-d", "1", "--epf=3"], ["-d", "1", "--gaborish=0"], ["-d", "1", "--noise=1"], ["-d", "1", "--dots=1"],
-        ["-d", "1", "-p"], ["-d", "1", "--progressive_ac"], ["-d", "1", "--qprogressive_ac=1"], ["-d", "1", "--progressive_dc=2"], ["-d", "1", "-m", "1"],
-        ["-d", "1", "--group_order=1"], ["-d", "1", "--resampling=2"], ["-d", "1", "--faster_decoding=2"], ["-d", "1", "--photon_noise_iso=3200"],
-        ["-d", "1", "-x", "color_space=RGB_D65_SRG_Rel_SRG"]]
+SETS = [
+    ["-d", "0"],
+    ["-d", "0", "-e", "1"],
+    ["-d", "0", "-e", "3"],
+    ["-d", "0", "-e", "9"],
+    ["-d", "0", "-m", "1"],
+    ["-d", "0", "-m", "1", "-P", "0"],
+    ["-d", "0", "-m", "1", "-P", "5"],
+    ["-d", "0", "-m", "1", "-g", "0"],
+    ["-d", "0", "-m", "1", "-g", "3"],
+    ["-d", "0", "-I", "1"],
+    ["-d", "0", "--patches=1"],
+    ["-d", "0", "-R", "1"],
+    ["-d", "0", "-C", "0"],
+    ["-d", "0", "--faster_decoding=4"],
+    ["-d", "0", "-p"],
+    ["-d", "0", "-e", "5", "--brotli_effort=11"],
+    ["-d", "0", "-m", "1", "-X", "0", "-Y", "0"],
+    ["-d", "0", "-m", "1", "-E", "3"],
+    ["-d", "1"],
+    ["-d", "0.5"],
+    ["-d", "3"],
+    ["-d", "8"],
+    ["-q", "50"],
+    ["-d", "1", "-e", "3"],
+    ["-d", "1", "-e", "7"],
+    ["-d", "1", "--epf=3"],
+    ["-d", "1", "--gaborish=0"],
+    ["-d", "1", "--noise=1"],
+    ["-d", "1", "--dots=1"],
+    ["-d", "1", "-p"],
+    ["-d", "1", "--progressive_ac"],
+    ["-d", "1", "--qprogressive_ac=1"],
+    ["-d", "1", "--progressive_dc=2"],
+    ["-d", "1", "-m", "1"],
+    ["-d", "1", "--group_order=1"],
+    ["-d", "1", "--resampling=2"],
+    ["-d", "1", "--faster_decoding=2"],
+    ["-d", "1", "--photon_noise_iso=3200"],
+    ["-d", "1", "-x", "color_space=RGB_D65_SRG_Rel_SRG"],
+]
 
 
 def main():
@@ -34,7 +72,9 @@ def main():
                 if not os.path.exists(p("o.jxl")):
                     continue
                 subprocess.run(["djxl", p("o.jxl"), p("ref.png"), "--quiet"], capture_output=True)
-                r = subprocess.run(["target/release/examples/dump_png", p("o.jxl"), p("ours.png")], capture_output=True, text=True)
+                r = subprocess.run(
+                    ["target/release/examples/dump_png", p("o.jxl"), p("ours.png")], capture_output=True, text=True
+                )
                 if not os.path.exists(p("ref.png")):
                     results.append((name, label, "REFFAIL"))
                 elif not os.path.exists(p("ours.png")):
@@ -46,7 +86,9 @@ def main():
                         continue
                     d = ImageChops.difference(a, b)
                     m = max(e[1] for e in d.getextrema())
-                    results.append((name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean))))
+                    results.append(
+                        (name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean)))
+                    )
     for r in results:
         print("\t".join(r))
 

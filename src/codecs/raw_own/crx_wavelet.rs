@@ -482,9 +482,13 @@ fn decode_plane(subbands: &[Subband], g: Geometry, bits: u8, qp: Option<&QpTable
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::crx::symbol;
-    use super::super::crx::tests::{Writer, encode_plane};
-    use super::*;
+    use super::{
+        super::crx::{
+            symbol,
+            tests::{Writer, encode_plane},
+        },
+        *,
+    };
 
     /// The encoder side of the high-pass subband rules.
     fn encode_high(values: &[i32], width: usize, height: usize) -> Vec<u8> {

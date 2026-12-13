@@ -1,5 +1,7 @@
-use crate::codecs::heif::container::OverlayInfo;
-use crate::codecs::heif::image::{RgbaImage, RgbaImage16};
+use crate::codecs::heif::{
+    container::OverlayInfo,
+    image::{RgbaImage, RgbaImage16},
+};
 
 /// Paints `layers` (with their offsets) over a canvas filled with the overlay colour, using straight-alpha "over".
 pub fn compose(info: &OverlayInfo, layers: &[RgbaImage]) -> RgbaImage {

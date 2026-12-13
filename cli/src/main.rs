@@ -12,8 +12,7 @@ mod report;
 mod roundtrip;
 mod source;
 
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::{path::PathBuf, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 

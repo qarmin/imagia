@@ -6,8 +6,7 @@
 use std::collections::HashMap;
 
 use super::DecodeOptions;
-use crate::format::neochrome_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::neochrome_header};
 
 const CODEC: &str = "neochrome";
 const HEADER: usize = 128;

@@ -6,8 +6,7 @@
 //! Writes 1-bit gray as such and anything with at most 256 colours as XIMG with a palette.
 
 use super::DecodeOptions;
-use crate::format::gem_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::gem_header};
 
 const CODEC: &str = "gem";
 const MICRONS: u16 = 372;

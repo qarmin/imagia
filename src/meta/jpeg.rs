@@ -1,5 +1,7 @@
-use super::util::{be16, corrupt};
-use super::{Kind, Segment};
+use super::{
+    Kind, Segment,
+    util::{be16, corrupt},
+};
 use crate::Result;
 
 const CODEC: &str = "jpeg metadata";

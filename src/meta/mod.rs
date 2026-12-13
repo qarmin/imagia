@@ -23,9 +23,7 @@ mod util;
 mod webp;
 mod xmp;
 
-use std::borrow::Cow;
-use std::ops::Range;
-use std::path::Path;
+use std::{borrow::Cow, ops::Range, path::Path};
 
 #[cfg(feature = "metadata")]
 pub use exif::TagInfo;

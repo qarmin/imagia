@@ -2,8 +2,10 @@
 //! smallest to the largest, each holding frames, then cube faces or volume slices. Reads frame 0, face or slice 0 of the
 //! largest mip; writes version 7.2 with a single mip level and no thumbnail.
 
-use super::DecodeOptions;
-use super::bcn::{bc1_block, bc4_block, half_to_unit_u16};
+use super::{
+    DecodeOptions,
+    bcn::{bc1_block, bc4_block, half_to_unit_u16},
+};
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 const CODEC: &str = "vtf";

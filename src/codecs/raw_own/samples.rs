@@ -3,8 +3,7 @@
 //! values in row order.
 
 use super::{CODEC, corrupt, unsupported};
-use crate::codecs::DecodeOptions;
-use crate::{Result, Scale};
+use crate::{Result, Scale, codecs::DecodeOptions};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Format {

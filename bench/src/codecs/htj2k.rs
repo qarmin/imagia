@@ -1,16 +1,20 @@
 #![cfg_attr(not(feature = "c-reference"), allow(dead_code, unused_imports))]
 
 use anyhow::{Result, anyhow, ensure};
-use htj2k::codestream::{Codestream, Encoder as HtEncoder};
-use htj2k::types::Point;
+use htj2k::{
+    codestream::{Codestream, Encoder as HtEncoder},
+    types::Point,
+};
 
-use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
 #[cfg(feature = "c-reference")]
 use super::j2k::OpenjpegDecoder;
-use super::j2k::openjp2_decoder;
 #[cfg(feature = "c-reference")]
 use super::openjph_ffi as ffi;
-use super::{Decoder, Encoder, Format, Lang, Library, gray};
+use super::{
+    Decoder, Encoder, Format, Lang, Library, gray,
+    imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
+    j2k::openjp2_decoder,
+};
 use crate::image::{Image, Shape};
 
 pub const TS_LOSSLESS: &str = "1.2.840.10008.1.2.4.201";

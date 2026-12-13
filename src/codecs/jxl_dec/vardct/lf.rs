@@ -1,11 +1,13 @@
 //! LF global parameters of VarDCT frames (LF dequantisation, quantizer, chroma from luma, HF block context) and the quantised LF image of one LF group.
 
-use crate::codecs::jxl_dec::bitreader::{BitReader, U32Dist, unpack_signed};
-use crate::codecs::jxl_dec::entropy::read_clusters;
-use crate::codecs::jxl_dec::modular::image::decode_stream;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
-use crate::codecs::jxl_dec::modular::transform::ChannelInfo;
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::{BitReader, U32Dist, unpack_signed},
+        entropy::read_clusters,
+        modular::{image::decode_stream, ma::MaConfig, transform::ChannelInfo},
+    },
+};
 
 const CODEC: &str = "jxl";
 

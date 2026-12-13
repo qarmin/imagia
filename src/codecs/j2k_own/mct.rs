@@ -2,8 +2,10 @@
 //! the MCO stage order. Irreversible decorrelation stages and dependency stages (both kinds) with offsets are decoded;
 //! reversible decorrelation is refused.
 
-use super::codestream::{corrupt, unsupported};
-use super::tile::Planes;
+use super::{
+    codestream::{corrupt, unsupported},
+    tile::Planes,
+};
 use crate::Result;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

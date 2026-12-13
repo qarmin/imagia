@@ -1,9 +1,13 @@
 //! JPEG XL: the own fast modular encoder in `jxl_enc` (a port of zune-jpegxl, size close to libjxl effort 1), the own decoder in `jxl_dec` (lossless and lossy files).
 
-use super::DecodeOptions;
-use super::jxl_dec::headers::{ImageHeader, primaries, transfer, white_point};
-use super::jxl_dec::still::FrameStream;
-use super::jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder};
+use super::{
+    DecodeOptions,
+    jxl_dec::{
+        headers::{ImageHeader, primaries, transfer, white_point},
+        still::FrameStream,
+    },
+    jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder},
+};
 use crate::{ColorType, Error, Image, Result};
 
 const CODEC: &str = "jxl";

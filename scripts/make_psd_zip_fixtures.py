@@ -2,6 +2,7 @@
 
 Usage: python3 -I scripts/make_psd_zip_fixtures.py   (writes tests/data/psd_zip_*.psd)
 """
+
 import os
 import struct
 import zlib
@@ -28,8 +29,8 @@ def planes(depth, channels):
 def predict(plane, bps):
     res = bytearray()
     for y in range(H):
-        row = plane[y * W * bps:(y + 1) * W * bps]
-        samples = [int.from_bytes(row[i * bps:(i + 1) * bps], "big") for i in range(W)]
+        row = plane[y * W * bps : (y + 1) * W * bps]
+        samples = [int.from_bytes(row[i * bps : (i + 1) * bps], "big") for i in range(W)]
         res += samples[0].to_bytes(bps, "big")
         for i in range(1, W):
             res += ((samples[i] - samples[i - 1]) % (1 << (8 * bps))).to_bytes(bps, "big")

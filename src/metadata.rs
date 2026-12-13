@@ -3,8 +3,7 @@
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
 //! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
 
-use crate::ops::Orientation;
-use crate::{Error, Format, Result};
+use crate::{Error, Format, Result, ops::Orientation};
 
 /// Coding-independent code points of ISO 23091-2 (PNG `cICP`, the `nclx` colour information of HEIF and AVIF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

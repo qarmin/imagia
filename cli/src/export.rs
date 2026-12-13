@@ -3,9 +3,11 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::Args;
 
-use crate::Selection;
-use crate::fit::fit_and_encode;
-use crate::source::{Source, output_path};
+use crate::{
+    Selection,
+    fit::fit_and_encode,
+    source::{Source, output_path},
+};
 
 #[derive(Debug, Clone, Args)]
 pub struct ExportArgs {

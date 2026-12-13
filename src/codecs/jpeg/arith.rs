@@ -5,8 +5,7 @@
 //! Sequential arithmetic entropy decoding (ITU-T T.81 annex D and F, libjpeg-turbo `jdarith.c` and `jaricom.c`).
 
 use super::enc::NATURAL_ORDER;
-use crate::codecs::jpeg_arith::Engine;
-use crate::{Error, Result};
+use crate::{Error, Result, codecs::jpeg_arith::Engine};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("jpeg", m)

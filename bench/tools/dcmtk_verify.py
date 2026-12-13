@@ -114,7 +114,9 @@ def main() -> int:
             ours[encoder] = data
             enc_dcm = work / f"{base}__{encoder}.dcm"
             out_dcm = work / f"{base}__{encoder}.dec.dcm"
-            dataset(w, h, b, c, ts, data + (b"\x00" if len(data) % 2 else b"")).save_as(enc_dcm, enforce_file_format=True)
+            dataset(w, h, b, c, ts, data + (b"\x00" if len(data) % 2 else b"")).save_as(
+                enc_dcm, enforce_file_format=True
+            )
             tool = {TS_SV1: "dcmdjpeg", TS_P14: "dcmdjpeg", TS_LS: "dcmdjpls", TS_RLE: "dcmdrle"}[ts]
             try:
                 run(tool, str(enc_dcm), str(out_dcm))
@@ -129,7 +131,9 @@ def main() -> int:
                 print(f"ERROR {tool} {base} {encoder}: {e.stderr.decode()[:200]}")
 
         dcmtk_encodings = [("dcmcjpeg +e1", ["dcmcjpeg", "+e1"], "jpeg")]
-        dcmtk_encodings += [(f"dcmcjpeg +el +sv {sv}", ["dcmcjpeg", "+el", "+sv", str(sv)], "jpeg") for sv in range(1, 8)]
+        dcmtk_encodings += [
+            (f"dcmcjpeg +el +sv {sv}", ["dcmcjpeg", "+el", "+sv", str(sv)], "jpeg") for sv in range(1, 8)
+        ]
         dcmtk_encodings += [(f"dcmcjpls {m}", ["dcmcjpls", m], "ls") for m in ("+il", "+is", "+in")]
         dcmtk_encodings += [("dcmcrle", ["dcmcrle"], "rle")]
         for label, cmd, kind in dcmtk_encodings:

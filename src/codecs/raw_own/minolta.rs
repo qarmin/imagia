@@ -3,11 +3,14 @@
 //! samples follow the block, either 12-bit packed most significant bit first (`0x59`) or one big-endian 16-bit word
 //! per sample (`0x52`). Layout from hex analysis of sample files (the ExifTool MinoltaRaw tag table names the fields).
 
-use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
-use super::tiff::Tiff;
-use super::{RawMosaic, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, BLUE, Bayer, GREEN, Pattern, RED},
+    corrupt,
+    tiff::Tiff,
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 struct Prd {
     sensor_height: usize,

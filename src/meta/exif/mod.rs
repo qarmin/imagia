@@ -134,7 +134,7 @@ impl Table {
 }
 
 /// An EXIF block (the TIFF structure without any container framing).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exif {
     data: Vec<u8>,
     endian: Endian,

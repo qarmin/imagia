@@ -418,10 +418,11 @@ mod edit {
                         "Bag"
                     };
                     let lang = if kind == "Alt" { " xml:lang=\"x-default\"" } else { "" };
-                    let li: String = items
+                    let li = items
                         .iter()
                         .map(|i| format!("<rdf:li{lang}>{}</rdf:li>", escape(i)))
-                        .collect();
+                        .collect::<Vec<_>>()
+                        .concat();
                     format!("<{name}><rdf:{kind}>{li}</rdf:{kind}></{name}>")
                 }
                 XmpValue::Struct(_) => return Err(Error::InvalidArgument("structure values cannot be written".into())),
