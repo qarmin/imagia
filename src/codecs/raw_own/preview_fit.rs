@@ -6,10 +6,8 @@
 //! does not cover the same frame (aspect, brightness correlation), has too few usable cells or gives an implausible
 //! matrix get no estimate.
 
-use super::color::Matrix;
-use super::{RawMosaic, corrupt};
-use crate::codecs::DecodeOptions;
-use crate::{Result, Scale};
+use super::{RawMosaic, color::Matrix, corrupt};
+use crate::{Result, Scale, codecs::DecodeOptions};
 
 const GRID: usize = 48;
 const MIN_CELLS: usize = 200;

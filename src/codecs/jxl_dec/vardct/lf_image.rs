@@ -1,8 +1,7 @@
 //! The frame wide dequantised LF image (one sample per 8x8 block and channel): LF dequantisation, chroma from luma and adaptive smoothing.
 
 use super::lf::{LfChannelCorrelation, LfChannelDequantization, LfCoeff, Quantizer};
-use crate::codecs::jxl_dec::modular::transform::Channel;
-use crate::{Error, Result};
+use crate::{Error, Result, codecs::jxl_dec::modular::transform::Channel};
 
 const CODEC: &str = "jxl";
 

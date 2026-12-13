@@ -1,8 +1,10 @@
 //! Frame blending onto the image canvas and the four reference frame slots (ISO 18181-1 frame header blending info). Reuses the per sample blend of patches.
 
-use super::frame::{BlendMode, BlendingInfo};
-use super::patches::{PatchBlendMode, PixelBlend, blend_pixel};
-use super::vardct::hf_dequant::SamplePlane;
+use super::{
+    frame::{BlendMode, BlendingInfo},
+    patches::{PatchBlendMode, PixelBlend, blend_pixel},
+    vardct::hf_dequant::SamplePlane,
+};
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

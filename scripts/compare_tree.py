@@ -4,6 +4,7 @@
 Usage: python3 -I scripts/compare_tree.py SURVEY.tsv OUT.tsv [PATH|@LISTFILE...]   (without paths every OK file is checked)
 Build first: cargo build --release --example dump_png --features all
 Output rows: path, verdict (SAME|CLOSE|DIFF|SIZE|REFFAIL|OURFAIL), details; CLOSE means at most 1/255 of full scale."""
+
 import concurrent.futures as cf
 import subprocess
 import sys
@@ -59,9 +60,21 @@ def measure(a, b, rgb_only=False):
     if sizes[0] != sizes[1]:
         return None, sizes
     worst = (0.0, 0.0)
-    for prep in ([["-alpha", "off"]] if rgb_only else [["-alpha", "off"], ["-alpha", "extract"]]):
-        r = run(["magick", a + "[0]", b + "[0]", *prep, "-compose", "difference", "-composite",
-                 "-format", "%[fx:maxima*255] %[fx:mean*255]", "info:"])
+    for prep in [["-alpha", "off"]] if rgb_only else [["-alpha", "off"], ["-alpha", "extract"]]:
+        r = run(
+            [
+                "magick",
+                a + "[0]",
+                b + "[0]",
+                *prep,
+                "-compose",
+                "difference",
+                "-composite",
+                "-format",
+                "%[fx:maxima*255] %[fx:mean*255]",
+                "info:",
+            ]
+        )
         try:
             mx, mean = map(float, r.stdout.decode().split())
         except ValueError:
@@ -98,7 +111,11 @@ def main():
     only = set()
     for arg in sys.argv[3:]:
         only |= set(Path(arg[1:]).read_text().split("\n")) if arg.startswith("@") else {arg}
-    paths = [r[0] for r in rows if len(r) > 1 and r[1] == "OK" and r[2:4] != ["0", "0"] and int(r[2]) * int(r[3]) < 40_000_000]
+    paths = [
+        r[0]
+        for r in rows
+        if len(r) > 1 and r[1] == "OK" and r[2:4] != ["0", "0"] and int(r[2]) * int(r[3]) < 40_000_000
+    ]
     if only:
         paths = [p for p in paths if p in only]
     results = []

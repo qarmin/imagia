@@ -2,8 +2,7 @@
 //! magic number, so detection checks that the file size matches the header exactly.
 
 use super::DecodeOptions;
-use crate::format::otb_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::otb_header};
 
 const CODEC: &str = "otb";
 

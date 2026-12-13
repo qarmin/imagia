@@ -1,7 +1,6 @@
 //! HEIF/HEIC decoding through imagia-heif (pure Rust, its own HEVC still-picture decoder). 8-bit RGB(A) output.
 
-use crate::codecs::DecodeOptions;
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Result, codecs::DecodeOptions};
 
 const CODEC: &str = "heif";
 

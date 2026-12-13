@@ -20,7 +20,7 @@ THUMBNAIL_OFFSET = ("IFD1", 513)
 # long UNDEFINED values the dump prints only as a length
 BLOBS = set()
 # APEX values that exiftool -n still converts: ShutterSpeedValue to seconds, ApertureValue and MaxApertureValue to F-numbers
-APEX = {37377: lambda v: 2 ** -v, 37378: lambda v: 2 ** (v / 2), 37381: lambda v: 2 ** (v / 2)}
+APEX = {37377: lambda v: 2**-v, 37378: lambda v: 2 ** (v / 2), 37381: lambda v: 2 ** (v / 2)}
 
 
 def ours(binary, files):
@@ -51,13 +51,20 @@ def ours(binary, files):
 
 
 def theirs(exiftool, files):
-    out = subprocess.run([exiftool, "-j", "-n", "-D", "-G1", "-u", "-b", *files], capture_output=True, text=True, check=False).stdout
+    out = subprocess.run(
+        [exiftool, "-j", "-n", "-D", "-G1", "-u", "-b", *files], capture_output=True, text=True, check=False
+    ).stdout
     tags = {}
     for record in json.loads(out or "[]"):
         path = record["SourceFile"]
         for key, entry in record.items():
             group = key.split(":")[0]
-            if group in GROUPS and isinstance(entry, dict) and entry.get("id") not in SKIPPED and isinstance(entry.get("id"), int):
+            if (
+                group in GROUPS
+                and isinstance(entry, dict)
+                and entry.get("id") not in SKIPPED
+                and isinstance(entry.get("id"), int)
+            ):
                 if (group, entry["id"]) == THUMBNAIL_OFFSET or (path, group, entry["id"]) in BLOBS:
                     continue
                 tags.setdefault(path, {})[(group, entry["id"])] = entry["val"]
@@ -70,7 +77,10 @@ def same(a, b):
         numbers = [int(x) for x in a.split()]
         width = len(raw) // max(1, len(numbers))
         if width in (1, 2, 4) and len(raw) == width * len(numbers):
-            return any(numbers == [int.from_bytes(raw[i : i + width], order) for i in range(0, len(raw), width)] for order in ("big", "little"))
+            return any(
+                numbers == [int.from_bytes(raw[i : i + width], order) for i in range(0, len(raw), width)]
+                for order in ("big", "little")
+            )
     if "nan" in a.lower() and str(b) in ("", "undef", "0", "00:00:00", "0 0 0"):
         return True
     if isinstance(b, str) and b.startswith("base64:"):

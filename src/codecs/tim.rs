@@ -6,8 +6,7 @@
 //! by repeating the last pixel of each row.
 
 use super::DecodeOptions;
-use crate::format::looks_like_tim;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::looks_like_tim};
 
 const CODEC: &str = "tim";
 

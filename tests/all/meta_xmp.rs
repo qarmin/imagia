@@ -11,9 +11,9 @@
 
 use std::path::{Path, PathBuf};
 
-use imagia::meta::{Xmp, XmpValue};
 use imagia::{
     ColorType, Encode, Image, Kind, Metadata, Subsampling, decode, edit_xmp, edit_xmp_file, embed_metadata, inspect,
+    meta::{Xmp, XmpValue},
     read_xmp,
 };
 

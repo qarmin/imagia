@@ -2,8 +2,7 @@
 //! its AND mask). Encodes one image of at most 256x256 as a 32-bit DIB.
 
 use super::DecodeOptions;
-use crate::format::looks_like_ico;
-use crate::{ColorType, Decode, Error, Format, Image, Pixels, Result};
+use crate::{ColorType, Decode, Error, Format, Image, Pixels, Result, format::looks_like_ico};
 
 const CODEC: &str = "ico";
 

@@ -3,9 +3,13 @@
 use std::sync::OnceLock;
 
 use super::lf::HfBlockContext;
-use crate::codecs::jxl_dec::bitreader::{BitReader, U32Dist};
-use crate::codecs::jxl_dec::entropy::{Decoder, read_permutation};
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::{BitReader, U32Dist},
+        entropy::{Decoder, read_permutation},
+    },
+};
 
 const CODEC: &str = "jxl";
 

@@ -1,11 +1,13 @@
 //! Picture reconstruction: intra prediction (§8.4.4.2), scaling and inverse transforms
 //! (§8.6), and adding the residual. In-loop filters (deblocking, SAO) are applied afterwards.
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::filters::{self, FilterInfo, SliceFilterParams};
-use crate::codecs::heif::hevc::params::{Pps, ScalingList, Sps};
-use crate::codecs::heif::hevc::scan::CtbLayout;
-use crate::codecs::heif::hevc::syntax::{CodingUnit, SaoParams, Sink, TransformBlock};
+use crate::codecs::heif::hevc::{
+    Error,
+    filters::{self, FilterInfo, SliceFilterParams},
+    params::{Pps, ScalingList, Sps},
+    scan::CtbLayout,
+    syntax::{CodingUnit, SaoParams, Sink, TransformBlock},
+};
 
 /// A decoded picture: three planes of samples (only the first one for monochrome).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,9 +4,11 @@
 use std::borrow::Cow;
 
 use dicom_encoding::adapters::{EncodeOptions, PixelDataObject, PixelDataReader, PixelDataWriter, RawPixelData};
-use imagia::dicom::{RetiredJpeg, TransferSyntax};
-use imagia::dicom_rs::Adapter;
-use imagia::{ColorType, Encode, Image};
+use imagia::{
+    ColorType, Encode, Image,
+    dicom::{RetiredJpeg, TransferSyntax},
+    dicom_rs::Adapter,
+};
 
 struct Object {
     ts: TransferSyntax,

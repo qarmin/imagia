@@ -1,8 +1,10 @@
 #![cfg(feature = "all")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use imagia::dicom::{FrameShape, TransferSyntax, decode_frame, encode_frame};
-use imagia::{ColorType, Decode, Encode, Error, Format, Image, Limits, Scale};
+use imagia::{
+    ColorType, Decode, Encode, Error, Format, Image, Limits, Scale,
+    dicom::{FrameShape, TransferSyntax, decode_frame, encode_frame},
+};
 
 fn noise(len: usize, max: u16, seed: u32) -> Vec<u16> {
     let mut state = seed | 1;

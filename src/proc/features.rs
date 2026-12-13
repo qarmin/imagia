@@ -1,5 +1,4 @@
-use super::Gray;
-use super::edges::sobel_gradients;
+use super::{Gray, edges::sobel_gradients};
 use crate::{Error, Image, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq)]

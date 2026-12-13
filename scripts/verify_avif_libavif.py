@@ -4,14 +4,41 @@
 Usage: python3 -I scripts/verify_avif_libavif.py IMAGE.png...
 Build first: cargo build --release --example dump_png --features all
 """
-import os, subprocess, sys, tempfile
+
+import os
+import subprocess
+import sys
+import tempfile
+
 from PIL import Image, ImageChops, ImageStat
 
-SETS = [["--lossless"], ["-q", "50"], ["-q", "90", "-s", "9"], ["-q", "30", "-s", "4"], ["-y", "444", "-q", "60"], ["-y", "422", "-q", "60"], ["-y", "420", "-q", "60"],
-        ["-y", "400", "-q", "60"], ["-d", "10", "-q", "60"], ["-d", "12", "-q", "60"], ["-d", "10", "--lossless"], ["--range", "limited", "-q", "60"],
-        ["--cicp", "1/13/1", "-q", "60"], ["--cicp", "9/16/9", "-q", "60"], ["--cicp", "1/1/6", "-q", "60"], ["--cicp", "12/1/9", "-y", "444", "-q", "60"],
-        ["--grid", "2x2", "-q", "60"], ["--tilerowslog2", "1", "--tilecolslog2", "1", "-q", "60"], ["-a", "tune=ssim", "-q", "60"], ["--autotiling", "-q", "60"],
-        ["--sharpyuv", "-q", "60"], ["--qalpha", "40", "-q", "60"], ["--irot", "1", "-q", "60"], ["--imir", "0", "-q", "60"], ["--clap", "20,20,2,2", "-q", "60"]]
+SETS = [
+    ["--lossless"],
+    ["-q", "50"],
+    ["-q", "90", "-s", "9"],
+    ["-q", "30", "-s", "4"],
+    ["-y", "444", "-q", "60"],
+    ["-y", "422", "-q", "60"],
+    ["-y", "420", "-q", "60"],
+    ["-y", "400", "-q", "60"],
+    ["-d", "10", "-q", "60"],
+    ["-d", "12", "-q", "60"],
+    ["-d", "10", "--lossless"],
+    ["--range", "limited", "-q", "60"],
+    ["--cicp", "1/13/1", "-q", "60"],
+    ["--cicp", "9/16/9", "-q", "60"],
+    ["--cicp", "1/1/6", "-q", "60"],
+    ["--cicp", "12/1/9", "-y", "444", "-q", "60"],
+    ["--grid", "2x2", "-q", "60"],
+    ["--tilerowslog2", "1", "--tilecolslog2", "1", "-q", "60"],
+    ["-a", "tune=ssim", "-q", "60"],
+    ["--autotiling", "-q", "60"],
+    ["--sharpyuv", "-q", "60"],
+    ["--qalpha", "40", "-q", "60"],
+    ["--irot", "1", "-q", "60"],
+    ["--imir", "0", "-q", "60"],
+    ["--clap", "20,20,2,2", "-q", "60"],
+]
 
 
 def main():
@@ -30,7 +57,9 @@ def main():
                 if not os.path.exists(p("o.avif")):
                     continue
                 subprocess.run(["avifdec", p("o.avif"), p("ref.png")], capture_output=True)
-                r = subprocess.run(["target/release/examples/dump_png", p("o.avif"), p("ours.png")], capture_output=True, text=True)
+                r = subprocess.run(
+                    ["target/release/examples/dump_png", p("o.avif"), p("ours.png")], capture_output=True, text=True
+                )
                 if not os.path.exists(p("ref.png")):
                     results.append((name, label, "REFFAIL"))
                 elif not os.path.exists(p("ours.png")):
@@ -38,11 +67,19 @@ def main():
                 else:
                     a, b = Image.open(p("ours.png")), Image.open(p("ref.png"))
                     if a.size != b.size:
-                        results.append((name, label, "SIZE ours %s ref %s (avifdec ignores irot, imir and clap)" % (a.size, b.size)))
+                        results.append(
+                            (
+                                name,
+                                label,
+                                "SIZE ours %s ref %s (avifdec ignores irot, imir and clap)" % (a.size, b.size),
+                            )
+                        )
                         continue
                     d = ImageChops.difference(a.convert("RGBA"), b.convert("RGBA"))
                     m = max(e[1] for e in d.getextrema())
-                    results.append((name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean))))
+                    results.append(
+                        (name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean)))
+                    )
     for r in results:
         print("\t".join(r))
 

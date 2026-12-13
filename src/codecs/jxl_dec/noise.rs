@@ -1,9 +1,7 @@
 //! Noise synthesis of a frame (ISO 18181-1 section on noise): per group xorshift128+ random planes, a 5x5 high pass convolution and the luminance dependent strength added to XYB samples. Ported from `jxl-render` 0.12.4 `features/noise.rs` (MIT/Apache), computed on frame sized planes instead of group subgrids.
 
-use super::bitreader::BitReader;
-use super::vardct::hf_dequant::SamplePlane;
-use crate::Result;
-use crate::threading::map_parallel;
+use super::{bitreader::BitReader, vardct::hf_dequant::SamplePlane};
+use crate::{Result, threading::map_parallel};
 
 const LANES: usize = 8;
 

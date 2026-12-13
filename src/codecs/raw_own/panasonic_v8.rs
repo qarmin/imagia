@@ -11,8 +11,11 @@
 //! first row pair of a GH6 file with the table and comparing it with `rawler`'s output (LibRaw reads garbage from
 //! these files), then the rest of the stripe.
 
-use super::tiff::{Ifd, Tiff};
-use super::{corrupt, unsupported};
+use super::{
+    corrupt,
+    tiff::{Ifd, Tiff},
+    unsupported,
+};
 use crate::Result;
 
 const HUFFMAN: u16 = 0x0040;

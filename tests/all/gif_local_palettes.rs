@@ -107,7 +107,7 @@ fn partial_decode_keeps_the_rows_before_a_truncated_lzw_stream() {
     assert!(got[(h - 1) * row..] != want[(h - 1) * row..]);
 
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
-    assert!(intact == full);
+    assert_eq!(intact, full);
 }
 
 #[test]
@@ -136,11 +136,11 @@ fn partial_decode_skips_unknown_bytes_before_an_image() {
     damaged.extend_from_slice(&bytes[at..]);
 
     Decode::new(&damaged).run().unwrap_err();
-    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+    assert_eq!(Decode::new(&damaged).partial(true).run().unwrap(), full);
     let frames = Decode::new(&damaged).partial(true).frames().unwrap();
     assert_eq!(frames.len(), 1);
     let intact = Decode::new(&bytes).frames().unwrap();
-    assert!(frames[0].image == intact[0].image);
+    assert_eq!(frames[0].image, intact[0].image);
 }
 
 #[test]
@@ -169,11 +169,11 @@ fn partial_decode_repairs_a_damaged_image_descriptor_and_code_size() {
     let mut damaged = bytes.clone();
     damaged[at + 5..at + 9].fill(0);
     imagia::decode(&damaged).unwrap_err();
-    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+    assert_eq!(Decode::new(&damaged).partial(true).run().unwrap(), full);
 
     let mut damaged = bytes;
     damaged[at + 10] = 0xFF;
-    assert!(Decode::new(&damaged).partial(true).run().unwrap() == full);
+    assert_eq!(Decode::new(&damaged).partial(true).run().unwrap(), full);
 }
 
 #[test]

@@ -5,15 +5,32 @@ Usage: python3 -I scripts/verify_jpegls_charls.py IMAGE.png...
 Build first: cargo build --release --example encode_to --example dump_png --features all
 ffmpeg is not usable as the reference: it decodes sample-interleaved (ILV 2) streams wrongly.
 """
-import importlib.util, os, subprocess, sys, tempfile
+
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+
 from PIL import Image
 
-_spec = importlib.util.spec_from_file_location("dicom_wrap", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dicom_wrap.py"))
+_spec = importlib.util.spec_from_file_location(
+    "dicom_wrap", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dicom_wrap.py")
+)
 _w = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_w)
-dicom, fragment, run, png_of, same, TS_RAW, TS_LS = _w.dicom, _w.fragment, _w.run, _w.png_of, _w.same, _w.TS_RAW, _w.TS_LS
+dicom, fragment, run, png_of, same, TS_RAW, TS_LS = (
+    _w.dicom,
+    _w.fragment,
+    _w.run,
+    _w.png_of,
+    _w.same,
+    _w.TS_RAW,
+    _w.TS_LS,
+)
 
 EX = "target/release/examples/"
+
 
 def main():
     results = []
@@ -38,7 +55,12 @@ def main():
                 results.append((name, "ours->CharLS " + mode, verdict))
             raw = ref.tobytes()
             dicom(p("raw.dcm"), rows, cols, spp, 8, raw if len(raw) % 2 == 0 else raw + b"\0", TS_RAW, False)
-            for label, flags in (("lossless", ["+el"]), ("near2", ["+en"]), ("sample", ["+el", "+is"]), ("none", ["+el", "+in"])):
+            for label, flags in (
+                ("lossless", ["+el"]),
+                ("near2", ["+en"]),
+                ("sample", ["+el", "+is"]),
+                ("none", ["+el", "+in"]),
+            ):
                 if spp == 1 and label in ("sample", "none"):
                     continue
                 if not run("dcmcjpls", *flags, p("raw.dcm"), p("c.dcm")):

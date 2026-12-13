@@ -8,8 +8,7 @@
 use std::collections::HashMap;
 
 use super::DecodeOptions;
-use crate::format::fli_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::fli_header};
 
 const CODEC: &str = "fli";
 const HEADER: usize = 128;

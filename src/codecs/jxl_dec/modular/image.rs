@@ -2,11 +2,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::ma::MaConfig;
-use super::predictor::{WpHeader, decode_channel};
-use super::transform::{Channel, ChannelInfo, ModularChannels, Transform};
-use crate::codecs::jxl_dec::bitreader::{BitReader, U32Dist};
-use crate::{Error, Result};
+use super::{
+    ma::MaConfig,
+    predictor::{WpHeader, decode_channel},
+    transform::{Channel, ChannelInfo, ModularChannels, Transform},
+};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::bitreader::{BitReader, U32Dist},
+};
 
 const CODEC: &str = "jxl";
 const MAX_TRANSFORMS: u32 = 512;

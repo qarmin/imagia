@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fails when a corpus file carries metadata that could come from the source photos (camera, GPS, dates of the shot, author, ...).
 Encoder versions, dimensions and colour tags are fine. Needs exiftool. Usage: python3 -I scripts/check_corpus_metadata.py [dir]"""
+
 import json
 import re
 import subprocess

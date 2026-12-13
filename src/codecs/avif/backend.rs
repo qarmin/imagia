@@ -1,8 +1,14 @@
-use crate::codecs::avif::config::Av1Config;
-use crate::codecs::heif::{ChromaFormat, CodecBackend, ColorInfo, Error, FourCc, Result, SequenceDecoder, YuvImage};
-use crate::rav1d::Rav1dError;
-use crate::rav1d::include::dav1d::headers::Rav1dPixelLayout;
-use crate::rav1d::rust_api::{Decoder, Picture, PlanarImageComponent, Settings};
+use crate::{
+    codecs::{
+        avif::config::Av1Config,
+        heif::{ChromaFormat, CodecBackend, ColorInfo, Error, FourCc, Result, SequenceDecoder, YuvImage},
+    },
+    rav1d::{
+        Rav1dError,
+        include::dav1d::headers::Rav1dPixelLayout,
+        rust_api::{Decoder, Picture, PlanarImageComponent, Settings},
+    },
+};
 
 /// AV1 still-picture backend on top of the vendored rav1d decoder.
 #[derive(Debug, Clone, Copy)]

@@ -1,8 +1,7 @@
 //! TIFF and BigTIFF files: the metadata tags live in the image file directories. Removing one deletes its entry from the
 //! table and overwrites its value with zeros, so no offset of the image data changes.
 
-use std::collections::HashSet;
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 use super::{Kind, MetadataKinds, Segment};
 use crate::{Error, Result};

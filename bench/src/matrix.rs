@@ -1,9 +1,11 @@
 //! Decodes every file of a manifest with every Rust decoder that can read it and prints one TSV line per
 //! (file, decoder): `ok` (same pixels as imagia), `diff<N>` (largest 8-bit sample difference to imagia), `layout`
-//! (other size or channel count), `ERR <message>` or `panic`. `scripts/format_matrix.py` turns it into FORMATS_MATRIX.md.
+//! (other size or channel count), `ERR <message>` or `panic`. `scripts/format_matrix.py` turns it into docs/results/FORMATS_MATRIX.md.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::Path,
+};
 
 use anyhow::{Context, Result};
 

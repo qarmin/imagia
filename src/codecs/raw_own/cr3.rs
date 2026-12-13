@@ -6,13 +6,16 @@
 //! CFA layout, wavelet levels, header length); its sample starts with tile (`FF01`/`FF11`), plane (`FF02`/`FF12`) and
 //! subband (`FF03`/`FF13`) headers giving each part's length, followed by the coded planes (see `crx.rs`).
 
-use super::bayer::{self, BLUE, Bayer, GREEN, Pattern, RED};
-use super::canon::COLOR_DATA;
-use super::crx_wavelet::{Geometry, QpTable, Quant, Subband};
-use super::tiff::{Tiff, first_uint};
-use super::{RawMosaic, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, BLUE, Bayer, GREEN, Pattern, RED},
+    canon::COLOR_DATA,
+    corrupt,
+    crx_wavelet::{Geometry, QpTable, Quant, Subband},
+    tiff::{Tiff, first_uint},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const CANON_UUID: [u8; 16] = [
     0x85, 0xC0, 0xB6, 0x87, 0x82, 0x0F, 0x11, 0xE0, 0x81, 0x11, 0xF4, 0xCE, 0x46, 0x2B, 0x6A, 0x48,

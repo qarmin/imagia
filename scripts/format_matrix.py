@@ -1,12 +1,13 @@
-"""Builds FORMATS_MATRIX.md: one table per format, one row per file variant of tests/corpus, one column per decoder
+"""Builds docs/results/FORMATS_MATRIX.md: one table per format, one row per file variant of tests/corpus, one column per decoder
 (with the version from Cargo.lock), each cell the result of that decoder on that file compared with imagia.
 
-Also writes FORMATS_MATRIX.tsv (folder, variant, decoder, cell; cells of both test sizes merged as `a / b`) and compares it with the
+Also writes docs/results/FORMATS_MATRIX.tsv (folder, variant, decoder, cell; cells of both test sizes merged as `a / b`) and compares it with the
 previous one: a regression (a cell that was `yes...` is now `no`, or a decoder differs from imagia on a lossless format) is printed
 and makes the script exit with 1 without overwriting the files, unless `--accept` is given.
 
-Usage: python3 -I scripts/format_matrix.py [--accept]   (runs `imagia-bench matrix`, writes FORMATS_MATRIX.md and FORMATS_MATRIX.tsv)
+Usage: python3 -I scripts/format_matrix.py [--accept]   (runs `imagia-bench matrix`, writes docs/results/FORMATS_MATRIX.md and docs/results/FORMATS_MATRIX.tsv)
 """
+
 import re
 import subprocess
 import sys
@@ -44,7 +45,22 @@ def versions() -> dict[str, str]:
     return {name: label for name, (_, label) in found.items()}
 
 
-LOSSLESS_FOLDERS = {"bmp", "farbfeld", "fits", "gif", "pcx", "pnm", "png", "qoi", "sgi", "sun", "tga", "xbm", "xpm", "xwd"}
+LOSSLESS_FOLDERS = {
+    "bmp",
+    "farbfeld",
+    "fits",
+    "gif",
+    "pcx",
+    "pnm",
+    "png",
+    "qoi",
+    "sgi",
+    "sun",
+    "tga",
+    "xbm",
+    "xpm",
+    "xwd",
+}
 
 
 def is_diff(cell_text: str) -> bool:
@@ -97,12 +113,28 @@ def cell(result: str, own: bool) -> str:
 
 def main() -> None:
     out = subprocess.run(
-        ["cargo", "run", "--release", "-q", "-p", "imagia-bench", "--", "matrix", "--manifest", "tests/corpus/bench.tsv"],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+        [
+            "cargo",
+            "run",
+            "--release",
+            "-q",
+            "-p",
+            "imagia-bench",
+            "--",
+            "matrix",
+            "--manifest",
+            "tests/corpus/bench.tsv",
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
     rows = [line.split("\t") for line in out.splitlines()[1:]]
     ver = versions()
-    head = subprocess.run(["git", "describe", "--always", "--dirty", "--abbrev=7"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(
+        ["git", "describe", "--always", "--dirty", "--abbrev=7"], cwd=ROOT, capture_output=True, text=True
+    ).stdout.strip()
 
     def label(decoder: str) -> str:
         if decoder == "imagia":
@@ -128,7 +160,12 @@ def main() -> None:
     ]
     for folder in sorted(folders):
         decs = decoders_of[folder]
-        lines += [f"## {folder}", "", "| variant | " + " | ".join(label(d) for d in decs) + " |", "|---|" + "---|" * len(decs)]
+        lines += [
+            f"## {folder}",
+            "",
+            "| variant | " + " | ".join(label(d) for d in decs) + " |",
+            "|---|" + "---|" * len(decs),
+        ]
         for variant in sorted(folders[folder]):
             cells = []
             for d in decs:
@@ -141,17 +178,21 @@ def main() -> None:
         for variant in folders[folder]:
             for decoder, res in folders[folder][variant].items():
                 table[(folder, variant, decoder)] = " / ".join(dict.fromkeys(res))
-    tsv_path = ROOT / "FORMATS_MATRIX.tsv"
+    tsv_path = ROOT / "docs/results/FORMATS_MATRIX.tsv"
     problems = regressions(load_tsv(tsv_path), table)
     for problem in problems:
         print("REGRESSION", problem)
     if problems and "--accept" not in sys.argv[1:]:
-        print(f"{len(problems)} regressions, FORMATS_MATRIX.md and .tsv not written (rerun with --accept to store them anyway)")
+        print(
+            f"{len(problems)} regressions, docs/results/FORMATS_MATRIX.md and .tsv not written (rerun with --accept to store them anyway)"
+        )
         sys.exit(1)
-    tsv_lines = ["folder\tvariant\tdecoder\tcell"] + ["\t".join(key) + "\t" + text for key, text in sorted(table.items())]
+    tsv_lines = ["folder\tvariant\tdecoder\tcell"] + [
+        "\t".join(key) + "\t" + text for key, text in sorted(table.items())
+    ]
     tsv_path.write_text("\n".join(tsv_lines) + "\n")
-    (ROOT / "FORMATS_MATRIX.md").write_text("\n".join(lines))
-    print(f"wrote FORMATS_MATRIX.md: {sum(len(v) for v in folders.values())} variants in {len(folders)} formats")
+    (ROOT / "docs/results/FORMATS_MATRIX.md").write_text("\n".join(lines))
+    print(f"wrote docs/results/FORMATS_MATRIX.md: {sum(len(v) for v in folders.values())} variants in {len(folders)} formats")
 
 
 if __name__ == "__main__":

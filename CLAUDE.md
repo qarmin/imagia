@@ -1,18 +1,20 @@
-# Project rules
+# imagia
 
-## tmp/
-- `tmp/` is gitignored scratch space, nothing from it may ever be committed or required by a clean checkout. Keep it organised, never loose files at its top level: `test_out/` (files the tests write), `tools/` (locally built third-party tools), `backups/`, `notes/`, `projects/`, `scratch/<language>/`, `bench_corpus/`. The layout is described in `tmp/README.md`; update it when adding a folder.
-- Tests, scripts, examples and benches must write their output only below `tmp/` (tests: `tmp/test_out/`), never into the repo root or next to sources. New scripts need the same: use `tempfile`/`mktemp -d` or a `tmp/` subfolder, and create the folder first.
-- Delete scratch files when done; do not leave perf data, logs, binaries or reference dumps behind.
+Pure-Rust image decoding and encoding with metadata handling in one crate, an alternative to image-rs with more codecs and per-call control (threads, limits). No C/C++ dependencies. `README.md` has the goals and usage.
 
-## TODO.md
-- `TODO.md` lists only work that is not done yet and still has to be done, each item stating exactly what is missing. No status of finished work, no "stays as is" decisions, no history.
-- Decisions that something stays (kept dependencies, deliberate limitations, conventions) go to `DECISIONS.md`.
-- When a TODO item is finished, delete it (or shrink it to the remainder) in the same commit.
-- Code written without compiling or without a reference tool is listed in the "Verify" section of `TODO.md` until it has been built and checked.
+## Where things are
 
-## Errors found on the way
-- Fix every error, failing test, clippy or format problem you run into, even when it does not come from your own changes (something may have been merged in a hurry). Never work around it, revert it locally or leave it for later; fix it and commit the fix separately.
+- `src/` the library (`codecs/`, `decode.rs`, `encode.rs`, `meta/`, `icc/`, `dicom/`), `cli/` the `imagia` binary, `bench/` benchmark harness against other implementations, `verify/` verification against reference tools, `fuzz/` fuzz targets, `tests/` integration tests, `examples/`, `vendor/` and `patches/` vendored third party code (patched, not linted), `references/` and `corpuss/` reference sources and test files, `scripts/` Python and shell helpers.
 
-## Formatting
-- CI checks the format with stable `cargo fmt --check`. Format with `cargo +nightly fmt --all` first (it groups imports) and then `cargo fmt --all` (stable decides where the two differ); `just fix` does this.
+## Docs
+
+- `README.md` what it is, for whom, quick start; `CHANGELOG.md` user visible changes.
+- `docs/DECISIONS.md` architectural decisions, non-goals and the clean-room rules of the raw decoder; **start here**. `docs/TODO.md` open work only.
+- `docs/FORMATS.md` supported formats and their state, the camera raw decoder notes and the specifications used.
+- `docs/COMPARISONS.md` against image-rs, and notes on the other implementations per format.
+- `docs/results/` measurements and generated reports: `VERIFICATION.md`, `BENCHMARKS.md`, `RAW_UNSUPPORTED_SAMPLES.md`, `FORMATS_MATRIX.md` (and `.tsv`, `just matrix`); `benchmark-results/` the raw benchmark output.
+- The feature list is the table in `src/lib.rs` (same as in `README.md`); an API tour is `examples/readme.rs`.
+
+## Working rules
+
+Global rules apply (tmp/, TODO.md, formatting with `just fix`). Project specifics: the camera raw decoder is clean-room (rules in `docs/DECISIONS.md`); tests, scripts and benches write only below `tmp/` (tests: `tmp/test_out/`).

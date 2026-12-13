@@ -1,16 +1,19 @@
 //! Decoding of one modular encoded frame: global section, LF groups, pass groups. VarDCT frames are in `vardct/frame.rs`.
 
-use super::bitreader::BitReader;
-use super::frame::{Encoding, FrameHeader, Section, Toc};
-use super::headers::{ImageHeader, ec_type};
-use super::modular::image::{GlobalModular, GroupKind, Piece, pass_shifts};
-use super::modular::ma::MaConfig;
-use super::modular::transform::{Channel, ChannelInfo};
-use super::noise::NoiseParams;
-use super::patches::Patches;
-use super::splines::Splines;
-use crate::threading::map_parallel;
-use crate::{Error, Result};
+use super::{
+    bitreader::BitReader,
+    frame::{Encoding, FrameHeader, Section, Toc},
+    headers::{ImageHeader, ec_type},
+    modular::{
+        image::{GlobalModular, GroupKind, Piece, pass_shifts},
+        ma::MaConfig,
+        transform::{Channel, ChannelInfo},
+    },
+    noise::NoiseParams,
+    patches::Patches,
+    splines::Splines,
+};
+use crate::{Error, Result, threading::map_parallel};
 
 const CODEC: &str = "jxl";
 

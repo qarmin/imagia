@@ -1,10 +1,11 @@
 //! XYB to linear RGB, the Gaborish smoothing filter and the edge preserving filter (EPF) on frame sized planes.
 
 use super::hf_dequant::SamplePlane;
-use crate::codecs::jxl_dec::frame::EpfParams;
-use crate::codecs::jxl_dec::headers::CustomTransformData;
-use crate::threading::{for_each_chunk_mut, resolve};
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{frame::EpfParams, headers::CustomTransformData},
+    threading::{for_each_chunk_mut, resolve},
+};
 
 /// Converts XYB samples to linear RGB in place; `intensity_target` is the tone mapping value of the image metadata.
 pub(crate) fn xyb_to_linear_rgb(

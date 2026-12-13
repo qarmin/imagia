@@ -4,10 +4,12 @@
 //! CABAC-coded slice data. HEIF still images only contain intra (I) slices, so P and B slices
 //! are rejected.
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::bitreader::BitReader;
-use crate::codecs::heif::hevc::nal::{NalHeader, NalUnitType};
-use crate::codecs::heif::hevc::params::{ParameterSets, skip_st_ref_pic_set};
+use crate::codecs::heif::hevc::{
+    Error,
+    bitreader::BitReader,
+    nal::{NalHeader, NalUnitType},
+    params::{ParameterSets, skip_st_ref_pic_set},
+};
 
 /// `slice_type` (Table 7-7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,9 +287,7 @@ fn skip_long_term_refs(r: &mut BitReader<'_>, sps: &crate::codecs::heif::hevc::p
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::heif::hevc::nal::NalUnit;
-    use crate::codecs::heif::hevc::params::tests::small_sps;
-    use crate::codecs::heif::hevc::testutil::BitWriter;
+    use crate::codecs::heif::hevc::{nal::NalUnit, params::tests::small_sps, testutil::BitWriter};
 
     /// SPS from the params tests (2×2 CTBs of 32, one short-term RPS, SAO on) and a PPS with
     /// dependent slices, slice-level chroma QP offsets and deblocking override.

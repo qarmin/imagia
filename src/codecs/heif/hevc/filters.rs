@@ -3,10 +3,12 @@
 //! Both run on the whole picture after all coding units have been reconstructed. Only intra
 //! pictures are supported, so every filtered edge has boundary strength 2.
 
-use crate::codecs::heif::hevc::params::{Pps, Sps};
-use crate::codecs::heif::hevc::recon::Frame;
-use crate::codecs::heif::hevc::scan::CtbLayout;
-use crate::codecs::heif::hevc::syntax::SaoParams;
+use crate::codecs::heif::hevc::{
+    params::{Pps, Sps},
+    recon::Frame,
+    scan::CtbLayout,
+    syntax::SaoParams,
+};
 
 /// Per-slice parameters used by the filters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

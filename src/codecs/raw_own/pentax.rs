@@ -6,11 +6,14 @@
 //! white balance `WhitePoint` (`0x0201`) of the maker note; the colour pattern is the EXIF `CFAPattern`. Derived from
 //! hex analysis of sample files with the ExifTool Pentax tag table and checked against LibRaw output.
 
-use super::bayer::{self, Bayer, Pattern};
-use super::tiff::{Ifd, Tiff, first_uint, uints};
-use super::{RawMosaic, corrupt, dng, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, Bayer, Pattern},
+    corrupt, dng,
+    tiff::{Ifd, Tiff, first_uint, uints},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const MAKER_NOTE: u16 = 37500;
 const EXIF_CFA_PATTERN: u16 = 0xA302;

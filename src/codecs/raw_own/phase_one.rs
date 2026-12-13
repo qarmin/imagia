@@ -12,11 +12,14 @@
 //! full group are plain 16-bit values. Samples are shifted left by 2; IIQ S samples below 256 are codes of the square
 //! curve `i * i / 3.969` before that. IIQ Sv2 rows: see `decode_row_v2`. Derived from sample files and checked against LibRaw's mosaic.
 
-use super::bayer::{self, BLUE, Bayer, GREEN, RED};
-use super::tiff::Tiff;
-use super::{RawMosaic, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, BLUE, Bayer, GREEN, RED},
+    corrupt,
+    tiff::Tiff,
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const LENGTHS: [u32; 10] = [8, 7, 6, 9, 11, 10, 5, 12, 14, 13];
 const PLAIN: u32 = 14;

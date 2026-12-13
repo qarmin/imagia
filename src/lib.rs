@@ -1,8 +1,23 @@
 //! Pure-Rust image handling: decoding and encoding (every lossless DICOM codec among them), DCT-scaled JPEG
 //! decoding, resizing, conversions and thumbnails. Every format and operation is behind its own feature.
 //!
-#![cfg_attr(all(feature = "all", feature = "metadata"), doc = include_str!("../doc/readme_example.md"))]
-#![doc = include_str!("../doc/features.md")]
+//! Every format, function and adapter is behind its own Cargo feature (`default = []`).
+//!
+//! | feature | what |
+//! |---|---|
+//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF |
+//! | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
+//! | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
+//! | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
+//! | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
+//! | `resize` | `Image::resize` through `fast_image_resize` |
+//! | `proc` | `imageproc`-like processing in `imagia::proc`: morphology, perspective/affine warps, connected components and contours, drawing (`Canvas`), Canny, Harris and FAST corners, Hough lines, template matching, distance transform, integral image, Otsu and adaptive thresholds |
+//! | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
+//! | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
+//! | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
+//! | `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
+//!
+//! A tour of the API is in `examples/readme.rs`.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod animation;
@@ -33,7 +48,7 @@ pub mod ops;
 pub mod proc;
 #[cfg(feature = "raw")]
 pub mod raw {
-    //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `doc/raw_own.md`).
+    //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `docs/FORMATS.md`).
     pub use crate::codecs::raw_own::{
         Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, SensorLayout, Tone, decode_mosaic,
         decode_mosaic_limited, detect,

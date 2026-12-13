@@ -4,8 +4,7 @@
 
 //! Sequential arithmetic entropy encoding (ITU-T T.81 annex D and F, libjpeg-turbo `jcarith.c`), default conditioning.
 
-use super::enc::Stored;
-use super::prog::coefficients;
+use super::{enc::Stored, prog::coefficients};
 use crate::codecs::jpeg_arith::TABLE;
 
 struct Encoder {
@@ -104,14 +103,16 @@ impl Encoder {
             self.ct -= 1;
             if self.ct == 0 {
                 let temp = self.c >> 19;
-                if temp > 0xFF {
-                    self.overflow();
-                    self.buffer = (temp & 0xFF) as i32;
-                } else if temp == 0xFF {
-                    self.sc += 1;
-                } else {
-                    self.flush_stacked();
-                    self.buffer = (temp & 0xFF) as i32;
+                match temp.cmp(&0xFF) {
+                    std::cmp::Ordering::Greater => {
+                        self.overflow();
+                        self.buffer = (temp & 0xFF) as i32;
+                    }
+                    std::cmp::Ordering::Equal => self.sc += 1,
+                    std::cmp::Ordering::Less => {
+                        self.flush_stacked();
+                        self.buffer = (temp & 0xFF) as i32;
+                    }
                 }
                 self.c &= 0x7FFFF;
                 self.ct += 8;

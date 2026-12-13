@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
-use super::ans::AnsHistogram;
-use super::bitreader::{BitReader, U32Dist};
-use super::prefix::PrefixHistogram;
+use super::{
+    ans::AnsHistogram,
+    bitreader::{BitReader, U32Dist},
+    prefix::PrefixHistogram,
+};
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

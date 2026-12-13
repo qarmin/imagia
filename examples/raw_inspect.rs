@@ -3,8 +3,7 @@
 //! Output goes only to the paths given (below `tmp/` when run by the script).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::fmt::Write as _;
-use std::io::Write as _;
+use std::{fmt::Write as _, io::Write as _};
 
 use imagia::raw::{self, Tone};
 

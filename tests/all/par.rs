@@ -1,8 +1,10 @@
 //! Runs independent checks on all cores, so the damage tests that decode thousands of variants stay short.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 #[allow(dead_code, reason = "only the damage tests of enabled formats use it")]
 pub fn for_each<T: Sync>(items: &[T], check: impl Fn(&T, &mut Vec<String>) + Sync) -> Vec<String> {

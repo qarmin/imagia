@@ -99,8 +99,14 @@ def write_tiff(root):
         ),
         "ycbcr_jpeg.tif": (rgb, {"photometric": "ycbcr", "compression": "jpeg"}),
         "ycbcr_planar.tif": (planes, {"photometric": "ycbcr", "planarconfig": "separate"}),
-        "ycbcr_rbw.tif": (rgb, {"photometric": "ycbcr", "extratags": [(532, 5, 6, [16, 1, 235, 1, 128, 1, 240, 1, 128, 1, 240, 1], True)]}),
-        "gray_rbw.tif": (rgb[..., 0].copy(), {"photometric": "minisblack", "extratags": [(532, 5, 2, [16, 1, 235, 1], True)]}),
+        "ycbcr_rbw.tif": (
+            rgb,
+            {"photometric": "ycbcr", "extratags": [(532, 5, 6, [16, 1, 235, 1, 128, 1, 240, 1, 128, 1, 240, 1], True)]},
+        ),
+        "gray_rbw.tif": (
+            rgb[..., 0].copy(),
+            {"photometric": "minisblack", "extratags": [(532, 5, 2, [16, 1, 235, 1], True)]},
+        ),
         "rgb_rbw.tif": (rgb, {"photometric": "rgb", "extratags": [(532, 5, 6, [16, 1, 235, 1] * 3, True)]}),
     }
     for name, (data, options) in files.items():
@@ -123,9 +129,7 @@ def main():
             "exr": [("OpenEXR", read_exr)],
             "heif": [("libheif", read_heif)],
             "dds": [("imagecodecs", read_imagecodecs), ("Pillow", read_pillow)],
-        }.get(
-            path.suffix[1:], [("imagecodecs", read_imagecodecs), ("Pillow", read_pillow)]
-        )
+        }.get(path.suffix[1:], [("imagecodecs", read_imagecodecs), ("Pillow", read_pillow)])
         for reader, read in readers:
             try:
                 result = compare(ours, read(path))

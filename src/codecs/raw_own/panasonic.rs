@@ -17,11 +17,14 @@
 //! scale of the old sample. The blocks run through the whole raster in row order. Derived from hex
 //! analysis of sample files, checked against LibRaw output.
 
-use super::bayer::{BLUE, Bayer, GREEN, Pattern, RED, black_by_colour, identity, saturation};
-use super::tiff::{Ifd, Tiff, first_uint};
-use super::{RawMosaic, corrupt, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{BLUE, Bayer, GREEN, Pattern, RED, black_by_colour, identity, saturation},
+    corrupt,
+    tiff::{Ifd, Tiff, first_uint},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const SENSOR_WIDTH: u16 = 0x0002;
 const SENSOR_HEIGHT: u16 = 0x0003;

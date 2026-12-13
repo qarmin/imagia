@@ -1,26 +1,31 @@
 //! Still images: the frames of a codestream are rendered, composed on the canvas and the first visible one is converted to an `Image`. The colour encoding of XYB frames is applied by `colour.rs`.
 
-use super::bitreader::BitReader;
-use super::blend::ReferenceStore;
-use super::colour::OutputColour;
-use super::compose::{Compositor, RenderedFrame};
-use super::frame::{Encoding, FrameHeader, FrameType, Toc};
-use super::frame_decode::{ModularFrame, decode_modular_frame};
-use super::headers::{BitDepth, CustomTransformData, ImageHeader, ImageMetadata, ec_type};
-use super::modular::transform::{Channel, ChannelInfo};
-use super::noise::{NoiseParams, add_noise, synthesize};
-use super::patches::{Patches, apply_patch_ref};
-use super::splines::Splines;
-use super::upsample::upsample;
-use super::vardct::frame::decode_vardct_frame;
-use super::vardct::hf_dequant::SamplePlane;
-use super::vardct::lf_image::channel_shifts;
-use super::vardct::restoration::{epf, gaborish, xyb_to_linear_rgb};
-use super::{Preamble, container, read_preamble};
-use crate::codecs::DecodeOptions;
-use crate::image::Pixels;
-use crate::threading::for_each_chunk_mut;
-use crate::{ColorType, Error, FloatImage, Image, Result};
+use super::{
+    Preamble,
+    bitreader::BitReader,
+    blend::ReferenceStore,
+    colour::OutputColour,
+    compose::{Compositor, RenderedFrame},
+    container,
+    frame::{Encoding, FrameHeader, FrameType, Toc},
+    frame_decode::{ModularFrame, decode_modular_frame},
+    headers::{BitDepth, CustomTransformData, ImageHeader, ImageMetadata, ec_type},
+    modular::transform::{Channel, ChannelInfo},
+    noise::{NoiseParams, add_noise, synthesize},
+    patches::{Patches, apply_patch_ref},
+    read_preamble,
+    splines::Splines,
+    upsample::upsample,
+    vardct::{
+        frame::decode_vardct_frame,
+        hf_dequant::SamplePlane,
+        lf_image::channel_shifts,
+        restoration::{epf, gaborish, xyb_to_linear_rgb},
+    },
+};
+use crate::{
+    ColorType, Error, FloatImage, Image, Result, codecs::DecodeOptions, image::Pixels, threading::for_each_chunk_mut,
+};
 
 const CODEC: &str = "jxl";
 
@@ -876,8 +881,10 @@ fn upsample_channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder};
-    use crate::{Limits, Scale};
+    use crate::{
+        Limits, Scale,
+        codecs::jxl_enc::{BitDepth, ColorSpace, EncoderOptions, JxlSimpleEncoder},
+    };
 
     #[test]
     fn own_encoder_output_round_trips_through_decode_still() {

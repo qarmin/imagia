@@ -1,6 +1,4 @@
-use std::fmt::Write as _;
-use std::io::Cursor;
-use std::time::Instant;
+use std::{fmt::Write as _, io::Cursor, time::Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use imagia::{ColorType, Encode, Image};
@@ -95,8 +93,7 @@ fn png_crate_high(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
 }
 
 fn tiff_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
-    use tiff::encoder::compression::DeflateLevel;
-    use tiff::encoder::{Compression, TiffEncoder, colortype};
+    use tiff::encoder::{Compression, TiffEncoder, colortype, compression::DeflateLevel};
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut encoder =

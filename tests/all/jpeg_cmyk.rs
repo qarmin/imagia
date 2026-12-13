@@ -125,8 +125,7 @@ fn twelve_bit_cmyk_and_ycck_read_back_close() {
 
 #[test]
 fn cmyk_files_transform_losslessly_in_the_dct_domain() {
-    use imagia::Subsampling;
-    use imagia::ops::Orientation;
+    use imagia::{Subsampling, ops::Orientation};
     let (w, h) = (64u32, 48u32);
     let ink = gradient(w, h);
     // orientation, transpose, flip_x, flip_y
@@ -199,8 +198,7 @@ fn corpus_cmyk_files_transform_trim_and_crop() {
 
 #[test]
 fn cmyk_transforms_equal_jpegtran() {
-    use imagia::Subsampling;
-    use imagia::ops::Orientation;
+    use imagia::{Subsampling, ops::Orientation};
     let ops: [(Orientation, &[&str]); 4] = [
         (Orientation::FlipHorizontal, &["-flip", "horizontal"]),
         (Orientation::Rotate180, &["-rotate", "180"]),

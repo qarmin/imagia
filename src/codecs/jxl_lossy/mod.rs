@@ -7,12 +7,18 @@ mod modular;
 use bits::BitSink;
 use entropy::{Coder, pack_signed};
 
-use crate::codecs::jxl_dec::headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES};
-use crate::codecs::jxl_dec::modular::predictor::Predictor;
-use crate::codecs::jxl_dec::vardct::dequant::DequantMatrices;
-use crate::codecs::jxl_dec::vardct::hf_pass::natural_order;
-use crate::codecs::jxl_dec::vardct::transform::{TransformType, fdct_2d};
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        headers::{DEFAULT_OPSIN_BIASES, DEFAULT_OPSIN_INVERSE_MATRIX, DEFAULT_QUANT_BIASES},
+        modular::predictor::Predictor,
+        vardct::{
+            dequant::DequantMatrices,
+            hf_pass::natural_order,
+            transform::{TransformType, fdct_2d},
+        },
+    },
+};
 
 const GROUP_BLOCKS: usize = 32;
 const LF_GROUP_BLOCKS: usize = 256;

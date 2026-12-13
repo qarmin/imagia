@@ -3,8 +3,10 @@
 #![cfg(feature = "raw")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use imagia::raw::{self, Tone};
-use imagia::{ColorType, Decode, Encode, Format, Image};
+use imagia::{
+    ColorType, Decode, Encode, Format, Image,
+    raw::{self, Tone},
+};
 
 struct Tag {
     tag: u16,
@@ -747,7 +749,7 @@ fn huffman_stream(samples: &[u16], width: usize, codes: &[(u32, u32)], start: [[
 fn nikon_compressed_nef_round_trips() {
     let (w, h) = (20_u32, 8_u32);
     let samples: Vec<u16> = test_samples(w, h, 12).iter().map(|v| 300 + v % 400).collect();
-    // categories 0 to 9 with the codes recovered from sample files (doc/raw_own.md)
+    // categories 0 to 9 with the codes recovered from sample files (docs/FORMATS.md)
     let codes = [
         (0b11110, 5),
         (0b1110, 4),

@@ -2,8 +2,11 @@
 //! differences for any other repeat pattern of red, green and blue filters), camera colour to sRGB, optional gamma.
 //! Written from the DNG processing model.
 
-use super::color::{self, Matrix};
-use super::{Cfa, RawMosaic, SensorLayout, opcodes, unsupported};
+use super::{
+    Cfa, RawMosaic, SensorLayout,
+    color::{self, Matrix},
+    opcodes, unsupported,
+};
 use crate::{ColorType, Image, Result};
 
 /// How the developed picture is encoded.

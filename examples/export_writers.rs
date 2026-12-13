@@ -7,8 +7,7 @@
     clippy::print_stderr
 )]
 
-use std::fmt::Write as _;
-use std::path::Path;
+use std::{fmt::Write as _, path::Path};
 
 use imagia::{BlockFormat, ColorType, Decode, Encode, EncodeFloat, ExrCompression, FloatImage, Image, TiffCompression};
 

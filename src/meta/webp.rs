@@ -1,5 +1,7 @@
-use super::util::{corrupt, le32};
-use super::{Kind, Segment};
+use super::{
+    Kind, Segment,
+    util::{corrupt, le32},
+};
 use crate::Result;
 
 const CODEC: &str = "webp metadata";

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3 -I
 """Writes tests/data/bc7.dds, bc7.rgba, bc6h.dds, bc6h.rgb, bc6h_signed.dds and bc6h_signed.rgb: random BC7 and BC6H blocks (PER_MODE per mode) and the Pillow decoding of them."""
-import io, random, struct, sys, warnings
+
+import io
+import random
+import struct
+import sys
+import warnings
+
 from PIL import Image
 
 warnings.simplefilter("ignore")

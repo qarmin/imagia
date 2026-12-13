@@ -1,8 +1,10 @@
 //! Reversible JPEG 2000 encoder: one tile, one layer, LRCP, one precinct per resolution, 5/3 wavelet, default
 //! code-block style. Shares the geometry conventions of `tile.rs` (precinct size 2^15, blocks aligned to the origin).
 
-use super::t1::{self, Orientation};
-use super::{dwt, ht_enc};
+use super::{
+    dwt, ht_enc,
+    t1::{self, Orientation},
+};
 use crate::{Error, Result};
 
 const GUARD_BITS: u32 = 3;
@@ -775,8 +777,7 @@ pub(crate) fn encode_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codecs::DecodeOptions;
-    use crate::{ColorType, Image, Limits, Scale};
+    use crate::{ColorType, Image, Limits, Scale, codecs::DecodeOptions};
 
     fn picture(w: usize, h: usize, channels: usize, precision: u8, seed: u32) -> Vec<Vec<u16>> {
         let max = (1u32 << precision) - 1;

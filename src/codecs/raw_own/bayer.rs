@@ -1,8 +1,10 @@
 //! Shared pieces of the maker format readers: building a Bayer [`RawMosaic`] from what a maker file stores, black
 //! levels measured on masked sensor areas, and finding the Bayer phase from the picture when the file does not say it.
 
-use super::tiff::{Ifd, Tiff, first_uint, text};
-use super::{Cfa, RawMosaic, corrupt};
+use super::{
+    Cfa, RawMosaic, corrupt,
+    tiff::{Ifd, Tiff, first_uint, text},
+};
 use crate::Result;
 
 pub(super) const RED: u8 = 0;

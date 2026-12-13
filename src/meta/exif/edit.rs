@@ -1,5 +1,7 @@
-use super::tags::{self, TagInfo};
-use super::{EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt, pointer_tag_id};
+use super::{
+    EXIF_IFD, Exif, GPS_IFD, INTEROP_IFD, Ifd, IntoTag, RawEntry, Table, Tag, Value, corrupt, pointer_tag_id,
+    tags::{self, TagInfo},
+};
 use crate::{Error, Result};
 
 const MAKER_NOTE: u16 = 0x927C;

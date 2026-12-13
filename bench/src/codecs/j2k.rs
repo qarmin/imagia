@@ -10,8 +10,10 @@ use openjp2::{
 #[cfg(feature = "c-reference")]
 use openjpeg_sys as opj;
 
-use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
-use super::{Decoder, Encoder, Format, Lang, Library, gray};
+use super::{
+    Decoder, Encoder, Format, Lang, Library, gray,
+    imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
+};
 use crate::image::{Image, Shape};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.90";

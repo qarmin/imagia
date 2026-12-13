@@ -1,8 +1,10 @@
 //! Splines of a frame: parsing of the quantised control points and DCT coefficients, and drawing onto XYB planes. Ported from `jxl-frame` 0.13 `data/spline.rs` and `jxl-render` 0.12.4 `features/spline.rs` (MIT/Apache).
 
-use super::bitreader::{BitReader, unpack_signed};
-use super::entropy::Decoder;
-use super::vardct::hf_dequant::SamplePlane;
+use super::{
+    bitreader::{BitReader, unpack_signed},
+    entropy::Decoder,
+    vardct::hf_dequant::SamplePlane,
+};
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

@@ -3,8 +3,7 @@
 //! exactly width * height pixels and end with the file. Runs never cross rows when writing.
 
 use super::DecodeOptions;
-use crate::format::pix_header;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, format::pix_header};
 
 const CODEC: &str = "pix";
 

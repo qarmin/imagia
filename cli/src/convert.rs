@@ -1,14 +1,17 @@
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
-use imagia::ops::Filter;
-use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames};
+use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames, ops::Filter};
 
-use crate::encoder::{EncodeArgs, Encoder};
-use crate::fit::fit_and_encode;
-use crate::source::describe;
+use crate::{
+    encoder::{EncodeArgs, Encoder},
+    fit::fit_and_encode,
+    source::describe,
+};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ScaleArg {

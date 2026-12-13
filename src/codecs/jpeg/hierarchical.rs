@@ -2,8 +2,10 @@
 //! SOF14) and optionally a final differential lossless frame (SOF7, SOF15, needs the `jpeg-lossless` feature).
 
 use super::wide;
-use crate::codecs::jpeg_hierarchy::{self, Plane};
-use crate::{Error, Image, Limits, Result};
+use crate::{
+    Error, Image, Limits, Result,
+    codecs::jpeg_hierarchy::{self, Plane},
+};
 
 fn corrupt(m: &str) -> Error {
     Error::corrupt("jpeg", m)

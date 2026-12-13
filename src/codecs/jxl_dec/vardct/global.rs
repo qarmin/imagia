@@ -1,14 +1,16 @@
 //! VarDCT parts of the LF global and HF global sections of a frame.
 
-use super::dequant::DequantMatrices;
-use super::hf_pass::HfPass;
-use super::lf::{HfBlockContext, LfChannelCorrelation, LfChannelDequantization, Quantizer};
-use crate::codecs::jxl_dec::bitreader::BitReader;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
-use crate::codecs::jxl_dec::noise::NoiseParams;
-use crate::codecs::jxl_dec::patches::Patches;
-use crate::codecs::jxl_dec::splines::Splines;
-use crate::{Error, Result};
+use super::{
+    dequant::DequantMatrices,
+    hf_pass::HfPass,
+    lf::{HfBlockContext, LfChannelCorrelation, LfChannelDequantization, Quantizer},
+};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::BitReader, modular::ma::MaConfig, noise::NoiseParams, patches::Patches, splines::Splines,
+    },
+};
 
 /// Parameters of the LF global section that precede the global modular part of a VarDCT frame.
 pub(crate) struct VarDctLfGlobal {

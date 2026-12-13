@@ -239,8 +239,7 @@ pub(super) fn block(pixels: &Pixels, signed: bool) -> [u8; 16] {
 
 #[cfg(test)]
 mod tests {
-    use super::super::bcn::bc6h_block;
-    use super::*;
+    use super::{super::bcn::bc6h_block, *};
 
     fn decoded_error(pixels: &Pixels, block: &[u8; 16], signed: bool) -> f32 {
         let out = bc6h_block(block, signed);

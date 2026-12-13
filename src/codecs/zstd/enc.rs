@@ -1,8 +1,7 @@
 //! Zstandard compression: greedy hash-chain LZ77, sequences coded with predefined, repeated-symbol or fitted FSE tables, literals Huffman
 //! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, content checksum, no dictionary.
 
-use super::huff::Table;
-use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT};
+use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT, huff::Table};
 
 const WINDOW_LOG: u32 = 17;
 const WINDOW: usize = 1 << WINDOW_LOG;

@@ -4,6 +4,7 @@
 Usage: python3 -I scripts/survey_tree.py OUT.tsv ROOT [ROOT...]
 Build first: cargo build --release --example survey --features all
 """
+
 import hashlib
 import os
 import queue
@@ -13,7 +14,7 @@ import threading
 from pathlib import Path
 
 EXT = set(
-    "png jpg jpeg webp gif bmp tif tiff jxl jp2 j2k jpf exr qoi ico avif heic heif pnm ppm pgm pbm pam tga sun ras pix xpm hdr jls dds psd".split()
+    ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "jxl", "jp2", "j2k", "jpf", "exr", "qoi", "ico", "avif", "heic", "heif", "pnm", "ppm", "pgm", "pbm", "pam", "tga", "sun", "ras", "pix", "xpm", "hdr", "jls", "dds", "psd"]
 )
 SKIP_DIRS = {"target", "node_modules", ".git"}
 MAX_SIZE = 64 << 20

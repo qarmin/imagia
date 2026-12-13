@@ -2,7 +2,12 @@
 with the tool's own decode; also decodes our encoder's output with the tool. Tools in tmp/tools/bin, examples built with
 `cargo build --profile rdebug --features jpeg,jpeg-lossless,jpeg-ls,jpeg2000,htj2k,rle,png,pnm --example dicom_frame
 --example encode_to`. Run: `uv run --no-project --with numpy python3 -I scripts/verify_j2k_openjpeg.py`."""
-import subprocess, sys, os, numpy as np
+
+import os
+import subprocess
+
+import numpy as np
+
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 B = f"{R}/tmp/tools/bin"
 EX = f"{R}/target/rdebug/examples"
@@ -10,11 +15,13 @@ W = f"{R}/tmp/scratch/j2k_reference"
 os.makedirs(W, exist_ok=True)
 rng = np.random.default_rng(1)
 
+
 def picture(w, h, c, bits):
     y, x = np.mgrid[0:h, 0:w]
     base = (x * 3 + y * 5)[..., None] + np.arange(c) * 17
     v = base * ((1 << bits) - 1) // (w * 3 + h * 5 + 40) + rng.integers(0, 1 << max(bits - 5, 1), (h, w, c))
     return np.clip(v, 0, (1 << bits) - 1).astype(np.uint16)
+
 
 def write_pnm(path, a, bits):
     h, w, c = a.shape
@@ -22,15 +29,19 @@ def write_pnm(path, a, bits):
         f.write(f"P{6 if c == 3 else 5}\n{w} {h}\n{(1 << bits) - 1}\n".encode())
         f.write(a.astype(">u2" if bits > 8 else "u1").tobytes())
 
+
 def read_pnm(path):
     d = open(path, "rb").read()
     parts, at = [], 0
     while len(parts) < 4:
-        while d[at:at + 1].isspace(): at += 1
-        if d[at:at + 1] == b"#":
-            at = d.index(b"\n", at); continue
+        while d[at : at + 1].isspace():
+            at += 1
+        if d[at : at + 1] == b"#":
+            at = d.index(b"\n", at)
+            continue
         s = at
-        while not d[at:at + 1].isspace(): at += 1
+        while not d[at : at + 1].isspace():
+            at += 1
         parts.append(d[s:at])
     at += 1
     w, h, mx = int(parts[1]), int(parts[2]), int(parts[3])
@@ -38,13 +49,25 @@ def read_pnm(path):
     dt = ">u2" if mx > 255 else "u1"
     return np.frombuffer(d[at:], dtype=dt, count=w * h * c).reshape(h, w, c).astype(np.int64)
 
+
 def ours_decode(path, w, h, bits, c, uid):
     out = path + ".raw"
-    subprocess.run([f"{EX}/dicom_frame", uid, str(w), str(h), str(bits), str(c), "RGB" if c == 3 else "MONOCHROME2", path, out], check=True)
+    subprocess.run(
+        [f"{EX}/dicom_frame", uid, str(w), str(h), str(bits), str(c), "RGB" if c == 3 else "MONOCHROME2", path, out],
+        check=True,
+    )
     return np.fromfile(out, dtype="<u2").reshape(h, w, c).astype(np.int64)
 
+
 rows = []
-for (w, h, c, bits) in [(67, 45, 1, 8), (67, 45, 1, 12), (67, 45, 1, 16), (67, 45, 3, 8), (130, 70, 3, 10), (31, 300, 1, 16)]:
+for w, h, c, bits in [
+    (67, 45, 1, 8),
+    (67, 45, 1, 12),
+    (67, 45, 1, 16),
+    (67, 45, 3, 8),
+    (130, 70, 3, 10),
+    (31, 300, 1, 16),
+]:
     src = picture(w, h, c, bits)
     name = f"{W}/s_{w}x{h}_{c}_{bits}"
     ext = ".ppm" if c == 3 else ".pgm"
@@ -64,22 +87,36 @@ for (w, h, c, bits) in [(67, 45, 1, 8), (67, 45, 1, 12), (67, 45, 1, 16), (67, 4
         j = f"{name}_{label}.j2k"
         r = subprocess.run([f"{B}/opj_compress", "-i", name + ext, "-o", j] + extra, capture_output=True)
         if r.returncode:
-            rows.append((os.path.basename(j), "opj_compress failed", r.stderr.decode()[-200:])); continue
+            rows.append((os.path.basename(j), "opj_compress failed", r.stderr.decode()[-200:]))
+            continue
         subprocess.run([f"{B}/opj_decompress", "-i", j, "-o", j + ext], check=True, capture_output=True)
         ref = read_pnm(j + ext)
         try:
             ours = ours_decode(j, w, h, bits, c, "1.2.840.10008.1.2.4.91")
-            rows.append((os.path.basename(j), f"ours vs opj max {np.abs(ours - ref).max()} n>0 {(ours != ref).sum()}", f"opj vs src max {np.abs(ref - src).max()}"))
-        except subprocess.CalledProcessError as e:
+            rows.append(
+                (
+                    os.path.basename(j),
+                    f"ours vs opj max {np.abs(ours - ref).max()} n>0 {(ours != ref).sum()}",
+                    f"opj vs src max {np.abs(ref - src).max()}",
+                )
+            )
+        except subprocess.CalledProcessError:
             rows.append((os.path.basename(j), "OURS FAILED", ""))
     for enc in ["j2kll", "j2kq90"]:
         j = f"{name}_ours_{enc}.j2k"
         subprocess.run([f"{EX}/encode_to", name + ext, enc, j], check=True)
         r = subprocess.run([f"{B}/opj_decompress", "-i", j, "-o", j + ext], capture_output=True)
         if r.returncode:
-            rows.append((os.path.basename(j), "OPJ DECOMPRESS FAILED", r.stderr.decode()[-200:])); continue
+            rows.append((os.path.basename(j), "OPJ DECOMPRESS FAILED", r.stderr.decode()[-200:]))
+            continue
         ref = read_pnm(j + ext)
         ours = ours_decode(j, w, h, bits, c, "1.2.840.10008.1.2.4.91")
-        rows.append((os.path.basename(j), f"opj(ours) vs src max {np.abs(ref - src).max()}", f"opj vs ours max {np.abs(ref - ours).max()}"))
+        rows.append(
+            (
+                os.path.basename(j),
+                f"opj(ours) vs src max {np.abs(ref - src).max()}",
+                f"opj vs ours max {np.abs(ref - ours).max()}",
+            )
+        )
 for r in rows:
     print(*r, sep="  ")

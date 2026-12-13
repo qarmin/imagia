@@ -25,7 +25,10 @@ fn partial_decode_of_a_truncated_file_keeps_the_rows_before_the_cut() {
 #[test]
 fn partial_decode_of_an_intact_file_matches_the_plain_decode() {
     let bytes = gradient(9, 7).encode(Encode::Bmp).unwrap();
-    assert!(Decode::new(&bytes).partial(true).run().unwrap() == Decode::new(&bytes).run().unwrap());
+    assert_eq!(
+        Decode::new(&bytes).partial(true).run().unwrap(),
+        Decode::new(&bytes).run().unwrap()
+    );
 }
 
 #[test]

@@ -5,8 +5,7 @@
 #![cfg(feature = "hevc")]
 
 use common::{ItemSpec, MiniSpec, build, bx, clap, coded_item, grid_payload, ispe, nclx};
-use imagia::codecs::heif::hevc::HevcBackend;
-use imagia::codecs::heif::{Decoder, Error, Limits, RgbaImage, decode_heic, heic_info};
+use imagia::codecs::heif::{Decoder, Error, Limits, RgbaImage, decode_heic, heic_info, hevc::HevcBackend};
 
 use crate::heif_common as common;
 

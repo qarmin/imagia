@@ -1,5 +1,4 @@
-use std::cell::Cell;
-use std::path::Path;
+use std::{cell::Cell, path::Path};
 
 use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};

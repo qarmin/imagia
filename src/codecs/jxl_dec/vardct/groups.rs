@@ -1,16 +1,17 @@
 //! Group level glue of a VarDCT frame: LF groups (LF coefficients and HF metadata), the frame wide LF image and the reconstruction of pass groups into XYB planes.
 
-use super::global::{HfGlobal, VarDctLfGlobal};
-use super::hf_coeff::{CoeffPlane, HfCoeffParams, View, read_hf_coeff};
-use super::hf_dequant::{HfDequantParams, SamplePlane, chroma_from_luma_hf, dequant_hf, transform_group};
-use super::hf_metadata::{HfMetadata, HfMetadataParams};
-use super::lf::{LfCoeff, LfCoeffParams};
-use super::lf_image::LfImage;
-use crate::codecs::jxl_dec::bitreader::BitReader;
-use crate::codecs::jxl_dec::frame::FrameHeader;
-use crate::codecs::jxl_dec::headers::ImageHeader;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
-use crate::{Error, Result};
+use super::{
+    global::{HfGlobal, VarDctLfGlobal},
+    hf_coeff::{CoeffPlane, HfCoeffParams, View, read_hf_coeff},
+    hf_dequant::{HfDequantParams, SamplePlane, chroma_from_luma_hf, dequant_hf, transform_group},
+    hf_metadata::{HfMetadata, HfMetadataParams},
+    lf::{LfCoeff, LfCoeffParams},
+    lf_image::LfImage,
+};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{bitreader::BitReader, frame::FrameHeader, headers::ImageHeader, modular::ma::MaConfig},
+};
 
 const CODEC: &str = "jxl";
 

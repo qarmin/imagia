@@ -2,8 +2,10 @@
 //! derived from third-party samples and are not part of the published crate (see LICENSE_THIRD_PARTY, "Test data"), so the tests
 //! skip themselves when they are missing.
 
-use std::path::Path;
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use imagia::codecs::avif::decode_avif;
 

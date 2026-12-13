@@ -1,6 +1,8 @@
-use crate::codecs::heif::container::{Clap, Property};
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::image::RgbaImage;
+use crate::codecs::heif::{
+    container::{Clap, Property},
+    error::{Error, Result},
+    image::RgbaImage,
+};
 
 /// Applies `clap`, `irot` and `imir` in association order (the order mandated by HEIF).
 pub fn apply_transformative_properties<'a>(

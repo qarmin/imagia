@@ -1,8 +1,7 @@
 //! SGI image files (.sgi, .rgb, .bw): verbatim or RLE, 8 and 16 bits, 1 to 4 channels. Always encodes RLE.
 
 use super::DecodeOptions;
-use crate::format::looks_like_sgi;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, format::looks_like_sgi};
 
 const CODEC: &str = "sgi";
 const HEADER: usize = 512;

@@ -4,8 +4,10 @@
 //! scans. Chroma is upsampled like libjpeg's "fancy" filter for 2x1 and 2x2 and by replication otherwise.
 //! Progressive and arithmetic streams are decoded too, and the DCT frames of hierarchical files (`hierarchical.rs`).
 
-use super::arith::{self, Conditioning};
-use super::enc::NATURAL_ORDER;
+use super::{
+    arith::{self, Conditioning},
+    enc::NATURAL_ORDER,
+};
 use crate::{ColorType, Error, Image, Limits, Result};
 
 const CODEC: &str = "jpeg";

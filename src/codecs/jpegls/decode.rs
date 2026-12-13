@@ -1,7 +1,9 @@
-use super::coder::{BitReader, J, Params, Preset, Stats};
-use super::{CODEC, corrupt};
-use crate::codecs::DecodeOptions;
-use crate::{ColorType, Error, Image, Result};
+use super::{
+    CODEC,
+    coder::{BitReader, J, Params, Preset, Stats},
+    corrupt,
+};
+use crate::{ColorType, Error, Image, Result, codecs::DecodeOptions};
 
 struct Frame {
     bits: u8,

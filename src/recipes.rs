@@ -1,5 +1,7 @@
-use crate::ops::{auto_window, window};
-use crate::{ColorType, Decode, Encode, Error, Format, Image, Result, Scale, decode_scaled, info};
+use crate::{
+    ColorType, Decode, Encode, Error, Format, Image, Result, Scale, decode_scaled, info,
+    ops::{auto_window, window},
+};
 
 /// JPEG thumbnail whose sides are both at least `min_side` (unless the image is smaller), from any format
 /// imagia decodes. JPEG input shrinks in the DCT domain (1/2, 1/4, 1/8), everything else is averaged

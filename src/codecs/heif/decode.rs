@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 #[cfg(not(feature = "rayon"))]
 use std::sync::mpsc;
 
-use crate::codecs::heif::container::{
-    Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample,
+use crate::codecs::heif::{
+    container::{Colr, Container, FourCc, GridInfo, Item, OverlayInfo, Property, Sequence, SequenceSample},
+    convert::{yuv_to_rgba_threaded, yuv_to_rgba16},
+    error::{Error, Limits, Result},
+    image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage},
+    overlay,
+    transform::{apply_transformative_properties, clap_rect},
 };
-use crate::codecs::heif::convert::{yuv_to_rgba_threaded, yuv_to_rgba16};
-use crate::codecs::heif::error::{Error, Limits, Result};
-use crate::codecs::heif::image::{ColorInfo, RgbaImage, RgbaImage16, YuvImage};
-use crate::codecs::heif::overlay;
-use crate::codecs::heif::transform::{apply_transformative_properties, clap_rect};
 
 /// A still-picture codec (HEVC for HEIC, AV1 for AVIF) plugged into the shared pipeline.
 pub trait CodecBackend: Sync {

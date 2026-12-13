@@ -1,8 +1,10 @@
 //! Frame header and table of contents (TOC) of a JPEG XL frame.
 
-use super::bitreader::{BitReader, U32Dist, unpack_signed};
-use super::entropy::{Decoder, read_permutation};
-use super::headers::{ImageHeader, Size, colour_space, skip_extensions};
+use super::{
+    bitreader::{BitReader, U32Dist, unpack_signed},
+    entropy::{Decoder, read_permutation},
+    headers::{ImageHeader, Size, colour_space, skip_extensions},
+};
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

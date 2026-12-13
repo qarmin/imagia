@@ -4,8 +4,7 @@
 //! Syntax that only matters for video (reference picture sets, HRD, timing) is parsed
 //! so that the following fields can be reached, but only kept where it may be useful.
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::bitreader::BitReader;
+use crate::codecs::heif::hevc::{Error, bitreader::BitReader};
 
 /// `profile_tier_level()` (§7.3.3), general part only.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

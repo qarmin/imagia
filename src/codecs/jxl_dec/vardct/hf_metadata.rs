@@ -1,11 +1,13 @@
 //! HF metadata of one LF group: chroma from luma maps, varblock layout (transform type and HF multiplier) and the EPF sigma per 8x8 block.
 
 use super::transform::TransformType;
-use crate::codecs::jxl_dec::bitreader::BitReader;
-use crate::codecs::jxl_dec::modular::image::decode_stream;
-use crate::codecs::jxl_dec::modular::ma::MaConfig;
-use crate::codecs::jxl_dec::modular::transform::ChannelInfo;
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::BitReader,
+        modular::{image::decode_stream, ma::MaConfig, transform::ChannelInfo},
+    },
+};
 
 const CODEC: &str = "jxl";
 

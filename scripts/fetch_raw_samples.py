@@ -3,10 +3,11 @@
 
 Usage: scripts/fetch_raw_samples.py [--ext dng] [--max-bytes 16000000] [--per-model 1] [--limit 40] [--make Apple ...] [--model regex]
        scripts/fetch_raw_samples.py --url https://raw.pixls.us/data/<make>/<model>/<file> ...
-       scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' doc/raw_unsupported_samples.md)
+       scripts/fetch_raw_samples.py --url $(sed -n 's/^- https/https/p' docs/results/RAW_UNSUPPORTED_SAMPLES.md)
 
 The files are test inputs for the clean-room raw decoder (`src/codecs/raw_own/`) and never committed.
 """
+
 import argparse
 import re
 import sys
@@ -59,7 +60,9 @@ def main():
     out = Path(args.out) / args.ext
     out.mkdir(parents=True, exist_ok=True)
     wanted = args.ext.lower()
-    makes = args.make or [urllib.parse.unquote(n.rstrip("/")) for n, _ in listing(BASE) if n.endswith("/") and not n.startswith("/")]
+    makes = args.make or [
+        urllib.parse.unquote(n.rstrip("/")) for n, _ in listing(BASE) if n.endswith("/") and not n.startswith("/")
+    ]
     done = 0
     for make in makes:
         for model, _ in listing(BASE + urllib.parse.quote(make) + "/"):

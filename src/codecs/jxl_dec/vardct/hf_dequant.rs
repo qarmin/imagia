@@ -1,10 +1,12 @@
 //! Per pass group reconstruction: HF dequantisation, chroma from luma and the inverse block transforms into XYB samples.
 
-use super::dequant::DequantMatrices;
-use super::hf_coeff::{CoeffPlane, View};
-use super::hf_metadata::BlockInfo;
-use super::lf::{LfChannelCorrelation, Quantizer};
-use super::transform::{TransformType, varblock_to_samples};
+use super::{
+    dequant::DequantMatrices,
+    hf_coeff::{CoeffPlane, View},
+    hf_metadata::BlockInfo,
+    lf::{LfChannelCorrelation, Quantizer},
+    transform::{TransformType, varblock_to_samples},
+};
 use crate::{Error, Result};
 
 const CODEC: &str = "jxl";

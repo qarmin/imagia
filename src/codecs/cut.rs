@@ -3,8 +3,10 @@
 //! palette lives in a separate `.pal` file), decoded as 8-bit gray. No magic number, so detection decodes every row.
 
 use super::DecodeOptions;
-use crate::format::{cut_header, cut_row};
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{
+    ColorType, Error, Image, Pixels, Result,
+    format::{cut_header, cut_row},
+};
 
 const CODEC: &str = "cut";
 const MIN_RUN: usize = 3;

@@ -1,10 +1,14 @@
 //! Image sequences (`moov`/`trak`): the samples of the first video track whose codec the caller can decode, with their
 //! durations, and the samples of an auxiliary alpha track when there is one.
 
-use super::boxes::{full_box, next_box};
-use super::{Extent, FourCc};
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::reader::Reader;
+use super::{
+    Extent, FourCc,
+    boxes::{full_box, next_box},
+};
+use crate::codecs::heif::{
+    error::{Error, Result},
+    reader::Reader,
+};
 
 const MAX_SAMPLES: usize = 1 << 20;
 

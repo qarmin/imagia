@@ -2,8 +2,7 @@
 //! table, 16-bit direct colour, and the scanline, RLE and PackBits compressions.
 
 use super::DecodeOptions;
-use crate::format::is_palm;
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Result, format::is_palm};
 
 const CODEC: &str = "palm";
 const COMPRESSED: u16 = 0x8000;

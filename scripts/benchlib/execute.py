@@ -1,4 +1,5 @@
 """Running one item: in-process Rust implementations through bench_item, external tools as child processes."""
+
 import json
 import os
 import signal
@@ -8,7 +9,6 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 from . import known
 from .impls import DECODE_REF, ROOT, version_of
@@ -59,7 +59,14 @@ def run_proc(argv, env_extra, core, hard_cap_s):
             pass
         out.seek(0)
         err.seek(0)
-        return wall, usage.ru_utime + usage.ru_stime, proc.returncode, out.read().decode(errors="replace"), err.read().decode(errors="replace"), bool(timed_out)
+        return (
+            wall,
+            usage.ru_utime + usage.ru_stime,
+            proc.returncode,
+            out.read().decode(errors="replace"),
+            err.read().decode(errors="replace"),
+            bool(timed_out),
+        )
 
 
 def last_line(text):
@@ -71,10 +78,28 @@ def last_line(text):
 def base_row(cfg, item, core):
     impl = item.impl
     return {
-        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"), "mode": cfg.mode, "machine": cfg.machine, "format": item.format, "file": item.file,
-        "size": size_of(item.file), "operation": impl.op, "group": impl.group, "implementation": impl.name, "kind": impl.kind_for(item.format), "version": version_of(impl),
-        "mt_capable": impl.mt, "threads_requested": item.threads, "threads_effective": "", "cpu_wall_ratio": "", "iterations": "", "median_ms": "", "min_ms": "",
-        "status": "", "output_bytes": "", "check": "", "note": "",
+        "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "mode": cfg.mode,
+        "machine": cfg.machine,
+        "format": item.format,
+        "file": item.file,
+        "size": size_of(item.file),
+        "operation": impl.op,
+        "group": impl.group,
+        "implementation": impl.name,
+        "kind": impl.kind_for(item.format),
+        "version": version_of(impl),
+        "mt_capable": impl.mt,
+        "threads_requested": item.threads,
+        "threads_effective": "",
+        "cpu_wall_ratio": "",
+        "iterations": "",
+        "median_ms": "",
+        "min_ms": "",
+        "status": "",
+        "output_bytes": "",
+        "check": "",
+        "note": "",
     }
 
 
@@ -113,7 +138,20 @@ def run_rust(cfg, item, core):
     row = base_row(cfg, item, core)
     impl, t = item.impl, item.threads
     src = str(TMP / item.file)
-    args = [str(BIN), impl.op.split("-")[0], impl.rust_id, src, "--threads", str(t), "--warmup", str(cfg.warmup), "--iters", str(cfg.iters), "--limit-ms", str(cfg.limit_s * 1000)]
+    args = [
+        str(BIN),
+        impl.op.split("-")[0],
+        impl.rust_id,
+        src,
+        "--threads",
+        str(t),
+        "--warmup",
+        str(cfg.warmup),
+        "--iters",
+        str(cfg.iters),
+        "--limit-ms",
+        str(cfg.limit_s * 1000),
+    ]
     args += ["--ref", decode_ref(impl, item.format)] if impl.op == "decode" else ["--fmt", impl.rust_fmt]
     env = SINGLE_THREAD_ENV if t == 1 else {}
     wall, cpu, rc, out, err, timed_out = run_proc(args, env, core if t == 1 else None, cfg.hard_cap_s)
@@ -127,7 +165,14 @@ def run_rust(cfg, item, core):
         row.update(status="error", note=f"exit {rc}: {last_line(err) or 'no output'}")
         return row
     row["status"] = data.get("status", "error")
-    for src_key, col in [("iterations", "iterations"), ("median_ms", "median_ms"), ("min_ms", "min_ms"), ("output_bytes", "output_bytes"), ("check", "check"), ("note", "note")]:
+    for src_key, col in [
+        ("iterations", "iterations"),
+        ("median_ms", "median_ms"),
+        ("min_ms", "min_ms"),
+        ("output_bytes", "output_bytes"),
+        ("check", "check"),
+        ("note", "note"),
+    ]:
         if src_key in data:
             v = data[src_key]
             row[col] = f"{v:.2f}" if isinstance(v, float) else v
@@ -181,8 +226,13 @@ def run_tool(cfg, item, core, slot):
             break
     times.sort()
     finish_ratio(row, wall_sum, cpu_sum)
-    row.update(iterations=len(times), median_ms=f"{times[len(times) // 2]:.2f}", min_ms=f"{times[0]:.2f}", status="limit_hit" if limit_hit else "ok",
-               note=f"limit hit, {len(times)} iteration(s)" if limit_hit else "")
+    row.update(
+        iterations=len(times),
+        median_ms=f"{times[len(times) // 2]:.2f}",
+        min_ms=f"{times[0]:.2f}",
+        status="limit_hit" if limit_hit else "ok",
+        note=f"limit hit, {len(times)} iteration(s)" if limit_hit else "",
+    )
     produced = next(iter(sorted(workdir.glob("out*"))), None)
     if impl.op != "decode" and produced:
         row["output_bytes"] = produced.stat().st_size
@@ -208,7 +258,9 @@ def run_tool(cfg, item, core, slot):
 def run_item(cfg, item, core, slot):
     if not item.impl.available():
         row = base_row(cfg, item, core)
-        row.update(status="tool_missing", note=f"tool missing: {item.impl.tool}", threads_requested=1, version="tool missing")
+        row.update(
+            status="tool_missing", note=f"tool missing: {item.impl.tool}", threads_requested=1, version="tool missing"
+        )
         return row
     row = run_rust(cfg, item, core) if item.impl.rust_id else run_tool(cfg, item, core, slot)
     return known.reclassify(row)

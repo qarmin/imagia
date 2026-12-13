@@ -1,8 +1,10 @@
 //! Uncompressed HEIF images (`unci`, ISO/IEC 23001-17): raw samples described by `cmpd` and `uncC`.
 
-use crate::codecs::heif::container::UncC;
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::image::{ChromaFormat, ColorInfo, YuvImage};
+use crate::codecs::heif::{
+    container::UncC,
+    error::{Error, Result},
+    image::{ChromaFormat, ColorInfo, YuvImage},
+};
 
 const MONO: u16 = 0;
 const Y: u16 = 1;
@@ -500,8 +502,10 @@ fn inflate(kind: [u8; 4], data: &[u8], limit: usize) -> Result<Vec<u8>> {
 /// Several zlib or raw deflate streams stored back to back (one per tile or row) without a range table.
 #[cfg(feature = "unci-compression")]
 fn inflate_concatenated(kind: [u8; 4], data: &[u8], limit: usize) -> Result<Vec<u8>> {
-    use miniz_oxide::inflate::stream::{InflateState, inflate};
-    use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
+    use miniz_oxide::{
+        DataFormat, MZError, MZFlush, MZStatus,
+        inflate::stream::{InflateState, inflate},
+    };
 
     let format = if &kind == b"zlib" {
         DataFormat::Zlib

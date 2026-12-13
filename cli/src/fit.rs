@@ -1,6 +1,8 @@
-use imagia::dicom::{FrameShape, TransferSyntax, decode_frame};
-use imagia::ops::{Filter, to_8bit};
-use imagia::{ColorType, Decode, Encode, Image};
+use imagia::{
+    ColorType, Decode, Encode, Image,
+    dicom::{FrameShape, TransferSyntax, decode_frame},
+    ops::{Filter, to_8bit},
+};
 
 use crate::encoder::Encoder;
 

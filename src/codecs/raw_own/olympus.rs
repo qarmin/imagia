@@ -15,11 +15,14 @@
 //! not stored: the greens are found from the picture and red is told from blue by which of the two choices gives
 //! colours closer to the embedded JPEG through the file's colour matrix (coarse cells, the JPEG is lens corrected). The Olympus compressed data (newer bodies) is not decoded.
 
-use super::bayer::{self, BLUE, Bayer, Pattern, RED};
-use super::tiff::{Entry, Ifd, Tiff, first_uint, uints};
-use super::{RawMosaic, corrupt, preview_fit, samples, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, BLUE, Bayer, Pattern, RED},
+    corrupt, preview_fit, samples,
+    tiff::{Entry, Ifd, Tiff, first_uint, uints},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const MAKER_NOTE: u16 = 37500;
 const CAMERA_SETTINGS: u16 = 0x2020;

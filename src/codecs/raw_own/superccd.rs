@@ -4,9 +4,11 @@
 //! which is developed and then turned back into a rectangle of `(fuji_width - 1) * sqrt 2` by `rows / 2 * sqrt 2`
 //! pixels. Layout and sizes found by matching LibRaw's unrotated and developed output on 13 CC0 samples (black box).
 
-use super::develop::{self, Tone};
-use super::mosaic::Previews;
-use super::{Cfa, RawMosaic, SensorLayout};
+use super::{
+    Cfa, RawMosaic, SensorLayout,
+    develop::{self, Tone},
+    mosaic::Previews,
+};
 use crate::{ColorType, Image, Result};
 
 /// Colours of logical rows 0 to 3, columns 0 and 1: red blue, green green, blue red, green green.

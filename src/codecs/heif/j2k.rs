@@ -1,10 +1,16 @@
 //! JPEG 2000 (`j2k1`) items of HEIF files: the item data is a codestream, decoded by the crate's J2K codec. RGB is
 //! handed on as G, B, R planes with the identity matrix, like uncompressed items.
 
-use crate::codecs::DecodeOptions;
-use crate::codecs::heif::error::{Error, Result};
-use crate::codecs::heif::image::{ChromaFormat, ColorInfo, YuvImage};
-use crate::{ColorType, Limits, Pixels, Scale};
+use crate::{
+    ColorType, Limits, Pixels, Scale,
+    codecs::{
+        DecodeOptions,
+        heif::{
+            error::{Error, Result},
+            image::{ChromaFormat, ColorInfo, YuvImage},
+        },
+    },
+};
 
 /// `identity`: the item's nclx matrix is 0 (components are R, G, B); otherwise they are Y, Cb, Cr as coded.
 pub fn decode(payload: &[u8], max_pixels: u64, identity: bool) -> Result<(YuvImage, Option<YuvImage>)> {

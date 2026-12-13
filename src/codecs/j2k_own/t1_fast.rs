@@ -4,8 +4,10 @@
 
 use std::sync::OnceLock;
 
-use super::mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT};
-use super::t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context};
+use super::{
+    mq::{ContextStates, Decoder, Encoder, RUN_CONTEXT, UNIFORM_CONTEXT},
+    t1::{Orientation, STYLE_RESET, STYLE_SEGMENTATION, segment_of, sign_context, zero_coding_context},
+};
 
 const NEIGHBOURS: u32 = 0xFF;
 const N: u32 = 1;

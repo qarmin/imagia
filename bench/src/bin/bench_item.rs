@@ -11,8 +11,10 @@
 #[path = "../ref_decoders.rs"]
 mod ref_decoders;
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Instant;
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    time::Instant,
+};
 
 use anyhow::{Context, Result, anyhow, bail};
 use imagia::{ColorType, Encode, Image};

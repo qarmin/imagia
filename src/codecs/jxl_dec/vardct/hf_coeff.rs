@@ -1,10 +1,10 @@
 //! Entropy decoding of the HF coefficients of one pass group (a rectangle of up to 32x32 blocks).
 
-use super::hf_metadata::BlockInfo;
-use super::hf_pass::HfPass;
-use super::lf::HfBlockContext;
-use crate::codecs::jxl_dec::bitreader::{BitReader, unpack_signed};
-use crate::{Error, Result};
+use super::{hf_metadata::BlockInfo, hf_pass::HfPass, lf::HfBlockContext};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::bitreader::{BitReader, unpack_signed},
+};
 
 const CODEC: &str = "jxl";
 

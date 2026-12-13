@@ -1,12 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+    path::Path,
+};
 
 use anyhow::Result;
 
-use crate::bench::{DecodeResult, EncodeResult, Outcome, TOO_SLOW};
-use crate::codecs::{Decoder, Encoder, Format};
-use crate::corpus::Sample;
+use crate::{
+    bench::{DecodeResult, EncodeResult, Outcome, TOO_SLOW},
+    codecs::{Decoder, Encoder, Format},
+    corpus::Sample,
+};
 
 pub struct Run<'a> {
     pub samples: &'a [Sample],

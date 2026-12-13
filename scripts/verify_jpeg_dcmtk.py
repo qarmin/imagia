@@ -5,10 +5,18 @@ Usage: python3 -I scripts/verify_jpeg_dcmtk.py IMAGE.png...
 Build first: cargo build --release --example encode_to --example dump_png --features all
 Lossless must be identical; lossy prints the largest and mean sample difference (upsampling and IDCT rounding differ a little).
 """
-import importlib.util, os, subprocess, sys, tempfile
+
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+
 from PIL import Image, ImageChops, ImageStat
 
-_spec = importlib.util.spec_from_file_location("dicom_wrap", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dicom_wrap.py"))
+_spec = importlib.util.spec_from_file_location(
+    "dicom_wrap", os.path.join(os.path.dirname(os.path.abspath(__file__)), "dicom_wrap.py")
+)
 _w = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_w)
 dicom, fragment, run, png_of = _w.dicom, _w.fragment, _w.run, _w.png_of
@@ -33,6 +41,7 @@ def verdict(d, lossless):
         return "SAME" if d[0] == 0 else "DIFF max %d" % d[0]
     return "SAME" if d[0] == 0 else "CLOSE max %d mean %.2f" % d
 
+
 def main():
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
@@ -48,8 +57,12 @@ def main():
             raw = ref.tobytes()
             dicom(p("raw.dcm"), rows, cols, spp, 8, raw + (b"\0" if len(raw) % 2 else b""), _w.TS_RAW, False)
             cases = [("lossless sv%d" % n, ["+eb" if False else "+el", "+sv", str(n)], True) for n in range(1, 8)]
-            cases += [("baseline 422", ["+eb"], False), ("baseline 444", ["+eb", "+s4"], False),
-                      ("extended", ["+ee", "+s4"], False), ("progressive", ["+ep", "+s4"], False)]
+            cases += [
+                ("baseline 422", ["+eb"], False),
+                ("baseline 444", ["+eb", "+s4"], False),
+                ("extended", ["+ee", "+s4"], False),
+                ("progressive", ["+ep", "+s4"], False),
+            ]
             for label, flags, lossless in cases:
                 if not run("dcmcjpeg", *flags, p("raw.dcm"), p("c.dcm")):
                     results.append((name, "DCMTK->ours " + label, "encode failed"))
@@ -62,19 +75,33 @@ def main():
                 except OSError:
                     d = "ours failed"
                 results.append((name, "DCMTK->ours " + label, verdict(d, lossless)))
-            for label, mode, ts, lossless in [("baseline", "jpegn", "1.2.840.10008.1.2.4.50", False),
-                                              ("optimized", "jpego", "1.2.840.10008.1.2.4.50", False)] + [
-                    ("lossless sv%d" % n, "jpegll%d" % n, "1.2.840.10008.1.2.4.70", True) for n in range(1, 8)]:
+            for label, mode, ts, lossless in [
+                ("baseline", "jpegn", "1.2.840.10008.1.2.4.50", False),
+                ("optimized", "jpego", "1.2.840.10008.1.2.4.50", False),
+            ] + [("lossless sv%d" % n, "jpegll%d" % n, "1.2.840.10008.1.2.4.70", True) for n in range(1, 8)]:
                 subprocess.run([EX + "encode_to", p("in.png"), mode, p("o.jpg")], capture_output=True)
                 if not os.path.exists(p("o.jpg")):
                     results.append((name, "ours->DCMTK " + label, "ours failed"))
                     continue
-                dicom(p("o.dcm"), rows, cols, spp, 8, open(p("o.jpg"), "rb").read(), ts, True,
-                      "YBR_FULL_422" if spp == 3 and not lossless else None)
+                dicom(
+                    p("o.dcm"),
+                    rows,
+                    cols,
+                    spp,
+                    8,
+                    open(p("o.jpg"), "rb").read(),
+                    ts,
+                    True,
+                    "YBR_FULL_422" if spp == 3 and not lossless else None,
+                )
                 ok = run("dcmdjpeg", p("o.dcm"), p("o-dec.dcm"))
                 subprocess.run([EX + "dump_png", p("o.jpg"), p("ours2.png")], capture_output=True)
                 try:
-                    d = difference(png_of(p("o-dec.dcm"), p("ref2.png")), Image.open(p("ours2.png"))) if ok else "dcmdjpeg failed"
+                    d = (
+                        difference(png_of(p("o-dec.dcm"), p("ref2.png")), Image.open(p("ours2.png")))
+                        if ok
+                        else "dcmdjpeg failed"
+                    )
                 except OSError:
                     d = "dcmdjpeg failed"
                 results.append((name, "ours->DCMTK " + label, verdict(d, lossless)))

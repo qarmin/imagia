@@ -1,5 +1,7 @@
-use super::util::{be32, corrupt};
-use super::{Kind, Segment};
+use super::{
+    Kind, Segment,
+    util::{be32, corrupt},
+};
 use crate::Result;
 
 const CODEC: &str = "png metadata";

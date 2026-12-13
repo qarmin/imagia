@@ -3,7 +3,7 @@
 //! rows, and every sample is the running sum of the decoded differences (a single predictor for the whole image). A
 //! difference is a prefix coded category (its bit length) followed by that many bits in the T.81 sign convention. The
 //! stream holds eight rows more than the directory's height. Layout and code found with `tmp/scratch/python`
-//! hypotheses tested against LibRaw's mosaic (see `doc/raw_own.md`).
+//! hypotheses tested against LibRaw's mosaic (see `docs/FORMATS.md`).
 
 use super::corrupt;
 use crate::Result;

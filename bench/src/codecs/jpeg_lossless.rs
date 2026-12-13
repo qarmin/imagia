@@ -8,8 +8,10 @@ use turbojpeg_sys as tj;
 
 #[cfg(feature = "c-reference")]
 use super::gray;
-use super::imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb};
-use super::{Decoder, Encoder, Format, Lang, Library};
+use super::{
+    Decoder, Encoder, Format, Lang, Library,
+    imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
+};
 #[cfg(feature = "c-reference")]
 use crate::image::Photometric;
 use crate::image::{Image, Shape};
@@ -125,8 +127,7 @@ impl Decoder for ZuneDecoder {
         shape.bits == 8
     }
     fn decode(&self, stream: &[u8], shape: Shape) -> Result<Image> {
-        use zune_core::colorspace::ColorSpace;
-        use zune_core::options::DecoderOptions;
+        use zune_core::{colorspace::ColorSpace, options::DecoderOptions};
         let out = if super::gray(shape) {
             ColorSpace::Luma
         } else {

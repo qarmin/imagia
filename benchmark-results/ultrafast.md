@@ -713,7 +713,7 @@ Outputs that differ from the in-process reference for a known reason (`known_dif
 | ffmpeg | fits | 1 | float FITS samples are scaled differently |
 | ffmpeg | gif | 1 | unverified: transparent pixels are composed onto a background |
 | ffmpeg | jpeg | 7 | ffmpeg applies the EXIF orientation, the reference does not |
-| ffmpeg | jpeg-lossless | 1 | open question which side is right, see TODO.md |
+| ffmpeg | jpeg-lossless | 1 | open question which side is right, see docs/TODO.md |
 | ffmpeg | jpeg2000 | 1 | ffmpeg ignores the ROI shift |
 | ffmpeg | jpeg2000 | 1 | the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs) |
 | ffmpeg | tiff | 1 | ffmpeg decodes YCbCr JPEG in TIFF differently; imagia equals ImageMagick |

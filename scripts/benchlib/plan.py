@@ -1,10 +1,10 @@
 """The list of items of a run: files of the corpus times implementations times thread variants."""
+
 import re
 from dataclasses import dataclass
-from pathlib import Path
 
 from . import known
-from .impls import ROOT, REGISTRY
+from .impls import REGISTRY, ROOT
 
 TMP = ROOT / "tmp"
 DEFAULT_CORPUS = [TMP / "bench_corpus", TMP / "perf_corpus"]
@@ -52,7 +52,9 @@ def size_of(rel):
     return f"{m.group(1)}x{m.group(2)}" if m else ""
 
 
-def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None, largest=False):
+def build_plan(
+    mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None, largest=False
+):
     multi = mode != "ultrafast"
     plan = []
 
@@ -84,7 +86,12 @@ def build_plan(mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=
             files = [(f, p) for f, p in files if seen.setdefault(f, []).append(p) or len(seen[f]) <= 2]
         for fmt, rel in files:
             for impl in REGISTRY:
-                if impl.op == "decode" and fmt in impl.formats and impl_ok(impl) and not known.skipped(impl.name, "decode", fmt, rel):
+                if (
+                    impl.op == "decode"
+                    and fmt in impl.formats
+                    and impl_ok(impl)
+                    and not known.skipped(impl.name, "decode", fmt, rel)
+                ):
                     plan += variants(impl, fmt, rel)
     if op in (None, "encode"):
         sources = [s for s in encode_sources() if file_ok(s)]

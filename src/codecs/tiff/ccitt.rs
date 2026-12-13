@@ -1,7 +1,6 @@
 //! CCITT Group 3 (1D and 2D), Group 4 and the byte-aligned Modified Huffman variant, as used by TIFF.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
 use crate::{Error, Result};
 

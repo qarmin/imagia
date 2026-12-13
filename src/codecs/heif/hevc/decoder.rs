@@ -1,12 +1,14 @@
 //! Decoding of a complete still picture from an HEVC Annex B bitstream.
 
-use crate::codecs::heif::hevc::Error;
-use crate::codecs::heif::hevc::nal::{NalUnit, NalUnitType, split_annex_b};
-use crate::codecs::heif::hevc::params::ParameterSets;
-use crate::codecs::heif::hevc::recon::{Frame, Reconstructor};
-use crate::codecs::heif::hevc::sei::{PictureHash, parse_picture_hash};
-use crate::codecs::heif::hevc::slice::SliceHeader;
-use crate::codecs::heif::hevc::syntax::{Picture, decode_slice_segment};
+use crate::codecs::heif::hevc::{
+    Error,
+    nal::{NalUnit, NalUnitType, split_annex_b},
+    params::ParameterSets,
+    recon::{Frame, Reconstructor},
+    sei::{PictureHash, parse_picture_hash},
+    slice::SliceHeader,
+    syntax::{Picture, decode_slice_segment},
+};
 
 /// Options for [`decode_picture`].
 #[derive(Debug, Clone, Copy, Default)]

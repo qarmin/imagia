@@ -1,9 +1,13 @@
 //! Modular predictors, the weighted (self-correcting) predictor and MA tree properties; decodes one channel.
 
 use super::ma::Tree;
-use crate::codecs::jxl_dec::bitreader::{BitReader, unpack_signed};
-use crate::codecs::jxl_dec::entropy::Decoder;
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    codecs::jxl_dec::{
+        bitreader::{BitReader, unpack_signed},
+        entropy::Decoder,
+    },
+};
 
 const CODEC: &str = "jxl";
 

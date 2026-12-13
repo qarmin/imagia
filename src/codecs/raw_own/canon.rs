@@ -4,12 +4,14 @@
 //! for newer bodies, black and white levels. Layout from Laurent Clévy's "Inside the Canon RAW format version 2" and
 //! the ExifTool Canon tag tables; values checked against sample files.
 
-use super::bayer::{self, Bayer, Pattern};
-use super::samples::frame_header;
-use super::tiff::{Ifd, Tiff, uints, words};
-use super::{RawMosaic, corrupt};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    RawMosaic,
+    bayer::{self, Bayer, Pattern},
+    corrupt,
+    samples::frame_header,
+    tiff::{Ifd, Tiff, uints, words},
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const MAKER_NOTE: u16 = 37500;
 const SENSOR_INFO: u16 = 0x00E0;

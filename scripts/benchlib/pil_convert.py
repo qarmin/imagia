@@ -1,4 +1,5 @@
 """Pillow as a reference decoder: `pil_convert.py in out.ppm` writes the first frame as binary PNM (gray stays gray, everything else RGB)."""
+
 import sys
 
 from PIL import Image

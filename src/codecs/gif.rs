@@ -2,8 +2,7 @@
 //! transparency); the result is RGBA when the frame is transparent or does not cover the screen, gray when
 //! the palette is gray, RGB otherwise. Encodes one frame of at most 256 colours (exactly, no quantisation).
 
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -151,12 +150,10 @@ fn lzw_fill(data: &[u8], min_code: u8, pixels: usize, out: &mut Vec<u8>) -> Resu
             previous = Some(code);
             continue;
         };
-        let start = if code < next {
-            code
-        } else if code == next {
-            prev
-        } else {
-            return Err(corrupt("LZW code out of range"));
+        let start = match code.cmp(&next) {
+            std::cmp::Ordering::Less => code,
+            std::cmp::Ordering::Equal => prev,
+            std::cmp::Ordering::Greater => return Err(corrupt("LZW code out of range")),
         };
         let first = first_of(start, &prefix);
         if next < 4096 {

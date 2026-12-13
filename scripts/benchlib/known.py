@@ -5,6 +5,7 @@ diff: the implementation decodes it, but its output differs from the in-process 
 is stored as `known_diff` instead of `mismatch`; it is not used as a speed reference.
 Tool errors that only say "not supported" are stored as `unsupported` (UNSUPPORTED_NOTES). `--no-known` runs and reports everything. Rules that were not checked against a third decoder start their reason with "unverified".
 """
+
 import re
 import shutil
 import subprocess
@@ -37,7 +38,9 @@ ENABLED = True
 RULES = [
     skip("bmptopnm", "bmp", r"embedded-(jpeg|png)", "BMP with an embedded JPEG or PNG is not supported by Netpbm"),
     skip("ffmpeg", "bmp", r"embedded-(jpeg|png)", "BMP with an embedded JPEG or PNG is not supported by ffmpeg"),
-    skip("image", "bmp", r"embedded-(jpeg|png)", "BMP with an embedded JPEG or PNG is not supported by the image crate"),
+    skip(
+        "image", "bmp", r"embedded-(jpeg|png)", "BMP with an embedded JPEG or PNG is not supported by the image crate"
+    ),
     skip("image", "dds", r"uncompressed", "the image crate decodes only block compressed DDS"),
     skip("image", "exr", r"(gray|uint32)", "the image crate needs RGB channels in OpenEXR"),
     skip("magick", "exr", r"uint32", "ImageMagick has no uint32 channels in OpenEXR"),
@@ -50,10 +53,20 @@ RULES = [
     skip("ffmpeg", "psd", r".", "the ffmpeg PSD decoder fails on every file of the corpus"),
     skip("oiiotool", "tga", r"(colormapped|palette|15bit)", "oiiotool cannot write PNM for palette or 15-bit TGA"),
     skip("oiiotool", "tiff", r"(4bit|float64)", "oiiotool cannot write PNM for 4-bit or float64 TIFF"),
-    skip("tiff", "tiff", r"(1bit|4bit|g4|cmyk|planar|ycbcr)", "the benchmark refuses packed bits, separate planes and raw CMYK or YCbCr of the tiff crate (no comparable 8-bit RGB)"),
+    skip(
+        "tiff",
+        "tiff",
+        r"(1bit|4bit|g4|cmyk|planar|ycbcr)",
+        "the benchmark refuses packed bits, separate planes and raw CMYK or YCbCr of the tiff crate (no comparable 8-bit RGB)",
+    ),
     skip("pillow", "psd", r"rgb16", "Pillow has no 16-bit PSD"),
     skip("ffmpeg", "tiff", r"(32bit|float|bigtiff|lab)", "ffmpeg has no float, 32-bit, BigTIFF or CIELab TIFF"),
-    skip("tiff", "tiff", r"(32bit|float|g3|signed16|palette|lab)", "the tiff crate has no float, 32-bit, signed, Fax, palette or CIELab TIFF"),
+    skip(
+        "tiff",
+        "tiff",
+        r"(32bit|float|g3|signed16|palette|lab)",
+        "the tiff crate has no float, 32-bit, signed, Fax, palette or CIELab TIFF",
+    ),
     skip("ffmpeg", "webp", r"(anmf|two-frames)", "ffmpeg does not decode animated WebP"),
     skip("sgitopnm", "sgi", r"ffmpeg\.sgi", "sgitopnm rejects the RLE stream written by ffmpeg"),
     diff("magick", "avif", r"alpha-premultiplied", "unverified: premultiplied alpha is handled differently"),
@@ -67,26 +80,62 @@ RULES = [
     diff("ffmpeg", "gif", r"rgba-transparent", "unverified: transparent pixels are composed onto a background"),
     diff("jpeg-decoder", "jpeg", r"(cmyk|ycck)", "the crate returns CMYK samples, the reference converts to RGB"),
     diff("ffmpeg", "jpeg", r"exif-orientation", "ffmpeg applies the EXIF orientation, the reference does not"),
-    diff("ffmpeg", "jpeg-lossless", r"ljpeg-rgb", "open question which side is right, see TODO.md"),
+    diff("ffmpeg", "jpeg-lossless", r"ljpeg-rgb", "open question which side is right, see docs/TODO.md"),
     diff("hayro-jpeg2000", "jpeg2000", r"gray-16bit", "unverified: 16-bit gray is reduced to 8 bit differently"),
     diff("ffmpeg", "jpeg2000", r"roi", "ffmpeg ignores the ROI shift"),
-    diff("*", "jpeg2000", r"subsampled-420", "the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs)"),
-    diff("*", "jpeg2000", r"subsampled-422", "the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs)"),
+    diff(
+        "*",
+        "jpeg2000",
+        r"subsampled-420",
+        "the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs)",
+    ),
+    diff(
+        "*",
+        "jpeg2000",
+        r"subsampled-422",
+        "the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs)",
+    ),
     diff("magick", "pcx", r"mono", "unverified: polarity of 1-bit PCX"),
     diff("pcxtoppm", "pcx", r"rgba", "unverified: alpha plane of RGBA PCX"),
     diff("magick", "psd", r"rgba", "unverified: alpha of PSD"),
     diff("ffmpeg", "tiff", r"jpeg-ycbcr", "ffmpeg decodes YCbCr JPEG in TIFF differently; imagia equals ImageMagick"),
-    diff("xwdtopnm", "xwd", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"),
-    diff("oiiotool", "*", r".", "oiiotool writes different 8-bit values than every other tool (gray files and some others, PSNR 11.8), see doc/benchmarks.md"),
-    diff("ffmpeg", "tiff", r"(tiled|odd-tiles|rgb-jpeg\.)", "unverified: ffmpeg decodes these tiled or JPEG-compressed TIFFs differently"),
-    diff("imagia", "tiff", r"rgba-associated", "unverified: imagia returns straight alpha, the tiff crate returns the stored premultiplied samples"),
-    diff("magick", "tiff", r"rgba-associated", "unverified: ImageMagick keeps the stored premultiplied samples, imagia returns straight alpha"),
+    diff(
+        "xwdtopnm", "xwd", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"
+    ),
+    diff(
+        "oiiotool",
+        "*",
+        r".",
+        "oiiotool writes different 8-bit values than every other tool (gray files and some others, PSNR 11.8), see docs/results/BENCHMARKS.md",
+    ),
+    diff(
+        "ffmpeg",
+        "tiff",
+        r"(tiled|odd-tiles|rgb-jpeg\.)",
+        "unverified: ffmpeg decodes these tiled or JPEG-compressed TIFFs differently",
+    ),
+    diff(
+        "imagia",
+        "tiff",
+        r"rgba-associated",
+        "unverified: imagia returns straight alpha, the tiff crate returns the stored premultiplied samples",
+    ),
+    diff(
+        "magick",
+        "tiff",
+        r"rgba-associated",
+        "unverified: ImageMagick keeps the stored premultiplied samples, imagia returns straight alpha",
+    ),
     diff("tgatoppm", "tga", r"15bit", "unverified: scaling of 15-bit TGA samples"),
 ]
 
 # error messages of tools that are limits of the tool or of this machine, not defects: the row becomes `unsupported` (kept, so it is not run again)
 UNSUPPORTED_NOTES = [
-    ("oiiotool", r"(?i)pnm does not support|could not find a format|ERROR: read|error reading", "oiiotool cannot read the file or write it as PNM (sample type or channel count)"),
+    (
+        "oiiotool",
+        r"(?i)pnm does not support|could not find a format|ERROR: read|error reading",
+        "oiiotool cannot read the file or write it as PNM (sample type or channel count)",
+    ),
     ("dwebp", r"animated WebP", "dwebp does not decode animated WebP"),
     ("heif-dec", r"No decoding plugin", "libheif has no decoding plugin for this payload on this machine"),
     ("magick", r"No decoding plugin", "ImageMagick's libheif has no decoding plugin for this payload on this machine"),

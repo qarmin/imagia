@@ -1,5 +1,5 @@
 //! Container and maker detection for camera raw files. Makers that are not decoded are named in the
-//! unsupported error. `doc/raw_own.md` lists the documents each maker format is
+//! unsupported error. `docs/FORMATS.md` lists the documents each maker format is
 //! written from (clean-room rules included).
 
 use super::tiff::Tiff;

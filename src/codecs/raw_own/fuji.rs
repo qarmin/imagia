@@ -9,10 +9,12 @@
 //! non-zero `0x0122` (SuperCCD SR) are refused. Crop origin and size are records `0x0110` and `0x0111`. Derived from
 //! hex analysis of sample files; checked against LibRaw output. The compressed variants are not decoded.
 
-use super::tiff::{Tiff, first_uint, uints};
-use super::{Cfa, RawMosaic, SensorLayout, corrupt, samples, superccd, unsupported};
-use crate::Result;
-use crate::codecs::DecodeOptions;
+use super::{
+    Cfa, RawMosaic, SensorLayout, corrupt, samples, superccd,
+    tiff::{Tiff, first_uint, uints},
+    unsupported,
+};
+use crate::{Result, codecs::DecodeOptions};
 
 const RAW_SIZE: u16 = 0x0100;
 const CROP_ORIGIN: u16 = 0x0110;

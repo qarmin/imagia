@@ -1,7 +1,6 @@
 //! AVIF decoding through imagia-avif (pure Rust, AV1 by a vendored rav1d). 8-bit RGB(A) output.
 
-use crate::codecs::DecodeOptions;
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Result, codecs::DecodeOptions};
 
 const CODEC: &str = "avif";
 

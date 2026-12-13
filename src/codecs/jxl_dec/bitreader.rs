@@ -155,7 +155,7 @@ impl<'a> BitReader<'a> {
 
     /// Whole bytes from the current byte-aligned position.
     pub(crate) fn read_bytes(&mut self, n: usize) -> Result<&'a [u8]> {
-        debug_assert!(self.pos & 7 == 0);
+        debug_assert_eq!(self.pos & 7, 0);
         let start = self.pos >> 3;
         let end = start.checked_add(n).filter(|&e| e <= self.data.len());
         let end = end.ok_or_else(|| Error::corrupt(CODEC, "truncated codestream"))?;
