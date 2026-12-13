@@ -92,7 +92,7 @@
 - The built-in source is `cli/assets/bench_source.jpg` (`corpuss/photo_01.jpg` shrunk to 2048 pixels, quality 92), a copy inside the crate so `cargo install` and `cargo publish` work; `bench` shrinks it further to `--size`.
 - Builds for other machines use `cargo zigbuild` against glibc 2.28 (as in `just install`), not static musl.
 - `export-all`, `roundtrip` and `bench` adapt the picture when an encoder refuses it (size of retro formats, bit depth, channels, 256 or 2 colours) instead of skipping the encoder; `export-all` only writes, comparing is `roundtrip`'s job.
-- Errors of the command use `anyhow`; the library keeps `thiserror`.
+- Errors are typed enums derived with `thiserror` in the library, the CLI (`CliError`) and the bench crate (`BenchError`); `anyhow` is not used, so every failure has a matching variant and a `#[source]` instead of a free-form context string.
 
 ## Camera raw
 - Camera raw (feature `raw`, `src/codecs/raw_own/`) is only the own clean-room decoder; `rawler` is not a dependency of the library. It stays an optional dependency of the `raw-reference` feature, used only by `examples/rawler_dump.rs` as a second reference next to LibRaw (black-box comparison with `scripts/verify_raw_libraw.py`). Maker files without a colour matrix get one estimated from the embedded JPEG: against LibRaw's development (its own per-camera matrices) the median hue angle over 32 maker files was 2.0 degrees for the own decoder and 3.8 for rawler (`scripts/raw_hue_compare.py`, December 2026). Rules (no reading of other raw decoders' code, black-box comparison only) and documents are in `docs/FORMATS.md`.

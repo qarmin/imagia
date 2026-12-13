@@ -1,9 +1,6 @@
 #![cfg_attr(not(feature = "c-reference"), allow(dead_code, unused_imports))]
 
 #[cfg(feature = "c-reference")]
-use anyhow::bail;
-use anyhow::{Result, anyhow, ensure};
-#[cfg(feature = "c-reference")]
 use turbojpeg_sys as tj;
 
 #[cfg(feature = "c-reference")]
@@ -13,8 +10,13 @@ use super::{
     imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
 };
 #[cfg(feature = "c-reference")]
+use crate::error::{BenchError, bail};
+#[cfg(feature = "c-reference")]
 use crate::image::Photometric;
-use crate::image::{Image, Shape};
+use crate::{
+    error::{BenchError, Result, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS_SV1: &str = "1.2.840.10008.1.2.4.70";
 pub const TS_PROCESS14: &str = "1.2.840.10008.1.2.4.57";
@@ -93,7 +95,7 @@ impl Decoder for JpegDecoder {
     }
     fn decode(&self, stream: &[u8], shape: Shape) -> Result<Image> {
         let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(stream));
-        let pixels = decoder.decode().map_err(|e| anyhow!("jpeg-decoder: {e}"))?;
+        let pixels = decoder.decode().map_err(|e| BenchError::codec("jpeg-decoder", &e))?;
         let n = shape.samples();
         let samples: Vec<u16> = if pixels.len() == n * 2 {
             pixels
@@ -135,7 +137,7 @@ impl Decoder for ZuneDecoder {
         };
         let options = DecoderOptions::default().jpeg_set_out_colorspace(out);
         let mut d = zune_jpeg::JpegDecoder::new_with_options(std::io::Cursor::new(stream), options);
-        let pixels = d.decode().map_err(|e| anyhow!("zune-jpeg: {e:?}"))?;
+        let pixels = d.decode().map_err(|e| BenchError::codec_debug("zune-jpeg", &e))?;
         ensure!(pixels.len() == shape.samples(), "{} bytes", pixels.len());
         Image::new(shape, pixels.into_iter().map(u16::from).collect())
     }

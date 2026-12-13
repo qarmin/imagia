@@ -2,7 +2,6 @@
 
 use std::io::Cursor;
 
-use anyhow::{Result, anyhow, ensure};
 #[cfg(feature = "c-reference")]
 use jpegxl_rs::encode::{ColorEncoding, EncoderFrame, EncoderSpeed, ImageInfo};
 
@@ -10,7 +9,10 @@ use super::{
     Decoder, Encoder, Format, Lang, Library, gray,
     imagia::{ImagiaDecoder, ImagiaEncoder, eight_or_sixteen},
 };
-use crate::image::{Image, Shape};
+use crate::{
+    error::{BenchError, Result, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.110";
 
@@ -164,7 +166,7 @@ impl Encoder for Jxl {
                 };
                 config
                     .encode(&bytes, w, h, layout)
-                    .map_err(|e| anyhow!("jxl-encoder: {e:?}"))
+                    .map_err(|e| BenchError::codec_debug("jxl-encoder", &e))
             }
         }
     }
@@ -221,6 +223,6 @@ impl Decoder for LibjxlDecoder {
 fn stream_bits(stream: &[u8]) -> Result<u32> {
     let image = jxl_oxide::JxlImage::builder()
         .read(Cursor::new(stream))
-        .map_err(|e| anyhow!("jxl-oxide: {e}"))?;
+        .map_err(|e| BenchError::codec("jxl-oxide", &e))?;
     Ok(image.image_header().metadata.bit_depth.bits_per_sample())
 }

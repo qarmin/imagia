@@ -6,6 +6,7 @@ mod bench;
 mod codecs;
 mod corpus;
 mod encode_suite;
+mod error;
 mod image;
 mod jpeg_suite;
 mod matrix;
@@ -18,7 +19,7 @@ static ALLOC: alloc::Counting = alloc::Counting;
 
 use std::{path::PathBuf, time::Duration};
 
-use anyhow::{Context, Result, bail};
+use crate::error::{BenchError, Result, ensure};
 
 struct Args {
     manifest: PathBuf,
@@ -55,7 +56,7 @@ fn parse() -> Result<(String, Args)> {
         per_category: None,
     };
     while let Some(flag) = it.next() {
-        let mut value = || it.next().with_context(|| format!("{flag} needs a value"));
+        let mut value = || it.next().ok_or_else(|| BenchError::MissingValue { flag: flag.clone() });
         match flag.as_str() {
             "--manifest" => a.manifest = value()?.into(),
             "--out" => a.out = value()?.into(),
@@ -79,7 +80,12 @@ fn parse() -> Result<(String, Args)> {
                     .extend([" r3 ", " cb32", "b32x32", " d2 ", "nomct", "noct"].map(str::to_owned));
             }
             other if !other.starts_with("--") => {}
-            other => bail!("unknown flag {other}"),
+            other => {
+                return Err(BenchError::Unknown {
+                    kind: "flag",
+                    name: other.to_string(),
+                });
+            }
         }
     }
     Ok((command, a))
@@ -244,7 +250,7 @@ fn main() -> Result<()> {
                 std::fs::create_dir_all(&dir)?;
                 for i in picks {
                     let jpeg = corpus::strip_jpeg_metadata(&frames[i]);
-                    anyhow::ensure!(
+                    ensure!(
                         imagia::decode(&jpeg).is_ok(),
                         "{} frame {i} does not decode",
                         path.display()
@@ -328,7 +334,9 @@ fn main() -> Result<()> {
             // `progressive <in.jpg> <out.jpg> [quality] [sequential]`: libjpeg-turbo's progressive re-encode, for `prof`.
             let pos: Vec<String> = std::env::args().skip(2).filter(|a| !a.starts_with("--")).collect();
             let [input, output, rest @ ..] = pos.as_slice() else {
-                bail!("progressive <in.jpg> <out.jpg> [quality] [sequential]")
+                return Err(BenchError::Usage(
+                    "progressive <in.jpg> <out.jpg> [quality] [sequential]",
+                ));
             };
             let q: i32 = rest.first().map_or(Ok(90), |s| s.parse())?;
             let progressive = rest.get(1).is_none_or(|s| s != "sequential");
@@ -355,7 +363,7 @@ fn main() -> Result<()> {
             // quarter, eighth, encode, thumb; `turbo-*` runs libjpeg-turbo's equivalent (c-reference builds).
             let pos: Vec<String> = std::env::args().skip(2).filter(|a| !a.starts_with("--")).collect();
             let [op, file, rest @ ..] = pos.as_slice() else {
-                bail!("prof <op> <file> [iterations]")
+                return Err(BenchError::Usage("prof <op> <file> [iterations]"));
             };
             let n: usize = rest.first().map_or(Ok(20), |s| s.parse())?;
             let bytes = std::fs::read(file)?;
@@ -383,7 +391,12 @@ fn main() -> Result<()> {
                         &bytes,
                         if op.ends_with("-half") { &pix_half } else { &pix_full },
                     )?,
-                    other => bail!("unknown op {other}"),
+                    other => {
+                        return Err(BenchError::Unknown {
+                            kind: "op",
+                            name: other.to_string(),
+                        });
+                    }
                 };
             }
             let ms = start.elapsed().as_secs_f64() * 1e3 / n as f64;
@@ -415,7 +428,7 @@ fn main() -> Result<()> {
         "compare" => {
             let files: Vec<String> = std::env::args().skip(2).filter(|a| !a.starts_with("--")).collect();
             let [a, b] = files.as_slice() else {
-                bail!("compare <before.json> <after.json>")
+                return Err(BenchError::Usage("compare <before.json> <after.json>"));
             };
             print!("{}", compare(a, b)?);
         }
@@ -636,7 +649,7 @@ fn compare(before: &str, after: &str) -> Result<String> {
     type Runs = BTreeMap<(String, String), (f64, Option<f64>)>;
     fn load(path: &str) -> Result<Runs> {
         let rows: Vec<serde_json::Value> =
-            serde_json::from_str(&std::fs::read_to_string(path).with_context(|| path.to_owned())?)?;
+            serde_json::from_str(&std::fs::read_to_string(path).map_err(BenchError::file(path))?)?;
         Ok(rows
             .iter()
             .filter_map(|r| {

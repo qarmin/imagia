@@ -1,7 +1,8 @@
 use std::{fmt::Write as _, io::Cursor, time::Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
 use imagia::{ColorType, Encode, Image};
+
+use crate::error::{BenchError, Result, bail};
 
 struct Plain<'a> {
     width: u32,
@@ -129,7 +130,7 @@ fn jxl_encoder_crate(_: &Image, p: &Plain<'_>) -> Result<Vec<u8>> {
         .with_effort(3)
         .with_threads(1)
         .encode(p.data, p.width, p.height, layout)
-        .map_err(|e| anyhow!("jxl-encoder: {e:?}"))
+        .map_err(|e| BenchError::codec_debug("jxl-encoder", &e))
 }
 
 fn entries() -> Vec<Entry> {
@@ -160,7 +161,7 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
         best = best.min(start.elapsed().as_secs_f64());
         last = Some(value);
     }
-    Ok((last.context("no run")?, best))
+    Ok((last.ok_or(BenchError::Missing("no run"))?, best))
 }
 
 /// Number of differing samples after decoding with imagia; `None` when the shape does not match.

@@ -34,7 +34,7 @@ fn shape(encoder: Encoder) -> Option<Shape> {
     }
 }
 
-fn reshape(image: &Image, encoder: Encoder) -> anyhow::Result<Option<Image>> {
+fn reshape(image: &Image, encoder: Encoder) -> imagia::Result<Option<Image>> {
     if encoder == Encoder::Koala {
         let two_colours = image
             .resize(160, 200, Filter::Lanczos3)?
@@ -77,7 +77,7 @@ fn quantize(image: &Image) -> imagia::Result<Image> {
 
 /// Encodes `image`, and when the encoder refuses it, the nearest variant it accepts: the size some formats require,
 /// then fewer bits, other channel layouts, fewer colours. The error is the one of the unchanged picture.
-pub fn fit_and_encode(image: &Image, encoder: Encoder, how: Encode, threads: usize) -> anyhow::Result<Fitted> {
+pub fn fit_and_encode(image: &Image, encoder: Encoder, how: Encode, threads: usize) -> imagia::Result<Fitted> {
     let (base, mut notes) = match reshape(image, encoder)? {
         Some(resized) => {
             let note = format!("resized to {}x{}", resized.width(), resized.height());
@@ -106,7 +106,7 @@ pub fn fit_and_encode(image: &Image, encoder: Encoder, how: Encode, threads: usi
             });
         }
     }
-    Err(first_error.into())
+    Err(first_error)
 }
 
 /// Decodes what `fit_and_encode` wrote; DICOM RLE has no header, so the shape comes from the encoded picture.

@@ -3,11 +3,13 @@
 
 use std::io::{Read, Write};
 
-use anyhow::{Result, ensure};
 use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
 
 use super::{Decoder, Encoder, Format, Lang, Library};
-use crate::image::{Image, Shape};
+use crate::{
+    error::{Result, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS: &str = "1.2.840.10008.1.2.1.99";
 

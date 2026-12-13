@@ -3,7 +3,6 @@
 #[cfg(feature = "c-reference")]
 use std::ffi::c_void;
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
 use openjp2::{
     ColorSpace, CoreImage, CoreImageComp, DecodeParameters, EncodeParameters, Image as J2kImage, ProgressionOrder,
 };
@@ -14,7 +13,10 @@ use super::{
     Decoder, Encoder, Format, Lang, Library, gray,
     imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
 };
-use crate::image::{Image, Shape};
+use crate::{
+    error::{BenchError, Result, bail, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.90";
 
@@ -233,7 +235,7 @@ fn encode_openjp2(image: &Image, options: Options) -> Result<Vec<u8>> {
     params.low_level().tcp_mct = i8::from(!gray(s) && options.mct);
     J2kImage::from_core_image(core)
         .encode(params)
-        .map_err(|e| anyhow!("openjp2: {e}"))
+        .map_err(|e| BenchError::codec("openjp2", &e))
 }
 
 struct Openjp2Decoder {
@@ -255,7 +257,7 @@ impl Decoder for Openjp2Decoder {
     }
     fn decode(&self, stream: &[u8], shape: Shape) -> Result<Image> {
         let image = J2kImage::from_bytes_with(stream, DecodeParameters::new().strict(true))
-            .map_err(|e| anyhow!("openjp2: {e}"))?;
+            .map_err(|e| BenchError::codec("openjp2", &e))?;
         let planes = image
             .components()
             .iter()
@@ -266,9 +268,9 @@ impl Decoder for Openjp2Decoder {
                     c.prec,
                     c.sgnd
                 );
-                let data = c.data().ok_or_else(|| anyhow!("no samples"))?;
+                let data = c.data().ok_or(BenchError::Missing("no samples"))?;
                 data.iter()
-                    .map(|&v| u16::try_from(v).map_err(|_| anyhow!("sample {v}")))
+                    .map(|&v| u16::try_from(v).map_err(|_| BenchError::Invalid(format!("sample {v}"))))
                     .collect()
             })
             .collect::<Result<Vec<Vec<u16>>>>()?;
@@ -296,9 +298,11 @@ impl Decoder for HayroDecoder {
             strict: true,
             ..Default::default()
         };
-        let image = hayro_jpeg2000::Image::new(stream, &settings).map_err(|e| anyhow!("hayro: {e:?}"))?;
+        let image = hayro_jpeg2000::Image::new(stream, &settings).map_err(|e| BenchError::codec_debug("hayro", &e))?;
         let mut ctx = hayro_jpeg2000::DecoderContext::default();
-        let decoded = image.decode(&mut ctx).map_err(|e| anyhow!("hayro: {e:?}"))?;
+        let decoded = image
+            .decode(&mut ctx)
+            .map_err(|e| BenchError::codec_debug("hayro", &e))?;
         let planes = decoded
             .components()
             .iter()
@@ -534,7 +538,7 @@ pub fn decode_openjpeg(stream: &[u8], shape: Shape) -> Result<Image> {
             let data = std::slice::from_raw_parts(comp.data, shape.pixels());
             planes.push(
                 data.iter()
-                    .map(|&v| u16::try_from(v).context("sample"))
+                    .map(|&v| u16::try_from(v).ok_or(BenchError::Missing("sample")))
                     .collect::<Result<Vec<u16>>>()?,
             );
         }

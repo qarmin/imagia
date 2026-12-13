@@ -1,8 +1,9 @@
 use std::{cell::Cell, path::Path};
 
-use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};
 use imagia::{BlockFormat, Encode, Format, PngFilter, Subsampling, TiffCompression};
+
+use crate::error::{CliError, Result};
 
 /// Every encoder of the library; within a format the first one is the default for its file extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ValueEnum)]
@@ -509,7 +510,10 @@ impl EncodeArgs {
             .map(Param::flag)
             .collect();
         if !unused.is_empty() {
-            bail!("encoder {} does not take {}", encoder.name(), unused.join(", "));
+            return Err(CliError::UnusedParams {
+                encoder: encoder.name(),
+                params: unused.join(", "),
+            });
         }
         Ok(how)
     }
@@ -971,7 +975,9 @@ impl Encoder {
 
     pub fn for_path(path: &Path) -> Result<Self> {
         let Some(ext) = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) else {
-            bail!("{} has no extension, choose an encoder with --encoder", path.display());
+            return Err(CliError::NoExtension {
+                path: path.to_path_buf(),
+            });
         };
         match ext.as_str() {
             "pfm" => return Ok(Self::Pfm),
@@ -981,11 +987,14 @@ impl Encoder {
             _ => {}
         }
         let Some(format) = Format::from_extension(&ext) else {
-            bail!("unknown extension .{ext}, choose an encoder with --encoder");
+            return Err(CliError::UnknownExtension { ext });
         };
         match Self::all().iter().find(|e| e.format() == format) {
             Some(&e) => Ok(e),
-            None => bail!("no encoder writes {format:?} (.{ext})"),
+            None => Err(CliError::NoEncoderForFormat {
+                format: format!("{format:?}"),
+                ext,
+            }),
         }
     }
 

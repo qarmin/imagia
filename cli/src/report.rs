@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use anyhow::{Result, bail};
+use crate::error::{ReportError, Result};
 
 pub const MARKER: &str = "# imagia-bench v1";
 
@@ -43,7 +43,7 @@ pub fn format_ms(ms: Option<f64>) -> String {
     }
 }
 
-fn parse_ms(s: &str) -> Result<Option<f64>> {
+fn parse_ms(s: &str) -> Result<Option<f64>, std::num::ParseFloatError> {
     Ok(if s == "-" { None } else { Some(s.parse()?) })
 }
 
@@ -124,10 +124,10 @@ impl Report {
 
     /// Reads the first report in `text`, ignoring whatever surrounds it (shell prompts, other output) and lines that
     /// do not parse (wrapped by a terminal while copying).
-    pub fn parse(text: &str) -> Result<Self> {
+    pub fn parse(text: &str) -> Result<Self, ReportError> {
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
         let Some(start) = lines.iter().position(|l| l.starts_with(MARKER)) else {
-            bail!("no `{MARKER}` line");
+            return Err(ReportError::MissingMarker { marker: MARKER });
         };
         let mut report = Self {
             build: String::new(),
@@ -166,7 +166,7 @@ impl Report {
             }
         }
         if report.threads.is_empty() {
-            bail!("the report has no `# run: threads=...` line");
+            return Err(ReportError::MissingRunLine);
         }
         Ok(report)
     }

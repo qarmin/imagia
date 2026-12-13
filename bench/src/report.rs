@@ -4,12 +4,11 @@ use std::{
     path::Path,
 };
 
-use anyhow::Result;
-
 use crate::{
     bench::{DecodeResult, EncodeResult, Outcome, TOO_SLOW},
     codecs::{Decoder, Encoder, Format},
     corpus::Sample,
+    error::Result,
 };
 
 pub struct Run<'a> {
@@ -127,10 +126,7 @@ pub fn write_csv(run: &Run<'_>, dir: &Path) -> Result<()> {
             })
         }))
         .collect();
-    std::fs::write(
-        dir.join("lossless.json"),
-        serde_json::to_string_pretty(&json).map_err(|e| anyhow::anyhow!(e))?,
-    )?;
+    std::fs::write(dir.join("lossless.json"), serde_json::to_string_pretty(&json)?)?;
     Ok(())
 }
 

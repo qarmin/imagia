@@ -1,9 +1,11 @@
 use std::{fmt::Write as _, path::PathBuf};
 
-use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use crate::report::{Report, Row, format_ms};
+use crate::{
+    error::{CliError, Result},
+    report::{Report, Row, format_ms},
+};
 
 #[derive(Debug, Clone, Args)]
 pub struct CompareArgs {
@@ -144,12 +146,18 @@ pub fn run(args: &CompareArgs) -> Result<()> {
         .reports
         .iter()
         .map(|p| {
-            let text = std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?;
-            Report::parse(&text).with_context(|| format!("parsing {}", p.display()))
+            let text = std::fs::read_to_string(p).map_err(|source| CliError::Read {
+                path: p.clone(),
+                source,
+            })?;
+            Report::parse(&text).map_err(|source| CliError::ParseReport {
+                path: p.clone(),
+                source,
+            })
         })
         .collect::<Result<Vec<_>>>()?;
     if reports.len() < 2 {
-        bail!("give at least two reports");
+        return Err(CliError::TooFewReports);
     }
     print!("{}", compare(&reports));
     Ok(())

@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
-use anyhow::Result;
 use clap::Args;
 use imagia::Image;
 
 use crate::{
     Selection,
     encoder::Encoder,
+    error::Result,
     fit::{decode, fit_and_encode},
     source::{Source, describe},
 };

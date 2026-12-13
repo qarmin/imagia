@@ -8,6 +8,9 @@
 //! bench_item to-pnm <file> <out.pnm>            source picture for external encoders
 //! ```
 
+#[path = "../error.rs"]
+#[expect(dead_code, unused_imports, unused_macros, reason = "shared with the other binaries")]
+mod error;
 #[path = "../ref_decoders.rs"]
 mod ref_decoders;
 
@@ -16,10 +19,11 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{Context, Result, anyhow, bail};
 use imagia::{ColorType, Encode, Image};
 use ref_decoders::Out;
 use serde_json::{Value, json};
+
+use crate::error::{BenchError, Result, bail};
 
 struct Opts {
     threads: usize,
@@ -41,7 +45,7 @@ fn parse_opts(args: &[String]) -> Result<Opts> {
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        let mut value = || it.next().with_context(|| format!("{flag} needs a value"));
+        let mut value = || it.next().ok_or_else(|| BenchError::MissingValue { flag: flag.clone() });
         match flag.as_str() {
             "--threads" => o.threads = value()?.parse()?,
             "--warmup" => o.warmup = value()?.parse()?,
@@ -49,7 +53,12 @@ fn parse_opts(args: &[String]) -> Result<Opts> {
             "--limit-ms" => o.limit_ms = value()?.parse()?,
             "--ref" => o.reference = Some(value()?.clone()),
             "--fmt" => o.fmt = value()?.clone(),
-            other => bail!("unknown flag {other}"),
+            other => {
+                return Err(BenchError::Unknown {
+                    kind: "flag",
+                    name: other.to_string(),
+                });
+            }
         }
     }
     Ok(o)
@@ -132,7 +141,7 @@ fn find_matrix(name: &str) -> Result<ref_decoders::Decoder> {
     ref_decoders::decoders()
         .into_iter()
         .find(|d| d.name == name)
-        .ok_or_else(|| anyhow!("no in-process decoder {name}"))
+        .ok_or_else(|| BenchError::Invalid(format!("no in-process decoder {name}")))
 }
 
 fn matrix_name(id: &str) -> Result<&'static str> {
@@ -148,7 +157,12 @@ fn matrix_name(id: &str) -> Result<&'static str> {
         "dcmnorm-jpegls" => "dcmnorm-jpegls",
         "openjp2" => "openjp2",
         "hayro-jpeg2000" => "hayro-jpeg2000",
-        other => bail!("unknown in-process decoder {other}"),
+        other => {
+            return Err(BenchError::Unknown {
+                kind: "in-process decoder",
+                name: other.to_string(),
+            });
+        }
     })
 }
 
@@ -161,8 +175,8 @@ fn jxl_oxide_render(bytes: &[u8], threads: usize) -> Result<usize> {
     let image = jxl_oxide::JxlImage::builder()
         .pool(pool)
         .read(std::io::Cursor::new(bytes))
-        .map_err(|e| anyhow!("{e}"))?;
-    let render = image.render_frame(0).map_err(|e| anyhow!("{e}"))?;
+        .map_err(|e| BenchError::decoder(&e))?;
+    let render = image.render_frame(0).map_err(|e| BenchError::decoder(&e))?;
     Ok(render.image_all_channels().width())
 }
 
@@ -235,7 +249,7 @@ fn compare(reference: &Out, other: &Out) -> (String, bool) {
 }
 
 fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err(anyhow!("panic")))
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err(BenchError::Panic(String::new())))
 }
 
 fn check_against(reference: &str, bytes: &[u8], other: &Out) -> (String, bool) {
@@ -281,7 +295,7 @@ fn plain(image: &Image) -> Result<(u32, u32, usize, &[u8])> {
         image.width(),
         image.height(),
         channels,
-        image.as_u8().context("source must be 8-bit")?,
+        image.as_u8().ok_or(BenchError::Missing("source must be 8-bit"))?,
     ))
 }
 
@@ -327,7 +341,12 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "miff" => Encode::Miff,
         "dds" => Encode::Dds,
         "pcx" => Encode::Pcx,
-        other => bail!("unknown imagia encoder {other}"),
+        other => {
+            return Err(BenchError::Unknown {
+                kind: "imagia encoder",
+                name: other.to_string(),
+            });
+        }
     })
 }
 
@@ -379,7 +398,7 @@ fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec
                 .with_effort(3)
                 .with_threads(threads)
                 .encode(data, width, height, layout)
-                .map_err(|e| anyhow!("{e:?}"))?
+                .map_err(|e| BenchError::decoder_debug(&e))?
         }
         "jpeg-encoder" => {
             let mut out = Vec::new();
@@ -402,9 +421,14 @@ fn encode_once(id: &str, fmt: &str, image: &Image, threads: usize) -> Result<Vec
             } else {
                 e.encode_rgb(data, width, height)
             };
-            out.map_err(|e| anyhow!("{e:?}"))?
+            out.map_err(|e| BenchError::decoder_debug(&e))?
         }
-        other => bail!("unknown in-process encoder {other}"),
+        other => {
+            return Err(BenchError::Unknown {
+                kind: "in-process encoder",
+                name: other.to_string(),
+            });
+        }
     })
 }
 
@@ -460,7 +484,10 @@ fn read_pnm(path: &str) -> Result<Out> {
             pos += 1;
         }
         Ok(String::from_utf8(
-            bytes.get(start..pos).context("truncated header")?.to_vec(),
+            bytes
+                .get(start..pos)
+                .ok_or(BenchError::Missing("truncated header"))?
+                .to_vec(),
         )?)
     };
     let magic = token()?;
@@ -476,10 +503,12 @@ fn read_pnm(path: &str) -> Result<Out> {
     let height: usize = token()?.parse()?;
     if magic == "P4" {
         let row = width.div_ceil(8);
-        let body = bytes.get(pos + 1..).context("truncated bitmap")?;
+        let body = bytes.get(pos + 1..).ok_or(BenchError::Missing("truncated bitmap"))?;
         let mut data = Vec::with_capacity(width * height);
         for y in 0..height {
-            let line = body.get(y * row..(y + 1) * row).context("truncated bitmap")?;
+            let line = body
+                .get(y * row..(y + 1) * row)
+                .ok_or(BenchError::Missing("truncated bitmap"))?;
             data.extend((0..width).map(|x| if line[x / 8] >> (7 - x % 8) & 1 == 1 { 0 } else { 255 }));
         }
         return Ok(Out {
@@ -518,13 +547,13 @@ fn read_pam(rest: &[u8]) -> Result<Out> {
     let end = rest
         .windows(7)
         .position(|w| w == b"ENDHDR\n")
-        .context("PAM without ENDHDR")?;
+        .ok_or(BenchError::Missing("PAM without ENDHDR"))?;
     let header = std::str::from_utf8(&rest[..end])?;
     let field = |name: &str| -> Result<usize> {
         let line = header
             .lines()
             .find_map(|l| l.strip_prefix(name))
-            .with_context(|| format!("PAM without {name}"))?;
+            .ok_or_else(|| BenchError::Invalid(format!("PAM without {name}")))?;
         Ok(line.trim().parse()?)
     };
     let (width, height, channels, max) = (field("WIDTH")?, field("HEIGHT")?, field("DEPTH")?, field("MAXVAL")?);
@@ -563,7 +592,7 @@ fn write_pnm(image: &Image, path: &str) -> Result<()> {
 
 fn real_main(args: &[String]) -> Result<Value> {
     let [cmd, rest @ ..] = args else {
-        bail!("usage: bench_item decode|encode|check|check-enc|to-pnm ...")
+        return Err(BenchError::Usage("bench_item decode|encode|check|check-enc|to-pnm ..."));
     };
     match (cmd.as_str(), rest) {
         ("decode", [id, file, opts @ ..]) => run_decode(id, file, &parse_opts(opts)?),

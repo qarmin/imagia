@@ -1,9 +1,12 @@
 use std::{path::PathBuf, time::Instant};
 
-use anyhow::{Context, Result};
 use imagia::{Decode, Format, Metadata};
 
-use crate::{encoder::Encoder, source::describe};
+use crate::{
+    encoder::Encoder,
+    error::{CliError, Result},
+    source::describe,
+};
 
 /// Prints each file; `false` when any of them could not be read.
 pub fn run(files: &[PathBuf]) -> bool {
@@ -18,7 +21,10 @@ pub fn run(files: &[PathBuf]) -> bool {
 }
 
 fn show(path: &PathBuf) -> Result<()> {
-    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|source| CliError::Read {
+        path: path.clone(),
+        source,
+    })?;
     println!("{}", path.display());
     println!("  file:      {} bytes", bytes.len());
     let format = Format::detect(&bytes);
@@ -33,7 +39,7 @@ fn show(path: &PathBuf) -> Result<()> {
         );
     }
     let start = Instant::now();
-    let (image, metadata) = Decode::new(&bytes).run_with_metadata().context("decoding")?;
+    let (image, metadata) = Decode::new(&bytes).run_with_metadata().map_err(CliError::Decode)?;
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;
     println!("  decoded:   {} in {elapsed:.1} ms", describe(&image));
     if let Ok(frames) = Decode::new(&bytes).frames()

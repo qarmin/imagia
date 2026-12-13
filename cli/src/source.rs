@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
 use imagia::{Decode, Image, ops::Filter};
+
+use crate::error::{CliError, Result};
 
 /// `corpuss/photo_01.jpg` shrunk to 2048 pixels on the longer side, used when no input file is given.
 const BUILTIN: &[u8] = include_bytes!("../assets/bench_source.jpg");
@@ -15,11 +16,17 @@ impl Source {
     pub fn load(path: Option<&Path>, longest_side: Option<u32>) -> Result<Self> {
         let (label, image) = match path {
             Some(path) => {
-                let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+                let bytes = std::fs::read(path).map_err(|source| CliError::Read {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
                 let image = Decode::new(&bytes)
                     .orient(true)
                     .run()
-                    .with_context(|| format!("decoding {}", path.display()))?;
+                    .map_err(|source| CliError::DecodeFile {
+                        path: path.to_path_buf(),
+                        source,
+                    })?;
                 let label = path
                     .file_name()
                     .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
@@ -27,7 +34,7 @@ impl Source {
             }
             None => (
                 "builtin".to_owned(),
-                Decode::new(BUILTIN).run().context("decoding the builtin image")?,
+                Decode::new(BUILTIN).run().map_err(CliError::DecodeBuiltin)?,
             ),
         };
         let image = match longest_side {

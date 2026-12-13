@@ -4,12 +4,14 @@
 
 use std::{fmt::Write as _, time::Instant};
 
-use anyhow::{Context, Result, anyhow, bail};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
 use imagia::{ColorType, Image as FImage, Scale};
 use serde::Serialize;
 
-use crate::alloc::peak_during;
+use crate::{
+    alloc::peak_during,
+    error::{BenchError, Result, bail},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum Op {
@@ -163,7 +165,7 @@ impl Pixels {
             width: img.width(),
             height: img.height(),
             channels: img.channels(),
-            data: img.as_u8().context("8-bit")?.to_vec(),
+            data: img.as_u8().ok_or(BenchError::Missing("8-bit"))?.to_vec(),
         })
     }
 
@@ -209,13 +211,13 @@ fn resize(p: &Pixels, w: u32, h: u32, filter: FilterType) -> Result<Pixels> {
 fn jpeg_decoder(input: &[u8], scale: Scale) -> Result<Pixels> {
     let mut d = jpeg_decoder::Decoder::new(input);
     d.read_info()?;
-    let info = d.info().ok_or_else(|| anyhow!("no info"))?;
+    let info = d.info().ok_or(BenchError::Missing("no info"))?;
     let (w, h) = scaled_size(u32::from(info.width), u32::from(info.height), scale);
     if scale != Scale::Full {
         d.scale(u16::try_from(w)?, u16::try_from(h)?)?;
     }
     let data = d.decode()?;
-    let info = d.info().ok_or_else(|| anyhow!("no info"))?;
+    let info = d.info().ok_or(BenchError::Missing("no info"))?;
     let channels = match info.pixel_format {
         jpeg_decoder::PixelFormat::L8 => 1,
         jpeg_decoder::PixelFormat::RGB24 => 3,
@@ -274,9 +276,12 @@ fn image_rs_encode(p: &Pixels) -> Result<Vec<u8>> {
 fn zenjpeg_decode(input: &[u8]) -> Result<Pixels> {
     let result = zenjpeg::decoder::Decoder::new()
         .decode(input, enough::Unstoppable)
-        .map_err(|e| anyhow!("zenjpeg: {e:?}"))?;
+        .map_err(|e| BenchError::codec_debug("zenjpeg", &e))?;
     let (width, height) = result.dimensions();
-    let data = result.pixels_u8().ok_or_else(|| anyhow!("zenjpeg: not u8"))?.to_vec();
+    let data = result
+        .pixels_u8()
+        .ok_or(BenchError::Missing("zenjpeg: not u8"))?
+        .to_vec();
     let channels = data.len() / (width as usize * height as usize);
     if channels != 1 && channels != 3 {
         bail!("zenjpeg: {channels} channels");
@@ -301,10 +306,10 @@ fn zenjpeg_encode(p: &Pixels) -> Result<Vec<u8>> {
     };
     let mut enc = config
         .encode_from_bytes(p.width, p.height, layout)
-        .map_err(|e| anyhow!("zenjpeg: {e:?}"))?;
+        .map_err(|e| BenchError::codec_debug("zenjpeg", &e))?;
     enc.push_packed(&p.data, enough::Unstoppable)
-        .map_err(|e| anyhow!("zenjpeg: {e:?}"))?;
-    enc.finish().map_err(|e| anyhow!("zenjpeg: {e:?}"))
+        .map_err(|e| BenchError::codec_debug("zenjpeg", &e))?;
+    enc.finish().map_err(|e| BenchError::codec_debug("zenjpeg", &e))
 }
 
 fn mozjpeg_encode(p: &Pixels, fastest: bool) -> Result<Vec<u8>> {
@@ -319,7 +324,7 @@ fn mozjpeg_encode(p: &Pixels, fastest: bool) -> Result<Vec<u8>> {
     } else {
         encoder.encode_rgb(&p.data, p.width, p.height)
     };
-    out.map_err(|e| anyhow!("mozjpeg-rs: {e:?}"))
+    out.map_err(|e| BenchError::codec_debug("mozjpeg-rs", &e))
 }
 
 /// data-hub without `fastjpeg`: full decode, resize so the shorter side ratio reaches 512, encode q90.
@@ -344,11 +349,11 @@ fn jpeg_decoder_thumbnail(input: &[u8]) -> Result<Vec<u8>> {
 
 #[cfg(feature = "c-reference")]
 mod turbo {
-    use anyhow::{Result, anyhow};
     use imagia::Scale;
     use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor, Subsamp};
 
     use super::Pixels;
+    use crate::error::{BenchError, Result};
 
     pub fn decode(input: &[u8], scale: Scale) -> Result<Pixels> {
         let mut d = Decompressor::new()?;
@@ -426,7 +431,7 @@ mod turbo {
             })
             .min_by_key(|&&f| header.scaled(f).width * header.scaled(f).height)
             .copied()
-            .ok_or_else(|| anyhow!("no scale"))?;
+            .ok_or(BenchError::Missing("no scale"))?;
         let s = header.scaled(best);
         let mut pixels = vec![0_u8; s.width * s.height * 3];
         let mut d = Decompressor::new()?;
@@ -441,7 +446,8 @@ mod turbo {
                 format: PixelFormat::RGB,
             },
         )?;
-        let rgb = image::RgbImage::from_raw(s.width as u32, s.height as u32, pixels).ok_or_else(|| anyhow!("rgb"))?;
+        let rgb =
+            image::RgbImage::from_raw(s.width as u32, s.height as u32, pixels).ok_or(BenchError::Missing("rgb"))?;
         Ok(turbojpeg::compress_image(&rgb, 90, Subsamp::Sub2x2)?.to_vec())
     }
 }
@@ -572,7 +578,12 @@ pub fn turbo_op(op: &str, bytes: &[u8], decoded: &Pixels) -> Result<usize> {
         "eighth" => turbo::decode(bytes, Scale::Eighth)?.data.len(),
         "encode" | "encode-half" => turbo::encode(decoded)?.len(),
         "thumb" => turbo::thumbnail(bytes)?.len(),
-        other => bail!("unknown op {other}"),
+        other => {
+            return Err(BenchError::Unknown {
+                kind: "op",
+                name: other.to_string(),
+            });
+        }
     })
 }
 
@@ -807,7 +818,8 @@ pub fn bench(inputs: &[(String, Vec<u8>)], runs: usize, max_seconds: f64) -> Res
     let mut rows = Vec::new();
     let mut too_slow: std::collections::HashMap<(Op, Imp), f64> = std::collections::HashMap::new();
     for (name, input) in inputs {
-        let reference = jpeg_decoder(input, Scale::Full).with_context(|| format!("reference decode of {name}"))?;
+        let reference =
+            jpeg_decoder(input, Scale::Full).map_err(BenchError::context(format!("reference decode of {name}")))?;
         let reference_image = FImage::from_u8(
             reference.width,
             reference.height,
@@ -844,12 +856,12 @@ pub fn bench(inputs: &[(String, Vec<u8>)], runs: usize, max_seconds: f64) -> Res
                 }
                 let mut best = f64::MAX;
                 let mut peak = 0;
-                let mut result = Err(anyhow!("not run"));
+                let mut result = Err(BenchError::Missing("not run"));
                 for _ in 0..runs.max(1) {
                     let start = Instant::now();
                     let (r, p) = peak_during(|| {
                         std::panic::catch_unwind(|| run(op, imp, input, &reference, &reference_image))
-                            .unwrap_or_else(|_| Err(anyhow!("PANIC")))
+                            .unwrap_or_else(|_| Err(BenchError::Panic(String::new())))
                     });
                     let t = start.elapsed().as_secs_f64();
                     best = best.min(t);
