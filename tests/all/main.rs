@@ -138,6 +138,7 @@ mod ops_filter;
 mod par;
 mod pkm_etc;
 #[cfg(feature = "png")]
+mod png_raw;
 mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;

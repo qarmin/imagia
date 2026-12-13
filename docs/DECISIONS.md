@@ -82,6 +82,10 @@
 - `Encode::Png` takes fdeflate when a 64 KiB sample from the middle of the filtered data compresses within 5% of miniz_oxide's level 1 (photos), else miniz_oxide level 4 (drawings, text, documents, where fdeflate files are several times larger). `PngWith { level: 1 }` is always fdeflate. On the i.MX6 a 0.8 MP photo takes 182 ms instead of 870 ms for a file about 15% larger; zlib-rs was measured too and is only 10-30% faster than miniz_oxide there.
 - Palette pictures are written unfiltered (as libpng does): smaller and faster than adaptive filtering of indices.
 
+## PNG repair tools (`png_raw`)
+- `imagia::png_raw` gives the scanlines of a PNG as stored (palette indices, 1/2/4-bit samples, 16-bit big-endian) with the chunks before `IDAT` kept verbatim, and writes the leading rows back as a PNG with the same chunks. `Image` stays four colour types on purpose; repair tools such as file_fixer must not change the colour model, so they get this separate, small API instead of a palette type in `Image`.
+- The inflate of `png_raw` hands back only the bytes the decompressor really wrote and works in 2 KiB windows, because a failing call discards its own output: a damaged stream then keeps every row before the damage and no padded ones. With `ignore_checksums` a wrong chunk CRC, a wrong zlib checksum and a missing `IEND` are accepted; without it any of them makes the file incomplete.
+
 ## Command line (`cli/`)
 - The `bench` report is plain text and the only result format (no JSON or CSV): it has to survive being copied from the terminal of a board without file transfer, and `bench-compare` reads it back from pasted files, skipping lines around and inside it that do not parse.
 - `bench` measures 1 and 4 threads by default, not every core: on machines with many cores the codecs scale badly past a few threads and a fixed count keeps machines comparable.

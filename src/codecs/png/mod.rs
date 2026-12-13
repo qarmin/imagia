@@ -5,6 +5,7 @@
 mod deflate;
 pub(crate) use deflate::Deflate;
 mod filter;
+pub(crate) mod raw;
 mod stream;
 #[cfg(feature = "fuzzing")]
 pub use deflate::fuzz_parallel_deflate_roundtrip;
