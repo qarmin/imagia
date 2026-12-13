@@ -203,7 +203,7 @@ fn charls_oversize_width_segment() {
     let expected: Vec<u16> = (0..1_u32)
         .flat_map(|y| (0..66000_u32).map(move |x| ((x / 6000 * 20 + y * 90) % 256) as u16))
         .collect();
-    assert!(image.samples_u16() == expected);
+    assert_eq!(image.samples_u16(), expected);
     let info = imagia::info(&bytes).unwrap();
     assert_eq!((info.width, info.height), (66000, 1));
     assert!(Decode::new(&bytes).run().is_err(), "the default limits stop at 65535");

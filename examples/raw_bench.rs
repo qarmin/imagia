@@ -4,7 +4,7 @@
 //! `scripts/libraw_dump.c`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
-use std::time::Instant;
+use std::{fmt::Write, time::Instant};
 
 use imagia::{
     Decode, Format,
@@ -39,7 +39,7 @@ fn main() {
         };
         if let Ok(meta) = imagia::metadata(&bytes) {
             let exif = meta.exif.as_ref().map_or(0, Vec::len);
-            preview.push_str(&format!("\texif {exif} bytes, orientation {:?}", meta.orientation));
+            let _ = write!(preview, "\texif {exif} bytes, orientation {:?}", meta.orientation);
         }
         match mosaic {
             Ok(m) => {

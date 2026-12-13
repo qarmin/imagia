@@ -38,7 +38,7 @@ fn missing_tiles_are_mid_gray_and_complete_tiles_stay() {
     let cut = &bytes[..bytes.len() / 2];
     let partial = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((partial.width(), partial.height()), (256, 256));
-    assert!(partial != image);
+    assert_ne!(partial, image);
     assert!(
         region_equal(&partial, &image, 0..256, 0..64),
         "the first tile row is complete"

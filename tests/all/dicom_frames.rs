@@ -148,7 +148,10 @@ fn sequential_scan_band_fields_are_ignored() {
     patched[sos + 5 + 2 * n + 1] = 0;
     let shape = shape(&image, Photometric::Monochrome2);
     let expected = decode_frame(TransferSyntax::JpegExtended, &stream, shape).unwrap();
-    assert!(decode_frame(TransferSyntax::JpegExtended, &patched, shape).unwrap() == expected);
+    assert_eq!(
+        decode_frame(TransferSyntax::JpegExtended, &patched, shape).unwrap(),
+        expected
+    );
 }
 
 fn element(group: u16, element: u16, vr: [u8; 2], value: &[u8]) -> Vec<u8> {

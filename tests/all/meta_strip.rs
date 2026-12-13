@@ -277,7 +277,7 @@ fn exiftool_agrees_about_what_is_left() {
 
 fn png_with_text_chunk(png: &[u8], keyword: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
     let mut text = format!("\nexif\n{:8}\n", tiff.len() + 6).into_bytes();
-    let hex: String = b"Exif\0\0".iter().chain(tiff).map(|b| format!("{b:02x}")).collect();
+    let hex = exif_hex(tiff);
     for line in hex.as_bytes().chunks(72) {
         text.extend_from_slice(line);
         text.push(b'\n');
@@ -301,7 +301,7 @@ fn png_with_text_chunk(png: &[u8], keyword: &[u8], compress: bool, tiff: &[u8]) 
 
 fn png_with_itxt_chunk(png: &[u8], compress: bool, tiff: &[u8]) -> Vec<u8> {
     let mut text = format!("\nexif\n{:8}\n", tiff.len() + 6).into_bytes();
-    let hex: String = b"Exif\0\0".iter().chain(tiff).map(|b| format!("{b:02x}")).collect();
+    let hex = exif_hex(tiff);
     text.extend_from_slice(hex.as_bytes());
     text.push(b'\n');
     let mut body = b"Raw profile type exif\0".to_vec();
@@ -397,4 +397,12 @@ fn brotli_compressed_jxl_exif_keeps_the_orientation() {
     assert!(stripped.len() < file.len());
     assert_eq!(imagia::metadata(&stripped).unwrap().orientation, expected);
     assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
+}
+
+fn exif_hex<'a>(tiff: impl IntoIterator<Item = &'a u8>) -> String {
+    use std::fmt::Write;
+    b"Exif\0\0".iter().chain(tiff).fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    })
 }

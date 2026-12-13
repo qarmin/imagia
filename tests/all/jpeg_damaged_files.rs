@@ -155,7 +155,7 @@ fn partial_decode_keeps_the_mcus_before_the_damage_and_grays_the_rest() {
     assert!(got[(h - 4) * w * 3..] != whole_pixels[(h - 4) * w * 3..]);
 
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
-    assert!(intact == whole);
+    assert_eq!(intact, whole);
 }
 
 #[test]
@@ -193,5 +193,5 @@ fn partial_decode_of_a_truncated_progressive_file_keeps_the_scans_before_the_cut
     );
 
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
-    assert!(intact == whole);
+    assert_eq!(intact, whole);
 }

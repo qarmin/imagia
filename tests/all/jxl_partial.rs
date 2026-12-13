@@ -23,7 +23,7 @@ fn truncated_modular_file_keeps_the_complete_groups() {
     Decode::new(cut).run().unwrap_err();
     let partial = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((partial.width(), partial.height()), (600, 600));
-    assert!(partial != image);
+    assert_ne!(partial, image);
     assert!(rows_equal(&partial, &image, 0..200), "the first group row is complete");
     assert_eq!(Decode::new(&bytes).partial(true).run().unwrap(), image);
 }
@@ -37,7 +37,7 @@ fn truncated_lossy_file_keeps_the_complete_groups() {
     Decode::new(cut).run().unwrap_err();
     let partial = Decode::new(cut).partial(true).run().unwrap();
     assert_eq!((partial.width(), partial.height()), (600, 600));
-    assert!(partial != whole);
+    assert_ne!(partial, whole);
     assert!(rows_equal(&partial, &whole, 0..200), "the first group row is complete");
     assert_eq!(Decode::new(&bytes).partial(true).run().unwrap(), whole);
 }

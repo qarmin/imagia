@@ -3,7 +3,7 @@
 //! thread_scaling -- a.jpg b.png ...`. Nothing is written to disk.
 #![allow(clippy::print_stdout, clippy::print_stderr)]
 
-use std::time::Instant;
+use std::{fmt::Write, time::Instant};
 
 use imagia::{Batch, Decode};
 
@@ -22,12 +22,15 @@ fn main() {
             let start = Instant::now();
             let result = Decode::new(bytes).threads(threads).run();
             match result {
-                Ok(_) => line.push_str(&format!(
-                    "  {threads} thread(s) {:.1} ms",
-                    start.elapsed().as_secs_f64() * 1e3
-                )),
+                Ok(_) => {
+                    let _ = write!(
+                        line,
+                        "  {threads} thread(s) {:.1} ms",
+                        start.elapsed().as_secs_f64() * 1e3
+                    );
+                }
                 Err(e) => {
-                    line.push_str(&format!("  error {e}"));
+                    let _ = write!(line, "  error {e}");
                     break;
                 }
             }
