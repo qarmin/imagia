@@ -6,7 +6,7 @@ fn picture(w: u32, h: u32) -> Image {
     let data: Vec<u8> = (0..w as usize * h as usize * 3)
         .map(|i| (i / 3 % 251) as u8 ^ ((i as u32).wrapping_mul(2_654_435_761) >> 29) as u8)
         .collect();
-    Image::from_u8(w, h, ColorType::Rgb, data).unwrap()
+    Image::from_u8(w, h, ColorType::Rgb, data).expect("buffer matches the dimensions")
 }
 
 fn tiled() -> Encode {
