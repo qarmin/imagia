@@ -1,9 +1,10 @@
 use std::{fmt::Write as _, time::Instant};
 
-use anyhow::{Context, Result, bail};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer, images::Image as FirImage};
 use imagia::{ColorType, Image, ops::Filter};
 use pic_scale_safe::{ImageSize, ResamplingFunction};
+
+use crate::error::{BenchError, Result, bail};
 
 const SCALES: [(u32, u32); 3] = [(1, 2), (1, 4), (3, 2)];
 
@@ -108,14 +109,16 @@ fn pic_scale_resize(p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<
         3 => pic_scale_safe::resize_rgb8(p.data, from, to, function),
         _ => pic_scale_safe::resize_rgba8(p.data, from, to, function),
     };
-    out.map_err(|e| anyhow::anyhow!(e))
+    out.map_err(BenchError::Invalid)
 }
 
 fn run(imp: Imp, image: &Image, p: &Plain<'_>, w: usize, h: usize, k: Kernel) -> Result<Vec<u8>> {
     match imp {
         Imp::Imagia => {
             let out = image.resize(w as u32, h as u32, k.ours)?;
-            out.as_u8().map(<[u8]>::to_vec).context("resize output is not 8 bit")
+            out.as_u8()
+                .map(<[u8]>::to_vec)
+                .ok_or(BenchError::Missing("resize output is not 8 bit"))
         }
         Imp::FastImageResize => fir_resize(p, w, h, k),
         Imp::PicScaleSafe => pic_scale_resize(p, w, h, k),
@@ -148,7 +151,7 @@ fn best_of<T>(runs: usize, mut f: impl FnMut() -> Result<T>) -> Result<(T, f64)>
         best = best.min(start.elapsed().as_secs_f64());
         last = Some(value);
     }
-    Ok((last.context("no run")?, best))
+    Ok((last.ok_or(BenchError::Missing("no run"))?, best))
 }
 
 /// Markdown table: time per implementation and PSNR against imagia (the reference column), for three filters.

@@ -1,4 +1,4 @@
-use anyhow::{Result, ensure};
+use crate::error::{BenchError, Result, bail, ensure};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Photometric {
@@ -114,7 +114,7 @@ impl Image {
         let mut samples = Vec::with_capacity(shape.samples());
         for i in 0..shape.pixels() {
             for plane in planes {
-                samples.push(*plane.get(i).ok_or_else(|| anyhow::anyhow!("plane too short"))?);
+                samples.push(*plane.get(i).ok_or(BenchError::Missing("plane too short"))?);
             }
         }
         Self::new(shape, samples)
@@ -142,7 +142,7 @@ impl Image {
         let photometric = match image.color() {
             imagia::ColorType::Gray => Photometric::Monochrome,
             imagia::ColorType::Rgb => Photometric::Rgb,
-            other => anyhow::bail!("{other:?}"),
+            other => bail!("{other:?}"),
         };
         let shape = Shape {
             width: u16::try_from(image.width())?,

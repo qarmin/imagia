@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
 use clap::Args;
 
 use crate::{
     Selection,
+    error::{CliError, Result},
     fit::fit_and_encode,
     source::{Source, output_path},
 };
@@ -29,7 +29,10 @@ pub struct ExportArgs {
 /// `false` when an encoder failed even on the adapted picture.
 pub fn run(args: &ExportArgs) -> Result<bool> {
     let source = Source::load(args.input.as_deref(), args.size)?;
-    std::fs::create_dir_all(&args.output).with_context(|| format!("creating {}", args.output.display()))?;
+    std::fs::create_dir_all(&args.output).map_err(|source| CliError::CreateDir {
+        path: args.output.clone(),
+        source,
+    })?;
     eprintln!("{} {}", source.label, source.describe());
     let stem = source.stem();
     let mut failed = 0;
@@ -39,12 +42,15 @@ pub fn run(args: &ExportArgs) -> Result<bool> {
         match fit_and_encode(&source.image, encoder, encoder.default_encode(), args.threads) {
             Ok(fitted) => {
                 let path = output_path(&args.output, &stem, &name, encoder.extension());
-                std::fs::write(&path, &fitted.bytes).with_context(|| format!("writing {}", path.display()))?;
+                std::fs::write(&path, &fitted.bytes).map_err(|source| CliError::Write {
+                    path: path.clone(),
+                    source,
+                })?;
                 println!("{name:<28} {:>10}  {}", fitted.bytes.len(), fitted.note);
             }
             Err(e) => {
                 failed += 1;
-                println!("{name:<28} {:>10}  error: {e:#}", "-");
+                println!("{name:<28} {:>10}  error: {e}", "-");
             }
         }
     }

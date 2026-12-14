@@ -4,6 +4,7 @@ mod bench;
 mod compare;
 mod convert;
 mod encoder;
+mod error;
 mod export;
 mod fit;
 mod info;
@@ -88,7 +89,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }

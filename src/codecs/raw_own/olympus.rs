@@ -90,13 +90,14 @@ impl<'a> MakerNote<'a> {
     }
 
     pub(super) fn uints(&self, tag: u16) -> Vec<u64> {
-        self.ifd.get(tag).map_or_default(|e| self.view.uints(e))
+        self.ifd.get(tag).map(|e| self.view.uints(e)).unwrap_or_default()
     }
 
     fn signed(&self, tag: u16) -> Vec<i16> {
         self.ifd
             .get(tag)
-            .map_or_default(|e| self.view.uints(e).iter().map(|&v| v as u16 as i16).collect())
+            .map(|e| self.view.uints(e).iter().map(|&v| v as u16 as i16).collect())
+            .unwrap_or_default()
     }
 }
 

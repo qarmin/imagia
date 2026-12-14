@@ -4,13 +4,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::Result;
 use clap::Args;
 use imagia::{Encode, Image};
 
 use crate::{
     Selection,
     encoder::Encoder,
+    error::Result,
     fit::{decode, fit_and_encode},
     machine::Machine,
     report::{Report, Row, Timing},
@@ -80,7 +80,7 @@ fn progress(text: &str) {
 
 fn bench_encoder(image: &Image, encoder: Encoder, args: &BenchArgs) -> Result<Row, String> {
     let how: Encode = encoder.default_encode();
-    let fitted = fit_and_encode(image, encoder, how, 1).map_err(|e| format!("{e:#}"))?;
+    let fitted = fit_and_encode(image, encoder, how, 1).map_err(|e| format!("{e}"))?;
     decode(&fitted, encoder, 1).map_err(|e| format!("decode: {e}"))?;
     let timings = args
         .threads

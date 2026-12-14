@@ -1,9 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
 use dicom_pixeldata::{PhotometricInterpretation, PixelDecoder, PlanarConfiguration};
 
-use crate::image::{Image, Photometric, Shape};
+use crate::{
+    error::{BenchError, Result, bail, ensure},
+    image::{Image, Photometric, Shape},
+};
 
 pub struct Sample {
     pub id: String,
@@ -13,7 +15,7 @@ pub struct Sample {
 
 /// `category<TAB>path` per line; `#` starts a comment. Relative paths start at the manifest's directory.
 pub fn read_manifest(path: &Path) -> Result<Vec<(String, PathBuf)>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("{}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(BenchError::file(path))?;
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     text.lines()
         .map(str::trim)
@@ -21,7 +23,7 @@ pub fn read_manifest(path: &Path) -> Result<Vec<(String, PathBuf)>> {
         .map(|l| {
             let (category, file) = l
                 .split_once('\t')
-                .ok_or_else(|| anyhow!("no TAB in manifest line {l:?}"))?;
+                .ok_or_else(|| BenchError::Invalid(format!("no TAB in manifest line {l:?}")))?;
             let file = PathBuf::from(file);
             Ok((
                 category.to_owned(),
@@ -57,10 +59,14 @@ pub fn load(category: &str, path: &Path, frames_per_file: usize) -> Result<Vec<S
 }
 
 fn load_dicom(path: &Path, frames_per_file: usize) -> Result<Vec<(usize, Image)>> {
-    let obj = dicom_object::open_file(path).with_context(|| format!("{}", path.display()))?;
-    let decoded = obj
-        .decode_pixel_data()
-        .with_context(|| format!("decode {}", path.display()))?;
+    let obj = dicom_object::open_file(path).map_err(|e| BenchError::Context {
+        what: path.display().to_string(),
+        source: Box::new(e.into()),
+    })?;
+    let decoded = obj.decode_pixel_data().map_err(|e| BenchError::Context {
+        what: format!("decode {}", path.display()),
+        source: Box::new(e.into()),
+    })?;
     let (rows, cols) = (decoded.rows(), decoded.columns());
     let spp = decoded.samples_per_pixel();
     let frames = decoded.number_of_frames() as usize;
@@ -122,7 +128,10 @@ fn pick_frames(frames: usize, wanted: usize) -> Vec<usize> {
 }
 
 fn load_picture(path: &Path) -> Result<Image> {
-    let img = image::open(path).with_context(|| format!("{}", path.display()))?;
+    let img = image::open(path).map_err(|e| BenchError::Context {
+        what: path.display().to_string(),
+        source: Box::new(e.into()),
+    })?;
     let (w, h) = (u16::try_from(img.width())?, u16::try_from(img.height())?);
     match img {
         image::DynamicImage::ImageLuma8(g) => Image::new(
@@ -237,11 +246,11 @@ fn load_raw(path: &Path) -> Result<Image> {
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| anyhow!("name"))?;
+        .ok_or(BenchError::Missing("name"))?;
     let parts: Vec<&str> = stem.rsplitn(3, '_').collect();
     ensure!(parts.len() == 3, "raw name must end with _<W>x<H>_<bits>bit");
     let bits: u8 = parts[0].trim_end_matches("bit").parse()?;
-    let (w, h) = parts[1].split_once('x').ok_or_else(|| anyhow!("WxH"))?;
+    let (w, h) = parts[1].split_once('x').ok_or(BenchError::Missing("WxH"))?;
     let shape = Shape {
         width: w.parse()?,
         height: h.parse()?,
@@ -284,12 +293,15 @@ pub fn synthetic_12bit(source: &Sample) -> Option<Sample> {
 
 /// The first JPEG fragment of a DICOM file, or the file itself.
 pub fn load_jpeg(path: &Path) -> Result<Vec<u8>> {
-    use anyhow::Context as _;
+    use crate::error::BenchError;
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dcm")) {
         let obj = dicom_object::open_file(path)?;
         let pixel = obj.element(dicom_object::Tag(0x7FE0, 0x0010))?;
-        let fragments = pixel.value().fragments().ok_or_else(|| anyhow!("not encapsulated"))?;
-        let mut frame = fragments.first().cloned().context("no fragment")?;
+        let fragments = pixel
+            .value()
+            .fragments()
+            .ok_or(BenchError::Missing("not encapsulated"))?;
+        let mut frame = fragments.first().cloned().ok_or(BenchError::Missing("no fragment"))?;
         while frame.last() == Some(&0) && !frame.ends_with(&[0xFF, 0xD9]) {
             frame.pop();
         }
@@ -323,7 +335,10 @@ pub fn jpeg_frames(path: &Path) -> Result<Vec<Vec<u8>>> {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dcm")) {
         let obj = dicom_object::open_file(path)?;
         let pixel = obj.element(dicom_object::Tag(0x7FE0, 0x0010))?;
-        let fragments = pixel.value().fragments().ok_or_else(|| anyhow!("not encapsulated"))?;
+        let fragments = pixel
+            .value()
+            .fragments()
+            .ok_or(BenchError::Missing("not encapsulated"))?;
         Ok(fragments
             .iter()
             .map(|f| {

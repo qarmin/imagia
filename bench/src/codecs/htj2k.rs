@@ -1,6 +1,5 @@
 #![cfg_attr(not(feature = "c-reference"), allow(dead_code, unused_imports))]
 
-use anyhow::{Result, anyhow, ensure};
 use htj2k::{
     codestream::{Codestream, Encoder as HtEncoder},
     types::Point,
@@ -15,7 +14,10 @@ use super::{
     imagia::{ImagiaDecoder, ImagiaEncoder, gray_or_rgb},
     j2k::openjp2_decoder,
 };
-use crate::image::{Image, Shape};
+use crate::{
+    error::{BenchError, Result, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS_LOSSLESS: &str = "1.2.840.10008.1.2.4.201";
 pub const TS_LOSSLESS_RPCL: &str = "1.2.840.10008.1.2.4.202";
@@ -193,7 +195,7 @@ impl Encoder for Ht {
 fn encode_rust(image: &Image, o: Options) -> Result<Vec<u8>> {
     let s = image.shape;
     let comps = s.components();
-    let ht = |e: htj2k::Error| anyhow!("htj2k: {e}");
+    let ht = |e: htj2k::Error| BenchError::codec("htj2k", &e);
     let mut enc = HtEncoder::new();
     let siz = enc.access_siz_mut().map_err(ht)?;
     siz.set_image_extent(Point::new(u32::from(s.width), u32::from(s.height)));
@@ -307,7 +309,7 @@ impl Decoder for HtDecoder {
 }
 
 fn decode_rust(stream: &[u8], shape: Shape) -> Result<Image> {
-    let ht = |e: htj2k::Error| anyhow!("htj2k: {e}");
+    let ht = |e: htj2k::Error| BenchError::codec("htj2k", &e);
     let mut cs = Codestream::new();
     cs.set_memory_limit(2 << 30);
     cs.read_headers(stream).map_err(ht)?;
@@ -322,7 +324,7 @@ fn decode_rust(stream: &[u8], shape: Shape) -> Result<Image> {
         let start = rows[c] * width * comps + c;
         ensure!(start < samples.len() + c, "too many lines");
         for (x, &v) in line.i32().iter().take(width).enumerate() {
-            samples[start + x * comps] = u16::try_from(v).map_err(|_| anyhow!("sample {v}"))?;
+            samples[start + x * comps] = u16::try_from(v).map_err(|_| BenchError::Invalid(format!("sample {v}")))?;
         }
         rows[c] += 1;
     }

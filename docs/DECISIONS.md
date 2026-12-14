@@ -40,6 +40,7 @@
 
 - HEIF `clap`, `irot` and `imir` are applied after the YCbCr to RGB conversion, so chroma stays aligned with luma on odd sizes; libheif transforms the planes first and shifts the chroma by one luma sample there. A primary item that is the `thmb` thumbnail of another image (`C005.heic`, Pillow's `invalid_id.heic`) is replaced by that image, as libheif does, although ISO/IEC 23008-12 only recommends against such files.
 
+- `Decode::run_yuv` comes from the own JPEG decoder only (the `wide` fallback for CMYK, 12-bit and odd sampling has no plane output of its own sampling) and refuses `orient` and `to_srgb`, which work on RGB. `Decode::run_into` writes straight into the caller's buffer only on that decoder's path; every other format is decoded as usual and copied in, so the API is the same for all formats.
 - HEIF and AVIF upsample chroma by replication (nearest), which is what libheif does; libavif's default is bilinear and differs by up to 8/255 on 4:2:0 photos (`avifdec -u nearest` matches).
 
 ## Hierarchical JPEG
@@ -82,13 +83,17 @@
 - `Encode::Png` takes fdeflate when a 64 KiB sample from the middle of the filtered data compresses within 5% of miniz_oxide's level 1 (photos), else miniz_oxide level 4 (drawings, text, documents, where fdeflate files are several times larger). `PngWith { level: 1 }` is always fdeflate. On the i.MX6 a 0.8 MP photo takes 182 ms instead of 870 ms for a file about 15% larger; zlib-rs was measured too and is only 10-30% faster than miniz_oxide there.
 - Palette pictures are written unfiltered (as libpng does): smaller and faster than adaptive filtering of indices.
 
+## PNG repair tools (`png_raw`)
+- `imagia::png_raw` gives the scanlines of a PNG as stored (palette indices, 1/2/4-bit samples, 16-bit big-endian) with the chunks before `IDAT` kept verbatim, and writes the leading rows back as a PNG with the same chunks. `Image` stays four colour types on purpose; repair tools such as file_fixer must not change the colour model, so they get this separate, small API instead of a palette type in `Image`.
+- The inflate of `png_raw` hands back only the bytes the decompressor really wrote and works in 2 KiB windows, because a failing call discards its own output: a damaged stream then keeps every row before the damage and no padded ones. With `ignore_checksums` a wrong chunk CRC, a wrong zlib checksum and a missing `IEND` are accepted; without it any of them makes the file incomplete.
+
 ## Command line (`cli/`)
 - The `bench` report is plain text and the only result format (no JSON or CSV): it has to survive being copied from the terminal of a board without file transfer, and `bench-compare` reads it back from pasted files, skipping lines around and inside it that do not parse.
 - `bench` measures 1 and 4 threads by default, not every core: on machines with many cores the codecs scale badly past a few threads and a fixed count keeps machines comparable.
 - The built-in source is `cli/assets/bench_source.jpg` (`corpuss/photo_01.jpg` shrunk to 2048 pixels, quality 92), a copy inside the crate so `cargo install` and `cargo publish` work; `bench` shrinks it further to `--size`.
 - Builds for other machines use `cargo zigbuild` against glibc 2.28 (as in `just install`), not static musl.
 - `export-all`, `roundtrip` and `bench` adapt the picture when an encoder refuses it (size of retro formats, bit depth, channels, 256 or 2 colours) instead of skipping the encoder; `export-all` only writes, comparing is `roundtrip`'s job.
-- Errors of the command use `anyhow`; the library keeps `thiserror`.
+- Errors are typed enums derived with `thiserror` in the library, the CLI (`CliError`) and the bench crate (`BenchError`); `anyhow` is not used, so every failure has a matching variant and a `#[source]` instead of a free-form context string.
 
 ## Camera raw
 - Camera raw (feature `raw`, `src/codecs/raw_own/`) is only the own clean-room decoder; `rawler` is not a dependency of the library. It stays an optional dependency of the `raw-reference` feature, used only by `examples/rawler_dump.rs` as a second reference next to LibRaw (black-box comparison with `scripts/verify_raw_libraw.py`). Maker files without a colour matrix get one estimated from the embedded JPEG: against LibRaw's development (its own per-camera matrices) the median hue angle over 32 maker files was 2.0 degrees for the own decoder and 3.8 for rawler (`scripts/raw_hue_compare.py`, December 2026). Rules (no reading of other raw decoders' code, black-box comparison only) and documents are in `docs/FORMATS.md`.

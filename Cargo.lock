@@ -958,7 +958,6 @@ dependencies = [
 name = "imagia-bench"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "cc",
  "charls",
  "codecsls",
@@ -987,6 +986,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ssimulacra2",
+ "thiserror 2.0.21",
  "tiff",
  "turbojpeg",
  "turbojpeg-sys",
@@ -999,9 +999,9 @@ dependencies = [
 name = "imagia-cli"
 version = "0.2.0"
 dependencies = [
- "anyhow",
  "clap",
  "imagia",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

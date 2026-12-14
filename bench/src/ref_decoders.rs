@@ -2,7 +2,7 @@
 
 use std::io::Cursor;
 
-use anyhow::{Context, Result, anyhow};
+use crate::error::{BenchError, Result};
 
 pub struct Out {
     pub width: usize,
@@ -55,8 +55,8 @@ pub fn imagia(b: &[u8]) -> Result<Out> {
 
 fn zune_jpeg(b: &[u8]) -> Result<Out> {
     let mut d = zune_jpeg::JpegDecoder::new(Cursor::new(b));
-    let data = d.decode().map_err(|e| anyhow!("{e:?}"))?;
-    let (width, height) = d.dimensions().context("no dimensions")?;
+    let data = d.decode().map_err(|e| BenchError::decoder_debug(&e))?;
+    let (width, height) = d.dimensions().ok_or(BenchError::Missing("no dimensions"))?;
     Ok(Out {
         width,
         height,
@@ -68,7 +68,7 @@ fn zune_jpeg(b: &[u8]) -> Result<Out> {
 fn jpeg_decoder(b: &[u8]) -> Result<Out> {
     let mut d = jpeg_decoder::Decoder::new(Cursor::new(b));
     let px = d.decode()?;
-    let info = d.info().context("no info")?;
+    let info = d.info().ok_or(BenchError::Missing("no info"))?;
     let (width, height) = (usize::from(info.width), usize::from(info.height));
     let data = if info.pixel_format == jpeg_decoder::PixelFormat::L16 {
         px.chunks(2).map(|c| c[0]).collect()
@@ -107,7 +107,7 @@ fn png_crate(b: &[u8]) -> Result<Out> {
     let mut decoder = png::Decoder::new(Cursor::new(b));
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info()?;
-    let mut buf = vec![0; reader.output_buffer_size().context("size")?];
+    let mut buf = vec![0; reader.output_buffer_size().ok_or(BenchError::Missing("size"))?];
     let info = reader.next_frame(&mut buf)?;
     buf.truncate(info.buffer_size());
     let channels = info.color_type.samples();
@@ -133,12 +133,19 @@ fn tiff_crate(b: &[u8]) -> Result<Out> {
     let packed = matches!(color, C::Gray(b) | C::GrayA(b) | C::RGB(b) | C::RGBA(b) | C::Palette(b) if b < 8);
     let planar = d.find_tag_unsigned::<u16>(tiff::tags::Tag::PlanarConfiguration)? == Some(2);
     if packed || planar || matches!(color, C::CMYK(_) | C::CMYKA(_) | C::YCbCr(_)) {
-        return Err(anyhow!("not interleaved 8-bit samples ({color:?}, planar {planar})"));
+        return Err(BenchError::Invalid(format!(
+            "not interleaved 8-bit samples ({color:?}, planar {planar})"
+        )));
     }
     let data = match d.read_image()? {
         tiff::decoder::DecodingResult::U8(v) => v,
         tiff::decoder::DecodingResult::U16(v) => v.iter().map(|&x| (x >> 8) as u8).collect(),
-        other => return Err(anyhow!("sample type {:?}", std::mem::discriminant(&other))),
+        other => {
+            return Err(BenchError::Decoder(format!(
+                "sample type {:?}",
+                std::mem::discriminant(&other)
+            )));
+        }
     };
     let (width, height) = (w as usize, h as usize);
     Ok(Out {
@@ -152,7 +159,7 @@ fn tiff_crate(b: &[u8]) -> Result<Out> {
 fn image_webp(b: &[u8]) -> Result<Out> {
     let mut d = image_webp::WebPDecoder::new(Cursor::new(b))?;
     let (w, h) = d.dimensions();
-    let size = d.output_buffer_size().context("size")?;
+    let size = d.output_buffer_size().ok_or(BenchError::Missing("size"))?;
     let mut data = vec![0; size];
     d.read_image(&mut data)?;
     let (width, height) = (w as usize, h as usize);
@@ -167,8 +174,8 @@ fn image_webp(b: &[u8]) -> Result<Out> {
 fn jxl_oxide(b: &[u8]) -> Result<Out> {
     let img = jxl_oxide::JxlImage::builder()
         .read(Cursor::new(b))
-        .map_err(|e| anyhow!("{e}"))?;
-    let render = img.render_frame(0).map_err(|e| anyhow!("{e}"))?;
+        .map_err(|e| BenchError::decoder(&e))?;
+    let render = img.render_frame(0).map_err(|e| BenchError::decoder(&e))?;
     let fb = render.image_all_channels();
     let (width, height, channels) = (fb.width(), fb.height(), fb.channels());
     let data = fb
@@ -201,9 +208,9 @@ fn interleave_planes(planes: &[Vec<u8>], width: usize, height: usize) -> Out {
 }
 
 fn codecsls(b: &[u8]) -> Result<Out> {
-    let d = codecsls::jpegls::Decoder::new(b).map_err(|e| anyhow!("{e}"))?;
+    let d = codecsls::jpegls::Decoder::new(b).map_err(|e| BenchError::decoder(&e))?;
     let f = d.frame();
-    let bytes = d.decode().map_err(|e| anyhow!("{e}"))?;
+    let bytes = d.decode().map_err(|e| BenchError::decoder(&e))?;
     let data = if f.bits_per_sample > 8 {
         bytes.chunks(2).map(|c| c[1]).collect()
     } else {
@@ -218,8 +225,8 @@ fn codecsls(b: &[u8]) -> Result<Out> {
 }
 
 fn dcmnorm_jpegls(b: &[u8]) -> Result<Out> {
-    let (bytes, info) =
-        dcmnorm_jpegls::decode_to_interleaved_bytes_with_options(b, &Default::default()).map_err(|e| anyhow!("{e}"))?;
+    let (bytes, info) = dcmnorm_jpegls::decode_to_interleaved_bytes_with_options(b, &Default::default())
+        .map_err(|e| BenchError::decoder(&e))?;
     let (width, height) = (info.width as usize, info.height as usize);
     Ok(Out {
         width,
@@ -230,9 +237,10 @@ fn dcmnorm_jpegls(b: &[u8]) -> Result<Out> {
 }
 
 fn openjp2(b: &[u8]) -> Result<Out> {
-    let image = openjp2::Image::from_bytes_with(b, openjp2::DecodeParameters::new()).map_err(|e| anyhow!("{e}"))?;
+    let image =
+        openjp2::Image::from_bytes_with(b, openjp2::DecodeParameters::new()).map_err(|e| BenchError::decoder(&e))?;
     let comps = image.components();
-    let first = comps.first().context("no components")?;
+    let first = comps.first().ok_or(BenchError::Missing("no components"))?;
     let (width, height) = (first.w as usize, first.h as usize);
     let planes = comps
         .iter()
@@ -240,7 +248,7 @@ fn openjp2(b: &[u8]) -> Result<Out> {
             let shift = c.prec.saturating_sub(8);
             let add = if c.sgnd != 0 { 1 << (c.prec - 1) } else { 0 };
             c.data()
-                .context("no samples")
+                .ok_or(BenchError::Missing("no samples"))
                 .map(|d| d.iter().map(|&v| ((v + add) >> shift).clamp(0, 255) as u8).collect())
         })
         .collect::<Result<Vec<Vec<u8>>>>()?;
@@ -248,11 +256,11 @@ fn openjp2(b: &[u8]) -> Result<Out> {
 }
 
 fn hayro_jpeg2000(b: &[u8]) -> Result<Out> {
-    let image =
-        hayro_jpeg2000::Image::new(b, &hayro_jpeg2000::DecodeSettings::default()).map_err(|e| anyhow!("{e:?}"))?;
+    let image = hayro_jpeg2000::Image::new(b, &hayro_jpeg2000::DecodeSettings::default())
+        .map_err(|e| BenchError::decoder_debug(&e))?;
     let (width, height) = (image.width() as usize, image.height() as usize);
     let mut ctx = hayro_jpeg2000::DecoderContext::default();
-    let decoded = image.decode(&mut ctx).map_err(|e| anyhow!("{e:?}"))?;
+    let decoded = image.decode(&mut ctx).map_err(|e| BenchError::decoder_debug(&e))?;
     let planes: Vec<Vec<u8>> = decoded
         .components()
         .iter()

@@ -1,6 +1,5 @@
 #![cfg_attr(not(feature = "c-reference"), allow(dead_code, unused_imports))]
 
-use anyhow::{Context, Result, anyhow, ensure};
 #[cfg(feature = "c-reference")]
 use charls::{CharLS, InterleaveMode};
 use codecsls::jpegls::{self, FrameInfo, Interleave};
@@ -9,7 +8,10 @@ use super::{
     Decoder, Encoder, Format, Lang, Library, gray,
     imagia::{ImagiaDecoder, ImagiaEncoder, any},
 };
-use crate::image::{Image, Photometric, Shape};
+use crate::{
+    error::{BenchError, Result, ensure},
+    image::{Image, Photometric, Shape},
+};
 
 pub const TS: &str = "1.2.840.10008.1.2.4.80";
 
@@ -240,12 +242,12 @@ fn interleave_of(stream: &[u8]) -> Result<u8> {
     let at = stream
         .windows(2)
         .position(|w| w == [0xFF, 0xDA])
-        .ok_or_else(|| anyhow!("no SOS"))?;
-    let ns = usize::from(*stream.get(at + 4).ok_or_else(|| anyhow!("short SOS"))?);
+        .ok_or(BenchError::Missing("no SOS"))?;
+    let ns = usize::from(*stream.get(at + 4).ok_or(BenchError::Missing("short SOS"))?);
     stream
         .get(at + 5 + 2 * ns + 1)
         .copied()
-        .ok_or_else(|| anyhow!("short SOS"))
+        .ok_or(BenchError::Missing("short SOS"))
 }
 
 impl Decoder for LsDecoder {
@@ -273,7 +275,7 @@ impl Decoder for LsDecoder {
             Impl::Dcmnorm => {
                 let (bytes, info) =
                     dcmnorm_jpegls::decode_to_interleaved_bytes_with_options(stream, &Default::default())
-                        .context("dcmnorm-jpegls")?;
+                        .map_err(|e| BenchError::codec_debug("dcmnorm-jpegls", &e))?;
                 ensure!(info.near == 0, "near-lossless");
                 Image::from_bytes(shape, &bytes)
             }

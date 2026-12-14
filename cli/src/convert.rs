@@ -3,12 +3,12 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames, ops::Filter};
 
 use crate::{
     encoder::{EncodeArgs, Encoder},
+    error::{CliError, Result},
     fit::fit_and_encode,
     source::describe,
 };
@@ -201,7 +201,10 @@ fn has_frames(format: Format) -> bool {
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    std::fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+    std::fs::write(path, bytes).map_err(|source| CliError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 fn numbered(path: &Path, index: usize) -> PathBuf {
@@ -220,7 +223,10 @@ fn ms(start: Instant) -> String {
 }
 
 pub fn run(args: &ConvertArgs) -> Result<()> {
-    let bytes = std::fs::read(&args.input).with_context(|| format!("reading {}", args.input.display()))?;
+    let bytes = std::fs::read(&args.input).map_err(|source| CliError::Read {
+        path: args.input.clone(),
+        source,
+    })?;
     let (encoder, how) = args.encode.resolve(&args.output)?;
     let input_format = Format::detect(&bytes).map_or_else(|| "unknown".to_owned(), |f| format!("{f:?}"));
 
@@ -229,10 +235,12 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         && is_float_input(&bytes)
     {
         let start = Instant::now();
-        let image = args.decoder(&bytes).run_float().context("decoding")?;
+        let image = args.decoder(&bytes).run_float().map_err(CliError::Decode)?;
         let decoded = ms(start);
         let start = Instant::now();
-        let out = image.encode_threaded(float_how, args.threads).context("encoding")?;
+        let out = image
+            .encode_threaded(float_how, args.threads)
+            .map_err(CliError::Encode)?;
         write(&args.output, &out)?;
         eprintln!(
             "{input_format} {}x{} float -> {} {} bytes (decode {decoded}, encode {})",
@@ -251,7 +259,7 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 
     let start = Instant::now();
     let (image, metadata) = if args.keep_metadata {
-        let (image, metadata) = args.decoder(&bytes).run_with_metadata().context("decoding")?;
+        let (image, metadata) = args.decoder(&bytes).run_with_metadata().map_err(CliError::Decode)?;
         let metadata = if args.no_orient {
             metadata
         } else {
@@ -259,17 +267,19 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
         };
         (image, Some(metadata))
     } else {
-        (args.decoder(&bytes).run().context("decoding")?, None)
+        (args.decoder(&bytes).run().map_err(CliError::Decode)?, None)
     };
     let decoded = ms(start);
     let source = describe(&image);
     let image = args.transform(image)?;
 
     let start = Instant::now();
-    let fitted = fit_and_encode(&image, encoder, how, args.threads)
-        .with_context(|| format!("encoding as {}", encoder.name()))?;
+    let fitted = fit_and_encode(&image, encoder, how, args.threads).map_err(|source| CliError::EncodeAs {
+        encoder: encoder.name(),
+        source,
+    })?;
     let out = match metadata {
-        Some(metadata) => imagia::embed_metadata(&fitted.bytes, &metadata).context("embedding metadata")?,
+        Some(metadata) => imagia::embed_metadata(&fitted.bytes, &metadata).map_err(CliError::EmbedMetadata)?,
         None => fitted.bytes,
     };
     write(&args.output, &out)?;
@@ -289,13 +299,13 @@ pub fn run(args: &ConvertArgs) -> Result<()> {
 }
 
 fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encode) -> Result<()> {
-    let frames = args.decoder(bytes).frames().context("decoding frames")?;
+    let frames = args.decoder(bytes).frames().map_err(CliError::DecodeFrames)?;
     let frames: Vec<Frame> = match args.frame {
         Some(index) => {
             let count = frames.len();
             match frames.into_iter().nth(index) {
                 Some(frame) => vec![frame],
-                None => bail!("frame {index} requested, the file has {count}"),
+                None => return Err(CliError::FrameOutOfRange { index, count }),
             }
         }
         None => frames,
@@ -315,7 +325,7 @@ fn convert_frames(args: &ConvertArgs, bytes: &[u8], encoder: Encoder, how: Encod
         write(&args.output, &fitted.bytes)?;
         eprintln!("1 frame -> {} {} bytes", encoder.name(), fitted.bytes.len());
     } else if has_frames(how.format()) {
-        let out = encode_frames(&frames, how, 0).context("encoding frames")?;
+        let out = encode_frames(&frames, how, 0).map_err(CliError::EncodeFrames)?;
         write(&args.output, &out)?;
         eprintln!("{} frames -> {} {} bytes", frames.len(), encoder.name(), out.len());
     } else {

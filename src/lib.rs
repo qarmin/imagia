@@ -46,6 +46,11 @@ mod metadata_write;
 pub mod ops;
 #[cfg(feature = "proc")]
 pub mod proc;
+#[cfg(feature = "png")]
+pub mod png_raw {
+    //! PNG scanlines in the file's own layout (palette indices, low bit depths) plus the chunks before `IDAT`: for tools that repair or rewrite a PNG without changing its colour model.
+    pub use crate::codecs::png::raw::{RawChunk, RawColor, RawOptions, RawPng, decode_rows};
+}
 #[cfg(feature = "raw")]
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `docs/FORMATS.md`).
@@ -59,6 +64,7 @@ mod report;
 #[cfg(feature = "avif")]
 mod simd;
 mod threading;
+mod yuv;
 
 #[cfg(feature = "avif")]
 #[path = "../vendor/rav1d/mod.rs"]
@@ -126,6 +132,7 @@ pub use report::{DecodeReport, Extent, FillMode, Verdict};
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
 pub use threading::Batch;
+pub use yuv::{YuvImage, YuvLayout, YuvPlane};
 
 /// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
 /// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.

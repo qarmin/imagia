@@ -7,9 +7,10 @@ use std::{
     path::Path,
 };
 
-use anyhow::{Context, Result};
-
-use crate::ref_decoders::{Decoder, Out, decoders};
+use crate::{
+    error::{BenchError, Result},
+    ref_decoders::{Decoder, Out, decoders},
+};
 
 fn compare(reference: &Out, other: &Out) -> String {
     if (reference.width, reference.height, reference.channels) != (other.width, other.height, other.channels)
@@ -47,7 +48,7 @@ pub fn matrix(manifest: &Path, base: &Path) -> Result<String> {
     let mut out = String::from("path\tdecoder\tresult\n");
     for (_, rel) in crate::corpus::read_manifest(manifest)? {
         let path = rel;
-        let bytes = std::fs::read(&path).with_context(|| path.display().to_string())?;
+        let bytes = std::fs::read(&path).map_err(BenchError::file(&path))?;
         let name = path.strip_prefix(base).unwrap_or(&path).display().to_string();
         let reference = run(&decoders[0], &bytes);
         let folder = name.split('/').next().unwrap_or("");

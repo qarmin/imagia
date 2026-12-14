@@ -2,7 +2,7 @@
 name = "imagia-bench"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.96"
 publish = false
 default-run = "imagia-bench"
 
@@ -40,12 +40,12 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 ssimulacra2 = "0.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-anyhow = "1"
 charls = { version = "0.4", optional = true }
 openjpeg-sys = { version = "1", optional = true }
 jpegxl-rs = { version = "0.17", features = ["vendored"], optional = true }
 turbojpeg-sys = { version = "1", optional = true }
 turbojpeg = { version = "1", features = ["image"], optional = true }
+thiserror = "2.0.21"
 
 [build-dependencies]
 cc = { version = "1", optional = true }

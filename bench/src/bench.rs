@@ -7,11 +7,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::Result;
-
 use crate::{
     codecs::{Decoder, Encoder, Format},
     corpus::Sample,
+    error::{BenchError, Result},
     image::Image,
 };
 
@@ -88,7 +87,7 @@ fn guarded<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
             .downcast_ref::<&str>()
             .map(|s| (*s).to_owned())
             .or_else(|| p.downcast_ref::<String>().cloned());
-        Err(anyhow::anyhow!("PANIC: {}", what.unwrap_or_default()))
+        Err(BenchError::Panic(what.unwrap_or_default()))
     })
 }
 
@@ -304,8 +303,14 @@ pub fn run(
                     let k = next.fetch_add(1, Ordering::Relaxed);
                     let Some(&(si, ei)) = tasks.get(k) else { break };
                     let (e, d) = run_task(si, &samples[si], ei, encoders[ei].as_ref(), decoders, settings);
-                    encoded.lock().unwrap_or_else(|p| p.into_inner()).push(e);
-                    decoded.lock().unwrap_or_else(|p| p.into_inner()).extend(d);
+                    encoded
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(e);
+                    decoded
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .extend(d);
                     if (k + 1).is_multiple_of(100) || k + 1 == tasks.len() {
                         eprintln!("[{}/{}] {:.0} s", k + 1, tasks.len(), started.elapsed().as_secs_f64());
                     }

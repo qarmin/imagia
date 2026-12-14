@@ -91,8 +91,12 @@ fn decode_mosaic_with(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic
         let candidates = match maker {
             Maker::FujiRaf => fuji::preview(bytes).into_iter().collect(),
             Maker::CanonCr3 => cr3::jpegs(bytes),
-            Maker::OlympusOrf => tiff::Tiff::parse(bytes).map_or_default(|t| olympus::previews(&t)),
-            _ => tiff::Tiff::parse(bytes).map_or_default(|t| dng::preview_jpegs(&t)),
+            Maker::OlympusOrf => tiff::Tiff::parse(bytes)
+                .map(|t| olympus::previews(&t))
+                .unwrap_or_default(),
+            _ => tiff::Tiff::parse(bytes)
+                .map(|t| dng::preview_jpegs(&t))
+                .unwrap_or_default(),
         };
         let mut candidates: Vec<&[u8]> = candidates;
         preview_fit::order_candidates(&mut candidates);

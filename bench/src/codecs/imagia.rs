@@ -1,10 +1,12 @@
 //! imagia itself: the encoder and decoder each format gets in the library.
 
-use anyhow::Result;
 use imagia::dicom::{FrameShape, TransferSyntax, decode_frame};
 
 use super::{Decoder, Encoder, Format, Lang, Library};
-use crate::image::{Image, Photometric, Shape};
+use crate::{
+    error::Result,
+    image::{Image, Photometric, Shape},
+};
 
 pub fn library(backend: &'static str) -> Library {
     Library {

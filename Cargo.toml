@@ -9,7 +9,7 @@ edition = "2024"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND IJG"
 authors = ["Rafał Mikrut <mikrutrafal@protonmail.com>"]
 repository = "https://github.com/qarmin/imagia"
-rust-version = "1.99"
+rust-version = "1.96"
 exclude = [
     "/corpuss",
     "/tmp",
@@ -277,6 +277,10 @@ opt-level = 3
 # Lints
 # Workspace projects: also add `[lints]\nworkspace = true` to every member crate.
 
+[workspace.lints.rust]
+# the vendored rav1d keeps its `asm` cfgs; rustc 1.96 ignores its module-level `allow(warnings)` for them
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("asm"))'] }
+
 [workspace.lints.clippy]
 # Whole groups on (priority -1 lets the explicit entries below override them), exceptions listed after.
 pedantic = { level = "warn", priority = -1 }
@@ -287,6 +291,7 @@ unreachable = "allow" # This is a legitimate use case in most places
 enum_variant_names = "allow" # Not always is possible to use different names
 too_many_arguments = "allow" # Sometimes such functions are needed
 type_complexity = "allow" # Sometimes such types are needed
+manual_assert_eq = "allow" # `assert!(a == b)` on pixel buffers keeps megabytes of pixels out of the failure message
 collapsible_else_if = "allow" # Sometimes it is more readable
 iter_on_single_items = "allow" # Allows to extend slice items, without needing to converting it when number of items change
 needless_range_loop = "allow" # Sometimes it is more readable

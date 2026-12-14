@@ -3,12 +3,16 @@
 
 use std::time::Instant;
 
-use anyhow::{Result, bail};
+#[path = "../error.rs"]
+#[expect(dead_code, unused_imports, unused_macros, reason = "shared with the other binaries")]
+mod error;
+
+use error::{BenchError, Result};
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let [_, kind, file, threads, reps] = args.as_slice() else {
-        bail!("usage: perf_own <kind> <file> <threads> <reps>");
+        return Err(BenchError::Usage("perf_own <kind> <file> <threads> <reps>"));
     };
     let bytes = std::fs::read(file)?;
     let threads: usize = threads.parse()?;
@@ -24,8 +28,8 @@ fn main() -> Result<()> {
             let image = jxl_oxide::JxlImage::builder()
                 .pool(pool)
                 .read(std::io::Cursor::new(&bytes))
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
-            let render = image.render_frame(0).map_err(|e| anyhow::anyhow!("{e}"))?;
+                .map_err(|e| BenchError::decoder(&e))?;
+            let render = image.render_frame(0).map_err(|e| BenchError::decoder(&e))?;
             let planes = render.image_all_channels();
             Ok(planes.buf().iter().map(|v| v.to_bits() as usize & 1).sum::<usize>() + planes.width())
         }),
@@ -82,7 +86,12 @@ fn main() -> Result<()> {
                 }
             })
         }
-        other => bail!("unknown kind {other}"),
+        other => {
+            return Err(BenchError::Unknown {
+                kind: "kind",
+                name: other.to_string(),
+            });
+        }
     };
     run()?;
     let mut times: Vec<f64> = (0..reps)

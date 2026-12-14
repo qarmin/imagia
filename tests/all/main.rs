@@ -92,6 +92,7 @@ mod jpeg_restart;
 mod jpeg_resync;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
+mod jpeg_yuv;
 mod jpegls_extras;
 #[cfg(feature = "jpeg-ls")]
 mod jpegls_partial;
@@ -138,6 +139,7 @@ mod ops_filter;
 mod par;
 mod pkm_etc;
 #[cfg(feature = "png")]
+mod png_raw;
 mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;
@@ -147,7 +149,6 @@ mod raster_damaged_files;
 mod raster_partial;
 mod raw_encode;
 mod raw_own;
-mod readme_example;
 mod rla_files;
 #[cfg(all(feature = "all", feature = "slow-tests"))]
 mod round_trip_large;

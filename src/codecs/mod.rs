@@ -446,6 +446,70 @@ fn disabled<T>(format: Format, what: &'static str) -> Result<T> {
     })
 }
 
+/// The pixels of the own JPEG decoder written straight into `buffer`; `None` for other formats and streams it does not
+/// handle (the caller decodes them the usual way).
+#[cfg_attr(
+    not(feature = "jpeg"),
+    allow(
+        unused_variables,
+        clippy::unnecessary_wraps,
+        clippy::ptr_arg,
+        clippy::needless_pass_by_ref_mut,
+        reason = "without JPEG there is nothing to decode into the buffer"
+    )
+)]
+pub(crate) fn decode_into(
+    format: Format,
+    bytes: &[u8],
+    options: &DecodeOptions,
+    buffer: &mut Vec<u8>,
+) -> Result<Option<Info>> {
+    match format {
+        #[cfg(feature = "jpeg")]
+        Format::Jpeg => guard(format.feature(), || {
+            if options.strict {
+                strict::check(format, bytes)?;
+            }
+            jpeg::decode_into(bytes, options, buffer)
+        }),
+        _ => Ok(None),
+    }
+}
+
+/// Unconverted YCbCr planes (JPEG only) written into `buffer`.
+#[cfg_attr(
+    not(feature = "jpeg"),
+    allow(
+        unused_variables,
+        clippy::unnecessary_wraps,
+        clippy::ptr_arg,
+        clippy::needless_pass_by_ref_mut,
+        reason = "without JPEG there is nothing to decode into the buffer"
+    )
+)]
+pub(crate) fn decode_yuv(
+    format: Format,
+    bytes: &[u8],
+    options: &DecodeOptions,
+    buffer: &mut Vec<u8>,
+) -> Result<crate::YuvLayout> {
+    match format {
+        #[cfg(feature = "jpeg")]
+        Format::Jpeg => guard(format.feature(), || {
+            if options.strict {
+                strict::check(format, bytes)?;
+            }
+            jpeg::decode_yuv(bytes, options, buffer)
+        }),
+        #[cfg(not(feature = "jpeg"))]
+        Format::Jpeg => disabled(format, "decoding"),
+        other => Err(Error::unsupported(
+            other.feature(),
+            "YCbCr planes are decoded from JPEG only",
+        )),
+    }
+}
+
 /// Decoded image and whether `options.scale` is already applied (JPEG scales in the DCT).
 #[allow(
     unused_variables,

@@ -11,9 +11,10 @@ pub mod rle;
 
 use std::fmt;
 
-use anyhow::Result;
-
-use crate::image::{Image, Shape};
+use crate::{
+    error::Result,
+    image::{Image, Shape},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Lang {

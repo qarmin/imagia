@@ -17,7 +17,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 
 | format | imagia | image 0.25 |
 |---|---|---|
-| JPEG | decode (also scaled in the DCT), encode, progressive, 12-bit, arithmetic, CMYK, lossless transforms (`auto_orient_jpeg`) | decode (`zune-jpeg`), encode (baseline) |
+| JPEG | decode (also scaled in the DCT, into a reused buffer, or as YCbCr planes in the file's sampling), encode, progressive, 12-bit, arithmetic, CMYK, lossless transforms (`auto_orient_jpeg`) | decode (`zune-jpeg`), encode (baseline) |
 | JPEG-LS, lossless JPEG, JPEG 2000, HTJ2K | yes | no |
 | JPEG XL | decode, lossless encode, animation | no |
 | PNG / APNG | yes | yes (`png`) |

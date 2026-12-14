@@ -13,7 +13,7 @@ Pure-Rust image decoding and encoding with metadata handling in one crate, an al
 - `docs/FORMATS.md` supported formats and their state, the camera raw decoder notes and the specifications used.
 - `docs/COMPARISONS.md` against image-rs, and notes on the other implementations per format.
 - `docs/results/` measurements and generated reports: `VERIFICATION.md`, `BENCHMARKS.md`, `RAW_UNSUPPORTED_SAMPLES.md`, `FORMATS_MATRIX.md` (and `.tsv`, `just matrix`); `benchmark-results/` the raw benchmark output.
-- The feature list is the table in `src/lib.rs` (same as in `README.md`); an API tour is `examples/readme.rs`.
+- The feature list is the table in `src/lib.rs` (same as in `README.md`), an API tour is `examples/readme.rs` (same as the code block of `README.md`); keep both copies in sync by hand.
 
 ## Working rules
 

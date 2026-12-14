@@ -326,7 +326,8 @@ impl Exif {
                 .kept_entries(|_, _| true)?
                 .into_iter()
                 .find(|(i, _)| *i == Ifd::Primary)
-                .map_or_default(|(_, v)| v);
+                .map(|(_, v)| v)
+                .unwrap_or_default();
             kept.retain(|(i, _)| *i != ifd);
             kept.push((ifd, entries));
         }

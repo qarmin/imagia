@@ -4,10 +4,11 @@
 //! `rle-dcmtk-port` is a port of DCMTK 3.6.9 `DcmRLEEncoder` (dcrleenc.h), which also replicates a run of
 //! two bytes when it ends a literal-free stretch.
 
-use anyhow::{Result, anyhow, ensure};
-
 use super::{Decoder, Encoder, Format, Lang, Library};
-use crate::image::{Image, Shape};
+use crate::{
+    error::{BenchError, Result, ensure},
+    image::{Image, Shape},
+};
 
 pub const TS: &str = "1.2.840.10008.1.2.5";
 
@@ -250,7 +251,7 @@ impl<'a> DcmtkPacker<'a> {
 fn unpack(mut data: &[u8], len: usize) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(len);
     while out.len() < len {
-        let (&n, rest) = data.split_first().ok_or_else(|| anyhow!("segment too short"))?;
+        let (&n, rest) = data.split_first().ok_or(BenchError::Missing("segment too short"))?;
         data = rest;
         match n {
             0..=127 => {
@@ -261,7 +262,7 @@ fn unpack(mut data: &[u8], len: usize) -> Result<Vec<u8>> {
             }
             128 => {}
             _ => {
-                let (&v, rest) = data.split_first().ok_or_else(|| anyhow!("run past the end"))?;
+                let (&v, rest) = data.split_first().ok_or(BenchError::Missing("run past the end"))?;
                 data = rest;
                 out.resize(out.len() + 257 - usize::from(n), v);
             }
