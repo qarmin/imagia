@@ -1396,7 +1396,7 @@ pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u
             return Err(Error::unsupported(CODEC, "animated PNG takes 8-bit frames"));
         }
         let rgba = f.image.to_color(ColorType::Rgba);
-        canvases.push(rgba.as_u8().map_or_default(<[u8]>::to_vec));
+        canvases.push(rgba.as_u8().map(<[u8]>::to_vec).unwrap_or_default());
     }
     let opaque = canvases
         .iter()

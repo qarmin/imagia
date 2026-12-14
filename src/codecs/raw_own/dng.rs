@@ -381,7 +381,10 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     } else {
         uints(tiff, raw, 50712).iter().map(|&v| v as u16).collect()
     };
-    let mut opcode_list1 = raw.get(51008).map_or_default(|e| opcodes::parse(tiff.bytes(e)));
+    let mut opcode_list1 = raw
+        .get(51008)
+        .map(|e| opcodes::parse(tiff.bytes(e)))
+        .unwrap_or_default();
     if let Some(&last) = table.last() {
         for op in &mut opcode_list1 {
             if let Opcode::FixBadPixelsConstant { constant } = op {
@@ -472,8 +475,14 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
         previews: super::mosaic::Previews::default(),
         layout: super::mosaic::SensorLayout::Rectangular,
         opcode_list1,
-        opcode_list2: raw.get(51009).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
-        opcode_list3: raw.get(51022).map_or_default(|e| opcodes::parse(tiff.bytes(e))),
+        opcode_list2: raw
+            .get(51009)
+            .map(|e| opcodes::parse(tiff.bytes(e)))
+            .unwrap_or_default(),
+        opcode_list3: raw
+            .get(51022)
+            .map(|e| opcodes::parse(tiff.bytes(e)))
+            .unwrap_or_default(),
         orientation,
         default_scale: default_scale(&lookup_floats(50718)),
     })

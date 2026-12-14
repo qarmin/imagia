@@ -589,7 +589,11 @@ impl Frames {
     }
 
     fn open_animated(bytes: &[u8], chunks: &Chunks, options: &DecodeOptions) -> Result<Self> {
-        let head = chunks.first().filter(|c| &c.0 == b"VP8X").map_or_default(|c| c.1);
+        let head = chunks
+            .first()
+            .filter(|c| &c.0 == b"VP8X")
+            .map(|c| c.1)
+            .unwrap_or_default();
         let anmf: Vec<&[u8]> = chunks.iter().filter(|c| &c.0 == b"ANMF").map(|c| c.1).collect();
         if anmf.is_empty() {
             return Err(corrupt("no frames"));
