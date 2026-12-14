@@ -54,6 +54,7 @@ fn cut_png_reports_the_rows_read() {
     assert!(Decode::new(&bytes).run_report().extent.is_none());
 }
 
+#[cfg(any(feature = "qoi", feature = "farbfeld", feature = "pnm", feature = "tga"))]
 fn extent_of_cut(format: imagia::Format, encode: Encode, keep: impl Fn(usize) -> usize) -> imagia::Extent {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
     let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
