@@ -92,6 +92,7 @@ mod jpeg_restart;
 mod jpeg_resync;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
+mod jpeg_yuv;
 mod jpegls_extras;
 #[cfg(feature = "jpeg-ls")]
 mod jpegls_partial;

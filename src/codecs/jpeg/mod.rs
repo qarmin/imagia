@@ -16,7 +16,9 @@ pub mod transform;
 mod wide;
 
 use super::DecodeOptions;
-use crate::{Error, Image, Result};
+use crate::{Error, Format, Image, Info, Result, Subsampling, YuvLayout, YuvPlane};
+
+const CODEC: &str = "jpeg";
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     if super::jpeg_hierarchy::is_hierarchical(bytes) {
@@ -41,17 +43,97 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
         Err(e) => return Err(e),
     }
     if is_arithmetic(bytes) {
-        let fast = wide::coefficients_with_transform(bytes, &options.limits).and_then(|(coefficients, adobe)| {
-            dec::decode_coefficients(coefficients, adobe, options.scale, &options.limits)
-        });
-        match fast {
-            Ok(image) => return Ok((image, true)),
+        match arithmetic(bytes, options, dec::Target::Pixels) {
+            Ok(decoded) => return Ok((decoded.into_image(), true)),
             Err(Error::Unsupported { .. }) => {}
             Err(e) => return Err(e),
         }
     }
     let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
     Ok((image, true))
+}
+
+fn arithmetic(bytes: &[u8], options: &DecodeOptions, target: dec::Target) -> Result<dec::Decoded> {
+    wide::coefficients_with_transform(bytes, &options.limits).and_then(|(coefficients, adobe)| {
+        dec::decode_coefficients(coefficients, adobe, options.scale, &options.limits, target)
+    })
+}
+
+/// The own decoder's gray or RGB pixels written into `buffer` (its allocation is reused); `None` when the stream
+/// needs one of the other decoders, then `buffer` may be left empty.
+pub(crate) fn decode_into(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec<u8>) -> Result<Option<Info>> {
+    if super::jpeg_hierarchy::is_hierarchical(bytes) {
+        return Ok(None);
+    }
+    let decoded = dec::decode_into(
+        bytes,
+        options.scale,
+        &options.limits,
+        options.partial,
+        options.threads,
+        None,
+        dec::Target::Pixels,
+        std::mem::take(buffer),
+    );
+    match decoded {
+        Ok(decoded) => {
+            *buffer = decoded.data;
+            Ok(Some(Info {
+                format: Format::Jpeg,
+                width: decoded.width as u32,
+                height: decoded.height as u32,
+                bits: 8,
+                channels: if decoded.gray { 1 } else { 3 },
+            }))
+        }
+        Err(Error::Unsupported { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// YCbCr (or gray) planes in the sampling of the file, written into `buffer` (its allocation is reused).
+pub(crate) fn decode_yuv(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec<u8>) -> Result<YuvLayout> {
+    if super::jpeg_hierarchy::is_hierarchical(bytes) {
+        return Err(Error::unsupported(CODEC, "YCbCr planes of a hierarchical JPEG"));
+    }
+    let decoded = match dec::decode_into(
+        bytes,
+        options.scale,
+        &options.limits,
+        options.partial,
+        options.threads,
+        None,
+        dec::Target::Planes,
+        std::mem::take(buffer),
+    ) {
+        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => arithmetic(bytes, options, dec::Target::Planes),
+        other => other,
+    }?;
+    let subsampling = match (decoded.gray, decoded.chroma_factors) {
+        (true, _) => None,
+        (false, (1, 1)) => Some(Subsampling::S444),
+        (false, (2, 1)) => Some(Subsampling::S422),
+        (false, (2, 2)) => Some(Subsampling::S420),
+        (false, (h, v)) => {
+            return Err(Error::unsupported(CODEC, format!("chroma sampled {h}x{v}")));
+        }
+    };
+    let planes = decoded
+        .planes
+        .iter()
+        .map(|p| YuvPlane {
+            offset: p.offset,
+            width: p.width as u32,
+            height: p.height as u32,
+        })
+        .collect();
+    *buffer = decoded.data;
+    Ok(YuvLayout {
+        width: decoded.width as u32,
+        height: decoded.height as u32,
+        subsampling,
+        planes,
+    })
 }
 
 /// The sampling that decodes the whole stream without an error wins, 4:2:0 with its damage is the fallback.

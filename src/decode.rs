@@ -296,6 +296,67 @@ impl<'a> Decode<'a> {
         Ok((self.run()?, metadata))
     }
 
+    /// [`Decode::run`] into a buffer the caller keeps between pictures: `buffer` is cleared and receives the
+    /// interleaved samples (8-bit as they are, 9 to 16-bit as little-endian `u16`), the returned [`Info`] describes
+    /// them. Baseline and progressive JPEG without [`Decode::orient`], [`Decode::to_srgb`] and [`Decode::partial`] are
+    /// decoded straight into its allocation; other formats are decoded as usual and copied in. On an error `buffer`
+    /// may be left empty. Unlike `run`, a file whose format is not detected fails even with `partial` (no search for
+    /// a later image signature).
+    pub fn run_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        if !self.orient
+            && !self.srgb
+            && !self.partial
+            && let Some(info) = codecs::decode_into(format, self.bytes, &self.options(), buffer)?
+        {
+            return Ok(info);
+        }
+        let image = self.run()?;
+        buffer.clear();
+        match image.pixels() {
+            crate::Pixels::U8(samples) => buffer.extend_from_slice(samples),
+            crate::Pixels::U16(samples) => buffer.extend(samples.iter().flat_map(|s| s.to_le_bytes())),
+        }
+        Ok(Info {
+            format,
+            width: image.width(),
+            height: image.height(),
+            bits: image.bits(),
+            channels: image.channels(),
+        })
+    }
+
+    /// The YCbCr planes of a JPEG in the chroma sampling of the file (4:4:4, 4:2:2 or 4:2:0, Y alone for
+    /// grayscale), without upsampling and conversion to RGB, for viewers that convert on the GPU. The samples use the
+    /// full range BT.601 matrix of JFIF. [`Decode::scale`] (at 1/2 and below the chroma planes can come out larger
+    /// than the file's sampling, as in libjpeg-turbo), [`Decode::limits`], [`Decode::threads`],
+    /// [`Decode::partial`] and [`Decode::strict`] apply. Fails with [`Error::Unsupported`] for other formats and for
+    /// RGB, CMYK, 12-bit, lossless and hierarchical JPEG or other sampling factors, and with
+    /// [`Error::InvalidArgument`] when [`Decode::orient`] or [`Decode::to_srgb`] is set.
+    pub fn run_yuv(self) -> Result<crate::YuvImage> {
+        let mut data = Vec::new();
+        let layout = self.run_yuv_into(&mut data)?;
+        Ok(crate::YuvImage { layout, data })
+    }
+
+    /// [`Decode::run_yuv`] into a buffer the caller keeps between pictures: `buffer` is resized to
+    /// [`crate::YuvLayout::data_len`] and its allocation reused. On an error `buffer` may be left empty.
+    pub fn run_yuv_into(self, buffer: &mut Vec<u8>) -> Result<crate::YuvLayout> {
+        if self.orient || self.srgb {
+            return Err(Error::InvalidArgument(
+                "YCbCr planes are decoded without orientation and colour management".into(),
+            ));
+        }
+        let format = match self.format {
+            Some(f) => f,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        codecs::decode_yuv(format, self.bytes, &self.options(), buffer)
+    }
+
     pub fn run(self) -> Result<Image> {
         if !self.partial || self.format.is_some() {
             return self.run_at_start();

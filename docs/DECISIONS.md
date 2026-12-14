@@ -40,6 +40,7 @@
 
 - HEIF `clap`, `irot` and `imir` are applied after the YCbCr to RGB conversion, so chroma stays aligned with luma on odd sizes; libheif transforms the planes first and shifts the chroma by one luma sample there. A primary item that is the `thmb` thumbnail of another image (`C005.heic`, Pillow's `invalid_id.heic`) is replaced by that image, as libheif does, although ISO/IEC 23008-12 only recommends against such files.
 
+- `Decode::run_yuv` comes from the own JPEG decoder only (the `wide` fallback for CMYK, 12-bit and odd sampling has no plane output of its own sampling) and refuses `orient` and `to_srgb`, which work on RGB. `Decode::run_into` writes straight into the caller's buffer only on that decoder's path; every other format is decoded as usual and copied in, so the API is the same for all formats.
 - HEIF and AVIF upsample chroma by replication (nearest), which is what libheif does; libavif's default is bilinear and differs by up to 8/255 on 4:2:0 photos (`avifdec -u nearest` matches).
 
 ## Hierarchical JPEG

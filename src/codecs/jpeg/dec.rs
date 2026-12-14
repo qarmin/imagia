@@ -9,8 +9,13 @@
 //! 3-component YCbCr with luma sampling 1x1, 2x1 or 2x2 and 1x1 chroma. Anything else is `Unsupported` and the
 //! caller needs another decoder.
 
+mod output;
+
+use output::Output;
+pub(crate) use output::{Decoded, PlaneRect, Target};
+
 use super::enc::{self, NATURAL_ORDER};
-use crate::{ColorType, Error, Image, Limits, Result, Scale};
+use crate::{Error, Image, Limits, Result, Scale};
 
 const CODEC: &str = "jpeg";
 
@@ -787,6 +792,31 @@ pub(crate) fn decode_with(
     threads: usize,
     assumed: Option<Assumed>,
 ) -> Result<Image> {
+    decode_into(
+        data,
+        scale,
+        limits,
+        partial,
+        threads,
+        assumed,
+        Target::Pixels,
+        Vec::new(),
+    )
+    .map(Decoded::into_image)
+}
+
+/// `decode_with` writing `target` into `buffer`, whose allocation the result takes over.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn decode_into(
+    data: &[u8],
+    scale: Scale,
+    limits: &Limits,
+    partial: bool,
+    threads: usize,
+    assumed: Option<Assumed>,
+    target: Target,
+    buffer: Vec<u8>,
+) -> Result<Decoded> {
     #[cfg(target_arch = "x86_64")]
     if std::is_x86_feature_detected!("avx2")
         && std::is_x86_feature_detected!("bmi2")
@@ -794,13 +824,14 @@ pub(crate) fn decode_with(
     {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { decode_avx2(data, scale, limits, partial, threads, assumed) };
+        return unsafe { decode_avx2(data, scale, limits, partial, threads, assumed, target, buffer) };
     }
-    decode_impl::<false>(data, scale, limits, partial, threads, assumed)
+    decode_impl::<false>(data, scale, limits, partial, threads, assumed, target, buffer)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
+#[allow(clippy::too_many_arguments)]
 fn decode_avx2(
     data: &[u8],
     scale: Scale,
@@ -808,13 +839,15 @@ fn decode_avx2(
     partial: bool,
     threads: usize,
     assumed: Option<Assumed>,
-) -> Result<Image> {
-    decode_impl::<true>(data, scale, limits, partial, threads, assumed)
+    target: Target,
+    buffer: Vec<u8>,
+) -> Result<Decoded> {
+    decode_impl::<true>(data, scale, limits, partial, threads, assumed, target, buffer)
 }
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn decode_portable(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<false>(data, scale, limits, false, 1, None)
+    decode_impl::<false>(data, scale, limits, false, 1, None, Target::Pixels, Vec::new()).map(Decoded::into_image)
 }
 
 /// The MCU grid and per-component geometry shared by the sequential and the buffered paths.
@@ -833,8 +866,9 @@ impl Geometry {
     }
 }
 
-/// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale`.
-fn prepare(frame: &mut Frame, scale: Scale, rgb: bool) -> (Geometry, Output) {
+/// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale` that
+/// writes into `buffer` (its capacity is reused).
+fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: Vec<u8>) -> (Geometry, Output) {
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
@@ -879,15 +913,34 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool) -> (Geometry, Output) {
             (max_h * min_ss / (c.h * c.ssize), max_v * min_ss / (c.v * c.ssize))
         })
     });
+    let mut planes = Vec::new();
+    let mut len = out_w * out_h * if gray { 1 } else { 3 };
+    if target == Target::Planes {
+        len = 0;
+        for c in &frame.comps {
+            planes.push(PlaneRect {
+                offset: len,
+                width: c.width,
+                height: c.height,
+                strip_rows: c.strip_rows,
+            });
+            len += c.width * c.height;
+        }
+    }
+    let mut pixels = buffer;
+    pixels.clear();
+    pixels.resize(len, 0);
     let out = Output {
-        y_base: 0,
+        mcu_base: 0,
         width: out_w,
         height: out_h,
+        luma_strip: frame.comps[0].strip_rows,
         gray,
         rgb,
         do_fancy: min_ss > 1,
         expand,
-        pixels: vec![0; out_w * out_h * if gray { 1 } else { 3 }],
+        planes,
+        pixels,
         rows: [vec![0; out_w + 2], vec![0; out_w + 2]],
         scratch: Scratch {
             sums: vec![0; widest],
@@ -899,6 +952,7 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool) -> (Geometry, Output) {
 }
 
 #[inline(always)]
+#[allow(clippy::too_many_arguments)]
 fn decode_impl<const AVX2: bool>(
     data: &[u8],
     scale: Scale,
@@ -906,12 +960,15 @@ fn decode_impl<const AVX2: bool>(
     partial: bool,
     threads: usize,
     assumed: Option<Assumed>,
-) -> Result<Image> {
+    target: Target,
+    buffer: Vec<u8>,
+) -> Result<Decoded> {
     let threads = crate::threading::resolve(threads);
     let (mut frame, mut parser, first) = read_header(data, partial, assumed)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb);
+    check_target(rgb, target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, buffer);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
         let banded = !partial
@@ -925,6 +982,13 @@ fn decode_impl<const AVX2: bool>(
         decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial, threads)?;
     }
     Ok(out.finish())
+}
+
+fn check_target(rgb: bool, target: Target) -> Result<()> {
+    if rgb && target == Target::Planes {
+        return Err(unsupported("YCbCr planes of an RGB JPEG (Adobe transform 0)"));
+    }
+    Ok(())
 }
 
 /// Dequantised IDCT of one block into its component's ring of MCU rows.
@@ -1057,7 +1121,8 @@ pub(super) fn decode_coefficients(
     adobe_transform: Option<u8>,
     scale: Scale,
     limits: &Limits,
-) -> Result<Image> {
+    target: Target,
+) -> Result<Decoded> {
     if coefficients.precision != 8 {
         return Err(unsupported("precision other than 8"));
     }
@@ -1068,15 +1133,21 @@ pub(super) fn decode_coefficients(
     {
         // SAFETY: the CPU supports what `coefficients_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { coefficients_avx2(coefficients, adobe_transform, scale, limits) };
+        return unsafe { coefficients_avx2(coefficients, adobe_transform, scale, limits, target) };
     }
-    coefficients_impl::<false>(coefficients, adobe_transform, scale, limits)
+    coefficients_impl::<false>(coefficients, adobe_transform, scale, limits, target)
 }
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,bmi1,bmi2,lzcnt")]
-fn coefficients_avx2(c: Coefficients, adobe_transform: Option<u8>, scale: Scale, limits: &Limits) -> Result<Image> {
-    coefficients_impl::<true>(c, adobe_transform, scale, limits)
+fn coefficients_avx2(
+    c: Coefficients,
+    adobe_transform: Option<u8>,
+    scale: Scale,
+    limits: &Limits,
+    target: Target,
+) -> Result<Decoded> {
+    coefficients_impl::<true>(c, adobe_transform, scale, limits, target)
 }
 
 #[inline(always)]
@@ -1085,7 +1156,8 @@ fn coefficients_impl<const AVX2: bool>(
     adobe_transform: Option<u8>,
     scale: Scale,
     limits: &Limits,
-) -> Result<Image> {
+    target: Target,
+) -> Result<Decoded> {
     let mut frame = Frame {
         width: coefficients.width,
         height: coefficients.height,
@@ -1110,7 +1182,8 @@ fn coefficients_impl<const AVX2: bool>(
     check_layout_of(&frame, adobe_transform)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = adobe_transform == Some(0) && frame.comps.len() == 3;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb);
+    check_target(rgb, target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, Vec::new());
     let mut widths = Vec::with_capacity(frame.comps.len());
     let mut planes = Vec::with_capacity(frame.comps.len());
     let mut quants = Vec::with_capacity(frame.comps.len());
@@ -1298,7 +1371,7 @@ fn decode_sequential_banded<const AVX2: bool>(
         .map(|first| (first, (first + per_band).min(geo.mcus_y)))
         .collect();
     let shared_out = &*out;
-    let done = crate::threading::map_parallel(&bands, threads, |&(m0, m1)| -> Result<(usize, Vec<u8>)> {
+    let done = crate::threading::map_parallel(&bands, threads, |&(m0, m1)| -> Result<Output> {
         let first_row = if m0 == 0 { 0 } else { m0 - step_rows };
         let interval = first_row * geo.mcus_x / restart;
         let at = if interval == 0 {
@@ -1315,9 +1388,7 @@ fn decode_sequential_banded<const AVX2: bool>(
             padded: 0,
         };
         let mut comps = frame.comps.clone();
-        let strip = comps[0].strip_rows;
-        let (first_y, last_y) = (m0 * strip, (m1 * strip).min(shared_out.height));
-        let mut local = shared_out.band(first_y, last_y);
+        let mut local = shared_out.band(m0..m1);
         let mut preds = [0_i32; MAX_COMPS_IN_SCAN];
         let mut next_rst = if interval == 0 { 0 } else { ((interval - 1) % 8) as u8 };
         let mut mcu_count = first_row * geo.mcus_x;
@@ -1339,13 +1410,10 @@ fn decode_sequential_banded<const AVX2: bool>(
         if m1 == geo.mcus_y {
             local.emit::<AVX2>(&comps, geo.mcus_y - 1);
         }
-        Ok((first_y, local.pixels))
+        Ok(local)
     });
-    let channels = if out.gray { 1 } else { 3 };
     for band in done {
-        let (first_y, pixels) = band?;
-        let at = first_y * out.width * channels;
-        out.pixels[at..at + pixels.len()].copy_from_slice(&pixels);
+        out.merge(&band?);
     }
     Ok(Some(()))
 }
@@ -1526,9 +1594,7 @@ fn emit_buffered<const AVX2: bool>(
     let shared_out = &*out;
     let comps = &frame.comps;
     let done = crate::threading::map_parallel(&bands, threads, |band| {
-        let strip = comps[0].strip_rows;
-        let (first_y, last_y) = (band.start * strip, (band.end * strip).min(shared_out.height));
-        let mut local = shared_out.band(first_y, last_y);
+        let mut local = shared_out.band(band.clone());
         let mut local_comps = comps.clone();
         emit_band::<AVX2>(
             &mut local_comps,
@@ -1537,12 +1603,10 @@ fn emit_buffered<const AVX2: bool>(
             &mut local,
             band.clone(),
         );
-        (first_y, local.pixels)
+        local
     });
-    let channels = if out.gray { 1 } else { 3 };
-    for (first_y, pixels) in done {
-        let at = first_y * out.width * channels;
-        out.pixels[at..at + pixels.len()].copy_from_slice(&pixels);
+    for band in done {
+        out.merge(&band);
     }
 }
 
@@ -1951,100 +2015,6 @@ impl Walk<'_> {
         }
         Ok(())
     }
-}
-
-/// Turns finished MCU rows into output rows, one MCU row behind the decoder (fancy upsampling looks one chroma
-/// row ahead).
-struct Output {
-    /// First image row held in `pixels` (0 for the whole image, the band start for a band).
-    y_base: usize,
-    width: usize,
-    height: usize,
-    gray: bool,
-    /// Three components stored as RGB (Adobe transform 0): copied, not converted.
-    rgb: bool,
-    do_fancy: bool,
-    expand: [(usize, usize); 3],
-    pixels: Vec<u8>,
-    rows: [Vec<u8>; 2],
-    scratch: Scratch,
-}
-
-impl Output {
-    /// A copy that owns the pixel rows `first_y..last_y` only.
-    fn band(&self, first_y: usize, last_y: usize) -> Self {
-        Self {
-            y_base: first_y,
-            width: self.width,
-            height: self.height,
-            gray: self.gray,
-            rgb: self.rgb,
-            do_fancy: self.do_fancy,
-            expand: self.expand,
-            pixels: vec![0; (last_y - first_y) * self.width * if self.gray { 1 } else { 3 }],
-            rows: self.rows.clone(),
-            scratch: self.scratch.clone(),
-        }
-    }
-
-    #[inline(always)]
-    fn emit<const AVX2: bool>(&mut self, comps: &[Component], mcu_row: usize) {
-        let luma = &comps[0];
-        let first = mcu_row * luma.strip_rows;
-        let last = ((mcu_row + 1) * luma.strip_rows).min(self.height);
-        let w = self.width;
-        for y in first..last {
-            let yrow = &luma.row(y)[..w];
-            if self.gray {
-                let at = (y - self.y_base) * w;
-                self.pixels[at..at + w].copy_from_slice(yrow);
-                continue;
-            }
-            if self.rgb {
-                let (g, b) = (&comps[1].row(y)[..w], &comps[2].row(y)[..w]);
-                let at = (y - self.y_base) * w * 3;
-                for (x, px) in self.pixels[at..at + w * 3]
-                    .as_chunks_mut::<3>()
-                    .0
-                    .iter_mut()
-                    .enumerate()
-                {
-                    *px = [yrow[x], g[x], b[x]];
-                }
-                continue;
-            }
-            for k in 0..2 {
-                let (he, ve) = self.expand[k + 1];
-                upsample_row::<AVX2>(
-                    &comps[k + 1],
-                    y,
-                    he,
-                    ve,
-                    self.do_fancy,
-                    &mut self.rows[k][..w],
-                    &mut self.scratch,
-                );
-            }
-            ycc_to_rgb::<AVX2>(
-                yrow,
-                &self.rows[0][..w],
-                &self.rows[1][..w],
-                &mut self.pixels[(y - self.y_base) * w * 3..(y - self.y_base + 1) * w * 3],
-            );
-        }
-    }
-
-    fn finish(self) -> Image {
-        let color = if self.gray { ColorType::Gray } else { ColorType::Rgb };
-        Image::from_u8(self.width as u32, self.height as u32, color, self.pixels)
-            .unwrap_or_else(|_| unreachable_image())
-    }
-}
-
-#[cold]
-#[expect(clippy::unreachable, reason = "a 1x1 gray image always fits")]
-fn unreachable_image() -> Image {
-    Image::from_u8(1, 1, ColorType::Gray, vec![0]).unwrap_or_else(|_| unreachable!())
 }
 
 /// Work buffers for one chroma row: column sums and the even/odd output samples of the fancy filters.
@@ -2583,7 +2553,7 @@ pub fn fuzz_avx2_kernels_match_scalar(data: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Subsampling;
+    use crate::{ColorType, Subsampling};
 
     #[test]
     fn per_pixel_ycc_matches_libjpeg_tables_for_every_input() {

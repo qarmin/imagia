@@ -64,6 +64,7 @@ mod report;
 #[cfg(feature = "avif")]
 mod simd;
 mod threading;
+mod yuv;
 
 #[cfg(feature = "avif")]
 #[path = "../vendor/rav1d/mod.rs"]
@@ -131,6 +132,7 @@ pub use report::{DecodeReport, Extent, FillMode, Verdict};
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};
 pub use threading::Batch;
+pub use yuv::{YuvImage, YuvLayout, YuvPlane};
 
 /// Width, height and interleaved C, M, Y, K ink amounts (0 none, 255 full) of an 8-bit four-component JPEG (CMYK or
 /// YCCK, Adobe inversion undone), for callers that colour-manage CMYK themselves; `decode` converts such files to RGB.
