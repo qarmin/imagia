@@ -51,9 +51,9 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.zig }}" = "true" ]; then
-            cargo zigbuild --release --target ${{ matrix.target }} --bin $BIN_NAME
+            cargo zigbuild --release --target ${{ matrix.target }} -p imagia-cli --bin $BIN_NAME
           else
-            cargo build --release --target ${{ matrix.target }} --bin $BIN_NAME
+            cargo build --release --target ${{ matrix.target }} -p imagia-cli --bin $BIN_NAME
           fi
           mkdir dist
           cp target/${{ matrix.out }}/release/$BIN_NAME${{ matrix.ext }} dist/${{ matrix.name }}_$BIN_NAME${{ matrix.ext }}
