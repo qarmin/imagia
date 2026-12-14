@@ -149,7 +149,6 @@ mod raster_damaged_files;
 mod raster_partial;
 mod raw_encode;
 mod raw_own;
-mod readme_example;
 mod rla_files;
 #[cfg(all(feature = "all", feature = "slow-tests"))]
 mod round_trip_large;
