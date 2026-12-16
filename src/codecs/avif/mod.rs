@@ -4,6 +4,10 @@
 pub(crate) mod adapter;
 mod backend;
 mod config;
+#[cfg(feature = "avif-encode")]
+pub(crate) mod enc;
+#[cfg(feature = "avif-encode")]
+mod mux;
 
 pub use backend::Av1Backend;
 pub use config::Av1Config;

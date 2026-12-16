@@ -366,6 +366,13 @@ pub enum Encode {
     Hrz,
     /// HEIF with the raw samples as an uncompressed `unci` item (lossless, 8 or 16 bits, no HEVC encoder needed).
     HeifUncompressed,
+    /// AVIF: AV1 (vendored rav1e) in 4:4:4 or monochrome at full range, an alpha channel as a second monochrome AV1 item. `quality` and `alpha_quality` are 1 to 100, `speed` 1 (slowest, smallest) to 10, `bits` 8 or 10 (the coded depth; 16-bit sources are scaled); needs the `avif-encode` feature.
+    Avif {
+        quality: u8,
+        speed: u8,
+        alpha_quality: u8,
+        bits: u8,
+    },
     /// DNG with the picture as a 16-bit RGGB mosaic (loses half of the colour samples); needs the `raw` feature.
     Dng,
     /// HEIF with the picture stored as a baseline JPEG item (no HEVC encoder); needs the `heif` feature.
@@ -583,6 +590,7 @@ impl Encode {
             Self::Mtv => Format::Mtv,
             Self::Viff => Format::Viff,
             Self::Hrz => Format::Hrz,
+            Self::Avif { .. } => Format::Avif,
             Self::Dng => Format::Raw,
             Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
             Self::Palm => Format::Palm,

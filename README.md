@@ -35,7 +35,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
-| AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| AVIF | yes (animations too) | yes (8/10 bit, alpha) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
@@ -129,7 +129,7 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 - **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
 - **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
 - **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no ICC profile, HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
-- **No encoders for AVIF and for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
+- **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
 - **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, JPEG 2000, OpenEXR and FITS is not implemented.
 - **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode or a repair writer yet.
 - **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`, 3D ASTC, Basis Universal KTX2.

@@ -73,6 +73,11 @@ mod yuv;
 #[rustfmt::skip]
 mod rav1d;
 
+#[cfg(feature = "avif-encode")]
+#[path = "../vendor/rav1e/mod.rs"]
+#[rustfmt::skip]
+mod rav1e;
+
 pub use animation::{
     BlendMode, DisposeMode, Frame, FrameIter, PlacedFrame, animation_loops, encode_frames, encode_placed_frames,
 };

@@ -885,6 +885,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::GifQuantizedWith { .. }
             | Encode::HeifJpeg { .. }
             | Encode::HeifUncompressed
+            | Encode::Avif { .. }
     )
 }
 
@@ -1293,6 +1294,22 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
         #[cfg(feature = "heif")]
         Encode::HeifUncompressed => Ok(heif::encode::encode_uncompressed(image)),
+        #[cfg(feature = "avif-encode")]
+        Encode::Avif {
+            quality,
+            speed,
+            alpha_quality,
+            bits,
+        } => avif::enc::encode(
+            image,
+            avif::enc::Options {
+                quality,
+                speed,
+                alpha_quality,
+                bits,
+                threads,
+            },
+        ),
         #[cfg(feature = "raw")]
         Encode::Dng => dng::encode(image),
         #[cfg(feature = "hrz")]

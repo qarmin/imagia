@@ -59,6 +59,8 @@ avif = [
     "dep:to_method",
     "dep:zerocopy",
 ]
+# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, no assembly) and an own container writer
+avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
 jpeg = []
@@ -143,7 +145,7 @@ resize = ["dep:fast_image_resize"]
 proc = []
 
 # --- groups of formats (`all` is every codec, none of the functions and adapters) ---
-common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "heif", "svg"]
+common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "avif-encode", "heif", "svg"]
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
 uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "astc", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
 retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
@@ -215,6 +217,13 @@ unicode-script = { version = "0.5.9", optional = true }
 unicode-vo = { version = "0.1.0", optional = true }
 # feature `svg`: arc length of the curves text follows (the same numeric method as resvg, so glyphs land on the same pixels)
 kurbo = { version = "0.13.1", default-features = false, features = ["std"], optional = true }
+# dependencies of the vendored rav1e (the AV1 encoder of feature `avif-encode`)
+# fixed capacity vectors of the mode decision
+arrayvec = { version = "0.7", optional = true }
+# aligned plane buffers of the frames
+aligned-vec = { version = "0.6", optional = true }
+# integer and cast traits of the pixel types
+num-traits = { version = "0.2", optional = true }
 
 [lints]
 workspace = true

@@ -6,6 +6,12 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let image = Decode::new(&std::fs::read(&args[1]).unwrap()).run().unwrap();
     let how = match args[2].as_str() {
+        "avif" => Encode::Avif {
+            quality: 75,
+            speed: 6,
+            alpha_quality: 90,
+            bits: 8,
+        },
         "miff" => Encode::Miff,
         "icns" => Encode::Icns,
         "pgx" => Encode::Pgx,

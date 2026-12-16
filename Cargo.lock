@@ -994,6 +994,8 @@ dependencies = [
 name = "imagia"
 version = "0.2.0"
 dependencies = [
+ "aligned-vec",
+ "arrayvec",
  "atomig",
  "bitflags 2.13.2",
  "brotli-decompressor 6.4.2",
@@ -1006,6 +1008,7 @@ dependencies = [
  "harfrust",
  "kurbo",
  "miniz_oxide 0.9.1",
+ "num-traits",
  "parking_lot",
  "paste",
  "rayon",

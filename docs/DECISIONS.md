@@ -10,6 +10,7 @@
 - No tooling is specific to one format (HEIC/AVIF compare, inspect and timing recipes were removed): format-independent tools are `examples/survey.rs`, `dump_decoded`, the `bench/` crate and the `scripts/verify_<format>_*` checks.
 - There is no `image` crate integration feature, so no dependency has to follow its releases. The conversion between `Image` and `image::DynamicImage` is short and is listed in `README.md` for users to copy; no decoding hooks are registered with the `image` crate.
 - Every other implementation used as a test oracle (`zune-jpeg` and `zune-core` from git, `openjp2`, `jxl-oxide`, `png`, `tiff`, `image-webp`, `codecsls`, `jpeg-encoder`, `proptest`, `rawler`) lives only in `verify/` (publish = false, own `Cargo.lock`, not a workspace member); the library has no dev-dependencies, so the published package builds and tests without git revisions. No runtime dependency may come from a git revision.
+- The AV1 encoder is the vendored rav1e (feature `avif-encode`, no assembly), reduced to the still picture path: the crates it needs are replaced by shims, tiles are threaded through `Encode::threads`, no scene detection, film grain or rate control passes. Writing an own AV1 encoder was not chosen: rav1e is BSD-2-Clause, pure Rust and about 50k lines, `patches/rav1e/README.md`.
 - Third-party code is vendored with patches only when we change it, as with rav1d (`patches/<name>/` with a README like `patches/rav1d/README.md`).
 
 ## SVG

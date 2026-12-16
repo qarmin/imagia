@@ -6,6 +6,8 @@ mod astc_encode;
 mod astc_files;
 #[cfg(feature = "avif")]
 mod avif_common;
+#[cfg(feature = "avif-encode")]
+mod avif_encode;
 #[cfg(feature = "avif")]
 mod avif_encoded;
 #[cfg(feature = "avif")]
