@@ -1,0 +1,171 @@
+diff -ruN A/api/config/encoder.rs B/api/config/encoder.rs
+--- A/api/config/encoder.rs	2026-12-16 19:14:58.688748453 +0100
++++ B/api/config/encoder.rs	2026-12-16 19:14:58.692758686 +0100
+@@ -90,6 +90,8 @@
+   pub tune: Tune,
+   /// Parameters for grain synthesis.
+   pub film_grain_params: Option<Vec<GrainTableSegment>>,
++  /// Threads that encode tiles side by side (0 and 1: the calling thread only)
++  pub threads: usize,
+   /// Number of tiles horizontally. Must be a power of two.
+   ///
+   /// Overridden by [`tiles`], if present.
+@@ -166,6 +168,7 @@
+       bitrate: 0,
+       tune: Tune::default(),
+       film_grain_params: None,
++      threads: 0,
+       tile_cols: 0,
+       tile_rows: 0,
+       tiles: 0,
+diff -ruN A/api/config/mod.rs B/api/config/mod.rs
+--- A/api/config/mod.rs	2026-12-16 19:14:58.688715721 +0100
++++ B/api/config/mod.rs	2026-12-16 19:14:58.692725162 +0100
+@@ -9,7 +9,6 @@
+ 
+ use thiserror::Error;
+ 
+-use rayon::{ThreadPool, ThreadPoolBuilder};
+ use std::sync::Arc;
+ 
+ use crate::rav1e::api::{ChromaSampling, Context, ContextInner, PixelRange};
+@@ -138,8 +137,6 @@
+   pub(crate) rate_control: RateControlConfig,
+   /// The number of threads in the threadpool.
+   pub(crate) threads: usize,
+-  /// Shared thread pool
+-  pub(crate) pool: Option<Arc<ThreadPool>>,
+   #[cfg(any())]
+   /// Number of parallel encoding slots
+   pub(crate) slots: usize,
+@@ -225,6 +222,7 @@
+     self.validate()?;
+ 
+     let mut config = self.enc.clone();
++    config.threads = self.threads;
+     config.set_key_frame_interval(
+       config.min_key_frame_interval,
+       config.max_key_frame_interval,
+@@ -256,20 +254,6 @@
+     Ok(inner)
+   }
+ 
+-  /// Create a new threadpool with this configuration if set,
+-  /// or return `None` if global threadpool should be used instead.
+-  pub(crate) fn new_thread_pool(&self) -> Option<Arc<ThreadPool>> {
+-    if let Some(ref p) = self.pool {
+-      Some(p.clone())
+-    } else if self.threads != 0 {
+-      let pool =
+-        ThreadPoolBuilder::new().num_threads(self.threads).build().unwrap();
+-      Some(Arc::new(pool))
+-    } else {
+-      None
+-    }
+-  }
+-
+   /// Creates a [`Context`] with this configuration.
+   ///
+   /// # Errors
+@@ -292,9 +276,8 @@
+   pub fn new_context<T: Pixel>(&self) -> Result<Context<T>, InvalidConfig> {
+     let inner = self.new_inner()?;
+     let config = (*inner.config).clone();
+-    let pool = self.new_thread_pool();
+ 
+-    Ok(Context { is_flushing: false, inner, pool, config })
++    Ok(Context { is_flushing: false, inner, config })
+   }
+ 
+   /// Validates the configuration.
+diff -ruN A/api/context.rs B/api/context.rs
+--- A/api/context.rs	2026-12-16 19:14:58.688528155 +0100
++++ B/api/context.rs	2026-12-16 19:14:58.692531706 +0100
+@@ -28,7 +28,6 @@
+ pub struct Context<T: Pixel> {
+   pub(crate) inner: ContextInner<T>,
+   pub(crate) config: EncoderConfig,
+-  pub(crate) pool: Option<Arc<rayon::ThreadPool>>,
+   pub(crate) is_flushing: bool,
+ }
+ 
+@@ -130,10 +129,7 @@
+     let inner = &mut self.inner;
+     let run = move || inner.send_frame(frame, params);
+ 
+-    match &self.pool {
+-      Some(pool) => pool.install(run),
+-      None => run(),
+-    }
++    run()
+   }
+ 
+   /// Returns the first-pass data of a two-pass encode for the frame that was
+@@ -303,10 +299,7 @@
+     let inner = &mut self.inner;
+     let mut run = move || inner.receive_packet();
+ 
+-    match &self.pool {
+-      Some(pool) => pool.install(run),
+-      None => run(),
+-    }
++    run()
+   }
+ 
+   /// Flushes the encoder.
+diff -ruN A/api/lookahead.rs B/api/lookahead.rs
+--- A/api/lookahead.rs	2026-12-16 19:14:58.688407106 +0100
++++ B/api/lookahead.rs	2026-12-16 19:14:58.692413292 +0100
+@@ -263,13 +263,9 @@
+   fi: &mut FrameInvariants<T>, fs: &mut FrameState<T>, inter_cfg: &InterConfig,
+ ) {
+   let mut blocks = FrameBlocks::new(fi.w_in_b, fi.h_in_b);
+-  fi.sequence
+-    .tiling
+-    .tile_iter_mut(fs, &mut blocks)
+-    .collect::<Vec<_>>()
+-    .into_par_iter()
+-    .for_each(|mut ctx| {
+-      let ts = &mut ctx.ts;
+-      estimate_tile_motion(fi, ts, inter_cfg);
+-    });
++  let tiles = fi.sequence.tiling.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
++  crate::rav1e::par::map_jobs(tiles, fi.config.threads, |mut ctx| {
++    let ts = &mut ctx.ts;
++    estimate_tile_motion(fi, ts, inter_cfg);
++  });
+ }
+diff -ruN A/deblock.rs B/deblock.rs
+--- A/deblock.rs	2026-12-16 19:14:58.687354173 +0100
++++ B/deblock.rs	2026-12-16 19:14:58.691338607 +0100
+@@ -1542,7 +1542,7 @@
+   deblock: &DeblockState, tile: &mut TileMut<T>, blocks: &TileBlocks,
+   crop_w: usize, crop_h: usize, bd: usize, planes: usize,
+ ) {
+-  tile.planes[..planes].par_iter_mut().enumerate().for_each(|(pli, plane)| {
++  tile.planes[..planes].iter_mut().enumerate().for_each(|(pli, plane)| {
+     deblock_plane(deblock, plane, pli, blocks, crop_w, crop_h, bd);
+   });
+ }
+diff -ruN A/encoder.rs B/encoder.rs
+--- A/encoder.rs	2026-12-16 19:14:58.687301192 +0100
++++ B/encoder.rs	2026-12-16 19:14:58.691284364 +0100
+@@ -3225,14 +3225,12 @@
+   // dynamic allocation: once per frame
+   let mut cdfs = vec![initial_cdf; ti.tile_count()];
+ 
+-  let (raw_tiles, stats): (Vec<_>, Vec<_>) = ti
+-    .tile_iter_mut(fs, &mut blocks)
+-    .zip(cdfs.iter_mut())
+-    .collect::<Vec<_>>()
+-    .into_par_iter()
+-    .map(|(mut ctx, cdf)| {
++  let tiles = ti.tile_iter_mut(fs, &mut blocks).zip(cdfs.iter_mut()).collect::<Vec<_>>();
++  let (raw_tiles, stats): (Vec<_>, Vec<_>) =
++    crate::rav1e::par::map_jobs(tiles, fi.config.threads, |(mut ctx, cdf)| {
+       encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb, inter_cfg)
+     })
++    .into_iter()
+     .unzip();
+ 
+   for tile_stats in stats {

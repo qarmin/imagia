@@ -24,3 +24,7 @@ mv "$dst/v_frame/lib.rs" "$dst/v_frame/mod.rs"
 cp "$root"/patches/rav1e/shim/*.rs "$dst/"
 
 python3 -I "$root/scripts/vendor_rav1e.py" "$dst"
+
+for patch in "$root"/patches/rav1e/*.patch; do
+  git -C "$root" apply -p1 --directory=vendor/rav1e "$patch"
+done

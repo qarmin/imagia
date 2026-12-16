@@ -78,7 +78,7 @@ for p in files:
     s = re.sub(r"^\s*profiling::scope!\([^;]*;\n", "", s, flags=re.M)
     p.write_text(s)
 
-# ---- patches that need more than a textual rewrite ----
+# ---- remaining textual rewrites ----
 shutil.rmtree(dst / "api" / "channel")
 
 for p in files:
@@ -93,76 +93,4 @@ for p in files:
     s = s.replace("pub use av1_grain::*;", "pub use crate::rav1e::grain::*;")
     p.write_text(s)
 
-sub("api/config/encoder.rs", "use itertools::*;\n", "")
-sub("api/config/encoder.rs", 'pairs.iter().map(|pair| format!("{}={}", pair.0, pair.1)).join(" ")',
-    'pairs.iter().map(|pair| format!("{}={}", pair.0, pair.1)).collect::<Vec<_>>().join(" ")')
-
-sub("deblock.rs", "tile.planes[..planes].par_iter_mut().enumerate()", "tile.planes[..planes].iter_mut().enumerate()")
-sub("encoder.rs", """  let (raw_tiles, stats): (Vec<_>, Vec<_>) = ti
-    .tile_iter_mut(fs, &mut blocks)
-    .zip(cdfs.iter_mut())
-    .collect::<Vec<_>>()
-    .into_par_iter()
-    .map(|(mut ctx, cdf)| {
-      encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb, inter_cfg)
-    })
-    .unzip();""", """  let tiles = ti.tile_iter_mut(fs, &mut blocks).zip(cdfs.iter_mut()).collect::<Vec<_>>();
-  let (raw_tiles, stats): (Vec<_>, Vec<_>) =
-    crate::rav1e::par::map_jobs(tiles, fi.config.threads, |(mut ctx, cdf)| {
-      encode_tile(fi, &mut ctx.ts, cdf, &mut ctx.tb, inter_cfg)
-    })
-    .into_iter()
-    .unzip();""")
-sub("api/lookahead.rs", """  fi.sequence
-    .tiling
-    .tile_iter_mut(fs, &mut blocks)
-    .collect::<Vec<_>>()
-    .into_par_iter()
-    .for_each(|mut ctx| {
-      let ts = &mut ctx.ts;
-      estimate_tile_motion(fi, ts, inter_cfg);
-    });""", """  let tiles = fi.sequence.tiling.tile_iter_mut(fs, &mut blocks).collect::<Vec<_>>();
-  crate::rav1e::par::map_jobs(tiles, fi.config.threads, |mut ctx| {
-    let ts = &mut ctx.ts;
-    estimate_tile_motion(fi, ts, inter_cfg);
-  });""")
-
-sub("api/context.rs", "  pub(crate) pool: Option<Arc<rayon::ThreadPool>>,\n", "")
-sub("api/context.rs", """    match &self.pool {
-      Some(pool) => pool.install(run),
-      None => run(),
-    }""", "    run()", 0)
-sub("api/config/mod.rs", "use rayon::{ThreadPool, ThreadPoolBuilder};\n", "")
-sub("api/config/mod.rs", "  /// Shared thread pool\n  pub(crate) pool: Option<Arc<ThreadPool>>,\n", "")
-sub_re("api/config/mod.rs", r"  /// Create a new threadpool with this configuration.*?\n  }\n\n(?=  /// Creates a \[`Context`\])", "", re.S)
-sub("api/config/mod.rs", "    let pool = self.new_thread_pool();\n", "")
-sub("api/config/mod.rs", "Context { is_flushing: false, inner, pool, config }", "Context { is_flushing: false, inner, config }")
-sub("api/config/mod.rs", "    let mut config = self.enc.clone();\n", "    let mut config = self.enc.clone();\n    config.threads = self.threads;\n")
-sub("api/config/encoder.rs", "  pub film_grain_params: Option<Vec<GrainTableSegment>>,\n", "  pub film_grain_params: Option<Vec<GrainTableSegment>>,\n  /// Threads that encode tiles side by side (0 and 1: the calling thread only)\n  pub threads: usize,\n")
-sub("api/config/encoder.rs", "      film_grain_params: None,\n", "      film_grain_params: None,\n      threads: 0,\n")
-
 sub_re("stats.rs", r"^\s*#\[serde\([^\]]*\)\]\n", "")
-sub("api/internal.rs", "use av_scenechange::SceneChangeDetector;", "use crate::rav1e::scenechange::SceneChangeDetector;")
-sub_re("api/internal.rs", r"let mut keyframe_detector = SceneChangeDetector::new\(.*?keyframe_detector\.enable_cache\(\);", "let keyframe_detector = SceneChangeDetector::new();", re.S)
-sub_re("api/internal.rs", r"skip_while\((move )?\|\(&output_frameno, _\)\|", lambda m: f"skip_while({m.group(1) or ''}|&(&output_frameno, _)|")
-sub("encoder.rs", "pub enum Tune {\n  Psnr,\n  #[default]\n  Psychovisual,\n}\n", """pub enum Tune {
-  Psnr,
-  #[default]
-  Psychovisual,
-}
-
-impl std::fmt::Display for Tune {
-  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    f.write_str(match self {
-      Tune::Psnr => "Psnr",
-      Tune::Psychovisual => "Psychovisual",
-    })
-  }
-}
-""")
-sub("header.rs", """    let mut data = Vec::new();
-    let mut bwle = BitWriter::endian(&mut data, LittleEndian);
-    bwle.write_var(bytes * 8, value)?;
-    self.write_bytes(&data)""", """    let data = &value.to_le_bytes()[..bytes as usize];
-    self.write_bytes(data)""")
-sub("header.rs", "use crate::rav1e::bitstream_io::{BigEndian, BitWrite, BitWriter, LittleEndian};", "use crate::rav1e::bitstream_io::{BigEndian, BitWrite, BitWriter};")

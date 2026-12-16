@@ -1,0 +1,64 @@
+diff -ruN A/api/config/encoder.rs B/api/config/encoder.rs
+--- A/api/config/encoder.rs	2026-12-16 19:14:58.736452987 +0100
++++ B/api/config/encoder.rs	2026-12-16 19:14:58.740413396 +0100
+@@ -7,7 +7,6 @@
+ // Media Patent License 1.0 was not distributed with this source code in the
+ // PATENTS file, you can obtain it at www.aomedia.org/license/patent.
+ 
+-use itertools::*;
+ 
+ use crate::rav1e::api::color::*;
+ use crate::rav1e::api::config::GrainTableSegment;
+@@ -343,7 +342,7 @@
+     write!(
+       f,
+       "{}",
+-      pairs.iter().map(|pair| format!("{}={}", pair.0, pair.1)).join(" ")
++      pairs.iter().map(|pair| format!("{}={}", pair.0, pair.1)).collect::<Vec<_>>().join(" ")
+     )
+   }
+ }
+diff -ruN A/encoder.rs B/encoder.rs
+--- A/encoder.rs	2026-12-16 19:14:58.735057315 +0100
++++ B/encoder.rs	2026-12-16 19:14:58.738933965 +0100
+@@ -103,6 +103,15 @@
+   Psychovisual,
+ }
+ 
++impl std::fmt::Display for Tune {
++  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++    f.write_str(match self {
++      Tune::Psnr => "Psnr",
++      Tune::Psychovisual => "Psychovisual",
++    })
++  }
++}
++
+ const FRAME_ID_LENGTH: u32 = 15;
+ const DELTA_FRAME_ID_LENGTH: u32 = 14;
+ 
+diff -ruN A/header.rs B/header.rs
+--- A/header.rs	2026-12-16 19:14:58.735021326 +0100
++++ B/header.rs	2026-12-16 19:14:58.738896594 +0100
+@@ -23,7 +23,7 @@
+ use crate::rav1e::Sequence;
+ 
+ use arrayvec::ArrayVec;
+-use crate::rav1e::bitstream_io::{BigEndian, BitWrite, BitWriter, LittleEndian};
++use crate::rav1e::bitstream_io::{BigEndian, BitWrite, BitWriter};
+ 
+ use std::io;
+ 
+@@ -129,10 +129,8 @@
+ // to write little endian values in a globally big-endian BitWriter
+ impl<W: io::Write> LEWriter for BitWriter<W, BigEndian> {
+   fn write_le(&mut self, bytes: u32, value: u64) -> io::Result<()> {
+-    let mut data = Vec::new();
+-    let mut bwle = BitWriter::endian(&mut data, LittleEndian);
+-    bwle.write_var(bytes * 8, value)?;
+-    self.write_bytes(&data)
++    let data = &value.to_le_bytes()[..bytes as usize];
++    self.write_bytes(data)
+   }
+ }
+ 
