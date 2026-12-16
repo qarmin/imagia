@@ -25,8 +25,7 @@ What was checked against which reference, measured numbers and background for th
 
 ### Other formats
 
-- `pix`: ImageMagick up to 7.1.2-18 reads no PIX file at all (its reader was fixed later). Degas: only ST palettes went through RECOIL. HDR XYZE uses Radiance's `xyz2rgbmat`, no Radiance build here to decode a real file. None of exiftool's `t/images` is a HEIC with EXIF.
-- VTF: srctools writes and reads no RGBA16161616, RGBA16161616F or ATI1N; volume textures with mips halve the depth per mip as VTFLib and Valve's code do, srctools keeps the full depth on every mip, so its volume files differ.
+- HDR XYZE uses Radiance's `xyz2rgbmat`, no Radiance build here to decode a real file. None of exiftool's `t/images` is a HEIC with EXIF.
 - HEIF writers: libheif 1.23 of pillow-heif 1.9 opens `Encode::HeifJpeg` and `Encode::HeifUncompressed` files (before the `hdlr` box it refused them as "no or invalid primary item"), but that build has no JPEG or `unci` decoder.
 - TIFF planar YCbCr: tifffile cannot write subsampled chroma planes; full-size planar YCbCr, planar JPEG and ReferenceBlackWhite equal libtiff via `scripts/verify_writers_python.py write-tiff`, except YCbCr with a non-default ReferenceBlackWhite, where libtiff truncates the rescaled codes to integers and differs by up to 3.
 - `cargo package` works (2.9 MiB compressed, zune dev-dependencies stripped).

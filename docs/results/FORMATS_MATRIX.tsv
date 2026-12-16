@@ -37,8 +37,6 @@ avif	libaom-420-8bit.avif	imagia	yes
 avif	libaom-444-8bit.avif	imagia	yes
 avif	libaom-alpha.avif	imagia	yes
 avif	rav1e-420.avif	imagia	yes
-avs	rgb.avs	imagia	yes
-avs	rgba.avs	imagia	yes
 bmp	argb4444.bmp	image (bmp)	yes
 bmp	argb4444.bmp	imagia	yes
 bmp	bitfields-rgb888.bmp	image (bmp)	yes
@@ -98,7 +96,6 @@ cineon	rgb12-le.cin	imagia	yes
 cineon	rgb12.cin	imagia	yes
 cineon	rgb16.cin	imagia	yes
 cineon	rgb8.cin	imagia	yes
-dcx	two-pages.dcx	imagia	yes
 dds	dxt1-cubemap.dds	image (dds)	no / yes (diff1)
 dds	dxt1-cubemap.dds	imagia	yes
 dds	dxt1-mipmaps.dds	image (dds)	no / yes (diff1)
@@ -195,10 +192,6 @@ exr	oiio-uint32-gray.exr	image (exr)	no
 exr	oiio-uint32-gray.exr	imagia	yes
 exr	oiiotool-multipart.exr	image (exr)	yes
 exr	oiiotool-multipart.exr	imagia	yes
-farbfeld	rgb16.ff	image (farbfeld)	yes
-farbfeld	rgb16.ff	imagia	yes
-farbfeld	rgba16.ff	image (farbfeld)	yes
-farbfeld	rgba16.ff	imagia	yes
 fits	float32.fits	imagia	yes
 fits	float64.fits	imagia	yes
 fits	gray-ffmpeg.fits	imagia	yes
@@ -287,9 +280,6 @@ ico	png-256.ico	image (ico)	yes
 ico	png-256.ico	imagia	yes
 ico	rgba.ico	image (ico)	yes
 ico	rgba.ico	imagia	yes
-ilbm	ppmtoilbm-ham.iff	imagia	yes
-ilbm	ppmtoilbm-palette.iff	imagia	yes
-ilbm	ppmtoilbm-rgb24.iff	imagia	yes
 jpeg	420-q10-qtables-standard.jpg	image (jpeg)	yes (diff1)
 jpeg	420-q10-qtables-standard.jpg	imagia	yes
 jpeg	420-q10-qtables-standard.jpg	jpeg-decoder	yes (diff1)
@@ -425,7 +415,7 @@ jpeg	cjpeg-scans-non-interleaved-baseline.jpg	zune-jpeg	yes
 jpeg	cjpeg-scans-spectral-successive.jpg	image (jpeg)	yes (diff2) / yes (diff3)
 jpeg	cjpeg-scans-spectral-successive.jpg	imagia	yes
 jpeg	cjpeg-scans-spectral-successive.jpg	jpeg-decoder	yes (diff3)
-jpeg	cjpeg-scans-spectral-successive.jpg	zune-jpeg	yes
+jpeg	cjpeg-scans-spectral-successive.jpg	zune-jpeg	yes (diff6)
 jpeg	cmyk.jpg	image (jpeg)	yes (diff1)
 jpeg	cmyk.jpg	imagia	yes
 jpeg	cmyk.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
@@ -620,9 +610,9 @@ jpeg2000	opj-signed-gray.j2k	openjp2	yes
 jpeg2000	opj-sop.j2k	hayro-jpeg2000	yes
 jpeg2000	opj-sop.j2k	imagia	yes
 jpeg2000	opj-sop.j2k	openjp2	yes
-jpeg2000	opj-subsampled-420.j2k	hayro-jpeg2000	yes (diff255) / yes (diff119)
+jpeg2000	opj-subsampled-420.j2k	hayro-jpeg2000	yes (diff1)
 jpeg2000	opj-subsampled-420.j2k	imagia	yes
-jpeg2000	opj-subsampled-420.j2k	openjp2	yes (diff135)
+jpeg2000	opj-subsampled-420.j2k	openjp2	yes (diff255) / yes (diff213)
 jpeg2000	opj-subsampled-422.j2k	hayro-jpeg2000	yes
 jpeg2000	opj-subsampled-422.j2k	imagia	yes
 jpeg2000	opj-subsampled-422.j2k	openjp2	yes
@@ -711,16 +701,6 @@ miff	rgb-zip.miff	imagia	yes
 miff	rgb16.miff	imagia	yes
 miff	rgba16-zip.miff	imagia	yes
 miff	rgba8.miff	imagia	yes
-mtv	rgb.mtv	imagia	yes
-pcx	four-planes-16-colour.pcx	imagia	yes
-pcx	gray.pcx	imagia	yes
-pcx	mono.pcx	imagia	yes
-pcx	palette-4bit.pcx	imagia	yes
-pcx	palette16.pcx	imagia	yes
-pcx	rgb.pcx	imagia	yes
-pcx	rgba.pcx	imagia	yes
-pix	rgb.pix	imagia	yes
-pix	rgb.pix	png	yes
 png	explicit-gray16.png	image (png)	yes
 png	explicit-gray16.png	imagia	yes
 png	explicit-gray16.png	png	yes
@@ -915,54 +895,42 @@ qoi	rgb.qoi	image (qoi)	yes
 qoi	rgb.qoi	imagia	yes
 qoi	rgba.qoi	image (qoi)	yes
 qoi	rgba.qoi	imagia	yes
-sgi	gray.sgi	imagia	yes
-sgi	gray16.sgi	imagia	yes
-sgi	rgb-ffmpeg.sgi	imagia	yes
-sgi	rgb-rle.sgi	imagia	yes
-sgi	rgba-16bit.sgi	imagia	yes
-sgi	rgba-uncompressed.sgi	imagia	yes
-sun	gray.sun	imagia	yes
-sun	mono.ras	imagia	yes
-sun	palette.ras	imagia	yes
-sun	rgb-rasterfile.ras	imagia	yes
-sun	rgb-rle.ras	imagia	yes
-sun	rgb-rle.sun	imagia	yes
-tga	colormapped.tga	image (tga)	no
+tga	colormapped.tga	image (tga)	yes
 tga	colormapped.tga	imagia	yes
-tga	gray-rle.tga	image (tga)	no
+tga	gray-rle.tga	image (tga)	yes
 tga	gray-rle.tga	imagia	yes
-tga	gray.tga	image (tga)	no
+tga	gray.tga	image (tga)	yes
 tga	gray.tga	imagia	yes
-tga	origin-top.tga	image (tga)	no
+tga	origin-top.tga	image (tga)	yes
 tga	origin-top.tga	imagia	yes
-tga	palette.tga	image (tga)	no
+tga	palette.tga	image (tga)	yes
 tga	palette.tga	imagia	yes
-tga	rgb-15bit.tga	image (tga)	no
+tga	rgb-15bit.tga	image (tga)	yes (diff1)
 tga	rgb-15bit.tga	imagia	yes
-tga	rgb-extension-area.tga	image (tga)	no
+tga	rgb-extension-area.tga	image (tga)	yes
 tga	rgb-extension-area.tga	imagia	yes
-tga	rgb-rle.tga	image (tga)	no
+tga	rgb-rle.tga	image (tga)	yes
 tga	rgb-rle.tga	imagia	yes
-tga	rgba-extension-alpha.tga	image (tga)	no
+tga	rgba-extension-alpha.tga	image (tga)	yes
 tga	rgba-extension-alpha.tga	imagia	yes
-tga	rgba-rle.tga	image (tga)	no
+tga	rgba-rle.tga	image (tga)	yes
 tga	rgba-rle.tga	imagia	yes
-tga	rgba.tga	image (tga)	no
+tga	rgba.tga	image (tga)	yes
 tga	rgba.tga	imagia	yes
-tga	uncompressed-rgb.tga	image (tga)	no
+tga	uncompressed-rgb.tga	image (tga)	yes
 tga	uncompressed-rgb.tga	imagia	yes
 tiff	cmyk-lzw.tif	image (tiff)	yes (diff1)
 tiff	cmyk-lzw.tif	imagia	yes
-tiff	cmyk-lzw.tif	tiff	yes (layout 61x37x4) / yes (layout 64x48x4)
+tiff	cmyk-lzw.tif	tiff	no
 tiff	gray-1bit.tif	image (tiff)	yes (diff254)
 tiff	gray-1bit.tif	imagia	yes
-tiff	gray-1bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-1bit.tif	tiff	no
 tiff	gray-32bit.tif	image (tiff)	no
 tiff	gray-32bit.tif	imagia	yes
 tiff	gray-32bit.tif	tiff	no
 tiff	gray-4bit.tif	image (tiff)	no
 tiff	gray-4bit.tif	imagia	yes
-tiff	gray-4bit.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-4bit.tif	tiff	no
 tiff	gray-float16.tif	image (tiff)	no
 tiff	gray-float16.tif	imagia	yes
 tiff	gray-float16.tif	tiff	no
@@ -977,7 +945,7 @@ tiff	gray-g3.tif	imagia	yes
 tiff	gray-g3.tif	tiff	no
 tiff	gray-g4.tif	image (tiff)	yes (diff254)
 tiff	gray-g4.tif	imagia	yes
-tiff	gray-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray-g4.tif	tiff	no
 tiff	gray-lzw.tif	image (tiff)	yes
 tiff	gray-lzw.tif	imagia	yes
 tiff	gray-lzw.tif	tiff	yes
@@ -998,7 +966,7 @@ tiff	gray16-lzw.tif	imagia	yes
 tiff	gray16-lzw.tif	tiff	yes
 tiff	gray1bit-ccitt-g4.tif	image (tiff)	yes (diff254)
 tiff	gray1bit-ccitt-g4.tif	imagia	yes
-tiff	gray1bit-ccitt-g4.tif	tiff	yes (layout 61x37x0) / yes (layout 64x48x0)
+tiff	gray1bit-ccitt-g4.tif	tiff	no
 tiff	multipage.tif	image (tiff)	yes
 tiff	multipage.tif	imagia	yes
 tiff	multipage.tif	tiff	yes
@@ -1044,9 +1012,9 @@ tiff	rgb-odd-tiles.tif	tiff	yes
 tiff	rgb-packbits.tif	image (tiff)	yes
 tiff	rgb-packbits.tif	imagia	yes
 tiff	rgb-packbits.tif	tiff	yes
-tiff	rgb-planar.tif	image (tiff)	no
+tiff	rgb-planar.tif	image (tiff)	yes
 tiff	rgb-planar.tif	imagia	yes
-tiff	rgb-planar.tif	tiff	yes (layout 61x37x1) / yes (layout 64x48x1)
+tiff	rgb-planar.tif	tiff	no
 tiff	rgb-raw.tif	image (tiff)	yes
 tiff	rgb-raw.tif	imagia	yes
 tiff	rgb-raw.tif	tiff	yes
@@ -1065,7 +1033,7 @@ tiff	rgb-tiff_lzw.tif	tiff	yes
 tiff	rgb-tiled-deflate.tif	image (tiff)	yes
 tiff	rgb-tiled-deflate.tif	imagia	yes
 tiff	rgb-tiled-deflate.tif	tiff	yes
-tiff	rgb-two-extra-samples.tif	image (tiff)	no
+tiff	rgb-two-extra-samples.tif	image (tiff)	yes
 tiff	rgb-two-extra-samples.tif	imagia	yes
 tiff	rgb-two-extra-samples.tif	tiff	yes
 tiff	rgb-zip-predictor.tif	image (tiff)	yes
@@ -1097,17 +1065,13 @@ tiff	rgba-unassociated.tif	imagia	yes
 tiff	rgba-unassociated.tif	tiff	yes
 tiff	ycbcr-444-bt709.tif	image (tiff)	no
 tiff	ycbcr-444-bt709.tif	imagia	yes
-tiff	ycbcr-444-bt709.tif	tiff	yes (diff119)
+tiff	ycbcr-444-bt709.tif	tiff	no
 tiff	ycbcr-444-default.tif	image (tiff)	no
 tiff	ycbcr-444-default.tif	imagia	yes
-tiff	ycbcr-444-default.tif	tiff	yes (diff119)
+tiff	ycbcr-444-default.tif	tiff	no
 tiff	ycbcr-444-studio-range.tif	image (tiff)	no
 tiff	ycbcr-444-studio-range.tif	imagia	yes
-tiff	ycbcr-444-studio-range.tif	tiff	yes (diff119)
-viff	palette.xv	imagia	yes
-viff	rgb.xv	imagia	yes
-viff	rgba.xv	imagia	yes
-wbmp	mono.wbmp	imagia	yes
+tiff	ycbcr-444-studio-range.tif	tiff	no
 webp	cwebp-lossless-alpha-noexact.webp	image (webp)	yes
 webp	cwebp-lossless-alpha-noexact.webp	image-webp	yes
 webp	cwebp-lossless-alpha-noexact.webp	imagia	yes
@@ -1228,13 +1192,3 @@ webp	webpmux-lossy-alpha-blend.webp	imagia	yes
 webp	webpmux-lossy-alpha-noblend-bg.webp	image (webp)	yes
 webp	webpmux-lossy-alpha-noblend-bg.webp	image-webp	yes
 webp	webpmux-lossy-alpha-noblend-bg.webp	imagia	yes
-xbm	mono.xbm	imagia	yes
-xbm	x10-short.xbm	imagia	yes
-xpm	colors256.xpm	imagia	yes
-xpm	palette-64.xpm	imagia	yes
-xpm	palette.xpm	imagia	yes
-xpm	rgba-transparent.xpm	imagia	yes
-xwd	gray-magick.xwd	imagia	yes
-xwd	palette-magick.xwd	imagia	yes
-xwd	rgb-magick.xwd	imagia	yes
-xwd	rgb.xwd	imagia	yes
