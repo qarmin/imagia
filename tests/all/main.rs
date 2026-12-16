@@ -23,6 +23,7 @@ mod corpus_hostile;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus_round_trip;
 mod corpus_threads;
+mod custom_decoder;
 mod damage_partial;
 mod dds_encoders;
 mod dds_partial;

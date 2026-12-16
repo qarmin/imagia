@@ -23,6 +23,7 @@ mod auxiliary;
 #[allow(dead_code)]
 mod avx2;
 pub mod codecs;
+mod custom;
 mod decode;
 pub mod dicom;
 #[cfg(feature = "dicom-rs")]
@@ -114,6 +115,7 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
+pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
 pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression};
 pub use error::{Error, ErrorKind, Result};

@@ -148,6 +148,7 @@ pub struct Decode<'a> {
     raw_preview_min_long_edge: u32,
     size_hint: Option<(u32, u32)>,
     render_size: Option<(u32, u32)>,
+    custom: crate::custom::CustomList,
     #[cfg(feature = "svg")]
     svg_fonts: Option<crate::SvgFonts>,
     #[cfg(feature = "svg")]
@@ -172,6 +173,7 @@ impl<'a> Decode<'a> {
             raw_preview_min_long_edge: 0,
             size_hint: None,
             render_size: None,
+            custom: crate::custom::CustomList::default(),
             #[cfg(feature = "svg")]
             svg_fonts: None,
             #[cfg(feature = "svg")]
@@ -201,6 +203,40 @@ impl<'a> Decode<'a> {
             #[cfg(feature = "svg")]
             svg_metrics: self.svg_metrics,
         }
+    }
+
+    /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
+    /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
+    /// frame) unless [`Decode::format`] is set.
+    pub fn decoder(mut self, decoder: std::sync::Arc<dyn crate::CustomDecoder>) -> Self {
+        self.custom.push(decoder);
+        self
+    }
+
+    fn custom_decode(&self) -> Option<Result<Image>> {
+        if self.format.is_some() {
+            return None;
+        }
+        let context = crate::CustomContext {
+            limits: self.limits,
+            threads: self.threads,
+            strict: self.strict,
+            partial: self.partial,
+        };
+        let image = self.custom.decode(self.bytes, &context)?;
+        Some(image.and_then(|image| {
+            self.limits.check(
+                image.width(),
+                image.height(),
+                image.channels(),
+                usize::from(image.bits() > 8) + 1,
+            )?;
+            Ok(if self.scale == Scale::Full {
+                image
+            } else {
+                crate::ops::downscale_box(&image, self.scale.factor())
+            })
+        }))
     }
 
     /// Skips detection; needed for `Format::Raw`.
@@ -325,6 +361,12 @@ impl<'a> Decode<'a> {
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
+            return Ok(vec![crate::Frame {
+                image: result?,
+                delay_ms: 0,
+            }]);
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -488,6 +530,9 @@ impl<'a> Decode<'a> {
     }
 
     fn run_at_start(self) -> Result<Image> {
+        if let Some(result) = self.custom_decode() {
+            return result;
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,

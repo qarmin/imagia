@@ -90,6 +90,8 @@ let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d
 
 Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM and TIFF float.
 
+Own decoders: implement `CustomDecoder` (`decode` returns `None` to ignore a file, `Some(Ok(image))` to take it, `Some(Err(_))` to claim it and fail) and add it with `imagia::register_decoder` (process wide, at any time, from any thread; `unregister_decoder` removes it) or `Decode::decoder` (one call). Custom decoders are asked before the built-in formats and apply to `decode`, `decode_file`, `Decode::run`, `run_with_metadata` and `frames`, not to `info`, `run_into`, `run_float` or the YUV paths; `examples/custom_decoder.rs` shows a complete one.
+
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imagia::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
 ### Features
