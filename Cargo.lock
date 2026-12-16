@@ -171,9 +171,9 @@ dependencies = [
 
 [[package]]
 name = "autocfg"
-version = "1.5.1"
+version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "av-data"
@@ -503,9 +503,9 @@ dependencies = [
 
 [[package]]
 name = "dcmnorm-jpegls"
-version = "0.28.0"
+version = "0.31.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d2bd80b94efcc32c3e48be945360add39367d44d4ecba992c153b7789a3d645"
+checksum = "3c70e3b9c486a4e7fb79804b5b4b36cdd4dab9a0e1b3e29d4c6794e9b533487c"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -854,6 +854,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "garb"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5ce29d5e0ef3d0073d8925ac410f010313e7a402436b0cbbf7e42eec95f751c1"
+dependencies = [
+ "archmage",
+]
+
+[[package]]
 name = "gcd"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -895,9 +904,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.16.1"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
  "foldhash",
 ]
@@ -918,6 +927,15 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "how-far"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "090dfeab9752b8574ff7b6fcfc96af46f4e4fc5b2cd0a3462e6d419b076eb7d1"
+dependencies = [
+ "enough",
+]
 
 [[package]]
 name = "htj2k"
@@ -976,8 +994,8 @@ dependencies = [
  "png",
  "qoi",
  "tiff",
- "zune-core 0.5.4 (registry+https://github.com/rust-lang/crates.io-index)",
- "zune-jpeg 0.5.15",
+ "zune-core 0.5.5",
+ "zune-jpeg 0.5.17",
 ]
 
 [[package]]
@@ -1061,7 +1079,7 @@ dependencies = [
  "turbojpeg",
  "turbojpeg-sys",
  "zenjpeg",
- "zune-core 0.5.4 (git+https://github.com/etemesi254/zune-image?rev=5a5162eca0)",
+ "zune-core 0.5.4",
  "zune-jpeg 0.5.16-rc4",
 ]
 
@@ -1193,25 +1211,39 @@ dependencies = [
 
 [[package]]
 name = "jxl-encoder"
-version = "0.3.4"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "630118972a621da35a54494c7b0a1efb5d672cdc42f0b531cdff2ae9e20f4328"
+checksum = "0105918b96f62bf4e3f21e6b23bd1b5088b0a4d447257bd532f8cd68bdb44063"
 dependencies = [
  "archmage",
  "bytemuck",
  "enough",
  "hashbrown",
+ "jxl-encoder-macros",
  "jxl-encoder-simd",
+ "lcms",
  "once_cell",
  "thiserror 2.0.21",
  "whereat",
+ "zenpixels-convert",
+]
+
+[[package]]
+name = "jxl-encoder-macros"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f74118d43b469d52d03f5b47f4af1b271a095102138a78f37850d6aa0d60e0b"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
 name = "jxl-encoder-simd"
-version = "0.3.4"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99ef8d24e3c244a039668df09ee80af9bf833024eff1e8ba8e9eff1b1f260989"
+checksum = "58c19ee37c72f329f6eefb461ecd795fe0ba5a9d6df106fa34a68343479c95b2"
 dependencies = [
  "archmage",
  "libm",
@@ -1381,6 +1413,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "lcms"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2252c0bcb7c3cee058bc64a6f795920a5fa922acbb69d15edb309eabe45622d"
+dependencies = [
+ "archmage",
+ "bytemuck",
+ "how-far",
+ "libm",
+ "magetypes",
+ "whereat",
+]
+
+[[package]]
 name = "lebe"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1403,6 +1449,18 @@ name = "linear-srgb"
 version = "0.6.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c78311da2a69cea1b2c7e23da07684ad024f0fdd13d96da300a19a3cf361cd13"
+dependencies = [
+ "archmage",
+ "magemath",
+ "magetypes",
+ "num-traits",
+]
+
+[[package]]
+name = "linear-srgb"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f0875925502bc058e2420f09a1bf5ec90f27f73837e8ba8f485c999f3933729"
 dependencies = [
  "archmage",
  "magemath",
@@ -1507,17 +1565,17 @@ dependencies = [
 
 [[package]]
 name = "mozjpeg-rs"
-version = "0.9.2"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c53b32459137fac7d3266dc6f268d58f7c23dd2dc82028d4b0c3edd024275e8f"
+checksum = "37548ad8f603d0517ad466bf3e66483cde68f8d4083f0d95f290944c88720f4e"
 dependencies = [
  "archmage",
  "bytemuck",
  "enough",
  "imgref",
+ "magetypes",
  "rgb",
  "safe_unaligned_simd",
- "wide",
  "zenyuv",
 ]
 
@@ -1748,9 +1806,9 @@ dependencies = [
 
 [[package]]
 name = "pxfm"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5688da11ccf90d77535f99e6ea6db13c1c8930cfd0f48a28e00127750724006d"
+checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "qoi"
@@ -2113,7 +2171,7 @@ dependencies = [
  "half",
  "quick-error",
  "weezl",
- "zune-jpeg 0.5.15",
+ "zune-jpeg 0.5.17",
 ]
 
 [[package]]
@@ -2130,9 +2188,9 @@ checksum = "c7c4ceeeca15c8384bbc3e011dbd8fccb7f068a440b752b7d9b32ceb0ca0e2e8"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "pin-project-lite",
  "tracing-attributes",
@@ -2158,9 +2216,9 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "turbojpeg"
-version = "1.5.1"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81313fcd64aaa30ddfd59eaa122968136b2dd9cd41d9619b126cf71e67a01702"
+checksum = "0f3ed60708712e6910138fd74daf889ce707d2087573647793e5e93983ae90a8"
 dependencies = [
  "gcd",
  "image",
@@ -2411,9 +2469,9 @@ dependencies = [
 
 [[package]]
 name = "yuv"
-version = "0.8.22"
+version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ba8997bf61a5e358bc9c30df59c3a2e8463bfde59623ef5805235ca2fc789f4"
+checksum = "617aa725cf8a3c24f6d1664de9f8f778335e82c07f3e6ecf5630cb7bf2df8810"
 dependencies = [
  "num-traits",
 ]
@@ -2446,7 +2504,7 @@ dependencies = [
  "almost-enough",
  "enough",
  "whereat",
- "zenpixels",
+ "zenpixels 0.2.16",
 ]
 
 [[package]]
@@ -2460,7 +2518,7 @@ dependencies = [
  "bytemuck",
  "enough",
  "imgref",
- "linear-srgb",
+ "linear-srgb 0.6.15",
  "magetypes",
  "rgb",
  "safe_unaligned_simd",
@@ -2471,7 +2529,7 @@ dependencies = [
  "wide",
  "yuv",
  "zencodec",
- "zenpixels",
+ "zenpixels 0.2.16",
 ]
 
 [[package]]
@@ -2487,16 +2545,47 @@ dependencies = [
 ]
 
 [[package]]
-name = "zenyuv"
-version = "0.1.3"
+name = "zenpixels"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6eca8f745696b57918b5529772fa7d0c112a07c86269277928bae2fd1d7aabae"
+checksum = "5f655a3e7017a7ea205a3cf821c94273d81b5297b41c7ebfb7541e29aa800f6e"
+dependencies = [
+ "bytemuck",
+ "whereat",
+]
+
+[[package]]
+name = "zenpixels-convert"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9826ecf998abea685c9a6a7d75eb25d23704bbc54ea6ca7745c7239569ece06f"
 dependencies = [
  "archmage",
+ "bytemuck",
+ "enough",
+ "garb",
+ "how-far",
  "libm",
- "linear-srgb",
+ "linear-srgb 0.7.1",
+ "magemath",
+ "magetypes",
+ "once_cell",
+ "whereat",
+ "zenpixels 0.6.0",
+]
+
+[[package]]
+name = "zenyuv"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d223db1feb17c16d643934dbfc920af37ba226778c1442f3e333a2424198502a"
+dependencies = [
+ "archmage",
+ "imgref",
+ "libm",
  "magetypes",
  "safe_unaligned_simd",
+ "whereat",
 ]
 
 [[package]]
@@ -2542,9 +2631,9 @@ dependencies = [
 
 [[package]]
 name = "zlib-rs"
-version = "0.6.9"
+version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"
 
 [[package]]
 name = "zmij"
@@ -2555,30 +2644,21 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zune-core"
 version = "0.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
-
-[[package]]
-name = "zune-core"
-version = "0.5.4"
 source = "git+https://github.com/etemesi254/zune-image?rev=5a5162eca0#5a5162eca0bc7b38727640a6626bace02666d083"
 
 [[package]]
-name = "zune-inflate"
-version = "0.2.54"
+name = "zune-core"
+version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "73ab332fe2f6680068f3582b16a24f90ad7096d5d39b974d1c0aff0125116f02"
-dependencies = [
- "simd-adler32",
-]
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
 
 [[package]]
-name = "zune-jpeg"
-version = "0.5.15"
+name = "zune-inflate"
+version = "0.2.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+checksum = "486bacec05a987e052652dcf937e695b83e3920e19c02e01836b2d2dc561eac9"
 dependencies = [
- "zune-core 0.5.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "simd-adler32",
 ]
 
 [[package]]
@@ -2586,5 +2666,14 @@ name = "zune-jpeg"
 version = "0.5.16-rc4"
 source = "git+https://github.com/etemesi254/zune-image?rev=5a5162eca0#5a5162eca0bc7b38727640a6626bace02666d083"
 dependencies = [
- "zune-core 0.5.4 (git+https://github.com/etemesi254/zune-image?rev=5a5162eca0)",
+ "zune-core 0.5.4",
+]
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+dependencies = [
+ "zune-core 0.5.5",
 ]
