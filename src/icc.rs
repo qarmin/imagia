@@ -1,6 +1,6 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
 //! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
-//! profiles (`kTRC`); CMYK profiles are refused. The
+//! profiles (`kTRC`); CMYK profiles (a four-channel `A2B0`) convert through [`cmyk_to_srgb`]. The
 //! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours.
 
 use lut::Lut;
@@ -8,8 +8,12 @@ use lut::Lut;
 use crate::{ColorType, Error, Image, Result};
 
 mod lut;
+mod space;
+
+pub use space::{ColourSpace, colour_space};
 
 const CODEC: &str = "icc";
+const CMYK_CHANNELS: usize = 4;
 
 /// XYZ (D50) to linear sRGB, the inverse of the Bradford-adapted sRGB colorants.
 const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
@@ -78,6 +82,7 @@ impl Curve {
 
 struct Profile {
     gray: bool,
+    cmyk: bool,
     lut: Option<Lut>,
     curves: Vec<Curve>,
     matrix: [[f64; 3]; 3],
@@ -171,14 +176,31 @@ fn parse(icc: &[u8]) -> Result<Profile> {
     let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
     let missing = || Error::unsupported(CODEC, "profile without matrix and tone curves");
     match space {
-        b"GRAY" => Ok(Profile {
-            gray: true,
-            lut: None,
-            curves: vec![curve(tag(icc, *b"kTRC")?.ok_or_else(missing)?)?],
-            matrix: [[0.0; 3]; 3],
-        }),
+        b"GRAY" => match tag(icc, *b"kTRC")? {
+            Some(d) => Ok(Profile {
+                gray: true,
+                cmyk: false,
+                lut: None,
+                curves: vec![curve(d)?],
+                matrix: [[0.0; 3]; 3],
+            }),
+            None => {
+                let lut = Lut::parse(icc)?;
+                if lut.inputs() != 1 {
+                    return Err(missing());
+                }
+                Ok(Profile {
+                    gray: true,
+                    cmyk: false,
+                    lut: Some(lut),
+                    curves: Vec::new(),
+                    matrix: [[0.0; 3]; 3],
+                })
+            }
+        },
         b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
+            cmyk: false,
             lut: Some(Lut::parse(icc)?),
             curves: Vec::new(),
             matrix: [[0.0; 3]; 3],
@@ -197,9 +219,26 @@ fn parse(icc: &[u8]) -> Result<Profile> {
             }
             Ok(Profile {
                 gray: false,
+                cmyk: false,
                 lut: None,
                 curves,
                 matrix,
+            })
+        }
+        b"CMYK" => {
+            let lut = Lut::parse(icc)?;
+            if lut.inputs() != CMYK_CHANNELS {
+                return Err(Error::unsupported(
+                    CODEC,
+                    "CMYK profile with other than four input channels",
+                ));
+            }
+            Ok(Profile {
+                gray: false,
+                cmyk: true,
+                lut: Some(lut),
+                curves: Vec::new(),
+                matrix: [[0.0; 3]; 3],
             })
         }
         _ => Err(Error::unsupported(CODEC, "profile colour space")),
@@ -219,6 +258,11 @@ fn srgb_encode(v: f64) -> f64 {
 pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let profile = parse(icc)?;
     let color = image.color();
+    if profile.cmyk {
+        return Err(Error::InvalidArgument(
+            "a CMYK profile needs ink amounts, use cmyk_to_srgb".into(),
+        ));
+    }
     let gray_image = matches!(color, ColorType::Gray | ColorType::GrayAlpha);
     if gray_image != profile.gray {
         return Err(Error::InvalidArgument(
@@ -250,8 +294,11 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let mut out = samples.clone();
     let quantise = |v: f64| (srgb_encode(v) * max + 0.5) as u16;
     for (src, dst) in samples.chunks_exact(channels).zip(out.chunks_exact_mut(channels)) {
-        if let Some(lut) = &profile.lut {
-            let xyz = lut.to_xyz([0, 1, 2].map(|i| f64::from(src[i]) / max));
+        if let (Some(lut), true) = (&profile.lut, profile.gray) {
+            let xyz = lut.to_xyz(&[f64::from(src[0]) / max]);
+            dst[0] = quantise(XYZ_D50_TO_SRGB[1].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+        } else if let Some(lut) = &profile.lut {
+            let xyz = lut.to_xyz(&[0, 1, 2].map(|i| f64::from(src[i]) / max));
             for (i, d) in dst.iter_mut().take(3).enumerate() {
                 *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
             }
@@ -265,4 +312,35 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
         }
     }
     Image::from_samples(image.width(), image.height(), image.bits(), color, out)
+}
+
+/// Converts interleaved C, M, Y, K ink amounts (0 none, `2^bits - 1` full, as `decode_jpeg_cmyk16` returns them) of
+/// `bits` (1 to 16) bits to an RGB sRGB image of the same depth with the CMYK ICC profile `icc` (a four-channel `A2B0`
+/// or `A2B1` lookup table).
+pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8]) -> Result<Image> {
+    let profile = parse(icc)?;
+    let lut = profile
+        .lut
+        .as_ref()
+        .filter(|_| profile.cmyk)
+        .ok_or_else(|| Error::InvalidArgument("the profile is not a CMYK profile".into()))?;
+    let pixels = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or_else(|| Error::InvalidArgument("image size overflow".into()))?;
+    if cmyk.len() != pixels * CMYK_CHANNELS {
+        return Err(Error::InvalidArgument(format!(
+            "{} samples for a {width}x{height} CMYK image",
+            cmyk.len()
+        )));
+    }
+    let max = f64::from(crate::image::max_value(bits));
+    let mut out = Vec::with_capacity(pixels * 3);
+    for src in cmyk.as_chunks::<CMYK_CHANNELS>().0 {
+        let xyz = lut.to_xyz(&[0, 1, 2, 3].map(|i| f64::from(src[i]) / max));
+        for row in &XYZ_D50_TO_SRGB {
+            let linear: f64 = row.iter().zip(&xyz).map(|(a, b)| a * b).sum();
+            out.push((srgb_encode(linear) * max + 0.5) as u16);
+        }
+    }
+    Image::from_samples(width, height, bits, ColorType::Rgb, out)
 }

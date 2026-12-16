@@ -430,3 +430,72 @@ fn jxl_decodes_to_float_close_to_the_integer_samples() {
         assert!((f - f32::from(v) / 255.0).abs() < 1.0 / 255.0, "{f} vs {v}");
     }
 }
+
+fn float_rgba(pixels: &[[f32; 4]]) -> FloatImage {
+    FloatImage::new(pixels.len() as u32, 1, ColorType::Rgba, pixels.concat()).unwrap()
+}
+
+#[test]
+fn float_adjustments_keep_alpha_and_do_not_clamp() {
+    let image = float_rgba(&[[0.25, 0.5, 2.0, 0.5], [0.0, 1.0, 0.5, 1.0]]);
+    assert_eq!(
+        image.invert().unwrap().data(),
+        &[0.75, 0.5, -1.0, 0.5, 1.0, 0.0, 0.5, 1.0]
+    );
+    assert_eq!(image.gamma(1.0).unwrap().data(), image.data());
+    assert!((image.gamma(2.0).unwrap().data()[0] - 0.5).abs() < 1e-6);
+    image.gamma(0.0).unwrap_err();
+    let bc = image.brightness_contrast(0.1, 2.0).unwrap();
+    assert!((bc.data()[0] - 0.1).abs() < 1e-6 && (bc.data()[2] - 3.6).abs() < 1e-5);
+    assert_eq!(bc.data()[3], 0.5);
+    let gray = image.saturate(0.0).unwrap();
+    assert!(gray.data()[..3].windows(2).all(|w| (w[0] - w[1]).abs() < 1e-6));
+    assert_eq!(image.saturate(1.0).unwrap().data(), image.data());
+}
+
+#[test]
+fn float_premultiply_round_trips_and_sharpen_keeps_flat() {
+    let image = float_rgba(&[[0.5, 1.0, 2.0, 0.5], [0.3, 0.3, 0.3, 0.0]]);
+    let pre = image.premultiply_alpha().unwrap();
+    assert_eq!(&pre.data()[..4], &[0.25, 0.5, 1.0, 0.5]);
+    assert_eq!(&image.unpremultiply_alpha().unwrap().data()[4..7], &[0.0, 0.0, 0.0]);
+    assert_eq!(&pre.unpremultiply_alpha().unwrap().data()[..4], &image.data()[..4]);
+    let flat = FloatImage::new(8, 8, ColorType::Gray, vec![0.4; 64]).unwrap();
+    assert!(
+        flat.sharpen(1.0, 2.0)
+            .unwrap()
+            .data()
+            .iter()
+            .all(|v| (v - 0.4).abs() < 1e-5)
+    );
+}
+
+#[test]
+fn float_pad_flatten_histogram_median_sobel() {
+    let rgba = FloatImage::new(2, 1, ColorType::Rgba, vec![1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 1.0]).unwrap();
+
+    let padded = rgba.pad(1, 2, 0, 1, &[0.0, 0.0, 0.0, 1.0]).unwrap();
+    assert_eq!((padded.width(), padded.height()), (3, 4));
+    assert_eq!(&padded.data()[(2 * 3 + 1) * 4..(2 * 3 + 2) * 4], &[1.0, 0.0, 0.0, 0.5]);
+    assert_eq!(&padded.data()[..4], &[0.0, 0.0, 0.0, 1.0]);
+    rgba.pad(1, 0, 0, 0, &[0.0]).unwrap_err();
+
+    let flat = rgba.flatten(&[0.0, 0.0, 1.0]).unwrap();
+    assert_eq!(flat.color(), ColorType::Rgb);
+    assert_eq!(&flat.data()[..3], &[0.5, 0.0, 0.5]);
+    assert_eq!(&flat.data()[3..], &[0.0, 1.0, 0.0]);
+
+    let histogram = rgba.histogram(2).unwrap();
+    assert_eq!(histogram.len(), 3);
+    assert_eq!(histogram[0], vec![1, 1]);
+    assert_eq!(histogram[1], vec![1, 1]);
+
+    let gray = FloatImage::new(3, 3, ColorType::Gray, vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]).unwrap();
+    assert!(gray.median(1).unwrap().data().iter().all(|&v| v == 0.0));
+    assert_eq!(gray.median(0).unwrap().data(), gray.data());
+
+    let edge = FloatImage::new(3, 1, ColorType::Gray, vec![0.0, 0.0, 1.0]).unwrap();
+    let sobel = edge.sobel().unwrap();
+    assert_eq!(sobel.data()[0], 0.0);
+    assert!(sobel.data()[1] > 0.0 && sobel.data()[2] > 0.0);
+}

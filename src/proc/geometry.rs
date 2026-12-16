@@ -117,24 +117,110 @@ pub fn warp(
     let inverse = transform
         .inverse()
         .ok_or_else(|| Error::InvalidArgument("warp: the transform is not invertible".into()))?;
-    let (w, h, c) = (image.width() as usize, image.height() as usize, image.channels());
-    let src = image.samples_u16();
-    let max = f64::from(image.max_value());
-    let fill: Vec<u16> = (0..c).map(|k| fill.get(k).copied().unwrap_or(0)).collect();
-    let (ow, oh) = (size.0 as usize, size.1 as usize);
-    let mut out = Vec::with_capacity(ow * oh * c);
-    for y in 0..oh {
-        for x in 0..ow {
-            let (sx, sy) = inverse.apply(x as f64 + 0.5, y as f64 + 0.5);
-            let (sx, sy) = (sx - 0.5, sy - 0.5);
-            match interpolation {
+    warp_with(
+        image,
+        |x, y| {
+            let (sx, sy) = inverse.apply(x + 0.5, y + 0.5);
+            (sx - 0.5, sy - 0.5)
+        },
+        interpolation,
+        size,
+        fill,
+    )
+}
+
+/// [`warp`] with the rows spread over up to `threads` threads (0 means all CPUs, same result).
+pub fn warp_parallel(
+    image: &Image,
+    transform: &Projection,
+    interpolation: Interpolation,
+    size: (u32, u32),
+    fill: &[u16],
+    threads: usize,
+) -> Result<Image> {
+    let inverse = transform
+        .inverse()
+        .ok_or_else(|| Error::InvalidArgument("warp: the transform is not invertible".into()))?;
+    warp_with_parallel(
+        image,
+        |x, y| {
+            let (sx, sy) = inverse.apply(x + 0.5, y + 0.5);
+            (sx - 0.5, sy - 0.5)
+        },
+        interpolation,
+        size,
+        fill,
+        threads,
+    )
+}
+
+/// Like [`warp`] with an arbitrary mapping: `source_of(x, y)` gives the source position (pixel index units, the centre
+/// of the top left pixel is `(0, 0)`) for the destination pixel `(x, y)`.
+pub fn warp_with(
+    image: &Image,
+    source_of: impl Fn(f64, f64) -> (f64, f64),
+    interpolation: Interpolation,
+    size: (u32, u32),
+    fill: &[u16],
+) -> Result<Image> {
+    let source = Source::new(image, interpolation, fill);
+    let out = (0..size.1).flat_map(|y| source.row(y, size.0, &source_of)).collect();
+    Image::from_samples(size.0, size.1, image.bits(), image.color(), out)
+}
+
+/// [`warp_with`] with the rows spread over up to `threads` threads (0 means all CPUs, same result); `source_of` must
+/// be callable from several threads.
+pub fn warp_with_parallel(
+    image: &Image,
+    source_of: impl Fn(f64, f64) -> (f64, f64) + Sync,
+    interpolation: Interpolation,
+    size: (u32, u32),
+    fill: &[u16],
+    threads: usize,
+) -> Result<Image> {
+    let source = Source::new(image, interpolation, fill);
+    let rows: Vec<u32> = (0..size.1).collect();
+    let out = crate::threading::map_parallel(&rows, threads, |&y| source.row(y, size.0, &source_of)).concat();
+    Image::from_samples(size.0, size.1, image.bits(), image.color(), out)
+}
+
+struct Source {
+    samples: Vec<u16>,
+    w: usize,
+    h: usize,
+    c: usize,
+    max: f64,
+    interpolation: Interpolation,
+    fill: Vec<u16>,
+}
+
+impl Source {
+    fn new(image: &Image, interpolation: Interpolation, fill: &[u16]) -> Self {
+        let c = image.channels();
+        Self {
+            samples: image.samples_u16(),
+            w: image.width() as usize,
+            h: image.height() as usize,
+            c,
+            max: f64::from(image.max_value()),
+            interpolation,
+            fill: (0..c).map(|k| fill.get(k).copied().unwrap_or(0)).collect(),
+        }
+    }
+
+    fn row(&self, y: u32, width: u32, source_of: &impl Fn(f64, f64) -> (f64, f64)) -> Vec<u16> {
+        let (w, h, c, src, fill) = (self.w, self.h, self.c, &self.samples, &self.fill);
+        let mut out = Vec::with_capacity(width as usize * c);
+        for x in 0..width {
+            let (sx, sy) = source_of(f64::from(x), f64::from(y));
+            match self.interpolation {
                 Interpolation::Nearest => {
                     let (ix, iy) = (sx.round(), sy.round());
                     if ix >= 0.0 && iy >= 0.0 && (ix as usize) < w && (iy as usize) < h {
                         let at = (iy as usize * w + ix as usize) * c;
                         out.extend_from_slice(&src[at..at + c]);
                     } else {
-                        out.extend_from_slice(&fill);
+                        out.extend_from_slice(fill);
                     }
                 }
                 Interpolation::Bilinear => {
@@ -145,7 +231,7 @@ pub fn warp(
                         || !sx.is_finite()
                         || !sy.is_finite()
                     {
-                        out.extend_from_slice(&fill);
+                        out.extend_from_slice(fill);
                         continue;
                     }
                     let (x0, y0) = (sx.floor(), sy.floor());
@@ -166,11 +252,11 @@ pub fn warp(
                         let s = |p: (usize, usize)| f64::from(src[(p.1 * w + p.0) * c + k]);
                         let top = s(a) * (1.0 - fx) + s(b) * fx;
                         let bottom = s(cc) * (1.0 - fx) + s(d) * fx;
-                        out.push((top * (1.0 - fy) + bottom * fy).round().clamp(0.0, max) as u16);
+                        out.push((top * (1.0 - fy) + bottom * fy).round().clamp(0.0, self.max) as u16);
                     }
                 }
             }
         }
+        out
     }
-    Image::from_samples(size.0, size.1, image.bits(), image.color(), out)
 }

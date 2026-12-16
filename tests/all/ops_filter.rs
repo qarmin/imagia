@@ -107,3 +107,130 @@ fn median_removes_outliers_and_sobel_finds_edges() {
             .all(|&s| s == 0)
     );
 }
+
+#[test]
+fn gaussian_blur_matches_a_direct_clamped_convolution() {
+    let (w, h) = (23usize, 11usize);
+    let data: Vec<u8> = (0..w * h * 4).map(|i| ((i * 37 + i / 7) % 256) as u8).collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgba, data.clone()).unwrap();
+    for sigma in [0.6f32, 1.5, 4.0] {
+        let radius = (sigma * 3.0).ceil() as isize;
+        let mut kernel: Vec<f32> = (-radius..=radius)
+            .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
+            .collect();
+        let total: f32 = kernel.iter().sum();
+        for v in &mut kernel {
+            *v /= total;
+        }
+        let at = |x: isize, y: isize, k: usize| {
+            f32::from(data[((y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize) * 4 + k])
+        };
+        let blurred = image.gaussian_blur(sigma).unwrap();
+        let got = blurred.as_u8().unwrap();
+        for y in 0..h as isize {
+            for x in 0..w as isize {
+                for k in 0..4 {
+                    let expected = if k == 3 {
+                        at(x, y, 3)
+                    } else {
+                        let mut sum = 0.0;
+                        for (j, wy) in kernel.iter().enumerate() {
+                            for (i, wx) in kernel.iter().enumerate() {
+                                sum += wy * wx * at(x + i as isize - radius, y + j as isize - radius, k);
+                            }
+                        }
+                        sum
+                    };
+                    let diff = (f32::from(got[(y as usize * w + x as usize) * 4 + k]) - expected).abs();
+                    assert!(diff <= 1.0, "sigma {sigma} at {x},{y},{k}: {diff}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sharpen_threshold_skips_small_differences() {
+    let data: Vec<u8> = (0..64).map(|i| if i % 8 < 4 { 100 } else { 104 }).collect();
+    let image = Image::from_u8(8, 8, ColorType::Gray, data).unwrap();
+    assert_ne!(image.sharpen(1.0, 2.0).unwrap(), image);
+    assert_eq!(image.sharpen_threshold(1.0, 2.0, 10).unwrap(), image);
+    assert_eq!(
+        image.sharpen_threshold(1.0, 2.0, 0).unwrap(),
+        image.sharpen(1.0, 2.0).unwrap()
+    );
+}
+
+#[test]
+fn running_sum_box_blur_matches_the_direct_square_mean() {
+    let (w, h) = (17usize, 9usize);
+    let data: Vec<u8> = (0..w * h * 3).map(|i| ((i * 53 + i / 5) % 256) as u8).collect();
+    let image = Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap();
+    for radius in [0usize, 1, 3, 12] {
+        let size = 2 * radius + 1;
+        let direct = image
+            .convolve(&vec![1.0; size * size], size, (size * size) as f32)
+            .unwrap();
+        let fast = image.box_blur(radius).unwrap();
+        let worst = direct
+            .as_u8()
+            .unwrap()
+            .iter()
+            .zip(fast.as_u8().unwrap())
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "radius {radius}: worst difference {worst}");
+    }
+}
+
+#[test]
+fn fast_blur_approximates_gaussian_blur() {
+    let (w, h) = (64usize, 48usize);
+    let data: Vec<u8> = (0..w * h)
+        .map(|i| (((i % w) / 8 + (i / w) / 8) % 2 * 200) as u8)
+        .collect();
+    let image = gray(w as u32, h as u32, data);
+    for sigma in [2.0f32, 6.0] {
+        let exact = image.gaussian_blur(sigma).unwrap();
+        let fast = image.fast_blur(sigma).unwrap();
+        let mean: f64 = exact
+            .as_u8()
+            .unwrap()
+            .iter()
+            .zip(fast.as_u8().unwrap())
+            .map(|(&a, &b)| f64::from(a.abs_diff(b)))
+            .sum::<f64>()
+            / (w * h) as f64;
+        assert!(mean < 6.0, "sigma {sigma}: mean difference {mean}");
+    }
+    image.fast_blur(0.0).unwrap_err();
+}
+
+#[test]
+fn threaded_gaussian_blur_matches_the_serial_one() {
+    let data: Vec<u8> = (0..37 * 29 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::from_u8(37, 29, ColorType::Rgb, data).unwrap();
+    let serial = image.gaussian_blur(2.0).unwrap();
+    for threads in [0, 2, 5] {
+        assert_eq!(image.gaussian_blur_threads(2.0, threads).unwrap(), serial);
+    }
+    image.gaussian_blur_threads(0.0, 2).unwrap_err();
+}
+
+#[test]
+fn threaded_convolve_and_median_match_serial() {
+    let data: Vec<u8> = (0..13 * 9 * 4).map(|i| (i * 37 % 251) as u8).collect();
+    let image = Image::from_u8(13, 9, ColorType::Rgba, data).unwrap();
+    let kernel = [1.0, 2.0, 1.0, 2.0, 4.0, 2.0, 1.0, 2.0, 1.0];
+    for threads in [2, 5, 0] {
+        assert_eq!(
+            image.convolve_threads(&kernel, 3, 16.0, threads).unwrap(),
+            image.convolve(&kernel, 3, 16.0).unwrap()
+        );
+        assert_eq!(
+            image.median_filter_threads(2, threads).unwrap(),
+            image.median_filter(2).unwrap()
+        );
+    }
+}

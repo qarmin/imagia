@@ -5,13 +5,13 @@
 //!
 //! | feature | what |
 //! |---|---|
-//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF |
+//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG |
 //! | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
 //! | `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
 //! | `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
 //! | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 //! | `resize` | `Image::resize` through `fast_image_resize` |
-//! | `proc` | `imageproc`-like processing in `imagia::proc`: morphology, perspective/affine warps, connected components and contours, drawing (`Canvas`), Canny, Harris and FAST corners, Hough lines, template matching, distance transform, integral image, Otsu and adaptive thresholds |
+//! | `proc` | `imageproc`-like processing in `imagia::proc`: morphology (shapes, L1/L2/Linf norms, custom masks), perspective/affine warps, connected components and contours (and `find_hole_contours`), drawing (`Canvas`, antialiased lines, cubic Bezier), Canny, Harris and FAST corners, Hough lines, template matching (also `match_template_fft`), distance transform, integral image, average, difference and perceptual hashes, Otsu, Kapur and adaptive thresholds (and `adaptive_threshold_parallel`), threshold types, histogram matching, Sobel/Scharr/Prewitt gradients, Laplacian, percentiles, PSNR/RMSE, noise, `warp_with` (and `warp_parallel`, `warp_with_parallel`), rotation without cropping, `separable_filter` (and `separable_filter_parallel`), `map_pixels` (and `map_pixels_parallel`), `map_samples_parallel`, `zip_samples_parallel`, `dilate_parallel`/`erode_parallel` (and `open_parallel`, `close_parallel`, `morphological_gradient_parallel`, `top_hat_parallel`, `black_hat_parallel`), `match_template_parallel`, `harris_corners_parallel`, `fast_corners_parallel`, `canny_parallel`, `gradients_parallel`, `laplacian_filter_parallel`, `sharpen3x3_parallel`, `translate_parallel`, `rotate_about_center_no_crop_parallel`, `stretch_contrast_parallel`, `threshold_parallel`, `threshold_value_parallel`, `threshold_otsu_parallel`, `match_histogram_parallel`, `hog_parallel`, `local_binary_patterns_parallel`, `lbp_histogram_parallel`, `flood_fill`, `bilateral_filter` (and `bilateral_filter_parallel`), squared distance transform (and `distance_transform_parallel`), polygon area, arc length, `min_area_rect`, seam carving, `Rect` and `Point`, local binary patterns, HOG and Haar-like features, BRIEF descriptors (also rotation-aware) with Hamming matching |
 //! | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 //! | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 //! | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
@@ -36,6 +36,7 @@ mod error;
 mod external;
 mod float_image;
 mod format;
+mod frame_count;
 mod gain_map;
 mod icc;
 mod image;
@@ -55,12 +56,13 @@ pub mod png_raw {
 pub mod raw {
     //! The clean-room camera raw decoder: sensor data and its description, and developing it (see `docs/FORMATS.md`).
     pub use crate::codecs::raw_own::{
-        Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, SensorLayout, Tone, decode_mosaic,
+        Adjust, Calibration, Cfa, GainGrid, Maker, Opcode, OpcodeArea, RawMosaic, SensorLayout, Tone, decode_mosaic,
         decode_mosaic_limited, detect,
     };
 }
 mod recipes;
 mod report;
+mod save;
 #[cfg(feature = "avif")]
 mod simd;
 mod threading;
@@ -71,7 +73,9 @@ mod yuv;
 #[rustfmt::skip]
 mod rav1d;
 
-pub use animation::{Frame, FrameIter, animation_loops, encode_frames};
+pub use animation::{
+    BlendMode, DisposeMode, Frame, FrameIter, PlacedFrame, animation_loops, encode_frames, encode_placed_frames,
+};
 pub use auxiliary::{AuxiliaryImage, decode_auxiliary_images, decode_thumbnails};
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
@@ -82,6 +86,8 @@ pub use codecs::j2k::fuzz_own_roundtrip as fuzz_j2k_own;
 pub fn fuzz_ht_encode_block(coefficients: &[i32], w: usize, h: usize) -> (Vec<u8>, u32) {
     codecs::j2k_own::ht_enc::encode_block(coefficients, w, h)
 }
+#[cfg(feature = "svg")]
+pub use codecs::SvgFonts;
 #[cfg(all(feature = "fuzzing", feature = "jpeg2000"))]
 #[doc(hidden)]
 pub use codecs::j2k_own::ht_dec::decode_block_half as ht_decode_block_half;
@@ -105,15 +111,15 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 #[cfg(all(feature = "fuzzing", feature = "png"))]
 #[doc(hidden)]
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
-pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, info, read_file};
-pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Subsampling, TiffCompression};
+pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
+pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression};
 pub use error::{Error, ErrorKind, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::{Format, FormatGroup};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 #[cfg(feature = "jpeg")]
 pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with};
-pub use icc::to_srgb;
+pub use icc::{ColourSpace, cmyk_to_srgb, colour_space, to_srgb};
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 #[cfg(feature = "metadata")]
@@ -124,10 +130,11 @@ pub use meta::{
     edit_xmp_file, edit_xmp_in_place, inspect, read_exif, read_iptc, read_xmp, strip_metadata, strip_metadata_file,
     strip_metadata_in_place,
 };
-pub use metadata::{Cicp, Metadata, metadata};
+pub use metadata::{Cicp, Metadata, Resolution, ResolutionUnit, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
 pub use report::{DecodeReport, Extent, FillMode, Verdict};
+pub use save::DEFAULT_QUALITY;
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]
 #[doc(hidden)]
 pub use simd::{fuzz_cdef_avx2, fuzz_wiener_avx2};

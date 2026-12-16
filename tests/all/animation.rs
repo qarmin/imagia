@@ -900,3 +900,35 @@ fn partial_decode_of_a_truncated_gif_or_apng_keeps_the_leading_frames() {
         assert_eq!(lazy.len(), kept.len(), "{ext} lazy");
     }
 }
+
+#[test]
+fn frame_count_and_has_alpha() {
+    let name = std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/animation"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .find(|n| n.ends_with(".gif"))
+        .unwrap();
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/animation")
+            .join(&name),
+    )
+    .unwrap();
+    assert_eq!(imagia::frame_count(&bytes).unwrap(), DELAYS.len());
+    let rgba = imagia::Image::from_u8(2, 2, ColorType::Rgba, vec![0; 16]).unwrap();
+    let png = rgba.encode(imagia::Encode::Png).unwrap();
+    assert!(imagia::info(&png).unwrap().has_alpha());
+    assert_eq!(imagia::frame_count(&png).unwrap(), 1);
+}
+
+#[test]
+fn frame_count_matches_decoded_frames() {
+    for name in ["keep", "clear"] {
+        for ext in ["gif", "png", "webp"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/animation/{name}.{ext}"));
+            let bytes = std::fs::read(path).unwrap();
+            let decoded = Decode::new(&bytes).frames().unwrap().len();
+            assert_eq!(imagia::frame_count(&bytes).unwrap(), decoded, "{name}.{ext}");
+        }
+    }
+}

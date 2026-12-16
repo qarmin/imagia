@@ -1,18 +1,27 @@
 //! Operations on decoded images. Everything here works for every bit depth and colour type.
 
 mod adjust;
+mod blend;
+mod box_blur;
 mod compose;
 mod convert;
 mod filter;
+#[cfg(feature = "resize")]
+mod filters;
+mod float;
+mod float_adjust;
+mod float_filter;
 mod pixels;
 pub use pixels::Luma;
 #[cfg(feature = "resize")]
 mod resize;
+mod tone;
 mod transform;
 
 pub use convert::{Window, auto_window, to_8bit, window};
 #[cfg(feature = "resize")]
 pub use resize::Filter;
+pub use tone::ToneMap;
 pub use transform::Orientation;
 
 use crate::{Image, Pixels};

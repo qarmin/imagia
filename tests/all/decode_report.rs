@@ -1,7 +1,9 @@
 #![cfg(feature = "png")]
 #![allow(clippy::unwrap_used)]
 
-use imagia::{ColorType, Decode, Encode, Image, Subsampling, Verdict};
+#[cfg(feature = "jpeg")]
+use imagia::Subsampling;
+use imagia::{ColorType, Decode, Encode, Image, Verdict};
 
 fn encoded() -> Vec<u8> {
     let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();

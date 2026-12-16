@@ -35,12 +35,14 @@ What was checked against which reference, measured numbers and background for th
 - OpenEXR DWA: `oiiotool` only writes Huffman AC data, so `acCompression` 1 is untested; our inverse DCT is OpenEXR's scalar one, its AVX/SSE2 variants round differently (about 0.05% of samples differ by one nonlinear half step, up to four linear half steps); the deep tile sample-count table layout is inferred from the data size.
 - MIFF LZMA: ImageMagick crashes or hangs writing 16-bit or 1500x1200 8-bit LZMA MIFF, so only files up to 400x300 8-bit and a 16-bit gradient were checked.
 - DDS: 4096 random unsigned BC6H blocks equal bcdec of imagecodecs 2026.11; random signed blocks equal Pillow 13 but not bcdec (differs on 38% of samples); etcpak's bc7enc writes BC7 modes 1, 5, 6 and 7 only, 4096 random blocks of every mode equal bcdec. The DDS BC7 encoder (modes 0 to 7; a four-colour test file decodes exactly in Pillow) reaches 24 dB on the sawtooth test picture; The BC6H encoder tries all 14 modes (two-region modes on the two best of 32 partitions); a file with two regions decodes in Pillow to the expected clamped colours.
+- Bilevel TIFF reports of a perimeter (586 private files of a Zeiss HFA II-i, 2400x3180, 1-bit PackBits, MinIsBlack, one strip): pixels equal libtiff through Pillow 12.1.1 and the `tiff` crate 0.11, every tag equals `tiffdump` (Pillow hides Orientation), all pass `Decode::strict`, `anomalies` is empty and `run_report` says `Intact`.
 
 ## Measurements
 
 - Raw (`examples/raw_bench.rs` against `libraw_dump --time`, best of five): mosaic decode CR2 200 against 314 ms, NEF 160-225 against 300-430 ms, ARW 75 against 112 ms, PEF 224 against 313 ms, RAF 14 against 36 ms, H4D 3FR 532 against 831 ms; compact CR3 77 against 65 ms (M200) and 42 against 35 ms (R6 Mark III): the subband entropy decoder takes about 20 ns per coefficient with all cores busy.
 - Own JPEG XL decoder (`scripts/perf_own.sh`, 12.5 MP photo, 24 cores): 1.6x (lossless e3), 1.2x (lossless e7), 2.2x (VarDCT d1) and 2.4x (lossy modular) slower than jxl-oxide on 1 thread, 1.2x to 1.8x on 24 threads, 2x to 11x slower than `djxl`. Lossy 2048x1536 d1: 246 ms against `djxl` 69 ms; EPF is 40% of VarDCT, whole-plane clones and allocations about 20 percent.
 - Own JPEG 2000 decoder: 2.1x (lossless, 1 thread), 2.0x (lossy 9/7, 1 thread) and 1.3x to 1.8x (24 threads, single tile) slower than `opj_decompress`; tiled files on par with 24 threads.
+- Bilevel TIFF page (2400x3180 PackBits, one thread): decode 4.6 ms, to RGBA8 with `run_rgba_into` 15.5 ms; the `tiff` crate 0.11 returns the packed bits in 0.2 ms, and with the per-pixel expansion to RGBA of ap-600's GUI 107 ms.
 - xz/LZMA2: one 5.4 MB TIFF strip 0.2 s against libtiff's (liblzma) 0.12 s. Zstandard: about 180 MB/s on the same strip, libzstd several times faster.
 - WebP lossless decoding 45 ms against `image-webp` 24 ms on a q100 file. JPEG CMYK/YCCK 198 ms against zune-jpeg 14 ms on a 3 MP file.
 

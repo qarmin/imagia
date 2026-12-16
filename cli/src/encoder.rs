@@ -1,7 +1,7 @@
 use std::{cell::Cell, path::Path};
 
 use clap::{Args, ValueEnum};
-use imagia::{BlockFormat, Encode, Format, PngFilter, Subsampling, TiffCompression};
+use imagia::{BlockFormat, Encode, Format, PngFilter, Quantizer, Subsampling, TiffCompression};
 
 use crate::error::{CliError, Result};
 
@@ -27,6 +27,7 @@ pub enum Encoder {
     JpegLsHp,
     Png,
     PngWith,
+    PngQuantized,
     PngInterlaced,
     Tiff,
     TiffWith,
@@ -281,7 +282,16 @@ pub struct EncodeArgs {
     /// Run-length packets of tga-palette [default: true]
     #[arg(long)]
     pub rle: Option<bool>,
-    /// Floyd-Steinberg dithering of gif-quantized [default: true]
+    /// Palette size 2-256 of png-quantized [default: 256]
+    #[arg(long)]
+    pub colors: Option<u16>,
+    /// RMS error bound 0-255 per sample of png-quantized: uses the fewest colours (up to --colors) within it [default: off]
+    #[arg(long)]
+    pub max_error: Option<u8>,
+    /// Train NeuQuant on every Nth pixel (1-30, 1 is best and slowest) instead of median cut for png-quantized and gif-quantized; not with --max-error
+    #[arg(long)]
+    pub neuquant: Option<u8>,
+    /// Floyd-Steinberg dithering of gif-quantized and png-quantized [default: true]
     #[arg(long)]
     pub dither: Option<bool>,
     /// Cursor hotspot X,Y [default: 0,0]
@@ -352,6 +362,9 @@ enum Param {
     Primaries,
     Transfer,
     Rle,
+    Colors,
+    MaxError,
+    NeuQuant,
     Dither,
     Hotspot,
     Block,
@@ -364,7 +377,7 @@ enum Param {
 }
 
 impl Param {
-    const ALL: [Self; 35] = [
+    const ALL: [Self; 38] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -391,6 +404,9 @@ impl Param {
         Self::Primaries,
         Self::Transfer,
         Self::Rle,
+        Self::Colors,
+        Self::MaxError,
+        Self::NeuQuant,
         Self::Dither,
         Self::Hotspot,
         Self::Block,
@@ -430,6 +446,9 @@ impl Param {
             Self::Primaries => "--primaries",
             Self::Transfer => "--transfer",
             Self::Rle => "--rle",
+            Self::Colors => "--colors",
+            Self::MaxError => "--max-error",
+            Self::NeuQuant => "--neuquant",
             Self::Dither => "--dither",
             Self::Hotspot => "--hotspot",
             Self::Block => "--block",
@@ -476,6 +495,9 @@ impl EncodeArgs {
             Param::Primaries => self.primaries.is_some(),
             Param::Transfer => self.transfer.is_some(),
             Param::Rle => self.rle.is_some(),
+            Param::Colors => self.colors.is_some(),
+            Param::MaxError => self.max_error.is_some(),
+            Param::NeuQuant => self.neuquant.is_some(),
             Param::Dither => self.dither.is_some(),
             Param::Hotspot => self.hotspot.is_some(),
             Param::Block => self.block.is_some(),
@@ -673,6 +695,25 @@ impl Reader<'_> {
                 level: self.take(Param::Level, a.level, 6),
                 filter: self.png_filter(),
             },
+            Encoder::PngQuantized => {
+                let colors = self.take(Param::Colors, a.colors, 256);
+                let dither = self.take(Param::Dither, a.dither, true);
+                if let Some(sample_factor) = self.take(Param::NeuQuant, a.neuquant.map(Some), None) {
+                    return Encode::PngQuantizedWith {
+                        colors,
+                        dither,
+                        quantizer: Quantizer::NeuQuant { sample_factor },
+                    };
+                }
+                match self.take(Param::MaxError, a.max_error.map(Some), None) {
+                    Some(max_error) => Encode::PngQuantizedTo {
+                        max_colors: colors,
+                        max_error,
+                        dither,
+                    },
+                    None => Encode::PngQuantized { colors, dither },
+                }
+            }
             Encoder::PngInterlaced => Encode::PngInterlaced,
             Encoder::Tiff => Encode::Tiff,
             Encoder::TiffWith => Encode::TiffWith {
@@ -796,9 +837,16 @@ impl Reader<'_> {
                 rle: self.take(Param::Rle, a.rle, true),
             },
             Encoder::Gif => Encode::Gif,
-            Encoder::GifQuantized => Encode::GifQuantized {
-                dither: self.take(Param::Dither, a.dither, true),
-            },
+            Encoder::GifQuantized => {
+                let dither = self.take(Param::Dither, a.dither, true);
+                match self.take(Param::NeuQuant, a.neuquant.map(Some), None) {
+                    Some(sample_factor) => Encode::GifQuantizedWith {
+                        dither,
+                        quantizer: Quantizer::NeuQuant { sample_factor },
+                    },
+                    None => Encode::GifQuantized { dither },
+                }
+            }
             Encoder::Ico => Encode::Ico,
             Encoder::IcoPng => Encode::IcoPng,
             Encoder::Cur => {
@@ -1044,6 +1092,7 @@ impl Encoder {
                 | Self::Pkm
                 | Self::Hrz
                 | Self::GifQuantized
+                | Self::PngQuantized
                 | Self::Xcursor
                 | Self::Sixel
                 | Self::Tim
@@ -1086,6 +1135,9 @@ mod tests {
             Encode::JpegLsHp { .. } => Encoder::JpegLsHp,
             Encode::Png => Encoder::Png,
             Encode::PngWith { .. } => Encoder::PngWith,
+            Encode::PngQuantized { .. } | Encode::PngQuantizedTo { .. } | Encode::PngQuantizedWith { .. } => {
+                Encoder::PngQuantized
+            }
             Encode::PngInterlaced => Encoder::PngInterlaced,
             Encode::Tiff => Encoder::Tiff,
             Encode::TiffWith { .. } => Encoder::TiffWith,
@@ -1119,7 +1171,7 @@ mod tests {
             Encode::Tga => Encoder::Tga,
             Encode::TgaRle => Encoder::TgaRle,
             Encode::Gif => Encoder::Gif,
-            Encode::GifQuantized { .. } => Encoder::GifQuantized,
+            Encode::GifQuantized { .. } | Encode::GifQuantizedWith { .. } => Encoder::GifQuantized,
             Encode::Ico => Encoder::Ico,
             Encode::IcoPng => Encoder::IcoPng,
             Encode::Cur { .. } => Encoder::Cur,

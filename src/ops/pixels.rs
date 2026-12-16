@@ -26,10 +26,16 @@ impl Luma {
 }
 
 impl Image {
-    /// The samples as 8 bits, interleaved as stored; deeper samples are scaled to the full 0..=255 range with rounding.
+    /// The samples as 8 bits, interleaved as stored; deeper and shallower samples (1-bit TIFF, 4-bit PNG) are scaled to
+    /// the full 0..=255 range with rounding.
     fn samples8(&self) -> Cow<'_, [u8]> {
         match self.pixels() {
-            Pixels::U8(v) => Cow::Borrowed(v),
+            Pixels::U8(v) if self.bits() == 8 => Cow::Borrowed(v),
+            Pixels::U8(v) => {
+                let max = u32::from(self.max_value());
+                let table: [u8; 256] = std::array::from_fn(|s| (((s as u32).min(max) * 255 + max / 2) / max) as u8);
+                Cow::Owned(v.iter().map(|&s| table[usize::from(s)]).collect())
+            }
             Pixels::U16(v) => {
                 let max = u32::from(self.max_value());
                 Cow::Owned(
@@ -63,7 +69,7 @@ impl Image {
     /// RGBA with 8 bits per sample (gray replicated, opaque alpha added), consuming the image; an 8-bit RGBA image is
     /// returned without a copy.
     pub fn into_rgba8(self) -> Vec<u8> {
-        if let (ColorType::Rgba, Pixels::U8(_)) = (self.color(), self.pixels()) {
+        if let (ColorType::Rgba, Pixels::U8(_), 8) = (self.color(), self.pixels(), self.bits()) {
             if let Pixels::U8(v) = self.into_pixels() {
                 return v;
             }
@@ -141,10 +147,11 @@ impl Image {
         let at = (y as usize * self.width() as usize + x as usize) * channels;
         let max = u32::from(self.max_value());
         let sample = |i: usize| -> u8 {
-            match self.pixels() {
-                Pixels::U8(v) => v[at + i],
-                Pixels::U16(v) => ((u32::from(v[at + i]) * 255 + max / 2) / max) as u8,
-            }
+            let value = match self.pixels() {
+                Pixels::U8(v) => u32::from(v[at + i]),
+                Pixels::U16(v) => u32::from(v[at + i]),
+            };
+            ((value.min(max) * 255 + max / 2) / max) as u8
         };
         Some(match self.color() {
             ColorType::Gray => [sample(0), sample(0), sample(0), 255],
@@ -152,6 +159,48 @@ impl Image {
             ColorType::Rgb => [sample(0), sample(1), sample(2), 255],
             ColorType::Rgba => [sample(0), sample(1), sample(2), sample(3)],
         })
+    }
+
+    /// Width and height, like `image::GenericImageView::dimensions`.
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.width(), self.height())
+    }
+
+    /// Sets the pixel at (`x`, `y`) from RGBA8 (the inverse of [`Image::pixel8`]: samples are scaled to the bit
+    /// depth, colour types without colour get the BT.601 luma, those without alpha drop it); errors outside the image.
+    pub fn put_pixel8(&mut self, x: u32, y: u32, rgba: [u8; 4]) -> Result<()> {
+        if x >= self.width() || y >= self.height() {
+            return Err(Error::InvalidArgument(format!(
+                "pixel ({x}, {y}) outside {}x{}",
+                self.width(),
+                self.height()
+            )));
+        }
+        let channels = self.channels();
+        let at = (y as usize * self.width() as usize + x as usize) * channels;
+        let max = u32::from(self.max_value());
+        let scale = |v: u8| (u32::from(v) * max + 127) / 255;
+        let luma = || u32::from(Luma::Bt601.weigh(rgba[0], rgba[1], rgba[2]));
+        let [r, g, b, a] = rgba.map(scale);
+        let gray = (luma() * max + 127) / 255;
+        let values = match self.color() {
+            ColorType::Gray => [gray, 0, 0, 0],
+            ColorType::GrayAlpha => [gray, a, 0, 0],
+            ColorType::Rgb => [r, g, b, 0],
+            ColorType::Rgba => [r, g, b, a],
+        };
+        if let Some(v) = self.as_u8_mut() {
+            v[at..at + channels]
+                .iter_mut()
+                .zip(values)
+                .for_each(|(d, s)| *d = s as u8);
+        } else if let Some(v) = self.as_u16_mut() {
+            v[at..at + channels]
+                .iter_mut()
+                .zip(values)
+                .for_each(|(d, s)| *d = s as u16);
+        }
+        Ok(())
     }
 
     /// Calls `f(x, y, samples)` once for every pixel in row order with its 8-bit samples as stored (1 to 4 values:
@@ -201,6 +250,16 @@ mod tests {
         rgb.write_rgba8(&mut out).unwrap();
         assert_eq!(out, [0, 128, 255, 255]);
         rgb.write_rgba8(&mut [0u8; 3]).unwrap_err();
+    }
+
+    #[test]
+    fn samples_below_8_bits_are_scaled_to_the_full_range() {
+        let bilevel = Image::new(2, 1, 1, ColorType::Gray, Pixels::U8(vec![0, 1])).unwrap();
+        assert_eq!(bilevel.clone().into_rgba8(), [0, 0, 0, 255, 255, 255, 255, 255]);
+        assert_eq!(bilevel.to_gray8().as_u8().unwrap(), [0, 255]);
+        assert_eq!(bilevel.pixel8(1, 0), Some([255, 255, 255, 255]));
+        let nibbles = Image::new(1, 1, 4, ColorType::Rgba, Pixels::U8(vec![0, 5, 10, 15])).unwrap();
+        assert_eq!(nibbles.into_rgba8(), [0, 85, 170, 255]);
     }
 
     #[test]

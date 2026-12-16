@@ -11,6 +11,80 @@ pub enum Shape {
     Disk,
 }
 
+/// A custom structuring element: a list of offsets from the centre.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Element {
+    offsets: Vec<(isize, isize)>,
+}
+
+/// The distance used to decide which offsets within a radius belong to an [`Element`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Norm {
+    /// `|dx| + |dy| <= radius`: a diamond.
+    L1,
+    /// `dx^2 + dy^2 <= radius^2`: a disk.
+    L2,
+    /// `max(|dx|, |dy|) <= radius`: a square.
+    LInf,
+}
+
+impl Element {
+    /// All offsets within `radius` under `norm`.
+    pub fn from_norm(norm: Norm, radius: usize) -> Self {
+        let r = radius as isize;
+        let offsets = (-r..=r)
+            .flat_map(|dy| (-r..=r).map(move |dx| (dx, dy)))
+            .filter(|&(dx, dy)| match norm {
+                Norm::L1 => dx.abs() + dy.abs() <= r,
+                Norm::L2 => dx * dx + dy * dy <= r * r,
+                Norm::LInf => true,
+            })
+            .collect();
+        Self { offsets }
+    }
+
+    /// The offsets of a `width` x `height` mask where `on` is true; the centre is at `(width / 2, height / 2)`.
+    pub fn from_mask(width: usize, height: usize, on: &[bool]) -> Result<Self> {
+        if on.len() != width * height || width == 0 || height == 0 {
+            return Err(Error::InvalidArgument("mask size does not match its data".into()));
+        }
+        let (cx, cy) = ((width / 2) as isize, (height / 2) as isize);
+        let offsets = on
+            .iter()
+            .enumerate()
+            .filter(|&(_, &v)| v)
+            .map(|(i, _)| ((i % width) as isize - cx, (i / width) as isize - cy))
+            .collect();
+        Ok(Self { offsets })
+    }
+}
+
+/// [`dilate_with`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn dilate_with_parallel(image: &Image, element: &Element, threads: usize) -> Result<Image> {
+    apply_offsets(image, &element.offsets, true, threads)
+}
+
+/// [`erode_with`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn erode_with_parallel(image: &Image, element: &Element, threads: usize) -> Result<Image> {
+    apply_offsets(image, &element.offsets, false, threads)
+}
+
+/// Dilation with a custom structuring element.
+pub fn dilate_with(image: &Image, element: &Element) -> Result<Image> {
+    apply_offsets(image, &element.offsets, true, 1)
+}
+
+/// Erosion with a custom structuring element.
+pub fn erode_with(image: &Image, element: &Element) -> Result<Image> {
+    apply_offsets(image, &element.offsets, false, 1)
+}
+
+fn apply_offsets(image: &Image, offs: &[(isize, isize)], max: bool, threads: usize) -> Result<Image> {
+    let (w, h, c) = (image.width() as usize, image.height() as usize, image.channels());
+    let out = pass(&image.samples_u16(), w, h, c, offs, max, threads);
+    Image::from_samples(image.width(), image.height(), image.bits(), image.color(), out)
+}
+
 fn offsets(shape: Shape, radius: usize) -> Vec<(isize, isize)> {
     let r = radius as isize;
     let mut out = Vec::new();
@@ -29,9 +103,10 @@ fn offsets(shape: Shape, radius: usize) -> Vec<(isize, isize)> {
     out
 }
 
-fn pass(src: &[u16], w: usize, h: usize, c: usize, offs: &[(isize, isize)], max: bool) -> Vec<u16> {
-    let mut out = vec![0_u16; src.len()];
-    for y in 0..h {
+fn pass(src: &[u16], w: usize, h: usize, c: usize, offs: &[(isize, isize)], max: bool, threads: usize) -> Vec<u16> {
+    let rows: Vec<usize> = (0..h).collect();
+    let row = |&y: &usize| {
+        let mut out = vec![0_u16; w * c];
         for x in 0..w {
             for k in 0..c {
                 let mut best = if max { 0 } else { u16::MAX };
@@ -43,14 +118,15 @@ fn pass(src: &[u16], w: usize, h: usize, c: usize, offs: &[(isize, isize)], max:
                     let v = src[(sy as usize * w + sx as usize) * c + k];
                     best = if max { best.max(v) } else { best.min(v) };
                 }
-                out[(y * w + x) * c + k] = best;
+                out[x * c + k] = best;
             }
         }
-    }
-    out
+        out
+    };
+    crate::threading::map_parallel(&rows, threads, row).concat()
 }
 
-fn apply(image: &Image, shape: Shape, radius: usize, max: bool) -> Result<Image> {
+fn apply(image: &Image, shape: Shape, radius: usize, max: bool, threads: usize) -> Result<Image> {
     if radius == 0 {
         return Ok(image.clone());
     }
@@ -59,31 +135,59 @@ fn apply(image: &Image, shape: Shape, radius: usize, max: bool) -> Result<Image>
     let out = if shape == Shape::Square {
         let horizontal: Vec<_> = (-(radius as isize)..=radius as isize).map(|d| (d, 0)).collect();
         let vertical: Vec<_> = horizontal.iter().map(|&(d, _)| (0, d)).collect();
-        pass(&pass(&src, w, h, c, &horizontal, max), w, h, c, &vertical, max)
+        pass(
+            &pass(&src, w, h, c, &horizontal, max, threads),
+            w,
+            h,
+            c,
+            &vertical,
+            max,
+            threads,
+        )
     } else {
-        pass(&src, w, h, c, &offsets(shape, radius), max)
+        pass(&src, w, h, c, &offsets(shape, radius), max, threads)
     };
     Image::from_samples(image.width(), image.height(), image.bits(), image.color(), out)
 }
 
+/// [`dilate`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn dilate_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    apply(image, shape, radius, true, threads)
+}
+
+/// [`erode`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn erode_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    apply(image, shape, radius, false, threads)
+}
+
 /// Grayscale dilation: every sample becomes the maximum over the structuring element (per channel).
 pub fn dilate(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    apply(image, shape, radius, true)
+    apply(image, shape, radius, true, 1)
 }
 
 /// Grayscale erosion: every sample becomes the minimum over the structuring element (per channel).
 pub fn erode(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    apply(image, shape, radius, false)
+    apply(image, shape, radius, false, 1)
 }
 
 /// Erosion followed by dilation: removes bright specks smaller than the element.
 pub fn open(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    dilate(&erode(image, shape, radius)?, shape, radius)
+    open_parallel(image, shape, radius, 1)
+}
+
+/// [`open`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn open_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    dilate_parallel(&erode_parallel(image, shape, radius, threads)?, shape, radius, threads)
 }
 
 /// Dilation followed by erosion: fills dark gaps smaller than the element.
 pub fn close(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    erode(&dilate(image, shape, radius)?, shape, radius)
+    close_parallel(image, shape, radius, 1)
+}
+
+/// [`close`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn close_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    erode_parallel(&dilate_parallel(image, shape, radius, threads)?, shape, radius, threads)
 }
 
 fn difference(a: &Image, b: &Image) -> Result<Image> {
@@ -101,15 +205,33 @@ fn difference(a: &Image, b: &Image) -> Result<Image> {
 
 /// Dilation minus erosion: the outlines of bright regions.
 pub fn morphological_gradient(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    difference(&dilate(image, shape, radius)?, &erode(image, shape, radius)?)
+    morphological_gradient_parallel(image, shape, radius, 1)
+}
+
+/// [`morphological_gradient`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn morphological_gradient_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    difference(
+        &dilate_parallel(image, shape, radius, threads)?,
+        &erode_parallel(image, shape, radius, threads)?,
+    )
 }
 
 /// The image minus its opening: bright details smaller than the element.
 pub fn top_hat(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    difference(image, &open(image, shape, radius)?)
+    top_hat_parallel(image, shape, radius, 1)
+}
+
+/// [`top_hat`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn top_hat_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    difference(image, &open_parallel(image, shape, radius, threads)?)
 }
 
 /// The closing minus the image: dark details smaller than the element.
 pub fn black_hat(image: &Image, shape: Shape, radius: usize) -> Result<Image> {
-    difference(&close(image, shape, radius)?, image)
+    black_hat_parallel(image, shape, radius, 1)
+}
+
+/// [`black_hat`] with the rows spread over up to `threads` threads (0 means all CPUs).
+pub fn black_hat_parallel(image: &Image, shape: Shape, radius: usize, threads: usize) -> Result<Image> {
+    difference(&close_parallel(image, shape, radius, threads)?, image)
 }

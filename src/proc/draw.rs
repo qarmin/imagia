@@ -5,11 +5,12 @@ use crate::{Error, Image, Result};
 /// clamped to the image's range).
 #[derive(Clone, Debug)]
 pub struct Canvas {
-    width: i32,
-    height: i32,
+    pub(super) width: i32,
+    pub(super) height: i32,
     channels: usize,
     image: Image,
     samples: Vec<u16>,
+    opacity: f32,
 }
 
 impl Canvas {
@@ -20,7 +21,14 @@ impl Canvas {
             channels: image.channels(),
             image: image.clone(),
             samples: image.samples_u16(),
+            opacity: 1.0,
         }
+    }
+
+    /// Weight of the drawing colour in `0..=1` for every following draw call (alpha blending): each channel becomes
+    /// `old + (colour - old) * opacity`, so 1 (the default) replaces the pixel.
+    pub fn set_opacity(&mut self, opacity: f32) {
+        self.opacity = opacity.clamp(0.0, 1.0);
     }
 
     pub fn into_image(self) -> Result<Image> {
@@ -34,13 +42,25 @@ impl Canvas {
     }
 
     pub fn put(&mut self, x: i32, y: i32, color: &[u16]) {
+        self.put_weighted(x, y, color, 1.0);
+    }
+
+    /// Blends the colour in with `coverage * opacity`, used for antialiasing.
+    pub(super) fn put_weighted(&mut self, x: i32, y: i32, color: &[u16], coverage: f32) {
         if x < 0 || y < 0 || x >= self.width || y >= self.height {
             return;
         }
+        let weight = self.opacity * coverage;
         let max = self.image.max_value();
         let at = (y as usize * self.width as usize + x as usize) * self.channels;
         for k in 0..self.channels {
-            self.samples[at + k] = color.get(k).copied().unwrap_or(0).min(max);
+            let new = color.get(k).copied().unwrap_or(0).min(max);
+            let slot = &mut self.samples[at + k];
+            *slot = if weight >= 1.0 {
+                new
+            } else {
+                (f32::from(*slot) + (f32::from(new) - f32::from(*slot)) * weight).round() as u16
+            };
         }
     }
 

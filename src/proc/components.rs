@@ -1,5 +1,5 @@
 use super::Gray;
-use crate::Image;
+use crate::{ColorType, Image, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connectivity {
@@ -104,6 +104,13 @@ pub fn connected_components(image: &Image, connectivity: Connectivity) -> Compon
     }
 }
 
+impl ComponentStats {
+    /// The bounding box as a [`Rect`](super::Rect).
+    pub fn rect(&self) -> super::Rect {
+        super::Rect::new(self.x as i32, self.y as i32, self.width as u32, self.height as u32)
+    }
+}
+
 impl Components {
     /// Area, bounding box and centroid of every region, indexed by `label - 1`.
     pub fn stats(&self) -> Vec<ComponentStats> {
@@ -155,13 +162,48 @@ fn dir_index(dx: isize, dy: isize) -> usize {
 /// Outer contours of the 8-connected regions of the non-zero pixels (Moore neighbour tracing, holes are not traced).
 pub fn find_contours(image: &Image) -> Vec<Contour> {
     let comps = connected_components(image, Connectivity::Eight);
-    let (w, h) = (comps.width, comps.height);
-    let mut seen = vec![false; comps.count as usize];
+    trace_regions(&comps.labels, comps.width, comps.height, comps.count)
+}
+
+/// Contours of the holes of the foreground: the 4-connected background regions that do not touch the image border,
+/// numbered in raster order of their first pixel (`label` is the number among the holes, from 1).
+pub fn find_hole_contours(image: &Image) -> Result<Vec<Contour>> {
+    let gray = Gray::of(image);
+    let (w, h) = (gray.w, gray.h);
+    let mut background = vec![0_u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            background[y * w + x] = u8::from(gray.at(x, y) == 0);
+        }
+    }
+    let mask = Image::from_u8(w as u32, h as u32, ColorType::Gray, background)?;
+    let comps = connected_components(&mask, Connectivity::Four);
+    let mut touches_border = vec![false; comps.count as usize + 1];
+    for (i, &label) in comps.labels.iter().enumerate() {
+        let (x, y) = (i % w, i / w);
+        if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+            touches_border[label as usize] = true;
+        }
+    }
+    let mut renumber = vec![0_u32; comps.count as usize + 1];
+    let mut holes = 0;
+    for label in 1..=comps.count as usize {
+        if !touches_border[label] {
+            holes += 1;
+            renumber[label] = holes;
+        }
+    }
+    let labels: Vec<u32> = comps.labels.iter().map(|&l| renumber[l as usize]).collect();
+    Ok(trace_regions(&labels, w, h, holes))
+}
+
+fn trace_regions(labels: &[u32], w: usize, h: usize, count: u32) -> Vec<Contour> {
+    let mut seen = vec![false; count as usize];
     let at = |x: isize, y: isize, label: u32| {
-        x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && comps.labels[y as usize * w + x as usize] == label
+        x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && labels[y as usize * w + x as usize] == label
     };
     let mut out = Vec::new();
-    for (i, &label) in comps.labels.iter().enumerate() {
+    for (i, &label) in labels.iter().enumerate() {
         if label == 0 || seen[label as usize - 1] {
             continue;
         }
@@ -203,6 +245,26 @@ impl Contour {
     /// The convex hull of the contour points in clockwise order (y down), collinear points dropped.
     pub fn convex_hull(&self) -> Vec<(usize, usize)> {
         convex_hull(&self.points)
+    }
+
+    /// The area enclosed by the contour polygon (pixel centres as vertices).
+    pub fn area(&self) -> f64 {
+        super::contour_area(&self.points)
+    }
+
+    /// The length of the closed contour polygon.
+    pub fn arc_length(&self) -> f64 {
+        super::arc_length(&self.points, true)
+    }
+
+    /// The bounding box of the contour points.
+    pub fn bounding_rect(&self) -> Option<super::Rect> {
+        super::Rect::bounding(&self.points)
+    }
+
+    /// The smallest area rectangle around the contour.
+    pub fn min_area_rect(&self) -> Option<super::RotatedRect> {
+        super::min_area_rect(&self.points)
     }
 
     /// The contour reduced with the Douglas-Peucker algorithm; points further than `epsilon` from the simplified

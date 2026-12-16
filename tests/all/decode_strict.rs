@@ -267,3 +267,42 @@ fn jxl_container_boxes_are_checked() {
     }
     assert!(checked >= 3, "{checked}");
 }
+
+/// The file up to the middle of the entropy-coded data of its last scan, closed with an EOI.
+fn cut_last_scan(bytes: &[u8]) -> Option<Vec<u8>> {
+    let sos = bytes.windows(2).rposition(|w| w == [0xFF, 0xDA])?;
+    let start = sos + 2 + usize::from(u16::from_be_bytes([bytes[sos + 2], bytes[sos + 3]]));
+    let end = bytes.windows(2).rposition(|w| w == [0xFF, 0xD9])?;
+    let mut cut = bytes[..start + (end - start) / 2].to_vec();
+    while cut.last() == Some(&0xFF) {
+        cut.pop();
+    }
+    cut.extend_from_slice(&[0xFF, 0xD9]);
+    Some(cut)
+}
+
+/// Only the own 8-bit Huffman decoder notices a scan running out of data; the other JPEG paths pad it silently.
+#[test]
+fn jpeg_scan_cut_short_before_eoi_is_reported() {
+    let mut missed = Vec::new();
+    let mut checked = 0;
+    for (name, bytes) in corpus("jpeg", "jpg") {
+        let own = imagia::decode_jpeg_without_fallback(&bytes, imagia::Scale::Full).is_ok();
+        if !own || !strict_ok(&bytes) {
+            continue;
+        }
+        // A cut inside a restart interval that is not the last one already fails the default decode.
+        let Some(cut) = cut_last_scan(&bytes).filter(|cut| Decode::new(cut).run().is_ok()) else {
+            continue;
+        };
+        assert!(Decode::new(&cut).partial(true).run().is_ok(), "{name}");
+        for threads in [1, 8] {
+            if Decode::new(&cut).strict(true).threads(threads).run().is_ok() {
+                missed.push(format!("{name} threads={threads}"));
+            }
+        }
+        checked += 1;
+    }
+    assert!(missed.is_empty(), "{missed:#?}");
+    assert!(checked >= 20, "{checked}");
+}

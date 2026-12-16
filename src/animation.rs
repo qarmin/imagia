@@ -11,6 +11,70 @@ pub struct Frame {
     pub delay_ms: u32,
 }
 
+/// What happens to a placed frame's rectangle before the next frame is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisposeMode {
+    /// Leave the pixels as they are.
+    #[default]
+    None,
+    /// Clear the rectangle to transparent.
+    Background,
+}
+
+/// How a placed frame is combined with the canvas below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BlendMode {
+    /// Alpha blending over the canvas.
+    #[default]
+    Over,
+    /// Replace the pixels of the rectangle, alpha included.
+    Source,
+}
+
+/// A frame written as given: a rectangle at an offset of the canvas with its own dispose and blend flags, for callers
+/// that diff frames themselves (see [`encode_placed_frames`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedFrame {
+    pub image: Image,
+    pub x: u32,
+    pub y: u32,
+    /// Display time in milliseconds.
+    pub delay_ms: u32,
+    pub dispose: DisposeMode,
+    pub blend: BlendMode,
+}
+
+/// Encodes an animation of `canvas` (width, height) from frames placed by the caller, without composing or comparing
+/// them. WebP, WebP lossy, GIF and PNG (APNG) only; WebP offsets must be even (the container stores them halved). GIF frames get a
+/// local palette each (median cut over 256 colours), alpha below 128 is transparent and `BlendMode::Source` with
+/// transparent pixels is refused. `loops` is the repeat count (0 = forever).
+pub fn encode_placed_frames(
+    canvas: (u32, u32),
+    frames: &[PlacedFrame],
+    how: crate::Encode,
+    loops: u16,
+) -> Result<Vec<u8>> {
+    match how {
+        #[cfg(feature = "webp")]
+        crate::Encode::Webp => crate::codecs::webp_encode_placed(canvas, frames, loops, None),
+        #[cfg(feature = "webp")]
+        crate::Encode::WebpLossy { quality } => crate::codecs::webp_encode_placed(canvas, frames, loops, Some(quality)),
+        #[cfg(feature = "gif")]
+        crate::Encode::Gif | crate::Encode::GifQuantized { .. } | crate::Encode::GifQuantizedWith { .. } => {
+            crate::codecs::gif_encode_placed(canvas, frames, loops)
+        }
+        #[cfg(feature = "png")]
+        crate::Encode::Png => crate::codecs::png_encode_placed(canvas, frames, loops),
+        _ => {
+            let _ = (canvas, frames, loops);
+            Err(crate::Error::unsupported(
+                "animation",
+                "placed frames are written as WebP, GIF or PNG only",
+            ))
+        }
+    }
+}
+
 #[cfg(any(feature = "png", feature = "webp", feature = "jxl", feature = "avif"))]
 pub(crate) fn check_total(frames: usize, frame_bytes: u64, options: &DecodeOptions) -> Result<()> {
     let total = frames as u64 * frame_bytes;

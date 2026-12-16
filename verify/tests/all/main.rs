@@ -16,6 +16,7 @@ mod jxl_own_differential;
 mod jxl_reference;
 mod png_differential;
 mod proptest_round_trip;
+mod svg_resvg;
 mod tiff_differential;
 mod tiff_encoder;
 mod webp_lossless;

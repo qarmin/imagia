@@ -3,6 +3,7 @@
 The `imagia` command: the [imagia](https://github.com/qarmin/imagia) library from a shell.
 
 ```
+imagia process in.jpg out.png --crop 800x600+10+10 --rotate 90 --gray --blur 1.5 --resize 400x300
 imagia convert in.heic out.png                 # encoder from the extension
 imagia convert in.png out.jpg --encoder jpeg-progressive --quality 85 --fit 1920x1080
 imagia info photo.cr2

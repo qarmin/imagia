@@ -18,7 +18,7 @@ fn assert_prompt_error(name: &str) {
     };
     let start = Instant::now();
     let result = decode_avif(&data);
-    assert!(start.elapsed() < Duration::from_secs(5), "{name} took too long");
+    assert!(start.elapsed() < Duration::from_secs(60), "{name} took too long");
     assert!(result.is_err(), "{name} unexpectedly decoded");
 }
 

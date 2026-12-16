@@ -95,7 +95,7 @@ class Writer:
             f.flush()
 
 
-def hms(seconds):
+def hms(seconds: float) -> str:
     seconds = int(max(0, seconds))
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 

@@ -20,19 +20,20 @@ fix:
 # unit and integration tests of both crates, with every feature
 [group('test')]
 test:
-    cargo test --profile rdebug --all-features
-    cargo test --profile rdebug -p imagia-cli
+    cargo nextest run --cargo-profile rdebug --all-features --no-fail-fast
+    cargo test --profile rdebug --all-features --doc
+    cargo nextest run --cargo-profile rdebug -p imagia-cli --no-fail-fast
 
 # differential tests against other implementations (separate crate `verify/` with its own Cargo.lock)
 [group('test')]
 test-verify *filter:
-    cargo test --release --manifest-path verify/Cargo.toml -- {{filter}}
+    cargo nextest run --release --manifest-path verify/Cargo.toml --no-fail-fast {{filter}}
 
 # comparisons with external programs (ImageMagick, exiftool, libjpeg-turbo, OpenJPEG, ...); `cargo test` never starts them, a missing tool fails here; `bash scripts/install_external_tools.sh` installs them on Debian or Ubuntu
 [group('test')]
 external-tests:
     bash scripts/check_external_tools.sh
-    PATH=$PWD/tmp/tools/ljt/bin:$PWD/tmp/tools/bin:$PATH LD_LIBRARY_PATH=$PWD/tmp/tools/ljt/lib IMAGIA_EXTERNAL_TESTS=1 cargo test --profile release-checked --all-features --lib --test all
+    PATH=$PWD/tmp/tools/ljt/bin:$PWD/tmp/tools/bin:$PATH LD_LIBRARY_PATH=$PWD/tmp/tools/ljt/lib IMAGIA_EXTERNAL_TESTS=1 cargo nextest run --cargo-profile release-checked --all-features --lib --test all --no-fail-fast
 
 # slow tests (large image round trips), meant for CI
 [group('test')]
@@ -43,6 +44,12 @@ test-slow:
 [group('test')]
 stress-corpus *kinds:
     python3 -I scripts/make_stress_corpus.py {{kinds}}
+
+# own SVG renderer against resvg on the resvg test suite (cloned into tmp/resvg-src once); per-file table in tmp/test_out/svg_resvg.tsv, set IMAGIA_SVG_DUMP=<dir> to get PNGs of the differences
+[group('test')]
+svg-suite:
+    [ -d tmp/resvg-src ] || git clone --depth 1 https://github.com/linebender/resvg.git tmp/resvg-src
+    cargo test --release --manifest-path verify/Cargo.toml svg_resvg -- --nocapture
 
 # own JPEG XL and JPEG 2000 decoders against jxl-oxide, libjxl (djxl) and openjp2 on tests/corpus and the stress corpus
 [group('test')]
@@ -80,6 +87,11 @@ verify-raw-parallel:
 fuzz target corpus seconds="600":
     cd fuzz && cargo +nightly fuzz run {{target}} {{corpus}} -- -max_total_time={{seconds}} -rss_limit_mb=3000 -timeout=20 -max_len=30000
 
+# SVG fuzz target in its own small crate (the full fuzz crate needs over 12 GB of RAM to build with coverage); seed the corpus with `scripts/seed_svg_fuzz_corpus.sh`
+[group('fuzz')]
+fuzz-svg seconds="600":
+    cd fuzz/svg_only && cargo +nightly fuzz run --fuzz-dir . svg -- -max_total_time={{seconds}} -rss_limit_mb=2048 -timeout=10
+
 # Miri (nightly) over the unit tests of the given features and name filter; slow, pick narrow filters
 [group('fuzz')]
 miri features="jpeg png" filter="":
@@ -114,8 +126,9 @@ publish:
         exit 1
     fi
     version=$(cargo pkgid -p imagia | sed 's/.*[#@]//')
-    cargo test --profile release-checked --all-features
-    cargo test --release --manifest-path verify/Cargo.toml
+    cargo nextest run --cargo-profile release-checked --all-features --no-fail-fast
+    cargo test --profile release-checked --all-features --doc
+    cargo nextest run --release --manifest-path verify/Cargo.toml --no-fail-fast
     cargo clippy --all-targets --all-features -- -D warnings
     echo "== dry run: imagia $version"
     cargo publish --dry-run -p imagia
@@ -354,6 +367,10 @@ doctor:
     check "cargo-edit (cargo upgrade)" cargo upgrade --version
 
     echo ""
+    echo "Python (skrypty w scripts/):"
+    check "uv"                 uv --version
+
+    echo ""
     echo "Narzędzia opcjonalne (potrzebne tylko do konkretnych recipe):"
     info "samply"                          samply --version
     info "heaptrack"                       heaptrack --version
@@ -408,6 +425,12 @@ setup:
 
     if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
         echo "mingw-w64 nie znaleziony - zainstaluj: sudo apt install gcc-mingw-w64-x86-64"
+    fi
+
+    if command -v uv >/dev/null 2>&1; then
+        just sync
+    else
+        echo "uv nie znaleziony - zainstaluj: https://docs.astral.sh/uv/getting-started/installation/"
     fi
 
     echo "Gotowe - uruchom 'just doctor', żeby zweryfikować."

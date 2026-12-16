@@ -17,13 +17,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from functools import cache
 from pathlib import Path
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "corpuss"
-TOOLS = {}
+TOOLS: dict[str, bool] = {}
 
 LOCAL_TOOLS = ROOT / "tmp" / "tools" / "ljt" / "bin"
 if LOCAL_TOOLS.is_dir():
@@ -40,14 +41,11 @@ def run(*cmd: str) -> None:
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+@cache
 def ffmpeg_encoders() -> str:
-    if "ffmpeg-enc" not in TOOLS:
-        TOOLS["ffmpeg-enc"] = (
-            subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-            if have("ffmpeg")
-            else ""
-        )
-    return TOOLS["ffmpeg-enc"]
+    if not have("ffmpeg"):
+        return ""
+    return subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
 
 
 def have_encoder(name: str) -> bool:
@@ -104,7 +102,7 @@ class Output:
         d.mkdir(parents=True, exist_ok=True)
         return d / f"{name}.{ext}"
 
-    def record(self, fmt, path: Path, width, height, channels, bits):
+    def record(self, fmt: str, path: Path, width: int, height: int, channels: int, bits: int):
         if fmt in ("avif", "heif") and bits > 8:
             bits = 16
         self.rows.append((str(path.relative_to(self.root)), fmt, width, height, channels, bits))
@@ -1489,7 +1487,8 @@ def gen_more(out: Output, m: Master):
             out.skip(f"{fmt}/{name}", f"{exe} wrote nothing")
             p.unlink(missing_ok=True)
             return
-        out.record(fmt, p, *(size or (w, h)), channels, bits)
+        width, height = size or (w, h)
+        out.record(fmt, p, width, height, channels, bits)
 
     def magick(fmt, name, ext, src, channels, bits, *args, prefix="", size=None):
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
@@ -2144,7 +2143,8 @@ def gen_extra(out: Output, m: Master):
     def put(fmt, name, ext, data, channels, bits, size=None):
         p = out.path(fmt, f"{t}-{name}", ext)
         p.write_bytes(data)
-        out.record(fmt, p, *(size or (w, h)), channels, bits)
+        width, height = size or (w, h)
+        out.record(fmt, p, width, height, channels, bits)
 
     def magick_bytes(name, *args):
         p = m.workdir / name
@@ -2379,7 +2379,7 @@ def gen_extra(out: Output, m: Master):
 
     def tiff_ycbcr(data, luma=None, reference=None):
         rat = lambda vals: b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)  # noqa: E731
-        items = [
+        items: list[tuple[int, int, int, list[int] | bytes]] = [
             (256, 4, 1, [w]),
             (257, 4, 1, [h]),
             (258, 3, 3, [8, 8, 8]),
@@ -2401,7 +2401,7 @@ def gen_extra(out: Output, m: Master):
         tail_at = ifd_at + 2 + 12 * len(items) + 4
         tail, rows = b"", b""
         for tag, kind, count, val in items:
-            if kind == 5:
+            if isinstance(val, bytes):
                 field, tail = struct.pack("<I", tail_at + len(tail)), tail + val
             else:
                 raw = b"".join(struct.pack("<H" if kind == 3 else "<I", v) for v in val)
@@ -2571,7 +2571,8 @@ def gen_closeout(out: Output, m: Master):
             out.skip(f"{fmt}/{name}", f"{exe} wrote nothing")
             p.unlink(missing_ok=True)
             return None
-        out.record(fmt, p, *(size or (w, h)), channels, bits)
+        width, height = size or (w, h)
+        out.record(fmt, p, width, height, channels, bits)
         return p
 
     if have("magick"):

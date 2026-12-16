@@ -1,9 +1,30 @@
 //! Per-pixel adjustments and canvas changes; all work on every bit depth by going through `u16` samples.
 
-use crate::{ColorType, Error, Image, Result};
+use crate::{ColorType, Error, Image, Pixels, Result};
 
 fn color_channels(image: &Image) -> usize {
     image.channels() - usize::from(image.color().has_alpha())
+}
+
+struct PadLayout {
+    size: (usize, usize),
+    offset: (usize, usize),
+    padded_width: usize,
+    channels: usize,
+}
+
+fn pad_samples<T: Copy>(source: &[T], fill: &[T], layout: &PadLayout, total: usize) -> Vec<T> {
+    let (w, h) = layout.size;
+    let (c, nw) = (layout.channels, layout.padded_width);
+    let mut out = Vec::with_capacity(total);
+    for _ in 0..total / c {
+        out.extend_from_slice(fill);
+    }
+    for y in 0..h {
+        let at = ((y + layout.offset.1) * nw + layout.offset.0) * c;
+        out[at..at + w * c].copy_from_slice(&source[y * w * c..(y + 1) * w * c]);
+    }
+    out
 }
 
 impl Image {
@@ -157,16 +178,20 @@ impl Image {
             .checked_mul(nh)
             .and_then(|p| p.checked_mul(c))
             .ok_or_else(|| Error::InvalidArgument("padded size overflows".into()))?;
-        let source = self.samples_u16();
-        let mut out = Vec::with_capacity(total);
-        for _ in 0..nw * nh {
-            out.extend_from_slice(fill);
-        }
-        for y in 0..h {
-            let at = ((y + top as usize) * nw + left as usize) * c;
-            out[at..at + w * c].copy_from_slice(&source[y * w * c..(y + 1) * w * c]);
-        }
-        Self::from_samples(new_w, new_h, self.bits(), self.color(), out)
+        let layout = PadLayout {
+            size: (w, h),
+            offset: (left as usize, top as usize),
+            padded_width: nw,
+            channels: c,
+        };
+        let pixels = match self.pixels() {
+            Pixels::U8(source) => {
+                let fill: Vec<u8> = fill.iter().map(|&v| u8::try_from(v).unwrap_or(u8::MAX)).collect();
+                Pixels::U8(pad_samples(source, &fill, &layout, total))
+            }
+            Pixels::U16(source) => Pixels::U16(pad_samples(source, fill, &layout, total)),
+        };
+        Self::new(new_w, new_h, self.bits(), self.color(), pixels)
     }
 
     /// Per channel counts of every sample value: `channels()` vectors of `max_value() + 1` entries.

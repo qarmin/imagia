@@ -1,0 +1,346 @@
+//! Inherited presentation properties (fill, stroke, colour, font size) of the element being built.
+
+use std::{rc::Rc, str::FromStr};
+
+use super::{
+    attr::{Color, LengthUnit, Paint, PaintFallback, length_list, parse_color, parse_paint},
+    props::Props,
+    raster::{BlendMode, FillRule, LineCap, LineJoin},
+    units::{self, Axis, Metrics, Units, Viewport},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum MarkerKind {
+    Start,
+    Mid,
+    End,
+}
+
+impl MarkerKind {
+    pub(super) const ALL: [Self; 3] = [Self::Start, Self::Mid, Self::End];
+
+    pub(super) fn property(self) -> &'static str {
+        match self {
+            Self::Start => "marker-start",
+            Self::Mid => "marker-mid",
+            Self::End => "marker-end",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum PaintItem {
+    Fill,
+    Stroke,
+    Markers,
+}
+
+const DEFAULT_PAINT_ORDER: [PaintItem; 3] = [PaintItem::Fill, PaintItem::Stroke, PaintItem::Markers];
+
+pub(super) const DEFAULT_MITER_LIMIT: f32 = 4.0;
+const OPAQUE_BLACK: Color = Color {
+    red: 0,
+    green: 0,
+    blue: 0,
+    alpha: 255,
+};
+
+#[derive(Clone, PartialEq, Debug)]
+pub(super) enum PaintSpec {
+    None,
+    Color(Color),
+    /// Resolved against the `color` of the element that is drawn.
+    CurrentColor,
+    ContextFill,
+    ContextStroke,
+    /// `url(#id)` with what to use when the server is missing or invalid.
+    Server {
+        id: String,
+        fallback: Option<PaintFallback>,
+    },
+}
+
+impl PaintSpec {
+    /// `None` for `inherit` and garbage: the inherited value stays.
+    pub(super) fn parse(text: &str) -> Option<Self> {
+        Some(match parse_paint(text)? {
+            Paint::None => Self::None,
+            Paint::CurrentColor => Self::CurrentColor,
+            Paint::Color(c) => Self::Color(c),
+            Paint::FuncIri(id, fallback) => Self::Server {
+                id: id.to_owned(),
+                fallback,
+            },
+            Paint::ContextFill => Self::ContextFill,
+            Paint::ContextStroke => Self::ContextStroke,
+            Paint::Inherit => return None,
+        })
+    }
+}
+
+/// The fill and stroke of the `use` or the shape whose markers are built (colours without alpha).
+#[derive(Default)]
+pub(super) struct ContextPaint {
+    pub fill: Option<super::tree::Paint>,
+    pub stroke: Option<super::tree::Paint>,
+}
+
+#[derive(Clone)]
+pub(super) struct Style {
+    pub context: Option<Rc<ContextPaint>>,
+    pub fill: PaintSpec,
+    pub fill_opacity: f32,
+    pub fill_rule: FillRule,
+    pub stroke: PaintSpec,
+    pub stroke_opacity: f32,
+    pub stroke_width: f64,
+    pub non_scaling_stroke: bool,
+    pub line_cap: LineCap,
+    pub line_join: LineJoin,
+    pub miter_limit: f32,
+    pub dashes: Vec<f64>,
+    pub dash_offset: f64,
+    pub visible: bool,
+    pub color: Color,
+    pub font_size: f64,
+    pub clip_rule: FillRule,
+    pub anti_alias: bool,
+    pub image_filter: super::raster::Filter,
+    pub paint_order: [PaintItem; 3],
+    pub markers: [Option<Rc<str>>; 3],
+    pub dpi: f64,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self::new(Metrics::default())
+    }
+}
+
+impl Style {
+    pub(super) fn new(metrics: Metrics) -> Self {
+        Self {
+            dpi: metrics.dpi,
+            context: None,
+            fill: PaintSpec::Color(OPAQUE_BLACK),
+            fill_opacity: 1.0,
+            fill_rule: FillRule::Winding,
+            stroke: PaintSpec::None,
+            stroke_opacity: 1.0,
+            stroke_width: 1.0,
+            non_scaling_stroke: false,
+            line_cap: LineCap::Butt,
+            line_join: LineJoin::Miter,
+            miter_limit: DEFAULT_MITER_LIMIT,
+            dashes: Vec::new(),
+            dash_offset: 0.0,
+            visible: true,
+            color: OPAQUE_BLACK,
+            font_size: metrics.font_size,
+            clip_rule: FillRule::Winding,
+            anti_alias: true,
+            image_filter: super::raster::Filter::Bicubic,
+            paint_order: DEFAULT_PAINT_ORDER,
+            markers: [None, None, None],
+        }
+    }
+}
+
+/// Adjacent named sizes differ by this factor (CSS Fonts, suggested for screens).
+const FONT_SIZE_STEP: f64 = 1.2;
+
+/// The only `vector-effect` value that changes the picture; it is not inherited.
+const NON_SCALING_STROKE: &str = "non-scaling-stroke";
+
+fn named_font_size(name: &str, parent: f64) -> Option<f64> {
+    let steps = match name {
+        "xx-small" => -3,
+        "x-small" => -2,
+        "small" | "smaller" => -1,
+        "medium" => 0,
+        "large" | "larger" => 1,
+        "x-large" => 2,
+        "xx-large" => 3,
+        _ => return None,
+    };
+    Some(parent * FONT_SIZE_STEP.powi(steps))
+}
+
+pub(super) fn opacity(text: &str) -> Option<f32> {
+    units::fraction(text).map(|v| v.clamp(0.0, 1.0) as f32)
+}
+
+pub(super) fn blend_mode(text: &str) -> BlendMode {
+    match text {
+        "multiply" => BlendMode::Multiply,
+        "screen" => BlendMode::Screen,
+        "overlay" => BlendMode::Overlay,
+        "darken" => BlendMode::Darken,
+        "lighten" => BlendMode::Lighten,
+        "color-dodge" => BlendMode::ColorDodge,
+        "color-burn" => BlendMode::ColorBurn,
+        "hard-light" => BlendMode::HardLight,
+        "soft-light" => BlendMode::SoftLight,
+        "difference" => BlendMode::Difference,
+        "exclusion" => BlendMode::Exclusion,
+        "hue" => BlendMode::Hue,
+        "saturation" => BlendMode::Saturation,
+        "color" => BlendMode::Color,
+        "luminosity" => BlendMode::Luminosity,
+        "plus-lighter" => BlendMode::PlusLighter,
+        _ => BlendMode::Normal,
+    }
+}
+
+fn fill_rule(text: &str) -> Option<FillRule> {
+    match text {
+        "nonzero" => Some(FillRule::Winding),
+        "evenodd" => Some(FillRule::EvenOdd),
+        _ => None,
+    }
+}
+
+impl Style {
+    pub(super) fn apply(&mut self, props: &Props, viewport: Viewport) {
+        if let Some(c) = props.get("color").and_then(parse_color) {
+            self.color = c;
+        }
+        if let Some(text) = props.get("font-size") {
+            let parent = Units {
+                viewport,
+                font_size: self.font_size,
+                dpi: self.dpi,
+            };
+            let size = match units::parse(text) {
+                Some(v) if v.unit == LengthUnit::Percent => Some(self.font_size * v.number / 100.0),
+                Some(v) => Some(parent.resolve(v, Axis::Diagonal)),
+                None => named_font_size(text, self.font_size),
+            };
+            if let Some(size) = size {
+                self.font_size = size.max(0.0);
+            }
+        }
+        let units = Units {
+            viewport,
+            font_size: self.font_size,
+            dpi: self.dpi,
+        };
+        if let Some(p) = props.get("fill").and_then(PaintSpec::parse) {
+            self.fill = p;
+        }
+        if let Some(p) = props.get("stroke").and_then(PaintSpec::parse) {
+            self.stroke = p;
+        }
+        if let Some(v) = props.get("fill-opacity").and_then(opacity) {
+            self.fill_opacity = v;
+        }
+        if let Some(v) = props.get("stroke-opacity").and_then(opacity) {
+            self.stroke_opacity = v;
+        }
+        if let Some(v) = props.get("fill-rule").and_then(fill_rule) {
+            self.fill_rule = v;
+        }
+        if let Some(v) = props.get("clip-rule").and_then(fill_rule) {
+            self.clip_rule = v;
+        }
+        if let Some(v) = props.get("stroke-width").and_then(|v| units.text(v, Axis::Diagonal)) {
+            self.stroke_width = v;
+        }
+        self.non_scaling_stroke = props.get("vector-effect") == Some(NON_SCALING_STROKE);
+        self.line_cap = match props.get("stroke-linecap") {
+            Some("butt") => LineCap::Butt,
+            Some("round") => LineCap::Round,
+            Some("square") => LineCap::Square,
+            _ => self.line_cap,
+        };
+        self.line_join = match props.get("stroke-linejoin") {
+            Some("miter") => LineJoin::Miter,
+            Some("miter-clip") => LineJoin::MiterClip,
+            Some("round") => LineJoin::Round,
+            Some("bevel") => LineJoin::Bevel,
+            _ => self.line_join,
+        };
+        if let Some(v) = props.get("stroke-miterlimit").and_then(|v| f32::from_str(v).ok())
+            && v >= 1.0
+        {
+            self.miter_limit = v;
+        }
+        if let Some(v) = props.get("stroke-dasharray") {
+            self.dashes = dash_array(v, units).unwrap_or_default();
+        }
+        if let Some(v) = props
+            .get("stroke-dashoffset")
+            .and_then(|v| units.text(v, Axis::Diagonal))
+        {
+            self.dash_offset = v;
+        }
+        match props.get("visibility") {
+            Some("visible") => self.visible = true,
+            Some("hidden" | "collapse") => self.visible = false,
+            _ => {}
+        }
+        if let Some(v) = props.get("paint-order").and_then(paint_order) {
+            self.paint_order = v;
+        }
+        for kind in MarkerKind::ALL {
+            if let Some(v) = props.get(kind.property()) {
+                self.markers[kind as usize] = super::build::func_iri(v).map(Rc::from);
+            }
+        }
+        if let Some(filter) = props.get("image-rendering").and_then(super::image::filter_of) {
+            self.image_filter = filter;
+        }
+        match props.get("shape-rendering") {
+            Some("optimizeSpeed" | "crispEdges") => self.anti_alias = false,
+            Some("auto" | "geometricPrecision") => self.anti_alias = true,
+            _ => {}
+        }
+    }
+}
+
+/// The `paint-order` list; `None` for garbage. Listed items come first, the missing ones follow in the order fill,
+/// stroke, markers.
+fn paint_order(text: &str) -> Option<[PaintItem; 3]> {
+    let mut order = Vec::new();
+    for word in text.split_ascii_whitespace() {
+        let item = match word {
+            "normal" if text.trim() == "normal" => return Some(DEFAULT_PAINT_ORDER),
+            "fill" => PaintItem::Fill,
+            "stroke" => PaintItem::Stroke,
+            "markers" => PaintItem::Markers,
+            _ => return None,
+        };
+        if order.contains(&item) {
+            return None;
+        }
+        order.push(item);
+    }
+    let missing: Vec<_> = DEFAULT_PAINT_ORDER.into_iter().filter(|i| !order.contains(i)).collect();
+    order.extend(missing);
+    order.try_into().ok()
+}
+
+impl Style {
+    pub(super) fn stroke_first(&self) -> bool {
+        let position = |item| self.paint_order.iter().position(|o| *o == item);
+        position(PaintItem::Stroke) < position(PaintItem::Fill)
+    }
+}
+
+/// `None` for `none` and for lists with negative values or a zero sum; an odd list is repeated.
+fn dash_array(text: &str, units: Units) -> Option<Vec<f64>> {
+    if text == "none" {
+        return None;
+    }
+    let mut values = Vec::new();
+    for item in length_list(text) {
+        values.push(units.resolve(item?, Axis::Diagonal));
+    }
+    if values.is_empty() || values.iter().any(|v| *v < 0.0 || !v.is_finite()) || values.iter().sum::<f64>() <= 0.0 {
+        return None;
+    }
+    if values.len() % 2 == 1 {
+        values.extend_from_within(..);
+    }
+    Some(values)
+}

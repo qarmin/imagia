@@ -70,6 +70,14 @@ fn files_are_read_with_a_size_limit_and_the_path_in_errors() {
     std::fs::write(&broken, b"not an image").unwrap();
     let error = imagia::decode_file(&broken).unwrap_err().to_string();
     assert!(error.contains("broken.jpg"), "{error}");
+    let kind = imagia::decode_file(&broken).unwrap_err().kind();
+    assert_ne!(kind, imagia::ErrorKind::Io);
     let missing = imagia::decode_file(dir.join("missing.jpg")).unwrap_err().to_string();
     assert!(missing.contains("missing.jpg"), "{missing}");
+    assert_eq!(
+        imagia::decode_file(dir.join("missing.jpg")).unwrap_err().kind(),
+        imagia::ErrorKind::Io
+    );
+    let io: imagia::Error = std::io::Error::other("x").into();
+    assert_eq!(io.kind(), imagia::ErrorKind::Io);
 }

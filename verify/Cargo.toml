@@ -23,6 +23,7 @@ htj2k = "0.1"
 miniz_oxide = "0.9"
 zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
 zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
+resvg = { version = "0.51.0", default-features = false, features = ["raster-images", "fontdb"] }
 
 # the raw decoder's second reference (examples/rawler_dump.rs), never used by the library
 [dependencies.rawler]

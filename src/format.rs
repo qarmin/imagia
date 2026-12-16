@@ -29,6 +29,8 @@ formats! {
     Jxl,
     Avif,
     Heif,
+    /// Scalable Vector Graphics, decoded by rendering to RGBA8 (decode only).
+    Svg,
     /// Camera raw (DNG, CR2, NEF, ...). Not detected from the bytes: many are TIFF underneath.
     Raw,
     /// DICOM RLE Lossless (PS3.5 Annex G). Has no signature; the shape comes from the DICOM header.
@@ -169,6 +171,7 @@ impl Format {
             Self::Jxl => cfg!(feature = "jxl"),
             Self::Avif => cfg!(feature = "avif"),
             Self::Heif => cfg!(feature = "heif"),
+            Self::Svg => cfg!(feature = "svg"),
             Self::Raw => cfg!(feature = "raw"),
             Self::Rle => cfg!(feature = "rle"),
             Self::Qoi => cfg!(feature = "qoi"),
@@ -256,7 +259,8 @@ impl Format {
             | Self::Dds
             | Self::Jxl
             | Self::Avif
-            | Self::Heif => FormatGroup::Common,
+            | Self::Heif
+            | Self::Svg => FormatGroup::Common,
             Self::JpegLossless
             | Self::JpegLs
             | Self::Jpeg2000
@@ -331,6 +335,7 @@ impl Format {
             Self::Jxl => "jxl",
             Self::Avif => "avif",
             Self::Heif => "heif",
+            Self::Svg => "svg",
             Self::Raw => "raw",
             Self::Rle => "rle",
             Self::Qoi => "qoi",
@@ -409,6 +414,7 @@ impl Format {
             Self::Jxl => &["jxl"],
             Self::Avif => &["avif", "avifs"],
             Self::Heif => &["heic", "heif", "hif"],
+            Self::Svg => &["svg", "svgz"],
             Self::Raw => &[
                 "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "mrw",
                 "erf", "mef", "mos", "3fr", "fff", "iiq", "kdc", "dcr", "rwl",
@@ -498,6 +504,7 @@ impl Format {
             Self::Jxl => "image/jxl",
             Self::Avif => "image/avif",
             Self::Heif => "image/heic",
+            Self::Svg => "image/svg+xml",
             Self::Raw => "image/x-adobe-dng",
             Self::Qoi => "image/qoi",
             Self::Pnm => "image/x-portable-anymap",
@@ -709,6 +716,9 @@ impl Format {
         if bytes.starts_with(b"/* XPM */") || bytes.starts_with(b"! XPM2") {
             return Some(Self::Xpm);
         }
+        if looks_like_svg(bytes) || crate::codecs::looks_like_svgz(bytes) {
+            return Some(Self::Svg);
+        }
         if looks_like_xwd(bytes) {
             return Some(Self::Xwd);
         }
@@ -851,6 +861,43 @@ pub(crate) fn looks_like_xwd(bytes: &[u8]) -> bool {
     bytes.len() >= 100
         && bytes[4..8] == [0, 0, 0, 7]
         && u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) >= 100
+}
+
+/// XML text (after an optional BOM) whose first element is `<svg`, possibly behind a prolog, comments and a DOCTYPE.
+pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
+    const SCAN: usize = 4096;
+    let head = &bytes[..bytes.len().min(SCAN)];
+    let mut rest = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head);
+    loop {
+        rest = rest.trim_ascii_start();
+        let Some(tag) = rest.strip_prefix(b"<") else {
+            return false;
+        };
+        let name_end = tag
+            .iter()
+            .position(|c| c.is_ascii_whitespace() || matches!(c, b'>' | b'/'))
+            .unwrap_or(tag.len());
+        let name = &tag[..name_end];
+        if name == b"svg" || name.ends_with(b":svg") {
+            return name_end < tag.len();
+        }
+        let end: &[u8] = match tag {
+            t if t.starts_with(b"?") => b"?>",
+            t if t.starts_with(b"!--") => b"-->",
+            t if t.starts_with(b"!DOCTYPE") => {
+                if t.iter().take_while(|&&c| c != b'>').any(|&c| c == b'[') {
+                    b"]>"
+                } else {
+                    b">"
+                }
+            }
+            _ => return false,
+        };
+        let Some(at) = rest.windows(end.len()).position(|w| w == end) else {
+            return false;
+        };
+        rest = &rest[at + end.len()..];
+    }
 }
 
 pub(crate) fn looks_like_xbm(bytes: &[u8]) -> bool {

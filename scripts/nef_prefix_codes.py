@@ -63,6 +63,8 @@ for i in range(n):
     tag, typ, c, v = struct.unpack_from(ME + "HHII", d, b + o + 2 + 12 * i)
     if tag == 0x96:
         t96 = d[b + v : b + v + c]
+if t96 is None:
+    sys.exit("maker note tag 0x96 not found")
 ver0, ver1 = t96[0], t96[1]
 vpred = struct.unpack_from(ME + "4H", t96, 2)
 csize = struct.unpack_from(ME + "H", t96, 10)[0]
@@ -138,6 +140,8 @@ for k in range(NPIX):
         vp[y & 1][x] = val
     else:
         pred = U(x - 2, y)
+        if pred is None:
+            raise ValueError(f"predictor at {x - 2},{y} is not invertible")
     diffs.append(val - pred)
 
 
@@ -187,6 +191,8 @@ if SPLIT:
         cats[:] = [abs(dd).bit_length() for dd in diffs]
 stack = [(start_i, start_pos, {})]
 best = 0
+bestc: dict[int, str] = {}
+bestpos = 0
 while stack:
     i, pos, codes = stack.pop()
     while i < len(diffs):

@@ -17,7 +17,8 @@ path = "src/main.rs"
 
 [features]
 default = ["all"]
-common = ["imagia/common"]
+common = ["imagia/common", "svg"]
+svg = ["imagia/svg"]
 professional = ["imagia/professional"]
 uncommon = ["imagia/uncommon"]
 retro = ["imagia/retro"]

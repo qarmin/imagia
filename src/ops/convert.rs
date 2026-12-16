@@ -1,4 +1,3 @@
-use super::rebuild;
 use crate::{ColorType, Image, Pixels};
 
 /// Linear VOI window as DICOM defines it (PS3.3 C.11.2.1.2.1): `center` and `width` in stored sample values.
@@ -80,48 +79,87 @@ impl Image {
         if color == self.color() {
             return self.clone();
         }
-        let (src, max) = (self.color(), u32::from(self.max_value()));
-        let mut out = Vec::with_capacity(self.pixel_count() * color.channels());
-        for px in self.samples_u16().chunks_exact(src.channels()) {
-            let (gray, rgb, alpha) = match src {
-                ColorType::Gray => (u32::from(px[0]), [px[0]; 3], max as u16),
-                ColorType::GrayAlpha => (u32::from(px[0]), [px[0]; 3], px[1]),
-                ColorType::Rgb | ColorType::Rgba => {
-                    let y = (299 * u32::from(px[0]) + 587 * u32::from(px[1]) + 114 * u32::from(px[2]) + 500) / 1000;
-                    (
-                        y,
-                        [px[0], px[1], px[2]],
-                        if src == ColorType::Rgba { px[3] } else { max as u16 },
-                    )
-                }
-            };
-            match color {
-                ColorType::Gray => out.push(gray as u16),
-                ColorType::GrayAlpha => out.extend([gray as u16, alpha]),
-                ColorType::Rgb => out.extend(rgb),
-                ColorType::Rgba => out.extend([rgb[0], rgb[1], rgb[2], alpha]),
-            }
+        if self.bits() == 8
+            && let Some(samples) = self.fast_color8(color)
+        {
+            return Self::from_u8(self.width(), self.height(), color, samples).unwrap_or_else(|_| self.clone());
         }
-        let shape = Self::new(
-            self.width(),
-            self.height(),
-            self.bits(),
-            color,
-            match self.pixels() {
-                Pixels::U8(_) => Pixels::U8(vec![0; out.len()]),
-                Pixels::U16(_) => Pixels::U16(vec![0; out.len()]),
-            },
-        );
-        shape.map_or_else(
-            |_| self.clone(),
-            |like| rebuild(&like, self.width(), self.height(), out),
-        )
+        let (from, max) = (self.color(), u32::from(self.max_value()));
+        let pixels = match self.pixels() {
+            Pixels::U8(v) => Pixels::U8(convert_color(v, from, color, max as u8, |s| s as u8)),
+            Pixels::U16(v) => Pixels::U16(convert_color(v, from, color, max as u16, |s| s as u16)),
+        };
+        Self::new(self.width(), self.height(), self.bits(), color, pixels).unwrap_or_else(|_| self.clone())
     }
+}
+
+impl Image {
+    /// The 8-bit conversions of `ops::pixels` with the same results as [`convert_color`]; `None` for gray with alpha.
+    fn fast_color8(&self, color: ColorType) -> Option<Vec<u8>> {
+        match color {
+            ColorType::Gray => match self.to_gray8().into_pixels() {
+                Pixels::U8(samples) => Some(samples),
+                Pixels::U16(_) => None,
+            },
+            ColorType::Rgb => Some(self.to_rgb8()),
+            ColorType::Rgba => {
+                let mut out = vec![0; self.pixel_count() * 4];
+                self.write_rgba8(&mut out).ok()?;
+                Some(out)
+            }
+            ColorType::GrayAlpha => None,
+        }
+    }
+}
+
+/// [`Image::to_color`] on samples as stored, so 8-bit images never widen to `u16`.
+fn convert_color<T: Copy + Into<u32>>(
+    samples: &[T],
+    from: ColorType,
+    to: ColorType,
+    opaque: T,
+    narrow: impl Fn(u32) -> T,
+) -> Vec<T> {
+    let mut out = Vec::with_capacity(samples.len() / from.channels() * to.channels());
+    for px in samples.chunks_exact(from.channels()) {
+        let (gray, rgb, alpha) = match from {
+            ColorType::Gray => (px[0], [px[0]; 3], opaque),
+            ColorType::GrayAlpha => (px[0], [px[0]; 3], px[1]),
+            ColorType::Rgb | ColorType::Rgba => {
+                let (r, g, b) = (px[0].into(), px[1].into(), px[2].into());
+                (
+                    narrow((299 * r + 587 * g + 114 * b + 500) / 1000),
+                    [px[0], px[1], px[2]],
+                    if from == ColorType::Rgba { px[3] } else { opaque },
+                )
+            }
+        };
+        match to {
+            ColorType::Gray => out.push(gray),
+            ColorType::GrayAlpha => out.extend([gray, alpha]),
+            ColorType::Rgb => out.extend(rgb),
+            ColorType::Rgba => out.extend([rgb[0], rgb[1], rgb[2], alpha]),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eight_bit_shortcuts_match_the_general_conversion() {
+        let colors = [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba];
+        for from in colors {
+            let samples: Vec<u8> = (0..7 * 3 * from.channels()).map(|i| (i * 37 % 256) as u8).collect();
+            let image = Image::from_u8(7, 3, from, samples.clone()).unwrap();
+            for to in colors {
+                let general = convert_color(&samples, from, to, u8::MAX, |s| s as u8);
+                assert_eq!(image.to_color(to).as_u8().unwrap(), general, "{from:?} to {to:?}");
+            }
+        }
+    }
 
     #[test]
     fn window_maps_ends_and_middle() {

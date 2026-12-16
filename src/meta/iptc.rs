@@ -5,7 +5,7 @@
 use crate::{Error, Result};
 
 const CODEC: &str = "iptc";
-const MARKER: u8 = 0x1C;
+pub(super) const MARKER: u8 = 0x1C;
 const UTF8_ESCAPE: &[u8] = b"\x1b%G";
 
 /// One IPTC dataset.

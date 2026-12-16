@@ -57,7 +57,7 @@ fn taps(cfa: &Cfa) -> Vec<Vec<(i32, i32)>> {
     table
 }
 
-fn srgb_encode(linear: f64) -> f64 {
+pub(super) fn srgb_encode(linear: f64) -> f64 {
     if linear <= 0.003_130_8 {
         12.92 * linear
     } else {

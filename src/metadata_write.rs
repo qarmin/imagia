@@ -8,15 +8,15 @@ const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const ICC_JPEG: &[u8] = b"ICC_PROFILE\0";
 const MAX_SEGMENT: usize = 65533;
 
-/// Returns `bytes` with the EXIF, ICC profile and XMP packet of `meta` embedded (`None` fields are left as they are
+/// Returns `bytes` with the EXIF, ICC profile, XMP packet and (JPEG, TIFF, WebP and PNG) IPTC datasets of `meta` embedded (`None` fields are left as they are
 /// in the file). `exif` starts at the TIFF header, as `metadata` returns it.
 pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     match Format::detect(bytes).ok_or(Error::UnknownFormat)? {
-        Format::Jpeg => jpeg(bytes, meta),
+        Format::Jpeg => with_iptc(jpeg(bytes, meta)?, meta),
         #[cfg(feature = "png")]
         Format::Png => crate::codecs::png_embed_metadata(bytes, meta),
-        Format::Webp => webp(bytes, meta),
-        Format::Tiff => tiff(bytes, meta),
+        Format::Webp => with_iptc(webp(bytes, meta)?, meta),
+        Format::Tiff => with_iptc(tiff(bytes, meta)?, meta),
         Format::Jxl => jxl(bytes, meta),
         #[cfg(any(feature = "heif", feature = "avif"))]
         Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
@@ -38,6 +38,18 @@ fn app_segment(out: &mut Vec<u8>, marker: u8, prefix: &[u8], payload: &[u8]) -> 
     out.extend_from_slice(prefix);
     out.extend_from_slice(payload);
     Ok(())
+}
+
+fn with_iptc(out: Vec<u8>, meta: &Metadata) -> Result<Vec<u8>> {
+    let Some(raw) = &meta.iptc else {
+        return Ok(out);
+    };
+    let iptc = crate::meta::Iptc::parse(raw)?;
+    Ok(crate::meta::edit_iptc(&out, |block| {
+        *block = iptc;
+        Ok(())
+    })?
+    .into_owned())
 }
 
 fn jpeg(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {

@@ -76,13 +76,12 @@ fn jpeg_gets_iptc_next_to_exif_and_xmp() {
 }
 
 #[test]
-fn png_has_no_iptc_block() {
+fn png_unchanged_iptc_edit_borrows() {
     let data: Vec<u8> = vec![5; 8 * 8];
     let png = Image::from_u8(8, 8, ColorType::Gray, data)
         .unwrap()
         .encode(Encode::Png)
         .unwrap();
-    edit_iptc(&png, |i| i.set("Keywords", &["x"])).unwrap_err();
     assert!(matches!(
         edit_iptc(&png, |_| Ok(())).unwrap(),
         std::borrow::Cow::Borrowed(_)
@@ -143,4 +142,86 @@ fn exiftool_reads_and_writes_the_same_datasets() {
         decode(&std::fs::read(&path).unwrap()).unwrap(),
         decode(&original).unwrap()
     );
+}
+
+#[test]
+fn png_carries_iptc_as_a_raw_profile_text_chunk() {
+    let data: Vec<u8> = (0..16 * 8 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let png = Image::from_u8(16, 8, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    let mut iptc = Iptc::default();
+    iptc.set("Keywords", &["one", "two"]).unwrap();
+    iptc.set("By-line", &["Ann"]).unwrap();
+    let meta = imagia::Metadata {
+        iptc: Some(iptc.to_bytes()),
+        ..Default::default()
+    };
+    let tagged = imagia::embed_metadata(&png, &meta).unwrap();
+    let back = imagia::metadata(&tagged).unwrap().iptc.unwrap();
+    let back = Iptc::parse(&back).unwrap();
+    assert_eq!(back.get("Keywords"), ["one", "two"]);
+    assert_eq!(back.get("By-line"), ["Ann"]);
+    assert_eq!(decode(&tagged).unwrap(), decode(&png).unwrap());
+
+    let mut other = Iptc::default();
+    other.set("City", &["Gdynia"]).unwrap();
+    let meta = imagia::Metadata {
+        iptc: Some(other.to_bytes()),
+        ..Default::default()
+    };
+    let replaced = imagia::embed_metadata(&tagged, &meta).unwrap();
+    let back = Iptc::parse(&imagia::metadata(&replaced).unwrap().iptc.unwrap()).unwrap();
+    assert_eq!(back.get("City"), ["Gdynia"]);
+    assert!(back.get("Keywords").is_empty());
+    assert_eq!(
+        replaced.windows(21).filter(|w| *w == b"Raw profile type iptc").count(),
+        1
+    );
+}
+
+#[test]
+fn webp_carries_iptc_in_an_iptc_chunk_and_edit_iptc_changes_it() {
+    let data: Vec<u8> = (0..16 * 8 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let webp = Image::from_u8(16, 8, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Webp)
+        .unwrap();
+    let mut iptc = Iptc::default();
+    iptc.set("Keywords", &["one", "two"]).unwrap();
+    let meta = imagia::Metadata {
+        iptc: Some(iptc.to_bytes()),
+        ..Default::default()
+    };
+    let tagged = imagia::embed_metadata(&webp, &meta).unwrap();
+    let back = Iptc::parse(&imagia::metadata(&tagged).unwrap().iptc.unwrap()).unwrap();
+    assert_eq!(back.get("Keywords"), ["one", "two"]);
+    assert_eq!(decode(&tagged).unwrap(), decode(&webp).unwrap());
+
+    let edited = imagia::edit_iptc(&tagged, |i| i.set("City", &["Gdynia"])).unwrap();
+    let back = Iptc::parse(&imagia::metadata(&edited).unwrap().iptc.unwrap()).unwrap();
+    assert_eq!(back.get("City"), ["Gdynia"]);
+    assert_eq!(back.get("Keywords"), ["one", "two"]);
+    assert_eq!(edited.windows(4).filter(|w| *w == b"IPTC").count(), 1);
+}
+
+#[test]
+fn edit_iptc_changes_and_adds_the_png_text_chunk() {
+    let data: Vec<u8> = (0..16 * 8 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let png = Image::from_u8(16, 8, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    let added = imagia::edit_iptc(&png, |i| i.set("Keywords", &["one", "two"])).unwrap();
+    let back = Iptc::parse(&imagia::metadata(&added).unwrap().iptc.unwrap()).unwrap();
+    assert_eq!(back.get("Keywords"), ["one", "two"]);
+    assert_eq!(decode(&added).unwrap(), decode(&png).unwrap());
+
+    let edited = imagia::edit_iptc(&added, |i| i.set("City", &["Gdynia"])).unwrap();
+    let back = Iptc::parse(&imagia::metadata(&edited).unwrap().iptc.unwrap()).unwrap();
+    assert_eq!(back.get("City"), ["Gdynia"]);
+    assert_eq!(back.get("Keywords"), ["one", "two"]);
+    assert_eq!(edited.windows(21).filter(|w| *w == b"Raw profile type iptc").count(), 1);
+    assert_eq!(imagia::read_iptc(&edited).unwrap().unwrap().get("City"), ["Gdynia"]);
 }

@@ -118,6 +118,9 @@ fn psd_image_resources() {
     resources.extend(resource(0x040F, b"icc", b"PROFILE"));
     resources.extend(resource(0x0422, b"", b"Exif\0\0II*\0"));
     resources.extend(resource(0x0424, b"", b"<xmp/>"));
+    let mut iptc = imagia::meta::Iptc::default();
+    iptc.set("City", &["Gdynia"]).unwrap();
+    resources.extend(resource(0x0404, b"", &iptc.to_bytes()));
     let mut bytes = plain[..30].to_vec();
     bytes.extend_from_slice(&(resources.len() as u32).to_be_bytes());
     bytes.extend_from_slice(&resources);
@@ -126,7 +129,77 @@ fn psd_image_resources() {
     assert_eq!(meta.icc.as_deref(), Some(&b"PROFILE"[..]));
     assert_eq!(meta.exif.as_deref(), Some(&b"II*\0"[..]));
     assert_eq!(meta.xmp.as_deref(), Some(&b"<xmp/>"[..]));
+    assert_eq!(meta.iptc.as_deref(), Some(&iptc.to_bytes()[..]));
     assert_eq!(imagia::decode(&bytes).unwrap(), image);
+
+    let report = imagia::meta::inspect(&bytes).unwrap();
+    assert_eq!(report.format, imagia::Format::Psd);
+    assert_eq!(report.segments.len(), 4);
+    assert_eq!(
+        imagia::meta::read_iptc(&bytes).unwrap().unwrap().get("City"),
+        vec!["Gdynia"]
+    );
+    let stripped = imagia::meta::strip_metadata(
+        &bytes,
+        imagia::meta::MetadataKinds::EXIF | imagia::meta::MetadataKinds::XMP,
+    )
+    .unwrap()
+    .into_owned();
+    let meta = imagia::metadata(&stripped).unwrap();
+    assert!(meta.exif.is_none() && meta.xmp.is_none());
+    assert_eq!(meta.icc.as_deref(), Some(&b"PROFILE"[..]));
+    assert!(meta.iptc.is_some());
+    assert_eq!(imagia::decode(&stripped).unwrap(), image);
+
+    let edited = imagia::meta::edit_iptc(&bytes, |i| i.set("City", &["Sopot"]))
+        .unwrap()
+        .into_owned();
+    let mut expected = imagia::meta::Iptc::default();
+    expected.set("City", &["Sopot"]).unwrap();
+    let meta = imagia::metadata(&edited).unwrap();
+    assert_eq!(meta.iptc.as_deref(), Some(&expected.to_bytes()[..]));
+    assert_eq!(meta.icc.as_deref(), Some(&b"PROFILE"[..]));
+    assert_eq!(imagia::decode(&edited).unwrap(), image);
+    let unchanged = imagia::meta::edit_iptc(&bytes, |_| Ok(())).unwrap();
+    assert!(matches!(unchanged, std::borrow::Cow::Borrowed(_)));
+
+    let added = imagia::meta::edit_iptc(&plain, |i| i.set("City", &["Hel"]))
+        .unwrap()
+        .into_owned();
+    assert!(imagia::metadata(&added).unwrap().iptc.is_some());
+    assert_eq!(imagia::decode(&added).unwrap(), image);
+    let with_exif = imagia::meta::edit_exif(&plain, |e| e.set("Make", "ACME"))
+        .unwrap()
+        .into_owned();
+    let with_both = imagia::meta::edit_xmp(&with_exif, |x| x.set("dc:creator", ["Me"].as_slice()))
+        .unwrap()
+        .into_owned();
+    assert_eq!(imagia::decode(&with_both).unwrap(), image);
+    let report = imagia::meta::inspect(&with_both).unwrap();
+    assert!(report.segments.iter().any(|s| s.kind == imagia::meta::Kind::Exif));
+    assert!(report.segments.iter().any(|s| s.kind == imagia::meta::Kind::Xmp));
+    let renamed = imagia::meta::edit_exif(&with_both, |e| e.set("Make", "OTHER"))
+        .unwrap()
+        .into_owned();
+    assert_eq!(imagia::decode(&renamed).unwrap(), image);
+    let emptied = imagia::meta::edit_xmp(&renamed, |x| {
+        *x = imagia::meta::Xmp::default();
+        Ok(())
+    })
+    .unwrap()
+    .into_owned();
+    let meta = imagia::metadata(&emptied).unwrap();
+    assert!(meta.xmp.is_none() && meta.exif.is_some());
+    assert_eq!(imagia::decode(&emptied).unwrap(), image);
+    let removed = imagia::meta::edit_iptc(&edited, |i| {
+        *i = imagia::meta::Iptc::default();
+        Ok(())
+    })
+    .unwrap()
+    .into_owned();
+    assert!(imagia::metadata(&removed).unwrap().iptc.is_none());
+    assert_eq!(imagia::metadata(&removed).unwrap().xmp.as_deref(), Some(&b"<xmp/>"[..]));
+    assert_eq!(imagia::decode(&removed).unwrap(), image);
 }
 
 #[test]
@@ -291,4 +364,98 @@ fn cicp_of_jxl_enum_colour_encoding_is_srgb_or_absent() {
     if let Some(cicp) = cicp {
         assert_eq!((cicp.primaries, cicp.transfer), (1, 13));
     }
+}
+
+fn tiff_with_resolution(unit: Option<u16>) -> Vec<u8> {
+    let entries: Vec<(u16, u16, u32)> = [(282, 5, 64), (283, 5, 72)]
+        .into_iter()
+        .chain(unit.map(|u| (296, 3, u32::from(u))))
+        .collect();
+    let mut out = b"II*\0\x08\0\0\0".to_vec();
+    out.extend_from_slice(&u16::try_from(entries.len()).unwrap().to_le_bytes());
+    for (tag, kind, value) in entries {
+        out.extend_from_slice(&tag.to_le_bytes());
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&1_u32.to_le_bytes());
+        out.extend_from_slice(&value.to_le_bytes());
+    }
+    out.extend_from_slice(&0_u32.to_le_bytes());
+    out.resize(64, 0);
+    for (numerator, denominator) in [(600_u32, 2_u32), (150, 1)] {
+        out.extend_from_slice(&numerator.to_le_bytes());
+        out.extend_from_slice(&denominator.to_le_bytes());
+    }
+    out
+}
+
+#[test]
+fn tiff_resolution_keeps_the_rational_and_defaults_to_inches() {
+    use imagia::{Resolution, ResolutionUnit};
+    let meta = imagia::metadata(&tiff_with_resolution(None)).unwrap();
+    let resolution = meta.resolution.unwrap();
+    assert_eq!(
+        resolution,
+        Resolution {
+            x: (600, 2),
+            y: (150, 1),
+            unit: ResolutionUnit::Inch
+        }
+    );
+    assert_eq!(resolution.dpi(), Some((300.0, 150.0)));
+    assert_eq!(resolution.size_in_inches(2400, 3180), Some((8.0, 21.2)));
+    let cm = imagia::metadata(&tiff_with_resolution(Some(3)))
+        .unwrap()
+        .resolution
+        .unwrap();
+    assert_eq!(cm.unit, ResolutionUnit::Centimeter);
+    assert_eq!(cm.dpi(), Some((762.0, 381.0)));
+    let aspect = imagia::metadata(&tiff_with_resolution(Some(1)))
+        .unwrap()
+        .resolution
+        .unwrap();
+    assert_eq!(aspect.dpi(), None);
+}
+
+#[test]
+fn jfif_png_and_bmp_densities() {
+    use imagia::ResolutionUnit;
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 16];
+    jpeg.extend_from_slice(b"JFIF\0\x01\x02\x02\x00\x76\x00\x76\x00\x00");
+    jpeg.extend_from_slice(&[0xFF, 0xD9]);
+    let jfif = imagia::metadata(&jpeg).unwrap().resolution.unwrap();
+    assert_eq!((jfif.x, jfif.unit), ((118, 1), ResolutionUnit::Centimeter));
+
+    let pixel = |color, value: &[u16]| imagia::Image::filled(1, 1, 8, color, value).unwrap();
+    let png = pixel(imagia::ColorType::Gray, &[0])
+        .encode(imagia::Encode::Png)
+        .unwrap();
+    let ihdr_end = 8 + 8 + 13 + 4;
+    let mut with_phys = png[..ihdr_end].to_vec();
+    with_phys.extend_from_slice(&9_u32.to_be_bytes());
+    with_phys.extend_from_slice(b"pHYs");
+    with_phys.extend_from_slice(&11811_u32.to_be_bytes());
+    with_phys.extend_from_slice(&11811_u32.to_be_bytes());
+    with_phys.push(1);
+    with_phys.extend_from_slice(&0_u32.to_be_bytes());
+    with_phys.extend_from_slice(&png[ihdr_end..]);
+    let phys = imagia::metadata(&with_phys).unwrap().resolution.unwrap();
+    let (x, _) = phys.dpi().unwrap();
+    assert!((x - 300.0).abs() < 0.01, "{x}");
+
+    let mut bmp = pixel(imagia::ColorType::Rgb, &[0, 0, 0])
+        .encode(imagia::Encode::Bmp)
+        .unwrap();
+    bmp[38..42].copy_from_slice(&2835_i32.to_le_bytes());
+    bmp[42..46].copy_from_slice(&(-1_i32).to_le_bytes());
+    assert_eq!(imagia::metadata(&bmp).unwrap().resolution, None);
+    bmp[42..46].copy_from_slice(&2835_i32.to_le_bytes());
+    let density = imagia::metadata(&bmp).unwrap().resolution.unwrap();
+    assert_eq!((density.y, density.unit), ((2835, 1), ResolutionUnit::Meter));
+}
+
+#[test]
+fn jfif_aspect_only_density_stays_without_exif_resolution() {
+    let meta = imagia::metadata(&fixture("tagged.jpg")).unwrap();
+    assert_eq!(meta.resolution.map(|r| r.unit), Some(imagia::ResolutionUnit::Aspect));
+    assert_eq!(imagia::metadata(&fixture("tagged.tif")).unwrap().resolution, None);
 }

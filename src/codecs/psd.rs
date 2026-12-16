@@ -131,8 +131,11 @@ enum ExtraChannel {
     Unknown,
 }
 
-/// The transparent palette index of resource 1047, if any.
-fn transparency_index(resources: &[u8]) -> Option<usize> {
+const RESOURCE_ICC_PROFILE: u16 = 1039;
+const RESOURCE_TRANSPARENCY_INDEX: u16 = 1047;
+
+/// The data of the first image resource with the given id.
+fn resource(resources: &[u8], wanted: u16) -> Option<&[u8]> {
     let mut at = 0;
     while resources.get(at..at + 4)? == b"8BIM" {
         let id = u16::from_be_bytes([*resources.get(at + 4)?, *resources.get(at + 5)?]);
@@ -140,12 +143,20 @@ fn transparency_index(resources: &[u8]) -> Option<usize> {
         let size_at = at + 6 + ((name + 2) & !1);
         let size = u32::from_be_bytes(resources.get(size_at..size_at + 4)?.try_into().ok()?) as usize;
         let data = resources.get(size_at + 4..size_at + 4 + size)?;
-        if id == 1047 && size == 2 {
-            return Some(usize::from(u16::from_be_bytes([data[0], data[1]])));
+        if id == wanted {
+            return Some(data);
         }
         at = size_at + 4 + ((size + 1) & !1);
     }
     None
+}
+
+/// The transparent palette index of resource 1047, if any.
+fn transparency_index(resources: &[u8]) -> Option<usize> {
+    match resource(resources, RESOURCE_TRANSPARENCY_INDEX)? {
+        &[hi, lo] => Some(usize::from(u16::from_be_bytes([hi, lo]))),
+        _ => None,
+    }
 }
 
 /// The layer count sign of the layer info, or of the `Lr16`/`Lr32` block that 16 and 32-bit files use instead.
@@ -395,6 +406,19 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
         return FloatImage::new(w32, h32, color, out).map(Decoded::Float);
     }
     let max = if bps == 1 { 255u32 } else { 65535 };
+    let profiled = (mode == Mode::Cmyk && options.to_srgb)
+        .then(|| resource(resources, RESOURCE_ICC_PROFILE))
+        .flatten()
+        .and_then(|icc| {
+            let inks: Vec<u16> = (0..pixels)
+                .flat_map(|i| (0..4).map(move |c| (c, i)))
+                .map(|(c, i)| (max - raw(c, i)) as u16)
+                .collect();
+            crate::cmyk_to_srgb(w32, h32, depth as u8, &inks, icc).ok()
+        });
+    if let Some(image) = profiled {
+        return Ok(Decoded::Integer(image));
+    }
     let out: Vec<u16> = match mode {
         Mode::Indexed => {
             if palette.len() < 768 {

@@ -192,7 +192,9 @@ def main() -> None:
     ]
     tsv_path.write_text("\n".join(tsv_lines) + "\n")
     (ROOT / "docs/results/FORMATS_MATRIX.md").write_text("\n".join(lines))
-    print(f"wrote docs/results/FORMATS_MATRIX.md: {sum(len(v) for v in folders.values())} variants in {len(folders)} formats")
+    print(
+        f"wrote docs/results/FORMATS_MATRIX.md: {sum(len(v) for v in folders.values())} variants in {len(folders)} formats"
+    )
 
 
 if __name__ == "__main__":

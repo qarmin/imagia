@@ -1,7 +1,7 @@
 //! Neighbourhood filters, histogram equalisation, trimming and bilevel conversion; all work on every bit depth by
 //! going through `u16` samples. Filters leave an alpha channel alone and clamp coordinates at the image edge.
 
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{ColorType, Error, Image, Pixels, Result, threading::for_each_chunk_mut};
 
 fn color_channels(image: &Image) -> usize {
     image.channels() - usize::from(image.color().has_alpha())
@@ -11,26 +11,89 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
 }
 
+/// One horizontal pass over a row of `c` interleaved channels; the interior is a plain shifted multiply-add that the
+/// compiler vectorises, the edges clamp.
+fn blur_row(row: &[f32], out: &mut [f32], weights: &[f32], w: usize, c: usize, radius: usize) {
+    if w > 2 * radius {
+        let inner = radius * c..(w - radius) * c;
+        for (i, &weight) in weights.iter().enumerate() {
+            let shift = i * c;
+            let source = &row[inner.start + shift - radius * c..inner.end + shift - radius * c];
+            for (o, &v) in out[inner.clone()].iter_mut().zip(source) {
+                *o += weight * v;
+            }
+        }
+    }
+    let edge = |x: usize, out: &mut [f32]| {
+        for (i, &weight) in weights.iter().enumerate() {
+            let sx = (x + i).saturating_sub(radius).min(w - 1);
+            for k in 0..c {
+                out[x * c + k] += weight * row[sx * c + k];
+            }
+        }
+    };
+    let interior = if w > 2 * radius { radius..w - radius } else { 0..0 };
+    for x in (0..w).filter(|x| !interior.contains(x)) {
+        edge(x, out);
+    }
+}
+
+/// Separable Gaussian blur of interleaved `c` channel float samples, kernel cut at three sigmas, edges clamped.
+pub(crate) fn gaussian_planes(
+    source: &[f32],
+    w: usize,
+    h: usize,
+    c: usize,
+    sigma: f32,
+    threads: usize,
+) -> Result<Vec<f32>> {
+    if sigma <= 0.0 || sigma.is_nan() {
+        return Err(invalid("sigma must be positive"));
+    }
+    let radius = (sigma * 3.0).ceil() as isize;
+    let mut weights: Vec<f32> = (-radius..=radius)
+        .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f32 = weights.iter().sum();
+    for v in &mut weights {
+        *v /= total;
+    }
+    let radius = radius as usize;
+    let row_len = w * c;
+    let mut horizontal = vec![0f32; source.len()];
+    for_each_chunk_mut(&mut horizontal, row_len, threads, |y, out| {
+        blur_row(&source[y * row_len..(y + 1) * row_len], out, &weights, w, c, radius);
+    });
+    let mut blurred = vec![0f32; source.len()];
+    for_each_chunk_mut(&mut blurred, row_len, threads, |y, out| {
+        for (i, &weight) in weights.iter().enumerate() {
+            let sy = (y + i).saturating_sub(radius).min(h - 1);
+            let row = &horizontal[sy * row_len..(sy + 1) * row_len];
+            for (o, &v) in out.iter_mut().zip(row) {
+                *o += weight * v;
+            }
+        }
+    });
+    Ok(blurred)
+}
+
 impl Image {
     /// Convolution with an odd square `kernel` of `size` x `size` weights (row by row), divided by `divisor`.
     pub fn convolve(&self, kernel: &[f32], size: usize, divisor: f32) -> Result<Self> {
+        self.convolve_threads(kernel, size, divisor, 1)
+    }
+
+    /// [`Image::convolve`] with the rows spread over up to `threads` threads (0 = all cores); same result.
+    pub fn convolve_threads(&self, kernel: &[f32], size: usize, divisor: f32, threads: usize) -> Result<Self> {
         if size == 0 || size.is_multiple_of(2) || kernel.len() != size * size {
             return Err(invalid(format!("{} kernel values for size {size}", kernel.len())));
         }
         if divisor == 0.0 || divisor.is_nan() {
             return Err(invalid("divisor must be non-zero"));
         }
-        let (w, h, c, keep) = (
-            self.width() as usize,
-            self.height() as usize,
-            self.channels(),
-            color_channels(self),
-        );
-        let source = self.samples_u16();
         let max = f32::from(self.max_value());
         let half = (size / 2) as isize;
-        let mut out = source.clone();
-        for y in 0..h {
+        self.window_rows(threads, |source, w, h, c, keep, y, row| {
             for x in 0..w {
                 for k in 0..keep {
                     let mut sum = 0f32;
@@ -39,67 +102,64 @@ impl Image {
                         let sy = (y as isize + (i / size) as isize - half).clamp(0, h as isize - 1) as usize;
                         sum += weight * f32::from(source[(sy * w + sx) * c + k]);
                     }
-                    out[(y * w + x) * c + k] = (sum / divisor).round().clamp(0.0, max) as u16;
+                    row[x * c + k] = (sum / divisor).round().clamp(0.0, max) as u16;
                 }
             }
-        }
-        Self::from_samples(self.width(), self.height(), self.bits(), self.color(), out)
+        })
     }
 
-    /// Mean of the `(2 * radius + 1)` square around every pixel.
-    pub fn box_blur(&self, radius: usize) -> Result<Self> {
-        let size = 2 * radius + 1;
-        self.convolve(&vec![1.0; size * size], size, (size * size) as f32)
-    }
-
-    /// Separable Gaussian blur with the kernel cut at three standard deviations. The alpha channel is left as it is.
-    pub fn gaussian_blur(&self, sigma: f32) -> Result<Self> {
-        if sigma <= 0.0 || sigma.is_nan() {
-            return Err(invalid("sigma must be positive"));
-        }
-        let radius = (sigma * 3.0).ceil() as isize;
-        let mut weights: Vec<f32> = (-radius..=radius)
-            .map(|i| (-((i * i) as f32) / (2.0 * sigma * sigma)).exp())
-            .collect();
-        let total: f32 = weights.iter().sum();
-        for v in &mut weights {
-            *v /= total;
-        }
+    /// Runs `fill(source, w, h, c, colour_channels, y, out_row)` for every row, rows spread over `threads` threads;
+    /// `out_row` starts as a copy of the source row so alpha stays.
+    fn window_rows(
+        &self,
+        threads: usize,
+        fill: impl Fn(&[u16], usize, usize, usize, usize, usize, &mut [u16]) + Sync,
+    ) -> Result<Self> {
         let (w, h, c, keep) = (
             self.width() as usize,
             self.height() as usize,
             self.channels(),
             color_channels(self),
         );
-        let max = f32::from(self.max_value());
-        let mut current: Vec<f32> = self.samples_u16().iter().map(|&v| f32::from(v)).collect();
-        for horizontal in [true, false] {
-            let mut next = current.clone();
-            for y in 0..h {
-                for x in 0..w {
-                    for k in 0..keep {
-                        let mut sum = 0f32;
-                        for (i, weight) in weights.iter().enumerate() {
-                            let offset = i as isize - radius;
-                            let (sx, sy) = if horizontal {
-                                ((x as isize + offset).clamp(0, w as isize - 1) as usize, y)
-                            } else {
-                                (x, (y as isize + offset).clamp(0, h as isize - 1) as usize)
-                            };
-                            sum += weight * current[(sy * w + sx) * c + k];
-                        }
-                        next[(y * w + x) * c + k] = sum;
-                    }
-                }
-            }
-            current = next;
-        }
-        let samples = current.iter().map(|v| v.round().clamp(0.0, max) as u16).collect();
-        Self::from_samples(self.width(), self.height(), self.bits(), self.color(), samples)
+        let source = self.samples_u16();
+        let rows: Vec<usize> = (0..h).collect();
+        let out: Vec<u16> = crate::threading::map_parallel(&rows, threads, |&y| {
+            let mut row = source[y * w * c..(y + 1) * w * c].to_vec();
+            fill(&source, w, h, c, keep, y, &mut row);
+            row
+        })
+        .concat();
+        Self::from_samples(self.width(), self.height(), self.bits(), self.color(), out)
+    }
+
+    /// Mean of the `(2 * radius + 1)` square around every pixel (running sums, time independent of `radius`). The
+    /// alpha channel is left as it is.
+    pub fn box_blur(&self, radius: usize) -> Result<Self> {
+        let (w, h, c) = (self.width() as usize, self.height() as usize, self.channels());
+        self.blur_planes(|source| Ok(super::box_blur::box_planes(source, w, h, c, radius)))
+    }
+
+    /// Separable Gaussian blur with the kernel cut at three standard deviations. The alpha channel is left as it is.
+    pub fn gaussian_blur(&self, sigma: f32) -> Result<Self> {
+        self.gaussian_blur_threads(sigma, 1)
+    }
+
+    /// [`Image::gaussian_blur`] with the rows of both passes spread over up to `threads` threads (0 = all cores).
+    /// The result is identical for every thread count.
+    pub fn gaussian_blur_threads(&self, sigma: f32, threads: usize) -> Result<Self> {
+        let (w, h, c) = (self.width() as usize, self.height() as usize, self.channels());
+        self.blur_planes(|source| gaussian_planes(source, w, h, c, sigma, threads))
     }
 
     /// Unsharp mask: `original + amount * (original - gaussian_blur(sigma))`.
     pub fn sharpen(&self, sigma: f32, amount: f32) -> Result<Self> {
+        self.sharpen_threshold(sigma, amount, 0)
+    }
+
+    /// [`Image::sharpen`] that leaves a sample alone when it differs from the blur by less than `threshold` (in
+    /// sample units of the image's bit depth), so flat noisy areas are not amplified (`image::unsharpen`). The kernel
+    /// is cut at three sigmas and edges are clamped, so values differ slightly from `image`'s.
+    pub fn sharpen_threshold(&self, sigma: f32, amount: f32, threshold: u16) -> Result<Self> {
         let blurred = self.gaussian_blur(sigma)?.samples_u16();
         let (c, keep) = (self.channels(), color_channels(self));
         let max = f32::from(self.max_value());
@@ -107,6 +167,9 @@ impl Image {
         for (px, soft) in samples.chunks_exact_mut(c).zip(blurred.chunks_exact(c)) {
             for k in 0..keep {
                 let (original, blur) = (f32::from(px[k]), f32::from(soft[k]));
+                if px[k].abs_diff(soft[k]) < threshold {
+                    continue;
+                }
                 px[k] = (original + amount * (original - blur)).round().clamp(0.0, max) as u16;
             }
         }
@@ -115,20 +178,17 @@ impl Image {
 
     /// Median of every colour channel over the `(2 * radius + 1)` square (alpha stays), good against salt and pepper noise.
     pub fn median_filter(&self, radius: usize) -> Result<Self> {
+        self.median_filter_threads(radius, 1)
+    }
+
+    /// [`Image::median_filter`] with the rows spread over up to `threads` threads (0 = all cores); same result.
+    pub fn median_filter_threads(&self, radius: usize, threads: usize) -> Result<Self> {
         if radius == 0 {
             return Ok(self.clone());
         }
-        let (w, h, c, keep) = (
-            self.width() as usize,
-            self.height() as usize,
-            self.channels(),
-            color_channels(self),
-        );
-        let source = self.samples_u16();
         let r = radius as isize;
-        let mut out = source.clone();
-        let mut window: Vec<u16> = Vec::with_capacity((2 * radius + 1).pow(2));
-        for y in 0..h {
+        self.window_rows(threads, |source, w, h, c, keep, y, row| {
+            let mut window: Vec<u16> = Vec::with_capacity((2 * radius + 1).pow(2));
             for x in 0..w {
                 for k in 0..keep {
                     window.clear();
@@ -140,11 +200,10 @@ impl Image {
                         }
                     }
                     window.sort_unstable();
-                    out[(y * w + x) * c + k] = window[window.len() / 2];
+                    row[x * c + k] = window[window.len() / 2];
                 }
             }
-        }
-        Self::from_samples(self.width(), self.height(), self.bits(), self.color(), out)
+        })
     }
 
     /// Edge strength: the Sobel gradient magnitude of the luminance as a gray image of the same depth (clamped).

@@ -6,6 +6,11 @@ use std::{
 use clap::{Args, ValueEnum};
 use imagia::{Decode, Encode, EncodeFloat, Format, Frame, Image, Scale, encode_frames, ops::Filter};
 
+#[cfg(feature = "svg")]
+const DEFAULT_SVG_DPI: f64 = 96.0;
+#[cfg(feature = "svg")]
+const DEFAULT_SVG_FONT_SIZE: f64 = 12.0;
+
 use crate::{
     encoder::{EncodeArgs, Encoder},
     error::{CliError, Result},
@@ -49,7 +54,7 @@ pub struct Size {
     pub height: u32,
 }
 
-fn parse_size(s: &str) -> Result<Size, String> {
+pub fn parse_size(s: &str) -> Result<Size, String> {
     let (w, h) = s.split_once(['x', 'X']).ok_or("expected WIDTHxHEIGHT")?;
     let size = Size {
         width: w.parse().map_err(|e| format!("{e}"))?,
@@ -103,6 +108,22 @@ pub struct ConvertArgs {
     /// Decoder and encoder threads (0 = library default)
     #[arg(long, default_value_t = 0)]
     pub threads: usize,
+    /// Directory of font files for SVG text, used instead of the system fonts (repeatable)
+    #[cfg(feature = "svg")]
+    #[arg(long, value_name = "DIR")]
+    pub svg_font_dir: Vec<PathBuf>,
+    /// Font file for SVG text, used instead of the system fonts (repeatable)
+    #[cfg(feature = "svg")]
+    #[arg(long, value_name = "FILE")]
+    pub svg_font_file: Vec<PathBuf>,
+    /// SVG resolution for in, cm, mm, pt and pc (default 96)
+    #[cfg(feature = "svg")]
+    #[arg(long, value_name = "DPI", default_value_t = DEFAULT_SVG_DPI)]
+    pub svg_dpi: f64,
+    /// SVG default font size in pixels (default 12)
+    #[cfg(feature = "svg")]
+    #[arg(long, value_name = "PX", default_value_t = DEFAULT_SVG_FONT_SIZE)]
+    pub svg_font_size: f64,
 }
 
 impl ConvertArgs {
@@ -113,13 +134,38 @@ impl ConvertArgs {
             Some(ScaleArg::Quarter) => Scale::Quarter,
             Some(ScaleArg::Eighth) => Scale::Eighth,
         };
-        Decode::new(bytes)
+        let decoder = Decode::new(bytes)
             .scale(scale)
             .threads(self.threads)
             .partial(self.partial)
             .strict(self.strict)
             .orient(!self.no_orient)
-            .raw_preview(self.raw_preview)
+            .raw_preview(self.raw_preview);
+        #[cfg(feature = "svg")]
+        let decoder = match self.input.parent() {
+            Some(dir) => decoder.svg_base_dir(if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            }),
+            None => decoder,
+        };
+        #[cfg(feature = "svg")]
+        let decoder = if self.svg_font_dir.is_empty() && self.svg_font_file.is_empty() {
+            decoder
+        } else {
+            let fonts = self
+                .svg_font_dir
+                .iter()
+                .fold(imagia::SvgFonts::empty(), |f, d| f.with_dir(d));
+            let fonts = self.svg_font_file.iter().fold(fonts, |f, p| f.with_file(p));
+            decoder.svg_fonts(fonts)
+        };
+        #[cfg(feature = "svg")]
+        let decoder = decoder.svg_dpi(self.svg_dpi);
+        #[cfg(feature = "svg")]
+        let decoder = decoder.svg_font_size(self.svg_font_size);
+        decoder
     }
 
     fn transform(&self, image: Image) -> Result<Image> {

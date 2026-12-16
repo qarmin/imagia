@@ -28,6 +28,7 @@ mod dds_encoders;
 mod dds_partial;
 mod dds_snorm;
 mod decode_report;
+mod decode_rgba;
 mod decode_strict;
 mod decode_strict_simple;
 mod dicom_frames;
@@ -136,13 +137,20 @@ mod nrrd_files;
 mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
+mod ops_float;
+mod ops_resize;
 mod par;
 mod pkm_etc;
+#[cfg(feature = "webp")]
+mod placed_frames;
 #[cfg(feature = "png")]
+#[cfg(feature = "png")]
+mod png_quantized;
 mod png_raw;
 mod png_resync;
 #[cfg(feature = "proc")]
 mod proc;
+mod proc_stats;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
@@ -159,6 +167,10 @@ mod round_trip_large;
     feature = "retro"
 ))]
 mod simple_formats;
+#[cfg(feature = "svg")]
+mod svg;
+#[cfg(feature = "svg")]
+mod svg_hostile;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;
 mod threading_batch;

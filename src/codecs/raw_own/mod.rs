@@ -2,6 +2,7 @@
 //! document list). DNG and the maker formats listed there are decoded and developed (bilinear or Malvar-He-Cutler
 //! demosaicing, the DNG colour model); makers and variants that are not decoded yet are reported as unsupported.
 
+mod adjust;
 mod bayer;
 mod canon;
 mod canon_sraw;
@@ -33,6 +34,7 @@ mod superccd;
 mod tiff;
 mod warp;
 
+pub use adjust::Adjust;
 pub use develop::Tone;
 pub use makers::{Maker, detect};
 pub use mosaic::{Calibration, Cfa, RawMosaic, SensorLayout};
@@ -137,6 +139,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     if options.raw_preview
         && let Some((jpeg, value)) = preview(bytes, maker)
+        && long_edge_at_least(jpeg, options.raw_preview_min_long_edge)
     {
         let jpeg_options = DecodeOptions {
             raw_preview: false,
@@ -152,6 +155,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let mosaic = decode_mosaic_with(bytes, options)?;
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))
+}
+
+fn long_edge_at_least(jpeg: &[u8], min: u32) -> bool {
+    min == 0 || crate::info(jpeg).is_ok_and(|info| info.width.max(info.height) >= min)
 }
 
 /// The embedded JPEG rendering of a raw file with the EXIF orientation of the file; found for every TIFF based maker

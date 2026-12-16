@@ -15,6 +15,7 @@ mod jxl;
 mod kinds;
 #[cfg(feature = "png")]
 mod png;
+mod psd;
 #[cfg(feature = "tiff")]
 mod tiff;
 mod tiff_header;
@@ -117,6 +118,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             #[cfg(not(any(feature = "heif", feature = "avif")))]
             return Err(disabled("heif"));
         }
+        Format::Psd => psd::scan(bytes, &mut segments)?,
         f if has_no_metadata(f) => {}
         f => return Err(Error::unsupported(CODEC, format!("metadata of {f:?} files"))),
     }
@@ -154,6 +156,7 @@ fn has_no_metadata(format: Format) -> bool {
             | Format::Sun
             | Format::Wbmp
             | Format::Xbm
+            | Format::Svg
             | Format::Xpm
             | Format::Xwd
             | Format::Rle
@@ -201,6 +204,7 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     let file_error = |e: std::io::Error| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
+        kind: crate::ErrorKind::Io,
     };
     let name = path
         .file_name()
@@ -247,6 +251,9 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     if report.format == Format::Tiff {
         return tiff::strip(bytes, kinds);
     }
+    if report.format == Format::Psd {
+        return psd::strip(bytes, kinds);
+    }
     #[cfg(any(feature = "heif", feature = "avif"))]
     if matches!(report.format, Format::Heif | Format::Avif) {
         return isobmff::strip(bytes, kinds);
@@ -281,6 +288,26 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
         }
     }
     apply_edits(bytes, report.format, edits)
+}
+
+#[cfg(feature = "png")]
+pub(crate) fn png_raw_profile_iptc(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
+    png::raw_profile_iptc(kind, chunk)
+}
+
+#[cfg(not(feature = "png"))]
+pub(crate) fn png_raw_profile_iptc(_kind: &[u8], _chunk: &[u8]) -> Option<Vec<u8>> {
+    None
+}
+
+#[cfg(feature = "png")]
+pub(crate) fn png_raw_profile_iptc_text(iptc: &[u8]) -> Vec<u8> {
+    png::raw_profile_iptc_text(iptc)
+}
+
+#[cfg(feature = "png")]
+pub(crate) fn png_is_iptc_text(chunk: &[u8]) -> bool {
+    png::is_iptc_text(chunk)
 }
 
 pub(crate) fn png_raw_profile_exif(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
@@ -479,6 +506,34 @@ fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
     }
 }
 
+/// WebP carries the bare datasets in an `IPTC` chunk (the ImageMagick convention).
+fn raw_iptc_editor() -> BlockEditor<Iptc> {
+    BlockEditor {
+        kind: Kind::Iptc,
+        select: |_, s| !s.payload.is_empty(),
+        parse: |data| match data.first() {
+            #[cfg(feature = "png")]
+            _ if png::is_iptc_text(data) => png::parse_iptc_chunk(data),
+            Some(&iptc::MARKER) => Iptc::parse(data),
+            _ => Ok(iptc::Photoshop::parse(data)?.iptc),
+        },
+        empty: Iptc::default,
+        is_empty: Iptc::is_empty,
+        serialize: Iptc::to_bytes,
+        frame: frame_raw_iptc,
+    }
+}
+
+fn frame_raw_iptc(format: Format, datasets: &[u8]) -> Result<Vec<u8>> {
+    match format {
+        #[cfg(feature = "webp")]
+        Format::Webp => Ok(webp::frame_iptc(datasets)),
+        #[cfg(feature = "png")]
+        Format::Png => Ok(png::frame_iptc(datasets)),
+        _ => frame_iptc(format, datasets),
+    }
+}
+
 /// The IPTC datasets of the file (JPEG), `None` when it has none.
 pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
     let report = inspect(bytes)?;
@@ -486,7 +541,12 @@ pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
         return Ok(None);
     };
     let data = &bytes[segment.payload.clone()];
-    let iptc = if segment.label == "IPTC-NAA" {
+    #[cfg(feature = "png")]
+    if segment.label == "tEXt" || segment.label == "zTXt" || segment.label == "iTXt" {
+        let iptc = png::parse_iptc_chunk(data)?;
+        return Ok((!iptc.is_empty()).then_some(iptc));
+    }
+    let iptc = if segment.label == "IPTC-NAA" || data.first() == Some(&iptc::MARKER) {
         Iptc::parse(data)?
     } else {
         iptc::Photoshop::parse(data)?.iptc
@@ -506,6 +566,23 @@ pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> 
             Iptc::to_bytes,
             change,
         );
+    }
+    if Format::detect(bytes) == Some(Format::Psd) {
+        return psd::edit_block(
+            bytes,
+            &psd::Block {
+                id: psd::IPTC_ID,
+                skip_prefix: psd::NO_PREFIX,
+                parse: Iptc::parse,
+                empty: Iptc::default,
+                is_empty: Iptc::is_empty,
+                serialize: Iptc::to_bytes,
+            },
+            change,
+        );
+    }
+    if matches!(Format::detect(bytes), Some(Format::Webp | Format::Png)) {
+        return raw_iptc_editor().run(bytes, change);
     }
     iptc_editor().run(bytes, |block| change(&mut block.iptc))
 }
@@ -559,6 +636,20 @@ pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> 
         return edit_heif(bytes, Kind::Exif, change, |exif, meta| {
             meta.exif = Some(exif.into_bytes());
         });
+    }
+    if Format::detect(bytes) == Some(Format::Psd) {
+        return psd::edit_block(
+            bytes,
+            &psd::Block {
+                id: psd::EXIF_ID,
+                skip_prefix: psd::EXIF_HEADER,
+                parse: Exif::parse,
+                empty: Exif::empty,
+                is_empty: |e| e.entries().is_empty(),
+                serialize: |e| e.as_bytes().to_vec(),
+            },
+            change,
+        );
     }
     exif_editor().run(bytes, change)
 }
@@ -746,6 +837,20 @@ pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Re
         return edit_heif(bytes, Kind::Xmp, change, |xmp, meta| {
             meta.xmp = Some(xmp.into_bytes());
         });
+    }
+    if Format::detect(bytes) == Some(Format::Psd) {
+        return psd::edit_block(
+            bytes,
+            &psd::Block {
+                id: psd::XMP_ID,
+                skip_prefix: psd::NO_PREFIX,
+                parse: Xmp::parse,
+                empty: Xmp::default,
+                is_empty: |x| x.properties().is_empty(),
+                serialize: |x| x.as_bytes().to_vec(),
+            },
+            change,
+        );
     }
     xmp_editor().run(bytes, change)
 }

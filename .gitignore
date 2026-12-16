@@ -13,3 +13,8 @@ __pycache__/
 /verify/target
 .venv/
 .ruff_cache/
+fuzz/svg_only/target
+fuzz/svg_only/corpus
+fuzz/svg_only/artifacts
+fuzz/svg_only/Cargo.lock
+verify/tmp/

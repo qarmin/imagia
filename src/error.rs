@@ -14,7 +14,13 @@ pub enum Error {
     #[error("invalid argument: {0}")]
     InvalidArgument(String),
     #[error("{path}: {message}")]
-    File { path: String, message: String },
+    File {
+        path: String,
+        message: String,
+        kind: ErrorKind,
+    },
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
     #[error("{codec}: internal error (panic caught): {message}")]
     Panic { codec: &'static str, message: String },
 }
@@ -50,7 +56,8 @@ impl Error {
             Self::FeatureDisabled { .. } | Self::Unsupported { .. } => ErrorKind::Unsupported,
             Self::LimitExceeded { .. } => ErrorKind::LimitExceeded,
             Self::InvalidArgument(_) => ErrorKind::InvalidArgument,
-            Self::File { .. } => ErrorKind::Io,
+            Self::File { kind, .. } => *kind,
+            Self::Io(_) => ErrorKind::Io,
             Self::Panic { .. } => ErrorKind::Internal,
             Self::Corrupt { message, .. } => {
                 let message = message.to_ascii_lowercase();
