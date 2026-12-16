@@ -78,11 +78,9 @@ class Impl:
 ALL_DECODE_FORMATS = [
     "avif",
     "bmp",
-    "cineon",
     "dds",
     "dpx",
     "exr",
-    "fits",
     "gif",
     "hdr",
     "heif",
@@ -93,7 +91,6 @@ ALL_DECODE_FORMATS = [
     "jpeg-ls",
     "jpeg2000",
     "jxl",
-    "miff",
     "png",
     "pnm",
     "psd",
@@ -105,7 +102,6 @@ ALL_DECODE_FORMATS = [
 IMAGE_CRATE_FORMATS = ["bmp", "gif", "ico", "tga", "pnm", "qoi", "hdr", "exr", "dds"]
 MAGICK_FORMATS = [f for f in ALL_DECODE_FORMATS if f not in ("htj2k", "jpeg-lossless", "jpeg-ls")]
 OIIO_FORMATS = [
-    "cineon",
     "jpeg",
     "png",
     "tiff",
@@ -122,7 +118,6 @@ OIIO_FORMATS = [
     "jpeg2000",
     "heif",
     "avif",
-    "fits",
     "psd",
 ]
 FFMPEG_DECODE_FORMATS = [
@@ -139,7 +134,6 @@ FFMPEG_DECODE_FORMATS = [
     "dpx",
     "exr",
     "dds",
-    "fits",
     "jpeg-lossless",
     "jpeg-ls",
     "psd",
@@ -254,7 +248,6 @@ ENC_EXT = {
     "tga": "tga",
     "pnm": "ppm",
     "psd": "psd",
-    "miff": "miff",
     "dds": "dds",
 }
 
@@ -395,10 +388,10 @@ OURS_ENCODERS = [
     ("jpeg-ls", "encode", "jpeg-ls-lossless", "jpeg-ls", "own", "no"),
 ] + [
     (f, "encode", f + "-default", f, "own", "no")
-    for f in ("qoi", "bmp", "tga", "pnm", "psd", "miff", "dds")
+    for f in ("qoi", "bmp", "tga", "pnm", "psd", "dds")
 ]
 
-SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "psd", "miff", "dds"]
+SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "psd", "dds"]
 
 
 def build_registry():
@@ -504,7 +497,6 @@ def build_registry():
     pillow.version_cmd = ([sys.executable, "-I", "-c", "import PIL;print(PIL.__version__)"], r"([\d.]+)")
     r.append(pillow)
     for tool_name, fmt, ext in [
-        ("fitstopnm", "fits", "pnm"),
         ("tgatoppm", "tga", "ppm"),
         ("bmptopnm", "bmp", "pnm"),
     ]:

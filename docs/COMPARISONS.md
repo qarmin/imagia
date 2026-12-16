@@ -29,7 +29,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | SVG | decode (own interpreter of the static subset, see `docs/FORMATS.md`; compared with resvg on its test suite) | no (a separate crate, `resvg`, is needed) |
 | GIF, BMP, ICO, TGA, QOI, PNM, DDS | yes | yes |
 | OpenEXR, Radiance HDR | yes, also as float images (`decode_float`) | yes |
-| PSD, FITS, DPX, Cineon, MIFF, ICNS and other formats | yes (see `docs/FORMATS.md`) | no |
+| PSD, DPX, ICNS and other formats | yes (see `docs/FORMATS.md`) | no |
 | Metadata (EXIF, ICC, XMP, CICP, MakerNote, DPI) read and write | yes (`metadata`, `inspect`, `strip_metadata`, `edit_exif`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
 | HDR gain maps (Ultra HDR, HEIC/AVIF `tmap`) | decode | no |
 

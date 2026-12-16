@@ -1,12 +1,5 @@
 //! Floating point decoding and encoding (`FloatImage`).
-#![cfg(all(
-    feature = "exr",
-    feature = "pnm",
-    feature = "fits",
-    feature = "hdr",
-    feature = "tiff",
-    feature = "dds"
-))]
+#![cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
@@ -15,10 +8,6 @@ use imagia::{ColorType, Decode, EncodeFloat, FloatImage, decode_float};
 
 fn read(rel: &str) -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(rel)).unwrap()
-}
-
-fn channel(image: &FloatImage, c: usize) -> Vec<f32> {
-    image.data().iter().skip(c).step_by(image.channels()).copied().collect()
 }
 
 #[test]
@@ -40,22 +29,11 @@ fn every_reader_returns_the_same_floats() {
     assert_eq!(tiff.data(), &rgb[..], "TIFF RGB");
     let rgba = decode_float(&read("float/rgba.tif")).unwrap();
     assert_eq!((rgba.color(), rgba.data()), (ColorType::Rgba, exr.data()), "TIFF RGBA");
-    let fits = decode_float(&read("float/gray.fits")).unwrap();
-    assert_eq!(
-        (fits.color(), fits.data()),
-        (ColorType::Gray, &channel(&exr, 0)[..]),
-        "FITS"
-    );
 }
 
 #[test]
 fn integer_decoding_of_float_files_is_the_clamped_float_image() {
-    for file in [
-        "exr/half-rgba-zip.exr",
-        "float/rgb.pfm",
-        "float/rgb.tif",
-        "float/gray.fits",
-    ] {
+    for file in ["exr/half-rgba-zip.exr", "float/rgb.pfm", "float/rgb.tif"] {
         let bytes = read(file);
         let float = decode_float(&bytes).unwrap();
         assert_eq!(
@@ -70,12 +48,7 @@ fn integer_decoding_of_float_files_is_the_clamped_float_image() {
 fn float_encoders_round_trip() {
     let samples: Vec<f32> = (0..7 * 5 * 3).map(|i| (i as f32 - 20.0) * 0.173).collect();
     let image = FloatImage::new(7, 5, ColorType::Rgb, samples.clone()).unwrap();
-    for how in [
-        EncodeFloat::Exr { half: false },
-        EncodeFloat::Pfm,
-        EncodeFloat::Fits,
-        EncodeFloat::Tiff,
-    ] {
+    for how in [EncodeFloat::Exr { half: false }, EncodeFloat::Pfm, EncodeFloat::Tiff] {
         let back = decode_float(&image.encode(how).unwrap()).unwrap();
         assert_eq!(back, image, "{how:?}");
     }

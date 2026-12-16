@@ -39,11 +39,11 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
-| Radiance HDR, PFM, DPX, FITS | yes | yes | own |
+| Radiance HDR, PFM, DPX | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
 | SVG | static subset: shapes, paths, gradients, patterns, markers, clip paths, masks, blend modes, `use`, CSS, filters, embedded images, text (system fonts or `Decode::svg_fonts`) | no | own interpreter; rasteriser, path data and attribute grammar are own; XML, CSS, font files (`fontdb`), shaping (HarfRust) and glyph outlines (skrifa) from crates |
-| GIF, BMP, ICO, TGA, QOI, PNM, MIFF, ICNS, PGX and others | yes | yes | own |
+| GIF, BMP, ICO, TGA, QOI, PNM, ICNS and others | yes | yes | own |
 | DICOM RLE | yes | yes | own |
 | resizing | | | `fast_image_resize` crate |
 
@@ -88,7 +88,7 @@ let results = imagia::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 
 let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
 ```
 
-Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
+Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM and TIFF float.
 
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imagia::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
@@ -97,7 +97,7 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | feature | what |
 |---|---|
 | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG |
-| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
+| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, DPX, PSD |
 | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 | `resize` | `Image::resize` through `fast_image_resize` |
 | `proc` | `imageproc`-like processing in `imagia::proc`: morphology (shapes, L1/L2/Linf norms, custom masks), perspective/affine warps, connected components and contours (and `find_hole_contours`), drawing (`Canvas`, antialiased lines, cubic Bezier), Canny, Harris and FAST corners, Hough lines, template matching (also `match_template_fft`), distance transform, integral image, average, difference and perceptual hashes, Otsu, Kapur and adaptive thresholds (and `adaptive_threshold_parallel`), threshold types, histogram matching, Sobel/Scharr/Prewitt gradients, Laplacian, percentiles, PSNR/RMSE, noise, `warp_with` (and `warp_parallel`, `warp_with_parallel`), rotation without cropping, `separable_filter` (and `separable_filter_parallel`), `map_pixels` (and `map_pixels_parallel`), `map_samples_parallel`, `zip_samples_parallel`, `dilate_parallel`/`erode_parallel` (and `open_parallel`, `close_parallel`, `morphological_gradient_parallel`, `top_hat_parallel`, `black_hat_parallel`), `match_template_parallel`, `harris_corners_parallel`, `fast_corners_parallel`, `canny_parallel`, `gradients_parallel`, `laplacian_filter_parallel`, `sharpen3x3_parallel`, `translate_parallel`, `rotate_about_center_no_crop_parallel`, `stretch_contrast_parallel`, `threshold_parallel`, `threshold_value_parallel`, `threshold_otsu_parallel`, `match_histogram_parallel`, `hog_parallel`, `local_binary_patterns_parallel`, `lbp_histogram_parallel`, `flood_fill`, `bilateral_filter` (and `bilateral_filter_parallel`), squared distance transform (and `distance_transform_parallel`), polygon area, arc length, `min_area_rect`, seam carving, `Rect` and `Point`, local binary patterns, HOG and Haar-like features, BRIEF descriptors (also rotation-aware) with Hamming matching |

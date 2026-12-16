@@ -29,7 +29,6 @@ const ENCODERS: &[Encode] = &[
     Encode::Tga,
     Encode::Gif,
     Encode::Ico,
-    Encode::Fits,
     Encode::Dpx,
     Encode::Dds,
 ];

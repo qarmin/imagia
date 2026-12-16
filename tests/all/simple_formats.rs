@@ -57,21 +57,6 @@ fn lossless_round_trips() {
         (Encode::Tga, &[(Gray, 8), (GrayAlpha, 8), (Rgb, 8), (Rgba, 8)]),
         (Encode::Gif, &[(Gray, 8)]),
         (Encode::Ico, &[(Rgba, 8)]),
-        (Encode::Pgx, &[(Gray, 8), (Gray, 12), (Gray, 16)]),
-        (
-            Encode::Miff,
-            &[
-                (Gray, 8),
-                (GrayAlpha, 8),
-                (Rgb, 8),
-                (Rgba, 8),
-                (Gray, 16),
-                (GrayAlpha, 16),
-                (Rgb, 16),
-                (Rgba, 16),
-            ],
-        ),
-        (Encode::Fits, &[(Gray, 8), (Gray, 16), (Rgb, 8), (Rgb, 16)]),
         (
             Encode::Dpx,
             &[
@@ -382,13 +367,13 @@ fn damaged_input_is_an_error_not_a_panic() {
 
 #[test]
 fn fuzz_regressions_never_panic_in_the_simple_codecs() {
-    use Format::{Bmp, Dds, Dpx, Fits, Gif, Hdr, Icns, Ico, Miff, Pgx, Pnm, Psd, Qoi, Tga};
+    use Format::{Bmp, Dds, Dpx, Gif, Hdr, Icns, Ico, Pnm, Psd, Qoi, Tga};
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/regressions");
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let data = std::fs::read(&path).unwrap();
         for bytes in [&data[..], &data[data.len().min(1)..]] {
-            for format in [Qoi, Pnm, Bmp, Tga, Gif, Ico, Miff, Icns, Pgx, Hdr, Fits, Dpx, Dds, Psd] {
+            for format in [Qoi, Pnm, Bmp, Tga, Gif, Ico, Icns, Hdr, Dpx, Dds, Psd] {
                 let result = Decode::new(bytes).format(format).run();
                 assert!(
                     !matches!(result, Err(imagia::Error::Panic { .. })),
@@ -426,37 +411,6 @@ fn exr_compression_modes_agree() {
         (plain.width(), plain.height(), plain.bits(), plain.channels()),
         (64, 48, 16, 3)
     );
-}
-
-#[test]
-fn miff_reads_uncompressed_direct_class_only() {
-    fn file(extra: &str, data: &[u8]) -> Vec<u8> {
-        let mut out = format!(
-            "id=ImageMagick version=1.0\nclass=DirectClass colors=0 {extra}\nnumber-channels=1\ncolumns=2 rows=1 depth=16\n{{ a comment: with colon }}\n:\x1a"
-        )
-        .into_bytes();
-        out.extend_from_slice(data);
-        out
-    }
-    let image = Decode::new(&file("", &[0x12, 0x34, 0xFF, 0xFF])).run().unwrap();
-    assert_eq!((image.width(), image.bits(), image.channels()), (2, 16, 1));
-    assert_eq!(image.pixels(), &imagia::Pixels::U16(vec![0x1234, 0xFFFF]));
-    assert!(matches!(
-        Decode::new(&file("compression=BZip", &[0; 4])).run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
-    assert!(matches!(
-        Decode::new(&file("compression=LZMA", &[0; 4])).run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
-    assert!(matches!(
-        Decode::new(&file("compression=JPEG", &[0; 4])).run(),
-        Err(imagia::Error::Unsupported { .. })
-    ));
-    assert!(matches!(
-        Decode::new(&file("", &[0; 3])).run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
 }
 
 #[test]
@@ -515,29 +469,6 @@ fn icns_encoder_writes_one_square_icon() {
     assert_eq!(Decode::new(&bytes).run().unwrap(), image);
     let wide = Image::from_u8(16, 8, ColorType::Gray, vec![0; 16 * 8]).unwrap();
     wide.encode(Encode::Icns).unwrap_err();
-}
-
-#[test]
-fn pgx_reads_both_byte_orders_and_shifts_signed_samples() {
-    let big = Decode::new(b"PG ML + 12 2 1\n\x0f\xff\x01\x02").run().unwrap();
-    assert_eq!(
-        (big.bits(), big.pixels()),
-        (12, &imagia::Pixels::U16(vec![0x0fff, 0x0102]))
-    );
-    let little = Decode::new(b"PG LM + 16 1 1\r\n\x02\x01").run().unwrap();
-    assert_eq!(little.pixels(), &imagia::Pixels::U16(vec![0x0102]));
-    let signed = Decode::new(b"PG ML - 8 3 1\n\x80\x00\x7f").run().unwrap();
-    assert_eq!(signed.pixels(), &imagia::Pixels::U8(vec![0, 128, 255]));
-    let signed12 = Decode::new(b"PG LM - 12 2 1\n\x00\xf8\xff\x07").run().unwrap();
-    assert_eq!(signed12.pixels(), &imagia::Pixels::U16(vec![0, 4095]));
-    assert!(matches!(
-        Decode::new(b"PG ML - 12 1 1\n\x10\x00").run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
-    assert!(matches!(
-        Decode::new(b"PG ML + 12 1 1\n\x20\x00").run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
 }
 
 #[test]
@@ -935,88 +866,6 @@ fn pillow_reads_the_block_compressed_files() {
     }
 }
 
-#[test]
-fn cineon_corpus_matches_imagemagick() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/cineon");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return };
-    let mut checked = 0;
-    for entry in entries {
-        let path = entry.unwrap().path();
-        let bytes = std::fs::read(&path).unwrap();
-        let image = Decode::new(&bytes).run().unwrap();
-        let Ok(out) = crate::external::command("magick")
-            .arg(&path)
-            .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
-            .output()
-        else {
-            return;
-        };
-        let max = (1u32 << image.bits()) - 1;
-        let ours: Vec<u16> = image
-            .samples_u16()
-            .iter()
-            .map(|&v| (u32::from(v) * 65535 / max) as u16)
-            .collect();
-        let theirs: Vec<u16> = out.stdout.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-        assert_eq!(ours.len(), theirs.len(), "{path:?}");
-        let worst = ours.iter().zip(&theirs).map(|(&a, &b)| a.abs_diff(b)).max().unwrap();
-        assert!(worst <= 1, "{path:?}: {worst}");
-        checked += 1;
-    }
-    assert!(checked >= 12);
-}
-
-#[test]
-fn cineon_encoder_round_trips_and_imagemagick_reads_it() {
-    for (bits, color) in [
-        (8u8, ColorType::Rgb),
-        (10, ColorType::Rgb),
-        (16, ColorType::Rgb),
-        (8, ColorType::Gray),
-        (10, ColorType::Gray),
-    ] {
-        let (w, h) = (13u32, 7u32);
-        let channels = color.channels();
-        let max = (1u32 << bits) - 1;
-        let samples: Vec<u16> = (0..w as usize * h as usize * channels)
-            .map(|i| ((i as u32 * 37) % (max + 1)) as u16)
-            .collect();
-        let image = Image::from_samples(w, h, bits, color, samples).unwrap();
-        let bytes = image.encode(Encode::Cineon).unwrap();
-        assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{bits} {color:?}");
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/cin_enc");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(format!("{bits}-{channels}.cin"));
-        std::fs::write(&path, &bytes).unwrap();
-        if channels == 1 {
-            continue;
-        }
-        let Ok(out) = crate::external::command("magick")
-            .arg(&path)
-            .args(["-set", "colorspace", "sRGB", "-depth", "16", "-endian", "MSB", "rgb:-"])
-            .output()
-        else {
-            return;
-        };
-        assert!(out.status.success());
-        let theirs: Vec<u16> = out.stdout.chunks(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-        let expected: Vec<u16> = image
-            .samples_u16()
-            .chunks(channels)
-            .flat_map(|p| (0..3).map(move |c| p[if channels == 1 { 0 } else { c }]))
-            .map(|v| (u32::from(v) * 65535 / max) as u16)
-            .collect();
-        assert_eq!(theirs.len(), expected.len());
-        let worst = theirs
-            .iter()
-            .zip(&expected)
-            .map(|(&a, &b)| a.abs_diff(b))
-            .max()
-            .unwrap();
-        assert!(worst <= 1, "{bits} {color:?}: ImageMagick differs by {worst}");
-    }
-}
-
 #[cfg(all(feature = "png", feature = "jpeg"))]
 #[test]
 fn bmp_with_embedded_png_and_jpeg() {
@@ -1041,60 +890,6 @@ fn bmp_with_embedded_png_and_jpeg() {
         bmp.truncate(60);
         Decode::new(&bmp).run().unwrap_err();
     }
-}
-
-#[test]
-fn mat_matches_imagemagick_and_round_trips() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for name in ["rgb8", "gray8"] {
-        let bytes = std::fs::read(root.join(format!("tests/data/mat/{name}.mat"))).unwrap();
-        assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Mat));
-        let image = Decode::new(&bytes).run().unwrap();
-        let expected = std::fs::read(root.join(format!("tests/data/mat/{name}.ref"))).unwrap();
-        assert_eq!(image.as_u8().unwrap(), expected, "{name}");
-        assert_eq!(Decode::new(&image.encode(Encode::Mat).unwrap()).run().unwrap(), image);
-        Decode::new(&bytes[..bytes.len() - 9]).run().unwrap_err();
-    }
-    for color in [ColorType::Gray, ColorType::GrayAlpha, ColorType::Rgb, ColorType::Rgba] {
-        let n = 6 * 5 * color.channels();
-        let narrow = Image::from_u8(6, 5, color, (0..n).map(|v| (v * 7) as u8).collect()).unwrap();
-        let wide = Image::from_u16(6, 5, 16, color, (0..n).map(|v| (v * 997) as u16).collect()).unwrap();
-        for image in [narrow, wide] {
-            let bytes = image.encode(Encode::Mat).unwrap();
-            assert_eq!(Decode::new(&bytes).run().unwrap(), image, "{color:?} {}", image.bits());
-            let path = root.join("tmp/test_out/enc.mat");
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &bytes).unwrap();
-            let readable = matches!(color, ColorType::Gray | ColorType::Rgb);
-            let converted = crate::external::command("magick")
-                .arg(&path)
-                .args([
-                    "-depth",
-                    &image.bits().to_string(),
-                    if color == ColorType::Gray { "gray:-" } else { "rgb:-" },
-                ])
-                .output();
-            if let (true, Ok(out)) = (readable, converted) {
-                let expected: Vec<u8> = match image.pixels() {
-                    imagia::Pixels::U8(v) => v.clone(),
-                    imagia::Pixels::U16(v) => v.iter().flat_map(|s| s.to_ne_bytes()).collect(),
-                };
-                assert_eq!(out.stdout, expected, "{color:?} {}", image.bits());
-            }
-        }
-    }
-}
-
-#[test]
-fn mat_reads_compressed_elements() {
-    let image = Image::from_u8(5, 4, ColorType::Rgb, (0..60).map(|v| (v * 3) as u8).collect()).unwrap();
-    let plain = image.encode(Encode::Mat).unwrap();
-    let packed = miniz_oxide::deflate::compress_to_vec_zlib(&plain[128..], 6);
-    let mut bytes = plain[..128].to_vec();
-    bytes.extend_from_slice(&15u32.to_le_bytes());
-    bytes.extend_from_slice(&(packed.len() as u32).to_le_bytes());
-    bytes.extend_from_slice(&packed);
-    assert_eq!(Decode::new(&bytes).run().unwrap(), image);
 }
 
 #[test]
@@ -1257,71 +1052,6 @@ fn dpx_10_bit_luma_fills_words_from_the_bottom_and_rgb_from_the_top() {
 }
 
 #[test]
-fn miff_rle_round_trips_and_reads_hand_made_packets() {
-    let flat = |c: ColorType, n: usize, deep: bool| {
-        let count = 70 * 3 * n;
-        if deep {
-            Image::from_u16(
-                70,
-                3,
-                16,
-                c,
-                (0..count)
-                    .map(|i| if (i / n) % 40 < 25 { 900 } else { (i * 311) as u16 })
-                    .collect(),
-            )
-            .unwrap()
-        } else {
-            Image::from_u8(
-                70,
-                3,
-                c,
-                (0..count)
-                    .map(|i| if (i / n) % 40 < 25 { 9 } else { (i * 31) as u8 })
-                    .collect(),
-            )
-            .unwrap()
-        }
-    };
-    for image in [
-        flat(ColorType::Gray, 1, false),
-        flat(ColorType::Rgb, 3, false),
-        flat(ColorType::Rgba, 4, true),
-    ] {
-        let packed = image.encode(Encode::MiffRle).unwrap();
-        assert!(packed.len() < image.encode(Encode::Miff).unwrap().len());
-        assert_eq!(Decode::new(&packed).run().unwrap(), image);
-    }
-    for image in [
-        flat(ColorType::Gray, 1, false),
-        flat(ColorType::Rgb, 3, false),
-        flat(ColorType::Rgba, 4, true),
-    ] {
-        let packed = image.encode(Encode::MiffZip).unwrap();
-        assert!(packed.len() < image.encode(Encode::Miff).unwrap().len());
-        assert_eq!(Decode::new(&packed).run().unwrap(), image);
-        if let Ok(dir) = std::env::current_dir() {
-            let path = dir.join(format!("tmp/test_out/miff_zip_{}.miff", image.channels()));
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, &packed).unwrap();
-            if let Ok(out) = crate::external::command("magick")
-                .arg(&path)
-                .arg("-depth")
-                .arg("8")
-                .arg("rgba:-")
-                .output()
-            {
-                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-                assert_eq!(out.stdout.len(), 70 * 3 * 4);
-            }
-        }
-    }
-    let mut hand = b"id=ImageMagick version=1.0\nclass=DirectClass colors=0 compression=RLE\nnumber-channels=1\ncolumns=4 rows=1 depth=8\n:\x1a".to_vec();
-    hand.extend_from_slice(&[7, 2, 9, 0]);
-    assert_eq!(Decode::new(&hand).run().unwrap().as_u8().unwrap(), &[7, 7, 7, 9]);
-}
-
-#[test]
 fn ico_with_several_sizes_opens_with_the_largest() {
     let frame = |size: u32, v: u8| imagia::Frame {
         image: Image::from_u8(
@@ -1387,143 +1117,4 @@ fn palette_bmp_picks_the_depth_from_the_colour_count() {
     image(4, 4, 8, ColorType::Rgba, 4)
         .encode(Encode::BmpPalette)
         .unwrap_err();
-}
-
-#[test]
-fn miff_pseudo_class_images_are_expanded_through_the_colour_map() {
-    let map = [255u8, 0, 0, 0, 255, 0, 0, 0, 255];
-    let expected = [255u8, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
-    let plain = [
-        b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3\ncolumns=2 rows=2 depth=8\n:\x1a".as_slice(),
-        &map,
-        &[0, 0, 1, 2],
-    ]
-    .concat();
-    let image = Decode::new(&plain).run().unwrap();
-    assert_eq!((image.width(), image.height(), image.color()), (2, 2, ColorType::Rgb));
-    assert_eq!(image.as_u8().unwrap(), &expected);
-    let packed = [
-        b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3 compression=RLE\ncolumns=2 rows=2 depth=8\n:\x1a"
-            .as_slice(),
-        &map,
-        &[0, 1, 1, 0, 2, 0],
-    ]
-    .concat();
-    assert_eq!(Decode::new(&packed).run().unwrap(), image);
-    // depth 16 (what `magick -type Palette` writes by default): 16-bit map entries and 16-bit indices
-    let wide_map: Vec<u8> = map.iter().flat_map(|&v| [v, v]).collect();
-    let wide = [
-        b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3\ncolumns=2 rows=2 depth=16\n:\x1a".as_slice(),
-        &wide_map,
-        &[0, 0, 0, 0, 0, 1, 0, 2],
-    ]
-    .concat();
-    let wide = Decode::new(&wide).run().unwrap();
-    assert_eq!(wide.bits(), 16);
-    assert_eq!(
-        wide.samples_u16(),
-        expected.iter().map(|&v| u16::from(v) * 257).collect::<Vec<_>>()
-    );
-    let bad_index = [
-        b"id=ImageMagick version=1.0\nclass=PseudoClass colors=3\ncolumns=2 rows=2 depth=8\n:\x1a".as_slice(),
-        &map,
-        &[0, 0, 1, 9],
-    ]
-    .concat();
-    assert!(matches!(
-        Decode::new(&bad_index).run(),
-        Err(imagia::Error::Corrupt { .. })
-    ));
-}
-
-#[test]
-fn nrrd_round_trips() {
-    for (bits, color) in [
-        (8, ColorType::Gray),
-        (8, ColorType::GrayAlpha),
-        (8, ColorType::Rgb),
-        (8, ColorType::Rgba),
-        (16, ColorType::Gray),
-        (16, ColorType::Rgb),
-    ] {
-        let img = image(9, 5, bits, color, 21);
-        let bytes = img.encode(Encode::Nrrd).unwrap();
-        assert_eq!(Format::detect(&bytes), Some(Format::Nrrd));
-        assert_eq!(round_trip(Encode::Nrrd, &img), img);
-        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
-    }
-    assert_eq!(Format::from_extension("nrrd"), Some(Format::Nrrd));
-}
-
-#[test]
-fn nrrd_reads_hand_built_files() {
-    let mut file = b"NRRD0005\n# comment\ntype: unsigned short\ndimension: 2\nsizes: 2 1\nendian: big\nencoding: raw\nspace: left-posterior-superior\n\n".to_vec();
-    file.extend_from_slice(&[0x01, 0x02, 0xAB, 0xCD]);
-    let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!(
-        (img.width(), img.height(), img.bits(), img.color()),
-        (2, 1, 16, ColorType::Gray)
-    );
-    assert_eq!(img.as_u16().unwrap(), [0x0102, 0xABCD]);
-
-    let mut file = b"NRRD0004\ntype: uchar\ndimension: 3\nsizes: 3 2 1\nencoding: raw\n\n".to_vec();
-    file.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
-    let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!((img.width(), img.height(), img.color()), (2, 1, ColorType::Rgb));
-    assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
-
-    let gzip = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 1\nencoding: gzip\n\nxx".to_vec();
-    Decode::new(&gzip[..]).run().unwrap_err();
-}
-
-#[test]
-fn nrrd_reads_gzip_and_ascii() {
-    let samples = [1u8, 2, 3, 4, 5, 6];
-    let mut deflated = vec![1, 6, 0, 0xF9, 0xFF];
-    deflated.extend_from_slice(&samples);
-    let mut file = b"NRRD0004\ntype: uchar\ndimension: 3\nsizes: 3 2 1\nencoding: gzip\n\n".to_vec();
-    file.extend_from_slice(&[0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 3]);
-    file.extend_from_slice(&deflated);
-    file.extend_from_slice(&[0; 8]);
-    let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!((img.width(), img.height(), img.color()), (2, 1, ColorType::Rgb));
-    assert_eq!(img.as_u8().unwrap(), samples);
-
-    let file = b"NRRD0004\ntype: ushort\ndimension: 2\nsizes: 2 2\nencoding: ascii\n\n1 65535\n300 0\n".to_vec();
-    let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!((img.width(), img.height(), img.bits()), (2, 2, 16));
-    assert_eq!(img.as_u16().unwrap(), [1, 65535, 300, 0]);
-
-    let short = b"NRRD0004\ntype: uchar\ndimension: 2\nsizes: 2 2\nencoding: ascii\n\n1 2 3".to_vec();
-    Decode::new(&short[..]).run().unwrap_err();
-}
-
-#[test]
-fn biorad_round_trips_gray() {
-    for bits in [8, 16] {
-        let img = image(11, 7, bits, ColorType::Gray, 31);
-        let bytes = img.encode(Encode::Biorad).unwrap();
-        assert_eq!(Format::detect(&bytes), Some(Format::Biorad), "{bits}");
-        assert_eq!(round_trip(Encode::Biorad, &img), img, "{bits}");
-        Decode::new(&bytes[..bytes.len() - 1]).run().unwrap_err();
-    }
-    image(4, 4, 8, ColorType::Rgb, 32).encode(Encode::Biorad).unwrap_err();
-}
-
-#[test]
-fn biorad_reads_first_image_of_stack() {
-    let mut file = vec![0u8; 76];
-    file[0..2].copy_from_slice(&3u16.to_le_bytes());
-    file[2..4].copy_from_slice(&2u16.to_le_bytes());
-    file[4..6].copy_from_slice(&2u16.to_le_bytes());
-    file[14..16].copy_from_slice(&1u16.to_le_bytes());
-    file[54..56].copy_from_slice(&12345u16.to_le_bytes());
-    file.extend_from_slice(&[1, 2, 3, 4, 5, 6]);
-    file.extend_from_slice(&[9, 9, 9, 9, 9, 9]);
-    assert_eq!(Format::detect(&file), Some(Format::Biorad));
-    let img = Decode::new(&file[..]).run().unwrap();
-    assert_eq!((img.width(), img.height(), img.color()), (3, 2, ColorType::Gray));
-    assert_eq!(img.as_u8().unwrap(), [1, 2, 3, 4, 5, 6]);
-    file[14] = 2;
-    Decode::new(&file[..]).run().unwrap_err();
 }

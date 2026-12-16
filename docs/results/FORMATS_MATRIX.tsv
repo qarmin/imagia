@@ -89,13 +89,6 @@ bmp	rgba-v5.bmp	image (bmp)	yes
 bmp	rgba-v5.bmp	imagia	yes
 bmp	rgba32.bmp	image (bmp)	yes (layout 61x37x3) / yes (layout 64x48x3)
 bmp	rgba32.bmp	imagia	yes
-cineon	gray10.cin	imagia	yes
-cineon	gray8.cin	imagia	yes
-cineon	rgb10.cin	imagia	yes
-cineon	rgb12-le.cin	imagia	yes
-cineon	rgb12.cin	imagia	yes
-cineon	rgb16.cin	imagia	yes
-cineon	rgb8.cin	imagia	yes
 dds	dxt1-cubemap.dds	image (dds)	no / yes (diff1)
 dds	dxt1-cubemap.dds	imagia	yes
 dds	dxt1-mipmaps.dds	image (dds)	no / yes (diff1)
@@ -192,12 +185,6 @@ exr	oiio-uint32-gray.exr	image (exr)	no
 exr	oiio-uint32-gray.exr	imagia	yes
 exr	oiiotool-multipart.exr	image (exr)	yes
 exr	oiiotool-multipart.exr	imagia	yes
-fits	float32.fits	imagia	yes
-fits	float64.fits	imagia	yes
-fits	gray-ffmpeg.fits	imagia	yes
-fits	gray16.fits	imagia	yes
-fits	gray32.fits	imagia	yes
-fits	gray8.fits	imagia	yes
 gif	comment-extension.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
 gif	comment-extension.gif	imagia	yes
 gif	gif87.gif	image (gif)	yes (layout 61x37x4) / yes (layout 64x48x4)
@@ -280,35 +267,35 @@ ico	png-256.ico	image (ico)	yes
 ico	png-256.ico	imagia	yes
 ico	rgba.ico	image (ico)	yes
 ico	rgba.ico	imagia	yes
-jpeg	420-q10-qtables-standard.jpg	image (jpeg)	yes (diff1)
+jpeg	420-q10-qtables-standard.jpg	image (jpeg)	yes
 jpeg	420-q10-qtables-standard.jpg	imagia	yes
 jpeg	420-q10-qtables-standard.jpg	jpeg-decoder	yes (diff1)
 jpeg	420-q10-qtables-standard.jpg	zune-jpeg	yes
-jpeg	420-q50-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q50-progressive.jpg	image (jpeg)	yes
 jpeg	420-q50-progressive.jpg	imagia	yes
 jpeg	420-q50-progressive.jpg	jpeg-decoder	yes (diff3)
 jpeg	420-q50-progressive.jpg	zune-jpeg	yes
-jpeg	420-q90.jpg	image (jpeg)	yes (diff3)
+jpeg	420-q90.jpg	image (jpeg)	yes
 jpeg	420-q90.jpg	imagia	yes
 jpeg	420-q90.jpg	jpeg-decoder	yes (diff3)
 jpeg	420-q90.jpg	zune-jpeg	yes
-jpeg	420-restart-rows.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	420-restart-rows.jpg	image (jpeg)	yes
 jpeg	420-restart-rows.jpg	imagia	yes
 jpeg	420-restart-rows.jpg	jpeg-decoder	yes (diff3)
 jpeg	420-restart-rows.jpg	zune-jpeg	yes
-jpeg	422-q90.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	422-q90.jpg	image (jpeg)	yes
 jpeg	422-q90.jpg	imagia	yes
 jpeg	422-q90.jpg	jpeg-decoder	yes (diff3)
 jpeg	422-q90.jpg	zune-jpeg	yes
-jpeg	444-q100.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	444-q100.jpg	image (jpeg)	yes
 jpeg	444-q100.jpg	imagia	yes
 jpeg	444-q100.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
 jpeg	444-q100.jpg	zune-jpeg	yes
-jpeg	444-q90.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q90.jpg	image (jpeg)	yes
 jpeg	444-q90.jpg	imagia	yes
 jpeg	444-q90.jpg	jpeg-decoder	yes (diff3)
 jpeg	444-q90.jpg	zune-jpeg	yes
-jpeg	444-q95-progressive-optimized.jpg	image (jpeg)	yes (diff2)
+jpeg	444-q95-progressive-optimized.jpg	image (jpeg)	yes
 jpeg	444-q95-progressive-optimized.jpg	imagia	yes
 jpeg	444-q95-progressive-optimized.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
 jpeg	444-q95-progressive-optimized.jpg	zune-jpeg	yes
@@ -336,11 +323,11 @@ jpeg	cjpeg-12bit.jpg	image (jpeg)	no
 jpeg	cjpeg-12bit.jpg	imagia	yes
 jpeg	cjpeg-12bit.jpg	jpeg-decoder	no
 jpeg	cjpeg-12bit.jpg	zune-jpeg	no
-jpeg	cjpeg-16bit-qtables.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-16bit-qtables.jpg	image (jpeg)	yes
 jpeg	cjpeg-16bit-qtables.jpg	imagia	yes
 jpeg	cjpeg-16bit-qtables.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
 jpeg	cjpeg-16bit-qtables.jpg	zune-jpeg	yes
-jpeg	cjpeg-420-dct-float-progressive.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-420-dct-float-progressive.jpg	image (jpeg)	yes
 jpeg	cjpeg-420-dct-float-progressive.jpg	imagia	yes
 jpeg	cjpeg-420-dct-float-progressive.jpg	jpeg-decoder	yes (diff3)
 jpeg	cjpeg-420-dct-float-progressive.jpg	zune-jpeg	yes
@@ -372,35 +359,35 @@ jpeg	cjpeg-arithmetic.jpg	image (jpeg)	no
 jpeg	cjpeg-arithmetic.jpg	imagia	yes
 jpeg	cjpeg-arithmetic.jpg	jpeg-decoder	no
 jpeg	cjpeg-arithmetic.jpg	zune-jpeg	no
-jpeg	cjpeg-gray-restart1.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-gray-restart1.jpg	image (jpeg)	yes
 jpeg	cjpeg-gray-restart1.jpg	imagia	yes
 jpeg	cjpeg-gray-restart1.jpg	jpeg-decoder	yes (diff1)
 jpeg	cjpeg-gray-restart1.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
-jpeg	cjpeg-q30-optimize.jpg	image (jpeg)	yes (diff2)
+jpeg	cjpeg-q30-optimize.jpg	image (jpeg)	yes
 jpeg	cjpeg-q30-optimize.jpg	imagia	yes
 jpeg	cjpeg-q30-optimize.jpg	jpeg-decoder	yes (diff2)
 jpeg	cjpeg-q30-optimize.jpg	zune-jpeg	yes
-jpeg	cjpeg-q75-optimize.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-q75-optimize.jpg	image (jpeg)	yes
 jpeg	cjpeg-q75-optimize.jpg	imagia	yes
 jpeg	cjpeg-q75-optimize.jpg	jpeg-decoder	yes (diff3)
 jpeg	cjpeg-q75-optimize.jpg	zune-jpeg	yes
-jpeg	cjpeg-quality100-444-noopt.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-quality100-444-noopt.jpg	image (jpeg)	yes
 jpeg	cjpeg-quality100-444-noopt.jpg	imagia	yes
 jpeg	cjpeg-quality100-444-noopt.jpg	jpeg-decoder	yes (diff3) / yes (diff2)
 jpeg	cjpeg-quality100-444-noopt.jpg	zune-jpeg	yes
-jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	image (jpeg)	yes
 jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	imagia	yes
 jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	jpeg-decoder	yes (diff3)
 jpeg	cjpeg-restart-blocks-baseline-noopt.jpg	zune-jpeg	yes
-jpeg	cjpeg-rgb-adobe.jpg	image (jpeg)	yes (diff1)
+jpeg	cjpeg-rgb-adobe.jpg	image (jpeg)	yes
 jpeg	cjpeg-rgb-adobe.jpg	imagia	yes
 jpeg	cjpeg-rgb-adobe.jpg	jpeg-decoder	yes (diff1)
 jpeg	cjpeg-rgb-adobe.jpg	zune-jpeg	yes
-jpeg	cjpeg-sampling-1x2-440.jpg	image (jpeg)	yes (diff3)
+jpeg	cjpeg-sampling-1x2-440.jpg	image (jpeg)	yes (diff2)
 jpeg	cjpeg-sampling-1x2-440.jpg	imagia	yes
 jpeg	cjpeg-sampling-1x2-440.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
 jpeg	cjpeg-sampling-1x2-440.jpg	zune-jpeg	yes (diff2)
-jpeg	cjpeg-sampling-2x4.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-sampling-2x4.jpg	image (jpeg)	yes (diff2)
 jpeg	cjpeg-sampling-2x4.jpg	imagia	yes
 jpeg	cjpeg-sampling-2x4.jpg	jpeg-decoder	yes (diff2)
 jpeg	cjpeg-sampling-2x4.jpg	zune-jpeg	yes (diff2)
@@ -408,11 +395,11 @@ jpeg	cjpeg-sampling-4x1-411.jpg	image (jpeg)	yes (diff2)
 jpeg	cjpeg-sampling-4x1-411.jpg	imagia	yes
 jpeg	cjpeg-sampling-4x1-411.jpg	jpeg-decoder	yes (diff2) / yes (diff3)
 jpeg	cjpeg-sampling-4x1-411.jpg	zune-jpeg	yes (diff2)
-jpeg	cjpeg-scans-non-interleaved-baseline.jpg	image (jpeg)	yes (diff240) / yes (diff241)
+jpeg	cjpeg-scans-non-interleaved-baseline.jpg	image (jpeg)	yes
 jpeg	cjpeg-scans-non-interleaved-baseline.jpg	imagia	yes
 jpeg	cjpeg-scans-non-interleaved-baseline.jpg	jpeg-decoder	yes (diff3)
 jpeg	cjpeg-scans-non-interleaved-baseline.jpg	zune-jpeg	yes
-jpeg	cjpeg-scans-spectral-successive.jpg	image (jpeg)	yes (diff2) / yes (diff3)
+jpeg	cjpeg-scans-spectral-successive.jpg	image (jpeg)	yes (diff6)
 jpeg	cjpeg-scans-spectral-successive.jpg	imagia	yes
 jpeg	cjpeg-scans-spectral-successive.jpg	jpeg-decoder	yes (diff3)
 jpeg	cjpeg-scans-spectral-successive.jpg	zune-jpeg	yes (diff6)
@@ -420,51 +407,51 @@ jpeg	cmyk.jpg	image (jpeg)	yes (diff1)
 jpeg	cmyk.jpg	imagia	yes
 jpeg	cmyk.jpg	jpeg-decoder	yes (layout 61x37x4) / yes (layout 64x48x4)
 jpeg	cmyk.jpg	zune-jpeg	yes (diff1)
-jpeg	dcmtk-baseline.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-baseline.jpg	image (jpeg)	yes
 jpeg	dcmtk-baseline.jpg	imagia	yes
 jpeg	dcmtk-baseline.jpg	jpeg-decoder	yes (diff3)
 jpeg	dcmtk-baseline.jpg	zune-jpeg	yes
-jpeg	dcmtk-progressive.jpg	image (jpeg)	yes (diff3) / yes (diff2)
+jpeg	dcmtk-progressive.jpg	image (jpeg)	yes
 jpeg	dcmtk-progressive.jpg	imagia	yes
 jpeg	dcmtk-progressive.jpg	jpeg-decoder	yes (diff3)
 jpeg	dcmtk-progressive.jpg	zune-jpeg	yes
-jpeg	exif-orientation1.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation1.jpg	image (jpeg)	yes
 jpeg	exif-orientation1.jpg	imagia	yes
 jpeg	exif-orientation1.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation1.jpg	zune-jpeg	yes
-jpeg	exif-orientation2.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation2.jpg	image (jpeg)	yes
 jpeg	exif-orientation2.jpg	imagia	yes
 jpeg	exif-orientation2.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation2.jpg	zune-jpeg	yes
-jpeg	exif-orientation3.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation3.jpg	image (jpeg)	yes
 jpeg	exif-orientation3.jpg	imagia	yes
 jpeg	exif-orientation3.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation3.jpg	zune-jpeg	yes
-jpeg	exif-orientation4.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation4.jpg	image (jpeg)	yes
 jpeg	exif-orientation4.jpg	imagia	yes
 jpeg	exif-orientation4.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation4.jpg	zune-jpeg	yes
-jpeg	exif-orientation5.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation5.jpg	image (jpeg)	yes
 jpeg	exif-orientation5.jpg	imagia	yes
 jpeg	exif-orientation5.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation5.jpg	zune-jpeg	yes
-jpeg	exif-orientation6.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation6.jpg	image (jpeg)	yes
 jpeg	exif-orientation6.jpg	imagia	yes
 jpeg	exif-orientation6.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation6.jpg	zune-jpeg	yes
-jpeg	exif-orientation7.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation7.jpg	image (jpeg)	yes
 jpeg	exif-orientation7.jpg	imagia	yes
 jpeg	exif-orientation7.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation7.jpg	zune-jpeg	yes
-jpeg	exif-orientation8.jpg	image (jpeg)	yes (diff2) / yes (diff4)
+jpeg	exif-orientation8.jpg	image (jpeg)	yes
 jpeg	exif-orientation8.jpg	imagia	yes
 jpeg	exif-orientation8.jpg	jpeg-decoder	yes (diff3)
 jpeg	exif-orientation8.jpg	zune-jpeg	yes
-jpeg	gray-progressive.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-progressive.jpg	image (jpeg)	yes
 jpeg	gray-progressive.jpg	imagia	yes
 jpeg	gray-progressive.jpg	jpeg-decoder	yes (diff1)
 jpeg	gray-progressive.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
-jpeg	gray-q90.jpg	image (jpeg)	yes (diff1)
+jpeg	gray-q90.jpg	image (jpeg)	yes
 jpeg	gray-q90.jpg	imagia	yes
 jpeg	gray-q90.jpg	jpeg-decoder	yes (diff1)
 jpeg	gray-q90.jpg	zune-jpeg	yes (layout 61x37x3) / yes (layout 64x48x3)
@@ -693,14 +680,6 @@ jxl	lossy-d1.jxl	imagia	yes
 jxl	lossy-d1.jxl	jxl-oxide	yes (diff1)
 jxl	lossy-d3-effort3.jxl	imagia	yes
 jxl	lossy-d3-effort3.jxl	jxl-oxide	yes (diff1)
-miff	gray-zip.miff	imagia	yes
-miff	palette-256.miff	imagia	yes
-miff	palette-zip.miff	imagia	yes
-miff	rgb-rle.miff	imagia	yes
-miff	rgb-zip.miff	imagia	yes
-miff	rgb16.miff	imagia	yes
-miff	rgba16-zip.miff	imagia	yes
-miff	rgba8.miff	imagia	yes
 png	explicit-gray16.png	image (png)	yes
 png	explicit-gray16.png	imagia	yes
 png	explicit-gray16.png	png	yes
@@ -988,12 +967,12 @@ tiff	rgb-deflate-predictor.tif	tiff	yes
 tiff	rgb-float64.tif	image (tiff)	no
 tiff	rgb-float64.tif	imagia	yes
 tiff	rgb-float64.tif	tiff	no
-tiff	rgb-jpeg-ycbcr.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg-ycbcr.tif	image (tiff)	yes
 tiff	rgb-jpeg-ycbcr.tif	imagia	yes
-tiff	rgb-jpeg-ycbcr.tif	tiff	yes (diff1)
-tiff	rgb-jpeg.tif	image (tiff)	yes (diff1)
+tiff	rgb-jpeg-ycbcr.tif	tiff	yes
+tiff	rgb-jpeg.tif	image (tiff)	yes
 tiff	rgb-jpeg.tif	imagia	yes
-tiff	rgb-jpeg.tif	tiff	yes (diff1)
+tiff	rgb-jpeg.tif	tiff	yes
 tiff	rgb-lab.tif	image (tiff)	no
 tiff	rgb-lab.tif	imagia	yes
 tiff	rgb-lab.tif	tiff	no

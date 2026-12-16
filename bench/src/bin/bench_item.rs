@@ -335,7 +335,6 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "tga" => Encode::Tga,
         "pnm" => Encode::Pnm,
         "psd" => Encode::Psd,
-        "miff" => Encode::Miff,
         "dds" => Encode::Dds,
         other => {
             return Err(BenchError::Unknown {

@@ -326,19 +326,10 @@ pub enum Encode {
     },
     /// Photoshop PSD (merged image, PackBits).
     Psd,
-    Miff,
-    /// MIFF with run-length packets (`compression=RLE`).
-    MiffRle,
-    /// MIFF with `compression=Zip`: one length-prefixed piece of a zlib stream per row, as ImageMagick writes it.
-    MiffZip,
     Icns,
-    Pgx,
     Hdr,
     Exr,
-    Fits,
     Dpx,
-    /// Kodak Cineon (8, 10 or 16-bit gray or RGB, code values as given).
-    Cineon,
     Dds,
     /// Uncompressed DDS with a full chain of box-filtered mip levels.
     DdsMips,
@@ -362,12 +353,6 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
-    /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis, `kinds` naming them.
-    Nrrd,
-    /// Bio-Rad confocal PIC: 8 or 16-bit gray, first image of a stack.
-    Biorad,
-    /// MATLAB level 5 array of uint8 or uint16 samples.
-    Mat,
 }
 
 impl Encode {
@@ -429,21 +414,14 @@ impl Encode {
             Self::Gif | Self::GifQuantized { .. } | Self::GifQuantizedWith { .. } => Format::Gif,
             Self::Ico | Self::IcoPng | Self::Cur { .. } => Format::Ico,
             Self::Psd => Format::Psd,
-            Self::Miff | Self::MiffRle | Self::MiffZip => Format::Miff,
             Self::Icns => Format::Icns,
-            Self::Pgx => Format::Pgx,
             Self::Hdr => Format::Hdr,
             Self::Exr => Format::Exr,
-            Self::Fits => Format::Fits,
             Self::Dpx => Format::Dpx,
-            Self::Cineon => Format::Cineon,
             Self::Dds | Self::DdsMips | Self::DdsBlock { .. } => Format::Dds,
             Self::Avif { .. } => Format::Avif,
             Self::Dng => Format::Raw,
             Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
-            Self::Nrrd => Format::Nrrd,
-            Self::Biorad => Format::Biorad,
-            Self::Mat => Format::Mat,
         }
     }
 }

@@ -166,17 +166,8 @@ def scrub_isobmff(data: bytes) -> bytes:
 PATH_NEEDLES: list[bytes] = [str(ROOT).encode()]
 
 
-def scrub_miff(data: bytes) -> bytes:
-    """Drops the date:* properties ImageMagick stamps into the header (the header ends at ':' and Ctrl-Z)."""
-    end = data.find(b":\x1a")
-    if end < 0:
-        return data
-    header = re.sub(rb"date:[a-z]+=[^\n ]*\n?", b"", data[:end])
-    return header + data[end:]
-
-
 def scrub_film_header(data: bytes) -> bytes:
-    """Fixes the creation dates and times DPX and Cineon headers carry (the first 2048 bytes are header)."""
+    """Fixes the creation dates and times DPX headers carry (the first 2048 bytes are header)."""
     head = re.sub(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}", b"1970-01-01T00:00:00", data[:2048])
     head = re.sub(rb"(?<![\d:])\d{4}:\d{2}:\d{2}(?![\d:])", b"1970:01:01", head)
     head = re.sub(rb"(?<![\d:])\d{2}:\d{2}:\d{2}(?![\d:])", b"00:00:00", head)
@@ -193,8 +184,6 @@ def scrub(path: Path):
         new = scrub_exr(data)
     elif data[:4] in (b"SDPX", b"XPDS", b"\x80\x2a\x5f\xd7", b"\xd7\x5f\x2a\x80"):
         new = scrub_film_header(data)
-    elif data.startswith(b"id=ImageMagick"):
-        new = scrub_miff(data)
     elif data[4:8] == b"ftyp":
         new = scrub_isobmff(data)
     else:
@@ -518,21 +507,11 @@ def gen_magick(out: Output, m: Master):
     conv("tga", "rgb-rle", "tga", m.files["rgb"], 3, 8, "-compress", "RLE")
     conv("dpx", "rgb10", "dpx", m.files["rgb"], 3, 10, "-depth", "10")
     conv("dpx", "rgb16", "dpx", m.files["rgb"], 3, 16, "-depth", "16")
-    conv("cineon", "rgb8", "cin", m.files["rgb"], 3, 8, "-depth", "8")
-    conv("cineon", "rgb10", "cin", m.files["rgb"], 3, 10, "-depth", "10")
-    conv("cineon", "rgb12", "cin", m.files["rgb"], 3, 12, "-depth", "12")
-    conv("cineon", "rgb16", "cin", m.files["rgb"], 3, 16, "-depth", "16")
-    conv("cineon", "gray8", "cin", m.files["gray"], 3, 8, "-depth", "8")
-    conv("cineon", "gray10", "cin", m.files["gray"], 3, 10, "-depth", "10")
-    conv("cineon", "rgb12-le", "cin", m.files["rgb"], 3, 12, "-depth", "12", "-endian", "LSB")
-    conv("fits", "gray16", "fits", m.files["gray"], 1, 16, "-depth", "16")
     conv("psd", "rgb", "psd", m.files["rgb"], 3, 8)
     conv("psd", "rgba", "psd", m.files["rgba"], 4, 8)
-    conv("miff", "rgb-rle", "miff", m.files["rgb"], 3, 8, "-compress", "RLE")
     conv("dpx", "rgb12", "dpx", m.files["rgb"], 3, 12, "-depth", "12")
     conv("bmp", "palette-rle8", "bmp", m.files["rgb"], 3, 8, "-colors", "64", "-compress", "RLE")
     conv("pnm", "pam-rgba", "pam", m.files["rgba"], 4, 8)
-    conv("miff", "rgb16", "miff", m.files["rgb"], 3, 16, "-depth", "16")
     conv("bmp", "rgb-rle4", "bmp", m.files["rgb"], 3, 8, "-colors", "16", "-compress", "RLE", prefix="BMP:")
     conv("bmp", "rgb555", "bmp", m.files["rgb"], 3, 8, "-define", "bmp:subtype=RGB555")
     conv("bmp", "rgb565", "bmp", m.files["rgb"], 3, 8, "-define", "bmp:subtype=RGB565")
@@ -551,13 +530,6 @@ def gen_magick(out: Output, m: Master):
     conv("dpx", "rgba8", "dpx", m.files["rgba"], 4, 8)
     conv("psd", "gray", "psd", m.files["gray"], 1, 8)
     conv("psd", "rgb16", "psd", m.files["rgb"], 3, 16, "-depth", "16")
-    conv("fits", "gray8", "fits", m.files["gray"], 1, 8)
-    conv("miff", "rgba8", "miff", m.files["rgba"], 4, 8)
-    conv("miff", "rgb-zip", "miff", m.files["rgb"], 3, 8, "-compress", "Zip")
-    conv("miff", "rgba16-zip", "miff", m.files["rgba"], 4, 16, "-depth", "16", "-compress", "Zip")
-    conv("miff", "gray-zip", "miff", m.files["gray"], 1, 8, "-compress", "Zip")
-    conv("miff", "palette-zip", "miff", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette", "-compress", "Zip")
-    conv("miff", "palette-256", "miff", m.files["rgb"], 3, 8, "-colors", "200", "-type", "Palette")
 
 
 def gen_ffmpeg(out: Output, m: Master):
@@ -845,7 +817,6 @@ def gen_ffmpeg(out: Output, m: Master):
     ff("hdr", "radiance-ffmpeg", "hdr", None, 3, 32, "-c:v", "hdr", enc_name="hdr")
     ff("qoi", "ffmpeg-rgba", "qoi", None, 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
     ff("dpx", "rgb10-ffmpeg", "dpx", None, 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
-    ff("fits", "gray-ffmpeg", "fits", None, 1, 8, "-c:v", "fits", enc_name="fits", source=m.files["gray"], pix="gray")
 
 
 def gen_cli(out: Output, m: Master):
@@ -1942,10 +1913,6 @@ def gen_more(out: Output, m: Master):
     magick("dpx", "rgb8", "dpx", rgb, 3, 8, "-depth", "8")
     magick("dpx", "rgba-10bit", "dpx", rgba, 4, 10, "-depth", "10")
     magick("dpx", "rgb12-lsb", "dpx", rgb, 3, 12, "-depth", "12", "-endian", "LSB")
-    magick("fits", "gray32", "fits", gray, 1, 16, "-depth", "32")
-    magick("fits", "float32", "fits", gray, 1, 32, "-depth", "32", "-define", "quantum:format=floating-point")
-    magick("fits", "float64", "fits", gray, 1, 64, "-depth", "64", "-define", "quantum:format=floating-point")
-    magick("fits", "gray8", "fits", gray, 1, 8, "-depth", "8")
     magick("qoi", "gray", "qoi", gray, 3, 8)
     magick("hdr", "rgb-float", "hdr", rgb, 3, 32, "-depth", "32", "-define", "quantum:format=floating-point")
 

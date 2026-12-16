@@ -49,26 +49,13 @@ formats! {
     Exr,
     /// Radiance RGBE, decoded to 16-bit as stored.
     Hdr,
-    /// ImageMagick MIFF, uncompressed DirectClass.
-    Miff,
     /// Apple icon, largest PNG icon.
     Icns,
-    /// JPEG 2000 conformance format, one gray component.
-    Pgx,
-    /// FITS primary image.
-    Fits,
     Dpx,
-    Cineon,
     /// Top mip level; BC1-BC5 and uncompressed.
     Dds,
     /// Photoshop PSD/PSB, merged image only.
     Psd,
-    /// NRRD (magic `NRRD000` and a digit); raw encoding only.
-    Nrrd,
-    /// Bio-Rad confocal PIC: file id 12345 at offset 54, checked with the header fields.
-    Biorad,
-    /// MATLAB level 5 MAT file.
-    Mat,
 }
 
 /// The Cargo feature group a format belongs to (`common`, `professional`, camera raw).
@@ -105,17 +92,10 @@ impl Format {
             Self::Ico => cfg!(feature = "ico"),
             Self::Exr => cfg!(feature = "exr"),
             Self::Hdr => cfg!(feature = "hdr"),
-            Self::Miff => cfg!(feature = "miff"),
             Self::Icns => cfg!(feature = "icns"),
-            Self::Pgx => cfg!(feature = "pgx"),
-            Self::Fits => cfg!(feature = "fits"),
             Self::Dpx => cfg!(feature = "dpx"),
-            Self::Cineon => cfg!(feature = "cineon"),
             Self::Dds => cfg!(feature = "dds"),
             Self::Psd => cfg!(feature = "psd"),
-            Self::Nrrd => cfg!(feature = "nrrd"),
-            Self::Biorad => cfg!(feature = "biorad"),
-            Self::Mat => cfg!(feature = "mat"),
         }
     }
 
@@ -145,20 +125,9 @@ impl Format {
             | Self::Heif
             | Self::Svg
             | Self::Icns => FormatGroup::Common,
-            Self::JpegLossless
-            | Self::JpegLs
-            | Self::Jpeg2000
-            | Self::Htj2k
-            | Self::Rle
-            | Self::Fits
-            | Self::Dpx
-            | Self::Cineon
-            | Self::Psd
-            | Self::Miff
-            | Self::Nrrd
-            | Self::Mat
-            | Self::Biorad
-            | Self::Pgx => FormatGroup::Professional,
+            Self::JpegLossless | Self::JpegLs | Self::Jpeg2000 | Self::Htj2k | Self::Rle | Self::Dpx | Self::Psd => {
+                FormatGroup::Professional
+            }
             Self::Raw => FormatGroup::CameraRaw,
         }
     }
@@ -188,17 +157,10 @@ impl Format {
             Self::Ico => "ico",
             Self::Exr => "exr",
             Self::Hdr => "hdr",
-            Self::Miff => "miff",
             Self::Icns => "icns",
-            Self::Pgx => "pgx",
-            Self::Fits => "fits",
             Self::Dpx => "dpx",
-            Self::Cineon => "cineon",
             Self::Dds => "dds",
             Self::Psd => "psd",
-            Self::Nrrd => "nrrd",
-            Self::Biorad => "biorad",
-            Self::Mat => "mat",
         }
     }
 
@@ -228,17 +190,10 @@ impl Format {
             Self::Tga => &["tga", "icb", "vda", "vst"],
             Self::Gif => &["gif"],
             Self::Ico => &["ico", "cur"],
-            Self::Miff => &["miff"],
             Self::Icns => &["icns"],
-            Self::Pgx => &["pgx"],
-            Self::Fits => &["fits", "fit", "fts"],
             Self::Dpx => &["dpx"],
-            Self::Cineon => &["cin"],
             Self::Dds => &["dds"],
             Self::Psd => &["psd", "psb"],
-            Self::Biorad => &["pic"],
-            Self::Nrrd => &["nrrd", "nhdr"],
-            Self::Mat => &["mat"],
             Self::Exr => &["exr"],
             Self::Hdr => &["hdr", "rgbe", "xyze"],
         }
@@ -275,14 +230,11 @@ impl Format {
             Self::Gif => "image/gif",
             Self::Ico => "image/vnd.microsoft.icon",
             Self::Icns => "image/x-icns",
-            Self::Fits => "image/fits",
             Self::Dds => "image/vnd.ms-dds",
             Self::Psd => "image/vnd.adobe.photoshop",
             Self::Exr => "image/aces",
             Self::Hdr => "image/vnd.radiance",
-            Self::Rle | Self::Miff | Self::Pgx | Self::Dpx | Self::Cineon | Self::Nrrd | Self::Biorad | Self::Mat => {
-                "application/octet-stream"
-            }
+            Self::Rle | Self::Dpx => "application/octet-stream",
         }
     }
 
@@ -340,9 +292,6 @@ impl Format {
         if is_bmp(bytes) {
             return Some(Self::Bmp);
         }
-        if bytes.starts_with(b"SIMPLE  =") {
-            return Some(Self::Fits);
-        }
         if bytes.starts_with(b"8BPS") {
             return Some(Self::Psd);
         }
@@ -352,32 +301,14 @@ impl Format {
         if bytes.starts_with(b"SDPX") || bytes.starts_with(b"XPDS") {
             return Some(Self::Dpx);
         }
-        if bytes.starts_with(&[0x80, 0x2A, 0x5F, 0xD7]) || bytes.starts_with(&[0xD7, 0x5F, 0x2A, 0x80]) {
-            return Some(Self::Cineon);
-        }
         if bytes.starts_with(&[0x76, 0x2F, 0x31, 0x01]) {
             return Some(Self::Exr);
         }
         if bytes.starts_with(b"#?RADIANCE") || bytes.starts_with(b"#?RGBE") {
             return Some(Self::Hdr);
         }
-        if bytes.starts_with(b"PG ML ") || bytes.starts_with(b"PG LM ") {
-            return Some(Self::Pgx);
-        }
-        if bytes.len() >= 9 && bytes.starts_with(b"NRRD000") && bytes[7].is_ascii_digit() && bytes[8] == b'\n' {
-            return Some(Self::Nrrd);
-        }
-        if crate::codecs::looks_like_biorad(bytes) {
-            return Some(Self::Biorad);
-        }
-        if bytes.len() >= 128 && bytes.starts_with(b"MATLAB 5.0 MAT-file") {
-            return Some(Self::Mat);
-        }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);
-        }
-        if bytes.starts_with(b"id=ImageMagick") {
-            return Some(Self::Miff);
         }
         if looks_like_svg(bytes) || crate::codecs::looks_like_svgz(bytes) {
             return Some(Self::Svg);

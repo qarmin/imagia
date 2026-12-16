@@ -118,8 +118,6 @@ pub enum EncodeFloat {
     Hdr,
     /// Portable float map, little-endian (gray or RGB; alpha is dropped).
     Pfm,
-    /// FITS with BITPIX -32 (gray or RGB planes).
-    Fits,
     /// TIFF with 32-bit float samples and Deflate.
     Tiff,
     /// DDS with BC6H (unsigned half-float blocks, DX10 header), lossy; alpha is dropped and gray becomes RGB.

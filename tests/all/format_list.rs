@@ -7,7 +7,7 @@ fn all_lists_every_variant_once_in_declaration_order() {
     for (index, format) in Format::ALL.iter().enumerate() {
         assert_eq!(*format as usize, index, "{format:?}");
     }
-    assert_eq!(Format::ALL.len(), Format::Mat as usize + 1);
+    assert_eq!(Format::ALL.len(), Format::Psd as usize + 1);
     assert_eq!(Format::ALL.iter().collect::<HashSet<_>>().len(), Format::ALL.len());
 }
 

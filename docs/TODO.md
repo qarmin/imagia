@@ -81,7 +81,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Format and extension lists for file finders (czkawka)
 - `Format::Raw::extensions()` lists 23 extensions (rwl checked with the Leica samples); check dcs, crw, ari, cap (no sample) and the other extensions `rawler` reads against sample files and add those that decode.
-- Extension aliases: ImageMagick-written files already match the table for 63 extensions (`tests/all/format_list.rs`, covering dib, cur, icb vda vst, the PNM family, psb, jp2 j2k j2c jpc, fits, dpx, cin, psd, miff, mat, pcx sgi ras xbm xpm xwd and more); still unchecked against real files from another writer: jfif ljpg jls jpx jph jhc hif avifs, the camera raw extensions, rle bw rgbe xyze icns fit cut xcursor pic rla msp ktx ktx2 vtf pat gbr pkm astc fli flc nrrd nhdr urle pix als iff lbm tim scr koa kla aas dd jj sc2 mac pntg macpaint img pi1-pi3 pc1-pc3 neo, and `ico`/`cur` frame handling.
+- Extension aliases: ImageMagick-written files already match the table for 63 extensions (`tests/all/format_list.rs`, covering dib, cur, icb vda vst, the PNM family, psb, jp2 j2k j2c jpc, dpx, psd, pcx sgi ras xbm xpm xwd and more); still unchecked against real files from another writer: jfif ljpg jls jpx jph jhc hif avifs, the camera raw extensions, rle bw rgbe xyze icns cut xcursor pic rla msp ktx ktx2 vtf pat gbr pkm astc fli flc urle pix als iff lbm tim scr koa kla aas dd jj sc2 mac pntg macpaint img pi1-pi3 pc1-pc3 neo, and `ico`/`cur` frame handling.
 
 ## Camera RAW (own decoder, `docs/FORMATS.md`)
 - Drop `rawler` and its LGPL note from `LICENSE_THIRD_PARTY` once every format in the README table is covered by the own decoder; until then `Decode` fuzz targets keep skipping `Format::Raw`. Look at the colour estimate of the Sony RX10M2, RX1R and Epson R-D1 files, further from LibRaw than rawler's.
@@ -136,8 +136,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ### OpenEXR
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
 
-### MIFF, DDS
-- MIFF: LZMA files larger than 128x128 (ImageMagick 7.1.2 hangs writing them, so none can be generated).
+### DDS
 - DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 mode 4 from an encoder.
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
@@ -188,7 +187,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - More decoder columns: libheif and libavif via bindings (needs bindgen and clang), `zune-heic`, `avif-parse` + rav1d, `zune-image` crates, `zenjpeg`, `jxl-oxide` per feature, `exr`, `gif`, `bmp`/`tga`/`qoi` crates, `rawler`, `turbojpeg`, CharLS, OpenJPEG (multi-thread too), libjxl (`c-reference` feature), OpenJPH.
 - Lossless formats: require bit-exact and flag any `diffN`; lossy formats: PSNR or SSIMULACRA2 against the original, plus decode time per decoder.
 - Full runs of `just bench-slow`, `bench-fast`, `bench-ultrafast` (`docs/results/BENCHMARKS.md`) on an idle machine, then the numbers in `README.md`.
-- Harness issues: install `cjpegli`; ffmpeg decodes our JPEG lossless RGB file differently from imagia and libjpeg-turbo 3 (PSNR 13, which side is right; the row is a `diff` rule in `scripts/benchlib/known.py` until settled); raw and resize items in the main harness; verify the "unverified" reasons of the `diff` rules in `scripts/benchlib/known.py` against a third decoder (cineon, fits, premultiplied alpha, RGBA PCX and PSD, 1-bit PCX, TIFF associated alpha, 16-bit gray J2K, `oiiotool` values).
+- Harness issues: install `cjpegli`; ffmpeg decodes our JPEG lossless RGB file differently from imagia and libjpeg-turbo 3 (PSNR 13, which side is right; the row is a `diff` rule in `scripts/benchlib/known.py` until settled); raw and resize items in the main harness; verify the "unverified" reasons of the `diff` rules in `scripts/benchlib/known.py` against a third decoder (premultiplied alpha, RGBA PCX and PSD, 1-bit PCX, TIFF associated alpha, 16-bit gray J2K, `oiiotool` values).
 
 ## Decoder differences found by `scripts/compare_tree.py` (libheif with HEVC from `scripts/build_heif_reference.sh`)
 - AVIF grids whose `dimg` list mixes colour and alpha tiles (`color_grid_alpha_grid_tile_shared_in_dimg.avif`, `..._shared_tiles.avif`).
@@ -224,7 +223,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - Adding EXIF to GIF (the format has no EXIF block; only an XMP extension exists).
 - Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
 - HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
-- Listing and editing metadata of RAW, DNG, JPEG 2000, OpenEXR and FITS files; writing XMP structures (full RDF model).
+- Listing and editing metadata of RAW, DNG, JPEG 2000 and OpenEXR files; writing XMP structures (full RDF model).
 - Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
 
 ## proc

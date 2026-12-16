@@ -83,15 +83,8 @@ jpeg-ls = []
 jpeg2000 = []
 htj2k = ["jpeg2000"]
 rle = []
-fits = []
 dpx = []
-cineon = []
 psd = ["dep:miniz_oxide"]
-miff = ["dep:miniz_oxide"]
-nrrd = ["dep:miniz_oxide"]
-mat = ["dep:miniz_oxide"]
-biorad = []
-pgx = []
 # Apple icon files (PNG icons); part of `common`
 icns = ["png"]
 # vector: own SVG renderer (parsing and style resolution are ours; XML, attribute grammar, CSS and the 2D rasteriser are crates)
@@ -105,7 +98,7 @@ proc = []
 
 # --- groups of formats ---
 common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "avif-encode", "heif", "svg", "icns"]
-professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
+professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "dpx", "psd"]
 
 # --- adapters (not part of a group) ---
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]

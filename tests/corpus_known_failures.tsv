@@ -41,10 +41,6 @@ exr/src00-64x48-oiio-float-rgb-pxr24.exr	16-bit instead of 32-bit
 exr/src00-64x48-oiio-float-rgb-rle.exr	16-bit instead of 32-bit
 exr/src00-64x48-oiio-float-rgb-zip.exr	16-bit instead of 32-bit
 exr/src00-64x48-oiio-float-rgb-zips.exr	16-bit instead of 32-bit
-fits/src00-61x37-float32.fits	16-bit instead of 32-bit
-fits/src00-61x37-float64.fits	16-bit instead of 64-bit
-fits/src00-64x48-float32.fits	16-bit instead of 32-bit
-fits/src00-64x48-float64.fits	16-bit instead of 64-bit
 hdr/src00-61x37-rgb-float.hdr	16-bit instead of 32-bit
 hdr/src00-64x48-rgb-float.hdr	16-bit instead of 32-bit
 pnm/src00-61x37-pfm-gray.pfm	16-bit instead of 32-bit

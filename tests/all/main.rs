@@ -39,15 +39,7 @@ mod exr_deep;
 mod exr_dwa;
 mod exr_partial;
 mod external;
-mod fits_wide;
-#[cfg(all(
-    feature = "exr",
-    feature = "pnm",
-    feature = "fits",
-    feature = "hdr",
-    feature = "tiff",
-    feature = "dds"
-))]
+#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
 mod float_images;
 mod format_list;
 mod gain_map_libavif;
@@ -120,8 +112,6 @@ mod metadata;
 mod metadata_write;
 mod metadata_write_heif;
 mod metadata_write_jxl;
-mod miff_cmyk;
-mod miff_compressions;
 #[cfg(all(
     feature = "avif",
     feature = "heif",
@@ -130,7 +120,6 @@ mod miff_compressions;
     feature = "jxl"
 ))]
 mod modern_damaged_files;
-mod nrrd_files;
 mod ops_adjust;
 mod ops_compose;
 mod ops_filter;

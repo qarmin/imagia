@@ -145,7 +145,7 @@ fn disabled(feature: &'static str) -> Error {
 fn has_no_metadata(format: Format) -> bool {
     matches!(
         format,
-        Format::Qoi | Format::Pnm | Format::Bmp | Format::Tga | Format::Ico | Format::Svg | Format::Rle | Format::Pgx
+        Format::Qoi | Format::Pnm | Format::Bmp | Format::Tga | Format::Ico | Format::Svg | Format::Rle
     )
 }
 

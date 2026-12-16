@@ -43,7 +43,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
     Decode::new(bytes).run()
 }
 
-/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF, BC6H and FITS floats) unclamped;
+/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF and BC6H floats) unclamped;
 /// every other format is converted to 0..1.
 pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
     Decode::new(bytes).run_float()

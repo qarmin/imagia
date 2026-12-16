@@ -18,14 +18,8 @@ mod bcn_enc_alpha;
 mod bcn_enc_bc6h;
 #[cfg(feature = "dds")]
 mod bcn_enc_subsets;
-#[cfg(feature = "biorad")]
-mod biorad;
 #[cfg(feature = "bmp")]
 mod bmp;
-#[cfg(any(feature = "miff", feature = "nrrd"))]
-mod bzip2;
-#[cfg(feature = "cineon")]
-mod cineon;
 #[cfg(feature = "dds")]
 mod dds;
 #[cfg(feature = "raw")]
@@ -34,8 +28,6 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
-#[cfg(feature = "fits")]
-mod fits;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "gif")]
@@ -76,20 +68,12 @@ pub(crate) mod jxl_dec;
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 mod jxl_lossy;
-#[cfg(any(feature = "miff", feature = "tiff"))]
+#[cfg(feature = "tiff")]
 mod lzma;
-#[cfg(feature = "mat")]
-mod mat;
-#[cfg(feature = "miff")]
-mod miff;
 #[cfg(any(feature = "gif", feature = "png"))]
 mod neuquant;
-#[cfg(feature = "nrrd")]
-mod nrrd;
 #[cfg(any(feature = "bmp", feature = "tga"))]
 mod palette;
-#[cfg(feature = "pgx")]
-mod pgx;
 #[cfg(feature = "png")]
 pub(crate) mod png;
 #[cfg(feature = "pnm")]
@@ -122,7 +106,7 @@ mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;
-#[cfg(any(feature = "nrrd", feature = "svg"))]
+#[cfg(feature = "svg")]
 mod gzip;
 #[cfg(feature = "svg")]
 mod svg;
@@ -132,17 +116,6 @@ pub(crate) use svg::Metrics as SvgMetrics;
 pub use svg::SvgFonts;
 #[cfg(feature = "svg")]
 pub(crate) use svg::resources::intern as intern_svg_dir;
-
-/// Bio-Rad PIC is recognised by a file id inside the header, so detection asks the codec when it is compiled in.
-pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
-    #[cfg(feature = "biorad")]
-    return biorad::looks_like_biorad(bytes);
-    #[cfg(not(feature = "biorad"))]
-    return {
-        let _ = bytes;
-        false
-    };
-}
 
 /// A gzip stream whose content is an SVG document (`.svgz`); detection inflates only the head.
 pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {
@@ -500,12 +473,6 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Gif => full(gif::decode(bytes, options)),
             #[cfg(feature = "ico")]
             Format::Ico => full(ico::decode(bytes, options)),
-            #[cfg(feature = "mat")]
-            Format::Mat => full(mat::decode(bytes, options)),
-            #[cfg(feature = "nrrd")]
-            Format::Nrrd => full(nrrd::decode(bytes, options)),
-            #[cfg(feature = "biorad")]
-            Format::Biorad => full(biorad::decode(bytes, options)),
             #[cfg(feature = "svg")]
             Format::Svg => svg::decode(bytes, options).map(|image| (image, true)),
             #[cfg(feature = "exr")]
@@ -514,16 +481,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Hdr => full(hdr::decode(bytes, options)),
             #[cfg(feature = "icns")]
             Format::Icns => full(icns::decode(bytes, options)),
-            #[cfg(feature = "pgx")]
-            Format::Pgx => full(pgx::decode(bytes, options)),
-            #[cfg(feature = "miff")]
-            Format::Miff => full(miff::decode(bytes, options)),
-            #[cfg(feature = "fits")]
-            Format::Fits => full(fits::decode(bytes, options)),
             #[cfg(feature = "dpx")]
             Format::Dpx => full(dpx::decode(bytes, options)),
-            #[cfg(feature = "cineon")]
-            Format::Cineon => full(cineon::decode(bytes, options)),
             #[cfg(feature = "dds")]
             Format::Dds => full(dds::decode(bytes, options)),
             #[cfg(feature = "psd")]
@@ -559,10 +518,6 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
         Format::Tiff => tiff::decode_float(bytes, options),
         #[cfg(feature = "dds")]
         Format::Dds => dds::decode_float(bytes, options),
-        #[cfg(feature = "fits")]
-        Format::Fits => fits::decode_float(bytes, options),
-        #[cfg(feature = "nrrd")]
-        Format::Nrrd => nrrd::decode_float(bytes, options),
         #[cfg(feature = "psd")]
         Format::Psd => psd::decode_float(bytes, options),
         #[cfg(feature = "jxl")]
@@ -578,7 +533,6 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } | EncodeFloat::ExrTiled { .. } => Format::Exr,
         EncodeFloat::Hdr => Format::Hdr,
         EncodeFloat::Pfm => Format::Pnm,
-        EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
         EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
     };
@@ -597,8 +551,6 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
         #[cfg(feature = "pnm")]
         EncodeFloat::Pfm => Ok(pnm::encode_pfm_float(image)),
-        #[cfg(feature = "fits")]
-        EncodeFloat::Fits => Ok(fits::encode_float(image)),
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
@@ -897,12 +849,6 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Gif => gif::encode(image),
         #[cfg(feature = "ico")]
         Encode::Ico => ico::encode(image),
-        #[cfg(feature = "mat")]
-        Encode::Mat => mat::encode(image),
-        #[cfg(feature = "nrrd")]
-        Encode::Nrrd => nrrd::encode(image),
-        #[cfg(feature = "biorad")]
-        Encode::Biorad => biorad::encode(image),
         #[cfg(feature = "ico")]
         Encode::Cur { x, y } => ico::encode_cursor(image, (x, y)),
         #[cfg(feature = "ico")]
@@ -919,10 +865,6 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::TgaRle => tga::encode_rle(image),
         #[cfg(feature = "tga")]
         Encode::TgaPalette { rle } => tga::encode_palette(image, rle),
-        #[cfg(feature = "miff")]
-        Encode::MiffRle => miff::encode_rle(image),
-        #[cfg(feature = "miff")]
-        Encode::MiffZip => miff::encode_zip(image),
         #[cfg(feature = "heif")]
         Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
         #[cfg(feature = "heif")]
@@ -947,22 +889,14 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Dng => dng::encode(image),
         #[cfg(feature = "psd")]
         Encode::Psd => psd::encode(image),
-        #[cfg(feature = "miff")]
-        Encode::Miff => miff::encode(image),
-        #[cfg(feature = "pgx")]
-        Encode::Pgx => pgx::encode(image),
         #[cfg(feature = "hdr")]
         Encode::Hdr => Ok(hdr::encode(image)),
         #[cfg(feature = "exr")]
         Encode::Exr => exr::encode(image),
         #[cfg(feature = "icns")]
         Encode::Icns => icns::encode(image),
-        #[cfg(feature = "fits")]
-        Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]
         Encode::Dpx => dpx::encode(image),
-        #[cfg(feature = "cineon")]
-        Encode::Cineon => cineon::encode(image),
         #[cfg(feature = "dds")]
         Encode::Dds => dds::encode(image),
         #[cfg(feature = "dds")]

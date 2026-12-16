@@ -64,22 +64,13 @@ pub enum Encoder {
     IcoPng,
     Cur,
     Psd,
-    Miff,
-    MiffRle,
-    MiffZip,
     Icns,
-    Pgx,
     Hdr,
     Exr,
-    Fits,
     Dpx,
-    Cineon,
     Dds,
     DdsMips,
     DdsBlock,
-    Nrrd,
-    Biorad,
-    Mat,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -772,22 +763,13 @@ impl Reader<'_> {
                 Encode::Cur { x, y }
             }
             Encoder::Psd => Encode::Psd,
-            Encoder::Miff => Encode::Miff,
-            Encoder::MiffRle => Encode::MiffRle,
-            Encoder::MiffZip => Encode::MiffZip,
             Encoder::Icns => Encode::Icns,
-            Encoder::Pgx => Encode::Pgx,
             Encoder::Hdr => Encode::Hdr,
             Encoder::Exr => Encode::Exr,
-            Encoder::Fits => Encode::Fits,
             Encoder::Dpx => Encode::Dpx,
-            Encoder::Cineon => Encode::Cineon,
             Encoder::Dds => Encode::Dds,
             Encoder::DdsMips => Encode::DdsMips,
             Encoder::DdsBlock => Encode::DdsBlock { format: self.block() },
-            Encoder::Nrrd => Encode::Nrrd,
-            Encoder::Biorad => Encode::Biorad,
-            Encoder::Mat => Encode::Mat,
         }
     }
 }
@@ -951,16 +933,10 @@ mod tests {
             Encode::IcoPng => Encoder::IcoPng,
             Encode::Cur { .. } => Encoder::Cur,
             Encode::Psd => Encoder::Psd,
-            Encode::Miff => Encoder::Miff,
-            Encode::MiffRle => Encoder::MiffRle,
-            Encode::MiffZip => Encoder::MiffZip,
             Encode::Icns => Encoder::Icns,
-            Encode::Pgx => Encoder::Pgx,
             Encode::Hdr => Encoder::Hdr,
             Encode::Exr => Encoder::Exr,
-            Encode::Fits => Encoder::Fits,
             Encode::Dpx => Encoder::Dpx,
-            Encode::Cineon => Encoder::Cineon,
             Encode::Dds => Encoder::Dds,
             Encode::DdsMips => Encoder::DdsMips,
             Encode::DdsBlock { .. } => Encoder::DdsBlock,
@@ -968,9 +944,6 @@ mod tests {
             Encode::Dng => Encoder::Dng,
             Encode::HeifJpeg { .. } => Encoder::HeifJpeg,
             Encode::Avif { .. } => Encoder::Avif,
-            Encode::Nrrd => Encoder::Nrrd,
-            Encode::Biorad => Encoder::Biorad,
-            Encode::Mat => Encoder::Mat,
         }
     }
 
