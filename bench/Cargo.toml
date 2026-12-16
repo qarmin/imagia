@@ -12,13 +12,13 @@ default = []
 c-reference = ["dep:charls", "dep:openjpeg-sys", "dep:jpegxl-rs", "dep:turbojpeg-sys", "dep:turbojpeg", "dep:cc"]
 
 [dependencies]
-imagia = { path = "..", features = ["all", "resize", "metadata", "dicom-rs"] }
+imagia = { path = "..", features = ["common", "professional", "raw", "resize", "metadata", "dicom-rs"] }
 codecsls = "=0.1.0"
-dcmnorm-jpegls = "0.28"
+dcmnorm-jpegls = "0.31"
 openjp2 = { version = "=0.7.2", default-features = false }
 hayro-jpeg2000 = "0.6"
 htj2k = "0.1"
-jxl-encoder = { version = "0.3", default-features = false, features = ["std"] }
+jxl-encoder = { version = "0.4", default-features = false, features = ["std"] }
 jxl-oxide = { version = "0.12", default-features = false, features = ["rayon"] }
 jpeg-decoder = { version = "0.3", default-features = false }
 zune-jpeg = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca0" }
@@ -26,7 +26,7 @@ zune-core = { git = "https://github.com/etemesi254/zune-image", rev = "5a5162eca
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 zenjpeg = "0.8"
 enough = "0.4"
-mozjpeg-rs = "0.9"
+mozjpeg-rs = "0.10"
 fast_image_resize = "6"
 pic-scale-safe = "0.1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

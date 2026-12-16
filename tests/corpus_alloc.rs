@@ -1,6 +1,6 @@
 //! Header fields set to huge values must be stopped by `Limits` before a decoder allocates: no single allocation may
 //! exceed four times `max_bytes` while decoding a damaged corpus file.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::{

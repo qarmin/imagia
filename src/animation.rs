@@ -167,18 +167,6 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
         Format::Jxl => crate::codecs::jxl_frames(bytes, options),
         #[cfg(feature = "avif")]
         Format::Avif => crate::codecs::avif_frames(bytes, options),
-        #[cfg(feature = "xcursor")]
-        Format::Xcursor => crate::codecs::xcursor_frames(bytes, options),
-        #[cfg(feature = "pcx")]
-        Format::Dcx => Ok(crate::codecs::dcx_pages(bytes, options)?
-            .into_iter()
-            .map(|image| Frame { image, delay_ms: 0 })
-            .collect()),
-        #[cfg(feature = "ktx")]
-        Format::Ktx => Ok(crate::codecs::ktx_pages(bytes, options)?
-            .into_iter()
-            .map(|image| Frame { image, delay_ms: 0 })
-            .collect()),
         #[cfg(feature = "dds")]
         Format::Dds => Ok(crate::codecs::dds_pages(bytes, options)?
             .into_iter()
@@ -196,7 +184,7 @@ pub(crate) fn decode_frames(format: Format, bytes: &[u8], options: &DecodeOption
     }
 }
 
-/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP and JPEG XL have animated encoders, TIFF and DCX write one page per frame (any sizes, delays are dropped), Xcursor one image chunk per frame with its delay, ICO one entry per frame (each up to 256x256).
+/// Encodes an animation; `loops` is the repeat count of a GIF (0 = forever). GIF, PNG (APNG), WebP and JPEG XL have animated encoders, TIFF writes one page per frame (any sizes, delays are dropped), ICO one entry per frame (each up to 256x256).
 pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result<Vec<u8>> {
     match how {
         #[cfg(feature = "gif")]
@@ -214,10 +202,6 @@ pub fn encode_frames(frames: &[Frame], how: crate::Encode, loops: u16) -> Result
             &frames.iter().map(|f| &f.image).collect::<Vec<_>>(),
             matches!(how, crate::Encode::IcoPng),
         ),
-        #[cfg(feature = "xcursor")]
-        crate::Encode::Xcursor => crate::codecs::xcursor_encode_frames(frames),
-        #[cfg(feature = "pcx")]
-        crate::Encode::Dcx => crate::codecs::dcx_encode_pages(&frames.iter().map(|f| &f.image).collect::<Vec<_>>()),
         #[cfg(feature = "tiff")]
         crate::Encode::Tiff | crate::Encode::TiffWith { .. } => {
             let compression = match how {

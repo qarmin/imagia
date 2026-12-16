@@ -59,6 +59,8 @@ avif = [
     "dep:to_method",
     "dep:zerocopy",
 ]
+# AVIF encoder: the vendored rav1e as AV1 encoder (pure Rust, no assembly) and an own container writer
+avif-encode = ["avif", "dep:arrayvec", "dep:aligned-vec", "dep:num-traits"]
 # --- codecs ---
 # common: formats found everywhere
 jpeg = []
@@ -81,60 +83,12 @@ jpeg-ls = []
 jpeg2000 = []
 htj2k = ["jpeg2000"]
 rle = []
-fits = []
 dpx = []
-cineon = []
 psd = ["dep:miniz_oxide"]
-miff = ["dep:miniz_oxide"]
-nrrd = ["dep:miniz_oxide"]
-mat = ["dep:miniz_oxide"]
-biorad = []
-pgx = []
-# uncommon: still in use, but rarely met
-farbfeld = []
-pcx = []
-sgi = []
-sun = []
-wbmp = []
-xbm = []
-xpm = []
-xwd = []
+# Apple icon files (PNG icons); part of `common`
 icns = ["png"]
-avs = []
-mtv = []
-viff = []
-rla = []
-softimage = []
-utahrle = []
-pix = []
-ktx = ["dep:miniz_oxide", "dds", "astc"]
-vtf = ["dds"]
-pkm = []
-astc = []
-palm = []
-otb = []
-cut = []
-xcursor = []
 # vector: own SVG renderer (parsing and style resolution are ours; XML, attribute grammar, CSS and the 2D rasteriser are crates)
 svg = ["dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
-msp = []
-gimppat = []
-gimpbrush = []
-fli = []
-# retro: home computers and old workstations
-hrz = []
-ilbm = []
-sixel = []
-degas = []
-neochrome = []
-gem = []
-scr = []
-tim = []
-koala = []
-artstudio = []
-doodle = []
-msx = []
-macpaint = []
 # crates that do the work (not our own code)
 # clean-room camera raw decoder, see docs/FORMATS.md
 raw = ["jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]
@@ -142,14 +96,11 @@ resize = ["dep:fast_image_resize"]
 # imageproc-like processing: morphology, warps, components, contours, drawing, Canny, corners, Hough, template matching
 proc = []
 
-# --- groups of formats (`all` is every codec, none of the functions and adapters) ---
-common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "heif", "svg"]
-professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
-uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "astc", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
-retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
-all = ["common", "professional", "uncommon", "retro", "raw"]
+# --- groups of formats ---
+common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "avif-encode", "heif", "svg", "icns"]
+professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "dpx", "psd"]
 
-# --- adapters (not part of `all`) ---
+# --- adapters (not part of a group) ---
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
 
 # --- behaviour ---
@@ -174,7 +125,7 @@ fast_image_resize = { version = "6", optional = true }
 dicom-encoding = { version = "0.10", optional = true }
 # dicom-rs adapters: `Tag` and the attribute operations used to update the dataset after a frame was re-encoded
 dicom-core = { version = "0.10", optional = true }
-# zlib/deflate compression and decompression with size limits: PNG, TIFF, EXR, PSD, MIFF, NRRD, MAT, KTX, HEIF unci, DICOM deflated, metadata
+# zlib/deflate compression and decompression with size limits: PNG, TIFF, EXR, PSD, MIFF, NRRD, MAT, HEIF unci, DICOM deflated, metadata
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"], optional = true }
 # fast inflate for the PNG, TIFF and EXR decoders (miniz_oxide is the fallback and the compressor)
 fdeflate = { version = "0.3", optional = true }
@@ -215,6 +166,13 @@ unicode-script = { version = "0.5.9", optional = true }
 unicode-vo = { version = "0.1.0", optional = true }
 # feature `svg`: arc length of the curves text follows (the same numeric method as resvg, so glyphs land on the same pixels)
 kurbo = { version = "0.13.1", default-features = false, features = ["std"], optional = true }
+# dependencies of the vendored rav1e (the AV1 encoder of feature `avif-encode`)
+# fixed capacity vectors of the mode decision
+arrayvec = { version = "0.7", optional = true }
+# aligned plane buffers of the frames
+aligned-vec = { version = "0.6", optional = true }
+# integer and cast traits of the pixel types
+num-traits = { version = "0.2", optional = true }
 
 [lints]
 workspace = true
@@ -226,7 +184,7 @@ path = "tests/all/main.rs"
 [[test]]
 name = "corpus_alloc"
 path = "tests/corpus_alloc.rs"
-required-features = ["all"]
+required-features = ["common", "professional", "raw"]
 
 [[example]]
 name = "dicom_frame"
@@ -236,7 +194,7 @@ required-features = ["jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "r
 [[example]]
 name = "readme"
 path = "examples/readme.rs"
-required-features = ["all", "metadata"]
+required-features = ["common", "professional", "raw", "metadata"]
 
 [[example]]
 name = "raw_inspect"

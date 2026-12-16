@@ -1,6 +1,9 @@
 //! Lossless encoders on 1000x700 images (several tiles, groups and strips): encode, decode must give the same samples, and a second encode the same bytes.
 //! Slow, so it only builds with the `slow-tests` feature (`just test-slow`, run in CI).
-#![cfg(all(feature = "all", feature = "slow-tests"))]
+#![cfg(all(
+    all(feature = "common", feature = "professional", feature = "raw"),
+    feature = "slow-tests"
+))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imagia::{ColorType, Decode, Encode, Error, Image};

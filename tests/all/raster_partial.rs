@@ -1,7 +1,6 @@
 //! `Decode::partial` of QOI, farbfeld, PNM (ASCII, binary, PFM), TGA, DDS and PSD files cut at three quarters: the picture keeps its size and the part that was read.
 #![cfg(all(
     feature = "qoi",
-    feature = "farbfeld",
     feature = "pnm",
     feature = "tga",
     feature = "dds",

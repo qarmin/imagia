@@ -3,7 +3,7 @@
 set -euo pipefail
 out=fuzz/corpus/by_format
 mkdir -p "$out"
-cargo build --release -q --features all --example format_selector
+cargo build --release -q --features common,professional,raw --example format_selector
 selector=target/release/examples/format_selector
 for dir in tests/corpus/*/; do
     name=$(basename "$dir")

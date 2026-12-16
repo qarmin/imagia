@@ -1,0 +1,30 @@
+diff -ruN A/api/internal.rs B/api/internal.rs
+--- A/api/internal.rs	2026-12-16 19:14:58.720581656 +0100
++++ B/api/internal.rs	2026-12-16 19:14:58.724563275 +0100
+@@ -419,7 +419,7 @@
+     self
+       .frame_data
+       .iter()
+-      .skip_while(move |(&output_frameno, _)| {
++      .skip_while(move |&(&output_frameno, _)| {
+         output_frameno < self.output_frameno
+       })
+       .filter_map(|(fno, data)| data.as_ref().map(|data| (fno, data)))
+@@ -1414,7 +1414,7 @@
+     for subsequent_fi in self
+       .frame_data
+       .iter_mut()
+-      .skip_while(|(&output_frameno, _)| output_frameno <= cur_output_frameno)
++      .skip_while(|&(&output_frameno, _)| output_frameno <= cur_output_frameno)
+       // Here we want the next valid non-show-existing-frame inter frame.
+       //
+       // Copying to show-existing-frame frames isn't actually required
+@@ -1468,7 +1468,7 @@
+     self.output_frameno = self
+       .frame_data
+       .iter()
+-      .skip_while(|(&output_frameno, _)| output_frameno < self.output_frameno)
++      .skip_while(|&(&output_frameno, _)| output_frameno < self.output_frameno)
+       .find(|(_, data)| data.is_some())
+       .map(|(&output_frameno, _)| output_frameno)
+       .ok_or(EncoderStatus::NeedMoreData)?; // TODO: doesn't play well with the below check?

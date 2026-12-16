@@ -2,7 +2,7 @@
 //! Files of formats that imagia does not decode yet, or whose feature is off, are skipped. Variants that the
 //! decoders cannot handle yet are listed with a reason in `tests/corpus_known_failures.tsv`; a listed file that starts to decode
 //! fails the test so the list only shrinks. `IMAGIA_CORPUS_REPORT=file` writes one line per file.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::{

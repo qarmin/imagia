@@ -92,7 +92,7 @@ Multi-thread variants run unpinned with `threads = 4` by default (`--mt-threads`
 | decode, many formats | ffmpeg (25), magick (35), oiiotool (20) | external | yes, partial, partial | see above |
 | decode JPEG lossless | djpeg of libjpeg-turbo 3 (`tmp/tools/ljt`), ffmpeg | external | no, yes | none needed |
 | decode DCX, DDS, PSD | pillow (`scripts/benchlib/pil_convert.py`, includes about 50 ms of Python start and PIL import) | external | no | none needed |
-| decode and encode simple formats | Netpbm tools (xbmtopbm, xpmtoppm, wbmptopbm, mtvtoppm, avstopam, rasttopnm, pcxtoppm, sgitopnm, xwdtopnm, fitstopnm, tgatoppm, bmptopnm; pnmtorast, ppmtopcx, pnmtosgi, ppmtobmp, ppmtotga, pamtoqoi) | external | no | none needed |
+| decode and encode simple formats | Netpbm tools (xbmtopbm, xpmtoppm, wbmptopbm, mtvtoppm, avstopam, rasttopnm, pcxtoppm, sgitopnm, xwdtopnm, tgatoppm, bmptopnm; pnmtorast, ppmtopcx, pnmtosgi, ppmtobmp, ppmtotga, pamtoqoi) | external | no | none needed |
 | encode PNG optimized | oxipng, optipng -o2, pngcrush against imagia `PngWith { level: 10 }` | external | oxipng yes, others no | `--threads 1` |
 | encode JPEG-LS | ffmpeg `-c jpegls` | external | yes | `-threads 1` |
 | encode | imagia (23 encoder settings through `Image::encode_threaded`) | own; wrapper for JPEG 2000, HTJ2K | yes for PNG, TIFF, JPEG XL, partial for JPEG, WebP, JPEG 2000, HTJ2K, no for the simple formats | `encode_threaded(how, 1)` |

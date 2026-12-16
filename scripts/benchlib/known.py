@@ -47,8 +47,6 @@ RULES = [
     skip("image", "pnm", r"\.pfm$", "the image crate has no PFM"),
     skip("image", "pnm", r"ascii-row-comments", "the image crate fails on comments between ASCII rows"),
     skip("ffmpeg", "dpx", r"rgba-10bit", "ffmpeg has no RGBA 10-bit DPX"),
-    skip("ffmpeg", "fits", r"float64", "ffmpeg has no float64 FITS"),
-    skip("ffmpeg", "pcx", r"rgba", "ffmpeg has no RGBA PCX"),
     skip("ffmpeg", "psd", r".", "the ffmpeg PSD decoder fails on every file of the corpus"),
     skip("oiiotool", "tga", r"(colormapped|palette|15bit)", "oiiotool cannot write PNM for palette or 15-bit TGA"),
     skip("oiiotool", "tiff", r"(4bit|float64)", "oiiotool cannot write PNM for 4-bit or float64 TIFF"),
@@ -67,15 +65,10 @@ RULES = [
         "the tiff crate has no float, 32-bit, signed, Fax, palette or CIELab TIFF",
     ),
     skip("ffmpeg", "webp", r"(anmf|two-frames)", "ffmpeg does not decode animated WebP"),
-    skip("sgitopnm", "sgi", r"ffmpeg\.sgi", "sgitopnm rejects the RLE stream written by ffmpeg"),
     diff("magick", "avif", r"alpha-premultiplied", "unverified: premultiplied alpha is handled differently"),
     diff("magick", "heif", r"alpha-premultiplied", "unverified: premultiplied alpha is handled differently"),
     diff("ffmpeg", "bmp", r"argb4444", "unverified: alpha channel of a 4-bit ARGB BMP"),
     diff("magick", "bmp", r"argb4444", "unverified: alpha channel of a 4-bit ARGB BMP"),
-    diff("magick", "cineon", r".", "unverified: ImageMagick reads Cineon as logarithmic data"),
-    diff("fitstopnm", "fits", r".", "unverified: fitstopnm scales the samples to the data range"),
-    diff("ffmpeg", "fits", r"float", "float FITS samples are scaled differently"),
-    diff("magick", "fits", r"float", "float FITS samples are scaled differently"),
     diff("ffmpeg", "gif", r"rgba-transparent", "unverified: transparent pixels are composed onto a background"),
     diff("jpeg-decoder", "jpeg", r"(cmyk|ycck)", "the crate returns CMYK samples, the reference converts to RGB"),
     diff("ffmpeg", "jpeg", r"exif-orientation", "ffmpeg applies the EXIF orientation, the reference does not"),
@@ -94,12 +87,10 @@ RULES = [
         r"subsampled-422",
         "the reference crate does not convert sYCC; imagia equals opj_decompress (tests/all/j2k_subsampled.rs)",
     ),
-    diff("magick", "pcx", r"mono", "unverified: polarity of 1-bit PCX"),
-    diff("pcxtoppm", "pcx", r"rgba", "unverified: alpha plane of RGBA PCX"),
     diff("magick", "psd", r"rgba", "unverified: alpha of PSD"),
     diff("ffmpeg", "tiff", r"jpeg-ycbcr", "ffmpeg decodes YCbCr JPEG in TIFF differently; imagia equals ImageMagick"),
     diff(
-        "xwdtopnm", "xwd", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"
+        "xwdtopnm", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"
     ),
     diff(
         "oiiotool",

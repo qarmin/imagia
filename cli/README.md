@@ -26,4 +26,4 @@ From the repository: `just install` installs locally, `just install 192.168.1.50
 
 ## Features
 
-`all` (default) enables every codec group of the library; `common`, `professional`, `uncommon`, `retro` and `raw` select groups for a smaller binary. JPEG is always in, it is the format of the built-in photo.
+The default enables the groups `common`, `professional` and `raw`; each can be switched off for a smaller binary. JPEG is always in, it is the format of the built-in photo.

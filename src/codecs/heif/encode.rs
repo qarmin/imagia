@@ -2,20 +2,8 @@
 //! samples as an uncompressed `unci` item (ISO/IEC 23001-17, lossless). Readers that know those item types (libheif,
 //! this crate) show them.
 
+use super::write::{boxed, full_box, ispe};
 use crate::{ColorType, Image, Result, Subsampling};
-
-fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
-    let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-    out.extend_from_slice(&kind);
-    out.extend_from_slice(body);
-    out
-}
-
-fn full_box(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
-    let mut versioned = vec![0, 0, 0, 0];
-    versioned.extend_from_slice(body);
-    boxed(kind, &versioned)
-}
 
 /// `ftyp`, `meta` and `mdat` of a file with one primary item whose payload and properties are given.
 fn container(item_type: [u8; 4], brands: &[u8], payload: &[u8], properties: &[Vec<u8>]) -> Vec<u8> {
@@ -59,12 +47,6 @@ fn container(item_type: [u8; 4], brands: &[u8], payload: &[u8], properties: &[Ve
     let ftyp = boxed(*b"ftyp", &ftyp_body);
     let offset = (ftyp.len() + meta(0).len() + 8) as u32;
     [ftyp, meta(offset), boxed(*b"mdat", payload)].concat()
-}
-
-fn ispe(width: u32, height: u32) -> Vec<u8> {
-    let mut body = width.to_be_bytes().to_vec();
-    body.extend_from_slice(&height.to_be_bytes());
-    full_box(*b"ispe", &body)
 }
 
 pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {

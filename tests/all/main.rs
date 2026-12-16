@@ -2,10 +2,10 @@
 
 #[cfg(all(feature = "gif", feature = "png", feature = "webp"))]
 mod animation;
-mod astc_encode;
-mod astc_files;
 #[cfg(feature = "avif")]
 mod avif_common;
+#[cfg(feature = "avif-encode")]
+mod avif_encode;
 #[cfg(feature = "avif")]
 mod avif_encoded;
 #[cfg(feature = "avif")]
@@ -14,15 +14,16 @@ mod avif_sequence;
 mod bmp_damaged_files;
 mod bmp_dib;
 mod carve_partial;
-#[cfg(feature = "all")]
+#[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod codecs;
-#[cfg(feature = "all")]
+#[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus;
-#[cfg(feature = "all")]
+#[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus_hostile;
-#[cfg(feature = "all")]
+#[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus_round_trip;
 mod corpus_threads;
+mod custom_decoder;
 mod damage_partial;
 mod dds_encoders;
 mod dds_partial;
@@ -30,7 +31,6 @@ mod dds_snorm;
 mod decode_report;
 mod decode_rgba;
 mod decode_strict;
-mod decode_strict_simple;
 mod dicom_frames;
 #[cfg(feature = "dicom-rs")]
 mod dicom_rs_adapter;
@@ -40,18 +40,9 @@ mod exr_deep;
 mod exr_dwa;
 mod exr_partial;
 mod external;
-mod fits_wide;
-#[cfg(all(
-    feature = "exr",
-    feature = "pnm",
-    feature = "fits",
-    feature = "hdr",
-    feature = "tiff",
-    feature = "dds"
-))]
+#[cfg(all(feature = "exr", feature = "pnm", feature = "hdr", feature = "tiff", feature = "dds"))]
 mod float_images;
 mod format_list;
-mod frame_limits;
 mod gain_map_libavif;
 #[cfg(feature = "gif")]
 mod gif_local_palettes;
@@ -101,7 +92,6 @@ mod jxl_cicp;
 mod jxl_float_libjxl;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
-mod ktx_files;
 mod low_depth_encode;
 mod meta_exif;
 mod meta_heif;
@@ -123,8 +113,6 @@ mod metadata;
 mod metadata_write;
 mod metadata_write_heif;
 mod metadata_write_jxl;
-mod miff_cmyk;
-mod miff_compressions;
 #[cfg(all(
     feature = "avif",
     feature = "heif",
@@ -133,14 +121,12 @@ mod miff_compressions;
     feature = "jxl"
 ))]
 mod modern_damaged_files;
-mod nrrd_files;
 mod ops_adjust;
 mod ops_compose;
 mod ops_filter;
 mod ops_float;
 mod ops_resize;
 mod par;
-mod pkm_etc;
 #[cfg(feature = "webp")]
 mod placed_frames;
 #[cfg(feature = "png")]
@@ -154,18 +140,14 @@ mod proc_stats;
 mod psd_oiio_files;
 #[cfg(all(feature = "png", feature = "gif", feature = "webp", feature = "bmp"))]
 mod raster_damaged_files;
-mod raster_partial;
 mod raw_encode;
 mod raw_own;
-mod rla_files;
-#[cfg(all(feature = "all", feature = "slow-tests"))]
-mod round_trip_large;
 #[cfg(all(
-    feature = "common",
-    feature = "professional",
-    feature = "uncommon",
-    feature = "retro"
+    all(feature = "common", feature = "professional", feature = "raw"),
+    feature = "slow-tests"
 ))]
+mod round_trip_large;
+#[cfg(all(feature = "common", feature = "professional"))]
 mod simple_formats;
 #[cfg(feature = "svg")]
 mod svg;
@@ -201,6 +183,5 @@ mod tiff_reference_black_white;
 #[cfg(feature = "tiff")]
 mod tiff_variants;
 mod tiff_ycbcr;
-mod vtf_files;
 #[cfg(feature = "webp")]
 mod webp_resync;

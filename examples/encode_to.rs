@@ -6,15 +6,15 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let image = Decode::new(&std::fs::read(&args[1]).unwrap()).run().unwrap();
     let how = match args[2].as_str() {
-        "miff" => Encode::Miff,
+        "avif" => Encode::Avif {
+            quality: 75,
+            speed: 6,
+            alpha_quality: 90,
+            bits: 8,
+        },
         "icns" => Encode::Icns,
-        "pgx" => Encode::Pgx,
         "hdr" => Encode::Hdr,
         "exr" => Encode::Exr,
-        "nrrd" => Encode::Nrrd,
-        "vtf" => Encode::Vtf,
-        "rla" => Encode::Rla,
-        "softimage" => Encode::Softimage,
         "gif" => Encode::Gif,
         "webp" => Encode::Webp,
         "webpf" => Encode::WebpFast,
@@ -28,19 +28,6 @@ fn main() {
         },
         "webpl" => Encode::WebpLossy { quality: 75 },
         "rle" => Encode::Rle,
-        "pix" => Encode::Pix,
-        "sixel" => Encode::Sixel,
-        "tim" => Encode::Tim,
-        "scr" => Encode::Scr,
-        "koala" => Encode::Koala,
-        "artstudio" => Encode::ArtStudio,
-        "doodle" => Encode::Doodle,
-        "msx" => Encode::Msx,
-        "macpaint" => Encode::MacPaint,
-        "gem" => Encode::Gem,
-        "degas" => Encode::Degas,
-        "degaspacked" => Encode::DegasPacked,
-        "neochrome" => Encode::Neochrome,
         "dpx" => Encode::Dpx,
         other if other.starts_with("jxlcicp") => {
             let (primaries, transfer) = other[7..].split_once('_').unwrap();

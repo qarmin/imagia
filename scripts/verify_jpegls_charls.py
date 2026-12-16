@@ -2,7 +2,7 @@
 """Cross-checks our JPEG-LS coder with CharLS through DCMTK (dcmcjpls/dcmdjpls/dcm2img), in both directions.
 
 Usage: python3 -I scripts/verify_jpegls_charls.py IMAGE.png...
-Build first: cargo build --release --example encode_to --example dump_png --features all
+Build first: cargo build --release --example encode_to --example dump_png --features common,professional,raw
 ffmpeg is not usable as the reference: it decodes sample-interleaved (ILV 2) streams wrongly.
 """
 

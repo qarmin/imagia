@@ -1,0 +1,45 @@
+diff -ruN A/api/internal.rs B/api/internal.rs
+--- A/api/internal.rs	2026-12-16 19:14:58.704438490 +0100
++++ B/api/internal.rs	2026-12-16 19:14:58.708483660 +0100
+@@ -26,7 +26,7 @@
+ use crate::rav1e::tiling::Area;
+ use crate::rav1e::util::Pixel;
+ use arrayvec::ArrayVec;
+-use av_scenechange::SceneChangeDetector;
++use crate::rav1e::scenechange::SceneChangeDetector;
+ use std::cmp;
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::env;
+@@ -273,31 +273,7 @@
+     let seq = Arc::new(Sequence::new(enc));
+     let inter_cfg = InterConfig::new(enc);
+     let lookahead_distance = inter_cfg.keyframe_lookahead_distance() as usize;
+-    let mut keyframe_detector = SceneChangeDetector::new(
+-      (enc.width, enc.height),
+-      enc.bit_depth,
+-      av_scenechange::Rational32::new(
+-        enc.time_base.den as i32,
+-        enc.time_base.num as i32,
+-      ),
+-      enc.chroma_sampling,
+-      lookahead_distance,
+-      match enc.speed_settings.scene_detection_mode {
+-        super::SceneDetectionSpeed::Fast => {
+-          av_scenechange::SceneDetectionSpeed::Fast
+-        }
+-        super::SceneDetectionSpeed::Standard => {
+-          av_scenechange::SceneDetectionSpeed::Standard
+-        }
+-        super::SceneDetectionSpeed::None => {
+-          av_scenechange::SceneDetectionSpeed::None
+-        }
+-      },
+-      enc.min_key_frame_interval as usize,
+-      enc.max_key_frame_interval as usize,
+-      av_scenechange::CpuFeatureLevel::default(),
+-    );
+-    keyframe_detector.enable_cache();
++    let keyframe_detector = SceneChangeDetector::new();
+ 
+     ContextInner {
+       frame_count: 0,

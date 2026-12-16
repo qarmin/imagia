@@ -334,13 +334,8 @@ fn ours_encode(fmt: &str) -> Result<Encode> {
         "bmp" => Encode::Bmp,
         "tga" => Encode::Tga,
         "pnm" => Encode::Pnm,
-        "farbfeld" => Encode::Farbfeld,
         "psd" => Encode::Psd,
-        "sgi" => Encode::Sgi,
-        "sun" => Encode::Sun,
-        "miff" => Encode::Miff,
         "dds" => Encode::Dds,
-        "pcx" => Encode::Pcx,
         other => {
             return Err(BenchError::Unknown {
                 kind: "imagia encoder",

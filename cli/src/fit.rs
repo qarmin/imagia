@@ -21,27 +21,13 @@ enum Shape {
 
 fn shape(encoder: Encoder) -> Option<Shape> {
     match encoder {
-        Encoder::Hrz => Some(Shape::Exact(256, 240)),
-        Encoder::Scr | Encoder::Msx => Some(Shape::Exact(256, 192)),
-        Encoder::ArtStudio | Encoder::Doodle | Encoder::Degas | Encoder::DegasPacked | Encoder::Neochrome => {
-            Some(Shape::Exact(320, 200))
-        }
-        Encoder::MacPaint => Some(Shape::Exact(576, 720)),
         Encoder::Icns => Some(Shape::Exact(256, 256)),
         Encoder::Ico | Encoder::IcoPng | Encoder::Cur => Some(Shape::MaxSide(256)),
-        Encoder::Otb => Some(Shape::MaxSide(255)),
         _ => None,
     }
 }
 
 fn reshape(image: &Image, encoder: Encoder) -> imagia::Result<Option<Image>> {
-    if encoder == Encoder::Koala {
-        let two_colours = image
-            .resize(160, 200, Filter::Lanczos3)?
-            .dither_bilevel()?
-            .convert_bits(8)?;
-        return Ok(Some(two_colours.to_color(ColorType::Rgb).resize_nearest(320, 200)?));
-    }
     let resized = match shape(encoder) {
         Some(Shape::Exact(w, h)) if (image.width(), image.height()) != (w, h) => {
             image.resize(w, h, Filter::Lanczos3)?

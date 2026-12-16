@@ -9,6 +9,8 @@ mod container;
 pub(crate) mod embed;
 #[cfg(feature = "heif")]
 pub(crate) mod encode;
+#[cfg(any(feature = "heif", feature = "avif-encode"))]
+pub(crate) mod write;
 
 /// The `nclx` colour information of the primary item.
 pub(crate) fn raw_cicp(bytes: &[u8]) -> Option<crate::metadata::Cicp> {

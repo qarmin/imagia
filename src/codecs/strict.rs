@@ -25,8 +25,6 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Tiff => tiff(bytes),
         #[cfg(feature = "qoi")]
         Format::Qoi => qoi(bytes),
-        #[cfg(feature = "farbfeld")]
-        Format::Farbfeld => farbfeld(bytes),
         #[cfg(feature = "pnm")]
         Format::Pnm => pnm(bytes),
         #[cfg(feature = "dds")]
@@ -601,21 +599,6 @@ fn qoi(bytes: &[u8]) -> Result<()> {
         return Err(broken("qoi", "missing end marker"));
     }
     Ok(())
-}
-
-/// The file holds exactly the header and `width * height` 8-byte pixels.
-#[cfg(feature = "farbfeld")]
-fn farbfeld(bytes: &[u8]) -> Result<()> {
-    let bad = |m: &str| broken("farbfeld", m);
-    let head = bytes.get(8..16).ok_or_else(|| bad("truncated header"))?;
-    let width = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
-    let height = u64::from(u32::from_be_bytes([head[4], head[5], head[6], head[7]]));
-    let expected = 16 + width * height * 8;
-    match (bytes.len() as u64).cmp(&expected) {
-        std::cmp::Ordering::Less => Err(bad("file is shorter than the pixel data")),
-        std::cmp::Ordering::Greater => Err(bad("data after the pixels")),
-        std::cmp::Ordering::Equal => Ok(()),
-    }
 }
 
 /// The four length-prefixed sections fit in the file; raw image data has exactly `channels * height * row` bytes and RLE data ends where its byte counts say. ZIP data is not checked.

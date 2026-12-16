@@ -1,5 +1,5 @@
 //! xz container with LZMA2 data (the public domain `.xz` file format and LZMA specifications of the XZ Utils and LZMA
-//! SDK projects). Used by MIFF `compression=LZMA` and TIFF compression 34925 (libtiff puts a delta filter in front).
+//! SDK projects). Used by TIFF compression 34925 (libtiff puts a delta filter in front).
 //! Filter chains of LZMA2 with an optional delta filter are accepted (no branch converters); header CRC32s are
 //! checked, the integrity check of each block is skipped.
 

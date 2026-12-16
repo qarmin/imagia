@@ -76,7 +76,7 @@ fn export_all_writes_a_file_per_encoder() {
     let listing = ok(&["export-all", "--size", "64", "-o", path(&dir)]);
     let files = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(files, listing.lines().count());
-    assert!(files > 100, "{files} files");
+    assert!(files > 50, "{files} files");
 }
 
 #[test]
@@ -122,61 +122,6 @@ fn info_and_formats_run() {
             .lines()
             .any(|l| l.starts_with("Jpeg ") && l.contains("jpeg-progressive"))
     );
-}
-
-#[test]
-fn float_hdr_converts_to_float_ktx2() {
-    let dir = out_dir("float_ktx2");
-    let input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/corpus/hdr/src00-64x48-rgb-float.hdr");
-    let output = dir.join("out.ktx2");
-    let result = run(&["convert", path(&input), path(&output)]);
-    assert!(result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("float -> ktx2"));
-    let bytes = std::fs::read(&output).unwrap();
-    assert_eq!(&bytes[..12], b"\xABKTX 20\xBB\r\n\x1A\n");
-    assert_eq!(u32::from_le_bytes(bytes[12..16].try_into().unwrap()), 106);
-
-    let back = dir.join("back.pfm");
-    let result = run(&["convert", path(&output), path(&back)]);
-    assert!(result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("float -> pfm"));
-    assert!(std::fs::read(&back).unwrap().starts_with(b"PF"));
-}
-
-#[test]
-fn mips_option_writes_a_ktx2_mip_chain() {
-    let dir = out_dir("ktx2_mips");
-    let input = small_png(&dir);
-    let output = dir.join("mips.ktx2");
-    let result = run(&["convert", path(&input), path(&output), "--mips", "true"]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let bytes = std::fs::read(&output).unwrap();
-    let levels = u32::from_le_bytes(bytes[40..44].try_into().unwrap());
-    assert!(levels > 1, "{levels}");
-
-    let float_input = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/corpus/hdr/src00-64x48-rgb-float.hdr");
-    let float_output = dir.join("float_mips.ktx2");
-    let result = run(&["convert", path(&float_input), path(&float_output), "--mips", "true"]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let bytes = std::fs::read(&float_output).unwrap();
-    assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 7);
-
-    let result = run(&["convert", path(&input), path(&dir.join("x.png")), "--mips", "true"]);
-    assert!(!result.status.success());
-
-    let block_output = dir.join("block_mips.ktx2");
-    let result = run(&[
-        "convert",
-        path(&input),
-        path(&block_output),
-        "--encoder",
-        "ktx2-block",
-        "--mips",
-        "true",
-    ]);
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let bytes = std::fs::read(&block_output).unwrap();
-    assert!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()) > 1);
 }
 
 #[test]

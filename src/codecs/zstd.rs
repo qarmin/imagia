@@ -400,15 +400,6 @@ pub(crate) fn decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, Fail> {
     Ok(out)
 }
 
-/// Like `decompress`, but returns the whole blocks decoded before a cut or damaged one.
-#[cfg(feature = "ktx")]
-pub(crate) fn decompress_partial(data: &[u8], limit: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    let _ = decompress_into(data, limit, &mut out);
-    out.truncate(limit);
-    out
-}
-
 fn decompress_into(data: &[u8], limit: usize, out: &mut Vec<u8>) -> Result<(), Fail> {
     let mut at = 0;
     while at < data.len() && out.len() < limit {

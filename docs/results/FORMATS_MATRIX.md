@@ -6,7 +6,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## avif
 
-| variant | imagia (repo c706658-dirty) |
+| variant | imagia (repo 3ab62d4-dirty) |
 |---|---|
 | avifenc-12bit.avif | yes |
 | avifenc-400-10bit.avif | yes |
@@ -47,16 +47,9 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | libaom-alpha.avif | yes |
 | rav1e-420.avif | yes |
 
-## avs
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| rgb.avs | yes |
-| rgba.avs | yes |
-
 ## bmp
 
-| variant | imagia (repo c706658-dirty) | image (bmp) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (bmp) 0.25.10 |
 |---|---|---|
 | argb4444.bmp | yes | yes |
 | bitfields-rgb888.bmp | yes | yes |
@@ -85,27 +78,9 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | rgba-v5.bmp | yes | yes |
 | rgba32.bmp | yes | yes (layout 61x37x3) / yes (layout 64x48x3) |
 
-## cineon
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| gray10.cin | yes |
-| gray8.cin | yes |
-| rgb10.cin | yes |
-| rgb12-le.cin | yes |
-| rgb12.cin | yes |
-| rgb16.cin | yes |
-| rgb8.cin | yes |
-
-## dcx
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| two-pages.dcx | yes |
-
 ## dds
 
-| variant | imagia (repo c706658-dirty) | image (dds) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (dds) 0.25.10 |
 |---|---|---|
 | dxt1-cubemap.dds | yes | no / yes (diff1) |
 | dxt1-mipmaps.dds | yes | no / yes (diff1) |
@@ -122,7 +97,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## dpx
 
-| variant | imagia (repo c706658-dirty) |
+| variant | imagia (repo 3ab62d4-dirty) |
 |---|---|
 | gray16.dpx | yes |
 | gray8.dpx | yes |
@@ -139,7 +114,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## exr
 
-| variant | imagia (repo c706658-dirty) | image (exr) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (exr) 0.25.10 |
 |---|---|---|
 | float-rgb-zip16.exr | yes | yes (diff1) |
 | float-rgba-rle.exr | yes | yes (diff1) |
@@ -172,27 +147,9 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | oiio-uint32-gray.exr | yes | no |
 | oiiotool-multipart.exr | yes | yes |
 
-## farbfeld
-
-| variant | imagia (repo c706658-dirty) | image (farbfeld) 0.25.9 |
-|---|---|---|
-| rgb16.ff | yes | yes |
-| rgba16.ff | yes | yes |
-
-## fits
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| float32.fits | yes |
-| float64.fits | yes |
-| gray-ffmpeg.fits | yes |
-| gray16.fits | yes |
-| gray32.fits | yes |
-| gray8.fits | yes |
-
 ## gif
 
-| variant | imagia (repo c706658-dirty) | image (gif) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (gif) 0.25.10 |
 |---|---|---|
 | comment-extension.gif | yes | yes (layout 61x37x4) / yes (layout 64x48x4) |
 | gif87.gif | yes | yes (layout 61x37x4) / yes (layout 64x48x4) |
@@ -212,7 +169,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## hdr
 
-| variant | imagia (repo c706658-dirty) | image (hdr) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (hdr) 0.25.10 |
 |---|---|---|
 | flat-rgbe.hdr | yes | yes |
 | flat-xyze.hdr | yes | no |
@@ -222,7 +179,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## heif
 
-| variant | imagia (repo c706658-dirty) |
+| variant | imagia (repo 3ab62d4-dirty) |
 |---|---|
 | heif-enc-422-12bit.heic | yes |
 | heif-enc-444.heic | yes |
@@ -246,7 +203,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## htj2k
 
-| variant | imagia (repo c706658-dirty) |
+| variant | imagia (repo 3ab62d4-dirty) |
 |---|---|
 | ojph-gray-16bit.j2c | yes |
 | ojph-gray-lossless.j2c | yes |
@@ -262,7 +219,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## ico
 
-| variant | imagia (repo c706658-dirty) | image (ico) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (ico) 0.25.10 |
 |---|---|---|
 | cur-hotspot.cur | yes | no |
 | multi-size.ico | yes | yes |
@@ -271,34 +228,26 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | png-256.ico | yes | yes |
 | rgba.ico | yes | yes |
 
-## ilbm
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| ppmtoilbm-ham.iff | yes |
-| ppmtoilbm-palette.iff | yes |
-| ppmtoilbm-rgb24.iff | yes |
-
 ## jpeg
 
-| variant | imagia (repo c706658-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | image (jpeg) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | zune-jpeg 0.5.16-rc4 (git 5a5162e) | jpeg-decoder 0.3.2 | image (jpeg) 0.25.10 |
 |---|---|---|---|---|
-| 420-q10-qtables-standard.jpg | yes | yes | yes (diff1) | yes (diff1) |
-| 420-q50-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) |
-| 420-q90.jpg | yes | yes | yes (diff3) | yes (diff3) |
-| 420-restart-rows.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| 422-q90.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
-| 444-q100.jpg | yes | yes | yes (diff3) / yes (diff2) | yes (diff2) / yes (diff3) |
-| 444-q90.jpg | yes | yes | yes (diff3) | yes (diff2) |
-| 444-q95-progressive-optimized.jpg | yes | yes | yes (diff3) / yes (diff2) | yes (diff2) |
+| 420-q10-qtables-standard.jpg | yes | yes | yes (diff1) | yes |
+| 420-q50-progressive.jpg | yes | yes | yes (diff3) | yes |
+| 420-q90.jpg | yes | yes | yes (diff3) | yes |
+| 420-restart-rows.jpg | yes | yes | yes (diff3) | yes |
+| 422-q90.jpg | yes | yes | yes (diff3) | yes |
+| 444-q100.jpg | yes | yes | yes (diff3) / yes (diff2) | yes |
+| 444-q90.jpg | yes | yes | yes (diff3) | yes |
+| 444-q95-progressive-optimized.jpg | yes | yes | yes (diff3) / yes (diff2) | yes |
 | cjpeg-12bit-422.jpg | yes | no | no | no |
 | cjpeg-12bit-444-q100.jpg | yes | no | no | no |
 | cjpeg-12bit-gray.jpg | yes | no | no | no |
 | cjpeg-12bit-progressive.jpg | yes | no | no | no |
 | cjpeg-12bit-restart.jpg | yes | no | no | no |
 | cjpeg-12bit.jpg | yes | no | no | no |
-| cjpeg-16bit-qtables.jpg | yes | yes | yes (diff2) / yes (diff3) | yes (diff2) / yes (diff3) |
-| cjpeg-420-dct-float-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) |
+| cjpeg-16bit-qtables.jpg | yes | yes | yes (diff2) / yes (diff3) | yes |
+| cjpeg-420-dct-float-progressive.jpg | yes | yes | yes (diff3) | yes |
 | cjpeg-arithmetic-12bit-gray.jpg | yes | no | no | no |
 | cjpeg-arithmetic-12bit-progressive-restart.jpg | yes | no | no | no |
 | cjpeg-arithmetic-12bit.jpg | yes | no | no | no |
@@ -306,36 +255,36 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | cjpeg-arithmetic-gray.jpg | yes | no | no | no |
 | cjpeg-arithmetic-progressive.jpg | yes | no | no | no |
 | cjpeg-arithmetic.jpg | yes | no | no | no |
-| cjpeg-gray-restart1.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes (diff1) |
-| cjpeg-q30-optimize.jpg | yes | yes | yes (diff2) | yes (diff2) |
-| cjpeg-q75-optimize.jpg | yes | yes | yes (diff3) | yes (diff3) |
-| cjpeg-quality100-444-noopt.jpg | yes | yes | yes (diff3) / yes (diff2) | yes (diff2) / yes (diff3) |
-| cjpeg-restart-blocks-baseline-noopt.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
-| cjpeg-rgb-adobe.jpg | yes | yes | yes (diff1) | yes (diff1) |
-| cjpeg-sampling-1x2-440.jpg | yes | yes (diff2) | yes (diff2) / yes (diff3) | yes (diff3) |
-| cjpeg-sampling-2x4.jpg | yes | yes (diff2) | yes (diff2) | yes (diff2) / yes (diff3) |
+| cjpeg-gray-restart1.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes |
+| cjpeg-q30-optimize.jpg | yes | yes | yes (diff2) | yes |
+| cjpeg-q75-optimize.jpg | yes | yes | yes (diff3) | yes |
+| cjpeg-quality100-444-noopt.jpg | yes | yes | yes (diff3) / yes (diff2) | yes |
+| cjpeg-restart-blocks-baseline-noopt.jpg | yes | yes | yes (diff3) | yes |
+| cjpeg-rgb-adobe.jpg | yes | yes | yes (diff1) | yes |
+| cjpeg-sampling-1x2-440.jpg | yes | yes (diff2) | yes (diff2) / yes (diff3) | yes (diff2) |
+| cjpeg-sampling-2x4.jpg | yes | yes (diff2) | yes (diff2) | yes (diff2) |
 | cjpeg-sampling-4x1-411.jpg | yes | yes (diff2) | yes (diff2) / yes (diff3) | yes (diff2) |
-| cjpeg-scans-non-interleaved-baseline.jpg | yes | yes | yes (diff3) | yes (diff240) / yes (diff241) |
-| cjpeg-scans-spectral-successive.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff3) |
+| cjpeg-scans-non-interleaved-baseline.jpg | yes | yes | yes (diff3) | yes |
+| cjpeg-scans-spectral-successive.jpg | yes | yes (diff6) | yes (diff3) | yes (diff6) |
 | cmyk.jpg | yes | yes (diff1) | yes (layout 61x37x4) / yes (layout 64x48x4) | yes (diff1) |
-| dcmtk-baseline.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
-| dcmtk-progressive.jpg | yes | yes | yes (diff3) | yes (diff3) / yes (diff2) |
-| exif-orientation1.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation2.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation3.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation4.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation5.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation6.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation7.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| exif-orientation8.jpg | yes | yes | yes (diff3) | yes (diff2) / yes (diff4) |
-| gray-progressive.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes (diff1) |
-| gray-q90.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes (diff1) |
+| dcmtk-baseline.jpg | yes | yes | yes (diff3) | yes |
+| dcmtk-progressive.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation1.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation2.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation3.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation4.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation5.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation6.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation7.jpg | yes | yes | yes (diff3) | yes |
+| exif-orientation8.jpg | yes | yes | yes (diff3) | yes |
+| gray-progressive.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes |
+| gray-q90.jpg | yes | yes (layout 61x37x3) / yes (layout 64x48x3) | yes (diff1) | yes |
 | magick-ycck.jpg | yes | yes (diff2) | yes (layout 61x37x4) / yes (layout 64x48x4) | yes (diff2) |
 | pillow-cmyk-adobe.jpg | yes | yes (diff1) | yes (layout 61x37x4) / yes (layout 64x48x4) | yes (diff1) |
 
 ## jpeg-lossless
 
-| variant | imagia (repo c706658-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 |
+| variant | imagia (repo 3ab62d4-dirty) | zune-jpeg 0.5.16-rc4 (git 5a5162e) | jpeg-decoder 0.3.2 |
 |---|---|---|---|
 | cjpeg-lossless-10bit-psv1.jpg | yes | no | yes (diff190) |
 | cjpeg-lossless-12bit-psv7.jpg | yes | no | yes (diff211) / yes (diff226) |
@@ -355,7 +304,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jpeg-ls
 
-| variant | imagia (repo c706658-dirty) | zune-jpeg 0.5.16-rc4 (git 8e90e5c) | jpeg-decoder 0.3.2 | codecsls 0.1.0 | dcmnorm-jpegls 0.22.5 |
+| variant | imagia (repo 3ab62d4-dirty) | zune-jpeg 0.5.16-rc4 (git 5a5162e) | jpeg-decoder 0.3.2 | codecsls 0.1.0 | dcmnorm-jpegls 0.31.0 |
 |---|---|---|---|---|---|
 | dcmtk-lossless.jls | yes | no | no | no / yes | yes |
 | dcmtk-near-lossless-2.jls | yes | no | no | yes | yes |
@@ -364,7 +313,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jpeg2000
 
-| variant | imagia (repo c706658-dirty) | openjp2 0.7.2 | hayro-jpeg2000 0.5.0 |
+| variant | imagia (repo 3ab62d4-dirty) | openjp2 0.7.2 | hayro-jpeg2000 0.6.0 |
 |---|---|---|---|
 | ffmpeg-jpeg2000-lossless.jp2 | yes | yes | yes |
 | gray-lossless.j2k | yes | yes | yes |
@@ -389,7 +338,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | opj-selective-arithmetic-bypass.j2k | yes | yes | yes |
 | opj-signed-gray.j2k | yes | yes | yes |
 | opj-sop.j2k | yes | yes | yes |
-| opj-subsampled-420.j2k | yes | yes (diff135) | yes (diff255) / yes (diff119) |
+| opj-subsampled-420.j2k | yes | yes (diff255) / yes (diff213) | yes (diff1) |
 | opj-subsampled-422.j2k | yes | yes | yes |
 | opj-tiles-eph-sop.j2k | yes | yes | yes |
 | rgb-lossless.jp2 | yes | yes | yes |
@@ -399,7 +348,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## jxl
 
-| variant | imagia (repo c706658-dirty) | jxl-oxide 0.12.6 |
+| variant | imagia (repo 3ab62d4-dirty) | jxl-oxide 0.12.6 |
 |---|---|---|
 | cjxl-16bit-lossless.jxl | yes | yes |
 | cjxl-animation-from-gif.jxl | yes | yes |
@@ -433,46 +382,9 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | lossy-d1.jxl | yes | yes (diff1) |
 | lossy-d3-effort3.jxl | yes | yes (diff1) |
 
-## miff
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| gray-zip.miff | yes |
-| palette-256.miff | yes |
-| palette-zip.miff | yes |
-| rgb-rle.miff | yes |
-| rgb-zip.miff | yes |
-| rgb16.miff | yes |
-| rgba16-zip.miff | yes |
-| rgba8.miff | yes |
-
-## mtv
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| rgb.mtv | yes |
-
-## pcx
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| four-planes-16-colour.pcx | yes |
-| gray.pcx | yes |
-| mono.pcx | yes |
-| palette-4bit.pcx | yes |
-| palette16.pcx | yes |
-| rgb.pcx | yes |
-| rgba.pcx | yes |
-
-## pix
-
-| variant | imagia (repo c706658-dirty) | png 0.18.1 |
-|---|---|---|
-| rgb.pix | yes | yes |
-
 ## png
 
-| variant | imagia (repo c706658-dirty) | png 0.18.1 | image (png) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | png 0.18.1 | image (png) 0.25.10 |
 |---|---|---|---|
 | explicit-gray16.png | yes | yes | yes |
 | explicit-graya16.png | yes | yes | yes |
@@ -519,7 +431,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## pnm
 
-| variant | imagia (repo c706658-dirty) | image (pnm) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (pnm) 0.25.10 |
 |---|---|---|
 | p1-ascii.pbm | yes | yes (diff254) |
 | p2-ascii.pgm | yes | yes |
@@ -550,7 +462,7 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## psd
 
-| variant | imagia (repo c706658-dirty) |
+| variant | imagia (repo 3ab62d4-dirty) |
 |---|---|
 | cmyk.psd | yes |
 | gray-rle.psd | yes |
@@ -563,72 +475,50 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 
 ## qoi
 
-| variant | imagia (repo c706658-dirty) | image (qoi) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (qoi) 0.25.10 |
 |---|---|---|
 | ffmpeg-rgba.qoi | yes | yes |
 | gray.qoi | yes | yes |
 | rgb.qoi | yes | yes |
 | rgba.qoi | yes | yes |
 
-## sgi
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| gray.sgi | yes |
-| gray16.sgi | yes |
-| rgb-ffmpeg.sgi | yes |
-| rgb-rle.sgi | yes |
-| rgba-16bit.sgi | yes |
-| rgba-uncompressed.sgi | yes |
-
-## sun
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| gray.sun | yes |
-| mono.ras | yes |
-| palette.ras | yes |
-| rgb-rasterfile.ras | yes |
-| rgb-rle.ras | yes |
-| rgb-rle.sun | yes |
-
 ## tga
 
-| variant | imagia (repo c706658-dirty) | image (tga) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image (tga) 0.25.10 |
 |---|---|---|
-| colormapped.tga | yes | no |
-| gray-rle.tga | yes | no |
-| gray.tga | yes | no |
-| origin-top.tga | yes | no |
-| palette.tga | yes | no |
-| rgb-15bit.tga | yes | no |
-| rgb-extension-area.tga | yes | no |
-| rgb-rle.tga | yes | no |
-| rgba-extension-alpha.tga | yes | no |
-| rgba-rle.tga | yes | no |
-| rgba.tga | yes | no |
-| uncompressed-rgb.tga | yes | no |
+| colormapped.tga | yes | yes |
+| gray-rle.tga | yes | yes |
+| gray.tga | yes | yes |
+| origin-top.tga | yes | yes |
+| palette.tga | yes | yes |
+| rgb-15bit.tga | yes | yes (diff1) |
+| rgb-extension-area.tga | yes | yes |
+| rgb-rle.tga | yes | yes |
+| rgba-extension-alpha.tga | yes | yes |
+| rgba-rle.tga | yes | yes |
+| rgba.tga | yes | yes |
+| uncompressed-rgb.tga | yes | yes |
 
 ## tiff
 
-| variant | imagia (repo c706658-dirty) | tiff 0.11.3 | image (tiff) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | tiff 0.11.3 | image (tiff) 0.25.10 |
 |---|---|---|---|
-| cmyk-lzw.tif | yes | yes (layout 61x37x4) / yes (layout 64x48x4) | yes (diff1) |
-| gray-1bit.tif | yes | yes (layout 61x37x0) / yes (layout 64x48x0) | yes (diff254) |
+| cmyk-lzw.tif | yes | no | yes (diff1) |
+| gray-1bit.tif | yes | no | yes (diff254) |
 | gray-32bit.tif | yes | no | no |
-| gray-4bit.tif | yes | yes (layout 61x37x0) / yes (layout 64x48x0) | no |
+| gray-4bit.tif | yes | no | no |
 | gray-float16.tif | yes | no | no |
 | gray-float32-predictor3.tif | yes | no | no |
 | gray-float32.tif | yes | no | no |
 | gray-g3.tif | yes | no | no |
-| gray-g4.tif | yes | yes (layout 61x37x0) / yes (layout 64x48x0) | yes (diff254) |
+| gray-g4.tif | yes | no | yes (diff254) |
 | gray-lzw.tif | yes | yes | yes |
 | gray-packbits.tif | yes | yes | yes |
 | gray-predictor.tif | yes | yes | yes |
 | gray-signed16.tif | yes | no | no |
 | gray12-packed.tif | yes | no | no |
 | gray16-lzw.tif | yes | yes | yes |
-| gray1bit-ccitt-g4.tif | yes | yes (layout 61x37x0) / yes (layout 64x48x0) | yes (diff254) |
+| gray1bit-ccitt-g4.tif | yes | no | yes (diff254) |
 | multipage.tif | yes | yes | yes |
 | palette.tif | yes | no | no |
 | rgb-alpha-unassociated.tif | yes | yes | yes |
@@ -636,22 +526,22 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | rgb-bigtiff.tif | yes | yes | no |
 | rgb-deflate-predictor.tif | yes | yes | yes |
 | rgb-float64.tif | yes | no | no |
-| rgb-jpeg-ycbcr.tif | yes | yes (diff1) | yes (diff1) |
-| rgb-jpeg.tif | yes | yes (diff1) | yes (diff1) |
+| rgb-jpeg-ycbcr.tif | yes | yes | yes |
+| rgb-jpeg.tif | yes | yes | yes |
 | rgb-lab.tif | yes | no | no |
 | rgb-little-endian.tif | yes | yes | yes |
 | rgb-lzw-bigendian16.tif | yes | yes | yes |
 | rgb-lzw-lsb-fill-order.tif | yes | yes | yes |
 | rgb-odd-tiles.tif | yes | yes | yes |
 | rgb-packbits.tif | yes | yes | yes |
-| rgb-planar.tif | yes | yes (layout 61x37x1) / yes (layout 64x48x1) | no |
+| rgb-planar.tif | yes | no | yes |
 | rgb-raw.tif | yes | yes | yes |
 | rgb-strips-rows1.tif | yes | yes | yes |
 | rgb-tiff_adobe_deflate.tif | yes | yes | yes |
 | rgb-tiff_deflate.tif | yes | yes | yes |
 | rgb-tiff_lzw.tif | yes | yes | yes |
 | rgb-tiled-deflate.tif | yes | yes | yes |
-| rgb-two-extra-samples.tif | yes | yes | no |
+| rgb-two-extra-samples.tif | yes | yes | yes |
 | rgb-zip-predictor.tif | yes | yes | yes |
 | rgb12-packed.tif | yes | no | no |
 | rgb16-deflate-predictor.tif | yes | yes | yes |
@@ -661,27 +551,13 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | rgba-associated.tif | yes | yes (diff254) | yes (diff254) |
 | rgba-lzw.tif | yes | yes | yes |
 | rgba-unassociated.tif | yes | yes | yes |
-| ycbcr-444-bt709.tif | yes | yes (diff119) | no |
-| ycbcr-444-default.tif | yes | yes (diff119) | no |
-| ycbcr-444-studio-range.tif | yes | yes (diff119) | no |
-
-## viff
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| palette.xv | yes |
-| rgb.xv | yes |
-| rgba.xv | yes |
-
-## wbmp
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| mono.wbmp | yes |
+| ycbcr-444-bt709.tif | yes | no | no |
+| ycbcr-444-default.tif | yes | no | no |
+| ycbcr-444-studio-range.tif | yes | no | no |
 
 ## webp
 
-| variant | imagia (repo c706658-dirty) | image-webp 0.2.5 | image (webp) 0.25.9 |
+| variant | imagia (repo 3ab62d4-dirty) | image-webp 0.2.5 | image (webp) 0.25.10 |
 |---|---|---|---|
 | cwebp-lossless-alpha-noexact.webp | yes | yes | yes |
 | cwebp-lossless-exact-alpha.webp | yes | yes | yes |
@@ -723,28 +599,3 @@ Encoders (jpeg-encoder, mozjpeg-rs, zenjpeg, ...) are compared by `just bench-co
 | webpmux-anmf-noblend-dispose-bg.webp | yes | yes | yes |
 | webpmux-lossy-alpha-blend.webp | yes | yes | yes |
 | webpmux-lossy-alpha-noblend-bg.webp | yes | yes | yes |
-
-## xbm
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| mono.xbm | yes |
-| x10-short.xbm | yes |
-
-## xpm
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| colors256.xpm | yes |
-| palette-64.xpm | yes |
-| palette.xpm | yes |
-| rgba-transparent.xpm | yes |
-
-## xwd
-
-| variant | imagia (repo c706658-dirty) |
-|---|---|
-| gray-magick.xwd | yes |
-| palette-magick.xwd | yes |
-| rgb-magick.xwd | yes |
-| rgb.xwd | yes |

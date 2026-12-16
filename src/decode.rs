@@ -43,7 +43,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
     Decode::new(bytes).run()
 }
 
-/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF, BC6H and FITS floats) unclamped;
+/// Like [`decode`] but keeps floating point samples (OpenEXR, Radiance HDR, PFM, TIFF and BC6H floats) unclamped;
 /// every other format is converted to 0..1.
 pub fn decode_float(bytes: &[u8]) -> Result<crate::FloatImage> {
     Decode::new(bytes).run_float()
@@ -148,6 +148,7 @@ pub struct Decode<'a> {
     raw_preview_min_long_edge: u32,
     size_hint: Option<(u32, u32)>,
     render_size: Option<(u32, u32)>,
+    custom: crate::custom::CustomList,
     #[cfg(feature = "svg")]
     svg_fonts: Option<crate::SvgFonts>,
     #[cfg(feature = "svg")]
@@ -172,6 +173,7 @@ impl<'a> Decode<'a> {
             raw_preview_min_long_edge: 0,
             size_hint: None,
             render_size: None,
+            custom: crate::custom::CustomList::default(),
             #[cfg(feature = "svg")]
             svg_fonts: None,
             #[cfg(feature = "svg")]
@@ -203,6 +205,40 @@ impl<'a> Decode<'a> {
         }
     }
 
+    /// Adds a decoder for this call only; it is asked before the ones of [`crate::register_decoder`] and before the
+    /// built-in formats, and applies to [`Decode::run`], [`Decode::run_with_metadata`] and [`Decode::frames`] (one
+    /// frame) unless [`Decode::format`] is set.
+    pub fn decoder(mut self, decoder: std::sync::Arc<dyn crate::CustomDecoder>) -> Self {
+        self.custom.push(decoder);
+        self
+    }
+
+    fn custom_decode(&self) -> Option<Result<Image>> {
+        if self.format.is_some() {
+            return None;
+        }
+        let context = crate::CustomContext {
+            limits: self.limits,
+            threads: self.threads,
+            strict: self.strict,
+            partial: self.partial,
+        };
+        let image = self.custom.decode(self.bytes, &context)?;
+        Some(image.and_then(|image| {
+            self.limits.check(
+                image.width(),
+                image.height(),
+                image.channels(),
+                usize::from(image.bits() > 8) + 1,
+            )?;
+            Ok(if self.scale == Scale::Full {
+                image
+            } else {
+                crate::ops::downscale_box(&image, self.scale.factor())
+            })
+        }))
+    }
+
     /// Skips detection; needed for `Format::Raw`.
     pub fn format(mut self, format: Format) -> Self {
         self.format = Some(format);
@@ -225,7 +261,7 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, farbfeld, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
+    /// Returns what could be decoded of a damaged file instead of an error: PNG, TIFF, JPEG, GIF and WebP with truncated or corrupt image data (the missing part comes out as zeros or mid gray) and bad PNG chunk checksums; with the own camera raw decoder, DNG strips and tiles (bad or missing ones stay black), NEF and PEF streams and short uncompressed data; QOI, binary PNM, TGA (the format must be given with [`Decode::format`], a cut file has no detectable header), DDS (top image) and PSD (raw, RLE and ZIP image data) with cut pixel data. Other formats still fail.
     pub fn partial(mut self, partial: bool) -> Self {
         self.partial = partial;
         self
@@ -322,9 +358,15 @@ impl<'a> Decode<'a> {
         self
     }
 
-    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF and DCX; every mip level, array layer, cube face and depth slice of a KTX texture (level by level, largest first); other formats
+    /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
+        if let Some(result) = self.clone().scale(Scale::Full).custom_decode() {
+            return Ok(vec![crate::Frame {
+                image: result?,
+                delay_ms: 0,
+            }]);
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -348,24 +390,6 @@ impl<'a> Decode<'a> {
             ..self.options()
         };
         crate::animation::frame_iter(format, self.bytes, &options)
-    }
-
-    /// Every image of a KTX texture like [`Decode::frames`] but with the range of [`Decode::run_float`]; other formats give
-    /// `run_float` as the only image.
-    pub fn frames_float(self) -> Result<Vec<crate::FloatImage>> {
-        #[cfg(feature = "ktx")]
-        if match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        } == Format::Ktx
-        {
-            let options = codecs::DecodeOptions {
-                scale: Scale::Full,
-                ..self.options()
-            };
-            return codecs::ktx_pages_float(self.bytes, &options);
-        }
-        self.run_float().map(|image| vec![image])
     }
 
     pub fn run_float(self) -> Result<crate::FloatImage> {
@@ -506,6 +530,9 @@ impl<'a> Decode<'a> {
     }
 
     fn run_at_start(self) -> Result<Image> {
+        if let Some(result) = self.custom_decode() {
+            return result;
+        }
         let format = match self.format {
             Some(f) => f,
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
@@ -565,13 +592,12 @@ impl Decode<'_> {
     }
 }
 
-const CARVE_SIGNATURES: [&[u8]; 8] = [
+const CARVE_SIGNATURES: [&[u8]; 7] = [
     b"\x89PNG\r\n\x1a\n",
     b"GIF87a",
     b"GIF89a",
     b"\xFF\xD8\xFF",
     b"qoif",
-    b"farbfeld",
     b"8BPS",
     b"DDS ",
 ];

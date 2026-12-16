@@ -6,15 +6,9 @@
 //! `heif::container` and `heif::hevc` are implementation detail that happens to be reachable and may change in any
 //! release. Everything else in this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
-#[cfg(feature = "artstudio")]
-mod artstudio;
-#[cfg(any(feature = "astc", feature = "ktx"))]
-mod astc;
 #[cfg(feature = "avif")]
 pub mod avif;
-#[cfg(feature = "avs")]
-mod avs;
-#[cfg(any(feature = "dds", feature = "ktx"))]
+#[cfg(feature = "dds")]
 mod bcn;
 #[cfg(feature = "dds")]
 mod bcn_enc;
@@ -24,60 +18,30 @@ mod bcn_enc_alpha;
 mod bcn_enc_bc6h;
 #[cfg(feature = "dds")]
 mod bcn_enc_subsets;
-#[cfg(feature = "biorad")]
-mod biorad;
 #[cfg(feature = "bmp")]
 mod bmp;
-#[cfg(any(feature = "miff", feature = "nrrd"))]
-mod bzip2;
-#[cfg(feature = "cineon")]
-mod cineon;
-#[cfg(feature = "cut")]
-mod cut;
 #[cfg(feature = "dds")]
 mod dds;
-#[cfg(feature = "degas")]
-mod degas;
 #[cfg(feature = "raw")]
 mod dng;
-#[cfg(feature = "doodle")]
-mod doodle;
 #[cfg(feature = "dpx")]
 mod dpx;
-#[cfg(any(feature = "pkm", feature = "ktx"))]
-mod etc;
 #[cfg(feature = "exr")]
 mod exr;
-#[cfg(feature = "farbfeld")]
-mod farbfeld;
-#[cfg(feature = "fits")]
-mod fits;
-#[cfg(feature = "fli")]
-mod fli;
-#[cfg(feature = "gem")]
-mod gem;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "gif")]
 mod gif_placed;
-#[cfg(feature = "gimpbrush")]
-mod gimpbrush;
-#[cfg(feature = "gimppat")]
-mod gimppat;
 #[cfg(feature = "hdr")]
 mod hdr;
 #[cfg(any(feature = "heif", feature = "avif"))]
 pub mod heif;
-#[cfg(feature = "hrz")]
-mod hrz;
 #[cfg(feature = "htj2k")]
 pub(crate) mod htj2k;
 #[cfg(feature = "icns")]
 mod icns;
 #[cfg(feature = "ico")]
 mod ico;
-#[cfg(feature = "ilbm")]
-mod ilbm;
 #[cfg(feature = "jpeg2000")]
 pub(crate) mod j2k;
 #[cfg(feature = "jpeg2000")]
@@ -104,52 +68,12 @@ pub(crate) mod jxl_dec;
 mod jxl_enc;
 #[cfg(feature = "jxl")]
 mod jxl_lossy;
-#[cfg(feature = "koala")]
-mod koala;
-#[cfg(feature = "ktx")]
-mod ktx;
-#[cfg(any(feature = "miff", feature = "tiff"))]
+#[cfg(feature = "tiff")]
 mod lzma;
-#[cfg(feature = "macpaint")]
-mod macpaint;
-#[cfg(feature = "mat")]
-mod mat;
-#[cfg(feature = "miff")]
-mod miff;
-#[cfg(feature = "msp")]
-mod msp;
-#[cfg(feature = "msx")]
-mod msx;
-#[cfg(feature = "mtv")]
-mod mtv;
-#[cfg(feature = "neochrome")]
-mod neochrome;
 #[cfg(any(feature = "gif", feature = "png"))]
 mod neuquant;
-#[cfg(feature = "nrrd")]
-mod nrrd;
-#[cfg(feature = "otb")]
-mod otb;
-#[cfg(any(
-    feature = "bmp",
-    feature = "tga",
-    feature = "gem",
-    feature = "pcx",
-    feature = "tim",
-    feature = "degas",
-    feature = "neochrome"
-))]
+#[cfg(any(feature = "bmp", feature = "tga"))]
 mod palette;
-#[cfg(feature = "palm")]
-mod palm;
-#[cfg(feature = "pcx")]
-mod pcx;
-#[cfg(feature = "pgx")]
-mod pgx;
-#[cfg(feature = "pix")]
-mod pix;
-#[cfg(feature = "pkm")]
-mod pkm;
 #[cfg(feature = "png")]
 pub(crate) mod png;
 #[cfg(feature = "pnm")]
@@ -162,53 +86,27 @@ mod qoi;
 mod quantize;
 #[cfg(feature = "raw")]
 pub mod raw_own;
-#[cfg(feature = "rla")]
-mod rla;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
-#[cfg(feature = "scr")]
-mod scr;
-#[cfg(feature = "sgi")]
-mod sgi;
-#[cfg(feature = "sixel")]
-mod sixel;
-#[cfg(feature = "softimage")]
-mod softimage;
 pub(crate) mod strict;
-#[cfg(feature = "sun")]
-mod sun;
-#[cfg(feature = "ktx")]
-mod texture;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
 mod tiff;
-#[cfg(feature = "tim")]
-mod tim;
-#[cfg(feature = "utahrle")]
-mod utahrle;
-#[cfg(feature = "viff")]
-mod viff;
 #[cfg(feature = "webp")]
 mod vp8l;
 #[cfg(feature = "webp")]
 mod vp8l_enc;
-#[cfg(feature = "vtf")]
-mod vtf;
-#[cfg(feature = "wbmp")]
-mod wbmp;
 #[cfg(feature = "webp")]
 mod webp;
 #[cfg(feature = "webp")]
 mod webp_placed;
-#[cfg(feature = "xcursor")]
-mod xcursor;
-#[cfg(any(feature = "tiff", feature = "ktx"))]
+#[cfg(feature = "tiff")]
 mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;
-#[cfg(any(feature = "nrrd", feature = "svg"))]
+#[cfg(feature = "svg")]
 mod gzip;
 #[cfg(feature = "svg")]
 mod svg;
@@ -218,34 +116,6 @@ pub(crate) use svg::Metrics as SvgMetrics;
 pub use svg::SvgFonts;
 #[cfg(feature = "svg")]
 pub(crate) use svg::resources::intern as intern_svg_dir;
-#[cfg(feature = "xbm")]
-mod xbm;
-#[cfg(feature = "xpm")]
-mod xpm;
-#[cfg(feature = "xwd")]
-mod xwd;
-
-/// MacPaint has no signature either; without the codec nothing is recognised.
-pub(crate) fn looks_like_macpaint(bytes: &[u8]) -> bool {
-    #[cfg(feature = "macpaint")]
-    return macpaint::looks_like_macpaint(bytes);
-    #[cfg(not(feature = "macpaint"))]
-    return {
-        let _ = bytes;
-        false
-    };
-}
-
-/// Bio-Rad PIC is recognised by a file id inside the header, so detection asks the codec when it is compiled in.
-pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
-    #[cfg(feature = "biorad")]
-    return biorad::looks_like_biorad(bytes);
-    #[cfg(not(feature = "biorad"))]
-    return {
-        let _ = bytes;
-        false
-    };
-}
 
 /// A gzip stream whose content is an SVG document (`.svgz`); detection inflates only the head.
 pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {
@@ -368,39 +238,9 @@ pub(crate) fn gif_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<cr
     })
 }
 
-#[cfg(feature = "xcursor")]
-pub(crate) fn xcursor_frames(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::Frame>> {
-    guard("xcursor", || xcursor::decode_frames(bytes, options))
-}
-
-#[cfg(feature = "xcursor")]
-pub(crate) fn xcursor_encode_frames(frames: &[crate::Frame]) -> Result<Vec<u8>> {
-    guard("xcursor", || xcursor::encode_frames(frames))
-}
-
-#[cfg(feature = "pcx")]
-pub(crate) fn dcx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
-    guard("pcx", || pcx::decode_dcx_pages(bytes, options))
-}
-
 #[cfg(feature = "ico")]
 pub(crate) fn ico_encode_images(images: &[&Image], png: bool) -> Result<Vec<u8>> {
     guard("ico", || ico::encode_images(images, png))
-}
-
-#[cfg(feature = "pcx")]
-pub(crate) fn dcx_encode_pages(images: &[&Image]) -> Result<Vec<u8>> {
-    guard("pcx", || pcx::encode_dcx(images))
-}
-
-#[cfg(feature = "ktx")]
-pub(crate) fn ktx_pages(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<Image>> {
-    guard("ktx", || ktx::decode_pages(bytes, options))
-}
-
-#[cfg(feature = "ktx")]
-pub(crate) fn ktx_pages_float(bytes: &[u8], options: &DecodeOptions) -> Result<Vec<crate::FloatImage>> {
-    guard("ktx", || ktx::decode_pages_float(bytes, options))
 }
 
 #[cfg(feature = "dds")]
@@ -627,122 +467,26 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Raw => full(raw_own::decode(bytes, options)),
             #[cfg(feature = "qoi")]
             Format::Qoi => full(qoi::decode(bytes, options)),
-            #[cfg(feature = "farbfeld")]
-            Format::Farbfeld => full(farbfeld::decode(bytes, options)),
             #[cfg(feature = "pnm")]
             Format::Pnm => full(pnm::decode(bytes, options)),
             #[cfg(feature = "gif")]
             Format::Gif => full(gif::decode(bytes, options)),
             #[cfg(feature = "ico")]
             Format::Ico => full(ico::decode(bytes, options)),
-            #[cfg(feature = "pcx")]
-            Format::Pcx => full(pcx::decode(bytes, options)),
-            #[cfg(feature = "pcx")]
-            Format::Dcx => full(pcx::decode_dcx(bytes, options)),
-            #[cfg(feature = "mtv")]
-            Format::Mtv => full(mtv::decode(bytes, options)),
-            #[cfg(feature = "mat")]
-            Format::Mat => full(mat::decode(bytes, options)),
-            #[cfg(feature = "otb")]
-            Format::Otb => full(otb::decode(bytes, options)),
-            #[cfg(feature = "cut")]
-            Format::Cut => full(cut::decode(bytes, options)),
-            #[cfg(feature = "softimage")]
-            Format::Softimage => full(softimage::decode(bytes, options)),
-            #[cfg(feature = "rla")]
-            Format::Rla => full(rla::decode(bytes, options)),
-            #[cfg(feature = "msp")]
-            Format::Msp => full(msp::decode(bytes, options)),
-            #[cfg(feature = "ktx")]
-            Format::Ktx => full(ktx::decode(bytes, options)),
-            #[cfg(feature = "vtf")]
-            Format::Vtf => full(vtf::decode(bytes, options)),
-            #[cfg(feature = "gimppat")]
-            Format::GimpPat => full(gimppat::decode(bytes, options)),
-            #[cfg(feature = "gimpbrush")]
-            Format::GimpBrush => full(gimpbrush::decode(bytes, options)),
-            #[cfg(feature = "pkm")]
-            Format::Pkm => full(pkm::decode(bytes, options)),
-            #[cfg(feature = "astc")]
-            Format::Astc => full(astc::decode(bytes, options)),
-            #[cfg(feature = "fli")]
-            Format::Fli => full(fli::decode(bytes, options)),
-            #[cfg(feature = "nrrd")]
-            Format::Nrrd => full(nrrd::decode(bytes, options)),
-            #[cfg(feature = "biorad")]
-            Format::Biorad => full(biorad::decode(bytes, options)),
-            #[cfg(feature = "xcursor")]
-            Format::Xcursor => full(xcursor::decode(bytes, options)),
-            #[cfg(feature = "utahrle")]
-            Format::UtahRle => full(utahrle::decode(bytes, options)),
-            #[cfg(feature = "ilbm")]
-            Format::Ilbm => full(ilbm::decode(bytes, options)),
-            #[cfg(feature = "tim")]
-            Format::Tim => full(tim::decode(bytes, options)),
-            #[cfg(feature = "scr")]
-            Format::Scr => full(scr::decode(bytes, options)),
-            #[cfg(feature = "koala")]
-            Format::Koala => full(koala::decode(bytes, options)),
-            #[cfg(feature = "artstudio")]
-            Format::ArtStudio => full(artstudio::decode(bytes, options)),
-            #[cfg(feature = "doodle")]
-            Format::Doodle => full(doodle::decode(bytes, options)),
-            #[cfg(feature = "msx")]
-            Format::Msx => full(msx::decode(bytes, options)),
-            #[cfg(feature = "macpaint")]
-            Format::MacPaint => full(macpaint::decode(bytes, options)),
-            #[cfg(feature = "gem")]
-            Format::Gem => full(gem::decode(bytes, options)),
-            #[cfg(feature = "degas")]
-            Format::Degas => full(degas::decode(bytes, options)),
-            #[cfg(feature = "neochrome")]
-            Format::Neochrome => full(neochrome::decode(bytes, options)),
-            #[cfg(feature = "sixel")]
-            Format::Sixel => full(sixel::decode(bytes, options)),
-            #[cfg(feature = "pix")]
-            Format::Pix => full(pix::decode(bytes, options)),
-            #[cfg(feature = "palm")]
-            Format::Palm => full(palm::decode(bytes, options)),
-            #[cfg(feature = "hrz")]
-            Format::Hrz => full(hrz::decode(bytes, options)),
-            #[cfg(feature = "viff")]
-            Format::Viff => full(viff::decode(bytes, options)),
-            #[cfg(feature = "sgi")]
-            Format::Sgi => full(sgi::decode(bytes, options)),
-            #[cfg(feature = "sun")]
-            Format::Sun => full(sun::decode(bytes, options)),
-            #[cfg(feature = "wbmp")]
-            Format::Wbmp => full(wbmp::decode(bytes, options)),
-            #[cfg(feature = "xbm")]
-            Format::Xbm => full(xbm::decode(bytes, options)),
             #[cfg(feature = "svg")]
             Format::Svg => svg::decode(bytes, options).map(|image| (image, true)),
             #[cfg(feature = "exr")]
             Format::Exr => full(exr::decode(bytes, options)),
             #[cfg(feature = "hdr")]
             Format::Hdr => full(hdr::decode(bytes, options)),
-            #[cfg(feature = "xpm")]
-            Format::Xpm => full(xpm::decode(bytes, options)),
             #[cfg(feature = "icns")]
             Format::Icns => full(icns::decode(bytes, options)),
-            #[cfg(feature = "pgx")]
-            Format::Pgx => full(pgx::decode(bytes, options)),
-            #[cfg(feature = "miff")]
-            Format::Miff => full(miff::decode(bytes, options)),
-            #[cfg(feature = "xwd")]
-            Format::Xwd => full(xwd::decode(bytes, options)),
-            #[cfg(feature = "fits")]
-            Format::Fits => full(fits::decode(bytes, options)),
             #[cfg(feature = "dpx")]
             Format::Dpx => full(dpx::decode(bytes, options)),
-            #[cfg(feature = "cineon")]
-            Format::Cineon => full(cineon::decode(bytes, options)),
             #[cfg(feature = "dds")]
             Format::Dds => full(dds::decode(bytes, options)),
             #[cfg(feature = "psd")]
             Format::Psd => full(psd::decode(bytes, options)),
-            #[cfg(feature = "avs")]
-            Format::Avs => full(avs::decode(bytes, options)),
             #[cfg(feature = "bmp")]
             Format::Bmp => full(bmp::decode(bytes, options)),
             #[cfg(feature = "tga")]
@@ -774,18 +518,8 @@ pub(crate) fn decode_float(format: Format, bytes: &[u8], options: &DecodeOptions
         Format::Tiff => tiff::decode_float(bytes, options),
         #[cfg(feature = "dds")]
         Format::Dds => dds::decode_float(bytes, options),
-        #[cfg(feature = "fits")]
-        Format::Fits => fits::decode_float(bytes, options),
-        #[cfg(feature = "nrrd")]
-        Format::Nrrd => nrrd::decode_float(bytes, options),
-        #[cfg(feature = "rla")]
-        Format::Rla => rla::decode_float(bytes, options),
         #[cfg(feature = "psd")]
         Format::Psd => psd::decode_float(bytes, options),
-        #[cfg(feature = "ktx")]
-        Format::Ktx => ktx::decode_float(bytes, options),
-        #[cfg(feature = "astc")]
-        Format::Astc => astc::decode_float(bytes, options),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::decode_float(bytes, options),
         _ => decode(format, bytes, options).map(|(image, _)| crate::FloatImage::from_image(&image)),
@@ -799,14 +533,8 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Exr { .. } | EncodeFloat::ExrWith { .. } | EncodeFloat::ExrTiled { .. } => Format::Exr,
         EncodeFloat::Hdr => Format::Hdr,
         EncodeFloat::Pfm => Format::Pnm,
-        EncodeFloat::Fits => Format::Fits,
         EncodeFloat::Tiff => Format::Tiff,
         EncodeFloat::DdsBc6h | EncodeFloat::DdsBc6hSigned => Format::Dds,
-        EncodeFloat::Ktx2 { .. }
-        | EncodeFloat::Ktx2Zstd { .. }
-        | EncodeFloat::Ktx2Mips { .. }
-        | EncodeFloat::Ktx2ZstdMips { .. }
-        | EncodeFloat::Ktx2Bc6h { .. } => Format::Ktx,
     };
     guard(format.feature(), || match how {
         #[cfg(feature = "exr")]
@@ -823,28 +551,12 @@ pub(crate) fn encode_float(image: &crate::FloatImage, how: crate::EncodeFloat, t
         EncodeFloat::Hdr => Ok(hdr::encode_float(image)),
         #[cfg(feature = "pnm")]
         EncodeFloat::Pfm => Ok(pnm::encode_pfm_float(image)),
-        #[cfg(feature = "fits")]
-        EncodeFloat::Fits => Ok(fits::encode_float(image)),
         #[cfg(feature = "tiff")]
         EncodeFloat::Tiff => Ok(tiff::encode_float(image)),
         #[cfg(feature = "dds")]
         EncodeFloat::DdsBc6h => Ok(bcn_enc::encode_bc6h(image, threads, false)),
         #[cfg(feature = "dds")]
         EncodeFloat::DdsBc6hSigned => Ok(bcn_enc::encode_bc6h(image, threads, true)),
-        #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2 { half, zlib } => ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), false),
-        #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2Zstd { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, false),
-        #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2Mips { half, zlib } => {
-            ktx::encode2_float(image, half, ktx::Supercompression::zlib(zlib), true)
-        }
-        #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2ZstdMips { half } => ktx::encode2_float(image, half, ktx::Supercompression::Zstd, true),
-        #[cfg(feature = "ktx")]
-        EncodeFloat::Ktx2Bc6h { signed, zlib, mips } => {
-            ktx::encode2_bc6h(image, signed, ktx::Supercompression::zlib(zlib), mips, threads)
-        }
         #[allow(unreachable_patterns, reason = "every variant is handled when its feature is on")]
         _ => Err(Error::unsupported(format.feature(), "feature not enabled")),
     })
@@ -885,6 +597,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::GifQuantizedWith { .. }
             | Encode::HeifJpeg { .. }
             | Encode::HeifUncompressed
+            | Encode::Avif { .. }
     )
 }
 
@@ -1126,8 +839,6 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Rle => Ok(rle::encode(image)),
         #[cfg(feature = "qoi")]
         Encode::Qoi => qoi::encode(image),
-        #[cfg(feature = "farbfeld")]
-        Encode::Farbfeld => Ok(farbfeld::encode(image)),
         #[cfg(feature = "pnm")]
         Encode::Pnm => Ok(pnm::encode(image)),
         #[cfg(feature = "pnm")]
@@ -1138,105 +849,6 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Gif => gif::encode(image),
         #[cfg(feature = "ico")]
         Encode::Ico => ico::encode(image),
-        #[cfg(feature = "pcx")]
-        Encode::Pcx => pcx::encode(image),
-        #[cfg(feature = "pcx")]
-        Encode::Dcx => pcx::encode_dcx(&[image]),
-        #[cfg(feature = "mtv")]
-        Encode::Mtv => mtv::encode(image),
-        #[cfg(feature = "mat")]
-        Encode::Mat => mat::encode(image),
-        #[cfg(feature = "otb")]
-        Encode::Otb => otb::encode(image),
-        #[cfg(feature = "cut")]
-        Encode::Cut => cut::encode(image),
-        #[cfg(feature = "softimage")]
-        Encode::Softimage => softimage::encode(image),
-        #[cfg(feature = "rla")]
-        Encode::Rla => rla::encode(image),
-        #[cfg(feature = "msp")]
-        Encode::Msp => msp::encode(image),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx => ktx::encode(image),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2 => ktx::encode2(image, ktx::Supercompression::None, false),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Zlib => ktx::encode2(image, ktx::Supercompression::Zlib, false),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Zstd => ktx::encode2(image, ktx::Supercompression::Zstd, false),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Block {
-            format,
-            zlib,
-            mips,
-            srgb,
-        } => ktx::encode2_blocks(image, format, srgb, ktx::Supercompression::zlib(zlib), mips, threads),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2BlockZstd { format, mips, srgb } => {
-            ktx::encode2_blocks(image, format, srgb, ktx::Supercompression::Zstd, mips, threads)
-        }
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Etc1 {
-            zlib,
-            mips,
-            alpha,
-            srgb,
-        } => ktx::encode2_etc1(image, alpha, srgb, ktx::Supercompression::zlib(zlib), mips),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Etc2A1 { zlib, mips, srgb } => {
-            ktx::encode2_etc2_a1(image, srgb, ktx::Supercompression::zlib(zlib), mips)
-        }
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Eac {
-            two_channels,
-            signed,
-            zlib,
-            mips,
-        } => ktx::encode2_eac(image, two_channels, signed, ktx::Supercompression::zlib(zlib), mips),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Astc {
-            block_width,
-            block_height,
-            srgb,
-            zlib,
-            mips,
-        } => ktx::encode2_astc(
-            image,
-            (u32::from(block_width), u32::from(block_height)),
-            srgb,
-            ktx::Supercompression::zlib(zlib),
-            mips,
-            threads,
-        ),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2ZstdMips => ktx::encode2(image, ktx::Supercompression::Zstd, true),
-        #[cfg(feature = "ktx")]
-        Encode::Ktx2Mips { zlib } => ktx::encode2(image, ktx::Supercompression::zlib(zlib), true),
-        #[cfg(feature = "astc")]
-        Encode::Astc {
-            block_width,
-            block_height,
-        } => astc::enc::encode(image, u32::from(block_width), u32::from(block_height), threads),
-        #[cfg(feature = "vtf")]
-        Encode::Vtf => vtf::encode(image),
-        #[cfg(feature = "gimppat")]
-        Encode::GimpPat => gimppat::encode(image),
-        #[cfg(feature = "gimpbrush")]
-        Encode::GimpBrush => gimpbrush::encode(image),
-        #[cfg(feature = "pkm")]
-        Encode::Pkm => pkm::encode(image),
-        #[cfg(feature = "fli")]
-        Encode::Fli => fli::encode(image),
-        #[cfg(feature = "nrrd")]
-        Encode::Nrrd => nrrd::encode(image),
-        #[cfg(feature = "biorad")]
-        Encode::Biorad => biorad::encode(image),
-        #[cfg(feature = "xcursor")]
-        Encode::Xcursor => xcursor::encode(image),
-        #[cfg(feature = "utahrle")]
-        Encode::UtahRle => utahrle::encode(image),
-        #[cfg(feature = "sun")]
-        Encode::SunRle => sun::encode_rle(image),
         #[cfg(feature = "ico")]
         Encode::Cur { x, y } => ico::encode_cursor(image, (x, y)),
         #[cfg(feature = "ico")]
@@ -1253,90 +865,44 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::TgaRle => tga::encode_rle(image),
         #[cfg(feature = "tga")]
         Encode::TgaPalette { rle } => tga::encode_palette(image, rle),
-        #[cfg(feature = "pcx")]
-        Encode::PcxPalette => pcx::encode_palette(image),
-        #[cfg(feature = "miff")]
-        Encode::MiffRle => miff::encode_rle(image),
-        #[cfg(feature = "miff")]
-        Encode::MiffZip => miff::encode_zip(image),
-        #[cfg(feature = "ilbm")]
-        Encode::Ilbm => ilbm::encode(image),
-        #[cfg(feature = "tim")]
-        Encode::Tim => tim::encode(image),
-        #[cfg(feature = "scr")]
-        Encode::Scr => scr::encode(image),
-        #[cfg(feature = "koala")]
-        Encode::Koala => koala::encode(image),
-        #[cfg(feature = "artstudio")]
-        Encode::ArtStudio => artstudio::encode(image),
-        #[cfg(feature = "doodle")]
-        Encode::Doodle => doodle::encode(image),
-        #[cfg(feature = "msx")]
-        Encode::Msx => msx::encode(image),
-        #[cfg(feature = "macpaint")]
-        Encode::MacPaint => macpaint::encode(image),
-        #[cfg(feature = "gem")]
-        Encode::Gem => gem::encode(image),
-        #[cfg(feature = "degas")]
-        Encode::Degas => degas::encode(image, false),
-        #[cfg(feature = "neochrome")]
-        Encode::Neochrome => neochrome::encode(image),
-        #[cfg(feature = "degas")]
-        Encode::DegasPacked => degas::encode(image, true),
-        #[cfg(feature = "sixel")]
-        Encode::Sixel => sixel::encode(image),
-        #[cfg(feature = "pix")]
-        Encode::Pix => pix::encode(image),
-        #[cfg(feature = "palm")]
-        Encode::Palm => palm::encode(image),
         #[cfg(feature = "heif")]
         Encode::HeifJpeg { quality, subsampling } => heif::encode::encode(image, quality, subsampling),
         #[cfg(feature = "heif")]
         Encode::HeifUncompressed => Ok(heif::encode::encode_uncompressed(image)),
+        #[cfg(feature = "avif-encode")]
+        Encode::Avif {
+            quality,
+            speed,
+            alpha_quality,
+            bits,
+        } => avif::enc::encode(
+            image,
+            avif::enc::Options {
+                quality,
+                speed,
+                alpha_quality,
+                bits,
+                threads,
+            },
+        ),
         #[cfg(feature = "raw")]
         Encode::Dng => dng::encode(image),
-        #[cfg(feature = "hrz")]
-        Encode::Hrz => hrz::encode(image),
-        #[cfg(feature = "viff")]
-        Encode::Viff => viff::encode(image),
         #[cfg(feature = "psd")]
         Encode::Psd => psd::encode(image),
-        #[cfg(feature = "sgi")]
-        Encode::Sgi => sgi::encode(image),
-        #[cfg(feature = "sun")]
-        Encode::Sun => sun::encode(image),
-        #[cfg(feature = "wbmp")]
-        Encode::Wbmp => wbmp::encode(image),
-        #[cfg(feature = "xbm")]
-        Encode::Xbm => xbm::encode(image),
-        #[cfg(feature = "xpm")]
-        Encode::Xpm => xpm::encode(image),
-        #[cfg(feature = "xwd")]
-        Encode::Xwd => xwd::encode(image),
-        #[cfg(feature = "miff")]
-        Encode::Miff => miff::encode(image),
-        #[cfg(feature = "pgx")]
-        Encode::Pgx => pgx::encode(image),
         #[cfg(feature = "hdr")]
         Encode::Hdr => Ok(hdr::encode(image)),
         #[cfg(feature = "exr")]
         Encode::Exr => exr::encode(image),
         #[cfg(feature = "icns")]
         Encode::Icns => icns::encode(image),
-        #[cfg(feature = "fits")]
-        Encode::Fits => fits::encode(image),
         #[cfg(feature = "dpx")]
         Encode::Dpx => dpx::encode(image),
-        #[cfg(feature = "cineon")]
-        Encode::Cineon => cineon::encode(image),
         #[cfg(feature = "dds")]
         Encode::Dds => dds::encode(image),
         #[cfg(feature = "dds")]
         Encode::DdsMips => dds::encode_mips(image),
         #[cfg(feature = "dds")]
         Encode::DdsBlock { format } => bcn_enc::encode(image, format, threads),
-        #[cfg(feature = "avs")]
-        Encode::Avs => avs::encode(image),
         #[cfg(feature = "bmp")]
         Encode::Bmp => bmp::encode(image),
         #[cfg(feature = "tga")]

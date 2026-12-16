@@ -35,15 +35,15 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
-| AVIF | yes (animations too) | no | vendored `rav1d` (pure Rust AV1) with patches, own container |
+| AVIF | yes (animations too) | yes (8/10 bit, alpha) | vendored `rav1d` (decoder) and `rav1e` (encoder), pure Rust AV1, own container |
 | HEIC / HEIF | partial (HEVC inter prediction and sequences unsupported) | partial (no HEVC: uncompressed and JPEG items only) | own container, HEVC decoder copied from heifer-hevc-dec |
 | Camera RAW (DNG, CR2, NEF, ...) | yes (own clean-room decoder, `raw`; DNG, CR2, CR3 (lossless and compact), ARW, NEF/NRW, PEF, RAF (uncompressed, packed, SuperCCD), RW2, ORF (uncompressed), MRW, ERF, MEF, MOS, Kodak KDC and DCR, Hasselblad 3FR/FFF and Phase One IIQ; some compressed variants are still missing, see `docs/FORMATS.md`) | partial (DNG only) | own decoder |
 | OpenEXR | partial (mip-map levels unsupported) | partial (DWAA/DWAB unsupported) | own |
-| Radiance HDR, PFM, DPX, FITS | yes | yes | own |
+| Radiance HDR, PFM, DPX | yes | yes | own |
 | DDS | partial (lower mips and volumes unsupported) | yes | own |
 | PSD | partial (layers unsupported, merged image only) | partial (merged image only) | own |
 | SVG | static subset: shapes, paths, gradients, patterns, markers, clip paths, masks, blend modes, `use`, CSS, filters, embedded images, text (system fonts or `Decode::svg_fonts`) | no | own interpreter; rasteriser, path data and attribute grammar are own; XML, CSS, font files (`fontdb`), shaping (HarfRust) and glyph outlines (skrifa) from crates |
-| GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, MIFF, ICNS, PGX, AVS and others | yes | yes | own |
+| GIF, BMP, ICO, TGA, QOI, PNM, ICNS and others | yes | yes | own |
 | DICOM RLE | yes | yes | own |
 | resizing | | | `fast_image_resize` crate |
 
@@ -88,7 +88,9 @@ let results = imagia::Batch::new().threads(8).decode(&inputs, |d| d);      // 8 
 let results = imagia::Batch::new().threads(8).per_image(1).decode(&inputs, |d| d); // 8 images at once, 1 thread each
 ```
 
-Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM, FITS and TIFF float.
+Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, BC6H) are decoded by `decode` to 16 bits, clamped to 0..1 and scaled as stored, without gamma or tone mapping; `decode_float` returns them as unclamped `FloatImage` samples and `FloatImage::encode` writes OpenEXR (HALF or FLOAT), Radiance HDR, PFM and TIFF float.
+
+Own decoders: implement `CustomDecoder` (`decode` returns `None` to ignore a file, `Some(Ok(image))` to take it, `Some(Err(_))` to claim it and fail) and add it with `imagia::register_decoder` (process wide, at any time, from any thread; `unregister_decoder` removes it) or `Decode::decoder` (one call). Custom decoders are asked before the built-in formats and apply to `decode`, `decode_file`, `Decode::run`, `run_with_metadata` and `frames`, not to `info`, `run_into`, `run_float` or the YUV paths; `examples/custom_decoder.rs` shows a complete one.
 
 `Image` has a width, height, 1-16 bits, `Gray`/`GrayAlpha`/`Rgb`/`Rgba` and interleaved samples. Untrusted input is handled with `Limits` (on by default, checked from the header before any allocation); with the `catch-panics` feature a panic inside a codec comes back as `Error::Panic`. The lower level API of the HEIF/AVIF pipeline (`imagia::codecs::heif::{Container, Decoder, CodecBackend, ...}`) is public for callers who need items, grids or their own codec.
 
@@ -97,16 +99,13 @@ Floating point formats (PFM, Radiance HDR, OpenEXR, TIFF float, FITS float, BC6H
 | feature | what |
 |---|---|
 | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG |
-| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, FITS, DPX, Cineon, PSD, MIFF, NRRD, MAT, Bio-Rad, PGX |
-| `uncommon` | farbfeld, PCX, SGI, Sun, WBMP, XBM, XPM, XWD, ICNS, AVS, MTV, VIFF, RLA, Softimage, Utah RLE, PIX, KTX, VTF, PKM, Palm, OTB, CUT, Xcursor, MSP, GIMP pattern and brush, FLI |
-| `retro` | HRZ, Amiga ILBM, Sixel, Atari Degas and NEOchrome, GEM, ZX Spectrum, PlayStation TIM, C64 Koala, Art Studio and Doodle, MSX, MacPaint |
+| `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, DPX, PSD |
 | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 | `resize` | `Image::resize` through `fast_image_resize` |
 | `proc` | `imageproc`-like processing in `imagia::proc`: morphology (shapes, L1/L2/Linf norms, custom masks), perspective/affine warps, connected components and contours (and `find_hole_contours`), drawing (`Canvas`, antialiased lines, cubic Bezier), Canny, Harris and FAST corners, Hough lines, template matching (also `match_template_fft`), distance transform, integral image, average, difference and perceptual hashes, Otsu, Kapur and adaptive thresholds (and `adaptive_threshold_parallel`), threshold types, histogram matching, Sobel/Scharr/Prewitt gradients, Laplacian, percentiles, PSNR/RMSE, noise, `warp_with` (and `warp_parallel`, `warp_with_parallel`), rotation without cropping, `separable_filter` (and `separable_filter_parallel`), `map_pixels` (and `map_pixels_parallel`), `map_samples_parallel`, `zip_samples_parallel`, `dilate_parallel`/`erode_parallel` (and `open_parallel`, `close_parallel`, `morphological_gradient_parallel`, `top_hat_parallel`, `black_hat_parallel`), `match_template_parallel`, `harris_corners_parallel`, `fast_corners_parallel`, `canny_parallel`, `gradients_parallel`, `laplacian_filter_parallel`, `sharpen3x3_parallel`, `translate_parallel`, `rotate_about_center_no_crop_parallel`, `stretch_contrast_parallel`, `threshold_parallel`, `threshold_value_parallel`, `threshold_otsu_parallel`, `match_histogram_parallel`, `hog_parallel`, `local_binary_patterns_parallel`, `lbp_histogram_parallel`, `flood_fill`, `bilateral_filter` (and `bilateral_filter_parallel`), squared distance transform (and `distance_transform_parallel`), polygon area, arc length, `min_area_rect`, seam carving, `Rect` and `Point`, local binary patterns, HOG and Haar-like features, BRIEF descriptors (also rotation-aware) with Hamming matching |
 | `dicom-rs` | adapters that back the pixel data codecs of `dicom-rs` (the `dicom` module with frame codecs needs no feature) |
 | `metadata` | changing EXIF tags (tag table with names and types), XMP properties and IPTC datasets; listing and stripping metadata need only the format's own feature |
 | `catch-panics` | a panic inside a codec becomes `Error::Panic` instead of unwinding (off by default; the size limits are always on, `Limits::none()` removes them) |
-| `all` | every format and `raw`; functions and adapters (`resize`, `metadata`, `dicom-rs`) and `catch-panics` are separate |
 
 Every format also has its own feature with the name of the format (`jpeg`, `png`, `qoi`, ...), listed in `Cargo.toml` under the group it belongs to.
 
@@ -116,8 +115,8 @@ Without any feature you still get `Image`, colour conversions, windowing from 16
 
 Compared one image at a time, single-threaded, against the fastest other tool or crate for the same file (`just bench-fast`, details in `benchmark-results/*.md` and `docs/results/BENCHMARKS.md`). In the latest fast run (1 thread): faster in 46 comparisons, on par (0.95 to 1.05) in 6, slower in 7. Roughly:
 
-- **Faster**: most simple formats (PNM, farbfeld, ICO, GIF, TGA, BMP, XWD, XPM, DDS encode), PNG encoding, JPEG XL lossless encoding, lossless JPEG and JPEG 2000 lossless encoding, TIFF deflate encoding, and everything that gains from threads.
-- **On par**: HDR, PNG decoding, WebP decoding, WebP lossless fast encoding, SGI, DDS decoding.
+- **Faster**: most simple formats (PNM, ICO, GIF, TGA, BMP, DDS encode), PNG encoding, JPEG XL lossless encoding, lossless JPEG and JPEG 2000 lossless encoding, TIFF deflate encoding, and everything that gains from threads.
+- **On par**: HDR, PNG decoding, WebP decoding, WebP lossless fast encoding, DDS decoding.
 - **Slower**: JPEG XL decoding (about 2.4x `djxl`), JPEG 2000 decoding (1.3x `hayro-jpeg2000`), progressive JPEG lossy encoding (1.3x `cjpeg -progressive`), lossless JPEG-LS decoding (1.2x `dcmnorm-jpegls`), JPEG decoding (1.2x `zune-jpeg`, mostly CMYK files), TIFF decoding (1.15x the `tiff` crate), QOI decoding (1.07x `image`).
 
 Speed of the own JPEG XL and JPEG 2000 decoders is the next thing to work on; correctness against openjp2, jxl-oxide and libjxl comes first and is tested on a stress corpus.
@@ -129,10 +128,10 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 - **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
 - **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
 - **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no ICC profile, HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
-- **No encoders for AVIF and for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
+- **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
 - **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, JPEG 2000, OpenEXR and FITS is not implemented.
 - **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode or a repair writer yet.
-- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`, 3D ASTC, Basis Universal KTX2.
+- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`.
 - **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
 - **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
 - **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `docs/TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.

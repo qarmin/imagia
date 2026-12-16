@@ -11,7 +11,6 @@ thread_local! {
     not(any(
         feature = "png",
         feature = "qoi",
-        feature = "farbfeld",
         feature = "pnm",
         feature = "dds",
         feature = "psd",

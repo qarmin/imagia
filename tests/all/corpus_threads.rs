@@ -1,5 +1,5 @@
 //! Every corpus file decoded with 1, 2 and 4 threads must give the same image (or fail for every count).
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::path::Path;

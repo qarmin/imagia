@@ -28,39 +28,24 @@ const DEFAULTS: &[Encode] = &[
     },
     Encode::Jxl,
     Encode::Qoi,
-    Encode::Farbfeld,
     Encode::Pnm,
     Encode::Bmp,
     Encode::Tga,
     Encode::GifQuantized { dither: true },
     Encode::Ico,
-    Encode::Pcx,
     Encode::Psd,
-    Encode::Sgi,
-    Encode::Sun,
-    Encode::Wbmp,
-    Encode::Xbm,
-    Encode::Xpm,
-    Encode::Xwd,
-    Encode::Miff,
     Encode::Icns,
-    Encode::Pgx,
     Encode::Hdr,
     Encode::Exr,
-    Encode::Fits,
     Encode::Dpx,
-    Encode::Cineon,
     Encode::Dds,
-    Encode::Avs,
-    Encode::Mtv,
-    Encode::Viff,
     Encode::Rle,
 ];
 
 impl Encode {
     /// A reasonable encoder for `format`: JPEG at quality [`DEFAULT_QUALITY`] with 4:2:0, GIF reduced to 256 colours
-    /// with dithering, the lossless default of the other formats; `None` for formats without one here (RAW, HEIF,
-    /// KTX, the retro and texture formats: pick a variant of [`Encode`] for them).
+    /// with dithering, the lossless default of the other formats; `None` for formats without one here (RAW, HEIF:
+    /// pick a variant of [`Encode`] for them).
     pub fn for_format(format: Format) -> Option<Self> {
         DEFAULTS.iter().copied().find(|how| how.format() == format)
     }

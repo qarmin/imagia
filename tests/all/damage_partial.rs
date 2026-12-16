@@ -1,5 +1,5 @@
 //! `Decode::partial` of damaged versions of every corpus file (cut, bytes flipped, a range zeroed or deleted, header bytes swapped) must return an image or an error in reasonable time, never `Error::Panic`.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::{

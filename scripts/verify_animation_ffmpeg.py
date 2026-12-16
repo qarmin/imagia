@@ -3,7 +3,7 @@ earlier one, unchanged frames, a frame that clears pixels), encodes them with ou
 compares the frames FFmpeg and Pillow decode from our files with the source frames.
 
 Usage: uv run --no-project --with numpy --with pillow python3 -I scripts/verify_animation_ffmpeg.py
-Needs `cargo build --profile rdebug --features all --example encode_frames` first, and ffmpeg.
+Needs `cargo build --profile rdebug --features common,professional,raw --example encode_frames` first, and ffmpeg.
 """
 
 import subprocess

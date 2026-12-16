@@ -16,14 +16,11 @@ name = "imagia"
 path = "src/main.rs"
 
 [features]
-default = ["all"]
+default = ["common", "professional", "raw"]
 common = ["imagia/common", "svg"]
 svg = ["imagia/svg"]
 professional = ["imagia/professional"]
-uncommon = ["imagia/uncommon"]
-retro = ["imagia/retro"]
 raw = ["imagia/raw"]
-all = ["common", "professional", "uncommon", "retro", "raw"]
 
 [dependencies]
 imagia = { path = "..", version = "0.2.0", features = ["jpeg", "resize", "metadata", "catch-panics"] }

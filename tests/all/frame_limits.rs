@@ -1,5 +1,5 @@
 //! `Limits::max_bytes` bounds the total of all frames or pages, not only each one.
-#![cfg(all(feature = "gif", feature = "png", feature = "tiff", feature = "pcx"))]
+#![cfg(all(feature = "gif", feature = "png", feature = "tiff"))]
 #![allow(clippy::unwrap_used)]
 use imagia::{ColorType, Decode, Encode, Error, Frame, Image, Limits, encode_frames};
 
@@ -62,7 +62,3 @@ fn tiff_pages_total_is_limited() {
     check(Encode::Tiff, ColorType::Rgb);
 }
 
-#[test]
-fn dcx_pages_total_is_limited() {
-    check(Encode::Dcx, ColorType::Rgb);
-}

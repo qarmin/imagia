@@ -1,4 +1,4 @@
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use imagia::{
@@ -452,10 +452,9 @@ fn extensions_and_media_types() {
     use imagia::Format;
     assert_eq!(Format::from_extension(".JPG"), Some(Format::Jpeg));
     assert_eq!(Format::from_extension("tiff"), Some(Format::Tiff));
-    assert_eq!(Format::from_extension("lbm"), Some(Format::Ilbm));
     assert_eq!(Format::from_extension("nope"), None);
     assert_eq!(Format::Png.mime_type(), "image/png");
-    for format in [Format::Jpeg, Format::Pnm, Format::Hdr, Format::Raw, Format::Dcx] {
+    for format in [Format::Jpeg, Format::Pnm, Format::Hdr, Format::Raw] {
         assert_eq!(Format::from_extension(format.extensions()[0]), Some(format));
     }
 }

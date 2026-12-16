@@ -7,7 +7,7 @@ fn all_lists_every_variant_once_in_declaration_order() {
     for (index, format) in Format::ALL.iter().enumerate() {
         assert_eq!(*format as usize, index, "{format:?}");
     }
-    assert_eq!(Format::ALL.len(), Format::Neochrome as usize + 1);
+    assert_eq!(Format::ALL.len(), Format::Psd as usize + 1);
     assert_eq!(Format::ALL.iter().collect::<HashSet<_>>().len(), Format::ALL.len());
 }
 
@@ -21,7 +21,6 @@ fn every_extension_maps_back_to_the_first_format_listing_it() {
         }
     }
     assert_eq!(Format::from_extension("jpg"), Some(Format::Jpeg));
-    assert_eq!(Format::from_extension("pic"), Some(Format::Softimage));
     assert_eq!(Format::from_extension("nope"), None);
 }
 
@@ -37,40 +36,6 @@ fn enabled_agrees_with_the_decoders() {
         Format::enabled().count(),
         Format::ALL.iter().filter(|f| f.is_enabled()).count()
     );
-}
-
-#[test]
-fn groups_match_the_cargo_feature_groups() {
-    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    let group_features = |name: &str| -> Vec<String> {
-        let prefix = format!("{name} = [");
-        let line = manifest.lines().find(|l| l.starts_with(&prefix)).unwrap();
-        line.strip_prefix(&prefix)
-            .and_then(|rest| rest.strip_suffix(']'))
-            .unwrap()
-            .split(',')
-            .map(|f| f.trim().trim_matches('"').to_owned())
-            .collect()
-    };
-    let groups = [
-        (FormatGroup::Common, group_features("common")),
-        (FormatGroup::Professional, group_features("professional")),
-        (FormatGroup::Uncommon, group_features("uncommon")),
-        (FormatGroup::Retro, group_features("retro")),
-    ];
-    for format in Format::ALL.iter().copied() {
-        let containing: Vec<FormatGroup> = groups
-            .iter()
-            .filter(|(_, features)| features.iter().any(|f| f == format.feature()))
-            .map(|(group, _)| *group)
-            .collect();
-        if format == Format::Raw {
-            assert!(containing.is_empty());
-            assert_eq!(format.group(), FormatGroup::CameraRaw);
-        } else {
-            assert_eq!(containing, [format.group()], "{format:?}");
-        }
-    }
 }
 
 /// Every extension of every format, written by ImageMagick where it can: the content must be detected as the format
@@ -116,4 +81,36 @@ fn imagemagick_files_match_the_extension_table() {
     }
     eprintln!("{written} extensions written by ImageMagick");
     assert!(mismatches.is_empty(), "{mismatches:#?}");
+}
+
+#[test]
+fn groups_match_the_cargo_feature_groups() {
+    let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
+    let group_features = |name: &str| -> Vec<String> {
+        let prefix = format!("{name} = [");
+        let line = manifest.lines().find(|l| l.starts_with(&prefix)).unwrap();
+        line.strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap()
+            .split(',')
+            .map(|f| f.trim().trim_matches('"').to_owned())
+            .collect()
+    };
+    let groups = [
+        (FormatGroup::Common, group_features("common")),
+        (FormatGroup::Professional, group_features("professional")),
+    ];
+    for format in Format::ALL.iter().copied() {
+        let containing: Vec<FormatGroup> = groups
+            .iter()
+            .filter(|(_, features)| features.iter().any(|f| f == format.feature()))
+            .map(|(group, _)| *group)
+            .collect();
+        if format == Format::Raw {
+            assert!(containing.is_empty());
+            assert_eq!(format.group(), FormatGroup::CameraRaw);
+        } else {
+            assert_eq!(containing, [format.group()], "{format:?}");
+        }
+    }
 }

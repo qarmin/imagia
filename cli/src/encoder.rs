@@ -44,11 +44,11 @@ pub enum Encoder {
     JxlLossy,
     JxlCicp,
     HeifJpeg,
+    Avif,
     HeifUncompressed,
     Dng,
     Rle,
     Qoi,
-    Farbfeld,
     Pnm,
     PnmAscii,
     Pfm,
@@ -63,85 +63,14 @@ pub enum Encoder {
     Ico,
     IcoPng,
     Cur,
-    Pcx,
-    PcxPalette,
     Psd,
-    Sgi,
-    Sun,
-    SunRle,
-    Wbmp,
-    Xbm,
-    Xpm,
-    Xwd,
-    Miff,
-    MiffRle,
-    MiffZip,
     Icns,
-    Pgx,
     Hdr,
     Exr,
-    Fits,
     Dpx,
-    Cineon,
     Dds,
     DdsMips,
     DdsBlock,
-    Avs,
-    Mtv,
-    Viff,
-    Hrz,
-    Palm,
-    Otb,
-    Cut,
-    Xcursor,
-    Softimage,
-    Rla,
-    Msp,
-    Ktx,
-    Ktx2,
-    Ktx2Zlib,
-    Ktx2Zstd,
-    Ktx2Block,
-    Ktx2BlockSrgb,
-    Ktx2BlockZstd,
-    Ktx2BlockZstdSrgb,
-    Ktx2Etc1,
-    Ktx2Etc1Srgb,
-    Ktx2Etc2Rgba,
-    Ktx2Etc2RgbaSrgb,
-    Ktx2Etc2A1,
-    Ktx2Etc2A1Srgb,
-    Ktx2EacR11,
-    Ktx2EacRg11,
-    Ktx2EacR11Signed,
-    Ktx2EacRg11Signed,
-    Ktx2Astc,
-    Ktx2AstcSrgb,
-    Astc,
-    Vtf,
-    GimpPat,
-    GimpBrush,
-    Pkm,
-    Fli,
-    Nrrd,
-    Biorad,
-    UtahRle,
-    Pix,
-    Ilbm,
-    Sixel,
-    Tim,
-    Scr,
-    Koala,
-    ArtStudio,
-    Doodle,
-    Msx,
-    MacPaint,
-    Gem,
-    Degas,
-    DegasPacked,
-    Neochrome,
-    Mat,
-    Dcx,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -312,27 +241,10 @@ pub struct EncodeArgs {
     /// JPEG 2000 tile-parts per tile, 1-255 [default: 1]
     #[arg(long)]
     pub tile_parts: Option<u8>,
-    /// ASTC block footprint WxH [default: 6x6]
-    #[arg(long, value_parser = parse_footprint)]
-    pub footprint: Option<Footprint>,
-    /// KTX 2.0 mip chain down to 1x1 [default: false]
-    #[arg(long)]
-    pub mips: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct Footprint {
-    pub width: u8,
-    pub height: u8,
-}
-
-fn parse_footprint(s: &str) -> Result<Footprint, String> {
-    let (w, h) = s.split_once('x').ok_or("expected WxH, e.g. 6x6")?;
-    Ok(Footprint {
-        width: w.trim().parse().map_err(|e| format!("{e}"))?,
-        height: h.trim().parse().map_err(|e| format!("{e}"))?,
-    })
-}
+const AVIF_SPEED: u8 = 6;
+const AVIF_BITS: u8 = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Param {
@@ -372,12 +284,10 @@ enum Param {
     Layers,
     Progression,
     TileParts,
-    Footprint,
-    Mips,
 }
 
 impl Param {
-    const ALL: [Self; 38] = [
+    const ALL: [Self; 36] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -414,8 +324,6 @@ impl Param {
         Self::Layers,
         Self::Progression,
         Self::TileParts,
-        Self::Footprint,
-        Self::Mips,
     ];
 
     const fn flag(self) -> &'static str {
@@ -456,8 +364,6 @@ impl Param {
             Self::Layers => "--layers",
             Self::Progression => "--progression",
             Self::TileParts => "--tile-parts",
-            Self::Footprint => "--footprint",
-            Self::Mips => "--mips",
         }
     }
 
@@ -505,8 +411,6 @@ impl EncodeArgs {
             Param::Layers => self.layers.is_some(),
             Param::Progression => self.progression.is_some(),
             Param::TileParts => self.tile_parts.is_some(),
-            Param::Footprint => self.footprint.is_some(),
-            Param::Mips => self.mips.is_some(),
         }
     }
 
@@ -816,6 +720,12 @@ impl Reader<'_> {
                 primaries: self.take(Param::Primaries, a.primaries, 1),
                 transfer: self.take(Param::Transfer, a.transfer, 13),
             },
+            Encoder::Avif => Encode::Avif {
+                quality: self.quality(),
+                speed: AVIF_SPEED,
+                alpha_quality: self.quality(),
+                bits: AVIF_BITS,
+            },
             Encoder::HeifJpeg => Encode::HeifJpeg {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
@@ -824,7 +734,6 @@ impl Reader<'_> {
             Encoder::Dng => Encode::Dng,
             Encoder::Rle => Encode::Rle,
             Encoder::Qoi => Encode::Qoi,
-            Encoder::Farbfeld => Encode::Farbfeld,
             Encoder::Pnm => Encode::Pnm,
             Encoder::PnmAscii => Encode::PnmAscii,
             Encoder::Pfm => Encode::Pfm,
@@ -853,133 +762,14 @@ impl Reader<'_> {
                 let Hotspot { x, y } = self.take(Param::Hotspot, a.hotspot, Hotspot { x: 0, y: 0 });
                 Encode::Cur { x, y }
             }
-            Encoder::Pcx => Encode::Pcx,
-            Encoder::PcxPalette => Encode::PcxPalette,
             Encoder::Psd => Encode::Psd,
-            Encoder::Sgi => Encode::Sgi,
-            Encoder::Sun => Encode::Sun,
-            Encoder::SunRle => Encode::SunRle,
-            Encoder::Wbmp => Encode::Wbmp,
-            Encoder::Xbm => Encode::Xbm,
-            Encoder::Xpm => Encode::Xpm,
-            Encoder::Xwd => Encode::Xwd,
-            Encoder::Miff => Encode::Miff,
-            Encoder::MiffRle => Encode::MiffRle,
-            Encoder::MiffZip => Encode::MiffZip,
             Encoder::Icns => Encode::Icns,
-            Encoder::Pgx => Encode::Pgx,
             Encoder::Hdr => Encode::Hdr,
             Encoder::Exr => Encode::Exr,
-            Encoder::Fits => Encode::Fits,
             Encoder::Dpx => Encode::Dpx,
-            Encoder::Cineon => Encode::Cineon,
             Encoder::Dds => Encode::Dds,
             Encoder::DdsMips => Encode::DdsMips,
             Encoder::DdsBlock => Encode::DdsBlock { format: self.block() },
-            Encoder::Avs => Encode::Avs,
-            Encoder::Mtv => Encode::Mtv,
-            Encoder::Viff => Encode::Viff,
-            Encoder::Hrz => Encode::Hrz,
-            Encoder::Palm => Encode::Palm,
-            Encoder::Otb => Encode::Otb,
-            Encoder::Cut => Encode::Cut,
-            Encoder::Xcursor => Encode::Xcursor,
-            Encoder::Softimage => Encode::Softimage,
-            Encoder::Rla => Encode::Rla,
-            Encoder::Msp => Encode::Msp,
-            Encoder::Ktx => Encode::Ktx,
-            Encoder::Ktx2 | Encoder::Ktx2Zlib => {
-                let zlib = encoder == Encoder::Ktx2Zlib;
-                if self.take(Param::Mips, a.mips, false) {
-                    Encode::Ktx2Mips { zlib }
-                } else if zlib {
-                    Encode::Ktx2Zlib
-                } else {
-                    Encode::Ktx2
-                }
-            }
-            Encoder::Ktx2Zstd => {
-                if self.take(Param::Mips, a.mips, false) {
-                    Encode::Ktx2ZstdMips
-                } else {
-                    Encode::Ktx2Zstd
-                }
-            }
-            Encoder::Ktx2Block | Encoder::Ktx2BlockSrgb => Encode::Ktx2Block {
-                format: self.block(),
-                zlib: false,
-                mips: self.take(Param::Mips, a.mips, false),
-                srgb: encoder == Encoder::Ktx2BlockSrgb,
-            },
-            Encoder::Ktx2BlockZstd | Encoder::Ktx2BlockZstdSrgb => Encode::Ktx2BlockZstd {
-                format: self.block(),
-                mips: self.take(Param::Mips, a.mips, false),
-                srgb: encoder == Encoder::Ktx2BlockZstdSrgb,
-            },
-            Encoder::Ktx2Etc1 | Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb => {
-                Encode::Ktx2Etc1 {
-                    zlib: false,
-                    mips: self.take(Param::Mips, a.mips, false),
-                    alpha: matches!(encoder, Encoder::Ktx2Etc2Rgba | Encoder::Ktx2Etc2RgbaSrgb),
-                    srgb: matches!(encoder, Encoder::Ktx2Etc1Srgb | Encoder::Ktx2Etc2RgbaSrgb),
-                }
-            }
-            Encoder::Ktx2Etc2A1 | Encoder::Ktx2Etc2A1Srgb => Encode::Ktx2Etc2A1 {
-                zlib: false,
-                mips: self.take(Param::Mips, a.mips, false),
-                srgb: encoder == Encoder::Ktx2Etc2A1Srgb,
-            },
-            Encoder::Ktx2EacR11 | Encoder::Ktx2EacRg11 | Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed => {
-                Encode::Ktx2Eac {
-                    two_channels: matches!(encoder, Encoder::Ktx2EacRg11 | Encoder::Ktx2EacRg11Signed),
-                    signed: matches!(encoder, Encoder::Ktx2EacR11Signed | Encoder::Ktx2EacRg11Signed),
-                    zlib: false,
-                    mips: self.take(Param::Mips, a.mips, false),
-                }
-            }
-            Encoder::Ktx2Astc | Encoder::Ktx2AstcSrgb => {
-                let Footprint { width, height } =
-                    self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
-                Encode::Ktx2Astc {
-                    block_width: width,
-                    block_height: height,
-                    srgb: encoder == Encoder::Ktx2AstcSrgb,
-                    zlib: false,
-                    mips: self.take(Param::Mips, a.mips, false),
-                }
-            }
-            Encoder::Astc => {
-                let Footprint { width, height } =
-                    self.take(Param::Footprint, a.footprint, Footprint { width: 6, height: 6 });
-                Encode::Astc {
-                    block_width: width,
-                    block_height: height,
-                }
-            }
-            Encoder::Vtf => Encode::Vtf,
-            Encoder::GimpPat => Encode::GimpPat,
-            Encoder::GimpBrush => Encode::GimpBrush,
-            Encoder::Pkm => Encode::Pkm,
-            Encoder::Fli => Encode::Fli,
-            Encoder::Nrrd => Encode::Nrrd,
-            Encoder::Biorad => Encode::Biorad,
-            Encoder::UtahRle => Encode::UtahRle,
-            Encoder::Pix => Encode::Pix,
-            Encoder::Ilbm => Encode::Ilbm,
-            Encoder::Sixel => Encode::Sixel,
-            Encoder::Tim => Encode::Tim,
-            Encoder::Scr => Encode::Scr,
-            Encoder::Koala => Encode::Koala,
-            Encoder::ArtStudio => Encode::ArtStudio,
-            Encoder::Doodle => Encode::Doodle,
-            Encoder::Msx => Encode::Msx,
-            Encoder::MacPaint => Encode::MacPaint,
-            Encoder::Gem => Encode::Gem,
-            Encoder::Degas => Encode::Degas,
-            Encoder::DegasPacked => Encode::DegasPacked,
-            Encoder::Neochrome => Encode::Neochrome,
-            Encoder::Mat => Encode::Mat,
-            Encoder::Dcx => Encode::Dcx,
         }
     }
 }
@@ -1029,7 +819,6 @@ impl Encoder {
         };
         match ext.as_str() {
             "pfm" => return Ok(Self::Pfm),
-            "ktx2" => return Ok(Self::Ktx2),
             "cur" => return Ok(Self::Cur),
             "dng" => return Ok(Self::Dng),
             _ => {}
@@ -1066,44 +855,14 @@ impl Encoder {
                 | Self::Htj2kLossy
                 | Self::JxlLossy
                 | Self::HeifJpeg
+                | Self::Avif
                 | Self::Dng
                 | Self::Pfm
                 | Self::Hdr
                 | Self::Exr
                 | Self::DdsBlock
-                | Self::Ktx2Block
-                | Self::Ktx2BlockSrgb
-                | Self::Ktx2BlockZstd
-                | Self::Ktx2BlockZstdSrgb
-                | Self::Ktx2Etc1
-                | Self::Ktx2Etc1Srgb
-                | Self::Ktx2Etc2Rgba
-                | Self::Ktx2Etc2RgbaSrgb
-                | Self::Ktx2Etc2A1
-                | Self::Ktx2Etc2A1Srgb
-                | Self::Ktx2EacR11
-                | Self::Ktx2EacRg11
-                | Self::Ktx2EacR11Signed
-                | Self::Ktx2EacRg11Signed
-                | Self::Ktx2Astc
-                | Self::Ktx2AstcSrgb
-                | Self::Astc
-                | Self::Palm
-                | Self::Pkm
-                | Self::Hrz
                 | Self::GifQuantized
                 | Self::PngQuantized
-                | Self::Xcursor
-                | Self::Sixel
-                | Self::Tim
-                | Self::Scr
-                | Self::Koala
-                | Self::ArtStudio
-                | Self::Doodle
-                | Self::Msx
-                | Self::Degas
-                | Self::DegasPacked
-                | Self::Neochrome
                 | Self::PnmAscii
         )
     }
@@ -1159,14 +918,12 @@ mod tests {
             Encode::JxlCicp { .. } => Encoder::JxlCicp,
             Encode::Rle => Encoder::Rle,
             Encode::Qoi => Encoder::Qoi,
-            Encode::Farbfeld => Encoder::Farbfeld,
             Encode::Pnm => Encoder::Pnm,
             Encode::PnmAscii => Encoder::PnmAscii,
             Encode::Pfm => Encoder::Pfm,
             Encode::Bmp => Encoder::Bmp,
             Encode::BmpRle => Encoder::BmpRle,
             Encode::TgaPalette { .. } => Encoder::TgaPalette,
-            Encode::PcxPalette => Encoder::PcxPalette,
             Encode::BmpPalette => Encoder::BmpPalette,
             Encode::Tga => Encoder::Tga,
             Encode::TgaRle => Encoder::TgaRle,
@@ -1175,119 +932,18 @@ mod tests {
             Encode::Ico => Encoder::Ico,
             Encode::IcoPng => Encoder::IcoPng,
             Encode::Cur { .. } => Encoder::Cur,
-            Encode::Pcx => Encoder::Pcx,
             Encode::Psd => Encoder::Psd,
-            Encode::Sgi => Encoder::Sgi,
-            Encode::Sun => Encoder::Sun,
-            Encode::SunRle => Encoder::SunRle,
-            Encode::Wbmp => Encoder::Wbmp,
-            Encode::Xbm => Encoder::Xbm,
-            Encode::Xpm => Encoder::Xpm,
-            Encode::Xwd => Encoder::Xwd,
-            Encode::Miff => Encoder::Miff,
-            Encode::MiffRle => Encoder::MiffRle,
-            Encode::MiffZip => Encoder::MiffZip,
             Encode::Icns => Encoder::Icns,
-            Encode::Pgx => Encoder::Pgx,
             Encode::Hdr => Encoder::Hdr,
             Encode::Exr => Encoder::Exr,
-            Encode::Fits => Encoder::Fits,
             Encode::Dpx => Encoder::Dpx,
-            Encode::Cineon => Encoder::Cineon,
             Encode::Dds => Encoder::Dds,
             Encode::DdsMips => Encoder::DdsMips,
             Encode::DdsBlock { .. } => Encoder::DdsBlock,
-            Encode::Avs => Encoder::Avs,
-            Encode::Mtv => Encoder::Mtv,
-            Encode::Viff => Encoder::Viff,
-            Encode::Hrz => Encoder::Hrz,
             Encode::HeifUncompressed => Encoder::HeifUncompressed,
             Encode::Dng => Encoder::Dng,
             Encode::HeifJpeg { .. } => Encoder::HeifJpeg,
-            Encode::Palm => Encoder::Palm,
-            Encode::Otb => Encoder::Otb,
-            Encode::Cut => Encoder::Cut,
-            Encode::Xcursor => Encoder::Xcursor,
-            Encode::Softimage => Encoder::Softimage,
-            Encode::Rla => Encoder::Rla,
-            Encode::Msp => Encoder::Msp,
-            Encode::Ktx => Encoder::Ktx,
-            Encode::Ktx2 | Encode::Ktx2Mips { zlib: false } => Encoder::Ktx2,
-            Encode::Ktx2Zlib | Encode::Ktx2Mips { zlib: true } => Encoder::Ktx2Zlib,
-            Encode::Ktx2Zstd | Encode::Ktx2ZstdMips => Encoder::Ktx2Zstd,
-            Encode::Ktx2Block { srgb: false, .. } => Encoder::Ktx2Block,
-            Encode::Ktx2Block { srgb: true, .. } => Encoder::Ktx2BlockSrgb,
-            Encode::Ktx2BlockZstd { srgb: false, .. } => Encoder::Ktx2BlockZstd,
-            Encode::Ktx2BlockZstd { srgb: true, .. } => Encoder::Ktx2BlockZstdSrgb,
-            Encode::Ktx2Etc1 {
-                alpha: false,
-                srgb: false,
-                ..
-            } => Encoder::Ktx2Etc1,
-            Encode::Ktx2Etc1 {
-                alpha: false,
-                srgb: true,
-                ..
-            } => Encoder::Ktx2Etc1Srgb,
-            Encode::Ktx2Etc1 {
-                alpha: true,
-                srgb: false,
-                ..
-            } => Encoder::Ktx2Etc2Rgba,
-            Encode::Ktx2Etc1 {
-                alpha: true,
-                srgb: true,
-                ..
-            } => Encoder::Ktx2Etc2RgbaSrgb,
-            Encode::Ktx2Etc2A1 { srgb: false, .. } => Encoder::Ktx2Etc2A1,
-            Encode::Ktx2Etc2A1 { srgb: true, .. } => Encoder::Ktx2Etc2A1Srgb,
-            Encode::Ktx2Eac {
-                two_channels: false,
-                signed: false,
-                ..
-            } => Encoder::Ktx2EacR11,
-            Encode::Ktx2Eac {
-                two_channels: true,
-                signed: false,
-                ..
-            } => Encoder::Ktx2EacRg11,
-            Encode::Ktx2Eac {
-                two_channels: false,
-                signed: true,
-                ..
-            } => Encoder::Ktx2EacR11Signed,
-            Encode::Ktx2Eac {
-                two_channels: true,
-                signed: true,
-                ..
-            } => Encoder::Ktx2EacRg11Signed,
-            Encode::Ktx2Astc { srgb: false, .. } => Encoder::Ktx2Astc,
-            Encode::Ktx2Astc { srgb: true, .. } => Encoder::Ktx2AstcSrgb,
-            Encode::Astc { .. } => Encoder::Astc,
-            Encode::Vtf => Encoder::Vtf,
-            Encode::GimpPat => Encoder::GimpPat,
-            Encode::GimpBrush => Encoder::GimpBrush,
-            Encode::Pkm => Encoder::Pkm,
-            Encode::Fli => Encoder::Fli,
-            Encode::Nrrd => Encoder::Nrrd,
-            Encode::Biorad => Encoder::Biorad,
-            Encode::UtahRle => Encoder::UtahRle,
-            Encode::Pix => Encoder::Pix,
-            Encode::Ilbm => Encoder::Ilbm,
-            Encode::Sixel => Encoder::Sixel,
-            Encode::Tim => Encoder::Tim,
-            Encode::Scr => Encoder::Scr,
-            Encode::Koala => Encoder::Koala,
-            Encode::ArtStudio => Encoder::ArtStudio,
-            Encode::Doodle => Encoder::Doodle,
-            Encode::Msx => Encoder::Msx,
-            Encode::MacPaint => Encoder::MacPaint,
-            Encode::Gem => Encoder::Gem,
-            Encode::Degas => Encoder::Degas,
-            Encode::DegasPacked => Encoder::DegasPacked,
-            Encode::Neochrome => Encoder::Neochrome,
-            Encode::Mat => Encoder::Mat,
-            Encode::Dcx => Encoder::Dcx,
+            Encode::Avif { .. } => Encoder::Avif,
         }
     }
 

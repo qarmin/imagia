@@ -118,24 +118,12 @@ pub enum EncodeFloat {
     Hdr,
     /// Portable float map, little-endian (gray or RGB; alpha is dropped).
     Pfm,
-    /// FITS with BITPIX -32 (gray or RGB planes).
-    Fits,
     /// TIFF with 32-bit float samples and Deflate.
     Tiff,
     /// DDS with BC6H (unsigned half-float blocks, DX10 header), lossy; alpha is dropped and gray becomes RGB.
     DdsBc6h,
     /// Like `DdsBc6h` with signed half-float blocks (DXGI BC6H_SF16); negative samples are kept.
     DdsBc6hSigned,
-    /// KTX 2.0 with half (`half`) or 32-bit float samples, stored or zlib supercompressed; gray, RGB or RGBA.
-    Ktx2 { half: bool, zlib: bool },
-    /// KTX 2.0 with half or 32-bit float samples, Zstandard supercompressed.
-    Ktx2Zstd { half: bool },
-    /// `Ktx2` with a box-filtered mip chain down to 1x1.
-    Ktx2Mips { half: bool, zlib: bool },
-    /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
-    Ktx2ZstdMips { half: bool },
-    /// KTX 2.0 with BC6H blocks (unsigned or signed half floats), lossy; alpha is dropped and gray becomes RGB.
-    Ktx2Bc6h { signed: bool, zlib: bool, mips: bool },
 }
 
 /// OpenEXR compression of the written file.
