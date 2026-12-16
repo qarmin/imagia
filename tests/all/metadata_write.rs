@@ -336,3 +336,51 @@ fn jpeg_segment_length_below_two_is_an_error() {
     };
     imagia::embed_metadata(&[0xFF, 0xD8, 0xFF, 0xFF, 0xFF, 0xD9, 0, 0], &meta).unwrap_err();
 }
+
+#[cfg(feature = "metadata")]
+#[test]
+fn iptc_is_written_into_and_read_back_from_jpeg() {
+    let image = Image::from_u8(16, 16, ColorType::Rgb, vec![100; 16 * 16 * 3]).unwrap();
+    let jpeg = image
+        .encode(Encode::Jpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let mut iptc = imagia::meta::Iptc::default();
+    iptc.set("Headline", &["Hello"]).unwrap();
+    let meta = Metadata {
+        iptc: Some(iptc.to_bytes()),
+        ..Metadata::default()
+    };
+    let out = embed_metadata(&jpeg, &meta).unwrap();
+    let back = metadata(&out).unwrap();
+    assert_eq!(back.iptc, meta.iptc);
+    let parsed = imagia::meta::read_iptc(&out).unwrap().unwrap();
+    assert_eq!(parsed.get("Headline"), ["Hello"]);
+    assert_eq!(decode(&out).unwrap(), decode(&jpeg).unwrap());
+}
+
+#[cfg(feature = "tiff")]
+#[test]
+fn encode_with_writes_exif_icc_and_xmp_into_tiff() {
+    let image = Image::from_u8(9, 5, ColorType::Rgb, (0..9 * 5 * 3).map(|i| (i * 3) as u8).collect()).unwrap();
+    let meta = Metadata {
+        exif: Some(tiff_exif_block()),
+        icc: Some(vec![9; 301]),
+        xmp: Some(b"<xmp/>".to_vec()),
+        ..Metadata::default()
+    };
+    let bytes = image
+        .encode_with(
+            Encode::Tiff,
+            &EncodeOptions {
+                metadata: Some(meta.clone()),
+            },
+        )
+        .unwrap();
+    let back = metadata(&bytes).unwrap();
+    assert_eq!((back.icc, back.xmp), (meta.icc, meta.xmp));
+    assert_eq!(read_exif(&bytes).unwrap().unwrap().iso(), Some(100));
+    assert_eq!(decode(&bytes).unwrap(), image);
+}

@@ -4,8 +4,11 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use super::DecodeOptions;
-use crate::{ColorType, Error, Image, Pixels, Result};
+use super::{
+    DecodeOptions, neuquant,
+    quantize::{NearestSearch, median_cut},
+};
+use crate::{ColorType, Error, Image, Pixels, Quantizer, Result};
 
 const CODEC: &str = "gif";
 
@@ -542,7 +545,7 @@ impl BitWriter {
     }
 }
 
-fn lzw_encode(indices: &[u8], min_code: u8) -> Vec<u8> {
+pub(super) fn lzw_encode(indices: &[u8], min_code: u8) -> Vec<u8> {
     let clear = 1u16 << min_code;
     let end = clear + 1;
     let mut w = BitWriter {
@@ -582,6 +585,9 @@ fn lzw_encode(indices: &[u8], min_code: u8) -> Vec<u8> {
     w.out
 }
 
+/// Alpha below this is transparent in a GIF, which has no partial transparency.
+const GIF_ALPHA_THRESHOLD: u8 = 128;
+
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let Pixels::U8(samples) = image.pixels() else {
         return Err(Error::unsupported(CODEC, "more than 8 bits per sample"));
@@ -601,10 +607,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
             3 => ([p[0], p[1], p[2]], 255),
             _ => ([p[0], p[1], p[2]], p[3]),
         };
-        if alpha != 0 && alpha != 255 {
-            return Err(Error::unsupported(CODEC, "partial transparency"));
-        }
-        let index = if alpha == 0 {
+        let index = if alpha < GIF_ALPHA_THRESHOLD {
             *transparent.get_or_insert_with(|| {
                 palette.push([0; 3]);
                 (palette.len() - 1) as u8
@@ -662,63 +665,7 @@ fn rgba_of(image: &Image) -> Result<Vec<[u8; 4]>> {
         .collect())
 }
 
-/// Median cut over the distinct colours, weighted by pixel count.
-fn median_cut(colors: &HashMap<[u8; 3], u32>, max: usize) -> Vec<[u8; 3]> {
-    let mut boxes: Vec<Vec<([u8; 3], u32)>> = vec![colors.iter().map(|(&c, &n)| (c, n)).collect()];
-    while boxes.len() < max {
-        let split = boxes
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.len() > 1)
-            .max_by_key(|(_, b)| {
-                (0..3).map(|ch| channel_range(b, ch)).max().unwrap_or(0) as u64
-                    * b.iter().map(|x| u64::from(x.1)).sum::<u64>()
-            });
-        let Some((i, _)) = split else { break };
-        let mut b = boxes.swap_remove(i);
-        let ch = (0..3).max_by_key(|&ch| channel_range(&b, ch)).unwrap_or(0);
-        b.sort_unstable_by_key(|x| (x.0[ch], x.0));
-        let half = b.iter().map(|x| u64::from(x.1)).sum::<u64>() / 2;
-        let mut acc = 0;
-        let mut cut = 1;
-        for (k, x) in b.iter().enumerate() {
-            acc += u64::from(x.1);
-            if acc >= half {
-                cut = (k + 1).min(b.len() - 1);
-                break;
-            }
-        }
-        let upper = b.split_off(cut);
-        boxes.push(b);
-        boxes.push(upper);
-    }
-    boxes
-        .iter()
-        .map(|b| {
-            let total: u64 = b.iter().map(|x| u64::from(x.1)).sum::<u64>().max(1);
-            let avg =
-                |ch: usize| (b.iter().map(|x| u64::from(x.0[ch]) * u64::from(x.1)).sum::<u64>() + total / 2) / total;
-            [avg(0) as u8, avg(1) as u8, avg(2) as u8]
-        })
-        .collect()
-}
-
-fn channel_range(b: &[([u8; 3], u32)], ch: usize) -> u8 {
-    let lo = b.iter().map(|x| x.0[ch]).min().unwrap_or(0);
-    let hi = b.iter().map(|x| x.0[ch]).max().unwrap_or(0);
-    hi - lo
-}
-
-fn nearest(palette: &[[u8; 3]], c: [u8; 3]) -> u8 {
-    let dist = |p: &[u8; 3]| (0..3).map(|i| (i32::from(p[i]) - i32::from(c[i])).pow(2)).sum::<i32>();
-    palette
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, p)| dist(p))
-        .map_or(0, |(i, _)| i as u8)
-}
-
-fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
+pub(super) fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
     for block in data.chunks(255) {
         out.push(block.len() as u8);
         out.extend_from_slice(block);
@@ -729,20 +676,25 @@ fn write_ext_blocks(out: &mut Vec<u8>, data: &[u8]) {
 /// followed by one turning visible pixels transparent covers the whole canvas and is disposed to background. Frames
 /// over 256 colours are quantised.
 pub(crate) fn encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
-    encode_frames_with(frames, loops, false)
+    encode_frames_with(frames, loops, false, Quantizer::MedianCut)
 }
 
 /// Any image as a one-frame GIF: more than 256 colours are quantised (median cut), optionally with Floyd-Steinberg
 /// error diffusion; alpha below 128 becomes transparent.
-pub(crate) fn encode_quantized(image: &Image, dither: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode_quantized(image: &Image, dither: bool, quantizer: Quantizer) -> Result<Vec<u8>> {
     let frame = crate::Frame {
         image: image.clone(),
         delay_ms: 0,
     };
-    encode_frames_with(&[frame], 0, dither)
+    encode_frames_with(&[frame], 0, dither, quantizer)
 }
 
-pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode_frames_with(
+    frames: &[crate::Frame],
+    loops: u16,
+    dither: bool,
+    quantizer: Quantizer,
+) -> Result<Vec<u8>> {
     let first = frames.first().ok_or_else(|| Error::unsupported(CODEC, "no frames"))?;
     let (w, h) = (first.image.width() as usize, first.image.height() as usize);
     if w == 0 || h == 0 || w > 65535 || h > 65535 {
@@ -805,6 +757,7 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
             }
         };
         let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
+        let mut opaque_pixels: Vec<[u8; 3]> = Vec::new();
         // A frame disposed to background carries a transparent index: Pillow fills the disposed area with it (and
         // with the opaque background colour otherwise), browsers and FFmpeg clear to transparent anyway.
         let mut needs_transparent = clears_after;
@@ -814,6 +767,9 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
                 needs_transparent = true;
             } else {
                 *counts.entry([p[0], p[1], p[2]]).or_default() += 1;
+                if matches!(quantizer, Quantizer::NeuQuant { .. }) {
+                    opaque_pixels.push([p[0], p[1], p[2]]);
+                }
             }
         });
         let reserved = usize::from(needs_transparent);
@@ -822,7 +778,12 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
             v.sort_unstable();
             v
         } else {
-            median_cut(&counts, 256 - reserved)
+            match quantizer {
+                Quantizer::MedianCut => median_cut(&counts, 256 - reserved),
+                Quantizer::NeuQuant { sample_factor } => {
+                    neuquant::palette(&opaque_pixels, 256 - reserved, sample_factor)
+                }
+            }
         };
         let exact: HashMap<[u8; 3], u8> = palette.iter().enumerate().map(|(i, &c)| (c, i as u8)).collect();
         let transparent = needs_transparent.then(|| {
@@ -830,9 +791,11 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
             (palette.len() - 1) as u8
         });
         let mut cache: HashMap<[u8; 3], u8> = HashMap::new();
+        let search = NearestSearch::new(&palette[..palette.len() - reserved]);
         let mut indices = Vec::with_capacity(fw * fh);
         if dither && counts.len() + reserved > 256 {
             let colours = &palette[..palette.len() - reserved];
+            let search = NearestSearch::new(colours);
             let (mut row, mut next) = (vec![[0i32; 3]; fw + 2], vec![[0i32; 3]; fw + 2]);
             for y in y0..y1 {
                 for x in x0..x1 {
@@ -843,7 +806,7 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
                         continue;
                     }
                     let want: [u8; 3] = std::array::from_fn(|c| (i32::from(p[c]) + row[k][c] / 16).clamp(0, 255) as u8);
-                    let index = nearest(colours, want);
+                    let index = search.find(want);
                     let got = colours[usize::from(index)];
                     for c in 0..3 {
                         let diff = i32::from(want[c]) - i32::from(got[c]);
@@ -864,12 +827,9 @@ pub(crate) fn encode_frames_with(frames: &[crate::Frame], loops: u16, dither: bo
                     transparent.unwrap_or(0)
                 } else {
                     let c = [p[0], p[1], p[2]];
-                    *cache.entry(c).or_insert_with(|| {
-                        exact
-                            .get(&c)
-                            .copied()
-                            .unwrap_or_else(|| nearest(&palette[..palette.len() - reserved], c))
-                    })
+                    *cache
+                        .entry(c)
+                        .or_insert_with(|| exact.get(&c).copied().unwrap_or_else(|| search.find(c)))
                 };
                 indices.push(index);
             });

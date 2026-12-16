@@ -205,3 +205,72 @@ fn tile_option_tiles_lossy_jpeg_2000_and_htj2k() {
         assert!(ok(&["info", path(&output)]).contains("36x48"), "{encoder}");
     }
 }
+
+#[test]
+fn process_applies_operations_in_order() {
+    let dir = out_dir("process");
+    let input = small_png(&dir);
+    let output = dir.join("p.png");
+    ok(&[
+        "process",
+        path(&input),
+        path(&output),
+        "--crop",
+        "8x6+2+1",
+        "--rotate",
+        "90",
+        "--flip",
+        "horizontal",
+        "--gray",
+        "--levels",
+        "0.1,0.9,1.2",
+        "--blur",
+        "0.8",
+    ]);
+    let info = ok(&["info", path(&output)]);
+    assert!(info.contains("6x8"), "{info}");
+    let resized = dir.join("r.png");
+    ok(&[
+        "process",
+        path(&output),
+        path(&resized),
+        "--resize",
+        "3x4",
+        "--rotate",
+        "-90",
+    ]);
+    assert!(ok(&["info", path(&resized)]).contains("3x4"));
+}
+
+#[test]
+fn neuquant_option_writes_a_palette_png_and_excludes_max_error() {
+    let dir = out_dir("neuquant");
+    let input = small_png(&dir);
+    let out = dir.join("q.png");
+    ok(&[
+        "convert",
+        path(&input),
+        path(&out),
+        "--encoder",
+        "png-quantized",
+        "--colors",
+        "16",
+        "--neuquant",
+        "1",
+    ]);
+    assert!(std::fs::read(&out).unwrap().starts_with(&[0x89, b'P', b'N', b'G']));
+
+    let both = run(&[
+        "convert",
+        path(&input),
+        path(&dir.join("b.png")),
+        "--encoder",
+        "png-quantized",
+        "--neuquant",
+        "1",
+        "--max-error",
+        "8",
+    ]);
+    assert!(!both.status.success());
+    assert!(String::from_utf8_lossy(&both.stderr).contains("--max-error"));
+}

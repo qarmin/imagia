@@ -324,24 +324,26 @@ pub(super) fn filter(kind: u8, bpp: usize, cur: &[u8], prev: &[u8], out: &mut [u
     let (prev, out) = (&prev[..n], &mut out[..n]);
     let head = bpp.min(n);
     match kind {
+        // Zipped slices instead of `cur[i - bpp]` indexing, so the loops vectorise whatever `bpp` is.
         0 => out.copy_from_slice(cur),
         1 => {
             out[..head].copy_from_slice(&cur[..head]);
-            for i in head..n {
-                out[i] = cur[i].wrapping_sub(cur[i - bpp]);
+            for ((o, &c), &left) in out[head..].iter_mut().zip(&cur[head..]).zip(&cur[..n - head]) {
+                *o = c.wrapping_sub(left);
             }
         }
         2 => {
-            for i in 0..n {
-                out[i] = cur[i].wrapping_sub(prev[i]);
+            for ((o, &c), &up) in out.iter_mut().zip(cur).zip(prev) {
+                *o = c.wrapping_sub(up);
             }
         }
         3 => {
-            for i in 0..head {
-                out[i] = cur[i].wrapping_sub(prev[i] / 2);
+            for ((o, &c), &up) in out[..head].iter_mut().zip(&cur[..head]).zip(&prev[..head]) {
+                *o = c.wrapping_sub(up / 2);
             }
-            for i in head..n {
-                out[i] = cur[i].wrapping_sub(cur[i - bpp].midpoint(prev[i]));
+            let rest = out[head..].iter_mut().zip(&cur[head..]).zip(&prev[head..]);
+            for (((o, &c), &up), &left) in rest.zip(&cur[..n - head]) {
+                *o = c.wrapping_sub(left.midpoint(up));
             }
         }
         _ => {

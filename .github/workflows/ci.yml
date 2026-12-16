@@ -65,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: extractions/setup-just@v2
+      - uses: taiki-e/install-action@nextest
       - name: Install the external programs
         run: bash scripts/install_external_tools.sh
       - name: Compare with the external programs

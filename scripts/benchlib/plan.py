@@ -1,10 +1,9 @@
 """The list of items of a run: files of the corpus times implementations times thread variants."""
 
 import re
-from dataclasses import dataclass
 
 from . import known
-from .impls import REGISTRY, ROOT
+from .impls import REGISTRY, ROOT, Impl
 
 TMP = ROOT / "tmp"
 DEFAULT_CORPUS = [TMP / "bench_corpus", TMP / "perf_corpus"]
@@ -12,12 +11,12 @@ EXT_FORMAT = {"jxl": "jxl", "j2k": "jpeg2000", "jpg": "jpeg"}
 ENCODE_SOURCE_GLOBS = ["bench_corpus/png/*-explicit-rgb8.png", "bench_corpus/png/*-gray.png", "perf_corpus/src.png"]
 
 
-@dataclass
 class Item:
-    impl: object
-    format: str
-    file: str
-    threads: int
+    def __init__(self, impl: Impl, fmt: str, file: str, threads: int) -> None:
+        self.impl = impl
+        self.format = fmt
+        self.file = file
+        self.threads = threads
 
     @property
     def op(self):

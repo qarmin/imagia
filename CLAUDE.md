@@ -11,6 +11,7 @@ Pure-Rust image decoding and encoding with metadata handling in one crate, an al
 - `README.md` what it is, for whom, quick start; `CHANGELOG.md` user visible changes.
 - `docs/DECISIONS.md` architectural decisions, non-goals and the clean-room rules of the raw decoder; **start here**. `docs/TODO.md` open work only.
 - `docs/FORMATS.md` supported formats and their state, the camera raw decoder notes and the specifications used.
+- `docs/EXTERNAL_DEPS.md` problems in external crates (tiny-skia blend bug) and workarounds.
 - `docs/COMPARISONS.md` against image-rs, and notes on the other implementations per format.
 - `docs/results/` measurements and generated reports: `VERIFICATION.md`, `BENCHMARKS.md`, `RAW_UNSUPPORTED_SAMPLES.md`, `FORMATS_MATRIX.md` (and `.tsv`, `just matrix`); `benchmark-results/` the raw benchmark output.
 - The feature list is the table in `src/lib.rs` (same as in `README.md`), an API tour is `examples/readme.rs` (same as the code block of `README.md`); keep both copies in sync by hand.

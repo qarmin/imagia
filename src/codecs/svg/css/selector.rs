@@ -1,0 +1,669 @@
+// Copyright 2019 the SimpleCSS Authors
+// SPDX-License-Identifier: Apache-2.0 OR MIT
+
+use std::fmt;
+
+use super::{Error, stream::Stream};
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AttributeOperator<'a> {
+    Exists,
+    Matches(&'a str),
+    Contains(&'a str),
+    StartsWith(&'a str),
+}
+
+impl AttributeOperator<'_> {
+    pub fn matches(&self, value: &str) -> bool {
+        match *self {
+            AttributeOperator::Exists => true,
+            AttributeOperator::Matches(v) => value == v,
+            AttributeOperator::Contains(v) => value.split(' ').any(|s| s == v),
+            AttributeOperator::StartsWith(v) => {
+                // exactly `v` or beginning with `v` immediately followed by `-`
+                if value == v {
+                    true
+                } else if value.starts_with(v) {
+                    value.get(v.len()..v.len() + 1) == Some("-")
+                } else {
+                    false
+                }
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Nth {
+    pub step: i32,
+    pub offset: i32,
+}
+
+impl Nth {
+    pub fn parse(text: &str) -> Option<Self> {
+        let text: String = text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        match text.as_str() {
+            "odd" => return Some(Self { step: 2, offset: 1 }),
+            "even" => return Some(Self { step: 2, offset: 0 }),
+            _ => {}
+        }
+        let Some((step, offset)) = text.split_once('n') else {
+            return text.parse().ok().map(|offset| Self { step: 0, offset });
+        };
+        let step = match step {
+            "" | "+" => 1,
+            "-" => -1,
+            digits => digits.parse().ok()?,
+        };
+        let offset = if offset.is_empty() { 0 } else { offset.parse().ok()? };
+        Some(Self { step, offset })
+    }
+
+    pub fn matches(self, index: i64) -> bool {
+        let (step, offset) = (i64::from(self.step), i64::from(self.offset));
+        if step == 0 {
+            return index == offset;
+        }
+        let distance = index - offset;
+        distance % step == 0 && distance / step >= 0
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PseudoClass<'a> {
+    FirstChild,
+    LastChild,
+    OnlyChild,
+    Empty,
+    Root,
+    NthChild(Nth),
+    NthLastChild(Nth),
+    Link,
+    Visited,
+    Hover,
+    Active,
+    Focus,
+    Lang(&'a str),
+}
+
+impl fmt::Display for PseudoClass<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PseudoClass::FirstChild => write!(f, "first-child"),
+            PseudoClass::LastChild => write!(f, "last-child"),
+            PseudoClass::OnlyChild => write!(f, "only-child"),
+            PseudoClass::Empty => write!(f, "empty"),
+            PseudoClass::Root => write!(f, "root"),
+            PseudoClass::NthChild(nth) => write!(f, "nth-child({}n+{})", nth.step, nth.offset),
+            PseudoClass::NthLastChild(nth) => write!(f, "nth-last-child({}n+{})", nth.step, nth.offset),
+            PseudoClass::Link => write!(f, "link"),
+            PseudoClass::Visited => write!(f, "visited"),
+            PseudoClass::Hover => write!(f, "hover"),
+            PseudoClass::Active => write!(f, "active"),
+            PseudoClass::Focus => write!(f, "focus"),
+            PseudoClass::Lang(lang) => write!(f, "lang({lang})"),
+        }
+    }
+}
+pub trait Element: Sized {
+    fn parent_element(&self) -> Option<Self>;
+    fn prev_sibling_element(&self) -> Option<Self>;
+    fn has_local_name(&self, name: &str) -> bool;
+    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>) -> bool;
+    fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool;
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum SimpleSelectorType<'a> {
+    Type(&'a str),
+    Universal,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+enum SubSelector<'a> {
+    Attribute(&'a str, AttributeOperator<'a>),
+    PseudoClass(PseudoClass<'a>),
+    Not(Box<SimpleSelector<'a>>),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct SimpleSelector<'a> {
+    kind: SimpleSelectorType<'a>,
+    subselectors: Vec<SubSelector<'a>>,
+}
+
+impl SimpleSelector<'_> {
+    fn add_specificity(&self, spec: &mut [u8; 3]) {
+        if matches!(self.kind, SimpleSelectorType::Type(_)) {
+            spec[2] = spec[2].saturating_add(1);
+        }
+
+        for sub in &self.subselectors {
+            match sub {
+                SubSelector::Attribute("id", _) => spec[0] = spec[0].saturating_add(1),
+                SubSelector::Not(inner) => inner.add_specificity(spec),
+                _ => spec[1] = spec[1].saturating_add(1),
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Combinator {
+    None,
+    Descendant,
+    Child,
+    AdjacentSibling,
+}
+
+#[derive(Clone, Debug)]
+struct Component<'a> {
+    combinator: Combinator,
+    selector: SimpleSelector<'a>,
+}
+#[derive(Clone, Debug)]
+pub struct Selector<'a> {
+    components: Vec<Component<'a>>,
+}
+
+impl Selector<'_> {
+    pub fn specificity(&self) -> [u8; 3] {
+        let mut spec = [0u8; 3];
+
+        for selector in self.components.iter().map(|c| &c.selector) {
+            selector.add_specificity(&mut spec);
+        }
+
+        spec
+    }
+    pub fn matches<E: Element>(&self, element: &E) -> bool {
+        assert!(!self.components.is_empty(), "selector must not be empty");
+        assert_eq!(
+            self.components[0].combinator,
+            Combinator::None,
+            "the first component must not have a combinator"
+        );
+
+        self.matches_impl(self.components.len() - 1, element)
+    }
+
+    fn matches_impl<E: Element>(&self, idx: usize, element: &E) -> bool {
+        let component = &self.components[idx];
+
+        if !match_selector(&component.selector, element) {
+            return false;
+        }
+
+        match component.combinator {
+            Combinator::Descendant => {
+                let mut parent = element.parent_element();
+                while let Some(e) = parent {
+                    if self.matches_impl(idx - 1, &e) {
+                        return true;
+                    }
+
+                    parent = e.parent_element();
+                }
+
+                false
+            }
+            Combinator::Child => {
+                if let Some(parent) = element.parent_element()
+                    && self.matches_impl(idx - 1, &parent)
+                {
+                    return true;
+                }
+
+                false
+            }
+            Combinator::AdjacentSibling => {
+                if let Some(prev) = element.prev_sibling_element()
+                    && self.matches_impl(idx - 1, &prev)
+                {
+                    return true;
+                }
+
+                false
+            }
+            Combinator::None => true,
+        }
+    }
+}
+
+fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> bool {
+    if let SimpleSelectorType::Type(ident) = selector.kind
+        && !element.has_local_name(ident)
+    {
+        return false;
+    }
+
+    for sub in &selector.subselectors {
+        match sub {
+            SubSelector::Attribute(name, operator) => {
+                if !element.attribute_matches(name, *operator) {
+                    return false;
+                }
+            }
+            SubSelector::PseudoClass(class) => {
+                if !element.pseudo_class_matches(*class) {
+                    return false;
+                }
+            }
+            SubSelector::Not(inner) => {
+                if match_selector(inner, element) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    true
+}
+
+pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
+    let mut components: Vec<Component<'_>> = Vec::new();
+    let mut combinator = Combinator::None;
+
+    let mut tokenizer = SelectorTokenizer::from(text);
+    for token in &mut tokenizer {
+        let mut add_sub = |sub| {
+            if combinator == Combinator::None && !components.is_empty() {
+                if let Some(ref mut component) = components.last_mut() {
+                    component.selector.subselectors.push(sub);
+                }
+            } else {
+                components.push(Component {
+                    selector: SimpleSelector {
+                        kind: SimpleSelectorType::Universal,
+                        subselectors: vec![sub],
+                    },
+                    combinator,
+                });
+
+                combinator = Combinator::None;
+            }
+        };
+
+        let Ok(token) = token else {
+            return (None, tokenizer.stream.pos());
+        };
+
+        match token {
+            SelectorToken::UniversalSelector => {
+                components.push(Component {
+                    selector: SimpleSelector {
+                        kind: SimpleSelectorType::Universal,
+                        subselectors: Vec::new(),
+                    },
+                    combinator,
+                });
+
+                combinator = Combinator::None;
+            }
+            SelectorToken::TypeSelector(ident) => {
+                components.push(Component {
+                    selector: SimpleSelector {
+                        kind: SimpleSelectorType::Type(ident),
+                        subselectors: Vec::new(),
+                    },
+                    combinator,
+                });
+
+                combinator = Combinator::None;
+            }
+            SelectorToken::ClassSelector(ident) => {
+                add_sub(SubSelector::Attribute("class", AttributeOperator::Contains(ident)));
+            }
+            SelectorToken::IdSelector(id) => {
+                add_sub(SubSelector::Attribute("id", AttributeOperator::Matches(id)));
+            }
+            SelectorToken::AttributeSelector(name, op) => {
+                add_sub(SubSelector::Attribute(name, op));
+            }
+            SelectorToken::PseudoClass(ident) => {
+                let class = match ident {
+                    "first-child" => PseudoClass::FirstChild,
+                    "last-child" => PseudoClass::LastChild,
+                    "only-child" => PseudoClass::OnlyChild,
+                    "empty" => PseudoClass::Empty,
+                    "root" => PseudoClass::Root,
+                    "link" => PseudoClass::Link,
+                    "visited" => PseudoClass::Visited,
+                    "hover" => PseudoClass::Hover,
+                    "active" => PseudoClass::Active,
+                    "focus" => PseudoClass::Focus,
+                    _ => {
+                        return (None, tokenizer.stream.pos());
+                    }
+                };
+
+                // TODO: duplicates
+                // TODO: order
+
+                add_sub(SubSelector::PseudoClass(class));
+            }
+            SelectorToken::LangPseudoClass(lang) => {
+                add_sub(SubSelector::PseudoClass(PseudoClass::Lang(lang)));
+            }
+            SelectorToken::NthPseudoClass(last, argument) => {
+                let Some(nth) = Nth::parse(argument) else {
+                    return (None, tokenizer.stream.pos());
+                };
+                add_sub(SubSelector::PseudoClass(if last {
+                    PseudoClass::NthLastChild(nth)
+                } else {
+                    PseudoClass::NthChild(nth)
+                }));
+            }
+            SelectorToken::NotPseudoClass(argument) => {
+                let Some(inner) = parse_compound(argument) else {
+                    return (None, tokenizer.stream.pos());
+                };
+                add_sub(SubSelector::Not(Box::new(inner)));
+            }
+            SelectorToken::DescendantCombinator => {
+                combinator = Combinator::Descendant;
+            }
+            SelectorToken::ChildCombinator => {
+                combinator = Combinator::Child;
+            }
+            SelectorToken::AdjacentCombinator => {
+                combinator = Combinator::AdjacentSibling;
+            }
+        }
+    }
+
+    if components.is_empty() {
+        (None, tokenizer.stream.pos())
+    } else if components[0].combinator != Combinator::None {
+        debug_assert_eq!(
+            components[0].combinator,
+            Combinator::None,
+            "the first component must not have a combinator"
+        );
+
+        (None, tokenizer.stream.pos())
+    } else {
+        (Some(Selector { components }), tokenizer.stream.pos())
+    }
+}
+
+fn parse_compound(text: &str) -> Option<SimpleSelector<'_>> {
+    let text = text.trim();
+    let (selector, consumed) = parse(text);
+    let mut components = selector?.components;
+    let component = components.pop()?;
+    (consumed == text.len() && components.is_empty()).then_some(component.selector)
+}
+
+impl fmt::Display for Selector<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for component in &self.components {
+            match component.combinator {
+                Combinator::Descendant => write!(f, " ")?,
+                Combinator::Child => write!(f, " > ")?,
+                Combinator::AdjacentSibling => write!(f, " + ")?,
+                Combinator::None => {}
+            }
+
+            match component.selector.kind {
+                SimpleSelectorType::Universal => write!(f, "*")?,
+                SimpleSelectorType::Type(ident) => write!(f, "{ident}")?,
+            }
+
+            for sel in &component.selector.subselectors {
+                match sel {
+                    SubSelector::Attribute(name, operator) => match operator {
+                        AttributeOperator::Exists => {
+                            write!(f, "[{name}]")?;
+                        }
+                        AttributeOperator::Matches(value) => {
+                            write!(f, "[{name}='{value}']")?;
+                        }
+                        AttributeOperator::Contains(value) => {
+                            write!(f, "[{name}~='{value}']")?;
+                        }
+                        AttributeOperator::StartsWith(value) => {
+                            write!(f, "[{name}|='{value}']")?;
+                        }
+                    },
+                    SubSelector::PseudoClass(class) => write!(f, ":{class}")?,
+                    SubSelector::Not(_) => write!(f, ":not(..)")?,
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SelectorToken<'a> {
+    UniversalSelector,
+    TypeSelector(&'a str),
+    ClassSelector(&'a str),
+    IdSelector(&'a str),
+    AttributeSelector(&'a str, AttributeOperator<'a>),
+    PseudoClass(&'a str),
+    LangPseudoClass(&'a str),
+
+    NthPseudoClass(bool, &'a str),
+
+    NotPseudoClass(&'a str),
+    DescendantCombinator,
+    ChildCombinator,
+    AdjacentCombinator,
+}
+pub struct SelectorTokenizer<'a> {
+    stream: Stream<'a>,
+    after_combinator: bool,
+    finished: bool,
+}
+
+impl<'a> From<&'a str> for SelectorTokenizer<'a> {
+    fn from(text: &'a str) -> Self {
+        SelectorTokenizer {
+            stream: Stream::from(text),
+            after_combinator: true,
+            finished: false,
+        }
+    }
+}
+
+impl<'a> Iterator for SelectorTokenizer<'a> {
+    type Item = Result<SelectorToken<'a>, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.finished || self.stream.at_end() {
+            if self.after_combinator {
+                self.after_combinator = false;
+                return Some(Err(Error::SelectorMissing));
+            }
+
+            return None;
+        }
+
+        macro_rules! try2 {
+            ($e:expr) => {
+                match $e {
+                    Ok(v) => v,
+                    Err(e) => {
+                        self.finished = true;
+                        return Some(Err(e));
+                    }
+                }
+            };
+        }
+
+        match self.stream.curr_byte_unchecked() {
+            b'*' => {
+                if !self.after_combinator {
+                    self.finished = true;
+                    return Some(Err(Error::UnexpectedSelector));
+                }
+
+                self.after_combinator = false;
+                self.stream.advance(1);
+                Some(Ok(SelectorToken::UniversalSelector))
+            }
+            b'#' => {
+                self.after_combinator = false;
+                self.stream.advance(1);
+                let ident = try2!(self.stream.consume_ident());
+                Some(Ok(SelectorToken::IdSelector(ident)))
+            }
+            b'.' => {
+                self.after_combinator = false;
+                self.stream.advance(1);
+                let ident = try2!(self.stream.consume_ident());
+                Some(Ok(SelectorToken::ClassSelector(ident)))
+            }
+            b'[' => {
+                self.after_combinator = false;
+                self.stream.advance(1);
+                let ident = try2!(self.stream.consume_ident());
+
+                let op = match try2!(self.stream.curr_byte()) {
+                    b']' => AttributeOperator::Exists,
+                    b'=' => {
+                        self.stream.advance(1);
+                        let value = try2!(self.stream.consume_string());
+                        AttributeOperator::Matches(value)
+                    }
+                    b'~' => {
+                        self.stream.advance(1);
+                        try2!(self.stream.consume_byte(b'='));
+                        let value = try2!(self.stream.consume_string());
+                        AttributeOperator::Contains(value)
+                    }
+                    b'|' => {
+                        self.stream.advance(1);
+                        try2!(self.stream.consume_byte(b'='));
+                        let value = try2!(self.stream.consume_string());
+                        AttributeOperator::StartsWith(value)
+                    }
+                    _ => {
+                        self.finished = true;
+                        return Some(Err(Error::InvalidAttributeSelector));
+                    }
+                };
+
+                try2!(self.stream.consume_byte(b']'));
+
+                Some(Ok(SelectorToken::AttributeSelector(ident, op)))
+            }
+            b':' => {
+                self.after_combinator = false;
+                self.stream.advance(1);
+                let ident = try2!(self.stream.consume_ident());
+
+                if ident == "lang" {
+                    try2!(self.stream.consume_byte(b'('));
+                    let lang = self.stream.consume_bytes(|c| c != b')').trim();
+                    try2!(self.stream.consume_byte(b')'));
+
+                    if lang.is_empty() {
+                        self.finished = true;
+                        return Some(Err(Error::InvalidLanguagePseudoClass));
+                    }
+
+                    Some(Ok(SelectorToken::LangPseudoClass(lang)))
+                } else if ident == "not" {
+                    try2!(self.stream.consume_byte(b'('));
+                    let mut depth = 0u32;
+                    let argument = self.stream.consume_bytes(|c| {
+                        match c {
+                            b'(' => depth += 1,
+                            b')' if depth == 0 => return false,
+                            b')' => depth -= 1,
+                            _ => {}
+                        }
+                        true
+                    });
+                    try2!(self.stream.consume_byte(b')'));
+                    Some(Ok(SelectorToken::NotPseudoClass(argument)))
+                } else if ident == "nth-child" || ident == "nth-last-child" {
+                    try2!(self.stream.consume_byte(b'('));
+                    let argument = self.stream.consume_bytes(|c| c != b')');
+                    try2!(self.stream.consume_byte(b')'));
+                    Some(Ok(SelectorToken::NthPseudoClass(ident == "nth-last-child", argument)))
+                } else {
+                    Some(Ok(SelectorToken::PseudoClass(ident)))
+                }
+            }
+            b'>' => {
+                if self.after_combinator {
+                    self.after_combinator = false;
+                    self.finished = true;
+                    return Some(Err(Error::UnexpectedCombinator));
+                }
+
+                self.stream.advance(1);
+                self.after_combinator = true;
+                Some(Ok(SelectorToken::ChildCombinator))
+            }
+            b'+' => {
+                if self.after_combinator {
+                    self.after_combinator = false;
+                    self.finished = true;
+                    return Some(Err(Error::UnexpectedCombinator));
+                }
+
+                self.stream.advance(1);
+                self.after_combinator = true;
+                Some(Ok(SelectorToken::AdjacentCombinator))
+            }
+            b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' => {
+                self.stream.skip_spaces();
+
+                if self.after_combinator {
+                    return self.next();
+                }
+
+                while self.stream.curr_byte() == Ok(b'/') {
+                    try2!(self.stream.skip_comment());
+                    self.stream.skip_spaces();
+                }
+
+                match self.stream.curr_byte() {
+                    Ok(b'>' | b'+' | b',' | b'{') | Err(_) => self.next(),
+                    _ => {
+                        if self.after_combinator {
+                            self.after_combinator = false;
+                            self.finished = true;
+                            return Some(Err(Error::UnexpectedSelector));
+                        }
+
+                        self.after_combinator = true;
+                        Some(Ok(SelectorToken::DescendantCombinator))
+                    }
+                }
+            }
+            b'/' => {
+                if self.stream.next_byte() == Ok(b'*') {
+                    try2!(self.stream.skip_comment());
+                } else {
+                    self.finished = true;
+                }
+
+                self.next()
+            }
+            b',' | b'{' => {
+                self.finished = true;
+                self.next()
+            }
+            _ => {
+                let ident = try2!(self.stream.consume_ident());
+
+                if !self.after_combinator {
+                    self.finished = true;
+                    return Some(Err(Error::UnexpectedSelector));
+                }
+
+                self.after_combinator = false;
+                Some(Ok(SelectorToken::TypeSelector(ident)))
+            }
+        }
+    }
+}

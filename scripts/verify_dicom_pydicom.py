@@ -43,11 +43,8 @@ for root in sys.argv[3:]:
                 str(ds.SamplesPerPixel),
                 str(ds.PhotometricInterpretation),
             ]
-            if (
-                (dcmtk
-                and not ts.startswith("1.2.840.10008.1.2.4."))
-                or (dcmtk
-                and int(ts.rsplit(".", 1)[1]) not in range(50, 71))
+            if (dcmtk and not ts.startswith("1.2.840.10008.1.2.4.")) or (
+                dcmtk and int(ts.rsplit(".", 1)[1]) not in range(50, 71)
             ):
                 continue
             try:

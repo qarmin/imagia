@@ -916,7 +916,7 @@ pub(crate) fn decode_cmyk16(data: &[u8], limits: &Limits) -> Result<(usize, usiz
 }
 
 /// Width, height and the unconverted component planes (Y, Cb, Cr or gray) upsampled to full size, 8-bit streams only.
-#[cfg(feature = "heif")]
+#[cfg(all(feature = "jpeg", any(feature = "heif", feature = "avif")))]
 pub(crate) fn decode_planes(data: &[u8], limits: &Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     let (f, quant, _) = parse(data, limits)?;
     if f.precision != 8 || !matches!(f.comps.len(), 1 | 3) {

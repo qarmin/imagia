@@ -446,6 +446,31 @@ enum Next {
     End,
 }
 
+/// What a decode does with a damaged stream, above all a scan that runs out of data (its rest decodes from zero padding).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Damage {
+    /// Decodes the padding as if it were data, as libjpeg-turbo does (with a warning).
+    Tolerate,
+    /// Fails with "truncated scan": `Decode::strict`.
+    Reject,
+    /// Keeps what decoded before the damage, the rest is mid gray: `Decode::partial`.
+    Keep,
+}
+
+impl Damage {
+    pub(crate) fn new(partial: bool, strict: bool) -> Self {
+        match (partial, strict) {
+            (true, _) => Self::Keep,
+            (false, true) => Self::Reject,
+            (false, false) => Self::Tolerate,
+        }
+    }
+
+    fn keeps(self) -> bool {
+        self == Self::Keep
+    }
+}
+
 /// Width, height and the sampling of the first component of a frame whose SOF is missing.
 #[derive(Clone, Copy)]
 pub(crate) struct Assumed {
@@ -780,15 +805,15 @@ fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
 }
 
 pub(crate) fn decode(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_with(data, scale, limits, false, 1, None)
+    decode_with(data, scale, limits, Damage::Tolerate, 1, None)
 }
 
-/// With `partial`, a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray; multi-scan and progressive files keep the scans decoded before the damage.
+/// With [`Damage::Keep`], a single interleaved sequential scan that ends early or breaks keeps its decoded MCUs and the rest is mid gray; multi-scan and progressive files keep the scans decoded before the damage.
 pub(crate) fn decode_with(
     data: &[u8],
     scale: Scale,
     limits: &Limits,
-    partial: bool,
+    damage: Damage,
     threads: usize,
     assumed: Option<Assumed>,
 ) -> Result<Image> {
@@ -796,7 +821,7 @@ pub(crate) fn decode_with(
         data,
         scale,
         limits,
-        partial,
+        damage,
         threads,
         assumed,
         Target::Pixels,
@@ -811,7 +836,7 @@ pub(crate) fn decode_into(
     data: &[u8],
     scale: Scale,
     limits: &Limits,
-    partial: bool,
+    damage: Damage,
     threads: usize,
     assumed: Option<Assumed>,
     target: Target,
@@ -824,9 +849,9 @@ pub(crate) fn decode_into(
     {
         // SAFETY: the CPU supports what `decode_avx2` is compiled for.
         #[expect(unsafe_code)]
-        return unsafe { decode_avx2(data, scale, limits, partial, threads, assumed, target, buffer) };
+        return unsafe { decode_avx2(data, scale, limits, damage, threads, assumed, target, buffer) };
     }
-    decode_impl::<false>(data, scale, limits, partial, threads, assumed, target, buffer)
+    decode_impl::<false>(data, scale, limits, damage, threads, assumed, target, buffer)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -836,18 +861,28 @@ fn decode_avx2(
     data: &[u8],
     scale: Scale,
     limits: &Limits,
-    partial: bool,
+    damage: Damage,
     threads: usize,
     assumed: Option<Assumed>,
     target: Target,
     buffer: Vec<u8>,
 ) -> Result<Decoded> {
-    decode_impl::<true>(data, scale, limits, partial, threads, assumed, target, buffer)
+    decode_impl::<true>(data, scale, limits, damage, threads, assumed, target, buffer)
 }
 
 #[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn decode_portable(data: &[u8], scale: Scale, limits: &Limits) -> Result<Image> {
-    decode_impl::<false>(data, scale, limits, false, 1, None, Target::Pixels, Vec::new()).map(Decoded::into_image)
+    decode_impl::<false>(
+        data,
+        scale,
+        limits,
+        Damage::Tolerate,
+        1,
+        None,
+        Target::Pixels,
+        Vec::new(),
+    )
+    .map(Decoded::into_image)
 }
 
 /// The MCU grid and per-component geometry shared by the sequential and the buffered paths.
@@ -914,7 +949,9 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         })
     });
     let mut planes = Vec::new();
-    let mut len = out_w * out_h * if gray { 1 } else { 3 };
+    let rgba = target == Target::Rgba;
+    let color_channels = if gray { 1 } else { 3 };
+    let mut len = out_w * out_h * if rgba { 4 } else { color_channels };
     if target == Target::Planes {
         len = 0;
         for c in &frame.comps {
@@ -937,6 +974,12 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         luma_strip: frame.comps[0].strip_rows,
         gray,
         rgb,
+        rgba,
+        staging: if rgba {
+            vec![0; out_w * color_channels]
+        } else {
+            Vec::new()
+        },
         do_fancy: min_ss > 1,
         expand,
         planes,
@@ -957,29 +1000,29 @@ fn decode_impl<const AVX2: bool>(
     data: &[u8],
     scale: Scale,
     limits: &Limits,
-    partial: bool,
+    damage: Damage,
     threads: usize,
     assumed: Option<Assumed>,
     target: Target,
     buffer: Vec<u8>,
 ) -> Result<Decoded> {
     let threads = crate::threading::resolve(threads);
-    let (mut frame, mut parser, first) = read_header(data, partial, assumed)?;
+    let (mut frame, mut parser, first) = read_header(data, damage.keeps(), assumed)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
     check_target(rgb, target)?;
     let (geo, mut out) = prepare(&mut frame, scale, rgb, target, buffer);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
-        let banded = !partial
+        let banded = !damage.keeps()
             && threads > 1
-            && decode_sequential_banded::<AVX2>(data, &frame, &geo, &parser.stream, &first, &mut out, threads)?
+            && decode_sequential_banded::<AVX2>(data, &frame, &geo, &parser.stream, &first, &mut out, damage, threads)?
                 .is_some();
         if !banded {
-            decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, partial)?;
+            decode_sequential::<AVX2>(data, &mut frame, &geo, &parser.stream, &first, &mut out, damage)?;
         }
     } else {
-        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, partial, threads)?;
+        decode_buffered::<AVX2>(&mut frame, &geo, &mut parser, first, limits, &mut out, damage, threads)?;
     }
     Ok(out.finish())
 }
@@ -1068,7 +1111,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, false)?;
+    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, Damage::Tolerate)?;
     let comps = frame
         .comps
         .iter()
@@ -1213,8 +1256,9 @@ fn decode_sequential<const AVX2: bool>(
     stream: &Stream,
     scan: &Scan,
     out: &mut Output,
-    partial: bool,
+    damage: Damage,
 ) -> Result<()> {
+    let partial = damage.keeps();
     let n = frame.comps.len();
     let dcs: Vec<Huffman> = (0..n)
         .map(|k| stream.table(0, scan.td[k], scan.tables))
@@ -1265,7 +1309,7 @@ fn decode_sequential<const AVX2: bool>(
                     let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
                     step = decode_mcu::<AVX2>(&mut bits, &mut frame.comps, geo, tables, &mut preds, (mx, my));
                 }
-                if step.is_ok() && partial && bits.overrun() {
+                if step.is_ok() && damage != Damage::Tolerate && bits.overrun() {
                     step = Err(corrupt("truncated scan"));
                 }
                 if let Err(e) = step {
@@ -1338,6 +1382,7 @@ fn decode_sequential_banded<const AVX2: bool>(
     stream: &Stream,
     scan: &Scan,
     out: &mut Output,
+    damage: Damage,
     threads: usize,
 ) -> Result<Option<()>> {
     let restart = scan.restart_interval;
@@ -1401,6 +1446,9 @@ fn decode_sequential_banded<const AVX2: bool>(
                 }
                 let tables = (dcs.as_slice(), acs.as_slice(), quants.as_slice());
                 decode_mcu::<AVX2>(&mut bits, &mut comps, geo, tables, &mut preds, (mx, my))?;
+                if damage == Damage::Reject && bits.overrun() {
+                    return Err(corrupt("truncated scan"));
+                }
                 mcu_count += 1;
             }
             if my > m0 {
@@ -1462,8 +1510,9 @@ fn collect_coefficients(
     parser: &mut Parser<'_>,
     first: Scan,
     limits: &Limits,
-    partial: bool,
+    damage: Damage,
 ) -> Result<(Vec<Plane>, Vec<Option<[u16; 64]>>, Vec<usize>)> {
+    let partial = damage.keeps();
     let widths: Vec<usize> = frame.comps.iter().map(|c| geo.mcus_x * geo.mcu_blocks(c).0).collect();
     let blocks: u64 = frame
         .comps
@@ -1522,6 +1571,9 @@ fn collect_coefficients(
                 }
             } else {
                 decoded?;
+                if damage == Damage::Reject && bits.overrun() {
+                    return Err(corrupt("truncated scan"));
+                }
             }
             stop_at = bits.at;
         }
@@ -1550,10 +1602,10 @@ fn decode_buffered<const AVX2: bool>(
     first: Scan,
     limits: &Limits,
     out: &mut Output,
-    partial: bool,
+    damage: Damage,
     threads: usize,
 ) -> Result<()> {
-    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, partial)?;
+    let (coefs, latched, widths) = collect_coefficients(&*frame, geo, parser, first, limits, damage)?;
     let zigzag = frame.process == Process::Progressive;
     let quants: Vec<Quant> = latched.iter().map(|q| Quant::new(&q.unwrap_or([0; 64]))).collect();
     emit_buffered::<AVX2>(frame, geo, &coefs, &quants, &widths, zigzag, out, threads);

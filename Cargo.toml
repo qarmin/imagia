@@ -115,6 +115,8 @@ palm = []
 otb = []
 cut = []
 xcursor = []
+# vector: own SVG renderer (parsing and style resolution are ours; XML, attribute grammar, CSS and the 2D rasteriser are crates)
+svg = ["dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fontdb", "dep:unicode-bidi", "dep:unicode-script", "dep:unicode-vo", "dep:kurbo"]
 msp = []
 gimppat = []
 gimpbrush = []
@@ -141,7 +143,7 @@ resize = ["dep:fast_image_resize"]
 proc = []
 
 # --- groups of formats (`all` is every codec, none of the functions and adapters) ---
-common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "heif"]
+common = ["jpeg", "png", "gif", "webp", "tiff", "bmp", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds", "jxl", "avif", "heif", "svg"]
 professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "fits", "dpx", "cineon", "psd", "miff", "nrrd", "mat", "biorad", "pgx"]
 uncommon = ["farbfeld", "pcx", "sgi", "sun", "wbmp", "xbm", "xpm", "xwd", "icns", "avs", "mtv", "viff", "rla", "softimage", "utahrle", "pix", "ktx", "vtf", "pkm", "astc", "palm", "otb", "cut", "xcursor", "msp", "gimppat", "gimpbrush", "fli"]
 retro = ["hrz", "ilbm", "sixel", "degas", "neochrome", "gem", "scr", "tim", "koala", "artstudio", "doodle", "msx", "macpaint"]
@@ -197,6 +199,22 @@ strum = { version = "0.28", features = ["derive"], optional = true }
 to_method = { version = "1.1.0", optional = true }
 # safe byte-level casts of the scratch buffers and pixel/coefficient arrays (IntoBytes, FromBytes)
 zerocopy = { version = "0.8", features = ["derive"], optional = true }
+# feature `svg`: XML tree
+roxmltree = { version = "0.21.3", optional = true }
+# feature `svg`: grammar of attributes (path data, colors, transforms, lengths)
+# feature `svg`: CSS of <style> elements
+# feature `svg`: glyph outlines and font metrics
+skrifa = { version = "0.50.0", optional = true }
+# feature `svg`: text shaping
+harfrust = { version = "0.16.2", optional = true }
+# feature `svg`: font files, family names and style matching
+fontdb = { version = "0.24.0", default-features = false, features = ["fs", "memmap", "fontconfig"], optional = true }
+# feature `svg`: bidirectional text, scripts and vertical orientation
+unicode-bidi = { version = "0.3.18", optional = true }
+unicode-script = { version = "0.5.9", optional = true }
+unicode-vo = { version = "0.1.0", optional = true }
+# feature `svg`: arc length of the curves text follows (the same numeric method as resvg, so glyphs land on the same pixels)
+kurbo = { version = "0.13.1", default-features = false, features = ["std"], optional = true }
 
 [lints]
 workspace = true

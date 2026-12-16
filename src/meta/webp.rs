@@ -35,6 +35,7 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
             b"EXIF" => (Kind::Exif, "EXIF", 0),
             b"XMP " => (Kind::Xmp, "XMP ", 0),
             b"ICCP" => (Kind::Icc, "ICCP", 0),
+            b"IPTC" => (Kind::Iptc, "IPTC", 0),
             _ => return,
         };
         let data_end = start + 8 + le32(bytes, start + 4).unwrap_or(0);
@@ -53,6 +54,10 @@ pub(super) fn frame_xmp(xml: &[u8]) -> Vec<u8> {
 
 pub(super) fn frame_exif(tiff: &[u8]) -> Vec<u8> {
     frame_chunk(*b"EXIF", tiff)
+}
+
+pub(super) fn frame_iptc(datasets: &[u8]) -> Vec<u8> {
+    frame_chunk(*b"IPTC", datasets)
 }
 
 fn frame_chunk(tag: [u8; 4], data: &[u8]) -> Vec<u8> {

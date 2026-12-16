@@ -5,6 +5,7 @@
 mod deflate;
 pub(crate) use deflate::Deflate;
 mod filter;
+pub(super) mod placed;
 pub(crate) mod raw;
 mod stream;
 #[cfg(feature = "fuzzing")]
@@ -122,13 +123,15 @@ mod clmul {
 
 pub(super) fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
-    for mut part in parts.iter().copied() {
+    for part in parts.iter().copied() {
         #[cfg(target_arch = "x86_64")]
-        if part.len() >= 64 && clmul::available() {
+        let part = if part.len() >= 64 && clmul::available() {
             let (crc, used) = clmul::update(!c, part);
             c = !crc;
-            part = &part[used..];
-        }
+            &part[used..]
+        } else {
+            part
+        };
         let (blocks, remainder) = part.as_chunks::<8>();
         for block in blocks {
             let lo = u32::from_le_bytes([block[0], block[1], block[2], block[3]]) ^ c;
@@ -1195,7 +1198,10 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
         let replaced = (meta.icc.is_some() && &kind == b"iCCP")
             || (meta.exif.is_some() && &kind == b"eXIf")
             || (meta.cicp.is_some() && &kind == b"cICP")
-            || (meta.xmp.is_some() && &kind == b"iTXt" && body.starts_with(b"XML:com.adobe.xmp\0"));
+            || (meta.xmp.is_some() && &kind == b"iTXt" && body.starts_with(b"XML:com.adobe.xmp\0"))
+            || (meta.iptc.is_some()
+                && matches!(&kind, b"tEXt" | b"zTXt" | b"iTXt")
+                && crate::meta::png_is_iptc_text(body));
         if !replaced {
             out.extend_from_slice(chunk);
         }
@@ -1224,6 +1230,9 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
                 let mut body = b"XML:com.adobe.xmp\0\0\0\0\0".to_vec();
                 body.extend_from_slice(xmp);
                 write_chunk(&mut out, *b"iTXt", &body);
+            }
+            if let Some(iptc) = &meta.iptc {
+                write_chunk(&mut out, *b"tEXt", &crate::meta::png_raw_profile_iptc_text(iptc));
             }
         }
     }

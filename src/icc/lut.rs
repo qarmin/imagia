@@ -1,5 +1,5 @@
-//! Lookup-table ICC profiles for three-channel input: `A2B0` (or `A2B1`) of type `mft1` (lut8), `mft2` (lut16) or
-//! `mAB ` (lutAtoB), evaluated with trilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
+//! Lookup-table ICC profiles for one-channel (gray), three-channel (RGB) or four-channel (CMYK) input: `A2B0` (or `A2B1`) of type `mft1` (lut8), `mft2` (lut16) or
+//! `mAB ` (lutAtoB), evaluated with multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
 
 use super::{CODEC, Curve, be32, curve, fixed, tag};
 use crate::{Error, Result};
@@ -14,11 +14,13 @@ enum Pcs {
     Xyz,
 }
 
+const MAX_INPUTS: usize = 4;
+const SUPPORTED_INPUTS: [usize; 3] = [1, 3, MAX_INPUTS];
+
 pub(super) struct Lut {
     a_curves: Vec<Curve>,
-    grid: [usize; 3],
+    grid: Vec<usize>,
     clut: Vec<f32>,
-    out_channels: usize,
     m_curves: Vec<Curve>,
     matrix: Option<[f64; 12]>,
     b_curves: Vec<Curve>,
@@ -89,10 +91,10 @@ impl Lut {
         }
         let wide = d.starts_with(b"mft2");
         let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
-        if inputs != 3 || outputs != 3 || grid < 2 {
+        if !SUPPORTED_INPUTS.contains(&inputs) || outputs != 3 || grid < 2 {
             return Err(Error::unsupported(
                 CODEC,
-                "lookup table with other than three input and output channels",
+                "lookup table with other than one, three or four input and three output channels",
             ));
         }
         let (in_entries, out_entries, mut at) = if wide {
@@ -119,9 +121,9 @@ impl Lut {
                 raw.iter().map(|&b| f32::from(b) / 255.0).collect()
             })
         };
-        let input = read(3 * in_entries, &mut at)?;
+        let input = read(inputs * in_entries, &mut at)?;
         let clut_count = grid
-            .checked_pow(3)
+            .checked_pow(inputs as u32)
             .and_then(|n| n.checked_mul(3))
             .ok_or_else(|| Error::corrupt(CODEC, "lookup table grid"))?;
         let clut = read(clut_count, &mut at)?;
@@ -141,9 +143,8 @@ impl Lut {
         };
         Ok(Self {
             a_curves,
-            grid: [grid; 3],
+            grid: vec![grid; inputs],
             clut,
-            out_channels: 3,
             m_curves: Vec::new(),
             matrix: None,
             b_curves,
@@ -156,10 +157,10 @@ impl Lut {
             usize::from(*d.get(8).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
             usize::from(*d.get(9).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
         );
-        if inputs != 3 || outputs != 3 {
+        if !SUPPORTED_INPUTS.contains(&inputs) || outputs != 3 {
             return Err(Error::unsupported(
                 CODEC,
-                "lookup table with other than three input and output channels",
+                "lookup table with other than one, three or four input and three output channels",
             ));
         }
         let offset = |at: usize| -> Result<usize> { Ok(be32(d, at)? as usize) };
@@ -183,23 +184,22 @@ impl Lut {
             Vec::new()
         };
         let a_curves = if a_at != 0 {
-            read_curves(d, a_at, 3)?
+            read_curves(d, a_at, inputs)?
         } else {
-            identity(3)
+            identity(inputs)
         };
         let (grid, clut) = if clut_at != 0 {
             let points = d
                 .get(clut_at..clut_at + 20)
                 .ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
-            let grid = [usize::from(points[0]), usize::from(points[1]), usize::from(points[2])];
+            let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
             if grid.iter().any(|&g| g < 2) {
                 return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
             }
             let precision = points[16];
-            let count = grid[0]
-                .checked_mul(grid[1])
-                .and_then(|n| n.checked_mul(grid[2]))
-                .and_then(|n| n.checked_mul(3))
+            let count = grid
+                .iter()
+                .try_fold(3usize, |n, &g| n.checked_mul(g))
                 .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
             let raw = d
                 .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
@@ -216,13 +216,18 @@ impl Lut {
             };
             (grid, clut)
         } else {
-            ([0; 3], Vec::new())
+            if inputs != 3 {
+                return Err(Error::unsupported(
+                    CODEC,
+                    "lookup table without CLUT for other than three channels",
+                ));
+            }
+            (Vec::new(), Vec::new())
         };
         Ok(Self {
             a_curves,
             grid,
             clut,
-            out_channels: 3,
             m_curves,
             matrix,
             b_curves,
@@ -230,31 +235,32 @@ impl Lut {
         })
     }
 
-    fn interpolate(&self, v: [f64; 3]) -> [f64; 3] {
+    fn interpolate(&self, v: &[f64]) -> [f64; 3] {
         if self.clut.is_empty() {
-            return v;
+            return [v[0], v[1], v[2]];
         }
-        let g = self.grid;
-        let mut lo = [0usize; 3];
-        let mut frac = [0f64; 3];
-        for i in 0..3 {
-            let pos = v[i].clamp(0.0, 1.0) * (g[i] - 1) as f64;
-            lo[i] = (pos.floor() as usize).min(g[i] - 2);
+        let n = self.grid.len();
+        let mut lo = [0usize; MAX_INPUTS];
+        let mut frac = [0f64; MAX_INPUTS];
+        for i in 0..n {
+            let g = self.grid[i];
+            let pos = v[i].clamp(0.0, 1.0) * (g - 1) as f64;
+            lo[i] = (pos.floor() as usize).min(g - 2);
             frac[i] = pos - lo[i] as f64;
         }
-        let at = |x: usize, y: usize, z: usize| ((x * g[1] + y) * g[2] + z) * self.out_channels;
         let mut out = [0f64; 3];
-        for corner in 0..8usize {
-            let (dx, dy, dz) = (corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
-            let weight = [dx, dy, dz]
-                .iter()
-                .zip(&frac)
-                .map(|(&d, &f)| if d == 1 { f } else { 1.0 - f })
-                .product::<f64>();
+        for corner in 0..1usize << n {
+            let mut weight = 1.0;
+            let mut index = 0;
+            for i in 0..n {
+                let up = (corner >> i) & 1;
+                weight *= if up == 1 { frac[i] } else { 1.0 - frac[i] };
+                index = index * self.grid[i] + lo[i] + up;
+            }
             if weight == 0.0 {
                 continue;
             }
-            let base = at(lo[0] + dx, lo[1] + dy, lo[2] + dz);
+            let base = index * 3;
             for (o, slot) in out.iter_mut().enumerate() {
                 *slot += weight * f64::from(self.clut[base + o]);
             }
@@ -263,12 +269,16 @@ impl Lut {
     }
 
     /// `input` is the device value 0..1 per channel; the result is D50 XYZ.
-    pub(super) fn to_xyz(&self, input: [f64; 3]) -> [f64; 3] {
-        let mut v = input;
-        if !self.a_curves.is_empty() {
-            v = [0, 1, 2].map(|i| self.a_curves[i].eval(v[i]));
+    pub(super) fn inputs(&self) -> usize {
+        self.a_curves.len()
+    }
+
+    pub(super) fn to_xyz(&self, input: &[f64]) -> [f64; 3] {
+        let mut curved = [0f64; MAX_INPUTS];
+        for (i, slot) in curved.iter_mut().enumerate().take(input.len()) {
+            *slot = self.a_curves.get(i).map_or(input[i], |c| c.eval(input[i]));
         }
-        v = self.interpolate(v);
+        let mut v = self.interpolate(&curved[..input.len()]);
         if !self.m_curves.is_empty() {
             v = [0, 1, 2].map(|i| self.m_curves[i].eval(v[i]));
         }

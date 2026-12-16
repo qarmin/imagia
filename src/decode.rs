@@ -1,4 +1,4 @@
-use crate::{Error, Format, Image, Limits, Result, codecs};
+use crate::{Error, ErrorKind, Format, Image, Limits, Result, codecs};
 
 /// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
 /// transformed, much faster than decoding in full); other formats decode in full and are averaged
@@ -56,6 +56,7 @@ pub fn read_file(path: impl AsRef<std::path::Path>, max_bytes: u64) -> Result<Ve
     let file_error = |e: std::io::Error| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
+        kind: ErrorKind::Io,
     };
     let file = std::fs::File::open(path).map_err(file_error)?;
     let size = file.metadata().map_err(file_error)?.len();
@@ -90,6 +91,7 @@ pub fn decode_file(path: impl AsRef<std::path::Path>) -> Result<Image> {
     decode.run().map_err(|e| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
+        kind: e.kind(),
     })
 }
 
@@ -105,6 +107,24 @@ pub struct Info {
     pub height: u32,
     pub bits: u8,
     pub channels: usize,
+}
+
+impl Info {
+    /// True for gray+alpha and RGBA layouts.
+    pub fn has_alpha(&self) -> bool {
+        self.channels == GRAY_ALPHA_CHANNELS || self.channels == RGBA_CHANNELS
+    }
+}
+
+const GRAY_ALPHA_CHANNELS: usize = 2;
+const RGBA_CHANNELS: usize = 4;
+
+/// Number of images [`Decode::frames`] returns (animation frames, pages, mip levels); GIF, PNG and WebP are counted from the container without decoding, other formats decode every frame.
+pub fn frame_count(bytes: &[u8]) -> Result<usize> {
+    if let Some(count) = Format::detect(bytes).and_then(|f| crate::frame_count::quick_frame_count(f, bytes)) {
+        return Ok(count);
+    }
+    Ok(Decode::new(bytes).frames()?.len())
 }
 
 pub fn info(bytes: &[u8]) -> Result<Info> {
@@ -125,7 +145,15 @@ pub struct Decode<'a> {
     orient: bool,
     srgb: bool,
     raw_preview: bool,
+    raw_preview_min_long_edge: u32,
     size_hint: Option<(u32, u32)>,
+    render_size: Option<(u32, u32)>,
+    #[cfg(feature = "svg")]
+    svg_fonts: Option<crate::SvgFonts>,
+    #[cfg(feature = "svg")]
+    svg_base_dir: Option<std::path::PathBuf>,
+    #[cfg(feature = "svg")]
+    svg_metrics: codecs::SvgMetrics,
 }
 
 impl<'a> Decode<'a> {
@@ -141,7 +169,15 @@ impl<'a> Decode<'a> {
             orient: false,
             srgb: false,
             raw_preview: false,
+            raw_preview_min_long_edge: 0,
             size_hint: None,
+            render_size: None,
+            #[cfg(feature = "svg")]
+            svg_fonts: None,
+            #[cfg(feature = "svg")]
+            svg_base_dir: None,
+            #[cfg(feature = "svg")]
+            svg_metrics: codecs::SvgMetrics::default(),
         }
     }
 
@@ -153,8 +189,17 @@ impl<'a> Decode<'a> {
             partial: self.partial,
             strict: self.strict,
             raw_preview: self.raw_preview,
+            raw_preview_min_long_edge: self.raw_preview_min_long_edge,
             orient: self.orient,
+            to_srgb: self.srgb,
             size_hint: self.size_hint,
+            render_size: self.render_size,
+            #[cfg(feature = "svg")]
+            svg_fonts: self.svg_fonts.as_ref().map(crate::SvgFonts::interned),
+            #[cfg(feature = "svg")]
+            svg_base_dir: self.svg_base_dir.as_deref().map(codecs::intern_svg_dir),
+            #[cfg(feature = "svg")]
+            svg_metrics: self.svg_metrics,
         }
     }
 
@@ -192,6 +237,44 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// Vector formats (SVG): render into the box `width` x `height`, keeping the aspect ratio, instead of at the intrinsic size (so the result is sharp, not resampled). Overrides [`Decode::scale`]; raster formats ignore it.
+    pub fn render_size(mut self, width: u32, height: u32) -> Self {
+        self.render_size = Some((width, height));
+        self
+    }
+
+    /// SVG: the fonts `text` elements are drawn with, instead of the system fonts. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_fonts(mut self, fonts: crate::SvgFonts) -> Self {
+        self.svg_fonts = Some(fonts);
+        self
+    }
+
+    /// SVG: the directory that relative file references of `image` and `feImage` elements are read from; without it only `data:` URLs are loaded. References that leave the directory (absolute paths, `..`, symbolic links out of it) and URLs of other schemes are ignored. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_base_dir(mut self, dir: impl AsRef<std::path::Path>) -> Self {
+        self.svg_base_dir = Some(dir.as_ref().to_path_buf());
+        self
+    }
+
+    /// SVG: the resolution absolute units (`in`, `cm`, `mm`, `pt`, `pc`) are converted with, 96 by default. Values that are not finite and positive are ignored. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_dpi(mut self, dpi: f64) -> Self {
+        if dpi.is_finite() && dpi > 0.0 {
+            self.svg_metrics.dpi = dpi;
+        }
+        self
+    }
+
+    /// SVG: the font size in pixels of the root element and of `em`/`ex` without a `font-size`, 12 by default. Values that are not finite and positive are ignored. Other formats ignore it.
+    #[cfg(feature = "svg")]
+    pub fn svg_font_size(mut self, size: f64) -> Self {
+        if size.is_finite() && size > 0.0 {
+            self.svg_metrics.font_size = size;
+        }
+        self
+    }
+
     /// Every anomaly the strict checks find, not just the first: all bad CRCs, a missing IEND and trailing data for PNG (with chunk offsets); the first one only for the other formats (see [`Decode::strict`]). Empty for a file that passes them. Does not decode.
     pub fn anomalies(&self) -> Result<Vec<Error>> {
         let format = match self.format {
@@ -201,7 +284,7 @@ impl<'a> Decode<'a> {
         Ok(codecs::strict::anomalies(format, self.bytes))
     }
 
-    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding. GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`].
+    /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;
         self
@@ -220,6 +303,13 @@ impl<'a> Decode<'a> {
     /// embedded picture are developed as usual.
     pub fn raw_preview(mut self, raw_preview: bool) -> Self {
         self.raw_preview = raw_preview;
+        self
+    }
+
+    /// With [`Decode::raw_preview`]: uses the embedded picture only when its longer side has at least `pixels`,
+    /// otherwise the sensor data is developed (an embedded thumbnail is too small for a large output).
+    pub fn raw_preview_min_long_edge(mut self, pixels: u32) -> Self {
+        self.raw_preview_min_long_edge = pixels;
         self
     }
 
@@ -303,15 +393,8 @@ impl<'a> Decode<'a> {
     /// may be left empty. Unlike `run`, a file whose format is not detected fails even with `partial` (no search for
     /// a later image signature).
     pub fn run_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
-        let format = match self.format {
-            Some(f) => f,
-            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
-        };
-        if !self.orient
-            && !self.srgb
-            && !self.partial
-            && let Some(info) = codecs::decode_into(format, self.bytes, &self.options(), buffer)?
-        {
+        let format = self.detected()?;
+        if let Some(info) = self.direct_into(format, false, buffer)? {
             return Ok(info);
         }
         let image = self.run()?;
@@ -327,6 +410,44 @@ impl<'a> Decode<'a> {
             bits: image.bits(),
             channels: image.channels(),
         })
+    }
+
+    /// Any image as opaque or translucent RGBA with 8 bits per sample (gray replicated, alpha added or kept, deeper and
+    /// shallower samples scaled) into a buffer the caller keeps between pictures, the layout of GUI textures:
+    /// `buffer` is resized to `width * height * 4` and its allocation reused, the returned [`Info`] has 4 channels and
+    /// 8 bits. Baseline and progressive JPEG are decoded straight into it under the conditions of [`Decode::run_into`];
+    /// other formats are decoded as usual and converted in one pass. On an error `buffer` may be left empty.
+    pub fn run_rgba_into(self, buffer: &mut Vec<u8>) -> Result<Info> {
+        let format = self.detected()?;
+        if let Some(info) = self.direct_into(format, true, buffer)? {
+            return Ok(info);
+        }
+        let image = self.run()?;
+        buffer.clear();
+        buffer.resize(image.pixel_count() * 4, 0);
+        image.write_rgba8(buffer)?;
+        Ok(Info {
+            format,
+            width: image.width(),
+            height: image.height(),
+            bits: 8,
+            channels: 4,
+        })
+    }
+
+    fn detected(&self) -> Result<Format> {
+        match self.format {
+            Some(f) => Ok(f),
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat),
+        }
+    }
+
+    /// The own JPEG decoder writing into `buffer` when nothing asks for a step it cannot do on the way.
+    fn direct_into(&self, format: Format, rgba: bool, buffer: &mut Vec<u8>) -> Result<Option<Info>> {
+        if self.orient || self.srgb || self.partial {
+            return Ok(None);
+        }
+        codecs::decode_into(format, self.bytes, &self.options(), rgba, buffer)
     }
 
     /// The YCbCr planes of a JPEG in the chroma sampling of the file (4:4:4, 4:2:2 or 4:2:0, Y alone for
@@ -390,7 +511,12 @@ impl<'a> Decode<'a> {
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
         let options = self.options();
-        let (image, scaled) = codecs::decode(format, self.bytes, &options)?;
+        let cmyk = self.cmyk_srgb(format);
+        let converted = cmyk.is_some();
+        let (image, scaled) = match cmyk {
+            Some(image) => (image, true),
+            None => codecs::decode(format, self.bytes, &options)?,
+        };
         let image = if scaled || self.scale == Scale::Full {
             image
         } else {
@@ -403,7 +529,7 @@ impl<'a> Decode<'a> {
             Some(o) => image.apply_orientation(o),
             None => image,
         };
-        if !self.srgb {
+        if !self.srgb || converted {
             return Ok(image);
         }
         let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
@@ -411,6 +537,31 @@ impl<'a> Decode<'a> {
             Some(Ok(converted)) => converted,
             _ => image,
         })
+    }
+}
+
+impl Decode<'_> {
+    /// A CMYK or YCCK JPEG converted through its embedded CMYK ICC profile, when [`Decode::to_srgb`] asks for it and
+    /// the file has a usable profile.
+    #[cfg(feature = "jpeg")]
+    fn cmyk_srgb(&self, format: Format) -> Option<Image> {
+        if !self.srgb || format != Format::Jpeg || self.scale != Scale::Full {
+            return None;
+        }
+        const CMYK_CHANNELS: usize = 4;
+        let info = codecs::jpeg_family_info(format, self.bytes).ok()?;
+        if info.channels != CMYK_CHANNELS {
+            return None;
+        }
+        let icc = crate::metadata(self.bytes).ok()?.icc?;
+        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        crate::cmyk_to_srgb(width, height, bits, &inks, &icc).ok()
+    }
+
+    #[cfg(not(feature = "jpeg"))]
+    #[allow(clippy::unused_self)]
+    fn cmyk_srgb(&self, _format: Format) -> Option<Image> {
+        None
     }
 }
 

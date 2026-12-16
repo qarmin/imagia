@@ -60,26 +60,44 @@ fn line(f: &mut [f32], v: &mut Vec<usize>, z: &mut Vec<f32>, d: &mut Vec<f32>) {
 
 /// The distance transform of the non-zero pixels of `image`'s luminance.
 pub fn distance_transform(image: &Image) -> DistanceMap {
+    distance_transform_parallel(image, 1)
+}
+
+/// [`distance_transform`] with the columns and rows spread over `threads` threads (same result).
+pub fn distance_transform_parallel(image: &Image, threads: usize) -> DistanceMap {
+    let mut map = squared_distance_transform_parallel(image, threads);
+    for v in &mut map.data {
+        *v = v.sqrt();
+    }
+    map
+}
+
+/// Like [`distance_transform`], but the squared Euclidean distance (exact integers in `f32`, infinite without background).
+pub fn squared_distance_transform(image: &Image) -> DistanceMap {
+    squared_distance_transform_parallel(image, 1)
+}
+
+/// [`squared_distance_transform`] with the columns and rows spread over `threads` threads (same result).
+pub fn squared_distance_transform_parallel(image: &Image, threads: usize) -> DistanceMap {
     let gray = Gray::of(image);
     let (w, h) = (gray.w, gray.h);
-    let mut grid: Vec<f32> = gray.data.iter().map(|&v| if v == 0 { 0.0 } else { FAR }).collect();
-    let (mut v, mut z, mut d) = (Vec::new(), Vec::new(), Vec::new());
-    let mut column = vec![0.0_f32; h];
-    for x in 0..w {
-        for y in 0..h {
-            column[y] = grid[y * w + x];
-        }
-        line(&mut column, &mut v, &mut z, &mut d);
-        for y in 0..h {
-            grid[y * w + x] = column[y];
-        }
-    }
-    for row in grid.chunks_exact_mut(w) {
-        line(row, &mut v, &mut z, &mut d);
-    }
-    let data = grid
-        .iter()
-        .map(|&s| if s >= FAR / 2.0 { f32::INFINITY } else { s.sqrt() })
+    let grid: Vec<f32> = gray.data.iter().map(|&v| if v == 0 { 0.0 } else { FAR }).collect();
+    let columns: Vec<usize> = (0..w).collect();
+    let done_columns: Vec<Vec<f32>> = crate::threading::map_parallel(&columns, threads, |&x| {
+        let mut column: Vec<f32> = (0..h).map(|y| grid[y * w + x]).collect();
+        line(&mut column, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+        column
+    });
+    let rows: Vec<usize> = (0..h).collect();
+    let done_rows: Vec<Vec<f32>> = crate::threading::map_parallel(&rows, threads, |&y| {
+        let mut row: Vec<f32> = done_columns.iter().map(|column| column[y]).collect();
+        line(&mut row, &mut Vec::new(), &mut Vec::new(), &mut Vec::new());
+        row
+    });
+    let data = done_rows
+        .into_iter()
+        .flatten()
+        .map(|s| if s >= FAR / 2.0 { f32::INFINITY } else { s })
         .collect();
     DistanceMap {
         width: w,
@@ -94,6 +112,7 @@ pub struct IntegralImage {
     width: usize,
     height: usize,
     sums: Vec<u64>,
+    squares: Vec<u64>,
 }
 
 impl IntegralImage {
@@ -104,17 +123,23 @@ impl IntegralImage {
     pub(crate) fn of_gray(gray: &Gray) -> Self {
         let (w, h) = (gray.w, gray.h);
         let mut sums = vec![0_u64; (w + 1) * (h + 1)];
+        let mut squares = vec![0_u64; (w + 1) * (h + 1)];
         for y in 0..h {
-            let mut row = 0_u64;
+            let (mut row, mut row_squares) = (0_u64, 0_u64);
             for x in 0..w {
-                row += u64::from(gray.at(x, y));
-                sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+                let v = u64::from(gray.at(x, y));
+                row += v;
+                row_squares += v * v;
+                let i = (y + 1) * (w + 1) + x + 1;
+                sums[i] = sums[y * (w + 1) + x + 1] + row;
+                squares[i] = squares[y * (w + 1) + x + 1] + row_squares;
             }
         }
         Self {
             width: w,
             height: h,
             sums,
+            squares,
         }
     }
 
@@ -124,6 +149,22 @@ impl IntegralImage {
         let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
         let at = |px: usize, py: usize| self.sums[py * (self.width + 1) + px];
         at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)
+    }
+
+    /// Sum of the squared samples of the rectangle (see [`Self::sum`]).
+    pub fn sum_squares(&self, x: usize, y: usize, w: usize, h: usize) -> u64 {
+        let (x0, y0) = (x.min(self.width), y.min(self.height));
+        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let at = |px: usize, py: usize| self.squares[py * (self.width + 1) + px];
+        at(x1, y1) + at(x0, y0) - at(x1, y0) - at(x0, y1)
+    }
+
+    /// Population variance of the samples of the rectangle (see [`Self::sum`]).
+    pub fn variance(&self, x: usize, y: usize, w: usize, h: usize) -> f64 {
+        let (x1, y1) = ((x + w).min(self.width), (y + h).min(self.height));
+        let area = (x1.saturating_sub(x) * y1.saturating_sub(y)).max(1) as f64;
+        let mean = self.sum(x, y, w, h) as f64 / area;
+        (self.sum_squares(x, y, w, h) as f64 / area - mean * mean).max(0.0)
     }
 
     pub fn mean(&self, x: usize, y: usize, w: usize, h: usize) -> f64 {

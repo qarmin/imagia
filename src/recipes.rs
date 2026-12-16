@@ -69,6 +69,7 @@ pub fn thumbnail_file(path: impl AsRef<std::path::Path>, max_width: u32, max_hei
     thumbnail_of(&bytes, format, max_width, max_height).map_err(|e| Error::File {
         path: path.display().to_string(),
         message: e.to_string(),
+        kind: e.kind(),
     })
 }
 

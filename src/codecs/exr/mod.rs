@@ -183,7 +183,7 @@ fn unpack_block(
     if packed.len() == expected && compression != 0 {
         return Ok(packed.to_vec());
     }
-    let zip = |packed: &[u8]| {
+    let zip = |packed: &[u8]| -> Result<Vec<u8>> {
         let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
         undo_predictor(&mut raw);
         Ok(interleave(&raw))

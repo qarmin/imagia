@@ -1,5 +1,4 @@
-use super::rebuild;
-use crate::{Error, Image, Result};
+use crate::{Error, Image, Pixels, Result};
 
 /// EXIF orientation values 1-8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,19 +37,30 @@ impl Orientation {
     }
 }
 
-/// Maps every output pixel to a source pixel.
+/// Maps every output pixel to a source pixel, on the samples as stored (no widening of 8-bit images).
 fn remap(image: &Image, width: u32, height: u32, source: impl Fn(usize, usize) -> (usize, usize)) -> Image {
-    let (sw, c) = (image.width() as usize, image.channels());
-    let s = image.samples_u16();
-    let mut out = Vec::with_capacity(s.len());
-    for y in 0..height as usize {
-        for x in 0..width as usize {
-            let (sx, sy) = source(x, y);
-            let at = (sy * sw + sx) * c;
-            out.extend_from_slice(&s[at..at + c]);
+    fn gather<T: Copy>(
+        s: &[T],
+        (sw, c): (usize, usize),
+        (width, height): (u32, u32),
+        source: impl Fn(usize, usize) -> (usize, usize),
+    ) -> Vec<T> {
+        let mut out = Vec::with_capacity(width as usize * height as usize * c);
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let (sx, sy) = source(x, y);
+                let at = (sy * sw + sx) * c;
+                out.extend_from_slice(&s[at..at + c]);
+            }
         }
+        out
     }
-    rebuild(image, width, height, out)
+    let layout = (image.width() as usize, image.channels());
+    let pixels = match image.pixels() {
+        Pixels::U8(s) => Pixels::U8(gather(s, layout, (width, height), source)),
+        Pixels::U16(s) => Pixels::U16(gather(s, layout, (width, height), source)),
+    };
+    Image::new(width, height, image.bits(), image.color(), pixels).unwrap_or_else(|_| image.clone())
 }
 
 impl Image {

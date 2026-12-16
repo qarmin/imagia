@@ -3,6 +3,7 @@ use fast_image_resize::{
     images::{Image as FirImage, ImageRef},
 };
 
+use super::filters;
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -14,10 +15,26 @@ pub enum Filter {
     Gaussian,
     #[default]
     Lanczos3,
+    Hamming,
+    Mitchell,
+    Lanczos2,
+    Hermite,
+    Quadratic,
+    CubicBSpline,
+    Robidoux,
+    /// Truncated sinc, support 3.
+    Sinc,
+    /// Sinc windowed with Hann, Blackman, Bartlett, Welch, Cosine or Bohman, support 3 (ImageMagick names).
+    Hann,
+    Blackman,
+    Bartlett,
+    Welch,
+    Cosine,
+    Bohman,
 }
 
 impl Filter {
-    fn alg(self) -> ResizeAlg {
+    pub(super) fn alg(self) -> ResizeAlg {
         match self {
             Self::Nearest => ResizeAlg::Nearest,
             Self::Box => ResizeAlg::Convolution(FilterType::Box),
@@ -25,6 +42,20 @@ impl Filter {
             Self::CatmullRom => ResizeAlg::Convolution(FilterType::CatmullRom),
             Self::Gaussian => ResizeAlg::Convolution(FilterType::Gaussian),
             Self::Lanczos3 => ResizeAlg::Convolution(FilterType::Lanczos3),
+            Self::Hamming => ResizeAlg::Convolution(FilterType::Hamming),
+            Self::Mitchell => ResizeAlg::Convolution(FilterType::Mitchell),
+            Self::Lanczos2 => ResizeAlg::Convolution(filters::LANCZOS2.filter_type()),
+            Self::Hermite => ResizeAlg::Convolution(filters::HERMITE.filter_type()),
+            Self::Quadratic => ResizeAlg::Convolution(filters::QUADRATIC.filter_type()),
+            Self::CubicBSpline => ResizeAlg::Convolution(filters::CUBIC_BSPLINE.filter_type()),
+            Self::Robidoux => ResizeAlg::Convolution(filters::ROBIDOUX.filter_type()),
+            Self::Sinc => ResizeAlg::Convolution(filters::SINC.filter_type()),
+            Self::Hann => ResizeAlg::Convolution(filters::HANN.filter_type()),
+            Self::Blackman => ResizeAlg::Convolution(filters::BLACKMAN.filter_type()),
+            Self::Bartlett => ResizeAlg::Convolution(filters::BARTLETT.filter_type()),
+            Self::Welch => ResizeAlg::Convolution(filters::WELCH.filter_type()),
+            Self::Cosine => ResizeAlg::Convolution(filters::COSINE.filter_type()),
+            Self::Bohman => ResizeAlg::Convolution(filters::BOHMAN.filter_type()),
         }
     }
 }
@@ -43,8 +74,24 @@ fn pixel_type(color: ColorType, wide: bool) -> PixelType {
 }
 
 impl Image {
-    /// Exact size; alpha is not premultiplied, so a transparent edge can bleed colour.
+    /// Exact size. Images with alpha are resampled premultiplied, so transparent pixels do not bleed their colour.
     pub fn resize(&self, width: u32, height: u32, filter: Filter) -> Result<Self> {
+        self.resize_region(None, width, height, filter)
+    }
+
+    /// Resizes the fractional source box `(left, top, width, height)` in pixels to `width` x `height` in one pass
+    /// (cover and smart crops without rounding the box to whole pixels).
+    pub fn resize_crop(&self, source: (f64, f64, f64, f64), width: u32, height: u32, filter: Filter) -> Result<Self> {
+        self.resize_region(Some(source), width, height, filter)
+    }
+
+    fn resize_region(
+        &self,
+        source: Option<(f64, f64, f64, f64)>,
+        width: u32,
+        height: u32,
+        filter: Filter,
+    ) -> Result<Self> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidArgument("resize to an empty image".into()));
         }
@@ -61,7 +108,19 @@ impl Image {
         let src =
             ImageRef::new(self.width(), self.height(), bytes, pt).map_err(|e| Error::InvalidArgument(e.to_string()))?;
         let mut dst = FirImage::new(width, height, pt);
-        let options = ResizeOptions::new().resize_alg(filter.alg());
+        let mut options = ResizeOptions::new().resize_alg(filter.alg());
+        if let Some((left, top, w, h)) = source {
+            let inside = left >= 0.0
+                && top >= 0.0
+                && w > 0.0
+                && h > 0.0
+                && left + w <= f64::from(self.width())
+                && top + h <= f64::from(self.height());
+            if !inside {
+                return Err(Error::InvalidArgument("source box outside the image".into()));
+            }
+            options = options.crop(left, top, w, h);
+        }
         Resizer::new()
             .resize(&src, &mut dst, &options)
             .map_err(|e| Error::InvalidArgument(e.to_string()))?;
@@ -108,6 +167,20 @@ mod tests {
             Filter::CatmullRom,
             Filter::Gaussian,
             Filter::Lanczos3,
+            Filter::Hamming,
+            Filter::Mitchell,
+            Filter::Lanczos2,
+            Filter::Hermite,
+            Filter::Quadratic,
+            Filter::CubicBSpline,
+            Filter::Robidoux,
+            Filter::Sinc,
+            Filter::Hann,
+            Filter::Blackman,
+            Filter::Bartlett,
+            Filter::Welch,
+            Filter::Cosine,
+            Filter::Bohman,
         ] {
             let small = image.resize(5, 3, filter).unwrap();
             assert!(small.as_u8().unwrap().iter().all(|&v| v == 77), "{filter:?}");

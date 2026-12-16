@@ -35,6 +35,16 @@ pub enum PngFilter {
     Paeth,
 }
 
+/// How a palette is chosen for lossy palette encoders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Quantizer {
+    /// Median cut over the distinct colours: fast and exact for images with few colours.
+    #[default]
+    MedianCut,
+    /// NeuQuant neural network trained on every `sample_factor`-th pixel (1 to 30; 1 is the best and slowest): smoother palettes for photos.
+    NeuQuant { sample_factor: u8 },
+}
+
 /// Block compression of a DDS file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockFormat {
@@ -162,6 +172,23 @@ pub enum Encode {
         level: u8,
         filter: PngFilter,
     },
+    /// Lossy PNG: an 8-bit image is reduced to at most `colors` (2 to 256) colours by median cut, with Floyd-Steinberg dithering when `dither`, and written as a palette PNG; alpha is kept, so partial transparency can still add palette entries.
+    PngQuantized {
+        colors: u16,
+        dither: bool,
+    },
+    /// Lossy PNG with an error bound like pngquant's quality target: the palette gets the fewest colours (2 to `max_colors`, at most 256) whose root mean square error per sample, measured without dithering, stays within `max_error` (0 to 255); when even `max_colors` miss the bound, `max_colors` are used. Dithering and alpha as in `PngQuantized`.
+    PngQuantizedTo {
+        max_colors: u16,
+        max_error: u8,
+        dither: bool,
+    },
+    /// Like `PngQuantized`, with the palette chosen by `quantizer`.
+    PngQuantizedWith {
+        colors: u16,
+        dither: bool,
+        quantizer: Quantizer,
+    },
     /// PNG with Adam7 interlacing (no palette reduction).
     PngInterlaced,
     Tiff,
@@ -281,10 +308,16 @@ pub enum Encode {
     Tga,
     /// TGA with run-length packets per row (types 10 and 11).
     TgaRle,
+    /// GIF with at most 256 colours; alpha below 128 is transparent, the rest opaque (no partial transparency).
     Gif,
     /// GIF of any image: over 256 colours are reduced by median cut, with Floyd-Steinberg dithering when `dither`; alpha below 128 is transparent.
     GifQuantized {
         dither: bool,
+    },
+    /// Like `GifQuantized`, with the palette chosen by `quantizer`.
+    GifQuantizedWith {
+        dither: bool,
+        quantizer: Quantizer,
     },
     Ico,
     /// ICO whose single image is a PNG file (needs the `png` feature too), sides up to 256.
@@ -504,7 +537,12 @@ impl Encode {
             | Self::JpegLsSample { .. }
             | Self::JpegLsRestart { .. }
             | Self::JpegLsHp { .. } => Format::JpegLs,
-            Self::Png | Self::PngInterlaced | Self::PngWith { .. } => Format::Png,
+            Self::Png
+            | Self::PngInterlaced
+            | Self::PngWith { .. }
+            | Self::PngQuantized { .. }
+            | Self::PngQuantizedTo { .. }
+            | Self::PngQuantizedWith { .. } => Format::Png,
             Self::Tiff | Self::TiffWith { .. } | Self::TiffTiled { .. } | Self::BigTiff { .. } => Format::Tiff,
             Self::Webp | Self::WebpFast | Self::WebpLossy { .. } => Format::Webp,
             Self::Jpeg2000 { .. }
@@ -522,7 +560,7 @@ impl Encode {
             Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,
             Self::Bmp | Self::BmpRle | Self::BmpPalette => Format::Bmp,
             Self::Tga | Self::TgaRle | Self::TgaPalette { .. } => Format::Tga,
-            Self::Gif | Self::GifQuantized { .. } => Format::Gif,
+            Self::Gif | Self::GifQuantized { .. } | Self::GifQuantizedWith { .. } => Format::Gif,
             Self::Ico | Self::IcoPng | Self::Cur { .. } => Format::Ico,
             Self::Pcx | Self::PcxPalette => Format::Pcx,
             Self::Psd => Format::Psd,

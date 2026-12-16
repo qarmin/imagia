@@ -58,6 +58,8 @@ mod fli;
 mod gem;
 #[cfg(feature = "gif")]
 mod gif;
+#[cfg(feature = "gif")]
+mod gif_placed;
 #[cfg(feature = "gimpbrush")]
 mod gimpbrush;
 #[cfg(feature = "gimppat")]
@@ -122,6 +124,8 @@ mod msx;
 mod mtv;
 #[cfg(feature = "neochrome")]
 mod neochrome;
+#[cfg(any(feature = "gif", feature = "png"))]
+mod neuquant;
 #[cfg(feature = "nrrd")]
 mod nrrd;
 #[cfg(feature = "otb")]
@@ -154,6 +158,8 @@ mod pnm;
 mod psd;
 #[cfg(feature = "qoi")]
 mod qoi;
+#[cfg(any(feature = "gif", feature = "png"))]
+mod quantize;
 #[cfg(feature = "raw")]
 pub mod raw_own;
 #[cfg(feature = "rla")]
@@ -193,6 +199,8 @@ mod vtf;
 mod wbmp;
 #[cfg(feature = "webp")]
 mod webp;
+#[cfg(feature = "webp")]
+mod webp_placed;
 #[cfg(feature = "xcursor")]
 mod xcursor;
 #[cfg(any(feature = "tiff", feature = "ktx"))]
@@ -200,6 +208,16 @@ mod zstd;
 #[cfg(feature = "webp")]
 #[rustfmt::skip]
 mod webp_lossy;
+#[cfg(any(feature = "nrrd", feature = "svg"))]
+mod gzip;
+#[cfg(feature = "svg")]
+mod svg;
+#[cfg(feature = "svg")]
+pub(crate) use svg::Metrics as SvgMetrics;
+#[cfg(feature = "svg")]
+pub use svg::SvgFonts;
+#[cfg(feature = "svg")]
+pub(crate) use svg::resources::intern as intern_svg_dir;
 #[cfg(feature = "xbm")]
 mod xbm;
 #[cfg(feature = "xpm")]
@@ -223,6 +241,17 @@ pub(crate) fn looks_like_biorad(bytes: &[u8]) -> bool {
     #[cfg(feature = "biorad")]
     return biorad::looks_like_biorad(bytes);
     #[cfg(not(feature = "biorad"))]
+    return {
+        let _ = bytes;
+        false
+    };
+}
+
+/// A gzip stream whose content is an SVG document (`.svgz`); detection inflates only the head.
+pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {
+    #[cfg(feature = "svg")]
+    return svg::looks_like_svgz(bytes);
+    #[cfg(not(feature = "svg"))]
     return {
         let _ = bytes;
         false
@@ -264,10 +293,25 @@ pub(crate) struct DecodeOptions {
     pub strict: bool,
     /// Camera RAW: the embedded JPEG instead of developing the sensor data.
     pub raw_preview: bool,
+    /// Camera RAW: the smallest longer side of an embedded JPEG that is used as the preview (0 for any).
+    pub raw_preview_min_long_edge: u32,
     /// Camera RAW: apply the orientation of the file.
     pub orient: bool,
+    /// TIFF: convert CMYK samples through the CMYK ICC profile of the file.
+    pub to_srgb: bool,
     /// Partial decode of JPEG without a frame header: width and height of the picture.
     pub size_hint: Option<(u32, u32)>,
+    /// Vector formats: the box the picture is fitted into, keeping the aspect ratio.
+    pub render_size: Option<(u32, u32)>,
+    /// SVG: the fonts of `text` elements (the system fonts when not set).
+    #[cfg(feature = "svg")]
+    pub svg_fonts: Option<&'static SvgFonts>,
+    /// SVG: the directory files referred to by `image` and `feImage` are read from.
+    #[cfg(feature = "svg")]
+    pub svg_base_dir: Option<&'static std::path::Path>,
+    /// SVG: dpi and default font size.
+    #[cfg(feature = "svg")]
+    pub svg_metrics: SvgMetrics,
 }
 
 impl Default for DecodeOptions {
@@ -279,8 +323,17 @@ impl Default for DecodeOptions {
             partial: false,
             strict: false,
             raw_preview: false,
+            raw_preview_min_long_edge: 0,
             orient: false,
+            to_srgb: false,
             size_hint: None,
+            render_size: None,
+            #[cfg(feature = "svg")]
+            svg_fonts: None,
+            #[cfg(feature = "svg")]
+            svg_base_dir: None,
+            #[cfg(feature = "svg")]
+            svg_metrics: SvgMetrics::default(),
         }
     }
 }
@@ -288,6 +341,11 @@ impl Default for DecodeOptions {
 #[cfg(feature = "gif")]
 pub(crate) fn gif_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("gif", || gif::encode_frames(frames, loops))
+}
+
+#[cfg(feature = "gif")]
+pub(crate) fn gif_encode_placed(canvas: (u32, u32), frames: &[crate::PlacedFrame], loops: u16) -> Result<Vec<u8>> {
+    guard("gif", || gif_placed::encode(canvas, frames, loops))
 }
 
 #[cfg(feature = "gif")]
@@ -388,6 +446,11 @@ pub(crate) fn jxl_frame_iter(bytes: &[u8], options: &DecodeOptions) -> Result<jx
     guard("jxl", || jxl::Frames::open(bytes, options))
 }
 
+#[cfg(feature = "png")]
+pub(crate) fn png_encode_placed(canvas: (u32, u32), frames: &[crate::PlacedFrame], loops: u16) -> Result<Vec<u8>> {
+    guard("png", || png::placed::encode(canvas, frames, loops))
+}
+
 #[cfg(feature = "jxl")]
 pub(crate) fn jxl_encode_frames(frames: &[crate::Frame], loops: u16) -> Result<Vec<u8>> {
     guard("jxl", || jxl::encode_frames(frames, loops))
@@ -427,6 +490,16 @@ pub(crate) fn webp_encode_frames(frames: &[crate::Frame], loops: u16, lossy: Opt
 }
 
 #[cfg(feature = "webp")]
+pub(crate) fn webp_encode_placed(
+    canvas: (u32, u32),
+    frames: &[crate::PlacedFrame],
+    loops: u16,
+    lossy: Option<u8>,
+) -> Result<Vec<u8>> {
+    guard("webp", || webp_placed::encode(canvas, frames, loops, lossy))
+}
+
+#[cfg(feature = "webp")]
 pub(crate) use webp::Frames as WebpFrames;
 
 #[cfg(feature = "webp")]
@@ -446,8 +519,8 @@ fn disabled<T>(format: Format, what: &'static str) -> Result<T> {
     })
 }
 
-/// The pixels of the own JPEG decoder written straight into `buffer`; `None` for other formats and streams it does not
-/// handle (the caller decodes them the usual way).
+/// The pixels of the own JPEG decoder (opaque RGBA with `rgba`) written straight into `buffer`; `None` for other
+/// formats and streams it does not handle (the caller decodes them the usual way).
 #[cfg_attr(
     not(feature = "jpeg"),
     allow(
@@ -462,6 +535,7 @@ pub(crate) fn decode_into(
     format: Format,
     bytes: &[u8],
     options: &DecodeOptions,
+    rgba: bool,
     buffer: &mut Vec<u8>,
 ) -> Result<Option<Info>> {
     match format {
@@ -470,7 +544,11 @@ pub(crate) fn decode_into(
             if options.strict {
                 strict::check(format, bytes)?;
             }
-            jpeg::decode_into(bytes, options, buffer)
+            if rgba {
+                jpeg::decode_rgba_into(bytes, options, buffer)
+            } else {
+                jpeg::decode_into(bytes, options, buffer)
+            }
         }),
         _ => Ok(None),
     }
@@ -637,6 +715,8 @@ pub(crate) fn decode(format: Format, bytes: &[u8], options: &DecodeOptions) -> R
             Format::Wbmp => full(wbmp::decode(bytes, options)),
             #[cfg(feature = "xbm")]
             Format::Xbm => full(xbm::decode(bytes, options)),
+            #[cfg(feature = "svg")]
+            Format::Svg => svg::decode(bytes, options).map(|image| (image, true)),
             #[cfg(feature = "exr")]
             Format::Exr => full(exr::decode(bytes, options)),
             #[cfg(feature = "hdr")]
@@ -778,6 +858,9 @@ const fn scales_low_depth(how: Encode) -> bool {
         how,
         Encode::Png
             | Encode::PngWith { .. }
+            | Encode::PngQuantized { .. }
+            | Encode::PngQuantizedTo { .. }
+            | Encode::PngQuantizedWith { .. }
             | Encode::PngInterlaced
             | Encode::Jxl
             | Encode::JxlLossy { .. }
@@ -799,6 +882,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::TgaRle
             | Encode::Gif
             | Encode::GifQuantized { .. }
+            | Encode::GifQuantizedWith { .. }
             | Encode::HeifJpeg { .. }
             | Encode::HeifUncompressed
     )
@@ -904,6 +988,38 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
                     crate::PngFilter::Average => Some(3),
                     crate::PngFilter::Paeth => Some(4),
                 },
+            },
+        )),
+        #[cfg(feature = "png")]
+        Encode::PngQuantized { colors, dither } => Ok(png::encode_with(
+            &quantize::reduce_colors(image, colors, dither, crate::Quantizer::MedianCut)?,
+            png::Settings {
+                threads,
+                ..png::DEFAULT
+            },
+        )),
+        #[cfg(feature = "png")]
+        Encode::PngQuantizedWith {
+            colors,
+            dither,
+            quantizer,
+        } => Ok(png::encode_with(
+            &quantize::reduce_colors(image, colors, dither, quantizer)?,
+            png::Settings {
+                threads,
+                ..png::DEFAULT
+            },
+        )),
+        #[cfg(feature = "png")]
+        Encode::PngQuantizedTo {
+            max_colors,
+            max_error,
+            dither,
+        } => Ok(png::encode_with(
+            &quantize::reduce_colors_within(image, max_colors, max_error, dither)?,
+            png::Settings {
+                threads,
+                ..png::DEFAULT
             },
         )),
         #[cfg(feature = "png")]
@@ -1126,7 +1242,9 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "ico")]
         Encode::IcoPng => ico::encode_png(image),
         #[cfg(feature = "gif")]
-        Encode::GifQuantized { dither } => gif::encode_quantized(image, dither),
+        Encode::GifQuantized { dither } => gif::encode_quantized(image, dither, crate::Quantizer::MedianCut),
+        #[cfg(feature = "gif")]
+        Encode::GifQuantizedWith { dither, quantizer } => gif::encode_quantized(image, dither, quantizer),
         #[cfg(feature = "bmp")]
         Encode::BmpRle => bmp::encode_rle8(image),
         #[cfg(feature = "bmp")]
@@ -1231,6 +1349,17 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
 pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     if matches!(format, Format::Jpeg | Format::JpegLossless | Format::JpegLs) {
         return jpeg_family_info(format, bytes);
+    }
+    #[cfg(feature = "svg")]
+    if format == Format::Svg {
+        let (width, height) = guard("svg", || svg::info(bytes, &DecodeOptions::default()))?;
+        return Ok(Info {
+            format,
+            width,
+            height,
+            bits: 8,
+            channels: 4,
+        });
     }
     let options = DecodeOptions {
         scale: Scale::Full,

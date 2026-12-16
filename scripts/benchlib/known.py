@@ -9,12 +9,11 @@ Tool errors that only say "not supported" are stored as `unsupported` (UNSUPPORT
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
 from functools import cache
+from typing import NamedTuple
 
 
-@dataclass(frozen=True)
-class Rule:
+class Rule(NamedTuple):
     action: str
     impl: str
     format: str

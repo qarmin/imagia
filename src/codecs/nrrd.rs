@@ -237,31 +237,7 @@ fn skip_lines(mut body: &[u8], lines: usize) -> Result<&[u8]> {
 }
 
 fn gunzip(bytes: &[u8], limit: usize) -> Result<Vec<u8>> {
-    let corrupt = |why| Error::corrupt(CODEC, why);
-    if bytes.len() < 18 || bytes[..3] != [0x1F, 0x8B, 8] {
-        return Err(corrupt("bad gzip header"));
-    }
-    let flags = bytes[3];
-    let mut at = 10;
-    if flags & 4 != 0 {
-        let len = bytes.get(at..at + 2).ok_or_else(|| corrupt("truncated gzip header"))?;
-        at += 2 + usize::from(u16::from_le_bytes([len[0], len[1]]));
-    }
-    for flag in [8, 16] {
-        if flags & flag != 0 {
-            let rest = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
-            at += rest
-                .iter()
-                .position(|&b| b == 0)
-                .ok_or_else(|| corrupt("truncated gzip header"))?
-                + 1;
-        }
-    }
-    if flags & 2 != 0 {
-        at += 2;
-    }
-    let stream = bytes.get(at..).ok_or_else(|| corrupt("truncated gzip header"))?;
-    miniz_oxide::inflate::decompress_to_vec_with_limit(stream, limit).map_err(|_| corrupt("bad gzip data"))
+    super::gzip::gunzip(bytes, limit).map_err(|why| Error::corrupt(CODEC, why))
 }
 
 /// pynrrd writes 64-bit integers in ascii files as floats like `1.0914770847477232e+19`.

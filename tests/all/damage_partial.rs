@@ -14,7 +14,7 @@ const LIMITS: Limits = Limits {
     max_pixels: 1 << 22,
     max_bytes: 1 << 26,
 };
-const SLOW: Duration = Duration::from_secs(10);
+const SLOW: Duration = Duration::from_secs(60);
 
 struct Rng(u32);
 

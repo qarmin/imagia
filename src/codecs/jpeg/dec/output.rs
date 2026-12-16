@@ -1,5 +1,5 @@
-//! The row writer: finished MCU rows become interleaved pixels (gray or RGB) or are copied into component planes
-//! that keep the sampling of the file.
+//! The row writer: finished MCU rows become interleaved pixels (gray, RGB or RGBA) or are copied into component
+//! planes that keep the sampling of the file.
 
 use super::{Component, Scratch, upsample_row, ycc_to_rgb};
 use crate::{ColorType, Image};
@@ -9,6 +9,8 @@ use crate::{ColorType, Image};
 pub(crate) enum Target {
     /// Gray or RGB pixels at the output size.
     Pixels,
+    /// Opaque RGBA pixels at the output size (gray replicated), for GUI textures.
+    Rgba,
     /// Every component at its own (scaled) size, one plane after the other, without upsampling or colour conversion.
     Planes,
 }
@@ -29,6 +31,7 @@ pub(crate) struct Decoded {
     pub width: usize,
     pub height: usize,
     pub gray: bool,
+    pub rgba: bool,
     pub data: Vec<u8>,
     pub planes: Vec<PlaneRect>,
     /// How many output pixels one chroma sample covers, horizontally and vertically (1, 1 for gray).
@@ -37,7 +40,11 @@ pub(crate) struct Decoded {
 
 impl Decoded {
     pub(crate) fn into_image(self) -> Image {
-        let color = if self.gray { ColorType::Gray } else { ColorType::Rgb };
+        let color = match (self.rgba, self.gray) {
+            (true, _) => ColorType::Rgba,
+            (false, true) => ColorType::Gray,
+            (false, false) => ColorType::Rgb,
+        };
         Image::from_u8(self.width as u32, self.height as u32, color, self.data).unwrap_or_else(|_| unreachable_image())
     }
 }
@@ -60,6 +67,9 @@ pub(super) struct Output {
     pub(super) gray: bool,
     /// Three components stored as RGB (Adobe transform 0): copied, not converted.
     pub(super) rgb: bool,
+    /// [`Target::Rgba`]: every row is made gray or RGB in `staging`, then widened into `pixels`.
+    pub(super) rgba: bool,
+    pub(super) staging: Vec<u8>,
     pub(super) do_fancy: bool,
     pub(super) expand: [(usize, usize); 3],
     /// Empty for [`Target::Pixels`]; the component planes in `pixels` otherwise.
@@ -70,8 +80,13 @@ pub(super) struct Output {
 }
 
 impl Output {
-    fn channels(&self) -> usize {
+    /// Samples per pixel of the colour conversion: 1 for gray, 3 otherwise.
+    fn color_channels(&self) -> usize {
         if self.gray { 1 } else { 3 }
+    }
+
+    fn channels(&self) -> usize {
+        if self.rgba { 4 } else { self.color_channels() }
     }
 
     /// A copy that owns the output of the MCU rows `mcu_rows` only.
@@ -99,6 +114,8 @@ impl Output {
             luma_strip: self.luma_strip,
             gray: self.gray,
             rgb: self.rgb,
+            rgba: self.rgba,
+            staging: self.staging.clone(),
             do_fancy: self.do_fancy,
             expand: self.expand,
             planes,
@@ -133,44 +150,45 @@ impl Output {
         let last = ((mcu_row + 1) * luma.strip_rows).min(self.height);
         let y_base = self.mcu_base * self.luma_strip;
         let w = self.width;
+        let channels = self.color_channels();
+        let row_len = w * channels;
         for y in first..last {
+            let at = (y - y_base) * w;
+            let row = if self.rgba {
+                &mut self.staging[..row_len]
+            } else {
+                &mut self.pixels[at * channels..][..row_len]
+            };
             let yrow = &luma.row(y)[..w];
             if self.gray {
-                let at = (y - y_base) * w;
-                self.pixels[at..at + w].copy_from_slice(yrow);
-                continue;
-            }
-            if self.rgb {
+                row.copy_from_slice(yrow);
+            } else if self.rgb {
                 let (g, b) = (&comps[1].row(y)[..w], &comps[2].row(y)[..w]);
-                let at = (y - y_base) * w * 3;
-                for (x, px) in self.pixels[at..at + w * 3]
-                    .as_chunks_mut::<3>()
-                    .0
-                    .iter_mut()
-                    .enumerate()
-                {
+                for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     *px = [yrow[x], g[x], b[x]];
                 }
-                continue;
+            } else {
+                for k in 0..2 {
+                    let (he, ve) = self.expand[k + 1];
+                    upsample_row::<AVX2>(
+                        &comps[k + 1],
+                        y,
+                        he,
+                        ve,
+                        self.do_fancy,
+                        &mut self.rows[k][..w],
+                        &mut self.scratch,
+                    );
+                }
+                ycc_to_rgb::<AVX2>(yrow, &self.rows[0][..w], &self.rows[1][..w], row);
             }
-            for k in 0..2 {
-                let (he, ve) = self.expand[k + 1];
-                upsample_row::<AVX2>(
-                    &comps[k + 1],
-                    y,
-                    he,
-                    ve,
-                    self.do_fancy,
-                    &mut self.rows[k][..w],
-                    &mut self.scratch,
+            if self.rgba {
+                widen_to_rgba(
+                    &self.staging[..row_len],
+                    self.gray,
+                    &mut self.pixels[at * 4..(at + w) * 4],
                 );
             }
-            ycc_to_rgb::<AVX2>(
-                yrow,
-                &self.rows[0][..w],
-                &self.rows[1][..w],
-                &mut self.pixels[(y - y_base) * w * 3..(y - y_base + 1) * w * 3],
-            );
         }
     }
 
@@ -189,9 +207,25 @@ impl Output {
             width: self.width,
             height: self.height,
             gray: self.gray,
+            rgba: self.rgba,
             data: self.pixels,
             planes: self.planes,
             chroma_factors: if self.gray { (1, 1) } else { self.expand[1] },
+        }
+    }
+}
+
+/// One gray or RGB row as opaque RGBA.
+#[inline(always)]
+fn widen_to_rgba(row: &[u8], gray: bool, out: &mut [u8]) {
+    let out = out.as_chunks_mut::<4>().0.iter_mut();
+    if gray {
+        for (o, &g) in out.zip(row) {
+            *o = [g, g, g, u8::MAX];
+        }
+    } else {
+        for (o, p) in out.zip(row.as_chunks::<3>().0) {
+            *o = [p[0], p[1], p[2], u8::MAX];
         }
     }
 }

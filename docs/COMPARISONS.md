@@ -26,11 +26,23 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | AVIF | decode (pure Rust `rav1d`), no encoder | encode (`ravif`), decode only with C `dav1d` |
 | HEIC / HEIF | decode, uncompressed and JPEG item encode | no |
 | Camera RAW | own decoder (`docs/FORMATS.md`), DNG encode | no |
+| SVG | decode (own interpreter of the static subset, see `docs/FORMATS.md`; compared with resvg on its test suite) | no (a separate crate, `resvg`, is needed) |
 | GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, DDS | yes | yes |
 | OpenEXR, Radiance HDR | yes, also as float images (`decode_float`) | yes |
 | PSD, FITS, DPX, Cineon, MIFF, PCX, SGI, Sun, XBM, XPM, XWD, ICNS and about 40 older formats | yes (see `docs/FORMATS.md`) | no |
-| Metadata (EXIF, ICC, XMP, CICP, MakerNote) read and write | yes (`metadata`, `inspect`, `strip_metadata`, `edit_exif`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
+| Metadata (EXIF, ICC, XMP, CICP, MakerNote, DPI) read and write | yes (`metadata`, `inspect`, `strip_metadata`, `edit_exif`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
 | HDR gain maps (Ultra HDR, HEIC/AVIF `tmap`) | decode | no |
+
+## Image API
+
+| | imagia | image 0.25 |
+|---|---|---|
+| Open and save by extension | `decode_file`, `Image::save` (default encoder per format, `Encode::for_format`), `Image::save_with` | `image::open`, `DynamicImage::save` |
+| RGBA8 for GUI textures | `Image::into_rgba8` / `write_rgba8`, `Decode::run_rgba_into` (JPEG decodes straight into a reused buffer) | `into_rgba8`; zune-jpeg can output RGBA |
+| Pixel buffer typed by pixel (`ImageBuffer<Rgb<u8>>`, `put_pixel`) | partial: one `Image` for every layout, `pixel8`, `Canvas::put` for drawing | yes |
+| Filled image, paste, alpha compositing | `Image::filled`, `Image::paste` (in place), `composite_over` (new image) | `ImageBuffer::from_pixel`, `imageops::replace`, `imageops::overlay` (in place) |
+| Blur and sharpen | `gaussian_blur`, `sharpen`, `sharpen_threshold` cut the kernel at three sigmas and clamp edges, so samples differ slightly from `image::blur` / `unsharpen` (not bit-exact); `fast_blur` is a 3-box approximation | `imageops::blur`, `unsharpen` |
+| Drawing (lines, circles, polygons) | `proc::Canvas` | no (`imageproc`) |
 
 ## Speed against the crates image-rs is built on
 

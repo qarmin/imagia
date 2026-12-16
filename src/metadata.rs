@@ -1,7 +1,11 @@
 //! Embedded metadata as raw bytes, read from the headers without decoding pixels: EXIF (starting at the TIFF
-//! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation.
+//! header, without the `Exif\0\0` prefix), the ICC profile and XMP packet, plus the EXIF orientation and the pixel density.
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
 //! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
+
+mod resolution;
+
+pub use resolution::{Resolution, ResolutionUnit};
 
 use crate::{Error, Format, Result, ops::Orientation};
 
@@ -19,6 +23,8 @@ pub struct Metadata {
     pub exif: Option<Vec<u8>>,
     pub icc: Option<Vec<u8>>,
     pub xmp: Option<Vec<u8>>,
+    /// IPTC-IIM datasets as [`crate::meta::Iptc::to_bytes`] writes them (JPEG, TIFF, PSD resource 0x0404, WebP `IPTC` chunk and PNG `Raw profile type iptc`; the Photoshop wrapper is removed).
+    pub iptc: Option<Vec<u8>>,
     pub orientation: Option<Orientation>,
     /// Free text comments: GIF comment extensions, JPEG COM segments, PNG `Comment` text chunks, the TGA image ID and the comment lines of its extension area.
     pub comments: Vec<String>,
@@ -28,6 +34,10 @@ pub struct Metadata {
     pub created: Option<String>,
     /// Colour code points when the file states them (PNG `cICP`, HEIF and AVIF `nclx`, the JXL enum colour encoding).
     pub cicp: Option<Cicp>,
+    /// Physical pixel density: TIFF `XResolution`/`YResolution`, PNG `pHYs`, the JFIF density of JPEG, BMP pixels per
+    /// metre; the resolution tags of the EXIF IFD0 when the container gives none or only an aspect ratio (as Pillow).
+    /// Read only: writing metadata ignores it.
+    pub resolution: Option<Resolution>,
 }
 
 impl Metadata {
@@ -85,8 +95,20 @@ pub fn metadata(bytes: &[u8]) -> Result<Metadata> {
         Format::Pnm => pnm(bytes),
         _ => Metadata::default(),
     };
+    if matches!(format, Format::Jpeg | Format::Tiff | Format::Webp) {
+        meta.iptc = crate::meta::read_iptc(bytes).ok().flatten().map(|iptc| iptc.to_bytes());
+    }
     if meta.orientation.is_none() {
         meta.orientation = meta.exif.as_deref().and_then(exif_orientation);
+    }
+    if meta.resolution.is_none_or(|r| r.unit == ResolutionUnit::Aspect)
+        && let Some(exif) = meta
+            .exif
+            .as_deref()
+            .and_then(tiff_reader)
+            .and_then(|r| resolution::from_ifd0(&r))
+    {
+        meta.resolution = Some(exif);
     }
     Ok(meta)
 }
@@ -175,6 +197,7 @@ fn tiff(bytes: &[u8]) -> Metadata {
         .find(|e| e.0 == 0x0112 && e.1 == 3 && e.2 == 1)
         .and_then(|e| r.u16(e.3))
         .and_then(Orientation::from_exif);
+    meta.resolution = resolution::from_ifd0(&r);
     meta
 }
 
@@ -294,6 +317,10 @@ fn jpeg(bytes: &[u8]) -> Metadata {
                 at += len.max(2);
                 if marker == 0xFE {
                     meta.comments.push(text_of(segment));
+                } else if marker == 0xE0
+                    && let Some(density) = segment.strip_prefix(b"JFIF\0")
+                {
+                    meta.resolution = meta.resolution.or_else(|| resolution::from_jfif(density));
                 } else if marker == 0xE1 {
                     if let Some(exif) = segment.strip_prefix(b"Exif\0\0") {
                         meta.exif.get_or_insert_with(|| exif.to_vec());
@@ -332,6 +359,7 @@ fn png(bytes: &[u8]) -> Metadata {
         };
         match &head[4..8] {
             b"eXIf" => meta.exif = Some(body.to_vec()),
+            b"pHYs" => meta.resolution = resolution::from_phys(body),
             b"cICP" if body.len() == 4 => {
                 meta.cicp = Some(Cicp {
                     primaries: u16::from(body[0]),
@@ -343,14 +371,24 @@ fn png(bytes: &[u8]) -> Metadata {
             b"tEXt" => {
                 if let Some(text) = body.strip_prefix(b"Comment\0") {
                     meta.comments.push(text.iter().map(|&b| char::from(b)).collect());
+                } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"tEXt", body) {
+                    meta.iptc = Some(iptc);
                 } else if meta.exif.is_none() {
                     meta.exif = crate::meta::png_raw_profile_exif(b"tEXt", body);
                 }
             }
-            b"zTXt" if meta.exif.is_none() => meta.exif = crate::meta::png_raw_profile_exif(b"zTXt", body),
+            b"zTXt" => {
+                if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"zTXt", body) {
+                    meta.iptc = Some(iptc);
+                } else if meta.exif.is_none() {
+                    meta.exif = crate::meta::png_raw_profile_exif(b"zTXt", body);
+                }
+            }
             b"iTXt" => {
                 if let Some(rest) = body.strip_prefix(b"XML:com.adobe.xmp\0") {
                     meta.xmp = png_itxt_text(rest);
+                } else if let Some(iptc) = crate::meta::png_raw_profile_iptc(b"iTXt", body) {
+                    meta.iptc = Some(iptc);
                 } else if meta.exif.is_none() {
                     meta.exif = crate::meta::png_raw_profile_exif(b"iTXt", body);
                 }
@@ -441,6 +479,7 @@ fn psd(bytes: &[u8]) -> Metadata {
         match id {
             0x040F => meta.icc = Some(data.to_vec()),
             0x0422 => meta.exif = Some(data.strip_prefix(b"Exif\0\0").unwrap_or(data).to_vec()),
+            0x0404 => meta.iptc = crate::meta::Iptc::parse(data).ok().map(|iptc| iptc.to_bytes()),
             0x0424 => meta.xmp = Some(data.to_vec()),
             _ => {}
         }
@@ -647,6 +686,8 @@ fn pnm(bytes: &[u8]) -> Metadata {
     meta
 }
 
+const BMP_INFO_HEADER: usize = 40;
+
 fn bmp(bytes: &[u8]) -> Metadata {
     let mut meta = Metadata::default();
     let word = |at: usize| {
@@ -655,6 +696,9 @@ fn bmp(bytes: &[u8]) -> Metadata {
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
     };
     let dib = 14;
+    if word(dib).is_some_and(|size| size >= BMP_INFO_HEADER) {
+        meta.resolution = bytes.get(dib + 24..dib + 32).and_then(resolution::from_bmp);
+    }
     if word(dib).is_some_and(|size| size >= 124)
         && bytes.get(dib + 56..dib + 60) == Some(&b"DEBM"[..])
         && let (Some(offset), Some(size)) = (word(dib + 112), word(dib + 116))
@@ -711,11 +755,8 @@ fn heif_family(bytes: &[u8]) -> Metadata {
         exif,
         icc,
         xmp,
-        orientation: None,
-        comments: Vec::new(),
-        software: None,
-        created: None,
         cicp: crate::codecs::heif::raw_cicp(bytes),
+        ..Metadata::default()
     }
 }
 

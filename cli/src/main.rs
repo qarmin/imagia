@@ -9,6 +9,7 @@ mod export;
 mod fit;
 mod info;
 mod machine;
+mod process;
 mod report;
 mod roundtrip;
 mod source;
@@ -34,6 +35,8 @@ struct Cli {
 enum Command {
     /// Decode a file and write it in another format
     Convert(convert::ConvertArgs),
+    /// Crop, rotate, flip, gray, levels, blur and resize a file
+    Process(process::ProcessArgs),
     /// Show format, size, pixel layout and metadata of files
     Info {
         #[arg(required = true)]
@@ -75,6 +78,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Convert(args) => convert::run(&args).map(|()| true),
+        Command::Process(args) => process::run(&args).map(|()| true),
         Command::Info { files } => Ok(info::run(&files)),
         Command::Formats => {
             info::formats();

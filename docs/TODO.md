@@ -106,6 +106,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
+- DCT scaling by any M/8 (libjpeg-turbo has 1/8 to 16/8 in steps of 1/8, imagia only 1/2, 1/4, 1/8): `thumbnail` to a minimum side then decodes larger than needed and resizes more; turbojpeg users pick the smallest M/8 that covers the target.
 - Partial decode: resync inside a damaged progressive or multi-scan scan (restart markers of those scans); hierarchical and lossless modes.
 - Corpus: Adobe RGB.
 
@@ -157,9 +158,17 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: a few DNG and vendor raw files with a clean licence.
 - Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
 - Animation: HEIF (HEVC) sequences; lazy `Decode::frame_iter` for AVIF sequences, more than 8 bits, the repeat count (`elst`).
-- Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: CMYK and gray LUT profiles, `B2A` tables, other output spaces, rendering intents, and `src/icc/lut.rs` compiled and compared with lcms.
+- Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: `B2A` tables, other output spaces, rendering intents, and `src/icc/lut.rs` compiled and compared with lcms.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.
+
+## SVG (`src/codecs/svg/`)
+- Not implemented, ignored when drawing: `transform-box` on `symbol`, the root, clip paths, patterns, gradients and text paths (shapes, groups, `use` and text take it), network URLs and files outside `Decode::svg_base_dir` in `image` and `feImage` hrefs (by design), relative references inside an external SVG file used as an image.
+- Text: the scale of the root `viewBox` is not part of the arc length accuracy of `textPath` (resvg measures with half a unit of the final picture, we with half a unit of the user space times the scale of the ancestors' `transform`); the `font-family` default (`Times New Roman`) is fixed.
+- Comparison with librsvg 2.63.5 (`scripts/svg_cmp_librsvg.sh`, per-file table in `tmp/test_out/rsvg_cmp/result.tsv`): needs `rsvg-convert` (`git clone --depth 1 https://gitlab.gnome.org/GNOME/librsvg.git tmp/librsvg`, `cargo build --release -p rsvg_convert --target-dir ../librsvg-target` inside it), a resvg binary from `tmp/resvg-src` (`cargo build --release -p resvg --target-dir ../resvg051-target`) and `tmp/imagia_cmp` (copy of the `imagia` binary). Result against resvg 0.51 on 1431 suite files without `text/` ("close" = at most 0.1 % of pixels off by more than 16 %): imagia 1315, librsvg 989; librsvg is clearly closer in 8 files, the rest are text files (the binary has no suite fonts) and `marker/on-ArcTo`, `marker/recursive-reference-via-display-none-element` (not looked at). Browsers differ from resvg in places the resvg suite marks undefined.
+- Rasteriser (benchmark in `docs/results/BENCHMARKS.md`): the suite total is slightly ahead of resvg (0.90), individual filter files are still up to 2-3x, cache clip paths and masks per element, decide whether to emulate hairline strokes.
+- A corpus of real world SVG files (icon sets, Wikimedia, maps) for the fuzzer and for comparison with resvg beyond its own suite (`IMAGIA_RESVG_TESTS=<dir> just svg-suite` compares any directory with resvg; system icons, Godot, Slint and ReactOS icon sets show only anti-aliasing differences, tiny-skia's 4 sub-scanlines are less exact than our area coverage, and hairline strokes). The fuzz target runs (`just fuzz-svg`, own small crate `fuzz/svg_only`, seeds from `scripts/seed_svg_fuzz_corpus.sh`; the full `fuzz/` crate needs over 12 GB of RAM to build with coverage); one finding fixed (textPath overflow), then no finding in 967k further runs of 15 minutes and 303k of 10 minutes after the later features.
+- Verify: COLR v1 Porter-Duff composite modes (`BlendMode::SourceIn` etc., unit tested on a pixmap only, no font with them among the test fonts), COLR v1 sweep gradients (`Shader::sweep`, angles clockwise on the page, unit tested only; no font with a sweep gradient is among the test fonts).
 
 ## Performance
 
@@ -177,8 +186,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - WebP lossless decoding (1.8x `image-webp`): table building for many prefix groups and the per-pixel loop in `vp8l::decode_image`; lossy: the RGBA intermediate and page faults.
 - JPEG: CMYK/YCCK files take the slow float path.
 - armv7 (i.MX6, Cortex-A9, measured with `tmp/scratch/rust/arm_jpeg_png`, single thread, 765x990 report page): JPEG encode of RGBA q75 129 ms against 112 ms of `jpeg-encoder` 0.7.1, JPEG decode 87 ms against 70 ms of zune-jpeg, PNG decode 89 ms against 67 ms of `png` 0.18. Needs NEON (armv7 and aarch64) for colour conversion, DCT/IDCT and PNG unfiltering, or faster scalar code where the 32-bit target hurts.
-- PNG encode has no fast mode: even `PngWith { level: 1 }` goes through miniz_oxide and per-row adaptive filtering, 675 ms on armv7 and 26 ms on x86 for the 765x990 page where `image`'s default (`png` 0.18 with fdeflate) takes 151 ms and 2.8 ms (files 9x larger). Add a fast level (fdeflate, one fixed filter) and make it the choice for low levels.
-- `Image::to_color` RGBA to RGB: 115 ms on armv7 and 6 ms on x86 for 0.75 MP, far above a copy; add a direct 8-bit path.
+- PNG encode for screenshots on armv7: compare `PngWith { level: 1, filter: Sub }` with `png` 0.18 `Compression::Fast` (which ignores `Filter::NoFilter` and filters with Sub, so `filter: None` gives 2.5 times larger files) on the device; on x86 a 1024x1280 RGBA screen takes 9.3 ms against 10.5 ms, same size, since the forward filters vectorise. The armv7 numbers above predate that and the 8-bit `Image::to_color` shortcut.
 - `Image::resize`: threads, premultiplied alpha, no byte copy in the 16-bit path.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
@@ -203,23 +211,32 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Miri and sanitizer runs for the `unsafe` blocks outside `vendor/`, the SIMD kernels first (`just miri jpeg <filter>`).
 - CI: a matrix refresh job that needs the encoders image; seed the fuzz smoke job's corpus (`just fuzz-seeds`).
 
+## Replacing other crates (checked by porting projects, clones in `tmp/compat/`: pixa, wondermagick, photon, imageproc, vixel, truss, ditherlib, imagekit2, ouestcharlie-imageproc)
+
+Ports of the central code paths compiled and ran against imagia for all of them; the projects' own test suites were run only for ditherlib (102 of 103), ouestcharlie (38 unit tests, 13 of 15 decode tests) and imagekit2 core (8 of 8). Pixel parity with `image`/`fast_image_resize`/`imageproc` was not compared.
+- `Encode::Avif { quality, speed, alpha_quality, 10-bit }` (pure-Rust AV1 encoder, like `ravif`): the only blocker for imagekit2 (`output_format="avif"`), ouestcharlie `avif_grid`, vixel and wondermagick output.
+- `FloatImage` has crop, flips, rotate by right angles, `levels`, `blend_over`, `gaussian_blur`, `resize`, `resize_crop`, `rotate`, `rotate_expand`, `convolve`, `exposure`, `tone_map` (`ops::ToneMap`: Reinhard, extended Reinhard, ACES, clamp), `invert`, `gamma`, `brightness_contrast`, `saturate`, `sharpen`, `premultiply_alpha`, `unpremultiply_alpha`, `pad`, `flatten`, `histogram`, `median` and `sobel` (wondermagick works on `Rgb32F`/`Rgba32F`).
+- `PngWith` strength against oxipng and `Encode::JpegOptimized` against mozjpeg (trellis quantisation, quality curve): `Encode::JpegOptimized` was not measured yet. `PngWith { level: 10 }` measured on a 3072x4080 photo RGB PNG (oxipng 1 `-o4`): imagia 9.06 MB (adaptive filter) and 8.29 MB (fixed Up) against oxipng 7.53 MB (`-o4`) and 7.59 MB (fixed Up), optipng -o2 8.86 MB; on a 200x200 RGBA drawing 44264 against 40907 bytes. The gap is the deflate stage (miniz_oxide level 10 in parallel blocks against libdeflate), not the filter choice: an entropy based per-row filter selection changed nothing (9.08 MB); closing it needs a stronger own deflate (lazy matching with optimal parsing, Zopfli-like). `Encode::PngQuantized` and `Encode::PngQuantizedTo` (error bound, fewest colours by binary search; CLI `--max-error`) are plain median cut with Floyd-Steinberg; `Encode::PngQuantizedWith { quantizer: Quantizer::NeuQuant { sample_factor } }` trains NeuQuant (float port; on a 3072x4080 photo RMSE against the source is 0.0082 undithered and 0.0164 dithered, median cut 0.0069 and 0.0130, size 6.02 MB against 6.10 MB undithered; not compared with the reference implementation; 5.3 s against 0.5 s, of which the training is about 4.4 s at sample factor 1 (a fused bias update and a separate distance array were both slower than the plain two-pass scan); no error bound variant; CLI `--neuquant N`; `Encode::GifQuantizedWith` takes the same quantizer); a perceptual error metric is missing (vixel).
+- Animated encoders: the GIF, APNG and JPEG XL encoders choose disposal and blend themselves and take a loop count; caller controlled per-frame offsets, disposal and blend flags exist for WebP, GIF and APNG (`encode_placed_frames`; GIF has no `BlendMode::Source` with transparency); a GIF quantiser speed setting is missing (the dithered `GifQuantized` of a 12.5 MP photo takes 2.0 s, without dither 0.7 s; the nearest-colour search is brute force over 256 entries).
+- `cmyk_to_srgb` is a function on ink samples (`Image` has no CMYK type): `Decode::to_srgb` applies CMYK profiles of JPEG files (full scale only) and of TIFF files (without alpha) and of PSD files (image resource 1039); CMYK `B2A` is missing (matrix-less gray profiles with an `A2B0` lookup table work).
+- SVG text (vixel enables resvg `text`; imagia SVG has no text).
+- `proc` gaps against imageproc (list of what is missing): `_parallel` variants (only `map_pixels_parallel`, `map_samples_parallel`, `zip_samples_parallel`, `separable_filter_parallel`, `warp_parallel`, `warp_with_parallel`, `adaptive_threshold_parallel`, `distance_transform_parallel`, the morphology ones (also `open`, `close`, gradient, top and black hat), `match_template_parallel` and `harris_corners_parallel`, `fast_corners_parallel`, `canny_parallel`, `bilateral_filter_parallel`, `gradients_parallel`, `laplacian_filter_parallel`, `sharpen3x3_parallel`, `translate_parallel`, `rotate_about_center_no_crop_parallel`, `stretch_contrast_parallel`, `threshold_parallel`, `threshold_value_parallel`, `threshold_otsu_parallel`, `match_histogram_parallel`, `hog_parallel` and the LBP ones exist).
+- Content detection beats the extension: a text file named `.jpg` is `UnknownFormat` and a JPEG named `.nef` decodes (differs from `image`; intended, mention in `docs/COMPARISONS.md` when porting guides are written).
+
 ## API
 - Public module layout: whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
-- `Decode::strict` for the formats not yet covered (QOI end marker, farbfeld size, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files).
+- `Decode::strict` for the formats not yet covered (QOI end marker, farbfeld size, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files; a JPEG scan that runs out of data is caught only by the own 8-bit Huffman decoder, not by the arithmetic, 12-bit, lossless or hierarchical paths).
 - Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags; `embed_metadata` only adds.
 
 ## Metadata
 - Adding EXIF to GIF (the format has no EXIF block; only an XMP extension exists).
 - Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
 - HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
-- Listing and editing metadata of RAW, DNG, PSD, JPEG 2000, OpenEXR and FITS files; writing XMP structures (full RDF model).
+- Listing and editing metadata of RAW, DNG, JPEG 2000, OpenEXR and FITS files; writing XMP structures (full RDF model).
 - Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
 
 ## proc
-- Text drawing (needs a bundled bitmap font), hole contours in `find_contours`, FFT based template matching, multi-threaded and SIMD versions of the slow loops (morphology, template matching, Harris).
-
-## Command line (`cli/`)
-- `process` subcommand: crop, rotate, flip, gray, levels and the `proc` functions (morphology, Canny, ...) on a file, kept out of `convert`.
+- SIMD versions of the slow loops (morphology, template matching, Harris).
 
 ## Lints to fix gradually
 

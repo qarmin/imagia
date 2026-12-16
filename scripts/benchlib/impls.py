@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,28 +21,52 @@ PIL_CONVERT = Path(__file__).resolve().parent / "pil_convert.py"
 # mt: yes / partial (only some stages or modes) / no. It is the declared capability, the measured proof is cpu_wall_ratio.
 
 
-@dataclass
+BuildFn = Callable[..., tuple[list[str], dict[str, str]]]
+
+
 class Impl:
-    name: str
-    op: str
-    formats: list
-    kind: str
-    mt: str
-    group: str = "decode"
-    rust_id: str = ""
-    rust_fmt: str = ""
-    tool: str = ""
-    build: object = None
-    out_ext: str = ""
-    alt_ext: str = ""  # comma separated extensions tried in order when the first output extension fails
-    kind_by_format: dict = field(default_factory=dict)
-    note: str = ""
-    # how a thread count reaches the implementation, shown in the docs and the CSV note column
-    threads_how: str = ""
-    # environment needed to run the tool (also for its version query) and an extra availability test
-    env: dict = field(default_factory=dict)
-    probe: object = None
-    version_cmd: tuple = ()
+    def __init__(
+        self,
+        name: str,
+        op: str,
+        formats: list[str],
+        kind: str,
+        mt: str,
+        group: str = "decode",
+        rust_id: str = "",
+        rust_fmt: str = "",
+        tool: str = "",
+        build: BuildFn | None = None,
+        out_ext: str = "",
+        alt_ext: str = "",
+        kind_by_format: dict[str, str] | None = None,
+        note: str = "",
+        threads_how: str = "",
+        env: dict[str, str] | None = None,
+        probe: Callable[[], bool] | None = None,
+        version_cmd: tuple[list[str], str] | tuple[()] = (),
+    ) -> None:
+        self.name = name
+        self.op = op
+        self.formats = formats
+        self.kind = kind
+        self.mt = mt
+        self.group = group
+        self.rust_id = rust_id
+        self.rust_fmt = rust_fmt
+        self.tool = tool
+        self.build = build
+        self.out_ext = out_ext
+        # comma separated extensions tried in order when the first output extension fails
+        self.alt_ext = alt_ext
+        self.kind_by_format = kind_by_format if kind_by_format is not None else {}
+        self.note = note
+        # how a thread count reaches the implementation, shown in the docs and the CSV note column
+        self.threads_how = threads_how
+        # environment needed to run the tool (also for its version query) and an extra availability test
+        self.env = env if env is not None else {}
+        self.probe = probe
+        self.version_cmd = version_cmd
 
     def kind_for(self, fmt):
         return self.kind_by_format.get(fmt, self.kind)

@@ -20,6 +20,12 @@ use crate::{Error, Format, Image, Info, Result, Subsampling, YuvLayout, YuvPlane
 
 const CODEC: &str = "jpeg";
 
+impl DecodeOptions {
+    fn damage(&self) -> dec::Damage {
+        dec::Damage::new(self.partial, self.strict)
+    }
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     if super::jpeg_hierarchy::is_hierarchical(bytes) {
         return Ok((hierarchical::decode(bytes, &options.limits)?, false));
@@ -28,7 +34,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
         bytes,
         options.scale,
         &options.limits,
-        options.partial,
+        options.damage(),
         options.threads,
         None,
     ) {
@@ -62,6 +68,20 @@ fn arithmetic(bytes: &[u8], options: &DecodeOptions, target: dec::Target) -> Res
 /// The own decoder's gray or RGB pixels written into `buffer` (its allocation is reused); `None` when the stream
 /// needs one of the other decoders, then `buffer` may be left empty.
 pub(crate) fn decode_into(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec<u8>) -> Result<Option<Info>> {
+    decode_target_into(bytes, options, dec::Target::Pixels, buffer)
+}
+
+/// [`decode_into`] with opaque RGBA pixels.
+pub(crate) fn decode_rgba_into(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec<u8>) -> Result<Option<Info>> {
+    decode_target_into(bytes, options, dec::Target::Rgba, buffer)
+}
+
+fn decode_target_into(
+    bytes: &[u8],
+    options: &DecodeOptions,
+    target: dec::Target,
+    buffer: &mut Vec<u8>,
+) -> Result<Option<Info>> {
     if super::jpeg_hierarchy::is_hierarchical(bytes) {
         return Ok(None);
     }
@@ -69,10 +89,10 @@ pub(crate) fn decode_into(bytes: &[u8], options: &DecodeOptions, buffer: &mut Ve
         bytes,
         options.scale,
         &options.limits,
-        options.partial,
+        options.damage(),
         options.threads,
         None,
-        dec::Target::Pixels,
+        target,
         std::mem::take(buffer),
     );
     match decoded {
@@ -83,7 +103,11 @@ pub(crate) fn decode_into(bytes: &[u8], options: &DecodeOptions, buffer: &mut Ve
                 width: decoded.width as u32,
                 height: decoded.height as u32,
                 bits: 8,
-                channels: if decoded.gray { 1 } else { 3 },
+                channels: match (decoded.rgba, decoded.gray) {
+                    (true, _) => 4,
+                    (false, true) => 1,
+                    (false, false) => 3,
+                },
             }))
         }
         Err(Error::Unsupported { .. }) => Ok(None),
@@ -100,7 +124,7 @@ pub(crate) fn decode_yuv(bytes: &[u8], options: &DecodeOptions, buffer: &mut Vec
         bytes,
         options.scale,
         &options.limits,
-        options.partial,
+        options.damage(),
         options.threads,
         None,
         dec::Target::Planes,
@@ -144,12 +168,12 @@ fn decode_without_frame(bytes: &[u8], options: &DecodeOptions) -> Option<Image> 
         height: height as usize,
         sampling,
     };
-    let run = |partial, sampling| {
+    let run = |damage, sampling| {
         dec::decode_with(
             bytes,
             options.scale,
             &options.limits,
-            partial,
+            damage,
             options.threads,
             Some(assumed(sampling)),
         )
@@ -157,12 +181,12 @@ fn decode_without_frame(bytes: &[u8], options: &DecodeOptions) -> Option<Image> 
     };
     [(2, 2), (1, 1), (2, 1)]
         .into_iter()
-        .find_map(|sampling| run(false, sampling))
-        .or_else(|| run(true, (2, 2)))
+        .find_map(|sampling| run(dec::Damage::Tolerate, sampling))
+        .or_else(|| run(dec::Damage::Keep, (2, 2)))
 }
 
 /// Unconverted component planes at full size, for containers that carry the colour matrix themselves.
-#[cfg(feature = "heif")]
+#[cfg(all(feature = "jpeg", any(feature = "heif", feature = "avif")))]
 pub(crate) fn decode_planes(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<Vec<u8>>)> {
     wide::decode_planes(bytes, limits)
 }

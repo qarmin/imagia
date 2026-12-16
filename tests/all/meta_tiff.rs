@@ -265,3 +265,17 @@ fn damaged_tiffs_give_errors_not_panics() {
         broken[i] ^= 0xA5;
     }
 }
+
+#[test]
+fn metadata_struct_carries_iptc_of_tiff() {
+    let with_iptc = edit_iptc(&tiff(), |i| i.set("Keywords", &["k1", "k2"]))
+        .unwrap()
+        .into_owned();
+    let meta = imagia::metadata(&with_iptc).unwrap();
+    let iptc = meta.iptc.clone().expect("iptc read from the TIFF");
+    assert_eq!(Iptc::parse(&iptc).unwrap().get("Keywords"), ["k1", "k2"]);
+
+    let embedded = imagia::embed_metadata(&tiff(), &meta).unwrap();
+    assert_eq!(read_iptc(&embedded).unwrap().unwrap().get("Keywords"), ["k1", "k2"]);
+    assert_eq!(decode(&embedded).unwrap(), decode(&tiff()).unwrap());
+}

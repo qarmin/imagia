@@ -1587,6 +1587,39 @@ fn quantized_gif_keeps_the_picture_close() {
 }
 
 #[test]
+fn gif_quantized_with_neuquant_decodes_close_to_the_source() {
+    let (w, h) = (64u32, 64u32);
+    let data: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            let (x, y) = (i % w, i / w);
+            [
+                (x * 255 / w) as u8,
+                (y * 255 / h) as u8,
+                ((x + y) * 255 / (w + h)) as u8,
+            ]
+        })
+        .collect();
+    let image = imagia::Image::from_u8(w, h, imagia::ColorType::Rgb, data.clone()).unwrap();
+    let bytes = image
+        .encode(Encode::GifQuantizedWith {
+            dither: false,
+            quantizer: imagia::Quantizer::NeuQuant { sample_factor: 1 },
+        })
+        .unwrap();
+    assert_eq!(imagia::Format::detect(&bytes), Some(imagia::Format::Gif));
+    let back = Decode::new(&bytes).run().unwrap().to_color(imagia::ColorType::Rgb);
+    let total: u64 = back
+        .as_u8()
+        .unwrap()
+        .iter()
+        .zip(&data)
+        .map(|(&a, &b)| u64::from(a.abs_diff(b)))
+        .sum();
+    let mean = total as f64 / data.len() as f64;
+    assert!(mean < 24.0, "{mean}");
+}
+
+#[test]
 fn ascii_pnm_round_trips() {
     let rgb = imagia::Image::from_u8(23, 5, ColorType::Rgb, (0..23 * 5 * 3).map(|i| (i * 7) as u8).collect()).unwrap();
     let gray = imagia::Image::from_u8(9, 4, ColorType::Gray, (0..36).map(|i| (i * 9) as u8).collect()).unwrap();

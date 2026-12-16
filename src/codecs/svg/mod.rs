@@ -1,0 +1,151 @@
+//! SVG: an own interpreter of the static subset (shapes, paths, gradients, clip paths, masks, `use`, CSS) that
+//! renders to RGBA8. Only XML and CSS parsing are crates; the attribute grammar (`attr/`), the path data, what the file
+//! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, HarfRust shaping, skrifa outlines).
+
+mod attr;
+mod build;
+mod css;
+mod css_media;
+mod filter;
+mod font_shorthand;
+mod image;
+mod linear_rgb;
+mod marker_angles;
+mod markers;
+mod pathdata;
+mod props;
+mod raster;
+mod refs;
+mod render;
+mod render_filter;
+pub(crate) mod resources;
+mod shapes;
+mod style;
+mod text;
+mod transform_box;
+mod tree;
+mod units;
+pub(crate) use units::Metrics;
+mod viewbox;
+
+use roxmltree::{Document, ParsingOptions};
+pub use text::SvgFonts;
+
+use super::DecodeOptions;
+use crate::{ColorType, Error, Image, Pixels, Result};
+
+pub(super) const CODEC: &str = "svg";
+const MAX_XML_NODES: u32 = 1 << 22;
+const UTF8_BOM: &str = "\u{feff}";
+
+const DETECT_HEAD: usize = 4096;
+const MAX_INFLATED: usize = 1 << 27;
+
+pub(crate) fn looks_like_svgz(bytes: &[u8]) -> bool {
+    super::gzip::has_magic(bytes)
+        && super::gzip::gunzip_prefix(bytes, DETECT_HEAD).is_some_and(|head| crate::format::looks_like_svg(&head))
+}
+
+fn with_document<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Result<T>) -> Result<T> {
+    if super::gzip::has_magic(bytes) {
+        let inflated = super::gzip::gunzip(bytes, MAX_INFLATED).map_err(|why| Error::corrupt(CODEC, why))?;
+        return parse_text(&inflated, f);
+    }
+    parse_text(bytes, f)
+}
+
+fn parse_text<T>(bytes: &[u8], f: impl FnOnce(&Document, roxmltree::Node) -> Result<T>) -> Result<T> {
+    let text = std::str::from_utf8(bytes).map_err(|_| Error::corrupt(CODEC, "not UTF-8 text"))?;
+    let text = text.strip_prefix(UTF8_BOM).unwrap_or(text);
+    let options = ParsingOptions {
+        allow_dtd: true,
+        nodes_limit: MAX_XML_NODES,
+        ..ParsingOptions::default()
+    };
+    let doc = Document::parse_with_options(text, options).map_err(|e| Error::corrupt(CODEC, e))?;
+    let root = doc.root_element();
+    if build::Tag::of(root) != build::Tag::Svg {
+        return Err(Error::corrupt(CODEC, "root element is not svg"));
+    }
+    f(&doc, root)
+}
+
+fn parse_tree(bytes: &[u8], options: &DecodeOptions) -> Result<tree::Tree> {
+    with_document(bytes, |doc, root| {
+        let mut builder = build::Builder::new(doc);
+        builder.font_set = options.svg_fonts.cloned();
+        builder.base_dir = options.svg_base_dir;
+        builder.metrics = options.svg_metrics;
+        builder.root(root)
+    })
+}
+
+/// A document used as an `image`: it cannot embed SVG images itself, so nesting is bounded.
+fn parse_tree_without_images(bytes: &[u8], fonts: Option<text::SvgFonts>) -> Result<tree::Tree> {
+    with_document(bytes, |doc, root| {
+        let mut builder = build::Builder::new(doc);
+        builder.font_set = fonts;
+        builder.allow_svg_images = false;
+        builder.root(root)
+    })
+}
+
+/// The element `glyph<id>` (or the whole document without one) of an SVG-in-OpenType document as a group in font
+/// units, y down.
+fn glyph_group(bytes: &[u8], glyph: u32) -> Option<tree::Group> {
+    with_document(bytes, |doc, root| {
+        let mut builder = build::Builder::new(doc);
+        builder.allow_svg_images = false;
+        Ok(builder.glyph_group(root, &format!("glyph{glyph}")))
+    })
+    .ok()
+    .flatten()
+}
+
+fn looks_like_svg_bytes(bytes: &[u8]) -> bool {
+    looks_like_svgz(bytes) || crate::format::looks_like_svg(bytes)
+}
+
+/// The pixel size of the picture: the intrinsic size rounded up, shrunk by the scale or fitted into the requested box.
+fn output_size(width: f64, height: f64, options: &DecodeOptions) -> (u32, u32) {
+    let ceil = |v: f64| (v.ceil() as u32).max(1);
+    if let Some((box_w, box_h)) = options.render_size {
+        let (box_w, box_h) = (f64::from(box_w.max(1)), f64::from(box_h.max(1)));
+        // resvg fits the box on the intrinsic size rounded to whole pixels
+        let (width, height) = (width.round().max(1.0), height.round().max(1.0));
+        return if box_w / width <= box_h / height {
+            (box_w as u32, ceil(height * box_w / width))
+        } else {
+            (ceil(width * box_h / height), box_h as u32)
+        };
+    }
+    let factor = options.scale.factor();
+    (ceil(width).div_ceil(factor), ceil(height).div_ceil(factor))
+}
+
+pub(crate) fn info(bytes: &[u8], options: &DecodeOptions) -> Result<(u32, u32)> {
+    let stated = with_document(bytes, |doc, root| Ok(build::Builder::new(doc).stated_size(root)))?;
+    match stated {
+        Some((width, height)) => Ok(output_size(width, height, options)),
+        None => {
+            let tree = parse_tree(bytes, options)?;
+            Ok(output_size(tree.width, tree.height, options))
+        }
+    }
+}
+
+pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
+    let tree = parse_tree(bytes, options)?;
+    let (width, height) = output_size(tree.width, tree.height, options);
+    options.limits.check(width, height, 4, 1)?;
+    let scale = match options.render_size {
+        Some(_) => (width as f32 / tree.width as f32, height as f32 / tree.height as f32),
+        None => {
+            let factor = options.scale.factor() as f32;
+            (factor.recip(), factor.recip())
+        }
+    };
+    let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
+    let rgba = canvas.into_straight();
+    Image::new(width, height, 8, ColorType::Rgba, Pixels::U8(rgba))
+}

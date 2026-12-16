@@ -12,6 +12,8 @@ mod lzw;
 mod sgilog;
 
 use colour::{cmyk_to_rgb, lab_to_srgb, unit_to_u16};
+
+const TAG_ICC_PROFILE: u16 = 34675;
 pub(crate) use encode::{encode, encode_big, encode_float, encode_pages, encode_tiled};
 use ifd::Ifd;
 
@@ -690,6 +692,35 @@ fn convert_row<const N: usize>(
     }
 }
 
+/// Unsigned 1, 2 or 4-bit interleaved samples, most significant bits first, one byte each; a byte of the plane at a
+/// time instead of `raw_sample` per sample (a 2400x3180 bilevel page: about 3 times faster).
+fn unpack_chunky(g: &Geometry, plane: &[u8], stride: usize) -> Vec<u8> {
+    let (bits, row_len) = (g.bits, g.width * g.spp);
+    let (per_byte, mask) = (8 / bits, (1u8 << bits) - 1);
+    let mut out = vec![0u8; row_len * g.height];
+    if bits == 1 {
+        let table: [[u8; 8]; 256] = std::array::from_fn(|byte| std::array::from_fn(|k| (byte >> (7 - k)) as u8 & 1));
+        for (dst, row) in out.chunks_exact_mut(row_len).zip(plane.chunks(stride)) {
+            let (whole, rest) = dst.as_chunks_mut::<8>();
+            for (samples, &byte) in whole.iter_mut().zip(row) {
+                *samples = table[usize::from(byte)];
+            }
+            if let Some(&byte) = row.get(whole.len()) {
+                rest.copy_from_slice(&table[usize::from(byte)][..rest.len()]);
+            }
+        }
+        return out;
+    }
+    for (dst, row) in out.chunks_exact_mut(row_len).zip(plane.chunks(stride)) {
+        for (samples, &byte) in dst.chunks_mut(per_byte).zip(row) {
+            for (k, sample) in samples.iter_mut().enumerate() {
+                *sample = (byte >> (8 - bits * (k + 1))) & mask;
+            }
+        }
+    }
+    out
+}
+
 fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
     let (w, h, spp) = (g.width, g.height, g.spp);
     let stride = g.row_bytes(w);
@@ -715,6 +746,9 @@ fn gather(g: &Geometry, planes: &[Vec<u8>]) -> Result<(Buf, u8)> {
             }
         }
         return Ok((Buf::U8(out), 8));
+    }
+    if matches!(g.bits, 1 | 2 | 4) && g.format == 1 && planes.len() == 1 {
+        return Ok((Buf::U8(unpack_chunky(g, &planes[0], stride)), g.bits as u8));
     }
     let (float, bits) = (g.format == 3, g.bits);
     if float && !matches!(bits, 16 | 32 | 64) {
@@ -817,7 +851,16 @@ fn expand_palette(buf: &Buf, map: &[u64], bits: u8, w: usize, h: usize) -> Resul
     )
 }
 
-fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize, h: usize) -> Result<Image> {
+fn finish(
+    buf: Buf,
+    bits: u8,
+    spp: usize,
+    photometric: u64,
+    ifd: &Ifd,
+    size: (usize, usize),
+    to_srgb: bool,
+) -> Result<Image> {
+    let (w, h) = size;
     let (w32, h32) = (w as u32, h as u32);
     let base = match photometric {
         0 | 1 => 1,
@@ -834,7 +877,7 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
             Buf::U8(v) => Buf::U8(strip_extra(v, spp, keep)),
             Buf::U16(v) => Buf::U16(strip_extra(v, spp, keep)),
         };
-        return finish(reduced, bits, keep, photometric, ifd, w, h);
+        return finish(reduced, bits, keep, photometric, ifd, size, to_srgb);
     }
     let color = match (photometric, spp) {
         (0 | 1, 1) => ColorType::Gray,
@@ -867,6 +910,13 @@ fn finish(buf: Buf, bits: u8, spp: usize, photometric: u64, ifd: &Ifd, w: usize,
         (5, 4 | 5) => {
             let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
             let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
+            if to_srgb
+                && !with_alpha
+                && spp == 4
+                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size)
+            {
+                return Ok(image);
+            }
             return match buf {
                 Buf::U8(v) if bits == 8 => {
                     let rgb = cmyk_to_rgb(&strip_extra(&v, spp, 4), 255);
@@ -955,6 +1005,16 @@ fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
         out.push(src[4]);
     }
     out
+}
+
+/// The CMYK samples converted through the CMYK ICC profile of the directory (tag 34675), `None` without a usable one.
+fn cmyk_with_profile(buf: &Buf, bits: u8, ifd: &Ifd, (w, h): (usize, usize)) -> Option<Image> {
+    let icc = ifd.bytes(TAG_ICC_PROFILE)?;
+    let inks: Vec<u16> = match buf {
+        Buf::U8(v) => v.iter().map(|&s| u16::from(s)).collect(),
+        Buf::U16(v) => v.clone(),
+    };
+    crate::cmyk_to_srgb(w as u32, h as u32, bits, &inks, icc).ok()
 }
 
 fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
@@ -1390,13 +1450,31 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     if planes_count == 1 && codec.planar_subsampling.is_none() && geometry.format == 1 && geometry.bits == 16 {
         let mut words = vec![0u16; width * height * spp];
         read_chunks(&geometry, &chunks, &codec, bytes, &mut Sink::Words(&mut words))?;
-        return finish(Buf::U16(words), 16, spp, photometric, ifd, width, height).map(Decoded::Image);
+        return finish(
+            Buf::U16(words),
+            16,
+            spp,
+            photometric,
+            ifd,
+            (width, height),
+            options.to_srgb,
+        )
+        .map(Decoded::Image);
     }
     let mut planes = vec![vec![0u8; stride * height]; planes_count];
     read_chunks(&geometry, &chunks, &codec, bytes, &mut Sink::Planes(&mut planes))?;
     if planes_count == 1 && geometry.bits == 8 && geometry.format == 1 && stride == width * spp {
         let plane = planes.swap_remove(0);
-        return finish(Buf::U8(plane), 8, spp, photometric, ifd, width, height).map(Decoded::Image);
+        return finish(
+            Buf::U8(plane),
+            8,
+            spp,
+            photometric,
+            ifd,
+            (width, height),
+            options.to_srgb,
+        )
+        .map(Decoded::Image);
     }
     if want_float && geometry.format == 3 && (0..=2).contains(&photometric) {
         let color = match (photometric, spp) {
@@ -1413,11 +1491,41 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     }
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
-    finish(buf, out_bits, spp, photometric, ifd, width, height).map(Decoded::Image)
+    finish(buf, out_bits, spp, photometric, ifd, (width, height), options.to_srgb).map(Decoded::Image)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn unpacked_samples_match_raw_sample() {
+        for bits in [1, 2, 4] {
+            for (width, spp) in [(13, 1), (5, 3), (8, 1)] {
+                let g = Geometry {
+                    width,
+                    height: 3,
+                    spp,
+                    per_chunk: spp,
+                    bits,
+                    format: 1,
+                    little: false,
+                };
+                let stride = g.row_bytes(width);
+                let planes = vec![(0..stride * 3).map(|i| (i * 89 + 17) as u8).collect::<Vec<u8>>()];
+                let expected: Vec<u8> = (0..3)
+                    .flat_map(|y| (0..width * spp).map(move |i| (y, i / spp, i % spp)))
+                    .map(|(y, x, c)| raw_sample(&g, &planes, stride, x, y, c) as u8)
+                    .collect();
+                assert_eq!(
+                    unpack_chunky(&g, &planes[0], stride),
+                    expected,
+                    "{bits} bits {width}x{spp}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn thunderscan_codes_decode_like_libtiff() {
         let data = [0xC5, 0x02, 0x40 | 1 << 4 | 3 << 2 | 2, 0x80 | 3 << 3 | 4, 0xCF, 0x03];
