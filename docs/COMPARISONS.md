@@ -27,9 +27,9 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 | HEIC / HEIF | decode, uncompressed and JPEG item encode | no |
 | Camera RAW | own decoder (`docs/FORMATS.md`), DNG encode | no |
 | SVG | decode (own interpreter of the static subset, see `docs/FORMATS.md`; compared with resvg on its test suite) | no (a separate crate, `resvg`, is needed) |
-| GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, DDS | yes | yes |
+| GIF, BMP, ICO, TGA, QOI, PNM, DDS | yes | yes |
 | OpenEXR, Radiance HDR | yes, also as float images (`decode_float`) | yes |
-| PSD, FITS, DPX, Cineon, MIFF, PCX, SGI, Sun, XBM, XPM, XWD, ICNS and about 40 older formats | yes (see `docs/FORMATS.md`) | no |
+| PSD, FITS, DPX, Cineon, MIFF, ICNS and other formats | yes (see `docs/FORMATS.md`) | no |
 | Metadata (EXIF, ICC, XMP, CICP, MakerNote, DPI) read and write | yes (`metadata`, `inspect`, `strip_metadata`, `edit_exif`, `embed_metadata`) | reading ICC and EXIF through decoders, no writing API |
 | HDR gain maps (Ultra HDR, HEIC/AVIF `tmap`) | decode | no |
 
@@ -50,7 +50,7 @@ Ratio = time of imagia divided by the time of the other implementation, single t
 
 | operation | other | ratio |
 |---|---|---|
-| decode farbfeld, ICO, PNM, HDR, GIF | `image` | 0.49, 0.56, 0.62, 0.81, 0.93 |
+| decode ICO, PNM, HDR, GIF | `image` | 0.49, 0.56, 0.62, 0.81, 0.93 |
 | decode DDS | `image` | 1.03 |
 | decode BMP, QOI | `image` | 1.14, 1.42 |
 | decode JPEG | `zune-jpeg` | 1.21 |

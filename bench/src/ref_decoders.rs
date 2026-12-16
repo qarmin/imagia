@@ -301,6 +301,5 @@ pub fn decoders() -> Vec<Decoder> {
         d("image (hdr)", &["hdr"], always, image_crate),
         d("image (exr)", &["exr"], always, image_crate),
         d("image (dds)", &["dds"], always, image_crate),
-        d("image (farbfeld)", &["farbfeld"], always, image_crate),
     ]
 }

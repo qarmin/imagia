@@ -77,14 +77,11 @@ class Impl:
 
 ALL_DECODE_FORMATS = [
     "avif",
-    "avs",
     "bmp",
     "cineon",
-    "dcx",
     "dds",
     "dpx",
     "exr",
-    "farbfeld",
     "fits",
     "gif",
     "hdr",
@@ -97,29 +94,18 @@ ALL_DECODE_FORMATS = [
     "jpeg2000",
     "jxl",
     "miff",
-    "mtv",
-    "pcx",
-    "pix",
     "png",
     "pnm",
     "psd",
     "qoi",
-    "sgi",
-    "sun",
     "tga",
     "tiff",
-    "viff",
-    "wbmp",
     "webp",
-    "xbm",
-    "xpm",
-    "xwd",
 ]
-IMAGE_CRATE_FORMATS = ["bmp", "gif", "ico", "tga", "pnm", "qoi", "hdr", "exr", "dds", "farbfeld"]
+IMAGE_CRATE_FORMATS = ["bmp", "gif", "ico", "tga", "pnm", "qoi", "hdr", "exr", "dds"]
 MAGICK_FORMATS = [f for f in ALL_DECODE_FORMATS if f not in ("htj2k", "jpeg-lossless", "jpeg-ls")]
 OIIO_FORMATS = [
     "cineon",
-    "sgi",
     "jpeg",
     "png",
     "tiff",
@@ -152,19 +138,11 @@ FFMPEG_DECODE_FORMATS = [
     "qoi",
     "dpx",
     "exr",
-    "sgi",
-    "pcx",
     "dds",
     "fits",
-    "xwd",
-    "sun",
     "jpeg-lossless",
     "jpeg-ls",
-    "xbm",
-    "xpm",
-    "wbmp",
     "psd",
-    "pix",
 ]
 
 # in-process reference used for the correctness column of decode items (default: imagia itself)
@@ -275,13 +253,9 @@ ENC_EXT = {
     "bmp": "bmp",
     "tga": "tga",
     "pnm": "ppm",
-    "farbfeld": "ff",
     "psd": "psd",
-    "sgi": "sgi",
-    "sun": "ras",
     "miff": "miff",
     "dds": "dds",
-    "pcx": "pcx",
 }
 
 
@@ -421,10 +395,10 @@ OURS_ENCODERS = [
     ("jpeg-ls", "encode", "jpeg-ls-lossless", "jpeg-ls", "own", "no"),
 ] + [
     (f, "encode", f + "-default", f, "own", "no")
-    for f in ("qoi", "bmp", "tga", "pnm", "farbfeld", "psd", "sgi", "sun", "miff", "dds", "pcx")
+    for f in ("qoi", "bmp", "tga", "pnm", "psd", "miff", "dds")
 ]
 
-SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "farbfeld", "psd", "sgi", "sun", "miff", "dds", "pcx"]
+SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "psd", "miff", "dds"]
 
 
 def build_registry():
@@ -520,7 +494,7 @@ def build_registry():
     pillow = tool_dec(
         "pillow",
         sys.executable,
-        ["dcx", "dds", "psd"],
+        ["dds", "psd"],
         "no",
         b_pillow,
         "ppm",
@@ -530,15 +504,6 @@ def build_registry():
     pillow.version_cmd = ([sys.executable, "-I", "-c", "import PIL;print(PIL.__version__)"], r"([\d.]+)")
     r.append(pillow)
     for tool_name, fmt, ext in [
-        ("xbmtopbm", "xbm", "pnm"),
-        ("xpmtoppm", "xpm", "ppm"),
-        ("wbmptopbm", "wbmp", "pnm"),
-        ("mtvtoppm", "mtv", "ppm"),
-        ("avstopam", "avs", "pam"),
-        ("rasttopnm", "sun", "pnm"),
-        ("pcxtoppm", "pcx", "ppm"),
-        ("sgitopnm", "sgi", "pnm"),
-        ("xwdtopnm", "xwd", "pnm"),
         ("fitstopnm", "fits", "pnm"),
         ("tgatoppm", "tga", "ppm"),
         ("bmptopnm", "bmp", "pnm"),
@@ -637,9 +602,6 @@ def build_registry():
         tool("pngcrush", "pngcrush", "encode", "png-optimized", "png", "no", b_pngcrush, "no thread option"),
     ]
     for tool_name, fmt in [
-        ("pnmtorast", "sun"),
-        ("ppmtopcx", "pcx"),
-        ("pnmtosgi", "sgi"),
         ("ppmtobmp", "bmp"),
         ("ppmtotga", "tga"),
         ("pamtoqoi", "qoi"),
@@ -688,9 +650,6 @@ def build_registry():
         "bmp": [],
         "tga": [],
         "pnm": ["-pix_fmt", "rgb24"],
-        "sgi": [],
-        "pcx": [],
-        "sun": ["-c", "sunrast"],
         "jpeg-ls": ["-c", "jpegls", "-pix_fmt", "rgb24"],
     }
     for fmt, args in ff.items():

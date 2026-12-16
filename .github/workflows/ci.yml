@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@v6
       - uses: taiki-e/install-action@nextest
       - name: Run the thread tests without rayon
-        run: cargo nextest run --cargo-profile release-checked --features all,metadata,resize,catch-panics --lib --test all --no-fail-fast -E 'test(threading) | test(threads)'
+        run: cargo nextest run --cargo-profile release-checked --features common,professional,raw,metadata,resize,catch-panics --lib --test all --no-fail-fast -E 'test(threading) | test(threads)'
 
   verify:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

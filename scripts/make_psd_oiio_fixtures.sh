@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes tests/data/psd_oiio/magick_{layers,bitmap,indexed_trans}.psd with ImageMagick from corpuss/photo_01.jpg and prints the
-# expected.txt lines (8-bit read of OpenImageIO, colour of fully transparent pixels set to 0); also tests/data/rla/imagia_*.pic
-# (written by this crate, read back by oiiotool). Needs magick, oiiotool, Pillow; run from the repository root.
+# expected.txt lines (8-bit read of OpenImageIO, colour of fully transparent pixels set to 0)
+# Needs magick, oiiotool, Pillow; run from the repository root.
 set -euo pipefail
 photo=corpuss/photo_01.jpg
 out=tests/data/psd_oiio
@@ -43,19 +43,5 @@ h = 0xcbf29ce484222325
 for b in data:
     h = ((h ^ b) * 0x100000001b3) & (2**64 - 1)
 print(sys.argv[2], im.width, im.height, step, "%016x" % h)
-PY
-done
-
-magick $photo -resize 96x72! "$work/pic_rgb.png"
-magick $photo -resize 97x71! -colors 6 +dither "$work/pic_flat.png"
-for pair in "pic_rgb imagia_rgb" "pic_flat imagia_rgb_flat"; do
-    set -- $pair
-    cargo run -q --release --features softimage,png --example encode_to -- "$work/$1.png" softimage tests/data/rla/$2.pic
-    oiiotool -i tests/data/rla/$2.pic -d uint8 -o "$work/$2.png"
-    python3 -I - "$work/$2.png" tests/data/rla/$2.pic.u8 <<'PY'
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1])
-open(sys.argv[2], "wb").write(f"{im.width} {im.height} {len(im.getbands())}\n".encode() + im.tobytes())
 PY
 done

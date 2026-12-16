@@ -102,8 +102,6 @@ fn groups() -> String {
     let groups: Vec<&str> = [
         ("common", cfg!(feature = "common")),
         ("professional", cfg!(feature = "professional")),
-        ("uncommon", cfg!(feature = "uncommon")),
-        ("retro", cfg!(feature = "retro")),
         ("raw", cfg!(feature = "raw")),
     ]
     .into_iter()

@@ -2,7 +2,7 @@
 """Checks that exiftool finds the EXIF, XMP and ICC of a source file in the files `embed_metadata` wrote.
 
 python3 -I scripts/verify_metadata_exiftool.py <exiftool> <source> <file>...
-(files from `cargo run --features all --example embed_metadata_files -- <source> <dir> [container...]`)
+(files from `cargo run --features common,professional,raw --example embed_metadata_files -- <source> <dir> [container...]`)
 """
 
 import json

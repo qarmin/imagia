@@ -36,7 +36,6 @@ formats! {
     /// DICOM RLE Lossless (PS3.5 Annex G). Has no signature; the shape comes from the DICOM header.
     Rle,
     Qoi,
-    Farbfeld,
     /// PBM, PGM, PPM, PAM and PFM.
     Pnm,
     Bmp,
@@ -46,20 +45,10 @@ formats! {
     Gif,
     /// ICO and CUR: the largest image of the directory.
     Ico,
-    Pcx,
-    Sgi,
-    /// Sun raster file.
-    Sun,
-    Wbmp,
-    Xbm,
     /// OpenEXR scanline files, decoded to 16-bit as stored.
     Exr,
     /// Radiance RGBE, decoded to 16-bit as stored.
     Hdr,
-    /// X pixmap, version 3.
-    Xpm,
-    /// X window dump, version 7.
-    Xwd,
     /// ImageMagick MIFF, uncompressed DirectClass.
     Miff,
     /// Apple icon, largest PNG icon.
@@ -74,85 +63,19 @@ formats! {
     Dds,
     /// Photoshop PSD/PSB, merged image only.
     Psd,
-    /// ImageMagick's AVS X image; no magic number.
-    Avs,
-    Mtv,
-    Dcx,
-    /// Khoros VIFF (`.xv`).
-    Viff,
-    /// HRZ slow-scan television; no magic number.
-    Hrz,
-    /// Palm OS bitmap; no magic number, the header is checked for consistency.
-    Palm,
-    /// Nokia over-the-air bitmap; no magic number.
-    Otb,
-    /// Dr. Halo CUT; no magic number, every row is decoded to check the header.
-    Cut,
-    /// X11 cursor (magic `Xcur`); the first image chunk.
-    Xcursor,
-    /// Softimage PIC (magic `53 80 F6 34`); 8-bit RGB with optional alpha.
-    Softimage,
-    /// Wavefront RLA; no magic number, the 740-byte header and the scanline offsets are checked.
-    Rla,
-    /// Microsoft Paint MSP (magic `DanM` or `LinS`); 1-bit.
-    Msp,
-    /// Khronos KTX 1.1 (magic `AB 4B 54 58 20 31 31 BB 0D 0A 1A 0A`); uncompressed 2D textures.
-    Ktx,
-    /// Valve Texture Format (magic `VTF\0`); uncompressed 8-bit and 565 textures.
-    Vtf,
-    /// GIMP pattern version 1: the `GPAT` magic sits at offset 20.
-    GimpPat,
-    /// GIMP brush version 2: the `GIMP` magic sits at offset 20.
-    GimpBrush,
-    /// PKM container of an ETC1, ETC2 or EAC texture (magic `PKM 10` or `PKM 20`).
-    Pkm,
-    /// ASTC texture file of ARM's astcenc (magic `13 AB A1 5C`), 2D LDR blocks.
-    Astc,
-    /// Autodesk Animator FLI/FLC (magic `0xAF11` or `0xAF12` at offset 4); first frame only.
-    Fli,
     /// NRRD (magic `NRRD000` and a digit); raw encoding only.
     Nrrd,
     /// Bio-Rad confocal PIC: file id 12345 at offset 54, checked with the header fields.
     Biorad,
-    /// Utah Raster Toolkit RLE (magic `52 CC`); 8-bit planes.
-    UtahRle,
-    /// Alias/Wavefront PIX; no magic number, the run lengths are checked against the header.
-    Pix,
-    /// IFF ILBM and PBM (Amiga); HAM is refused.
-    Ilbm,
     /// MATLAB level 5 MAT file.
     Mat,
-    /// DEC Sixel graphics.
-    Sixel,
-    /// Sony PlayStation TIM texture.
-    Tim,
-    /// ZX Spectrum screen dump; no magic number, exactly 6912 bytes.
-    Scr,
-    /// Commodore 64 Koala Painter multicolour bitmap; exactly 10003 bytes starting with the load address 0x6000.
-    Koala,
-    /// Commodore 64 Art Studio hires bitmap; 9009 (or 9002) bytes starting with the load address 0x2000.
-    ArtStudio,
-    /// Commodore 64 Doodle hires bitmap; exactly 9218 bytes starting with the load address 0x5C00.
-    Doodle,
-    /// MSX Screen 2 dump; exactly 14343 bytes starting with the BSAVE header FE 00 00 FF 37 00 00.
-    Msx,
-    /// MacPaint; no magic number, the header padding and the PackBits rows are checked.
-    MacPaint,
-    /// GEM raster (`.img`); no magic number, the header is checked.
-    Gem,
-    /// Atari ST Degas and Degas Elite; no magic number, resolution, palette and size are checked.
-    Degas,
-    /// Atari ST NEOchrome; no magic number, exactly 32128 bytes with a zero flag word, a resolution word and a palette.
-    Neochrome,
 }
 
-/// The Cargo feature group a format belongs to (`common`, `professional`, `uncommon`, `retro`, camera raw).
+/// The Cargo feature group a format belongs to (`common`, `professional`, camera raw).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FormatGroup {
     Common,
     Professional,
-    Uncommon,
-    Retro,
     CameraRaw,
 }
 
@@ -175,21 +98,13 @@ impl Format {
             Self::Raw => cfg!(feature = "raw"),
             Self::Rle => cfg!(feature = "rle"),
             Self::Qoi => cfg!(feature = "qoi"),
-            Self::Farbfeld => cfg!(feature = "farbfeld"),
             Self::Pnm => cfg!(feature = "pnm"),
             Self::Bmp => cfg!(feature = "bmp"),
             Self::Tga => cfg!(feature = "tga"),
             Self::Gif => cfg!(feature = "gif"),
             Self::Ico => cfg!(feature = "ico"),
-            Self::Pcx | Self::Dcx => cfg!(feature = "pcx"),
-            Self::Sgi => cfg!(feature = "sgi"),
-            Self::Sun => cfg!(feature = "sun"),
-            Self::Wbmp => cfg!(feature = "wbmp"),
-            Self::Xbm => cfg!(feature = "xbm"),
             Self::Exr => cfg!(feature = "exr"),
             Self::Hdr => cfg!(feature = "hdr"),
-            Self::Xpm => cfg!(feature = "xpm"),
-            Self::Xwd => cfg!(feature = "xwd"),
             Self::Miff => cfg!(feature = "miff"),
             Self::Icns => cfg!(feature = "icns"),
             Self::Pgx => cfg!(feature = "pgx"),
@@ -198,41 +113,9 @@ impl Format {
             Self::Cineon => cfg!(feature = "cineon"),
             Self::Dds => cfg!(feature = "dds"),
             Self::Psd => cfg!(feature = "psd"),
-            Self::Avs => cfg!(feature = "avs"),
-            Self::Mtv => cfg!(feature = "mtv"),
-            Self::Viff => cfg!(feature = "viff"),
-            Self::Hrz => cfg!(feature = "hrz"),
-            Self::Palm => cfg!(feature = "palm"),
-            Self::Otb => cfg!(feature = "otb"),
-            Self::Cut => cfg!(feature = "cut"),
-            Self::Xcursor => cfg!(feature = "xcursor"),
-            Self::Softimage => cfg!(feature = "softimage"),
-            Self::Rla => cfg!(feature = "rla"),
-            Self::Msp => cfg!(feature = "msp"),
-            Self::Ktx => cfg!(feature = "ktx"),
-            Self::Vtf => cfg!(feature = "vtf"),
-            Self::GimpPat => cfg!(feature = "gimppat"),
-            Self::GimpBrush => cfg!(feature = "gimpbrush"),
-            Self::Pkm => cfg!(feature = "pkm"),
-            Self::Astc => cfg!(feature = "astc"),
-            Self::Fli => cfg!(feature = "fli"),
             Self::Nrrd => cfg!(feature = "nrrd"),
             Self::Biorad => cfg!(feature = "biorad"),
-            Self::UtahRle => cfg!(feature = "utahrle"),
-            Self::Pix => cfg!(feature = "pix"),
-            Self::Ilbm => cfg!(feature = "ilbm"),
             Self::Mat => cfg!(feature = "mat"),
-            Self::Sixel => cfg!(feature = "sixel"),
-            Self::Degas => cfg!(feature = "degas"),
-            Self::Neochrome => cfg!(feature = "neochrome"),
-            Self::Gem => cfg!(feature = "gem"),
-            Self::Scr => cfg!(feature = "scr"),
-            Self::Tim => cfg!(feature = "tim"),
-            Self::Koala => cfg!(feature = "koala"),
-            Self::ArtStudio => cfg!(feature = "artstudio"),
-            Self::Doodle => cfg!(feature = "doodle"),
-            Self::Msx => cfg!(feature = "msx"),
-            Self::MacPaint => cfg!(feature = "macpaint"),
         }
     }
 
@@ -241,7 +124,7 @@ impl Format {
         Self::ALL.iter().copied().filter(|f| f.is_enabled())
     }
 
-    /// The Cargo feature group (`common`, `professional`, `uncommon`, `retro`) that enables the format.
+    /// The Cargo feature group (`common`, `professional`) that enables the format.
     pub const fn group(self) -> FormatGroup {
         match self {
             Self::Jpeg
@@ -260,7 +143,8 @@ impl Format {
             | Self::Jxl
             | Self::Avif
             | Self::Heif
-            | Self::Svg => FormatGroup::Common,
+            | Self::Svg
+            | Self::Icns => FormatGroup::Common,
             Self::JpegLossless
             | Self::JpegLs
             | Self::Jpeg2000
@@ -275,48 +159,6 @@ impl Format {
             | Self::Mat
             | Self::Biorad
             | Self::Pgx => FormatGroup::Professional,
-            Self::Farbfeld
-            | Self::Pcx
-            | Self::Dcx
-            | Self::Sgi
-            | Self::Sun
-            | Self::Wbmp
-            | Self::Xbm
-            | Self::Xpm
-            | Self::Xwd
-            | Self::Icns
-            | Self::Avs
-            | Self::Mtv
-            | Self::Viff
-            | Self::Rla
-            | Self::Softimage
-            | Self::UtahRle
-            | Self::Pix
-            | Self::Ktx
-            | Self::Vtf
-            | Self::Pkm
-            | Self::Astc
-            | Self::Palm
-            | Self::Otb
-            | Self::Cut
-            | Self::Xcursor
-            | Self::Msp
-            | Self::GimpPat
-            | Self::GimpBrush
-            | Self::Fli => FormatGroup::Uncommon,
-            Self::Hrz
-            | Self::Ilbm
-            | Self::Sixel
-            | Self::Degas
-            | Self::Neochrome
-            | Self::Gem
-            | Self::Scr
-            | Self::Tim
-            | Self::Koala
-            | Self::ArtStudio
-            | Self::Doodle
-            | Self::Msx
-            | Self::MacPaint => FormatGroup::Retro,
             Self::Raw => FormatGroup::CameraRaw,
         }
     }
@@ -339,21 +181,13 @@ impl Format {
             Self::Raw => "raw",
             Self::Rle => "rle",
             Self::Qoi => "qoi",
-            Self::Farbfeld => "farbfeld",
             Self::Pnm => "pnm",
             Self::Bmp => "bmp",
             Self::Tga => "tga",
             Self::Gif => "gif",
             Self::Ico => "ico",
-            Self::Pcx | Self::Dcx => "pcx",
-            Self::Sgi => "sgi",
-            Self::Sun => "sun",
-            Self::Wbmp => "wbmp",
-            Self::Xbm => "xbm",
             Self::Exr => "exr",
             Self::Hdr => "hdr",
-            Self::Xpm => "xpm",
-            Self::Xwd => "xwd",
             Self::Miff => "miff",
             Self::Icns => "icns",
             Self::Pgx => "pgx",
@@ -362,41 +196,9 @@ impl Format {
             Self::Cineon => "cineon",
             Self::Dds => "dds",
             Self::Psd => "psd",
-            Self::Avs => "avs",
-            Self::Mtv => "mtv",
-            Self::Viff => "viff",
-            Self::Hrz => "hrz",
-            Self::Palm => "palm",
-            Self::Otb => "otb",
-            Self::Cut => "cut",
-            Self::Xcursor => "xcursor",
-            Self::Softimage => "softimage",
-            Self::Rla => "rla",
-            Self::Msp => "msp",
-            Self::Ktx => "ktx",
-            Self::Vtf => "vtf",
-            Self::GimpPat => "gimppat",
-            Self::GimpBrush => "gimpbrush",
-            Self::Pkm => "pkm",
-            Self::Astc => "astc",
-            Self::Fli => "fli",
             Self::Nrrd => "nrrd",
             Self::Biorad => "biorad",
-            Self::UtahRle => "utahrle",
-            Self::Pix => "pix",
-            Self::Ilbm => "ilbm",
             Self::Mat => "mat",
-            Self::Sixel => "sixel",
-            Self::Degas => "degas",
-            Self::Neochrome => "neochrome",
-            Self::Gem => "gem",
-            Self::Scr => "scr",
-            Self::Tim => "tim",
-            Self::Koala => "koala",
-            Self::ArtStudio => "artstudio",
-            Self::Doodle => "doodle",
-            Self::Msx => "msx",
-            Self::MacPaint => "macpaint",
         }
     }
 
@@ -421,20 +223,11 @@ impl Format {
             ],
             Self::Rle => &["rle"],
             Self::Qoi => &["qoi"],
-            Self::Farbfeld => &["ff"],
             Self::Pnm => &["ppm", "pgm", "pbm", "pnm", "pam", "pfm"],
             Self::Bmp => &["bmp", "dib"],
             Self::Tga => &["tga", "icb", "vda", "vst"],
             Self::Gif => &["gif"],
             Self::Ico => &["ico", "cur"],
-            Self::Pcx => &["pcx"],
-            Self::Dcx => &["dcx"],
-            Self::Sgi => &["sgi", "rgb", "rgba", "bw"],
-            Self::Sun => &["ras", "sun"],
-            Self::Wbmp => &["wbmp"],
-            Self::Xbm => &["xbm"],
-            Self::Xpm => &["xpm"],
-            Self::Xwd => &["xwd"],
             Self::Miff => &["miff"],
             Self::Icns => &["icns"],
             Self::Pgx => &["pgx"],
@@ -443,46 +236,15 @@ impl Format {
             Self::Cineon => &["cin"],
             Self::Dds => &["dds"],
             Self::Psd => &["psd", "psb"],
-            Self::Avs => &["avs"],
-            Self::Mtv => &["mtv"],
-            Self::Viff => &["xv", "viff"],
-            Self::Hrz => &["hrz"],
-            Self::Palm => &["palm"],
-            Self::Otb => &["otb"],
-            Self::Cut => &["cut"],
-            Self::Xcursor => &["xcursor"],
-            Self::Softimage | Self::Biorad => &["pic"],
-            Self::Rla => &["rla"],
-            Self::Msp => &["msp"],
-            Self::Ktx => &["ktx", "ktx2"],
-            Self::Vtf => &["vtf"],
-            Self::GimpPat => &["pat"],
-            Self::GimpBrush => &["gbr"],
-            Self::Pkm => &["pkm"],
-            Self::Astc => &["astc"],
-            Self::Fli => &["fli", "flc"],
+            Self::Biorad => &["pic"],
             Self::Nrrd => &["nrrd", "nhdr"],
-            Self::UtahRle => &["urle"],
-            Self::Pix => &["pix", "als"],
-            Self::Ilbm => &["iff", "ilbm", "lbm"],
             Self::Mat => &["mat"],
-            Self::Sixel => &["six", "sixel"],
-            Self::Gem => &["img"],
-            Self::Scr => &["scr"],
-            Self::Tim => &["tim"],
-            Self::Koala => &["koa", "kla"],
-            Self::ArtStudio => &["art", "aas"],
-            Self::Doodle => &["dd", "jj"],
-            Self::Msx => &["sc2"],
-            Self::MacPaint => &["mac", "pntg", "macpaint"],
-            Self::Degas => &["pi1", "pi2", "pi3", "pc1", "pc2", "pc3"],
-            Self::Neochrome => &["neo"],
             Self::Exr => &["exr"],
             Self::Hdr => &["hdr", "rgbe", "xyze"],
         }
     }
 
-    /// The format a file name extension (with or without the dot, any case) stands for; `jpg` gives `Jpeg`, `pic` gives `Softimage`.
+    /// The format a file name extension (with or without the dot, any case) stands for; `jpg` gives `Jpeg`.
     pub fn from_extension(extension: &str) -> Option<Self> {
         let wanted = extension.trim_start_matches('.').to_ascii_lowercase();
         Self::ALL
@@ -512,60 +274,15 @@ impl Format {
             Self::Tga => "image/x-tga",
             Self::Gif => "image/gif",
             Self::Ico => "image/vnd.microsoft.icon",
-            Self::Pcx | Self::Dcx => "image/x-pcx",
-            Self::Sgi => "image/x-sgi",
-            Self::Sun => "image/x-sun-raster",
-            Self::Wbmp => "image/vnd.wap.wbmp",
-            Self::Xbm => "image/x-xbitmap",
-            Self::Xpm => "image/x-xpixmap",
-            Self::Xwd => "image/x-xwindowdump",
             Self::Icns => "image/x-icns",
             Self::Fits => "image/fits",
             Self::Dds => "image/vnd.ms-dds",
             Self::Psd => "image/vnd.adobe.photoshop",
             Self::Exr => "image/aces",
             Self::Hdr => "image/vnd.radiance",
-            Self::Ilbm => "image/x-ilbm",
-            Self::Sixel => "image/x-sixel",
-            Self::Degas => "image/x-degas",
-            Self::Gem => "image/x-gem",
-            Self::MacPaint => "image/x-macpaint",
-            Self::Tim => "image/x-tim",
-            Self::Rle
-            | Self::Farbfeld
-            | Self::Miff
-            | Self::Pgx
-            | Self::Dpx
-            | Self::Cineon
-            | Self::Avs
-            | Self::Mtv
-            | Self::Viff
-            | Self::Hrz
-            | Self::Palm
-            | Self::Otb
-            | Self::Cut
-            | Self::Xcursor
-            | Self::Softimage
-            | Self::Rla
-            | Self::Msp
-            | Self::Ktx
-            | Self::Vtf
-            | Self::GimpPat
-            | Self::GimpBrush
-            | Self::Pkm
-            | Self::Astc
-            | Self::Fli
-            | Self::Nrrd
-            | Self::Biorad
-            | Self::Neochrome
-            | Self::UtahRle
-            | Self::Pix
-            | Self::Scr
-            | Self::Koala
-            | Self::ArtStudio
-            | Self::Doodle
-            | Self::Msx
-            | Self::Mat => "application/octet-stream",
+            Self::Rle | Self::Miff | Self::Pgx | Self::Dpx | Self::Cineon | Self::Nrrd | Self::Biorad | Self::Mat => {
+                "application/octet-stream"
+            }
         }
     }
 
@@ -617,17 +334,11 @@ impl Format {
         if bytes.starts_with(b"qoif") {
             return Some(Self::Qoi);
         }
-        if bytes.starts_with(b"farbfeld") {
-            return Some(Self::Farbfeld);
-        }
         if is_pnm(bytes) {
             return Some(Self::Pnm);
         }
         if is_bmp(bytes) {
             return Some(Self::Bmp);
-        }
-        if bytes.starts_with(&[0x59, 0xA6, 0x6A, 0x95]) {
-            return Some(Self::Sun);
         }
         if bytes.starts_with(b"SIMPLE  =") {
             return Some(Self::Fits);
@@ -653,59 +364,14 @@ impl Format {
         if bytes.starts_with(b"PG ML ") || bytes.starts_with(b"PG LM ") {
             return Some(Self::Pgx);
         }
-        if bytes.starts_with(&[0xB1, 0x68, 0xDE, 0x3A]) {
-            return Some(Self::Dcx);
-        }
-        if bytes.len() >= 1024 && bytes[0] == 0xAB && bytes[1] == 1 && matches!(bytes[4], 2 | 8) {
-            return Some(Self::Viff);
-        }
-        if bytes.len() >= 104 && bytes.starts_with(&[0x53, 0x80, 0xF6, 0x34]) && &bytes[88..92] == b"PICT" {
-            return Some(Self::Softimage);
-        }
-        if bytes.len() >= 64
-            && bytes.starts_with(&[0xAB, b'K', b'T', b'X', b' '])
-            && matches!(&bytes[5..12], b"11\xBB\r\n\x1A\n" | b"20\xBB\r\n\x1A\n")
-        {
-            return Some(Self::Ktx);
-        }
-        if bytes.len() >= 24 && bytes[20..24] == *b"GPAT" && bytes[4..8] == [0, 0, 0, 1] {
-            return Some(Self::GimpPat);
-        }
-        if bytes.len() >= 28 && bytes[20..24] == *b"GIMP" && bytes[4..8] == [0, 0, 0, 2] {
-            return Some(Self::GimpBrush);
-        }
-        if bytes.len() >= 16 && bytes.starts_with(&[0x13, 0xAB, 0xA1, 0x5C]) {
-            return Some(Self::Astc);
-        }
-        if bytes.len() >= 16 && bytes.starts_with(b"PKM ") && matches!(&bytes[4..6], b"10" | b"20") {
-            return Some(Self::Pkm);
-        }
         if bytes.len() >= 9 && bytes.starts_with(b"NRRD000") && bytes[7].is_ascii_digit() && bytes[8] == b'\n' {
             return Some(Self::Nrrd);
         }
         if crate::codecs::looks_like_biorad(bytes) {
             return Some(Self::Biorad);
         }
-        if fli_header(bytes).is_some() {
-            return Some(Self::Fli);
-        }
-        if bytes.len() >= 64 && bytes.starts_with(b"VTF\0") {
-            return Some(Self::Vtf);
-        }
-        if bytes.len() >= 32 && (bytes.starts_with(b"DanM") || bytes.starts_with(b"LinS")) {
-            return Some(Self::Msp);
-        }
-        if bytes.len() >= 16 && bytes.starts_with(b"Xcur") {
-            return Some(Self::Xcursor);
-        }
-        if bytes.len() >= 15 && bytes[0] == 0x52 && bytes[1] == 0xCC {
-            return Some(Self::UtahRle);
-        }
         if bytes.len() >= 128 && bytes.starts_with(b"MATLAB 5.0 MAT-file") {
             return Some(Self::Mat);
-        }
-        if bytes.len() >= 12 && bytes.starts_with(b"FORM") && matches!(&bytes[8..12], b"ILBM" | b"PBM ") {
-            return Some(Self::Ilbm);
         }
         if bytes.starts_with(b"icns") {
             return Some(Self::Icns);
@@ -713,29 +379,11 @@ impl Format {
         if bytes.starts_with(b"id=ImageMagick") {
             return Some(Self::Miff);
         }
-        if bytes.starts_with(b"/* XPM */") || bytes.starts_with(b"! XPM2") {
-            return Some(Self::Xpm);
-        }
         if looks_like_svg(bytes) || crate::codecs::looks_like_svgz(bytes) {
             return Some(Self::Svg);
         }
-        if looks_like_xwd(bytes) {
-            return Some(Self::Xwd);
-        }
-        if looks_like_xbm(bytes) {
-            return Some(Self::Xbm);
-        }
-        if looks_like_wbmp(bytes) {
-            return Some(Self::Wbmp);
-        }
-        if looks_like_sgi(bytes) {
-            return Some(Self::Sgi);
-        }
         if looks_like_ico(bytes) {
             return Some(Self::Ico);
-        }
-        if looks_like_pcx(bytes) {
-            return Some(Self::Pcx);
         }
         if crate::codecs::is_dib(bytes) {
             return Some(Self::Bmp);
@@ -743,77 +391,8 @@ impl Format {
         if crate::codecs::looks_like_tga(bytes) {
             return Some(Self::Tga);
         }
-        if avs_header(bytes).is_some() {
-            return Some(Self::Avs);
-        }
-        if otb_header(bytes).is_some() {
-            return Some(Self::Otb);
-        }
-        if cut_header(bytes).is_some() {
-            return Some(Self::Cut);
-        }
-        if is_palm(bytes) {
-            return Some(Self::Palm);
-        }
-        if bytes.len() == 256 * 240 * 3 {
-            return Some(Self::Hrz);
-        }
-        if mtv_header(bytes).is_some() {
-            return Some(Self::Mtv);
-        }
-        if sixel_introducer(bytes).is_some() {
-            return Some(Self::Sixel);
-        }
-        if looks_like_tim(bytes) {
-            return Some(Self::Tim);
-        }
-        if bytes.len() == 10003 && bytes.starts_with(&[0x00, 0x60]) {
-            return Some(Self::Koala);
-        }
-        if (bytes.len() == 9009 || bytes.len() == 9002) && bytes.starts_with(&[0x00, 0x20]) {
-            return Some(Self::ArtStudio);
-        }
-        if bytes.len() == 9218 && bytes.starts_with(&[0x00, 0x5C]) {
-            return Some(Self::Doodle);
-        }
-        if bytes.len() == 14343 && bytes.starts_with(&[0xFE, 0x00, 0x00, 0xFF, 0x37, 0x00, 0x00]) {
-            return Some(Self::Msx);
-        }
-        if gem_header(bytes) {
-            return Some(Self::Gem);
-        }
-        if neochrome_header(bytes) {
-            return Some(Self::Neochrome);
-        }
-        if degas_header(bytes).is_some() {
-            return Some(Self::Degas);
-        }
-        if rla_header(bytes).is_some() {
-            return Some(Self::Rla);
-        }
-        if pix_header(bytes).is_some() {
-            return Some(Self::Pix);
-        }
-        if crate::codecs::looks_like_macpaint(bytes) {
-            return Some(Self::MacPaint);
-        }
-        if bytes.len() == 6912 {
-            return Some(Self::Scr);
-        }
         None
     }
-}
-
-pub(crate) fn looks_like_sgi(bytes: &[u8]) -> bool {
-    bytes.len() >= 512 && bytes[..2] == [0x01, 0xDA] && bytes[2] <= 1 && matches!(bytes[3], 1 | 2)
-}
-
-pub(crate) fn looks_like_pcx(bytes: &[u8]) -> bool {
-    bytes.len() > 128
-        && bytes[0] == 0x0A
-        && matches!(bytes[1], 0 | 2 | 3 | 4 | 5)
-        && bytes[2] == 1
-        && matches!(bytes[3], 1 | 2 | 4 | 8)
 }
 
 pub(crate) fn looks_like_ico(bytes: &[u8]) -> bool {
@@ -828,39 +407,6 @@ pub(crate) fn looks_like_ico(bytes: &[u8]) -> bool {
             u32::from_le_bytes([o[0], o[1], o[2], o[3]]) as usize
                 >= 6 + 16 * usize::from(u16::from_le_bytes([bytes[4], bytes[5]]))
         })
-}
-
-fn multibyte(b: &[u8], at: &mut usize) -> Option<usize> {
-    let mut v = 0usize;
-    for _ in 0..4 {
-        let byte = *b.get(*at)?;
-        *at += 1;
-        v = (v << 7) | usize::from(byte & 0x7F);
-        if byte & 0x80 == 0 {
-            return Some(v);
-        }
-    }
-    None
-}
-
-pub(crate) fn wbmp_header(b: &[u8]) -> Option<(usize, usize, usize)> {
-    if b.len() < 4 || b[0] != 0 || b[1] != 0 {
-        return None;
-    }
-    let mut at = 2;
-    let (w, h) = (multibyte(b, &mut at)?, multibyte(b, &mut at)?);
-    (w > 0 && h > 0).then_some((w, h, at))
-}
-
-pub(crate) fn looks_like_wbmp(bytes: &[u8]) -> bool {
-    wbmp_header(bytes)
-        .is_some_and(|(w, h, at)| w.div_ceil(8).checked_mul(h).and_then(|n| n.checked_add(at)) == Some(bytes.len()))
-}
-
-pub(crate) fn looks_like_xwd(bytes: &[u8]) -> bool {
-    bytes.len() >= 100
-        && bytes[4..8] == [0, 0, 0, 7]
-        && u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) >= 100
 }
 
 /// XML text (after an optional BOM) whose first element is `<svg`, possibly behind a prolog, comments and a DOCTYPE.
@@ -900,55 +446,6 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
     }
 }
 
-pub(crate) fn looks_like_xbm(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(512)];
-    head.starts_with(b"#define ") && head.windows(7).any(|w| w == b"_width ")
-}
-
-pub(crate) fn avs_header(b: &[u8]) -> Option<(usize, usize)> {
-    let h = b.get(..8)?;
-    let w = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as usize;
-    let ht = u32::from_be_bytes([h[4], h[5], h[6], h[7]]) as usize;
-    (w > 0 && ht > 0 && w.checked_mul(ht)?.checked_mul(4)?.checked_add(8)? == b.len()).then_some((w, ht))
-}
-
-/// Width, height and the offset of the pixels when the file is exactly an MTV image.
-pub(crate) fn mtv_header(b: &[u8]) -> Option<(usize, usize, usize)> {
-    let line_end = b.iter().take(24).position(|&c| c == b'\n')?;
-    let text = std::str::from_utf8(&b[..line_end]).ok()?;
-    let (w, h) = text.split_once(' ')?;
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    if !digits(w) || !digits(h) {
-        return None;
-    }
-    let (w, h): (usize, usize) = (w.parse().ok()?, h.parse().ok()?);
-    (w > 0 && h > 0 && w.checked_mul(h)?.checked_mul(3)?.checked_add(line_end + 1)? == b.len()).then_some((
-        w,
-        h,
-        line_end + 1,
-    ))
-}
-
-/// The header is only checked loosely, so detection also requires a plausible pixel size, version and compression.
-pub(crate) fn is_palm(bytes: &[u8]) -> bool {
-    bytes.len() >= 16
-        && matches!(bytes[8], 1 | 2 | 4 | 8 | 16)
-        && bytes[9] <= 2
-        && matches!(bytes[13], 0 | 1 | 2 | 0xff)
-        && bytes[14..16] == [0, 0]
-        && u16::from_be_bytes([bytes[0], bytes[1]]) > 0
-        && u16::from_be_bytes([bytes[2], bytes[3]]) > 0
-        && {
-            let (w, bpp) = (
-                usize::from(u16::from_be_bytes([bytes[0], bytes[1]])),
-                usize::from(bytes[8]),
-            );
-            usize::from(u16::from_be_bytes([bytes[4], bytes[5]])) == (w * bpp).div_ceil(16) * 2
-        }
-}
-
-pub(crate) const RLA_HEADER: usize = 740;
-
 #[allow(dead_code, reason = "the fields are read only with the rla feature")]
 pub(crate) struct RlaHeader {
     pub width: usize,
@@ -959,209 +456,6 @@ pub(crate) struct RlaHeader {
     pub matte_bits: usize,
     pub storage: usize,
     pub matte_storage: usize,
-}
-
-/// The active window and channel layout when the data starts with a consistent Wavefront RLA header and offset table.
-pub(crate) fn rla_header(b: &[u8]) -> Option<RlaHeader> {
-    if b.len() < RLA_HEADER + 4 {
-        return None;
-    }
-    let word = |at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
-    let signed = |at: usize| i32::from(i16::from_be_bytes([b[at], b[at + 1]]));
-    let (width, height) = (signed(10) - signed(8) + 1, signed(14) - signed(12) + 1);
-    if !(1..=32767).contains(&width) || !(1..=32767).contains(&height) {
-        return None;
-    }
-    let (width, height) = (width as usize, height as usize);
-    let (colors, mattes, auxiliaries) = (word(20), word(22), word(24));
-    let storage_ok = |at| matches!(word(at), 0 | 1 | 2 | 4);
-    if !matches!(word(26), 0xFFFE | 0xFFFD)
-        || !matches!(colors, 1 | 3)
-        || mattes > 3
-        || auxiliaries > 8
-        || !storage_ok(18)
-        || (mattes > 0 && !storage_ok(660))
-    {
-        return None;
-    }
-    let table = RLA_HEADER + height * 4;
-    if b.len() <= table {
-        return None;
-    }
-    let all_inside = b[RLA_HEADER..table].as_chunks::<4>().0.iter().all(|c| {
-        usize::try_from(i32::from_be_bytes([c[0], c[1], c[2], c[3]])).is_ok_and(|o| o >= table && o < b.len())
-    });
-    all_inside.then_some(RlaHeader {
-        width,
-        height,
-        colors,
-        mattes,
-        bits: word(658),
-        matte_bits: word(662),
-        storage: word(18),
-        matte_storage: word(660),
-    })
-}
-
-/// Width, height and the offset of the first frame when the data starts like an FLI or FLC animation.
-pub(crate) fn fli_header(b: &[u8]) -> Option<(usize, usize, usize)> {
-    let word = |at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
-    if b.len() < HEADER_FLI + 16 || !matches!(word(4), 0xAF11 | 0xAF12) || word(12) != 8 {
-        return None;
-    }
-    let (w, h) = (word(8), word(10));
-    let offset = if word(4) == 0xAF12 {
-        u32::from_le_bytes([b[80], b[81], b[82], b[83]]) as usize
-    } else {
-        0
-    };
-    let frame_at = if offset == 0 { HEADER_FLI } else { offset };
-    let magic = b.get(frame_at + 4..frame_at + 6)?;
-    let frame_ok = b.len() >= frame_at + 16 && u16::from_le_bytes([magic[0], magic[1]]) == 0xF1FA;
-    (w != 0 && h != 0 && frame_ok).then_some((w, h, frame_at))
-}
-
-const HEADER_FLI: usize = 128;
-
-/// Width, height and depth in bits when the file is exactly an Alias PIX image.
-pub(crate) fn pix_header(b: &[u8]) -> Option<(usize, usize, usize)> {
-    let word = |at: usize| usize::from(u16::from_be_bytes([b[at], b[at + 1]]));
-    if b.len() < 12 {
-        return None;
-    }
-    let (w, h, depth) = (word(0), word(2), word(8));
-    if w == 0 || h == 0 || !matches!(depth, 8 | 24) {
-        return None;
-    }
-    let step = 1 + depth / 8;
-    let mut covered = 0usize;
-    let mut rest = &b[10..];
-    while let Some((run, tail)) = rest.split_at_checked(step) {
-        if run[0] == 0 {
-            return None;
-        }
-        covered += usize::from(run[0]);
-        if covered > w * h {
-            return None;
-        }
-        rest = tail;
-    }
-    (rest.is_empty() && covered == w * h).then_some((w, h, depth))
-}
-
-/// Offset of the first byte after the `q` of the introducer, if the data starts with one.
-pub(crate) fn sixel_introducer(bytes: &[u8]) -> Option<usize> {
-    let rest = if bytes.starts_with(&[0x1B, b'P']) {
-        &bytes[2..]
-    } else {
-        bytes.strip_prefix(&[0x90])?
-    };
-    let skip = bytes.len() - rest.len();
-    let end = rest.iter().take(32).position(|b| !(b.is_ascii_digit() || *b == b';'))?;
-    (rest[end] == b'q').then_some(skip + end + 1)
-}
-
-/// Resolution (0 to 2) and the packed flag when the data looks like a Degas picture.
-pub(crate) fn degas_header(b: &[u8]) -> Option<(u16, bool)> {
-    if b.len() < 36 {
-        return None;
-    }
-    let word = u16::from_be_bytes([b[0], b[1]]);
-    let (resolution, packed) = (word & 0x7FFF, word & 0x8000 != 0);
-    let planes = match resolution {
-        0 => 4,
-        1 => 2,
-        2 => 1,
-        _ => return None,
-    };
-    if b[2..34].as_chunks::<2>().0.iter().any(|c| c[0] > 0x0F) {
-        return None;
-    }
-    if packed {
-        return (b.len() > 34 + 200 * planes && b.len() < 34 + 32000 + 1024).then_some((resolution, true));
-    }
-    matches!(b.len(), 32034 | 32066 | 32128).then_some((resolution, false))
-}
-
-/// Whether the data looks like a NEOchrome picture: 32128 bytes, zero flag, resolution 0 to 2, ST/STE palette, printable name.
-pub(crate) fn neochrome_header(b: &[u8]) -> bool {
-    b.len() == 32128
-        && b[..2] == [0, 0]
-        && b[2] == 0
-        && b[3] <= 2
-        && b[4..36].as_chunks::<2>().0.iter().all(|c| c[0] <= 0x0F)
-        && b[36..48].iter().all(|&v| v == 0 || (0x20..0x7F).contains(&v))
-}
-
-/// Whether the data starts with a plausible GEM raster header (version 1, XIMG when longer than eight words).
-pub(crate) fn gem_header(b: &[u8]) -> bool {
-    if b.len() < 16 {
-        return false;
-    }
-    let word = |i: usize| usize::from(u16::from_be_bytes([b[2 * i], b[2 * i + 1]]));
-    let (header_words, planes, pattern, w, h) = (word(1), word(2), word(3), word(6), word(7));
-    word(0) == 1
-        && (1..=8).contains(&planes)
-        && (1..=8).contains(&pattern)
-        && w > 0
-        && h > 0
-        && header_words >= 8
-        && header_words * 2 <= b.len()
-        && (header_words == 8 || (header_words >= 11 && &b[16..20] == b"XIMG"))
-}
-
-/// Whether the data starts like a PlayStation TIM texture (magic 0x10, a flags word with only the known bits).
-pub(crate) fn looks_like_tim(b: &[u8]) -> bool {
-    b.len() >= 20 && b[..4] == [0x10, 0, 0, 0] && u32::from_le_bytes([b[4], b[5], b[6], b[7]]) & !0x0B == 0
-}
-
-/// Width and height when the file is exactly an OTB bitmap.
-pub(crate) fn otb_header(b: &[u8]) -> Option<(usize, usize)> {
-    let (w, h) = (usize::from(*b.get(1)?), usize::from(*b.get(2)?));
-    (b[0] == 0 && b.get(3) == Some(&1) && w > 0 && h > 0 && 4 + w.div_ceil(8) * h == b.len()).then_some((w, h))
-}
-
-/// Appends the pixels of one Dr. Halo CUT row (counted runs `0x80 | n, value` and literals `n, bytes...`, ended by 0).
-pub(crate) fn cut_row(data: &[u8], out: &mut Vec<u8>) -> Option<()> {
-    let mut at = 0;
-    while let Some(&code) = data.get(at) {
-        at += 1;
-        let count = usize::from(code & 0x7F);
-        if code == 0 {
-            break;
-        }
-        if code & 0x80 != 0 {
-            let value = *data.get(at)?;
-            at += 1;
-            out.resize(out.len() + count, value);
-        } else {
-            out.extend_from_slice(data.get(at..at + count)?);
-            at += count;
-        }
-    }
-    Some(())
-}
-
-/// Width and height when the file is exactly a Dr. Halo CUT image: `w:u16 h:u16 0:u16`, then `len:u16` and a row each.
-pub(crate) fn cut_header(b: &[u8]) -> Option<(usize, usize)> {
-    let word = |at: usize| Some(usize::from(u16::from_le_bytes([*b.get(at)?, *b.get(at + 1)?])));
-    let (w, h) = (word(0)?, word(2)?);
-    if w == 0 || h == 0 || word(4)? != 0 {
-        return None;
-    }
-    let mut at = 6;
-    let mut row = Vec::with_capacity(w);
-    for _ in 0..h {
-        let len = word(at)?;
-        let data = b.get(at + 2..at + 2 + len)?;
-        row.clear();
-        cut_row(data, &mut row)?;
-        if row.len() != w {
-            return None;
-        }
-        at += 2 + len;
-    }
-    (at == b.len()).then_some((w, h))
 }
 
 fn is_pnm(bytes: &[u8]) -> bool {

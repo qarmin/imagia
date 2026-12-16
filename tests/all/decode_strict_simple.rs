@@ -1,7 +1,6 @@
 //! `Decode::strict` for QOI, farbfeld, PNM and bare JPEG 2000 codestreams: every committed file passes untouched, damage is reported.
 #![cfg(all(
     feature = "qoi",
-    feature = "farbfeld",
     feature = "jpeg2000",
     feature = "pnm",
     feature = "psd",

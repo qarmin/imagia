@@ -1,5 +1,5 @@
 //! Gray images below 8 bits through the lossless encoders: each must come back at its own depth with the same values or scaled to the full range of a wider depth, never as small raw values in 8 bits.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use imagia::{ColorType, Decode, Encode, Image};
@@ -27,46 +27,19 @@ const ENCODERS: &[Encode] = &[
     Encode::BmpPalette,
     Encode::Tga,
     Encode::Gif,
-    Encode::Pcx,
-    Encode::Sgi,
     Encode::Ico,
-    Encode::Sun,
     Encode::Fits,
     Encode::Dpx,
     Encode::Dds,
-    Encode::Avs,
-    Encode::Farbfeld,
     Encode::Psd,
-    Encode::Xwd,
     Encode::Miff,
     Encode::Pgx,
-    Encode::Viff,
-    Encode::Palm,
     Encode::Mat,
     Encode::Nrrd,
-    Encode::Rla,
-    Encode::Softimage,
     Encode::Biorad,
     Encode::Cineon,
-    Encode::Ktx,
-    Encode::Vtf,
-    Encode::GimpPat,
-    Encode::GimpBrush,
-    Encode::Xpm,
-    Encode::Ilbm,
-    Encode::Mtv,
-    Encode::Cut,
-    Encode::Pix,
-    Encode::UtahRle,
-    Encode::Xcursor,
     Encode::Exr,
     Encode::HeifUncompressed,
-    Encode::Wbmp,
-    Encode::Xbm,
-    Encode::Otb,
-    Encode::Msp,
-    Encode::MacPaint,
-    Encode::Gem,
 ];
 
 fn low_depth_gray(bits: u8) -> Image {

@@ -2,7 +2,7 @@
 """Encodes with avifenc under many option sets and compares our decoder with avifdec.
 
 Usage: python3 -I scripts/verify_avif_libavif.py IMAGE.png...
-Build first: cargo build --release --example dump_png --features all
+Build first: cargo build --release --example dump_png --features common,professional,raw
 """
 
 import os

@@ -1,5 +1,5 @@
 """Compares our JPEG 2000 decoder with the OpenJPEG-drawn references of hayro-jpeg2000: python3 -I scripts/compare_hayro_j2k.py <hayro-jpeg2000/tests>.
-Build first: cargo build --release --example dump_png --features all. References are 8-bit, one channel per component; FAILS means we return an error.
+Build first: cargo build --release --example dump_png --features common,professional,raw. References are 8-bit, one channel per component; FAILS means we return an error.
 """
 
 import glob

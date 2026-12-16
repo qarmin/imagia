@@ -288,7 +288,6 @@ pub enum Encode {
     },
     Rle,
     Qoi,
-    Farbfeld,
     Pnm,
     /// Plain-text P1, P2 or P3 (gray and RGB; alpha is dropped).
     PnmAscii,
@@ -301,8 +300,6 @@ pub enum Encode {
     TgaPalette {
         rle: bool,
     },
-    /// PCX with a 256-entry VGA palette for gray and RGB images with at most 256 colours.
-    PcxPalette,
     /// BMP with a colour table: 1, 4 or 8 bits per pixel for gray and RGB images with at most 256 colours.
     BmpPalette,
     Tga,
@@ -327,17 +324,8 @@ pub enum Encode {
         x: u16,
         y: u16,
     },
-    Pcx,
     /// Photoshop PSD (merged image, PackBits).
     Psd,
-    Sgi,
-    Sun,
-    /// Sun raster with byte-encoded RLE (type 2); gray and RGB 8-bit, 1-bit gray.
-    SunRle,
-    Wbmp,
-    Xbm,
-    Xpm,
-    Xwd,
     Miff,
     /// MIFF with run-length packets (`compression=RLE`).
     MiffRle,
@@ -358,12 +346,6 @@ pub enum Encode {
     DdsBlock {
         format: BlockFormat,
     },
-    Avs,
-    Mtv,
-    /// Khoros VIFF, big-endian, byte bands (gray, RGB, RGBA).
-    Viff,
-    /// HRZ slow-scan television; 256x240 only.
-    Hrz,
     /// HEIF with the raw samples as an uncompressed `unci` item (lossless, 8 or 16 bits, no HEVC encoder needed).
     HeifUncompressed,
     /// AVIF: AV1 (vendored rav1e) in 4:4:4 or monochrome at full range, an alpha channel as a second monochrome AV1 item. `quality` and `alpha_quality` are 1 to 100, `speed` 1 (slowest, smallest) to 10, `bits` 8 or 10 (the coded depth; 16-bit sources are scaled); needs the `avif-encode` feature.
@@ -380,134 +362,12 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
-    /// Palm OS bitmap: 8-bit with a colour table up to 256 colours, else 16-bit 5-6-5 (lossy).
-    Palm,
-    /// Nokia over-the-air bitmap: 1-bit gray up to 255x255.
-    Otb,
-    /// Dr. Halo CUT: 8-bit gray indices, run-length coded rows, up to 65535x65535.
-    Cut,
-    /// X11 cursor (Xcursor): one 8-bit RGBA or RGB image with premultiplied alpha, hotspot at 0,0, up to 32767x32767.
-    Xcursor,
-    /// Softimage PIC: 8-bit RGB or RGBA, mixed RLE, up to 65535x65535.
-    Softimage,
-    /// Wavefront RLA: gray or RGB with optional matte, 8-bit byte or deeper word channels, run-length coded planes, width up
-    /// to 16000 and height up to 32767.
-    Rla,
-    /// Microsoft Paint MSP version 2: 1-bit gray with run-length coded rows, up to 65535x65535.
-    Msp,
-    /// Khronos KTX 1.1: 8 or 16-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level.
-    Ktx,
-    /// Khronos KTX 2.0: 8 or 16-bit gray, RGB or RGBA (UNORM, with a data format descriptor), one level, stored.
-    Ktx2,
-    /// KTX 2.0 as `Ktx2` with the level zlib compressed (supercompression scheme 3).
-    Ktx2Zlib,
-    /// KTX 2.0 as `Ktx2` with the level Zstandard compressed (supercompression scheme 2).
-    Ktx2Zstd,
-    /// KTX 2.0 as `Ktx2`/`Ktx2Zlib` (`zlib`) with a box-filtered mip chain down to 1x1; decoders read the first level.
-    Ktx2Mips {
-        zlib: bool,
-    },
-    /// `Ktx2Zstd` with a box-filtered mip chain down to 1x1.
-    Ktx2ZstdMips,
-    /// KTX 2.0 with BC1 to BC5 or BC7 blocks (as `DdsBlock`, 8-bit input), stored or zlib compressed, with a box-filtered mip chain down to 1x1 when `mips` is set.
-    Ktx2Block {
-        format: BlockFormat,
-        zlib: bool,
-        mips: bool,
-        /// Tag the blocks as the sRGB vkFormat (sRGB transfer function in the descriptor); refused for BC4 and BC5, which have none.
-        srgb: bool,
-    },
-    /// `Ktx2Block` with the levels Zstandard compressed (supercompression scheme 2).
-    Ktx2BlockZstd {
-        format: BlockFormat,
-        mips: bool,
-        srgb: bool,
-    },
-    /// KTX 2.0 with lossy ETC1 or ETC2 (T, H, planar) colour blocks (`ETC2_R8G8B8_UNORM_BLOCK`; 8-bit RGB, alpha dropped), or with `alpha` `ETC2_R8G8B8A8_UNORM_BLOCK` (an EAC alpha block per ETC1 colour block), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
-    Ktx2Etc1 {
-        zlib: bool,
-        mips: bool,
-        /// Store alpha as EAC blocks (`ETC2_R8G8B8A8`).
-        alpha: bool,
-        /// Tag the blocks as `ETC2_R8G8B8_SRGB_BLOCK` (sRGB transfer function in the descriptor).
-        srgb: bool,
-    },
-    /// KTX 2.0 with lossy ETC2 punch-through alpha blocks (`ETC2_R8G8B8A1_UNORM_BLOCK`, or `_SRGB_BLOCK` with `srgb`; 8-bit RGBA, alpha below 128 is transparent), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
-    Ktx2Etc2A1 {
-        zlib: bool,
-        mips: bool,
-        srgb: bool,
-    },
-    /// KTX 2.0 with lossy unsigned EAC blocks, one channel (`ETC2_EAC_R11_UNORM_BLOCK`, from the first channel) or with `two_channels` two (`ETC2_EAC_RG11_UNORM_BLOCK`, from red and green); 8-bit input widened to 11 bits, stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
-    Ktx2Eac {
-        two_channels: bool,
-        /// Signed blocks (`ETC2_EAC_R11_SNORM_BLOCK`/`RG11_SNORM`): 0..=255 spreads over -1023..=1023.
-        signed: bool,
-        zlib: bool,
-        mips: bool,
-    },
-    /// KTX 2.0 with lossy ASTC LDR blocks (`ASTC_*_UNORM_BLOCK`, footprint as in [`Encode::Astc`]; 8-bit input), stored or zlib compressed, with a box-filtered mip chain when `mips` is set.
-    Ktx2Astc {
-        block_width: u8,
-        block_height: u8,
-        /// Tag the blocks as `ASTC_*_SRGB_BLOCK` (sRGB transfer function in the descriptor); the blocks are the same.
-        srgb: bool,
-        zlib: bool,
-        mips: bool,
-    },
-    /// ASTC LDR (`.astc` file) with the 2D block footprint `block_width` x `block_height` (4x4, 5x4, 5x5, 6x5, 6x6, 8x5, 8x6, 8x8, 10x5, 10x6, 10x8, 10x10, 12x10 or 12x12).
-    Astc {
-        block_width: u8,
-        block_height: u8,
-    },
-    /// Valve VTF 7.2: 8-bit gray, gray-alpha, RGB or RGBA, one uncompressed mip level, no thumbnail.
-    Vtf,
-    /// GIMP pattern (`.pat`) version 1: 8-bit gray, gray-alpha, RGB or RGBA.
-    GimpPat,
-    /// GIMP brush (`.gbr`) version 2: 8-bit gray or RGBA.
-    GimpBrush,
-    /// PKM container of an ETC1 texture: 8-bit RGB, lossy, 4x4 blocks of individual mode.
-    Pkm,
-    /// Autodesk Animator FLC: one frame, at most 256 colours, COLOR_256 and BYTE_RUN chunks.
-    Fli,
     /// NRRD with raw encoding: 8 or 16 bit, 2D gray or 3D with the channels on the first axis, `kinds` naming them.
     Nrrd,
     /// Bio-Rad confocal PIC: 8 or 16-bit gray, first image of a stack.
     Biorad,
-    /// Utah Raster Toolkit RLE: 8-bit gray, RGB with optional alpha, no background or colour map.
-    UtahRle,
-    /// Alias/Wavefront PIX: 8-bit gray or 24-bit RGB, run-length coded per row, up to 65535x65535.
-    Pix,
-    /// IFF ILBM: 8 planes with a gray map for gray, 24 planes for RGB, 32 for RGBA, ByteRun1.
-    Ilbm,
-    /// DEC Sixel: the exact palette up to 256 colours, else a 6x6x6 colour cube; alpha 0 stays undrawn.
-    Sixel,
-    /// Sony PlayStation TIM: 24-bit, or a 4/8-bit CLUT texture when every colour has a 5-bit level; width padded to whole words.
-    Tim,
-    /// ZX Spectrum screen dump: 256x192, at most two colours of one brightness per 8x8 cell.
-    Scr,
-    /// Commodore 64 Koala multicolour bitmap: 320x200 of pixel pairs, background plus three colours per 4x8 cell.
-    Koala,
-    /// Commodore 64 Art Studio hires bitmap: 320x200, two colours per 8x8 cell.
-    ArtStudio,
-    /// Commodore 64 Doodle hires bitmap: 320x200, two colours per 8x8 cell.
-    Doodle,
-    /// MSX Screen 2 dump (`.sc2`): 256x192, two colours per pixel row of each 8x8 cell.
-    Msx,
-    /// MacPaint: exactly 576x720, 1-bit gray.
-    MacPaint,
-    /// GEM raster: 1-bit gray as a monochrome image, other images with at most 256 colours as XIMG with a palette.
-    Gem,
-    /// Atari ST Degas (PI1-PI3), uncompressed: images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
-    Degas,
-    /// Degas Elite packed (PC1-PC3), same sizes and colour limits.
-    DegasPacked,
-    /// Atari ST NEOchrome (`.neo`): images of exactly 320x200 (16 colours), 640x200 (4) or 640x400 (2).
-    Neochrome,
     /// MATLAB level 5 array of uint8 or uint16 samples.
     Mat,
-    /// Multi-page PCX; `encode` writes one page, `encode_frames` one page per frame.
-    Dcx,
 }
 
 impl Encode {
@@ -563,20 +423,12 @@ impl Encode {
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
-            Self::Farbfeld => Format::Farbfeld,
             Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,
             Self::Bmp | Self::BmpRle | Self::BmpPalette => Format::Bmp,
             Self::Tga | Self::TgaRle | Self::TgaPalette { .. } => Format::Tga,
             Self::Gif | Self::GifQuantized { .. } | Self::GifQuantizedWith { .. } => Format::Gif,
             Self::Ico | Self::IcoPng | Self::Cur { .. } => Format::Ico,
-            Self::Pcx | Self::PcxPalette => Format::Pcx,
             Self::Psd => Format::Psd,
-            Self::Sgi => Format::Sgi,
-            Self::Sun | Self::SunRle => Format::Sun,
-            Self::Wbmp => Format::Wbmp,
-            Self::Xbm => Format::Xbm,
-            Self::Xpm => Format::Xpm,
-            Self::Xwd => Format::Xwd,
             Self::Miff | Self::MiffRle | Self::MiffZip => Format::Miff,
             Self::Icns => Format::Icns,
             Self::Pgx => Format::Pgx,
@@ -586,56 +438,12 @@ impl Encode {
             Self::Dpx => Format::Dpx,
             Self::Cineon => Format::Cineon,
             Self::Dds | Self::DdsMips | Self::DdsBlock { .. } => Format::Dds,
-            Self::Avs => Format::Avs,
-            Self::Mtv => Format::Mtv,
-            Self::Viff => Format::Viff,
-            Self::Hrz => Format::Hrz,
             Self::Avif { .. } => Format::Avif,
             Self::Dng => Format::Raw,
             Self::HeifJpeg { .. } | Self::HeifUncompressed => Format::Heif,
-            Self::Palm => Format::Palm,
-            Self::Otb => Format::Otb,
-            Self::Cut => Format::Cut,
-            Self::Xcursor => Format::Xcursor,
-            Self::Softimage => Format::Softimage,
-            Self::Rla => Format::Rla,
-            Self::Msp => Format::Msp,
-            Self::Ktx
-            | Self::Ktx2
-            | Self::Ktx2Zlib
-            | Self::Ktx2Zstd
-            | Self::Ktx2Mips { .. }
-            | Self::Ktx2ZstdMips
-            | Self::Ktx2Block { .. }
-            | Self::Ktx2BlockZstd { .. }
-            | Self::Ktx2Etc1 { .. }
-            | Self::Ktx2Etc2A1 { .. }
-            | Self::Ktx2Eac { .. }
-            | Self::Ktx2Astc { .. } => Format::Ktx,
-            Self::Astc { .. } => Format::Astc,
-            Self::Vtf => Format::Vtf,
-            Self::GimpPat => Format::GimpPat,
-            Self::GimpBrush => Format::GimpBrush,
-            Self::Pkm => Format::Pkm,
-            Self::Fli => Format::Fli,
             Self::Nrrd => Format::Nrrd,
             Self::Biorad => Format::Biorad,
-            Self::UtahRle => Format::UtahRle,
-            Self::Pix => Format::Pix,
-            Self::Ilbm => Format::Ilbm,
             Self::Mat => Format::Mat,
-            Self::Sixel => Format::Sixel,
-            Self::Gem => Format::Gem,
-            Self::Scr => Format::Scr,
-            Self::Tim => Format::Tim,
-            Self::Koala => Format::Koala,
-            Self::ArtStudio => Format::ArtStudio,
-            Self::Doodle => Format::Doodle,
-            Self::Msx => Format::Msx,
-            Self::MacPaint => Format::MacPaint,
-            Self::Degas | Self::DegasPacked => Format::Degas,
-            Self::Neochrome => Format::Neochrome,
-            Self::Dcx => Format::Dcx,
         }
     }
 }

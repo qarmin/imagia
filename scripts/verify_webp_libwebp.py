@@ -2,7 +2,7 @@
 """Cross-checks our WebP decoder and encoders with libwebp's cwebp and dwebp.
 
 Usage: python3 -I scripts/verify_webp_libwebp.py IMAGE.png...
-Build first: cargo build --release --example encode_to --example dump_png --features all
+Build first: cargo build --release --example encode_to --example dump_png --features common,professional,raw
 """
 
 import os

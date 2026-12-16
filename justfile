@@ -38,7 +38,7 @@ external-tests:
 # slow tests (large image round trips), meant for CI
 [group('test')]
 test-slow:
-    cargo test --release --features all,metadata,resize,slow-tests --test all round_trip_large::
+    cargo test --release --features common,professional,raw,metadata,resize,slow-tests --test all round_trip_large::
 
 # stress corpus of cjxl / opj_compress files into tmp/stress_corpus (needs `just corpus-bench` once, cjxl, opj_compress, ffmpeg, magick): `just stress-corpus jxl`
 [group('test')]
@@ -245,7 +245,7 @@ fuzz-seeds:
 check-no-c:
     #!/usr/bin/env bash
     set -euo pipefail
-    bad=$(cargo tree -p imagia --features all -e normal,build --prefix none | sed 's/ v[0-9].*//' | sort -u | grep -E -- '-sys$|^cc$|^cmake$|nasm|^bindgen$|^pkg-config$' || true)
+    bad=$(cargo tree -p imagia --features common,professional,raw -e normal,build --prefix none | sed 's/ v[0-9].*//' | sort -u | grep -E -- '-sys$|^cc$|^cmake$|nasm|^bindgen$|^pkg-config$' || true)
     if [ -n "$bad" ]; then echo "C dependencies in imagia: $bad"; exit 1; fi
     echo "imagia: no C dependencies"
 

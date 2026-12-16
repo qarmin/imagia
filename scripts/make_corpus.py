@@ -273,12 +273,9 @@ def gen_pillow(out: Output, m: Master):
     save("ico", "rgba", "ico", m.rgba.resize((min(w, 256), min(h, 256))), 4, sizes=[(min(w, 256), min(h, 256))])
     save("tiff", "gray-1bit", "tif", m.gray.convert("1"), 1, 1, compression="raw")
     save("png", "rgb-trns", "png", m.rgb, 4, transparency=tuple(m.rgb.getpixel((0, 0))))
-    save("pcx", "rgb", "pcx", m.rgb, 3)
-    save("pcx", "gray", "pcx", m.gray, 1)
     save("pnm", "ppm-binary", "ppm", m.rgb, 3)
     save("pnm", "pgm-binary", "pgm", m.gray, 1)
     save("pnm", "pbm-binary", "pbm", m.gray.convert("1"), 1, 1)
-    save("sgi", "rgb-rle", "sgi", m.rgb, 3)
     save("jpeg2000", "rgb-lossy", "jp2", m.rgb, 3, quality_mode="rates", quality_layers=[20])
     save("jpeg2000", "rgb-lossless", "jp2", m.rgb, 3, irreversible=False)
     save("jpeg2000", "gray-lossless", "j2k", m.gray, 1, irreversible=False)
@@ -517,16 +514,10 @@ def gen_magick(out: Output, m: Master):
     )
     conv("qoi", "rgb", "qoi", m.files["rgb"], 3, 8)
     conv("qoi", "rgba", "qoi", m.files["rgba"], 4, 8)
-    conv("farbfeld", "rgba16", "ff", m.files["rgba"], 4, 16)
     conv("tga", "rgba", "tga", m.files["rgba"], 4, 8)
     conv("tga", "rgb-rle", "tga", m.files["rgb"], 3, 8, "-compress", "RLE")
     conv("dpx", "rgb10", "dpx", m.files["rgb"], 3, 10, "-depth", "10")
     conv("dpx", "rgb16", "dpx", m.files["rgb"], 3, 16, "-depth", "16")
-    conv("mtv", "rgb", "mtv", m.files["rgb"], 3, 8)
-    conv("viff", "rgb", "xv", m.files["rgb"], 3, 8)
-    conv("viff", "rgba", "xv", m.files["rgba"], 4, 8)
-    conv("viff", "palette", "xv", m.files["rgb"], 3, 8, "-colors", "16", prefix="VIFF:")
-    conv("dcx", "two-pages", "dcx", m.files["rgb"], 3, 8)
     conv("cineon", "rgb8", "cin", m.files["rgb"], 3, 8, "-depth", "8")
     conv("cineon", "rgb10", "cin", m.files["rgb"], 3, 10, "-depth", "10")
     conv("cineon", "rgb12", "cin", m.files["rgb"], 3, 12, "-depth", "12")
@@ -537,22 +528,10 @@ def gen_magick(out: Output, m: Master):
     conv("fits", "gray16", "fits", m.files["gray"], 1, 16, "-depth", "16")
     conv("psd", "rgb", "psd", m.files["rgb"], 3, 8)
     conv("psd", "rgba", "psd", m.files["rgba"], 4, 8)
-    conv("sun", "rgb-rasterfile", "ras", m.files["rgb"], 3, 8)
-    conv("sun", "rgb-rle", "ras", m.files["rgb"], 3, 8, "-compress", "RLE")
-    conv("pix", "rgb", "pix", m.files["rgb"], 3, 8)
     conv("miff", "rgb-rle", "miff", m.files["rgb"], 3, 8, "-compress", "RLE")
     conv("dpx", "rgb12", "dpx", m.files["rgb"], 3, 12, "-depth", "12")
     conv("bmp", "palette-rle8", "bmp", m.files["rgb"], 3, 8, "-colors", "64", "-compress", "RLE")
-    conv("xpm", "palette", "xpm", m.files["rgb"], 3, 8, "-colors", "32")
-    conv("xpm", "colors256", "xpm", m.files["rgb"], 3, 8, "-colors", "256")
-    conv("xpm", "rgba-transparent", "xpm", m.files["rgba"], 4, 8, "-colors", "64")
-    conv("xwd", "rgb-magick", "xwd", m.files["rgb"], 3, 8)
-    conv("xwd", "palette-magick", "xwd", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette")
-    conv("xwd", "gray-magick", "xwd", m.files["gray"], 1, 8)
-    conv("xbm", "mono", "xbm", m.files["gray"], 1, 1, "-monochrome")
-    conv("wbmp", "mono", "wbmp", m.files["gray"], 1, 1, "-monochrome")
     conv("pnm", "pam-rgba", "pam", m.files["rgba"], 4, 8)
-    conv("avs", "rgba", "avs", m.files["rgba"], 4, 8)
     conv("miff", "rgb16", "miff", m.files["rgb"], 3, 16, "-depth", "16")
     conv("bmp", "rgb-rle4", "bmp", m.files["rgb"], 3, 8, "-colors", "16", "-compress", "RLE", prefix="BMP:")
     conv("bmp", "rgb555", "bmp", m.files["rgb"], 3, 8, "-define", "bmp:subtype=RGB555")
@@ -565,14 +544,6 @@ def gen_magick(out: Output, m: Master):
     conv("tga", "gray-rle", "tga", m.files["gray"], 1, 8, "-compress", "RLE")
     conv("tga", "palette", "tga", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette")
     conv("tga", "rgba-rle", "tga", m.files["rgba"], 4, 8, "-compress", "RLE")
-    conv("pcx", "palette16", "pcx", m.files["rgb"], 3, 8, "-colors", "16")
-    conv("pcx", "rgba", "pcx", m.files["rgba"], 4, 8)
-    conv("pcx", "mono", "pcx", m.files["gray"], 1, 1, "-monochrome")
-    conv("sgi", "gray16", "sgi", m.files["gray"], 1, 16, "-depth", "16")
-    conv("sgi", "rgba-uncompressed", "sgi", m.files["rgba"], 4, 8, "-compress", "None")
-    conv("sun", "rgb-rle", "ras", m.files["rgb"], 3, 8, "-compress", "RLE")
-    conv("sun", "mono", "ras", m.files["gray"], 1, 1, "-monochrome")
-    conv("sun", "palette", "ras", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette")
     conv("pnm", "pgm-ascii", "pgm", m.files["gray"], 1, 8, "-compress", "None", prefix="PGM:")
     conv("pnm", "pbm-ascii", "pbm", m.files["gray"], 1, 1, "-monochrome", "-compress", "None", prefix="PBM:")
     conv("pnm", "ppm-maxval-100", "ppm", m.files["rgb"], 3, 7, "-depth", "7")
@@ -587,7 +558,6 @@ def gen_magick(out: Output, m: Master):
     conv("miff", "gray-zip", "miff", m.files["gray"], 1, 8, "-compress", "Zip")
     conv("miff", "palette-zip", "miff", m.files["rgb"], 3, 8, "-colors", "64", "-type", "Palette", "-compress", "Zip")
     conv("miff", "palette-256", "miff", m.files["rgb"], 3, 8, "-colors", "200", "-type", "Palette")
-    conv("avs", "rgb", "avs", m.files["rgb"], 4, 8)
 
 
 def gen_ffmpeg(out: Output, m: Master):
@@ -876,8 +846,6 @@ def gen_ffmpeg(out: Output, m: Master):
     ff("qoi", "ffmpeg-rgba", "qoi", None, 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
     ff("dpx", "rgb10-ffmpeg", "dpx", None, 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
     ff("fits", "gray-ffmpeg", "fits", None, 1, 8, "-c:v", "fits", enc_name="fits", source=m.files["gray"], pix="gray")
-    ff("sgi", "rgb-ffmpeg", "sgi", None, 3, 8, "-c:v", "sgi", enc_name="sgi")
-    ff("xwd", "rgb", "xwd", None, 3, 8, "-c:v", "xwd", enc_name="xwd", pix="rgb24")
 
 
 def gen_cli(out: Output, m: Master):
@@ -1978,17 +1946,7 @@ def gen_more(out: Output, m: Master):
     magick("fits", "float32", "fits", gray, 1, 32, "-depth", "32", "-define", "quantum:format=floating-point")
     magick("fits", "float64", "fits", gray, 1, 64, "-depth", "64", "-define", "quantum:format=floating-point")
     magick("fits", "gray8", "fits", gray, 1, 8, "-depth", "8")
-    magick("sun", "rgb-rle", "sun", rgb, 3, 8, "-compress", "RLE")
-    magick("sun", "gray", "sun", gray, 1, 8)
-    magick("pcx", "palette-4bit", "pcx", rgb, 3, 8, "-colors", "16", "-type", "palette")
-    magick("pcx", "mono", "pcx", gray, 1, 1, "-monochrome")
-    magick("sgi", "gray", "sgi", gray, 1, 8)
-    magick("sgi", "rgba-16bit", "sgi", rgba, 4, 16, "-depth", "16")
-    magick("xpm", "palette-64", "xpm", rgb, 3, 8, "-colors", "64")
-    magick("xbm", "mono", "xbm", gray, 1, 1, "-monochrome")
-    magick("wbmp", "mono", "wbmp", gray, 1, 1, "-monochrome")
     magick("qoi", "gray", "qoi", gray, 3, 8)
-    magick("farbfeld", "rgb16", "ff", rgb, 4, 16, "-depth", "16")
     magick("hdr", "rgb-float", "hdr", rgb, 3, 32, "-depth", "32", "-define", "quantum:format=floating-point")
 
     icc = ROOT / "tests" / "metadata" / "icc.bin"
@@ -2095,10 +2053,6 @@ def gen_more(out: Output, m: Master):
         "ico", "png-256", "ico", rgba, 4, 8, "-resize", "256x256!", "-define", "icon:auto-resize=256", size=(256, 256)
     )
 
-    if have("ppmtoilbm"):
-        tool("ilbm", "ppmtoilbm-rgb24", "iff", "sh", ["-c", f"ppmtoilbm -24force {ppm} > $0", lambda p: p], 3, 8)
-        tool("ilbm", "ppmtoilbm-palette", "iff", "sh", ["-c", f"ppmtoilbm -maxplanes 5 {ppm} > $0", lambda p: p], 3, 8)
-        tool("ilbm", "ppmtoilbm-ham", "iff", "sh", ["-c", f"ppmtoilbm -ham {ppm} > $0", lambda p: p], 3, 8)
 
 
 def png_insert(data: bytes, chunks) -> bytes:
@@ -2465,36 +2419,6 @@ def gen_extra(out: Output, m: Master):
         + ",".join(words)
         + "};\n"
     )
-    put("xbm", "x10-short", "xbm", x10.encode(), 1, 1)
-
-    planes = 4
-    bpl = (row_bytes + 1) // 2 * 2
-    palette16 = [(i * 17, 255 - i * 17, i * 85 % 256) for i in range(16)]
-    q = m.rgb.quantize(16)
-    q.putpalette([c for rgbv in palette16 for c in rgbv])
-    idx = q.tobytes()
-    pcx = (
-        bytearray([10, 5, 1, 1, 0, 0, 0, 0])
-        + (w - 1).to_bytes(2, "little")
-        + (h - 1).to_bytes(2, "little")
-        + (72).to_bytes(2, "little") * 2
-    )
-    pcx += (
-        bytes(c for rgbv in palette16 for c in rgbv)
-        + bytes([0, planes])
-        + bpl.to_bytes(2, "little")
-        + (1).to_bytes(2, "little")
-        + bytes(58)
-    )
-    for y in range(h):
-        for plane in range(planes):
-            line = bytearray(bpl)
-            for x in range(w):
-                if idx[y * w + x] >> plane & 1:
-                    line[x // 8] |= 0x80 >> (x % 8)
-            for b in line:
-                pcx += bytes([0xC1, b]) if b >= 0xC0 else bytes([b])
-    put("pcx", "four-planes-16-colour", "pcx", bytes(pcx), 3, 8)
 
 
 def patch_dpx_packing(out: Output, m: Master):

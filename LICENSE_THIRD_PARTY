@@ -39,7 +39,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 
 ## Origin of every format
 
-"own" means written for this repository from the specification. The long tail of old raster formats (Amiga, C64, MSX, Atari, FLI, NRRD and similar) was written from the published format descriptions and from the files other tools write; the layouts are checked against other decoders where one exists (`docs/TODO.md`, section "Verify").
+"own" means written for this repository from the specification. The long tail of less common formats (NRRD, MAT and similar) was written from the published format descriptions and from the files other tools write; the layouts are checked against other decoders where one exists (`docs/TODO.md`, section "Verify").
 
 | format | where | origin | licence of the origin |
 |---|---|---|---|
@@ -68,7 +68,7 @@ The `license` field of `Cargo.toml` (`MIT AND BSD-2-Clause AND BSD-3-Clause AND 
 | DDS, BC1 to BC7 | `src/codecs/dds.rs`, `bcn.rs`, `bcn_enc.rs` | own, from the DirectX and Khronos descriptions; BC6H and BC7 are compared with Pillow, which uses bcdec (MIT or public domain), no bcdec code is known to be included | - |
 | MIFF bzip2 data | `src/codecs/bzip2.rs` | own decoder | - |
 | Resizing | `src/ops/resize.rs` | dependency `fast_image_resize` (feature `resize`) | MIT OR Apache-2.0 |
-| GIF, BMP, ICO, TGA, QOI, PNM, farbfeld, PCX, SGI, Sun, XBM, XPM, XWD, ICNS, PGX, AVS, MIFF, HDR, FITS, DPX, Cineon, PSD, MTV, VIFF, HRZ, ILBM, Sixel, Degas, NEOchrome, GEM, ZX Spectrum SCR, Koala, Art Studio, Doodle, MSX, MacPaint, TIM, PIX, Palm, OTB, CUT, Xcursor, RLA, MSP, KTX, VTF, GIMP pattern and brush, PKM, FLI, NRRD, Bio-Rad, Utah RLE, Softimage, MATLAB MAT, DCX | `src/codecs/<name>.rs` | own | - |
+| GIF, BMP, ICO, TGA, QOI, PNM, ICNS, PGX, MIFF, HDR, FITS, DPX, Cineon, PSD, NRRD, Bio-Rad, MATLAB MAT | `src/codecs/<name>.rs` | own | - |
 
 ## Vendored and ported components
 
@@ -121,7 +121,6 @@ These are the only files that were not made from the maintainer's photograph, sy
 | files | origin | licence | in the published crate |
 |---|---|---|---|
 | `tests/data/nrrd/pynrrd_BallBinary30x30x30_bz2.nrrd`, `..._gz_byteskip_minus_one.nrrd`, `..._gz_lineskip.nrrd` | the `BallBinary30x30x30` volume of the test data of https://github.com/mhe/pynrrd, re-written with other encodings | MIT, Copyright (c) 2012 Maarten H. Everts and contributors (`LICENSE_THIRD_PARTY` (pynrrd-LICENSE-MIT)) | yes |
-| `tests/data/vtf/srctools_*.vtf` (a8, argb8888, bgr888_bluescreen, bgra4444, dxt1) and their `.png` references | the VTF samples of the tests of https://github.com/TeamSpen210/srctools; the `.png` is what srctools decodes them to | MIT, Copyright (c) 2021 Spencer Brown (`LICENSE_THIRD_PARTY` (srctools-LICENSE-MIT); the licence excludes only its `libsquish/` directory, which is not involved) | yes |
 | `tests/avif_fixtures/empty_av1_item.avif` | `tests/data/color_nogrid_alpha_nogrid_gainmap_grid.avif` of https://github.com/AOMediaCodec/libavif, one byte changed | BSD-2-Clause, Copyright 2019 Joe Drago (`LICENSE_THIRD_PARTY` (libavif-COPYING-BSD-2-Clause)) | no, excluded |
 | `tests/avif_fixtures/hang_no_picture.avif` | most likely a fuzzer mutation of a `plum-blossom-small.*.avif` of https://github.com/link-u/avif-sample-images (same length as `...profile2.10bpc.yuv422.alpha-limited.avif`, 46% identical bytes); the seed was not recorded | CC-BY-4.0, Ryo Hirafuji ([@ledyba-z](https://github.com/ledyba-z)); changed by fuzzing | no, excluded |
 

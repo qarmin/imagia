@@ -2,7 +2,7 @@
 """Cross-checks our JPEG decoders and encoders (baseline, extended, progressive, lossless) with DCMTK's libijg in both directions.
 
 Usage: python3 -I scripts/verify_jpeg_dcmtk.py IMAGE.png...
-Build first: cargo build --release --example encode_to --example dump_png --features all
+Build first: cargo build --release --example encode_to --example dump_png --features common,professional,raw
 Lossless must be identical; lossy prints the largest and mean sample difference (upsampling and IDCT rounding differ a little).
 """
 

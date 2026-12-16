@@ -1,6 +1,6 @@
 //! Every corpus image through every lossless encoder and back: decode, encode, decode must give the same image, and where it does the second encode must write the same bytes as the first.
 //! Encoders that refuse an image (bit depth, colour type, size) are skipped; problems are collected over all files.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::path::Path;
@@ -28,23 +28,16 @@ const ENCODERS: &[Encode] = &[
     Encode::Bmp,
     Encode::Tga,
     Encode::Gif,
-    Encode::Pcx,
-    Encode::Sgi,
     Encode::Ico,
-    Encode::Sun,
     Encode::Fits,
     Encode::Dpx,
     Encode::Dds,
-    Encode::Avs,
-    Encode::Farbfeld,
 ];
 
 /// Encoders that rescale or recolour what they cannot store only need to keep the size.
 fn reshapes(how: Encode, original: &Image, decoded: &Image) -> bool {
-    matches!(
-        how,
-        Encode::Qoi | Encode::Farbfeld | Encode::Ico | Encode::Avs | Encode::Dds | Encode::Gif
-    ) && decoded.width() == original.width()
+    matches!(how, Encode::Qoi | Encode::Ico | Encode::Dds | Encode::Gif)
+        && decoded.width() == original.width()
         && decoded.height() == original.height()
 }
 

@@ -7,7 +7,7 @@ publish = false
 autotests = false
 
 [dependencies]
-imagia = { path = "..", features = ["all", "fuzzing"] }
+imagia = { path = "..", features = ["common", "professional", "raw", "fuzzing"] }
 png = "0.18"
 
 [dev-dependencies]

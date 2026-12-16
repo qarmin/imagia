@@ -2,7 +2,7 @@
 """Decodes every image file below the given roots with examples/survey (deduplicated by content) and writes a TSV report.
 
 Usage: python3 -I scripts/survey_tree.py OUT.tsv ROOT [ROOT...]
-Build first: cargo build --release --example survey --features all
+Build first: cargo build --release --example survey --features common,professional,raw
 """
 
 import hashlib
@@ -39,10 +39,7 @@ EXT = set(
         "pbm",
         "pam",
         "tga",
-        "sun",
         "ras",
-        "pix",
-        "xpm",
         "hdr",
         "jls",
         "dds",

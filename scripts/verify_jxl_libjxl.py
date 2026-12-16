@@ -2,7 +2,7 @@
 """Encodes with cjxl under many option sets and compares our decoder with djxl.
 
 Usage: python3 -I scripts/verify_jxl_libjxl.py IMAGE.png...
-Build first: cargo build --release --example dump_png --features all
+Build first: cargo build --release --example dump_png --features common,professional,raw
 Lossless sets must be identical; lossy ones print the largest and mean difference.
 """
 

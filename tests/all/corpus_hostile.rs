@@ -1,6 +1,6 @@
 //! Damaged versions of every corpus file (truncated at every eighth, bytes flipped, zeroed header) must decode to an
 //! error or to an image, never to `Error::Panic`.
-#![cfg(feature = "all")]
+#![cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 use std::path::Path;

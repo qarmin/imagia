@@ -1,4 +1,4 @@
-//! BC1-BC7 block decoders (DirectX texture compression), used by the DDS, VTF and KTX readers.
+//! BC1-BC7 block decoders (DirectX texture compression), used by the DDS reader.
 
 fn expand565(v: u16) -> [u8; 3] {
     let (r, g, b) = ((v >> 11) & 31, (v >> 5) & 63, v & 31);

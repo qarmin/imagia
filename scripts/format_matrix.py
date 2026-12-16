@@ -47,19 +47,12 @@ def versions() -> dict[str, str]:
 
 LOSSLESS_FOLDERS = {
     "bmp",
-    "farbfeld",
     "fits",
     "gif",
-    "pcx",
     "pnm",
     "png",
     "qoi",
-    "sgi",
-    "sun",
     "tga",
-    "xbm",
-    "xpm",
-    "xwd",
 }
 
 
