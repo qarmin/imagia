@@ -258,6 +258,12 @@ impl ArithmeticDecoder {
         }
     }
 
+    /// Bytes of the buffer not loaded into the decoder yet.
+    pub(crate) fn unread_bytes(&self) -> usize {
+        let whole = self.chunks.len().saturating_sub(self.state.chunk_index) * 4;
+        whole + usize::try_from(self.final_bytes_remaining).unwrap_or(0)
+    }
+
     fn is_past_eof(&self) -> bool {
         self.final_bytes_remaining == Self::FINAL_BYTES_REMAINING_EOF
     }

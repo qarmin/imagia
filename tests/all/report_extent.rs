@@ -1,4 +1,4 @@
-//! The extent of `Decode::run_report` of cut files: the rows it counts as read really equal the original rows, and a longer cut never reads fewer of them.
+//! The extent of `Decode::run_report` of cut files: the rows it counts as read really equal the original rows (for lossy formats the rows of the whole file's decode), and a longer cut never reads fewer of them.
 #![cfg(feature = "common")]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
@@ -6,7 +6,7 @@ use imagia::{ColorType, Decode, Encode, Format, Image, Verdict};
 
 const WIDTH: u32 = 61;
 const HEIGHT: u32 = 37;
-const CUTS: usize = 20;
+const CUTS: usize = 100;
 
 fn picture() -> Image {
     let mut state = 7_u32;
@@ -19,9 +19,34 @@ fn picture() -> Image {
     Image::from_u8(WIDTH, HEIGHT, ColorType::Rgb, data).unwrap()
 }
 
+/// Compressible content: a macroblock or a pixel row costs only a few bytes, so a cut is noticed many of them later.
+fn smooth_picture() -> Image {
+    let data: Vec<u8> = (0..WIDTH * HEIGHT)
+        .flat_map(|i| {
+            let (x, y) = (i % WIDTH, i / WIDTH);
+            [(x * 4) as u8, (y * 6) as u8, ((x + y) * 2) as u8]
+        })
+        .collect();
+    Image::from_u8(WIDTH, HEIGHT, ColorType::Rgb, data).unwrap()
+}
+
 fn check(name: &str, format: Format, encode: Encode) {
-    let source = picture();
-    let bytes = source.encode(encode).unwrap();
+    for (kind, source) in [("noise", picture()), ("smooth", smooth_picture())] {
+        let bytes = source.encode(encode).unwrap();
+        check_against(&format!("{name} {kind}"), format, &bytes, &source);
+    }
+}
+
+/// Lossy files are compared with the decode of the whole file: the rows counted as read must equal it.
+fn check_lossy(name: &str, format: Format, encode: Encode) {
+    for (kind, source) in [("noise", picture()), ("smooth", smooth_picture())] {
+        let bytes = source.encode(encode).unwrap();
+        let whole = Decode::new(&bytes).format(format).run().unwrap();
+        check_against(&format!("{name} {kind}"), format, &bytes, &whole);
+    }
+}
+
+fn check_against(name: &str, format: Format, bytes: &[u8], source: &Image) {
     let row_len = WIDTH as usize * 3;
     let mut previous = 0;
     for k in 1..CUTS {
@@ -113,4 +138,39 @@ fn tiff() {
             tile: 16,
         },
     );
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn jpeg_lossy() {
+    check_lossy("jpeg", Format::Jpeg, Encode::JPEG_DEFAULT);
+    check_lossy(
+        "jpeg restart",
+        Format::Jpeg,
+        Encode::JpegRestart {
+            quality: 90,
+            subsampling: imagia::Subsampling::S420,
+            interval: 2,
+            optimize: false,
+        },
+    );
+}
+
+#[cfg(feature = "webp")]
+#[test]
+fn webp_lossy() {
+    check_lossy("webp lossy", Format::Webp, Encode::WebpLossy { quality: 80 });
+}
+
+#[cfg(feature = "jpeg2000")]
+#[test]
+fn jpeg2000_lossy() {
+    let tiled = Encode::Jpeg2000LossyTiled {
+        quality: 80,
+        resolutions: 3,
+        codeblock: 32,
+        tile: 16,
+        parts: 1,
+    };
+    check_lossy("jpeg2000 tiles", Format::Jpeg2000, tiled);
 }

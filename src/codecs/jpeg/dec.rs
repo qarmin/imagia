@@ -1367,7 +1367,13 @@ fn decode_sequential<const AVX2: bool>(
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
     if partial {
-        let valid = first_failed_row.map_or(out.height, |row| (row * frame.comps[0].strip_rows).min(out.height));
+        let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
+        let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
+        let valid = first_failed_row.map_or(out.height, |row| {
+            (row * frame.comps[0].strip_rows)
+                .saturating_sub(upsampling_reach)
+                .min(out.height)
+        });
         crate::report::record_rows(valid, out.height);
     }
     Ok(())
