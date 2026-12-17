@@ -54,6 +54,10 @@ impl BandState {
                 if let Some(cutoffs) = cutoffs {
                     return rd::cumulative(block, style, cutoffs);
                 }
+                if style & t1::STYLE_HT != 0 && layers == 2 {
+                    // the cleanup pass in the first layer, the refinement passes (one segment) in the second
+                    return vec![block.passes.min(1), block.passes];
+                }
                 (0..layers)
                     .map(|layer| {
                         if layer + 1 == layers {

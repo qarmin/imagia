@@ -304,7 +304,8 @@ pub(crate) fn encode_with(
     if order > 4 {
         return Err(Error::InvalidArgument("JPEG 2000 progression order above 4".into()));
     }
-    if layers > 1 && (ht || style & t1::STYLE_BYPASS != 0 || layers > 255) {
+    let ht_layers = ht && refine && layers == 2;
+    if layers > 1 && ((ht && !ht_layers) || style & t1::STYLE_BYPASS != 0 || layers > 255) {
         return Err(Error::unsupported(
             "jpeg2000",
             "several layers with HTJ2K or the bypass style, or more than 255",
@@ -465,7 +466,7 @@ pub(crate) fn encode_with(
                 block_exponents(0).0,
                 block_exponents(0).1,
                 level_origin(levels),
-                layers > 1,
+                layers > 1 && !ht,
                 energy_of(0, levels, false, false),
                 threads,
             )?]);
@@ -484,7 +485,7 @@ pub(crate) fn encode_with(
                         block_exponents(r + 1).0,
                         block_exponents(r + 1).1,
                         band_origin(levels - 1 - r, orientations[k]),
-                        layers > 1,
+                        layers > 1 && !ht,
                         energy_of(first + k, levels - r, k != 1, k != 0),
                         threads,
                     )?);
@@ -534,7 +535,15 @@ pub(crate) fn encode_with(
                             .map(|bands| {
                                 bands
                                     .into_iter()
-                                    .map(|b| BandState::new(b, layers, top_plane, style, cutoffs.as_deref()))
+                                    .map(|b| {
+                                        BandState::new(
+                                            b,
+                                            layers,
+                                            top_plane,
+                                            if ht { t1::STYLE_HT } else { style },
+                                            cutoffs.as_deref(),
+                                        )
+                                    })
                                     .collect()
                             })
                             .collect()

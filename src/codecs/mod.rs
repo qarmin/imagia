@@ -932,7 +932,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Htj2kLossyRefined {
             quality,
             decompositions,
-        } => htj2k::encode_refined(image, decompositions, quality, threads),
+        } => htj2k::encode_refined(image, decompositions, quality, false, threads),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kLossyRefinedLayers {
+            quality,
+            decompositions,
+        } => htj2k::encode_refined(image, decompositions, quality, true, threads),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]

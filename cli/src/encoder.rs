@@ -257,6 +257,9 @@ pub struct EncodeArgs {
     /// JPEG 2000 quality layers (2 or more) chosen by rate-distortion slope instead of by bit plane [default: false]
     #[arg(long)]
     pub rd_layers: Option<bool>,
+    /// Lossy HTJ2K with significance propagation and magnitude refinement passes (smaller files, tiny samples may be lost); with `--layers 2` they go to a second layer [default: false]
+    #[arg(long)]
+    pub ht_refine: Option<bool>,
     /// Lossy JPEG 2000 and HTJ2K: highest quality whose file is at most this many bytes
     #[arg(long)]
     pub max_bytes: Option<u64>,
@@ -307,10 +310,11 @@ enum Param {
     Precinct,
     RdLayers,
     MaxBytes,
+    HtRefine,
 }
 
 impl Param {
-    const ALL: [Self; 40] = [
+    const ALL: [Self; 41] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -351,6 +355,7 @@ impl Param {
         Self::Precinct,
         Self::RdLayers,
         Self::MaxBytes,
+        Self::HtRefine,
     ];
 
     const fn flag(self) -> &'static str {
@@ -395,6 +400,7 @@ impl Param {
             Self::Precinct => "--precinct",
             Self::RdLayers => "--rd-layers",
             Self::MaxBytes => "--max-bytes",
+            Self::HtRefine => "--ht-refine",
         }
     }
 
@@ -446,6 +452,7 @@ impl EncodeArgs {
             Param::Precinct => self.precinct.is_some(),
             Param::RdLayers => self.rd_layers.is_some(),
             Param::MaxBytes => self.max_bytes.is_some(),
+            Param::HtRefine => self.ht_refine.is_some(),
         }
     }
 
@@ -799,6 +806,19 @@ impl Reader<'_> {
                         decompositions,
                     };
                 }
+                if let (Some(quality), true) = (quality, self.take(Param::HtRefine, a.ht_refine, false)) {
+                    return if self.take(Param::Layers, a.layers, 1) == 2 {
+                        Encode::Htj2kLossyRefinedLayers {
+                            quality,
+                            decompositions,
+                        }
+                    } else {
+                        Encode::Htj2kLossyRefined {
+                            quality,
+                            decompositions,
+                        }
+                    };
+                }
                 let parts = self.take(Param::TileParts, a.tile_parts, 1);
                 match (self.take(Param::Tile, a.tile, 0), quality) {
                     (0, None) if parts <= 1 => Encode::Htj2k { decompositions, rpcl },
@@ -1024,6 +1044,7 @@ mod tests {
             Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
             Encode::Htj2kLossy { .. }
             | Encode::Htj2kLossyRefined { .. }
+            | Encode::Htj2kLossyRefinedLayers { .. }
             | Encode::Htj2kSize { .. }
             | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,

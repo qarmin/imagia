@@ -272,3 +272,54 @@ fn refined_streams_decode_like_openjph_and_stay_close_to_the_source() {
         }
     }
 }
+
+#[test]
+fn two_layer_refined_streams_decode_like_the_single_layer_ones() {
+    let dir = test_dir();
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tools/openjph-build/src/apps/ojph_expand/ojph_expand");
+    for (name, w, h, color) in [("rgb", 64, 48, ColorType::Rgb), ("gray", 97, 71, ColorType::Gray)] {
+        let image = picture(w, h, color);
+        for quality in [95u8, 60] {
+            let single = image
+                .encode(Encode::Htj2kLossyRefined {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            let layered = image
+                .encode(Encode::Htj2kLossyRefinedLayers {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            assert_eq!(
+                decode(&layered).unwrap(),
+                decode(&single).unwrap(),
+                "{name} q{quality}: layers change the picture"
+            );
+            let path = dir.join(format!("layers_{name}_{quality}.j2c"));
+            std::fs::write(&path, &layered).unwrap();
+            if !tool.exists() {
+                eprintln!("OpenJPH master not built, skipped");
+                continue;
+            }
+            let Some(pnm) = expand_with(
+                &tool,
+                &path,
+                &dir.join(format!("layers_{name}_{quality}.{}", ext(color))),
+            ) else {
+                continue;
+            };
+            let Pixels::U8(ours) = decode(&layered).unwrap().pixels().clone() else {
+                unreachable!()
+            };
+            let worst = netpbm_samples(&pnm)
+                .iter()
+                .zip(&ours)
+                .map(|(&a, &b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "{name} q{quality}: OpenJPH differs by {worst}");
+        }
+    }
+}

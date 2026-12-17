@@ -332,6 +332,11 @@ pub enum Encode {
         quality: u8,
         decompositions: u8,
     },
+    /// [`Encode::Htj2kLossyRefined`] in two quality layers: the cleanup passes in the first, the significance propagation and magnitude refinement passes in the second, so a decoder that stops after the first layer gets the coarser picture.
+    Htj2kLossyRefinedLayers {
+        quality: u8,
+        decompositions: u8,
+    },
     Jxl,
     /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
@@ -466,6 +471,7 @@ impl Encode {
             Self::Htj2k { .. }
             | Self::Htj2kLossy { .. }
             | Self::Htj2kLossyRefined { .. }
+            | Self::Htj2kLossyRefinedLayers { .. }
             | Self::Htj2kSize { .. }
             | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,

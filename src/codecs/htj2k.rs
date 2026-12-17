@@ -17,7 +17,13 @@ pub(crate) fn encode(
 }
 
 /// [`encode`] with the significance propagation and magnitude refinement passes (needs a `quality`).
-pub(crate) fn encode_refined(image: &Image, decompositions: u8, quality: u8, threads: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode_refined(
+    image: &Image,
+    decompositions: u8,
+    quality: u8,
+    two_layers: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
     super::j2k::encode_profile(
         image,
         decompositions.saturating_add(1),
@@ -27,6 +33,7 @@ pub(crate) fn encode_refined(image: &Image, decompositions: u8, quality: u8, thr
         Profile {
             ht: true,
             ht_refine: true,
+            layers: if two_layers { 2 } else { 1 },
             ..Profile::default()
         },
     )
