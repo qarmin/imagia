@@ -60,6 +60,8 @@ impl Filter {
     }
 }
 
+const FULL_RANGE: u32 = u16::MAX as u32;
+
 fn pixel_type(color: ColorType, wide: bool) -> PixelType {
     match (color, wide) {
         (ColorType::Gray, false) => PixelType::U8,
@@ -98,10 +100,19 @@ impl Image {
         let wide = matches!(self.pixels(), Pixels::U16(_));
         let pt = pixel_type(self.color(), wide);
         let widened;
+        let max = u32::from(self.max_value());
+        // the library premultiplies with 16-bit arithmetic, so alpha of a shallower picture has to span 0..=65535
+        let stretch = wide && self.color().has_alpha() && max != u32::from(u16::MAX);
         let bytes: &[u8] = match self.pixels() {
             Pixels::U8(v) => v,
             Pixels::U16(v) => {
-                widened = v.iter().flat_map(|s| s.to_ne_bytes()).collect::<Vec<u8>>();
+                widened = if stretch {
+                    v.iter()
+                        .flat_map(|&s| (((u32::from(s) * FULL_RANGE + max / 2) / max) as u16).to_ne_bytes())
+                        .collect::<Vec<u8>>()
+                } else {
+                    v.iter().flat_map(|s| s.to_ne_bytes()).collect::<Vec<u8>>()
+                };
                 &widened
             }
         };
@@ -126,14 +137,15 @@ impl Image {
             .map_err(|e| Error::InvalidArgument(e.to_string()))?;
         let out = dst.into_vec();
         let pixels = if wide {
-            let max = self.max_value();
-            Pixels::U16(
-                out.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|&p| u16::from_ne_bytes(p).min(max))
-                    .collect(),
-            )
+            let limit = self.max_value();
+            let samples = out.as_chunks::<2>().0.iter().map(|&p| u16::from_ne_bytes(p));
+            Pixels::U16(if stretch {
+                samples
+                    .map(|s| ((u32::from(s) * max + FULL_RANGE / 2) / FULL_RANGE) as u16)
+                    .collect()
+            } else {
+                samples.map(|s| s.min(limit)).collect()
+            })
         } else {
             Pixels::U8(out)
         };
