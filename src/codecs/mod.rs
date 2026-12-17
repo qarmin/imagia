@@ -812,6 +812,29 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             },
         ),
         #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000Precincts {
+            resolutions,
+            codeblock,
+            precinct,
+            tile,
+            layers,
+            order,
+            quality,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            quality,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                precinct,
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Size {
             max_bytes,
             resolutions,

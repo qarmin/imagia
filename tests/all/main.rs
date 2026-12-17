@@ -68,6 +68,7 @@ mod icc;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
 mod j2k_partial;
+mod j2k_precincts;
 mod j2k_styles;
 #[cfg(feature = "jpeg2000")]
 mod j2k_subsampled;

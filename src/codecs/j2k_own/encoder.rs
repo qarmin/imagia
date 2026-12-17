@@ -1,13 +1,15 @@
-//! Reversible JPEG 2000 encoder: one tile, one layer, LRCP, one precinct per resolution, 5/3 wavelet, default
-//! code-block style. Shares the geometry conventions of `tile.rs` (precinct size 2^15, blocks aligned to the origin).
+//! JPEG 2000 encoder (5/3 or 9/7 wavelet, MQ or HT block coder, tiles, layers, progression orders, precincts). Shares the
+//! geometry conventions of `tile.rs` (precinct size 2^15 unless asked, blocks aligned to the origin).
 
 use super::{
     dwt, ht_enc,
     t1::{self, Orientation},
+    tile::{ComponentGrid, Rect, ResolutionGrid, volume_order},
 };
 use crate::{Error, Result};
 
 const GUARD_BITS: u32 = 3;
+const MAX_PRECINCT_EXPONENT: u8 = 15;
 
 struct BitWriter {
     out: Vec<u8>,
@@ -137,6 +139,7 @@ impl TagTreeEncoder {
     }
 }
 
+#[derive(Default)]
 struct EncodedBlock {
     segments: Vec<Vec<u8>>,
     passes: u32,
@@ -150,6 +153,38 @@ struct BandBlocks {
     across: usize,
     down: usize,
     blocks: Vec<EncodedBlock>,
+    /// Band rectangle in band coordinates and the code-block size exponents (blocks sit on the grid of the band).
+    rect: Rect,
+    cb: (usize, usize),
+}
+
+impl BandBlocks {
+    /// The blocks that lie in `region` (band coordinates, a precinct's part of the band), moved out of `self`.
+    fn take_region(&mut self, (x0, y0, x1, y1): Rect) -> Self {
+        let (cw, ch) = self.cb;
+        let mut part = Self {
+            across: 0,
+            down: 0,
+            blocks: Vec::new(),
+            rect: (x0, y0, x1, y1),
+            cb: self.cb,
+        };
+        if x1 <= x0 || y1 <= y0 {
+            return part;
+        }
+        let (grid_x, grid_y) = (self.rect.0 >> cw, self.rect.1 >> ch);
+        let (bx0, bx1) = (x0 >> cw, x1.div_ceil(1 << cw));
+        let (by0, by1) = (y0 >> ch, y1.div_ceil(1 << ch));
+        part.across = bx1 - bx0;
+        part.down = by1 - by0;
+        for by in by0..by1 {
+            for bx in bx0..bx1 {
+                let at = (by - grid_y) * self.across + (bx - grid_x);
+                part.blocks.push(std::mem::take(&mut self.blocks[at]));
+            }
+        }
+        part
+    }
 }
 
 /// Variants of the codestream the encoder can write.
@@ -172,6 +207,8 @@ pub(crate) struct Profile {
     pub order: u8,
     /// Tile-parts per tile (0 and 1: one); the packets are divided evenly, at most 255.
     pub tile_parts: u32,
+    /// Precinct size exponent (1 to 15, every resolution; the code blocks shrink to fit); 0: one precinct per resolution.
+    pub precinct: u8,
 }
 
 fn encode_band(
@@ -259,7 +296,43 @@ fn encode_band(
         })
     });
     let blocks = encoded.into_iter().collect::<Result<Vec<_>>>()?;
-    Ok(BandBlocks { across, down, blocks })
+    Ok(BandBlocks {
+        across,
+        down,
+        blocks,
+        rect: (ox, oy, ox + plane.w, oy + plane.h),
+        cb: (cb_w, cb_h),
+    })
+}
+
+/// Cuts the bands of one resolution into the blocks of every precinct, in precinct raster order.
+fn split_precincts(bands: &mut [BandBlocks], grid: &ResolutionGrid, resolution: usize) -> Vec<Vec<BandBlocks>> {
+    let (band_x, band_y) = if resolution == 0 {
+        (grid.ppx, grid.ppy)
+    } else {
+        (grid.ppx - 1, grid.ppy - 1)
+    };
+    let (grid_x, grid_y) = (grid.rect.0 >> grid.ppx, grid.rect.1 >> grid.ppy);
+    let mut out = Vec::with_capacity(grid.across * grid.down);
+    for py in 0..grid.down {
+        for px in 0..grid.across {
+            out.push(
+                bands
+                    .iter_mut()
+                    .map(|band| {
+                        let rect = band.rect;
+                        band.take_region((
+                            rect.0.max((grid_x + px) << band_x),
+                            rect.1.max((grid_y + py) << band_y),
+                            rect.2.min((grid_x + px + 1) << band_x),
+                            rect.3.min((grid_y + py + 1) << band_y),
+                        ))
+                    })
+                    .collect(),
+            );
+        }
+    }
+    out
 }
 
 fn write_passes(bits: &mut BitWriter, passes: u32) {
@@ -496,6 +569,17 @@ pub(crate) fn encode_with(
     };
     let band_exponents: Vec<u32> = steps.iter().map(|s| s.0).collect();
     let max_planes_of = |band: usize| GUARD_BITS + band_exponents[band] - 1;
+    if profile.precinct > MAX_PRECINCT_EXPONENT {
+        return Err(Error::InvalidArgument(
+            "JPEG 2000 precinct size exponent above 15".into(),
+        ));
+    }
+    let precinct_exponent = if profile.precinct == 0 {
+        MAX_PRECINCT_EXPONENT
+    } else {
+        profile.precinct
+    };
+    let precinct_sizes = vec![(usize::from(precinct_exponent), usize::from(precinct_exponent)); levels + 1];
 
     let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<Vec<u8>>> {
         let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
@@ -591,6 +675,13 @@ pub(crate) fn encode_with(
                 _ => (x >> 1, y >> 1),
             }
         };
+        let tile_rect = (ox, oy, ox + w, oy + h);
+        let grid = ComponentGrid::new(tile_rect, (1, 1), levels, &precinct_sizes);
+        let block_exponents = |r: usize| {
+            let (ppx, ppy) = precinct_sizes[r];
+            let (band_x, band_y) = if r == 0 { (ppx, ppy) } else { (ppx - 1, ppy - 1) };
+            (cb_exp.min(band_x), cb_exp.min(band_y))
+        };
         let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
         for (ll, details) in &decomposed {
             let max_planes = max_planes_of;
@@ -602,8 +693,8 @@ pub(crate) fn encode_with(
                 style,
                 Orientation::Ll,
                 max_planes(0),
-                cb_exp,
-                cb_exp,
+                block_exponents(0).0,
+                block_exponents(0).1,
                 level_origin(levels),
                 layers > 1,
                 threads,
@@ -620,8 +711,8 @@ pub(crate) fn encode_with(
                         style,
                         orientations[k],
                         max_planes(first + k),
-                        cb_exp,
-                        cb_exp,
+                        block_exponents(r + 1).0,
+                        block_exponents(r + 1).1,
                         band_origin(levels - 1 - r, orientations[k]),
                         layers > 1,
                         threads,
@@ -632,54 +723,56 @@ pub(crate) fn encode_with(
             component_packets.push(resolutions);
         }
 
-        let top_plane = component_packets
+        let precincts: Vec<Vec<Vec<Vec<BandBlocks>>>> = component_packets
+            .into_iter()
+            .map(|resolutions| {
+                resolutions
+                    .into_iter()
+                    .enumerate()
+                    .map(|(r, mut bands)| split_precincts(&mut bands, &grid.resolutions[r], r))
+                    .collect()
+            })
+            .collect();
+        let top_plane = precincts
             .iter()
+            .flatten()
             .flatten()
             .flatten()
             .flat_map(|band| band.blocks.iter().map(|b| b.numbps))
             .max()
             .unwrap_or(0);
-        let mut states: Vec<Vec<Vec<BandState>>> = component_packets
+        let mut states: Vec<Vec<Vec<Vec<BandState>>>> = precincts
             .into_iter()
             .map(|resolutions| {
                 resolutions
                     .into_iter()
-                    .map(|bands| {
-                        bands
+                    .map(|precincts| {
+                        precincts
                             .into_iter()
-                            .map(|b| BandState::new(b, layers, top_plane))
+                            .map(|bands| {
+                                bands
+                                    .into_iter()
+                                    .map(|b| BandState::new(b, layers, top_plane))
+                                    .collect()
+                            })
                             .collect()
                     })
                     .collect()
             })
             .collect();
         let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
-        // One precinct per resolution, so the position loops of RPCL, PCRL and CPRL have a single step.
-        let sequence: Vec<(usize, usize, usize)> = match order {
-            0 => (0..layer_count)
-                .flat_map(|l| (0..resolution_count).flat_map(move |r| (0..component_count).map(move |c| (l, r, c))))
-                .collect(),
-            1 => (0..resolution_count)
-                .flat_map(|r| (0..layer_count).flat_map(move |l| (0..component_count).map(move |c| (l, r, c))))
-                .collect(),
-            2 => (0..resolution_count)
-                .flat_map(|r| (0..component_count).flat_map(move |c| (0..layer_count).map(move |l| (l, r, c))))
-                .collect(),
-            _ => (0..component_count)
-                .flat_map(|c| (0..resolution_count).flat_map(move |r| (0..layer_count).map(move |l| (l, r, c))))
-                .collect(),
-        };
-        // A resolution without samples has no precinct and so no packets.
-        let is_empty = |r: usize| {
-            let level = levels - r;
-            let (x0, y0) = (ox.div_ceil(1 << level), oy.div_ceil(1 << level));
-            (ox + w).div_ceil(1 << level) == x0 || (oy + h).div_ceil(1 << level) == y0
-        };
-        let packets: Vec<Vec<u8>> = sequence
-            .into_iter()
-            .filter(|&(_, r, _)| !is_empty(r))
-            .map(|(layer, r, c)| packet(&mut states[c][r], layer, if ht { t1::STYLE_HT } else { style }))
-            .collect();
+        let grids = vec![grid; component_count];
+        let packets: Vec<Vec<u8>> = volume_order(
+            order,
+            0..resolution_count,
+            0..component_count,
+            layer_count,
+            tile_rect,
+            &grids,
+        )
+        .into_iter()
+        .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
+        .collect();
         let parts = (profile.tile_parts.clamp(1, 255) as usize).min(packets.len().max(1));
         let per_part = packets.len().div_ceil(parts).max(1);
         Ok(packets.chunks(per_part).map(|chunk| chunk.concat()).collect())
@@ -739,8 +832,8 @@ pub(crate) fn encode_with(
         cap.extend_from_slice(&ccap.to_be_bytes());
         marker(&mut out, 0x50, &cap);
     }
-    let cod = [
-        0,
+    let mut cod = vec![
+        u8::from(profile.precinct != 0),
         order,
         0,
         layers as u8,
@@ -751,6 +844,9 @@ pub(crate) fn encode_with(
         if ht { 0x40 } else { style },
         u8::from(step.is_none()),
     ];
+    if profile.precinct != 0 {
+        cod.extend(precinct_sizes.iter().map(|&(x, y)| x as u8 | (y as u8) << 4));
+    }
     marker(&mut out, 0x52, &cod);
     let mut qcd = vec![((GUARD_BITS as u8) << 5) | if step.is_some() { 2 } else { 0 }];
     if step.is_some() {

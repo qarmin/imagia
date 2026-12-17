@@ -253,6 +253,16 @@ pub enum Encode {
         tile: u32,
         parts: u8,
     },
+    /// JPEG 2000 with precincts of `2^precinct` samples (1 to 15, in every resolution; code blocks shrink to fit), lossless when `quality` is `None` and the 9/7 wavelet as in [`Self::Jpeg2000Lossy`] otherwise, with `tile`, `layers` and `order` as in [`Self::Jpeg2000With`]. Precincts give packets that cover a part of the picture, so a decoder can fetch a region from a file or a server without the rest.
+    Jpeg2000Precincts {
+        resolutions: u8,
+        codeblock: u8,
+        precinct: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        quality: Option<u8>,
+    },
     /// [`Self::Jpeg2000Lossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
     Jpeg2000Size {
         max_bytes: u64,
@@ -413,6 +423,7 @@ impl Encode {
             | Self::Jpeg2000Lossy { .. }
             | Self::Jpeg2000LossyTiled { .. }
             | Self::Jpeg2000Size { .. }
+            | Self::Jpeg2000Precincts { .. }
             | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
             Self::Htj2k { .. }
             | Self::Htj2kLossy { .. }
