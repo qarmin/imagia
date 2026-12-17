@@ -30,7 +30,7 @@ pub enum TiffCompression {
     Deflate,
     /// Zstandard (compression 50000), predictor 2 like Deflate.
     Zstd,
-    /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
+    /// CCITT Group 4 for 1-bit gray images (strips only, photometric `WhiteIsZero`).
     CcittG4,
 }
 
@@ -53,7 +53,7 @@ pub enum Quantizer {
     /// Median cut over the distinct colours: fast and exact for images with few colours.
     #[default]
     MedianCut,
-    /// NeuQuant neural network trained on every `sample_factor`-th pixel (1 to 30; 1 is the best and slowest): smoother palettes for photos.
+    /// `NeuQuant` neural network trained on every `sample_factor`-th pixel (1 to 30; 1 is the best and slowest): smoother palettes for photos.
     NeuQuant { sample_factor: u8 },
 }
 
@@ -177,7 +177,7 @@ pub enum Encode {
         rows: u16,
     },
     /// Lossless JPEG-LS (`near` must be 0) of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to
-    /// 3), the CharLS extension outside T.87; CharLS reads it for 8 and 16 bits.
+    /// 3), the `CharLS` extension outside T.87; `CharLS` reads it for 8 and 16 bits.
     JpegLsHp {
         near: u8,
         transform: u8,
@@ -213,7 +213,7 @@ pub enum Encode {
     TiffWith {
         compression: TiffCompression,
     },
-    /// BigTIFF (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
+    /// `BigTIFF` (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
     BigTiff {
         compression: TiffCompression,
         tile: Option<u16>,
@@ -346,7 +346,7 @@ pub enum Encode {
         decompositions: u8,
     },
     Jxl,
-    /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    /// JPEG XL `VarDCT` (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
@@ -363,7 +363,7 @@ pub enum Encode {
     /// Portable float map (32-bit float, samples divided by the maximum of their bit depth).
     Pfm,
     Bmp,
-    /// 8-bit gray BMP with BI_RLE8 compression.
+    /// 8-bit gray BMP with `BI_RLE8` compression.
     BmpRle,
     /// TGA with a colour map (type 1, or 9 with run-length packets) for gray and RGB images with at most 256 colours.
     TgaPalette {
@@ -393,7 +393,7 @@ pub enum Encode {
         x: u16,
         y: u16,
     },
-    /// Photoshop PSD (merged image, PackBits).
+    /// Photoshop PSD (merged image, `PackBits`).
     Psd,
     Icns,
     Hdr,

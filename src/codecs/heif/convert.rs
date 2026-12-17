@@ -91,7 +91,7 @@ fn pq_oetf(y: f32) -> f32 {
     ((C1 + C2 * p) / (1.0 + C3 * p)).powf(M2)
 }
 
-/// ICtCp with the PQ transfer (BT.2100) to PQ encoded RGB in BT.2020 primaries; `i` is 0..1, `ct` and `cp` centred.
+/// `ICtCp` with the PQ transfer (BT.2100) to PQ encoded RGB in BT.2020 primaries; `i` is 0..1, `ct` and `cp` centred.
 fn ictcp_pq_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     let lp = i + 0.008_609_037 * ct + 0.111_029_625 * cp;
     let mp = i - 0.008_609_037 * ct - 0.111_029_625 * cp;
@@ -127,7 +127,7 @@ fn hlg_oetf(y: f32) -> f32 {
     }
 }
 
-/// ICtCp with the HLG transfer (BT.2100) to HLG encoded BT.2020 RGB, without any OOTF.
+/// `ICtCp` with the HLG transfer (BT.2100) to HLG encoded BT.2020 RGB, without any OOTF.
 fn ictcp_hlg_to_rgb(i: f32, ct: f32, cp: f32) -> (f32, f32, f32) {
     let lp = i + 0.015_718_58 * ct + 0.209_581_07 * cp;
     let mp = i - 0.015_718_58 * ct - 0.209_581_07 * cp;

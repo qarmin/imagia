@@ -196,7 +196,7 @@ fn fdct_transpose16([a, b, c, d]: [__m256i; 4]) -> [__m256i; 4] {
 }
 
 /// `DODCT` of `jfdctint-avx2.asm`: islow on 16-bit lanes, the multiplications regrouped into `pmaddwd` pairs
-/// (exactly the same integers). In: data1_0, data3_2, data4_5, data6_7; out: data0_4, data3_1, data2_6, data7_5.
+/// (exactly the same integers). In: `data1_0`, `data3_2`, `data4_5`, `data6_7`; out: `data0_4`, `data3_1`, `data2_6`, `data7_5`.
 #[inline(always)]
 fn fdct_pass16<const SECOND: bool>(d10: __m256i, d32: __m256i, d45: __m256i, d67: __m256i) -> [__m256i; 4] {
     const F_0_298: i16 = 2446;

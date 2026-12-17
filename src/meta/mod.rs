@@ -489,7 +489,7 @@ fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
     }
 }
 
-/// WebP carries the bare datasets in an `IPTC` chunk (the ImageMagick convention).
+/// WebP carries the bare datasets in an `IPTC` chunk (the `ImageMagick` convention).
 fn raw_iptc_editor() -> BlockEditor<Iptc> {
     BlockEditor {
         kind: Kind::Iptc,

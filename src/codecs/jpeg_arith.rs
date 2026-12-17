@@ -147,7 +147,7 @@ impl<'a> Engine<'a> {
         self.pos
     }
 
-    /// Moves past the RSTn marker at or after the current position and starts a fresh interval; `None` when the next
+    /// Moves past the `RSTn` marker at or after the current position and starts a fresh interval; `None` when the next
     /// marker is not a restart marker.
     pub fn restart(&mut self) -> Option<u8> {
         let mut p = self.pos;

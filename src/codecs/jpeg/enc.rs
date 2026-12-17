@@ -266,7 +266,7 @@ struct Component {
     table: usize,
     width_in_blocks: usize,
     height_in_blocks: usize,
-    /// The current MCU row of this component (8 * v rows), padded to whole blocks, `stride` = width_in_blocks * 8.
+    /// The current MCU row of this component (8 * v rows), padded to whole blocks, `stride` = `width_in_blocks` * 8.
     plane: Vec<u8>,
     stride: usize,
 }

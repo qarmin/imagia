@@ -5,7 +5,7 @@
 //!
 //! | feature | what |
 //! |---|---|
-//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG, ICNS |
+//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, JPEG XL, AVIF, HEIF, SVG, ICNS |
 //! | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, DPX, PSD |
 //! | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 //! | `resize` | `Image::resize` through `fast_image_resize` |

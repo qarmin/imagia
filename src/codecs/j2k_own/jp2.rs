@@ -30,7 +30,7 @@ pub(super) struct Jp2 {
     pub palette: Option<Palette>,
     pub map: Vec<ComponentMap>,
     pub definitions: Vec<ChannelDefinition>,
-    /// EnumCS of the first colour specification box with method 1 (12 is CMYK).
+    /// `EnumCS` of the first colour specification box with method 1 (12 is CMYK).
     pub enumerated_colourspace: Option<u32>,
 }
 
@@ -181,7 +181,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
     Ok(jp2)
 }
 
-/// The channel order after the channel definitions, as OpenJPEG applies them: a colour channel associated with colour `k` moves to position `k - 1`.
+/// The channel order after the channel definitions, as `OpenJPEG` applies them: a colour channel associated with colour `k` moves to position `k - 1`.
 /// `order` lists which decoded channel sits at each position.
 pub(super) fn reorder_channels(definitions: &[ChannelDefinition], order: &mut [usize]) {
     let mut defs = definitions.to_vec();

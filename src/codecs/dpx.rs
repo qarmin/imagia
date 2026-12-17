@@ -113,7 +113,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 /// Bit offset (above the padding) of datum `k` in a 10-bit method A/B word: RGB(A) fills it from the top, one-element
-/// (luma) images from the bottom, as ImageMagick and FFmpeg write and read them.
+/// (luma) images from the bottom, as `ImageMagick` and `FFmpeg` write and read them.
 fn datum_shift(channels: usize, k: usize) -> usize {
     if channels == 1 { 10 * k } else { 20 - 10 * k }
 }

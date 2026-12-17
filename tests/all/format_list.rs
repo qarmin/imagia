@@ -38,7 +38,7 @@ fn enabled_agrees_with_the_decoders() {
     );
 }
 
-/// Every extension of every format, written by ImageMagick where it can: the content must be detected as the format
+/// Every extension of every format, written by `ImageMagick` where it can: the content must be detected as the format
 /// the extension maps to, and decode.
 #[test]
 #[allow(clippy::print_stderr, clippy::unwrap_used)]

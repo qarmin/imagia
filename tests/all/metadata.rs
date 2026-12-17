@@ -1,4 +1,4 @@
-//! Raw metadata and orientation from the files in tests/metadata (written by scripts/make_metadata_fixtures.py).
+//! Raw metadata and orientation from the files in tests/metadata (written by `scripts/make_metadata_fixtures.py`).
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 

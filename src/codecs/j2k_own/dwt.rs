@@ -270,7 +270,7 @@ pub(crate) fn deinterleave<T: Copy + Default>(plane: &[T], w: usize, h: usize, p
 
 macro_rules! plane_forward {
     ($forward:ident, $forward_1d:ident, $t:ty) => {
-        /// Forward transform of a plane: columns first, then rows (T.800 2D_SD); the result is interleaved.
+        /// Forward transform of a plane: columns first, then rows (T.800 `2D_SD`); the result is interleaved.
         pub(crate) fn $forward(plane: &mut [$t], w: usize, h: usize, parity: (usize, usize)) {
             let mut column = vec![<$t>::default(); h];
             for x in 0..w {
@@ -378,7 +378,7 @@ fn vertical_97(buf: &mut [f32], bw: usize, parity: usize) {
     }
 }
 
-/// Inverse of an interleaved plane: rows first, then columns (T.800 2D_SR); `threads` bounds the workers of both passes.
+/// Inverse of an interleaved plane: rows first, then columns (T.800 `2D_SR`); `threads` bounds the workers of both passes.
 pub(crate) fn inverse_53_2d(plane: &mut [i32], w: usize, h: usize, parity: (usize, usize), threads: usize) {
     let band = h.div_ceil(crate::threading::resolve(threads) * 4).max(1) * w.max(1);
     crate::threading::for_each_chunk_mut(&mut plane[..w * h], band, threads, |_, rows| {

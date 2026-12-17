@@ -1,4 +1,4 @@
-//! JPEG 2000 precincts of `Encode::Jpeg2000Precincts`: our decoder and OpenJPEG read them, every progression order.
+//! JPEG 2000 precincts of `Encode::Jpeg2000Precincts`: our decoder and `OpenJPEG` read them, every progression order.
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 

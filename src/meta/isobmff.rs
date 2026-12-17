@@ -374,7 +374,7 @@ fn rebuild_iref(bytes: &[u8], b: &BoxAt, removed: &[u32]) -> Result<Vec<u8>> {
 fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 16);
     if let Ok(size) = u32::try_from(body.len() + 8) {
-        out.extend_from_slice(&size.to_be_bytes())
+        out.extend_from_slice(&size.to_be_bytes());
     } else {
         out.extend_from_slice(&1_u32.to_be_bytes());
         out.extend_from_slice(&kind);

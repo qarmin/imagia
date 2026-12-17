@@ -446,7 +446,7 @@ mod edit {
             const RDF: &str = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"></rdf:Description></rdf:RDF>";
             if let Some(rdf) = elements.iter().find(|e| e.name == "rdf:RDF") {
                 if let Some(close) = &rdf.close {
-                    self.text.insert_str(close.start, DESCRIPTION)
+                    self.text.insert_str(close.start, DESCRIPTION);
                 } else {
                     let end = rdf.open.end;
                     self.text
@@ -457,7 +457,7 @@ mod edit {
                 .find(|e| e.name.ends_with(":xmpmeta") || e.name == "xmpmeta")
             {
                 if let Some(close) = &meta.close {
-                    self.text.insert_str(close.start, RDF)
+                    self.text.insert_str(close.start, RDF);
                 } else {
                     let end = meta.open.end;
                     let name = meta.name.clone();
@@ -493,7 +493,7 @@ mod edit {
                 .ok_or_else(|| Error::corrupt(CODEC, "no rdf:Description"))?;
             let description = &elements[index];
             if let Some(close) = &description.close {
-                self.text.insert_str(close.start, xml)
+                self.text.insert_str(close.start, xml);
             } else {
                 let end = description.open.end;
                 self.text.replace_range(end - 2..end, "></rdf:Description>");

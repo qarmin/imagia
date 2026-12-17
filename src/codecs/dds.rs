@@ -1,4 +1,4 @@
-//! DirectDraw Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
+//! `DirectDraw` Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
 //! with channel masks, DXT1-5 (BC1-BC3), BC4 and BC5, unsigned and signed (-127..127 to 0..255; as gray and as RGB with a zero blue channel), and the same through
 //! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 

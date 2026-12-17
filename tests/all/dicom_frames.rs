@@ -1,5 +1,5 @@
 //! `dicom::decode_frame` with what the DICOM header adds to the codestream: Photometric Interpretation of RGB JPEG
-//! and YBR_FULL lossless frames, signed JPEG 2000 components, the uncompressed and deflated encapsulated syntaxes.
+//! and `YBR_FULL` lossless frames, signed JPEG 2000 components, the uncompressed and deflated encapsulated syntaxes.
 //! Checked against pydicom (pylibjpeg-libjpeg, -openjpeg, -rle) on its test files by a script, these tests keep the
 //! rules.
 #![cfg(all(
@@ -31,7 +31,7 @@ fn shape(image: &Image, photometric: Photometric) -> FrameShape {
     }
 }
 
-/// Removes every APPn segment (JFIF, Adobe) of a JPEG stream.
+/// Removes every `APPn` segment (JFIF, Adobe) of a JPEG stream.
 fn strip_app(jpeg: &[u8]) -> Vec<u8> {
     let mut out = jpeg[..2].to_vec();
     let mut at = 2;

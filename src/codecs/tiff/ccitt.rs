@@ -231,9 +231,9 @@ fn codes() -> &'static [CodeTable; 2] {
 pub(super) enum Mode {
     /// Compression 2: 1D runs, every row starts on a byte.
     ModifiedHuffman,
-    /// Compression 3 with T4Options bit 0 clear.
+    /// Compression 3 with `T4Options` bit 0 clear.
     Group3OneD,
-    /// Compression 3 with T4Options bit 0 set: a tag bit after every EOL picks 1D or 2D.
+    /// Compression 3 with `T4Options` bit 0 set: a tag bit after every EOL picks 1D or 2D.
     Group3TwoD,
     Group4,
 }

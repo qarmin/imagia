@@ -355,7 +355,7 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
 }
 
 /// Turns a whole EXIF block (TIFF header, IFD0 and its EXIF, GPS and interoperability directories) into the other byte
-/// order; `little` is its current one. Undefined data such as the MakerNote is kept byte for byte.
+/// order; `little` is its current one. Undefined data such as the `MakerNote` is kept byte for byte.
 fn swap_exif_byte_order(block: &mut [u8], little: bool) -> Result<()> {
     let ifd = exif_u32(block, little, 4)? as usize;
     swap_exif_ifd(block, little, ifd, 0)?;

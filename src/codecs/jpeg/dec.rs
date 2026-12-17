@@ -235,7 +235,7 @@ impl Bits<'_> {
         Err(corrupt("invalid Huffman code"))
     }
 
-    /// Position of the next RSTn marker at or after the read position (stops at any other marker), as its number 0 to 7.
+    /// Position of the next `RSTn` marker at or after the read position (stops at any other marker), as its number 0 to 7.
     fn find_restart(&mut self) -> Option<u8> {
         let mut at = self.at;
         if self.marker.is_some() {
@@ -339,7 +339,7 @@ struct Component {
     tq: usize,
     /// DCT scaled size (8, 4, 2 or 1) chosen as `jpeg_core_output_dimensions` does.
     ssize: usize,
-    /// The last `RING` MCU rows of this component (row r lives in slot (r / strip_rows) % RING).
+    /// The last `RING` MCU rows of this component (row r lives in slot (r / `strip_rows`) % RING).
     plane: Vec<u8>,
     stride: usize,
     /// Sample rows per MCU row at this component's scale.
@@ -668,7 +668,7 @@ impl Parser<'_> {
         })
     }
 
-    /// Moves past the entropy-coded data that `bits` stopped in, to the next marker that is not RSTn.
+    /// Moves past the entropy-coded data that `bits` stopped in, to the next marker that is not `RSTn`.
     fn skip_entropy(&mut self, from: usize) {
         let d = self.data;
         self.at = (from..d.len().saturating_sub(1))
@@ -1373,7 +1373,7 @@ fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// Offsets of the RSTn markers of the scan that starts at `start`, in order; `None` when a marker is out of sequence.
+/// Offsets of the `RSTn` markers of the scan that starts at `start`, in order; `None` when a marker is out of sequence.
 fn restart_offsets(data: &[u8], start: usize) -> Option<Vec<usize>> {
     let mut offsets = Vec::new();
     let mut at = start;

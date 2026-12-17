@@ -1,6 +1,6 @@
 //! Phase One IIQ: a TIFF whose first directory holds the thumbnail, followed at offset 8 by `IIIICwaR` and a
 //! maker directory (u32 offset at 16, all offsets relative to 8; entries of tag, type, count and value as u32). Tags
-//! from the ExifTool PhaseOne table: `0x108`/`0x109` sensor size, `0x10a`/`0x10b` margins, `0x10c`/`0x10d` image size,
+//! from the `ExifTool` `PhaseOne` table: `0x108`/`0x109` sensor size, `0x10a`/`0x10b` margins, `0x10c`/`0x10d` image size,
 //! `0x10e` raw format, `0x10f` sensor data, `0x21c` row offsets, `0x21d` black level, `0x222`/`0x223` and
 //! `0x224`/`0x225` black corrections per row (two values, split at a column) and per column (split at a row),
 //! `0x106` camera to ROMM matrix, `0x107` white balance, `0x100` orientation.
@@ -10,7 +10,7 @@
 //! pick from `LENGTHS`; no zeros keeps the length); length 14 means a plain 16-bit value, otherwise the field minus
 //! `2^(len-1) - 1` is added to the previous sample of the same parity (0 at the row start). The columns after the last
 //! full group are plain 16-bit values. Samples are shifted left by 2; IIQ S samples below 256 are codes of the square
-//! curve `i * i / 3.969` before that. IIQ Sv2 rows: see `decode_row_v2`. Derived from sample files and checked against LibRaw's mosaic.
+//! curve `i * i / 3.969` before that. IIQ Sv2 rows: see `decode_row_v2`. Derived from sample files and checked against `LibRaw`'s mosaic.
 
 use super::{
     RawMosaic,
@@ -225,7 +225,7 @@ fn decode_row_v2(data: &[u8], little: bool, row: &mut [u16]) {
     }
 }
 
-/// Camera RGB to linear sRGB from the white balanced camera to ROMM (ProPhoto, D50) matrix of the file.
+/// Camera RGB to linear sRGB from the white balanced camera to ROMM (`ProPhoto`, D50) matrix of the file.
 fn srgb_from_romm_cam(romm_cam: &[f64]) -> Option<[[f64; 3]; 3]> {
     const SRGB_FROM_ROMM: [[f64; 3]; 3] = [
         [2.034_193, -0.727_420, -0.306_766],

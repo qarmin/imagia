@@ -1,7 +1,7 @@
 //! Minolta MRW: an `\0MRM` block (big-endian length) holding `\0PRD` (sensor and image size, bits stored and used,
 //! packing, Bayer pattern), `\0WBG` (white balance gains), `\0TTW` (a TIFF with the camera tags) and padding; the sensor
 //! samples follow the block, either 12-bit packed most significant bit first (`0x59`) or one big-endian 16-bit word
-//! per sample (`0x52`). Layout from hex analysis of sample files (the ExifTool MinoltaRaw tag table names the fields).
+//! per sample (`0x52`). Layout from hex analysis of sample files (the `ExifTool` `MinoltaRaw` tag table names the fields).
 
 use super::{
     RawMosaic,

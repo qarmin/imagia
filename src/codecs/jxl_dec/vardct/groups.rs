@@ -1,4 +1,4 @@
-//! Group level glue of a VarDCT frame: LF groups (LF coefficients and HF metadata), the frame wide LF image and the reconstruction of pass groups into XYB planes.
+//! Group level glue of a `VarDCT` frame: LF groups (LF coefficients and HF metadata), the frame wide LF image and the reconstruction of pass groups into XYB planes.
 
 use super::{
     global::{HfGlobal, VarDctLfGlobal},
@@ -29,7 +29,7 @@ pub(crate) struct VarDctContext<'a> {
     pub tree: Option<&'a MaConfig>,
 }
 
-/// The decoded VarDCT part of one LF group.
+/// The decoded `VarDCT` part of one LF group.
 pub(crate) struct LfGroupData {
     pub index: u32,
     /// Absent when the LF image comes from an LF frame.

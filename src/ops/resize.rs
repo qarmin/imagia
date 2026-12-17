@@ -24,7 +24,7 @@ pub enum Filter {
     Robidoux,
     /// Truncated sinc, support 3.
     Sinc,
-    /// Sinc windowed with Hann, Blackman, Bartlett, Welch, Cosine or Bohman, support 3 (ImageMagick names).
+    /// Sinc windowed with Hann, Blackman, Bartlett, Welch, Cosine or Bohman, support 3 (`ImageMagick` names).
     Hann,
     Blackman,
     Bartlett,

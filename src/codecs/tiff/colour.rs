@@ -1,4 +1,4 @@
-//! Colour conversions: CIELab and CMYK to RGB, floats to 16 bits.
+//! Colour conversions: `CIELab` and CMYK to RGB, floats to 16 bits.
 
 pub(super) trait LabSample: Copy {
     fn lab(self, index: usize) -> f64;
@@ -31,7 +31,7 @@ impl LabSample for u16 {
     }
 }
 
-/// CIELab (D50, as libtiff reads it) to sRGB through the Bradford-adapted matrix.
+/// `CIELab` (D50, as libtiff reads it) to sRGB through the Bradford-adapted matrix.
 pub(super) fn unit_to_u16(value: f64) -> u16 {
     if value.is_nan() {
         0
@@ -89,7 +89,7 @@ pub(super) fn cmyk_to_rgb<T: Copy + Into<u32> + TryFrom<u32>>(cmyk: &[T], max: u
     out
 }
 
-/// How the YCbCr samples are coded: the luma coefficients (tag 529) and ReferenceBlackWhite (tag 532, black and white
+/// How the YCbCr samples are coded: the luma coefficients (tag 529) and `ReferenceBlackWhite` (tag 532, black and white
 /// reference of Y, Cb and Cr in sample units).
 pub(super) struct YcbcrCoding {
     pub luma: [f64; 3],
@@ -108,7 +108,7 @@ impl YcbcrCoding {
     }
 }
 
-/// YCbCr to RGB; `half` is the chroma centre and `max` the largest sample value. Without ReferenceBlackWhite the
+/// YCbCr to RGB; `half` is the chroma centre and `max` the largest sample value. Without `ReferenceBlackWhite` the
 /// samples use the full range (the TIFF default); with it Y, Cb and Cr are rescaled like libtiff does.
 pub(super) fn ycbcr_to_rgb<T: Copy + Into<f64> + FromClamped>(
     ycc: &[T],

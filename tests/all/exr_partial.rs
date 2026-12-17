@@ -1,4 +1,4 @@
-//! `Decode::partial` of OpenEXR files: a cut file keeps the chunks that were written, a zeroed offset table is rebuilt by scanning.
+//! `Decode::partial` of `OpenEXR` files: a cut file keeps the chunks that were written, a zeroed offset table is rebuilt by scanning.
 #![cfg(feature = "exr")]
 #![allow(clippy::unwrap_used)]
 

@@ -73,7 +73,7 @@ fn text_kind(data: &[u8]) -> Kind {
     }
 }
 
-/// The TIFF block of an ImageMagick `Raw profile type exif`/`APP1` text chunk (tEXt or zTXt): the text holds the
+/// The TIFF block of an `ImageMagick` `Raw profile type exif`/`APP1` text chunk (tEXt or zTXt): the text holds the
 /// profile name, its length and the bytes as hex digits; an `Exif\0\0` prefix is dropped.
 pub(crate) fn raw_profile_exif(chunk: &[u8]) -> Option<Vec<u8>> {
     raw_profile(chunk, EXIF_KEYWORDS)
@@ -186,7 +186,7 @@ pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
     (bytes.get(12..16) == Some(b"IHDR") && bytes.len() >= 33).then_some(33)
 }
 
-/// The IPTC datasets of an ImageMagick `Raw profile type iptc` text chunk (tEXt, zTXt or iTXt), raw or inside Photoshop
+/// The IPTC datasets of an `ImageMagick` `Raw profile type iptc` text chunk (tEXt, zTXt or iTXt), raw or inside Photoshop
 /// resources, as the plain dataset bytes.
 pub(crate) fn raw_profile_iptc(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
     let data = if kind == b"iTXt" {
@@ -202,7 +202,7 @@ pub(crate) fn raw_profile_iptc(kind: &[u8], chunk: &[u8]) -> Option<Vec<u8>> {
     (!iptc.is_empty()).then(|| iptc.to_bytes())
 }
 
-/// The body of a tEXt chunk holding `iptc` the way ImageMagick writes it.
+/// The body of a tEXt chunk holding `iptc` the way `ImageMagick` writes it.
 pub(crate) fn raw_profile_iptc_text(iptc: &[u8]) -> Vec<u8> {
     const HEX_PER_LINE: usize = 72;
     let mut out = IPTC_KEYWORD.to_vec();

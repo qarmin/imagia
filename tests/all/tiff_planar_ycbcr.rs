@@ -1,4 +1,4 @@
-//! Planar YCbCr with chroma subsampling (PlanarConfiguration 2, uncompressed), written by hand.
+//! Planar YCbCr with chroma subsampling (`PlanarConfiguration` 2, uncompressed), written by hand.
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

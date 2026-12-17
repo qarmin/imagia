@@ -1,4 +1,4 @@
-//! OpenEXR (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
 //! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
 //! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
 //! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel

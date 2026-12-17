@@ -4,12 +4,12 @@
 const TAG_THUMBNAIL_OFFSET: u16 = 0x0201;
 const TAG_THUMBNAIL_LENGTH: u16 = 0x0202;
 const EXIF_HEADER: &[u8] = b"Exif\0\0";
-/// Largest body of an APPn segment (the length field counts itself).
+/// Largest body of an `APPn` segment (the length field counts itself).
 const MAX_SEGMENT_BODY: usize = 65533;
 const TYPE_LONG: u16 = 4;
 const IFD_ENTRY_SIZE: usize = 12;
 
-/// Sets the Orientation tag of an `Exif\0\0` APPn body to 1 (top left).
+/// Sets the Orientation tag of an `Exif\0\0` `APPn` body to 1 (top left).
 pub(super) fn reset_orientation(body: &mut [u8]) {
     if !body.starts_with(b"Exif\0\0") {
         return;
@@ -45,7 +45,7 @@ pub(super) fn reset_orientation(body: &mut [u8]) {
     }
 }
 
-/// Writes the new picture size into the PixelXDimension and PixelYDimension tags of the Exif sub-IFD, where present.
+/// Writes the new picture size into the `PixelXDimension` and `PixelYDimension` tags of the Exif sub-IFD, where present.
 pub(super) fn update_dimensions(body: &mut [u8], width: usize, height: usize) {
     if !body.starts_with(b"Exif\0\0") {
         return;

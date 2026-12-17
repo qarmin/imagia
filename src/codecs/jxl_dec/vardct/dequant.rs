@@ -1,4 +1,4 @@
-//! Dequantisation matrices of VarDCT frames: the 17 parameter sets (defaults or coded in the LF global section), expanded to one weight per coefficient and channel.
+//! Dequantisation matrices of `VarDCT` frames: the 17 parameter sets (defaults or coded in the LF global section), expanded to one weight per coefficient and channel.
 
 use super::transform::TransformType;
 use crate::{

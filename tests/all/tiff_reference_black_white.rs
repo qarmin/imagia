@@ -1,4 +1,4 @@
-//! ReferenceBlackWhite (tag 532) of gray and CMYK images, written by hand: ignored, as libtiff, Pillow and ImageMagick do.
+//! `ReferenceBlackWhite` (tag 532) of gray and CMYK images, written by hand: ignored, as libtiff, Pillow and `ImageMagick` do.
 #![cfg(feature = "tiff")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

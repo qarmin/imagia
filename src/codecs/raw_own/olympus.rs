@@ -2,9 +2,9 @@
 //! `OLYMP\0` (offsets from the start of the file), `OLYMPUS\0II` (directory at byte 12, offsets from the note) and
 //! `OM SYSTEM\0\0\0II` (directory at byte 16). The embedded JPEGs are `PreviewImageStart`/`Length` (`0x0101`, `0x0102`)
 //! of the `CameraSettings` directory (`0x2020`), or `PreviewImageData` (`0x0081`), `PreviewImageStart`/`Length`
-//! (`0x0088`, `0x0089`) and `ThumbnailImage` (`0x0100`) of the note itself (ExifTool Olympus tables).
+//! (`0x0088`, `0x0089`) and `ThumbnailImage` (`0x0100`) of the note itself (`ExifTool` Olympus tables).
 //!
-//! Sensor data: the uncompressed layouts of older cameras are decoded (found by locating LibRaw's rows in sample
+//! Sensor data: the uncompressed layouts of older cameras are decoded (found by locating `LibRaw`'s rows in sample
 //! files). Compact cameras pack 12-bit rows most significant bit first, the even rows one after the other from the
 //! strip offset, the odd rows from the next multiple of 2048 bytes after the strip offset; a file whose rows follow
 //! each other is told apart by its first two stored rows, which then hold different colours per column. The E-1,
@@ -311,7 +311,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
     Ok(mosaic)
 }
 
-/// Columns at the right edge of the stored rows that are not picture (LibRaw's output is narrower by these on the
+/// Columns at the right edge of the stored rows that are not picture (`LibRaw`'s output is narrower by these on the
 /// samples; the columns are dark).
 fn unused_columns(model: &str) -> usize {
     match model {

@@ -27,7 +27,7 @@ fn next_known_chunk(bytes: &[u8], from: usize) -> Option<usize> {
 }
 
 /// Chunks of a RIFF/WEBP file; the last one may be cut short, the image decoders then report the damage.
-/// With `partial`, a chunk header that is no FourCC or a size that runs past the file is resynchronised at the next known chunk.
+/// With `partial`, a chunk header that is no `FourCC` or a size that runs past the file is resynchronised at the next known chunk.
 fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
     if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
         return Err(corrupt("not a RIFF/WEBP file"));

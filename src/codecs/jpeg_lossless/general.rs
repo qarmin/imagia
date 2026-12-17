@@ -222,7 +222,7 @@ pub(super) fn decode_scan(
     Ok(marker_from(data, end))
 }
 
-/// Offset of the first marker (not a stuffed byte, fill byte or RSTn) at or after `at`.
+/// Offset of the first marker (not a stuffed byte, fill byte or `RSTn`) at or after `at`.
 fn marker_from(data: &[u8], mut at: usize) -> usize {
     while at + 1 < data.len() && (data[at] != 0xFF || matches!(data[at + 1], 0x00 | 0xFF | 0xD0..=0xD7)) {
         at += 1;

@@ -637,7 +637,7 @@ pub(crate) struct Toc {
     num_lf_groups: usize,
     num_groups: usize,
     single: bool,
-    /// Indexed by section number in the canonical order (LfGlobal, LfGroups, HfGlobal, group passes).
+    /// Indexed by section number in the canonical order (`LfGlobal`, `LfGroups`, `HfGlobal`, group passes).
     entries: Vec<Entry>,
     pub total_size: usize,
 }

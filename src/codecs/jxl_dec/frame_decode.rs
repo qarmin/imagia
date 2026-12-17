@@ -1,4 +1,4 @@
-//! Decoding of one modular encoded frame: global section, LF groups, pass groups. VarDCT frames are in `vardct/frame.rs`.
+//! Decoding of one modular encoded frame: global section, LF groups, pass groups. `VarDCT` frames are in `vardct/frame.rs`.
 
 use super::{
     bitreader::BitReader,
@@ -21,7 +21,7 @@ fn bad(message: &str) -> Error {
     Error::corrupt(CODEC, message)
 }
 
-/// Dequantisation factors of the LF channels (`LfChannelDequantization`), used by XYB encoded modular and VarDCT frames.
+/// Dequantisation factors of the LF channels (`LfChannelDequantization`), used by XYB encoded modular and `VarDCT` frames.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LfDequant {
     pub m_x: f32,

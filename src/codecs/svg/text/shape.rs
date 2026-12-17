@@ -1,4 +1,4 @@
-//! Turning the text of a chunk into glyphs: bidirectional reordering, shaping (HarfRust) and font fallback.
+//! Turning the text of a chunk into glyphs: bidirectional reordering, shaping (`HarfRust`) and font fallback.
 
 use std::{
     collections::{HashMap, HashSet},

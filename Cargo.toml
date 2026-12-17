@@ -337,7 +337,6 @@ verbose_file_reads = "warn"
 many_single_char_names = "allow" # 90 sites at adoption, fix gradually
 
 # Fire in existing code, fix gradually and drop from this list
-doc_markdown = "allow" # 202 sites at adoption, fix gradually
 inline_always = "allow" # 127 sites at adoption, fix gradually
 cast_ptr_alignment = "allow" # 13 sites at adoption, fix gradually
 naive_bytecount = "allow" # counts over CFA patterns of four bytes

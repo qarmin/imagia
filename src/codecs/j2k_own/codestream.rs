@@ -196,7 +196,7 @@ fn parse_siz(body: &[u8]) -> Result<Siz> {
     })
 }
 
-/// SPcod / SPcoc: levels, code-block size, style, transform and the precinct sizes.
+/// `SPcod` / `SPcoc`: levels, code-block size, style, transform and the precinct sizes.
 fn parse_coding(r: &mut Reader<'_>, precincts_defined: bool) -> Result<Coding> {
     let levels = usize::from(r.u8()?);
     let (cw, ch) = (usize::from(r.u8()? & 15) + 2, usize::from(r.u8()? & 15) + 2);

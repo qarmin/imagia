@@ -162,7 +162,7 @@ fn unfilter_scalar(kind: u8, bpp: usize, cur: &mut [u8], prev: &[u8]) -> bool {
     true
 }
 
-/// One pixel (3, 4, 6 or 8 bytes) per step in the low lanes of an SSE2 register; SSE2 is part of the x86_64 baseline, so no detection.
+/// One pixel (3, 4, 6 or 8 bytes) per step in the low lanes of an SSE2 register; SSE2 is part of the `x86_64` baseline, so no detection.
 #[cfg(target_arch = "x86_64")]
 #[allow(unused_unsafe)]
 mod sse2 {

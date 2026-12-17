@@ -5,9 +5,9 @@
 //! most significant bit first in little-endian 32-bit words, by the length), black levels (`0xF00A`) and the as-shot white balance in green, red, blue order
 //! (`0xF00E`); older files put 16-bit samples (big or little-endian, the order that keeps them within 14 bits) at the
 //! start of the section and their size in record `0x0100`. The colour filter pattern is record `0x0131` read backwards
-//! (6x6 for X-Trans); files without it whose record `0x0121` differs from the raw size are SuperCCD sensors sized by it (`superccd.rs`), those with a
-//! non-zero `0x0122` (SuperCCD SR) are refused. Crop origin and size are records `0x0110` and `0x0111`. Derived from
-//! hex analysis of sample files; checked against LibRaw output. The compressed variants are not decoded.
+//! (6x6 for X-Trans); files without it whose record `0x0121` differs from the raw size are `SuperCCD` sensors sized by it (`superccd.rs`), those with a
+//! non-zero `0x0122` (`SuperCCD` SR) are refused. Crop origin and size are records `0x0110` and `0x0111`. Derived from
+//! hex analysis of sample files; checked against `LibRaw` output. The compressed variants are not decoded.
 
 use super::{
     Cfa, RawMosaic, SensorLayout, corrupt, samples, superccd,

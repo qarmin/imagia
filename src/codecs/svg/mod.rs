@@ -1,6 +1,6 @@
 //! SVG: an own interpreter of the static subset (shapes, paths, gradients, clip paths, masks, `use`, CSS) that
 //! renders to RGBA8. Only XML and CSS parsing are crates; the attribute grammar (`attr/`), the path data, what the file
-//! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, HarfRust shaping, skrifa outlines).
+//! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, `HarfRust` shaping, skrifa outlines).
 
 mod attr;
 mod build;

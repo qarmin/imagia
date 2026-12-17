@@ -1,4 +1,4 @@
-//! Metadata of TIFF and BigTIFF files: listing, stripping and editing without touching the image data.
+//! Metadata of TIFF and `BigTIFF` files: listing, stripping and editing without touching the image data.
 #![cfg(all(feature = "tiff", feature = "metadata"))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 

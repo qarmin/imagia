@@ -1,4 +1,4 @@
-//! Decoding of a whole VarDCT frame into XYB planes: sections, LF groups, HF global, pass groups.
+//! Decoding of a whole `VarDCT` frame into XYB planes: sections, LF groups, HF global, pass groups.
 
 use super::{
     global::{HfGlobal, VarDctLfGlobal},
@@ -51,7 +51,7 @@ fn extra_channel_infos(header: &FrameHeader, image: &ImageHeader) -> Vec<Channel
         .collect()
 }
 
-/// Decodes the VarDCT frame at byte `at` of `data` (after the signature and preamble).
+/// Decodes the `VarDCT` frame at byte `at` of `data` (after the signature and preamble).
 pub(crate) fn decode_vardct_frame(
     data: &[u8],
     at: usize,

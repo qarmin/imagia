@@ -1,4 +1,4 @@
-//! For every frame of an animation writes "delay_ms width height" and the raw RGBA bytes to stdout (used by scripts/compare_frames.py).
+//! For every frame of an animation writes "`delay_ms` width height" and the raw RGBA bytes to stdout (used by `scripts/compare_frames.py`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::io::Write;
 

@@ -13,7 +13,7 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
 pub(crate) const STYLE_PREDICTABLE: u8 = 0x10;
-/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
+/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, `SigProp` and `MagRef` share the next.
 pub(crate) const STYLE_HT: u8 = 0x40;
 
 /// Codeword segment of coding pass `pass` (counted from the first cleanup pass) and how many passes still fit into it.

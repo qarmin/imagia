@@ -1,6 +1,6 @@
-//! TIFF and BigTIFF, own code: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and CIELab (converted to
-//! sRGB); strips and tiles; none, LZW, PackBits, Deflate, LZMA (xz), Zstandard, WebP, JPEG 2000, JPEG XL, JPEG and CCITT G3/G4 compression with the horizontal and
-//! floating point predictors; SGILog (LogL, 32-bit LogLuv) as float. 32-bit integer samples are reduced to their top 16
+//! TIFF and `BigTIFF`, own code: 1 to 16-bit gray, palette, gray+alpha, RGB, RGBA, planar, CMYK and `CIELab` (converted to
+//! sRGB); strips and tiles; none, LZW, `PackBits`, Deflate, LZMA (xz), Zstandard, WebP, JPEG 2000, JPEG XL, JPEG and CCITT G3/G4 compression with the horizontal and
+//! floating point predictors; `SGILog` (`LogL`, 32-bit `LogLuv`) as float. 32-bit integer samples are reduced to their top 16
 //! bits, floating point samples are clamped to 0..1 and scaled to 16 bits. Only the first image is read. Encodes with
 //! Deflate.
 
@@ -338,7 +338,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     Ok(raw)
 }
 
-/// ThunderScan 4-bit coding (compression 32809), row by row as libtiff decodes it: each byte is a run of the last
+/// `ThunderScan` 4-bit coding (compression 32809), row by row as libtiff decodes it: each byte is a run of the last
 /// pixel, three 2-bit or two 3-bit deltas (one value of each set means "no pixel"), or a raw pixel.
 fn thunderscan(data: &[u8], width: usize, rows: usize) -> Vec<u8> {
     const TWO_BIT: [i8; 4] = [0, 1, 0, -1];
@@ -654,7 +654,7 @@ fn float_value(bits: usize, raw: u64) -> f64 {
     }
 }
 
-/// Floating point samples as they are stored (gray, gray+alpha, RGB, RGBA); WhiteIsZero is inverted as 1 - v.
+/// Floating point samples as they are stored (gray, gray+alpha, RGB, RGBA); `WhiteIsZero` is inverted as 1 - v.
 fn gather_float(g: &Geometry, planes: &[Vec<u8>], invert: bool) -> Vec<f32> {
     let (w, h, spp) = (g.width, g.height, g.spp);
     let stride = g.row_bytes(w);
@@ -979,7 +979,7 @@ fn finish(
     }
 }
 
-/// Divides the colour samples of premultiplied pixels (ExtraSamples 1) by their alpha; `max` is the sample maximum.
+/// Divides the colour samples of premultiplied pixels (`ExtraSamples` 1) by their alpha; `max` is the sample maximum.
 fn unassociate<T: Copy + Into<u32> + TryFrom<u32>>(samples: &mut [T], spp: usize, max: u32) {
     for px in samples.chunks_exact_mut(spp) {
         let alpha: u32 = px[spp - 1].into();

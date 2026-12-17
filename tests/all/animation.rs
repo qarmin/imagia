@@ -1,4 +1,4 @@
-//! Frames of animated GIF, APNG and WebP files (tests/animation, written by scripts/make_animation_fixtures.py).
+//! Frames of animated GIF, APNG and WebP files (tests/animation, written by `scripts/make_animation_fixtures.py`).
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 

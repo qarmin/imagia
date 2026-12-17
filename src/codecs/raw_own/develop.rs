@@ -359,7 +359,7 @@ fn colour_difference(
     [g + difference(0), g, g + difference(2)]
 }
 
-/// OpcodeList3 on one demosaiced pixel at `(x, y)` of the active area.
+/// `OpcodeList3` on one demosaiced pixel at `(x, y)` of the active area.
 fn demosaiced_opcodes(mosaic: &RawMosaic, rgb: [f64; 3], x: usize, y: usize, w: usize, h: usize) -> [f64; 3] {
     if mosaic.opcode_list3.is_empty() {
         return rgb;

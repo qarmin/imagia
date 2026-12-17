@@ -70,7 +70,7 @@ impl Metadata {
         self
     }
 
-    /// The raw MakerNote of the EXIF block; its layout depends on the camera maker.
+    /// The raw `MakerNote` of the EXIF block; its layout depends on the camera maker.
     pub fn maker_note(&self) -> Option<Vec<u8>> {
         crate::meta::Exif::parse(self.exif.as_deref()?).ok()?.maker_note()
     }

@@ -1,4 +1,4 @@
-//! Our HTJ2K streams read by OpenJPH (`ojph_expand`) and its files read by us; skipped when the tools are missing.
+//! Our HTJ2K streams read by `OpenJPH` (`ojph_expand`) and its files read by us; skipped when the tools are missing.
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 
 use std::path::{Path, PathBuf};

@@ -228,7 +228,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 
 These clippy lints are set to `allow` in `Cargo.toml` because they fire in code that predates the lint set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
 
-- `doc_markdown`: 202 sites
 - `inline_always`: 127 sites
 - `many_single_char_names`: 90 sites
 - `cast_ptr_alignment`: 13 sites

@@ -319,8 +319,8 @@ impl Photometric {
 }
 
 /// What the Image Pixel module says about a frame: Columns, Rows, Bits Stored, Samples per Pixel (as `color`) and
-/// Photometric Interpretation. Three-sample frames always come back as RGB: YBR_FULL and YBR_FULL_422 are converted
-/// (JPEG by its decoder, the lossless syntaxes with the full-range matrix), YBR_RCT and YBR_ICT by the JPEG 2000
+/// Photometric Interpretation. Three-sample frames always come back as RGB: `YBR_FULL` and `YBR_FULL_422` are converted
+/// (JPEG by its decoder, the lossless syntaxes with the full-range matrix), `YBR_RCT` and `YBR_ICT` by the JPEG 2000
 /// component transform; an RGB JPEG without colour markers is not converted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FrameShape {
@@ -418,8 +418,8 @@ fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
     ybr_to_rgb(retag(image, shape.bits_stored), shape)
 }
 
-/// Native frames of the subsampled YBR photometrics (PS3.5 8.2.1): YBR_FULL_422 and YBR_PARTIAL_422 store Y1 Y2 Cb Cr
-/// for each pair of pixels, YBR_PARTIAL_420 stores Y1 Y2 Y3 Y4 Cb Cr for each 2x2 block (Y1 Y2 the upper row).
+/// Native frames of the subsampled YBR photometrics (PS3.5 8.2.1): `YBR_FULL_422` and `YBR_PARTIAL_422` store Y1 Y2 Cb Cr
+/// for each pair of pixels, `YBR_PARTIAL_420` stores Y1 Y2 Y3 Y4 Cb Cr for each 2x2 block (Y1 Y2 the upper row).
 fn decode_native_subsampled(frame: &[u8], shape: FrameShape) -> Result<Image> {
     let (w, h) = (shape.width as usize, shape.height as usize);
     let quad = shape.photometric == Photometric::YbrPartial420;
@@ -531,7 +531,7 @@ fn mark_rgb_jpeg(data: &[u8], shape: FrameShape) -> Option<Vec<u8>> {
     None
 }
 
-/// YBR_FULL and YBR_PARTIAL samples of the lossless syntaxes (and native frames) to RGB with the matrices of
+/// `YBR_FULL` and `YBR_PARTIAL` samples of the lossless syntaxes (and native frames) to RGB with the matrices of
 /// PS3.3 C.7.6.3.1.2; partial range puts Y in 16 to 235 and Cb, Cr in 16 to 240 (scaled for deeper samples).
 fn ybr_to_rgb(image: Image, shape: FrameShape) -> Result<Image> {
     let partial = match shape.photometric {

@@ -310,7 +310,7 @@ impl<'a> Builder<'a> {
                 Content::Element { kind, .. } => {
                     if *kind == ElementKind::TextPath {
                         if let Some(flow) = self.text_flow_of(walk, child)? {
-                            state.flow = flow
+                            state.flow = flow;
                         } else {
                             state.chars += walk.tree.char_count(child);
                             continue;

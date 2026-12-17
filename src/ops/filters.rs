@@ -1,4 +1,4 @@
-//! Resampling kernels beyond the ones `fast_image_resize` ships, named after their ImageMagick counterparts.
+//! Resampling kernels beyond the ones `fast_image_resize` ships, named after their `ImageMagick` counterparts.
 
 use std::f64::consts::PI;
 

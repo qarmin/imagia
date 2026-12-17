@@ -467,7 +467,7 @@ pub(crate) fn read_clusters(r: &mut BitReader, num_dist: usize) -> Result<(usize
     Ok((clusters, map))
 }
 
-/// Permutation coded with Lehmer codes (TOC and VarDCT group order); the first `skip` entries stay in place.
+/// Permutation coded with Lehmer codes (TOC and `VarDCT` group order); the first `skip` entries stay in place.
 pub(crate) fn read_permutation(r: &mut BitReader, decoder: &mut Decoder, size: u32, skip: u32) -> Result<Vec<usize>> {
     let context = |x: u32| bits_for(x).min(7) as usize;
     let end = decoder.read(r, context(size), 0)?;

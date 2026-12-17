@@ -231,7 +231,7 @@ fn best(pixels: &Pixels, modes: &[usize], signed: bool) -> Candidate {
     best.unwrap_or_else(|| encode_mode(pixels, 10, 0, signed))
 }
 
-/// One BC6H block (BC6H_UF16 or, with `signed`, BC6H_SF16) for 16 linear RGB pixels, row-major.
+/// One BC6H block (`BC6H_UF16` or, with `signed`, `BC6H_SF16`) for 16 linear RGB pixels, row-major.
 pub(super) fn block(pixels: &Pixels, signed: bool) -> [u8; 16] {
     let modes: Vec<usize> = TWO_REGION_MODES.iter().chain(&ONE_REGION_MODES).copied().collect();
     best(pixels, &modes, signed).block

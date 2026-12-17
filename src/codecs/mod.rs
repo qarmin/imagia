@@ -1061,7 +1061,7 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     })
 }
 
-/// The SOFn segment of any JPEG family stream: precision, height, width, components.
+/// The `SOFn` segment of any JPEG family stream: precision, height, width, components.
 pub(crate) fn jpeg_family_info(format: Format, bytes: &[u8]) -> Result<Info> {
     let mut at = 2;
     while at + 4 <= bytes.len() {

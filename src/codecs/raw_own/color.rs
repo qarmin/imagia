@@ -92,7 +92,7 @@ fn xyz_to_xy(v: [f64; 3]) -> [f64; 2] {
     }
 }
 
-/// Correlated colour temperature of a chromaticity (McCamy's approximation).
+/// Correlated colour temperature of a chromaticity (`McCamy`'s approximation).
 fn cct_of_xy([x, y]: [f64; 2]) -> f64 {
     let n = (x - 0.3320) / (0.1858 - y);
     (((449.0 * n + 3525.0) * n + 6823.3) * n + 5520.33).clamp(1500.0, 20000.0)

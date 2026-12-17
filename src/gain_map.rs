@@ -374,7 +374,7 @@ mod ultra_hdr_encode {
     use crate::{Encode, Metadata, Subsampling};
 
     const OFFSET: f32 = 1.0 / 64.0;
-    /// MPF APP2 segment with two images: marker, length, `MPF\0`, TIFF header, IFD of three entries, two MPEntry records.
+    /// MPF APP2 segment with two images: marker, length, `MPF\0`, TIFF header, IFD of three entries, two `MPEntry` records.
     const MPF_SEGMENT: usize = 90;
 
     fn linear_to_srgb(v: f32) -> f32 {

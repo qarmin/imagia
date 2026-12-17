@@ -1,6 +1,6 @@
-//! Photoshop PSD and PSB: the flattened composite (merged image data), raw, PackBits or ZIP (with and without
+//! Photoshop PSD and PSB: the flattened composite (merged image data), raw, `PackBits` or ZIP (with and without
 //! prediction); bitmap, 8, 16 and 32-bit gray and RGB, indexed (with a transparent index) and CMYK (converted to RGB).
-//! Layers are skipped, Lab is refused. The encoder writes the merged image only (PackBits or raw).
+//! Layers are skipped, Lab is refused. The encoder writes the merged image only (`PackBits` or raw).
 
 use super::DecodeOptions;
 use crate::{ColorType, Error, FloatImage, Image, Pixels, Result};
@@ -517,7 +517,7 @@ fn packbits_row(row: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-/// Version 1 file with the merged image as PackBits planes; gray (mode 1) or RGB (mode 3), alpha as an extra channel.
+/// Version 1 file with the merged image as `PackBits` planes; gray (mode 1) or RGB (mode 3), alpha as an extra channel.
 pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
     let (w, h) = (image.width() as usize, image.height() as usize);
     if w > 30000 || h > 30000 {

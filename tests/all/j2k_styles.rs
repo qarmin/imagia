@@ -1,5 +1,5 @@
 //! JPEG 2000 code-block styles of `Encode::Jpeg2000With` (bypass, reset, termination, causal, segmentation symbols):
-//! decoded by our own decoder and by OpenJPEG (`opj_decompress`, skipped when it is missing).
+//! decoded by our own decoder and by `OpenJPEG` (`opj_decompress`, skipped when it is missing).
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 

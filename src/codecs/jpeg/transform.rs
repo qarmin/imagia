@@ -191,7 +191,7 @@ fn segment(out: &mut Vec<u8>, marker: u8, payload: &[u8]) {
     out.extend_from_slice(payload);
 }
 
-/// The APPn and COM segments in front of the first scan, in order.
+/// The `APPn` and COM segments in front of the first scan, in order.
 fn kept_segments(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let mut at = 2;

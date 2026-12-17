@@ -53,7 +53,7 @@ fn deflate_block(piece: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
 /// Which compressor writes the stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Deflate {
-    /// miniz_oxide at a level 0 to 10 in parallel blocks, except level 1: fdeflate, a few times faster than miniz's
+    /// `miniz_oxide` at a level 0 to 10 in parallel blocks, except level 1: fdeflate, a few times faster than miniz's
     /// level 1 and about as small on photos, much larger on drawings and text.
     Level(u8),
     /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's level 1, else level 4.

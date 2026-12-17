@@ -1,8 +1,8 @@
-//! Fujifilm SuperCCD: the photosites sit on a grid turned by 45 degrees. A logical sensor row of `fuji_width` samples
+//! Fujifilm `SuperCCD`: the photosites sit on a grid turned by 45 degrees. A logical sensor row of `fuji_width` samples
 //! is one stored row (`interleaved` false), or two logical rows share a stored row sample by sample. Logical row `r`,
 //! column `c` lands at row `fuji_width - 1 - c + r / 2`, column `c + (r + 1) / 2` of an upright Bayer "diamond" picture,
 //! which is developed and then turned back into a rectangle of `(fuji_width - 1) * sqrt 2` by `rows / 2 * sqrt 2`
-//! pixels. Layout and sizes found by matching LibRaw's unrotated and developed output on 13 CC0 samples (black box).
+//! pixels. Layout and sizes found by matching `LibRaw`'s unrotated and developed output on 13 CC0 samples (black box).
 
 use super::{
     Cfa, RawMosaic, SensorLayout,
@@ -89,7 +89,7 @@ fn diamond_cfa(fuji_width: usize) -> Cfa {
     }
 }
 
-/// The upright Bayer picture of a SuperCCD mosaic; sites outside the sensor hold the black level.
+/// The upright Bayer picture of a `SuperCCD` mosaic; sites outside the sensor hold the black level.
 fn diamond(m: &RawMosaic, interleaved: bool) -> RawMosaic {
     let (fuji_width, rows) = logical_size(m, interleaved);
     let size = fuji_width + rows / 2;

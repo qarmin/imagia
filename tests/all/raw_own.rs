@@ -1,5 +1,5 @@
 //! The clean-room raw decoder on DNG files built here (one per sample coding) and on the files our own DNG encoder writes.
-//! Real-camera files are checked against LibRaw and rawler by `scripts/verify_raw_libraw.py`.
+//! Real-camera files are checked against `LibRaw` and rawler by `scripts/verify_raw_libraw.py`.
 #![cfg(feature = "raw")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -576,7 +576,7 @@ fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
 }
 
 /// A little-endian TIFF with one directory; `prefix` replaces the start of the 8-byte header area (CR2 adds 8 more
-/// bytes), StripOffsets (273) or TileOffsets (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
+/// bytes), `StripOffsets` (273) or `TileOffsets` (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
 fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     tags.sort_by_key(|t| t.tag);
     let ifd_at = header.len();

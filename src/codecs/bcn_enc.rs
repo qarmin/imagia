@@ -513,7 +513,7 @@ pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, sign
     encoded.concat()
 }
 
-/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// BC6H (all modes, unsigned or with `signed` `BC6H_SF16`) DDS file with a DX10 header from a linear float picture; alpha is dropped and
 /// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
 pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);

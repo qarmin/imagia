@@ -1,5 +1,5 @@
 //! Lossless planes of Canon's CRX codec (CR3 with `CMP1` wavelet levels 0). Each colour plane of a tile is coded on
-//! its own, in raster order, with a JPEG-LS like scheme worked out from sample files against LibRaw's output (no
+//! its own, in raster order, with a JPEG-LS like scheme worked out from sample files against `LibRaw`'s output (no
 //! specification exists; Laurent Clévy's description and Canon's patent US 2016/0323602 only outline it):
 //!
 //! - Rows start from a virtual row above the plane holding `1 << (bits - 1)`. At the first column the left neighbour

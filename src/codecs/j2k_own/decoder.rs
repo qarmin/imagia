@@ -341,7 +341,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     Image::from_planes(width as u32, height as u32, precision as u8, color, &planes)
 }
 
-/// opj_decompress treats three components with subsampled chroma as sYCC whatever the colour specification says.
+/// `opj_decompress` treats three components with subsampled chroma as sYCC whatever the colour specification says.
 fn chroma_subsampled(channels: &[Channel]) -> bool {
     channels.len() == 3 && channels[0].dx == channels[0].dy && channels[1].dx != 1
 }
@@ -350,7 +350,7 @@ const ENUMCS_SYCC: u32 = 18;
 const ENUMCS_YCCK: u32 = 13;
 const ENUMCS_CMYK: u32 = 12;
 
-/// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion OpenJPEG's `opj_decompress` applies to CMYK files.
+/// Inks are subtractive: `r = (1 - c) * (1 - k)`, the conversion `OpenJPEG`'s `opj_decompress` applies to CMYK files.
 fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
     let k = &planes[3];
     (0..3)
@@ -362,7 +362,7 @@ fn cmyk_to_rgb_planes(planes: &[Vec<u16>], max: i32) -> Vec<Vec<u16>> {
         .collect()
 }
 
-/// Full-range YCbCr (JFIF matrix) to RGB with the truncation of OpenJPEG's `sycc_to_rgb`.
+/// Full-range YCbCr (JFIF matrix) to RGB with the truncation of `OpenJPEG`'s `sycc_to_rgb`.
 fn sycc_to_rgb_planes(planes: &[Vec<u16>], precision: u32, max: i32) -> Vec<Vec<u16>> {
     let offset = 1i32 << (precision - 1);
     let mut out: Vec<Vec<u16>> = (0..3).map(|_| Vec::with_capacity(planes[0].len())).collect();

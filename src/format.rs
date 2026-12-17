@@ -45,7 +45,7 @@ formats! {
     Gif,
     /// ICO and CUR: the largest image of the directory.
     Ico,
-    /// OpenEXR scanline files, decoded to 16-bit as stored.
+    /// `OpenEXR` scanline files, decoded to 16-bit as stored.
     Exr,
     /// Radiance RGBE, decoded to 16-bit as stored.
     Hdr,
@@ -414,7 +414,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
     const DNG_VERSION: u16 = 0xC612;
     const BITS_PER_SAMPLE: u16 = 258;
     const COMPRESSION: u16 = 259;
-    /// Leaf, Sony, Epson/Samsung, Samsung, Samsung, Nikon and Kodak codes; Samsung's 32773 is also PackBits.
+    /// Leaf, Sony, Epson/Samsung, Samsung, Samsung, Nikon and Kodak codes; Samsung's 32773 is also `PackBits`.
     const RAW_COMPRESSIONS: [u32; 7] = [99, 32767, 32769, 32770, 32772, 34713, 65000];
     const PHOTOMETRIC: u16 = 262;
     const MAKE: u16 = 271;
@@ -493,7 +493,7 @@ fn is_camera_raw(bytes: &[u8]) -> bool {
     false
 }
 
-/// First SOFn decides: SOF3 lossless, SOF55 (0xF7) JPEG-LS, anything else lossy JPEG.
+/// First `SOFn` decides: SOF3 lossless, SOF55 (0xF7) JPEG-LS, anything else lossy JPEG.
 fn jpeg_family(bytes: &[u8]) -> Format {
     let mut at = 2;
     while at + 4 <= bytes.len() {
