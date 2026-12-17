@@ -58,7 +58,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - PNG `Raw profile type exif`/`APP1` text chunks (`meta/png.rs` `raw_profile_exif`, tEXt, zTXt and iTXt, read for orientation when stripping and for `metadata().exif`): checked only against a hand-built chunk; compare with a real ImageMagick-written file.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
-- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMAGIA_BIG_HEIC` (a HEIC of 4 megapixels or more).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
 - `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imagia decodes it" column is bit-exact.
