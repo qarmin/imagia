@@ -3,7 +3,7 @@
 Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIONS.md`, format status in `docs/FORMATS.md`, what was verified and measured in `docs/results/VERIFICATION.md`, decoder comparison in `docs/results/FORMATS_MATRIX.md`, other implementations in `docs/COMPARISONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
-- `Encode::Avif`: read by libavif (`avifdec`) on one photo only; check libheif, Chrome and a 10-bit file against another reader.
+- `Encode::Avif`: check a file in Chrome (libavif and libheif read 8 and 10-bit files, see `docs/results/VERIFICATION.md`).
 - CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
 - CI jobs `test`, `test-std-threads` and `verify` (nextest): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.
