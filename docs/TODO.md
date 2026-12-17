@@ -96,7 +96,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ### JPEG
 - Arithmetic coded JPEG: the entropy engine is ~65% of the decode time and as fast as libjpeg-turbo's; a native streaming path in `dec.rs` instead of the `wide::coefficients` pass would only save the whole-image coefficient buffer (~30%); a faster `jpeg_arith::Engine::decode` is the real lever.
 - DCT-domain operations (`transform_jpeg`, scaling): the EXIF thumbnail is turned with the picture only when it is smaller afterwards or ends the EXIF block, and is never rescaled; 12-bit scaling goes through the float `wide` decoder, not bit-exact with libjpeg.
-- DCT scaling above 8/8 (libjpeg-turbo has 9/8 to 16/8, imagia 1/8 to 8/8).
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
@@ -111,8 +110,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
 ### PNG
-- Inverse Average/Paeth for bpp 1 and 2, AVX2 and NEON variants of the filters.
-- Parallel inflate and unfiltering, a priming dictionary for the parallel deflate blocks.
+- AVX2 and NEON variants of the filters.
+- Parallel inflate and unfiltering.
 
 ### TIFF
 - Zstandard encoder: levels (the matcher is a 24-deep hash chain with one step of lazy matching and a preference for repeat offsets; no faster or stronger settings, no optimal parsing, fixed 128 KB window).

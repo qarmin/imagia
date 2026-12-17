@@ -1,6 +1,7 @@
 //! zlib compression of the filtered image in independent blocks (the technique of pigz): every block is compressed on
-//! its own thread without the dictionary of the previous one and ends on a byte boundary, so the pieces concatenate to
-//! one valid stream. The cost is a slightly larger file (matches do not cross blocks).
+//! its own thread, primed with the last 32 KB of the previous piece (the window the inflater has there), and ends on a
+//! byte boundary, so the pieces concatenate to one valid stream. The cost is a slightly larger file (matches do not
+//! reach further back than the primed window).
 
 use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
@@ -9,6 +10,7 @@ use miniz_oxide::deflate::core::{
 use crate::threading;
 
 const BLOCK: usize = 512 * 1024;
+const WINDOW: usize = 32 * 1024;
 // A sync flush may finish on a later call than the one that consumed the input (seen at level 1).
 const SYNC_MARKER: [u8; 4] = [0, 0, 0xFF, 0xFF];
 const ZLIB_HEADER: [u8; 2] = [0x78, 0x9C];
@@ -26,28 +28,42 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-fn deflate_block(piece: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
-    let flags = create_comp_flags_from_zip_params(i32::from(level.min(10)), 0, 0);
-    let mut compressor = CompressorOxide::new(flags);
-    let flush = if last { TDEFLFlush::Finish } else { TDEFLFlush::Sync };
-    let mut out = Vec::with_capacity(piece.len() / 2 + 64);
+/// Compresses `data` with `flush` and appends the output to `out`; false when the compressor reports an error.
+fn feed(compressor: &mut CompressorOxide, data: &[u8], flush: TDEFLFlush, out: &mut Vec<u8>) -> bool {
     let mut buf = vec![0u8; 64 * 1024];
     let mut done = 0;
+    let start = out.len();
     loop {
-        let (status, used_in, used_out) = compress(&mut compressor, &piece[done..], &mut buf, flush);
+        let (status, used_in, used_out) = compress(compressor, &data[done..], &mut buf, flush);
         out.extend_from_slice(&buf[..used_out]);
         done += used_in;
         match status {
-            TDEFLStatus::Done => return Some(out),
+            TDEFLStatus::Done => return true,
             TDEFLStatus::Okay
-                if !last && done == piece.len() && used_out < buf.len() && out.ends_with(&SYNC_MARKER) =>
+                if flush == TDEFLFlush::Sync
+                    && done == data.len()
+                    && used_out < buf.len()
+                    && out[start..].ends_with(&SYNC_MARKER) =>
             {
-                return Some(out);
+                return true;
             }
             TDEFLStatus::Okay => {}
-            _ => return None,
+            _ => return false,
         }
     }
+}
+
+/// `prime` is the end of the previous piece: the inflater has it in its window when it reaches this piece, so matches may
+/// point into it; its own output is dropped (the previous piece wrote those bytes already).
+fn deflate_block(piece: &[u8], prime: &[u8], level: u8, last: bool) -> Option<Vec<u8>> {
+    let flags = create_comp_flags_from_zip_params(i32::from(level.min(10)), 0, 0);
+    let mut compressor = CompressorOxide::new(flags);
+    if !prime.is_empty() && !feed(&mut compressor, prime, TDEFLFlush::Sync, &mut Vec::new()) {
+        return None;
+    }
+    let flush = if last { TDEFLFlush::Finish } else { TDEFLFlush::Sync };
+    let mut out = Vec::with_capacity(piece.len() / 2 + 64);
+    feed(&mut compressor, piece, flush, &mut out).then_some(out)
 }
 
 /// Which compressor writes the stream.
@@ -82,6 +98,11 @@ pub(super) fn compress_with(data: &[u8], how: Deflate, threads: usize) -> Vec<u8
     }
 }
 
+fn prime_of(data: &[u8], n: usize) -> &[u8] {
+    let start = n * BLOCK;
+    &data[start.saturating_sub(WINDOW)..start]
+}
+
 /// A zlib stream of `data`; `threads` is the upper bound of worker threads (1 compresses on the calling thread).
 fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
     let workers = threading::resolve(threads);
@@ -91,7 +112,9 @@ fn compress_zlib(data: &[u8], level: u8, threads: usize) -> Vec<u8> {
     let pieces: Vec<&[u8]> = data.chunks(BLOCK).collect();
     let last = pieces.len() - 1;
     let indices: Vec<usize> = (0..pieces.len()).collect();
-    let blocks = threading::map_parallel(&indices, workers, |&n| deflate_block(pieces[n], level, n == last));
+    let blocks = threading::map_parallel(&indices, workers, |&n| {
+        deflate_block(pieces[n], prime_of(data, n), level, n == last)
+    });
     let mut out = Vec::with_capacity(data.len() / 2 + 64);
     out.extend_from_slice(&ZLIB_HEADER);
     for block in blocks {
@@ -150,6 +173,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn priming_lets_matches_cross_blocks() {
+        let unit = sample(20_000);
+        let data: Vec<u8> = unit.iter().copied().cycle().take(3 * BLOCK).collect();
+        let z = compress_zlib(&data, 6, 2);
+        assert!(miniz_oxide::inflate::decompress_to_vec_zlib(&z).unwrap() == data);
+        let unprimed: usize = data
+            .chunks(BLOCK)
+            .map(|piece| deflate_block(piece, &[], 6, false).unwrap().len())
+            .sum();
+        assert!(z.len() < unprimed, "{} against {unprimed}", z.len());
     }
 
     #[test]
