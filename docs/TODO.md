@@ -105,10 +105,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file drops a group pass section that is cut as a whole (VarDCT: the passes before it and the LF image are kept) (libjxl uses the part of it that is there), a cut in the LF global, LF or HF global section or a single-section frame is an error, modular groups without data stay empty.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
-### PNG
-- AVX2 and NEON variants of the filters.
-- Parallel inflate and unfiltering.
-
 ### TIFF
 - Zstandard encoder: levels (the matcher is a 24-deep hash chain with one step of lazy matching and a preference for repeat offsets; no faster or stronger settings, no optimal parsing, fixed 128 KB window).
 - Partial decode for the cases not listed under Verify.
@@ -117,9 +113,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ### WebP
 - Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), SIMD.
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
-
-### JPEG-LS
-- Encoder: restart intervals in units other than rows if T.87 allows them.
 
 ### OpenEXR
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
