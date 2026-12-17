@@ -1140,6 +1140,27 @@ def gen_cli(out: Output, m: Master):
     )
     cli(
         "jpeg",
+        "cjpeg-progressive-restart",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-progressive",
+            "-restart",
+            "2",
+            "-sample",
+            "1x1",
+            "-quality",
+            "85",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
         "cjpeg-sampling-1x2-440",
         "jpg",
         "cjpeg",

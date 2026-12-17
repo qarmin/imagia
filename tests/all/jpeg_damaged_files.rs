@@ -195,3 +195,34 @@ fn partial_decode_of_a_truncated_progressive_file_keeps_the_scans_before_the_cut
     let intact = Decode::new(&bytes).partial(true).run().unwrap();
     assert_eq!(intact, whole);
 }
+
+#[test]
+fn partial_decode_resynchronises_inside_a_damaged_progressive_scan() {
+    use imagia::Pixels;
+
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg/src00-64x48-cjpeg-progressive-restart.jpg");
+    let bytes = std::fs::read(path).unwrap();
+    let whole = Decode::new(&bytes).run().unwrap();
+    let sos = bytes.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
+    let header = usize::from(u16::from_be_bytes([bytes[sos + 2], bytes[sos + 3]]));
+    let data = sos + 2 + header;
+    let mut damaged = bytes.clone();
+    for pair in damaged[data + 30..data + 44].chunks_exact_mut(2) {
+        pair.copy_from_slice(&[0xFF, 0x00]);
+    }
+    let partial = Decode::new(&damaged).partial(true).run().unwrap();
+    let (Pixels::U8(got), Pixels::U8(full)) = (partial.pixels(), whole.pixels()) else {
+        panic!("8-bit pixels expected")
+    };
+    assert!(got != full, "the damage has an effect");
+    let row = 64 * 3;
+    assert!(
+        got[..16 * row] == full[..16 * row],
+        "the intervals before the damage are intact"
+    );
+    assert!(
+        got[32 * row..] == full[32 * row..],
+        "everything after the damaged restart interval (MCU rows 2 and 3) decodes as usual"
+    );
+}

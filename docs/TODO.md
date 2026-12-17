@@ -102,7 +102,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling): the EXIF thumbnail is turned with the picture only when it is smaller afterwards or ends the EXIF block, and is never rescaled; 12-bit scaling goes through the float `wide` decoder, not bit-exact with libjpeg.
 - DCT scaling above 8/8 (libjpeg-turbo has 9/8 to 16/8, imagia 1/8 to 8/8).
-- Partial decode: resync inside a damaged progressive or multi-scan scan (restart markers of those scans); hierarchical and lossless modes.
+- Partial decode: hierarchical and lossless modes.
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.

@@ -1588,7 +1588,7 @@ fn collect_coefficients(
                 marker: None,
                 padded: 0,
             };
-            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
+            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits, partial);
             if partial && (decoded.is_err() || bits.overrun()) {
                 for &ci in &s.comps {
                     broken[ci] = true;
@@ -1962,6 +1962,7 @@ fn decode_scan(
     widths: &[usize],
     coefs: &mut [Plane],
     bits: &mut Bits<'_>,
+    partial: bool,
 ) -> Result<()> {
     let ns = scan.comps.len();
     let table =
@@ -1972,6 +1973,7 @@ fn decode_scan(
         geo,
         scan,
         widths,
+        partial,
     };
     if frame.process == Process::Sequential {
         let mut d = SequentialBlocks {
@@ -2038,23 +2040,53 @@ struct Walk<'s> {
     geo: &'s Geometry,
     scan: &'s Scan,
     widths: &'s [usize],
+    /// A damaged stretch is skipped up to the next restart marker instead of ending the scan.
+    partial: bool,
 }
 
 impl Walk<'_> {
     fn run<D: ScanBlocks>(&self, d: &mut D, coefs: &mut [Plane], bits: &mut Bits<'_>) -> Result<()> {
         let interval = self.scan.restart_interval;
-        let mut mcu = 0_usize;
-        let mut next_rst = 0_u8;
-        let mut restart = |bits: &mut Bits<'_>, d: &mut D| -> Result<()> {
-            if interval != 0 && mcu != 0 && mcu.is_multiple_of(interval) {
-                bits.restart(next_rst)?;
-                next_rst = (next_rst + 1) & 7;
+        let mut resync = Resync::default();
+        let (frame, geo) = (self.frame, self.geo);
+        // `Ok(Some(index))` when the next MCU is to be decoded, `Ok(None)` while skipping a damaged stretch
+        let enter = |bits: &mut Bits<'_>, d: &mut D, resync: &mut Resync| -> Result<Option<usize>> {
+            let index = resync.index;
+            resync.index += 1;
+            if let Some((at, number)) = resync.resume {
+                if index < at {
+                    return Ok(None);
+                }
+                resync.resume = None;
+                resync.fresh = true;
+                resync.next_rst = (number + 1) & 7;
                 d.restart();
             }
-            mcu += 1;
-            Ok(())
+            if interval != 0 && index != 0 && index.is_multiple_of(interval) {
+                if resync.fresh {
+                    resync.fresh = false;
+                } else {
+                    bits.restart(resync.next_rst)?;
+                    resync.next_rst = (resync.next_rst + 1) & 7;
+                    d.restart();
+                }
+            }
+            Ok(Some(index))
         };
-        let (frame, geo) = (self.frame, self.geo);
+        let partial = self.partial;
+        let damaged = |bits: &mut Bits<'_>, resync: &mut Resync, error: Error, index: usize| -> Result<()> {
+            if !partial || interval == 0 {
+                return Err(error);
+            }
+            let Some(number) = bits.find_restart() else {
+                return Err(error);
+            };
+            // The marker ends interval `index / interval` unless whole intervals were lost with it.
+            let current = index / interval;
+            let skipped = (usize::from(number) + 8 - current % 8) % 8;
+            resync.resume = Some(((current + 1 + skipped) * interval, number));
+            bits.restart(number)
+        };
         if let [ci] = self.scan.comps[..] {
             let c = &frame.comps[ci];
             let bw = (frame.width * c.h).div_ceil(geo.max_h * 8);
@@ -2064,33 +2096,57 @@ impl Walk<'_> {
             for by in 0..bh {
                 let row = by * stride..by * stride + bw;
                 for (block, nz) in plane.blocks[row.clone()].iter_mut().zip(&mut plane.ac_nonzero[row]) {
-                    restart(bits, d)?;
-                    d.block(bits, block, nz, 0)?;
+                    let Some(index) = enter(bits, d, &mut resync)? else {
+                        continue;
+                    };
+                    if let Err(e) = d.block(bits, block, nz, 0) {
+                        damaged(bits, &mut resync, e, index)?;
+                    }
                 }
             }
             return Ok(());
         }
         for my in 0..geo.mcus_y {
             for mx in 0..geo.mcus_x {
-                restart(bits, d)?;
-                for (k, &ci) in self.scan.comps.iter().enumerate() {
-                    let (h, v) = geo.mcu_blocks(&frame.comps[ci]);
-                    let stride = self.widths[ci];
-                    for yy in 0..v {
-                        let at = (my * v + yy) * stride + mx * h;
-                        let plane = &mut coefs[ci];
-                        for (block, nz) in plane.blocks[at..at + h]
-                            .iter_mut()
-                            .zip(&mut plane.ac_nonzero[at..at + h])
-                        {
-                            d.block(bits, block, nz, k)?;
+                let Some(index) = enter(bits, d, &mut resync)? else {
+                    continue;
+                };
+                let mcu = (|| -> Result<()> {
+                    for (k, &ci) in self.scan.comps.iter().enumerate() {
+                        let (h, v) = geo.mcu_blocks(&frame.comps[ci]);
+                        let stride = self.widths[ci];
+                        for yy in 0..v {
+                            let at = (my * v + yy) * stride + mx * h;
+                            let plane = &mut coefs[ci];
+                            for (block, nz) in plane.blocks[at..at + h]
+                                .iter_mut()
+                                .zip(&mut plane.ac_nonzero[at..at + h])
+                            {
+                                d.block(bits, block, nz, k)?;
+                            }
                         }
                     }
+                    Ok(())
+                })();
+                if let Err(e) = mcu {
+                    damaged(bits, &mut resync, e, index)?;
                 }
             }
         }
         Ok(())
     }
+}
+
+/// Where a scan is among its restart intervals while it skips a damaged stretch.
+#[derive(Default)]
+struct Resync {
+    /// MCUs seen so far.
+    index: usize,
+    next_rst: u8,
+    /// First MCU to decode again and the number of the restart marker that precedes it.
+    resume: Option<(usize, u8)>,
+    /// The restart marker in front of the current MCU was already consumed.
+    fresh: bool,
 }
 
 /// Work buffers for one chroma row: column sums and the even/odd output samples of the fancy filters.
