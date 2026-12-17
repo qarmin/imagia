@@ -46,6 +46,7 @@
 - JPEG-LS restart intervals are written in whole rows only: T.87 is not available in the repository, so other units cannot be implemented or checked against it.
 - PNG inverse filters stay SSE2 (the `x86_64` baseline): Sub, Average and Paeth carry the left pixel through every step, so wider registers do not process more pixels at once, and the forward filters are auto-vectorised by the compiler for the enabled target features. NEON for armv7 is tracked under Performance.
 - PNG decoding is serial: a zlib stream has no block index and every row is unfiltered from the previous one, so only the encoder splits deflate into parallel blocks. Speculative parallel inflate (restarting at guessed block boundaries) is not worth the complexity.
+- The GIF quantisers have no speed setting: the dithered `GifQuantized` of a 3 MP photo takes 0.5 s (palette and LZW included), and an exact nearest-colour search over a palette sorted along its widest channel measured the same as the vectorised scan of 256 entries.
 - GIF has no EXIF block (only an XMP application extension), so EXIF cannot be added to a GIF file; `embed_metadata` does not write into GIF at all.
 - TIFF float: 32-bit samples are reduced to 16 bit.
 - TIFF old-style JPEG is decoded by our JPEG decoder with interpolated chroma like libjpeg; libtiff (and Pillow and ImageMagick through it) replicates the chroma samples, so `smallliz.tif` and `zackthecat.tif` of the libtiff test pictures differ by up to 34 at chroma edges (mean 1); the embedded stream of `smallliz.tif` equals libjpeg-turbo exactly.
