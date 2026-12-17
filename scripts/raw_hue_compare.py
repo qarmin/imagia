@@ -81,17 +81,11 @@ for f in sys.argv[1:]:
         Rg = grid(R)
         m2 = mask & (Rg.max(1) < 0.85 * Rg.max())
         sr = score(Rg, Lg, m2)
-    print("%-44s own %.2f rawler %.2f" % (n[:44], so, sr), flush=True)
+    print(f"{n[:44]:<44} own {so:.2f} rawler {sr:.2f}", flush=True)
     res.append((so, sr))
 r = np.array(res)
 print(
-    "median own %.2f rawler %.2f; mean own %.2f rawler %.2f; own better in %d of %d"
-    % (
-        np.nanmedian(r[:, 0]),
-        np.nanmedian(r[:, 1]),
-        np.nanmean(r[:, 0]),
-        np.nanmean(r[:, 1]),
-        int((r[:, 0] <= r[:, 1]).sum()),
-        len(r),
-    )
+    f"median own {np.nanmedian(r[:, 0]):.2f} rawler {np.nanmedian(r[:, 1]):.2f}; "
+    f"mean own {np.nanmean(r[:, 0]):.2f} rawler {np.nanmean(r[:, 1]):.2f}; "
+    f"own better in {int((r[:, 0] <= r[:, 1]).sum())} of {len(r)}"
 )

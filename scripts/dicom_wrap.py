@@ -22,7 +22,10 @@ def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric
     meta = el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7")) + el(2, 3, b"UI", ui("1.2.3.4"))
     meta += el(2, 0x10, b"UI", ui(ts)) + el(2, 0x12, b"UI", ui("1.2.3"))
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
-    us = lambda g, e, v: el(g, e, b"US", struct.pack("<H", v))
+
+    def us(g, e, v):
+        return el(g, e, b"US", struct.pack("<H", v))
+
     body = el(8, 0x16, b"UI", ui("1.2.840.10008.5.1.4.1.1.7")) + el(8, 0x18, b"UI", ui("1.2.3.4"))
     body += us(0x28, 2, spp) + el(
         0x28,

@@ -53,7 +53,7 @@ def have_encoder(name: str) -> bool:
 
 
 def radial_alpha(size) -> Image.Image:
-    w, h = size
+    _w, _h = size
     a = Image.radial_gradient("L").resize(size)
     return Image.eval(a, lambda v: 255 - v)
 
@@ -548,7 +548,7 @@ def gen_ffmpeg(out: Output, m: Master):
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(source or src)]
         if pix:
             cmd += ["-pix_fmt", pix]
-        cmd += list(args) + [str(p)]
+        cmd += [*list(args), str(p)]
         try:
             run(*cmd)
         except subprocess.CalledProcessError:
@@ -1540,7 +1540,6 @@ def gen_more(out: Output, m: Master):
         12,
     )
 
-    ppm_in = lambda p: ppm  # noqa: E731
     for name, args, ch, bits in (
         ("lrcp-layers", ["-p", "LRCP", "-r", "20,10,1"], 3, 8),
         ("rlcp", ["-p", "RLCP", "-n", "4"], 3, 8),
@@ -1761,7 +1760,6 @@ def gen_more(out: Output, m: Master):
         ("tune-ssim-tiles", ["--tilerowslog2", "1", "--tilecolslog2", "1", "-q", "60"], 3, 8, rgb),
         ("sequence-two-frames", ["-q", "60", "--timescale", "10", "--duration", "5"], 3, 8, rgb),
     ):
-        extra = [rgba if name.startswith("sequence") else None]
         files = [src, rgba] if name.startswith("sequence") else [src]
         tool(
             "avif",
@@ -1979,8 +1977,11 @@ def gen_more(out: Output, m: Master):
         8,
     )
     ycc = m.rgb.convert("YCbCr")
-    y_plane, cb_plane, cr_plane = (b.tobytes() for b in ycc.split())
-    half = lambda band: band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()  # noqa: E731
+    y_plane, _cb_plane, _cr_plane = (b.tobytes() for b in ycc.split())
+
+    def half(band):
+        return band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()
+
     sub = m.workdir / f"{m.name}_ycc420.raw"
     sub.write_bytes(y_plane + half(ycc.split()[1]) + half(ycc.split()[2]))
     tool(
@@ -2079,7 +2080,7 @@ def gen_extra(out: Output, m: Master):
     w, h = m.size
     rgb8 = m.rgb.tobytes()
     gray8 = m.gray.tobytes()
-    triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3]))
+    triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3], strict=False))
 
     def put(fmt, name, ext, data, channels, bits, size=None):
         p = out.path(fmt, f"{t}-{name}", ext)
@@ -2237,7 +2238,7 @@ def gen_extra(out: Output, m: Master):
         ):
             p = out.path("webp", f"{t}-webpmux-anmf-{name}", "webp")
             cmd = ["webpmux"]
-            for (webp, x, y), flag in zip(parts, flags):
+            for (webp, x, y), flag in zip(parts, flags, strict=False):
                 cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
             run(*cmd, "-o", str(p))
             out.record("webp", p, w, h, 4, 8)
@@ -2319,7 +2320,9 @@ def gen_extra(out: Output, m: Master):
         out.record("dds", target, w, h, 3 if pf == "BC5" else 4, 8)
 
     def tiff_ycbcr(data, luma=None, reference=None):
-        rat = lambda vals: b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)  # noqa: E731
+        def rat(vals):
+            return b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)
+
         items: list[tuple[int, int, int, list[int] | bytes]] = [
             (256, 4, 1, [w]),
             (257, 4, 1, [h]),
@@ -2395,17 +2398,14 @@ def gen_extra(out: Output, m: Master):
 
     row_bytes = (w + 7) // 8
     bits = m.gray.convert("1").tobytes()
-    reverse = lambda b: int(f"{b:08b}"[::-1], 2)  # noqa: E731
+
+    def reverse(b):
+        return int(f"{b:08b}"[::-1], 2)
+
     words = []
     for y in range(h):
         row = bits[y * row_bytes : (y + 1) * row_bytes].ljust((row_bytes + 1) // 2 * 2, b"\0")
-        for i in range(0, len(row), 2):
-            words.append(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}")
-    x10 = (
-        f"#define corpus_width {w}\n#define corpus_height {h}\nstatic short corpus_bits[] = {{\n"
-        + ",".join(words)
-        + "};\n"
-    )
+        words.extend(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}" for i in range(0, len(row), 2))
 
 
 def patch_dpx_packing(out: Output, m: Master):
@@ -2459,7 +2459,6 @@ def gen_closeout(out: Output, m: Master):
     rgb, rgba = m.files["rgb"], m.files["rgba"]
     ppm = m.workdir / f"{m.name}_rgb.ppm"
     ppm16 = m.workdir / f"{m.name}_rgb16.ppm"
-    pgm16 = m.workdir / f"{m.name}_gray16.pgm"
     icc_png = m.workdir / f"{m.name}_icc.png"
 
     def tool(fmt, name, ext, exe, args, channels, bits, size=None, stdout=False):
@@ -2534,7 +2533,7 @@ def gen_closeout(out: Output, m: Master):
         ):
             p = out.path("webp", f"{t}-webpmux-{name}", "webp")
             cmd = ["webpmux"]
-            for (webp, x, y), flag in zip(parts, flags):
+            for (webp, x, y), flag in zip(parts, flags, strict=False):
                 cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
             run(*cmd, "-o", str(p))
             out.record("webp", p, w, h, 4, 8)
@@ -2619,7 +2618,8 @@ def dicom_first_frame(path: Path) -> bytes:
     data = path.read_bytes()
     at = data.find(b"\xe0\x7f\x10\x00OB")
     if at < 0:
-        raise ValueError("no encapsulated pixel data")
+        msg = "no encapsulated pixel data"
+        raise ValueError(msg)
     pos = at + 12
     items = []
     while data[pos : pos + 4] == b"\xfe\xff\x00\xe0":
@@ -2682,7 +2682,7 @@ def write_broken_set(target: Path, root: Path, rows):
             size = (root / r[0]).stat().st_size
             if r[1] not in chosen or size < chosen[r[1]][0]:
                 chosen[r[1]] = (size, r[0])
-    for fmt, (_, rel) in sorted(chosen.items()):
+    for _fmt, (_, rel) in sorted(chosen.items()):
         data = (root / rel).read_bytes()
         name, ext = Path(rel).stem, Path(rel).suffix
         (target / f"{name}.truncated{ext}").write_bytes(data[: max(len(data) * 55 // 100, 1)])

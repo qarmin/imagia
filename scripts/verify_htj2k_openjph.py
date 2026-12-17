@@ -84,7 +84,7 @@ for w, h, c, bits in [
         ("irr", ["-qstep", "0.002"], "1.2.840.10008.1.2.4.203"),
     ]:
         j = f"{name}_{label}.j2c"
-        r = subprocess.run([f"{B}/ojph_compress", "-i", name + ext, "-o", j] + extra, capture_output=True)
+        r = subprocess.run([f"{B}/ojph_compress", "-i", name + ext, "-o", j, *extra], capture_output=True)
         if r.returncode:
             rows.append((os.path.basename(j), "ojph_compress failed", r.stderr.decode()[-200:]))
             continue
@@ -146,8 +146,8 @@ for bits, w, h, rev in [(12, 40, 30, True), (16, 33, 17, True), (12, 40, 30, Fal
             str(bits),
             "-downsamp",
             "{1,1}",
-        ]
-        + extra,
+            *extra,
+        ],
         capture_output=True,
     )
     if r.returncode:

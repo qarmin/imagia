@@ -513,9 +513,10 @@ def build_registry():
                 note=f"Encode variant {name}",
             )
         )
-    crate = lambda name, op, group, fmt, mt, how="single-threaded crate", kind="external": Impl(
-        name, op, [fmt], kind, mt, group, rust_id=name, threads_how=how
-    )
+
+    def crate(name, op, group, fmt, mt, how="single-threaded crate", kind="external"):
+        return Impl(name, op, [fmt], kind, mt, group, rust_id=name, threads_how=how)
+
     r += [
         crate("png", "encode", "png-default", "png", "no"),
         crate("tiff", "encode", "tiff-deflate", "tiff", "no"),
@@ -524,18 +525,21 @@ def build_registry():
         crate("jpeg-encoder", "encode-lossy", "jpeg-baseline", "jpeg", "no"),
         crate("mozjpeg-rs", "encode-lossy", "jpeg-baseline", "jpeg", "no"),
     ]
-    tool = lambda name, tool, op, group, fmt, mt, build, how: Impl(
-        name,
-        op,
-        [real_format(fmt)],
-        "external",
-        mt,
-        group,
-        tool=tool,
-        build=build,
-        out_ext=ENC_EXT[fmt],
-        threads_how=how,
-    )
+
+    def tool(name, tool, op, group, fmt, mt, build, how):
+        return Impl(
+            name,
+            op,
+            [real_format(fmt)],
+            "external",
+            mt,
+            group,
+            tool=tool,
+            build=build,
+            out_ext=ENC_EXT[fmt],
+            threads_how=how,
+        )
+
     r += [
         tool(
             "cjpeg",
@@ -695,9 +699,9 @@ def git_version():
         dirty = subprocess.run(
             ["git", "status", "--porcelain", "--", "src", "bench", "vendor"], cwd=ROOT, capture_output=True, text=True
         ).stdout.strip()
-        return f"0.1.0+src.{sha}{'-dirty' if dirty else ''}"
     except OSError:
         return "0.1.0"
+    return f"0.1.0+src.{sha}{'-dirty' if dirty else ''}"
 
 
 def version_of(impl):

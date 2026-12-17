@@ -23,9 +23,9 @@ def run(cmd):
 def reference(path, ext, tmp):
     out = f"{tmp}/ref.png"
     if ext == "jxl":
-        r = run(["djxl", path, out])
+        run(["djxl", path, out])
     elif ext == "exr":
-        r = run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
+        run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
     elif ext in ("heic", "heif"):
         # libheif with libde265 built from references/: tmp/tools/prefix (see scripts/build_heif_reference.sh)
         env = ["env", f"LD_LIBRARY_PATH={HEIF_PREFIX}/lib"]
@@ -37,14 +37,14 @@ def reference(path, ext, tmp):
             numbered = Path(tmp) / f"ref-{primary + 1}.png"
             return str(numbered) if numbered.exists() else None
     elif ext == "avif":
-        r = run(["avifdec", "--no-strict", path, out])
+        run(["avifdec", "--no-strict", path, out])
     elif ext in ("j2k", "jp2", "jpf"):
-        r = run(["opj_decompress", "-upsample", "-i", path, "-o", out])
+        run(["opj_decompress", "-upsample", "-i", path, "-o", out])
         if not Path(out).exists():
             hits = sorted(Path(tmp).glob("ref*.png"))
             return str(hits[0]) if hits else None
     else:
-        r = run(["magick", path + "[0]", out])
+        run(["magick", path + "[0]", out])
     if not Path(out).exists() and ext in ("avif", "heic", "heif"):
         # the stock decoders reject some valid files and have no HEVC; ffmpeg's own colour conversion differs slightly
         run(["ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", out])
@@ -54,9 +54,7 @@ def reference(path, ext, tmp):
 
 def measure(a, b, rgb_only=False):
     """Largest and mean difference in 1/255 units over colour and alpha, or the size mismatch."""
-    sizes = []
-    for f in (a, b):
-        sizes.append(run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode())
+    sizes = [run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode() for f in (a, b)]
     if sizes[0] != sizes[1]:
         return None, sizes
     worst = (0.0, 0.0)

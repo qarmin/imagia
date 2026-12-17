@@ -40,7 +40,7 @@ def main():
     bc6h_modes = [0b00, 0b01, 2, 6, 10, 14, 18, 22, 26, 30, 3, 7, 11, 15]
     bc6h_bits = [2, 2] + [5] * 12
     blocks = b""
-    for mode, nbits in zip(bc6h_modes, bc6h_bits):
+    for mode, nbits in zip(bc6h_modes, bc6h_bits, strict=False):
         for _ in range(PER_MODE):
             b = bytearray(rng.randbytes(16))
             mask = (1 << nbits) - 1

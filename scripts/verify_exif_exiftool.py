@@ -29,7 +29,7 @@ def ours(binary, files):
     for line in out.split("\n"):
         if not line:
             continue
-        path, group, tag, value = (line.split("\t") + [""])[:4]
+        path, group, tag, value = ([*line.split("\t"), ""])[:4]
         tag = int(tag)
         if tag in SKIPPED or (group, tag) == THUMBNAIL_OFFSET:
             continue
@@ -94,7 +94,7 @@ def same(a, b):
     expected = str(b).split()
     if len(words) != len(expected):
         return a.strip() == str(b).strip()
-    for x, y in zip(words, expected):
+    for x, y in zip(words, expected, strict=False):
         try:
             fx, fy = float(x), float(y)
             if abs(fx - fy) > 1e-4 * max(1.0, abs(fy)):

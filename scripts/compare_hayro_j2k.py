@@ -45,4 +45,4 @@ for n, r in sorted(pairs.items()):
             continue
         a = a2
     d = ImageStat.Stat(ImageChops.difference(a, b)).mean
-    print(n, "SAME" if max(d) == 0 else "DIFF %.2f" % max(d))
+    print(n, "SAME" if max(d) == 0 else f"DIFF {max(d):.2f}")

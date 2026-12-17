@@ -23,12 +23,14 @@ JPEG_SUFFIXES = {".jpg", ".jpeg"}
 
 def strip_jpeg(data: bytes) -> bytes:
     if data[:2] != b"\xff\xd8":
-        raise ValueError("not a JPEG")
+        msg = "not a JPEG"
+        raise ValueError(msg)
     out = bytearray(b"\xff\xd8")
     i = 2
     while i < len(data):
         if data[i] != 0xFF:
-            raise ValueError(f"marker expected at {i}")
+            msg = f"marker expected at {i}"
+            raise ValueError(msg)
         marker = data[i + 1]
         if marker == 0xFF:
             i += 1
@@ -59,7 +61,8 @@ def strip_jpeg(data: bytes) -> bytes:
 
 def strip_png(data: bytes) -> bytes:
     if data[:8] != b"\x89PNG\r\n\x1a\n":
-        raise ValueError("not a PNG")
+        msg = "not a PNG"
+        raise ValueError(msg)
     out = bytearray(data[:8])
     i = 8
     while i < len(data):

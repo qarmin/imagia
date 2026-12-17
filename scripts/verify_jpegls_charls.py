@@ -35,7 +35,10 @@ EX = "target/release/examples/"
 def main():
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n):
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             ref = Image.open(src)
             if ref.mode not in ("L", "RGB"):

@@ -86,7 +86,7 @@ def section(title, rows):
     )
     out = [f"### {title}", ""]
     if not shown:
-        return out + ["No implementation produced a result.", ""], no_result
+        return [*out, "No implementation produced a result.", ""], no_result
     out += [
         f"Scale: {base_name} with 1 thread = 1.00, below 1 is faster than it, above 1 slower (geometric mean over the common files)."
         if base
@@ -112,7 +112,7 @@ def section(title, rows):
         )
     if len({k[0] for k in shown}) == 1:
         out += ["", "Only one implementation has results in this group, nothing to compare with."]
-    return out + [""], no_result
+    return [*out, ""], no_result
 
 
 def no_result_section(rows):
@@ -135,7 +135,7 @@ def no_result_section(rows):
         out.append(
             f"| {mode} | {fmt} | {op} | {impl} [{group}] | {t} | {', '.join(f'{s} {n}' for s, n in sorted(c.items()))} |"
         )
-    return out + [""]
+    return [*out, ""]
 
 
 ON_PAR = (0.95, 1.05)
@@ -186,13 +186,14 @@ def group_ratios(rows):
 
 def summary_lines(rows, mode):
     ratios = group_ratios([r for r in rows if r["mode"] == mode])
-    lone = defaultdict(set)
     out = [
         f"## Summary, mode {mode}",
         "",
-        "Ratio = time of imagia divided by the time of the fastest other implementation of the same file (geometric mean over the files), compared at the same thread count "
-        "(an implementation without threads counts with its one-thread row). Below 1 imagia is faster, above 1 slower; the name is the usual fastest other. "
-        f"On par means {ON_PAR[0]} to {ON_PAR[1]}. Other implementations with a mismatching output are not counted.",
+        (
+            "Ratio = time of imagia divided by the time of the fastest other implementation of the same file (geometric mean over the files), compared at the same thread count "
+            "(an implementation without threads counts with its one-thread row). Below 1 imagia is faster, above 1 slower; the name is the usual fastest other. "
+            f"On par means {ON_PAR[0]} to {ON_PAR[1]}. Other implementations with a mismatching output are not counted."
+        ),
         "",
     ]
     for (name, t), groups in sorted(ratios.items(), key=lambda kv: (kv[0][1], kv[0][0] != "imagia", kv[0][0])):
@@ -200,7 +201,7 @@ def summary_lines(rows, mode):
         par = sorted((v[0], k) for k, v in groups.items() if ON_PAR[0] <= v[0] <= ON_PAR[1])
         slower = sorted((v[0], k) for k, v in groups.items() if v[0] > ON_PAR[1])
 
-        def fmt_list(items):
+        def fmt_list(items, groups=groups):
             return ", ".join(f"{label_of(k)} {v:.2f} ({groups[k][1]})" for v, k in items) or "none"
 
         out += [
@@ -248,7 +249,7 @@ def problems_section(rows):
         out.append(
             f"| {r['status']} | {r['mode']} | {r['format']} | {r['file']} | {r['operation']} | {r['implementation']} [{r['group']}] | {r['threads_requested']} | {note} |"
         )
-    return out + [""]
+    return [*out, ""]
 
 
 def known_section(rows):
@@ -267,7 +268,7 @@ def known_section(rows):
     ]
     for (impl, fmt, note), n in sorted(shown.items()):
         out.append(f"| {impl} | {fmt} | {n} | {note.removeprefix('known: ').replace('|', chr(92) + '|')} |")
-    return out + [""]
+    return [*out, ""]
 
 
 def build(paths, formats=None, modes=None):
@@ -275,8 +276,10 @@ def build(paths, formats=None, modes=None):
     lines = [
         "# Benchmark report",
         "",
-        f"Source: {', '.join(Path(p).name for p in map(Path, paths))}, {len(rows)} rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). "
-        "Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end.",
+        (
+            f"Source: {', '.join(Path(p).name for p in map(Path, paths))}, {len(rows)} rows. Thread columns: `threads` is what was requested (1 = single-thread variant pinned to one core), `cpu/wall` is the measured parallelism of the whole item (about 1 = one thread, above 1.3 = really threaded). "
+            "Times are medians in milliseconds (geometric mean over the files of the group); external tools include process start and writing the output file. Rows with status mismatch are included in timings and listed in the `not ok` column. Groups and rows without any timing, and the list of problems, are at the end."
+        ),
         "",
     ]
     no_result = []

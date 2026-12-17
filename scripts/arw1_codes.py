@@ -15,10 +15,7 @@ def ref(x, y):
 
 
 W = pw
-order = []
-for col in range(W - 1, -1, -1):
-    for row in list(range(0, rows_n, 2)) + list(range(1, rows_n, 2)):
-        order.append((col, row))
+order = [(col, row) for col in range(W - 1, -1, -1) for row in [*range(0, rows_n, 2), *range(1, rows_n, 2)]]
 vals = []
 prev = 0
 for c, r in order[:NPIX]:
@@ -32,7 +29,7 @@ def extra(diff, s):
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1
-    return format(v, "0%db" % s)
+    return format(v, f"0{s}b")
 
 
 cats = [abs(x).bit_length() for x in vals]
@@ -74,7 +71,7 @@ while stack:
     if i == len(vals):
         print("SOLVED", i, pos)
         for s in sorted(codes):
-            print("  s=%2d code=%s" % (s, codes[s]))
+            print(f"  s={s:2d} code={codes[s]}")
         break
 else:
     print("no solution; best reached", best, bestc)

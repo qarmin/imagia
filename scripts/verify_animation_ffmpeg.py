@@ -84,7 +84,7 @@ def diff(ours: list[np.ndarray], ref: list[np.ndarray]) -> str:
     if len(ours) != len(ref):
         return f"{len(ref)} frames, expected {len(ours)}"
     worst = 0
-    for a, b in zip(ours, ref):
+    for a, b in zip(ours, ref, strict=False):
         a, b = a.astype(int), b.astype(int)
         # colour of fully transparent pixels does not matter
         visible = (a[..., 3] > 0) | (b[..., 3] > 0)
@@ -111,7 +111,7 @@ def main() -> int:
                         continue
                     try:
                         text = diff(frames, frames_of(out))
-                    except Exception as e:  # noqa: BLE001
+                    except Exception as e:
                         text = f"error {e}"
                     failed += text != "max diff 0"
                     results.append(f"{tool}: {text}")

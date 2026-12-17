@@ -21,7 +21,7 @@ for path in sys.argv[1:]:
     ref = [(f.info.get("duration", 0), f.convert("RGBA").tobytes()) for f in ImageSequence.Iterator(im)]
     status = "ok" if len(ours) == len(ref) else f"frame count {len(ours)} vs {len(ref)}"
     worst = 0
-    for (d1, a), (d2, b) in zip(ours, ref):
+    for (d1, a), (d2, b) in zip(ours, ref, strict=False):
         if len(a) != len(b):
             status = "size mismatch"
             break

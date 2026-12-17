@@ -226,89 +226,16 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 
 ## Python lints to fix gradually
 
-These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
+These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (the permanent exceptions in that list have a reason and are not listed here).
 
-- `ANN001` (unannotated-parameter): 530 sites
-- `ANN201` (missing-return-annotation-for-public-function): 199 sites
-- `PLR2004` (magic-value-comparison): 104 sites
-- `S603` (subprocess-without-shell-equals-true): 88 sites
-- `E501` (line-too-long): 82 sites
-- `PLW1510` (subprocess-run-without-check): 55 sites
-- `CPY001` (missing-copyright-notice): 52 sites
-- `S607` (start-process-with-partial-path): 45 sites
-- `PTH123` (builtin-open): 44 sites
-- `ANN202` (missing-return-annotation-for-private-function): 37 sites
-- `ARG001` (unused-function-parameter): 37 sites
-- `PTH110` (os-path-exists): 35 sites
+- `ANN001` (unannotated-parameter): 573 sites
+- `ANN201` (missing-return-annotation-for-public-function): 203 sites
+- `ANN202` (missing-return-annotation-for-private-function): 52 sites
+- `ARG001` (unused-function-parameter): 36 sites
 - `SIM115` (open-file-without-context-manager): 32 sites
-- `PTH118` (os-path-join): 29 sites
-- `INP001` (implicit-namespace-package): 26 sites
-- `PLR0913` (too-many-parameters): 22 sites
-- `PLR0917` (too-many-positional-parameters): 22 sites
-- `PTH119` (os-path-basename): 20 sites
-- `UP031` (printf-string-formatting): 20 sites
-- `C901` (complex-structure): 17 sites
-- `EXE001` (non-executable-file-with-shebang): 17 sites
-- `PTH120` (os-path-dirname): 17 sites
 - `ANN002` (unannotated-args): 15 sites
-- `RUF005` (collection-literal-concatenation): 14 sites
-- `PLR0915` (too-many-statements): 13 sites
-- `FBT003` (boolean-positional-value-in-call): 12 sites
-- `E731` (lambda-assignment): 12 sites
-- `B905` (zip-without-explicit-strict): 12 sites
-- `PLW2901` (redefined-for-or-with-target): 11 sites
-- `PTH100` (os-path-abspath): 10 sites
-- `PLR0912` (too-many-branches): 10 sites
-- `S108` (hardcoded-temp-file): 9 sites
-- `PLC0415` (import-outside-top-level): 9 sites
-- `RUF059` (unused-unpacked-variable): 9 sites
-- `E402` (module-import-not-at-top-of-file): 8 sites
-- `PTH107` (os-remove): 8 sites
-- `BLE001` (catch-exception-or-base-exception): 7 sites
-- `PTH103` (os-makedirs): 7 sites
-- `FBT002` (boolean-positional-parameter-default): 6 sites
-- `F841` (unused-variable): 6 sites
-- `RUF100` (unused-suppression-comment): 6 sites
-- `PERF401` (manual-list-comprehension): 4 sites
 - `ANN204` (missing-return-annotation-for-special-method): 4 sites
-- `TRY003` (raise-exception-with-message): 4 sites
-- `FBT001` (boolean-annotated-positional-parameter): 3 sites
-- `PTH207` (glob): 3 sites
-- `ISC004` (implicit-string-concatenation-in-collection-literal): 3 sites
-- `EM101` (string-literal-in-exception): 3 sites
-- `SIM105` (suppressible-exception): 3 sites
-- `S310` (suspicious-url-open-usage): 3 sites
-- `C408` (unnecessary-collection-call): 3 sites
-- `E741` (ambiguous-variable-name): 2 sites
-- `N803` (non-lowercase-parameter-name): 2 sites
-- `PLR0911` (too-many-return-statements): 2 sites
 - `ANN003` (unannotated-kwargs): 2 sites
-- `SIM102` (collapsible-if): 1 sites
-- `EM102` (f-string-in-exception): 1 sites
-- `B023` (function-uses-loop-variable): 1 sites
-- `S324` (hashlib-insecure-hash-function): 1 sites
-- `SIM108` (if-else-assignment-to-same-variable): 1 sites
-- `RUF034` (if-expr-with-identical-branches): 1 sites
-- `RET503` (implicit-return): 1 sites
-- `PIE810` (multiple-starts-ends-with): 1 sites
-- `B006` (mutable-parameter-default): 1 sites
-- `N802` (non-lowercase-function-name): 1 sites
-- `N806` (non-lowercase-variable-in-function): 1 sites
-- `PTH208` (os-listdir): 1 sites
-- `PTH202` (os-path-getsize): 1 sites
-- `PTH112` (os-path-isdir): 1 sites
-- `PTH105` (os-replace): 1 sites
-- `PLR1714` (repeated-equality-comparison): 1 sites
-- `PLW0127` (self-assigning-variable): 1 sites
-- `S311` (suspicious-non-cryptographic-random-usage): 1 sites
-- `TRY300` (try-consider-else): 1 sites
-- `S112` (try-except-continue): 1 sites
-- `C419` (unnecessary-comprehension-in-call): 1 sites
-- `RUF015` (unnecessary-iterable-allocation-for-first-element): 1 sites
-- `PLW0108` (unnecessary-lambda): 1 sites
-- `C405` (unnecessary-literal-set): 1 sites
-- `ARG005` (unused-lambda-parameter): 1 sites
-- `B007` (unused-loop-control-variable): 1 sites
 
 ## Python type checking
 

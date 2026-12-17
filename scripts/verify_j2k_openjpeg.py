@@ -85,7 +85,7 @@ for w, h, c, bits in [
         ("rev_nomct", ["-mct", "0"]),
     ]:
         j = f"{name}_{label}.j2k"
-        r = subprocess.run([f"{B}/opj_compress", "-i", name + ext, "-o", j] + extra, capture_output=True)
+        r = subprocess.run([f"{B}/opj_compress", "-i", name + ext, "-o", j, *extra], capture_output=True)
         if r.returncode:
             rows.append((os.path.basename(j), "opj_compress failed", r.stderr.decode()[-200:]))
             continue

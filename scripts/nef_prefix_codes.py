@@ -36,8 +36,8 @@ def tiff_ifds(d):
                 tags[tag] = (typ, cnt, v, off + 2 + 12 * i + 8)
             out.append(tags)
             if 330 in tags:
-                typ, cnt, v, at = tags[330]
-                subs = [v] if cnt == 1 else list(struct.unpack_from(E + "%dI" % cnt, d, v))
+                typ, cnt, v, _at = tags[330]
+                subs = [v] if cnt == 1 else list(struct.unpack_from(E + f"{cnt}I", d, v))
                 for s in subs:
                     walk(s, depth + 1)
             if 34665 in tags:
@@ -49,7 +49,7 @@ def tiff_ifds(d):
 
 
 E, ifds = tiff_ifds(d)
-raw = [t for t in ifds if t.get(259, (0, 0, 0))[2] == 34713][0]
+raw = next(t for t in ifds if t.get(259, (0, 0, 0))[2] == 34713)
 W, H = raw[256][2], raw[257][2]
 off = raw[273][2]
 cnt = raw[279][2]
@@ -72,7 +72,7 @@ if ver0 == 0x46 or csize > 1000:
     csize = 2
     curve_pts = (0, 16384)
 else:
-    curve_pts = struct.unpack_from(ME + "%dH" % csize, t96, 12)
+    curve_pts = struct.unpack_from(ME + f"{csize}H", t96, 12)
 step = 0
 print(
     "ver",
@@ -141,7 +141,8 @@ for k in range(NPIX):
     else:
         pred = U(x - 2, y)
         if pred is None:
-            raise ValueError(f"predictor at {x - 2},{y} is not invertible")
+            msg = f"predictor at {x - 2},{y} is not invertible"
+            raise ValueError(msg)
     diffs.append(val - pred)
 
 
@@ -149,7 +150,7 @@ def extra(diff, s, shift=0):
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1
-    return format(v, "0%db" % s)[: s - shift]
+    return format(v, f"0{s}b")[: s - shift]
 
 
 cats = [abs(dd).bit_length() for dd in diffs]
@@ -228,7 +229,7 @@ while stack:
     if i == len(diffs):
         print("SOLVED", NPIX, "pixels, bits used", pos)
         for s in sorted(codes):
-            print("  s=%2d code=%s" % (s, codes[s]))
+            print(f"  s={s:2d} code={codes[s]}")
         break
 else:
     print("no solution; best reached", best, bestc)

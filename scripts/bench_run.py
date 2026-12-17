@@ -21,9 +21,9 @@ from benchlib.impls import ROOT
 
 MODES = {
     # warm-up runs, measured iterations, per-item limit in seconds
-    "slow": dict(warmup=1, iters=5, limit_s=20.0),
-    "fast": dict(warmup=0, iters=1, limit_s=20.0),
-    "ultrafast": dict(warmup=0, iters=1, limit_s=10.0),
+    "slow": {"warmup": 1, "iters": 5, "limit_s": 20.0},
+    "fast": {"warmup": 0, "iters": 1, "limit_s": 20.0},
+    "ultrafast": {"warmup": 0, "iters": 1, "limit_s": 10.0},
 }
 
 
@@ -170,7 +170,7 @@ def main():
             return True
         return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES | {"mismatch"}
 
-    todo = [(it, k) for it, (k, _) in zip(items, keys) if pending(k)]
+    todo = [(it, k) for it, (k, _) in zip(items, keys, strict=False) if pending(k)]
     already = len(items) - len(todo)
     if a.dry_run or not todo:
         print(
@@ -251,6 +251,7 @@ def main():
     report_path = csv_path.with_suffix(".md")
     report_path.write_text(bench_report.build([csv_path]))
     print(f"report (all problems with notes included): {report_path}")
+    return None
 
 
 if __name__ == "__main__":

@@ -35,9 +35,11 @@ def main() -> int:
             findings.append(f"{entry['SourceFile']}: {key} = {str(value)[:60]}")
     for path in sorted(p for p in TARGET.rglob("*") if p.is_file()):
         data = path.read_bytes()
-        for needle in (b"/home/", b"/tmp/", b"/Users/"):
-            if needle in data:
-                findings.append(f"{path}: contains the path fragment {needle.decode()}")
+        findings.extend(
+            f"{path}: contains the path fragment {needle.decode()}"
+            for needle in (b"/home/", b"/tmp/", b"/Users/")
+            if needle in data
+        )
     for line in findings:
         print(line)
     print(f"{len(findings)} suspicious tags")

@@ -115,7 +115,7 @@ def print_status(plan_keys, rows, out=print):
     )
     stat = Counter(by_key[k]["status"] for k, _ in done)
     out("statuses: " + (", ".join(f"{s} {c}" for s, c in sorted(stat.items())) or "none"))
-    per = defaultdict(lambda: Counter())
+    per = defaultdict(Counter)
     for k, f in plan_keys:
         per[f]["planned"] += 1
         if k in by_key:

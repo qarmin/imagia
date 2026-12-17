@@ -38,14 +38,17 @@ def verdict(d, lossless):
     if d is None:
         return "SIZE"
     if lossless:
-        return "SAME" if d[0] == 0 else "DIFF max %d" % d[0]
-    return "SAME" if d[0] == 0 else "CLOSE max %d mean %.2f" % d
+        return "SAME" if d[0] == 0 else f"DIFF max {d[0]}"
+    return "SAME" if d[0] == 0 else f"CLOSE max {d[0]} mean {d[1]:.2f}"
 
 
 def main():
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n):
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             ref = Image.open(src)
             if ref.mode not in ("L", "RGB"):
@@ -56,7 +59,7 @@ def main():
             name = os.path.basename(src)
             raw = ref.tobytes()
             dicom(p("raw.dcm"), rows, cols, spp, 8, raw + (b"\0" if len(raw) % 2 else b""), _w.TS_RAW, False)
-            cases = [("lossless sv%d" % n, ["+eb" if False else "+el", "+sv", str(n)], True) for n in range(1, 8)]
+            cases = [(f"lossless sv{n}", ["+eb" if False else "+el", "+sv", str(n)], True) for n in range(1, 8)]
             cases += [
                 ("baseline 422", ["+eb"], False),
                 ("baseline 444", ["+eb", "+s4"], False),
@@ -78,7 +81,7 @@ def main():
             for label, mode, ts, lossless in [
                 ("baseline", "jpegn", "1.2.840.10008.1.2.4.50", False),
                 ("optimized", "jpego", "1.2.840.10008.1.2.4.50", False),
-            ] + [("lossless sv%d" % n, "jpegll%d" % n, "1.2.840.10008.1.2.4.70", True) for n in range(1, 8)]:
+            ] + [(f"lossless sv{n}", f"jpegll{n}", "1.2.840.10008.1.2.4.70", True) for n in range(1, 8)]:
                 subprocess.run([EX + "encode_to", p("in.png"), mode, p("o.jpg")], capture_output=True)
                 if not os.path.exists(p("o.jpg")):
                     results.append((name, "ours->DCMTK " + label, "ours failed"))

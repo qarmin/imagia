@@ -152,9 +152,8 @@ def main() -> int:
                 elif kind == "ls" and transfer_syntax(encoder) == TS_LS:
                     if strip_pad(theirs) == data:
                         matches.append(encoder)
-                elif kind == "rle" and transfer_syntax(encoder) == TS_RLE:
-                    if theirs == data:
-                        matches.append(encoder)
+                elif kind == "rle" and transfer_syntax(encoder) == TS_RLE and theirs == data:
+                    matches.append(encoder)
             same.setdefault(label, []).append(f"{base}: {', '.join(matches) or '-'}")
 
     print(f"\nDCMTK decoded our streams: {decode_ok} ok, {decode_bad} wrong")

@@ -133,7 +133,7 @@ def main():
         for reader, read in readers:
             try:
                 result = compare(ours, read(path))
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 result = f"FAILED {type(error).__name__}: {error}"
                 failures += 1
             print(f"{name}\t{reader}\t{result}")

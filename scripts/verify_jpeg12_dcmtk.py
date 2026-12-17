@@ -29,7 +29,10 @@ def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric):
         + el(2, 0x12, b"UI", ui("1.2.3"))
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
-    us = lambda g, e, v: el(g, e, b"US", struct.pack("<H", v))
+
+    def us(g, e, v):
+        return el(g, e, b"US", struct.pack("<H", v))
+
     pi = photometric.encode()
     pi += b" " * (len(pi) % 2)
     body = (

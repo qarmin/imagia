@@ -1,5 +1,6 @@
 """Running one item: in-process Rust implementations through bench_item, external tools as child processes."""
 
+import contextlib
 import json
 import os
 import signal
@@ -13,7 +14,6 @@ from datetime import datetime
 from . import known
 from .impls import DECODE_REF, ROOT, version_of
 from .plan import TMP, size_of
-from .results import COLUMNS  # noqa: F401  (rows follow COLUMNS)
 
 BIN = ROOT / "target" / "release" / "bench_item"
 WORK = TMP / "test_out" / "bench_work"
@@ -42,10 +42,8 @@ def run_proc(argv, env_extra, core, hard_cap_s):
 
         def kill():
             timed_out.append(True)
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
         timer = threading.Timer(hard_cap_s, kill)
         timer.start()
@@ -53,10 +51,8 @@ def run_proc(argv, env_extra, core, hard_cap_s):
         wall = time.perf_counter() - start
         timer.cancel()
         proc.returncode = os.waitstatus_to_exitcode(status)
-        try:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
         out.seek(0)
         err.seek(0)
         return (
@@ -127,10 +123,8 @@ def pnm_source(rel):
     with out.open("rb") as f:
         suffix = ".pgm" if f.read(2) == b"P5" else ".ppm"
     named = out.with_suffix(suffix)
-    try:
+    with contextlib.suppress(FileExistsError):
         named.symlink_to(out)
-    except FileExistsError:
-        pass
     return str(named)
 
 

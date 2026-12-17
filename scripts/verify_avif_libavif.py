@@ -44,7 +44,10 @@ SETS = [
 def main():
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n):
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             name = os.path.basename(src)
             Image.open(src).convert("RGBA" if "rgba" in name or "alpha" in name else "RGB").save(p("in.png"))
@@ -71,14 +74,14 @@ def main():
                             (
                                 name,
                                 label,
-                                "SIZE ours %s ref %s (avifdec ignores irot, imir and clap)" % (a.size, b.size),
+                                f"SIZE ours {a.size} ref {b.size} (avifdec ignores irot, imir and clap)",
                             )
                         )
                         continue
                     d = ImageChops.difference(a.convert("RGBA"), b.convert("RGBA"))
                     m = max(e[1] for e in d.getextrema())
                     results.append(
-                        (name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean)))
+                        (name, label, "SAME" if m == 0 else f"CLOSE max {m} mean {max(ImageStat.Stat(d).mean):.3f}")
                     )
     for r in results:
         print("\t".join(r))

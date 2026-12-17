@@ -133,7 +133,7 @@ def make_sources():
     frames = []
     for i in range(5):
         f = SRC / f"frame{i}.png"
-        magick(base, "-crop", "200x150+%d+%d" % (i * 30, i * 20), "+repage", "-resize", "200x150!", f)
+        magick(base, "-crop", f"200x150+{i * 30}+{i * 20}", "+repage", "-resize", "200x150!", f)
         frames.append(f)
     for disp in ("None", "Background", "Previous"):
         magick("-delay", "7", "-dispose", disp, *frames, "-loop", "0", SRC / f"anim-{disp.lower()}.gif")
@@ -302,7 +302,7 @@ def jxl_cases():
             ("lossless-e1", ["-d", 0, "-e", 1]),
             ("lossless-e9", ["-d", 0, "-e", 9]),
         ):
-            add(f"{s}-{tag}" if "lossless" in tag else f"{s}-{tag}", src, *a)
+            add(f"{s}-{tag}", src, *a)
     for bd in (8, 10, 12, 14):
         add(f"bitdepth{bd}-lossless", "rgb16-600x400.png", "-d", 0, f"--override_bitdepth={bd}")
         add(f"bitdepth{bd}-lossy", "rgb16-600x400.png", "-d", 1, f"--override_bitdepth={bd}")
@@ -584,8 +584,10 @@ def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
     )
 
 
-def raw_codestream(png, *args, cache=[]):
+def raw_codestream(png, *args, cache=None):
     """Lossless codestream of `png` made by opj_compress (JP2 wrappers are written by hand around it)."""
+    if cache is None:
+        cache = []
     out = SRC / (Path(png).stem + ".cs.j2k")
     r = run(["opj_compress", "-i", str(png), "-o", str(out), *map(str, args)])
     if r.returncode:
@@ -621,7 +623,7 @@ def jp2_special_cases():
         (out / f"palette-rgb-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
         pclr, cmap = palette_boxes([[r[0]] for r in rows], 8, 1)
         (out / f"palette-gray-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 17, pclr, cmap))
-        rgba_rows = [r + [255 - (i * 7) % 256] for i, r in enumerate(rows)]
+        rgba_rows = [[*r, 255 - i * 7 % 256] for i, r in enumerate(rows)]
         pclr, cmap = palette_boxes(rgba_rows, 8, 4)
         (out / f"palette-rgba-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
     deep_rows = [[(i * 257) % 65536, (i * 509) % 65536, (i * 31) % 65536] for i in range(256)]
@@ -671,9 +673,9 @@ def main():
         d.mkdir(parents=True)
         cases, worker = (jxl_cases(), run_jxl_case) if kind == "jxl" else (j2k_cases(), run_j2k_case)
         with ThreadPoolExecutor(8) as pool:
-            failed += [(kind,) + r for r in pool.map(worker, cases) if r[1]]
+            failed += [(kind, *r) for r in pool.map(worker, cases) if r[1]]
         if kind == "j2k":
-            failed += [("j2k",) + r for r in ffmpeg_j2k_cases()]
+            failed += [("j2k", *r) for r in ffmpeg_j2k_cases()]
             jp2_special_cases()
         print(
             f"{kind}: {len(list(d.iterdir()))} files, {sum(1 for f in failed if f[0] == kind)} cases the encoder refused"

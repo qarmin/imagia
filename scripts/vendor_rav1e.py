@@ -62,7 +62,7 @@ for p in files:
     s = p.read_text()
     in_vframe = "v_frame" in p.relative_to(dst).parts
     prefix = "crate::rav1e::v_frame::" if in_vframe else "crate::rav1e::"
-    s = re.sub(r"(^|[^$A-Za-z0-9_:])crate::", lambda m: m.group(1) + prefix, s, flags=re.MULTILINE)
+    s = re.sub(r"(^|[^$A-Za-z0-9_:])crate::", lambda m, prefix=prefix: m.group(1) + prefix, s, flags=re.MULTILINE)
     s = s.replace("$crate::", "$crate::rav1e::")
     s = re.sub(r"\buse v_frame::", "use crate::rav1e::v_frame::", s)
     s = re.sub(r"\buse bitstream_io::", "use crate::rav1e::bitstream_io::", s)
