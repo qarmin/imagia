@@ -56,7 +56,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - 12-bit CMYK JPEG (`encode_jpeg_cmyk16`, `decode_jpeg_cmyk16`): only read back by our decoder; check with libjpeg (12-bit build) or another reader.
 - JPEG 2000 predictable termination (style 0x10, `mq::Encoder::finish_predictable`): decoded by our decoder and OpenJPEG, never checked with a decoder that verifies the predictable termination pattern (OpenJPEG ignores it).
 - PNG `Raw profile type exif`/`APP1` text chunks (`meta/png.rs` `raw_profile_exif`, tEXt, zTXt and iTXt, read for orientation when stripping and for `metadata().exif`): checked only against a hand-built chunk; compare with a real ImageMagick-written file.
-- JPEG XL `brob` Exif boxes (`meta/jxl.rs` `brob_exif`, orientation kept when stripping, `metadata().exif`): checked only against a hand-built stored-block Brotli stream; compare with a file from `cjxl`/exiftool with compressed metadata.
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMAGIA_BIG_HEIC` (a HEIC of 4 megapixels or more).

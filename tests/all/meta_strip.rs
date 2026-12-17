@@ -399,6 +399,19 @@ fn brotli_compressed_jxl_exif_keeps_the_orientation() {
     assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
 }
 
+#[test]
+fn cjxl_written_brotli_exif_box_is_read_and_kept() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jxl_meta/cjxl_brob_exif.jxl");
+    let file = std::fs::read(path).unwrap();
+    let meta = imagia::metadata(&file).unwrap();
+    assert_eq!(meta.orientation.map(|o| o as u8), Some(6));
+    let exif = meta.exif.unwrap();
+    assert!(exif.windows(9).any(|w| w == b"TestMaker"));
+    let stripped = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+    assert_eq!(imagia::metadata(&stripped).unwrap().orientation, meta.orientation);
+    assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
+}
+
 fn exif_hex<'a>(tiff: impl IntoIterator<Item = &'a u8>) -> String {
     use std::fmt::Write;
     b"Exif\0\0".iter().chain(tiff).fold(String::new(), |mut hex, b| {
