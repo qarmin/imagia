@@ -77,6 +77,7 @@ let report = imagia::inspect(&bytes)?;                                      // E
 let clean = imagia::strip_metadata(&bytes, imagia::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
 let edited = imagia::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
 let srgb = imagia::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
+let print = imagia::convert_profile(&image, &icc_profile, &printer_icc)?;  // profile to profile: matrix/TRC, gray and B2A targets (RGB, CMYK)
 let hdr = imagia::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
 ```
 
