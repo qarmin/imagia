@@ -2,6 +2,7 @@
 
 mod bits;
 mod entropy;
+pub(crate) mod icc;
 mod modular;
 
 use bits::BitSink;

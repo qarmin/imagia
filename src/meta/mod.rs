@@ -242,6 +242,16 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     if matches!(report.format, Format::Heif | Format::Avif) {
         return isobmff::strip(bytes, kinds);
     }
+    #[cfg(feature = "jxl")]
+    if report.format == Format::Jxl && kinds.contains(MetadataKinds::ICC) {
+        let boxes = assemble_boxes(bytes, report, kinds)?;
+        let current = boxes.as_deref().unwrap_or(bytes);
+        return Ok(crate::codecs::jxl_dec::strip_icc(current)?.or(boxes));
+    }
+    assemble_boxes(bytes, report, kinds)
+}
+
+fn assemble_boxes(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let keep_orientation = kinds.contains(MetadataKinds::EXIF) && !kinds.contains(MetadataKinds::ORIENTATION);
     let orientation = if keep_orientation {
         report

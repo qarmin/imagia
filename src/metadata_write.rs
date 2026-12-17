@@ -1,4 +1,4 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF too, EXIF and XMP only for JPEG XL), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF too, and JPEG XL, where the ICC profile is written into the codestream header), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
@@ -452,11 +452,16 @@ fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
 
 /// EXIF (`Exif` box, with the 4-byte TIFF header offset) and XMP (`xml ` box) go behind `ftyp` of the container; a
 /// bare codestream is wrapped into a container first. The ICC profile of a JPEG XL file is part of its codestream
-/// header, so it cannot be added here.
+/// header, so the codestream is rewritten.
 fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    if meta.icc.is_some() {
-        return Err(Error::unsupported(CODEC, "ICC profile in JPEG XL files"));
-    }
+    let with_icc;
+    let bytes = match &meta.icc {
+        Some(profile) => {
+            with_icc = crate::codecs::jxl_dec::embed_icc(bytes, profile)?;
+            &with_icc[..]
+        }
+        None => bytes,
+    };
     let mut boxes: Vec<([u8; 4], &[u8])> = Vec::new();
     if bytes.starts_with(&JXL_SIGNATURE) {
         let mut at = JXL_SIGNATURE.len();

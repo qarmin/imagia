@@ -10,7 +10,7 @@ fn bad(message: &str) -> Error {
     Error::corrupt(CODEC, message)
 }
 
-fn context(idx: usize, b1: u8, b2: u8) -> usize {
+pub(crate) fn context(idx: usize, b1: u8, b2: u8) -> usize {
     if idx <= 128 {
         return 0;
     }
@@ -97,7 +97,7 @@ pub(crate) fn read_stream(r: &mut BitReader) -> Result<Vec<u8>> {
     Ok(encoded)
 }
 
-fn predict_header(idx: usize, output_size: u32, header: &[u8]) -> u8 {
+pub(crate) fn predict_header(idx: usize, output_size: u32, header: &[u8]) -> u8 {
     match idx {
         0..=3 => output_size.to_be_bytes()[idx],
         8 => 4,

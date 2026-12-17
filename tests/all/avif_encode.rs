@@ -122,7 +122,6 @@ fn read_by_tool(tool: &str, args: &[&str], name: &str, bytes: &[u8]) -> Option<I
         .arg(&output)
         .output()
     else {
-        eprintln!("{tool} not installed, skipped");
         return None;
     };
     assert!(

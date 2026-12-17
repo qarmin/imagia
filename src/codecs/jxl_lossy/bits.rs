@@ -42,6 +42,46 @@ impl BitSink {
         self.put(used, acc);
     }
 
+    /// Appends the bits of `data` in `range`, counted from the least significant bit of the first byte.
+    pub(crate) fn copy_bits(&mut self, data: &[u8], range: std::ops::Range<usize>) {
+        for at in range {
+            self.put(1, u64::from(data[at >> 3] >> (at & 7) & 1));
+        }
+    }
+
+    /// The variable length U64 of the specification.
+    pub(crate) fn u64_value(&mut self, value: u64) {
+        match value {
+            0 => self.put(2, 0),
+            1..=16 => {
+                self.put(2, 1);
+                self.put(4, value - 1);
+            }
+            17..=272 => {
+                self.put(2, 2);
+                self.put(8, value - 17);
+            }
+            _ => {
+                self.put(2, 3);
+                self.put(12, value & 0xFFF);
+                let (mut rest, mut shift) = (value >> 12, 12);
+                loop {
+                    self.flag(rest != 0);
+                    if rest == 0 {
+                        break;
+                    }
+                    if shift == 60 {
+                        self.put(4, rest);
+                        break;
+                    }
+                    self.put(8, rest & 0xFF);
+                    rest >>= 8;
+                    shift += 8;
+                }
+            }
+        }
+    }
+
     pub(crate) fn finish(mut self) -> Vec<u8> {
         self.pad_to_byte();
         self.bytes

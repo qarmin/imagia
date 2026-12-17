@@ -27,7 +27,7 @@
 - Tags that describe the image data (strip and tile layout, size, compression) cannot be set or removed; the Exif, GPS and interoperability pointers can be removed, which removes the directory.
 - Stripping EXIF keeps the orientation unless `MetadataKinds::ORIENTATION` is given; the ICC profile stays unless `MetadataKinds::ICC` is given (`privacy()` keeps both).
 - TIFF stripping zeroes removed values in place (offsets of the image data do not change); HEIF and AVIF stripping recomputes the `iloc` offsets.
-- `embed_metadata` stays the writer of EXIF, ICC and XMP for finished files of every container that carries them (including HEIF, AVIF and ICC); `edit_exif` and `edit_xmp` of HEIF and AVIF files go through it.
+- `embed_metadata` stays the writer of EXIF, ICC and XMP for finished files of every container that carries them (including HEIF, AVIF and JPEG XL, where the ICC profile is written into the codestream header and `strip_metadata` with `ICC` rewrites it back to sRGB); `edit_exif` and `edit_xmp` of HEIF and AVIF files go through it.
 
 ## Conventions
 - Public module layout: only `codecs::heif` (with `HevcBackend`) and `codecs::avif` are public, as the pipeline API for items, grids, YUV planes and own backends; `codecs::jpeg` and the submodules of `heif::hevc` and `heif::container` are private (the JPEG transforms are re-exported at the crate root). Nothing else in the repository used them.

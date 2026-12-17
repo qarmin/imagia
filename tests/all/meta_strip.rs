@@ -412,6 +412,32 @@ fn cjxl_written_brotli_exif_box_is_read_and_kept() {
     assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap());
 }
 
+#[test]
+fn stripping_icc_from_jxl_rewrites_the_header_and_keeps_the_pixels() {
+    for name in ["cjxl_icc_rgb", "cjxl_icc_gray", "cjxl_icc_rgb_container"] {
+        let path = format!("{}/tests/data/jxl_meta/{name}.jxl", env!("CARGO_MANIFEST_DIR"));
+        let file = std::fs::read(path).unwrap();
+        let icc = imagia::metadata(&file).unwrap().icc.unwrap();
+        assert!(icc.len() > 500, "{name}");
+        let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
+        assert!(stripped.len() < file.len() - 100, "{name}: {} bytes", stripped.len());
+        assert_eq!(imagia::metadata(&stripped).unwrap().icc, None, "{name}");
+        assert_eq!(decode(&stripped).unwrap(), decode(&file).unwrap(), "{name}");
+        assert!(
+            matches!(strip_metadata(&stripped, MetadataKinds::ICC).unwrap(), Cow::Borrowed(_)),
+            "{name}"
+        );
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/jxl_icc_strip");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (input, output) = (dir.join(format!("{name}.jxl")), dir.join(format!("{name}.png")));
+        std::fs::write(&input, &*stripped).unwrap();
+        let Ok(run) = crate::external::command("djxl").arg(&input).arg(&output).output() else {
+            continue;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+    }
+}
+
 fn exif_hex<'a>(tiff: impl IntoIterator<Item = &'a u8>) -> String {
     use std::fmt::Write;
     b"Exif\0\0".iter().chain(tiff).fold(String::new(), |mut hex, b| {

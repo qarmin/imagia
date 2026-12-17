@@ -107,7 +107,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Encoder gaps: SigProp and MagRef passes only in the lossy `Htj2kLossyRefined` and `Htj2kLossyRefinedLayers` (one pair after a cleanup pass one bit plane up, so no lossless use: samples of magnitude 1 without a significant neighbour are lost; no further bit planes, no rate-distortion choice; two layers at most, cleanup in the first and the pair in the second), placeholder passes and several HT sets per block (OpenJPH has no encoder for them to compare with); decoder accepts at most one cleanup, SigProp and MagRef set per block (`tile.rs`).
 
 ### JPEG XL
-- Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.
+- Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points.
 - Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file drops a group pass section that is cut as a whole (VarDCT: the passes before it and the LF image are kept) (libjxl uses the part of it that is there), a cut in the LF global, LF or HF global section or a single-section frame is an error, modular groups without data stay empty.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
@@ -214,7 +214,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
 - HEIF and AVIF: image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them, shrinking the file when the ICC profile is removed (the `colr` box becomes a zeroed `free` box and the associations are cleared in place).
 - Listing and editing metadata of RAW, DNG, JPEG 2000 and OpenEXR files; writing XMP structures (full RDF model).
-- Removing the ICC profile from JPEG XL (part of the codestream).
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).

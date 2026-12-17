@@ -12,7 +12,8 @@ pub(crate) mod entropy;
 mod frame;
 mod frame_decode;
 pub(crate) mod headers;
-mod icc;
+pub(crate) mod icc;
+mod icc_strip;
 pub(crate) mod modular;
 mod noise;
 mod patches;
@@ -44,6 +45,22 @@ pub(crate) fn read_preamble(r: &mut BitReader) -> Result<Preamble> {
     };
     r.zero_pad_to_byte()?;
     Ok(Preamble { header, icc })
+}
+
+/// The codestream of `bytes` (container or bare) without its ICC profile; `None` when it has none.
+pub(crate) fn strip_icc(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
+    let stripped = icc_strip::strip(&container::codestream(bytes)?)?;
+    stripped
+        .map(|codestream| container::replace_codestream(bytes, &codestream))
+        .transpose()
+}
+
+/// The file (container or bare) with `profile` as the embedded ICC profile of its codestream header.
+pub(crate) fn embed_icc(bytes: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
+    let codestream = container::codestream(bytes)?;
+    let plain = icc_strip::strip(&codestream)?;
+    let embedded = super::jxl_lossy::icc::embed(plain.as_deref().unwrap_or(&codestream), profile)?;
+    container::replace_codestream(bytes, &embedded)
 }
 
 /// Preamble of the first codestream in `bytes` (container or bare).
