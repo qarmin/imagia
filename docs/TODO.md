@@ -156,7 +156,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - WebP lossless decoding (1.8x `image-webp`): table building for many prefix groups and the per-pixel loop in `vp8l::decode_image`; lossy: the RGBA intermediate and page faults.
 - armv7 (i.MX6, Cortex-A9, measured with `tmp/scratch/rust/arm_jpeg_png`, single thread, 765x990 report page): JPEG encode of RGBA q75 129 ms against 112 ms of `jpeg-encoder` 0.7.1, JPEG decode 87 ms against 70 ms of zune-jpeg, PNG decode 89 ms against 67 ms of `png` 0.18. Needs NEON (armv7 and aarch64) for colour conversion, DCT/IDCT and PNG unfiltering, or faster scalar code where the 32-bit target hurts.
 - PNG encode for screenshots on armv7: compare `PngWith { level: 1, filter: Sub }` with `png` 0.18 `Compression::Fast` (which ignores `Filter::NoFilter` and filters with Sub, so `filter: None` gives 2.5 times larger files) on the device; on x86 a 1024x1280 RGBA screen takes 9.3 ms against 10.5 ms, same size, since the forward filters vectorise. The armv7 numbers above predate that and the 8-bit `Image::to_color` shortcut.
-- `Image::resize`: threads, no byte copy in the 16-bit path.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `docs/results/FORMATS_MATRIX.md`)

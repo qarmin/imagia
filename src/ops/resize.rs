@@ -1,7 +1,13 @@
+use std::{
+    ops::Range,
+    sync::{Mutex, PoisonError},
+};
+
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
     images::{Image as FirImage, ImageRef},
 };
+use zerocopy::{FromBytes, Immutable, IntoBytes};
 
 use super::filters;
 use crate::{ColorType, Error, Image, Pixels, Result};
@@ -75,78 +81,155 @@ fn pixel_type(color: ColorType, wide: bool) -> PixelType {
     }
 }
 
+type SourceBox = (f64, f64, f64, f64);
+
+/// Resamples output rows `rows` of a `width` x `height` result; the source box of the band is the matching slice of `region`.
+struct Band<'a> {
+    src: &'a ImageRef<'a>,
+    pt: PixelType,
+    alg: ResizeAlg,
+    region: SourceBox,
+    width: u32,
+    height: u32,
+}
+
+impl Band<'_> {
+    fn resample(&self, rows: Range<u32>, out: &mut [u8]) -> Result<()> {
+        let (left, top, w, h) = self.region;
+        let step = h / f64::from(self.height);
+        let mut dst = FirImage::from_slice_u8(self.width, rows.end - rows.start, out, self.pt)
+            .map_err(|e| Error::InvalidArgument(e.to_string()))?;
+        let options = ResizeOptions::new().resize_alg(self.alg).crop(
+            left,
+            top + step * f64::from(rows.start),
+            w,
+            step * f64::from(rows.end - rows.start),
+        );
+        Resizer::new()
+            .resize(self.src, &mut dst, &options)
+            .map_err(|e| Error::InvalidArgument(e.to_string()))
+    }
+}
+
+impl Band<'_> {
+    fn fill<T: IntoBytes + FromBytes + Immutable + Send>(
+        &self,
+        out: &mut [T],
+        row_samples: usize,
+        threads: usize,
+    ) -> Result<()> {
+        let rows_per_band = crate::threading::rows_per_band(self.height as usize, threads);
+        let failure = Mutex::new(None);
+        crate::threading::for_each_chunk_mut(out, rows_per_band * row_samples, threads, |n, chunk| {
+            let first = (n * rows_per_band) as u32;
+            let rows = first..first + (chunk.len() / row_samples) as u32;
+            if let Err(e) = self.resample(rows, chunk.as_mut_bytes()) {
+                *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(e);
+            }
+        });
+        failure
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .map_or(Ok(()), Err)
+    }
+}
+
 impl Image {
     /// Exact size. Images with alpha are resampled premultiplied, so transparent pixels do not bleed their colour.
     pub fn resize(&self, width: u32, height: u32, filter: Filter) -> Result<Self> {
-        self.resize_region(None, width, height, filter)
+        self.resize_region(None, width, height, filter, 1)
+    }
+
+    /// [`Image::resize`] with the output rows spread over up to `threads` threads (0 = all cores); each band is rounded on its own, so samples may differ from one pass by a level or two.
+    pub fn resize_threads(&self, width: u32, height: u32, filter: Filter, threads: usize) -> Result<Self> {
+        self.resize_region(None, width, height, filter, threads)
     }
 
     /// Resizes the fractional source box `(left, top, width, height)` in pixels to `width` x `height` in one pass
     /// (cover and smart crops without rounding the box to whole pixels).
-    pub fn resize_crop(&self, source: (f64, f64, f64, f64), width: u32, height: u32, filter: Filter) -> Result<Self> {
-        self.resize_region(Some(source), width, height, filter)
+    pub fn resize_crop(&self, source: SourceBox, width: u32, height: u32, filter: Filter) -> Result<Self> {
+        self.resize_region(Some(source), width, height, filter, 1)
+    }
+
+    /// [`Image::resize_crop`] with the output rows spread over up to `threads` threads (0 = all cores); rounding as in [`Image::resize_threads`].
+    pub fn resize_crop_threads(
+        &self,
+        source: SourceBox,
+        width: u32,
+        height: u32,
+        filter: Filter,
+        threads: usize,
+    ) -> Result<Self> {
+        self.resize_region(Some(source), width, height, filter, threads)
     }
 
     fn resize_region(
         &self,
-        source: Option<(f64, f64, f64, f64)>,
+        source: Option<SourceBox>,
         width: u32,
         height: u32,
         filter: Filter,
+        threads: usize,
     ) -> Result<Self> {
         if width == 0 || height == 0 {
             return Err(Error::InvalidArgument("resize to an empty image".into()));
         }
+        let region = source.unwrap_or((0.0, 0.0, f64::from(self.width()), f64::from(self.height())));
+        let (left, top, w, h) = region;
+        let inside = left >= 0.0
+            && top >= 0.0
+            && w > 0.0
+            && h > 0.0
+            && left + w <= f64::from(self.width())
+            && top + h <= f64::from(self.height());
+        if !inside {
+            return Err(Error::InvalidArgument("source box outside the image".into()));
+        }
         let wide = matches!(self.pixels(), Pixels::U16(_));
         let pt = pixel_type(self.color(), wide);
-        let widened;
         let max = u32::from(self.max_value());
         // the library premultiplies with 16-bit arithmetic, so alpha of a shallower picture has to span 0..=65535
         let stretch = wide && self.color().has_alpha() && max != u32::from(u16::MAX);
+        let stretched;
         let bytes: &[u8] = match self.pixels() {
             Pixels::U8(v) => v,
-            Pixels::U16(v) => {
-                widened = if stretch {
-                    v.iter()
-                        .flat_map(|&s| (((u32::from(s) * FULL_RANGE + max / 2) / max) as u16).to_ne_bytes())
-                        .collect::<Vec<u8>>()
-                } else {
-                    v.iter().flat_map(|s| s.to_ne_bytes()).collect::<Vec<u8>>()
-                };
-                &widened
+            Pixels::U16(v) if stretch => {
+                stretched = v
+                    .iter()
+                    .map(|&s| ((u32::from(s) * FULL_RANGE + max / 2) / max) as u16)
+                    .collect::<Vec<u16>>();
+                stretched.as_bytes()
             }
+            Pixels::U16(v) => v.as_bytes(),
         };
         let src =
             ImageRef::new(self.width(), self.height(), bytes, pt).map_err(|e| Error::InvalidArgument(e.to_string()))?;
-        let mut dst = FirImage::new(width, height, pt);
-        let mut options = ResizeOptions::new().resize_alg(filter.alg());
-        if let Some((left, top, w, h)) = source {
-            let inside = left >= 0.0
-                && top >= 0.0
-                && w > 0.0
-                && h > 0.0
-                && left + w <= f64::from(self.width())
-                && top + h <= f64::from(self.height());
-            if !inside {
-                return Err(Error::InvalidArgument("source box outside the image".into()));
-            }
-            options = options.crop(left, top, w, h);
-        }
-        Resizer::new()
-            .resize(&src, &mut dst, &options)
-            .map_err(|e| Error::InvalidArgument(e.to_string()))?;
-        let out = dst.into_vec();
+        let band = Band {
+            src: &src,
+            pt,
+            alg: filter.alg(),
+            region,
+            width,
+            height,
+        };
+        let row_samples = width as usize * self.color().channels();
         let pixels = if wide {
+            let mut out = vec![0u16; row_samples * height as usize];
+            band.fill(&mut out, row_samples, threads)?;
             let limit = self.max_value();
-            let samples = out.as_chunks::<2>().0.iter().map(|&p| u16::from_ne_bytes(p));
-            Pixels::U16(if stretch {
-                samples
-                    .map(|s| ((u32::from(s) * max + FULL_RANGE / 2) / FULL_RANGE) as u16)
-                    .collect()
+            if stretch {
+                for s in &mut out {
+                    *s = ((u32::from(*s) * max + FULL_RANGE / 2) / FULL_RANGE) as u16;
+                }
             } else {
-                samples.map(|s| s.min(limit)).collect()
-            })
+                for s in &mut out {
+                    *s = (*s).min(limit);
+                }
+            }
+            Pixels::U16(out)
         } else {
+            let mut out = vec![0u8; row_samples * height as usize];
+            band.fill(&mut out, row_samples, threads)?;
             Pixels::U8(out)
         };
         Self::new(width, height, self.bits(), self.color(), pixels)
@@ -196,6 +279,46 @@ mod tests {
         ] {
             let small = image.resize(5, 3, filter).unwrap();
             assert!(small.as_u8().unwrap().iter().all(|&v| v == 77), "{filter:?}");
+        }
+    }
+
+    fn worst_difference(a: &Image, b: &Image) -> u32 {
+        match (a.pixels(), b.pixels()) {
+            (Pixels::U8(x), Pixels::U8(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
+            (Pixels::U16(x), Pixels::U16(y)) => x.iter().zip(y).map(|(p, q)| u32::from(p.abs_diff(*q))).max().unwrap(),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn bands_differ_from_one_pass_by_rounding_only() {
+        let rgb = Image::from_u8(
+            61,
+            47,
+            ColorType::Rgb,
+            (0..61 * 47 * 3).map(|i| (i * 7 % 251) as u8).collect(),
+        )
+        .unwrap();
+        let gray16 = Image::from_u16(
+            33,
+            29,
+            16,
+            ColorType::Gray,
+            (0..33 * 29).map(|i| (i * 97 % 65536) as u16).collect(),
+        )
+        .unwrap();
+        for filter in [Filter::Nearest, Filter::Bilinear, Filter::Lanczos3, Filter::Box] {
+            let tolerance = if filter == Filter::Nearest { 0 } else { 2 };
+            for (w, h) in [(23, 31), (90, 70), (61, 13)] {
+                let one = rgb.resize(w, h, filter).unwrap();
+                let banded = rgb.resize_threads(w, h, filter, 4).unwrap();
+                assert!(worst_difference(&one, &banded) <= tolerance, "{filter:?} {w}x{h}");
+            }
+            let source = (3.5, 2.25, 40.5, 30.0);
+            let one = rgb.resize_crop(source, 25, 19, filter).unwrap();
+            assert!(worst_difference(&one, &rgb.resize_crop_threads(source, 25, 19, filter, 3).unwrap()) <= tolerance);
+            let one = gray16.resize(11, 17, filter).unwrap();
+            assert!(worst_difference(&one, &gray16.resize_threads(11, 17, filter, 4).unwrap()) <= 64 * tolerance);
         }
     }
 }
