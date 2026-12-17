@@ -176,18 +176,15 @@ fn build_component(
         let mut bands = Vec::new();
         for (k, &(orientation, xob, yob, nb)) in descriptors.iter().enumerate() {
             let index = if r == 0 { 0 } else { 1 + 3 * (r - 1) + k };
-            let (exponent, mantissa) = match quant.style {
-                1 => {
-                    let (e0, m0) = quant.steps[0];
-                    (e0 as i32 - (levels as i32 - nb as i32), m0)
-                }
-                _ => {
-                    let (e, m) = *quant
-                        .steps
-                        .get(index)
-                        .ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
-                    (e as i32, m)
-                }
+            let (exponent, mantissa) = if quant.style == 1 {
+                let (e0, m0) = quant.steps[0];
+                (e0 as i32 - (levels as i32 - nb as i32), m0)
+            } else {
+                let (e, m) = *quant
+                    .steps
+                    .get(index)
+                    .ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
+                (e as i32, m)
             };
             // the wavelet scales the high-pass by 1/K, so the band gain (log2 of 1, 2, 2, 4) belongs to R_b (T.800 E.1.1)
             let gain = match orientation {
@@ -544,7 +541,7 @@ fn read_packet(
                 while left > 0 {
                     let (segment, room) = t1::segment_of(block.passes, style);
                     let take = left.min(room);
-                    let length_bits = block.lblock + (31 - take.leading_zeros());
+                    let length_bits = block.lblock + take.ilog2();
                     let length = bits.bits(length_bits.min(32)).ok_or_else(truncated)? as usize;
                     lengths.push((segment, length));
                     block.passes += take;

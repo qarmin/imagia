@@ -350,7 +350,7 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 Property::CodecConfig {
                     kind: [b'h', b'v', b'c', b'C'],
                     data,
-                } => Some(data.get(16).is_some_and(|b| b & 3 == 0)),
+                } => Some(data.get(16).is_some_and(|b| b.trailing_zeros() >= 2)),
                 _ => None,
             })
             .unwrap_or(false)
@@ -699,13 +699,12 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
                 return Ok(());
             };
             tile_size = (tile.yuv.width as usize, tile.yuv.height as usize);
-            let dst = match out.as_mut() {
-                Some(d) => d,
-                None => {
-                    let mut d = YuvImage::new(grid.width, grid.height, tile.yuv.bit_depth, tile.yuv.chroma)?;
-                    d.color = tile.yuv.color;
-                    out.insert(d)
-                }
+            let dst = if let Some(d) = out.as_mut() {
+                d
+            } else {
+                let mut d = YuvImage::new(grid.width, grid.height, tile.yuv.bit_depth, tile.yuv.chroma)?;
+                d.color = tile.yuv.color;
+                out.insert(d)
             };
             if (tile.yuv.bit_depth, tile.yuv.chroma) != (dst.bit_depth, dst.chroma) {
                 return Err(Error::Unsupported("grid tiles with different formats"));
@@ -715,13 +714,12 @@ impl<'a, B: CodecBackend> Decoder<'a, B> {
             blit(dst, &tile.yuv, x0, y0);
             match tile.alpha {
                 Some(a) if all_alpha => {
-                    let canvas = match alpha_out.as_mut() {
-                        Some(c) => c,
-                        None => {
-                            let mut c = YuvImage::new(grid.width, grid.height, a.bit_depth, a.chroma)?;
-                            c.color = a.color;
-                            alpha_out.insert(c)
-                        }
+                    let canvas = if let Some(c) = alpha_out.as_mut() {
+                        c
+                    } else {
+                        let mut c = YuvImage::new(grid.width, grid.height, a.bit_depth, a.chroma)?;
+                        c.color = a.color;
+                        alpha_out.insert(c)
                     };
                     if (a.bit_depth, a.chroma) == (canvas.bit_depth, canvas.chroma) {
                         blit(canvas, &a, x0, y0);

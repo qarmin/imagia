@@ -343,84 +343,81 @@ pub(crate) fn encode_with(
             let (x, y) = level_origin(l);
             (x & 1, y & 1)
         };
-        let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = match step {
-            None => {
-                let mut work: Vec<Vec<i32>> = planes
-                    .iter()
-                    .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
-                    .collect();
-                if mct {
-                    forward_rct(&mut work);
-                }
-                work.iter_mut()
-                    .map(|plane| {
-                        let (mut cw, mut ch) = (w, h);
-                        let mut details = Vec::new();
-                        for level in 0..levels {
-                            let parity = parity_of(level);
-                            dwt::forward_53_2d(plane, cw, ch, parity);
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                            details.push([hl, lh, hh]);
-                            cw = ll.w;
-                            ch = ll.h;
-                            *plane = ll.data;
-                        }
-                        (
-                            dwt::Band {
-                                w: cw,
-                                h: ch,
-                                data: std::mem::take(plane),
-                            },
-                            details,
-                        )
-                    })
-                    .collect()
+        let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = if step.is_none() {
+            let mut work: Vec<Vec<i32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
+                .collect();
+            if mct {
+                forward_rct(&mut work);
             }
-            Some(_) => {
-                let mut work: Vec<Vec<f32>> = planes
-                    .iter()
-                    .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
-                    .collect();
-                if mct {
-                    forward_ict(&mut work);
-                }
-                let quantise = |band: dwt::Band<f32>, index: usize| {
-                    let (e, m) = steps[index];
-                    let gain = gains[index];
-                    let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
-                    dwt::Band {
-                        w: band.w,
-                        h: band.h,
-                        data: band
-                            .data
-                            .iter()
-                            .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
-                            .collect(),
+            work.iter_mut()
+                .map(|plane| {
+                    let (mut cw, mut ch) = (w, h);
+                    let mut details = Vec::new();
+                    for level in 0..levels {
+                        let parity = parity_of(level);
+                        dwt::forward_53_2d(plane, cw, ch, parity);
+                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                        details.push([hl, lh, hh]);
+                        cw = ll.w;
+                        ch = ll.h;
+                        *plane = ll.data;
                     }
-                };
-                work.iter_mut()
-                    .map(|plane| {
-                        let (mut cw, mut ch) = (w, h);
-                        let mut details = Vec::new();
-                        for level in 0..levels {
-                            let parity = parity_of(level);
-                            dwt::forward_97_2d(plane, cw, ch, parity);
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                            let first = 1 + 3 * (levels - 1 - level);
-                            details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
-                            cw = ll.w;
-                            ch = ll.h;
-                            *plane = ll.data;
-                        }
-                        let ll = dwt::Band {
+                    (
+                        dwt::Band {
                             w: cw,
                             h: ch,
                             data: std::mem::take(plane),
-                        };
-                        (quantise(ll, 0), details)
-                    })
-                    .collect()
+                        },
+                        details,
+                    )
+                })
+                .collect()
+        } else {
+            let mut work: Vec<Vec<f32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
+                .collect();
+            if mct {
+                forward_ict(&mut work);
             }
+            let quantise = |band: dwt::Band<f32>, index: usize| {
+                let (e, m) = steps[index];
+                let gain = gains[index];
+                let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
+                dwt::Band {
+                    w: band.w,
+                    h: band.h,
+                    data: band
+                        .data
+                        .iter()
+                        .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
+                        .collect(),
+                }
+            };
+            work.iter_mut()
+                .map(|plane| {
+                    let (mut cw, mut ch) = (w, h);
+                    let mut details = Vec::new();
+                    for level in 0..levels {
+                        let parity = parity_of(level);
+                        dwt::forward_97_2d(plane, cw, ch, parity);
+                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                        let first = 1 + 3 * (levels - 1 - level);
+                        details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
+                        cw = ll.w;
+                        ch = ll.h;
+                        *plane = ll.data;
+                    }
+                    let ll = dwt::Band {
+                        w: cw,
+                        h: ch,
+                        data: std::mem::take(plane),
+                    };
+                    (quantise(ll, 0), details)
+                })
+                .collect()
         };
 
         let band_origin = |level: usize, orientation: Orientation| {

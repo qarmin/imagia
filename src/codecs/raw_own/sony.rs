@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_block_with_one_position_for_maximum_and_minimum_does_not_panic() {
-        let bits: u128 = 1000 | (900 << 11) | (4 << 22) | (4 << 26) | (u128::MAX << 30);
+        let bits: u128 = 0x3E8 | (0x384 << 11) | (4 << 22) | (4 << 26) | (u128::MAX << 30);
         let mut row = [0_u8; 32];
         row[..16].copy_from_slice(&bits.to_le_bytes());
         let identity: Vec<u16> = (0..4096).collect();
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_block_puts_maximum_and_minimum_at_their_positions() {
-        let mut bits: u128 = 1000 | (900 << 11) | (3 << 22) | (5 << 26);
+        let mut bits: u128 = 0x3E8 | (0x384 << 11) | (3 << 22) | (5 << 26);
         for k in 0..14 {
             bits |= (k as u128) << (30 + 7 * k);
         }

@@ -127,7 +127,7 @@ fn raw_profile_compressed(rest: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn parse_raw_profile(text: &[u8]) -> Option<Vec<u8>> {
-    let mut tokens = text.split(|b| b.is_ascii_whitespace()).filter(|t| !t.is_empty());
+    let mut tokens = text.split(u8::is_ascii_whitespace).filter(|t| !t.is_empty());
     tokens.next()?;
     let len: usize = std::str::from_utf8(tokens.next()?).ok()?.parse().ok()?;
     let nibbles = tokens

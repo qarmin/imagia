@@ -39,15 +39,15 @@ impl IntConfig {
         if split_exponent > log_alphabet_size {
             return Err(corrupt("split exponent"));
         }
-        let (msb_in_token, lsb_in_token) = if split_exponent != log_alphabet_size {
+        let (msb_in_token, lsb_in_token) = if split_exponent == log_alphabet_size {
+            (0, 0)
+        } else {
             let msb = r.read(bits_for(split_exponent))?;
             if msb > split_exponent {
                 return Err(corrupt("msb in token"));
             }
             let lsb = r.read(bits_for(split_exponent - msb))?;
             (msb, lsb)
-        } else {
-            (0, 0)
         };
         if msb_in_token + lsb_in_token > split_exponent {
             return Err(corrupt("hybrid integer config"));

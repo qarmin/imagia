@@ -15,17 +15,16 @@ pub(super) fn exact(image: &Image, limit: usize) -> Option<(Vec<u8>, Vec<[u8; 3]
     let mut palette: Vec<[u8; 3]> = Vec::new();
     let mut indices = Vec::with_capacity(image.pixel_count());
     for p in flat.as_u8()?.as_chunks::<3>().0 {
-        let index = match seen.get(p) {
-            Some(&index) => index,
-            None => {
-                if palette.len() >= limit.min(256) {
-                    return None;
-                }
-                let index = palette.len() as u8;
-                seen.insert(*p, index);
-                palette.push(*p);
-                index
+        let index = if let Some(&index) = seen.get(p) {
+            index
+        } else {
+            if palette.len() >= limit.min(256) {
+                return None;
             }
+            let index = palette.len() as u8;
+            seen.insert(*p, index);
+            palette.push(*p);
+            index
         };
         indices.push(index);
     }

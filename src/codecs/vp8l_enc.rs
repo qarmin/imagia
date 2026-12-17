@@ -181,7 +181,7 @@ fn prefix_encode(value: u32) -> (u32, u32, u32) {
         return (value - 1, 0, 0);
     }
     let v = value - 1;
-    let highest = 31 - v.leading_zeros();
+    let highest = v.ilog2();
     let second = (v >> (highest - 1)) & 1;
     let extra_bits = highest - 1;
     (2 * highest + second, extra_bits, v & ((1 << extra_bits) - 1))

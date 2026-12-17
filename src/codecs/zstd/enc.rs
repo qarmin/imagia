@@ -324,7 +324,7 @@ fn literals_section(literals: &[u8], previous: Option<&Table>, out: &mut Vec<u8>
     match size {
         0..32 => out.push(((size << 3) | kind) as u8),
         32..4096 => out.extend_from_slice(&((size << 4) | 4 | kind).to_le_bytes()[..2]),
-        _ => out.extend_from_slice(&((size << 4) | 12 | kind).to_le_bytes()[..3]),
+        _ => out.extend_from_slice(&((size << 4) | 0xC | kind).to_le_bytes()[..3]),
     }
     out.extend_from_slice(if rle { &literals[..1] } else { literals });
     previous.cloned()
@@ -345,24 +345,21 @@ fn compressed_block(
     let mut literals = Vec::new();
     let (mut at, mut run_start) = (range.start, range.start);
     while at < range.end {
-        match matcher.find(at, range.end - at) {
-            Some((offset, length)) => {
-                literals.extend_from_slice(&data[run_start..at]);
-                sequences.push(Sequence {
-                    literals: at - run_start,
-                    offset,
-                    length,
-                });
-                for p in at..at + length {
-                    matcher.insert(p);
-                }
-                at += length;
-                run_start = at;
+        if let Some((offset, length)) = matcher.find(at, range.end - at) {
+            literals.extend_from_slice(&data[run_start..at]);
+            sequences.push(Sequence {
+                literals: at - run_start,
+                offset,
+                length,
+            });
+            for p in at..at + length {
+                matcher.insert(p);
             }
-            None => {
-                matcher.insert(at);
-                at += 1;
-            }
+            at += length;
+            run_start = at;
+        } else {
+            matcher.insert(at);
+            at += 1;
         }
     }
     literals.extend_from_slice(&data[run_start..range.end]);

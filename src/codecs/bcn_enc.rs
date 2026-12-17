@@ -44,7 +44,7 @@ fn indices(pixels: &[[f32; 3]], alpha: &[bool], palette: &[[f32; 3]; 4], four: b
                 .min_by(|&x, &y| distance(*p, palette[x]).total_cmp(&distance(*p, palette[y])))
                 .unwrap_or(0)
         };
-        if !(index == 3 && !four) {
+        if index != 3 || four {
             error += distance(*p, palette[index]);
         }
         bits |= (index as u32) << (2 * i);

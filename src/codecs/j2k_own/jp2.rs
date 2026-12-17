@@ -174,7 +174,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Jp2> {
             _ => {}
         }
     }
-    if jp2.palette.is_some() != !jp2.map.is_empty() {
+    if jp2.palette.is_some() == jp2.map.is_empty() {
         jp2.palette = None;
         jp2.map.clear();
     }

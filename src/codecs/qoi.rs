@@ -153,10 +153,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
             out.push(h as u8);
         } else {
             index[h] = px;
-            if px[3] != prev[3] {
-                out.push(0xFF);
-                out.extend_from_slice(&px);
-            } else {
+            if px[3] == prev[3] {
                 let d = |c: usize| i32::from(px[c].wrapping_sub(prev[c]) as i8);
                 let (dr, dg, db) = (d(0), d(1), d(2));
                 let (dr_dg, db_dg) = (dr - dg, db - dg);
@@ -169,6 +166,9 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
                     out.push(0xFE);
                     out.extend_from_slice(&px[..3]);
                 }
+            } else {
+                out.push(0xFF);
+                out.extend_from_slice(&px);
             }
         }
         prev = px;

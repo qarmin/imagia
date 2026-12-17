@@ -194,7 +194,7 @@ impl Exif {
             Some(b"MMOR") => data[..4].copy_from_slice(b"MM\0*"),
             _ => {}
         }
-        Self::parse(&data)?.rebuilt(|ifd, tag| !FILE_OFFSETS.contains(&tag) && !(ifd == Ifd::Exif && tag == 0x927C))
+        Self::parse(&data)?.rebuilt(|ifd, tag| !(FILE_OFFSETS.contains(&tag) || ifd == Ifd::Exif && tag == 0x927C))
     }
 
     /// A standalone block of the primary, Exif, GPS and interoperability directories with the entries `keep` accepts

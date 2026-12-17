@@ -281,16 +281,15 @@ impl<'a> Builder<'a> {
         let (scope, view_box, width, height) = Self::intrinsic(root, &props, self.metrics);
         let mut scope = scope;
         let mut group = Group::new(Transform::identity());
-        let (width, height) = match (width, height) {
-            (Some(w), Some(h)) => (w, h),
-            _ => {
-                scope.viewport = view_box.map_or(scope.viewport, |v| Viewport {
-                    width: v.w,
-                    height: v.h,
-                });
-                let size = self.content_size(root, &scope)?;
-                (width.unwrap_or(size.0), height.unwrap_or(size.1))
-            }
+        let (width, height) = if let (Some(w), Some(h)) = (width, height) {
+            (w, h)
+        } else {
+            scope.viewport = view_box.map_or(scope.viewport, |v| Viewport {
+                width: v.w,
+                height: v.h,
+            });
+            let size = self.content_size(root, &scope)?;
+            (width.unwrap_or(size.0), height.unwrap_or(size.1))
         };
         if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite()) {
             return Err(Error::corrupt(CODEC, "no usable size"));

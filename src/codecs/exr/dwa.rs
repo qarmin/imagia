@@ -313,7 +313,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     }
     let plane_bytes: usize = channels
         .iter()
-        .map(|c| c.size())
+        .map(super::Channel::size)
         .sum::<usize>()
         .saturating_mul(w)
         .saturating_mul(h);

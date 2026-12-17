@@ -203,15 +203,14 @@ pub fn to_8bit(image: &Image, display: &Display) -> Result<Image> {
             Box::new(move |x: f64| (f64::from(lut.lookup(x)) / top).min(1.0))
         }
         voi => {
-            let window = match voi {
-                Voi::Window(window) => *window,
-                _ => {
-                    let (min, max) = samples
-                        .iter()
-                        .map(|&s| rescaled(s))
-                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-                    Window::from_range(min, max)
-                }
+            let window = if let Voi::Window(window) = voi {
+                *window
+            } else {
+                let (min, max) = samples
+                    .iter()
+                    .map(|&s| rescaled(s))
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                Window::from_range(min, max)
             };
             window.validate()?;
             Box::new(move |x| window.apply(x))

@@ -77,15 +77,14 @@ impl Bits<'_> {
             let b = *self.data.get(self.pos).ok_or_else(|| corrupt("truncated scan"))?;
             self.pos += 1;
             if b == 0xFF {
-                match self.data.get(self.pos) {
-                    Some(0) => self.pos += 1,
+                if self.data.get(self.pos) == Some(&0) {
+                    self.pos += 1;
+                } else {
                     // a marker inside the entropy data: feed zeros like libjpeg
-                    _ => {
-                        self.pos -= 1;
-                        self.acc = 0;
-                        self.count = 8;
-                        return Ok(self.bit_from_acc());
-                    }
+                    self.pos -= 1;
+                    self.acc = 0;
+                    self.count = 8;
+                    return Ok(self.bit_from_acc());
                 }
             }
             self.acc = u32::from(b);

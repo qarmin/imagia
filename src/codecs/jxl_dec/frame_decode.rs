@@ -115,12 +115,11 @@ pub(crate) fn decode_modular_frame(
     let single = toc.is_single();
     let mut single_reader = single.then(|| BitReader::new(&data[start..start + toc.total_size]));
     let mut global_reader;
-    let global_reader: &mut BitReader = match single_reader.as_mut() {
-        Some(r) => r,
-        None => {
-            global_reader = BitReader::new(section_bytes(data, start, &toc, Section::LfGlobal)?);
-            &mut global_reader
-        }
+    let global_reader: &mut BitReader = if let Some(r) = single_reader.as_mut() {
+        r
+    } else {
+        global_reader = BitReader::new(section_bytes(data, start, &toc, Section::LfGlobal)?);
+        &mut global_reader
     };
 
     let alpha_channels: Vec<u32> = image

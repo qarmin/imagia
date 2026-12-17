@@ -219,9 +219,9 @@ fn split_into_jxlp(bytes: &[u8], indices: [u32; 2]) -> Option<Vec<u8>> {
         let size = u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
         if &bytes[at + 4..at + 8] == b"jxlc" {
             let stream = &bytes[at + 8..at + size];
-            let (first, second) = stream.split_at(stream.len() / 2);
+            let halves: [&[u8]; 2] = stream.split_at(stream.len() / 2).into();
             let mut out = bytes[..at].to_vec();
-            for (part, index) in [first, second].into_iter().zip(indices) {
+            for (part, index) in halves.into_iter().zip(indices) {
                 out.extend(((part.len() + 12) as u32).to_be_bytes());
                 out.extend(b"jxlp");
                 out.extend(index.to_be_bytes());

@@ -363,7 +363,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
                 .ok_or_else(|| vec![0; g.width * g.height])
         })
     };
-    let damaged = decoded.iter().any(|p| p.is_err());
+    let damaged = decoded.iter().any(std::result::Result::is_err);
     let planes: Vec<&[u16]> = decoded
         .iter()
         .map(|p| p.as_deref().unwrap_or_else(|partial| partial))

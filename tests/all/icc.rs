@@ -174,7 +174,7 @@ fn lut16_linear_srgb() -> Vec<u8> {
         }
     };
     ramp(&mut d);
-    let columns = [SRGB.0, SRGB.1, SRGB.2];
+    let columns = <[[f64; 3]; 3]>::from(SRGB);
     for corner in 0..8usize {
         let on = [corner >> 2 & 1, corner >> 1 & 1, corner & 1];
         for axis in 0..3 {
@@ -236,7 +236,7 @@ fn lut16_cmyk() -> Vec<u8> {
         }
     };
     ramp(&mut d, 4);
-    let columns = [SRGB.0, SRGB.1, SRGB.2];
+    let columns = <[[f64; 3]; 3]>::from(SRGB);
     for corner in 0..16usize {
         let ink = [corner >> 3 & 1, corner >> 2 & 1, corner >> 1 & 1, corner & 1].map(|b| b as f64);
         let linear = [0, 1, 2].map(|i| (1.0 - ink[i]) * (1.0 - ink[3]));
@@ -483,7 +483,7 @@ const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
 /// What an Adobe RGB triple becomes in sRGB, computed from the matrices alone.
 fn adobe_rgb_to_srgb_reference(rgb: [u8; 3]) -> [u8; 3] {
     let linear = rgb.map(|v| (f64::from(v) / 255.0).powf(ADOBE_RGB_GAMMA));
-    let columns = [ADOBE_RGB.0, ADOBE_RGB.1, ADOBE_RGB.2];
+    let columns = <[[f64; 3]; 3]>::from(ADOBE_RGB);
     let xyz: [f64; 3] = std::array::from_fn(|axis| (0..3).map(|c| columns[c][axis] * linear[c]).sum());
     std::array::from_fn(|c| {
         let lin = (0..3)

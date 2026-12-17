@@ -398,7 +398,7 @@ mod tests {
     fn log_values_follow_libtiff() {
         assert!((log_l16_to_y(15386) - 2f64.powf(15386.5 / 256.0 - 64.0)).abs() < 1e-12);
         assert_eq!(log_l16_to_y(0x8000), 0.0);
-        assert!(log_l16_to_y(0x8000 | 15386) < 0.0);
+        assert!(log_l16_to_y(0x8000 | 0x3C1A) < 0.0);
         let [x, y, z] = log_luv32_to_xyz(15386 << 16 | 0x5a << 8 | 0xbe);
         assert!(y > 0.06 && x > 0.0 && z > 0.0);
     }

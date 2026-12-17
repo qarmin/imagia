@@ -92,7 +92,7 @@ fn common_seq(a: f32, b: f32, c: f32) -> Encoding {
 }
 
 fn vec3(rows: [&[f32]; 3]) -> Triple<Vec<f32>> {
-    rows.map(|r| r.to_vec())
+    rows.map(<[f32]>::to_vec)
 }
 
 fn default_encoding(kind: TransformType) -> Encoding {
@@ -327,7 +327,7 @@ fn dct_quant_weights(params: &[f32], width: usize, height: usize) -> Result<Vec<
         for x in 0..width {
             let dx = x as f32 / (width - 1) as f32;
             let dy = y as f32 / (height - 1) as f32;
-            let distance = (dx * dx + dy * dy).sqrt();
+            let distance = dx.hypot(dy);
             out.push(interpolate(distance, std::f32::consts::SQRT_2 + 1e-6, &bands));
         }
     }

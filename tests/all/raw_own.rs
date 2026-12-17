@@ -715,7 +715,7 @@ fn sony_arw_sixteen_bit_and_levels() {
 #[test]
 fn sony_compressed_blocks_follow_the_curve() {
     let (w, h) = (32_u32, 2_u32);
-    let mut block: u128 = 1000 | (900 << 11) | (3 << 22) | (5 << 26);
+    let mut block: u128 = 0x3E8 | (0x384 << 11) | (3 << 22) | (5 << 26);
     for k in 0..14_u128 {
         block |= k << (30 + 7 * k);
     }

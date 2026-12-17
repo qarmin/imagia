@@ -523,38 +523,37 @@ impl Renderer {
             object.map_or(0, |o| o.0.to_bits()),
             object.map_or(0, |o| o.1.to_bits()),
         );
-        let tile = match self.tiles.get(&key) {
-            Some((tile, _)) => Rc::clone(tile),
-            None => {
-                let mut tile = self.layer(width as u32, height as u32)?;
-                let held = tile.data().len() as u64;
-                let mut content = Transform::from_scale(sx, sy);
-                if let Some((view_box, aspect)) = pattern.view_box {
-                    content = content.pre_concat(viewbox::transform(
-                        view_box,
-                        aspect,
-                        f64::from(rect.width()),
-                        f64::from(rect.height()),
-                    ));
-                } else if let Some((w, h)) = object {
-                    content = content.pre_concat(Transform::from_scale(w, h));
-                }
-                let outer = std::mem::take(&mut self.frames);
-                let drawn = self.group(&pattern.children, content, &mut tile);
-                self.frames = outer;
-                if let Err(e) = drawn {
-                    self.layer_budget += held;
-                    return Err(e);
-                }
-                if self.tiles.len() >= MAX_CACHED_TILES {
-                    let freed: u64 = self.tiles.values().map(|(_, bytes)| bytes).sum();
-                    self.layer_budget += freed;
-                    self.tiles.clear();
-                }
-                let tile = Rc::new(tile);
-                self.tiles.insert(key, (Rc::clone(&tile), held));
-                tile
+        let tile = if let Some((tile, _)) = self.tiles.get(&key) {
+            Rc::clone(tile)
+        } else {
+            let mut tile = self.layer(width as u32, height as u32)?;
+            let held = tile.data().len() as u64;
+            let mut content = Transform::from_scale(sx, sy);
+            if let Some((view_box, aspect)) = pattern.view_box {
+                content = content.pre_concat(viewbox::transform(
+                    view_box,
+                    aspect,
+                    f64::from(rect.width()),
+                    f64::from(rect.height()),
+                ));
+            } else if let Some((w, h)) = object {
+                content = content.pre_concat(Transform::from_scale(w, h));
             }
+            let outer = std::mem::take(&mut self.frames);
+            let drawn = self.group(&pattern.children, content, &mut tile);
+            self.frames = outer;
+            if let Err(e) = drawn {
+                self.layer_budget += held;
+                return Err(e);
+            }
+            if self.tiles.len() >= MAX_CACHED_TILES {
+                let freed: u64 = self.tiles.values().map(|(_, bytes)| bytes).sum();
+                self.layer_budget += freed;
+                self.tiles.clear();
+            }
+            let tile = Rc::new(tile);
+            self.tiles.insert(key, (Rc::clone(&tile), held));
+            tile
         };
         let tile_ts = rebase
             .pre_concat(pattern.transform)

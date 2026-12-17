@@ -176,15 +176,16 @@ fn parse(icc: &[u8]) -> Result<Profile> {
     let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
     let missing = || Error::unsupported(CODEC, "profile without matrix and tone curves");
     match space {
-        b"GRAY" => match tag(icc, *b"kTRC")? {
-            Some(d) => Ok(Profile {
-                gray: true,
-                cmyk: false,
-                lut: None,
-                curves: vec![curve(d)?],
-                matrix: [[0.0; 3]; 3],
-            }),
-            None => {
+        b"GRAY" => {
+            if let Some(d) = tag(icc, *b"kTRC")? {
+                Ok(Profile {
+                    gray: true,
+                    cmyk: false,
+                    lut: None,
+                    curves: vec![curve(d)?],
+                    matrix: [[0.0; 3]; 3],
+                })
+            } else {
                 let lut = Lut::parse(icc)?;
                 if lut.inputs() != 1 {
                     return Err(missing());
@@ -197,7 +198,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
                     matrix: [[0.0; 3]; 3],
                 })
             }
-        },
+        }
         b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
             cmyk: false,

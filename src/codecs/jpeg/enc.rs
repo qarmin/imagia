@@ -85,7 +85,7 @@ fn divisors(table: &[u16; 64]) -> Divisors {
     };
     for (i, &q) in table.iter().enumerate() {
         let divisor = u32::from(q) << 3;
-        let b = 31 - divisor.leading_zeros();
+        let b = divisor.ilog2();
         let mut r = 16 + b;
         let mut fq = (1_u32 << r) / divisor;
         let fr = (1_u32 << r) % divisor;

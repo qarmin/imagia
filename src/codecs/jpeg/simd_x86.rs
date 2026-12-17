@@ -396,7 +396,7 @@ pub(crate) fn ycc_to_rgb(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) -> usiz
     // FIX(1.402) - FIX(1), -(FIX(2) - FIX(1.772)), (-FIX(0.34414), FIX(1) - FIX(0.71414)).
     let f0_402 = _mm256_set1_epi16((91881 - 65536_i32) as i16);
     let mf0_228 = _mm256_set1_epi16((116130 - 131072_i32) as i16);
-    let g_pair = _mm256_set1_epi32(((65536 - 46802) << 16) | (-22554_i32 & 0xFFFF));
+    let g_pair = _mm256_set1_epi32(0x492E_A7E6);
     let half = _mm256_set1_epi32(32768);
     let narrow = |v: __m256i| _mm_packus_epi16(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
     // SAFETY: 16 in-bounds bytes; loadu needs no alignment.

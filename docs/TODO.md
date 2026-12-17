@@ -231,18 +231,7 @@ These clippy lints are set to `allow` in `Cargo.toml` because they fire in code 
 - `doc_markdown`: 202 sites
 - `inline_always`: 127 sites
 - `many_single_char_names`: 90 sites
-- `single_match_else`: 22 sites
 - `cast_ptr_alignment`: 13 sites
-- `decimal_bitwise_operands`: 11 sites
-- `verbose_bit_mask`: 8 sites
-- `manual_ilog2`: 8 sites
-- `nonminimal_bool`: 7 sites
-- `redundant_closure_for_method_calls`: 6 sites
-- `if_not_else`: 5 sites
-- `tuple_array_conversions`: 5 sites
-- `manual_bit_width`: 4 sites
-- `naive_bytecount`: 4 sites
-- `imprecise_flops`: 3 sites
 
 ## Code comments
 

@@ -133,7 +133,7 @@ pub(super) fn packet(bands: &mut [BandState], layer: usize, style: u8) -> Vec<u8
             }
             let needed = chunks
                 .iter()
-                .map(|&(take, len, _)| (32 - len.leading_zeros()).saturating_sub(31 - take.leading_zeros()))
+                .map(|&(take, len, _)| (32 - len.leading_zeros()).saturating_sub(take.ilog2()))
                 .fold(band.lblock[index], u32::max);
             for _ in band.lblock[index]..needed {
                 bits.bit(true);

@@ -623,7 +623,7 @@ fn float_to_24(bits: u32) -> u32 {
     let magnitude = bits & 0x7fff_ffff;
     let rounded = if magnitude >= 0x7f80_0000 {
         let mut kept = magnitude >> 8;
-        if magnitude & 0x007f_ffff != 0 && kept & 0x7fff == 0 {
+        if magnitude & 0x007f_ffff != 0 && kept.trailing_zeros() >= 15 {
             kept |= 1;
         }
         kept

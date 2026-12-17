@@ -582,7 +582,7 @@ fn decode_magsgn(
                 let mut gamma = inf & 0xF0;
                 gamma &= gamma.wrapping_sub(0x10);
                 let emax = v_n_scratch[vp] | v_n_scratch[vp + 1];
-                let emax = 31 - (emax | 2).leading_zeros();
+                let emax = (emax | 2).ilog2();
                 u_q + if gamma != 0 { emax } else { 1 }
             };
             if big_u_q > max_u {

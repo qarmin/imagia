@@ -434,20 +434,19 @@ impl<T: Clone + PartialEq> BlockEditor<T> {
             return Ok(Cow::Borrowed(bytes));
         }
         let with = (self.frame)(report.format, &(self.serialize)(&block))?;
-        let range = match existing {
-            Some(s) => s.range.clone(),
-            None => {
-                let mut at = insert_position(bytes, report.format)?;
-                if report.format == Format::Jpeg {
-                    at = report
-                        .segments
-                        .iter()
-                        .filter(|s| matches!(s.kind, Kind::Exif | Kind::Xmp))
-                        .map(|s| s.range.end)
-                        .fold(at, usize::max);
-                }
-                at..at
+        let range = if let Some(s) = existing {
+            s.range.clone()
+        } else {
+            let mut at = insert_position(bytes, report.format)?;
+            if report.format == Format::Jpeg {
+                at = report
+                    .segments
+                    .iter()
+                    .filter(|s| matches!(s.kind, Kind::Exif | Kind::Xmp))
+                    .map(|s| s.range.end)
+                    .fold(at, usize::max);
             }
+            at..at
         };
         let out = apply_edits(bytes, report.format, vec![Edit { range, with }])?;
         Ok(out.map_or(Cow::Borrowed(bytes), Cow::Owned))

@@ -173,8 +173,8 @@ impl ConvertArgs {
             let fonts = self
                 .svg_font_dir
                 .iter()
-                .fold(imagia::SvgFonts::empty(), |f, d| f.with_dir(d));
-            let fonts = self.svg_font_file.iter().fold(fonts, |f, p| f.with_file(p));
+                .fold(imagia::SvgFonts::empty(), imagia::SvgFonts::with_dir);
+            let fonts = self.svg_font_file.iter().fold(fonts, imagia::SvgFonts::with_file);
             decoder.svg_fonts(fonts)
         };
         #[cfg(feature = "svg")]

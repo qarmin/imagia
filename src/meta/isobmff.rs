@@ -373,15 +373,14 @@ fn rebuild_iref(bytes: &[u8], b: &BoxAt, removed: &[u32]) -> Result<Vec<u8>> {
 
 fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 16);
-    match u32::try_from(body.len() + 8) {
-        Ok(size) => out.extend_from_slice(&size.to_be_bytes()),
-        Err(_) => {
-            out.extend_from_slice(&1_u32.to_be_bytes());
-            out.extend_from_slice(&kind);
-            out.extend_from_slice(&(body.len() as u64 + 16).to_be_bytes());
-            out.extend_from_slice(body);
-            return out;
-        }
+    if let Ok(size) = u32::try_from(body.len() + 8) {
+        out.extend_from_slice(&size.to_be_bytes())
+    } else {
+        out.extend_from_slice(&1_u32.to_be_bytes());
+        out.extend_from_slice(&kind);
+        out.extend_from_slice(&(body.len() as u64 + 16).to_be_bytes());
+        out.extend_from_slice(body);
+        return out;
     }
     out.extend_from_slice(&kind);
     out.extend_from_slice(body);
@@ -465,7 +464,11 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
     let meta_end = p.meta.end;
     let shift = |a: u64| -> Result<u64> {
         let a_usize = usize::try_from(a).map_err(|_| corrupt("offset out of range"))?;
-        let removed_before: usize = cut.iter().filter(|r| r.end <= a_usize).map(|r| r.len()).sum::<usize>()
+        let removed_before: usize = cut
+            .iter()
+            .filter(|r| r.end <= a_usize)
+            .map(ExactSizeIterator::len)
+            .sum::<usize>()
             + if meta_end <= a_usize { meta_delta } else { 0 };
         Ok(a - removed_before as u64)
     };

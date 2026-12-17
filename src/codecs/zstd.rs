@@ -198,7 +198,7 @@ impl Fse {
             if state == 0 {
                 return Err("bad FSE counts");
             }
-            let bits = log - (31 - state.leading_zeros());
+            let bits = log - state.ilog2();
             entry.bits = bits as u8;
             entry.baseline = ((state << bits) - size as u32) as u16;
         }

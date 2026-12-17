@@ -128,12 +128,14 @@ impl Lamp for Spot {
                 Some(limit) => {
                     let cx = (cosine * to[0] + direction[0]) * inverse_distance / self.scale[0];
                     let cy = (cosine * to[1] + direction[1]) * inverse_distance / self.scale[1];
-                    let change = (cx * cx + cy * cy).sqrt();
+                    let change = cx.hypot(cy);
                     lit * ((cosine - limit) / change + 0.5).clamp(0.0, 1.0)
                 }
                 None => lit,
             };
-            (tx[i], ty[i], tz[i]) = (to[0], to[1], to[2]);
+            tx[i] = to[0];
+            ty[i] = to[1];
+            tz[i] = to[2];
         }
     }
 }

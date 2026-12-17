@@ -633,8 +633,8 @@ mod tests {
     #[test]
     fn ictcp_gray_axis_stays_gray_and_pq_round_trips() {
         for i in [0.1f32, 0.5, 0.75] {
-            let (r, g, b) = super::ictcp_pq_to_rgb(i, 0.0, 0.0);
-            for v in [r, g, b] {
+            let rgb: [f32; 3] = super::ictcp_pq_to_rgb(i, 0.0, 0.0).into();
+            for v in rgb {
                 assert!((v - i).abs() < 2e-3, "{v} vs {i}");
             }
         }

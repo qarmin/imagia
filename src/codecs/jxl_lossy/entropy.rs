@@ -13,7 +13,7 @@ pub(crate) fn hybrid(v: u32) -> (u32, u32, u32) {
     if v < 1 << SPLIT {
         return (v, 0, 0);
     }
-    let n = 31 - v.leading_zeros();
+    let n = v.ilog2();
     let extra = n - MSB;
     let high = (v >> extra) & ((1 << MSB) - 1);
     let token = (1 << SPLIT) + ((extra - (SPLIT - MSB)) << MSB) + high;
@@ -256,7 +256,7 @@ impl Coder {
             let size = (c.counts.len() as u32).max(1);
             if size > 1 {
                 out.flag(true);
-                let n = 31 - (size - 1).leading_zeros();
+                let n = (size - 1).ilog2();
                 out.put(4, u64::from(n));
                 out.put(n, u64::from(size - 1 - (1 << n)));
             } else {

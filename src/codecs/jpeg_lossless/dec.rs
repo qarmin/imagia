@@ -864,17 +864,16 @@ fn decode_two_apart(data: &[u8], table: &Huffman, plane: &mut [u16], w: usize, h
         for x in (0..w).step_by(2) {
             let lengths = [u32::from(bits.symbol(table)?), u32::from(bits.symbol(table)?)];
             for (k, &length) in lengths.iter().enumerate().take(w - x) {
-                let diff = match length {
-                    0 => 0,
-                    _ => {
-                        let v = bits.receive(length) as i32;
-                        if v == 65535 {
-                            -32768
-                        } else if v >> (length - 1) == 0 {
-                            v - ((1 << length) - 1)
-                        } else {
-                            v
-                        }
+                let diff = if length == 0 {
+                    0
+                } else {
+                    let v = bits.receive(length) as i32;
+                    if v == 65535 {
+                        -32768
+                    } else if v >> (length - 1) == 0 {
+                        v - ((1 << length) - 1)
+                    } else {
+                        v
                     }
                 };
                 let column = x + k;

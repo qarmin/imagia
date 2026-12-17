@@ -514,7 +514,7 @@ fn metrics_of(font: &Font) -> Option<Metrics> {
     let (ascent, descent) = (line.ascender.to_f32(), line.descender.to_f32());
     let x_height = metrics
         .x_height
-        .map(|x| x.to_f32())
+        .map(skrifa::raw::types::F48Dot16::to_f32)
         .filter(|x| *x > 0.0)
         .and_then(|x| u16::try_from(x.round() as i32).ok())
         .filter(|x| *x > 0)

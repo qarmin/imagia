@@ -68,7 +68,7 @@ fn hex_color(digits: &[u8]) -> Option<Color> {
 }
 
 /// An optional alpha after the colour components, separated by `/` or not.
-fn alpha(s: &mut Scanner, read: impl Fn(&mut Scanner) -> Option<f64>) -> Option<u8> {
+fn alpha<'a>(s: &mut Scanner<'a>, read: impl Fn(&mut Scanner<'a>) -> Option<f64>) -> Option<u8> {
     s.skip_spaces();
     if s.starts_with(")") {
         return Some(OPAQUE);
@@ -96,7 +96,7 @@ fn rgb_function(s: &mut Scanner) -> Option<Color> {
         color.green = s.list_number()?.round() as u8;
         color.blue = s.list_number()?.round() as u8;
     }
-    color.alpha = alpha(s, |s| s.list_number())?;
+    color.alpha = alpha(s, Scanner::list_number)?;
     s.skip_spaces();
     s.expect(b')')?;
     Some(color)
@@ -146,7 +146,7 @@ fn hsl_function(s: &mut Scanner) -> Option<Color> {
     let lightness = s.list_number_or_percent()?.clamp(0.0, 1.0) as f32;
     let (r, g, b) = hsl_to_rgb(hue, saturation, lightness);
     let mut color = Color::from_unit(r, g, b);
-    color.alpha = alpha(s, |s| s.list_number_or_percent())?;
+    color.alpha = alpha(s, Scanner::list_number_or_percent)?;
     s.skip_spaces();
     s.expect(b')')?;
     Some(color)

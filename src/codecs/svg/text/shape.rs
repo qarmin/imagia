@@ -88,18 +88,17 @@ fn shape_with_font(
         let key = ShapePlanKey::new(hr_font, buffer.script(), direction)
             .language(buffer.language())
             .features(&features);
-        let plan = match plans.iter().position(|plan| key.matches(plan)) {
-            Some(index) => &plans[index],
-            None => {
-                plans.push(ShapePlan::new(
-                    hr_font,
-                    direction,
-                    buffer.script(),
-                    buffer.language(),
-                    &features,
-                ));
-                plans.last()?
-            }
+        let plan = if let Some(index) = plans.iter().position(|plan| key.matches(plan)) {
+            &plans[index]
+        } else {
+            plans.push(ShapePlan::new(
+                hr_font,
+                direction,
+                buffer.script(),
+                buffer.language(),
+                &features,
+            ));
+            plans.last()?
         };
         harfrust::shape(
             &shaper,

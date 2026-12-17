@@ -206,7 +206,7 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
             0xDA => {
                 let f = current.as_mut().ok_or_else(|| corrupt("scan outside a frame"))?;
                 while next + 1 < data.len()
-                    && !(data[next] == 0xFF && !matches!(data[next + 1], 0x00 | 0xFF | 0xD0..=0xD7))
+                    && (data[next] != 0xFF || matches!(data[next + 1], 0x00 | 0xFF | 0xD0..=0xD7))
                 {
                     next += 1;
                 }

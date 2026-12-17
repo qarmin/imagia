@@ -11,7 +11,7 @@ pub fn for_each<T: Sync>(items: &[T], check: impl Fn(&T, &mut Vec<String>) + Syn
     let next = AtomicUsize::new(0);
     let problems = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .min(items.len().max(1));
     std::thread::scope(|scope| {
         for _ in 0..threads {

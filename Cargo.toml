@@ -339,18 +339,8 @@ many_single_char_names = "allow" # 90 sites at adoption, fix gradually
 # Fire in existing code, fix gradually and drop from this list
 doc_markdown = "allow" # 202 sites at adoption, fix gradually
 inline_always = "allow" # 127 sites at adoption, fix gradually
-single_match_else = "allow" # 22 sites at adoption, fix gradually
 cast_ptr_alignment = "allow" # 13 sites at adoption, fix gradually
-decimal_bitwise_operands = "allow" # 11 sites at adoption, fix gradually
-verbose_bit_mask = "allow" # 8 sites at adoption, fix gradually
-manual_ilog2 = "allow" # 8 sites at adoption, fix gradually
-nonminimal_bool = "allow" # 7 sites at adoption, fix gradually
-redundant_closure_for_method_calls = "allow" # 6 sites at adoption, fix gradually
-if_not_else = "allow" # 5 sites at adoption, fix gradually
-tuple_array_conversions = "allow" # 5 sites at adoption, fix gradually
-manual_bit_width = "allow" # 4 sites at adoption, fix gradually
-naive_bytecount = "allow" # 4 sites at adoption, fix gradually
-imprecise_flops = "allow" # 3 sites at adoption, fix gradually
+naive_bytecount = "allow" # counts over CFA patterns of four bytes
 
 [[example]]
 name = "thread_scaling"

@@ -39,7 +39,7 @@ impl Lattice {
         for channel in 0..CHANNELS {
             for gradient in &mut gradients {
                 let [x, y] = [component(), component()];
-                let length = (x * x + y * y).sqrt();
+                let length = x.hypot(y);
                 let [x, y] = if length > 0.0 { [x / length, y / length] } else { [x, y] };
                 gradient[0][channel] = x as f32;
                 gradient[1][channel] = y as f32;

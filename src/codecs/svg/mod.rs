@@ -124,12 +124,11 @@ fn output_size(width: f64, height: f64, options: &DecodeOptions) -> (u32, u32) {
 
 pub(crate) fn info(bytes: &[u8], options: &DecodeOptions) -> Result<(u32, u32)> {
     let stated = with_document(bytes, |doc, root| Ok(build::Builder::new(doc).stated_size(root)))?;
-    match stated {
-        Some((width, height)) => Ok(output_size(width, height, options)),
-        None => {
-            let tree = parse_tree(bytes, options)?;
-            Ok(output_size(tree.width, tree.height, options))
-        }
+    if let Some((width, height)) = stated {
+        Ok(output_size(width, height, options))
+    } else {
+        let tree = parse_tree(bytes, options)?;
+        Ok(output_size(tree.width, tree.height, options))
     }
 }
 
@@ -137,12 +136,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let tree = parse_tree(bytes, options)?;
     let (width, height) = output_size(tree.width, tree.height, options);
     options.limits.check(width, height, 4, 1)?;
-    let scale = match options.render_size {
-        Some(_) => (width as f32 / tree.width as f32, height as f32 / tree.height as f32),
-        None => {
-            let ratio = options.scale.ratio();
-            (ratio, ratio)
-        }
+    let scale = if options.render_size.is_some() {
+        (width as f32 / tree.width as f32, height as f32 / tree.height as f32)
+    } else {
+        let ratio = options.scale.ratio();
+        (ratio, ratio)
     };
     let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
     let rgba = canvas.into_straight();

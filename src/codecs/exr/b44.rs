@@ -50,14 +50,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let mut out = vec![0u8; line_bytes * h];
     let (mut at, mut channel_offset) = (0, 0);
     for channel in channels {
-        if !channel.is_half() {
-            let row = w * channel.size();
-            for y in 0..h {
-                let src = packed.get(at..at + row).ok_or_else(|| corrupt("truncated B44 block"))?;
-                out[y * line_bytes + channel_offset..][..row].copy_from_slice(src);
-                at += row;
-            }
-        } else {
+        if channel.is_half() {
             for by in (0..h).step_by(4) {
                 for bx in (0..w).step_by(4) {
                     let head = packed.get(at..at + 3).ok_or_else(|| corrupt("truncated B44 block"))?;
@@ -79,6 +72,13 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
                         }
                     }
                 }
+            }
+        } else {
+            let row = w * channel.size();
+            for y in 0..h {
+                let src = packed.get(at..at + row).ok_or_else(|| corrupt("truncated B44 block"))?;
+                out[y * line_bytes + channel_offset..][..row].copy_from_slice(src);
+                at += row;
             }
         }
         channel_offset += w * channel.size();
