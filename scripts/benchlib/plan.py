@@ -42,7 +42,7 @@ def corpus_files(roots):
     return found
 
 
-def encode_sources():
+def encode_sources() -> list[str]:
     return [str(p.relative_to(TMP)) for g in ENCODE_SOURCE_GLOBS for p in sorted(TMP.glob(g))]
 
 
@@ -52,24 +52,32 @@ def size_of(rel) -> str:
 
 
 def build_plan(
-    mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None, largest=False
+    mode,
+    mt_threads,
+    formats=None,
+    file_sub=None,
+    impl_sub=None,
+    op=None,
+    smoke: bool = False,
+    roots=None,
+    largest: bool = False,
 ):
     multi = mode != "ultrafast"
     plan = []
 
-    def variants(impl, fmt, file):
+    def variants(impl, fmt, file: str) -> list[Item]:
         out = [Item(impl, fmt, file, 1)]
         if multi and impl.mt != "no" and impl.available():
             out.append(Item(impl, fmt, file, mt_threads))
         return out
 
-    def impl_ok(impl):
+    def impl_ok(impl) -> bool:
         return not impl_sub or any(s in impl.name for s in impl_sub)
 
-    def format_ok(fmt):
+    def format_ok(fmt) -> bool:
         return not formats or fmt in formats
 
-    def file_ok(rel):
+    def file_ok(rel: str) -> bool:
         return not file_sub or any(s in rel for s in file_sub)
 
     if op in (None, "decode"):

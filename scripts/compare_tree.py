@@ -20,7 +20,7 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
 
 
-def reference(path, ext, tmp):
+def reference(path, ext, tmp) -> str | None:
     out = f"{tmp}/ref.png"
     if ext == "jxl":
         run(["djxl", path, out])
@@ -52,7 +52,7 @@ def reference(path, ext, tmp):
     return out if Path(out).exists() else None
 
 
-def measure(a, b, rgb_only=False):
+def measure(a: str, b: str, rgb_only: bool = False):
     """Largest and mean difference in 1/255 units over colour and alpha, or the size mismatch."""
     sizes = [run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode() for f in (a, b)]
     if sizes[0] != sizes[1]:

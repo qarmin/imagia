@@ -24,7 +24,18 @@ import dicom_wrap as dw
 el, ui = dw.el, dw.ui
 
 
-def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometric) -> None:
+def wrap(
+    path: str,
+    rows: int,
+    cols: int,
+    spp: int,
+    stored: int,
+    alloc: int,
+    data,
+    ts: str,
+    encapsulated: bool,
+    photometric: str,
+) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
         + el(2, 3, b"UI", ui("1.2.3.4"))
@@ -33,7 +44,7 @@ def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometr
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
 
-    def us(g, e, v):
+    def us(g: int, e: int, v: int):
         return el(g, e, b"US", struct.pack("<H", v))
 
     pi = photometric.encode()

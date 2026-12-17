@@ -79,7 +79,7 @@ def read_pnm(path):
     return w, h, channels, samples
 
 
-def unflip(w, h, samples, flip):
+def unflip(w: int, h: int, samples, flip: int):
     """LibRaw's developed picture (turned by `flip`: 3 half turn, 5 quarter left, 6 quarter right) in sensor orientation."""
     if flip not in (3, 5, 6):
         return w, h, samples
@@ -132,7 +132,7 @@ def compare_mosaic(ours_path, ref_path):
     return ("near" if near else "differs"), text
 
 
-def check(path, args, summary):
+def check(path, args, summary) -> bool:
     os.makedirs(WORK, exist_ok=True)
     name = os.path.basename(path)
     mosaic_ref, mosaic_own = os.path.join(WORK, "ref.pgm"), os.path.join(WORK, "own.pgm")

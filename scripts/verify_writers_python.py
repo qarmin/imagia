@@ -113,7 +113,7 @@ def write_tiff(root) -> None:
         tifffile.imwrite(root / name, data, **options)
 
 
-def main():
+def main() -> None:
     mode, root = sys.argv[1], Path(sys.argv[2])
     if mode == "write-exr":
         return write_exr(root)

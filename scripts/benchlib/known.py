@@ -20,15 +20,15 @@ class Rule(NamedTuple):
     file: str
     reason: str
 
-    def matches(self, impl, fmt, file):
+    def matches(self, impl, fmt, file) -> bool:
         return self.impl in ("*", impl) and self.format in ("*", fmt) and re.search(self.file, file) is not None
 
 
-def skip(impl, fmt, file, reason):
+def skip(impl: str, fmt: str, file: str, reason: str) -> Rule:
     return Rule("skip", impl, fmt, file, reason)
 
 
-def diff(impl, fmt, file, reason):
+def diff(impl: str, fmt: str, file: str, reason: str) -> Rule:
     return Rule("diff", impl, fmt, file, reason)
 
 
@@ -143,7 +143,7 @@ def magick_modules():
     return {r[0].rstrip("*") for r in rows if len(r) > 2 and r[2].startswith("r")}
 
 
-def find(action, impl, fmt, file):
+def find(action: str, impl, fmt, file) -> Rule | None:
     return next((r for r in RULES if r.action == action and r.matches(impl, fmt, file)), None)
 
 
@@ -152,7 +152,7 @@ def no_delegate(impl, fmt):
     return impl == "magick" and module is not None and module not in magick_modules()
 
 
-def skipped(impl, op, fmt, file):
+def skipped(impl, op: str, fmt, file) -> str | None:
     """Why this decode item is not run, or None."""
     if not ENABLED or op != "decode":
         return None

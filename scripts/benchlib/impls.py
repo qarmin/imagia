@@ -68,7 +68,7 @@ class Impl:
         self.probe = probe
         self.version_cmd = version_cmd
 
-    def kind_for(self, fmt):
+    def kind_for(self, fmt) -> str:
         return self.kind_by_format.get(fmt, self.kind)
 
     def available(self):
@@ -153,11 +153,11 @@ for _f in IMAGE_CRATE_FORMATS:
     DECODE_REF[_f] = "image"
 
 
-def n(t):
+def n(t) -> str:
     return str(t)
 
 
-def tool_threads(t, single=0):
+def tool_threads(t, single=0) -> str:
     return str(single if t == 1 else t)
 
 
@@ -256,7 +256,7 @@ def real_format(variant):
     return "webp" if variant in ("webp-lossy", "webp-fast") else variant
 
 
-def magick_enc(fmt):
+def magick_enc(fmt: str):
     def build(i, o, t, _ctx):
         return ["magick", "-limit", "thread", n(t), i, "-strip", *MAGICK_ENC_ARGS.get(fmt, []), o], {
             "MAGICK_THREAD_LIMIT": n(t),
@@ -277,7 +277,7 @@ def b_cjxl(i, o, t, _ctx):
     return ["cjxl", i, o, "-d", "0", "-e", "3", "--quiet", f"--num_threads={tool_threads(t)}"], {}
 
 
-def b_cwebp(lossy):
+def b_cwebp(lossy: bool):
     def build(i, o, t, _ctx):
         return [
             "cwebp",
@@ -315,7 +315,7 @@ def b_cjpegli(i, o, t, _ctx):
     return ["cjpegli", i, o, "-q", "90", "--num_threads=" + tool_threads(t)], {}
 
 
-def b_piped(tool):
+def b_piped(tool: str):
     """Netpbm style tool that reads a file and writes the picture to stdout."""
 
     def build(i, o, _t, ctx):
@@ -340,7 +340,9 @@ def b_pillow(i, o, _t, _ctx):
     return [sys.executable, "-I", str(PIL_CONVERT), i, o], {}
 
 
-def rust_dec(name, formats, kind, mt, rust_id, how, kind_by_format=None, note=""):
+def rust_dec(
+    name: str, formats: list[str], kind: str, mt: str, rust_id: str, how: str, kind_by_format=None, note: str = ""
+) -> Impl:
     return Impl(
         name,
         "decode",
@@ -355,7 +357,7 @@ def rust_dec(name, formats, kind, mt, rust_id, how, kind_by_format=None, note=""
     )
 
 
-def tool_dec(name, tool, formats, mt, build, ext, how, note=""):
+def tool_dec(name: str, tool: str, formats: list[str], mt: str, build, ext: str, how: str, note="") -> Impl:
     return Impl(
         name,
         "decode",
@@ -391,7 +393,7 @@ OURS_ENCODERS = [
 SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "psd", "dds"]
 
 
-def build_registry():
+def build_registry() -> list[Impl]:
     r = []
     r.append(
         rust_dec(
@@ -514,7 +516,9 @@ def build_registry():
             )
         )
 
-    def crate(name, op, group, fmt, mt, how="single-threaded crate", kind="external"):
+    def crate(
+        name: str, op: str, group: str, fmt: str, mt: str, how: str = "single-threaded crate", kind="external"
+    ) -> Impl:
         return Impl(name, op, [fmt], kind, mt, group, rust_id=name, threads_how=how)
 
     r += [
@@ -526,7 +530,7 @@ def build_registry():
         crate("mozjpeg-rs", "encode-lossy", "jpeg-baseline", "jpeg", "no"),
     ]
 
-    def tool(name, tool, op, group, fmt, mt, build, how):
+    def tool(name: str, tool: str, op: str, group: str, fmt: str, mt: str, build, how: str) -> Impl:
         return Impl(
             name,
             op,

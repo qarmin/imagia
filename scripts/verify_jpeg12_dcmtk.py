@@ -23,7 +23,9 @@ import dicom_wrap as dw
 el, ui = dw.el, dw.ui
 
 
-def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric) -> None:
+def wrap(
+    path: str, rows: int, cols: int, spp: int, stored: int, data, ts: str, encapsulated: bool, photometric: str
+) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
         + el(2, 3, b"UI", ui("1.2.3.4"))
@@ -32,7 +34,7 @@ def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric) -> 
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
 
-    def us(g, e, v):
+    def us(g: int, e: int, v: int):
         return el(g, e, b"US", struct.pack("<H", v))
 
     pi = photometric.encode()
@@ -67,11 +69,11 @@ def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric) -> 
     Path(path).write_bytes(out + body + px)
 
 
-def native(path):
+def native(path: str):
     return pydicom.dcmread(path).pixel_array.astype(np.int64)
 
 
-def ours(frame, w, h, spp, pi, ts="1.2.840.10008.1.2.4.51"):
+def ours(frame, w: int, h: int, spp: int, pi: str, ts="1.2.840.10008.1.2.4.51"):
     Path(f"{W}/f.jpg").write_bytes(frame)
     subprocess.run(
         [f"{EX}/dicom_frame", ts, str(w), str(h), "12", str(spp), pi, f"{W}/f.jpg", f"{W}/f.raw"], check=True

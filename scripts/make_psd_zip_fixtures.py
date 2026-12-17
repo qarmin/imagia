@@ -11,7 +11,7 @@ out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "d
 W, H = 37, 23
 
 
-def planes(depth, channels):
+def planes(depth, channels) -> list[bytes]:
     bps = depth // 8
     data = []
     for c in range(channels):
@@ -26,7 +26,7 @@ def planes(depth, channels):
     return data
 
 
-def predict(plane, bps):
+def predict(plane: bytes, bps) -> bytes:
     res = bytearray()
     for y in range(H):
         row = plane[y * W * bps : (y + 1) * W * bps]
@@ -37,7 +37,7 @@ def predict(plane, bps):
     return bytes(res)
 
 
-def psd(depth, channels, mode, compression):
+def psd(depth: int, channels: int, mode: int, compression: int):
     ps = planes(depth, channels)
     bps = depth // 8
     head = b"8BPS" + struct.pack(">H6xHIIHH", 1, channels, H, W, depth, mode) + struct.pack(">III", 0, 0, 0)

@@ -8,11 +8,11 @@ import sys
 dst = pathlib.Path(sys.argv[1])
 
 
-def die(message) -> None:
+def die(message: str) -> None:
     sys.exit(f"vendor_rav1e.py: {message}")
 
 
-def sub(path, old, new, count=1) -> None:
+def sub(path, old, new, count: int = 1) -> None:
     p = dst / path
     s = p.read_text()
     if old not in s:
@@ -20,7 +20,7 @@ def sub(path, old, new, count=1) -> None:
     p.write_text(s.replace(old, new) if count == 0 else s.replace(old, new, count))
 
 
-def sub_re(path, pattern, new, flags=re.MULTILINE) -> None:
+def sub_re(path: str, pattern: str, new: str, flags=re.MULTILINE) -> None:
     p = dst / path
     s = p.read_text()
     s, n = re.subn(pattern, new, s, flags=flags)

@@ -10,7 +10,7 @@ pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 
 
-def ref(x, y):
+def ref(x: int, y: int):
     i = 2 * (y * pw + x)
     return px[i] << 8 | px[i + 1]
 
@@ -26,7 +26,7 @@ for c, r in order[:NPIX]:
 bits = "".join(format(c, "08b") for c in d[OFF : OFF + NPIX * 3])
 
 
-def extra(diff, s):
+def extra(diff, s) -> str:
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1

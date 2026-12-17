@@ -47,7 +47,7 @@ def load(paths):
     return list(latest.values())
 
 
-def check_summary(rs):
+def check_summary(rs) -> str:
     """`exact 28`, or `exact 20, psnr>=41.2 8` for decoders; encoders carry a PSNR/exact check of their output as well."""
     exact = sum(1 for r in rs if r["check"] == "exact")
     psnr = [float(r["check"].split()[1]) for r in rs if r["check"].startswith("psnr ")]
@@ -67,7 +67,7 @@ def baseline_of(impls):
     return max(ours, key=lambda o: (o[0], o[1]))[1:] if ours else (None, {})
 
 
-def section(title, rows):
+def section(title: str, rows):
     """Returns (lines, rows without any timed result): those are reported at the end of the document, not here."""
     groups = defaultdict(list)
     for r in rows:
@@ -184,7 +184,7 @@ def group_ratios(rows):
     return out
 
 
-def summary_lines(rows, mode):
+def summary_lines(rows, mode) -> list[str]:
     ratios = group_ratios([r for r in rows if r["mode"] == mode])
     out = [
         f"## Summary, mode {mode}",
@@ -201,7 +201,7 @@ def summary_lines(rows, mode):
         par = sorted((v[0], k) for k, v in groups.items() if ON_PAR[0] <= v[0] <= ON_PAR[1])
         slower = sorted((v[0], k) for k, v in groups.items() if v[0] > ON_PAR[1])
 
-        def fmt_list(items, groups=groups):
+        def fmt_list(items, groups=groups) -> str:
             return ", ".join(f"{label_of(k)} {v:.2f} ({groups[k][1]})" for v, k in items) or "none"
 
         out += [
@@ -271,7 +271,7 @@ def known_section(rows):
     return [*out, ""]
 
 
-def build(paths, formats=None, modes=None):
+def build(paths, formats=None, modes=None) -> str:
     rows = [r for r in load(paths) if (not formats or r["format"] in formats) and (not modes or r["mode"] in modes)]
     lines = [
         "# Benchmark report",

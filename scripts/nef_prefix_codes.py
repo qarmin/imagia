@@ -26,7 +26,7 @@ def tiff_ifds(d):
     E = "<" if le else ">"
     out = []
 
-    def walk(off, depth) -> None:
+    def walk(off, depth: int) -> None:
         while off and depth < 4 and off + 2 <= len(d):
             n = struct.unpack_from(E + "H", d, off)[0]
             tags = {}
@@ -119,7 +119,7 @@ for i, v in enumerate(curve):
 u = {}
 
 
-def U(x, y):
+def U(x: int, y: int) -> int | None:
     v = ref(x, y)
     return inv.get(v)
 
@@ -147,7 +147,7 @@ for k in range(NPIX):
     diffs.append(val - pred)
 
 
-def extra(diff, s, shift=0):
+def extra(diff, s: int, shift: int = 0) -> str:
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1

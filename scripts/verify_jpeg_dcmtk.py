@@ -33,7 +33,7 @@ def difference(a, b):
     return max(e[1] for e in d.getextrema()), max(ImageStat.Stat(d).mean)
 
 
-def verdict(d, lossless):
+def verdict(d, lossless: bool) -> str:
     if isinstance(d, str):
         return d
     if d is None:
@@ -47,7 +47,7 @@ def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 
-        def p(n):
+        def p(n: str):
             return os.path.join(t, n)
 
         for src in sys.argv[1:]:

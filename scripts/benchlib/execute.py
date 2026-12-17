@@ -31,7 +31,7 @@ class Config:
     machine: str
 
 
-def run_proc(argv, env_extra, core, hard_cap_s):
+def run_proc(argv, env_extra, core, hard_cap_s: int):
     """(wall seconds, cpu seconds, exit code, stdout, stderr, timed out); the whole process group dies at the cap."""
     full = (["taskset", "-c", str(core)] if core is not None else []) + argv
     env = {**os.environ, **env_extra}
@@ -110,7 +110,7 @@ def decode_ref(fmt):
     return DECODE_REF.get(fmt, "imagia")
 
 
-def pnm_source(rel):
+def pnm_source(rel) -> str:
     """Binary PNM of an encode source for tools that cannot read PNG."""
     cache = WORK / "pnm"
     cache.mkdir(parents=True, exist_ok=True)

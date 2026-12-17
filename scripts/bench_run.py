@@ -127,7 +127,7 @@ def start_log(mode):
     return path
 
 
-def main():
+def main() -> None:
     a = parse()
     known.ENABLED = not a.no_known
     if a.command == "list":

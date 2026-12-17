@@ -62,9 +62,9 @@ ignore = [
     "PLC0415",  # imports inside functions keep optional tools optional
     "PLW2901",  # a loop variable is normalised before it is used
     # to fix gradually, see docs/TODO.md
-    "ANN001",  # 573 sites (unannotated-parameter)
-    "ANN201",  # 203 sites (missing-return-annotation-for-public-function)
-    "ANN202",  # 52 sites (missing-return-annotation-for-private-function)
+    "ANN001",  # 328 sites (unannotated-parameter)
+    "ANN201",  # 115 sites (missing-return-annotation-for-public-function)
+    "ANN202",  # 24 sites (missing-return-annotation-for-private-function)
 ]
 
 [tool.ruff.lint.per-file-ignores]

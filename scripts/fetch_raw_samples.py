@@ -20,7 +20,7 @@ ROW = re.compile(r'<a href="([^"?/][^"]*)">[^<]*</a></td><td[^>]*>[^<]*</td><td[
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
 
-def listing(url):
+def listing(url: str):
     with urllib.request.urlopen(url, timeout=60) as response:
         page = response.read().decode("utf-8", "replace")
     for name, size in ROW.findall(page):

@@ -164,7 +164,7 @@ def jxl_cases():
     c = []
     rgb = "rgb600x400.png"
 
-    def add(name, src, *args: str | float | Path) -> None:
+    def add(name: str, src: str, *args: str | float | Path) -> None:
         c.append((name, src, list(args)))
 
     for d in (0.3, 0.5, 1, 2, 4, 8, 15, 25):
@@ -361,7 +361,7 @@ def run_jxl_case(case):
 def j2k_cases():
     c = []
 
-    def add(name, src, *args: str | float | Path, ext="j2k") -> None:
+    def add(name: str, src: str, *args: str | float | Path, ext="j2k") -> None:
         c.append((name, src, [str(a) for a in args], ext))
 
     rgb, gray, rgb16 = "rgb600x400.png", "gray600x400.png", "rgb16-600x400.ppm"
@@ -566,11 +566,11 @@ def ffmpeg_j2k_cases():
     return out
 
 
-def jp2_box(kind, payload):
+def jp2_box(kind: bytes, payload: bytes):
     return (8 + len(payload)).to_bytes(4, "big") + kind + payload
 
 
-def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes: bytes):
+def jp2_file(codestream, width: int, height: int, components: int, bpc: int, enumcs: int, *extra_boxes: bytes):
     header = jp2_box(
         b"ihdr",
         height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]),
@@ -595,7 +595,7 @@ def raw_codestream(png, *args: str | float | Path, cache=None):
     return out.read_bytes()
 
 
-def palette_boxes(colors, depth, columns):
+def palette_boxes(colors, depth: int, columns: int):
     """pclr and cmap for `columns` columns of 8-bit (or `depth`-bit) entries; entries are 3 or 4 byte rows."""
     pclr = (
         len(colors).to_bytes(2, "big")

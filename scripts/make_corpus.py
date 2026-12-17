@@ -61,7 +61,7 @@ def radial_alpha(size) -> Image.Image:
 class Master:
     """One shrunk source photo in every pixel layout the writers need, saved as lossless PNG/PPM files."""
 
-    def __init__(self, source: Path, index: int, size, workdir: Path) -> None:
+    def __init__(self, source: Path, index: int, size: tuple[int, int] | tuple[int, ...], workdir: Path) -> None:
         self.size = size
         self.name = f"src{index:02d}"
         rgb = Image.open(source).convert("RGB")
@@ -144,7 +144,7 @@ def scrub_isobmff(data: bytes) -> bytes:
     """Zeroes the creation and modification times of movie, track and media headers."""
     out = bytearray(data)
 
-    def walk(start, end) -> None:
+    def walk(start: int, end: int) -> None:
         at = start
         while at + 8 <= end:
             size = int.from_bytes(out[at : at + 4], "big")
@@ -196,7 +196,7 @@ def gen_pillow(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def save(fmt, name, ext, image, channels, bits=8, **kwargs: object) -> None:
+    def save(fmt: str, name: str, ext: str, image, channels: int, bits: int = 8, **kwargs: object) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             image.save(p, **kwargs)
@@ -289,7 +289,7 @@ def gen_magick(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def conv(fmt, name, ext, src, channels, bits, *args: str, prefix="") -> None:
+    def conv(fmt: str, name: str, ext: str, src, channels: int, bits: int, *args: str, prefix="") -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             run("magick", str(src), *args, f"{prefix}{p}")
@@ -540,7 +540,9 @@ def gen_ffmpeg(out: Output, m: Master) -> None:
     w, h = m.size
     src = m.files["rgb"]
 
-    def ff(fmt, name, ext, channels, bits, *args: str, enc_name=None, source=None, pix=None) -> None:
+    def ff(
+        fmt: str, name: str, ext: str, channels: int, bits: int, *args: str, enc_name=None, source=None, pix=None
+    ) -> None:
         if enc_name and not have_encoder(enc_name):
             out.skip(f"{fmt}/{name}", f"ffmpeg has no {enc_name}")
             return
@@ -807,7 +809,7 @@ def gen_cli(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def cli(fmt, name, ext, tool, cmdfn, channels, bits) -> None:
+    def cli(fmt: str, name: str, ext: str, tool: str, cmdfn, channels: int, bits: int) -> None:
         if not have(tool):
             out.skip(f"{fmt}/{name}", f"{tool} not installed")
             return
@@ -1411,7 +1413,7 @@ def gen_more(out: Output, m: Master) -> None:
     pgm = m.workdir / f"{m.name}_gray.pgm"
     pgm16 = m.workdir / f"{m.name}_gray16.pgm"
 
-    def tool(fmt, name, ext, exe, args, channels, bits, stdout=False, size=None) -> None:
+    def tool(fmt: str, name: str, ext: str, exe: str, args, channels: int, bits: int, stdout=False, size=None) -> None:
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return
@@ -1434,7 +1436,7 @@ def gen_more(out: Output, m: Master) -> None:
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick(fmt, name, ext, src, channels, bits, *args: str, prefix="", size=None) -> None:
+    def magick(fmt: str, name: str, ext: str, src, channels: int, bits: int, *args: str, prefix="", size=None) -> None:
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
 
     scans = m.workdir / "scans.txt"
@@ -2027,7 +2029,7 @@ def gen_more(out: Output, m: Master) -> None:
     )
 
 
-def png_insert(data: bytes, chunks) -> bytes:
+def png_insert(data: bytes, chunks: list[tuple[bytes, bytes]]) -> bytes:
     """Inserts the (type, body) chunks right before the first IDAT."""
     import zlib
 
@@ -2066,13 +2068,13 @@ def gen_extra(out: Output, m: Master) -> None:
     gray8 = m.gray.tobytes()
     triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3], strict=False))
 
-    def put(fmt, name, ext, data, channels, bits, size=None) -> None:
+    def put(fmt: str, name: str, ext: str, data: bytes, channels: int, bits: int, size=None) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         p.write_bytes(data)
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick_bytes(name, *args: str):
+    def magick_bytes(name: str, *args: str):
         p = m.workdir / name
         run("magick", *args[:-1], args[-1] + str(p))
         return p.read_bytes()
@@ -2133,7 +2135,7 @@ def gen_extra(out: Output, m: Master) -> None:
         data[12:14] = (7).to_bytes(2, "little")
         put("ico", "cur-hotspot", "cur", bytes(data), 4, 8, size=side)
 
-    def tga(pixel_type, bpp, pixels, descriptor, extension=None):
+    def tga(pixel_type: int, bpp: int, pixels: bytes, descriptor: int, extension: bytes | None = None):
         head = (
             bytes([0, 0, pixel_type])
             + bytes(9)
@@ -2154,7 +2156,7 @@ def gen_extra(out: Output, m: Master) -> None:
     put("tga", "rgb-extension-area", "tga", tga(2, 24, bgr, 0x20, extension), 3, 8)
     put("tga", "rgba-extension-alpha", "tga", tga(2, 32, bgra, 0x20 | 8, extension), 4, 8)
 
-    def bmp(header_size, bit_count, compression, pixels, masks=b"", height=None):
+    def bmp(header_size: int, bit_count: int, compression: int, pixels: bytes, masks: bytes = b"", height=None):
         info = (
             struct.pack(
                 "<IiiHHIIiiII",
@@ -2245,8 +2247,8 @@ def gen_extra(out: Output, m: Master) -> None:
         )
         out.record("jpeg", p16, w, h, 3, 8)
 
-    def tiff(samples_per_pixel, bits_per_sample, photometric, data, extra=()):
-        entries = [
+    def tiff(samples_per_pixel: int, bits_per_sample: int, photometric: int, data: bytes, extra=()):
+        entries: list[tuple[int, int, int, int | tuple[int, ...]]] = [
             (256, 4, 1, w),
             (257, 4, 1, h),
             (258, 3, samples_per_pixel, bits_per_sample),
@@ -2283,7 +2285,7 @@ def gen_extra(out: Output, m: Master) -> None:
         ifd = struct.pack("<H", len(entries)) + b"".join(rows) + bytes(4)
         return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + ifd + tail
 
-    def rgbe(r, g, b):
+    def rgbe(r, g, b) -> bytes:
         peak = max(r, g, b)
         if peak < 1e-32:
             return bytes(4)
@@ -2303,8 +2305,8 @@ def gen_extra(out: Output, m: Master) -> None:
         (m.rgb if pf == "BC5" else m.rgba).save(target, pixel_format=pf)
         out.record("dds", target, w, h, 3 if pf == "BC5" else 4, 8)
 
-    def tiff_ycbcr(data, luma=None, reference=None):
-        def rat(vals):
+    def tiff_ycbcr(data: bytes, luma=None, reference=None):
+        def rat(vals) -> bytes:
             return b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)
 
         items: list[tuple[int, int, int, list[int] | bytes]] = [
@@ -2357,7 +2359,7 @@ def gen_extra(out: Output, m: Master) -> None:
     put("tiff", "ycbcr-444-bt709", "tif", tiff_ycbcr(ycc, luma=(0.2126, 0.7152, 0.0722)), 3, 8)
     put("tiff", "ycbcr-444-studio-range", "tif", tiff_ycbcr(studio, reference=(16, 235, 128, 240, 128, 240)), 3, 8)
 
-    def pack12(values):
+    def pack12(values) -> bytes:
         out = bytearray()
         for i in range(0, len(values), 2):
             a = values[i]
@@ -2383,7 +2385,7 @@ def gen_extra(out: Output, m: Master) -> None:
     row_bytes = (w + 7) // 8
     bits = m.gray.convert("1").tobytes()
 
-    def reverse(b):
+    def reverse(b) -> int:
         return int(f"{b:08b}"[::-1], 2)
 
     words = []
@@ -2445,7 +2447,7 @@ def gen_closeout(out: Output, m: Master) -> None:
     ppm16 = m.workdir / f"{m.name}_rgb16.ppm"
     icc_png = m.workdir / f"{m.name}_icc.png"
 
-    def tool(fmt, name, ext, exe, args, channels, bits, size=None, stdout=False):
+    def tool(fmt: str, name: str, ext: str, exe: str, args, channels: int, bits: int, size=None, stdout=False):
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return None
@@ -2628,7 +2630,7 @@ def gen_dicom(out: Output, m: Master) -> None:
         out.skip("dcmtk variants", "img2dcm failed")
         return
 
-    def enc(fmt, name, ext, bits, tool, *args: str) -> None:
+    def enc(fmt: str, name: str, ext: str, bits: int, tool: str, *args: str) -> None:
         wrapped = m.workdir / f"{name}.dcm"
         try:
             run(tool, *args, str(base), str(wrapped))

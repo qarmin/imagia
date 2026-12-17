@@ -37,7 +37,7 @@ def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 
-        def p(n):
+        def p(n: str):
             return os.path.join(t, n)
 
         for src in sys.argv[1:]:
