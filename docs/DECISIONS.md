@@ -43,6 +43,7 @@
 - TIFF SGILog (Pixar LogL, 24-bit and 32-bit LogLuv) is returned as float: LogL as linear gray Y, LogLuv as linear RGB converted from CIE XYZ with libtiff's own `XYZtoRGB24` matrix (`src/codecs/tiff/sgilog.rs`); the 8/16-bit `decode` clamps these to 0..1 like other float TIFFs.
 - The 14-bit chroma index of 24-bit LogLuv (`UV_ROWS` in `src/codecs/tiff/sgilog.rs`, 163 rows of left edge `u` and square count) was recovered from libtiff's behaviour, not copied from its source: a 16384-pixel SGILog24 TIFF holding every code was decoded with libtiff (imagecodecs) and `u'`, `v'` were computed back from its XYZ output; codes 16289 and above decode to libtiff's neutral (0.210526316, 0.473684211).
 - Planar (`PlanarConfiguration` 2) SGILog files are refused: libtiff neither writes nor reads them (`tiffcp -p separate` stops with "different planar configuration w/ bits/sample != 8"), so there is no file and no reference.
+- Plain (non YCCK) CMYK JPEG is always written without subsampling: all four components are inks, so subsampling one of them only loses data; only the chroma planes of YCCK are subsampled (8 and 12 bit).
 - TIFF ReferenceBlackWhite is used for YCbCr only and ignored for gray, RGB, CMYK, Lab and palette images, as libtiff, Pillow and ImageMagick do (checked with tifffile-written gray and RGB files).
 
 - TIFF: the `tiff` crate (dev-dependency, used as a reference reader in tests) fails with "no lzw end code found" on tiled LZW files, including ones written by libtiff and ImageMagick, so tiled LZW is checked against libtiff only.
