@@ -152,6 +152,10 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !maker.is_decoded() {
         return Err(unsupported(format!("{} is not decoded yet", maker.name())));
     }
+    #[cfg(feature = "tiff")]
+    if maker.is_generic() && tiff::Tiff::parse(bytes).is_ok_and(|t| !generic::has_raw_directory(&t)) {
+        return super::tiff::decode(bytes, options);
+    }
     let mosaic = decode_mosaic_with(bytes, options)?;
     let image = develop::develop(&mosaic, Tone::Srgb, options.threads)?;
     Ok(orientation(image, mosaic.orientation))

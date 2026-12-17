@@ -1565,3 +1565,14 @@ fn warp_fisheye_resamples_the_developed_picture() {
         develop(2, [0.5, 0.0, 0.0, 0.0]).pixels()
     );
 }
+
+#[cfg(all(feature = "tiff", feature = "metadata"))]
+#[test]
+fn a_scanner_tiff_with_a_raw_makers_name_is_a_plain_picture() {
+    let samples: Vec<u16> = (0..64 * 48).map(|i| (i * 37 % 65521) as u16).collect();
+    let picture = imagia::Image::from_u16(64, 48, 16, imagia::ColorType::Gray, samples).unwrap();
+    let plain = picture.encode(imagia::Encode::Tiff).unwrap();
+    let named = imagia::edit_exif(&plain, |e| e.set("Make", "EPSON")).unwrap();
+    assert_ne!(&*named, &plain[..]);
+    assert_eq!(imagia::decode(&named).unwrap(), picture);
+}
