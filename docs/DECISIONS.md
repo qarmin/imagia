@@ -40,6 +40,7 @@
 - Caller supplied decoders (`src/custom.rs`) are a process-wide list behind an `RwLock` (an atomic flag keeps the empty case free) plus a per-call list; they see the bytes only and answer `Option<Result<Image>>`, so ignoring a file and failing on a claimed one are different. They return full size images (scale and limits are applied by imagia) and have no `Format` value, so `info`, the `*_into` and YUV paths do not consult them. A forced `Decode::format` skips them.
 
 ## Deliberate limitations
+- DCT-domain operations (`transform_jpeg`, scaling) turn the EXIF thumbnail with the picture only when it is smaller afterwards or ends the EXIF block, and never rescale it; 12-bit scaling goes through the float `wide` decoder and is not bit-exact with libjpeg.
 - `Decode::run` returns 8 or 16-bit integer images, so float formats are clamped to 0..1 there; `Decode::run_float` keeps the values. AVIF and HEIF carry at most 12-bit integer samples, which `run_float` returns exactly (the 16-bit picture divided by 65535), so they need no float path of their own.
 - `Scale` only shrinks (1/8 to 8/8): libjpeg-turbo's DCT enlargement to 9/8 to 16/8 is not offered, because every other format would need a resampler behind the same enum and `Image::resize` does the job better; the 10, 12 and 14 point inverse DCTs exist only to spare the upsampling of subsampled chroma.
 - GIF has no EXIF block (only an XMP application extension), so EXIF cannot be added to a GIF file; `embed_metadata` does not write into GIF at all.

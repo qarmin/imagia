@@ -95,7 +95,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG
 - Arithmetic coded JPEG: the entropy engine is ~65% of the decode time and as fast as libjpeg-turbo's; a native streaming path in `dec.rs` instead of the `wide::coefficients` pass would only save the whole-image coefficient buffer (~30%); a faster `jpeg_arith::Engine::decode` is the real lever.
-- DCT-domain operations (`transform_jpeg`, scaling): the EXIF thumbnail is turned with the picture only when it is smaller afterwards or ends the EXIF block, and is never rescaled; 12-bit scaling goes through the float `wide` decoder, not bit-exact with libjpeg.
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
@@ -208,7 +207,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - `Decode::strict` for the formats not yet covered (QOI end marker, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files; a JPEG scan that runs out of data is caught only by the own 8-bit Huffman decoder, not by the arithmetic, 12-bit, lossless or hierarchical paths).
 
 ## Metadata
-- BigTIFF: shrinking a stripped TIFF instead of zeroing removed values; the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
+- BigTIFF: the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
 - HEIF and AVIF: image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
 - Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
 
