@@ -116,7 +116,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Parallel inflate and unfiltering, a priming dictionary for the parallel deflate blocks.
 
 ### TIFF
-- Zstandard encoder: levels (the matcher does not prefer matches at a repeated offset).
+- Zstandard encoder: levels (the matcher is a 24-deep hash chain with one step of lazy matching and a preference for repeat offsets; no faster or stronger settings, no optimal parsing, fixed 128 KB window).
 - Partial decode for the cases not listed under Verify.
 - Corpus: old-style LZW written by libtiff, truncated files.
 

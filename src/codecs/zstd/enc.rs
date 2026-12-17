@@ -11,6 +11,10 @@ const MIN_MATCH: usize = 4;
 const HASH_BITS: u32 = 16;
 const CHAIN_DEPTH: usize = 24;
 const REPEAT_CODES: usize = 3;
+/// Bytes a repeat code is worth over a longer match at a new offset.
+const REPEAT_BONUS: usize = 2;
+/// Extra bytes a match one position later must have to replace the current one.
+const LAZY_GAIN: usize = 1;
 const INITIAL_REPS: [usize; 3] = [1, 4, 8];
 
 struct Sequence {
@@ -46,6 +50,17 @@ impl<'a> Matcher<'a> {
             self.prev[at & (WINDOW - 1)] = self.head[h];
             self.head[h] = at as u32 + 1;
         }
+    }
+
+    fn match_length(&self, at: usize, offset: usize, limit: usize) -> usize {
+        if offset == 0 || offset > at || offset > WINDOW {
+            return 0;
+        }
+        self.data[at - offset..at - offset + limit]
+            .iter()
+            .zip(&self.data[at..at + limit])
+            .take_while(|(a, b)| a == b)
+            .count()
     }
 
     /// Longest match at `at` of at most `limit` bytes as (offset, length).
@@ -220,6 +235,40 @@ fn offset_value(offset: usize, literals: usize, reps: &mut [usize; 3]) -> usize 
     offset + REPEAT_CODES
 }
 
+/// Longest match at one of the offsets a repeat code can name here, as (offset, length).
+fn repeated_match(
+    matcher: &Matcher<'_>,
+    at: usize,
+    limit: usize,
+    literals: usize,
+    reps: &[usize; 3],
+) -> Option<(usize, usize)> {
+    let lowered = (literals == 0).then(|| reps[0].saturating_sub(1));
+    let candidates = reps.iter().copied().chain(lowered);
+    candidates
+        .map(|offset| (offset, matcher.match_length(at, offset, limit)))
+        .filter(|&(_, length)| length >= MIN_MATCH)
+        .max_by_key(|&(_, length)| length)
+}
+
+/// The match to emit at `at`: the hash chain's longest, or a repeated offset that is at most `REPEAT_BONUS` shorter.
+fn best_match(
+    matcher: &Matcher<'_>,
+    at: usize,
+    end: usize,
+    literals: usize,
+    reps: &[usize; 3],
+) -> Option<(usize, usize)> {
+    let found = matcher.find(at, end - at);
+    match (found, repeated_match(matcher, at, end - at, literals, reps)) {
+        (Some((_, length)), Some((offset, rep_length))) if rep_length + REPEAT_BONUS >= length => {
+            Some((offset, rep_length))
+        }
+        (None, repeated) => repeated,
+        (found, _) => found,
+    }
+}
+
 fn ceil_log2(n: usize) -> u32 {
     usize::BITS - n.saturating_sub(1).leading_zeros()
 }
@@ -376,8 +425,16 @@ fn compressed_block(
     let mut sequences = Vec::new();
     let mut literals = Vec::new();
     let (mut at, mut run_start) = (range.start, range.start);
+    let mut reps = previous.reps;
     while at < range.end {
-        if let Some((offset, length)) = matcher.find(at, range.end - at) {
+        let chosen = best_match(matcher, at, range.end, at - run_start, &reps);
+        let better_next = chosen.is_some_and(|(_, length)| {
+            at + 1 < range.end
+                && best_match(matcher, at + 1, range.end, at + 1 - run_start, &reps)
+                    .is_some_and(|(_, next)| next > length + LAZY_GAIN)
+        });
+        if let Some((offset, length)) = chosen.filter(|_| !better_next) {
+            offset_value(offset, at - run_start, &mut reps);
             literals.extend_from_slice(&data[run_start..at]);
             sequences.push(Sequence {
                 literals: at - run_start,
