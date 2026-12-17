@@ -148,6 +148,7 @@ mod raster_damaged_files;
 mod raw_encode;
 mod raw_own;
 mod repair;
+mod report_extent;
 #[cfg(all(
     all(feature = "common", feature = "professional", feature = "raw"),
     feature = "slow-tests"
