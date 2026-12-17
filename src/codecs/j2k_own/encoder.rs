@@ -1,6 +1,8 @@
 //! JPEG 2000 encoder (5/3 or 9/7 wavelet, MQ or HT block coder, tiles, layers, progression orders, precincts). Shares the
 //! geometry conventions of `tile.rs` (precinct size 2^15 unless asked, blocks aligned to the origin).
 
+use std::sync::{Mutex, PoisonError};
+
 use super::{
     dwt, ht_enc,
     t1::{self, Orientation},
@@ -96,6 +98,9 @@ pub(crate) struct Profile {
     pub precinct: u8,
 }
 
+/// Coding a block costs far more than a thread start, so even a band of a few blocks is spread over the threads.
+const MIN_PARALLEL_BLOCKS: usize = 4;
+
 fn encode_band(
     plane: &dwt::Band<i32>,
     ht: bool,
@@ -121,7 +126,7 @@ fn encode_band(
     };
     let (across, down) = (span(ox, plane.w, cb_w), span(oy, plane.h, cb_h));
     let positions: Vec<(usize, usize)> = (0..down).flat_map(|by| (0..across).map(move |bx| (bx, by))).collect();
-    let block_threads = if plane.w * plane.h * 4 >= crate::threading::MIN_PARALLEL_BYTES {
+    let block_threads = if positions.len() >= MIN_PARALLEL_BLOCKS {
         threads
     } else {
         1
@@ -351,8 +356,11 @@ pub(crate) fn encode_with(
             if mct {
                 forward_rct(&mut work);
             }
-            work.iter_mut()
-                .map(|plane| {
+            let work: Vec<Mutex<Vec<i32>>> = work.into_iter().map(Mutex::new).collect();
+            crate::threading::map_parallel(&work, threads, |cell| {
+                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let plane = &mut *guard;
+                {
                     let (mut cw, mut ch) = (w, h);
                     let mut details = Vec::new();
                     for level in 0..levels {
@@ -372,8 +380,8 @@ pub(crate) fn encode_with(
                         },
                         details,
                     )
-                })
-                .collect()
+                }
+            })
         } else {
             let mut work: Vec<Vec<f32>> = planes
                 .iter()
@@ -396,8 +404,11 @@ pub(crate) fn encode_with(
                         .collect(),
                 }
             };
-            work.iter_mut()
-                .map(|plane| {
+            let work: Vec<Mutex<Vec<f32>>> = work.into_iter().map(Mutex::new).collect();
+            crate::threading::map_parallel(&work, threads, |cell| {
+                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let plane = &mut *guard;
+                {
                     let (mut cw, mut ch) = (w, h);
                     let mut details = Vec::new();
                     for level in 0..levels {
@@ -416,8 +427,8 @@ pub(crate) fn encode_with(
                         data: std::mem::take(plane),
                     };
                     (quantise(ll, 0), details)
-                })
-                .collect()
+                }
+            })
         };
 
         let band_origin = |level: usize, orientation: Orientation| {
