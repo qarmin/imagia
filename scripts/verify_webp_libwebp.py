@@ -36,7 +36,7 @@ CWEBP = [
 OURS = ["webp", "webpl", "webpf"]
 
 
-def diff(a, b):
+def diff(a, b) -> str:
     a, b = a.convert("RGBA"), b.convert("RGBA")
     if a.size != b.size:
         return "SIZE"
@@ -45,7 +45,7 @@ def diff(a, b):
     return "SAME" if m == 0 else f"DIFF max {m} mean {max(ImageStat.Stat(d).mean):.3f}"
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 

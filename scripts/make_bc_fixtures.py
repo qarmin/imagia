@@ -23,7 +23,7 @@ def dds(dxgi, w, h, data):
     return hdr + data
 
 
-def main():
+def main() -> None:
     rng = random.Random(7)
     blocks = b""
     for mode in range(8):

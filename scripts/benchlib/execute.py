@@ -40,7 +40,7 @@ def run_proc(argv, env_extra, core, hard_cap_s):
         start = time.perf_counter()
         proc = subprocess.Popen(full, stdout=out, stderr=err, env=env, start_new_session=True)
 
-        def kill():
+        def kill() -> None:
             timed_out.append(True)
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -99,7 +99,7 @@ def base_row(cfg, item):
     }
 
 
-def finish_ratio(row, wall, cpu):
+def finish_ratio(row, wall, cpu) -> None:
     if wall > 0:
         ratio = cpu / wall
         row["cpu_wall_ratio"] = f"{ratio:.2f}"

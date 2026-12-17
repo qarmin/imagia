@@ -26,7 +26,7 @@ def tiff_ifds(d):
     E = "<" if le else ">"
     out = []
 
-    def walk(off, depth):
+    def walk(off, depth) -> None:
         while off and depth < 4 and off + 2 <= len(d):
             n = struct.unpack_from(E + "H", d, off)[0]
             tags = {}

@@ -74,11 +74,11 @@ def spawn():
     return subprocess.Popen([str(BIN)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
 
-def worker(jobs, results):
+def worker(jobs, results) -> None:
     proc = spawn()
     lines = queue.Queue()
 
-    def pump(p):
+    def pump(p) -> None:
         for line in p.stdout:
             lines.put(line.rstrip("\n"))
         lines.put(None)
@@ -109,7 +109,7 @@ def worker(jobs, results):
     proc.stdin.close()
 
 
-def main():
+def main() -> None:
     out, roots = sys.argv[1], sys.argv[2:]
     files = collect(roots)
     print(f"{len(files)} unique files", file=sys.stderr)

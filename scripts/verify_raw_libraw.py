@@ -210,7 +210,7 @@ def check(path, args, summary):
     return status != "FAIL"
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="+")
     parser.add_argument("--stride", type=int, default=13, help="compare every Nth sample of the developed pictures")

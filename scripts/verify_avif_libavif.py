@@ -41,7 +41,7 @@ SETS = [
 ]
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 

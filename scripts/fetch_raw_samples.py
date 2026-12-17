@@ -32,7 +32,7 @@ def local_name(make, model, name):
     return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{make}_{model}") + "__" + re.sub(r"[^A-Za-z0-9._-]+", "_", name)
 
 
-def fetch_urls(urls, out_root):
+def fetch_urls(urls, out_root) -> None:
     for url in urls:
         make, model, name = (urllib.parse.unquote(p) for p in url.removeprefix(BASE).split("/"))
         out = out_root / name.rsplit(".", 1)[1].lower()
@@ -43,7 +43,7 @@ def fetch_urls(urls, out_root):
             urllib.request.urlretrieve(url, target)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ext", default="dng")
     parser.add_argument("--max-bytes", type=int, default=16_000_000)

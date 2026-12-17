@@ -24,7 +24,7 @@ def picture(w, h, c, bits):
     return np.clip(v, 0, (1 << bits) - 1).astype(np.uint16)
 
 
-def write_pnm(path, a, bits):
+def write_pnm(path, a, bits) -> None:
     h, w, c = a.shape
     with open(path, "wb") as f:
         f.write(f"P{6 if c == 3 else 5}\n{w} {h}\n{(1 << bits) - 1}\n".encode())

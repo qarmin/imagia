@@ -15,7 +15,7 @@ from PIL import Image, ImageChops, ImageStat
 KINDS = "aApcrRP"
 
 
-def main():
+def main() -> None:
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 
         def p(n):

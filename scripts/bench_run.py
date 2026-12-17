@@ -90,7 +90,7 @@ def cpu_model():
     return platform.processor() or platform.machine()
 
 
-def list_impls():
+def list_impls() -> None:
     from benchlib.impls import REGISTRY, version_of
 
     print(
@@ -108,12 +108,12 @@ class Tee:
     def __init__(self, *streams: IO[str]) -> None:
         self.streams = streams
 
-    def write(self, text):
+    def write(self, text) -> None:
         for s in self.streams:
             s.write(text)
             s.flush()
 
-    def flush(self):
+    def flush(self) -> None:
         for s in self.streams:
             s.flush()
 
@@ -196,7 +196,7 @@ def main():
     for s in range(jobs):
         slots.put(s)
 
-    def summary():
+    def summary() -> None:
         with lock:
             latest = {results.key_of(r): r for r in state["rows"]}
             print("---- summary ----")
@@ -205,7 +205,7 @@ def main():
 
     signal.signal(signal.SIGUSR1, lambda *_: summary())
 
-    def work(entry):
+    def work(entry) -> None:
         item, _ = entry
         slot = slots.get()
         try:
@@ -218,7 +218,7 @@ def main():
         finally:
             slots.put(slot)
 
-    def report(row, item):
+    def report(row, item) -> None:
         writer.append(row)
         with lock:
             state["done"] += 1

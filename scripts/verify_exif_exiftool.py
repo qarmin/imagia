@@ -105,7 +105,7 @@ def same(a, b):
     return True
 
 
-def main():
+def main() -> None:
     binary, exiftool, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     a, b = ours(binary, files), theirs(exiftool, files)
     problems = 0

@@ -44,7 +44,7 @@ def read_imagecodecs(path):
     return imagecodecs.tiff_decode(data)
 
 
-def compare(ours, theirs):
+def compare(ours, theirs) -> str:
     theirs = np.asarray(theirs)
     if theirs.ndim == 2:
         theirs = theirs[..., None]
@@ -61,7 +61,7 @@ def compare(ours, theirs):
     return f"max {diff.max():.6g} mean {diff.mean():.3g} ch {theirs.shape[2]}/{ours.shape[2]}"
 
 
-def write_exr(root):
+def write_exr(root) -> None:
     root.mkdir(parents=True, exist_ok=True)
     h, w = 141, 203
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -82,7 +82,7 @@ def write_exr(root):
                     f.write(str(path))
 
 
-def write_tiff(root):
+def write_tiff(root) -> None:
     import tifffile
 
     root.mkdir(parents=True, exist_ok=True)

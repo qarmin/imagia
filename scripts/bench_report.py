@@ -23,7 +23,7 @@ def geomean(values):
     return math.exp(sum(math.log(max(v, 1e-6)) for v in values) / len(values))
 
 
-def fmt_ms(v):
+def fmt_ms(v) -> str:
     return f"{v:.1f}" if v < 1000 else f"{v:.0f}"
 
 
@@ -142,7 +142,7 @@ ON_PAR = (0.95, 1.05)
 REFERENCE_OK = ("ok", "limit_hit")
 
 
-def label_of(key):
+def label_of(key) -> str:
     fmt, op, group = key
     return f"{fmt} {op}" if group in ("decode", f"{fmt}-default") else f"{group} {op}"
 
@@ -305,7 +305,7 @@ def build(paths, formats=None, modes=None):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("csv", nargs="*")
     ap.add_argument("--out")

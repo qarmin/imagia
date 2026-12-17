@@ -103,7 +103,7 @@ def check(path):
         return path, "ERROR", repr(e)[:100]
 
 
-def main():
+def main() -> None:
     out = sys.argv[2]
     rows = [l.split("\t") for l in Path(sys.argv[1]).read_text().splitlines()]
     only = set()

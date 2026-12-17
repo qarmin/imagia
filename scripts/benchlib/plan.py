@@ -22,7 +22,7 @@ class Item:
     def op(self):
         return self.impl.op
 
-    def label(self):
+    def label(self) -> str:
         name = self.impl.name if self.op == "decode" else f"{self.impl.name} [{self.impl.group}]"
         return f"{self.format} {self.file} {self.op} {name} {self.threads}t"
 
@@ -46,7 +46,7 @@ def encode_sources():
     return [str(p.relative_to(TMP)) for g in ENCODE_SOURCE_GLOBS for p in sorted(TMP.glob(g))]
 
 
-def size_of(rel):
+def size_of(rel) -> str:
     m = re.search(r"(\d+)x(\d+)", rel)
     return f"{m.group(1)}x{m.group(2)}" if m else ""
 

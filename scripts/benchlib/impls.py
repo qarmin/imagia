@@ -691,7 +691,7 @@ def crate_versions():
     return dict(re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"', text))
 
 
-def git_version():
+def git_version() -> str:
     try:
         sha = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD:src"], cwd=ROOT, capture_output=True, text=True

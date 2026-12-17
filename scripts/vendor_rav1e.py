@@ -8,11 +8,11 @@ import sys
 dst = pathlib.Path(sys.argv[1])
 
 
-def die(message):
+def die(message) -> None:
     sys.exit(f"vendor_rav1e.py: {message}")
 
 
-def sub(path, old, new, count=1):
+def sub(path, old, new, count=1) -> None:
     p = dst / path
     s = p.read_text()
     if old not in s:
@@ -20,7 +20,7 @@ def sub(path, old, new, count=1):
     p.write_text(s.replace(old, new) if count == 0 else s.replace(old, new, count))
 
 
-def sub_re(path, pattern, new, flags=re.MULTILINE):
+def sub_re(path, pattern, new, flags=re.MULTILINE) -> None:
     p = dst / path
     s = p.read_text()
     s, n = re.subn(pattern, new, s, flags=flags)
@@ -49,7 +49,7 @@ def remove_blocks(text, header_regex):
 DROPPED_DERIVES = {"ArgEnum", "FromPrimitive", "Serialize", "Deserialize"}
 
 
-def strip_derive(match):
+def strip_derive(match) -> str:
     names = [n.strip() for n in match.group(1).split(",") if n.strip()]
     kept = [n for n in names if n not in DROPPED_DERIVES]
     return f"#[derive({', '.join(kept)})]" if kept else ""

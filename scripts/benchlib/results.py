@@ -69,7 +69,7 @@ def read_rows(path):
     return [r for r in map(known.reclassify, latest.values()) if r]
 
 
-def rewrite(path, rows):
+def rewrite(path, rows) -> None:
     with Path(path).open("w", newline="") as f:
         w = csv.DictWriter(f, COLUMNS, extrasaction="ignore", lineterminator="\n")
         w.writeheader()
@@ -85,7 +85,7 @@ class Writer:
             with self.path.open("w", newline="") as f:
                 csv.writer(f, lineterminator="\n").writerow(COLUMNS)
 
-    def append(self, row):
+    def append(self, row) -> None:
         row = {
             k: v.replace(str(ROOT) + "/", "").replace(str(Path.home()), "~") if isinstance(v, str) else v
             for k, v in row.items()
@@ -100,11 +100,11 @@ def hms(seconds: float) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
-def item_label(row):
+def item_label(row) -> str:
     return f"{row['format']} {row['file']} {row['operation']} {row['implementation']} [{row['group']}] {row['threads_requested']}t"
 
 
-def print_status(plan_keys, rows, out=print):
+def print_status(plan_keys, rows, out=print) -> None:
     """plan_keys: list of (key, format) in plan order; rows: result rows (latest per key)."""
     by_key = {key_of(r): r for r in rows}
     total = len(plan_keys)

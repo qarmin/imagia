@@ -23,7 +23,7 @@ import dicom_wrap as dw
 el, ui = dw.el, dw.ui
 
 
-def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric):
+def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
         + el(2, 3, b"UI", ui("1.2.3.4"))

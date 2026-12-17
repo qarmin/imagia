@@ -43,7 +43,7 @@ def verdict(d, lossless):
     return "SAME" if d[0] == 0 else f"CLOSE max {d[0]} mean {d[1]:.2f}"
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 

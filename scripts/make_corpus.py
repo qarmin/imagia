@@ -102,12 +102,12 @@ class Output:
         d.mkdir(parents=True, exist_ok=True)
         return d / f"{name}.{ext}"
 
-    def record(self, fmt: str, path: Path, width: int, height: int, channels: int, bits: int):
+    def record(self, fmt: str, path: Path, width: int, height: int, channels: int, bits: int) -> None:
         if fmt in ("avif", "heif") and bits > 8:
             bits = 16
         self.rows.append((str(path.relative_to(self.root)), fmt, width, height, channels, bits))
 
-    def skip(self, fmt: str, why: str):
+    def skip(self, fmt: str, why: str) -> None:
         self.skipped.setdefault(fmt, why)
 
 
@@ -144,7 +144,7 @@ def scrub_isobmff(data: bytes) -> bytes:
     """Zeroes the creation and modification times of movie, track and media headers."""
     out = bytearray(data)
 
-    def walk(start, end):
+    def walk(start, end) -> None:
         at = start
         while at + 8 <= end:
             size = int.from_bytes(out[at : at + 4], "big")
@@ -174,7 +174,7 @@ def scrub_film_header(data: bytes) -> bytes:
     return head + data[2048:]
 
 
-def scrub(path: Path):
+def scrub(path: Path) -> None:
     data = path.read_bytes()
     for needle in PATH_NEEDLES:
         data = data.replace(needle, b"." * len(needle))
@@ -192,11 +192,11 @@ def scrub(path: Path):
         path.write_bytes(new)
 
 
-def gen_pillow(out: Output, m: Master):
+def gen_pillow(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def save(fmt, name, ext, image, channels, bits=8, **kwargs: object):
+    def save(fmt, name, ext, image, channels, bits=8, **kwargs: object) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             image.save(p, **kwargs)
@@ -282,14 +282,14 @@ def gen_pillow(out: Output, m: Master):
     save("dds", "rgb-uncompressed", "dds", m.rgba, 4)
 
 
-def gen_magick(out: Output, m: Master):
+def gen_magick(out: Output, m: Master) -> None:
     if not have("magick"):
         out.skip("imagemagick formats", "magick not found")
         return
     t = m.tag()
     w, h = m.size
 
-    def conv(fmt, name, ext, src, channels, bits, *args: str, prefix=""):
+    def conv(fmt, name, ext, src, channels, bits, *args: str, prefix="") -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             run("magick", str(src), *args, f"{prefix}{p}")
@@ -532,7 +532,7 @@ def gen_magick(out: Output, m: Master):
     conv("psd", "rgb16", "psd", m.files["rgb"], 3, 16, "-depth", "16")
 
 
-def gen_ffmpeg(out: Output, m: Master):
+def gen_ffmpeg(out: Output, m: Master) -> None:
     if not have("ffmpeg"):
         out.skip("ffmpeg formats", "ffmpeg not found")
         return
@@ -540,7 +540,7 @@ def gen_ffmpeg(out: Output, m: Master):
     w, h = m.size
     src = m.files["rgb"]
 
-    def ff(fmt, name, ext, channels, bits, *args: str, enc_name=None, source=None, pix=None):
+    def ff(fmt, name, ext, channels, bits, *args: str, enc_name=None, source=None, pix=None) -> None:
         if enc_name and not have_encoder(enc_name):
             out.skip(f"{fmt}/{name}", f"ffmpeg has no {enc_name}")
             return
@@ -803,11 +803,11 @@ def gen_ffmpeg(out: Output, m: Master):
     ff("dpx", "rgb10-ffmpeg", "dpx", 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
 
 
-def gen_cli(out: Output, m: Master):
+def gen_cli(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def cli(fmt, name, ext, tool, cmdfn, channels, bits):
+    def cli(fmt, name, ext, tool, cmdfn, channels, bits) -> None:
         if not have(tool):
             out.skip(f"{fmt}/{name}", f"{tool} not installed")
             return
@@ -1402,7 +1402,7 @@ def gen_cli(out: Output, m: Master):
     )
 
 
-def gen_more(out: Output, m: Master):
+def gen_more(out: Output, m: Master) -> None:
     """Further variants from the missing-variant list of docs/TODO.md: scans, progressions, layers, filters, compressions."""
     t = m.tag()
     w, h = m.size
@@ -1411,7 +1411,7 @@ def gen_more(out: Output, m: Master):
     pgm = m.workdir / f"{m.name}_gray.pgm"
     pgm16 = m.workdir / f"{m.name}_gray16.pgm"
 
-    def tool(fmt, name, ext, exe, args, channels, bits, stdout=False, size=None):
+    def tool(fmt, name, ext, exe, args, channels, bits, stdout=False, size=None) -> None:
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return
@@ -1434,7 +1434,7 @@ def gen_more(out: Output, m: Master):
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick(fmt, name, ext, src, channels, bits, *args: str, prefix="", size=None):
+    def magick(fmt, name, ext, src, channels, bits, *args: str, prefix="", size=None) -> None:
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
 
     scans = m.workdir / "scans.txt"
@@ -2055,7 +2055,7 @@ def plte_entries(data: bytes) -> int:
     return 0
 
 
-def gen_extra(out: Output, m: Master):
+def gen_extra(out: Output, m: Master) -> None:
     """Hand-built and patched files: PNG chunks, PNM comments, PFM scale, CUR, TGA, BMP, XBM, PCX."""
     import io
     import struct
@@ -2066,7 +2066,7 @@ def gen_extra(out: Output, m: Master):
     gray8 = m.gray.tobytes()
     triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3], strict=False))
 
-    def put(fmt, name, ext, data, channels, bits, size=None):
+    def put(fmt, name, ext, data, channels, bits, size=None) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         p.write_bytes(data)
         width, height = size or (w, h)
@@ -2392,7 +2392,7 @@ def gen_extra(out: Output, m: Master):
         words.extend(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}" for i in range(0, len(row), 2))
 
 
-def patch_dpx_packing(out: Output, m: Master):
+def patch_dpx_packing(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
     src = out.root / "dpx" / f"{t}-rgb10.dpx"
@@ -2435,7 +2435,7 @@ def jp2_with_icc(data: bytes, icc: bytes) -> bytes:
     return data
 
 
-def gen_closeout(out: Output, m: Master):
+def gen_closeout(out: Output, m: Master) -> None:
     """The remaining corpus gaps of docs/TODO.md that tools in the container can fill."""
 
     t = m.tag()
@@ -2613,7 +2613,7 @@ def dicom_first_frame(path: Path) -> bytes:
     return items[1]
 
 
-def gen_dicom(out: Output, m: Master):
+def gen_dicom(out: Output, m: Master) -> None:
     """DCMTK encoders produce the JPEG, JPEG-LS and lossless JPEG variants; the codestream is taken out of the DICOM
     wrapper and stored with the other files of its format, so DICOM files themselves are not part of the corpus."""
     if not (have("img2dcm") and have("dcmcjpeg") and have("dcmcjpls")):
@@ -2628,7 +2628,7 @@ def gen_dicom(out: Output, m: Master):
         out.skip("dcmtk variants", "img2dcm failed")
         return
 
-    def enc(fmt, name, ext, bits, tool, *args: str):
+    def enc(fmt, name, ext, bits, tool, *args: str) -> None:
         wrapped = m.workdir / f"{name}.dcm"
         try:
             run(tool, *args, str(base), str(wrapped))
@@ -2647,7 +2647,7 @@ def gen_dicom(out: Output, m: Master):
     enc("jpeg", "dcmtk-progressive", "jpg", 8, "dcmcjpeg", "+ep")
 
 
-def prepare_extras(m: Master):
+def prepare_extras(m: Master) -> None:
     m.rgb.save(m.workdir / f"{m.name}_rgb.ppm")
     m.rgb.save(m.workdir / f"{m.name}_rgb.bmp")
     m.rgb.save(m.workdir / "recompress.jpg", quality=90)
@@ -2655,7 +2655,7 @@ def prepare_extras(m: Master):
     run("magick", str(m.files["gray"]), "-depth", "16", str(m.workdir / f"{m.name}_gray16.pgm"))
 
 
-def write_broken_set(target: Path, root: Path, rows):
+def write_broken_set(target: Path, root: Path, rows) -> None:
     """One truncated and one damaged copy of the smallest 61x37 file of every format (`tests/all/corpus_hostile.rs` reads them)."""
     if target.exists():
         shutil.rmtree(target)
@@ -2677,7 +2677,7 @@ def write_broken_set(target: Path, root: Path, rows):
         (target / f"{name}.damaged{ext}").write_bytes(bytes(damaged))
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", action="store_true", help="large files into tmp/bench_corpus (not committed)")
     ap.add_argument(

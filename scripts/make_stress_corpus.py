@@ -22,13 +22,13 @@ def run(cmd, **kw: object):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
-def magick(*args: str | float | Path):
+def magick(*args: str | float | Path) -> None:
     r = run(["magick", *map(str, args)])
     if r.returncode:
         sys.exit(f"magick {args}: {r.stderr[:300]}")
 
 
-def make_sources():
+def make_sources() -> None:
     SRC.mkdir(parents=True, exist_ok=True)
     if (SRC / ".done2").exists():
         return
@@ -164,7 +164,7 @@ def jxl_cases():
     c = []
     rgb = "rgb600x400.png"
 
-    def add(name, src, *args: str | float | Path):
+    def add(name, src, *args: str | float | Path) -> None:
         c.append((name, src, list(args)))
 
     for d in (0.3, 0.5, 1, 2, 4, 8, 15, 25):
@@ -361,7 +361,7 @@ def run_jxl_case(case):
 def j2k_cases():
     c = []
 
-    def add(name, src, *args: str | float | Path, ext="j2k"):
+    def add(name, src, *args: str | float | Path, ext="j2k") -> None:
         c.append((name, src, [str(a) for a in args], ext))
 
     rgb, gray, rgb16 = "rgb600x400.png", "gray600x400.png", "rgb16-600x400.ppm"
@@ -607,7 +607,7 @@ def palette_boxes(colors, depth, columns):
     return jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)
 
 
-def jp2_special_cases():
+def jp2_special_cases() -> None:
     from PIL import Image
 
     out = OUT / "j2k"
@@ -663,7 +663,7 @@ def jp2_special_cases():
     (out / "cdef-alpha-first.jp2").write_bytes(jp2_file(graya, 600, 400, 2, 7, 17, jp2_box(b"cdef", cdef)))
 
 
-def main():
+def main() -> None:
     which = sys.argv[1:] or ["jxl", "j2k"]
     make_sources()
     failed = []

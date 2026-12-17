@@ -33,7 +33,7 @@ dicom, fragment, run, png_of, same, TS_RAW, TS_LS = (
 EX = "target/release/examples/"
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 

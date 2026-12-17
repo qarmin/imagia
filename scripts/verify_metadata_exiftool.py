@@ -32,7 +32,7 @@ def tags(exiftool, path, *options: str):
     return json.loads(out.stdout)[0]
 
 
-def main():
+def main() -> None:
     exiftool, source, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     want = tags(exiftool, source)
     missing_in_source = [t for t in TAGS if t not in want]

@@ -19,7 +19,7 @@ def ui(s):
     return b + (b"\0" if len(b) % 2 else b"")
 
 
-def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric=None):
+def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric=None) -> None:
     meta = el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7")) + el(2, 3, b"UI", ui("1.2.3.4"))
     meta += el(2, 0x10, b"UI", ui(ts)) + el(2, 0x12, b"UI", ui("1.2.3"))
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
