@@ -819,6 +819,15 @@ impl Reader<'_> {
                         }
                     };
                 }
+                if let Some(precinct) = a.precinct {
+                    return Encode::Htj2kPrecincts {
+                        decompositions,
+                        precinct: self.take(Param::Precinct, Some(precinct), precinct),
+                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
+                        order: self.take(Param::Progression, a.progression, if rpcl { 2 } else { 0 }),
+                        quality,
+                    };
+                }
                 let parts = self.take(Param::TileParts, a.tile_parts, 1);
                 match (self.take(Param::Tile, a.tile, 0), quality) {
                     (0, None) if parts <= 1 => Encode::Htj2k { decompositions, rpcl },
@@ -1041,11 +1050,14 @@ mod tests {
             | Encode::Jpeg2000Size { .. }
             | Encode::Jpeg2000Precincts { quality: Some(_), .. }
             | Encode::Jpeg2000Layered { quality: Some(_), .. } => Encoder::Jpeg2000Lossy,
-            Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
+            Encode::Htj2k { .. }
+            | Encode::Htj2kTiled { quality: None, .. }
+            | Encode::Htj2kPrecincts { quality: None, .. } => Encoder::Htj2k,
             Encode::Htj2kLossy { .. }
             | Encode::Htj2kLossyRefined { .. }
             | Encode::Htj2kLossyRefinedLayers { .. }
             | Encode::Htj2kSize { .. }
+            | Encode::Htj2kPrecincts { quality: Some(_), .. }
             | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
@@ -1131,6 +1143,29 @@ mod tests {
         assert!(matches!(
             build(precinct, Encoder::Jpeg2000Lossy),
             Encode::Jpeg2000Precincts {
+                precinct: 6,
+                quality: Some(70),
+                ..
+            }
+        ));
+        assert!(matches!(
+            build(
+                EncodeArgs {
+                    precinct: Some(6),
+                    ..EncodeArgs::default()
+                },
+                Encoder::Htj2k
+            ),
+            Encode::Htj2kPrecincts {
+                precinct: 6,
+                order: 2,
+                quality: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            build(precinct, Encoder::Htj2kLossy),
+            Encode::Htj2kPrecincts {
                 precinct: 6,
                 quality: Some(70),
                 ..

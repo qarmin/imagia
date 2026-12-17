@@ -922,6 +922,14 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             parts,
         } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, parts, threads),
         #[cfg(feature = "htj2k")]
+        Encode::Htj2kPrecincts {
+            decompositions,
+            precinct,
+            tile,
+            order,
+            quality,
+        } => htj2k::encode_precincts(image, decompositions, precinct, tile, order, quality, threads),
+        #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2kLossy {

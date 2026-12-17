@@ -321,6 +321,14 @@ pub enum Encode {
         tile: u32,
         parts: u8,
     },
+    /// HTJ2K with precincts of `2^precinct` samples (1 to 15, in every resolution; code blocks shrink to fit), lossless when `quality` is `None` and as [`Self::Htj2kLossy`] otherwise, with `tile` and `order` (0 to 4: LRCP, RLCP, RPCL, PCRL, CPRL) as in [`Self::Jpeg2000Precincts`]; one quality layer.
+    Htj2kPrecincts {
+        decompositions: u8,
+        precinct: u8,
+        tile: u32,
+        order: u8,
+        quality: Option<u8>,
+    },
     /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
     /// 100 with the step sizes of `Jpeg2000Lossy`.
     Htj2kLossy {
@@ -473,6 +481,7 @@ impl Encode {
             | Self::Htj2kLossyRefined { .. }
             | Self::Htj2kLossyRefinedLayers { .. }
             | Self::Htj2kSize { .. }
+            | Self::Htj2kPrecincts { .. }
             | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,

@@ -65,6 +65,32 @@ pub(crate) fn encode_tiled(
     )
 }
 
+/// [`encode`] with precincts of `2^precinct` samples and a progression `order` (0 to 4).
+pub(crate) fn encode_precincts(
+    image: &Image,
+    decompositions: u8,
+    precinct: u8,
+    tile: u32,
+    order: u8,
+    quality: Option<u8>,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    super::j2k::encode_profile(
+        image,
+        decompositions.saturating_add(1),
+        64,
+        threads,
+        quality,
+        Profile {
+            ht: true,
+            tile,
+            order,
+            precinct,
+            ..Profile::default()
+        },
+    )
+}
+
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     super::j2k::decode(bytes, options)
 }

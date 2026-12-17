@@ -323,3 +323,70 @@ fn two_layer_refined_streams_decode_like_the_single_layer_ones() {
         }
     }
 }
+
+#[test]
+fn precincts_round_trip_and_openjph_reads_them() {
+    let dir = test_dir();
+    let mut openjph = true;
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        let image = picture(150, 93, color);
+        for precinct in [2_u8, 5, 6, 9, 15] {
+            for order in 0..5 {
+                for tile in [0, 64] {
+                    let how = Encode::Htj2kPrecincts {
+                        decompositions: 3,
+                        precinct,
+                        tile,
+                        order,
+                        quality: None,
+                    };
+                    let stream = image.encode(how).unwrap();
+                    let label = format!("{color:?} precinct {precinct} order {order} tile {tile}");
+                    assert_eq!(decode(&stream).unwrap(), image, "{label}");
+                    if !openjph {
+                        continue;
+                    }
+                    let path = dir.join(format!("precincts_{color:?}_{precinct}_{order}_{tile}.j2c"));
+                    std::fs::write(&path, &stream).unwrap();
+                    let Some(pnm) = expand(&path, &path.with_extension(ext(color))) else {
+                        eprintln!("ojph_expand not installed, skipped");
+                        openjph = false;
+                        continue;
+                    };
+                    let Pixels::U8(expected) = image.pixels() else {
+                        unreachable!()
+                    };
+                    assert_eq!(netpbm_samples(&pnm), expected.as_slice(), "OpenJPH {label}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn lossy_precincts_decode_like_the_same_stream_without() {
+    let image = picture(150, 93, ColorType::Rgb);
+    let plain = decode(
+        &image
+            .encode(Encode::Htj2kLossy {
+                quality: 70,
+                decompositions: 3,
+            })
+            .unwrap(),
+    )
+    .unwrap();
+    for precinct in [3_u8, 6] {
+        let how = Encode::Htj2kPrecincts {
+            decompositions: 3,
+            precinct,
+            tile: 0,
+            order: 2,
+            quality: Some(70),
+        };
+        assert_eq!(
+            decode(&image.encode(how).unwrap()).unwrap(),
+            plain,
+            "precinct {precinct}"
+        );
+    }
+}
