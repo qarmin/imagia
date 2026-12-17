@@ -264,7 +264,7 @@ fn icc_files() -> Vec<(&'static str, Vec<u8>)> {
 }
 
 #[test]
-fn icc_profiles_are_removed_in_place_and_the_rest_still_decodes() {
+fn icc_profiles_are_removed_and_the_rest_still_decodes() {
     for (name, file) in icc_files() {
         let report = inspect(&file).unwrap();
         let profile = report
@@ -275,7 +275,10 @@ fn icc_profiles_are_removed_in_place_and_the_rest_still_decodes() {
         assert!(metadata(&file).unwrap().icc.is_some(), "{name}");
 
         let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
-        assert_eq!(stripped.len(), file.len(), "{name}: the file keeps its size");
+        assert!(
+            stripped.len() + original.len() <= file.len(),
+            "{name}: the file shrinks by the profile"
+        );
         assert!(
             inspect(&stripped).unwrap().segments_of(Kind::Icc).next().is_none(),
             "{name}"
@@ -289,8 +292,8 @@ fn icc_profiles_are_removed_in_place_and_the_rest_still_decodes() {
             "{name}: the profile bytes are gone"
         );
         assert_eq!(
-            decode(&stripped).unwrap().width(),
-            decode(&file).unwrap().width(),
+            decode(&stripped).unwrap().to_le_bytes(),
+            decode(&file).unwrap().to_le_bytes(),
             "{name}"
         );
         assert!(matches!(
@@ -315,12 +318,23 @@ fn files_without_their_icc_profile_are_read_by_libheif_and_libavif() {
         } else {
             ("heic", "heif-dec")
         };
-        let (input, output) = (dir.join(format!("{name}.{ext}")), dir.join(format!("{name}.png")));
-        std::fs::write(&input, &*stripped).unwrap();
-        let Ok(run) = crate::external::command(tool).arg(&input).arg(&output).output() else {
+        let run_tool = |label: &str, bytes: &[u8]| {
+            let (input, output) = (
+                dir.join(format!("{name}_{label}.{ext}")),
+                dir.join(format!("{name}_{label}.png")),
+            );
+            std::fs::write(&input, bytes).unwrap();
+            crate::external::command(tool).arg(&input).arg(&output).output().ok()
+        };
+        let Some(original) = run_tool("original", &file) else {
             eprintln!("{tool} not installed, skipped");
             continue;
         };
+        if !original.status.success() {
+            eprintln!("{tool} cannot read the original {name} file here, skipped");
+            continue;
+        }
+        let run = run_tool("stripped", &stripped).unwrap();
         assert!(
             run.status.success(),
             "{name}: {tool}: {}",
