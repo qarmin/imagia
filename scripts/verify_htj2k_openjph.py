@@ -5,6 +5,7 @@ with the tool's own decode; also decodes our encoder's output with the tool. Too
 
 import os
 import subprocess
+from pathlib import Path
 
 import numpy as np
 
@@ -31,7 +32,7 @@ def write_pnm(path, a, bits):
 
 
 def read_pnm(path):
-    d = open(path, "rb").read()
+    d = Path(path).read_bytes()
     parts, at = [], 0
     while len(parts) < 4:
         while d[at : at + 1].isspace():

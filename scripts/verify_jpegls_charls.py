@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from PIL import Image
 
@@ -51,7 +52,7 @@ def main():
                 if spp == 1 and mode.startswith(("jlsp", "jlss")):
                     continue
                 subprocess.run([EX + "encode_to", p("in.png"), mode, p("o.jls")], capture_output=True)
-                dicom(p("o.dcm"), rows, cols, spp, 8, open(p("o.jls"), "rb").read(), TS_LS, True)
+                dicom(p("o.dcm"), rows, cols, spp, 8, Path(p("o.jls")).read_bytes(), TS_LS, True)
                 ok = run("dcmdjpls", p("o.dcm"), p("o-dec.dcm"))
                 subprocess.run([EX + "dump_png", p("o.jls"), p("ours.png")], capture_output=True)
                 verdict = ok and same(png_of(p("o-dec.dcm"), p("charls.png")), Image.open(p("ours.png")))
@@ -69,7 +70,7 @@ def main():
                 if not run("dcmcjpls", *flags, p("raw.dcm"), p("c.dcm")):
                     results.append((name, "CharLS->ours " + label, "encode failed"))
                     continue
-                open(p("c.jls"), "wb").write(fragment(p("c.dcm")))
+                Path(p("c.jls")).write_bytes(fragment(p("c.dcm")))
                 subprocess.run([EX + "dump_png", p("c.jls"), p("ours2.png")], capture_output=True)
                 run("dcmdjpls", p("c.dcm"), p("c-dec.dcm"))
                 try:

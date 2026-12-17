@@ -540,7 +540,7 @@ def gen_ffmpeg(out: Output, m: Master):
     w, h = m.size
     src = m.files["rgb"]
 
-    def ff(fmt, name, ext, encoder, channels, bits, *args, enc_name=None, source=None, pix=None):
+    def ff(fmt, name, ext, channels, bits, *args, enc_name=None, source=None, pix=None):
         if enc_name and not have_encoder(enc_name):
             out.skip(f"{fmt}/{name}", f"ffmpeg has no {enc_name}")
             return
@@ -562,7 +562,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-420-8bit",
         "avif",
-        None,
         3,
         8,
         "-c:v",
@@ -578,7 +577,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-444-8bit",
         "avif",
-        None,
         3,
         8,
         "-c:v",
@@ -594,7 +592,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-420-10bit",
         "avif",
-        None,
         3,
         10,
         "-c:v",
@@ -610,7 +607,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-gray",
         "avif",
-        None,
         1,
         8,
         "-c:v",
@@ -627,7 +623,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-alpha",
         "avif",
-        None,
         4,
         8,
         "-c:v",
@@ -640,14 +635,13 @@ def gen_ffmpeg(out: Output, m: Master):
         pix="yuva420p",
         source=m.files["rgba"],
     )
-    ff("avif", "svtav1-420", "avif", None, 3, 8, "-c:v", "libsvtav1", "-crf", "35", enc_name="libsvtav1", pix="yuv420p")
-    ff("avif", "rav1e-420", "avif", None, 3, 8, "-c:v", "librav1e", "-qp", "100", enc_name="librav1e", pix="yuv420p")
-    ff("webp", "ffmpeg-lossy", "webp", None, 3, 8, "-c:v", "libwebp", "-quality", "70", enc_name="libwebp")
+    ff("avif", "svtav1-420", "avif", 3, 8, "-c:v", "libsvtav1", "-crf", "35", enc_name="libsvtav1", pix="yuv420p")
+    ff("avif", "rav1e-420", "avif", 3, 8, "-c:v", "librav1e", "-qp", "100", enc_name="librav1e", pix="yuv420p")
+    ff("webp", "ffmpeg-lossy", "webp", 3, 8, "-c:v", "libwebp", "-quality", "70", enc_name="libwebp")
     ff(
         "webp",
         "ffmpeg-lossless-alpha",
         "webp",
-        None,
         4,
         8,
         "-c:v",
@@ -657,13 +651,12 @@ def gen_ffmpeg(out: Output, m: Master):
         enc_name="libwebp",
         source=m.files["rgba"],
     )
-    ff("jxl", "lossless", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl")
-    ff("jxl", "lossy-d1", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "1", enc_name="libjxl")
+    ff("jxl", "lossless", "jxl", 3, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl")
+    ff("jxl", "lossy-d1", "jxl", 3, 8, "-c:v", "libjxl", "-distance", "1", enc_name="libjxl")
     ff(
         "jxl",
         "lossy-d3-effort3",
         "jxl",
-        None,
         3,
         8,
         "-c:v",
@@ -678,7 +671,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "lossless-alpha",
         "jxl",
-        None,
         4,
         8,
         "-c:v",
@@ -692,7 +684,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "gray-lossless",
         "jxl",
-        None,
         1,
         8,
         "-c:v",
@@ -707,7 +698,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "lossless-16bit",
         "jxl",
-        None,
         3,
         16,
         "-c:v",
@@ -718,13 +708,12 @@ def gen_ffmpeg(out: Output, m: Master):
         source=m.png16["rgb"],
         pix="rgb48le",
     )
-    ff("jpeg2000", "ffmpeg-jpeg2000-lossless", "jp2", None, 3, 8, "-c:v", "jpeg2000", "-pred", "1", enc_name="jpeg2000")
-    ff("jpeg-ls", "ffmpeg-lossless-rgb", "jls", None, 3, 8, "-c:v", "jpegls", enc_name="jpegls")
+    ff("jpeg2000", "ffmpeg-jpeg2000-lossless", "jp2", 3, 8, "-c:v", "jpeg2000", "-pred", "1", enc_name="jpeg2000")
+    ff("jpeg-ls", "ffmpeg-lossless-rgb", "jls", 3, 8, "-c:v", "jpegls", enc_name="jpegls")
     ff(
         "jpeg-ls",
         "ffmpeg-near-lossless-gray",
         "jls",
-        None,
         1,
         8,
         "-c:v",
@@ -735,13 +724,12 @@ def gen_ffmpeg(out: Output, m: Master):
         source=m.files["gray"],
         pix="gray",
     )
-    ff("jpeg-lossless", "ffmpeg-ljpeg-rgb", "ljpg", None, 3, 8, "-c:v", "ljpeg", enc_name="ljpeg", pix="bgr24")
-    ff("exr", "half-rgb", "exr", None, 3, 16, "-c:v", "exr", "-format", "half", enc_name="exr")
+    ff("jpeg-lossless", "ffmpeg-ljpeg-rgb", "ljpg", 3, 8, "-c:v", "ljpeg", enc_name="ljpeg", pix="bgr24")
+    ff("exr", "half-rgb", "exr", 3, 16, "-c:v", "exr", "-format", "half", enc_name="exr")
     ff(
         "exr",
         "float-rgb-zip16",
         "exr",
-        None,
         3,
         32,
         "-c:v",
@@ -756,7 +744,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgb-none",
         "exr",
-        None,
         3,
         16,
         "-c:v",
@@ -771,7 +758,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgb-zip1",
         "exr",
-        None,
         3,
         16,
         "-c:v",
@@ -786,7 +772,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "float-rgba-rle",
         "exr",
-        None,
         4,
         32,
         "-c:v",
@@ -802,7 +787,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgba-rle",
         "exr",
-        None,
         4,
         16,
         "-c:v",
@@ -814,9 +798,9 @@ def gen_ffmpeg(out: Output, m: Master):
         enc_name="exr",
         source=m.files["rgba"],
     )
-    ff("hdr", "radiance-ffmpeg", "hdr", None, 3, 32, "-c:v", "hdr", enc_name="hdr")
-    ff("qoi", "ffmpeg-rgba", "qoi", None, 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
-    ff("dpx", "rgb10-ffmpeg", "dpx", None, 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
+    ff("hdr", "radiance-ffmpeg", "hdr", 3, 32, "-c:v", "hdr", enc_name="hdr")
+    ff("qoi", "ffmpeg-rgba", "qoi", 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
+    ff("dpx", "rgb10-ffmpeg", "dpx", 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
 
 
 def gen_cli(out: Output, m: Master):

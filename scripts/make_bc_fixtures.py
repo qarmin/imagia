@@ -6,6 +6,7 @@ import random
 import struct
 import sys
 import warnings
+from pathlib import Path
 
 from PIL import Image
 
@@ -34,8 +35,8 @@ def main():
     d = dds(98, w, h, blocks)
     im = Image.open(io.BytesIO(d))
     im.load()
-    open(f"{OUT}/bc7.dds", "wb").write(d)
-    open(f"{OUT}/bc7.rgba", "wb").write(im.convert("RGBA").tobytes())
+    Path(f"{OUT}/bc7.dds").write_bytes(d)
+    Path(f"{OUT}/bc7.rgba").write_bytes(im.convert("RGBA").tobytes())
 
     bc6h_modes = [0b00, 0b01, 2, 6, 10, 14, 18, 22, 26, 30, 3, 7, 11, 15]
     bc6h_bits = [2, 2] + [5] * 12
@@ -51,8 +52,8 @@ def main():
         d = dds(dxgi, w, h, blocks)
         im = Image.open(io.BytesIO(d))
         im.load()
-        open(f"{OUT}/{name}.dds", "wb").write(d)
-        open(f"{OUT}/{name}.rgb", "wb").write(im.convert("RGB").tobytes())
+        Path(f"{OUT}/{name}.dds").write_bytes(d)
+        Path(f"{OUT}/{name}.rgb").write_bytes(im.convert("RGB").tobytes())
 
 
 main()

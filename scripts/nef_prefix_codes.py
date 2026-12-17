@@ -14,10 +14,11 @@ to write the tables in `src/codecs/raw_own/nikon.rs` (see `docs/FORMATS.md`).
 
 import struct
 import sys
+from pathlib import Path
 
 f, pgm = sys.argv[1], sys.argv[2]
 NPIX = int(sys.argv[3]) if len(sys.argv) > 3 else 4000
-d = open(f, "rb").read()
+d = Path(f).read_bytes()
 
 
 def tiff_ifds(d):
@@ -90,7 +91,7 @@ print(
     "at 562",
     t96[562:570].hex(),
 )
-hdr = open(pgm, "rb").read().split(b"\n", 3)
+hdr = Path(pgm).read_bytes().split(b"\n", 3)
 pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 

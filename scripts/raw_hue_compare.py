@@ -10,6 +10,7 @@ Writes only below tmp/test_out/hue/.
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -22,7 +23,7 @@ os.makedirs(W, exist_ok=True)
 
 
 def pnm(p):
-    d = open(p, "rb").read()
+    d = Path(p).read_bytes()
     parts = d.split(b"\n", 3)
     w, h = map(int, parts[1].split())
     mx = int(parts[2])

@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -70,7 +71,7 @@ def main():
                 if not run("dcmcjpeg", *flags, p("raw.dcm"), p("c.dcm")):
                     results.append((name, "DCMTK->ours " + label, "encode failed"))
                     continue
-                open(p("c.jpg"), "wb").write(fragment(p("c.dcm")))
+                Path(p("c.jpg")).write_bytes(fragment(p("c.dcm")))
                 subprocess.run([EX + "dump_png", p("c.jpg"), p("ours.png")], capture_output=True)
                 run("dcmdjpeg", p("c.dcm"), p("c-dec.dcm"))
                 try:
@@ -92,7 +93,7 @@ def main():
                     cols,
                     spp,
                     8,
-                    open(p("o.jpg"), "rb").read(),
+                    Path(p("o.jpg")).read_bytes(),
                     ts,
                     True,
                     "YBR_FULL_422" if spp == 3 and not lossless else None,

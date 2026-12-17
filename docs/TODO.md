@@ -231,8 +231,6 @@ These ruff rules are in the `ignore` list of `pyproject.toml` because they fire 
 - `ANN001` (unannotated-parameter): 573 sites
 - `ANN201` (missing-return-annotation-for-public-function): 203 sites
 - `ANN202` (missing-return-annotation-for-private-function): 52 sites
-- `ARG001` (unused-function-parameter): 36 sites
-- `SIM115` (open-file-without-context-manager): 32 sites
 - `ANN002` (unannotated-args): 15 sites
 - `ANN204` (missing-return-annotation-for-special-method): 4 sites
 - `ANN003` (unannotated-kwargs): 2 sites

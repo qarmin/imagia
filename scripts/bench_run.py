@@ -157,7 +157,7 @@ def main():
         a.smoke,
         largest=a.largest,
     )
-    keys = [(results.key_of(execute.base_row(cfg, it, None)), it.format) for it in items]
+    keys = [(results.key_of(execute.base_row(cfg, it)), it.format) for it in items]
     rows = results.read_rows(csv_path)
     print(f"{a.mode}: {len(items)} planned items, {len(rows)} rows in {csv_path} (machine {machine})")
     if a.command == "status":
@@ -211,7 +211,7 @@ def main():
             try:
                 row = execute.run_item(cfg, item, allowed[-1 - slot], slot)
             except Exception as e:  # a harness bug must not stop the run
-                row = execute.base_row(cfg, item, None)
+                row = execute.base_row(cfg, item)
                 row.update(status="error", note=f"harness: {type(e).__name__}: {e}"[:200])
             report(row, item)
         finally:

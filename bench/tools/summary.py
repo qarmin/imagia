@@ -43,8 +43,8 @@ def matches(row_name: str, encoder: str) -> bool:
 
 def main() -> int:
     out = Path(sys.argv[1])
-    enc = list(csv.DictReader(open(out / "encode.csv")))
-    dec = list(csv.DictReader(open(out / "decode.csv")))
+    enc = list(csv.DictReader(Path(out / "encode.csv").read_text().splitlines()))
+    dec = list(csv.DictReader(Path(out / "decode.csv").read_text().splitlines()))
     categories = sorted({r["category"] for r in enc})
     native: dict[tuple[str, str], int] = defaultdict(int)
     packed: dict[tuple[str, str], int] = defaultdict(int)

@@ -161,35 +161,35 @@ def tool_threads(t, single=0):
     return str(single if t == 1 else t)
 
 
-def b_djxl(i, o, t, ctx):
+def b_djxl(i, o, t, _ctx):
     return ["djxl", i, o, f"--num_threads={tool_threads(t)}"], {}
 
 
-def b_opj_dec(i, o, t, ctx):
+def b_opj_dec(i, o, t, _ctx):
     return ["opj_decompress", "-i", i, "-o", o, "-threads", n(t)], {}
 
 
-def b_ojph_dec(i, o, t, ctx):
+def b_ojph_dec(i, o, _t, _ctx):
     return ["ojph_expand", "-i", i, "-o", o], {}
 
 
-def b_djpeg(i, o, t, ctx):
+def b_djpeg(i, o, _t, _ctx):
     return ["djpeg", "-pnm", "-outfile", o, i], {}
 
 
-def b_dwebp(i, o, t, ctx):
+def b_dwebp(i, o, t, _ctx):
     return ["dwebp", "-ppm", "-o", o, i] + ([] if t == 1 else ["-mt"]), {}
 
 
-def b_avifdec(i, o, t, ctx):
+def b_avifdec(i, o, t, _ctx):
     return ["avifdec", "-j", n(t), i, o], {}
 
 
-def b_heifdec(i, o, t, ctx):
+def b_heifdec(i, o, t, _ctx):
     return ["heif-dec", "--codec-threads", n(t), i, o], {}
 
 
-def b_ffmpeg_dec(i, o, t, ctx):
+def b_ffmpeg_dec(i, o, t, _ctx):
     ft = "1" if t == 1 else n(t)
     return [
         "ffmpeg",
@@ -212,14 +212,14 @@ def b_ffmpeg_dec(i, o, t, ctx):
     ], {}
 
 
-def b_magick_dec(i, o, t, ctx):
+def b_magick_dec(i, o, t, _ctx):
     return ["magick", "-limit", "thread", n(t), i + "[0]", "-depth", "8", o], {
         "MAGICK_THREAD_LIMIT": n(t),
         "OMP_NUM_THREADS": n(t),
     }
 
 
-def b_oiio_dec(i, o, t, ctx):
+def b_oiio_dec(i, o, t, _ctx):
     return ["oiiotool", "--threads", n(t), i, "-o", o], {}
 
 
@@ -257,7 +257,7 @@ def real_format(variant):
 
 
 def magick_enc(fmt):
-    def build(i, o, t, ctx):
+    def build(i, o, t, _ctx):
         return ["magick", "-limit", "thread", n(t), i, "-strip", *MAGICK_ENC_ARGS.get(fmt, []), o], {
             "MAGICK_THREAD_LIMIT": n(t),
             "OMP_NUM_THREADS": n(t),
@@ -267,18 +267,18 @@ def magick_enc(fmt):
 
 
 def ffmpeg_enc(*codec_args):
-    def build(i, o, t, ctx):
+    def build(i, o, t, _ctx):
         return ["ffmpeg", "-v", "error", "-y", "-threads", n(t), "-i", i, *codec_args, o], {}
 
     return build
 
 
-def b_cjxl(i, o, t, ctx):
+def b_cjxl(i, o, t, _ctx):
     return ["cjxl", i, o, "-d", "0", "-e", "3", "--quiet", f"--num_threads={tool_threads(t)}"], {}
 
 
 def b_cwebp(lossy):
-    def build(i, o, t, ctx):
+    def build(i, o, t, _ctx):
         return [
             "cwebp",
             "-quiet",
@@ -293,50 +293,50 @@ def b_cwebp(lossy):
 
 
 def b_cjpeg(*extra):
-    def build(i, o, t, ctx):
+    def build(_i, o, _t, ctx):
         return ["cjpeg", "-quality", "90", "-sample", "2x2", *extra, "-outfile", o, ctx["pnm"]], {}
 
     return build
 
 
-def b_opj_enc(i, o, t, ctx):
+def b_opj_enc(_i, o, t, ctx):
     return ["opj_compress", "-i", ctx["pnm"], "-o", o, "-threads", n(t)], {}
 
 
-def b_ojph_enc(i, o, t, ctx):
+def b_ojph_enc(_i, o, _t, ctx):
     return ["ojph_compress", "-i", ctx["pnm"], "-o", o, "-reversible", "true"], {}
 
 
-def b_oxipng(i, o, t, ctx):
+def b_oxipng(i, o, t, _ctx):
     return ["oxipng", "-o", "2", "--threads", n(t), "--out", o, i], {}
 
 
-def b_cjpegli(i, o, t, ctx):
+def b_cjpegli(i, o, t, _ctx):
     return ["cjpegli", i, o, "-q", "90", "--num_threads=" + tool_threads(t)], {}
 
 
 def b_piped(tool):
     """Netpbm style tool that reads a file and writes the picture to stdout."""
 
-    def build(i, o, t, ctx):
+    def build(i, o, _t, ctx):
         return ["sh", "-c", '"$0" "$1" > "$2"', tool, ctx.get("pnm", i), o], {}
 
     return build
 
 
-def b_optipng(i, o, t, ctx):
+def b_optipng(i, o, _t, _ctx):
     return ["optipng", "-quiet", "-o2", "-out", o, i], {}
 
 
-def b_pngcrush(i, o, t, ctx):
+def b_pngcrush(i, o, _t, _ctx):
     return ["pngcrush", "-q", i, o], {}
 
 
-def b_ljt_djpeg(i, o, t, ctx):
+def b_ljt_djpeg(i, o, _t, _ctx):
     return [str(LJT / "bin" / "djpeg"), "-pnm", "-outfile", o, i], {"LD_LIBRARY_PATH": str(LJT / "lib")}
 
 
-def b_pillow(i, o, t, ctx):
+def b_pillow(i, o, _t, _ctx):
     return [sys.executable, "-I", str(PIL_CONVERT), i, o], {}
 
 

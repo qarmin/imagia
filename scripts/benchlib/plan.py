@@ -27,7 +27,7 @@ class Item:
         return f"{self.format} {self.file} {self.op} {name} {self.threads}t"
 
 
-def corpus_files(roots, fmt_filter=None):
+def corpus_files(roots):
     """(format, relative path) of every decodable corpus file, sorted."""
     found = []
     for root in roots:

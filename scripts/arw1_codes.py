@@ -1,10 +1,11 @@
 import sys
+from pathlib import Path
 
 f, pgm, rows_n = sys.argv[1], sys.argv[2], int(sys.argv[3])
 NPIX = int(sys.argv[4]) if len(sys.argv) > 4 else 3000
 OFF = int(sys.argv[5])
-d = open(f, "rb").read()
-hdr = open(pgm, "rb").read().split(b"\n", 3)
+d = Path(f).read_bytes()
+hdr = Path(pgm).read_bytes().split(b"\n", 3)
 pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 

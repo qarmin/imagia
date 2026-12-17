@@ -71,7 +71,7 @@ def last_line(text):
     return (errors or lines or [""])[-1][:200]
 
 
-def base_row(cfg, item, core):
+def base_row(cfg, item):
     impl = item.impl
     return {
         "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -106,7 +106,7 @@ def finish_ratio(row, wall, cpu):
         row["threads_effective"] = max(1, round(ratio))
 
 
-def decode_ref(impl, fmt):
+def decode_ref(fmt):
     return DECODE_REF.get(fmt, "imagia")
 
 
@@ -129,7 +129,7 @@ def pnm_source(rel):
 
 
 def run_rust(cfg, item, core):
-    row = base_row(cfg, item, core)
+    row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     src = str(TMP / item.file)
     args = [
@@ -146,7 +146,7 @@ def run_rust(cfg, item, core):
         "--limit-ms",
         str(cfg.limit_s * 1000),
     ]
-    args += ["--ref", decode_ref(impl, item.format)] if impl.op == "decode" else ["--fmt", impl.rust_fmt]
+    args += ["--ref", decode_ref(item.format)] if impl.op == "decode" else ["--fmt", impl.rust_fmt]
     env = SINGLE_THREAD_ENV if t == 1 else {}
     wall, cpu, rc, out, err, timed_out = run_proc(args, env, core if t == 1 else None, cfg.hard_cap_s)
     finish_ratio(row, wall, cpu)
@@ -176,7 +176,7 @@ def run_rust(cfg, item, core):
 
 
 def run_tool(cfg, item, core, slot):
-    row = base_row(cfg, item, core)
+    row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     workdir = WORK / f"slot{slot}"
     workdir.mkdir(parents=True, exist_ok=True)
@@ -232,7 +232,7 @@ def run_tool(cfg, item, core, slot):
         row["output_bytes"] = produced.stat().st_size
     check_argv = None
     if produced and impl.op == "decode":
-        check_argv = [str(BIN), "check", decode_ref(impl, item.format), src, str(produced)]
+        check_argv = [str(BIN), "check", decode_ref(item.format), src, str(produced)]
     elif produced:
         check_argv = [str(BIN), "check-enc", src, str(produced)]
     if check_argv:
@@ -251,7 +251,7 @@ def run_tool(cfg, item, core, slot):
 
 def run_item(cfg, item, core, slot):
     if not item.impl.available():
-        row = base_row(cfg, item, core)
+        row = base_row(cfg, item)
         row.update(
             status="tool_missing", note=f"tool missing: {item.impl.tool}", threads_requested=1, version="tool missing"
         )

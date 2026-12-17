@@ -4,6 +4,7 @@ Usage: cargo build --all-features --example dump_raw && python3 -I scripts/compa
 import glob
 import subprocess
 import sys
+from pathlib import Path
 
 from PIL import Image
 
@@ -23,7 +24,7 @@ for f in sorted(glob.glob("tests/corpus/*/*")):
     w, h, c, b = map(int, out[:nl].split())
     data = out[nl + 1 :]
     if f.endswith(".ff"):
-        raw = open(f, "rb").read()[16:]
+        raw = Path(f).read_bytes()[16:]
         ref = b"".join(raw[i : i + 2][::-1] for i in range(0, len(raw), 2))
         n += 1
         if ref != data:

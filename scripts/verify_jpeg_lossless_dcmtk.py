@@ -17,6 +17,8 @@ EX = f"{R}/target/rdebug/examples"
 W = f"{R}/tmp/scratch/lossless_dcmtk"
 os.makedirs(W, exist_ok=True)
 sys.path.insert(0, f"{R}/scripts")
+from pathlib import Path
+
 import dicom_wrap as dw
 
 el, ui = dw.el, dw.ui
@@ -63,7 +65,7 @@ def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometr
         )
     else:
         px = b"\xe0\x7f\x10\x00" + (b"OW" if alloc > 8 else b"OB") + b"\x00\x00" + struct.pack("<I", len(data)) + data
-    open(path, "wb").write(out + body + px)
+    Path(path).write_bytes(out + body + px)
 
 
 rng = np.random.default_rng(9)
@@ -104,7 +106,7 @@ for w, h, spp, bits in [(45, 31, 1, 8), (45, 31, 1, 12), (45, 31, 1, 16), (33, 2
                 continue
             subprocess.run(["dcmdjpeg", f"{W}/c.dcm", f"{W}/d.dcm"], check=True, capture_output=True)
             ref = pydicom.dcmread(f"{W}/d.dcm").pixel_array.astype(int)
-            open(f"{W}/f.jpg", "wb").write(dw.fragment(f"{W}/c.dcm"))
+            Path(f"{W}/f.jpg").write_bytes(dw.fragment(f"{W}/c.dcm"))
             r = subprocess.run(
                 [
                     f"{EX}/dicom_frame",
@@ -131,7 +133,7 @@ for w, h, spp, bits in [(45, 31, 1, 8), (45, 31, 1, 12), (45, 31, 1, 16), (33, 2
         f.write(src.astype(">u2" if bits > 8 else "u1").tobytes())
     for sv in range(1, 8):
         subprocess.run([f"{EX}/encode_to", pnm, f"jpegll{sv}", f"{W}/o.jpg"], check=True)
-        wrap(f"{W}/o.dcm", h, w, spp, bits, alloc, open(f"{W}/o.jpg", "rb").read(), "1.2.840.10008.1.2.4.57", True, pi)
+        wrap(f"{W}/o.dcm", h, w, spp, bits, alloc, Path(f"{W}/o.jpg").read_bytes(), "1.2.840.10008.1.2.4.57", True, pi)
         r = subprocess.run(["dcmdjpeg", f"{W}/o.dcm", f"{W}/od.dcm"], capture_output=True, text=True)
         if r.returncode:
             res.append(f"ours-sv{sv}:DCMDJPEG-FAIL")

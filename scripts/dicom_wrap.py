@@ -2,6 +2,7 @@
 
 import struct
 import subprocess
+from pathlib import Path
 
 from PIL import Image, ImageChops
 
@@ -46,11 +47,11 @@ def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric
         px += b"\xfe\xff\x00\xe0" + struct.pack("<I", len(pixel_data)) + pixel_data + b"\xfe\xff\xdd\xe0\0\0\0\0"
     else:
         px = b"\xe0\x7f\x10\x00OW\x00\x00" + struct.pack("<I", len(pixel_data)) + pixel_data
-    open(path, "wb").write(out + body + px)
+    Path(path).write_bytes(out + body + px)
 
 
 def fragment(path):
-    d = open(path, "rb").read()
+    d = Path(path).read_bytes()
     i = d.find(b"\xe0\x7f\x10\x00OB\x00\x00\xff\xff\xff\xff")
     i += 12 + 8 + struct.unpack("<I", d[i + 16 : i + 20])[0]
     length = struct.unpack("<I", d[i + 4 : i + 8])[0]

@@ -65,8 +65,6 @@ ignore = [
     "ANN001",  # 573 sites (unannotated-parameter)
     "ANN201",  # 203 sites (missing-return-annotation-for-public-function)
     "ANN202",  # 52 sites (missing-return-annotation-for-private-function)
-    "ARG001",  # 36 sites (unused-function-parameter)
-    "SIM115",  # 32 sites (open-file-without-context-manager)
     "ANN002",  # 15 sites (unannotated-args)
     "ANN204",  # 4 sites (missing-return-annotation-for-special-method)
     "ANN003",  # 2 sites (unannotated-kwargs)
