@@ -333,12 +333,11 @@ unused_result_ok = "warn"
 unwrap_used = "warn"
 verbose_file_reads = "warn"
 
-# Fire in existing code, fix gradually and drop from this list
-many_single_char_names = "allow" # 90 sites at adoption, fix gradually
+# Kept off on purpose
+many_single_char_names = "allow" # codec and colour math uses the names of the specifications (x, y, w, h, r, g, b, a, b, c, d)
 
-# Fire in existing code, fix gradually and drop from this list
-inline_always = "allow" # 127 sites at adoption, fix gradually
-cast_ptr_alignment = "allow" # 13 sites at adoption, fix gradually
+inline_always = "allow" # forced inlining of small kernels in the hot loops of the codecs
+cast_ptr_alignment = "allow" # every site feeds an unaligned SIMD load or store (`loadu`, `storeu`)
 naive_bytecount = "allow" # counts over CFA patterns of four bytes
 
 [[example]]

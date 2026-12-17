@@ -224,14 +224,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).
 
-## Lints to fix gradually
-
-These clippy lints are set to `allow` in `Cargo.toml` because they fire in code that predates the lint set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
-
-- `inline_always`: 127 sites
-- `many_single_char_names`: 90 sites
-- `cast_ptr_alignment`: 13 sites
-
 ## Code comments
 
 Open `TODO` / `FIXME` comments in the sources (resolve them, then remove the comment).
