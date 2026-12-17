@@ -2042,7 +2042,6 @@ def gen_more(out: Output, m: Master):
     )
 
 
-
 def png_insert(data: bytes, chunks) -> bytes:
     """Inserts the (type, body) chunks right before the first IDAT."""
     import zlib

@@ -241,6 +241,18 @@ pub(crate) struct Plane {
     pub samples: Vec<i32>,
 }
 
+impl Plane {
+    /// Nearest neighbour resize, for showing a coarse reference where its refinements are missing.
+    pub(crate) fn stretched_to(&self, width: usize, height: usize) -> Self {
+        let mut samples = Vec::with_capacity(width * height);
+        for y in 0..height {
+            let row = &self.samples[(y * self.height / height) * self.width..][..self.width];
+            samples.extend((0..width).map(|x| row[x * self.width / width]));
+        }
+        Self { width, height, samples }
+    }
+}
+
 /// J.1.1.2: doubles the width and/or the height by bilinear interpolation with truncation, the last column and row
 /// repeated; horizontal first.
 pub(crate) fn expand(p: &Plane, (h, v): (bool, bool)) -> Plane {

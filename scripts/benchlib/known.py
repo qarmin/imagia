@@ -89,9 +89,7 @@ RULES = [
     ),
     diff("magick", "psd", r"rgba", "unverified: alpha of PSD"),
     diff("ffmpeg", "tiff", r"jpeg-ycbcr", "ffmpeg decodes YCbCr JPEG in TIFF differently; imagia equals ImageMagick"),
-    diff(
-        "xwdtopnm", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"
-    ),
+    diff("xwdtopnm", "*", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"),
     diff(
         "oiiotool",
         "*",

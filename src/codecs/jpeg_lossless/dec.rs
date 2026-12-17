@@ -128,6 +128,8 @@ pub(super) struct Bits<'a> {
     acc: u64,
     count: u32,
     marker: Option<u8>,
+    /// Zero bits supplied after a marker or the end of the data; reading into them is a cut or damaged scan.
+    padded: u32,
     /// Every byte is data (Hasselblad scans have no stuffing and no markers inside).
     unstuffed: bool,
 }
@@ -140,6 +142,7 @@ impl<'a> Bits<'a> {
             acc: 0,
             count: 0,
             marker: None,
+            padded: 0,
             unstuffed: false,
         }
     }
@@ -179,9 +182,36 @@ impl<'a> Bits<'a> {
                     None => self.marker = Some(0xD9),
                 }
             }
+            if self.marker.is_some() {
+                self.padded += 8;
+            }
             self.acc |= u64::from(byte) << (56 - self.count);
             self.count += 8;
         }
+    }
+
+    pub(super) fn overrun(&self) -> bool {
+        self.count < self.padded
+    }
+
+    /// After damage: drops the bit buffer and moves behind the next restart marker; its number, or `None` when the end of
+    /// the image or the data comes first.
+    fn skip_to_restart(&mut self) -> Option<u8> {
+        self.acc = 0;
+        self.count = 0;
+        self.padded = 0;
+        self.marker = None;
+        while let Some(pair) = self.data.get(self.at..self.at + 2) {
+            match pair {
+                [0xFF, m @ 0xD0..=0xD7] => {
+                    self.at += 2;
+                    return Some(m - 0xD0);
+                }
+                [0xFF, 0xD9 | 0xDA] => return None,
+                _ => self.at += 1,
+            }
+        }
+        None
     }
 
     #[inline]
@@ -258,6 +288,7 @@ impl<'a> Bits<'a> {
     pub(super) fn restart(&mut self, expected: u8) -> Result<()> {
         self.acc = 0;
         self.count = 0;
+        self.padded = 0;
         let marker = match self.marker.take() {
             Some(m) => m,
             None => loop {
@@ -367,10 +398,16 @@ impl Components {
 }
 
 pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
+    decode_with(data, false)
+}
+
+/// With `partial` the rows a Huffman scan of full-size components delivered before a cut or damage are kept and a
+/// damaged restart interval is skipped; the rest stays zero.
+pub(crate) fn decode_with(data: &[u8], partial: bool) -> Result<Frame> {
     if super::super::jpeg_hierarchy::is_hierarchical(data) {
-        return super::hierarchical::decode(data);
+        return super::hierarchical::decode(data, partial);
     }
-    let c = decode_components(data, false)?;
+    let c = decode_components(data, false, partial)?;
     let planes = if c.max_factors == (1, 1) {
         c.planes
     } else {
@@ -389,7 +426,7 @@ pub(crate) fn decode(data: &[u8]) -> Result<Frame> {
 }
 
 /// Decodes one frame; `differential_ok` lets the frames of a hierarchical file through.
-pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Components> {
+pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: bool) -> Result<Components> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(corrupt("no SOI"));
     }
@@ -410,6 +447,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Co
         }
         let marker = match data.get(at..at + 2) {
             Some([0xFF, m]) => *m,
+            _ if partial && !planes.is_empty() => break,
             _ => return Err(corrupt("expected a marker")),
         };
         if marker == 0xD9 {
@@ -419,9 +457,12 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Co
             *data.get(at + 2).ok_or_else(|| corrupt("short"))?,
             *data.get(at + 3).ok_or_else(|| corrupt("short"))?,
         ]));
-        let seg = data
-            .get(at + 4..at + 2 + len)
-            .ok_or_else(|| corrupt("segment past the end"))?;
+        let Some(seg) = data.get(at + 4..at + 2 + len) else {
+            if partial && !planes.is_empty() {
+                break;
+            }
+            return Err(corrupt("segment past the end"));
+        };
         match marker {
             0xC3 | 0xCB | 0xC7 | 0xCF if differential_ok || matches!(marker, 0xC3 | 0xCB) => {
                 if !planes.is_empty() {
@@ -534,12 +575,13 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Co
                     scan.push((index, td));
                 }
                 let huffman = |td: usize| tables[td].clone().ok_or_else(|| corrupt("SOS uses an undefined table"));
-                let end = if !arithmetic && !differential && max_factors == (1, 1) {
+                let simple = !arithmetic && !differential && max_factors == (1, 1);
+                let end = if simple {
                     let scan = scan
                         .iter()
                         .map(|&(index, td)| Ok((index, huffman(td)?)))
                         .collect::<Result<Vec<_>>>()?;
-                    decode_scan(
+                    let decoded = decode_scan(
                         data,
                         at + 2 + len,
                         &scan,
@@ -550,7 +592,13 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Co
                         predictor,
                         point_transform,
                         restart_interval,
-                    )?
+                        partial,
+                    );
+                    match decoded {
+                        Ok(end) => end,
+                        Err(_) if partial => break,
+                        Err(e) => return Err(e),
+                    }
                 } else {
                     let entropy = if arithmetic {
                         general::Entropy::Arithmetic {
@@ -613,7 +661,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool) -> Result<Co
         }
         at += 2 + len;
     }
-    if planes.is_empty() || done.iter().any(|d| !d) {
+    if planes.is_empty() || (!partial && done.iter().any(|d| !d)) {
         return Err(corrupt("components without a scan"));
     }
     Ok(Components {
@@ -658,6 +706,7 @@ fn decode_scan(
     predictor: u8,
     pt: u8,
     restart_interval: usize,
+    partial: bool,
 ) -> Result<usize> {
     let (w, h) = (width as usize, height as usize);
     let mcus_per_row = w;
@@ -679,61 +728,119 @@ fn decode_scan(
     let mut next_rst = 0_u8;
     let mut first_row = true;
     let max = i32::from(crate::max_value(precision));
-    for y in 0..h {
-        if restart_rows != 0 && y != 0 && y % restart_rows == 0 {
-            bits.restart(next_rst)?;
+    let mut y = 0;
+    let mut resynced = false;
+    while y < h {
+        if restart_rows != 0 && y != 0 && y % restart_rows == 0 && !std::mem::take(&mut resynced) {
+            if !partial {
+                bits.restart(next_rst)?;
+            } else if bits.restart(next_rst).is_err() {
+                match bits.skip_to_restart() {
+                    Some(n) => next_rst = n,
+                    None => return Ok(bits.end()),
+                }
+            }
             next_rst = (next_rst + 1) & 7;
             first_row = true;
         }
-        if scan.len() == 1 {
-            let table = &scan[0].1;
-            let (row, up) = (&mut rows[0], &prev[0]);
-            if first_row {
-                row_first(&mut bits, table, row, initial)?;
+        let decoded = decode_row(&mut bits, scan, &mut rows, &prev, predictor, first_row, initial);
+        let stored = decoded.and_then(|()| {
+            if bits.overrun() && partial {
+                Err(corrupt("scan ended early"))
             } else {
-                match predictor {
-                    1 => row_pred(&mut bits, table, row, up, |a, _, _| a)?,
-                    2 => row_pred(&mut bits, table, row, up, |_, b, _| b)?,
-                    3 => row_pred(&mut bits, table, row, up, |_, _, c| c)?,
-                    4 => row_pred(&mut bits, table, row, up, |a, b, c| a + b - c)?,
-                    5 => row_pred(&mut bits, table, row, up, |a, b, c| a + ((b - c) >> 1))?,
-                    6 => row_pred(&mut bits, table, row, up, |a, b, c| b + ((a - c) >> 1))?,
-                    _ => row_pred(&mut bits, table, row, up, |a, b, _| (a + b) >> 1)?,
-                }
+                store_row(scan, &rows, planes, y * w, pt, max)
             }
-        } else if first_row {
-            for x in 0..w {
-                for (k, (_, table)) in scan.iter().enumerate() {
-                    let diff = bits.difference(table)?;
-                    let p = if x == 0 { initial } else { rows[k][x - 1] };
-                    rows[k][x] = (diff + p) & 0xFFFF;
-                }
+        });
+        if let Err(e) = stored {
+            if !partial {
+                return Err(e);
             }
-        } else {
-            match predictor {
-                1 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, _, _| a)?,
-                2 => rows_pred(&mut bits, scan, &mut rows, &prev, |_, b, _| b)?,
-                3 => rows_pred(&mut bits, scan, &mut rows, &prev, |_, _, c| c)?,
-                4 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| a + b - c)?,
-                5 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| a + ((b - c) >> 1))?,
-                6 => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, c| b + ((a - c) >> 1))?,
-                _ => rows_pred(&mut bits, scan, &mut rows, &prev, |a, b, _| (a + b) >> 1)?,
+            if restart_rows == 0 {
+                return Ok(bits.end());
             }
-        }
-        for (k, (index, _)) in scan.iter().enumerate() {
-            let out = &mut planes[*index][y * w..(y + 1) * w];
-            for (o, &v) in out.iter_mut().zip(&rows[k]) {
-                let v = v << pt;
-                if v > max {
-                    return Err(corrupt("sample above the frame precision"));
-                }
-                *o = v as u16;
+            match bits.skip_to_restart() {
+                Some(n) => next_rst = (n + 1) & 7,
+                None => return Ok(bits.end()),
             }
+            y = (y / restart_rows + 1) * restart_rows;
+            first_row = true;
+            resynced = true;
+            continue;
         }
         std::mem::swap(&mut rows, &mut prev);
         first_row = false;
+        y += 1;
     }
     Ok(bits.end())
+}
+
+fn store_row(
+    scan: &[(usize, Huffman)],
+    rows: &[Vec<i32>],
+    planes: &mut [Vec<u16>],
+    offset: usize,
+    pt: u8,
+    max: i32,
+) -> Result<()> {
+    for (k, (index, _)) in scan.iter().enumerate() {
+        let out = &mut planes[*index][offset..offset + rows[k].len()];
+        for (o, &v) in out.iter_mut().zip(&rows[k]) {
+            let v = v << pt;
+            if v > max {
+                return Err(corrupt("sample above the frame precision"));
+            }
+            *o = v as u16;
+        }
+    }
+    Ok(())
+}
+
+fn decode_row(
+    bits: &mut Bits<'_>,
+    scan: &[(usize, Huffman)],
+    rows: &mut [Vec<i32>],
+    prev: &[Vec<i32>],
+    predictor: u8,
+    first_row: bool,
+    initial: i32,
+) -> Result<()> {
+    let w = rows[0].len();
+    if scan.len() == 1 {
+        let table = &scan[0].1;
+        let (row, up) = (&mut rows[0], &prev[0]);
+        if first_row {
+            row_first(bits, table, row, initial)?;
+        } else {
+            match predictor {
+                1 => row_pred(bits, table, row, up, |a, _, _| a)?,
+                2 => row_pred(bits, table, row, up, |_, b, _| b)?,
+                3 => row_pred(bits, table, row, up, |_, _, c| c)?,
+                4 => row_pred(bits, table, row, up, |a, b, c| a + b - c)?,
+                5 => row_pred(bits, table, row, up, |a, b, c| a + ((b - c) >> 1))?,
+                6 => row_pred(bits, table, row, up, |a, b, c| b + ((a - c) >> 1))?,
+                _ => row_pred(bits, table, row, up, |a, b, _| (a + b) >> 1)?,
+            }
+        }
+    } else if first_row {
+        for x in 0..w {
+            for (k, (_, table)) in scan.iter().enumerate() {
+                let diff = bits.difference(table)?;
+                let p = if x == 0 { initial } else { rows[k][x - 1] };
+                rows[k][x] = (diff + p) & 0xFFFF;
+            }
+        }
+    } else {
+        match predictor {
+            1 => rows_pred(bits, scan, rows, prev, |a, _, _| a)?,
+            2 => rows_pred(bits, scan, rows, prev, |_, b, _| b)?,
+            3 => rows_pred(bits, scan, rows, prev, |_, _, c| c)?,
+            4 => rows_pred(bits, scan, rows, prev, |a, b, c| a + b - c)?,
+            5 => rows_pred(bits, scan, rows, prev, |a, b, c| a + ((b - c) >> 1))?,
+            6 => rows_pred(bits, scan, rows, prev, |a, b, c| b + ((a - c) >> 1))?,
+            _ => rows_pred(bits, scan, rows, prev, |a, b, _| (a + b) >> 1)?,
+        }
+    }
+    Ok(())
 }
 
 /// Hasselblad 3FR and FFF scans (predictor 8, a value that T.81 does not define). The entropy-coded data has no byte

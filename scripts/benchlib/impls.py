@@ -386,10 +386,7 @@ OURS_ENCODERS = [
     ("jpeg2000", "encode", "jpeg2000-lossless", "jpeg2000", "wrapper", "partial"),
     ("htj2k", "encode", "htj2k-lossless", "htj2k", "wrapper", "partial"),
     ("jpeg-ls", "encode", "jpeg-ls-lossless", "jpeg-ls", "own", "no"),
-] + [
-    (f, "encode", f + "-default", f, "own", "no")
-    for f in ("qoi", "bmp", "tga", "pnm", "psd", "dds")
-]
+] + [(f, "encode", f + "-default", f, "own", "no") for f in ("qoi", "bmp", "tga", "pnm", "psd", "dds")]
 
 SIMPLE_ENC = ["qoi", "bmp", "tga", "pnm", "psd", "dds"]
 

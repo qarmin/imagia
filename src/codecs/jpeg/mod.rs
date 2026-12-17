@@ -30,7 +30,7 @@ impl DecodeOptions {
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bool)> {
     if super::jpeg_hierarchy::is_hierarchical(bytes) {
-        return Ok((hierarchical::decode(bytes, &options.limits)?, false));
+        return Ok((hierarchical::decode(bytes, &options.limits, options.partial)?, false));
     }
     match dec::decode_with(
         bytes,

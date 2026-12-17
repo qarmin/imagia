@@ -82,6 +82,8 @@ mod jpeg_damaged_files;
 mod jpeg_hierarchical;
 #[cfg(feature = "jpeg-lossless")]
 mod jpeg_lossless_extended;
+#[cfg(feature = "jpeg-ls")]
+mod jpeg_lossless_partial;
 mod jpeg_restart;
 #[cfg(feature = "jpeg")]
 mod jpeg_resync;
@@ -90,7 +92,6 @@ mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpeg_yuv;
 mod jpegls_extras;
-#[cfg(feature = "jpeg-ls")]
 mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
