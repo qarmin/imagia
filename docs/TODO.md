@@ -100,7 +100,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Arithmetic coded JPEG: the entropy engine is ~65% of the decode time and as fast as libjpeg-turbo's; a native streaming path in `dec.rs` instead of the `wide::coefficients` pass would only save the whole-image coefficient buffer (~30%); a faster `jpeg_arith::Engine::decode` is the real lever.
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
-- DCT-domain operations (`transform_jpeg`, scaling): the EXIF thumbnail is neither rotated with the picture nor rescaled; 12-bit scaling goes through the float `wide` decoder, not bit-exact with libjpeg.
+- DCT-domain operations (`transform_jpeg`, scaling): the EXIF thumbnail is turned with the picture only when it is smaller afterwards or ends the EXIF block, and is never rescaled; 12-bit scaling goes through the float `wide` decoder, not bit-exact with libjpeg.
 - DCT scaling above 8/8 (libjpeg-turbo has 9/8 to 16/8, imagia 1/8 to 8/8).
 - Partial decode: resync inside a damaged progressive or multi-scan scan (restart markers of those scans); hierarchical and lossless modes.
 

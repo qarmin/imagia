@@ -8,6 +8,7 @@ pub(crate) mod dec;
 pub(crate) mod enc;
 pub(crate) mod enc12;
 pub(crate) mod enc_cmyk;
+mod exif_patch;
 mod hierarchical;
 mod idct_small;
 mod prog;

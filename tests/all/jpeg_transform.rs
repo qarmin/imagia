@@ -273,3 +273,83 @@ fn trimmed_transforms_work_on_any_size() {
         out.height()
     );
 }
+
+/// Little-endian EXIF with the Orientation tag in IFD0 and `thumbnail` as the data of IFD1.
+fn exif_with_orientation_and_thumbnail(value: u16, thumbnail: &[u8]) -> Vec<u8> {
+    let mut exif = b"II*\0\x08\0\0\0".to_vec();
+    exif.extend_from_slice(&1_u16.to_le_bytes());
+    for field in [
+        0x0112_u16.to_le_bytes().to_vec(),
+        3_u16.to_le_bytes().to_vec(),
+        1_u32.to_le_bytes().to_vec(),
+    ] {
+        exif.extend_from_slice(&field);
+    }
+    exif.extend_from_slice(&value.to_le_bytes());
+    exif.extend_from_slice(&[0, 0]);
+    let ifd1 = exif.len() as u32 + 4;
+    exif.extend_from_slice(&ifd1.to_le_bytes());
+    let data = ifd1 + 2 + 24 + 4;
+    exif.extend_from_slice(&2_u16.to_le_bytes());
+    for (tag, v) in [(0x0201_u16, data), (0x0202, thumbnail.len() as u32)] {
+        exif.extend_from_slice(&tag.to_le_bytes());
+        exif.extend_from_slice(&4_u16.to_le_bytes());
+        exif.extend_from_slice(&1_u32.to_le_bytes());
+        exif.extend_from_slice(&v.to_le_bytes());
+    }
+    exif.extend_from_slice(&[0; 4]);
+    exif.extend_from_slice(thumbnail);
+    exif
+}
+
+#[test]
+fn exif_thumbnail_is_turned_with_the_picture() {
+    let encode = |image: &Image| {
+        image
+            .encode(Encode::Jpeg {
+                quality: 90,
+                subsampling: Subsampling::S444,
+            })
+            .unwrap()
+    };
+    let jpeg = encode(&picture(48, 32, ColorType::Rgb));
+    let thumbnail = encode(&picture(24, 16, ColorType::Rgb));
+    for (value, orientation) in [
+        (6u16, Orientation::Rotate90),
+        (3, Orientation::Rotate180),
+        (8, Orientation::Rotate270),
+    ] {
+        let tagged = imagia::embed_metadata(
+            &jpeg,
+            &imagia::Metadata {
+                exif: Some(exif_with_orientation_and_thumbnail(value, &thumbnail)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let upright = auto_orient_jpeg(&tagged).unwrap();
+        let turned = imagia::read_exif(&upright).unwrap().unwrap();
+        let turned = turned.thumbnail().expect("the thumbnail survives");
+        let expected = Decode::new(&thumbnail).run().unwrap();
+        let expected = expected.apply_orientation(orientation);
+        let got = Decode::new(turned).run().unwrap();
+        assert_eq!(
+            (got.width(), got.height()),
+            (expected.width(), expected.height()),
+            "{orientation:?}"
+        );
+        let worst = got
+            .as_u8()
+            .unwrap()
+            .iter()
+            .zip(expected.as_u8().unwrap())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(worst <= 3, "{orientation:?}: {worst}");
+        assert_eq!(
+            Decode::new(&upright).run().unwrap().width(),
+            if orientation == Orientation::Rotate180 { 48 } else { 32 }
+        );
+    }
+}
