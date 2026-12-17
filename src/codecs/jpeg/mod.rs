@@ -199,10 +199,31 @@ fn is_arithmetic(bytes: &[u8]) -> bool {
 
 /// Ink amounts of a four-component 8-bit JPEG (CMYK or YCCK) without the conversion to RGB.
 pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    wide::decode_cmyk(bytes, limits)
+    match own_inks(bytes, limits) {
+        Err(Error::Unsupported { .. }) => wide::decode_cmyk(bytes, limits),
+        other => other,
+    }
+}
+
+fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
+    dec::decode_into(
+        bytes,
+        crate::Scale::Full,
+        limits,
+        dec::Damage::Tolerate,
+        1,
+        None,
+        dec::Target::Cmyk,
+        Vec::new(),
+    )
+    .map(|d| (d.width, d.height, d.data))
 }
 
 /// `decode_cmyk` for 8 and 12-bit streams: width, height, precision and the ink amounts.
 pub(crate) fn decode_cmyk16(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, u32, Vec<u16>)> {
-    wide::decode_cmyk16(bytes, limits)
+    match own_inks(bytes, limits) {
+        Ok((w, h, inks)) => Ok((w, h, 8, inks.into_iter().map(u16::from).collect())),
+        Err(Error::Unsupported { .. }) => wide::decode_cmyk16(bytes, limits),
+        Err(e) => Err(e),
+    }
 }

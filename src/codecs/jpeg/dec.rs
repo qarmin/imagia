@@ -11,7 +11,7 @@
 
 mod output;
 
-use output::Output;
+use output::{CmykLayout, Output};
 pub(crate) use output::{Decoded, PlaneRect, Target};
 
 use super::enc::{self, NATURAL_ORDER};
@@ -790,14 +790,14 @@ fn check_layout(frame: &Frame, stream: &Stream) -> Result<()> {
 fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
     match frame.comps.len() {
         1 => Ok(()),
-        3 => {
+        3 | 4 => {
             let c = &frame.comps;
             let (max_h, max_v) = (c[0].h, c[0].v);
             let divides = |c: &Component| max_h.is_multiple_of(c.h) && max_v.is_multiple_of(c.v);
             if c.iter().any(|c| c.h > max_h || c.v > max_v || !divides(c)) {
                 return Err(unsupported("sampling factors"));
             }
-            if adobe_transform == Some(0) && c[1..].iter().any(|c| (c.h, c.v) != (max_h, max_v)) {
+            if c.len() == 3 && adobe_transform == Some(0) && c[1..].iter().any(|c| (c.h, c.v) != (max_h, max_v)) {
                 return Err(unsupported("subsampled RGB JPEG (Adobe transform 0)"));
             }
             Ok(())
@@ -905,7 +905,13 @@ impl Geometry {
 
 /// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale` that
 /// writes into `buffer` (its capacity is reused).
-fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: Vec<u8>) -> (Geometry, Output) {
+fn prepare(
+    frame: &mut Frame,
+    scale: Scale,
+    (rgb, adobe_transform): (bool, Option<u8>),
+    target: Target,
+    buffer: Vec<u8>,
+) -> (Geometry, Output) {
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
@@ -945,14 +951,22 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
 
     let (out_w, out_h) = (scale.scaled(w as u32) as usize, scale.scaled(h as u32) as usize);
     let widest = frame.comps.iter().map(|c| c.width).max().unwrap_or(0) + 2;
-    let expand = std::array::from_fn(|k| {
+    let expand: [(usize, usize); 4] = std::array::from_fn(|k| {
         frame.comps.get(k).map_or((1, 1), |c| {
             (max_h * min_ss / (c.h * c.ssize), max_v * min_ss / (c.v * c.ssize))
         })
     });
     let mut planes = Vec::new();
     let rgba = target == Target::Rgba;
-    let color_channels = if gray { 1 } else { 3 };
+    let cmyk = (frame.comps.len() == 4 && target != Target::Planes).then_some(CmykLayout {
+        ycck: adobe_transform == Some(2),
+        inverted: adobe_transform.is_some(),
+    });
+    let color_channels = match (gray, cmyk) {
+        (true, _) => 1,
+        (_, Some(_)) => 4,
+        _ => 3,
+    };
     let mut len = out_w * out_h * if rgba { 4 } else { color_channels };
     if target == Target::Planes {
         len = 0;
@@ -977,16 +991,18 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         gray,
         rgb,
         rgba,
-        staging: if rgba {
+        staging: if rgba || cmyk.is_some() {
             vec![0; out_w * color_channels]
         } else {
             Vec::new()
         },
         do_fancy: min_ss > 1,
         expand,
+        cmyk,
+        keep_inks: target == Target::Cmyk,
         planes,
         pixels,
-        rows: [vec![0; out_w + 2], vec![0; out_w + 2]],
+        rows: std::array::from_fn(|_| vec![0; out_w + 2]),
         scratch: Scratch {
             sums: vec![0; widest],
             even: vec![0; widest],
@@ -1012,8 +1028,8 @@ fn decode_impl<const AVX2: bool>(
     let (mut frame, mut parser, first) = read_header(data, damage.keeps(), assumed)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
-    check_target(rgb, target)?;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, buffer);
+    check_target(rgb, frame.comps.len(), target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, (rgb, parser.stream.adobe_transform), target, buffer);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
         let banded = !damage.keeps()
@@ -1029,9 +1045,15 @@ fn decode_impl<const AVX2: bool>(
     Ok(out.finish())
 }
 
-fn check_target(rgb: bool, target: Target) -> Result<()> {
+fn check_target(rgb: bool, components: usize, target: Target) -> Result<()> {
     if rgb && target == Target::Planes {
         return Err(unsupported("YCbCr planes of an RGB JPEG (Adobe transform 0)"));
+    }
+    if components == 4 && target == Target::Planes {
+        return Err(unsupported("YCbCr planes of a four-component JPEG"));
+    }
+    if components != 4 && target == Target::Cmyk {
+        return Err(unsupported("ink amounts of a stream without four components"));
     }
     Ok(())
 }
@@ -1227,8 +1249,8 @@ fn coefficients_impl<const AVX2: bool>(
     check_layout_of(&frame, adobe_transform)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = adobe_transform == Some(0) && frame.comps.len() == 3;
-    check_target(rgb, target)?;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, Vec::new());
+    check_target(rgb, frame.comps.len(), target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, (rgb, adobe_transform), target, Vec::new());
     let mut widths = Vec::with_capacity(frame.comps.len());
     let mut planes = Vec::with_capacity(frame.comps.len());
     let mut quants = Vec::with_capacity(frame.comps.len());
