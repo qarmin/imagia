@@ -133,7 +133,16 @@ fn exiftool_reads_what_we_wrote_and_we_read_what_exiftool_wrote() {
     let ours = d.join("ours.jp2");
     std::fs::write(&ours, tagged()).unwrap();
     let out = crate::external::command("exiftool")
-        .args(["-a", "-G1", "-s", "-validate", "-warning"])
+        .args([
+            "-a",
+            "-G1",
+            "-s",
+            "-validate",
+            "-warning",
+            "-Make",
+            "-Rights",
+            "-Keywords",
+        ])
         .arg(&ours)
         .output()
         .unwrap();

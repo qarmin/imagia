@@ -13,7 +13,7 @@ const MAX_SEGMENT: usize = 65533;
 /// Returns `bytes` with the EXIF, ICC profile, XMP packet and (JPEG, TIFF, WebP and PNG) IPTC datasets of `meta` embedded (`None` fields are left as they are
 /// in the file). `exif` starts at the TIFF header, as `metadata` returns it.
 pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    match Format::detect(bytes).ok_or(Error::UnknownFormat)? {
+    match crate::meta::container_format(bytes).ok_or(Error::UnknownFormat)? {
         Format::Jpeg => with_iptc(jpeg(bytes, meta)?, meta),
         #[cfg(feature = "png")]
         Format::Png => crate::codecs::png_embed_metadata(bytes, meta),

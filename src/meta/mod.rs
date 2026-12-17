@@ -72,9 +72,28 @@ impl Report {
     }
 }
 
+/// The format whose metadata code handles `bytes`: a DNG file is a TIFF file, the other camera raw files keep their
+/// maker notes and offsets in places the TIFF editor does not know.
+pub(crate) fn container_format(bytes: &[u8]) -> Option<Format> {
+    match Format::detect(bytes) {
+        Some(Format::Raw) if is_dng(bytes) => Some(Format::Tiff),
+        other => other,
+    }
+}
+
+#[cfg(feature = "tiff")]
+fn is_dng(bytes: &[u8]) -> bool {
+    tiff::is_dng(bytes)
+}
+
+#[cfg(not(feature = "tiff"))]
+fn is_dng(_: &[u8]) -> bool {
+    false
+}
+
 /// Lists the metadata blocks of `bytes`, reading the container structure only.
 pub fn inspect(bytes: &[u8]) -> Result<Report> {
-    let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
+    let format = container_format(bytes).ok_or(Error::UnknownFormat)?;
     #[allow(unused_mut, reason = "no scanner writes to it when every container feature is off")]
     let mut segments = Vec::new();
     match format {
@@ -554,7 +573,7 @@ pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
 
 /// Like [`edit_exif`] for the IPTC datasets (JPEG files).
 pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
         return edit_tiff_block(
             bytes,
             0x83BB,
@@ -630,7 +649,7 @@ fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Resu
 /// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
 /// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
 pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
         if crate::metadata::big_tiff::is_big(bytes) {
             return edit_big_tiff_exif(bytes, change);
         }
@@ -882,7 +901,7 @@ pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> 
 
 /// Like [`edit_exif`] for the XMP packet.
 pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
         return edit_tiff_block(
             bytes,
             XMP_TAG,

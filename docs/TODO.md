@@ -211,7 +211,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 ## Metadata
 - BigTIFF: shrinking a stripped TIFF instead of zeroing removed values; the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
 - HEIF and AVIF: image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them, shrinking the file when the ICC profile is removed (the `colr` box becomes a zeroed `free` box and the associations are cleared in place).
-- Listing and editing metadata of RAW, DNG and OpenEXR files; writing XMP structures (full RDF model).
+- Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).

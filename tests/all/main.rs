@@ -98,6 +98,7 @@ mod jxl_float_libjxl;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
 mod low_depth_encode;
+mod meta_dng;
 mod meta_exif;
 mod meta_heif;
 mod meta_iptc;

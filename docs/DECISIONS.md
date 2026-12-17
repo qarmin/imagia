@@ -22,6 +22,7 @@
 - Text follows what resvg does where the specification is vague (baselines, white space, `dy` on text paths, hidden clusters outside a path); fonts come from `Decode::svg_fonts` (`SvgFonts`) or, when none are given, from the system (scanned once per process, generic families mapped to the first installed of common candidates). Text is bounded by a character budget (2^20 per document) and the glyph segments count against the path segment budget; shaping runs once per distinct font of a chunk so many `tspan`s stay linear.
 
 ## Metadata
+- DNG files are handled as TIFF files by `inspect`, `strip_metadata`, `edit_*` and `embed_metadata` (`meta::container_format`); other camera raw files are refused there, because removing a `MakerNote` breaks their decoding. Their EXIF is still read by `metadata` and `read_exif`.
 - Metadata is edited by byte ranges: a container scanner lists the blocks, the output is the input with ranges cut out or replaced, unknown blocks are copied byte for byte. Edits of EXIF never move existing data (MakerNotes hold offsets of their own): changed values are appended, grown directories are copied to the end, what was replaced is zeroed. `Exif::compact` drops the MakerNote and the holes.
 - The MakerNote is opaque (raw bytes); there are no per-vendor MakerNote parsers.
 - Tags that describe the image data (strip and tile layout, size, compression) cannot be set or removed; the Exif, GPS and interoperability pointers can be removed, which removes the directory.

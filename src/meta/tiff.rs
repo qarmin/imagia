@@ -211,6 +211,14 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     Ok(())
 }
 
+const DNG_VERSION: u16 = 0xC612;
+
+pub(super) fn is_dng(bytes: &[u8]) -> bool {
+    Layout::parse(bytes)
+        .and_then(|(layout, first)| read_table(bytes, layout, first))
+        .is_ok_and(|table| table.entries.iter().any(|e| e.tag == DNG_VERSION))
+}
+
 fn zero(data: &mut [u8], range: Range<usize>) {
     if let Some(bytes) = data.get_mut(range) {
         bytes.fill(0);
