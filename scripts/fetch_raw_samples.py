@@ -29,11 +29,11 @@ def listing(url: str) -> Iterator[tuple[str, int]]:
         yield name, int(float(number.group(1)) * UNITS[number.group(2)]) if number else 0
 
 
-def local_name(make, model, name) -> str:
+def local_name(make: str, model: str, name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{make}_{model}") + "__" + re.sub(r"[^A-Za-z0-9._-]+", "_", name)
 
 
-def fetch_urls(urls, out_root) -> None:
+def fetch_urls(urls: list[str], out_root: Path) -> None:
     for url in urls:
         make, model, name = (urllib.parse.unquote(p) for p in url.removeprefix(BASE).split("/"))
         out = out_root / name.rsplit(".", 1)[1].lower()

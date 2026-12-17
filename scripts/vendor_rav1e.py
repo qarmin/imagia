@@ -12,7 +12,7 @@ def die(message: str) -> None:
     sys.exit(f"vendor_rav1e.py: {message}")
 
 
-def sub(path, old, new, count: int = 1) -> None:
+def sub(path: str, old: str, new: str, count: int = 1) -> None:
     p = dst / path
     s = p.read_text()
     if old not in s:
@@ -20,7 +20,7 @@ def sub(path, old, new, count: int = 1) -> None:
     p.write_text(s.replace(old, new) if count == 0 else s.replace(old, new, count))
 
 
-def sub_re(path: str, pattern: str, new: str, flags=re.MULTILINE) -> None:
+def sub_re(path: str, pattern: str, new: str, flags: int = re.MULTILINE) -> None:
     p = dst / path
     s = p.read_text()
     s, n = re.subn(pattern, new, s, flags=flags)
@@ -29,7 +29,7 @@ def sub_re(path: str, pattern: str, new: str, flags=re.MULTILINE) -> None:
     p.write_text(s)
 
 
-def remove_blocks(text, header_regex) -> str:
+def remove_blocks(text: str, header_regex: str) -> str:
     out, pos = [], 0
     for m in re.finditer(header_regex, text, flags=re.MULTILINE):
         if m.start() < pos:
@@ -49,7 +49,7 @@ def remove_blocks(text, header_regex) -> str:
 DROPPED_DERIVES = {"ArgEnum", "FromPrimitive", "Serialize", "Deserialize"}
 
 
-def strip_derive(match) -> str:
+def strip_derive(match: re.Match[str]) -> str:
     names = [n.strip() for n in match.group(1).split(",") if n.strip()]
     kept = [n for n in names if n not in DROPPED_DERIVES]
     return f"#[derive({', '.join(kept)})]" if kept else ""

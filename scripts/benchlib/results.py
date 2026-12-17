@@ -3,6 +3,7 @@
 import csv
 import threading
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from . import known
@@ -36,7 +37,7 @@ COLUMNS = [
 RETRY_STATUSES = {"error", "limit_hit", "timeout", "tool_missing"}
 
 
-def key_of(row) -> tuple:
+def key_of(row: dict) -> tuple:
     return (
         row["mode"],
         row["format"],
@@ -50,13 +51,13 @@ def key_of(row) -> tuple:
     )
 
 
-def slot_of(row) -> tuple:
+def slot_of(row: dict) -> tuple:
     """The key without the version: a rerun replaces the rows of every older version."""
     key = key_of(row)
     return key[:7] + key[8:]
 
 
-def read_rows(path) -> list[dict]:
+def read_rows(path: Path) -> list[dict]:
     """Rows of a CSV in file order; a later row of the same key replaces an earlier one."""
     path = Path(path)
     if not path.exists():
@@ -69,7 +70,7 @@ def read_rows(path) -> list[dict]:
     return [r for r in map(known.reclassify, latest.values()) if r]
 
 
-def rewrite(path, rows) -> None:
+def rewrite(path: Path, rows: list[dict]) -> None:
     with Path(path).open("w", newline="") as f:
         w = csv.DictWriter(f, COLUMNS, extrasaction="ignore", lineterminator="\n")
         w.writeheader()
@@ -77,7 +78,7 @@ def rewrite(path, rows) -> None:
 
 
 class Writer:
-    def __init__(self, path) -> None:
+    def __init__(self, path: Path) -> None:
         self.path = Path(path)
         self.lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,7 +86,7 @@ class Writer:
             with self.path.open("w", newline="") as f:
                 csv.writer(f, lineterminator="\n").writerow(COLUMNS)
 
-    def append(self, row) -> None:
+    def append(self, row: dict) -> None:
         row = {
             k: v.replace(str(ROOT) + "/", "").replace(str(Path.home()), "~") if isinstance(v, str) else v
             for k, v in row.items()
@@ -100,11 +101,11 @@ def hms(seconds: float) -> str:
     return f"{seconds // 3600:02d}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}"
 
 
-def item_label(row) -> str:
+def item_label(row: dict) -> str:
     return f"{row['format']} {row['file']} {row['operation']} {row['implementation']} [{row['group']}] {row['threads_requested']}t"
 
 
-def print_status(plan_keys, rows, out=print) -> None:
+def print_status(plan_keys: list, rows: list[dict], out: Callable[[str], object] = print) -> None:
     """plan_keys: list of (key, format) in plan order; rows: result rows (latest per key)."""
     by_key = {key_of(r): r for r in rows}
     total = len(plan_keys)

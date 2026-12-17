@@ -21,12 +21,12 @@ NPIX = int(sys.argv[3]) if len(sys.argv) > 3 else 4000
 d = Path(f).read_bytes()
 
 
-def tiff_ifds(d) -> tuple:
+def tiff_ifds(d: bytes) -> tuple:
     le = d[:2] == b"II"
     E = "<" if le else ">"
     out = []
 
-    def walk(off, depth: int) -> None:
+    def walk(off: int, depth: int) -> None:
         while off and depth < 4 and off + 2 <= len(d):
             n = struct.unpack_from(E + "H", d, off)[0]
             tags = {}
@@ -96,7 +96,7 @@ pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 
 
-def ref(x, y) -> int:
+def ref(x: int, y: int) -> int:
     i = 2 * (y * pw + x)
     return px[i] << 8 | px[i + 1]
 
@@ -147,7 +147,7 @@ for k in range(NPIX):
     diffs.append(val - pred)
 
 
-def extra(diff, s: int, shift: int = 0) -> str:
+def extra(diff: int, s: int, shift: int = 0) -> str:
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1

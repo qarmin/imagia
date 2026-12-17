@@ -25,7 +25,7 @@ dicom, fragment, run, png_of = _w.dicom, _w.fragment, _w.run, _w.png_of
 EX = "target/release/examples/"
 
 
-def difference(a, b) -> tuple | None:
+def difference(a: Image.Image, b: Image.Image) -> tuple | None:
     a, b = a.convert("RGB"), b.convert("RGB")
     if a.size != b.size:
         return None
@@ -33,7 +33,7 @@ def difference(a, b) -> tuple | None:
     return max(e[1] for e in d.getextrema()), max(ImageStat.Stat(d).mean)
 
 
-def verdict(d, lossless: bool) -> str:
+def verdict(d: tuple | str | None, lossless: bool) -> str:
     if isinstance(d, str):
         return d
     if d is None:

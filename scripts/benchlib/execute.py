@@ -13,7 +13,7 @@ from datetime import datetime
 
 from . import known
 from .impls import DECODE_REF, ROOT, version_of
-from .plan import TMP, size_of
+from .plan import TMP, Item, size_of
 
 BIN = ROOT / "target" / "release" / "bench_item"
 WORK = TMP / "test_out" / "bench_work"
@@ -31,7 +31,7 @@ class Config:
     machine: str
 
 
-def run_proc(argv, env_extra, core, hard_cap_s: int) -> tuple:
+def run_proc(argv: list[str], env_extra: dict[str, str], core: int | None, hard_cap_s: float) -> tuple:
     """(wall seconds, cpu seconds, exit code, stdout, stderr, timed out); the whole process group dies at the cap."""
     full = (["taskset", "-c", str(core)] if core is not None else []) + argv
     env = {**os.environ, **env_extra}
@@ -65,13 +65,13 @@ def run_proc(argv, env_extra, core, hard_cap_s: int) -> tuple:
         )
 
 
-def last_line(text) -> str:
+def last_line(text: str) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("> ")]
     errors = [line for line in lines if "error" in line.lower()]
     return (errors or lines or [""])[-1][:200]
 
 
-def base_row(cfg, item) -> dict:
+def base_row(cfg: Config, item: Item) -> dict:
     impl = item.impl
     return {
         "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -99,18 +99,18 @@ def base_row(cfg, item) -> dict:
     }
 
 
-def finish_ratio(row, wall, cpu) -> None:
+def finish_ratio(row: dict, wall: float, cpu: float) -> None:
     if wall > 0:
         ratio = cpu / wall
         row["cpu_wall_ratio"] = f"{ratio:.2f}"
         row["threads_effective"] = max(1, round(ratio))
 
 
-def decode_ref(fmt) -> str:
+def decode_ref(fmt: str) -> str:
     return DECODE_REF.get(fmt, "imagia")
 
 
-def pnm_source(rel) -> str:
+def pnm_source(rel: str) -> str:
     """Binary PNM of an encode source for tools that cannot read PNG."""
     cache = WORK / "pnm"
     cache.mkdir(parents=True, exist_ok=True)
@@ -128,7 +128,7 @@ def pnm_source(rel) -> str:
     return str(named)
 
 
-def run_rust(cfg, item, core) -> dict:
+def run_rust(cfg: Config, item: Item, core: int | None) -> dict:
     row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     src = str(TMP / item.file)
@@ -175,7 +175,7 @@ def run_rust(cfg, item, core) -> dict:
     return row
 
 
-def run_tool(cfg, item, core, slot) -> dict:
+def run_tool(cfg: Config, item: Item, core: int | None, slot: int) -> dict:
     row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     workdir = WORK / f"slot{slot}"
@@ -249,7 +249,7 @@ def run_tool(cfg, item, core, slot) -> dict:
     return row
 
 
-def run_item(cfg, item, core, slot) -> dict:
+def run_item(cfg: Config, item: Item, core: int | None, slot: int) -> dict:
     if not item.impl.available():
         row = base_row(cfg, item)
         row.update(

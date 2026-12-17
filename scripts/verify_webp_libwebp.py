@@ -36,7 +36,7 @@ CWEBP = [
 OURS = ["webp", "webpl", "webpf"]
 
 
-def diff(a, b) -> str:
+def diff(a: Image.Image, b: Image.Image) -> str:
     a, b = a.convert("RGBA"), b.convert("RGBA")
     if a.size != b.size:
         return "SIZE"

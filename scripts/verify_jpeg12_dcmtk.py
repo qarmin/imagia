@@ -24,7 +24,7 @@ el, ui = dw.el, dw.ui
 
 
 def wrap(
-    path: str, rows: int, cols: int, spp: int, stored: int, data, ts: str, encapsulated: bool, photometric: str
+    path: str, rows: int, cols: int, spp: int, stored: int, data: bytes, ts: str, encapsulated: bool, photometric: str
 ) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
@@ -73,7 +73,7 @@ def native(path: str) -> np.ndarray:
     return pydicom.dcmread(path).pixel_array.astype(np.int64)
 
 
-def ours(frame, w: int, h: int, spp: int, pi: str, ts="1.2.840.10008.1.2.4.51") -> np.ndarray:
+def ours(frame: bytes, w: int, h: int, spp: int, pi: str, ts: str = "1.2.840.10008.1.2.4.51") -> np.ndarray:
     Path(f"{W}/f.jpg").write_bytes(frame)
     subprocess.run(
         [f"{EX}/dicom_frame", ts, str(w), str(h), "12", str(spp), pi, f"{W}/f.jpg", f"{W}/f.raw"], check=True

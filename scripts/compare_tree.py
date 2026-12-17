@@ -16,11 +16,11 @@ TIMEOUT = 120
 HEIF_PREFIX = Path(__file__).resolve().parent.parent / "tmp/tools/prefix"
 
 
-def run(cmd) -> subprocess.CompletedProcess[bytes]:
+def run(cmd: list[str]) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
 
 
-def reference(path, ext, tmp) -> str | None:
+def reference(path: str, ext: str, tmp: str) -> str | None:
     out = f"{tmp}/ref.png"
     if ext == "jxl":
         run(["djxl", path, out])
@@ -81,7 +81,7 @@ def measure(a: str, b: str, rgb_only: bool = False) -> tuple:
     return worst, sizes
 
 
-def check(path) -> tuple[str, str, str]:
+def check(path: str) -> tuple[str, str, str]:
     ext = path.rsplit(".", 1)[-1].lower()
     try:
         with tempfile.TemporaryDirectory() as tmp:

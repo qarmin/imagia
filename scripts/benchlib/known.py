@@ -20,7 +20,7 @@ class Rule(NamedTuple):
     file: str
     reason: str
 
-    def matches(self, impl, fmt, file) -> bool:
+    def matches(self, impl: str, fmt: str, file: str) -> bool:
         return self.impl in ("*", impl) and self.format in ("*", fmt) and re.search(self.file, file) is not None
 
 
@@ -143,16 +143,16 @@ def magick_modules() -> set[str]:
     return {r[0].rstrip("*") for r in rows if len(r) > 2 and r[2].startswith("r")}
 
 
-def find(action: str, impl, fmt, file) -> Rule | None:
+def find(action: str, impl: str, fmt: str, file: str) -> Rule | None:
     return next((r for r in RULES if r.action == action and r.matches(impl, fmt, file)), None)
 
 
-def no_delegate(impl, fmt) -> bool:
+def no_delegate(impl: str, fmt: str) -> bool:
     module = MAGICK_MODULES.get(fmt)
     return impl == "magick" and module is not None and module not in magick_modules()
 
 
-def skipped(impl, op: str, fmt, file) -> str | None:
+def skipped(impl: str, op: str, fmt: str, file: str) -> str | None:
     """Why this decode item is not run, or None."""
     if not ENABLED or op != "decode":
         return None
@@ -162,7 +162,7 @@ def skipped(impl, op: str, fmt, file) -> str | None:
     return rule.reason if rule else None
 
 
-def reclassify(row) -> dict | None:
+def reclassify(row: dict) -> dict | None:
     """The row as it counts now: a failed row of a skipped item disappears, a known mismatch becomes `known_diff`."""
     if not ENABLED or row["operation"] != "decode":
         return row

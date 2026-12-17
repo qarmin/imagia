@@ -218,13 +218,3 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).
-
-## Python lints to fix gradually
-
-These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (the permanent exceptions in that list have a reason and are not listed here).
-
-- `ANN001` (unannotated-parameter): 328 sites
-
-## Python type checking
-
-- `uv run pyrefly check` reports 53 errors (count at adoption of pyrefly); fix them and keep it at zero.

@@ -61,8 +61,6 @@ ignore = [
     "E402",  # sys.path is set up before the local imports
     "PLC0415",  # imports inside functions keep optional tools optional
     "PLW2901",  # a loop variable is normalised before it is used
-    # to fix gradually, see docs/TODO.md
-    "ANN001",  # 328 sites (unannotated-parameter)
 ]
 
 [tool.ruff.lint.per-file-ignores]

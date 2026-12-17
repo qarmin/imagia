@@ -10,7 +10,7 @@ TS_RAW = "1.2.840.10008.1.2.1"
 TS_LS = "1.2.840.10008.1.2.4.80"
 
 
-def el(g: int, e: int, vr: bytes, val) -> bytes:
+def el(g: int, e: int, vr: bytes, val: bytes) -> bytes:
     return struct.pack("<HH2sH", g, e, vr, len(val)) + val
 
 
@@ -19,7 +19,17 @@ def ui(s: str) -> bytes:
     return b + (b"\0" if len(b) % 2 else b"")
 
 
-def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric=None) -> None:
+def dicom(
+    path: str,
+    rows: int,
+    cols: int,
+    spp: int,
+    bits: int,
+    pixel_data: bytes,
+    ts: str,
+    encapsulated: bool,
+    photometric: str | None = None,
+) -> None:
     meta = el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7")) + el(2, 3, b"UI", ui("1.2.3.4"))
     meta += el(2, 0x10, b"UI", ui(ts)) + el(2, 0x12, b"UI", ui("1.2.3"))
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
@@ -50,7 +60,7 @@ def dicom(path, rows, cols, spp, bits, pixel_data, ts, encapsulated, photometric
     Path(path).write_bytes(out + body + px)
 
 
-def fragment(path) -> bytes:
+def fragment(path: str) -> bytes:
     d = Path(path).read_bytes()
     i = d.find(b"\xe0\x7f\x10\x00OB\x00\x00\xff\xff\xff\xff")
     i += 12 + 8 + struct.unpack("<I", d[i + 16 : i + 20])[0]
@@ -63,11 +73,11 @@ def run(*cmd: str) -> bool:
     return r.returncode == 0
 
 
-def png_of(path, out) -> Image.Image:
+def png_of(path: str, out: str) -> Image.Image:
     run("dcm2img", "+on", path, out)
     return Image.open(out)
 
 
-def same(a, b) -> bool:
+def same(a: Image.Image, b: Image.Image) -> bool:
     a, b = a.convert("RGB"), b.convert("RGB")
     return a.size == b.size and ImageChops.difference(a, b).getbbox() is None

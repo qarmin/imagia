@@ -26,7 +26,7 @@ for c, r in order[:NPIX]:
 bits = "".join(format(c, "08b") for c in d[OFF : OFF + NPIX * 3])
 
 
-def extra(diff, s) -> str:
+def extra(diff: int, s: int) -> str:
     if s == 0:
         return ""
     v = diff if diff >= 0 else diff + (1 << s) - 1

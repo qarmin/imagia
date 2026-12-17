@@ -341,7 +341,14 @@ def b_pillow(i: str, o: str, _t: int, _ctx: dict[str, str]) -> tuple[list[str], 
 
 
 def rust_dec(
-    name: str, formats: list[str], kind: str, mt: str, rust_id: str, how: str, kind_by_format: dict[str, str] | None = None, note: str = ""
+    name: str,
+    formats: list[str],
+    kind: str,
+    mt: str,
+    rust_id: str,
+    how: str,
+    kind_by_format: dict[str, str] | None = None,
+    note: str = "",
 ) -> Impl:
     return Impl(
         name,
@@ -357,7 +364,9 @@ def rust_dec(
     )
 
 
-def tool_dec(name: str, tool: str, formats: list[str], mt: str, build: BuildFn, ext: str, how: str, note: str = "") -> Impl:
+def tool_dec(
+    name: str, tool: str, formats: list[str], mt: str, build: BuildFn, ext: str, how: str, note: str = ""
+) -> Impl:
     return Impl(
         name,
         "decode",

@@ -31,7 +31,7 @@ def wrap(
     spp: int,
     stored: int,
     alloc: int,
-    data,
+    data: bytes,
     ts: str,
     encapsulated: bool,
     photometric: str,

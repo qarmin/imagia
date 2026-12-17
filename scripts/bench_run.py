@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import IO
 
+from benchlib.plan import Item
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bench_report
@@ -28,7 +30,7 @@ MODES = {
 }
 
 
-def split(value) -> list[str] | None:
+def split(value: str | None) -> list[str] | None:
     return [v for v in value.split(",") if v] if value else None
 
 
@@ -108,7 +110,7 @@ class Tee:
     def __init__(self, *streams: IO[str]) -> None:
         self.streams = streams
 
-    def write(self, text) -> None:
+    def write(self, text: str) -> None:
         for s in self.streams:
             s.write(text)
             s.flush()
@@ -118,7 +120,7 @@ class Tee:
             s.flush()
 
 
-def start_log(mode) -> Path:
+def start_log(mode: str) -> Path:
     log_dir = plan.TMP / "bench_logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     path = log_dir / f"{mode}-{time.strftime('%Y%m%d-%H%M%S')}.log"
@@ -166,7 +168,7 @@ def main() -> None:
         return None
     by_key = {results.key_of(r): r for r in rows}
 
-    def pending(k) -> bool:
+    def pending(k: tuple) -> bool:
         if a.rerun == "all" or k not in by_key:
             return True
         return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES | {"mismatch"}
@@ -205,7 +207,7 @@ def main() -> None:
 
     signal.signal(signal.SIGUSR1, lambda *_: summary())
 
-    def work(entry) -> None:
+    def work(entry: tuple[Item, tuple]) -> None:
         item, _ = entry
         slot = slots.get()
         try:
@@ -218,7 +220,7 @@ def main() -> None:
         finally:
             slots.put(slot)
 
-    def report(row, item) -> None:
+    def report(row: dict, item: Item) -> None:
         writer.append(row)
         with lock:
             state["done"] += 1

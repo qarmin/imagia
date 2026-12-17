@@ -23,7 +23,7 @@ BLOBS = set()
 APEX = {37377: lambda v: 2**-v, 37378: lambda v: 2 ** (v / 2), 37381: lambda v: 2 ** (v / 2)}
 
 
-def ours(binary, files) -> dict:
+def ours(binary: str, files: list[str]) -> dict:
     out = subprocess.run([binary, *files], capture_output=True, text=True, check=False).stdout
     tags = {}
     for line in out.split("\n"):
@@ -50,7 +50,7 @@ def ours(binary, files) -> dict:
     return tags
 
 
-def theirs(exiftool, files) -> dict:
+def theirs(exiftool: str, files: list[str]) -> dict:
     out = subprocess.run(
         [exiftool, "-j", "-n", "-D", "-G1", "-u", "-b", *files], capture_output=True, text=True, check=False
     ).stdout
@@ -71,7 +71,7 @@ def theirs(exiftool, files) -> dict:
     return tags
 
 
-def same(a, b) -> bool:
+def same(a: str, b: str) -> bool:
     if isinstance(b, str) and b.startswith("base64:") and all(x.isdigit() for x in a.split()):
         raw = base64.b64decode(b[7:])
         numbers = [int(x) for x in a.split()]
@@ -81,7 +81,7 @@ def same(a, b) -> bool:
                 numbers == [int.from_bytes(raw[i : i + width], order) for i in range(0, len(raw), width)]
                 for order in ("big", "little")
             )
-    if "nan" in a.lower() and str(b) in ("", "undef", "0", "00:00:00", "0 0 0"):
+    if "nan" in a.lower() and b in ("", "undef", "0", "00:00:00", "0 0 0"):
         return True
     if isinstance(b, str) and b.startswith("base64:"):
         return a.startswith("<")
@@ -91,9 +91,9 @@ def same(a, b) -> bool:
         if found[: len(expected)] == expected and not any(found[len(expected) :]):
             return True
     words = a.split()
-    expected = str(b).split()
+    expected = b.split()
     if len(words) != len(expected):
-        return a.strip() == str(b).strip()
+        return a.strip() == b.strip()
     for x, y in zip(words, expected, strict=False):
         try:
             fx, fy = float(x), float(y)

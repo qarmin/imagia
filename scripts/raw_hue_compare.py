@@ -22,7 +22,7 @@ W = ROOT + "/tmp/test_out/hue"
 os.makedirs(W, exist_ok=True)
 
 
-def pnm(p) -> np.ndarray:
+def pnm(p: str) -> np.ndarray:
     d = Path(p).read_bytes()
     parts = d.split(b"\n", 3)
     w, h = map(int, parts[1].split())
@@ -31,7 +31,7 @@ def pnm(p) -> np.ndarray:
     return a.reshape(h, w, 3) / mx
 
 
-def grid(img, gx=48, gy=32) -> np.ndarray:
+def grid(img: np.ndarray, gx: int = 48, gy: int = 32) -> np.ndarray:
     h, w, _ = img.shape
     out = np.zeros((gy, gx, 3))
     for j in range(gy):
@@ -40,13 +40,13 @@ def grid(img, gx=48, gy=32) -> np.ndarray:
     return out.reshape(-1, 3)
 
 
-def ang(a, b) -> np.ndarray:
+def ang(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     a = a / np.linalg.norm(a, axis=1, keepdims=True)
     b = b / np.linalg.norm(b, axis=1, keepdims=True)
     return np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1)))
 
 
-def score(A, L, mask) -> float:
+def score(A: np.ndarray, L: np.ndarray, mask: np.ndarray) -> float:
     g = np.array([(A[mask, c] * L[mask, c]).sum() / max((A[mask, c] ** 2).sum(), 1e-12) for c in range(3)])
     return np.median(ang(A[mask] * g, L[mask]))
 
