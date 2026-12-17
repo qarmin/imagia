@@ -884,7 +884,11 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     let expected: usize = plan.iter().map(|p| p.height * (1 + stride_of(p.width))).sum();
     let oc = color.channels();
     let banded_threads = crate::threading::resolve(options.threads);
-    let parallel = banded_threads > 1 && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
+    // 8-bit samples that are copied as they are gain nothing from bands, the streaming decode is faster
+    let copies_only = info.depth == 8 && info.kind != 3 && oc == info.channels();
+    let parallel = banded_threads > 1
+        && (plan.len() > 1 || !copies_only)
+        && wu * hu * oc * (1 + usize::from(wide)) >= crate::threading::MIN_PARALLEL_BYTES;
     if plan.len() == 1
         && !options.partial
         && !parallel
