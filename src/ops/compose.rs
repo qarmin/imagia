@@ -4,6 +4,21 @@
 use crate::{ColorType, Error, Image, Pixels, Result};
 
 const ROTATE_EXPAND_EPSILON: f64 = 1e-3;
+const RIGHT_ANGLE: f32 = 90.0;
+
+/// Sine and cosine of an angle in degrees, exactly 0 and +-1 at multiples of 90 so right angles sample on the pixel grid.
+pub(super) fn sin_cos_degrees(degrees: f32) -> (f32, f32) {
+    let quarters = degrees / RIGHT_ANGLE;
+    if quarters.fract() != 0.0 {
+        return degrees.to_radians().sin_cos();
+    }
+    match quarters.rem_euclid(4.0) as u8 {
+        0 => (0.0, 1.0),
+        1 => (1.0, 0.0),
+        2 => (0.0, -1.0),
+        _ => (-1.0, 0.0),
+    }
+}
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
@@ -137,7 +152,7 @@ impl Image {
         let (w, h) = (self.width() as usize, self.height() as usize);
         let (cx, cy) = ((w as f32 - 1.0) / 2.0, (h as f32 - 1.0) / 2.0);
         let (ocx, ocy) = ((out_w as f32 - 1.0) / 2.0, (out_h as f32 - 1.0) / 2.0);
-        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = sin_cos_degrees(degrees);
         let total = (out_w as usize)
             .checked_mul(out_h as usize)
             .and_then(|p| p.checked_mul(c))
@@ -171,7 +186,7 @@ pub(super) struct RotateGeometry {
 }
 
 pub(super) fn expanded_size(width: u32, height: u32, degrees: f32) -> (u32, u32) {
-    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (sin, cos) = sin_cos_degrees(degrees);
     let (w, h) = (f64::from(width), f64::from(height));
     let (sin, cos) = (f64::from(sin).abs(), f64::from(cos).abs());
     let fit = |extent: f64| ((extent - ROTATE_EXPAND_EPSILON).ceil().max(1.0)) as u32;
