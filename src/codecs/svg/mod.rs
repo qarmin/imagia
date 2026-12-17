@@ -1,6 +1,6 @@
 //! SVG: an own interpreter of the static subset (shapes, paths, gradients, clip paths, masks, `use`, CSS) that
 //! renders to RGBA8. Only XML and CSS parsing are crates; the attribute grammar (`attr/`), the path data, what the file
-//! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, HarfRust shaping, skrifa outlines).
+//! means (the render tree in `tree.rs`) and the 2D rasteriser are ours. Text is laid out in `text/` (fonts from `fontdb`, `HarfRust` shaping, skrifa outlines).
 
 mod attr;
 mod build;
@@ -119,18 +119,16 @@ fn output_size(width: f64, height: f64, options: &DecodeOptions) -> (u32, u32) {
             (ceil(width * box_h / height), box_h as u32)
         };
     }
-    let factor = options.scale.factor();
-    (ceil(width).div_ceil(factor), ceil(height).div_ceil(factor))
+    (options.scale.scaled(ceil(width)), options.scale.scaled(ceil(height)))
 }
 
 pub(crate) fn info(bytes: &[u8], options: &DecodeOptions) -> Result<(u32, u32)> {
     let stated = with_document(bytes, |doc, root| Ok(build::Builder::new(doc).stated_size(root)))?;
-    match stated {
-        Some((width, height)) => Ok(output_size(width, height, options)),
-        None => {
-            let tree = parse_tree(bytes, options)?;
-            Ok(output_size(tree.width, tree.height, options))
-        }
+    if let Some((width, height)) = stated {
+        Ok(output_size(width, height, options))
+    } else {
+        let tree = parse_tree(bytes, options)?;
+        Ok(output_size(tree.width, tree.height, options))
     }
 }
 
@@ -138,12 +136,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let tree = parse_tree(bytes, options)?;
     let (width, height) = output_size(tree.width, tree.height, options);
     options.limits.check(width, height, 4, 1)?;
-    let scale = match options.render_size {
-        Some(_) => (width as f32 / tree.width as f32, height as f32 / tree.height as f32),
-        None => {
-            let factor = options.scale.factor() as f32;
-            (factor.recip(), factor.recip())
-        }
+    let scale = if options.render_size.is_some() {
+        (width as f32 / tree.width as f32, height as f32 / tree.height as f32)
+    } else {
+        let ratio = options.scale.ratio();
+        (ratio, ratio)
     };
     let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;
     let rgba = canvas.into_straight();

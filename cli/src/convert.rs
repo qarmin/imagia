@@ -20,7 +20,15 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ScaleArg {
+    #[value(name = "7/8")]
+    SevenEighths,
+    #[value(name = "3/4")]
+    ThreeQuarters,
+    #[value(name = "5/8")]
+    FiveEighths,
     Half,
+    #[value(name = "3/8")]
+    ThreeEighths,
     Quarter,
     Eighth,
 }
@@ -102,6 +110,9 @@ pub struct ConvertArgs {
     /// Refuse files with any anomaly
     #[arg(long)]
     pub strict: bool,
+    /// Keep the inks of a CMYK or YCCK JPEG instead of converting to RGB (write them with the jpeg or jpeg-ycck encoder)
+    #[arg(long)]
+    pub keep_cmyk: bool,
     /// Decode the embedded preview of camera raw files instead of the sensor data
     #[arg(long)]
     pub raw_preview: bool,
@@ -130,7 +141,11 @@ impl ConvertArgs {
     fn decoder<'a>(&self, bytes: &'a [u8]) -> Decode<'a> {
         let scale = match self.scale {
             None => Scale::Full,
+            Some(ScaleArg::SevenEighths) => Scale::SevenEighths,
+            Some(ScaleArg::ThreeQuarters) => Scale::ThreeQuarters,
+            Some(ScaleArg::FiveEighths) => Scale::FiveEighths,
             Some(ScaleArg::Half) => Scale::Half,
+            Some(ScaleArg::ThreeEighths) => Scale::ThreeEighths,
             Some(ScaleArg::Quarter) => Scale::Quarter,
             Some(ScaleArg::Eighth) => Scale::Eighth,
         };
@@ -140,7 +155,8 @@ impl ConvertArgs {
             .partial(self.partial)
             .strict(self.strict)
             .orient(!self.no_orient)
-            .raw_preview(self.raw_preview);
+            .raw_preview(self.raw_preview)
+            .keep_cmyk(self.keep_cmyk);
         #[cfg(feature = "svg")]
         let decoder = match self.input.parent() {
             Some(dir) => decoder.svg_base_dir(if dir.as_os_str().is_empty() {
@@ -157,8 +173,8 @@ impl ConvertArgs {
             let fonts = self
                 .svg_font_dir
                 .iter()
-                .fold(imagia::SvgFonts::empty(), |f, d| f.with_dir(d));
-            let fonts = self.svg_font_file.iter().fold(fonts, |f, p| f.with_file(p));
+                .fold(imagia::SvgFonts::empty(), imagia::SvgFonts::with_dir);
+            let fonts = self.svg_font_file.iter().fold(fonts, imagia::SvgFonts::with_file);
             decoder.svg_fonts(fonts)
         };
         #[cfg(feature = "svg")]

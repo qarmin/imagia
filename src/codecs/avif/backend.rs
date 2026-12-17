@@ -77,7 +77,7 @@ impl CodecBackend for Av1Backend {
     }
 }
 
-/// The next shown picture. Each TryAgain either consumes more pending data or means the stream holds no picture; the
+/// The next shown picture. Each `TryAgain` either consumes more pending data or means the stream holds no picture; the
 /// cap keeps a stream that never yields one from spinning forever.
 fn next_picture(decoder: &mut Decoder, payload_len: usize) -> Result<Picture> {
     let mut budget = 64 + payload_len;

@@ -1,6 +1,6 @@
-//! Pixar LogL / LogLuv (photometric 32844 / 32845) with SGILog run-length coding (compression 34676), decoded to
-//! linear values as libtiff's `SGILOGDATAFMT_FLOAT` does; LogLuv is converted from CIE XYZ to RGB with libtiff's matrix.
-//! 24-bit LogLuv (compression 34677) stores three bytes per pixel without run-length coding.
+//! Pixar `LogL` / `LogLuv` (photometric 32844 / 32845) with `SGILog` run-length coding (compression 34676), decoded to
+//! linear values as libtiff's `SGILOGDATAFMT_FLOAT` does; `LogLuv` is converted from CIE XYZ to RGB with libtiff's matrix.
+//! 24-bit `LogLuv` (compression 34677) stores three bytes per pixel without run-length coding.
 
 use super::{CODEC, Ifd, corrupt};
 use crate::{ColorType, Error, FloatImage, Result};
@@ -398,7 +398,7 @@ mod tests {
     fn log_values_follow_libtiff() {
         assert!((log_l16_to_y(15386) - 2f64.powf(15386.5 / 256.0 - 64.0)).abs() < 1e-12);
         assert_eq!(log_l16_to_y(0x8000), 0.0);
-        assert!(log_l16_to_y(0x8000 | 15386) < 0.0);
+        assert!(log_l16_to_y(0x8000 | 0x3C1A) < 0.0);
         let [x, y, z] = log_luv32_to_xyz(15386 << 16 | 0x5a << 8 | 0xbe);
         assert!(y > 0.06 && x > 0.0 && z > 0.0);
     }

@@ -21,6 +21,11 @@ use prediction::*;
 pub(super) use self::support::{ColorType, UpsamplingMethod};
 use self::support::{DecodingError, LittleEndian, ReadBytesExt};
 
+/// Luma rows above a macroblock row edge that its loop filter and the chroma upsampling can still change: three chroma rows (six luma rows) and one more for the upsampling filter.
+const RECONSTRUCTION_REACH: usize = 7;
+/// The arithmetic decoder loads bytes ahead, so a macroblock decoded while fewer bytes than this were unread may have used bytes of a cut that is only noticed later.
+const PARTITION_LOOKAHEAD_BYTES: usize = 12;
+
 mod arithmetic_decoder;
 mod arithmetic_encoder;
 mod common;
@@ -157,7 +162,6 @@ pub struct Frame {
     pub(crate) version: u8,
 
     /// Indicates whether this frame is a keyframe
-    // TODO: Remove in the next API breaking release
     pub keyframe: bool,
 
     /// Indicates whether this frame is intended for display
@@ -1191,6 +1195,9 @@ impl<R: Read> Vp8Decoder<R> {
 
         let mut dead = [false; 8];
         let mut first_bad_row = None::<usize>;
+        let mut header_suspect = None::<usize>;
+        let mut suspect = [None::<usize>; 8];
+        let mut note_bad = |first_bad_row: &mut Option<usize>, row: usize| *first_bad_row = Some(first_bad_row.map_or(row, |first| first.min(row)));
         'rows: for mby in 0..self.mbheight as usize {
             let p = mby % self.num_partitions as usize;
             self.left = PreviousMacroBlock::default();
@@ -1199,11 +1206,14 @@ impl<R: Read> Vp8Decoder<R> {
                 let mut mb = match self.read_macroblock_header(mbx) {
                     Ok(mb) => mb,
                     Err(_) if partial && !self.macroblocks.is_empty() => {
-                        first_bad_row.get_or_insert(mby);
+                        note_bad(&mut first_bad_row, header_suspect.map_or(mby, |index| index / self.mbwidth as usize));
                         break 'rows;
                     }
                     Err(e) => return Err(e),
                 };
+                if header_suspect.is_none() && self.b.unread_bytes() < PARTITION_LOOKAHEAD_BYTES {
+                    header_suspect = Some(mby * self.mbwidth as usize + mbx);
+                }
                 // A damaged residual partition leaves its rows predicted without residuals; the modes still come from the first partition
                 let blocks = if mb.coeffs_skipped || dead[p] {
                     self.clear_complexity(&mb, mbx);
@@ -1213,13 +1223,16 @@ impl<R: Read> Vp8Decoder<R> {
                         Ok(blocks) => blocks,
                         Err(_) if partial && !self.macroblocks.is_empty() => {
                             dead[p] = true;
-                            first_bad_row.get_or_insert(mby);
+                            note_bad(&mut first_bad_row, suspect[p].map_or(mby, |index| index / self.mbwidth as usize));
                             self.clear_complexity(&mb, mbx);
                             [0i32; 384]
                         }
                         Err(e) => return Err(e),
                     }
                 };
+                if suspect[p].is_none() && self.partitions[p].unread_bytes() < PARTITION_LOOKAHEAD_BYTES {
+                    suspect[p] = Some(mby * self.mbwidth as usize + mbx);
+                }
 
                 self.intra_predict_luma(mbx, mby, &mb, &blocks);
                 self.intra_predict_chroma(mbx, mby, &mb, &blocks);
@@ -1238,7 +1251,7 @@ impl<R: Read> Vp8Decoder<R> {
             let first_bad_row = first_bad_row.or((decoded < self.mbwidth as usize * self.mbheight as usize).then(|| decoded / self.mbwidth as usize));
             if let Some(row) = first_bad_row {
                 let height = usize::from(self.frame.height);
-                crate::report::record_rows((row * 16).min(height), height);
+                crate::report::record_rows((row * 16).saturating_sub(RECONSTRUCTION_REACH).min(height), height);
             }
         }
 

@@ -233,15 +233,12 @@ fn unescape(text: &str) -> String {
                 .or_else(|| entity.strip_prefix('#').and_then(|d| d.parse().ok()))
                 .and_then(char::from_u32),
         };
-        match decoded {
-            Some(c) => {
-                out.push(c);
-                rest = &rest[semi + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
+        if let Some(c) = decoded {
+            out.push(c);
+            rest = &rest[semi + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
         }
     }
     out.push_str(rest);
@@ -448,25 +445,23 @@ mod edit {
             const DESCRIPTION: &str = "<rdf:Description rdf:about=\"\"></rdf:Description>";
             const RDF: &str = "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"></rdf:Description></rdf:RDF>";
             if let Some(rdf) = elements.iter().find(|e| e.name == "rdf:RDF") {
-                match &rdf.close {
-                    Some(close) => self.text.insert_str(close.start, DESCRIPTION),
-                    None => {
-                        let end = rdf.open.end;
-                        self.text
-                            .replace_range(end - 2..end, &format!(">{DESCRIPTION}</rdf:RDF>"));
-                    }
+                if let Some(close) = &rdf.close {
+                    self.text.insert_str(close.start, DESCRIPTION);
+                } else {
+                    let end = rdf.open.end;
+                    self.text
+                        .replace_range(end - 2..end, &format!(">{DESCRIPTION}</rdf:RDF>"));
                 }
             } else if let Some(meta) = elements
                 .iter()
                 .find(|e| e.name.ends_with(":xmpmeta") || e.name == "xmpmeta")
             {
-                match &meta.close {
-                    Some(close) => self.text.insert_str(close.start, RDF),
-                    None => {
-                        let end = meta.open.end;
-                        let name = meta.name.clone();
-                        self.text.replace_range(end - 2..end, &format!(">{RDF}</{name}>"));
-                    }
+                if let Some(close) = &meta.close {
+                    self.text.insert_str(close.start, RDF);
+                } else {
+                    let end = meta.open.end;
+                    let name = meta.name.clone();
+                    self.text.replace_range(end - 2..end, &format!(">{RDF}</{name}>"));
                 }
             } else {
                 return Err(Error::corrupt(CODEC, "no rdf:RDF element"));
@@ -497,13 +492,12 @@ mod edit {
                 .first_description()
                 .ok_or_else(|| Error::corrupt(CODEC, "no rdf:Description"))?;
             let description = &elements[index];
-            match &description.close {
-                Some(close) => self.text.insert_str(close.start, xml),
-                None => {
-                    let end = description.open.end;
-                    self.text.replace_range(end - 2..end, "></rdf:Description>");
-                    self.text.insert_str(end - 1, xml);
-                }
+            if let Some(close) = &description.close {
+                self.text.insert_str(close.start, xml);
+            } else {
+                let end = description.open.end;
+                self.text.replace_range(end - 2..end, "></rdf:Description>");
+                self.text.insert_str(end - 1, xml);
             }
             Ok(())
         }

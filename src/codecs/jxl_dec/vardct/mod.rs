@@ -1,4 +1,4 @@
-//! VarDCT mode: block transforms, dequantisation matrices, HF metadata, LF global parameters, coefficient decoding, LF image and per group dequantisation and inverse transform done; frame glue, Gaborish/EPF and XYB to RGB follow.
+//! `VarDCT` mode: block transforms, dequantisation matrices, HF metadata, LF global parameters, coefficient decoding, LF image and per group dequantisation and inverse transform done; frame glue, Gaborish/EPF and XYB to RGB follow.
 
 pub(crate) mod dequant;
 pub(crate) mod frame;

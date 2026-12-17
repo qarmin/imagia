@@ -104,11 +104,11 @@ impl FloatImage {
 /// Formats that keep floating point samples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeFloat {
-    /// OpenEXR with ZIP compression; HALF samples when `half`, else FLOAT.
+    /// `OpenEXR` with ZIP compression; HALF samples when `half`, else FLOAT.
     Exr { half: bool },
-    /// OpenEXR with a chosen compression (PXR24 is lossy for FLOAT samples: 24 bits are kept).
+    /// `OpenEXR` with a chosen compression (PXR24 is lossy for FLOAT samples: 24 bits are kept).
     ExrWith { half: bool, compression: ExrCompression },
-    /// OpenEXR with square tiles of `tile` pixels (one level) instead of scanline blocks.
+    /// `OpenEXR` with square tiles of `tile` pixels (one level) instead of scanline blocks.
     ExrTiled {
         half: bool,
         compression: ExrCompression,
@@ -122,11 +122,11 @@ pub enum EncodeFloat {
     Tiff,
     /// DDS with BC6H (unsigned half-float blocks, DX10 header), lossy; alpha is dropped and gray becomes RGB.
     DdsBc6h,
-    /// Like `DdsBc6h` with signed half-float blocks (DXGI BC6H_SF16); negative samples are kept.
+    /// Like `DdsBc6h` with signed half-float blocks (DXGI `BC6H_SF16`); negative samples are kept.
     DdsBc6hSigned,
 }
 
-/// OpenEXR compression of the written file.
+/// `OpenEXR` compression of the written file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExrCompression {
     None,

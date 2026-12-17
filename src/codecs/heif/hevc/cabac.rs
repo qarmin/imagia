@@ -73,6 +73,7 @@ impl ContextModel {
         }
     }
 
+    #[cfg(test)]
     /// State update after coding `bin` (§9.3.4.3.2.2).
     #[inline]
     pub fn update(&mut self, bin: u8) {

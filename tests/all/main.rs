@@ -15,6 +15,7 @@ mod bmp_damaged_files;
 mod bmp_dib;
 mod carve_partial;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
+mod cmyk_image;
 mod codecs;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus;
@@ -65,37 +66,44 @@ mod high_bit_depth;
 #[cfg(feature = "htj2k")]
 mod htj2k_openjph;
 mod icc;
+mod icc_convert;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
 mod j2k_partial;
+mod j2k_precincts;
 mod j2k_styles;
 #[cfg(feature = "jpeg2000")]
 mod j2k_subsampled;
 #[cfg(all(feature = "jpeg", feature = "png"))]
 mod jpeg_12bit;
+mod jpeg_arithmetic_cmyk;
 mod jpeg_cmyk;
 #[cfg(all(feature = "jpeg", feature = "jpeg-lossless", feature = "jpeg-ls"))]
 mod jpeg_damaged_files;
 mod jpeg_hierarchical;
 #[cfg(feature = "jpeg-lossless")]
 mod jpeg_lossless_extended;
+#[cfg(feature = "jpeg-ls")]
+mod jpeg_lossless_partial;
 mod jpeg_restart;
 #[cfg(feature = "jpeg")]
 mod jpeg_resync;
+mod jpeg_scale_eighths;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpeg_yuv;
 mod jpegls_extras;
-#[cfg(feature = "jpeg-ls")]
 mod jpegls_partial;
 mod jxl_cicp;
 mod jxl_float_libjxl;
 #[cfg(feature = "jxl")]
 mod jxl_partial;
 mod low_depth_encode;
+mod meta_dng;
 mod meta_exif;
 mod meta_heif;
 mod meta_iptc;
+mod meta_jp2;
 mod meta_strip;
 mod meta_tiff;
 mod meta_xmp;
@@ -142,6 +150,8 @@ mod psd_oiio_files;
 mod raster_damaged_files;
 mod raw_encode;
 mod raw_own;
+mod repair;
+mod report_extent;
 #[cfg(all(
     all(feature = "common", feature = "professional", feature = "raw"),
     feature = "slow-tests"
@@ -153,6 +163,7 @@ mod simple_formats;
 mod svg;
 #[cfg(feature = "svg")]
 mod svg_hostile;
+mod target_size;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;
 mod threading_batch;

@@ -1,4 +1,4 @@
-//! Frames of animated GIF, APNG and WebP files (tests/animation, written by scripts/make_animation_fixtures.py).
+//! Frames of animated GIF, APNG and WebP files (tests/animation, written by `scripts/make_animation_fixtures.py`).
 #![allow(clippy::unwrap_used)]
 use std::path::Path;
 
@@ -588,7 +588,7 @@ mod webp_encoder {
         let cut = bytes.len() - bytes.len() / 4;
         let lazy: Vec<_> = Decode::new(&bytes[..cut])
             .frame_iter()
-            .map(|it| it.collect::<Vec<_>>())
+            .map(std::iter::Iterator::collect::<Vec<_>>)
             .unwrap_or_default();
         assert!(lazy.iter().all(Result::is_ok));
     }
@@ -600,10 +600,10 @@ mod webp_encoder {
             let mut data = Vec::new();
             for y in 0..h {
                 for x in 0..w {
-                    let v = if !(6..=34).contains(&x) {
-                        x * 7 + y * 13 + seed * 31
-                    } else {
+                    let v = if (6..=34).contains(&x) {
                         (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(97_531)) >> 7
+                    } else {
+                        x * 7 + y * 13 + seed * 31
                     };
                     let a = if (x, y) == (20, 9) { 0 } else { 255 };
                     data.extend_from_slice(&[v as u8, (v >> 1) as u8 ^ 7, (y * 11) as u8, a]);

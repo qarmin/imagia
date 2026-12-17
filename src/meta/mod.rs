@@ -6,6 +6,8 @@ mod exif;
 #[cfg(feature = "gif")]
 mod gif;
 mod iptc;
+mod jp2;
+pub(crate) use jp2::{set_icc as set_jp2_icc, uuids as jp2_uuids};
 #[cfg(any(feature = "heif", feature = "avif"))]
 mod isobmff;
 #[cfg(feature = "jpeg")]
@@ -70,9 +72,28 @@ impl Report {
     }
 }
 
+/// The format whose metadata code handles `bytes`: a DNG file is a TIFF file, the other camera raw files keep their
+/// maker notes and offsets in places the TIFF editor does not know.
+pub(crate) fn container_format(bytes: &[u8]) -> Option<Format> {
+    match Format::detect(bytes) {
+        Some(Format::Raw) if is_dng(bytes) => Some(Format::Tiff),
+        other => other,
+    }
+}
+
+#[cfg(feature = "tiff")]
+fn is_dng(bytes: &[u8]) -> bool {
+    tiff::is_dng(bytes)
+}
+
+#[cfg(not(feature = "tiff"))]
+fn is_dng(_: &[u8]) -> bool {
+    false
+}
+
 /// Lists the metadata blocks of `bytes`, reading the container structure only.
 pub fn inspect(bytes: &[u8]) -> Result<Report> {
-    let format = Format::detect(bytes).ok_or(Error::UnknownFormat)?;
+    let format = container_format(bytes).ok_or(Error::UnknownFormat)?;
     #[allow(unused_mut, reason = "no scanner writes to it when every container feature is off")]
     let mut segments = Vec::new();
     match format {
@@ -119,6 +140,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             return Err(disabled("heif"));
         }
         Format::Psd => psd::scan(bytes, &mut segments)?,
+        Format::Jpeg2000 | Format::Htj2k => jp2::scan(bytes, &mut segments)?,
         f if has_no_metadata(f) => {}
         f => return Err(Error::unsupported(CODEC, format!("metadata of {f:?} files"))),
     }
@@ -242,6 +264,16 @@ fn assemble(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Optio
     if matches!(report.format, Format::Heif | Format::Avif) {
         return isobmff::strip(bytes, kinds);
     }
+    #[cfg(feature = "jxl")]
+    if report.format == Format::Jxl && kinds.contains(MetadataKinds::ICC) {
+        let boxes = assemble_boxes(bytes, report, kinds)?;
+        let current = boxes.as_deref().unwrap_or(bytes);
+        return Ok(crate::codecs::jxl_dec::strip_icc(current)?.or(boxes));
+    }
+    assemble_boxes(bytes, report, kinds)
+}
+
+fn assemble_boxes(bytes: &[u8], report: &Report, kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let keep_orientation = kinds.contains(MetadataKinds::EXIF) && !kinds.contains(MetadataKinds::ORIENTATION);
     let orientation = if keep_orientation {
         report
@@ -434,20 +466,19 @@ impl<T: Clone + PartialEq> BlockEditor<T> {
             return Ok(Cow::Borrowed(bytes));
         }
         let with = (self.frame)(report.format, &(self.serialize)(&block))?;
-        let range = match existing {
-            Some(s) => s.range.clone(),
-            None => {
-                let mut at = insert_position(bytes, report.format)?;
-                if report.format == Format::Jpeg {
-                    at = report
-                        .segments
-                        .iter()
-                        .filter(|s| matches!(s.kind, Kind::Exif | Kind::Xmp))
-                        .map(|s| s.range.end)
-                        .fold(at, usize::max);
-                }
-                at..at
+        let range = if let Some(s) = existing {
+            s.range.clone()
+        } else {
+            let mut at = insert_position(bytes, report.format)?;
+            if report.format == Format::Jpeg {
+                at = report
+                    .segments
+                    .iter()
+                    .filter(|s| matches!(s.kind, Kind::Exif | Kind::Xmp))
+                    .map(|s| s.range.end)
+                    .fold(at, usize::max);
             }
+            at..at
         };
         let out = apply_edits(bytes, report.format, vec![Edit { range, with }])?;
         Ok(out.map_or(Cow::Borrowed(bytes), Cow::Owned))
@@ -490,7 +521,7 @@ fn iptc_editor() -> BlockEditor<iptc::Photoshop> {
     }
 }
 
-/// WebP carries the bare datasets in an `IPTC` chunk (the ImageMagick convention).
+/// WebP carries the bare datasets in an `IPTC` chunk (the `ImageMagick` convention).
 fn raw_iptc_editor() -> BlockEditor<Iptc> {
     BlockEditor {
         kind: Kind::Iptc,
@@ -514,6 +545,8 @@ fn frame_raw_iptc(format: Format, datasets: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Ok(webp::frame_iptc(datasets)),
         #[cfg(feature = "png")]
         Format::Png => Ok(png::frame_iptc(datasets)),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_iptc(datasets)
+            .ok_or_else(|| Error::unsupported(CODEC, "an IPTC block of this size in JPEG 2000 files")),
         _ => frame_iptc(format, datasets),
     }
 }
@@ -540,7 +573,7 @@ pub fn read_iptc(bytes: &[u8]) -> Result<Option<Iptc>> {
 
 /// Like [`edit_exif`] for the IPTC datasets (JPEG files).
 pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
         return edit_tiff_block(
             bytes,
             0x83BB,
@@ -565,7 +598,10 @@ pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> 
             change,
         );
     }
-    if matches!(Format::detect(bytes), Some(Format::Webp | Format::Png)) {
+    if matches!(
+        Format::detect(bytes),
+        Some(Format::Webp | Format::Png | Format::Jpeg2000 | Format::Htj2k)
+    ) {
         return raw_iptc_editor().run(bytes, change);
     }
     iptc_editor().run(bytes, |block| change(&mut block.iptc))
@@ -613,7 +649,10 @@ fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Resu
 /// Runs `change` on the EXIF block of the file (an empty one when the file has none) and writes the result back; the
 /// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
 pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
+        if crate::metadata::big_tiff::is_big(bytes) {
+            return edit_big_tiff_exif(bytes, change);
+        }
         return edit_tiff(bytes, |exif| change(exif));
     }
     if matches!(Format::detect(bytes), Some(Format::Heif | Format::Avif)) {
@@ -641,20 +680,23 @@ pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> 
 /// For TIFF files the EXIF block is the file itself: tags of the first directory (the Exif and GPS directories hang off
 /// it) are changed in place, the image data stays where it is.
 fn tiff_exif(bytes: &[u8]) -> Result<Exif> {
-    if !tiff_is_classic(bytes) {
-        return Err(Error::unsupported(CODEC, "reading the tags of a BigTIFF file"));
+    if crate::metadata::big_tiff::is_big(bytes) {
+        return big_tiff_exif(bytes);
     }
     Exif::parse_file(bytes)
 }
 
-#[cfg(feature = "tiff")]
-fn tiff_is_classic(bytes: &[u8]) -> bool {
-    tiff::is_classic(bytes)
+#[cfg(feature = "metadata")]
+fn big_tiff_exif(bytes: &[u8]) -> Result<Exif> {
+    Exif::from_big_tiff(bytes)
 }
 
-#[cfg(not(feature = "tiff"))]
-fn tiff_is_classic(_: &[u8]) -> bool {
-    false
+#[cfg(not(feature = "metadata"))]
+fn big_tiff_exif(_: &[u8]) -> Result<Exif> {
+    Err(Error::FeatureDisabled {
+        what: "reading the tags of a BigTIFF file",
+        feature: "metadata",
+    })
 }
 
 /// HEIF and AVIF: the item is replaced by `embed_metadata` (which rewrites the item tables and offsets), or removed when
@@ -762,6 +804,8 @@ fn edit_tiff_block<T>(
     })
 }
 
+const XMP_TAG: u16 = 0x02BC;
+
 /// Changes the block stored in the tag `id` of a TIFF file.
 #[cfg(feature = "metadata")]
 fn edit_tiff_block<T: Clone + PartialEq>(
@@ -773,6 +817,9 @@ fn edit_tiff_block<T: Clone + PartialEq>(
     serialize: fn(&T) -> Vec<u8>,
     change: impl FnOnce(&mut T) -> Result<()>,
 ) -> Result<Cow<'_, [u8]>> {
+    if crate::metadata::big_tiff::is_big(bytes) {
+        return edit_big_tiff_block(bytes, id, parse, empty, is_empty, serialize, change);
+    }
     edit_tiff(bytes, |exif| {
         let tag = Tag { ifd: Ifd::Primary, id };
         let mut block = match exif.raw_value(tag) {
@@ -786,12 +833,60 @@ fn edit_tiff_block<T: Clone + PartialEq>(
         }
         if is_empty(&block) {
             exif.remove(tag).map(drop)
-        } else if id == 0x02BC {
+        } else if id == XMP_TAG {
             exif.set(tag, Value::Byte(serialize(&block)))
         } else {
             exif.set(tag, Value::Undefined(serialize(&block)))
         }
     })
+}
+
+#[cfg(feature = "metadata")]
+fn edit_big_tiff_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    let before = Exif::from_big_tiff(bytes)?;
+    let mut after = before.clone();
+    change(&mut after)?;
+    let changes = after.big_tiff_changes(&before, bytes[0] == b'I');
+    if changes.is_empty() {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    crate::metadata_write::big_tiff::edit_tree(bytes, &changes).map(Cow::Owned)
+}
+
+#[cfg(not(feature = "metadata"))]
+fn edit_big_tiff_exif(_: &[u8], _: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    Err(Error::FeatureDisabled {
+        what: "changing the tags of a BigTIFF file",
+        feature: "metadata",
+    })
+}
+
+#[cfg(feature = "metadata")]
+fn edit_big_tiff_block<T: Clone + PartialEq>(
+    bytes: &[u8],
+    id: u16,
+    parse: fn(&[u8]) -> Result<T>,
+    empty: fn() -> T,
+    is_empty: fn(&T) -> bool,
+    serialize: fn(&T) -> Vec<u8>,
+    change: impl FnOnce(&mut T) -> Result<()>,
+) -> Result<Cow<'_, [u8]>> {
+    use crate::{
+        metadata::big_tiff::{TYPE_BYTE, TYPE_UNDEFINED, raw_value},
+        metadata_write::big_tiff::{Change, edit},
+    };
+    let mut block = match raw_value(bytes, id) {
+        Some(raw) => parse(raw)?,
+        None => empty(),
+    };
+    let before = block.clone();
+    change(&mut block)?;
+    if block == before {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let kind = if id == XMP_TAG { TYPE_BYTE } else { TYPE_UNDEFINED };
+    let change = Change::bytes(id, kind, (!is_empty(&block)).then(|| serialize(&block)));
+    edit(bytes, vec![change]).map(Cow::Owned)
 }
 
 /// Like [`edit_exif`] in place; returns whether the file changed.
@@ -806,10 +901,10 @@ pub fn edit_exif_file(path: impl AsRef<Path>, change: impl FnOnce(&mut Exif) -> 
 
 /// Like [`edit_exif`] for the XMP packet.
 pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Result<Cow<'_, [u8]>> {
-    if Format::detect(bytes) == Some(Format::Tiff) {
+    if container_format(bytes) == Some(Format::Tiff) {
         return edit_tiff_block(
             bytes,
-            0x02BC,
+            XMP_TAG,
             Xmp::parse,
             Xmp::default,
             |x| x.properties().is_empty(),
@@ -871,6 +966,7 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
         Format::Jxl => jxl::insert_position(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => gif::insert_position(bytes),
+        Format::Jpeg2000 | Format::Htj2k => jp2::insert_position(bytes),
         _ => None,
     };
     position.ok_or_else(|| Error::unsupported(CODEC, format!("adding EXIF to this {format:?} file")))
@@ -891,6 +987,7 @@ fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Some(webp::frame_exif(tiff)),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::frame_exif(tiff),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_exif(tiff),
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an EXIF block of this size in {format:?} files")))
@@ -919,6 +1016,7 @@ fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
         Format::Jxl => jxl::frame_xmp(xml),
         #[cfg(feature = "gif")]
         Format::Gif => Some(gif::frame_xmp(xml)),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_xmp(xml),
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an XMP packet of this size in {format:?} files")))

@@ -1,0 +1,89 @@
+//! `convert_profile` between synthetic matrix/TRC, gray and lookup table profiles.
+#![allow(clippy::unwrap_used)]
+
+use imagia::{ColorType, Image, convert_profile};
+
+use crate::icc::{SRGB, gamma, profile, ramp, rgb_profile, srgb_curve};
+
+fn srgb() -> Vec<u8> {
+    rgb_profile(SRGB.0, SRGB.1, SRGB.2, &srgb_curve)
+}
+
+fn wide_gamma() -> Vec<u8> {
+    rgb_profile([0.5, 0.25, 0.0], [0.3, 0.7, 0.05], [0.1642, 0.05, 0.7749], &|| {
+        gamma(2.2)
+    })
+}
+
+#[test]
+fn matrix_profiles_round_trip() {
+    let image = Image::from_u8(256, 1, ColorType::Rgb, (0..=255u8).flat_map(|v| [v, v, v]).collect()).unwrap();
+    let wide = convert_profile(&image, &srgb(), &wide_gamma()).unwrap();
+    assert_ne!(wide.as_u8().unwrap(), image.as_u8().unwrap());
+    let back = convert_profile(&wide, &wide_gamma(), &srgb()).unwrap();
+    for (a, b) in image.as_u8().unwrap().iter().zip(back.as_u8().unwrap()) {
+        assert!(a.abs_diff(*b) <= 3, "{a} vs {b}");
+    }
+}
+
+#[test]
+fn alpha_is_kept_and_a_gray_target_takes_the_luminance() {
+    let image = Image::from_u8(2, 1, ColorType::Rgba, vec![255, 255, 255, 7, 0, 0, 0, 200]).unwrap();
+    let gray = profile(*b"GRAY", &[(b"kTRC", srgb_curve())]);
+    let out = convert_profile(&image, &srgb(), &gray).unwrap();
+    assert_eq!(out.color(), ColorType::GrayAlpha);
+    let v = out.as_u8().unwrap();
+    assert!(v[0] >= 254 && v[1] == 7 && v[2] == 0 && v[3] == 200, "{v:?}");
+    let back = convert_profile(&out, &gray, &srgb()).unwrap();
+    assert_eq!(back.color(), ColorType::Rgba);
+    assert!(back.as_u8().unwrap()[..3].iter().all(|&c| c >= 254));
+}
+
+/// A lut16 `B2A0` with XYZ PCS whose output channels are the encoded X, Y and Z themselves.
+fn lut16_identity_b2a() -> Vec<u8> {
+    let mut d = b"mft2\0\0\0\0".to_vec();
+    d.extend_from_slice(&[3, 3, 2, 0]);
+    for i in 0..9 {
+        let v: i32 = if i % 4 == 0 { 65536 } else { 0 };
+        d.extend_from_slice(&v.to_be_bytes());
+    }
+    d.extend_from_slice(&2u16.to_be_bytes());
+    d.extend_from_slice(&2u16.to_be_bytes());
+    let ramp = |d: &mut Vec<u8>, count: usize| {
+        for _ in 0..count {
+            d.extend_from_slice(&0u16.to_be_bytes());
+            d.extend_from_slice(&65535u16.to_be_bytes());
+        }
+    };
+    ramp(&mut d, 3);
+    for corner in 0..8usize {
+        for axis in [2, 1, 0] {
+            let v: u16 = if corner >> axis & 1 == 1 { 65535 } else { 0 };
+            d.extend_from_slice(&v.to_be_bytes());
+        }
+    }
+    ramp(&mut d, 3);
+    d
+}
+
+#[test]
+fn b2a_table_receives_the_encoded_pcs() {
+    let target = profile(*b"RGB ", &[(b"B2A0", lut16_identity_b2a())]);
+    let image = Image::from_u8(2, 1, ColorType::Rgb, vec![255, 255, 255, 0, 0, 0]).unwrap();
+    let out = convert_profile(&image, &srgb(), &target).unwrap();
+    let v = out.as_u8().unwrap();
+    let expect = [0.9642, 1.0, 0.8249].map(|c| (c * 32768.0 / 65535.0 * 255.0 + 0.5) as u8);
+    for (got, want) in v[..3].iter().zip(expect) {
+        assert!(got.abs_diff(want) <= 1, "{v:?} vs {expect:?}");
+    }
+    assert_eq!(&v[3..], [0, 0, 0]);
+}
+
+#[test]
+fn mismatched_spaces_are_refused() {
+    let gray = Image::from_u8(1, 1, ColorType::Gray, vec![9]).unwrap();
+    convert_profile(&gray, &srgb(), &srgb()).unwrap_err();
+    convert_profile(&ramp(), &srgb(), b"not a profile").unwrap_err();
+    let cmyk_target = profile(*b"CMYK", &[(b"B2A0", lut16_identity_b2a())]);
+    convert_profile(&ramp(), &srgb(), &cmyk_target).unwrap_err();
+}

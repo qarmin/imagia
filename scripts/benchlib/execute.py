@@ -1,5 +1,6 @@
 """Running one item: in-process Rust implementations through bench_item, external tools as child processes."""
 
+import contextlib
 import json
 import os
 import signal
@@ -12,8 +13,7 @@ from datetime import datetime
 
 from . import known
 from .impls import DECODE_REF, ROOT, version_of
-from .plan import TMP, size_of
-from .results import COLUMNS  # noqa: F401  (rows follow COLUMNS)
+from .plan import TMP, Item, size_of
 
 BIN = ROOT / "target" / "release" / "bench_item"
 WORK = TMP / "test_out" / "bench_work"
@@ -31,7 +31,7 @@ class Config:
     machine: str
 
 
-def run_proc(argv, env_extra, core, hard_cap_s):
+def run_proc(argv: list[str], env_extra: dict[str, str], core: int | None, hard_cap_s: float) -> tuple:
     """(wall seconds, cpu seconds, exit code, stdout, stderr, timed out); the whole process group dies at the cap."""
     full = (["taskset", "-c", str(core)] if core is not None else []) + argv
     env = {**os.environ, **env_extra}
@@ -40,12 +40,10 @@ def run_proc(argv, env_extra, core, hard_cap_s):
         start = time.perf_counter()
         proc = subprocess.Popen(full, stdout=out, stderr=err, env=env, start_new_session=True)
 
-        def kill():
+        def kill() -> None:
             timed_out.append(True)
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
 
         timer = threading.Timer(hard_cap_s, kill)
         timer.start()
@@ -53,10 +51,8 @@ def run_proc(argv, env_extra, core, hard_cap_s):
         wall = time.perf_counter() - start
         timer.cancel()
         proc.returncode = os.waitstatus_to_exitcode(status)
-        try:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
         out.seek(0)
         err.seek(0)
         return (
@@ -69,13 +65,13 @@ def run_proc(argv, env_extra, core, hard_cap_s):
         )
 
 
-def last_line(text):
+def last_line(text: str) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("> ")]
     errors = [line for line in lines if "error" in line.lower()]
     return (errors or lines or [""])[-1][:200]
 
 
-def base_row(cfg, item, core):
+def base_row(cfg: Config, item: Item) -> dict:
     impl = item.impl
     return {
         "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -103,18 +99,18 @@ def base_row(cfg, item, core):
     }
 
 
-def finish_ratio(row, wall, cpu):
+def finish_ratio(row: dict, wall: float, cpu: float) -> None:
     if wall > 0:
         ratio = cpu / wall
         row["cpu_wall_ratio"] = f"{ratio:.2f}"
         row["threads_effective"] = max(1, round(ratio))
 
 
-def decode_ref(impl, fmt):
+def decode_ref(fmt: str) -> str:
     return DECODE_REF.get(fmt, "imagia")
 
 
-def pnm_source(rel):
+def pnm_source(rel: str) -> str:
     """Binary PNM of an encode source for tools that cannot read PNG."""
     cache = WORK / "pnm"
     cache.mkdir(parents=True, exist_ok=True)
@@ -127,15 +123,13 @@ def pnm_source(rel):
     with out.open("rb") as f:
         suffix = ".pgm" if f.read(2) == b"P5" else ".ppm"
     named = out.with_suffix(suffix)
-    try:
+    with contextlib.suppress(FileExistsError):
         named.symlink_to(out)
-    except FileExistsError:
-        pass
     return str(named)
 
 
-def run_rust(cfg, item, core):
-    row = base_row(cfg, item, core)
+def run_rust(cfg: Config, item: Item, core: int | None) -> dict:
+    row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     src = str(TMP / item.file)
     args = [
@@ -152,7 +146,7 @@ def run_rust(cfg, item, core):
         "--limit-ms",
         str(cfg.limit_s * 1000),
     ]
-    args += ["--ref", decode_ref(impl, item.format)] if impl.op == "decode" else ["--fmt", impl.rust_fmt]
+    args += ["--ref", decode_ref(item.format)] if impl.op == "decode" else ["--fmt", impl.rust_fmt]
     env = SINGLE_THREAD_ENV if t == 1 else {}
     wall, cpu, rc, out, err, timed_out = run_proc(args, env, core if t == 1 else None, cfg.hard_cap_s)
     finish_ratio(row, wall, cpu)
@@ -181,8 +175,8 @@ def run_rust(cfg, item, core):
     return row
 
 
-def run_tool(cfg, item, core, slot):
-    row = base_row(cfg, item, core)
+def run_tool(cfg: Config, item: Item, core: int | None, slot: int) -> dict:
+    row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     workdir = WORK / f"slot{slot}"
     workdir.mkdir(parents=True, exist_ok=True)
@@ -238,7 +232,7 @@ def run_tool(cfg, item, core, slot):
         row["output_bytes"] = produced.stat().st_size
     check_argv = None
     if produced and impl.op == "decode":
-        check_argv = [str(BIN), "check", decode_ref(impl, item.format), src, str(produced)]
+        check_argv = [str(BIN), "check", decode_ref(item.format), src, str(produced)]
     elif produced:
         check_argv = [str(BIN), "check-enc", src, str(produced)]
     if check_argv:
@@ -255,9 +249,9 @@ def run_tool(cfg, item, core, slot):
     return row
 
 
-def run_item(cfg, item, core, slot):
+def run_item(cfg: Config, item: Item, core: int | None, slot: int) -> dict:
     if not item.impl.available():
-        row = base_row(cfg, item, core)
+        row = base_row(cfg, item)
         row.update(
             status="tool_missing", note=f"tool missing: {item.impl.tool}", threads_requested=1, version="tool missing"
         )

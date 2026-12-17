@@ -205,7 +205,7 @@ impl OutputColour {
                                 rgb = hlg_inverse_ootf(rgb, self.luminances, self.intensity_target);
                             }
                             rgb = rgb.map(|v| self.encode(v));
-                            (*r, *g, *b) = (rgb[0], rgb[1], rgb[2]);
+                            [*r, *g, *b] = rgb;
                         }
                     }
                 },

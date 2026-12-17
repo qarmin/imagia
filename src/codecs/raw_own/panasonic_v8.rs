@@ -8,7 +8,7 @@
 //! bit means negative: value minus `2^n - 1`). The samples come in pairs of rows, column by column and upper row first.
 //! The first four of the stream are the samples themselves; every other one is the difference to the sample two columns
 //! to the left, in the first two columns of the later row pairs to the sample two rows above. Found by decoding the
-//! first row pair of a GH6 file with the table and comparing it with `rawler`'s output (LibRaw reads garbage from
+//! first row pair of a GH6 file with the table and comparing it with `rawler`'s output (`LibRaw` reads garbage from
 //! these files), then the rest of the stripe.
 
 use super::{

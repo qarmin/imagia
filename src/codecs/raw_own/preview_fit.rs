@@ -12,7 +12,7 @@ use crate::{Result, Scale, codecs::DecodeOptions};
 const GRID: usize = 48;
 const MIN_CELLS: usize = 200;
 /// Share of the fitted matrix in the result, the rest is the identity: the camera renderings are more saturated than
-/// a colorimetric conversion, and half way is closest to LibRaw's colour on the CC0 samples (median hue angle 1.0
+/// a colorimetric conversion, and half way is closest to `LibRaw`'s colour on the CC0 samples (median hue angle 1.0
 /// degrees against 2.6 for the full fit and 4.3 for no matrix on 48 files, none worse than no matrix).
 const CAMERA_LOOK: f64 = 0.5;
 

@@ -5,7 +5,7 @@
 //!
 //! | feature | what |
 //! |---|---|
-//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, OpenEXR, DDS, JPEG XL, AVIF, HEIF, SVG, ICNS |
+//! | `common` | JPEG, PNG, GIF, WebP, TIFF, BMP, ICO, TGA, QOI, PNM, HDR, `OpenEXR`, DDS, JPEG XL, AVIF, HEIF, SVG, ICNS |
 //! | `professional` | lossless JPEG, JPEG-LS, JPEG 2000, HTJ2K, DICOM RLE, DPX, PSD |
 //! | `raw` | the own clean-room camera RAW decoder (`docs/FORMATS.md`) |
 //! | `resize` | `Image::resize` through `fast_image_resize` |
@@ -42,7 +42,7 @@ mod image;
 mod limits;
 pub mod meta;
 mod metadata;
-mod metadata_write;
+pub(crate) mod metadata_write;
 pub mod ops;
 #[cfg(feature = "proc")]
 pub mod proc;
@@ -60,6 +60,7 @@ pub mod raw {
     };
 }
 mod recipes;
+mod repair;
 mod report;
 mod save;
 #[cfg(feature = "avif")]
@@ -117,14 +118,16 @@ pub use codecs::png::fuzz_filters_match_scalar as fuzz_png_filters;
 pub use codecs::png::fuzz_parallel_deflate_roundtrip as fuzz_png_deflate;
 pub use custom::{CustomContext, CustomDecoder, register_decoder, unregister_decoder};
 pub use decode::{Decode, Info, Scale, decode, decode_file, decode_float, decode_scaled, frame_count, info, read_file};
-pub use encode::{BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression};
+pub use encode::{
+    BlockFormat, Encode, EncodeOptions, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit,
+};
 pub use error::{Error, ErrorKind, Result};
 pub use float_image::{EncodeFloat, ExrCompression, FloatImage};
 pub use format::{Format, FormatGroup};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 #[cfg(feature = "jpeg")]
 pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with};
-pub use icc::{ColourSpace, cmyk_to_srgb, colour_space, to_srgb};
+pub use icc::{ColourSpace, cmyk_to_srgb, colour_space, convert_profile, to_srgb};
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 #[cfg(feature = "metadata")]
@@ -138,6 +141,7 @@ pub use meta::{
 pub use metadata::{Cicp, Metadata, Resolution, ResolutionUnit, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
+pub use repair::Repaired;
 pub use report::{DecodeReport, Extent, FillMode, Verdict};
 pub use save::DEFAULT_QUALITY;
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]

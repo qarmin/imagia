@@ -3,7 +3,7 @@
 
 use imagia::{ColorType, Image, cmyk_to_srgb, to_srgb};
 
-fn xyz(v: [f64; 3]) -> Vec<u8> {
+pub(crate) fn xyz(v: [f64; 3]) -> Vec<u8> {
     let mut d = b"XYZ \0\0\0\0".to_vec();
     for c in v {
         d.extend_from_slice(&((c * 65536.0).round() as i32).to_be_bytes());
@@ -11,7 +11,7 @@ fn xyz(v: [f64; 3]) -> Vec<u8> {
     d
 }
 
-fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
+pub(crate) fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
     let mut v = b"para\0\0\0\0".to_vec();
     v.extend_from_slice(&[0, 3, 0, 0]);
     for p in [g, a, b, c, d] {
@@ -20,7 +20,7 @@ fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
     v
 }
 
-fn gamma(g: f64) -> Vec<u8> {
+pub(crate) fn gamma(g: f64) -> Vec<u8> {
     let mut v = b"curv\0\0\0\0".to_vec();
     v.extend_from_slice(&1u32.to_be_bytes());
     v.extend_from_slice(&((g * 256.0).round() as u16).to_be_bytes());
@@ -28,7 +28,7 @@ fn gamma(g: f64) -> Vec<u8> {
     v
 }
 
-fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+pub(crate) fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut body = Vec::new();
     let mut table = Vec::new();
     let data_start = 128 + 4 + 12 * tags.len();
@@ -53,11 +53,11 @@ fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-fn srgb_curve() -> Vec<u8> {
+pub(crate) fn srgb_curve() -> Vec<u8> {
     para(2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045)
 }
 
-fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
+pub(crate) fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
     profile(
         *b"RGB ",
         &[
@@ -71,13 +71,13 @@ fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>)
     )
 }
 
-const SRGB: ([f64; 3], [f64; 3], [f64; 3]) = (
+pub(crate) const SRGB: ([f64; 3], [f64; 3], [f64; 3]) = (
     [0.436_074_7, 0.222_504_5, 0.013_932_2],
     [0.385_064_9, 0.716_878_6, 0.097_104_5],
     [0.143_080_4, 0.060_616_9, 0.714_173_3],
 );
 
-fn ramp() -> Image {
+pub(crate) fn ramp() -> Image {
     let data: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2]).collect();
     Image::from_u8(256, 1, ColorType::Rgb, data).unwrap()
 }
@@ -157,7 +157,7 @@ fn decode_applies_the_embedded_profile_on_request() {
     assert_eq!(Decode::new(&png).to_srgb(true).run().unwrap(), image);
 }
 
-/// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants (not compiled yet).
+/// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants.
 fn lut16_linear_srgb() -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
     d.extend_from_slice(&[3, 3, 2, 0]);
@@ -174,7 +174,7 @@ fn lut16_linear_srgb() -> Vec<u8> {
         }
     };
     ramp(&mut d);
-    let columns = [SRGB.0, SRGB.1, SRGB.2];
+    let columns = <[[f64; 3]; 3]>::from(SRGB);
     for corner in 0..8usize {
         let on = [corner >> 2 & 1, corner >> 1 & 1, corner & 1];
         for axis in 0..3 {
@@ -236,7 +236,7 @@ fn lut16_cmyk() -> Vec<u8> {
         }
     };
     ramp(&mut d, 4);
-    let columns = [SRGB.0, SRGB.1, SRGB.2];
+    let columns = <[[f64; 3]; 3]>::from(SRGB);
     for corner in 0..16usize {
         let ink = [corner >> 3 & 1, corner >> 2 & 1, corner >> 1 & 1, corner & 1].map(|b| b as f64);
         let linear = [0, 1, 2].map(|i| (1.0 - ink[i]) * (1.0 - ink[3]));
@@ -465,4 +465,79 @@ fn gray_profile_with_lookup_table_gives_the_srgb_curve() {
         "{} vs {expected}",
         pixels[1]
     );
+}
+
+const ADOBE_RGB: ([f64; 3], [f64; 3], [f64; 3]) = (
+    [0.609_74, 0.311_11, 0.019_47],
+    [0.205_28, 0.625_67, 0.060_87],
+    [0.149_19, 0.063_22, 0.744_57],
+);
+const ADOBE_RGB_GAMMA: f64 = 2.199_218_75;
+/// XYZ (D50) to linear sRGB, Bruce Lindbloom's matrix.
+const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
+    [3.133_856_1, -1.616_866_7, -0.490_614_6],
+    [-0.978_768_4, 1.916_141_5, 0.033_454_0],
+    [0.071_945_3, -0.228_991_4, 1.405_242_7],
+];
+
+/// What an Adobe RGB triple becomes in sRGB, computed from the matrices alone.
+fn adobe_rgb_to_srgb_reference(rgb: [u8; 3]) -> [u8; 3] {
+    let linear = rgb.map(|v| (f64::from(v) / 255.0).powf(ADOBE_RGB_GAMMA));
+    let columns = <[[f64; 3]; 3]>::from(ADOBE_RGB);
+    let xyz: [f64; 3] = std::array::from_fn(|axis| (0..3).map(|c| columns[c][axis] * linear[c]).sum());
+    std::array::from_fn(|c| {
+        let lin = (0..3)
+            .map(|k| XYZ_D50_TO_SRGB[c][k] * xyz[k])
+            .sum::<f64>()
+            .clamp(0.0, 1.0);
+        let encoded = if lin <= 0.003_130_8 {
+            12.92 * lin
+        } else {
+            1.055 * lin.powf(1.0 / 2.4) - 0.055
+        };
+        (encoded * 255.0).round() as u8
+    })
+}
+
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
+#[test]
+fn adobe_rgb_jpeg_is_recognised_and_converted_to_srgb() {
+    use imagia::{ColourSpace, Decode, Encode, Metadata, Subsampling, colour_space, embed_metadata};
+    let icc = rgb_profile(ADOBE_RGB.0, ADOBE_RGB.1, ADOBE_RGB.2, &|| gamma(ADOBE_RGB_GAMMA));
+    let patches: [[u8; 3]; 4] = [[200, 100, 50], [30, 160, 90], [90, 90, 220], [128, 128, 128]];
+    for subsampling in [Subsampling::S444, Subsampling::S420] {
+        let mut pixels = Vec::new();
+        for y in 0..32 {
+            for x in 0..32 {
+                pixels.extend_from_slice(&patches[usize::from(y >= 16) * 2 + usize::from(x >= 16)]);
+            }
+        }
+        let image = Image::from_u8(32, 32, ColorType::Rgb, pixels).unwrap();
+        let jpeg = image
+            .encode(Encode::Jpeg {
+                quality: 100,
+                subsampling,
+            })
+            .unwrap();
+        let tagged = embed_metadata(
+            &jpeg,
+            &Metadata {
+                icc: Some(icc.clone()),
+                ..Metadata::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(colour_space(&tagged).unwrap(), ColourSpace::AdobeRgb);
+        let untouched = Decode::new(&tagged).run().unwrap();
+        let converted = Decode::new(&tagged).to_srgb(true).run().unwrap();
+        assert_ne!(converted, untouched);
+        for (patch, (px, py)) in patches.iter().zip([(8, 8), (24, 8), (8, 24), (24, 24)]) {
+            let at = (py * 32 + px) * 3;
+            let want = adobe_rgb_to_srgb_reference(*patch);
+            let got = &converted.as_u8().unwrap()[at..at + 3];
+            for (g, w) in got.iter().zip(want) {
+                assert!(g.abs_diff(w) <= 4, "{subsampling:?} {patch:?}: {got:?} vs {want:?}");
+            }
+        }
+    }
 }

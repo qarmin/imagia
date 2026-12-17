@@ -1,4 +1,4 @@
-//! Signed BC4 and BC5 (FourCC `BC4S`/`BC5S`, DX10 formats 81 and 84) map -1..1 to the 8-bit range with -127 as 0.
+//! Signed BC4 and BC5 (`FourCC` `BC4S`/`BC5S`, DX10 formats 81 and 84) map -1..1 to the 8-bit range with -127 as 0.
 #![cfg(feature = "dds")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

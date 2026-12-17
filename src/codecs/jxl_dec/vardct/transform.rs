@@ -1,4 +1,4 @@
-//! VarDCT block transforms: the DCT family, DCT2/4/4x8/Hornuss/AFV variants and the LF (LLF) coefficients of large blocks.
+//! `VarDCT` block transforms: the DCT family, DCT2/4/4x8/Hornuss/AFV variants and the LF (LLF) coefficients of large blocks.
 //!
 //! The 1D inverse DCT of size `n` is `out[i] = sum_k m[i][k] * c[k]` with `m[i][0] = 1` and `m[i][k] = sqrt(2) cos(pi (2i + 1) k / (2n))`; the forward one is its transpose divided by `n`. Written as plain matrix products first, a fast recursive version can replace `idct_1d` later.
 

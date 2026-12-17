@@ -26,6 +26,8 @@ fn right_angles_match_the_exact_rotations() {
     assert_eq!(image.rotate(90.0, &[0]).unwrap(), image.rotate90());
     assert_eq!(image.rotate(180.0, &[0]).unwrap(), image.rotate180());
     assert_eq!(image.rotate(-90.0, &[0]).unwrap(), image.rotate270());
+    assert_eq!(image.rotate(450.0, &[0]).unwrap(), image.rotate90());
+    assert_eq!(image.rotate(-540.0, &[0]).unwrap(), image.rotate180());
     let flat = gray(5, 5, vec![200; 25]);
     let turned = flat.rotate(45.0, &[7]).unwrap();
     let s = turned.as_u8().unwrap();

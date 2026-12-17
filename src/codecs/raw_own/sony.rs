@@ -5,7 +5,7 @@
 //! power of two that lets 7 bits cover the block's range. The 11-bit values go through a tone curve rebuilt from the
 //! four knots of `0x7010` (slopes 1, 2, 4, 8 and 16 on a 12-bit axis). Compression 7 is lossless JPEG tiles as in DNG.
 //! Levels and white balance come from the unencrypted `0x7310` and `0x7313` tags of newer files. Derived from sample
-//! files and the ExifTool Sony tag tables; the block layout and curve were checked against LibRaw output.
+//! files and the `ExifTool` Sony tag tables; the block layout and curve were checked against `LibRaw` output.
 
 use super::{
     RawMosaic,
@@ -20,7 +20,7 @@ const PHOTOMETRIC_CFA: u64 = 32803;
 const CURVE: u16 = 0x7010;
 const BLACK: u16 = 0x7310;
 /// Black level of the files without `0x7310`, all of them on a 14-bit scale (the tone curve expands 12-bit codes to it); the
-/// same 512 as LibRaw gives them, and about where the masked pixels sit.
+/// same 512 as `LibRaw` gives them, and about where the masked pixels sit.
 const DEFAULT_BLACK: f64 = 512.0;
 /// The one-inch compacts (RX0, RX10, RX100 series) sit at 800 (the masked pixels of the samples agree).
 const RX_BLACK: f64 = 800.0;
@@ -96,7 +96,7 @@ fn raw_ifd<'i>(tiff: &Tiff<'_>, ifds: &'i [Ifd]) -> Option<&'i Ifd> {
 
 /// DSLR-A100: no CFA directory; IFD0 tag 330 holds the offset of the data (not of a directory) and a Minolta style
 /// `\0PRD` block (little-endian here) in the maker note gives the sensor size, followed by `\0WBG` with the gains. The
-/// stream has one column more than the sensor is wide; the last row is not stored by LibRaw.
+/// stream has one column more than the sensor is wide; the last row is not stored by `LibRaw`.
 fn decode_a100(tiff: &Tiff<'_>, ifd0: &Ifd, options: &DecodeOptions) -> Result<RawMosaic> {
     let unsupported_file = || unsupported("Sony raw without a CFA directory (SR2) or A100 data");
     let offset = first_uint(tiff, ifd0, 330).ok_or_else(unsupported_file)?;
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_block_with_one_position_for_maximum_and_minimum_does_not_panic() {
-        let bits: u128 = 1000 | (900 << 11) | (4 << 22) | (4 << 26) | (u128::MAX << 30);
+        let bits: u128 = 0x3E8 | (0x384 << 11) | (4 << 22) | (4 << 26) | (u128::MAX << 30);
         let mut row = [0_u8; 32];
         row[..16].copy_from_slice(&bits.to_le_bytes());
         let identity: Vec<u16> = (0..4096).collect();
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_block_puts_maximum_and_minimum_at_their_positions() {
-        let mut bits: u128 = 1000 | (900 << 11) | (3 << 22) | (5 << 26);
+        let mut bits: u128 = 0x3E8 | (0x384 << 11) | (3 << 22) | (5 << 26);
         for k in 0..14 {
             bits |= (k as u128) << (30 + 7 * k);
         }

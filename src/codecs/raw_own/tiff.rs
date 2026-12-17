@@ -1,4 +1,4 @@
-//! TIFF 6.0 and BigTIFF container walker for camera raw files: header, image file directories, sub-IFD trees and typed
+//! TIFF 6.0 and `BigTIFF` container walker for camera raw files: header, image file directories, sub-IFD trees and typed
 //! value access. Every offset and count is checked against the file length before anything is allocated.
 
 use super::corrupt;

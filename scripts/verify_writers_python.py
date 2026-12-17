@@ -16,26 +16,26 @@ import OpenEXR
 from PIL import Image
 
 
-def read_exr(path):
+def read_exr(path: Path) -> np.ndarray:
     with OpenEXR.File(str(path), separate_channels=True) as f:
         channels = f.channels()
         names = [n for n in ("R", "G", "B", "A") if n in channels]
         return np.stack([channels[n].pixels.astype(np.float32) for n in names], axis=-1)
 
 
-def read_pillow(path):
+def read_pillow(path: Path) -> np.ndarray:
     with Image.open(path) as im:
         return np.asarray(im.convert("RGB") if im.mode == "YCbCr" else im)
 
 
-def read_heif(path):
+def read_heif(path: Path) -> np.ndarray:
     import pillow_heif
 
     heif = pillow_heif.open_heif(str(path), convert_hdr_to_8bit=False)
     return np.asarray(heif)
 
 
-def read_imagecodecs(path):
+def read_imagecodecs(path: Path) -> np.ndarray:
     data = path.read_bytes()
     if path.suffix == ".dds":
         return imagecodecs.dds_decode(data)
@@ -44,7 +44,7 @@ def read_imagecodecs(path):
     return imagecodecs.tiff_decode(data)
 
 
-def compare(ours, theirs):
+def compare(ours: np.ndarray, theirs: np.ndarray) -> str:
     theirs = np.asarray(theirs)
     if theirs.ndim == 2:
         theirs = theirs[..., None]
@@ -61,7 +61,7 @@ def compare(ours, theirs):
     return f"max {diff.max():.6g} mean {diff.mean():.3g} ch {theirs.shape[2]}/{ours.shape[2]}"
 
 
-def write_exr(root):
+def write_exr(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     h, w = 141, 203
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
@@ -82,7 +82,7 @@ def write_exr(root):
                     f.write(str(path))
 
 
-def write_tiff(root):
+def write_tiff(root: Path) -> None:
     import tifffile
 
     root.mkdir(parents=True, exist_ok=True)
@@ -113,7 +113,7 @@ def write_tiff(root):
         tifffile.imwrite(root / name, data, **options)
 
 
-def main():
+def main() -> None:
     mode, root = sys.argv[1], Path(sys.argv[2])
     if mode == "write-exr":
         return write_exr(root)
@@ -133,7 +133,7 @@ def main():
         for reader, read in readers:
             try:
                 result = compare(ours, read(path))
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 result = f"FAILED {type(error).__name__}: {error}"
                 failures += 1
             print(f"{name}\t{reader}\t{result}")

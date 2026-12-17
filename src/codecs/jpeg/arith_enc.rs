@@ -81,13 +81,7 @@ impl Encoder {
         let (qe, nl, nm, sw) = TABLE[usize::from(state & 0x7F)];
         let (qe, nl) = (i64::from(qe), nl | (sw << 7));
         self.a -= qe;
-        if value != state >> 7 {
-            if self.a >= qe {
-                self.c += self.a;
-                self.a = qe;
-            }
-            *stats.get(bin) = (state & 0x80) ^ nl;
-        } else {
+        if value == state >> 7 {
             if self.a >= 0x8000 {
                 return;
             }
@@ -96,6 +90,12 @@ impl Encoder {
                 self.a = qe;
             }
             *stats.get(bin) = (state & 0x80) ^ nm;
+        } else {
+            if self.a >= qe {
+                self.c += self.a;
+                self.a = qe;
+            }
+            *stats.get(bin) = (state & 0x80) ^ nl;
         }
         loop {
             self.a <<= 1;

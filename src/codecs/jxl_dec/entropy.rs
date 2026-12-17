@@ -39,15 +39,15 @@ impl IntConfig {
         if split_exponent > log_alphabet_size {
             return Err(corrupt("split exponent"));
         }
-        let (msb_in_token, lsb_in_token) = if split_exponent != log_alphabet_size {
+        let (msb_in_token, lsb_in_token) = if split_exponent == log_alphabet_size {
+            (0, 0)
+        } else {
             let msb = r.read(bits_for(split_exponent))?;
             if msb > split_exponent {
                 return Err(corrupt("msb in token"));
             }
             let lsb = r.read(bits_for(split_exponent - msb))?;
             (msb, lsb)
-        } else {
-            (0, 0)
         };
         if msb_in_token + lsb_in_token > split_exponent {
             return Err(corrupt("hybrid integer config"));
@@ -467,7 +467,7 @@ pub(crate) fn read_clusters(r: &mut BitReader, num_dist: usize) -> Result<(usize
     Ok((clusters, map))
 }
 
-/// Permutation coded with Lehmer codes (TOC and VarDCT group order); the first `skip` entries stay in place.
+/// Permutation coded with Lehmer codes (TOC and `VarDCT` group order); the first `skip` entries stay in place.
 pub(crate) fn read_permutation(r: &mut BitReader, decoder: &mut Decoder, size: u32, skip: u32) -> Result<Vec<usize>> {
     let context = |x: u32| bits_for(x).min(7) as usize;
     let end = decoder.read(r, context(size), 0)?;

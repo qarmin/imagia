@@ -265,7 +265,9 @@ pub(super) fn encode(image: &Image, near: i32, ilv: Ilv, extras: &Extras) -> Res
                 maxval + 1,
                 extras.hp_transform,
             );
-            (planes[0][i], planes[1][i], planes[2][i]) = (r, g, b);
+            planes[0][i] = r;
+            planes[1][i] = g;
+            planes[2][i] = b;
         }
     }
     let mut out = vec![0xFF, 0xD8];

@@ -118,7 +118,7 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool) -> 
                 } else {
                     (0, (1i32 << width) - 1)
                 };
-                // a negative sum below 16 bits is read back differently by Pillow and bcdec, so it is never written
+                // Pillow does not sign extend a wrapped negative sum below 16 bits (docs/EXTERNAL_DEPS.md), so it is never written
                 let floor = if signed && width < 16 { 0 } else { floor };
                 let (lower, upper) = (low.max(floor - base), high.min(ceiling - base));
                 if lower > upper {
@@ -231,7 +231,7 @@ fn best(pixels: &Pixels, modes: &[usize], signed: bool) -> Candidate {
     best.unwrap_or_else(|| encode_mode(pixels, 10, 0, signed))
 }
 
-/// One BC6H block (BC6H_UF16 or, with `signed`, BC6H_SF16) for 16 linear RGB pixels, row-major.
+/// One BC6H block (`BC6H_UF16` or, with `signed`, `BC6H_SF16`) for 16 linear RGB pixels, row-major.
 pub(super) fn block(pixels: &Pixels, signed: bool) -> [u8; 16] {
     let modes: Vec<usize> = TWO_REGION_MODES.iter().chain(&ONE_REGION_MODES).copied().collect();
     best(pixels, &modes, signed).block

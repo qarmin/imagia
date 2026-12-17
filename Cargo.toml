@@ -92,7 +92,7 @@ svg = ["dep:miniz_oxide", "dep:roxmltree", "dep:skrifa", "dep:harfrust", "dep:fo
 # crates that do the work (not our own code)
 # clean-room camera raw decoder, see docs/FORMATS.md
 raw = ["jpeg", "jpeg-lossless", "dep:miniz_oxide", "resize"]
-resize = ["dep:fast_image_resize"]
+resize = ["dep:fast_image_resize", "dep:zerocopy"]
 # imageproc-like processing: morphology, warps, components, contours, drawing, Canny, corners, Hough, template matching
 proc = []
 
@@ -333,24 +333,12 @@ unused_result_ok = "warn"
 unwrap_used = "warn"
 verbose_file_reads = "warn"
 
-# Fire in existing code, fix gradually and drop from this list
-many_single_char_names = "allow" # 90 sites at adoption, fix gradually
+# Kept off on purpose
+many_single_char_names = "allow" # codec and colour math uses the names of the specifications (x, y, w, h, r, g, b, a, b, c, d)
 
-# Fire in existing code, fix gradually and drop from this list
-doc_markdown = "allow" # 202 sites at adoption, fix gradually
-inline_always = "allow" # 127 sites at adoption, fix gradually
-single_match_else = "allow" # 22 sites at adoption, fix gradually
-cast_ptr_alignment = "allow" # 13 sites at adoption, fix gradually
-decimal_bitwise_operands = "allow" # 11 sites at adoption, fix gradually
-verbose_bit_mask = "allow" # 8 sites at adoption, fix gradually
-manual_ilog2 = "allow" # 8 sites at adoption, fix gradually
-nonminimal_bool = "allow" # 7 sites at adoption, fix gradually
-redundant_closure_for_method_calls = "allow" # 6 sites at adoption, fix gradually
-if_not_else = "allow" # 5 sites at adoption, fix gradually
-tuple_array_conversions = "allow" # 5 sites at adoption, fix gradually
-manual_bit_width = "allow" # 4 sites at adoption, fix gradually
-naive_bytecount = "allow" # 4 sites at adoption, fix gradually
-imprecise_flops = "allow" # 3 sites at adoption, fix gradually
+inline_always = "allow" # forced inlining of small kernels in the hot loops of the codecs
+cast_ptr_alignment = "allow" # every site feeds an unaligned SIMD load or store (`loadu`, `storeu`)
+naive_bytecount = "allow" # counts over CFA patterns of four bytes
 
 [[example]]
 name = "thread_scaling"

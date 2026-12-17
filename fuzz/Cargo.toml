@@ -27,6 +27,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "repair"
+path = "fuzz_targets/repair.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "transform"
 path = "fuzz_targets/transform.rs"
 test = false

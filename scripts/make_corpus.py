@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable, Sequence
 from functools import cache
 from pathlib import Path
 
@@ -52,8 +53,8 @@ def have_encoder(name: str) -> bool:
     return f" {name} " in ffmpeg_encoders()
 
 
-def radial_alpha(size) -> Image.Image:
-    w, h = size
+def radial_alpha(size: tuple[int, ...]) -> Image.Image:
+    _w, _h = size
     a = Image.radial_gradient("L").resize(size)
     return Image.eval(a, lambda v: 255 - v)
 
@@ -61,7 +62,7 @@ def radial_alpha(size) -> Image.Image:
 class Master:
     """One shrunk source photo in every pixel layout the writers need, saved as lossless PNG/PPM files."""
 
-    def __init__(self, source: Path, index: int, size, workdir: Path):
+    def __init__(self, source: Path, index: int, size: tuple[int, int] | tuple[int, ...], workdir: Path) -> None:
         self.size = size
         self.name = f"src{index:02d}"
         rgb = Image.open(source).convert("RGB")
@@ -91,7 +92,7 @@ class Master:
 
 
 class Output:
-    def __init__(self, root: Path, small: bool):
+    def __init__(self, root: Path, small: bool) -> None:
         self.root = root
         self.small = small
         self.rows = []
@@ -102,12 +103,12 @@ class Output:
         d.mkdir(parents=True, exist_ok=True)
         return d / f"{name}.{ext}"
 
-    def record(self, fmt: str, path: Path, width: int, height: int, channels: int, bits: int):
+    def record(self, fmt: str, path: Path, width: int, height: int, channels: int, bits: int) -> None:
         if fmt in ("avif", "heif") and bits > 8:
             bits = 16
         self.rows.append((str(path.relative_to(self.root)), fmt, width, height, channels, bits))
 
-    def skip(self, fmt: str, why: str):
+    def skip(self, fmt: str, why: str) -> None:
         self.skipped.setdefault(fmt, why)
 
 
@@ -144,7 +145,7 @@ def scrub_isobmff(data: bytes) -> bytes:
     """Zeroes the creation and modification times of movie, track and media headers."""
     out = bytearray(data)
 
-    def walk(start, end):
+    def walk(start: int, end: int) -> None:
         at = start
         while at + 8 <= end:
             size = int.from_bytes(out[at : at + 4], "big")
@@ -174,7 +175,7 @@ def scrub_film_header(data: bytes) -> bytes:
     return head + data[2048:]
 
 
-def scrub(path: Path):
+def scrub(path: Path) -> None:
     data = path.read_bytes()
     for needle in PATH_NEEDLES:
         data = data.replace(needle, b"." * len(needle))
@@ -192,11 +193,11 @@ def scrub(path: Path):
         path.write_bytes(new)
 
 
-def gen_pillow(out: Output, m: Master):
+def gen_pillow(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def save(fmt, name, ext, image, channels, bits=8, **kwargs):
+    def save(fmt: str, name: str, ext: str, image: Image.Image, channels: int, bits: int = 8, **kwargs: object) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             image.save(p, **kwargs)
@@ -282,14 +283,14 @@ def gen_pillow(out: Output, m: Master):
     save("dds", "rgb-uncompressed", "dds", m.rgba, 4)
 
 
-def gen_magick(out: Output, m: Master):
+def gen_magick(out: Output, m: Master) -> None:
     if not have("magick"):
         out.skip("imagemagick formats", "magick not found")
         return
     t = m.tag()
     w, h = m.size
 
-    def conv(fmt, name, ext, src, channels, bits, *args, prefix=""):
+    def conv(fmt: str, name: str, ext: str, src: Path, channels: int, bits: int, *args: str, prefix: str = "") -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             run("magick", str(src), *args, f"{prefix}{p}")
@@ -532,7 +533,7 @@ def gen_magick(out: Output, m: Master):
     conv("psd", "rgb16", "psd", m.files["rgb"], 3, 16, "-depth", "16")
 
 
-def gen_ffmpeg(out: Output, m: Master):
+def gen_ffmpeg(out: Output, m: Master) -> None:
     if not have("ffmpeg"):
         out.skip("ffmpeg formats", "ffmpeg not found")
         return
@@ -540,7 +541,17 @@ def gen_ffmpeg(out: Output, m: Master):
     w, h = m.size
     src = m.files["rgb"]
 
-    def ff(fmt, name, ext, encoder, channels, bits, *args, enc_name=None, source=None, pix=None):
+    def ff(
+        fmt: str,
+        name: str,
+        ext: str,
+        channels: int,
+        bits: int,
+        *args: str,
+        enc_name: str | None = None,
+        source: Path | str | None = None,
+        pix: str | None = None,
+    ) -> None:
         if enc_name and not have_encoder(enc_name):
             out.skip(f"{fmt}/{name}", f"ffmpeg has no {enc_name}")
             return
@@ -548,7 +559,7 @@ def gen_ffmpeg(out: Output, m: Master):
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(source or src)]
         if pix:
             cmd += ["-pix_fmt", pix]
-        cmd += list(args) + [str(p)]
+        cmd += [*list(args), str(p)]
         try:
             run(*cmd)
         except subprocess.CalledProcessError:
@@ -562,7 +573,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-420-8bit",
         "avif",
-        None,
         3,
         8,
         "-c:v",
@@ -578,7 +588,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-444-8bit",
         "avif",
-        None,
         3,
         8,
         "-c:v",
@@ -594,7 +603,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-420-10bit",
         "avif",
-        None,
         3,
         10,
         "-c:v",
@@ -610,7 +618,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-gray",
         "avif",
-        None,
         1,
         8,
         "-c:v",
@@ -627,7 +634,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "avif",
         "libaom-alpha",
         "avif",
-        None,
         4,
         8,
         "-c:v",
@@ -640,14 +646,13 @@ def gen_ffmpeg(out: Output, m: Master):
         pix="yuva420p",
         source=m.files["rgba"],
     )
-    ff("avif", "svtav1-420", "avif", None, 3, 8, "-c:v", "libsvtav1", "-crf", "35", enc_name="libsvtav1", pix="yuv420p")
-    ff("avif", "rav1e-420", "avif", None, 3, 8, "-c:v", "librav1e", "-qp", "100", enc_name="librav1e", pix="yuv420p")
-    ff("webp", "ffmpeg-lossy", "webp", None, 3, 8, "-c:v", "libwebp", "-quality", "70", enc_name="libwebp")
+    ff("avif", "svtav1-420", "avif", 3, 8, "-c:v", "libsvtav1", "-crf", "35", enc_name="libsvtav1", pix="yuv420p")
+    ff("avif", "rav1e-420", "avif", 3, 8, "-c:v", "librav1e", "-qp", "100", enc_name="librav1e", pix="yuv420p")
+    ff("webp", "ffmpeg-lossy", "webp", 3, 8, "-c:v", "libwebp", "-quality", "70", enc_name="libwebp")
     ff(
         "webp",
         "ffmpeg-lossless-alpha",
         "webp",
-        None,
         4,
         8,
         "-c:v",
@@ -657,13 +662,12 @@ def gen_ffmpeg(out: Output, m: Master):
         enc_name="libwebp",
         source=m.files["rgba"],
     )
-    ff("jxl", "lossless", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl")
-    ff("jxl", "lossy-d1", "jxl", None, 3, 8, "-c:v", "libjxl", "-distance", "1", enc_name="libjxl")
+    ff("jxl", "lossless", "jxl", 3, 8, "-c:v", "libjxl", "-distance", "0", enc_name="libjxl")
+    ff("jxl", "lossy-d1", "jxl", 3, 8, "-c:v", "libjxl", "-distance", "1", enc_name="libjxl")
     ff(
         "jxl",
         "lossy-d3-effort3",
         "jxl",
-        None,
         3,
         8,
         "-c:v",
@@ -678,7 +682,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "lossless-alpha",
         "jxl",
-        None,
         4,
         8,
         "-c:v",
@@ -692,7 +695,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "gray-lossless",
         "jxl",
-        None,
         1,
         8,
         "-c:v",
@@ -707,7 +709,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "jxl",
         "lossless-16bit",
         "jxl",
-        None,
         3,
         16,
         "-c:v",
@@ -718,13 +719,12 @@ def gen_ffmpeg(out: Output, m: Master):
         source=m.png16["rgb"],
         pix="rgb48le",
     )
-    ff("jpeg2000", "ffmpeg-jpeg2000-lossless", "jp2", None, 3, 8, "-c:v", "jpeg2000", "-pred", "1", enc_name="jpeg2000")
-    ff("jpeg-ls", "ffmpeg-lossless-rgb", "jls", None, 3, 8, "-c:v", "jpegls", enc_name="jpegls")
+    ff("jpeg2000", "ffmpeg-jpeg2000-lossless", "jp2", 3, 8, "-c:v", "jpeg2000", "-pred", "1", enc_name="jpeg2000")
+    ff("jpeg-ls", "ffmpeg-lossless-rgb", "jls", 3, 8, "-c:v", "jpegls", enc_name="jpegls")
     ff(
         "jpeg-ls",
         "ffmpeg-near-lossless-gray",
         "jls",
-        None,
         1,
         8,
         "-c:v",
@@ -735,13 +735,12 @@ def gen_ffmpeg(out: Output, m: Master):
         source=m.files["gray"],
         pix="gray",
     )
-    ff("jpeg-lossless", "ffmpeg-ljpeg-rgb", "ljpg", None, 3, 8, "-c:v", "ljpeg", enc_name="ljpeg", pix="bgr24")
-    ff("exr", "half-rgb", "exr", None, 3, 16, "-c:v", "exr", "-format", "half", enc_name="exr")
+    ff("jpeg-lossless", "ffmpeg-ljpeg-rgb", "ljpg", 3, 8, "-c:v", "ljpeg", enc_name="ljpeg", pix="bgr24")
+    ff("exr", "half-rgb", "exr", 3, 16, "-c:v", "exr", "-format", "half", enc_name="exr")
     ff(
         "exr",
         "float-rgb-zip16",
         "exr",
-        None,
         3,
         32,
         "-c:v",
@@ -756,7 +755,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgb-none",
         "exr",
-        None,
         3,
         16,
         "-c:v",
@@ -771,7 +769,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgb-zip1",
         "exr",
-        None,
         3,
         16,
         "-c:v",
@@ -786,7 +783,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "float-rgba-rle",
         "exr",
-        None,
         4,
         32,
         "-c:v",
@@ -802,7 +798,6 @@ def gen_ffmpeg(out: Output, m: Master):
         "exr",
         "half-rgba-rle",
         "exr",
-        None,
         4,
         16,
         "-c:v",
@@ -814,16 +809,16 @@ def gen_ffmpeg(out: Output, m: Master):
         enc_name="exr",
         source=m.files["rgba"],
     )
-    ff("hdr", "radiance-ffmpeg", "hdr", None, 3, 32, "-c:v", "hdr", enc_name="hdr")
-    ff("qoi", "ffmpeg-rgba", "qoi", None, 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
-    ff("dpx", "rgb10-ffmpeg", "dpx", None, 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
+    ff("hdr", "radiance-ffmpeg", "hdr", 3, 32, "-c:v", "hdr", enc_name="hdr")
+    ff("qoi", "ffmpeg-rgba", "qoi", 4, 8, "-c:v", "qoi", enc_name="qoi", source=m.files["rgba"])
+    ff("dpx", "rgb10-ffmpeg", "dpx", 3, 10, "-c:v", "dpx", enc_name="dpx", pix="gbrp10le")
 
 
-def gen_cli(out: Output, m: Master):
+def gen_cli(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
 
-    def cli(fmt, name, ext, tool, cmdfn, channels, bits):
+    def cli(fmt: str, name: str, ext: str, tool: str, cmdfn: Callable, channels: int, bits: int) -> None:
         if not have(tool):
             out.skip(f"{fmt}/{name}", f"{tool} not installed")
             return
@@ -1140,6 +1135,27 @@ def gen_cli(out: Output, m: Master):
     )
     cli(
         "jpeg",
+        "cjpeg-progressive-restart",
+        "jpg",
+        "cjpeg",
+        lambda p: [
+            "cjpeg",
+            "-progressive",
+            "-restart",
+            "2",
+            "-sample",
+            "1x1",
+            "-quality",
+            "85",
+            "-outfile",
+            str(p),
+            str(m.workdir / f"{m.name}_rgb.ppm"),
+        ],
+        3,
+        8,
+    )
+    cli(
+        "jpeg",
         "cjpeg-sampling-1x2-440",
         "jpg",
         "cjpeg",
@@ -1397,7 +1413,7 @@ def gen_cli(out: Output, m: Master):
     )
 
 
-def gen_more(out: Output, m: Master):
+def gen_more(out: Output, m: Master) -> None:
     """Further variants from the missing-variant list of docs/TODO.md: scans, progressions, layers, filters, compressions."""
     t = m.tag()
     w, h = m.size
@@ -1406,7 +1422,17 @@ def gen_more(out: Output, m: Master):
     pgm = m.workdir / f"{m.name}_gray.pgm"
     pgm16 = m.workdir / f"{m.name}_gray16.pgm"
 
-    def tool(fmt, name, ext, exe, args, channels, bits, stdout=False, size=None):
+    def tool(
+        fmt: str,
+        name: str,
+        ext: str,
+        exe: str,
+        args: list,
+        channels: int,
+        bits: int,
+        stdout: bool = False,
+        size: tuple[int, int] | None = None,
+    ) -> None:
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return
@@ -1429,7 +1455,17 @@ def gen_more(out: Output, m: Master):
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick(fmt, name, ext, src, channels, bits, *args, prefix="", size=None):
+    def magick(
+        fmt: str,
+        name: str,
+        ext: str,
+        src: Path,
+        channels: int,
+        bits: int,
+        *args: str,
+        prefix: str = "",
+        size: tuple[int, int] | None = None,
+    ) -> None:
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
 
     scans = m.workdir / "scans.txt"
@@ -1519,7 +1555,6 @@ def gen_more(out: Output, m: Master):
         12,
     )
 
-    ppm_in = lambda p: ppm  # noqa: E731
     for name, args, ch, bits in (
         ("lrcp-layers", ["-p", "LRCP", "-r", "20,10,1"], 3, 8),
         ("rlcp", ["-p", "RLCP", "-n", "4"], 3, 8),
@@ -1740,7 +1775,6 @@ def gen_more(out: Output, m: Master):
         ("tune-ssim-tiles", ["--tilerowslog2", "1", "--tilecolslog2", "1", "-q", "60"], 3, 8, rgb),
         ("sequence-two-frames", ["-q", "60", "--timescale", "10", "--duration", "5"], 3, 8, rgb),
     ):
-        extra = [rgba if name.startswith("sequence") else None]
         files = [src, rgba] if name.startswith("sequence") else [src]
         tool(
             "avif",
@@ -1958,8 +1992,11 @@ def gen_more(out: Output, m: Master):
         8,
     )
     ycc = m.rgb.convert("YCbCr")
-    y_plane, cb_plane, cr_plane = (b.tobytes() for b in ycc.split())
-    half = lambda band: band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()  # noqa: E731
+    y_plane, _cb_plane, _cr_plane = (b.tobytes() for b in ycc.split())
+
+    def half(band: Image.Image) -> bytes:
+        return band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()
+
     sub = m.workdir / f"{m.name}_ycc420.raw"
     sub.write_bytes(y_plane + half(ycc.split()[1]) + half(ycc.split()[2]))
     tool(
@@ -2021,12 +2058,11 @@ def gen_more(out: Output, m: Master):
     )
 
 
-
-def png_insert(data: bytes, chunks) -> bytes:
+def png_insert(data: bytes, chunks: list[tuple[bytes, bytes]]) -> bytes:
     """Inserts the (type, body) chunks right before the first IDAT."""
     import zlib
 
-    def pack(kind, body):
+    def pack(kind: bytes, body: bytes) -> bytes:
         return len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
 
     out, at, done = [data[:8]], 8, False
@@ -2050,7 +2086,7 @@ def plte_entries(data: bytes) -> int:
     return 0
 
 
-def gen_extra(out: Output, m: Master):
+def gen_extra(out: Output, m: Master) -> None:
     """Hand-built and patched files: PNG chunks, PNM comments, PFM scale, CUR, TGA, BMP, XBM, PCX."""
     import io
     import struct
@@ -2059,15 +2095,17 @@ def gen_extra(out: Output, m: Master):
     w, h = m.size
     rgb8 = m.rgb.tobytes()
     gray8 = m.gray.tobytes()
-    triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3]))
+    triples = list(zip(rgb8[0::3], rgb8[1::3], rgb8[2::3], strict=False))
 
-    def put(fmt, name, ext, data, channels, bits, size=None):
+    def put(
+        fmt: str, name: str, ext: str, data: bytes, channels: int, bits: int, size: tuple[int, int] | None = None
+    ) -> None:
         p = out.path(fmt, f"{t}-{name}", ext)
         p.write_bytes(data)
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick_bytes(name, *args):
+    def magick_bytes(name: str, *args: str) -> bytes:
         p = m.workdir / name
         run("magick", *args[:-1], args[-1] + str(p))
         return p.read_bytes()
@@ -2128,7 +2166,7 @@ def gen_extra(out: Output, m: Master):
         data[12:14] = (7).to_bytes(2, "little")
         put("ico", "cur-hotspot", "cur", bytes(data), 4, 8, size=side)
 
-    def tga(pixel_type, bpp, pixels, descriptor, extension=None):
+    def tga(pixel_type: int, bpp: int, pixels: bytes, descriptor: int, extension: bytes | None = None) -> bytes:
         head = (
             bytes([0, 0, pixel_type])
             + bytes(9)
@@ -2149,7 +2187,9 @@ def gen_extra(out: Output, m: Master):
     put("tga", "rgb-extension-area", "tga", tga(2, 24, bgr, 0x20, extension), 3, 8)
     put("tga", "rgba-extension-alpha", "tga", tga(2, 32, bgra, 0x20 | 8, extension), 4, 8)
 
-    def bmp(header_size, bit_count, compression, pixels, masks=b"", height=None):
+    def bmp(
+        header_size: int, bit_count: int, compression: int, pixels: bytes, masks: bytes = b"", height: int | None = None
+    ) -> bytes:
         info = (
             struct.pack(
                 "<IiiHHIIiiII",
@@ -2217,7 +2257,7 @@ def gen_extra(out: Output, m: Master):
         ):
             p = out.path("webp", f"{t}-webpmux-anmf-{name}", "webp")
             cmd = ["webpmux"]
-            for (webp, x, y), flag in zip(parts, flags):
+            for (webp, x, y), flag in zip(parts, flags, strict=False):
                 cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
             run(*cmd, "-o", str(p))
             out.record("webp", p, w, h, 4, 8)
@@ -2240,8 +2280,8 @@ def gen_extra(out: Output, m: Master):
         )
         out.record("jpeg", p16, w, h, 3, 8)
 
-    def tiff(samples_per_pixel, bits_per_sample, photometric, data, extra=()):
-        entries = [
+    def tiff(samples_per_pixel: int, bits_per_sample: int, photometric: int, data: bytes, extra: tuple = ()) -> bytes:
+        entries: list[tuple[int, int, int, int | tuple[int, ...]]] = [
             (256, 4, 1, w),
             (257, 4, 1, h),
             (258, 3, samples_per_pixel, bits_per_sample),
@@ -2278,7 +2318,7 @@ def gen_extra(out: Output, m: Master):
         ifd = struct.pack("<H", len(entries)) + b"".join(rows) + bytes(4)
         return b"II*\0" + struct.pack("<I", ifd_at) + data + bytes(len(data) % 2) + ifd + tail
 
-    def rgbe(r, g, b):
+    def rgbe(r: float, g: float, b: float) -> bytes:
         peak = max(r, g, b)
         if peak < 1e-32:
             return bytes(4)
@@ -2298,8 +2338,10 @@ def gen_extra(out: Output, m: Master):
         (m.rgb if pf == "BC5" else m.rgba).save(target, pixel_format=pf)
         out.record("dds", target, w, h, 3 if pf == "BC5" else 4, 8)
 
-    def tiff_ycbcr(data, luma=None, reference=None):
-        rat = lambda vals: b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)  # noqa: E731
+    def tiff_ycbcr(data: bytes, luma: Sequence[float] | None = None, reference: Sequence[int] | None = None) -> bytes:
+        def rat(vals: Sequence[float]) -> bytes:
+            return b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)
+
         items: list[tuple[int, int, int, list[int] | bytes]] = [
             (256, 4, 1, [w]),
             (257, 4, 1, [h]),
@@ -2350,7 +2392,7 @@ def gen_extra(out: Output, m: Master):
     put("tiff", "ycbcr-444-bt709", "tif", tiff_ycbcr(ycc, luma=(0.2126, 0.7152, 0.0722)), 3, 8)
     put("tiff", "ycbcr-444-studio-range", "tif", tiff_ycbcr(studio, reference=(16, 235, 128, 240, 128, 240)), 3, 8)
 
-    def pack12(values):
+    def pack12(values: list[int]) -> bytes:
         out = bytearray()
         for i in range(0, len(values), 2):
             a = values[i]
@@ -2375,20 +2417,17 @@ def gen_extra(out: Output, m: Master):
 
     row_bytes = (w + 7) // 8
     bits = m.gray.convert("1").tobytes()
-    reverse = lambda b: int(f"{b:08b}"[::-1], 2)  # noqa: E731
+
+    def reverse(b: int) -> int:
+        return int(f"{b:08b}"[::-1], 2)
+
     words = []
     for y in range(h):
         row = bits[y * row_bytes : (y + 1) * row_bytes].ljust((row_bytes + 1) // 2 * 2, b"\0")
-        for i in range(0, len(row), 2):
-            words.append(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}")
-    x10 = (
-        f"#define corpus_width {w}\n#define corpus_height {h}\nstatic short corpus_bits[] = {{\n"
-        + ",".join(words)
-        + "};\n"
-    )
+        words.extend(f"0x{reverse(~row[i + 1] & 255) << 8 | reverse(~row[i] & 255):04x}" for i in range(0, len(row), 2))
 
 
-def patch_dpx_packing(out: Output, m: Master):
+def patch_dpx_packing(out: Output, m: Master) -> None:
     t = m.tag()
     w, h = m.size
     src = out.root / "dpx" / f"{t}-rgb10.dpx"
@@ -2431,7 +2470,7 @@ def jp2_with_icc(data: bytes, icc: bytes) -> bytes:
     return data
 
 
-def gen_closeout(out: Output, m: Master):
+def gen_closeout(out: Output, m: Master) -> None:
     """The remaining corpus gaps of docs/TODO.md that tools in the container can fill."""
 
     t = m.tag()
@@ -2439,10 +2478,19 @@ def gen_closeout(out: Output, m: Master):
     rgb, rgba = m.files["rgb"], m.files["rgba"]
     ppm = m.workdir / f"{m.name}_rgb.ppm"
     ppm16 = m.workdir / f"{m.name}_rgb16.ppm"
-    pgm16 = m.workdir / f"{m.name}_gray16.pgm"
     icc_png = m.workdir / f"{m.name}_icc.png"
 
-    def tool(fmt, name, ext, exe, args, channels, bits, size=None, stdout=False):
+    def tool(
+        fmt: str,
+        name: str,
+        ext: str,
+        exe: str,
+        args: list,
+        channels: int,
+        bits: int,
+        size: tuple[int, int] | None = None,
+        stdout: bool = False,
+    ) -> Path | None:
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return None
@@ -2514,7 +2562,7 @@ def gen_closeout(out: Output, m: Master):
         ):
             p = out.path("webp", f"{t}-webpmux-{name}", "webp")
             cmd = ["webpmux"]
-            for (webp, x, y), flag in zip(parts, flags):
+            for (webp, x, y), flag in zip(parts, flags, strict=False):
                 cmd += ["-frame", str(webp), flag.format(x=x, y=y)]
             run(*cmd, "-o", str(p))
             out.record("webp", p, w, h, 4, 8)
@@ -2599,7 +2647,8 @@ def dicom_first_frame(path: Path) -> bytes:
     data = path.read_bytes()
     at = data.find(b"\xe0\x7f\x10\x00OB")
     if at < 0:
-        raise ValueError("no encapsulated pixel data")
+        msg = "no encapsulated pixel data"
+        raise ValueError(msg)
     pos = at + 12
     items = []
     while data[pos : pos + 4] == b"\xfe\xff\x00\xe0":
@@ -2609,7 +2658,7 @@ def dicom_first_frame(path: Path) -> bytes:
     return items[1]
 
 
-def gen_dicom(out: Output, m: Master):
+def gen_dicom(out: Output, m: Master) -> None:
     """DCMTK encoders produce the JPEG, JPEG-LS and lossless JPEG variants; the codestream is taken out of the DICOM
     wrapper and stored with the other files of its format, so DICOM files themselves are not part of the corpus."""
     if not (have("img2dcm") and have("dcmcjpeg") and have("dcmcjpls")):
@@ -2624,7 +2673,7 @@ def gen_dicom(out: Output, m: Master):
         out.skip("dcmtk variants", "img2dcm failed")
         return
 
-    def enc(fmt, name, ext, bits, tool, *args):
+    def enc(fmt: str, name: str, ext: str, bits: int, tool: str, *args: str) -> None:
         wrapped = m.workdir / f"{name}.dcm"
         try:
             run(tool, *args, str(base), str(wrapped))
@@ -2643,7 +2692,7 @@ def gen_dicom(out: Output, m: Master):
     enc("jpeg", "dcmtk-progressive", "jpg", 8, "dcmcjpeg", "+ep")
 
 
-def prepare_extras(m: Master):
+def prepare_extras(m: Master) -> None:
     m.rgb.save(m.workdir / f"{m.name}_rgb.ppm")
     m.rgb.save(m.workdir / f"{m.name}_rgb.bmp")
     m.rgb.save(m.workdir / "recompress.jpg", quality=90)
@@ -2651,7 +2700,7 @@ def prepare_extras(m: Master):
     run("magick", str(m.files["gray"]), "-depth", "16", str(m.workdir / f"{m.name}_gray16.pgm"))
 
 
-def write_broken_set(target: Path, root: Path, rows):
+def write_broken_set(target: Path, root: Path, rows: list) -> None:
     """One truncated and one damaged copy of the smallest 61x37 file of every format (`tests/all/corpus_hostile.rs` reads them)."""
     if target.exists():
         shutil.rmtree(target)
@@ -2662,7 +2711,7 @@ def write_broken_set(target: Path, root: Path, rows):
             size = (root / r[0]).stat().st_size
             if r[1] not in chosen or size < chosen[r[1]][0]:
                 chosen[r[1]] = (size, r[0])
-    for fmt, (_, rel) in sorted(chosen.items()):
+    for _fmt, (_, rel) in sorted(chosen.items()):
         data = (root / rel).read_bytes()
         name, ext = Path(rel).stem, Path(rel).suffix
         (target / f"{name}.truncated{ext}").write_bytes(data[: max(len(data) * 55 // 100, 1)])
@@ -2673,7 +2722,7 @@ def write_broken_set(target: Path, root: Path, rows):
         (target / f"{name}.damaged{ext}").write_bytes(bytes(damaged))
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bench", action="store_true", help="large files into tmp/bench_corpus (not committed)")
     ap.add_argument(

@@ -85,7 +85,7 @@ fn divisors(table: &[u16; 64]) -> Divisors {
     };
     for (i, &q) in table.iter().enumerate() {
         let divisor = u32::from(q) << 3;
-        let b = 31 - divisor.leading_zeros();
+        let b = divisor.ilog2();
         let mut r = 16 + b;
         let mut fq = (1_u32 << r) / divisor;
         let fr = (1_u32 << r) % divisor;
@@ -266,7 +266,7 @@ struct Component {
     table: usize,
     width_in_blocks: usize,
     height_in_blocks: usize,
-    /// The current MCU row of this component (8 * v rows), padded to whole blocks, `stride` = width_in_blocks * 8.
+    /// The current MCU row of this component (8 * v rows), padded to whole blocks, `stride` = `width_in_blocks` * 8.
     plane: Vec<u8>,
     stride: usize,
 }
@@ -878,6 +878,12 @@ fn encode_impl<const AVX2: bool>(
         ColorType::Gray => true,
         ColorType::Rgb | ColorType::Rgba => false,
         ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray with alpha; drop the alpha first")),
+        ColorType::Cmyk => {
+            return Err(Error::unsupported(
+                CODEC,
+                "CMYK in this JPEG mode; Encode::Jpeg and Encode::JpegYcck write it",
+            ));
+        }
     };
     let (w, h) = (image.width() as usize, image.height() as usize);
     let width = u16::try_from(w).map_err(|_| Error::unsupported(CODEC, "width above 65535"))?;

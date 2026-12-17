@@ -20,15 +20,15 @@ class Rule(NamedTuple):
     file: str
     reason: str
 
-    def matches(self, impl, fmt, file):
+    def matches(self, impl: str, fmt: str, file: str) -> bool:
         return self.impl in ("*", impl) and self.format in ("*", fmt) and re.search(self.file, file) is not None
 
 
-def skip(impl, fmt, file, reason):
+def skip(impl: str, fmt: str, file: str, reason: str) -> Rule:
     return Rule("skip", impl, fmt, file, reason)
 
 
-def diff(impl, fmt, file, reason):
+def diff(impl: str, fmt: str, file: str, reason: str) -> Rule:
     return Rule("diff", impl, fmt, file, reason)
 
 
@@ -89,9 +89,7 @@ RULES = [
     ),
     diff("magick", "psd", r"rgba", "unverified: alpha of PSD"),
     diff("ffmpeg", "tiff", r"jpeg-ycbcr", "ffmpeg decodes YCbCr JPEG in TIFF differently; imagia equals ImageMagick"),
-    diff(
-        "xwdtopnm", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"
-    ),
+    diff("xwdtopnm", "*", r".", "xwdtopnm differs on some files; on rgb-magick.xwd imagia equals ImageMagick exactly"),
     diff(
         "oiiotool",
         "*",
@@ -137,7 +135,7 @@ MAGICK_MODULES = {"jxl": "JXL", "avif": "AVIF", "heif": "HEIC", "webp": "WEBP", 
 
 
 @cache
-def magick_modules():
+def magick_modules() -> set[str]:
     if not shutil.which("magick"):
         return set()
     out = subprocess.run(["magick", "-list", "format"], capture_output=True, text=True).stdout
@@ -145,16 +143,16 @@ def magick_modules():
     return {r[0].rstrip("*") for r in rows if len(r) > 2 and r[2].startswith("r")}
 
 
-def find(action, impl, fmt, file):
+def find(action: str, impl: str, fmt: str, file: str) -> Rule | None:
     return next((r for r in RULES if r.action == action and r.matches(impl, fmt, file)), None)
 
 
-def no_delegate(impl, fmt):
+def no_delegate(impl: str, fmt: str) -> bool:
     module = MAGICK_MODULES.get(fmt)
     return impl == "magick" and module is not None and module not in magick_modules()
 
 
-def skipped(impl, op, fmt, file):
+def skipped(impl: str, op: str, fmt: str, file: str) -> str | None:
     """Why this decode item is not run, or None."""
     if not ENABLED or op != "decode":
         return None
@@ -164,7 +162,7 @@ def skipped(impl, op, fmt, file):
     return rule.reason if rule else None
 
 
-def reclassify(row):
+def reclassify(row: dict) -> dict | None:
     """The row as it counts now: a failed row of a skipped item disappears, a known mismatch becomes `known_diff`."""
     if not ENABLED or row["operation"] != "decode":
         return row

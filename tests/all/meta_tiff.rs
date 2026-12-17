@@ -1,11 +1,12 @@
-//! Metadata of TIFF and BigTIFF files: listing, stripping and editing without touching the image data.
+//! Metadata of TIFF and `BigTIFF` files: listing, stripping and editing without touching the image data.
 #![cfg(all(feature = "tiff", feature = "metadata"))]
 #![allow(clippy::unwrap_used, clippy::print_stderr)]
 
 use std::path::{Path, PathBuf};
 
 use imagia::{
-    ColorType, Encode, Image, Kind, MetadataKinds, decode, edit_exif, edit_iptc, edit_xmp, inspect, meta::Iptc,
+    ColorType, Encode, Image, Kind, MetadataKinds, decode, edit_exif, edit_iptc, edit_xmp, inspect,
+    meta::{Ifd, Iptc, Tag},
     read_exif, read_iptc, read_xmp, strip_metadata, strip_metadata_file,
 };
 
@@ -278,4 +279,164 @@ fn metadata_struct_carries_iptc_of_tiff() {
     let embedded = imagia::embed_metadata(&tiff(), &meta).unwrap();
     assert_eq!(read_iptc(&embedded).unwrap().unwrap().get("Keywords"), ["k1", "k2"]);
     assert_eq!(decode(&embedded).unwrap(), decode(&tiff()).unwrap());
+}
+
+#[test]
+fn icc_and_xmp_are_embedded_in_big_tiff_files() {
+    let image = Image::from_u8(
+        40,
+        24,
+        ColorType::Rgb,
+        (0..40 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect(),
+    )
+    .unwrap();
+    let xmp = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq><rdf:li>Bob</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>"#.to_vec();
+    let xmp2 = String::from_utf8(xmp.clone())
+        .unwrap()
+        .replace("Bob", "Carol")
+        .into_bytes();
+    let icc: Vec<u8> = (0..300).map(|i| (i * 7 % 256) as u8).collect();
+    {
+        let compression = imagia::TiffCompression::None;
+        let plain = image
+            .encode(Encode::BigTiff {
+                compression,
+                tile: None,
+            })
+            .unwrap();
+        let meta = imagia::Metadata {
+            icc: Some(icc.clone()),
+            xmp: Some(xmp.clone()),
+            ..Default::default()
+        };
+        let tagged = imagia::embed_metadata(&plain, &meta).unwrap();
+        assert_eq!(&tagged[2..4], &43u16.to_le_bytes());
+        let back = imagia::metadata(&tagged).unwrap();
+        assert_eq!(back.icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(back.xmp.as_deref(), Some(xmp.as_slice()));
+        assert_eq!(decode(&tagged).unwrap(), decode(&plain).unwrap());
+        let replaced = imagia::embed_metadata(
+            &tagged,
+            &imagia::Metadata {
+                xmp: Some(xmp2.clone()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let back = imagia::metadata(&replaced).unwrap();
+        assert_eq!(back.icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(back.xmp.as_deref(), Some(xmp2.as_slice()));
+        let with_iptc = edit_iptc(&replaced, |i| i.set("Keywords", &["k1", "k2"]))
+            .unwrap()
+            .into_owned();
+        assert_eq!(read_iptc(&with_iptc).unwrap().unwrap().get("Keywords"), ["k1", "k2"]);
+        let cleared = edit_iptc(&with_iptc, |i| {
+            *i = Iptc::default();
+            Ok(())
+        })
+        .unwrap()
+        .into_owned();
+        assert!(read_iptc(&cleared).unwrap().is_none());
+        let no_xmp = edit_xmp(&cleared, |x| {
+            *x = imagia::meta::Xmp::default();
+            Ok(())
+        })
+        .unwrap()
+        .into_owned();
+        assert!(imagia::metadata(&no_xmp).unwrap().xmp.is_none());
+        assert_eq!(imagia::metadata(&no_xmp).unwrap().icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(decode(&no_xmp).unwrap(), decode(&plain).unwrap());
+        if have("exiftool", "-ver") {
+            let d = dir("big_embed");
+            let path = d.join("tagged.tif");
+            std::fs::write(&path, &tagged).unwrap();
+            let listing = exiftool(&path, &["-a", "-G1", "-s"]);
+            assert!(listing.contains("Bob"), "{listing}");
+            assert!(listing.contains("ICC") || listing.contains("Profile"), "{listing}");
+        }
+        imagia::embed_metadata(
+            &plain,
+            &imagia::Metadata {
+                exif: Some(vec![0; 8]),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    }
+}
+
+#[test]
+fn exif_tags_are_edited_in_big_tiff_files() {
+    let image = Image::from_u8(
+        40,
+        24,
+        ColorType::Rgb,
+        (0..40 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect(),
+    )
+    .unwrap();
+    let plain = image
+        .encode(Encode::BigTiff {
+            compression: imagia::TiffCompression::None,
+            tile: None,
+        })
+        .unwrap();
+    assert!(
+        read_exif(&plain)
+            .unwrap()
+            .unwrap()
+            .entries()
+            .iter()
+            .all(|e| !e.removable() || e.tag.ifd != Ifd::Exif)
+    );
+    let edited = edit_exif(&plain, |e| {
+        e.set(Tag::MAKE, "Imagia Cameras")?;
+        e.set(Tag::ORIENTATION, 6_u16)?;
+        e.set(Tag::DATE_TIME_ORIGINAL, "2024:05:06 07:08:09")?;
+        e.set(Tag::GPS_LATITUDE, vec![(52, 1), (13, 1), (0, 1)])
+    })
+    .unwrap()
+    .into_owned();
+    assert_eq!(decode(&edited).unwrap(), decode(&plain).unwrap());
+    let exif = read_exif(&edited).unwrap().unwrap();
+    assert_eq!(exif.make().as_deref(), Some("Imagia Cameras"));
+    assert_eq!(exif.date_time_original().as_deref(), Some("2024:05:06 07:08:09"));
+    assert_eq!(exif.get(Tag::ORIENTATION).and_then(|v| v.as_u32()), Some(6));
+    assert!(exif.get(Tag::GPS_LATITUDE).is_some());
+    assert_eq!(
+        imagia::metadata(&edited).unwrap().orientation,
+        Some(imagia::ops::Orientation::from_exif(6).unwrap())
+    );
+    let unchanged = edit_exif(&edited, |e| e.set(Tag::MAKE, "Imagia Cameras")).unwrap();
+    assert!(matches!(unchanged, std::borrow::Cow::Borrowed(_)));
+    let removed = edit_exif(&edited, |e| {
+        e.remove(Tag::MAKE)?;
+        e.remove(Tag::DATE_TIME_ORIGINAL).map(drop)
+    })
+    .unwrap()
+    .into_owned();
+    let exif = read_exif(&removed).unwrap().unwrap();
+    assert!(exif.make().is_none() && exif.date_time_original().is_none());
+    assert!(exif.get(Tag::GPS_LATITUDE).is_some());
+
+    let embedded = imagia::embed_metadata(
+        &plain,
+        &imagia::Metadata {
+            exif: Some(read_exif(&edited).unwrap().unwrap().into_bytes()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        read_exif(&embedded).unwrap().unwrap().make().as_deref(),
+        Some("Imagia Cameras")
+    );
+    if have("exiftool", "-ver") {
+        let d = dir("big_exif");
+        let path = d.join("exif.tif");
+        std::fs::write(&path, &edited).unwrap();
+        let listing = exiftool(&path, &["-a", "-G1", "-s"]);
+        for expected in ["Imagia Cameras", "2024:05:06 07:08:09", "GPSLatitude"] {
+            assert!(listing.contains(expected), "{expected} in {listing}");
+        }
+    }
 }

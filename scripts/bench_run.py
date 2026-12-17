@@ -12,6 +12,9 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import IO
+
+from benchlib.plan import Item
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -21,17 +24,17 @@ from benchlib.impls import ROOT
 
 MODES = {
     # warm-up runs, measured iterations, per-item limit in seconds
-    "slow": dict(warmup=1, iters=5, limit_s=20.0),
-    "fast": dict(warmup=0, iters=1, limit_s=20.0),
-    "ultrafast": dict(warmup=0, iters=1, limit_s=10.0),
+    "slow": {"warmup": 1, "iters": 5, "limit_s": 20.0},
+    "fast": {"warmup": 0, "iters": 1, "limit_s": 20.0},
+    "ultrafast": {"warmup": 0, "iters": 1, "limit_s": 10.0},
 }
 
 
-def split(value):
+def split(value: str | None) -> list[str] | None:
     return [v for v in value.split(",") if v] if value else None
 
 
-def parse():
+def parse() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command", choices=["run", "status", "list"])
     ap.add_argument("mode", nargs="?", default="slow", choices=list(MODES))
@@ -78,7 +81,7 @@ def parse():
     return ap.parse_args()
 
 
-def cpu_model():
+def cpu_model() -> str:
     """The processor name instead of the host name, so results of equal machines share one key and no host is published."""
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -89,7 +92,7 @@ def cpu_model():
     return platform.processor() or platform.machine()
 
 
-def list_impls():
+def list_impls() -> None:
     from benchlib.impls import REGISTRY, version_of
 
     print(
@@ -104,20 +107,20 @@ def list_impls():
 
 
 class Tee:
-    def __init__(self, *streams):
+    def __init__(self, *streams: IO[str]) -> None:
         self.streams = streams
 
-    def write(self, text):
+    def write(self, text: str) -> None:
         for s in self.streams:
             s.write(text)
             s.flush()
 
-    def flush(self):
+    def flush(self) -> None:
         for s in self.streams:
             s.flush()
 
 
-def start_log(mode):
+def start_log(mode: str) -> Path:
     log_dir = plan.TMP / "bench_logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     path = log_dir / f"{mode}-{time.strftime('%Y%m%d-%H%M%S')}.log"
@@ -126,7 +129,7 @@ def start_log(mode):
     return path
 
 
-def main():
+def main() -> None:
     a = parse()
     known.ENABLED = not a.no_known
     if a.command == "list":
@@ -157,7 +160,7 @@ def main():
         a.smoke,
         largest=a.largest,
     )
-    keys = [(results.key_of(execute.base_row(cfg, it, None)), it.format) for it in items]
+    keys = [(results.key_of(execute.base_row(cfg, it)), it.format) for it in items]
     rows = results.read_rows(csv_path)
     print(f"{a.mode}: {len(items)} planned items, {len(rows)} rows in {csv_path} (machine {machine})")
     if a.command == "status":
@@ -165,12 +168,12 @@ def main():
         return None
     by_key = {results.key_of(r): r for r in rows}
 
-    def pending(k):
+    def pending(k: tuple) -> bool:
         if a.rerun == "all" or k not in by_key:
             return True
         return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES | {"mismatch"}
 
-    todo = [(it, k) for it, (k, _) in zip(items, keys) if pending(k)]
+    todo = [(it, k) for it, (k, _) in zip(items, keys, strict=False) if pending(k)]
     already = len(items) - len(todo)
     if a.dry_run or not todo:
         print(
@@ -195,7 +198,7 @@ def main():
     for s in range(jobs):
         slots.put(s)
 
-    def summary():
+    def summary() -> None:
         with lock:
             latest = {results.key_of(r): r for r in state["rows"]}
             print("---- summary ----")
@@ -204,20 +207,20 @@ def main():
 
     signal.signal(signal.SIGUSR1, lambda *_: summary())
 
-    def work(entry):
+    def work(entry: tuple[Item, tuple]) -> None:
         item, _ = entry
         slot = slots.get()
         try:
             try:
                 row = execute.run_item(cfg, item, allowed[-1 - slot], slot)
             except Exception as e:  # a harness bug must not stop the run
-                row = execute.base_row(cfg, item, None)
+                row = execute.base_row(cfg, item)
                 row.update(status="error", note=f"harness: {type(e).__name__}: {e}"[:200])
             report(row, item)
         finally:
             slots.put(slot)
 
-    def report(row, item):
+    def report(row: dict, item: Item) -> None:
         writer.append(row)
         with lock:
             state["done"] += 1
@@ -251,6 +254,7 @@ def main():
     report_path = csv_path.with_suffix(".md")
     report_path.write_text(bench_report.build([csv_path]))
     print(f"report (all problems with notes included): {report_path}")
+    return None
 
 
 if __name__ == "__main__":

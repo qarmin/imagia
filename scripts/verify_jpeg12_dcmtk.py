@@ -16,12 +16,16 @@ EX = f"{R}/target/rdebug/examples"
 W = f"{R}/tmp/scratch/jpeg12_dcmtk"
 os.makedirs(W, exist_ok=True)
 sys.path.insert(0, f"{R}/scripts")
+from pathlib import Path
+
 import dicom_wrap as dw
 
 el, ui = dw.el, dw.ui
 
 
-def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric):
+def wrap(
+    path: str, rows: int, cols: int, spp: int, stored: int, data: bytes, ts: str, encapsulated: bool, photometric: str
+) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
         + el(2, 3, b"UI", ui("1.2.3.4"))
@@ -29,7 +33,10 @@ def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric):
         + el(2, 0x12, b"UI", ui("1.2.3"))
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
-    us = lambda g, e, v: el(g, e, b"US", struct.pack("<H", v))
+
+    def us(g: int, e: int, v: int) -> bytes:
+        return el(g, e, b"US", struct.pack("<H", v))
+
     pi = photometric.encode()
     pi += b" " * (len(pi) % 2)
     body = (
@@ -59,15 +66,15 @@ def wrap(path, rows, cols, spp, stored, data, ts, encapsulated, photometric):
         )
     else:
         px = b"\xe0\x7f\x10\x00OW\x00\x00" + struct.pack("<I", len(data)) + data
-    open(path, "wb").write(out + body + px)
+    Path(path).write_bytes(out + body + px)
 
 
-def native(path):
+def native(path: str) -> np.ndarray:
     return pydicom.dcmread(path).pixel_array.astype(np.int64)
 
 
-def ours(frame, w, h, spp, pi, ts="1.2.840.10008.1.2.4.51"):
-    open(f"{W}/f.jpg", "wb").write(frame)
+def ours(frame: bytes, w: int, h: int, spp: int, pi: str, ts: str = "1.2.840.10008.1.2.4.51") -> np.ndarray:
+    Path(f"{W}/f.jpg").write_bytes(frame)
     subprocess.run(
         [f"{EX}/dicom_frame", ts, str(w), str(h), "12", str(spp), pi, f"{W}/f.jpg", f"{W}/f.raw"], check=True
     )
@@ -98,7 +105,7 @@ for w, h, spp in [(64, 48, 1), (37, 29, 1), (61, 43, 3)]:
         f.write(f"P{6 if spp == 3 else 5}\n{w} {h}\n4095\n".encode())
         f.write(src.astype(">u2").tobytes())
     subprocess.run([f"{EX}/encode_to", pgm, "jpeg12", f"{W}/o.jpg"], check=True)
-    frame = open(f"{W}/o.jpg", "rb").read()
+    frame = Path(f"{W}/o.jpg").read_bytes()
     wrap(
         f"{W}/o.dcm",
         h,

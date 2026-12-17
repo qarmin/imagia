@@ -1,5 +1,5 @@
-//! DWAA and DWAB files against the pictures oiiotool (OpenEXR) decodes them to. The inverse DCT follows OpenEXR's scalar
-//! one, but OpenEXR picks an SSE2 or AVX variant with another order of the float operations, so a few samples still
+//! DWAA and DWAB files against the pictures oiiotool (`OpenEXR`) decodes them to. The inverse DCT follows `OpenEXR`'s scalar
+//! one, but `OpenEXR` picks an SSE2 or AVX variant with another order of the float operations, so a few samples still
 //! differ by one nonlinear half step (up to four linear half float steps).
 #![cfg(feature = "exr")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]

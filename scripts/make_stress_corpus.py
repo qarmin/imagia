@@ -18,17 +18,17 @@ PHOTO = ROOT / "tmp" / "bench_corpus" / "png" / "src00-2048x1536-explicit-rgb8.p
 JPEG_DIR = ROOT / "tmp" / "bench_corpus" / "jpeg"
 
 
-def run(cmd, **kw):
+def run(cmd: list, **kw: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
-def magick(*args):
+def magick(*args: str | float | Path) -> None:
     r = run(["magick", *map(str, args)])
     if r.returncode:
         sys.exit(f"magick {args}: {r.stderr[:300]}")
 
 
-def make_sources():
+def make_sources() -> None:
     SRC.mkdir(parents=True, exist_ok=True)
     if (SRC / ".done2").exists():
         return
@@ -133,7 +133,7 @@ def make_sources():
     frames = []
     for i in range(5):
         f = SRC / f"frame{i}.png"
-        magick(base, "-crop", "200x150+%d+%d" % (i * 30, i * 20), "+repage", "-resize", "200x150!", f)
+        magick(base, "-crop", f"200x150+{i * 30}+{i * 20}", "+repage", "-resize", "200x150!", f)
         frames.append(f)
     for disp in ("None", "Background", "Previous"):
         magick("-delay", "7", "-dispose", disp, *frames, "-loop", "0", SRC / f"anim-{disp.lower()}.gif")
@@ -160,11 +160,11 @@ def make_sources():
     (SRC / ".done2").touch()
 
 
-def jxl_cases():
+def jxl_cases() -> list:
     c = []
     rgb = "rgb600x400.png"
 
-    def add(name, src, *args):
+    def add(name: str, src: str, *args: str | float | Path) -> None:
         c.append((name, src, list(args)))
 
     for d in (0.3, 0.5, 1, 2, 4, 8, 15, 25):
@@ -302,7 +302,7 @@ def jxl_cases():
             ("lossless-e1", ["-d", 0, "-e", 1]),
             ("lossless-e9", ["-d", 0, "-e", 9]),
         ):
-            add(f"{s}-{tag}" if "lossless" in tag else f"{s}-{tag}", src, *a)
+            add(f"{s}-{tag}", src, *a)
     for bd in (8, 10, 12, 14):
         add(f"bitdepth{bd}-lossless", "rgb16-600x400.png", "-d", 0, f"--override_bitdepth={bd}")
         add(f"bitdepth{bd}-lossy", "rgb16-600x400.png", "-d", 1, f"--override_bitdepth={bd}")
@@ -347,7 +347,7 @@ def jxl_cases():
     return c
 
 
-def run_jxl_case(case):
+def run_jxl_case(case: tuple) -> tuple[str, str | None]:
     name, src, args = case
     out = OUT / "jxl" / f"{name}.jxl"
     path = Path(src) if Path(src).is_absolute() else SRC / src
@@ -358,10 +358,10 @@ def run_jxl_case(case):
     return name, None
 
 
-def j2k_cases():
+def j2k_cases() -> list:
     c = []
 
-    def add(name, src, *args, ext="j2k"):
+    def add(name: str, src: str, *args: str | float | Path, ext: str = "j2k") -> None:
         c.append((name, src, [str(a) for a in args], ext))
 
     rgb, gray, rgb16 = "rgb600x400.png", "gray600x400.png", "rgb16-600x400.ppm"
@@ -536,7 +536,7 @@ def j2k_cases():
     return c
 
 
-def run_j2k_case(case):
+def run_j2k_case(case: tuple) -> tuple[str, str | None]:
     name, src, args, ext = case
     out = OUT / "j2k" / f"{name}.{ext}"
     path = SRC / src
@@ -547,7 +547,7 @@ def run_j2k_case(case):
     return name, None
 
 
-def ffmpeg_j2k_cases():
+def ffmpeg_j2k_cases() -> list:
     out = []
     for name, args in [
         ("ffmpeg-pred0", ["-pred", "0"]),
@@ -566,11 +566,13 @@ def ffmpeg_j2k_cases():
     return out
 
 
-def jp2_box(kind, payload):
+def jp2_box(kind: bytes, payload: bytes) -> bytes:
     return (8 + len(payload)).to_bytes(4, "big") + kind + payload
 
 
-def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
+def jp2_file(
+    codestream: bytes, width: int, height: int, components: int, bpc: int, enumcs: int, *extra_boxes: bytes
+) -> bytes:
     header = jp2_box(
         b"ihdr",
         height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]),
@@ -584,8 +586,10 @@ def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
     )
 
 
-def raw_codestream(png, *args, cache=[]):
+def raw_codestream(png: Path | str, *args: str | float | Path, cache: Path | None = None) -> bytes:
     """Lossless codestream of `png` made by opj_compress (JP2 wrappers are written by hand around it)."""
+    if cache is None:
+        cache = []
     out = SRC / (Path(png).stem + ".cs.j2k")
     r = run(["opj_compress", "-i", str(png), "-o", str(out), *map(str, args)])
     if r.returncode:
@@ -593,7 +597,7 @@ def raw_codestream(png, *args, cache=[]):
     return out.read_bytes()
 
 
-def palette_boxes(colors, depth, columns):
+def palette_boxes(colors: list, depth: int, columns: int) -> tuple[bytes, bytes]:
     """pclr and cmap for `columns` columns of 8-bit (or `depth`-bit) entries; entries are 3 or 4 byte rows."""
     pclr = (
         len(colors).to_bytes(2, "big")
@@ -605,7 +609,7 @@ def palette_boxes(colors, depth, columns):
     return jp2_box(b"pclr", pclr), jp2_box(b"cmap", cmap)
 
 
-def jp2_special_cases():
+def jp2_special_cases() -> None:
     from PIL import Image
 
     out = OUT / "j2k"
@@ -621,7 +625,7 @@ def jp2_special_cases():
         (out / f"palette-rgb-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
         pclr, cmap = palette_boxes([[r[0]] for r in rows], 8, 1)
         (out / f"palette-gray-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 17, pclr, cmap))
-        rgba_rows = [r + [255 - (i * 7) % 256] for i, r in enumerate(rows)]
+        rgba_rows = [[*r, 255 - i * 7 % 256] for i, r in enumerate(rows)]
         pclr, cmap = palette_boxes(rgba_rows, 8, 4)
         (out / f"palette-rgba-{name}.jp2").write_bytes(jp2_file(cs, 600, 400, 1, 7, 16, pclr, cmap))
     deep_rows = [[(i * 257) % 65536, (i * 509) % 65536, (i * 31) % 65536] for i in range(256)]
@@ -661,7 +665,7 @@ def jp2_special_cases():
     (out / "cdef-alpha-first.jp2").write_bytes(jp2_file(graya, 600, 400, 2, 7, 17, jp2_box(b"cdef", cdef)))
 
 
-def main():
+def main() -> None:
     which = sys.argv[1:] or ["jxl", "j2k"]
     make_sources()
     failed = []
@@ -671,9 +675,9 @@ def main():
         d.mkdir(parents=True)
         cases, worker = (jxl_cases(), run_jxl_case) if kind == "jxl" else (j2k_cases(), run_j2k_case)
         with ThreadPoolExecutor(8) as pool:
-            failed += [(kind,) + r for r in pool.map(worker, cases) if r[1]]
+            failed += [(kind, *r) for r in pool.map(worker, cases) if r[1]]
         if kind == "j2k":
-            failed += [("j2k",) + r for r in ffmpeg_j2k_cases()]
+            failed += [("j2k", *r) for r in ffmpeg_j2k_cases()]
             jp2_special_cases()
         print(
             f"{kind}: {len(list(d.iterdir()))} files, {sum(1 for f in failed if f[0] == kind)} cases the encoder refused"

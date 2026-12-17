@@ -4,7 +4,7 @@
 //! block starts at the following 4-byte boundary of the strip. The first two samples of a block are plain values, the
 //! others are differences to the sample two to the left in T.81 form (a value below half its range is negative). The
 //! decoded values index the curve of tag `0x090D` of the Kodak directory (`0x8290`). Found from hex dumps (the block
-//! chain ends exactly at the strip length; tag `0xFDE9` lists one offset per block) and by matching LibRaw's decoded
+//! chain ends exactly at the strip length; tag `0xFDE9` lists one offset per block) and by matching `LibRaw`'s decoded
 //! samples through the inverse of that curve.
 
 use super::{

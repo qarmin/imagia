@@ -53,6 +53,14 @@ impl Maker {
         }
     }
 
+    /// The makers whose files are read by the shared TIFF raw reader (`generic.rs`) and that are recognised by `Make` only.
+    pub const fn is_generic(self) -> bool {
+        matches!(
+            self,
+            Self::MamiyaMef | Self::Hasselblad3fr | Self::EpsonErf | Self::LeafMos | Self::SamsungSrw | Self::OtherTiff
+        )
+    }
+
     /// True for the formats the own decoder reads.
     pub const fn is_decoded(self) -> bool {
         matches!(

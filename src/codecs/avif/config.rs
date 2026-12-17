@@ -1,6 +1,6 @@
 use crate::codecs::heif::{ChromaFormat, Error, Result};
 
-/// AV1CodecConfigurationRecord (`av1C`): 4 fixed bytes followed by optional configuration OBUs.
+/// `AV1CodecConfigurationRecord` (`av1C`): 4 fixed bytes followed by optional configuration OBUs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Av1Config<'a> {
     pub seq_profile: u8,

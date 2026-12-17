@@ -313,12 +313,11 @@ fn rebuild_iprp(body: &[u8], primary: u32, icc: Option<&[u8]>, cicp: Option<&Cic
         }
         entries.push((id, list));
     }
-    let at = match entries.iter().position(|e| e.0 == primary) {
-        Some(i) => i,
-        None => {
-            entries.push((primary, Vec::new()));
-            entries.len() - 1
-        }
+    let at = if let Some(i) = entries.iter().position(|e| e.0 == primary) {
+        i
+    } else {
+        entries.push((primary, Vec::new()));
+        entries.len() - 1
     };
     entries[at].1.retain(|&(_, index)| !replaces(index));
     entries[at].1.extend((first_new..=last_new).map(|index| (false, index)));

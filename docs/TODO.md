@@ -3,26 +3,24 @@
 Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIONS.md`, format status in `docs/FORMATS.md`, what was verified and measured in `docs/results/VERIFICATION.md`, decoder comparison in `docs/results/FORMATS_MATRIX.md`, other implementations in `docs/COMPARISONS.md`). Corpus files come from `scripts/make_corpus.py`; items marked "(tool)" need a program the container lacks (`MP4Box`, `libultrahdr`, CharLS CLI, `dng_validate`, `img2sixel`), build it in `tmp/tools/`.
 
 ## Verify (code exists, never built or never compared with a real reader)
-- `Encode::Avif`: read by libavif (`avifdec`) on one photo only; check libheif, Chrome and a 10-bit file against another reader.
+- `Encode::Avif`: check a file in Chrome (libavif and libheif read 8 and 10-bit files, see `docs/results/VERIFICATION.md`).
 - CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
 - CI jobs `test`, `test-std-threads` and `verify` (nextest): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.
 
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
 - OpenEXR `Decode::partial` (`exr/mod.rs`: a cut file or a damaged offset table is rebuilt by scanning the chunks, a chunk failing to unpack is left black; scanline and tiled single-part files tested with the corpus, multi-part and deep files only use the table): compare with a file damaged by another tool and OpenEXR's reconstruction (`exrcheck`).
-- JPEG 2000 `Decode::partial` (`j2k_own/decoder.rs`, `codestream::parse`: tiles after a damaged tile-part are gray, a failing tile is gray, a bad packet ends its tile): tested with own tiled files only; compare with `opj_decompress -allow-partial` on a truncated file.
-- JPEG XL `Decode::partial` (skipped groups of truncated modular and VarDCT files; tested with own encoder files only): compare with a truncated `cjxl` file against libjxl's progressive output.
 - DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
 - Kodak DCR white balance (`kodak_dcr.rs`): compare the multipliers of tag `0x0848 + 0x03FC` with LibRaw's.
-- Detection of TIFF-based raw files by content (`format.rs` `is_camera_raw`): run it over a wide non-raw TIFF corpus for false positives.
+- Detection of TIFF-based raw files by content (`format.rs` `is_camera_raw`): a plain 10 to 16-bit TIFF whose `Make` names a maker is detected as `Format::Raw` (the rule for files that keep only a thumbnail in IFD0); the shared-reader makers (Epson, Mamiya, Hasselblad, Leaf, Samsung, other) decode it as a plain TIFF now (`raw_own::decode`), but with `Make` Nikon, Sony, Kodak, Olympus or Panasonic (`magick -depth 16 -colorspace gray` plus `exiftool -Make=`) the maker's decoder fails with an error; decide whether a file without any strong raw marker (CFA photometric, DNG version, raw compression code, KDC strips) falls back to the TIFF decoder, and find which real raw files rest on the `Make` rule alone.
 - Canon sRAW (`canon_sraw.rs`): exact match on LibRaw's RGB beyond the 6D file, the chroma centre of the 7D, 60D and 50D files, ColorData versions 4, 5 and 8, LibRaw's gains `k_R`/`k_B`, the white level.
 - Lossless CR3 (`crx.rs`, `cr3.rs`): files of other bit depths than 14, the `FF11`/`FF12` (codec version 2) header layout, files with more than two tiles or tile rows, the white balance of the R10 and R50 V against LibRaw's.
 - `Decode::partial` of HEIF/AVIF grids (`heif/decode.rs` `decode_grid`: failing tiles gray and opaque; tested with a cut HEIC file only, no AVIF test, no libheif comparison).
 - DDS `Decode::partial` of `frames` and BC6H `run_float` (`dds.rs` `decode_pages`, `tests/all/dds_partial.rs`): own files only.
 - PSD `Decode::partial` with damaged mode, resource or layer section lengths (`psd.rs` `find_image_data`: raw data as the exact file tail, an RLE row count table ending at the file end; `tests/all/raster_partial.rs`): own corpus files only, a palette (indexed) file is not covered by the test.
 - `Decode::partial` of QOI, PNM (also ASCII P1-P3 and PFM: missing or bad values become zero, white for bitmaps, too large values the maximum), TGA, DDS, PSD (`tests/all/raster_partial.rs`) and JPEG-LS (`jpegls/decode.rs`: rows before a cut or bad code kept, a damaged restart interval skipped, `tests/all/jpegls_partial.rs`): checked on cut or damaged own files only, not with files damaged by another tool or CharLS output.
-- `Error::kind` (`error.rs`, keyword classification of `Corrupt` messages; `tests/all/error_kind.rs` PNG only): check other codecs word truncation, checksum and header errors recognisably.
+- `Error::kind` (`error.rs`, keyword classification of `Corrupt` messages; `tests/all/error_kind.rs`): cut files of PNG, JPEG, GIF, WebP, TIFF, BMP, QOI, PNM, DDS, PSD, JPEG XL and JPEG-LS are `Truncated`; a cut TGA is `UnknownFormat`, flipped bytes inside entropy data are mostly accepted or `Corrupt`; no checksum kind outside PNG, no check of the other formats' header errors.
 - `Decode::run_report` (`report.rs`, `Extent` of a cut non-interlaced PNG, QOI, binary PNM, DDS (first level only), top-down TGA, top-down BMP, a damaged TIFF strip, a damaged sequential JPEG, a cut lossy WebP and a cut lossless WebP, a cut top-down RLE BMP, a damaged JPEG 2000 tile-part, a cut DDS, a cut PSD): tested on these only (`tests/all/decode_report.rs`); the verdicts of other formats depend on their strict checks.
 - GIF `Decode::partial` skipping unknown bytes and damaged extension blocks before an image, repairing an empty or off-screen descriptor, a missing colour table and a bad LZW code size (`repaired_frame`) and a cut colour table (`blank_screen`, also `frames` before the first image: `Frames::blank_frame`) (`gif.rs`, `tests/all/gif_local_palettes.rs`): own files only.
 - PNG `Decode::partial` resync after a damaged chunk length (`png/mod.rs` `Chunks::find_chunk`, invalid filter type continued in `decode_pixels`, `tests/all/png_resync.rs`): own files only, compare with a file damaged by another tool.
@@ -31,12 +29,13 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - WebP `Decode::partial` resync at the next known chunk after a bad header or size, damaged ALPH dropped, damaged VP8X/ANMF headers of animations (canvas from the frame rectangles, frame size from the bitstream, a failing frame skipped) (`webp.rs` `riff_chunks`, `frame_bounds`, `tests/all/webp_resync.rs`): own files only.
 - JPEG `Decode::partial` resync at the next RSTn marker after a Huffman error (`dec.rs` `decode_sequential`, `Bits::find_restart`) and skipping damaged APPn/COM segments (`Parser::next_known_marker`), a missing SOI and Annex K quantisation tables for a missing DQT (`read_header`, `Stream::default_missing_quant`): own files only, compare with a libjpeg-damaged file; a cut progressive file keeps its decoded scans (`cut_progressive_file_keeps_the_decoded_scans`), a progressive scan that fails to decode or whose header is damaged is skipped with the refinement scans of its components and later scans continue (`collect_coefficients`, `Parser::next_scan_lenient`, `damaged_progressive_scan_header_does_not_stop_the_later_scans`).
 - `Decode::size_hint` for a JPEG without SOF (`decode_without_frame` in `jpeg/mod.rs`, `Assumed` in `dec.rs`, `tests/all/carve_partial.rs`): own files with the SOF segment removed only; a stream cut by a real damage and the sampling guess on a file from another encoder are unchecked.
+- Lossless JPEG `Decode::partial` (`jpeg_lossless/dec.rs` `decode_scan`: rows before a cut or bad code kept, a damaged restart interval skipped at the next RSTn; subsampled or arithmetic scans are not partial) and hierarchical JPEG (`jpeg/hierarchical.rs`, `jpeg_lossless/hierarchical.rs`: a failing refinement frame is dropped and the last reference stretched to the size; a cut inside the DHP or frame headers is still an error): own and Richter's files only (`tests/all/jpeg_lossless_partial.rs`, `jpeg_hierarchical.rs`), compare with a file damaged by another tool.
 - `Decode::partial` carving (`decode.rs` `carve_offsets`, `tests/all/carve_partial.rs`): the largest picture decoded from a later signature when the start is unknown or fails; own files only, an EXIF thumbnail is taken when the main image start is destroyed.
 - Own maker readers: Nikon prefix codes of categories never seen (lossy 12-bit: 11 and 12; lossy 14-bit: 12 to 14; lossless 12-bit: 10 to 12; split table: 10 to 12 and their dropped bits; find samples with large jumps and run `scripts/nef_prefix_codes.py`), 14-bit NEF with a split row (refused), Sony ARW lossless JPEG tiles (compression 7), unknown TIFF CFA files, and the rules resting on few files listed in `docs/results/VERIFICATION.md`.
 - Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, MakerNote parsing against camera files.
 - DICOM YBR_PARTIAL_420 (`dicom.rs` `decode_native_subsampled`): the 2x2 block sample order; dcmtk refuses native 420 frames (the photometric is only valid for MPEG), so it needs an MPEG-2/H.264 file or another reader; JPEG-compressed frames with the YBR_PARTIAL photometrics are not converted.
-- BC7 encoder modes 0, 2, 4, 5 and 7 (`bcn_enc_subsets.rs`, `bcn_enc_alpha.rs`) and the BC6H modes 0 to 9 and 11 to 13 (`bcn_enc_bc6h.rs`): decode a written file with Pillow or bcdec (only our own decoder checked it). Signed BC6H (`EncodeFloat::DdsBc6hSigned`): only a one-region/two-region sample read by Pillow (clamped to 8 bit, matches); compare with bcdec and a DirectX reader on negative values.
+- Signed BC6H (`EncodeFloat::DdsBc6hSigned`): files with negative values are read identically by bcdec; no DirectX reader was tried, and the delta mode with 16 bit endpoints (mode code 15) is never emitted on the test pictures.
 - DNG `MapTable`, `DeltaPerRow`, `DeltaPerColumn` (`opcodes.rs`): table index rounding of the normalised value and the delta units against Adobe's reference SDK; only hand-built lists tested.
 - DNG `WarpRectilinear` (`warp.rs`, applied in list order with `TrimBounds`): the coefficient formula, the normalisation radius (farthest corner) and the pixel centre convention against the Adobe SDK; only an identity and a scaling test.
 - DNG `WarpFisheye` (`warp.rs` `warp_fisheye`, opcode 2): the `atan` radius polynomial `atan(r)*(k0+k1 t^2+...)/r` is from memory of the Adobe SDK; only a hand-built list tested.
@@ -47,7 +46,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - DNG floating point and 32-bit integer samples (`samples.rs` `wide`, `dng.rs`): the floating point predictors (3, 34894, 34895, byte plane order and step) and the default white level of 1.0 for floats, against a file from the DNG SDK or Lightroom (HDR merge) and a LibRaw rendering.
 - Zstandard encoder (`zstd/enc.rs`, `zstd/huff.rs` Huffman literals with direct and FSE coded weights, one and four streams, sequence tables fitted to the data, one repeated symbol or repeated from the previous block, treeless literals reusing the previous Huffman table, TIFF 50000 and KTX 2.0 scheme 2): read by the `zstd` tool (also the Huffman literals) and libtiff's `tiffcp`; no KTX reader other than ours has read a Zstandard level yet.
 - PSD 32-bit ZIP with prediction (`psd.rs` `undo_prediction`) and PSB files with `Lr16`/`Lr32` blocks: no sample file.
-- HTJ2K `Encode::Htj2kLossyRefined` (`ht_enc.rs` `encode_block_refined`, `tests/all/htj2k_openjph.rs`): decodes identically in our decoder and OpenJPH master (`scripts/build_openjph.sh`); the packaged OpenJPH 0.26.0 `ojph_expand` decodes the significance propagation pass differently (differences up to 36 grey levels), find out which side the standard supports (OpenJPEG has no HT encoder to compare, Kakadu).
+- HTJ2K `Encode::Htj2kLossyRefined` (`ht_enc.rs` `encode_block_refined`, `tests/all/htj2k_openjph.rs`): decodes identically in our decoder and OpenJPH master (`scripts/build_openjph.sh`); the packaged OpenJPH 0.26.0 decodes the significance propagation pass differently, see `docs/EXTERNAL_DEPS.md`. Still not checked against Kakadu or another independent encoder/decoder.
 - Our writers read by another program: `Encode::Dng` (`dng_validate`; LibRaw and exiftool read it and the mosaic matches the source), `Encode::HeifJpeg` pixels (needs a libheif with libjpeg; `HeifUncompressed` is read exactly by libheif's built-in codec).
 - Readers checked only against hand-built files: TIFF planar YCbCr with subsampled chroma planes, `decode_gain_map` on Ultra HDR JPEG and HEIC (AVIF `tmap` files of `avifgainmaputil combine` decode to the alternate picture), `decode_thumbnails`, `decode_auxiliary_images`, `encode_ultra_hdr_with` gain map thumbnails.
 - JPEG 2000 Part 2 dependency array layout, reversible rounding and the dropped DC level shift against T.801 or a Kakadu-written stream.
@@ -57,13 +56,8 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - 12-bit CMYK JPEG (`encode_jpeg_cmyk16`, `decode_jpeg_cmyk16`): only read back by our decoder; check with libjpeg (12-bit build) or another reader.
 - JPEG 2000 predictable termination (style 0x10, `mq::Encoder::finish_predictable`): decoded by our decoder and OpenJPEG, never checked with a decoder that verifies the predictable termination pattern (OpenJPEG ignores it).
 - PNG `Raw profile type exif`/`APP1` text chunks (`meta/png.rs` `raw_profile_exif`, tEXt, zTXt and iTXt, read for orientation when stripping and for `metadata().exif`): checked only against a hand-built chunk; compare with a real ImageMagick-written file.
-- JPEG XL `brob` Exif boxes (`meta/jxl.rs` `brob_exif`, orientation kept when stripping, `metadata().exif`): checked only against a hand-built stored-block Brotli stream; compare with a file from `cjxl`/exiftool with compressed metadata.
-- `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
-- HEVC in-loop filters in bands (`filters::deblock`/`sao` with `threads`, `for_each_edge_band`): run `tests/all/threading_heif.rs` with `IMAGIA_BIG_HEIC` (a HEIC of 4 megapixels or more).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
-- `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
-- `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imagia decodes it" column is bit-exact.
 - `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
 - `png::filter::sse2` (inverse Sub/Average/Paeth, `sub_narrow`, `paeth_forward`): check the intrinsics compile without `unsafe` warnings and measure against the scalar loops on large RGB and grayscale PNGs and the encoder.
 
@@ -75,8 +69,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Missing headers: decode pixel data from caller hints or guessed values (PNG: a missing or damaged IHDR is guessed already for 8-bit non-interlaced files, 16-bit, low depth and interlaced files and RGB against RGBA of equal row length need caller hints; JPEG without SOF is decoded with `Decode::size_hint` already (missing SOI, DHT and DQT fall back to the Annex K tables; the sampling is tried as 4:2:0, 4:4:4, 4:2:2; progressive, 4-component and 12-bit files and PNG are not); JFIF or EXIF thumbnail as fallback), files with overwritten first bytes or a wrong extension, wrong-format files whose start is intact but whose header is damaged (carving of a later PNG, GIF, JPEG, WebP, QOI, PSD or DDS signature after unknown or failing leading bytes is done; other formats and a signature inside an intact file are not carved).
 - More formats under `partial`: JPEG 2000 (a damaged tile is gray as a whole, a cut inside a tile keeps the packets read; no per-resolution or per-layer concealment of a damaged packet), HEIF/AVIF (a grid tile that fails is gray and opaque; a single coded image, overlay and `unci` tiles still fail as a whole, a damaged HEVC/AV1 slice is not concealed) and the other simple layouts (QOI, PNM, PFM, TGA, DDS (also `frames` with mips, cube faces and volumes: levels after the cut dropped, the cut one zero filled, BC6H float too), PSD, ASCII PNM and PFM are done: cut pixel data only; a damaged QOI/RLE stream is not resynchronised, PSD header sections are not recovered).
 - Options beyond `partial`: a damage limit by skipped units (`DecodeReport::is_repairable` covers the recovered row fraction only); `DecodeReport::fill_unrecovered` fills rows after the extent only, codecs that conceal damage themselves (gray tiles, black chunks) do not take a mode; `Decode::anomalies` lists every anomaly for PNG, JPEG and TIFF only (all bad CRCs, trailing data, missing IEND, each scan's restart count, every value or strip outside the file), other formats give the first one: split the box checks in `codecs/strict.rs` the same way.
-- Repair output: write the recovered picture back as a valid file of the same format (lossless re-encode; JPEG via `transform_jpeg` without recompression, keeping metadata).
-- Tests: the damage test (`tests/all/damage_partial.rs`, cuts, bit flips, zeroed and deleted ranges, swapped header bytes over the 61x37 and small corpus files) only checks that `partial` never panics or hangs; still missing: a check that the report extent is correct and the recovered amount does not drop below a per-format baseline (needs the report extent), larger files, a fuzz target for `partial` and the report.
+- Repair output (`Decode::repair`): a damaged JPEG is rewritten without recompression only with `FillMode::Gray` and an 8-bit Huffman file (coefficients, `repair_jpeg`), every other fill mode and arithmetic, 12-bit or unreadable-header files get a lossy encode at quality 95; GIF, ICO, ICNS, AVIF, SVG, camera raw and DICOM RLE come back as PNG; PSD, DDS, HEIF and the other formats are rewritten with their plain lossless encoder (a DDS written block-compressed or with mips, a PSD with layers lose that); no `repair` for the frames of an animation.
+- Tests: the damage test (`tests/all/damage_partial.rs`, cuts, bit flips, zeroed and deleted ranges, swapped header bytes over the 61x37 and small corpus files) only checks that `partial` never panics or hangs; `tests/all/report_extent.rs` checks that the extent of cut files (lossless and lossy: PNG, QOI, PNM, TGA, BMP, DDS, PSD, TIFF, WebP, JPEG, JPEG 2000) is truthful and monotonic; still missing: a recovered amount that does not drop below a per-format baseline, larger files, a run of the `repair` fuzz target (`fuzz/fuzz_targets/repair.rs`, only compiled; the full fuzz crate does not build with coverage here); `tests/all/damage_partial.rs` checks that every repaired damaged corpus file decodes again.
 - For czkawka: a cheap check-only mode (container walk plus decode into a discarded row buffer, no full image) (`Error::kind` exists, but damage kinds are guessed from the message text; codecs should report them explicitly).
 
 ## Format and extension lists for file finders (czkawka)
@@ -97,47 +91,34 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ## Formats
 
 ### JPEG
-- Fast own paths for odd sampling and CMYK in `dec.rs` (`check_layout` refuses them, the slow float `wide` decoder handles them); a native arithmetic entropy decoder in `dec.rs` instead of the `wide::coefficients` pass.
-- CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
-- Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
-- DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
-- DCT scaling by any M/8 (libjpeg-turbo has 1/8 to 16/8 in steps of 1/8, imagia only 1/2, 1/4, 1/8): `thumbnail` to a minimum side then decodes larger than needed and resizes more; turbojpeg users pick the smallest M/8 that covers the target.
-- Partial decode: resync inside a damaged progressive or multi-scan scan (restart markers of those scans); hierarchical and lossless modes.
-- Corpus: Adobe RGB.
+- Arithmetic coded JPEG: the entropy engine is ~65% of the decode time and as fast as libjpeg-turbo's; a native streaming path in `dec.rs` instead of the `wide::coefficients` pass would only save the whole-image coefficient buffer (~30%); a faster `jpeg_arith::Engine::decode` is the real lever.
 
 ### JPEG 2000
 - Part 2: reversible decorrelation transforms, wavelet-based MCT, arbitrary decomposition (ADS/DFS), CBD bit depths, segments split with Zmct/Zmcc.
-- Own encoder gaps against OpenJPEG: tile-parts split by resolution or layer boundaries (now an even packet count), layers split by distortion (now by bit plane only) and layers with the bypass style, rate control to a target size, precincts.
+- Own encoder gaps against OpenJPEG: layers with the bypass style, layers by distortion with HTJ2K and with precincts or several tile-parts per call (`Jpeg2000Layered` has one precinct per resolution; the band weights ignore the colour transform), rate control inside one encode (`Jpeg2000Size` and `Htj2kSize` bisect the quality over whole encodes instead of cutting passes by rate-distortion slope).
 
 ### HTJ2K
-- Encoder gaps: SigProp and MagRef passes only in the lossy `Htj2kLossyRefined` (one pair after a cleanup pass one bit plane up; no lossless use, no further bit planes, no rate-distortion choice), several quality layers, placeholder passes; decoder accepts at most one cleanup, SigProp and MagRef set per block.
+- Encoder gaps: SigProp and MagRef passes only in the lossy `Htj2kLossyRefined` and `Htj2kLossyRefinedLayers` (one pair after a cleanup pass one bit plane up, so no lossless use: samples of magnitude 1 without a significant neighbour are lost; no further bit planes, no rate-distortion choice; two layers at most, cleanup in the first and the pair in the second), placeholder passes and several HT sets per block (OpenJPH has no encoder for them to compare with); decoder accepts at most one cleanup, SigProp and MagRef set per block (`tile.rs`).
 
 ### JPEG XL
-- Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.
-- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file only skips whole groups (a group with a missing pass is skipped as a whole, a cut in the LF global, LF or HF global section or a single-section frame is an error; progressive passes are not used one by one).
+- Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points.
+- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file drops a group pass section that is cut as a whole (VarDCT: the passes before it and the LF image are kept) (libjxl uses the part of it that is there), a cut in the LF global, LF or HF global section or a single-section frame is an error, modular groups without data stay empty.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
-### PNG
-- Inverse Average/Paeth for bpp 1 and 2, AVX2 and NEON variants of the filters.
-- Parallel inflate and unfiltering, a priming dictionary for the parallel deflate blocks.
-
 ### TIFF
-- Zstandard encoder: repeat offsets, levels.
+- Zstandard encoder: levels (the matcher is a 24-deep hash chain with one step of lazy matching and a preference for repeat offsets; no faster or stronger settings, no optimal parsing, fixed 128 KB window).
 - Partial decode for the cases not listed under Verify.
 - Corpus: old-style LZW written by libtiff, truncated files.
 
 ### WebP
-- Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), metadata chunks written by the encoder, SIMD.
+- Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), SIMD.
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
-
-### JPEG-LS
-- Encoder: restart intervals in units other than rows if T.87 allows them.
 
 ### OpenEXR
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
 
 ### DDS
-- DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 mode 4 from an encoder.
+- DDS: BC6H files from an independent encoder, BC7 mode 4 from an encoder.
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 
@@ -147,9 +128,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### Other
 - Corpus: a few DNG and vendor raw files with a clean licence.
-- Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
 - Animation: HEIF (HEVC) sequences; lazy `Decode::frame_iter` for AVIF sequences, more than 8 bits, the repeat count (`elst`).
-- Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: `B2A` tables, other output spaces, rendering intents, and `src/icc/lut.rs` compiled and compared with lcms.
+- Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: `convert_profile` has no rendering intent choice (it takes `A2B0`/`B2A0`, else the `1` tables, no black point compensation), no `B2A` for gray targets, trilinear interpolation (tetrahedral was tried: CMYK to sRGB closer, sRGB to CMYK further from lcms; against lcms 2.17 on the Ghostscript profiles: sRGB and Adobe RGB 1 level, sRGB to CMYK up to 8, CMYK to sRGB up to 13, gray to sRGB up to 10 levels).
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
 - Corpus infrastructure: a 12-16 MP and a 100 MP bench set (`make_corpus.py --bench-sizes`), 64x48 files in the hostile runs.
 
@@ -163,7 +143,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ## Performance
 
-- PNG decode of a 3000x2000 RGB8 picture takes 18 ms on 1 thread and 30-34 ms with 2, 4, 8 or 24 (both backends, `scripts/bench_thread_backends.sh`): the banded decode is slower than the serial one; find the cost (bands redoing work, allocation, the join) or raise the size above which it goes parallel. JPEG 2000 encode scales poorly (286 ms on 1 thread, 114 ms on 24).
 - Own JPEG XL decoder: the weighted predictor and `decode_channel` (per-sample property lookup), EPF, the serial piece placement in `GlobalModular::apply` and the `GlobalModular::finish` inverse transforms; lossy: EPF copies and pads whole planes per pass, `OutputColour::apply` calls `powf` per sample, Gaborish clones each plane (fuse into one tiled pass as libjxl does).
 - Own JPEG 2000 decoder: `t1::decode_block_half` and `mq::Decoder::decode`, serial packet parsing, per-resolution barriers.
 - SSE4.1 middle level and NEON (aarch64) behind the existing dispatch; kernels in order: YUV to RGB, IDCT, upsampling, forward DCT, CDEF, Wiener, PNG filters, inflate copy loops.
@@ -175,10 +154,8 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - xz/LZMA2: multi-symbol literal and length fast paths instead of bit-at-a-time range decoding.
 - Zstandard: a faster backward bit reader, multi-symbol Huffman literals, interleaved literal streams.
 - WebP lossless decoding (1.8x `image-webp`): table building for many prefix groups and the per-pixel loop in `vp8l::decode_image`; lossy: the RGBA intermediate and page faults.
-- JPEG: CMYK/YCCK files take the slow float path.
 - armv7 (i.MX6, Cortex-A9, measured with `tmp/scratch/rust/arm_jpeg_png`, single thread, 765x990 report page): JPEG encode of RGBA q75 129 ms against 112 ms of `jpeg-encoder` 0.7.1, JPEG decode 87 ms against 70 ms of zune-jpeg, PNG decode 89 ms against 67 ms of `png` 0.18. Needs NEON (armv7 and aarch64) for colour conversion, DCT/IDCT and PNG unfiltering, or faster scalar code where the 32-bit target hurts.
 - PNG encode for screenshots on armv7: compare `PngWith { level: 1, filter: Sub }` with `png` 0.18 `Compression::Fast` (which ignores `Filter::NoFilter` and filters with Sub, so `filter: None` gives 2.5 times larger files) on the device; on x86 a 1024x1280 RGBA screen takes 9.3 ms against 10.5 ms, same size, since the forward filters vectorise. The armv7 numbers above predate that and the 8-bit `Image::to_color` shortcut.
-- `Image::resize`: threads, premultiplied alpha, no byte copy in the 16-bit path.
 - Memory: decode into caller buffers, 8-bit pictures stored as `u16` in HEVC, avoid copies at the `Image` boundary, streaming decode for huge PNG/TIFF.
 
 ## Benchmarks and comparison tables (`bench/`, `docs/results/FORMATS_MATRIX.md`)
@@ -206,149 +183,18 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 Ports of the central code paths compiled and ran against imagia for all of them; the projects' own test suites were run only for ditherlib (102 of 103), ouestcharlie (38 unit tests, 13 of 15 decode tests) and imagekit2 core (8 of 8). Pixel parity with `image`/`fast_image_resize`/`imageproc` was not compared.
 - `Encode::Avif` (vendored rav1e): 4:2:0 output, EXIF/ICC/XMP in the file, premultiplied alpha and cleaning of invisible colour under alpha (ravif does both), grids for ouestcharlie `avif_grid`, tuning of the speed presets against `avifenc` (size and PSNR/SSIMULACRA2 at equal quality; 1024 px photo, quality 75 speed 6: 19.8 KB at 40.6 dB against avifenc -q 75 -s 6 44.8 KB at 41.8 dB, the quality scales differ), tile threads of the rav1e frame stage (deblock, CDEF and loop restoration run on one thread), `bench/` column against `ravif`.
-- `FloatImage` has crop, flips, rotate by right angles, `levels`, `blend_over`, `gaussian_blur`, `resize`, `resize_crop`, `rotate`, `rotate_expand`, `convolve`, `exposure`, `tone_map` (`ops::ToneMap`: Reinhard, extended Reinhard, ACES, clamp), `invert`, `gamma`, `brightness_contrast`, `saturate`, `sharpen`, `premultiply_alpha`, `unpremultiply_alpha`, `pad`, `flatten`, `histogram`, `median` and `sobel` (wondermagick works on `Rgb32F`/`Rgba32F`).
 - `PngWith` strength against oxipng and `Encode::JpegOptimized` against mozjpeg (trellis quantisation, quality curve): `Encode::JpegOptimized` was not measured yet. `PngWith { level: 10 }` measured on a 3072x4080 photo RGB PNG (oxipng 1 `-o4`): imagia 9.06 MB (adaptive filter) and 8.29 MB (fixed Up) against oxipng 7.53 MB (`-o4`) and 7.59 MB (fixed Up), optipng -o2 8.86 MB; on a 200x200 RGBA drawing 44264 against 40907 bytes. The gap is the deflate stage (miniz_oxide level 10 in parallel blocks against libdeflate), not the filter choice: an entropy based per-row filter selection changed nothing (9.08 MB); closing it needs a stronger own deflate (lazy matching with optimal parsing, Zopfli-like). `Encode::PngQuantized` and `Encode::PngQuantizedTo` (error bound, fewest colours by binary search; CLI `--max-error`) are plain median cut with Floyd-Steinberg; `Encode::PngQuantizedWith { quantizer: Quantizer::NeuQuant { sample_factor } }` trains NeuQuant (float port; on a 3072x4080 photo RMSE against the source is 0.0082 undithered and 0.0164 dithered, median cut 0.0069 and 0.0130, size 6.02 MB against 6.10 MB undithered; not compared with the reference implementation; 5.3 s against 0.5 s, of which the training is about 4.4 s at sample factor 1 (a fused bias update and a separate distance array were both slower than the plain two-pass scan); no error bound variant; CLI `--neuquant N`; `Encode::GifQuantizedWith` takes the same quantizer); a perceptual error metric is missing (vixel).
-- Animated encoders: the GIF, APNG and JPEG XL encoders choose disposal and blend themselves and take a loop count; caller controlled per-frame offsets, disposal and blend flags exist for WebP, GIF and APNG (`encode_placed_frames`; GIF has no `BlendMode::Source` with transparency); a GIF quantiser speed setting is missing (the dithered `GifQuantized` of a 12.5 MP photo takes 2.0 s, without dither 0.7 s; the nearest-colour search is brute force over 256 entries).
-- `cmyk_to_srgb` is a function on ink samples (`Image` has no CMYK type): `Decode::to_srgb` applies CMYK profiles of JPEG files (full scale only) and of TIFF files (without alpha) and of PSD files (image resource 1039); CMYK `B2A` is missing (matrix-less gray profiles with an `A2B0` lookup table work).
-- SVG text (vixel enables resvg `text`; imagia SVG has no text).
+- Animated encoders: the GIF, APNG and JPEG XL encoders choose disposal and blend themselves and take a loop count; caller controlled per-frame offsets, disposal and blend flags exist for WebP, GIF and APNG (`encode_placed_frames`; GIF has no `BlendMode::Source` with transparency).
+- `cmyk_to_srgb` is a function on ink samples (`Image` has no CMYK type): `Decode::to_srgb` applies CMYK profiles of JPEG files (full scale only) and of TIFF files (without alpha) and of PSD files (image resource 1039); `convert_profile` writes CMYK through `B2A` (matrix-less gray profiles with an `A2B0` lookup table work).
 - `proc` gaps against imageproc (list of what is missing): `_parallel` variants (only `map_pixels_parallel`, `map_samples_parallel`, `zip_samples_parallel`, `separable_filter_parallel`, `warp_parallel`, `warp_with_parallel`, `adaptive_threshold_parallel`, `distance_transform_parallel`, the morphology ones (also `open`, `close`, gradient, top and black hat), `match_template_parallel` and `harris_corners_parallel`, `fast_corners_parallel`, `canny_parallel`, `bilateral_filter_parallel`, `gradients_parallel`, `laplacian_filter_parallel`, `sharpen3x3_parallel`, `translate_parallel`, `rotate_about_center_no_crop_parallel`, `stretch_contrast_parallel`, `threshold_parallel`, `threshold_value_parallel`, `threshold_otsu_parallel`, `match_histogram_parallel`, `hog_parallel` and the LBP ones exist).
-- Content detection beats the extension: a text file named `.jpg` is `UnknownFormat` and a JPEG named `.nef` decodes (differs from `image`; intended, mention in `docs/COMPARISONS.md` when porting guides are written).
 
 ## API
-- Public module layout: whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
 - `Decode::strict` for the formats not yet covered (QOI end marker, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files; a JPEG scan that runs out of data is caught only by the own 8-bit Huffman decoder, not by the arithmetic, 12-bit, lossless or hierarchical paths).
-- Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags; `embed_metadata` only adds.
 
 ## Metadata
-- Adding EXIF to GIF (the format has no EXIF block; only an XMP extension exists).
-- Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
-- HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
-- Listing and editing metadata of RAW, DNG, JPEG 2000 and OpenEXR files; writing XMP structures (full RDF model).
-- Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
+- BigTIFF: the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
+- HEIF and AVIF: image sequences (`moov`).
+- Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).
-
-## Lints to fix gradually
-
-These clippy lints are set to `allow` in `Cargo.toml` because they fire in code that predates the lint set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
-
-- `doc_markdown`: 202 sites
-- `inline_always`: 127 sites
-- `many_single_char_names`: 90 sites
-- `single_match_else`: 22 sites
-- `cast_ptr_alignment`: 13 sites
-- `decimal_bitwise_operands`: 11 sites
-- `verbose_bit_mask`: 8 sites
-- `manual_ilog2`: 8 sites
-- `nonminimal_bool`: 7 sites
-- `redundant_closure_for_method_calls`: 6 sites
-- `if_not_else`: 5 sites
-- `tuple_array_conversions`: 5 sites
-- `manual_bit_width`: 4 sites
-- `naive_bytecount`: 4 sites
-- `imprecise_flops`: 3 sites
-
-## Code comments
-
-Open `TODO` / `FIXME` comments in the sources (resolve them, then remove the comment).
-
-- `src/codecs/jxl_enc/mod.rs:1178` Make this an encode_inner function
-- `src/codecs/jxl_enc/mod.rs:1648` Support XYB
-- `src/codecs/webp_lossy/encoder.rs:42` Consider merging this with the MacroBlock from the decoder
-- `src/codecs/webp_lossy/encoder.rs:221` encode this as per 9.3
-- `src/codecs/webp_lossy/encoder.rs:226` encode this
-- `src/codecs/webp_lossy/encoder.rs:244` work out when we want to update these probabilities
-- `src/codecs/webp_lossy/encoder.rs:261` set segment for macroblock
-- `src/codecs/webp_lossy/encoder.rs:334` change to get index from macroblock
-- `src/codecs/webp_lossy/mod.rs:160` Remove in the next API breaking release
-
-## Python lints to fix gradually
-
-These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (counts are from the time of adoption).
-
-- `ANN001` (unannotated-parameter): 530 sites
-- `ANN201` (missing-return-annotation-for-public-function): 199 sites
-- `PLR2004` (magic-value-comparison): 104 sites
-- `S603` (subprocess-without-shell-equals-true): 88 sites
-- `E501` (line-too-long): 82 sites
-- `PLW1510` (subprocess-run-without-check): 55 sites
-- `CPY001` (missing-copyright-notice): 52 sites
-- `S607` (start-process-with-partial-path): 45 sites
-- `PTH123` (builtin-open): 44 sites
-- `ANN202` (missing-return-annotation-for-private-function): 37 sites
-- `ARG001` (unused-function-parameter): 37 sites
-- `PTH110` (os-path-exists): 35 sites
-- `SIM115` (open-file-without-context-manager): 32 sites
-- `PTH118` (os-path-join): 29 sites
-- `INP001` (implicit-namespace-package): 26 sites
-- `PLR0913` (too-many-parameters): 22 sites
-- `PLR0917` (too-many-positional-parameters): 22 sites
-- `PTH119` (os-path-basename): 20 sites
-- `UP031` (printf-string-formatting): 20 sites
-- `C901` (complex-structure): 17 sites
-- `EXE001` (non-executable-file-with-shebang): 17 sites
-- `PTH120` (os-path-dirname): 17 sites
-- `ANN002` (unannotated-args): 15 sites
-- `RUF005` (collection-literal-concatenation): 14 sites
-- `PLR0915` (too-many-statements): 13 sites
-- `FBT003` (boolean-positional-value-in-call): 12 sites
-- `E731` (lambda-assignment): 12 sites
-- `B905` (zip-without-explicit-strict): 12 sites
-- `PLW2901` (redefined-for-or-with-target): 11 sites
-- `PTH100` (os-path-abspath): 10 sites
-- `PLR0912` (too-many-branches): 10 sites
-- `S108` (hardcoded-temp-file): 9 sites
-- `PLC0415` (import-outside-top-level): 9 sites
-- `RUF059` (unused-unpacked-variable): 9 sites
-- `E402` (module-import-not-at-top-of-file): 8 sites
-- `PTH107` (os-remove): 8 sites
-- `BLE001` (catch-exception-or-base-exception): 7 sites
-- `PTH103` (os-makedirs): 7 sites
-- `FBT002` (boolean-positional-parameter-default): 6 sites
-- `F841` (unused-variable): 6 sites
-- `RUF100` (unused-suppression-comment): 6 sites
-- `PERF401` (manual-list-comprehension): 4 sites
-- `ANN204` (missing-return-annotation-for-special-method): 4 sites
-- `TRY003` (raise-exception-with-message): 4 sites
-- `FBT001` (boolean-annotated-positional-parameter): 3 sites
-- `PTH207` (glob): 3 sites
-- `ISC004` (implicit-string-concatenation-in-collection-literal): 3 sites
-- `EM101` (string-literal-in-exception): 3 sites
-- `SIM105` (suppressible-exception): 3 sites
-- `S310` (suspicious-url-open-usage): 3 sites
-- `C408` (unnecessary-collection-call): 3 sites
-- `E741` (ambiguous-variable-name): 2 sites
-- `N803` (non-lowercase-parameter-name): 2 sites
-- `PLR0911` (too-many-return-statements): 2 sites
-- `ANN003` (unannotated-kwargs): 2 sites
-- `SIM102` (collapsible-if): 1 sites
-- `EM102` (f-string-in-exception): 1 sites
-- `B023` (function-uses-loop-variable): 1 sites
-- `S324` (hashlib-insecure-hash-function): 1 sites
-- `SIM108` (if-else-assignment-to-same-variable): 1 sites
-- `RUF034` (if-expr-with-identical-branches): 1 sites
-- `RET503` (implicit-return): 1 sites
-- `PIE810` (multiple-starts-ends-with): 1 sites
-- `B006` (mutable-parameter-default): 1 sites
-- `N802` (non-lowercase-function-name): 1 sites
-- `N806` (non-lowercase-variable-in-function): 1 sites
-- `PTH208` (os-listdir): 1 sites
-- `PTH202` (os-path-getsize): 1 sites
-- `PTH112` (os-path-isdir): 1 sites
-- `PTH105` (os-replace): 1 sites
-- `PLR1714` (repeated-equality-comparison): 1 sites
-- `PLW0127` (self-assigning-variable): 1 sites
-- `S311` (suspicious-non-cryptographic-random-usage): 1 sites
-- `TRY300` (try-consider-else): 1 sites
-- `S112` (try-except-continue): 1 sites
-- `C419` (unnecessary-comprehension-in-call): 1 sites
-- `RUF015` (unnecessary-iterable-allocation-for-first-element): 1 sites
-- `PLW0108` (unnecessary-lambda): 1 sites
-- `C405` (unnecessary-literal-set): 1 sites
-- `ARG005` (unused-lambda-parameter): 1 sites
-- `B007` (unused-loop-control-variable): 1 sites
-
-## Python type checking
-
-- `uv run pyrefly check` reports 53 errors (count at adoption of pyrefly); fix them and keep it at zero.

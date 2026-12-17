@@ -4,8 +4,9 @@
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
 use super::{
-    dec::{CoefComp, Coefficients, read_coefficients},
+    dec::{CoefComp, Coefficients, Damage, read_coefficients, read_coefficients_with},
     enc::NATURAL_ORDER,
+    exif_patch::{replace_thumbnail, reset_orientation, update_dimensions},
 };
 use crate::{Error, Limits, Result, codecs::jpeg_huffman::optimal_table, ops::Orientation};
 
@@ -35,6 +36,10 @@ impl Op {
             flip_x,
             flip_y,
         }
+    }
+
+    fn is_identity(self) -> bool {
+        !(self.transpose || self.flip_x || self.flip_y)
     }
 
     /// Which axes of the source picture are mirrored: (x, y).
@@ -186,7 +191,7 @@ fn segment(out: &mut Vec<u8>, marker: u8, payload: &[u8]) {
     out.extend_from_slice(payload);
 }
 
-/// The APPn and COM segments in front of the first scan, in order.
+/// The `APPn` and COM segments in front of the first scan, in order.
 fn kept_segments(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     let mut out = Vec::new();
     let mut at = 2;
@@ -214,107 +219,6 @@ fn kept_segments(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
         }
     }
     out
-}
-
-/// Sets the Orientation tag of an `Exif\0\0` APPn body to 1 (top left).
-fn reset_orientation(body: &mut [u8]) {
-    if !body.starts_with(b"Exif\0\0") {
-        return;
-    }
-    let tiff = &mut body[6..];
-    let little = match tiff.get(..2) {
-        Some(b"II") => true,
-        Some(b"MM") => false,
-        _ => return,
-    };
-    let u16_at = |t: &[u8], at: usize| -> Option<u16> {
-        let b = t.get(at..at + 2)?;
-        Some(if little {
-            u16::from_le_bytes([b[0], b[1]])
-        } else {
-            u16::from_be_bytes([b[0], b[1]])
-        })
-    };
-    let Some(ifd) = tiff
-        .get(4..8)
-        .map(|b| if little { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) } as usize)
-    else {
-        return;
-    };
-    let Some(count) = u16_at(tiff, ifd) else { return };
-    for i in 0..usize::from(count) {
-        let entry = ifd + 2 + 12 * i;
-        if u16_at(tiff, entry) == Some(0x0112)
-            && let Some(slot) = tiff.get_mut(entry + 8..entry + 10)
-        {
-            slot.copy_from_slice(&if little { 1u16.to_le_bytes() } else { 1u16.to_be_bytes() });
-        }
-    }
-}
-
-/// Writes the new picture size into the PixelXDimension and PixelYDimension tags of the Exif sub-IFD, where present.
-fn update_dimensions(body: &mut [u8], width: usize, height: usize) {
-    if !body.starts_with(b"Exif\0\0") {
-        return;
-    }
-    let tiff = &mut body[6..];
-    let little = match tiff.get(..2) {
-        Some(b"II") => true,
-        Some(b"MM") => false,
-        _ => return,
-    };
-    let u16_at = |t: &[u8], at: usize| -> Option<u16> {
-        let b = t.get(at..at + 2)?;
-        Some(if little {
-            u16::from_le_bytes([b[0], b[1]])
-        } else {
-            u16::from_be_bytes([b[0], b[1]])
-        })
-    };
-    let u32_at = |t: &[u8], at: usize| -> Option<usize> {
-        let b = t.get(at..at + 4)?;
-        let v = if little {
-            u32::from_le_bytes([b[0], b[1], b[2], b[3]])
-        } else {
-            u32::from_be_bytes([b[0], b[1], b[2], b[3]])
-        };
-        Some(v as usize)
-    };
-    let Some(ifd0) = u32_at(tiff, 4) else { return };
-    let Some(count) = u16_at(tiff, ifd0) else { return };
-    let Some(sub) = (0..usize::from(count))
-        .map(|i| ifd0 + 2 + 12 * i)
-        .find(|&e| u16_at(tiff, e) == Some(0x8769))
-        .and_then(|e| u32_at(tiff, e + 8))
-    else {
-        return;
-    };
-    let Some(count) = u16_at(tiff, sub) else { return };
-    for i in 0..usize::from(count) {
-        let entry = sub + 2 + 12 * i;
-        let value = match u16_at(tiff, entry) {
-            Some(0xA002) => width,
-            Some(0xA003) => height,
-            _ => continue,
-        };
-        let (Some(kind), Some(n)) = (u16_at(tiff, entry + 2), u32_at(tiff, entry + 4)) else {
-            continue;
-        };
-        if n != 1 {
-            continue;
-        }
-        match (kind, tiff.get_mut(entry + 8..entry + 12)) {
-            (3, Some(slot)) => {
-                let v = u16::try_from(value).unwrap_or(u16::MAX);
-                slot[..2].copy_from_slice(&if little { v.to_le_bytes() } else { v.to_be_bytes() });
-            }
-            (4, Some(slot)) => {
-                let v = u32::try_from(value).unwrap_or(u32::MAX);
-                slot.copy_from_slice(&if little { v.to_le_bytes() } else { v.to_be_bytes() });
-            }
-            _ => {}
-        }
-    }
 }
 
 struct Moved {
@@ -387,7 +291,16 @@ fn apply(coefficients: &Coefficients, op: Op) -> Result<(usize, usize, Vec<Moved
     Ok((w, h, comps))
 }
 
-fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: bool) -> Result<Vec<u8>> {
+/// What a write does besides moving the picture.
+#[derive(Clone, Copy, Default)]
+struct Edit {
+    /// Set the EXIF orientation tag to 1.
+    orientation_reset: bool,
+    /// Apply the same operation to the EXIF thumbnail.
+    thumbnail: bool,
+}
+
+fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, edit: Edit) -> Result<Vec<u8>> {
     let (width, height, comps) = apply(coefficients, op)?;
     if width > usize::from(u16::MAX) || height > usize::from(u16::MAX) {
         return Err(Error::unsupported(CODEC, "sides above 65535"));
@@ -430,11 +343,14 @@ fn write(bytes: &[u8], coefficients: &Coefficients, op: Op, orientation_reset: b
     let mut out = vec![0xFF, 0xD8];
     for (marker, body) in kept_segments(bytes) {
         let mut body = body;
-        if orientation_reset && marker == 0xE1 {
+        if edit.orientation_reset && marker == 0xE1 {
             reset_orientation(&mut body);
         }
         if marker == 0xE1 {
             update_dimensions(&mut body, width, height);
+            if edit.thumbnail && !op.is_identity() {
+                replace_thumbnail(&mut body, |thumbnail| trimmed_with(thumbnail, op, Edit::default()).ok());
+            }
         }
         segment(&mut out, marker, &body);
     }
@@ -517,7 +433,22 @@ fn coefficients_of(bytes: &[u8]) -> Result<Coefficients> {
 /// Applies `orientation` to the picture itself, without touching the EXIF orientation tag.
 pub fn transform_jpeg(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>> {
     let coefficients = coefficients_of(bytes)?;
-    write(bytes, &coefficients, Op::of(orientation), false)
+    let edit = Edit {
+        orientation_reset: false,
+        thumbnail: true,
+    };
+    write(bytes, &coefficients, Op::of(orientation), edit)
+}
+
+/// Rewrites a damaged 8-bit Huffman file from the coefficients that decoded (the blocks lost to the damage are mid
+/// gray), keeping the `APPn` and COM segments; no pixel is recomputed.
+pub(crate) fn repair_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
+    let coefficients = read_coefficients_with(bytes, &Limits::default(), Damage::Keep)?;
+    let edit = Edit {
+        orientation_reset: false,
+        thumbnail: false,
+    };
+    write(bytes, &coefficients, Op::of(Orientation::Normal), edit)
 }
 
 /// Turns the picture upright according to its EXIF orientation and sets the tag to 1. Files without the tag are
@@ -528,7 +459,11 @@ pub fn auto_orient_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
         return Ok(bytes.to_vec());
     }
     let coefficients = coefficients_of(bytes)?;
-    write(bytes, &coefficients, Op::of(orientation), true)
+    let edit = Edit {
+        orientation_reset: true,
+        thumbnail: true,
+    };
+    write(bytes, &coefficients, Op::of(orientation), edit)
 }
 
 fn mcu_size(source: &Coefficients) -> (usize, usize) {
@@ -589,14 +524,21 @@ fn crop_coefficients(source: &Coefficients, x: usize, y: usize, width: usize, he
 pub fn crop_jpeg(bytes: &[u8], x: usize, y: usize, width: usize, height: usize) -> Result<Vec<u8>> {
     let source = coefficients_of(bytes)?;
     let cropped = crop_coefficients(&source, x, y, width, height)?;
-    write(bytes, &cropped, Op::of(Orientation::Normal), false)
+    write(bytes, &cropped, Op::of(Orientation::Normal), Edit::default())
 }
 
 /// Like [`transform_jpeg`], but a side that a mirror would move and that is not a multiple of the MCU size loses its
 /// partial MCU at the far edge first (`jpegtran -trim`), so every orientation works.
 pub fn transform_jpeg_trimmed(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>> {
+    let edit = Edit {
+        orientation_reset: false,
+        thumbnail: true,
+    };
+    trimmed_with(bytes, Op::of(orientation), edit)
+}
+
+fn trimmed_with(bytes: &[u8], op: Op, edit: Edit) -> Result<Vec<u8>> {
     let source = coefficients_of(bytes)?;
-    let op = Op::of(orientation);
     let (mirror_x, mirror_y) = op.mirrored_source_axes();
     let (mcu_w, mcu_h) = mcu_size(&source);
     let width = if mirror_x {
@@ -610,5 +552,5 @@ pub fn transform_jpeg_trimmed(bytes: &[u8], orientation: Orientation) -> Result<
         source.height
     };
     let trimmed = crop_coefficients(&source, 0, 0, width, height)?;
-    write(bytes, &trimmed, op, false)
+    write(bytes, &trimmed, op, edit)
 }

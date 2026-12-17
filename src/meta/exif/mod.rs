@@ -1,8 +1,10 @@
 //! EXIF blocks: classic TIFF structure (header, directories, values). Reading is always available; changing needs the
-//! `metadata` feature. Edits never move existing data (MakerNotes contain offsets of their own): changed values are
+//! `metadata` feature. Edits never move existing data (`MakerNotes` contain offsets of their own): changed values are
 //! appended, directories that grow are copied to the end, and what was replaced is overwritten with zeros.
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
 
+#[cfg(feature = "metadata")]
+mod big_tiff;
 #[cfg(feature = "metadata")]
 mod edit;
 #[cfg(feature = "metadata")]
@@ -171,7 +173,7 @@ impl Exif {
     }
 
     /// The primary, Exif and GPS directories of a TIFF based file (camera raw) as a standalone EXIF block, without the
-    /// image data pointers, sub-directories and MakerNote, whose offsets point into the file. Olympus ORF (`IIRO`, `IIRS`, `MMOR`) is read as the TIFF it is.
+    /// image data pointers, sub-directories and `MakerNote`, whose offsets point into the file. Olympus ORF (`IIRO`, `IIRS`, `MMOR`) is read as the TIFF it is.
     pub(crate) fn standalone_from_file(file: &[u8]) -> Result<Vec<u8>> {
         const FILE_OFFSETS: [u16; 10] = [
             273,
@@ -194,7 +196,7 @@ impl Exif {
             Some(b"MMOR") => data[..4].copy_from_slice(b"MM\0*"),
             _ => {}
         }
-        Self::parse(&data)?.rebuilt(|ifd, tag| !FILE_OFFSETS.contains(&tag) && !(ifd == Ifd::Exif && tag == 0x927C))
+        Self::parse(&data)?.rebuilt(|ifd, tag| !(FILE_OFFSETS.contains(&tag) || ifd == Ifd::Exif && tag == 0x927C))
     }
 
     /// A standalone block of the primary, Exif, GPS and interoperability directories with the entries `keep` accepts
@@ -559,7 +561,7 @@ impl Exif {
         self.data.get(self.thumbnail_range()?)
     }
 
-    /// The raw bytes of the MakerNote, whose layout depends on the camera maker.
+    /// The raw bytes of the `MakerNote`, whose layout depends on the camera maker.
     pub fn maker_note(&self) -> Option<Vec<u8>> {
         match self.get(Tag::MAKER_NOTE)? {
             Value::Undefined(v) | Value::Byte(v) => Some(v),

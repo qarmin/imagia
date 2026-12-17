@@ -239,3 +239,191 @@ fn exif_and_xmp_of_heif_and_avif_are_edited() {
         ));
     }
 }
+
+fn icc_files() -> Vec<(&'static str, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/avif");
+    let mut profile: Vec<u8> = (0..128).map(|i| (i * 7 % 251 + 1) as u8).collect();
+    profile[36..40].copy_from_slice(b"acsp");
+    let meta = Metadata {
+        icc: Some(profile),
+        ..Metadata::default()
+    };
+    let heif = image()
+        .encode(Encode::HeifJpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    vec![
+        (
+            "avifenc",
+            std::fs::read(root.join("src00-61x37-avifenc-icc-profile.avif")).unwrap(),
+        ),
+        ("embedded", embed_metadata(&heif, &meta).unwrap()),
+    ]
+}
+
+#[test]
+fn icc_profiles_are_removed_and_the_rest_still_decodes() {
+    for (name, file) in icc_files() {
+        let report = inspect(&file).unwrap();
+        let profile = report
+            .segments_of(Kind::Icc)
+            .next()
+            .unwrap_or_else(|| panic!("{name}: no ICC segment"));
+        let original = file[profile.payload.clone()].to_vec();
+        assert!(metadata(&file).unwrap().icc.is_some(), "{name}");
+
+        let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
+        assert!(
+            stripped.len() + original.len() <= file.len(),
+            "{name}: the file shrinks by the profile"
+        );
+        assert!(
+            inspect(&stripped).unwrap().segments_of(Kind::Icc).next().is_none(),
+            "{name}"
+        );
+        assert!(metadata(&stripped).unwrap().icc.is_none(), "{name}");
+        assert!(
+            !original.is_empty()
+                && !stripped
+                    .windows(original.len().min(32))
+                    .any(|w| w == &original[..original.len().min(32)]),
+            "{name}: the profile bytes are gone"
+        );
+        assert_eq!(
+            decode(&stripped).unwrap().to_le_bytes(),
+            decode(&file).unwrap().to_le_bytes(),
+            "{name}"
+        );
+        assert!(matches!(
+            strip_metadata(&stripped, MetadataKinds::ICC).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let kept = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+        assert!(
+            matches!(kept, std::borrow::Cow::Borrowed(_)),
+            "{name}: privacy keeps the profile"
+        );
+    }
+}
+
+#[test]
+fn files_without_their_icc_profile_are_read_by_libheif_and_libavif() {
+    let dir = dir("icc_strip");
+    for (name, file) in icc_files() {
+        let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
+        let (ext, tool) = if name == "avifenc" {
+            ("avif", "avifdec")
+        } else {
+            ("heic", "heif-dec")
+        };
+        let run_tool = |label: &str, bytes: &[u8]| {
+            let (input, output) = (
+                dir.join(format!("{name}_{label}.{ext}")),
+                dir.join(format!("{name}_{label}.png")),
+            );
+            std::fs::write(&input, bytes).unwrap();
+            crate::external::command(tool).arg(&input).arg(&output).output().ok()
+        };
+        let Some(original) = run_tool("original", &file) else {
+            eprintln!("{tool} not installed, skipped");
+            continue;
+        };
+        if !original.status.success() {
+            eprintln!("{tool} cannot read the original {name} file here, skipped");
+            continue;
+        }
+        let run = run_tool("stripped", &stripped).unwrap();
+        assert!(
+            run.status.success(),
+            "{name}: {tool}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+}
+
+fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(body);
+    out
+}
+
+fn infe(id: u16, kind: [u8; 4]) -> Vec<u8> {
+    let mut body = vec![2, 0, 0, 0];
+    body.extend_from_slice(&id.to_be_bytes());
+    body.extend_from_slice(&[0, 0]);
+    body.extend_from_slice(&kind);
+    body.push(0);
+    boxed(*b"infe", &body)
+}
+
+/// Items 1 (primary data in `mdat`), 2 (EXIF) and 3 (kept) with items 2 and 3 stored in `idat`.
+fn idat_file() -> Vec<u8> {
+    const PRIMARY: &[u8] = b"PRIMARY-DATA";
+    const EXIF: &[u8] = b"\0\0\0\0II*\0EXIFDATA";
+    const KEPT: &[u8] = b"KEPT-IN-IDAT";
+    let iloc = |primary_at: u32| {
+        let mut body = vec![1, 0, 0, 0, 0x44, 0, 0, 3];
+        for (id, method, offset, length) in [
+            (1u16, 0u16, primary_at, PRIMARY.len()),
+            (2, 1, 0, EXIF.len()),
+            (3, 1, EXIF.len() as u32, KEPT.len()),
+        ] {
+            body.extend_from_slice(&id.to_be_bytes());
+            body.extend_from_slice(&method.to_be_bytes());
+            body.extend_from_slice(&[0, 0, 0, 1]);
+            body.extend_from_slice(&offset.to_be_bytes());
+            body.extend_from_slice(&(length as u32).to_be_bytes());
+        }
+        boxed(*b"iloc", &body)
+    };
+    let ftyp = boxed(*b"ftyp", b"heic\0\0\0\0heic");
+    let meta = |primary_at: u32| {
+        let mut iinf = vec![0, 0, 0, 0, 0, 3];
+        for (id, kind) in [(1, b"hvc1"), (2, b"Exif"), (3, b"grid")] {
+            iinf.extend_from_slice(&infe(id, *kind));
+        }
+        let mut body = vec![0, 0, 0, 0];
+        body.extend_from_slice(&boxed(*b"iinf", &iinf));
+        body.extend_from_slice(&iloc(primary_at));
+        body.extend_from_slice(&boxed(*b"idat", &[EXIF, KEPT].concat()));
+        boxed(*b"meta", &body)
+    };
+    let primary_at = (ftyp.len() + meta(0).len() + 8) as u32;
+    [ftyp, meta(primary_at), boxed(*b"mdat", PRIMARY)].concat()
+}
+
+fn find_at(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack.windows(needle.len()).position(|w| w == needle).unwrap()
+}
+
+#[test]
+fn items_stored_in_idat_are_cut_out() {
+    let file = idat_file();
+    assert!(inspect(&file).unwrap().kinds().contains(MetadataKinds::EXIF));
+    let stripped = strip_metadata(&file, MetadataKinds::EXIF).unwrap();
+    let exif_len = b"\0\0\0\0II*\0EXIFDATA".len();
+    assert_eq!(stripped.len() + exif_len + infe(2, *b"Exif").len() + 16, file.len());
+    assert!(!stripped.windows(9).any(|w| w == b"EXIFDATA\0" || w == b"II*\0EXIFD"));
+    assert!(inspect(&stripped).unwrap().segments.is_empty());
+
+    let iloc = find_at(&stripped, b"iloc") + 4;
+    let entry = |n: usize| {
+        let at = iloc + 8 + n * 16;
+        let field = |o: usize| u32::from_be_bytes(stripped[at + o..at + o + 4].try_into().unwrap()) as usize;
+        (
+            u16::from_be_bytes([stripped[at], stripped[at + 1]]),
+            field(8),
+            field(12),
+        )
+    };
+    assert_eq!(stripped[iloc + 7], 2);
+    let (id, primary_at, primary_len) = entry(0);
+    assert_eq!(&stripped[primary_at..primary_at + primary_len], b"PRIMARY-DATA");
+    let (id_kept, kept_at, kept_len) = entry(1);
+    assert_eq!((id, id_kept), (1, 3));
+    let idat = find_at(&stripped, b"idat") + 4;
+    assert_eq!(&stripped[idat + kept_at..idat + kept_at + kept_len], b"KEPT-IN-IDAT");
+}

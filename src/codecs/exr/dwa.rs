@@ -106,7 +106,7 @@ fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     Ok(sizes)
 }
 
-/// Factors of the 8x8 inverse DCT; OpenEXR computes them with pi as 3.14159, which shifts its output by up to a
+/// Factors of the 8x8 inverse DCT; `OpenEXR` computes them with pi as 3.14159, which shifts its output by up to a
 /// half ulp, so they are kept to decode the same halves.
 struct DctFactors {
     a: f32,
@@ -134,7 +134,7 @@ impl DctFactors {
         }
     }
 
-    /// One 8-point inverse transform, in OpenEXR's order of operations.
+    /// One 8-point inverse transform, in `OpenEXR`'s order of operations.
     fn pass(&self, x: [f32; 8]) -> [f32; 8] {
         let Self { a, b, c, d, e, f, g } = *self;
         let alpha = [c * x[2], f * x[2], c * x[6], f * x[6]];
@@ -313,7 +313,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     }
     let plane_bytes: usize = channels
         .iter()
-        .map(|c| c.size())
+        .map(super::Channel::size)
         .sum::<usize>()
         .saturating_mul(w)
         .saturating_mul(h);

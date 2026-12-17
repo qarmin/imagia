@@ -1,4 +1,4 @@
-//! TIFF and BigTIFF headers and the first image file directory.
+//! TIFF and `BigTIFF` headers and the first image file directory.
 
 use std::collections::HashMap;
 
@@ -35,8 +35,8 @@ fn type_size(kind: u16) -> Option<usize> {
     })
 }
 
-/// Offset of the first classic or BigTIFF directory that looks real: ascending known tags, known types,
-/// ImageWidth and ImageLength present.
+/// Offset of the first classic or `BigTIFF` directory that looks real: ascending known tags, known types,
+/// `ImageWidth` and `ImageLength` present.
 fn scan_directory(data: &[u8], from: usize, skip: &dyn Fn(usize) -> bool) -> Option<usize> {
     let little = match data.get(..2)? {
         b"II" => true,
@@ -143,7 +143,7 @@ impl<'a> Ifd<'a> {
     /// With `partial`, an entry count larger than the file or an entry table cut off by the end of the file keeps
     /// the entries that are present instead of failing.
     /// With `partial`, a first directory that is missing, out of the file or without ImageWidth/ImageLength is
-    /// searched for by scanning the file for a plausible classic or BigTIFF directory.
+    /// searched for by scanning the file for a plausible classic or `BigTIFF` directory.
     pub fn parse_with(data: &'a [u8], offset: Option<usize>, partial: bool) -> Result<Self> {
         let first = Self::parse_at(data, offset, partial);
         if !partial || offset.is_some() || first.as_ref().is_ok_and(|ifd| ifd.has(256) && ifd.has(257)) {

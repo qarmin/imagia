@@ -454,6 +454,8 @@ fn decode_image(
     let mut cache = vec![0u32; cache_size];
     let mut out = vec![0u32; total];
     let mut n = 0usize;
+    // pixels whose bits were all inside the data; the last symbol read before a failed check is not among them
+    let mut valid = 0usize;
     let mut cached_until = 0usize;
     let mut group_end = 0usize;
     let mut group = groups[0].as_ref();
@@ -493,6 +495,7 @@ fn decode_image(
                 if partial {
                     bits.check()?;
                 }
+                valid = n;
                 continue;
             } else if s < 280 {
                 let length = prefix_value(s as u32 - 256, bits) as usize;
@@ -530,6 +533,7 @@ fn decode_image(
                 n += 1;
             }
             bits.check()?;
+            valid = n;
         }
         bits.check()
     })();
@@ -538,7 +542,7 @@ fn decode_image(
         if !(partial && n > 0) {
             return Err(e);
         }
-        crate::report::record_rows(n / width, height);
+        crate::report::record_rows(valid / width, height);
     }
     Ok(out)
 }

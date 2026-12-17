@@ -1,4 +1,4 @@
-//! VarDCT parts of the LF global and HF global sections of a frame.
+//! `VarDCT` parts of the LF global and HF global sections of a frame.
 
 use super::{
     dequant::DequantMatrices,
@@ -12,7 +12,7 @@ use crate::{
     },
 };
 
-/// Parameters of the LF global section that precede the global modular part of a VarDCT frame.
+/// Parameters of the LF global section that precede the global modular part of a `VarDCT` frame.
 pub(crate) struct VarDctLfGlobal {
     pub patches: Option<Patches>,
     pub splines: Option<Splines>,

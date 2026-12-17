@@ -1,4 +1,4 @@
-//! Writes "width height channels bits" and the raw samples of a decoded file to stdout (used by scripts/compare_with_pil.py).
+//! Writes "width height channels bits" and the raw samples of a decoded file to stdout (used by `scripts/compare_with_pil.py`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::io::Write;
 

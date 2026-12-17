@@ -1,4 +1,4 @@
-//! DirectDraw Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
+//! `DirectDraw` Surface: the top mip level of 2D textures (the first face of cube maps). Uncompressed 8/16/24/32-bit
 //! with channel masks, DXT1-5 (BC1-BC3), BC4 and BC5, unsigned and signed (-127..127 to 0..255; as gray and as RGB with a zero blue channel), and the same through
 //! the DX10 header. BC6H (clamped to 0..1 as 16-bit RGB) and BC7. Encodes uncompressed gray, RGB and RGBA.
 
@@ -537,7 +537,7 @@ fn encode_levels(image: &Image, mips: bool) -> Result<Vec<u8>> {
         ColorType::Gray => (0x2_0000, 8, [0xFF, 0, 0, 0]),
         ColorType::GrayAlpha => (0x2_0001, 16, [0xFF, 0, 0, 0xFF00]),
         ColorType::Rgb => (0x40, 24, [0xFF_0000, 0xFF00, 0xFF, 0]),
-        ColorType::Rgba => (0x41, 32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
+        ColorType::Rgba | ColorType::Cmyk => (0x41, 32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
     };
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -564,7 +564,7 @@ fn encode_levels(image: &Image, mips: bool) -> Result<Vec<u8>> {
     for _ in 0..levels {
         match image.color() {
             ColorType::Gray | ColorType::GrayAlpha => out.extend_from_slice(&level.0),
-            ColorType::Rgb | ColorType::Rgba => {
+            ColorType::Rgb | ColorType::Rgba | ColorType::Cmyk => {
                 for p in level.0.chunks_exact(channels) {
                     out.extend([p[2], p[1], p[0]]);
                     out.extend(p.get(3));

@@ -1,6 +1,6 @@
 //! Radiance HDR (RGBE, `#?RADIANCE`): flat, old and new run-length scanlines in any of the eight orientations. The
 //! radiance is converted to 16-bit RGB as stored: clamped to 0..1 and scaled, without gamma or tone mapping (as
-//! ImageMagick does).
+//! `ImageMagick` does).
 //! `32-bit_rle_rgbe` and `32-bit_rle_xyze` (converted to RGB with Radiance's primaries).
 
 use super::DecodeOptions;

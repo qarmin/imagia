@@ -13,39 +13,37 @@ import sys
 import threading
 from pathlib import Path
 
-EXT = set(
-    [
-        "png",
-        "jpg",
-        "jpeg",
-        "webp",
-        "gif",
-        "bmp",
-        "tif",
-        "tiff",
-        "jxl",
-        "jp2",
-        "j2k",
-        "jpf",
-        "exr",
-        "qoi",
-        "ico",
-        "avif",
-        "heic",
-        "heif",
-        "pnm",
-        "ppm",
-        "pgm",
-        "pbm",
-        "pam",
-        "tga",
-        "ras",
-        "hdr",
-        "jls",
-        "dds",
-        "psd",
-    ]
-)
+EXT = {
+    "png",
+    "jpg",
+    "jpeg",
+    "webp",
+    "gif",
+    "bmp",
+    "tif",
+    "tiff",
+    "jxl",
+    "jp2",
+    "j2k",
+    "jpf",
+    "exr",
+    "qoi",
+    "ico",
+    "avif",
+    "heic",
+    "heif",
+    "pnm",
+    "ppm",
+    "pgm",
+    "pbm",
+    "pam",
+    "tga",
+    "ras",
+    "hdr",
+    "jls",
+    "dds",
+    "psd",
+}
 SKIP_DIRS = {"target", "node_modules", ".git"}
 MAX_SIZE = 64 << 20
 TIMEOUT = 60
@@ -53,7 +51,7 @@ WORKERS = 16
 BIN = Path(__file__).resolve().parent.parent / "target/release/examples/survey"
 
 
-def collect(roots):
+def collect(roots: list[str]) -> list:
     seen = {}
     for root in roots:
         for dirpath, dirs, files in os.walk(root):
@@ -72,15 +70,15 @@ def collect(roots):
     return sorted(seen.values())
 
 
-def spawn():
+def spawn() -> subprocess.Popen:
     return subprocess.Popen([str(BIN)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
 
-def worker(jobs, results):
+def worker(jobs: queue.Queue, results: queue.Queue) -> None:
     proc = spawn()
     lines = queue.Queue()
 
-    def pump(p):
+    def pump(p: subprocess.Popen) -> None:
         for line in p.stdout:
             lines.put(line.rstrip("\n"))
         lines.put(None)
@@ -111,7 +109,7 @@ def worker(jobs, results):
     proc.stdin.close()
 
 
-def main():
+def main() -> None:
     out, roots = sys.argv[1], sys.argv[2:]
     files = collect(roots)
     print(f"{len(files)} unique files", file=sys.stderr)

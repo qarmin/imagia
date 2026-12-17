@@ -1,5 +1,7 @@
 //! Image header of a JPEG XL codestream: size header, image metadata, colour encoding and custom transform data.
 
+use std::ops::Range;
+
 use super::bitreader::{BitReader, U32Dist, unpack_signed};
 use crate::{Error, Result};
 
@@ -403,6 +405,8 @@ pub(crate) struct ImageMetadata {
     pub extra_channels: Vec<ExtraChannelInfo>,
     pub xyb_encoded: bool,
     pub colour: ColourEncoding,
+    /// Bit range of the colour encoding in the codestream (after the signature).
+    pub colour_span: Range<usize>,
     pub tone_mapping: ToneMapping,
 }
 
@@ -433,6 +437,7 @@ impl ImageMetadata {
             extra_channels: Vec::new(),
             xyb_encoded: true,
             colour: ColourEncoding::srgb(),
+            colour_span: 0..0,
             tone_mapping: ToneMapping::DEFAULT,
         };
         if r.read_bool()? {
@@ -466,7 +471,9 @@ impl ImageMetadata {
             m.extra_channels.push(ExtraChannelInfo::parse(r)?);
         }
         m.xyb_encoded = r.read_bool()?;
+        let colour_start = r.bit_position();
         m.colour = ColourEncoding::parse(r)?;
+        m.colour_span = colour_start..r.bit_position();
         if extra_fields {
             m.tone_mapping = ToneMapping::parse(r)?;
         }

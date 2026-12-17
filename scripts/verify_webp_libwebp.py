@@ -36,19 +36,22 @@ CWEBP = [
 OURS = ["webp", "webpl", "webpf"]
 
 
-def diff(a, b):
+def diff(a: Image.Image, b: Image.Image) -> str:
     a, b = a.convert("RGBA"), b.convert("RGBA")
     if a.size != b.size:
         return "SIZE"
     d = ImageChops.difference(a, b)
     m = max(e[1] for e in d.getextrema())
-    return "SAME" if m == 0 else "DIFF max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean))
+    return "SAME" if m == 0 else f"DIFF max {m} mean {max(ImageStat.Stat(d).mean):.3f}"
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n: str) -> str:
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             name = os.path.basename(src)
             Image.open(src).convert("RGBA" if "rgba" in name or "alpha" in name else "RGB").save(p("in.png"))

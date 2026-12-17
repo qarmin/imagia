@@ -37,6 +37,7 @@ The `image` column describes `image` 0.25.9 as published (its `Cargo.toml` featu
 
 | | imagia | image 0.25 |
 |---|---|---|
+| Format detection | by content first (a text file named `.jpg` is `UnknownFormat`, a JPEG named `.nef` decodes), the extension only as a hint | by extension or `ImageReader::with_guessed_format` |
 | Open and save by extension | `decode_file`, `Image::save` (default encoder per format, `Encode::for_format`), `Image::save_with` | `image::open`, `DynamicImage::save` |
 | RGBA8 for GUI textures | `Image::into_rgba8` / `write_rgba8`, `Decode::run_rgba_into` (JPEG decodes straight into a reused buffer) | `into_rgba8`; zune-jpeg can output RGBA |
 | Pixel buffer typed by pixel (`ImageBuffer<Rgb<u8>>`, `put_pixel`) | partial: one `Image` for every layout, `pixel8`, `Canvas::put` for drawing | yes |

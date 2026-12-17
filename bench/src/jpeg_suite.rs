@@ -184,7 +184,7 @@ enum Output {
 }
 
 fn scaled_size(w: u32, h: u32, scale: Scale) -> (u32, u32) {
-    (w.div_ceil(scale.factor()), h.div_ceil(scale.factor()))
+    (scale.scaled(w), scale.scaled(h))
 }
 
 fn resize(p: &Pixels, w: u32, h: u32, filter: FilterType) -> Result<Pixels> {

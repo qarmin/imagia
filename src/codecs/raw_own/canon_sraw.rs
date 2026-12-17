@@ -4,8 +4,8 @@
 //! as for the full raw. Cb and Cr belong to the top left pixel of the MCU; the pixel to its right takes the mean of
 //! its two horizontal neighbours (the last one repeats its left), the row below the mean of the rows above and below
 //! (the last repeats), rounding up at every step. Colour is `R = Y + Cr`, `B = Y + Cb`, `G = Y - (778 Cb + 2048 Cr) / 4096`
-//! with Cb and Cr centred on half the range. All of it was fitted to LibRaw's RGB of 16 files (residual below one
-//! step on the even pixels); LibRaw then scales the channels by gains of its own that the files do not state (the
+//! with Cb and Cr centred on half the range. All of it was fitted to `LibRaw`'s RGB of 16 files (residual below one
+//! step on the even pixels); `LibRaw` then scales the channels by gains of its own that the files do not state (the
 //! green one is the same on every file, the others follow the white balance), so the result keeps the camera's white
 //! balance and the picture is developed with unit multipliers. Older bodies use other constants (see `rgb`).
 
@@ -21,7 +21,7 @@ use crate::{
 
 const SLICES: u16 = 0xC640;
 
-/// RGB of one pixel from its luma and the (already interpolated) chroma, centred. Bodies of the ColorData versions 4
+/// RGB of one pixel from its luma and the (already interpolated) chroma, centred. Bodies of the `ColorData` versions 4
 /// to 9 (Digic 4: 50D, 5D Mark II, 7D, 60D, 1D Mark IV) store the chroma at a quarter of the amplitude of the others.
 #[inline]
 fn rgb(y: i32, cb: i32, cr: i32, legacy: bool) -> [i32; 3] {

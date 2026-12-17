@@ -1,6 +1,7 @@
 """The list of items of a run: files of the corpus times implementations times thread variants."""
 
 import re
+from pathlib import Path
 
 from . import known
 from .impls import REGISTRY, ROOT, Impl
@@ -19,15 +20,15 @@ class Item:
         self.threads = threads
 
     @property
-    def op(self):
+    def op(self) -> str:
         return self.impl.op
 
-    def label(self):
+    def label(self) -> str:
         name = self.impl.name if self.op == "decode" else f"{self.impl.name} [{self.impl.group}]"
         return f"{self.format} {self.file} {self.op} {name} {self.threads}t"
 
 
-def corpus_files(roots, fmt_filter=None):
+def corpus_files(roots: list[Path]) -> list[tuple[str, str]]:
     """(format, relative path) of every decodable corpus file, sorted."""
     found = []
     for root in roots:
@@ -42,34 +43,42 @@ def corpus_files(roots, fmt_filter=None):
     return found
 
 
-def encode_sources():
+def encode_sources() -> list[str]:
     return [str(p.relative_to(TMP)) for g in ENCODE_SOURCE_GLOBS for p in sorted(TMP.glob(g))]
 
 
-def size_of(rel):
+def size_of(rel: str) -> str:
     m = re.search(r"(\d+)x(\d+)", rel)
     return f"{m.group(1)}x{m.group(2)}" if m else ""
 
 
 def build_plan(
-    mode, mt_threads, formats=None, file_sub=None, impl_sub=None, op=None, smoke=False, roots=None, largest=False
-):
+    mode: str,
+    mt_threads: int,
+    formats: list[str] | None = None,
+    file_sub: list[str] | None = None,
+    impl_sub: list[str] | None = None,
+    op: str | None = None,
+    smoke: bool = False,
+    roots: list[Path] | None = None,
+    largest: bool = False,
+) -> list:
     multi = mode != "ultrafast"
     plan = []
 
-    def variants(impl, fmt, file):
+    def variants(impl: Impl, fmt: str, file: str) -> list[Item]:
         out = [Item(impl, fmt, file, 1)]
         if multi and impl.mt != "no" and impl.available():
             out.append(Item(impl, fmt, file, mt_threads))
         return out
 
-    def impl_ok(impl):
+    def impl_ok(impl: Impl) -> bool:
         return not impl_sub or any(s in impl.name for s in impl_sub)
 
-    def format_ok(fmt):
+    def format_ok(fmt: str) -> bool:
         return not formats or fmt in formats
 
-    def file_ok(rel):
+    def file_ok(rel: str) -> bool:
         return not file_sub or any(s in rel for s in file_sub)
 
     if op in (None, "decode"):

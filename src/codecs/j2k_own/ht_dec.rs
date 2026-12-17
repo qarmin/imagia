@@ -3,12 +3,12 @@
 // LICENSE_THIRD_PARTY. Rewritten and changed for this crate; not endorsed by the original authors.
 
 //! High-throughput (HTJ2K, ITU-T T.814) code-block decoder: cleanup, significance propagation and magnitude refinement
-//! passes for blocks of up to 4096 samples, scalar. A block holds a cleanup segment (MEL, VLC and MagSgn streams) and
+//! passes for blocks of up to 4096 samples, scalar. A block holds a cleanup segment (MEL, VLC and `MagSgn` streams) and
 //! optionally one segment with the two refinement passes.
 //!
 //! The cleanup pass of a block with `numbps` magnitude bit planes codes the planes `numbps - 1` and above (the
-//! encoder of OpenJPH puts it at plane 0, so `numbps` is 1); the refinement passes code the plane below it. Internally
-//! the samples sit in the 31-bit layout of OpenJPH with the cleanup plane at bit `p = numbps + 1`, one fractional bit
+//! encoder of `OpenJPH` puts it at plane 0, so `numbps` is 1); the refinement passes code the plane below it. Internally
+//! the samples sit in the 31-bit layout of `OpenJPH` with the cleanup plane at bit `p = numbps + 1`, one fractional bit
 //! holds the reconstruction mid-point, and the result is shifted down by one bit to the convention of
 //! `t1::decode_block_half`.
 
@@ -288,7 +288,7 @@ impl<'a> Rev<'a> {
     }
 }
 
-/// Reader of a segment that grows forwards (MagSgn, significance propagation); `FILL` is fed once it is exhausted.
+/// Reader of a segment that grows forwards (`MagSgn`, significance propagation); `FILL` is fed once it is exhausted.
 struct Frwd<'a, const FILL: u8> {
     data: &'a [u8],
     pos: usize,
@@ -404,7 +404,7 @@ impl Samples {
     }
 }
 
-/// One MagSgn sample of a quad: `(value, v_n)`; `v_n` is 0 for an insignificant sample.
+/// One `MagSgn` sample of a quad: `(value, v_n)`; `v_n` is 0 for an insignificant sample.
 fn magsgn_sample(ms: &mut Frwd<'_, 0xFF>, inf: u32, bit: u32, u_q: u32, p: u32) -> (u32, u32) {
     if inf & (1 << (4 + bit)) == 0 {
         return (0, 0);
@@ -549,7 +549,7 @@ fn decode_vlc_mel(scratch: &mut [u16], data: &[u8], lcup: i32, scup: i32, width:
     }
 }
 
-/// Step 2 of the cleanup pass: the MagSgn stream gives the samples. `None` when a quad needs more bits than fit.
+/// Step 2 of the cleanup pass: the `MagSgn` stream gives the samples. `None` when a quad needs more bits than fit.
 fn decode_magsgn(
     scratch: &[u16],
     data: &[u8],
@@ -582,7 +582,7 @@ fn decode_magsgn(
                 let mut gamma = inf & 0xF0;
                 gamma &= gamma.wrapping_sub(0x10);
                 let emax = v_n_scratch[vp] | v_n_scratch[vp + 1];
-                let emax = 31 - (emax | 2).leading_zeros();
+                let emax = (emax | 2).ilog2();
                 u_q + if gamma != 0 { emax } else { 1 }
             };
             if big_u_q > max_u {

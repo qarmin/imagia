@@ -41,3 +41,17 @@ fn truncated_lossy_file_keeps_the_complete_groups() {
     assert!(rows_equal(&partial, &whole, 0..200), "the first group row is complete");
     assert_eq!(Decode::new(&bytes).partial(true).run().unwrap(), whole);
 }
+
+#[test]
+fn lossy_groups_without_data_show_the_lf_image() {
+    let image = picture(600, 600);
+    let bytes = image.encode(Encode::JxlLossy { quality: 90 }).unwrap();
+    let cut = &bytes[..bytes.len() * 7 / 10];
+    let partial = Decode::new(cut).partial(true).run().unwrap();
+    let Pixels::U8(px) = partial.pixels() else {
+        panic!("8-bit pixels expected")
+    };
+    let last_rows = &px[500 * 600 * 3..];
+    let mean = last_rows.iter().map(|&v| u64::from(v)).sum::<u64>() / last_rows.len() as u64;
+    assert!((60..200).contains(&mean), "mean {mean}");
+}

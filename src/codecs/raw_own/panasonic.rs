@@ -1,5 +1,5 @@
-//! Panasonic RW2: a TIFF-like file (magic `0x55`) whose first directory holds the Panasonic raw tags (ExifTool
-//! "PanasonicRaw" table): sensor size `0x0002`/`0x0003`, borders `0x0004`..`0x0007`, `CFAPattern` `0x0009`,
+//! Panasonic RW2: a TIFF-like file (magic `0x55`) whose first directory holds the Panasonic raw tags (`ExifTool`
+//! "`PanasonicRaw`" table): sensor size `0x0002`/`0x0003`, borders `0x0004`..`0x0007`, `CFAPattern` `0x0009`,
 //! `BitsPerSample` `0x000A`, black levels `0x001C`..`0x001E`, white balance `0x0024`..`0x0026`, crop `0x002F`..`0x0032`,
 //! `RawFormat` `0x002D` and the data offset `0x0118`.
 //!
@@ -15,7 +15,7 @@
 //! Otherwise code 0..2 scales by 1, 2 or 4, code 3 by 16; a zero value keeps the sample; else the sample minus 128
 //! times the scale plus value times the scale, where a negative difference or code 3 keeps only the low bits below the
 //! scale of the old sample. The blocks run through the whole raster in row order. Derived from hex
-//! analysis of sample files, checked against LibRaw output.
+//! analysis of sample files, checked against `LibRaw` output.
 
 use super::{
     RawMosaic,
@@ -41,7 +41,7 @@ const DATA_OFFSET: u16 = 0x0118;
 const CHUNK: usize = 0x4000;
 const CHUNK_ROTATION: usize = 0x1FF8;
 const BLOCK_BYTES: usize = 16;
-/// For `RawFormat` 4 LibRaw's black level is the stated one plus 15 on all 14 sample files (also where the stated level
+/// For `RawFormat` 4 `LibRaw`'s black level is the stated one plus 15 on all 14 sample files (also where the stated level
 /// is 0), and the darkest samples of dark scenes sit above that; the other formats state the full level.
 const BLACK_MARGIN: f64 = 15.0;
 const V6_OFFSET: u32 = 15;
@@ -103,7 +103,7 @@ fn decode_delta12(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
 /// samples per block, 14 bits with 10-bit fields: 11 samples). The groups from the highest down and the three values of
 /// a group from the highest down give the samples 2 upwards in order, each from the sample two before it: scale 3
 /// stores the value times 16 as the sample, scales 0 to 2 (factor 1, 2, 4) add `(value - 2^(FIELD - 1)) * factor` to
-/// that sample, which is raised to `2^(FIELD - 1) * factor` first. Every sample is 15 above the value LibRaw outputs.
+/// that sample, which is raised to `2^(FIELD - 1) * factor` first. Every sample is 15 above the value `LibRaw` outputs.
 fn decode_v6<const FIELD: u32, const GROUPS: u32, const SKIP: u32>(block: &[u8; BLOCK_BYTES], out: &mut [u16]) {
     let bits = u128::from_le_bytes(*block);
     let stride = 3 * FIELD + 2;
@@ -320,7 +320,7 @@ mod tests {
             bits |= 0x80_8080 << (group * 26);
         }
         bits &= !(0xFF_FFFF_u128 << (3 * 26));
-        bits |= (133 << 16 | 125 << 8 | 129) << (3 * 26);
+        bits |= (0x85 << 16 | 0x7D << 8 | 0x81) << (3 * 26);
         bits |= 2_u128 << (2 * 26 + 24);
         bits &= !(0xFF_u128 << (2 * 26));
         bits |= 60 << (2 * 26);

@@ -99,7 +99,7 @@ fn deep_samples_are_composited_front_to_back() {
 }
 
 /// The same pixels as `deep_file`, stored as tiles of `tw` x `th` (level 0 only); the sample count
-/// table is cumulative over the whole tile, or restarts every row with `row_reset` (what OpenEXR writes).
+/// table is cumulative over the whole tile, or restarts every row with `row_reset` (what `OpenEXR` writes).
 fn deep_tiled_file(width: usize, lines: &[Vec<Vec<[f32; 5]>>], tw: usize, th: usize, row_reset: bool) -> Vec<u8> {
     let height = lines.len();
     let mut out = vec![0x76, 0x2F, 0x31, 0x01, 2, 0x0A, 0, 0];

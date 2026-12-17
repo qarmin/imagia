@@ -1,15 +1,19 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
 //! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
 //! profiles (`kTRC`); CMYK profiles (a four-channel `A2B0`) convert through [`cmyk_to_srgb`]. The
-//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours.
+//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours. [`convert_profile`]
+//! goes from any of these profiles to another one (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
 
 use lut::Lut;
 
 use crate::{ColorType, Error, Image, Result};
 
+mod b2a;
+mod convert;
 mod lut;
 mod space;
 
+pub use convert::convert_profile;
 pub use space::{ColourSpace, colour_space};
 
 const CODEC: &str = "icc";
@@ -176,15 +180,16 @@ fn parse(icc: &[u8]) -> Result<Profile> {
     let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
     let missing = || Error::unsupported(CODEC, "profile without matrix and tone curves");
     match space {
-        b"GRAY" => match tag(icc, *b"kTRC")? {
-            Some(d) => Ok(Profile {
-                gray: true,
-                cmyk: false,
-                lut: None,
-                curves: vec![curve(d)?],
-                matrix: [[0.0; 3]; 3],
-            }),
-            None => {
+        b"GRAY" => {
+            if let Some(d) = tag(icc, *b"kTRC")? {
+                Ok(Profile {
+                    gray: true,
+                    cmyk: false,
+                    lut: None,
+                    curves: vec![curve(d)?],
+                    matrix: [[0.0; 3]; 3],
+                })
+            } else {
                 let lut = Lut::parse(icc)?;
                 if lut.inputs() != 1 {
                     return Err(missing());
@@ -197,7 +202,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
                     matrix: [[0.0; 3]; 3],
                 })
             }
-        },
+        }
         b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
             cmyk: false,

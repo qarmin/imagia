@@ -67,6 +67,7 @@ pub fn color_name(image: &Image) -> String {
         imagia::ColorType::GrayAlpha => "graya",
         imagia::ColorType::Rgb => "rgb",
         imagia::ColorType::Rgba => "rgba",
+        imagia::ColorType::Cmyk => "cmyk",
     };
     format!("{color}{}", image.bits())
 }

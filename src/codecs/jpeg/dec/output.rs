@@ -4,6 +4,8 @@
 use super::{Component, Scratch, upsample_row, ycc_to_rgb};
 use crate::{ColorType, Image};
 
+const CMYK_CHANNELS: usize = 4;
+
 /// What the decoder writes out.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -13,6 +15,17 @@ pub(crate) enum Target {
     Rgba,
     /// Every component at its own (scaled) size, one plane after the other, without upsampling or colour conversion.
     Planes,
+    /// Interleaved C, M, Y, K ink amounts (0 none, 255 full) of a four-component stream.
+    Cmyk,
+}
+
+/// How a four-component stream stores its inks.
+#[derive(Clone, Copy)]
+pub(super) struct CmykLayout {
+    /// Components 0 to 2 are YCC (Adobe transform 2) and become RGB first.
+    pub(super) ycck: bool,
+    /// Values are stored as 255 minus the ink (every Adobe stream).
+    pub(super) inverted: bool,
 }
 
 /// Where one component lives in the output buffer (rows tightly packed, `width` samples each).
@@ -71,18 +84,27 @@ pub(super) struct Output {
     pub(super) rgba: bool,
     pub(super) staging: Vec<u8>,
     pub(super) do_fancy: bool,
-    pub(super) expand: [(usize, usize); 3],
+    pub(super) expand: [(usize, usize); 4],
+    /// Four components: `Some` while the rows are written as ink amounts, `finish` converts them to RGB unless `keep_inks`.
+    pub(super) cmyk: Option<CmykLayout>,
+    pub(super) keep_inks: bool,
     /// Empty for [`Target::Pixels`]; the component planes in `pixels` otherwise.
     pub(super) planes: Vec<PlaneRect>,
     pub(super) pixels: Vec<u8>,
-    pub(super) rows: [Vec<u8>; 2],
+    pub(super) rows: [Vec<u8>; 4],
     pub(super) scratch: Scratch,
 }
 
 impl Output {
-    /// Samples per pixel of the colour conversion: 1 for gray, 3 otherwise.
+    /// Samples per pixel of the colour conversion: 1 for gray, 4 for CMYK, 3 otherwise.
     fn color_channels(&self) -> usize {
-        if self.gray { 1 } else { 3 }
+        if self.gray {
+            1
+        } else if self.cmyk.is_some() {
+            CMYK_CHANNELS
+        } else {
+            3
+        }
     }
 
     fn channels(&self) -> usize {
@@ -118,6 +140,8 @@ impl Output {
             staging: self.staging.clone(),
             do_fancy: self.do_fancy,
             expand: self.expand,
+            cmyk: self.cmyk,
+            keep_inks: self.keep_inks,
             planes,
             pixels: vec![0; len],
             rows: self.rows.clone(),
@@ -154,6 +178,10 @@ impl Output {
         let row_len = w * channels;
         for y in first..last {
             let at = (y - y_base) * w;
+            if let Some(layout) = self.cmyk {
+                self.emit_inks::<AVX2>(comps, y, layout, at);
+                continue;
+            }
             let row = if self.rgba {
                 &mut self.staging[..row_len]
             } else {
@@ -192,6 +220,62 @@ impl Output {
         }
     }
 
+    /// One row of ink amounts: every component upsampled to full width, YCCK turned into CMY, stored values un-inverted.
+    #[inline(always)]
+    fn emit_inks<const AVX2: bool>(&mut self, comps: &[Component], y: usize, layout: CmykLayout, at: usize) {
+        let w = self.width;
+        for (k, comp) in comps.iter().enumerate() {
+            let (he, ve) = self.expand[k];
+            upsample_row::<AVX2>(
+                comp,
+                y,
+                he,
+                ve,
+                self.do_fancy,
+                &mut self.rows[k][..w],
+                &mut self.scratch,
+            );
+        }
+        let out = &mut self.pixels[at * CMYK_CHANNELS..][..w * CMYK_CHANNELS];
+        let [r0, r1, r2, r3] = &self.rows;
+        if layout.ycck {
+            let rgb = &mut self.staging[..w * 3];
+            ycc_to_rgb::<AVX2>(&r0[..w], &r1[..w], &r2[..w], rgb);
+            for ((px, c), &k) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(rgb.as_chunks::<3>().0)
+                .zip(&r3[..w])
+            {
+                *px = [c[0], c[1], c[2], u8::MAX - k];
+            }
+        } else {
+            let invert = |v: u8| if layout.inverted { u8::MAX - v } else { v };
+            for (x, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                *px = [invert(r0[x]), invert(r1[x]), invert(r2[x]), invert(r3[x])];
+            }
+        }
+    }
+
+    /// Ink amounts as RGB (or opaque RGBA), `(255 - ink) * (255 - black) / 255` as the other CMYK paths do.
+    fn inks_to_pixels(&mut self) {
+        let channels = if self.rgba { 4 } else { 3 };
+        let inks = std::mem::take(&mut self.pixels);
+        let mut out = Vec::with_capacity(inks.len() / CMYK_CHANNELS * channels);
+        for px in inks.as_chunks::<4>().0 {
+            let light = |ink: u8| u32::from(u8::MAX - ink);
+            let k = light(px[3]);
+            for &ink in &px[..3] {
+                out.push((light(ink) * k / u32::from(u8::MAX)) as u8);
+            }
+            if self.rgba {
+                out.push(u8::MAX);
+            }
+        }
+        self.pixels = out;
+    }
+
     fn emit_planes(&mut self, comps: &[Component], mcu_row: usize) {
         for (c, plane) in comps.iter().zip(&self.planes) {
             let base = self.mcu_base * c.strip_rows;
@@ -202,7 +286,10 @@ impl Output {
         }
     }
 
-    pub(super) fn finish(self) -> Decoded {
+    pub(super) fn finish(mut self) -> Decoded {
+        if self.cmyk.is_some() && !self.keep_inks {
+            self.inks_to_pixels();
+        }
         Decoded {
             width: self.width,
             height: self.height,

@@ -1,4 +1,4 @@
-//! Decoding of a whole VarDCT frame into XYB planes: sections, LF groups, HF global, pass groups.
+//! Decoding of a whole `VarDCT` frame into XYB planes: sections, LF groups, HF global, pass groups.
 
 use super::{
     global::{HfGlobal, VarDctLfGlobal},
@@ -51,7 +51,7 @@ fn extra_channel_infos(header: &FrameHeader, image: &ImageHeader) -> Vec<Channel
         .collect()
 }
 
-/// Decodes the VarDCT frame at byte `at` of `data` (after the signature and preamble).
+/// Decodes the `VarDCT` frame at byte `at` of `data` (after the signature and preamble).
 pub(crate) fn decode_vardct_frame(
     data: &[u8],
     at: usize,
@@ -80,12 +80,11 @@ pub(crate) fn decode_vardct_frame(
     let single = toc.is_single();
     let mut single_reader = single.then(|| BitReader::new(&data[start..start + toc.total_size]));
     let mut global_reader;
-    let global_reader: &mut BitReader = match single_reader.as_mut() {
-        Some(r) => r,
-        None => {
-            global_reader = BitReader::new(section_bytes(data, start, &toc, Section::LfGlobal)?);
-            &mut global_reader
-        }
+    let global_reader: &mut BitReader = if let Some(r) = single_reader.as_mut() {
+        r
+    } else {
+        global_reader = BitReader::new(section_bytes(data, start, &toc, Section::LfGlobal)?);
+        &mut global_reader
     };
 
     let alpha_channels: Vec<u32> = image
@@ -228,12 +227,11 @@ pub(crate) fn decode_vardct_frame(
             |&group| -> Result<([SamplePlane; 3], Vec<Vec<Piece>>)> {
                 let mut owned = Vec::with_capacity(num_passes as usize);
                 for pass in 0..num_passes {
-                    owned.push(BitReader::new(section_bytes(
-                        data,
-                        start,
-                        &toc,
-                        Section::GroupPass { pass, group },
-                    )?));
+                    match section_bytes(data, start, &toc, Section::GroupPass { pass, group }) {
+                        Ok(bytes) => owned.push(BitReader::new(bytes)),
+                        Err(_) if partial => break,
+                        Err(e) => return Err(e),
+                    }
                 }
                 let mut readers: Vec<&mut BitReader> = owned.iter_mut().collect();
                 decode_group(group, &mut readers)

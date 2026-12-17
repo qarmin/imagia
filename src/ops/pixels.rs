@@ -3,7 +3,10 @@
 
 use std::borrow::Cow;
 
-use crate::{ColorType, Error, Image, Pixels, Result};
+use crate::{
+    ColorType, Error, Image, Pixels, Result,
+    image::{cmyk_to_rgb, rgb_to_cmyk},
+};
 
 /// The weights that turn RGB into gray.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,6 +65,13 @@ impl Image {
                 .chunks_exact(self.channels())
                 .map(|p| luma.weigh(p[0], p[1], p[2]))
                 .collect(),
+            ColorType::Cmyk => self
+                .to_rgb8()
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| luma.weigh(p[0], p[1], p[2]))
+                .collect(),
         };
         Self::from_u8(self.width(), self.height(), ColorType::Gray, gray).unwrap_or_else(|_| self.clone())
     }
@@ -114,6 +124,12 @@ impl Image {
                 }
             }
             ColorType::Rgba => out.copy_from_slice(&samples),
+            ColorType::Cmyk => {
+                for (o, p) in pixels.zip(samples.as_chunks::<4>().0) {
+                    let [r, g, b] = cmyk_to_rgb(p.map(u32::from), 255);
+                    *o = [r as u8, g as u8, b as u8, 255];
+                }
+            }
         }
     }
 
@@ -134,6 +150,12 @@ impl Image {
                 .0
                 .iter()
                 .flat_map(|p| [p[0], p[1], p[2]])
+                .collect(),
+            ColorType::Cmyk => samples
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| cmyk_to_rgb(p.map(u32::from), 255).map(|v| v as u8))
                 .collect(),
         }
     }
@@ -158,6 +180,10 @@ impl Image {
             ColorType::GrayAlpha => [sample(0), sample(0), sample(0), sample(1)],
             ColorType::Rgb => [sample(0), sample(1), sample(2), 255],
             ColorType::Rgba => [sample(0), sample(1), sample(2), sample(3)],
+            ColorType::Cmyk => {
+                let [r, g, b] = cmyk_to_rgb([sample(0), sample(1), sample(2), sample(3)].map(u32::from), 255);
+                [r as u8, g as u8, b as u8, 255]
+            }
         })
     }
 
@@ -188,6 +214,7 @@ impl Image {
             ColorType::GrayAlpha => [gray, a, 0, 0],
             ColorType::Rgb => [r, g, b, 0],
             ColorType::Rgba => [r, g, b, a],
+            ColorType::Cmyk => rgb_to_cmyk([r, g, b], max),
         };
         if let Some(v) = self.as_u8_mut() {
             v[at..at + channels]

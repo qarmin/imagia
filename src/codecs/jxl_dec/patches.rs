@@ -110,23 +110,20 @@ impl Patches {
             let mut targets = Vec::with_capacity(count.min(1024) as usize);
             let mut prev: Option<(i32, i32)> = None;
             for _ in 0..count {
-                let (x, y) = match prev {
-                    Some((px, py)) => {
-                        let dx = unpack_signed(decoder.read(r, 6, 0)?);
-                        let dy = unpack_signed(decoder.read(r, 6, 0)?);
-                        match (px.checked_add(dx), py.checked_add(dy)) {
-                            (Some(x), Some(y)) => (x, y),
-                            _ => return Err(Error::corrupt(CODEC, "patch coordinate overflow")),
-                        }
+                let (x, y) = if let Some((px, py)) = prev {
+                    let dx = unpack_signed(decoder.read(r, 6, 0)?);
+                    let dy = unpack_signed(decoder.read(r, 6, 0)?);
+                    match (px.checked_add(dx), py.checked_add(dy)) {
+                        (Some(x), Some(y)) => (x, y),
+                        _ => return Err(Error::corrupt(CODEC, "patch coordinate overflow")),
                     }
-                    None => {
-                        let x = decoder.read(r, 4, 0)?;
-                        let y = decoder.read(r, 4, 0)?;
-                        (
-                            i32::try_from(x).unwrap_or(i32::MAX),
-                            i32::try_from(y).unwrap_or(i32::MAX),
-                        )
-                    }
+                } else {
+                    let x = decoder.read(r, 4, 0)?;
+                    let y = decoder.read(r, 4, 0)?;
+                    (
+                        i32::try_from(x).unwrap_or(i32::MAX),
+                        i32::try_from(y).unwrap_or(i32::MAX),
+                    )
                 };
                 prev = Some((x, y));
                 let mut blending = Vec::with_capacity(num_extra + 1);

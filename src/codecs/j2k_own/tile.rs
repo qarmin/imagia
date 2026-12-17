@@ -9,7 +9,7 @@ use super::{
 };
 use crate::Result;
 
-type Rect = (usize, usize, usize, usize);
+pub(super) type Rect = (usize, usize, usize, usize);
 
 fn ceil_div(a: usize, b: usize) -> usize {
     a.div_ceil(b)
@@ -70,6 +70,66 @@ struct TileComponent {
     resolutions: Vec<Resolution>,
 }
 
+/// The part of a resolution the progression orders need: its rectangle and precinct grid.
+#[derive(Clone, Copy)]
+pub(super) struct ResolutionGrid {
+    pub rect: Rect,
+    pub ppx: usize,
+    pub ppy: usize,
+    pub across: usize,
+    pub down: usize,
+}
+
+/// The precinct geometry of one tile component, shared by the packet order of the decoder and the encoder.
+#[derive(Clone)]
+pub(super) struct ComponentGrid {
+    pub dx: usize,
+    pub dy: usize,
+    pub levels: usize,
+    pub resolutions: Vec<ResolutionGrid>,
+}
+
+impl ComponentGrid {
+    /// `precincts` holds the precinct size exponents (x, y) of every resolution.
+    pub(super) fn new(tc: Rect, (dx, dy): (usize, usize), levels: usize, precincts: &[(usize, usize)]) -> Self {
+        let resolutions = (0..=levels)
+            .map(|r| {
+                let shift = levels - r;
+                let rect = (
+                    ceil_shift(tc.0, shift),
+                    ceil_shift(tc.1, shift),
+                    ceil_shift(tc.2, shift),
+                    ceil_shift(tc.3, shift),
+                );
+                let (ppx, ppy) = precincts[r];
+                let across = if rect.2 > rect.0 {
+                    ceil_shift(rect.2, ppx) - (rect.0 >> ppx)
+                } else {
+                    0
+                };
+                let down = if rect.3 > rect.1 {
+                    ceil_shift(rect.3, ppy) - (rect.1 >> ppy)
+                } else {
+                    0
+                };
+                ResolutionGrid {
+                    rect,
+                    ppx,
+                    ppy,
+                    across,
+                    down,
+                }
+            })
+            .collect();
+        Self {
+            dx,
+            dy,
+            levels,
+            resolutions,
+        }
+    }
+}
+
 fn band_rect(tc: Rect, nb: usize, xob: usize, yob: usize) -> Rect {
     let edge = |v: usize, ob: usize| -> usize {
         let half = if nb == 0 { 0 } else { (1usize << (nb - 1)) * ob };
@@ -93,26 +153,16 @@ fn build_component(
             "irreversible transform without quantisation or reversible with it",
         ));
     }
+    let grid = ComponentGrid::new(tc, (dx, dy), levels, &coding.precincts);
     let mut resolutions = Vec::with_capacity(levels + 1);
     for r in 0..=levels {
-        let shift = levels - r;
-        let rect = (
-            ceil_shift(tc.0, shift),
-            ceil_shift(tc.1, shift),
-            ceil_shift(tc.2, shift),
-            ceil_shift(tc.3, shift),
-        );
-        let (ppx, ppy) = coding.precincts[r];
-        let across = if rect.2 > rect.0 {
-            ceil_shift(rect.2, ppx) - (rect.0 >> ppx)
-        } else {
-            0
-        };
-        let down = if rect.3 > rect.1 {
-            ceil_shift(rect.3, ppy) - (rect.1 >> ppy)
-        } else {
-            0
-        };
+        let ResolutionGrid {
+            rect,
+            ppx,
+            ppy,
+            across,
+            down,
+        } = grid.resolutions[r];
         let descriptors: Vec<(Orientation, usize, usize, usize)> = if r == 0 {
             vec![(Orientation::Ll, 0, 0, levels)]
         } else {
@@ -126,18 +176,15 @@ fn build_component(
         let mut bands = Vec::new();
         for (k, &(orientation, xob, yob, nb)) in descriptors.iter().enumerate() {
             let index = if r == 0 { 0 } else { 1 + 3 * (r - 1) + k };
-            let (exponent, mantissa) = match quant.style {
-                1 => {
-                    let (e0, m0) = quant.steps[0];
-                    (e0 as i32 - (levels as i32 - nb as i32), m0)
-                }
-                _ => {
-                    let (e, m) = *quant
-                        .steps
-                        .get(index)
-                        .ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
-                    (e as i32, m)
-                }
+            let (exponent, mantissa) = if quant.style == 1 {
+                let (e0, m0) = quant.steps[0];
+                (e0 as i32 - (levels as i32 - nb as i32), m0)
+            } else {
+                let (e, m) = *quant
+                    .steps
+                    .get(index)
+                    .ok_or_else(|| corrupt("fewer quantisation steps than subbands"))?;
+                (e as i32, m)
             };
             // the wavelet scales the high-pass by 1/K, so the band gain (log2 of 1, 2, 2, 4) belongs to R_b (T.800 E.1.1)
             let gain = match orientation {
@@ -246,6 +293,26 @@ fn packet_order(
     // every packet takes a byte and layer `l` follows at least `l` packets, so later layers are unreachable (bounds the list for hostile layer counts)
     let layers = global.layers.min(data_len.max(1));
     let max_res = comps.iter().map(|c| c.levels + 1).max().unwrap_or(0);
+    let grids: Vec<ComponentGrid> = comps
+        .iter()
+        .map(|c| ComponentGrid {
+            dx: c.dx,
+            dy: c.dy,
+            levels: c.levels,
+            resolutions: c
+                .resolutions
+                .iter()
+                .map(|r| ResolutionGrid {
+                    rect: r.rect,
+                    ppx: r.ppx,
+                    ppy: r.ppy,
+                    across: r.across,
+                    down: r.down,
+                })
+                .collect(),
+        })
+        .collect();
+    let comps = &grids[..];
     if global.poc.is_empty() {
         return volume_order(global.progression, 0..max_res, 0..comps.len(), layers, tile, comps);
     }
@@ -266,13 +333,13 @@ fn packet_order(
 }
 
 /// The packets of the resolutions `res`, components `comp` and the first `layers` layers in one progression order.
-fn volume_order(
+pub(super) fn volume_order(
     progression: u8,
     res: std::ops::Range<usize>,
     comp: std::ops::Range<usize>,
     layers: usize,
     tile: Rect,
-    comps: &[TileComponent],
+    comps: &[ComponentGrid],
 ) -> Vec<(usize, usize, usize, usize)> {
     let mut order = Vec::new();
     let count = |c: usize, r: usize| comps[c].resolutions[r].across * comps[c].resolutions[r].down;
@@ -474,7 +541,7 @@ fn read_packet(
                 while left > 0 {
                     let (segment, room) = t1::segment_of(block.passes, style);
                     let take = left.min(room);
-                    let length_bits = block.lblock + (31 - take.leading_zeros());
+                    let length_bits = block.lblock + take.ilog2();
                     let length = bits.bits(length_bits.min(32)).ok_or_else(truncated)? as usize;
                     lengths.push((segment, length));
                     block.passes += take;

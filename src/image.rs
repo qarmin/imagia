@@ -7,6 +7,8 @@ pub enum ColorType {
     GrayAlpha,
     Rgb,
     Rgba,
+    /// Cyan, magenta, yellow and black ink amounts (0 none, maximum full), the way CMYK files are read with `Decode::keep_cmyk`. Only the JPEG encoders write it as it is; every other encoder gets the image converted to RGB first.
+    Cmyk,
 }
 
 impl ColorType {
@@ -15,7 +17,7 @@ impl ColorType {
             Self::Gray => 1,
             Self::GrayAlpha => 2,
             Self::Rgb => 3,
-            Self::Rgba => 4,
+            Self::Rgba | Self::Cmyk => 4,
         }
     }
 
@@ -26,6 +28,23 @@ impl ColorType {
     pub const fn is_gray(self) -> bool {
         matches!(self, Self::Gray | Self::GrayAlpha)
     }
+}
+
+/// The RGB of the ink amounts `[c, m, y, k]` whose full value is `max`: `(max - ink) * (max - k) / max` per channel.
+pub(crate) fn cmyk_to_rgb(ink: [u32; 4], max: u32) -> [u32; 3] {
+    let light = max - ink[3].min(max);
+    [0, 1, 2].map(|i| (max - ink[i].min(max)) * light / max)
+}
+
+/// Ink amounts for RGB samples with the black generation `k = max - brightest channel`.
+pub(crate) fn rgb_to_cmyk(rgb: [u32; 3], max: u32) -> [u32; 4] {
+    let brightest = rgb.into_iter().max().unwrap_or(0).min(max);
+    let k = max - brightest;
+    if brightest == 0 {
+        return [0, 0, 0, max];
+    }
+    let ink = |v: u32| (brightest - v.min(brightest)) * max / brightest;
+    [ink(rgb[0]), ink(rgb[1]), ink(rgb[2]), k]
 }
 
 /// Samples interleaved by pixel, rows top to bottom. `U8` holds images of 1 to 8 bits, `U16` of 9 to 16.

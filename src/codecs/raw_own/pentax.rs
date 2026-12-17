@@ -4,7 +4,7 @@
 //! the code length. Prediction is from the sample two columns to the left, the first two columns from the last value of
 //! that column and row parity (starting at zero). Levels: `BlackPoint` (`0x0200`), `WhiteLevel` (`0x007E`) and the
 //! white balance `WhitePoint` (`0x0201`) of the maker note; the colour pattern is the EXIF `CFAPattern`. Derived from
-//! hex analysis of sample files with the ExifTool Pentax tag table and checked against LibRaw output.
+//! hex analysis of sample files with the `ExifTool` Pentax tag table and checked against `LibRaw` output.
 
 use super::{
     RawMosaic,

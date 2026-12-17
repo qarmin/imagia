@@ -11,7 +11,7 @@
 
 mod output;
 
-use output::Output;
+use output::{CmykLayout, Output};
 pub(crate) use output::{Decoded, PlaneRect, Target};
 
 use super::enc::{self, NATURAL_ORDER};
@@ -235,7 +235,7 @@ impl Bits<'_> {
         Err(corrupt("invalid Huffman code"))
     }
 
-    /// Position of the next RSTn marker at or after the read position (stops at any other marker), as its number 0 to 7.
+    /// Position of the next `RSTn` marker at or after the read position (stops at any other marker), as its number 0 to 7.
     fn find_restart(&mut self) -> Option<u8> {
         let mut at = self.at;
         if self.marker.is_some() {
@@ -339,7 +339,7 @@ struct Component {
     tq: usize,
     /// DCT scaled size (8, 4, 2 or 1) chosen as `jpeg_core_output_dimensions` does.
     ssize: usize,
-    /// The last `RING` MCU rows of this component (row r lives in slot (r / strip_rows) % RING).
+    /// The last `RING` MCU rows of this component (row r lives in slot (r / `strip_rows`) % RING).
     plane: Vec<u8>,
     stride: usize,
     /// Sample rows per MCU row at this component's scale.
@@ -668,7 +668,7 @@ impl Parser<'_> {
         })
     }
 
-    /// Moves past the entropy-coded data that `bits` stopped in, to the next marker that is not RSTn.
+    /// Moves past the entropy-coded data that `bits` stopped in, to the next marker that is not `RSTn`.
     fn skip_entropy(&mut self, from: usize) {
         let d = self.data;
         self.at = (from..d.len().saturating_sub(1))
@@ -790,12 +790,14 @@ fn check_layout(frame: &Frame, stream: &Stream) -> Result<()> {
 fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
     match frame.comps.len() {
         1 => Ok(()),
-        3 => {
+        3 | 4 => {
             let c = &frame.comps;
-            if c[1..].iter().any(|c| (c.h, c.v) != (1, 1)) || !matches!((c[0].h, c[0].v), (1 | 2, 1) | (2, 2)) {
+            let (max_h, max_v) = (c[0].h, c[0].v);
+            let divides = |c: &Component| max_h.is_multiple_of(c.h) && max_v.is_multiple_of(c.v);
+            if c.iter().any(|c| c.h > max_h || c.v > max_v || !divides(c)) {
                 return Err(unsupported("sampling factors"));
             }
-            if adobe_transform == Some(0) && (c[0].h, c[0].v) != (1, 1) {
+            if c.len() == 3 && adobe_transform == Some(0) && c[1..].iter().any(|c| (c.h, c.v) != (max_h, max_v)) {
                 return Err(unsupported("subsampled RGB JPEG (Adobe transform 0)"));
             }
             Ok(())
@@ -903,12 +905,18 @@ impl Geometry {
 
 /// Output geometry, per-component scaled sizes and sample planes, and the row writer for `frame` at `scale` that
 /// writes into `buffer` (its capacity is reused).
-fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: Vec<u8>) -> (Geometry, Output) {
+fn prepare(
+    frame: &mut Frame,
+    scale: Scale,
+    (rgb, adobe_transform): (bool, Option<u8>),
+    target: Target,
+    buffer: Vec<u8>,
+) -> (Geometry, Output) {
     let (w, h) = (frame.width, frame.height);
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
     let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
-    let min_ss = 8 / scale.factor() as usize;
+    let min_ss = scale.numerator() as usize;
     // jdmaster.c: a component gets a larger scaled DCT when that avoids upsampling it.
     for c in &mut frame.comps {
         let mut ssize = min_ss;
@@ -941,16 +949,24 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         c.height = (h * c.v * c.ssize).div_ceil(max_v * 8);
     }
 
-    let (out_w, out_h) = (w.div_ceil(scale.factor() as usize), h.div_ceil(scale.factor() as usize));
+    let (out_w, out_h) = (scale.scaled(w as u32) as usize, scale.scaled(h as u32) as usize);
     let widest = frame.comps.iter().map(|c| c.width).max().unwrap_or(0) + 2;
-    let expand = std::array::from_fn(|k| {
+    let expand: [(usize, usize); 4] = std::array::from_fn(|k| {
         frame.comps.get(k).map_or((1, 1), |c| {
             (max_h * min_ss / (c.h * c.ssize), max_v * min_ss / (c.v * c.ssize))
         })
     });
     let mut planes = Vec::new();
     let rgba = target == Target::Rgba;
-    let color_channels = if gray { 1 } else { 3 };
+    let cmyk = (frame.comps.len() == 4 && target != Target::Planes).then_some(CmykLayout {
+        ycck: adobe_transform == Some(2),
+        inverted: adobe_transform.is_some(),
+    });
+    let color_channels = match (gray, cmyk) {
+        (true, _) => 1,
+        (_, Some(_)) => 4,
+        _ => 3,
+    };
     let mut len = out_w * out_h * if rgba { 4 } else { color_channels };
     if target == Target::Planes {
         len = 0;
@@ -975,16 +991,18 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         gray,
         rgb,
         rgba,
-        staging: if rgba {
+        staging: if rgba || cmyk.is_some() {
             vec![0; out_w * color_channels]
         } else {
             Vec::new()
         },
         do_fancy: min_ss > 1,
         expand,
+        cmyk,
+        keep_inks: target == Target::Cmyk,
         planes,
         pixels,
-        rows: [vec![0; out_w + 2], vec![0; out_w + 2]],
+        rows: std::array::from_fn(|_| vec![0; out_w + 2]),
         scratch: Scratch {
             sums: vec![0; widest],
             even: vec![0; widest],
@@ -1010,8 +1028,8 @@ fn decode_impl<const AVX2: bool>(
     let (mut frame, mut parser, first) = read_header(data, damage.keeps(), assumed)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = parser.stream.adobe_transform == Some(0) && frame.comps.len() == 3;
-    check_target(rgb, target)?;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, buffer);
+    check_target(rgb, frame.comps.len(), target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, (rgb, parser.stream.adobe_transform), target, buffer);
     let in_frame_order = first.comps.iter().copied().eq(0..frame.comps.len());
     if frame.process == Process::Sequential && in_frame_order {
         let banded = !damage.keeps()
@@ -1027,9 +1045,15 @@ fn decode_impl<const AVX2: bool>(
     Ok(out.finish())
 }
 
-fn check_target(rgb: bool, target: Target) -> Result<()> {
+fn check_target(rgb: bool, components: usize, target: Target) -> Result<()> {
     if rgb && target == Target::Planes {
         return Err(unsupported("YCbCr planes of an RGB JPEG (Adobe transform 0)"));
+    }
+    if components == 4 && target == Target::Planes {
+        return Err(unsupported("YCbCr planes of a four-component JPEG"));
+    }
+    if components != 4 && target == Target::Cmyk {
+        return Err(unsupported("ink amounts of a stream without four components"));
     }
     Ok(())
 }
@@ -1093,6 +1117,10 @@ pub(super) struct Coefficients {
 /// Entropy-decodes every scan of a Huffman stream (sequential or progressive) into coefficient blocks without the IDCT,
 /// for the lossless transformations.
 pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coefficients> {
+    read_coefficients_with(data, limits, Damage::Tolerate)
+}
+
+pub(super) fn read_coefficients_with(data: &[u8], limits: &Limits, damage: Damage) -> Result<Coefficients> {
     let (frame, mut parser, first) = read_header(data, false, None)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 2)?;
     let gray = frame.comps.len() == 1;
@@ -1111,7 +1139,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, Damage::Tolerate)?;
+    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
     let comps = frame
         .comps
         .iter()
@@ -1225,8 +1253,8 @@ fn coefficients_impl<const AVX2: bool>(
     check_layout_of(&frame, adobe_transform)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 1)?;
     let rgb = adobe_transform == Some(0) && frame.comps.len() == 3;
-    check_target(rgb, target)?;
-    let (geo, mut out) = prepare(&mut frame, scale, rgb, target, Vec::new());
+    check_target(rgb, frame.comps.len(), target)?;
+    let (geo, mut out) = prepare(&mut frame, scale, (rgb, adobe_transform), target, Vec::new());
     let mut widths = Vec::with_capacity(frame.comps.len());
     let mut planes = Vec::with_capacity(frame.comps.len());
     let mut quants = Vec::with_capacity(frame.comps.len());
@@ -1339,7 +1367,13 @@ fn decode_sequential<const AVX2: bool>(
     }
     out.emit::<AVX2>(&frame.comps, geo.mcus_y - 1);
     if partial {
-        let valid = first_failed_row.map_or(out.height, |row| (row * frame.comps[0].strip_rows).min(out.height));
+        let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
+        let upsampling_reach = usize::from(frame.comps.iter().any(|c| c.v < max_v));
+        let valid = first_failed_row.map_or(out.height, |row| {
+            (row * frame.comps[0].strip_rows)
+                .saturating_sub(upsampling_reach)
+                .min(out.height)
+        });
         crate::report::record_rows(valid, out.height);
     }
     Ok(())
@@ -1349,7 +1383,7 @@ fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-/// Offsets of the RSTn markers of the scan that starts at `start`, in order; `None` when a marker is out of sequence.
+/// Offsets of the `RSTn` markers of the scan that starts at `start`, in order; `None` when a marker is out of sequence.
 fn restart_offsets(data: &[u8], start: usize) -> Option<Vec<usize>> {
     let mut offsets = Vec::new();
     let mut at = start;
@@ -1564,7 +1598,7 @@ fn collect_coefficients(
                 marker: None,
                 padded: 0,
             };
-            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits);
+            let decoded = decode_scan(frame, geo, &parser.stream, &s, &widths, &mut coefs, &mut bits, partial);
             if partial && (decoded.is_err() || bits.overrun()) {
                 for &ci in &s.comps {
                     broken[ci] = true;
@@ -1938,6 +1972,7 @@ fn decode_scan(
     widths: &[usize],
     coefs: &mut [Plane],
     bits: &mut Bits<'_>,
+    partial: bool,
 ) -> Result<()> {
     let ns = scan.comps.len();
     let table =
@@ -1948,6 +1983,7 @@ fn decode_scan(
         geo,
         scan,
         widths,
+        partial,
     };
     if frame.process == Process::Sequential {
         let mut d = SequentialBlocks {
@@ -2014,23 +2050,74 @@ struct Walk<'s> {
     geo: &'s Geometry,
     scan: &'s Scan,
     widths: &'s [usize],
+    /// A damaged stretch is skipped up to the next restart marker instead of ending the scan.
+    partial: bool,
 }
 
 impl Walk<'_> {
+    /// A partial decode does not take blocks that were read from the zero padding after the end of the data.
+    fn check_overrun(&self, bits: &Bits<'_>) -> Result<()> {
+        if self.partial && bits.overrun() {
+            return Err(corrupt("truncated scan"));
+        }
+        Ok(())
+    }
+
+    fn clear_mcu(&self, coefs: &mut [Plane], mx: usize, my: usize) {
+        for &ci in &self.scan.comps {
+            let (h, v) = self.geo.mcu_blocks(&self.frame.comps[ci]);
+            let stride = self.widths[ci];
+            let plane = &mut coefs[ci];
+            for yy in 0..v {
+                let at = (my * v + yy) * stride + mx * h;
+                plane.blocks[at..at + h].fill([0; 64]);
+                plane.ac_nonzero[at..at + h].fill(0);
+            }
+        }
+    }
+
     fn run<D: ScanBlocks>(&self, d: &mut D, coefs: &mut [Plane], bits: &mut Bits<'_>) -> Result<()> {
         let interval = self.scan.restart_interval;
-        let mut mcu = 0_usize;
-        let mut next_rst = 0_u8;
-        let mut restart = |bits: &mut Bits<'_>, d: &mut D| -> Result<()> {
-            if interval != 0 && mcu != 0 && mcu.is_multiple_of(interval) {
-                bits.restart(next_rst)?;
-                next_rst = (next_rst + 1) & 7;
+        let mut resync = Resync::default();
+        let (frame, geo) = (self.frame, self.geo);
+        // `Ok(Some(index))` when the next MCU is to be decoded, `Ok(None)` while skipping a damaged stretch
+        let enter = |bits: &mut Bits<'_>, d: &mut D, resync: &mut Resync| -> Result<Option<usize>> {
+            let index = resync.index;
+            resync.index += 1;
+            if let Some((at, number)) = resync.resume {
+                if index < at {
+                    return Ok(None);
+                }
+                resync.resume = None;
+                resync.fresh = true;
+                resync.next_rst = (number + 1) & 7;
                 d.restart();
             }
-            mcu += 1;
-            Ok(())
+            if interval != 0 && index != 0 && index.is_multiple_of(interval) {
+                if resync.fresh {
+                    resync.fresh = false;
+                } else {
+                    bits.restart(resync.next_rst)?;
+                    resync.next_rst = (resync.next_rst + 1) & 7;
+                    d.restart();
+                }
+            }
+            Ok(Some(index))
         };
-        let (frame, geo) = (self.frame, self.geo);
+        let partial = self.partial;
+        let damaged = |bits: &mut Bits<'_>, resync: &mut Resync, error: Error, index: usize| -> Result<()> {
+            if !partial || interval == 0 {
+                return Err(error);
+            }
+            let Some(number) = bits.find_restart() else {
+                return Err(error);
+            };
+            // The marker ends interval `index / interval` unless whole intervals were lost with it.
+            let current = index / interval;
+            let skipped = (usize::from(number) + 8 - current % 8) % 8;
+            resync.resume = Some(((current + 1 + skipped) * interval, number));
+            bits.restart(number)
+        };
         if let [ci] = self.scan.comps[..] {
             let c = &frame.comps[ci];
             let bw = (frame.width * c.h).div_ceil(geo.max_h * 8);
@@ -2040,33 +2127,65 @@ impl Walk<'_> {
             for by in 0..bh {
                 let row = by * stride..by * stride + bw;
                 for (block, nz) in plane.blocks[row.clone()].iter_mut().zip(&mut plane.ac_nonzero[row]) {
-                    restart(bits, d)?;
-                    d.block(bits, block, nz, 0)?;
+                    let Some(index) = enter(bits, d, &mut resync)? else {
+                        continue;
+                    };
+                    let step = d.block(bits, block, nz, 0).and_then(|()| self.check_overrun(bits));
+                    if let Err(e) = step {
+                        if self.partial && bits.overrun() {
+                            *block = [0; 64];
+                            *nz = 0;
+                        }
+                        damaged(bits, &mut resync, e, index)?;
+                    }
                 }
             }
             return Ok(());
         }
         for my in 0..geo.mcus_y {
             for mx in 0..geo.mcus_x {
-                restart(bits, d)?;
-                for (k, &ci) in self.scan.comps.iter().enumerate() {
-                    let (h, v) = geo.mcu_blocks(&frame.comps[ci]);
-                    let stride = self.widths[ci];
-                    for yy in 0..v {
-                        let at = (my * v + yy) * stride + mx * h;
-                        let plane = &mut coefs[ci];
-                        for (block, nz) in plane.blocks[at..at + h]
-                            .iter_mut()
-                            .zip(&mut plane.ac_nonzero[at..at + h])
-                        {
-                            d.block(bits, block, nz, k)?;
+                let Some(index) = enter(bits, d, &mut resync)? else {
+                    continue;
+                };
+                let mcu = (|| -> Result<()> {
+                    for (k, &ci) in self.scan.comps.iter().enumerate() {
+                        let (h, v) = geo.mcu_blocks(&frame.comps[ci]);
+                        let stride = self.widths[ci];
+                        for yy in 0..v {
+                            let at = (my * v + yy) * stride + mx * h;
+                            let plane = &mut coefs[ci];
+                            for (block, nz) in plane.blocks[at..at + h]
+                                .iter_mut()
+                                .zip(&mut plane.ac_nonzero[at..at + h])
+                            {
+                                d.block(bits, block, nz, k)?;
+                            }
                         }
                     }
+                    self.check_overrun(bits)
+                })();
+                if let Err(e) = mcu {
+                    if self.partial && bits.overrun() {
+                        self.clear_mcu(coefs, mx, my);
+                    }
+                    damaged(bits, &mut resync, e, index)?;
                 }
             }
         }
         Ok(())
     }
+}
+
+/// Where a scan is among its restart intervals while it skips a damaged stretch.
+#[derive(Default)]
+struct Resync {
+    /// MCUs seen so far.
+    index: usize,
+    next_rst: u8,
+    /// First MCU to decode again and the number of the restart marker that precedes it.
+    resume: Option<(usize, u8)>,
+    /// The restart marker in front of the current MCU was already consumed.
+    fresh: bool,
 }
 
 /// Work buffers for one chroma row: column sums and the even/odd output samples of the fancy filters.
@@ -2138,15 +2257,33 @@ fn upsample_row<const AVX2: bool>(
             odd[dw - 1] = ((sums[dw - 1] * 4 + 7) >> 4) as u8;
             interleave(even, odd, out);
         }
-        _ => {
-            let src = row(if ve == 2 { y / 2 } else { y });
-            let tail = out.len() / 2;
-            let (pairs, remainder) = out.as_chunks_mut::<2>();
-            for (pair, &v) in pairs.iter_mut().zip(src) {
-                *pair = [v, v];
+        (1, 2) if do_fancy => {
+            let r = y / 2;
+            let (other, bias) = if y.is_multiple_of(2) {
+                (r.saturating_sub(1), 1)
+            } else {
+                ((r + 1).min(c.height - 1), 2)
+            };
+            let (near, far) = (row(r), row(other));
+            for ((o, &n), &f) in out.iter_mut().zip(near).zip(far) {
+                *o = ((u16::from(n) * 3 + u16::from(f) + bias) >> 2) as u8;
             }
-            if let (Some(last), Some(&v)) = (remainder.first_mut(), src.get(tail)) {
-                *last = v;
+        }
+        _ => {
+            let src = row(y / ve);
+            if he == 2 {
+                let tail = out.len() / 2;
+                let (pairs, remainder) = out.as_chunks_mut::<2>();
+                for (pair, &v) in pairs.iter_mut().zip(src) {
+                    *pair = [v, v];
+                }
+                if let (Some(last), Some(&v)) = (remainder.first_mut(), src.get(tail)) {
+                    *last = v;
+                }
+            } else {
+                for (chunk, &v) in out.chunks_mut(he).zip(src) {
+                    chunk.fill(v);
+                }
             }
         }
     }
@@ -2336,16 +2473,16 @@ fn ycc_to_rgb_per_pixel(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
     }
 }
 
-const CONST_BITS: i32 = 13;
-const PASS1_BITS: i32 = 2;
+pub(super) const CONST_BITS: i32 = 13;
+pub(super) const PASS1_BITS: i32 = 2;
 
 #[inline(always)]
-fn descale(x: i32, n: i32) -> i32 {
+pub(super) fn descale(x: i32, n: i32) -> i32 {
     (x + (1 << (n - 1))) >> n
 }
 
 #[inline(always)]
-fn clamp_sample(x: i32) -> u8 {
+pub(super) fn clamp_sample(x: i32) -> u8 {
     (x + 128).clamp(0, 255) as u8
 }
 
@@ -2384,6 +2521,13 @@ fn idct<const AVX2: bool>(
             }
             idct_4x4(block, q, out, stride);
         }
+        14 => super::idct_small::idct_14x14(block, q, out, stride),
+        12 => super::idct_small::idct_12x12(block, q, out, stride),
+        10 => super::idct_small::idct_10x10(block, q, out, stride),
+        7 => super::idct_small::idct_7x7(block, q, out, stride),
+        6 => super::idct_small::idct_6x6(block, q, out, stride),
+        5 => super::idct_small::idct_5x5(block, q, out, stride),
+        3 => super::idct_small::idct_3x3(block, q, out, stride),
         2 => idct_2x2(block, q, out, stride),
         _ => out[0] = clamp_sample(descale(i32::from(block[0]) * q[0], 3)),
     }
@@ -2643,7 +2787,7 @@ mod tests {
     }
 
     fn check_scales(jpeg: &[u8], what: &str) {
-        for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
+        for scale in Scale::ALL.into_iter().chain([Scale::Eighth]) {
             let fast = decode(jpeg, scale, &Limits::default())
                 .map_err(|e| format!("{what}: {e}"))
                 .unwrap();
@@ -2726,7 +2870,7 @@ mod tests {
                         subsampling: sub,
                     })
                     .unwrap();
-                for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
+                for scale in Scale::ALL.into_iter().chain([Scale::Eighth]) {
                     let fast = decode(&jpeg, scale, &Limits::default()).unwrap();
                     let portable = decode_portable(&jpeg, scale, &Limits::default()).unwrap();
                     assert_eq!(

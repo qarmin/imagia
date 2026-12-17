@@ -109,6 +109,12 @@ pub(crate) fn encode(image: &Image, quality: u8, subsampling: Subsampling) -> Re
         ColorType::Gray => true,
         ColorType::Rgb | ColorType::Rgba => false,
         ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray with alpha; drop the alpha first")),
+        ColorType::Cmyk => {
+            return Err(Error::unsupported(
+                CODEC,
+                "CMYK in this JPEG mode; Encode::Jpeg and Encode::JpegYcck write it",
+            ));
+        }
     };
     let (w, h) = (image.width() as usize, image.height() as usize);
     let width = u16::try_from(w).map_err(|_| Error::unsupported(CODEC, "width above 65535"))?;

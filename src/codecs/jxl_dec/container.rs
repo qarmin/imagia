@@ -66,6 +66,51 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
     Err(Error::corrupt(CODEC, "no codestream"))
 }
 
+/// `bytes` with every codestream box replaced by one `jxlc` box holding `codestream` (at the place of the first one).
+pub(crate) fn replace_codestream(bytes: &[u8], codestream: &[u8]) -> Result<Vec<u8>> {
+    if bytes.starts_with(&SIGNATURE) {
+        return Ok(codestream.to_vec());
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut written = false;
+    let mut at = 0usize;
+    while at + 8 <= bytes.len() {
+        let size32 = u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let kind = &bytes[at + 4..at + 8];
+        let size = match size32 {
+            0 => bytes.len() - at,
+            1 => {
+                let large = bytes
+                    .get(at + 8..at + 16)
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated box header"))?;
+                usize::try_from(u64::from_be_bytes(large.try_into().expect("8 bytes")))
+                    .map_err(|_| Error::corrupt(CODEC, "box size"))?
+            }
+            n => n as usize,
+        };
+        let end = at.checked_add(size).filter(|&e| size >= 8 && e <= bytes.len());
+        let end = end.ok_or_else(|| Error::corrupt(CODEC, "box size"))?;
+        if kind == b"jxlc" || kind == b"jxlp" {
+            if !written {
+                written = true;
+                match u32::try_from(codestream.len() + 8) {
+                    Ok(total) => out.extend_from_slice(&total.to_be_bytes()),
+                    Err(_) => out.extend_from_slice(&1u32.to_be_bytes()),
+                }
+                out.extend_from_slice(b"jxlc");
+                if u32::try_from(codestream.len() + 8).is_err() {
+                    out.extend_from_slice(&(codestream.len() as u64 + 16).to_be_bytes());
+                }
+                out.extend_from_slice(codestream);
+            }
+        } else {
+            out.extend_from_slice(&bytes[at..end]);
+        }
+        at = end;
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

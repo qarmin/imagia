@@ -300,7 +300,7 @@ impl Spline {
                         let Some(sample) = plane.data.get_mut(index) else { break };
                         let dx = x as f32 - arc.point.x;
                         let dy = y as f32 - arc.point.y;
-                        let distance = (dx * dx + dy * dy).sqrt();
+                        let distance = dx.hypot(dy);
                         const SQRT_0125: f32 = 0.353_553_38;
                         let factor = erf((0.5 * distance + SQRT_0125) * inv_sigma)
                             - erf((0.5 * distance - SQRT_0125) * inv_sigma);

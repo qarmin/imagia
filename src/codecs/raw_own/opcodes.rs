@@ -414,7 +414,7 @@ pub(super) fn apply(ops: &[Opcode], x: usize, y: usize, width: usize, height: us
                 let (cx, cy) = (centre[0] * (width - 1) as f64, centre[1] * (height - 1) as f64);
                 let mx = cx.max((width - 1) as f64 - cx);
                 let my = cy.max((height - 1) as f64 - cy);
-                let m = (mx * mx + my * my).sqrt().max(1.0);
+                let m = mx.hypot(my).max(1.0);
                 let r2 = ((x as f64 - cx).powi(2) + (y as f64 - cy).powi(2)) / (m * m);
                 let gain = 1.0 + r2 * (k[0] + r2 * (k[1] + r2 * (k[2] + r2 * (k[3] + r2 * k[4]))));
                 v * gain

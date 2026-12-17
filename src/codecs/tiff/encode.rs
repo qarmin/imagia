@@ -413,7 +413,7 @@ pub(crate) fn encode_big(
     encode_pages_tiled(&[image], compression, tile, true, threads)
 }
 
-/// 32-bit IEEE samples (SampleFormat 3), Deflate, no predictor; gray, gray+alpha, RGB or RGBA.
+/// 32-bit IEEE samples (`SampleFormat` 3), Deflate, no predictor; gray, gray+alpha, RGB or RGBA.
 pub(crate) fn encode_float(image: &FloatImage) -> Vec<u8> {
     let (w, h, spp) = (image.width() as usize, image.height() as usize, image.channels());
     let row_bytes = w * spp * 4;

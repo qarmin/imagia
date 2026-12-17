@@ -100,7 +100,7 @@ pub(crate) fn gaborish(
         if width == 0 || height == 0 || plane.width < width || plane.height < height {
             continue;
         }
-        let (side, diag) = (w[0], w[1]);
+        let [side, diag] = *w;
         let norm = 1.0 / (1.0 + 4.0 * side + 4.0 * diag);
         let stride = plane.width;
         let src = plane.data.clone();
@@ -238,7 +238,7 @@ fn epf_step(
                         *n = if sigma_val < 0.3 {
                             0.0
                         } else {
-                            let x_border = x & 7 == 0 || x & 7 == 7;
+                            let x_border = x.trailing_zeros() >= 3 || x & 7 == 7;
                             let sm = if is_y_border || x_border {
                                 step_multiplier * border_sad_mul
                             } else {

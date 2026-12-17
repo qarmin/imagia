@@ -57,7 +57,7 @@ impl FloatImage {
                 ((w as f32 - 1.0) / 2.0, (h as f32 - 1.0) / 2.0),
                 ((out_w as f32 - 1.0) / 2.0, (out_h as f32 - 1.0) / 2.0),
             ),
-            sin_cos: degrees.to_radians().sin_cos(),
+            sin_cos: super::compose::sin_cos_degrees(degrees),
         };
         let data = rotate_samples(self.data(), fill, &geometry, total, |v| v, |v| v);
         Self::new(out_w, out_h, self.color(), data)
@@ -215,7 +215,7 @@ mod resize {
             ColorType::Gray => PixelType::F32,
             ColorType::GrayAlpha => PixelType::F32x2,
             ColorType::Rgb => PixelType::F32x3,
-            ColorType::Rgba => PixelType::F32x4,
+            ColorType::Rgba | ColorType::Cmyk => PixelType::F32x4,
         }
     }
 

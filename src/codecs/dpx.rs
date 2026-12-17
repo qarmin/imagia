@@ -113,7 +113,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 }
 
 /// Bit offset (above the padding) of datum `k` in a 10-bit method A/B word: RGB(A) fills it from the top, one-element
-/// (luma) images from the bottom, as ImageMagick and FFmpeg write and read them.
+/// (luma) images from the bottom, as `ImageMagick` and `FFmpeg` write and read them.
 fn datum_shift(channels: usize, k: usize) -> usize {
     if channels == 1 { 10 * k } else { 20 - 10 * k }
 }
@@ -133,6 +133,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::Rgb => 50,
         ColorType::Rgba => 51,
         ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray with alpha")),
+        ColorType::Cmyk => return Err(Error::unsupported(CODEC, "CMYK samples")),
     };
     let samples = image.samples_u16();
     let mut out = vec![0u8; HEADER];

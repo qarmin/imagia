@@ -1,4 +1,4 @@
-//! JPEG-LS restart intervals, HP colour transforms, mapping tables and oversize dimensions: our own round trips, and streams written by CharLS
+//! JPEG-LS restart intervals, HP colour transforms, mapping tables and oversize dimensions: our own round trips, and streams written by `CharLS`
 //! (`tests/data/jpegls/charls_*`, a small program on its C++ API) and Thomas Richter's libjpeg (`thorfdbg_*`,
 //! `jpeg -ls <ilv> -c -z <rows>`) from `tests/data/jpeg_lossless/src.ppm`.
 #![cfg(feature = "jpeg-ls")]
@@ -190,7 +190,7 @@ fn streams_of_other_encoders_decode_to_the_source() {
     assert_eq!(mapped.samples_u16(), expected);
 }
 
-/// CharLS writes a zero width in the frame header and an LSE type 4 segment for sides above 65535.
+/// `CharLS` writes a zero width in the frame header and an LSE type 4 segment for sides above 65535.
 #[test]
 fn charls_oversize_width_segment() {
     let bytes = std::fs::read("tests/data/jpegls/charls_oversize_width.jls").unwrap();

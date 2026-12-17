@@ -1,7 +1,11 @@
 //! HEIF and AVIF files: EXIF and XMP are items of the `meta` box. Removing one deletes its `infe`, `iloc` and `iref`
-//! entries and its bytes in `mdat`; the offsets of the other items are recomputed.
+//! entries and its bytes in `mdat`; the offsets of the other items are recomputed. An ICC profile is a `colr` property
+//! (`prof` or `rICC`) that items refer to by index: removing it drops the box from `ipco` and renumbers the associations
+//! of `ipma`, and the offsets in `iloc` move with the smaller `meta` box.
 
 use std::ops::Range;
+
+mod props;
 
 use super::{Kind, MetadataKinds, Segment};
 use crate::{Error, Result};
@@ -206,7 +210,7 @@ fn parse_iloc(bytes: &[u8], b: &BoxAt) -> Option<Iloc> {
 }
 
 impl Iloc {
-    fn write(&self, shift: &dyn Fn(u64) -> Result<u64>) -> Result<Vec<u8>> {
+    fn write(&self, shift: &dyn Fn(u64) -> Result<u64>, idat_shift: &dyn Fn(u64) -> Result<u64>) -> Result<Vec<u8>> {
         let mut out = vec![self.version, 0, 0, 0];
         out.push((self.offset_size as u8) << 4 | self.length_size as u8);
         out.push((self.base_size as u8) << 4 | if self.version >= 1 { self.index_size as u8 } else { 0 });
@@ -220,7 +224,8 @@ impl Iloc {
             let mut base = item.base;
             let mut extents: Vec<(u64, u64, u64)> =
                 item.extents.iter().map(|e| (e.index, e.offset, e.length)).collect();
-            if item.method == 0 && item.data_ref == 0 {
+            if matches!(item.method, 0 | 1) && item.data_ref == 0 {
+                let shift = if item.method == 0 { shift } else { idat_shift };
                 let moved: Vec<(u64, u64)> = extents
                     .iter()
                     .map(|&(_, off, _)| {
@@ -321,8 +326,38 @@ fn classify(bytes: &[u8], p: &Parsed, info: &ItemInfo) -> Option<(Kind, &'static
     }
 }
 
+const ICC_TYPES: [&[u8; 4]; 2] = [b"prof", b"rICC"];
+
+fn is_icc(bytes: &[u8], b: &BoxAt) -> bool {
+    b.kind == *b"colr"
+        && bytes
+            .get(b.body().start..b.body().start + 4)
+            .is_some_and(|t| ICC_TYPES.iter().any(|icc| t == icc.as_slice()))
+}
+
+/// The property boxes of `ipco` and the `ipma` boxes of the `iprp` box of the file.
+fn properties(bytes: &[u8], p: &Parsed) -> Result<(Vec<BoxAt>, Vec<BoxAt>)> {
+    let Some(iprp) = find(&p.children, *b"iprp") else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let inner = boxes(bytes, iprp.body())?;
+    let props = match find(&inner, *b"ipco") {
+        Some(ipco) => boxes(bytes, ipco.body())?,
+        None => Vec::new(),
+    };
+    Ok((props, inner.into_iter().filter(|b| b.kind == *b"ipma").collect()))
+}
+
 pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     let p = parse(bytes)?;
+    for b in properties(bytes, &p)?.0.iter().filter(|b| is_icc(bytes, b)) {
+        out.push(Segment {
+            kind: Kind::Icc,
+            label: "colr",
+            range: b.start..b.end,
+            payload: b.body().start + 4..b.end,
+        });
+    }
     for info in &p.infos {
         let Some((kind, label)) = classify(bytes, &p, info) else {
             continue;
@@ -371,51 +406,77 @@ fn rebuild_iref(bytes: &[u8], b: &BoxAt, removed: &[u32]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+fn without_ranges(data: &[u8], cut: &[Range<usize>]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut at = 0;
+    for r in cut {
+        out.extend_from_slice(&data[at.min(data.len())..r.start.min(data.len())]);
+        at = r.end;
+    }
+    out.extend_from_slice(&data[at.min(data.len())..]);
+    out
+}
+
 fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 16);
-    match u32::try_from(body.len() + 8) {
-        Ok(size) => out.extend_from_slice(&size.to_be_bytes()),
-        Err(_) => {
-            out.extend_from_slice(&1_u32.to_be_bytes());
-            out.extend_from_slice(&kind);
-            out.extend_from_slice(&(body.len() as u64 + 16).to_be_bytes());
-            out.extend_from_slice(body);
-            return out;
-        }
+    if let Ok(size) = u32::try_from(body.len() + 8) {
+        out.extend_from_slice(&size.to_be_bytes());
+    } else {
+        out.extend_from_slice(&1_u32.to_be_bytes());
+        out.extend_from_slice(&kind);
+        out.extend_from_slice(&(body.len() as u64 + 16).to_be_bytes());
+        out.extend_from_slice(body);
+        return out;
     }
     out.extend_from_slice(&kind);
     out.extend_from_slice(body);
     out
 }
 
-/// The file without the EXIF and XMP items of `kinds`; `None` when there was nothing to remove.
+/// The file without the EXIF and XMP items and the ICC profile of `kinds`; `None` when there was nothing to remove.
 pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let mut p = parse(bytes)?;
+    let new_iprp = if kinds.contains(MetadataKinds::ICC) {
+        props::iprp_without_icc(bytes, &p)?
+    } else {
+        None
+    };
     let removed: Vec<u32> = p
         .infos
         .iter()
         .filter(|i| classify(bytes, &p, i).is_some_and(|(kind, _)| kinds.contains(kind.flag())))
         .map(|i| i.id)
         .collect();
-    if removed.is_empty() {
+    if removed.is_empty() && new_iprp.is_none() {
         return Ok(None);
     }
     let mdats: Vec<&BoxAt> = p.top.iter().filter(|b| b.kind == *b"mdat").collect();
-    let kept_ranges: Vec<Range<usize>> = p
-        .iloc_data
-        .items
-        .iter()
-        .filter(|l| !removed.contains(&l.id))
-        .flat_map(|l| {
-            l.extents.iter().filter_map(|e| {
-                let start = usize::try_from(l.base + e.offset).ok()?;
+    let ranges_of = |loc: &ItemLoc| -> Vec<Range<usize>> {
+        loc.extents
+            .iter()
+            .filter_map(|e| {
+                let start = usize::try_from(loc.base + e.offset).ok()?;
                 Some(start..start + usize::try_from(e.length).ok()?)
             })
-        })
-        .collect();
+            .collect()
+    };
+    let is_idat = |l: &ItemLoc| l.method == 1 && l.data_ref == 0;
+    let kept = || p.iloc_data.items.iter().filter(|l| !removed.contains(&l.id));
+    let kept_ranges: Vec<Range<usize>> = kept().filter(|l| !is_idat(l)).flat_map(ranges_of).collect();
+    let kept_idat_ranges: Vec<Range<usize>> = kept().filter(|l| is_idat(l)).flat_map(ranges_of).collect();
+    let overlaps = |kept: &[Range<usize>], r: &Range<usize>| kept.iter().any(|k| k.start < r.end && r.start < k.end);
     let mut cut: Vec<Range<usize>> = Vec::new();
+    let mut idat_cut: Vec<Range<usize>> = Vec::new();
     let mut zeroed: Vec<Range<usize>> = Vec::new();
     for loc in p.iloc_data.items.iter().filter(|l| removed.contains(&l.id)) {
+        if is_idat(loc) {
+            idat_cut.extend(
+                ranges_of(loc)
+                    .into_iter()
+                    .filter(|r| !r.is_empty() && !overlaps(&kept_idat_ranges, r)),
+            );
+            continue;
+        }
         if loc.method != 0 || loc.data_ref != 0 {
             continue;
         }
@@ -427,13 +488,18 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
             let inside = mdats
                 .iter()
                 .any(|m| m.body().start <= range.start && range.end <= m.end);
-            let shared = kept_ranges.iter().any(|k| k.start < range.end && range.start < k.end);
+            let shared = overlaps(&kept_ranges, &range);
             if inside && !shared && !range.is_empty() {
                 cut.push(range);
             } else if range.end <= bytes.len() && !shared {
                 zeroed.push(range);
             }
         }
+    }
+    idat_cut.sort_by_key(|r| r.start);
+    idat_cut.dedup();
+    if idat_cut.windows(2).any(|w| w[0].end > w[1].start) {
+        return Err(Error::unsupported(CODEC, "overlapping item data"));
     }
     cut.sort_by_key(|r| r.start);
     if cut.windows(2).any(|w| w[0].end > w[1].start) {
@@ -442,12 +508,21 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
     p.iloc_data.items.retain(|l| !removed.contains(&l.id));
 
     let build_meta = |shift: &dyn Fn(u64) -> Result<u64>| -> Result<Vec<u8>> {
+        let idat_shift = |a: u64| -> Result<u64> {
+            let a = usize::try_from(a).map_err(|_| corrupt("offset out of range"))?;
+            let before: usize = idat_cut.iter().filter(|r| r.end <= a).map(ExactSizeIterator::len).sum();
+            Ok((a - before) as u64)
+        };
         let mut body = bytes[p.meta.body().start..p.meta.body().start + 4].to_vec();
         for child in &p.children {
             let new = if child.start == p.iinf.start {
                 Some(wrap(*b"iinf", &rebuild_iinf(bytes, &p, &removed)))
             } else if child.start == p.iloc.start {
-                Some(wrap(*b"iloc", &p.iloc_data.write(shift)?))
+                Some(wrap(*b"iloc", &p.iloc_data.write(shift, &idat_shift)?))
+            } else if &child.kind == b"iprp" && new_iprp.is_some() {
+                new_iprp.clone()
+            } else if &child.kind == b"idat" && !idat_cut.is_empty() {
+                Some(wrap(*b"idat", &without_ranges(&bytes[child.body()], &idat_cut)))
             } else if &child.kind == b"iref" {
                 Some(wrap(*b"iref", &rebuild_iref(bytes, child, &removed)?))
             } else {
@@ -465,7 +540,11 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
     let meta_end = p.meta.end;
     let shift = |a: u64| -> Result<u64> {
         let a_usize = usize::try_from(a).map_err(|_| corrupt("offset out of range"))?;
-        let removed_before: usize = cut.iter().filter(|r| r.end <= a_usize).map(|r| r.len()).sum::<usize>()
+        let removed_before: usize = cut
+            .iter()
+            .filter(|r| r.end <= a_usize)
+            .map(ExactSizeIterator::len)
+            .sum::<usize>()
             + if meta_end <= a_usize { meta_delta } else { 0 };
         Ok(a - removed_before as u64)
     };

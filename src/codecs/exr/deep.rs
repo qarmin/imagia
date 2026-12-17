@@ -1,4 +1,4 @@
-//! Deep scanline and tiled (level 0) OpenEXR parts (compression none, RLE, ZIPS, ZIP), flattened to one colour per pixel: the samples of a
+//! Deep scanline and tiled (level 0) `OpenEXR` parts (compression none, RLE, ZIPS, ZIP), flattened to one colour per pixel: the samples of a
 //! pixel are composited front to back ("over", colour premultiplied by alpha, ordered by the `Z` channel when there is
 //! one), without alpha the front sample is taken.
 

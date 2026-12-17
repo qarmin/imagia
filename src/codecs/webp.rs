@@ -27,7 +27,7 @@ fn next_known_chunk(bytes: &[u8], from: usize) -> Option<usize> {
 }
 
 /// Chunks of a RIFF/WEBP file; the last one may be cut short, the image decoders then report the damage.
-/// With `partial`, a chunk header that is no FourCC or a size that runs past the file is resynchronised at the next known chunk.
+/// With `partial`, a chunk header that is no `FourCC` or a size that runs past the file is resynchronised at the next known chunk.
 fn riff_chunks(bytes: &[u8], partial: bool) -> Result<Chunks<'_>> {
     if bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
         return Err(corrupt("not a RIFF/WEBP file"));
@@ -268,7 +268,7 @@ pub(super) fn argb_of(image: &Image) -> Result<(Vec<u32>, bool)> {
             .iter()
             .map(|p| 0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
             .collect(),
-        ColorType::Rgba => data
+        ColorType::Rgba | ColorType::Cmyk => data
             .as_chunks::<4>()
             .0
             .iter()
@@ -328,7 +328,7 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result
             Some(data.iter().skip(1).step_by(2).copied().collect::<Vec<_>>()),
         ),
         ColorType::Rgb => (EncoderColor::Rgb8, None),
-        ColorType::Rgba => (
+        ColorType::Rgba | ColorType::Cmyk => (
             EncoderColor::Rgba8,
             Some(data.iter().skip(3).step_by(4).copied().collect()),
         ),

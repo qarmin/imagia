@@ -1,142 +1,26 @@
-//! Reversible JPEG 2000 encoder: one tile, one layer, LRCP, one precinct per resolution, 5/3 wavelet, default
-//! code-block style. Shares the geometry conventions of `tile.rs` (precinct size 2^15, blocks aligned to the origin).
+//! JPEG 2000 encoder (5/3 or 9/7 wavelet, MQ or HT block coder, tiles, layers, progression orders, precincts). Shares the
+//! geometry conventions of `tile.rs` (precinct size 2^15 unless asked, blocks aligned to the origin).
+
+use std::sync::{Mutex, PoisonError};
 
 use super::{
     dwt, ht_enc,
     t1::{self, Orientation},
+    tile::{ComponentGrid, Rect, ResolutionGrid, volume_order},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, TilePartSplit};
+
+mod bits;
+mod packet;
+mod rd;
 
 const GUARD_BITS: u32 = 3;
+const MAX_PRECINCT_EXPONENT: u8 = 15;
+const MAX_TILE_PARTS: usize = 255;
 
-struct BitWriter {
-    out: Vec<u8>,
-    current: u8,
-    free: u8,
-}
+use packet::{BandState, packet};
 
-impl BitWriter {
-    fn new() -> Self {
-        Self {
-            out: Vec::new(),
-            current: 0,
-            free: 8,
-        }
-    }
-
-    fn bit(&mut self, bit: bool) {
-        self.free -= 1;
-        self.current |= u8::from(bit) << self.free;
-        if self.free == 0 {
-            self.flush();
-        }
-    }
-
-    fn bits(&mut self, value: u32, count: u32) {
-        for shift in (0..count).rev() {
-            self.bit((value >> shift) & 1 == 1);
-        }
-    }
-
-    fn flush(&mut self) {
-        self.out.push(self.current);
-        self.free = if self.current == 0xFF { 7 } else { 8 };
-        self.current = 0;
-    }
-
-    fn finish(mut self) -> Vec<u8> {
-        let capacity = if self.out.last() == Some(&0xFF) { 7 } else { 8 };
-        if self.free != capacity {
-            self.flush();
-        }
-        if self.out.last() == Some(&0xFF) {
-            self.out.push(0);
-        }
-        self.out
-    }
-}
-
-struct EncNode {
-    parent: Option<usize>,
-    value: u32,
-    low: u32,
-    known: bool,
-}
-
-/// Encoder side of the tag tree of `tagtree.rs`.
-struct TagTreeEncoder {
-    nodes: Vec<EncNode>,
-    width: usize,
-}
-
-impl TagTreeEncoder {
-    fn new(width: usize, height: usize, values: &[u32]) -> Self {
-        let mut nodes: Vec<EncNode> = values
-            .iter()
-            .map(|&value| EncNode {
-                parent: None,
-                value,
-                low: 0,
-                known: false,
-            })
-            .collect();
-        let (mut w, mut h, mut first) = (width, height, 0);
-        while w * h > 1 {
-            let (pw, ph) = (w.div_ceil(2), h.div_ceil(2));
-            let next = nodes.len();
-            for _ in 0..pw * ph {
-                nodes.push(EncNode {
-                    parent: None,
-                    value: u32::MAX,
-                    low: 0,
-                    known: false,
-                });
-            }
-            for y in 0..h {
-                for x in 0..w {
-                    let child = first + y * w + x;
-                    let parent = next + (y / 2) * pw + x / 2;
-                    nodes[child].parent = Some(parent);
-                    nodes[parent].value = nodes[parent].value.min(nodes[child].value);
-                }
-            }
-            first = next;
-            w = pw;
-            h = ph;
-        }
-        Self {
-            nodes,
-            width: width.max(1),
-        }
-    }
-
-    fn encode(&mut self, bits: &mut BitWriter, x: usize, y: usize, threshold: u32) {
-        let mut path = vec![y * self.width + x];
-        while let Some(parent) = self.nodes[*path.last().unwrap_or(&0)].parent {
-            path.push(parent);
-        }
-        let mut low = 0;
-        for &node in path.iter().rev() {
-            let n = &mut self.nodes[node];
-            if n.low < low {
-                n.low = low;
-            }
-            while n.low < threshold {
-                if n.low >= n.value {
-                    if !n.known {
-                        bits.bit(true);
-                        n.known = true;
-                    }
-                    break;
-                }
-                bits.bit(false);
-                n.low += 1;
-            }
-            low = n.low;
-        }
-    }
-}
-
+#[derive(Default)]
 struct EncodedBlock {
     segments: Vec<Vec<u8>>,
     passes: u32,
@@ -144,12 +28,46 @@ struct EncodedBlock {
     numbps: u32,
     /// Per pass: bytes of its codeword segment that decode it.
     pass_ends: Vec<u32>,
+    /// Image-domain squared error left before the first pass and after each pass; empty unless the layers are chosen by distortion.
+    remaining: Vec<f64>,
 }
 
 struct BandBlocks {
     across: usize,
     down: usize,
     blocks: Vec<EncodedBlock>,
+    /// Band rectangle in band coordinates and the code-block size exponents (blocks sit on the grid of the band).
+    rect: Rect,
+    cb: (usize, usize),
+}
+
+impl BandBlocks {
+    /// The blocks that lie in `region` (band coordinates, a precinct's part of the band), moved out of `self`.
+    fn take_region(&mut self, (x0, y0, x1, y1): Rect) -> Self {
+        let (cw, ch) = self.cb;
+        let mut part = Self {
+            across: 0,
+            down: 0,
+            blocks: Vec::new(),
+            rect: (x0, y0, x1, y1),
+            cb: self.cb,
+        };
+        if x1 <= x0 || y1 <= y0 {
+            return part;
+        }
+        let (grid_x, grid_y) = (self.rect.0 >> cw, self.rect.1 >> ch);
+        let (bx0, bx1) = (x0 >> cw, x1.div_ceil(1 << cw));
+        let (by0, by1) = (y0 >> ch, y1.div_ceil(1 << ch));
+        part.across = bx1 - bx0;
+        part.down = by1 - by0;
+        for by in by0..by1 {
+            for bx in bx0..bx1 {
+                let at = (by - grid_y) * self.across + (bx - grid_x);
+                part.blocks.push(std::mem::take(&mut self.blocks[at]));
+            }
+        }
+        part
+    }
 }
 
 /// Variants of the codestream the encoder can write.
@@ -172,7 +90,16 @@ pub(crate) struct Profile {
     pub order: u8,
     /// Tile-parts per tile (0 and 1: one); the packets are divided evenly, at most 255.
     pub tile_parts: u32,
+    /// Where a tile-part ends; `Even` uses `tile_parts`, the others start a new one whenever the resolution or the layer changes in progression order.
+    pub tile_split: TilePartSplit,
+    /// Spread the layers by rate-distortion slope instead of by bit plane (MQ coder, more than one layer).
+    pub rd_layers: bool,
+    /// Precinct size exponent (1 to 15, every resolution; the code blocks shrink to fit); 0: one precinct per resolution.
+    pub precinct: u8,
 }
+
+/// Coding a block costs far more than a thread start, so even a band of a few blocks is spread over the threads.
+const MIN_PARALLEL_BLOCKS: usize = 4;
 
 fn encode_band(
     plane: &dwt::Band<i32>,
@@ -185,6 +112,7 @@ fn encode_band(
     cb_h: usize,
     origin: (usize, usize),
     layered: bool,
+    measured_energy: Option<f64>,
     threads: usize,
 ) -> Result<BandBlocks> {
     let ((ox, oy), (bw, bh)) = (origin, (1usize << cb_w, 1usize << cb_h));
@@ -198,7 +126,7 @@ fn encode_band(
     };
     let (across, down) = (span(ox, plane.w, cb_w), span(oy, plane.h, cb_h));
     let positions: Vec<(usize, usize)> = (0..down).flat_map(|by| (0..across).map(move |bx| (bx, by))).collect();
-    let block_threads = if plane.w * plane.h * 4 >= crate::threading::MIN_PARALLEL_BYTES {
+    let block_threads = if positions.len() >= MIN_PARALLEL_BLOCKS {
         threads
     } else {
         1
@@ -217,6 +145,7 @@ fn encode_band(
         } else {
             None
         };
+        let mut remaining = Vec::new();
         let (segments, numbps, passes, pass_ends) = if let Some((cleanup, refinement)) = refined {
             let numbps = 32
                 - values
@@ -235,6 +164,11 @@ fn encode_band(
             let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
             let ends = vec![data.len() as u32; passes as usize];
             (vec![data], numbps, passes, ends)
+        } else if let Some(energy) = measured_energy {
+            let (segments, numbps, passes, pass_ends, errors) =
+                t1::encode_block_measured(&values, w, h, orientation, style, true);
+            remaining = errors.into_iter().map(|e| e * energy).collect();
+            (segments, numbps, passes, pass_ends)
         } else {
             t1::encode_block_segments(&values, w, h, orientation, style)
         };
@@ -256,147 +190,46 @@ fn encode_band(
             zero_planes,
             numbps,
             pass_ends,
+            remaining,
         })
     });
     let blocks = encoded.into_iter().collect::<Result<Vec<_>>>()?;
-    Ok(BandBlocks { across, down, blocks })
+    Ok(BandBlocks {
+        across,
+        down,
+        blocks,
+        rect: (ox, oy, ox + plane.w, oy + plane.h),
+        cb: (cb_w, cb_h),
+    })
 }
 
-fn write_passes(bits: &mut BitWriter, passes: u32) {
-    match passes {
-        1 => bits.bit(false),
-        2 => bits.bits(0b10, 2),
-        3..=5 => {
-            bits.bits(0b11, 2);
-            bits.bits(passes - 3, 2);
-        }
-        6..=36 => {
-            bits.bits(0b1111, 4);
-            bits.bits(passes - 6, 5);
-        }
-        _ => {
-            bits.bits(0x1FF, 9);
-            bits.bits(passes - 37, 7);
-        }
-    }
-}
-
-/// The packet coding state of one band over the layers: tag trees, Lblock values, which blocks were included before.
-struct BandState {
-    across: usize,
-    blocks: Vec<EncodedBlock>,
-    /// Cumulative number of passes after each layer, per block.
-    cumulative: Vec<Vec<u32>>,
-    inclusion: TagTreeEncoder,
-    zero_planes: TagTreeEncoder,
-    lblock: Vec<u32>,
-    included: Vec<bool>,
-}
-
-/// Passes of a block with `numbps` planes whose plane is at or above `cutoff` (pass 0 is the cleanup of the top plane).
-fn passes_down_to(numbps: u32, passes: u32, cutoff: i64) -> u32 {
-    (0..passes)
-        .take_while(|&pass| i64::from(numbps) - 1 - i64::from(pass.div_ceil(3)) >= cutoff)
-        .count() as u32
-}
-
-impl BandState {
-    fn new(band: BandBlocks, layers: u32, top_plane: u32) -> Self {
-        let step = ((i64::from(top_plane) + i64::from(layers) - 1) / i64::from(layers)).max(1);
-        let cumulative: Vec<Vec<u32>> = band
-            .blocks
-            .iter()
-            .map(|block| {
-                (0..layers)
-                    .map(|layer| {
-                        if layer + 1 == layers {
-                            block.passes
-                        } else {
-                            let cutoff = i64::from(top_plane) - 1 - (i64::from(layer) + 1) * step;
-                            passes_down_to(block.numbps, block.passes, cutoff)
-                        }
+/// Cuts the bands of one resolution into the blocks of every precinct, in precinct raster order.
+fn split_precincts(bands: &mut [BandBlocks], grid: &ResolutionGrid, resolution: usize) -> Vec<Vec<BandBlocks>> {
+    let (band_x, band_y) = if resolution == 0 {
+        (grid.ppx, grid.ppy)
+    } else {
+        (grid.ppx - 1, grid.ppy - 1)
+    };
+    let (grid_x, grid_y) = (grid.rect.0 >> grid.ppx, grid.rect.1 >> grid.ppy);
+    let mut out = Vec::with_capacity(grid.across * grid.down);
+    for py in 0..grid.down {
+        for px in 0..grid.across {
+            out.push(
+                bands
+                    .iter_mut()
+                    .map(|band| {
+                        let rect = band.rect;
+                        band.take_region((
+                            rect.0.max((grid_x + px) << band_x),
+                            rect.1.max((grid_y + py) << band_y),
+                            rect.2.min((grid_x + px + 1) << band_x),
+                            rect.3.min((grid_y + py + 1) << band_y),
+                        ))
                     })
-                    .collect()
-            })
-            .collect();
-        let first_layer: Vec<u32> = cumulative
-            .iter()
-            .map(|c| c.iter().position(|&n| n > 0).map_or(layers, |l| l as u32))
-            .collect();
-        let zero: Vec<u32> = band.blocks.iter().map(|b| b.zero_planes).collect();
-        Self {
-            across: band.across,
-            inclusion: TagTreeEncoder::new(band.across, band.down, &first_layer),
-            zero_planes: TagTreeEncoder::new(band.across, band.down, &zero),
-            lblock: vec![3; band.blocks.len()],
-            included: vec![false; band.blocks.len()],
-            blocks: band.blocks,
-            cumulative,
+                    .collect(),
+            );
         }
     }
-}
-
-fn packet(bands: &mut [BandState], layer: usize, style: u8) -> Vec<u8> {
-    let mut bits = BitWriter::new();
-    bits.bit(true);
-    let mut body = Vec::new();
-    for band in bands {
-        for index in 0..band.blocks.len() {
-            let (x, y) = (index % band.across, index / band.across);
-            let before = if layer == 0 {
-                0
-            } else {
-                band.cumulative[index][layer - 1]
-            };
-            let after = band.cumulative[index][layer];
-            let now = after > before;
-            if band.included[index] {
-                bits.bit(now);
-            } else {
-                band.inclusion.encode(&mut bits, x, y, layer as u32 + 1);
-                if now {
-                    band.included[index] = true;
-                    for threshold in 1..=band.blocks[index].zero_planes + 1 {
-                        band.zero_planes.encode(&mut bits, x, y, threshold);
-                    }
-                }
-            }
-            if !now {
-                continue;
-            }
-            let block = &band.blocks[index];
-            write_passes(&mut bits, after - before);
-            let mut chunks: Vec<(u32, u32, &[u8])> = Vec::new();
-            let mut pass = before;
-            while pass < after {
-                let (segment, room) = t1::segment_of(pass, style);
-                let take = room.min(after - pass);
-                let end = block.pass_ends[(pass + take - 1) as usize] as usize;
-                let start = if pass > 0 && t1::segment_of(pass - 1, style).0 == segment {
-                    block.pass_ends[(pass - 1) as usize] as usize
-                } else {
-                    0
-                };
-                chunks.push((take, (end - start) as u32, &block.segments[segment][start..end]));
-                pass += take;
-            }
-            let needed = chunks
-                .iter()
-                .map(|&(take, len, _)| (32 - len.leading_zeros()).saturating_sub(31 - take.leading_zeros()))
-                .fold(band.lblock[index], u32::max);
-            for _ in band.lblock[index]..needed {
-                bits.bit(true);
-            }
-            bits.bit(false);
-            band.lblock[index] = needed;
-            for &(take, len, data) in &chunks {
-                bits.bits(len, needed + 31 - take.leading_zeros());
-                body.extend_from_slice(data);
-            }
-        }
-    }
-    let mut out = bits.finish();
-    out.extend_from_slice(&body);
     out
 }
 
@@ -476,7 +309,8 @@ pub(crate) fn encode_with(
     if order > 4 {
         return Err(Error::InvalidArgument("JPEG 2000 progression order above 4".into()));
     }
-    if layers > 1 && (ht || style & t1::STYLE_BYPASS != 0 || layers > 255) {
+    let ht_layers = ht && refine && layers == 2;
+    if layers > 1 && ((ht && !ht_layers) || style & t1::STYLE_BYPASS != 0 || layers > 255) {
         return Err(Error::unsupported(
             "jpeg2000",
             "several layers with HTJ2K or the bypass style, or more than 255",
@@ -496,6 +330,17 @@ pub(crate) fn encode_with(
     };
     let band_exponents: Vec<u32> = steps.iter().map(|s| s.0).collect();
     let max_planes_of = |band: usize| GUARD_BITS + band_exponents[band] - 1;
+    if profile.precinct > MAX_PRECINCT_EXPONENT {
+        return Err(Error::InvalidArgument(
+            "JPEG 2000 precinct size exponent above 15".into(),
+        ));
+    }
+    let precinct_exponent = if profile.precinct == 0 {
+        MAX_PRECINCT_EXPONENT
+    } else {
+        profile.precinct
+    };
+    let precinct_sizes = vec![(usize::from(precinct_exponent), usize::from(precinct_exponent)); levels + 1];
 
     let encode_tile = |planes: &[Vec<u16>], w: usize, h: usize, (ox, oy): (usize, usize)| -> Result<Vec<Vec<u8>>> {
         let level_origin = |l: usize| ((ox + (1 << l) - 1) >> l, (oy + (1 << l) - 1) >> l);
@@ -503,84 +348,87 @@ pub(crate) fn encode_with(
             let (x, y) = level_origin(l);
             (x & 1, y & 1)
         };
-        let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = match step {
-            None => {
-                let mut work: Vec<Vec<i32>> = planes
-                    .iter()
-                    .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
-                    .collect();
-                if mct {
-                    forward_rct(&mut work);
-                }
-                work.iter_mut()
-                    .map(|plane| {
-                        let (mut cw, mut ch) = (w, h);
-                        let mut details = Vec::new();
-                        for level in 0..levels {
-                            let parity = parity_of(level);
-                            dwt::forward_53_2d(plane, cw, ch, parity);
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                            details.push([hl, lh, hh]);
-                            cw = ll.w;
-                            ch = ll.h;
-                            *plane = ll.data;
-                        }
-                        (
-                            dwt::Band {
-                                w: cw,
-                                h: ch,
-                                data: std::mem::take(plane),
-                            },
-                            details,
-                        )
-                    })
-                    .collect()
+        let decomposed: Vec<(dwt::Band<i32>, Vec<[dwt::Band<i32>; 3]>)> = if step.is_none() {
+            let mut work: Vec<Vec<i32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| i32::from(v) - shift).collect())
+                .collect();
+            if mct {
+                forward_rct(&mut work);
             }
-            Some(_) => {
-                let mut work: Vec<Vec<f32>> = planes
-                    .iter()
-                    .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
-                    .collect();
-                if mct {
-                    forward_ict(&mut work);
-                }
-                let quantise = |band: dwt::Band<f32>, index: usize| {
-                    let (e, m) = steps[index];
-                    let gain = gains[index];
-                    let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
-                    dwt::Band {
-                        w: band.w,
-                        h: band.h,
-                        data: band
-                            .data
-                            .iter()
-                            .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
-                            .collect(),
+            let work: Vec<Mutex<Vec<i32>>> = work.into_iter().map(Mutex::new).collect();
+            crate::threading::map_parallel(&work, threads, |cell| {
+                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let plane = &mut *guard;
+                {
+                    let (mut cw, mut ch) = (w, h);
+                    let mut details = Vec::new();
+                    for level in 0..levels {
+                        let parity = parity_of(level);
+                        dwt::forward_53_2d(plane, cw, ch, parity);
+                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                        details.push([hl, lh, hh]);
+                        cw = ll.w;
+                        ch = ll.h;
+                        *plane = ll.data;
                     }
-                };
-                work.iter_mut()
-                    .map(|plane| {
-                        let (mut cw, mut ch) = (w, h);
-                        let mut details = Vec::new();
-                        for level in 0..levels {
-                            let parity = parity_of(level);
-                            dwt::forward_97_2d(plane, cw, ch, parity);
-                            let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
-                            let first = 1 + 3 * (levels - 1 - level);
-                            details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
-                            cw = ll.w;
-                            ch = ll.h;
-                            *plane = ll.data;
-                        }
-                        let ll = dwt::Band {
+                    (
+                        dwt::Band {
                             w: cw,
                             h: ch,
                             data: std::mem::take(plane),
-                        };
-                        (quantise(ll, 0), details)
-                    })
-                    .collect()
+                        },
+                        details,
+                    )
+                }
+            })
+        } else {
+            let mut work: Vec<Vec<f32>> = planes
+                .iter()
+                .map(|p| p.iter().map(|&v| f32::from(v) - shift as f32).collect())
+                .collect();
+            if mct {
+                forward_ict(&mut work);
             }
+            let quantise = |band: dwt::Band<f32>, index: usize| {
+                let (e, m) = steps[index];
+                let gain = gains[index];
+                let delta = 2f32.powi(i32::from(precision) + gain as i32 - e as i32) * (1.0 + m as f32 / 2048.0);
+                dwt::Band {
+                    w: band.w,
+                    h: band.h,
+                    data: band
+                        .data
+                        .iter()
+                        .map(|&c| (c.abs() / delta).floor().copysign(c) as i32)
+                        .collect(),
+                }
+            };
+            let work: Vec<Mutex<Vec<f32>>> = work.into_iter().map(Mutex::new).collect();
+            crate::threading::map_parallel(&work, threads, |cell| {
+                let mut guard = cell.lock().unwrap_or_else(PoisonError::into_inner);
+                let plane = &mut *guard;
+                {
+                    let (mut cw, mut ch) = (w, h);
+                    let mut details = Vec::new();
+                    for level in 0..levels {
+                        let parity = parity_of(level);
+                        dwt::forward_97_2d(plane, cw, ch, parity);
+                        let [ll, hl, lh, hh] = dwt::deinterleave(plane, cw, ch, parity);
+                        let first = 1 + 3 * (levels - 1 - level);
+                        details.push([quantise(hl, first), quantise(lh, first + 1), quantise(hh, first + 2)]);
+                        cw = ll.w;
+                        ch = ll.h;
+                        *plane = ll.data;
+                    }
+                    let ll = dwt::Band {
+                        w: cw,
+                        h: ch,
+                        data: std::mem::take(plane),
+                    };
+                    (quantise(ll, 0), details)
+                }
+            })
         };
 
         let band_origin = |level: usize, orientation: Orientation| {
@@ -590,6 +438,27 @@ pub(crate) fn encode_with(
                 Orientation::Lh => ((x + 1) >> 1, y >> 1),
                 _ => (x >> 1, y >> 1),
             }
+        };
+        let tile_rect = (ox, oy, ox + w, oy + h);
+        let grid = ComponentGrid::new(tile_rect, (1, 1), levels, &precinct_sizes);
+        let block_exponents = |r: usize| {
+            let (ppx, ppy) = precinct_sizes[r];
+            let (band_x, band_y) = if r == 0 { (ppx, ppy) } else { (ppx - 1, ppy - 1) };
+            (cb_exp.min(band_x), cb_exp.min(band_y))
+        };
+        let measure = profile.rd_layers && layers > 1 && !ht;
+        let energy_of = |index: usize, level: usize, horizontal: bool, vertical: bool| {
+            measure.then(|| {
+                let delta = if step.is_some() {
+                    let (e, m) = steps[index];
+                    f64::from(
+                        2f32.powi(i32::from(precision) + gains[index] as i32 - e as i32) * (1.0 + m as f32 / 2048.0),
+                    )
+                } else {
+                    1.0
+                };
+                rd::band_energy(level, horizontal, vertical, step.is_none()) * delta * delta
+            })
         };
         let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
         for (ll, details) in &decomposed {
@@ -602,10 +471,11 @@ pub(crate) fn encode_with(
                 style,
                 Orientation::Ll,
                 max_planes(0),
-                cb_exp,
-                cb_exp,
+                block_exponents(0).0,
+                block_exponents(0).1,
                 level_origin(levels),
-                layers > 1,
+                layers > 1 && !ht,
+                energy_of(0, levels, false, false),
                 threads,
             )?]);
             for (r, bands) in details.iter().rev().enumerate() {
@@ -620,10 +490,11 @@ pub(crate) fn encode_with(
                         style,
                         orientations[k],
                         max_planes(first + k),
-                        cb_exp,
-                        cb_exp,
+                        block_exponents(r + 1).0,
+                        block_exponents(r + 1).1,
                         band_origin(levels - 1 - r, orientations[k]),
-                        layers > 1,
+                        layers > 1 && !ht,
+                        energy_of(first + k, levels - r, k != 1, k != 0),
                         threads,
                     )?);
                 }
@@ -632,57 +503,102 @@ pub(crate) fn encode_with(
             component_packets.push(resolutions);
         }
 
-        let top_plane = component_packets
+        let precincts: Vec<Vec<Vec<Vec<BandBlocks>>>> = component_packets
+            .into_iter()
+            .map(|resolutions| {
+                resolutions
+                    .into_iter()
+                    .enumerate()
+                    .map(|(r, mut bands)| split_precincts(&mut bands, &grid.resolutions[r], r))
+                    .collect()
+            })
+            .collect();
+        let top_plane = precincts
             .iter()
+            .flatten()
             .flatten()
             .flatten()
             .flat_map(|band| band.blocks.iter().map(|b| b.numbps))
             .max()
             .unwrap_or(0);
-        let mut states: Vec<Vec<Vec<BandState>>> = component_packets
+        let cutoffs = measure.then(|| {
+            let hulls: Vec<Vec<rd::HullPoint>> = precincts
+                .iter()
+                .flatten()
+                .flatten()
+                .flatten()
+                .flat_map(|band| band.blocks.iter())
+                .map(|block| rd::hull(block, style))
+                .collect();
+            rd::thresholds(&hulls, layers)
+        });
+        let mut states: Vec<Vec<Vec<Vec<BandState>>>> = precincts
             .into_iter()
             .map(|resolutions| {
                 resolutions
                     .into_iter()
-                    .map(|bands| {
-                        bands
+                    .map(|precincts| {
+                        precincts
                             .into_iter()
-                            .map(|b| BandState::new(b, layers, top_plane))
+                            .map(|bands| {
+                                bands
+                                    .into_iter()
+                                    .map(|b| {
+                                        BandState::new(
+                                            b,
+                                            layers,
+                                            top_plane,
+                                            if ht { t1::STYLE_HT } else { style },
+                                            cutoffs.as_deref(),
+                                        )
+                                    })
+                                    .collect()
+                            })
                             .collect()
                     })
                     .collect()
             })
             .collect();
         let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
-        // One precinct per resolution, so the position loops of RPCL, PCRL and CPRL have a single step.
-        let sequence: Vec<(usize, usize, usize)> = match order {
-            0 => (0..layer_count)
-                .flat_map(|l| (0..resolution_count).flat_map(move |r| (0..component_count).map(move |c| (l, r, c))))
-                .collect(),
-            1 => (0..resolution_count)
-                .flat_map(|r| (0..layer_count).flat_map(move |l| (0..component_count).map(move |c| (l, r, c))))
-                .collect(),
-            2 => (0..resolution_count)
-                .flat_map(|r| (0..component_count).flat_map(move |c| (0..layer_count).map(move |l| (l, r, c))))
-                .collect(),
-            _ => (0..component_count)
-                .flat_map(|c| (0..resolution_count).flat_map(move |r| (0..layer_count).map(move |l| (l, r, c))))
-                .collect(),
+        let grids = vec![grid; component_count];
+        let sequence = volume_order(
+            order,
+            0..resolution_count,
+            0..component_count,
+            layer_count,
+            tile_rect,
+            &grids,
+        );
+        let boundary_key = |&(layer, r, _, _): &(usize, usize, usize, usize)| match profile.tile_split {
+            TilePartSplit::Even => 0,
+            TilePartSplit::Resolution => r,
+            TilePartSplit::Layer => layer,
         };
-        // A resolution without samples has no precinct and so no packets.
-        let is_empty = |r: usize| {
-            let level = levels - r;
-            let (x0, y0) = (ox.div_ceil(1 << level), oy.div_ceil(1 << level));
-            (ox + w).div_ceil(1 << level) == x0 || (oy + h).div_ceil(1 << level) == y0
+        let cuts: Vec<usize> = if profile.tile_split == TilePartSplit::Even {
+            let parts = (profile.tile_parts.clamp(1, 255) as usize).min(sequence.len().max(1));
+            let per_part = sequence.len().div_ceil(parts).max(1);
+            (per_part..sequence.len()).step_by(per_part).collect()
+        } else {
+            (1..sequence.len())
+                .filter(|&i| boundary_key(&sequence[i]) != boundary_key(&sequence[i - 1]))
+                .collect()
         };
+        if cuts.len() >= MAX_TILE_PARTS {
+            return Err(Error::InvalidArgument(
+                "this progression order and split need more than 255 tile-parts per tile".into(),
+            ));
+        }
         let packets: Vec<Vec<u8>> = sequence
             .into_iter()
-            .filter(|&(_, r, _)| !is_empty(r))
-            .map(|(layer, r, c)| packet(&mut states[c][r], layer, if ht { t1::STYLE_HT } else { style }))
+            .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
             .collect();
-        let parts = (profile.tile_parts.clamp(1, 255) as usize).min(packets.len().max(1));
-        let per_part = packets.len().div_ceil(parts).max(1);
-        Ok(packets.chunks(per_part).map(|chunk| chunk.concat()).collect())
+        let mut parts = Vec::with_capacity(cuts.len() + 1);
+        let mut start = 0;
+        for end in cuts.into_iter().chain(std::iter::once(packets.len())) {
+            parts.push(packets[start..end].concat());
+            start = end;
+        }
+        Ok(parts)
     };
 
     let tile = profile.tile as usize;
@@ -739,8 +655,8 @@ pub(crate) fn encode_with(
         cap.extend_from_slice(&ccap.to_be_bytes());
         marker(&mut out, 0x50, &cap);
     }
-    let cod = [
-        0,
+    let mut cod = vec![
+        u8::from(profile.precinct != 0),
         order,
         0,
         layers as u8,
@@ -751,6 +667,9 @@ pub(crate) fn encode_with(
         if ht { 0x40 } else { style },
         u8::from(step.is_none()),
     ];
+    if profile.precinct != 0 {
+        cod.extend(precinct_sizes.iter().map(|&(x, y)| x as u8 | (y as u8) << 4));
+    }
     marker(&mut out, 0x52, &cod);
     let mut qcd = vec![((GUARD_BITS as u8) << 5) | if step.is_some() { 2 } else { 0 }];
     if step.is_some() {

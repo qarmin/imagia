@@ -49,11 +49,11 @@ fn entries(width: u32, bits: u32, photometric: u32, strip_len: usize, with_map: 
 #[test]
 fn palette_images_are_expanded() {
     let mut map = vec![0u8; 768 * 2];
-    for (i, (r, g, b)) in [(0u16, 0u16, 0u16), (0xFFFF, 0, 0), (0, 0xFF00, 0)]
+    for (i, rgb) in [(0u16, 0u16, 0u16), (0xFFFF, 0, 0), (0, 0xFF00, 0)]
         .into_iter()
         .enumerate()
     {
-        for (plane, v) in [r, g, b].into_iter().enumerate() {
+        for (plane, v) in <[u16; 3]>::from(rgb).into_iter().enumerate() {
             map[(plane * 256 + i) * 2..][..2].copy_from_slice(&v.to_le_bytes());
         }
     }

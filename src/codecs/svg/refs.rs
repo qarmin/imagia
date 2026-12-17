@@ -492,25 +492,22 @@ impl<'a> Builder<'a> {
             let mut stack = vec![(start, self.references(start, &mut scanned).into_iter())];
             while let Some((current, left)) = stack.last_mut() {
                 let current = *current;
-                match left.next() {
-                    Some((user, slot, target)) => {
-                        let content = self.resource_content(target);
-                        match visits.get(&content.id()) {
-                            Some(Visit::InProgress) => {
-                                cuts.insert((user, slot));
-                            }
-                            Some(Visit::Done) => {}
-                            None => {
-                                visits.insert(content.id(), Visit::InProgress);
-                                let refs = self.references(content, &mut scanned);
-                                stack.push((content, refs.into_iter()));
-                            }
+                if let Some((user, slot, target)) = left.next() {
+                    let content = self.resource_content(target);
+                    match visits.get(&content.id()) {
+                        Some(Visit::InProgress) => {
+                            cuts.insert((user, slot));
+                        }
+                        Some(Visit::Done) => {}
+                        None => {
+                            visits.insert(content.id(), Visit::InProgress);
+                            let refs = self.references(content, &mut scanned);
+                            stack.push((content, refs.into_iter()));
                         }
                     }
-                    None => {
-                        visits.insert(current.id(), Visit::Done);
-                        stack.pop();
-                    }
+                } else {
+                    visits.insert(current.id(), Visit::Done);
+                    stack.pop();
                 }
             }
         }

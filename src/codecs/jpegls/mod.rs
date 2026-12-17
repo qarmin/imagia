@@ -1,5 +1,5 @@
 //! JPEG-LS (ITU-T T.87), own code: lossless and near-lossless, 2 to 16 bits, 1 to 4 components, interleave none, line
-//! and sample (three components), preset parameters. The encoder writes line-interleaved scans like CharLS, or one scan per component on request.
+//! and sample (three components), preset parameters. The encoder writes line-interleaved scans like `CharLS`, or one scan per component on request.
 
 mod coder;
 mod decode;
@@ -81,7 +81,7 @@ fn corrupt(m: impl std::fmt::Display) -> Error {
     Error::corrupt(CODEC, m)
 }
 
-/// HP colour transforms (HP1 to HP3, as CharLS and HP's LOCO-I write them) modulo `m` = 2^bits, the differences
+/// HP colour transforms (HP1 to HP3, as `CharLS` and HP's LOCO-I write them) modulo `m` = 2^bits, the differences
 /// biased by `m / 2`; HP3 stores (G + (B' + R') / 4 - m / 4, B', R').
 pub(super) fn hp_forward(r: i32, g: i32, b: i32, m: i32, transform: u8) -> [i32; 3] {
     let md = |v: i32| v.rem_euclid(m);

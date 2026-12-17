@@ -1,4 +1,4 @@
-//! TIFF and BigTIFF files: the metadata tags live in the image file directories. Removing one deletes its entry from the
+//! TIFF and `BigTIFF` files: the metadata tags live in the image file directories. Removing one deletes its entry from the
 //! table and overwrites its value with zeros, so no offset of the image data changes.
 
 use std::{collections::HashSet, ops::Range};
@@ -211,6 +211,14 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     Ok(())
 }
 
+const DNG_VERSION: u16 = 0xC612;
+
+pub(super) fn is_dng(bytes: &[u8]) -> bool {
+    Layout::parse(bytes)
+        .and_then(|(layout, first)| read_table(bytes, layout, first))
+        .is_ok_and(|table| table.entries.iter().any(|e| e.tag == DNG_VERSION))
+}
+
 fn zero(data: &mut [u8], range: Range<usize>) {
     if let Some(bytes) = data.get_mut(range) {
         bytes.fill(0);
@@ -292,9 +300,4 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
         data.truncate(range.start);
     }
     Ok(Some(data))
-}
-
-/// Offset of the directory chain is rewritten by edits, so only classic TIFF can be edited as an EXIF block.
-pub(super) fn is_classic(bytes: &[u8]) -> bool {
-    matches!(bytes.get(..4), Some(b"II*\0" | b"MM\0*"))
 }

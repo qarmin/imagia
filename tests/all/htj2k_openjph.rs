@@ -1,4 +1,4 @@
-//! Our HTJ2K streams read by OpenJPH (`ojph_expand`) and its files read by us; skipped when the tools are missing.
+//! Our HTJ2K streams read by `OpenJPH` (`ojph_expand`) and its files read by us; skipped when the tools are missing.
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 
 use std::path::{Path, PathBuf};
@@ -270,5 +270,123 @@ fn refined_streams_decode_like_openjph_and_stay_close_to_the_source() {
                 "{name} q{quality}: OpenJPH and our decoder differ by {worst}"
             );
         }
+    }
+}
+
+#[test]
+fn two_layer_refined_streams_decode_like_the_single_layer_ones() {
+    let dir = test_dir();
+    let tool = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/tools/openjph-build/src/apps/ojph_expand/ojph_expand");
+    for (name, w, h, color) in [("rgb", 64, 48, ColorType::Rgb), ("gray", 97, 71, ColorType::Gray)] {
+        let image = picture(w, h, color);
+        for quality in [95u8, 60] {
+            let single = image
+                .encode(Encode::Htj2kLossyRefined {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            let layered = image
+                .encode(Encode::Htj2kLossyRefinedLayers {
+                    quality,
+                    decompositions: 3,
+                })
+                .unwrap();
+            assert_eq!(
+                decode(&layered).unwrap(),
+                decode(&single).unwrap(),
+                "{name} q{quality}: layers change the picture"
+            );
+            let path = dir.join(format!("layers_{name}_{quality}.j2c"));
+            std::fs::write(&path, &layered).unwrap();
+            if !tool.exists() {
+                eprintln!("OpenJPH master not built, skipped");
+                continue;
+            }
+            let Some(pnm) = expand_with(
+                &tool,
+                &path,
+                &dir.join(format!("layers_{name}_{quality}.{}", ext(color))),
+            ) else {
+                continue;
+            };
+            let Pixels::U8(ours) = decode(&layered).unwrap().pixels().clone() else {
+                unreachable!()
+            };
+            let worst = netpbm_samples(&pnm)
+                .iter()
+                .zip(&ours)
+                .map(|(&a, &b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "{name} q{quality}: OpenJPH differs by {worst}");
+        }
+    }
+}
+
+#[test]
+fn precincts_round_trip_and_openjph_reads_them() {
+    let dir = test_dir();
+    let mut openjph = true;
+    for color in [ColorType::Gray, ColorType::Rgb] {
+        let image = picture(150, 93, color);
+        for precinct in [2_u8, 5, 6, 9, 15] {
+            for order in 0..5 {
+                for tile in [0, 64] {
+                    let how = Encode::Htj2kPrecincts {
+                        decompositions: 3,
+                        precinct,
+                        tile,
+                        order,
+                        quality: None,
+                    };
+                    let stream = image.encode(how).unwrap();
+                    let label = format!("{color:?} precinct {precinct} order {order} tile {tile}");
+                    assert_eq!(decode(&stream).unwrap(), image, "{label}");
+                    if !openjph {
+                        continue;
+                    }
+                    let path = dir.join(format!("precincts_{color:?}_{precinct}_{order}_{tile}.j2c"));
+                    std::fs::write(&path, &stream).unwrap();
+                    let Some(pnm) = expand(&path, &path.with_extension(ext(color))) else {
+                        eprintln!("ojph_expand not installed, skipped");
+                        openjph = false;
+                        continue;
+                    };
+                    let Pixels::U8(expected) = image.pixels() else {
+                        unreachable!()
+                    };
+                    assert_eq!(netpbm_samples(&pnm), expected.as_slice(), "OpenJPH {label}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn lossy_precincts_decode_like_the_same_stream_without() {
+    let image = picture(150, 93, ColorType::Rgb);
+    let plain = decode(
+        &image
+            .encode(Encode::Htj2kLossy {
+                quality: 70,
+                decompositions: 3,
+            })
+            .unwrap(),
+    )
+    .unwrap();
+    for precinct in [3_u8, 6] {
+        let how = Encode::Htj2kPrecincts {
+            decompositions: 3,
+            precinct,
+            tile: 0,
+            order: 2,
+            quality: Some(70),
+        };
+        assert_eq!(
+            decode(&image.encode(how).unwrap()).unwrap(),
+            plain,
+            "precinct {precinct}"
+        );
     }
 }

@@ -71,3 +71,34 @@ fn hierarchical_files_match_the_reference_decoder() {
         }
     }
 }
+
+/// Offset a few entropy-coded bytes into the last scan.
+fn inside_last_scan(bytes: &[u8]) -> usize {
+    let sos = (0..bytes.len() - 1)
+        .rev()
+        .find(|&i| bytes[i] == 0xFF && bytes[i + 1] == 0xDA)
+        .unwrap();
+    sos + 2 + usize::from(u16::from_be_bytes([bytes[sos + 2], bytes[sos + 3]])) + 4
+}
+
+#[test]
+fn partial_decode_of_a_cut_last_frame_shows_the_coarser_reference() {
+    for name in [
+        "dct_gray8.jpg",
+        "dct_rgb8_arith.jpg",
+        "dct_lossless_final.jpg",
+        "lossless_gray8.jpg",
+        "lossless_rgb8_arith.jpg",
+    ] {
+        let bytes = read(name);
+        let (w, h, _, expected) = pnm(&name.replace(".jpg", ".pnm"));
+        let cut = &bytes[..inside_last_scan(&bytes)];
+        let image = Decode::new(cut).partial(true).run().expect(name);
+        assert_eq!((image.width() as usize, image.height() as usize), (w, h), "{name}");
+        let got = image.samples_u16();
+        let close = got.iter().zip(&expected).filter(|&(&a, &b)| a.abs_diff(b) < 48).count();
+        assert!(close * 10 > got.len() * 7, "{name}: {close} of {}", got.len());
+        let intact = Decode::new(&bytes).partial(true).run().unwrap();
+        assert_eq!(intact.samples_u16(), Decode::new(&bytes).run().unwrap().samples_u16());
+    }
+}

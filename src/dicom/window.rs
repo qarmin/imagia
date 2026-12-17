@@ -1,5 +1,5 @@
 //! Display of monochrome frames as 8-bit gray: the Modality LUT (rescale or table), then the VOI LUT (a table of
-//! PS3.3 C.11.2.1.1 or the window functions of C.11.2.1.2: LINEAR, LINEAR_EXACT, SIGMOID), then MONOCHROME1 inversion.
+//! PS3.3 C.11.2.1.1 or the window functions of C.11.2.1.2: LINEAR, `LINEAR_EXACT`, SIGMOID), then MONOCHROME1 inversion.
 
 use super::Photometric;
 use crate::{ColorType, Error, Image, Result};
@@ -54,7 +54,7 @@ pub struct Window {
 }
 
 impl Window {
-    /// A LINEAR_EXACT window mapping `min` to black and `max` to white, for frames without a stored window.
+    /// A `LINEAR_EXACT` window mapping `min` to black and `max` to white, for frames without a stored window.
     pub fn from_range(min: f64, max: f64) -> Self {
         Self {
             center: f64::midpoint(min, max),
@@ -109,7 +109,7 @@ pub struct Lut {
 /// The VOI LUT stage.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Voi {
-    /// The frame's own rescaled minimum and maximum, LINEAR_EXACT.
+    /// The frame's own rescaled minimum and maximum, `LINEAR_EXACT`.
     #[default]
     Auto,
     Window(Window),
@@ -203,15 +203,14 @@ pub fn to_8bit(image: &Image, display: &Display) -> Result<Image> {
             Box::new(move |x: f64| (f64::from(lut.lookup(x)) / top).min(1.0))
         }
         voi => {
-            let window = match voi {
-                Voi::Window(window) => *window,
-                _ => {
-                    let (min, max) = samples
-                        .iter()
-                        .map(|&s| rescaled(s))
-                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-                    Window::from_range(min, max)
-                }
+            let window = if let Voi::Window(window) = voi {
+                *window
+            } else {
+                let (min, max) = samples
+                    .iter()
+                    .map(|&s| rescaled(s))
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                Window::from_range(min, max)
             };
             window.validate()?;
             Box::new(move |x| window.apply(x))

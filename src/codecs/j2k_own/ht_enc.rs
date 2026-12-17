@@ -3,7 +3,7 @@
 // details in LICENSE_THIRD_PARTY.
 
 //! HT (ITU-T T.814) block encoder, cleanup pass only, scalar, for 32-bit samples. The codeword segment is written
-//! as OpenJPH writes it: MagSgn bytes, then MEL bytes, then the VLC bytes in reverse order, with the length of the
+//! as `OpenJPH` writes it: `MagSgn` bytes, then MEL bytes, then the VLC bytes in reverse order, with the length of the
 //! MEL and VLC parts in the last two nibbles (the interface locator word).
 
 use super::ht_enc_tables::{UVLC_ENC, VLC_ENC0, VLC_ENC1};

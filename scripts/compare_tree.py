@@ -16,16 +16,16 @@ TIMEOUT = 120
 HEIF_PREFIX = Path(__file__).resolve().parent.parent / "tmp/tools/prefix"
 
 
-def run(cmd):
+def run(cmd: list[str]) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
 
 
-def reference(path, ext, tmp):
+def reference(path: str, ext: str, tmp: str) -> str | None:
     out = f"{tmp}/ref.png"
     if ext == "jxl":
-        r = run(["djxl", path, out])
+        run(["djxl", path, out])
     elif ext == "exr":
-        r = run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
+        run(["oiiotool", path, "--attrib", "oiio:UnassociatedAlpha", "1", "-d", "uint16", "-o", out])
     elif ext in ("heic", "heif"):
         # libheif with libde265 built from references/: tmp/tools/prefix (see scripts/build_heif_reference.sh)
         env = ["env", f"LD_LIBRARY_PATH={HEIF_PREFIX}/lib"]
@@ -37,14 +37,14 @@ def reference(path, ext, tmp):
             numbered = Path(tmp) / f"ref-{primary + 1}.png"
             return str(numbered) if numbered.exists() else None
     elif ext == "avif":
-        r = run(["avifdec", "--no-strict", path, out])
+        run(["avifdec", "--no-strict", path, out])
     elif ext in ("j2k", "jp2", "jpf"):
-        r = run(["opj_decompress", "-upsample", "-i", path, "-o", out])
+        run(["opj_decompress", "-upsample", "-i", path, "-o", out])
         if not Path(out).exists():
             hits = sorted(Path(tmp).glob("ref*.png"))
             return str(hits[0]) if hits else None
     else:
-        r = run(["magick", path + "[0]", out])
+        run(["magick", path + "[0]", out])
     if not Path(out).exists() and ext in ("avif", "heic", "heif"):
         # the stock decoders reject some valid files and have no HEVC; ffmpeg's own colour conversion differs slightly
         run(["ffmpeg", "-v", "error", "-y", "-i", path, "-frames:v", "1", out])
@@ -52,11 +52,9 @@ def reference(path, ext, tmp):
     return out if Path(out).exists() else None
 
 
-def measure(a, b, rgb_only=False):
+def measure(a: str, b: str, rgb_only: bool = False) -> tuple:
     """Largest and mean difference in 1/255 units over colour and alpha, or the size mismatch."""
-    sizes = []
-    for f in (a, b):
-        sizes.append(run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode())
+    sizes = [run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode() for f in (a, b)]
     if sizes[0] != sizes[1]:
         return None, sizes
     worst = (0.0, 0.0)
@@ -83,7 +81,7 @@ def measure(a, b, rgb_only=False):
     return worst, sizes
 
 
-def check(path):
+def check(path: str) -> tuple[str, str, str]:
     ext = path.rsplit(".", 1)[-1].lower()
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -105,7 +103,7 @@ def check(path):
         return path, "ERROR", repr(e)[:100]
 
 
-def main():
+def main() -> None:
     out = sys.argv[2]
     rows = [l.split("\t") for l in Path(sys.argv[1]).read_text().splitlines()]
     only = set()

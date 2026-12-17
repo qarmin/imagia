@@ -38,13 +38,13 @@ def reference_decoder(fmt: str) -> str:
 
 def matches(row_name: str, encoder: str) -> bool:
     # colour JPEG-LS encoders carry the interleave mode; line interleave is the default
-    return encoder == row_name or encoder == f"{row_name} ilv1"
+    return encoder in (row_name, f"{row_name} ilv1")
 
 
 def main() -> int:
     out = Path(sys.argv[1])
-    enc = list(csv.DictReader(open(out / "encode.csv")))
-    dec = list(csv.DictReader(open(out / "decode.csv")))
+    enc = list(csv.DictReader(Path(out / "encode.csv").read_text().splitlines()))
+    dec = list(csv.DictReader(Path(out / "decode.csv").read_text().splitlines()))
     categories = sorted({r["category"] for r in enc})
     native: dict[tuple[str, str], int] = defaultdict(int)
     packed: dict[tuple[str, str], int] = defaultdict(int)
@@ -81,8 +81,10 @@ def main() -> int:
     lines = [
         "# Podsumowanie",
         "",
-        "Współczynnik kompresji (bajty natywne / skompresowane) na kategorię; MP/s po całym korpusie, "
-        "dekodowanie dekoderem imagia (Deflate: zlib-rs). Pogrubione: najlepszy współczynnik w kolumnie. 'za wolny': jedno kodowanie obrazu tej kategorii przekracza limit czasu.",
+        (
+            "Współczynnik kompresji (bajty natywne / skompresowane) na kategorię; MP/s po całym korpusie, "
+            "dekodowanie dekoderem imagia (Deflate: zlib-rs). Pogrubione: najlepszy współczynnik w kolumnie. 'za wolny': jedno kodowanie obrazu tej kategorii przekracza limit czasu."
+        ),
         "",
         "| format | koder | język | " + " | ".join(categories) + " | kodowanie MP/s | dekodowanie MP/s |",
         "|---|---|---|" + "---|" * len(categories) + "---|---|",

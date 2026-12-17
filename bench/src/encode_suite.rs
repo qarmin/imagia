@@ -16,7 +16,7 @@ fn plain(image: &Image) -> Option<Plain<'_>> {
         ColorType::Gray => 1,
         ColorType::Rgb => 3,
         ColorType::Rgba => 4,
-        ColorType::GrayAlpha => return None,
+        ColorType::GrayAlpha | ColorType::Cmyk => return None,
     };
     if image.bits() != 8 {
         return None;

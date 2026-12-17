@@ -1,4 +1,4 @@
-//! NeuQuant: a Kohonen network trained on a subsample of the pixels (Dekker, 1994) that yields a palette of up to 256 colours.
+//! `NeuQuant`: a Kohonen network trained on a subsample of the pixels (Dekker, 1994) that yields a palette of up to 256 colours.
 
 const CYCLES: usize = 100;
 const INITIAL_RADIUS_DIVISOR: usize = 8;

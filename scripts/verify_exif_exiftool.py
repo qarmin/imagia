@@ -23,13 +23,13 @@ BLOBS = set()
 APEX = {37377: lambda v: 2**-v, 37378: lambda v: 2 ** (v / 2), 37381: lambda v: 2 ** (v / 2)}
 
 
-def ours(binary, files):
+def ours(binary: str, files: list[str]) -> dict:
     out = subprocess.run([binary, *files], capture_output=True, text=True, check=False).stdout
     tags = {}
     for line in out.split("\n"):
         if not line:
             continue
-        path, group, tag, value = (line.split("\t") + [""])[:4]
+        path, group, tag, value = ([*line.split("\t"), ""])[:4]
         tag = int(tag)
         if tag in SKIPPED or (group, tag) == THUMBNAIL_OFFSET:
             continue
@@ -50,7 +50,7 @@ def ours(binary, files):
     return tags
 
 
-def theirs(exiftool, files):
+def theirs(exiftool: str, files: list[str]) -> dict:
     out = subprocess.run(
         [exiftool, "-j", "-n", "-D", "-G1", "-u", "-b", *files], capture_output=True, text=True, check=False
     ).stdout
@@ -71,7 +71,7 @@ def theirs(exiftool, files):
     return tags
 
 
-def same(a, b):
+def same(a: str, b: str) -> bool:
     if isinstance(b, str) and b.startswith("base64:") and all(x.isdigit() for x in a.split()):
         raw = base64.b64decode(b[7:])
         numbers = [int(x) for x in a.split()]
@@ -81,7 +81,7 @@ def same(a, b):
                 numbers == [int.from_bytes(raw[i : i + width], order) for i in range(0, len(raw), width)]
                 for order in ("big", "little")
             )
-    if "nan" in a.lower() and str(b) in ("", "undef", "0", "00:00:00", "0 0 0"):
+    if "nan" in a.lower() and b in ("", "undef", "0", "00:00:00", "0 0 0"):
         return True
     if isinstance(b, str) and b.startswith("base64:"):
         return a.startswith("<")
@@ -91,10 +91,10 @@ def same(a, b):
         if found[: len(expected)] == expected and not any(found[len(expected) :]):
             return True
     words = a.split()
-    expected = str(b).split()
+    expected = b.split()
     if len(words) != len(expected):
-        return a.strip() == str(b).strip()
-    for x, y in zip(words, expected):
+        return a.strip() == b.strip()
+    for x, y in zip(words, expected, strict=False):
         try:
             fx, fy = float(x), float(y)
             if abs(fx - fy) > 1e-4 * max(1.0, abs(fy)):
@@ -105,7 +105,7 @@ def same(a, b):
     return True
 
 
-def main():
+def main() -> None:
     binary, exiftool, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     a, b = ours(binary, files), theirs(exiftool, files)
     problems = 0

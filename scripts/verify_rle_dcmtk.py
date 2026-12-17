@@ -17,12 +17,25 @@ EX = f"{R}/target/rdebug/examples"
 W = f"{R}/tmp/scratch/rle_dcmtk"
 os.makedirs(W, exist_ok=True)
 sys.path.insert(0, f"{R}/scripts")
+from pathlib import Path
+
 import dicom_wrap as dw
 
 el, ui = dw.el, dw.ui
 
 
-def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometric):
+def wrap(
+    path: str,
+    rows: int,
+    cols: int,
+    spp: int,
+    stored: int,
+    alloc: int,
+    data: bytes,
+    ts: str,
+    encapsulated: bool,
+    photometric: str,
+) -> None:
     meta = (
         el(2, 2, b"UI", ui("1.2.840.10008.5.1.4.1.1.7"))
         + el(2, 3, b"UI", ui("1.2.3.4"))
@@ -30,7 +43,10 @@ def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometr
         + el(2, 0x12, b"UI", ui("1.2.3"))
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
-    us = lambda g, e, v: el(g, e, b"US", struct.pack("<H", v))
+
+    def us(g: int, e: int, v: int) -> bytes:
+        return el(g, e, b"US", struct.pack("<H", v))
+
     pi = photometric.encode()
     pi += b" " * (len(pi) % 2)
     body = (
@@ -60,13 +76,13 @@ def wrap(path, rows, cols, spp, stored, alloc, data, ts, encapsulated, photometr
         )
     else:
         px = b"\xe0\x7f\x10\x00" + (b"OW" if alloc > 8 else b"OB") + b"\x00\x00" + struct.pack("<I", len(data)) + data
-    open(path, "wb").write(out + body + px)
+    Path(path).write_bytes(out + body + px)
 
 
 rng = np.random.default_rng(5)
 
 
-def picture(w, h, spp, stored, kind):
+def picture(w: int, h: int, spp: int, stored: int, kind: str) -> np.ndarray:
     mx = (1 << stored) - 1
     if kind == "noise":
         a = rng.integers(0, mx + 1, (h, w, spp))
@@ -101,7 +117,7 @@ for w, h, spp, stored, alloc in [
         if r.returncode:
             rows.append(f"{name}: dcmcrle failed {r.stderr[-150:]}")
             continue
-        open(f"{W}/f.rle", "wb").write(dw.fragment(f"{W}/c.dcm"))
+        Path(f"{W}/f.rle").write_bytes(dw.fragment(f"{W}/c.dcm"))
         r = subprocess.run(
             [
                 f"{EX}/dicom_frame",
@@ -130,7 +146,7 @@ for w, h, spp, stored, alloc in [
                 f.write(src.astype(">u2" if stored > 8 else "u1").tobytes())
             subprocess.run([f"{EX}/encode_to", pnm, "rle", f"{W}/o.rle"], check=True)
             wrap(
-                f"{W}/o.dcm", h, w, spp, stored, alloc, open(f"{W}/o.rle", "rb").read(), "1.2.840.10008.1.2.5", True, pi
+                f"{W}/o.dcm", h, w, spp, stored, alloc, Path(f"{W}/o.rle").read_bytes(), "1.2.840.10008.1.2.5", True, pi
             )
             r = subprocess.run(["dcmdrle", f"{W}/o.dcm", f"{W}/od.dcm"], capture_output=True, text=True)
             if r.returncode:

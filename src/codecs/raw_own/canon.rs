@@ -2,7 +2,7 @@
 //! into vertical slices (`0xC640`: count minus one, slice width, last slice width). The maker note (a plain IFD) gives
 //! the sensor borders (`SensorInfo`, `0x00E0`) and the colour data block (`0x4001`) with the as-shot white balance and,
 //! for newer bodies, black and white levels. Layout from Laurent Clévy's "Inside the Canon RAW format version 2" and
-//! the ExifTool Canon tag tables; values checked against sample files.
+//! the `ExifTool` Canon tag tables; values checked against sample files.
 
 use super::{
     RawMosaic,
@@ -61,8 +61,8 @@ struct ColorData {
     levels: Option<([f64; 4], f64)>,
 }
 
-/// Index of `WB_RGGBLevelsAsShot` and candidate (black, white) indices per colour data layout, from the ExifTool
-/// ColorData1 to ColorData8 tables.
+/// Index of `WB_RGGBLevelsAsShot` and candidate (black, white) indices per colour data layout, from the `ExifTool`
+/// `ColorData1` to `ColorData8` tables.
 fn layout(version: i16, count: usize) -> (Option<usize>, &'static [(usize, usize)]) {
     match (count, version) {
         (582, _) => (Some(25), &[]),

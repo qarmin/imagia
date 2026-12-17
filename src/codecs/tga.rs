@@ -329,7 +329,7 @@ fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
         ColorType::Gray => (3, 8, 0),
         ColorType::GrayAlpha => (3, 16, 8),
         ColorType::Rgb => (2, 24, 0),
-        ColorType::Rgba => (2, 32, 8),
+        ColorType::Rgba | ColorType::Cmyk => (2, 32, 8),
     };
     let mut out = vec![0, 0, if rle { kind + 8 } else { kind }, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     out.extend_from_slice(&(w as u16).to_le_bytes());
@@ -343,7 +343,7 @@ fn encode_with(image: &Image, rle: bool) -> Result<Vec<u8>> {
             .iter()
             .flat_map(|p| [p[2], p[1], p[0]])
             .collect(),
-        ColorType::Rgba => samples
+        ColorType::Rgba | ColorType::Cmyk => samples
             .as_chunks::<4>()
             .0
             .iter()

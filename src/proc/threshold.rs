@@ -1,7 +1,7 @@
 use super::Gray;
 use crate::{ColorType, Image, Result};
 
-/// What [`threshold`] writes for the pixels above and at or below the level (OpenCV's threshold types).
+/// What [`threshold`] writes for the pixels above and at or below the level (`OpenCV`'s threshold types).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThresholdType {
     /// Maximum above the level, 0 otherwise.

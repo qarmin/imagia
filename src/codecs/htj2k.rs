@@ -17,7 +17,13 @@ pub(crate) fn encode(
 }
 
 /// [`encode`] with the significance propagation and magnitude refinement passes (needs a `quality`).
-pub(crate) fn encode_refined(image: &Image, decompositions: u8, quality: u8, threads: usize) -> Result<Vec<u8>> {
+pub(crate) fn encode_refined(
+    image: &Image,
+    decompositions: u8,
+    quality: u8,
+    two_layers: bool,
+    threads: usize,
+) -> Result<Vec<u8>> {
     super::j2k::encode_profile(
         image,
         decompositions.saturating_add(1),
@@ -27,6 +33,7 @@ pub(crate) fn encode_refined(image: &Image, decompositions: u8, quality: u8, thr
         Profile {
             ht: true,
             ht_refine: true,
+            layers: if two_layers { 2 } else { 1 },
             ..Profile::default()
         },
     )
@@ -53,6 +60,32 @@ pub(crate) fn encode_tiled(
             rpcl,
             tile,
             tile_parts: u32::from(parts),
+            ..Profile::default()
+        },
+    )
+}
+
+/// [`encode`] with precincts of `2^precinct` samples and a progression `order` (0 to 4).
+pub(crate) fn encode_precincts(
+    image: &Image,
+    decompositions: u8,
+    precinct: u8,
+    tile: u32,
+    order: u8,
+    quality: Option<u8>,
+    threads: usize,
+) -> Result<Vec<u8>> {
+    super::j2k::encode_profile(
+        image,
+        decompositions.saturating_add(1),
+        64,
+        threads,
+        quality,
+        Profile {
+            ht: true,
+            tile,
+            order,
+            precinct,
             ..Profile::default()
         },
     )

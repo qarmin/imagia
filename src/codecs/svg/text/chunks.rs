@@ -309,12 +309,11 @@ impl<'a> Builder<'a> {
             match &walk.tree.entries[child].content {
                 Content::Element { kind, .. } => {
                     if *kind == ElementKind::TextPath {
-                        match self.text_flow_of(walk, child)? {
-                            Some(flow) => state.flow = flow,
-                            None => {
-                                state.chars += walk.tree.char_count(child);
-                                continue;
-                            }
+                        if let Some(flow) = self.text_flow_of(walk, child)? {
+                            state.flow = flow;
+                        } else {
+                            state.chars += walk.tree.char_count(child);
+                            continue;
                         }
                         state.split = true;
                     }

@@ -4,7 +4,7 @@
 //! columns against the last value of that column and row parity, starting from four predictors stored in the maker
 //! note tag `0x96`; the decoded values index the curve of the same tag. Nothing of this is published: the layout of
 //! `0x96` comes from hex analysis of sample files and the prefix codes were recovered by matching the bit stream of
-//! sample files against LibRaw's decoded output (`docs/FORMATS.md`). Codes of categories never seen in a sample are
+//! sample files against `LibRaw`'s decoded output (`docs/FORMATS.md`). Codes of categories never seen in a sample are
 //! assumed to continue the canonical order and are listed in `docs/TODO.md` as unverified. From the split row of `0x96` on,
 //! 12-bit lossy files switch to a second code whose large categories drop low bits of the difference.
 

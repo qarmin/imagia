@@ -25,3 +25,31 @@ fn damage_is_classified() {
     bad_crc[pos] ^= 0xFF;
     assert_eq!(kind(&bad_crc), ErrorKind::BadChecksum);
 }
+
+#[test]
+fn cut_files_of_many_formats_are_truncated() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let image = Image::from_u8(64, 64, ColorType::Rgb, data).unwrap();
+    let encoders = [
+        Encode::Png,
+        Encode::Jpeg {
+            quality: 80,
+            subsampling: imagia::Subsampling::S420,
+        },
+        Encode::Gif,
+        Encode::Webp,
+        Encode::Tiff,
+        Encode::Bmp,
+        Encode::Qoi,
+        Encode::Pnm,
+        Encode::Dds,
+        Encode::Psd,
+        Encode::Jxl,
+        Encode::JpegLs,
+    ];
+    for encoder in encoders {
+        let Ok(bytes) = image.encode(encoder) else { continue };
+        let cut = &bytes[..bytes.len() * 60 / 100];
+        assert_eq!(kind(cut), ErrorKind::Truncated, "{encoder:?}");
+    }
+}

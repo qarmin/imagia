@@ -1,5 +1,5 @@
 //! Wavelet planes of Canon's CRX codec (CR3 compact raw, `CMP1` wavelet levels 1 to 3), after Canon's patent
-//! US 2016/0323602 (second and third embodiments) and the sample files, checked against LibRaw's mosaic:
+//! US 2016/0323602 (second and third embodiments) and the sample files, checked against `LibRaw`'s mosaic:
 //!
 //! - A plane of a tile is split by the reversible 5/3 lifting wavelet (ITU-T T.800 Annex F, symmetric extension at
 //!   the tile edges) into `LL` of the coarsest level and `HL`, `LH`, `HH` per level, coarsest first; each subband is

@@ -1,4 +1,4 @@
-//! Modular sub-bitstreams with a one-leaf tree: the DC image and the HF metadata of VarDCT frames.
+//! Modular sub-bitstreams with a one-leaf tree: the DC image and the HF metadata of `VarDCT` frames.
 
 use super::{
     bits::BitSink,

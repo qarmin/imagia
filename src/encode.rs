@@ -1,5 +1,17 @@
 use crate::{Format, Image, Result, codecs};
 
+/// Where [`Encode::Jpeg2000TilePartsAt`] ends a tile-part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TilePartSplit {
+    /// The packets are divided evenly (the `parts` of [`Encode::Jpeg2000TileParts`]).
+    #[default]
+    Even,
+    /// A new tile-part starts at every change of resolution in progression order (a resolution is one run with RLCP, RPCL, PCRL and CPRL only when the order keeps it together), so a decoder can stop after the low resolutions.
+    Resolution,
+    /// A new tile-part starts at every change of quality layer in progression order.
+    Layer,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Subsampling {
     S444,
@@ -18,7 +30,7 @@ pub enum TiffCompression {
     Deflate,
     /// Zstandard (compression 50000), predictor 2 like Deflate.
     Zstd,
-    /// CCITT Group 4 for 1-bit gray images (strips only, photometric WhiteIsZero).
+    /// CCITT Group 4 for 1-bit gray images (strips only, photometric `WhiteIsZero`).
     CcittG4,
 }
 
@@ -41,7 +53,7 @@ pub enum Quantizer {
     /// Median cut over the distinct colours: fast and exact for images with few colours.
     #[default]
     MedianCut,
-    /// NeuQuant neural network trained on every `sample_factor`-th pixel (1 to 30; 1 is the best and slowest): smoother palettes for photos.
+    /// `NeuQuant` neural network trained on every `sample_factor`-th pixel (1 to 30; 1 is the best and slowest): smoother palettes for photos.
     NeuQuant { sample_factor: u8 },
 }
 
@@ -115,6 +127,11 @@ pub enum Encode {
         chroma: Option<(u8, u8, u8)>,
         progressive: bool,
     },
+    /// JPEG as YCCK (Adobe transform 2) of a [`ColorType::Cmyk`] image, or of any other image converted to CMYK: the inks go through YCbCr plus K, `subsampling` applies to Cb and Cr. Plain CMYK is `Encode::Jpeg` of a CMYK image.
+    JpegYcck {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
     Jpeg12 {
         quality: u8,
@@ -160,7 +177,7 @@ pub enum Encode {
         rows: u16,
     },
     /// Lossless JPEG-LS (`near` must be 0) of an RGB image with the HP1, HP2 or HP3 colour transform (`transform` 1 to
-    /// 3), the CharLS extension outside T.87; CharLS reads it for 8 and 16 bits.
+    /// 3), the `CharLS` extension outside T.87; `CharLS` reads it for 8 and 16 bits.
     JpegLsHp {
         near: u8,
         transform: u8,
@@ -196,7 +213,7 @@ pub enum Encode {
     TiffWith {
         compression: TiffCompression,
     },
-    /// BigTIFF (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
+    /// `BigTIFF` (64-bit offsets, 4 GiB and more); strips, or square tiles when `tile` is set.
     BigTiff {
         compression: TiffCompression,
         tile: Option<u16>,
@@ -239,6 +256,24 @@ pub enum Encode {
         order: u8,
         parts: u8,
     },
+    /// [`Self::Jpeg2000Precincts`] with one precinct per resolution and the quality layers (at least 2) chosen by rate-distortion slope: every layer adds the coding passes that lower the squared error most per byte, so the first layers hold the picture at the best quality their size allows. [`Self::Jpeg2000With`] spreads the passes by bit plane instead.
+    Jpeg2000Layered {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        quality: Option<u8>,
+    },
+    /// [`Self::Jpeg2000TileParts`] with the tile-parts cut at resolution or layer boundaries ([`TilePartSplit`]); fails when that needs more than 255 tile-parts per tile.
+    Jpeg2000TilePartsAt {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        split: TilePartSplit,
+    },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
         quality: u8,
@@ -253,6 +288,27 @@ pub enum Encode {
         tile: u32,
         parts: u8,
     },
+    /// JPEG 2000 with precincts of `2^precinct` samples (1 to 15, in every resolution; code blocks shrink to fit), lossless when `quality` is `None` and the 9/7 wavelet as in [`Self::Jpeg2000Lossy`] otherwise, with `tile`, `layers` and `order` as in [`Self::Jpeg2000With`]. Precincts give packets that cover a part of the picture, so a decoder can fetch a region from a file or a server without the rest.
+    Jpeg2000Precincts {
+        resolutions: u8,
+        codeblock: u8,
+        precinct: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        quality: Option<u8>,
+    },
+    /// [`Self::Jpeg2000Lossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
+    Jpeg2000Size {
+        max_bytes: u64,
+        resolutions: u8,
+        codeblock: u8,
+    },
+    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes`, as [`Self::Jpeg2000Size`].
+    Htj2kSize {
+        max_bytes: u64,
+        decompositions: u8,
+    },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
@@ -265,6 +321,14 @@ pub enum Encode {
         tile: u32,
         parts: u8,
     },
+    /// HTJ2K with precincts of `2^precinct` samples (1 to 15, in every resolution; code blocks shrink to fit), lossless when `quality` is `None` and as [`Self::Htj2kLossy`] otherwise, with `tile` and `order` (0 to 4: LRCP, RLCP, RPCL, PCRL, CPRL) as in [`Self::Jpeg2000Precincts`]; one quality layer.
+    Htj2kPrecincts {
+        decompositions: u8,
+        precinct: u8,
+        tile: u32,
+        order: u8,
+        quality: Option<u8>,
+    },
     /// HTJ2K with the irreversible 9/7 wavelet and the colour transform for three or more channels; `quality` is 0 to
     /// 100 with the step sizes of `Jpeg2000Lossy`.
     Htj2kLossy {
@@ -276,8 +340,13 @@ pub enum Encode {
         quality: u8,
         decompositions: u8,
     },
+    /// [`Encode::Htj2kLossyRefined`] in two quality layers: the cleanup passes in the first, the significance propagation and magnitude refinement passes in the second, so a decoder that stops after the first layer gets the coarser picture.
+    Htj2kLossyRefinedLayers {
+        quality: u8,
+        decompositions: u8,
+    },
     Jxl,
-    /// JPEG XL VarDCT (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    /// JPEG XL `VarDCT` (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
@@ -294,7 +363,7 @@ pub enum Encode {
     /// Portable float map (32-bit float, samples divided by the maximum of their bit depth).
     Pfm,
     Bmp,
-    /// 8-bit gray BMP with BI_RLE8 compression.
+    /// 8-bit gray BMP with `BI_RLE8` compression.
     BmpRle,
     /// TGA with a colour map (type 1, or 9 with run-length packets) for gray and RGB images with at most 256 colours.
     TgaPalette {
@@ -324,7 +393,7 @@ pub enum Encode {
         x: u16,
         y: u16,
     },
-    /// Photoshop PSD (merged image, PackBits).
+    /// Photoshop PSD (merged image, `PackBits`).
     Psd,
     Icns,
     Hdr,
@@ -379,6 +448,7 @@ impl Encode {
             | Self::JpegArithmeticRestart { .. }
             | Self::JpegArithmeticConditioned { .. }
             | Self::Jpeg12 { .. }
+            | Self::JpegYcck { .. }
             | Self::JpegProgressive { .. }
             | Self::JpegArithmetic { .. }
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,
@@ -401,10 +471,18 @@ impl Encode {
             | Self::Jpeg2000With { .. }
             | Self::Jpeg2000Lossy { .. }
             | Self::Jpeg2000LossyTiled { .. }
-            | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kLossyRefined { .. } | Self::Htj2kTiled { .. } => {
-                Format::Htj2k
-            }
+            | Self::Jpeg2000Size { .. }
+            | Self::Jpeg2000Precincts { .. }
+            | Self::Jpeg2000TileParts { .. }
+            | Self::Jpeg2000TilePartsAt { .. }
+            | Self::Jpeg2000Layered { .. } => Format::Jpeg2000,
+            Self::Htj2k { .. }
+            | Self::Htj2kLossy { .. }
+            | Self::Htj2kLossyRefined { .. }
+            | Self::Htj2kLossyRefinedLayers { .. }
+            | Self::Htj2kSize { .. }
+            | Self::Htj2kPrecincts { .. }
+            | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,

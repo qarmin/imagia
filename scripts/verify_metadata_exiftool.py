@@ -25,14 +25,14 @@ TAGS = [
 ]
 
 
-def tags(exiftool, path, *options):
+def tags(exiftool: str, path: str, *options: str) -> dict:
     out = subprocess.run(
         [exiftool, "-j", "-G1", "-n", "-a", *options, path], check=True, capture_output=True, text=True
     )
     return json.loads(out.stdout)[0]
 
 
-def main():
+def main() -> None:
     exiftool, source, files = sys.argv[1], sys.argv[2], sys.argv[3:]
     want = tags(exiftool, source)
     missing_in_source = [t for t in TAGS if t not in want]

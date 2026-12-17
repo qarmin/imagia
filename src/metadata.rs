@@ -3,6 +3,7 @@
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
 //! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
 
+pub(crate) mod big_tiff;
 mod resolution;
 
 pub use resolution::{Resolution, ResolutionUnit};
@@ -70,7 +71,7 @@ impl Metadata {
         self
     }
 
-    /// The raw MakerNote of the EXIF block; its layout depends on the camera maker.
+    /// The raw `MakerNote` of the EXIF block; its layout depends on the camera maker.
     pub fn maker_note(&self) -> Option<Vec<u8>> {
         crate::meta::Exif::parse(self.exif.as_deref()?).ok()?.maker_note()
     }
@@ -173,6 +174,9 @@ fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
 }
 
 fn tiff(bytes: &[u8]) -> Metadata {
+    if big_tiff::is_big(bytes) {
+        return big_tiff::read(bytes);
+    }
     let mut meta = Metadata::default();
     let Some(r) = tiff_reader(bytes) else { return meta };
     for (tag, kind, count, field) in ifd0_entries(&r) {
@@ -488,11 +492,7 @@ fn psd(bytes: &[u8]) -> Metadata {
     meta
 }
 
-const JP2_XMP_UUID: [u8; 16] = [
-    0xBE, 0x7A, 0xCF, 0xCB, 0x97, 0xA9, 0x42, 0xE8, 0x9C, 0x71, 0x99, 0x94, 0x91, 0xE3, 0xAF, 0xAC,
-];
-
-/// JP2 boxes: the ICC profile of `colr` (method 2) inside `jp2h`, and the XMP `uuid` box.
+/// JP2 boxes: the ICC profile of `colr` (method 2) inside `jp2h`, and the EXIF, XMP and IPTC `uuid` boxes.
 fn jp2(bytes: &[u8]) -> Metadata {
     fn boxes(data: &[u8], meta: &mut Metadata, depth: u32) {
         let mut at = 0;
@@ -516,8 +516,12 @@ fn jp2(bytes: &[u8]) -> Metadata {
             match &head[4..8] {
                 b"jp2h" if depth == 0 => boxes(body, meta, depth + 1),
                 b"colr" if body.first() == Some(&2) && body.len() > 3 => meta.icc = Some(body[3..].to_vec()),
-                b"uuid" if body.starts_with(&JP2_XMP_UUID) => meta.xmp = Some(body[16..].to_vec()),
-                b"jp2c" => return,
+                b"uuid" => match body.split_first_chunk::<16>() {
+                    Some((&crate::meta::jp2_uuids::XMP, xml)) => meta.xmp = Some(xml.to_vec()),
+                    Some((&crate::meta::jp2_uuids::EXIF, tiff)) => meta.exif = Some(tiff.to_vec()),
+                    Some((&crate::meta::jp2_uuids::IPTC, iptc)) => meta.iptc = Some(iptc.to_vec()),
+                    _ => {}
+                },
                 _ => {}
             }
             at += total;

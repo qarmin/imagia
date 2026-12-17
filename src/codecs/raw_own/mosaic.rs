@@ -92,7 +92,7 @@ pub enum SensorLayout {
     /// Rows and columns of the stored picture are rows and columns of the sensor.
     #[default]
     Rectangular,
-    /// Fujifilm SuperCCD: photosites on a grid turned by 45 degrees; with `interleaved`, two sensor rows share each
+    /// Fujifilm `SuperCCD`: photosites on a grid turned by 45 degrees; with `interleaved`, two sensor rows share each
     /// stored row of the active area sample by sample. `cfa` describes the stored samples.
     Diagonal { interleaved: bool },
 }

@@ -1,7 +1,9 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF too, EXIF and XMP only for JPEG XL), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF, and JPEG XL, where the ICC profile is written into the codestream header), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
+
+pub(crate) mod big_tiff;
 
 const CODEC: &str = "metadata";
 const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -11,17 +13,43 @@ const MAX_SEGMENT: usize = 65533;
 /// Returns `bytes` with the EXIF, ICC profile, XMP packet and (JPEG, TIFF, WebP and PNG) IPTC datasets of `meta` embedded (`None` fields are left as they are
 /// in the file). `exif` starts at the TIFF header, as `metadata` returns it.
 pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    match Format::detect(bytes).ok_or(Error::UnknownFormat)? {
+    match crate::meta::container_format(bytes).ok_or(Error::UnknownFormat)? {
         Format::Jpeg => with_iptc(jpeg(bytes, meta)?, meta),
         #[cfg(feature = "png")]
         Format::Png => crate::codecs::png_embed_metadata(bytes, meta),
         Format::Webp => with_iptc(webp(bytes, meta)?, meta),
         Format::Tiff => with_iptc(tiff(bytes, meta)?, meta),
         Format::Jxl => jxl(bytes, meta),
+        Format::Jpeg2000 | Format::Htj2k => jp2(bytes, meta),
         #[cfg(any(feature = "heif", feature = "avif"))]
         Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
     }
+}
+
+/// ICC in the `colr` box, EXIF, XMP and IPTC in `uuid` boxes.
+fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    let mut out = match &meta.icc {
+        Some(profile) => crate::meta::set_jp2_icc(bytes, profile)?,
+        None => bytes.to_vec(),
+    };
+    if let Some(raw) = &meta.exif {
+        let exif = crate::meta::Exif::parse(raw)?;
+        out = crate::meta::edit_exif(&out, |block| {
+            *block = exif;
+            Ok(())
+        })?
+        .into_owned();
+    }
+    if let Some(raw) = &meta.xmp {
+        let xmp = crate::meta::Xmp::parse(raw)?;
+        out = crate::meta::edit_xmp(&out, |block| {
+            *block = xmp;
+            Ok(())
+        })?
+        .into_owned();
+    }
+    with_iptc(out, meta)
 }
 
 fn corrupt(m: &str) -> Error {
@@ -197,10 +225,13 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 /// (tag 700) added; the image data stays where it is. An EXIF block is appended with its offsets rebased and its
 /// first directory merged into the first directory of the file (same byte order as the file only).
 fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if big_tiff::is_big(bytes) {
+        return big_tiff::embed(bytes, meta);
+    }
     let little = match bytes.get(..4) {
         Some(b"II*\0") => true,
         Some(b"MM\0*") => false,
-        _ => return Err(Error::unsupported(CODEC, "only classic TIFF")),
+        _ => return Err(Error::unsupported(CODEC, "unknown TIFF header")),
     };
     let u16_at = |at: usize| -> Result<u16> {
         let b: [u8; 2] = bytes
@@ -355,7 +386,7 @@ fn rebase_exif_ifd(block: &mut [u8], little: bool, ifd: usize, base: u32, depth:
 }
 
 /// Turns a whole EXIF block (TIFF header, IFD0 and its EXIF, GPS and interoperability directories) into the other byte
-/// order; `little` is its current one. Undefined data such as the MakerNote is kept byte for byte.
+/// order; `little` is its current one. Undefined data such as the `MakerNote` is kept byte for byte.
 fn swap_exif_byte_order(block: &mut [u8], little: bool) -> Result<()> {
     let ifd = exif_u32(block, little, 4)? as usize;
     swap_exif_ifd(block, little, ifd, 0)?;
@@ -452,11 +483,23 @@ fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
 
 /// EXIF (`Exif` box, with the 4-byte TIFF header offset) and XMP (`xml ` box) go behind `ftyp` of the container; a
 /// bare codestream is wrapped into a container first. The ICC profile of a JPEG XL file is part of its codestream
-/// header, so it cannot be added here.
+/// header, so the codestream is rewritten.
+#[cfg(feature = "jxl")]
+fn jxl_with_icc(bytes: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
+    crate::codecs::jxl_dec::embed_icc(bytes, profile)
+}
+
+#[cfg(not(feature = "jxl"))]
+fn jxl_with_icc(_: &[u8], _: &[u8]) -> Result<Vec<u8>> {
+    Err(Error::unsupported(CODEC, "ICC in JPEG XL without the jxl feature"))
+}
+
 fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    if meta.icc.is_some() {
-        return Err(Error::unsupported(CODEC, "ICC profile in JPEG XL files"));
-    }
+    let with_icc = match &meta.icc {
+        Some(profile) => Some(jxl_with_icc(bytes, profile)?),
+        None => None,
+    };
+    let bytes = with_icc.as_deref().unwrap_or(bytes);
     let mut boxes: Vec<([u8; 4], &[u8])> = Vec::new();
     if bytes.starts_with(&JXL_SIGNATURE) {
         let mut at = JXL_SIGNATURE.len();

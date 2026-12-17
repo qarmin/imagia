@@ -1,4 +1,4 @@
-//! OpenEXR (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
+//! `OpenEXR` (scanline or tiled, version 2): compression none, RLE, ZIPS, ZIP, PIZ, PXR24, B44 and B44A;
 //! channels R, G, B, A or Y, A (HALF or FLOAT; other channels are skipped). Values are decoded to 16-bit as stored:
 //! clamped to 0..1 and scaled, without gamma or tone mapping. Of tiled files only the full-resolution level is read.
 //! Multi-part files read their first flat part; deep scanline files are flattened by compositing the samples of each pixel
@@ -623,7 +623,7 @@ fn float_to_24(bits: u32) -> u32 {
     let magnitude = bits & 0x7fff_ffff;
     let rounded = if magnitude >= 0x7f80_0000 {
         let mut kept = magnitude >> 8;
-        if magnitude & 0x007f_ffff != 0 && kept & 0x7fff == 0 {
+        if magnitude & 0x007f_ffff != 0 && kept.trailing_zeros() >= 15 {
             kept |= 1;
         }
         kept
@@ -698,13 +698,13 @@ pub(crate) fn encode_float_tiled(
         ColorType::Gray => &["Y"],
         ColorType::GrayAlpha => &["A", "Y"],
         ColorType::Rgb => &["B", "G", "R"],
-        ColorType::Rgba => &["A", "B", "G", "R"],
+        ColorType::Rgba | ColorType::Cmyk => &["A", "B", "G", "R"],
     };
     let source_slot: Vec<usize> = match image.color() {
         ColorType::Gray => vec![0],
         ColorType::GrayAlpha => vec![1, 0],
         ColorType::Rgb => vec![2, 1, 0],
-        ColorType::Rgba => vec![3, 2, 1, 0],
+        ColorType::Rgba | ColorType::Cmyk => vec![3, 2, 1, 0],
     };
     let channels = image.channels();
     let samples = image.data();

@@ -69,6 +69,13 @@ impl Error {
                     "ends early",
                     "too short",
                     "past the end",
+                    "shorter than",
+                    "outside the file",
+                    "missing eoi",
+                    "missing iend",
+                    "missing trailer",
+                    "missing end",
+                    "unterminated",
                 ]) {
                     ErrorKind::Truncated
                 } else if has(&["crc", "checksum", "adler"]) {

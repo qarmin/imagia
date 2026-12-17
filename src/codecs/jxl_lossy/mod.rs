@@ -1,7 +1,8 @@
-//! Lossy JPEG XL encoder: VarDCT with 8x8 transforms only, XYB colour, one uniform quantiser, chroma from luma fixed at the default, prefix coded.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8 transforms only, XYB colour, one uniform quantiser, chroma from luma fixed at the default, prefix coded.
 
 mod bits;
 mod entropy;
+pub(crate) mod icc;
 mod modular;
 
 use bits::BitSink;

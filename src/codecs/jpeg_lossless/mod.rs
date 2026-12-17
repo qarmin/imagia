@@ -27,7 +27,7 @@ const CATEGORIES: usize = 17;
 /// differences modulo 2^16).
 #[cfg(feature = "jpeg")]
 pub(crate) fn hierarchical_frame(stream: &[u8]) -> Result<(u8, Vec<(u8, super::jpeg_hierarchy::Plane)>)> {
-    let c = dec::decode_components(stream, true)?;
+    let c = dec::decode_components(stream, true, false)?;
     let comps = c
         .comps
         .iter()
@@ -54,7 +54,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
         info.channels,
         if info.bits <= 8 { 1 } else { 2 },
     )?;
-    let frame = dec::decode(bytes)?;
+    let frame = dec::decode_with(bytes, options.partial)?;
     Image::from_planes(frame.width, frame.height, frame.precision, color, &frame.planes)
 }
 

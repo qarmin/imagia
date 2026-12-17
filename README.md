@@ -31,7 +31,7 @@ I am not trying to convince anyone to switch to Imagia, but I believe it can be 
 | JPEG-LS | yes | yes | own |
 | JPEG 2000 (J2K, JP2) | partial (of Part 2 only the array decorrelation and dependency transforms) | yes (also lossy 9/7 with one quality layer) | own |
 | HTJ2K | yes | yes | own (port of OpenJPH block coder) |
-| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; no ICC, HDR or extra channels) | own |
+| JPEG XL | partial (HDR to SDR tone mapping unsupported) | partial (lossless, and lossy RGB and gray without alpha; ICC profiles through `embed_metadata`; no HDR or extra channels) | own |
 | PNG / APNG | yes | yes | own |
 | TIFF / BigTIFF | partial (old-style JPEG unsupported) | partial (8 and 16 bit only) | own |
 | WebP | yes | yes | own |
@@ -72,11 +72,12 @@ let lossless = imagia::auto_orient_jpeg(&bytes)?;                      // JPEG: 
 let frames = imagia::Decode::new(&bytes).frames()?;                        // GIF, APNG, WebP, JPEG XL: composed frames + delay_ms
 let animation = imagia::encode_frames(&frames, imagia::Encode::Webp, 0)?; // GIF, APNG, WebP and JPEG XL write animations
 let meta = imagia::metadata(&bytes)?;                                       // raw exif, icc, xmp, cicp, orientation, dpi, comments
-let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, HEIF, AVIF
+let tagged = imagia::embed_metadata(&bytes, &meta)?;                       // writes exif, xmp and icc into JPEG, PNG, WebP, TIFF, JXL, JP2, HEIF, AVIF
 let report = imagia::inspect(&bytes)?;                                      // EXIF, XMP, IPTC, comment, ICC blocks and where they are, headers only
 let clean = imagia::strip_metadata(&bytes, imagia::MetadataKinds::privacy())?; // drops EXIF, XMP, IPTC, comments; keeps ICC and orientation; borrowed when nothing was there
 let edited = imagia::edit_exif(&bytes, |exif| exif.set("Artist", "Me"))?;  // set or remove tags by name ("GPS:GPSLatitude"), no offsets to compute; also edit_xmp, edit_iptc
 let srgb = imagia::to_srgb(&image, &icc_profile)?;                         // matrix/TRC and gray ICC profiles to sRGB
+let print = imagia::convert_profile(&image, &icc_profile, &printer_icc)?;  // profile to profile: matrix/TRC, gray and B2A targets (RGB, CMYK)
 let hdr = imagia::decode_gain_map(&bytes)?.to_hdr(1.0)?;                   // Ultra HDR JPEG, HEIC/AVIF with a tmap gain map
 ```
 
@@ -127,15 +128,15 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 
 - **No NEON/SSE4.1 paths yet.** Hot kernels (colour conversion, IDCT, PNG unfiltering) have AVX2 and scalar versions only. On aarch64 and especially 32-bit ARM the crate is measurably slower than `zune-jpeg` or `png` (JPEG decode 1.2x, PNG decode 1.3x on a Cortex-A9).
 - **PNG encoding has no fast mode.** Low levels still go through `miniz_oxide` with adaptive filtering, which is very slow on armv7 compared to `png` with `fdeflate`.
-- **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no ICC profile, HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
+- **JPEG XL** decodes about 2.4x slower than `djxl`; the encoder has no HDR, extra channels or lossy alpha. **JPEG 2000** decodes 1.3x slower than `hayro-jpeg2000` and the encoder has no rate control to a target size.
 - **No encoder for HEVC** (HEIC writing covers uncompressed and JPEG items only). HEVC inter prediction (P/B slices) is missing, so HEIF sequences do not decode.
 - **Camera RAW** is a clean-room decoder with some compressed variants still missing (compressed ORF, Fujifilm compressed RAF, Nikon small and High Efficiency NEF, CRW, CR3 roll bursts). The demosaic is bilinear-class (no AHD/RCD), no highlight reconstruction or noise reduction, and there is no colour calibration beyond the matrices in the files. Do not expect LibRaw-level colour for every camera. Metadata listing and editing for RAW, DNG, JPEG 2000, OpenEXR and FITS is not implemented.
-- **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode or a repair writer yet.
-- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK through `Encode`.
-- **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
+- **Damaged files**: `Decode::partial` and `DecodeReport` recover what they can for the common formats, `Decode::repair` (CLI `imagia repair`) writes the recovered picture back as a valid file of the same format (a JPEG from its coefficients without recompression for the gray fill, at quality 95 otherwise; GIF, ICO, ICNS, AVIF and camera raw as PNG), but the report covers valid rows only (no per-block mask), JPEG progressive and HEIF/AVIF concealment is limited, and there is no check-only mode without a full decode yet.
+- **Unsupported features inside supported formats**: TIFF old-style JPEG, PSD layers, EXR mip levels and DWAA/DWAB writing, DDS volume writing, CMYK in encoders other than JPEG (the image is converted to RGB).
+- **Resizing** (`Image::resize`) is single-threaded unless `resize_threads` is used (bands of output rows; the result may differ from one pass by rounding, up to 2 levels, more where alpha is low).
 - **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
 - **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `docs/TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
-- **API stability**: the crate is pre-1.0; the module layout of `codecs::*` (for example `codecs::heif::container` and `codecs::jpeg`) may still change.
+- **API stability**: the crate is pre-1.0; only `codecs::heif` and `codecs::avif` are public (the pipeline API); every other module of `codecs::*` is private.
 
 ## Crate structure
 

@@ -5,7 +5,7 @@ use super::{CODEC, Curve, be32, curve, fixed, tag};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy)]
-enum Pcs {
+pub(super) enum Pcs {
     /// 16-bit legacy Lab encoding of `mft2`: 0xFF00 is L* 100, a* and b* are `v / 256 - 128`.
     LabLegacy16,
     /// 8-bit `mft1` and v4 Lab: L* = 100 v, a* and b* = 255 v - 128.
@@ -14,7 +14,7 @@ enum Pcs {
     Xyz,
 }
 
-const MAX_INPUTS: usize = 4;
+pub(super) const MAX_INPUTS: usize = 4;
 const SUPPORTED_INPUTS: [usize; 3] = [1, 3, MAX_INPUTS];
 
 pub(super) struct Lut {
@@ -27,17 +27,17 @@ pub(super) struct Lut {
     pcs: Pcs,
 }
 
-fn short(d: &[u8], at: usize) -> Result<u16> {
+pub(super) fn short(d: &[u8], at: usize) -> Result<u16> {
     d.get(at..at + 2)
         .map(|s| u16::from_be_bytes([s[0], s[1]]))
         .ok_or_else(|| Error::corrupt(CODEC, "truncated lookup table"))
 }
 
-fn table_curve(values: impl Iterator<Item = f32>) -> Curve {
+pub(super) fn table_curve(values: impl Iterator<Item = f32>) -> Curve {
     Curve::Table(values.map(|v| (v * 65535.0).round() as u16).collect())
 }
 
-fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<Curve>> {
+pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<Curve>> {
     let mut curves = Vec::with_capacity(count);
     for _ in 0..count {
         let body = d
@@ -62,7 +62,68 @@ fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<Curve>> {
     Ok(curves)
 }
 
-fn identity(count: usize) -> Vec<Curve> {
+/// The CLUT of a `lutAtoB` or `lutBtoA` tag at `clut_at`: the grid points per input and the samples scaled to 0..1.
+pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize) -> Result<(Vec<usize>, Vec<f32>)> {
+    let points = d
+        .get(clut_at..clut_at + 20)
+        .ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
+    let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
+    if grid.iter().any(|&g| g < 2) {
+        return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
+    }
+    let precision = points[16];
+    let count = grid
+        .iter()
+        .try_fold(outputs, |n, &g| n.checked_mul(g))
+        .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
+    let raw = d
+        .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
+        .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
+    let clut = match precision {
+        1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
+        2 => raw
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0)
+            .collect(),
+        _ => return Err(Error::unsupported(CODEC, "CLUT precision")),
+    };
+    Ok((grid, clut))
+}
+
+/// Multilinear interpolation in a CLUT of `grid.len()` inputs and `outputs` (at most four) outputs.
+pub(super) fn interpolate(grid: &[usize], clut: &[f32], outputs: usize, v: &[f64]) -> [f64; MAX_INPUTS] {
+    let n = grid.len();
+    let mut lo = [0usize; MAX_INPUTS];
+    let mut frac = [0f64; MAX_INPUTS];
+    for i in 0..n {
+        let g = grid[i];
+        let pos = v[i].clamp(0.0, 1.0) * (g - 1) as f64;
+        lo[i] = (pos.floor() as usize).min(g - 2);
+        frac[i] = pos - lo[i] as f64;
+    }
+    let mut out = [0f64; MAX_INPUTS];
+    for corner in 0..1usize << n {
+        let mut weight = 1.0;
+        let mut index = 0;
+        for i in 0..n {
+            let up = (corner >> i) & 1;
+            weight *= if up == 1 { frac[i] } else { 1.0 - frac[i] };
+            index = index * grid[i] + lo[i] + up;
+        }
+        if weight == 0.0 {
+            continue;
+        }
+        let base = index * outputs;
+        for (o, slot) in out.iter_mut().enumerate().take(outputs) {
+            *slot += weight * f64::from(clut[base + o]);
+        }
+    }
+    out
+}
+
+pub(super) fn identity(count: usize) -> Vec<Curve> {
     (0..count).map(|_| Curve::Identity).collect()
 }
 
@@ -189,32 +250,7 @@ impl Lut {
             identity(inputs)
         };
         let (grid, clut) = if clut_at != 0 {
-            let points = d
-                .get(clut_at..clut_at + 20)
-                .ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
-            let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
-            if grid.iter().any(|&g| g < 2) {
-                return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
-            }
-            let precision = points[16];
-            let count = grid
-                .iter()
-                .try_fold(3usize, |n, &g| n.checked_mul(g))
-                .ok_or_else(|| Error::corrupt(CODEC, "CLUT size"))?;
-            let raw = d
-                .get(clut_at + 20..clut_at + 20 + count * usize::from(precision))
-                .ok_or_else(|| Error::corrupt(CODEC, "CLUT outside the tag"))?;
-            let clut = match precision {
-                1 => raw.iter().map(|&b| f32::from(b) / 255.0).collect(),
-                2 => raw
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|c| f32::from(u16::from_be_bytes([c[0], c[1]])) / 65535.0)
-                    .collect(),
-                _ => return Err(Error::unsupported(CODEC, "CLUT precision")),
-            };
-            (grid, clut)
+            read_clut(d, clut_at, inputs, 3)?
         } else {
             if inputs != 3 {
                 return Err(Error::unsupported(
@@ -239,33 +275,8 @@ impl Lut {
         if self.clut.is_empty() {
             return [v[0], v[1], v[2]];
         }
-        let n = self.grid.len();
-        let mut lo = [0usize; MAX_INPUTS];
-        let mut frac = [0f64; MAX_INPUTS];
-        for i in 0..n {
-            let g = self.grid[i];
-            let pos = v[i].clamp(0.0, 1.0) * (g - 1) as f64;
-            lo[i] = (pos.floor() as usize).min(g - 2);
-            frac[i] = pos - lo[i] as f64;
-        }
-        let mut out = [0f64; 3];
-        for corner in 0..1usize << n {
-            let mut weight = 1.0;
-            let mut index = 0;
-            for i in 0..n {
-                let up = (corner >> i) & 1;
-                weight *= if up == 1 { frac[i] } else { 1.0 - frac[i] };
-                index = index * self.grid[i] + lo[i] + up;
-            }
-            if weight == 0.0 {
-                continue;
-            }
-            let base = index * 3;
-            for (o, slot) in out.iter_mut().enumerate() {
-                *slot += weight * f64::from(self.clut[base + o]);
-            }
-        }
-        out
+        let [a, b, c, _] = interpolate(&self.grid, &self.clut, 3, v);
+        [a, b, c]
     }
 
     /// `input` is the device value 0..1 per channel; the result is D50 XYZ.
@@ -304,7 +315,7 @@ impl Lut {
     }
 }
 
-fn lab_to_xyz_d50(l: f64, a: f64, b: f64) -> [f64; 3] {
+pub(super) fn lab_to_xyz_d50(l: f64, a: f64, b: f64) -> [f64; 3] {
     const WHITE: [f64; 3] = [0.9642, 1.0, 0.8249];
     let fy = (l + 16.0) / 116.0;
     let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);

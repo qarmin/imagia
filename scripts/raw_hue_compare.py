@@ -10,6 +10,7 @@ Writes only below tmp/test_out/hue/.
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -21,8 +22,8 @@ W = ROOT + "/tmp/test_out/hue"
 os.makedirs(W, exist_ok=True)
 
 
-def pnm(p):
-    d = open(p, "rb").read()
+def pnm(p: str) -> np.ndarray:
+    d = Path(p).read_bytes()
     parts = d.split(b"\n", 3)
     w, h = map(int, parts[1].split())
     mx = int(parts[2])
@@ -30,7 +31,7 @@ def pnm(p):
     return a.reshape(h, w, 3) / mx
 
 
-def grid(img, gx=48, gy=32):
+def grid(img: np.ndarray, gx: int = 48, gy: int = 32) -> np.ndarray:
     h, w, _ = img.shape
     out = np.zeros((gy, gx, 3))
     for j in range(gy):
@@ -39,13 +40,13 @@ def grid(img, gx=48, gy=32):
     return out.reshape(-1, 3)
 
 
-def ang(a, b):
+def ang(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     a = a / np.linalg.norm(a, axis=1, keepdims=True)
     b = b / np.linalg.norm(b, axis=1, keepdims=True)
     return np.degrees(np.arccos(np.clip((a * b).sum(1), -1, 1)))
 
 
-def score(A, L, mask):
+def score(A: np.ndarray, L: np.ndarray, mask: np.ndarray) -> float:
     g = np.array([(A[mask, c] * L[mask, c]).sum() / max((A[mask, c] ** 2).sum(), 1e-12) for c in range(3)])
     return np.median(ang(A[mask] * g, L[mask]))
 
@@ -81,17 +82,11 @@ for f in sys.argv[1:]:
         Rg = grid(R)
         m2 = mask & (Rg.max(1) < 0.85 * Rg.max())
         sr = score(Rg, Lg, m2)
-    print("%-44s own %.2f rawler %.2f" % (n[:44], so, sr), flush=True)
+    print(f"{n[:44]:<44} own {so:.2f} rawler {sr:.2f}", flush=True)
     res.append((so, sr))
 r = np.array(res)
 print(
-    "median own %.2f rawler %.2f; mean own %.2f rawler %.2f; own better in %d of %d"
-    % (
-        np.nanmedian(r[:, 0]),
-        np.nanmedian(r[:, 1]),
-        np.nanmean(r[:, 0]),
-        np.nanmean(r[:, 1]),
-        int((r[:, 0] <= r[:, 1]).sum()),
-        len(r),
-    )
+    f"median own {np.nanmedian(r[:, 0]):.2f} rawler {np.nanmedian(r[:, 1]):.2f}; "
+    f"mean own {np.nanmean(r[:, 0]):.2f} rawler {np.nanmean(r[:, 1]):.2f}; "
+    f"own better in {int((r[:, 0] <= r[:, 1]).sum())} of {len(r)}"
 )

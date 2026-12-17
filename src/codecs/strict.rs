@@ -761,9 +761,16 @@ fn pnm(bytes: &[u8]) -> Result<()> {
 #[cfg(feature = "dds")]
 fn dds(bytes: &[u8]) -> Result<()> {
     match super::dds::expected_len(bytes)? {
-        Some(expected) if expected != bytes.len() => Err(broken(
+        Some(expected) if expected > bytes.len() => Err(broken(
             "dds",
-            &format!("file is {} bytes, the header describes {expected}", bytes.len()),
+            &format!(
+                "file is shorter than the mip chain ({} of {expected} bytes)",
+                bytes.len()
+            ),
+        )),
+        Some(expected) if expected < bytes.len() => Err(broken(
+            "dds",
+            &format!("data after the mip chain ({} of {expected} bytes)", bytes.len()),
         )),
         _ => Ok(()),
     }

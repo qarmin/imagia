@@ -46,6 +46,74 @@ fn u8_picture(w: u32, h: u32) -> Image {
     Image::from_u8(w, h, ColorType::Rgba, data).unwrap()
 }
 
+const MODE_SEED: u32 = 0x1234_5678;
+
+fn next(state: &mut u32) -> u32 {
+    *state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+    *state >> 16
+}
+
+/// 4x4 blocks of two to four flat colours split by random lines, with and without alpha: reaches the partitioned block modes.
+fn block_picture(blocks: u32, colours: u32, alpha: bool, noise: u32) -> Image {
+    let mut state = MODE_SEED ^ colours ^ noise;
+    let size = blocks * 4;
+    let mut data = vec![0_u8; (size * size * 4) as usize];
+    for by in 0..blocks {
+        for bx in 0..blocks {
+            let palette: Vec<[u8; 4]> = (0..colours)
+                .map(|_| {
+                    let a = if alpha { (next(&mut state) % 256) as u8 } else { 255 };
+                    [
+                        next(&mut state) as u8,
+                        next(&mut state) as u8,
+                        next(&mut state) as u8,
+                        a,
+                    ]
+                })
+                .collect();
+            let (nx, ny) = (next(&mut state) % 5, next(&mut state) % 5);
+            for y in 0..4 {
+                for x in 0..4 {
+                    let region = ((x * nx + y * ny) / 4 + (x + y) % 2) % colours;
+                    let mut pixel = palette[region as usize];
+                    for channel in &mut pixel {
+                        let jitter = (next(&mut state) % (noise * 2 + 1)) as i32 - noise as i32;
+                        *channel = (i32::from(*channel) + jitter).clamp(0, 255) as u8;
+                    }
+                    let at = (((by * 4 + y) * size + bx * 4 + x) * 4) as usize;
+                    data[at..at + 4].copy_from_slice(&pixel);
+                }
+            }
+        }
+    }
+    Image::from_u8(size, size, ColorType::Rgba, data).unwrap()
+}
+
+fn hdr_blocks(blocks: u32, colours: u32, range: f32) -> FloatImage {
+    let mut state = MODE_SEED ^ colours;
+    let size = blocks * 4;
+    let mut data = vec![0.0_f32; (size * size * 3) as usize];
+    for by in 0..blocks {
+        for bx in 0..blocks {
+            let palette: Vec<[f32; 3]> = (0..colours)
+                .map(|_| [0, 1, 2].map(|_| (next(&mut state) % 1000) as f32 / 1000.0 * range))
+                .collect();
+            let (nx, ny) = (next(&mut state) % 5, next(&mut state) % 5);
+            for y in 0..4 {
+                for x in 0..4 {
+                    let region = ((x * nx + y * ny) / 4 + (x + y) % 2) % colours;
+                    let jitter = (next(&mut state) % 100) as f32 / 1000.0 * range / 4.0;
+                    let at = (((by * 4 + y) * size + bx * 4 + x) * 3) as usize;
+                    for c in 0..3 {
+                        data[at + c] = palette[region as usize][c] + jitter;
+                    }
+                }
+            }
+        }
+    }
+    FloatImage::new(size, size, ColorType::Rgb, data).unwrap()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (decode_only, all_float, dir) = match args.as_slice() {
@@ -151,6 +219,42 @@ fn main() {
             &format!("{label}.dds"),
             picture.encode_threaded(Encode::DdsBlock { format }, 4).unwrap(),
             false,
+        );
+    }
+    for (colours, alpha, noise) in [
+        (2, false, 0),
+        (3, false, 0),
+        (2, true, 0),
+        (3, true, 0),
+        (4, false, 6),
+        (2, false, 20),
+        (4, true, 12),
+    ] {
+        let blocks = block_picture(48, colours, alpha, noise);
+        let name = format!("bc7_c{colours}_a{}_n{noise}.dds", u8::from(alpha));
+        let format = BlockFormat::Bc7;
+        write(
+            &name,
+            blocks.encode_threaded(Encode::DdsBlock { format }, 4).unwrap(),
+            false,
+        );
+    }
+    for (colours, range) in [(1, 1.0), (2, 1.0), (3, 1.0), (2, 50.0), (3, 2000.0), (2, 60000.0)] {
+        let blocks = hdr_blocks(48, colours, range);
+        write(
+            &format!("bc6h_c{colours}_r{range}.dds"),
+            blocks.encode_threaded(EncodeFloat::DdsBc6h, 4).unwrap(),
+            true,
+        );
+    }
+    for (colours, range) in [(2, 1.0), (3, 50.0)] {
+        let blocks = hdr_blocks(48, colours, range);
+        let centred: Vec<f32> = blocks.data().iter().map(|v| v - range / 2.0).collect();
+        let signed = FloatImage::new(blocks.width(), blocks.height(), ColorType::Rgb, centred).unwrap();
+        write(
+            &format!("bc6h_signed_c{colours}_r{range}.dds"),
+            signed.encode_threaded(EncodeFloat::DdsBc6hSigned, 4).unwrap(),
+            true,
         );
     }
     let big = u8_picture(1900, 1300);

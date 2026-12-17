@@ -15,9 +15,12 @@ from PIL import Image, ImageChops, ImageStat
 KINDS = "aApcrRP"
 
 
-def main():
+def main() -> None:
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n: str) -> str:
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             Image.open(src).convert("RGB").save(p("in.png"))
             for kind in KINDS:
@@ -51,7 +54,7 @@ def main():
                     print(
                         os.path.basename(src),
                         mode,
-                        "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean)),
+                        "SAME" if m == 0 else f"CLOSE max {m} mean {max(ImageStat.Stat(d).mean):.3f}",
                     )
 
 

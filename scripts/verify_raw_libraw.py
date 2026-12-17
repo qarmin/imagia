@@ -33,11 +33,11 @@ RAWLER_DUMP = os.path.join(ROOT, "verify/target/release/examples/rawler_dump")
 WORK = os.path.join(ROOT, "tmp/test_out/raw_verify", str(os.getpid()))
 
 
-def run(cmd):
+def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=600)
 
 
-def shifted_grid(own, ref):
+def shifted_grid(own: dict, ref: dict) -> list:
     """Our 6x6 colour grid (origin at our active area) moved to LibRaw's origin (its left and top margins)."""
     grid = own["cfa6"].split()
     try:
@@ -48,7 +48,7 @@ def shifted_grid(own, ref):
     return [grid[((y + dy) % 6) * 6 + (x + dx) % 6] for y in range(6) for x in range(6)]
 
 
-def parse_report(text):
+def parse_report(text: str) -> dict:
     fields = {}
     for line in text.splitlines():
         if "=" in line:
@@ -57,7 +57,7 @@ def parse_report(text):
     return fields
 
 
-def read_pnm(path):
+def read_pnm(path: str) -> tuple:
     with open(path, "rb") as f:
         data = f.read()
     parts, pos = [], 0
@@ -70,7 +70,7 @@ def read_pnm(path):
         parts.append(data[pos:end])
         pos = end
     pos += 1
-    magic, w, h, maxval = parts[0], int(parts[1]), int(parts[2]), int(parts[3])
+    magic, w, h, _maxval = parts[0], int(parts[1]), int(parts[2]), int(parts[3])
     channels = 3 if magic == b"P6" else 1
     samples = array.array("H")
     samples.frombytes(data[pos : pos + w * h * channels * 2])
@@ -79,7 +79,7 @@ def read_pnm(path):
     return w, h, channels, samples
 
 
-def unflip(w, h, samples, flip):
+def unflip(w: int, h: int, samples: list[int], flip: int) -> tuple:
     """LibRaw's developed picture (turned by `flip`: 3 half turn, 5 quarter left, 6 quarter right) in sensor orientation."""
     if flip not in (3, 5, 6):
         return w, h, samples
@@ -98,30 +98,30 @@ def unflip(w, h, samples, flip):
     return ow, oh, out
 
 
-def fit_psnr(a, b, stride):
+def fit_psnr(a: list[int], b: list[int], stride: int) -> tuple:
     """PSNR of a against b after scaling each of the three channels of a by the least squares gain; also returns the gains."""
     channel_psnr, gains = [], []
     for c in range(3):
         xs = a[c::3][::stride]
         ys = b[c::3][::stride]
-        num = sum(float(x) * y for x, y in zip(xs, ys))
+        num = sum(float(x) * y for x, y in zip(xs, ys, strict=False))
         den = sum(float(x) * x for x in xs)
         gain = num / den if den else 1.0
-        mse = sum((x * gain - y) ** 2 for x, y in zip(xs, ys)) / max(1, len(xs))
+        mse = sum((x * gain - y) ** 2 for x, y in zip(xs, ys, strict=False)) / max(1, len(xs))
         channel_psnr.append(99.0 if mse == 0 else 10 * math.log10(65535.0**2 / mse))
         gains.append(gain)
     return min(channel_psnr), gains
 
 
-def compare_mosaic(ours_path, ref_path):
+def compare_mosaic(ours_path: str, ref_path: str) -> tuple[str, str]:
     """Returns (verdict, text); verdict is "same", "near" (rare rounding differences of a DCT decoder) or "differs"."""
-    ow, oh, oc, ours = read_pnm(ours_path)
-    rw, rh, rc, ref = read_pnm(ref_path)
+    ow, oh, _oc, ours = read_pnm(ours_path)
+    rw, rh, _rc, ref = read_pnm(ref_path)
     if (ow, oh) != (rw, rh):
         return "differs", f"size {ow}x{oh} (ours) vs {rw}x{rh}"
     if ours == ref:
         return "same", ""
-    diff = [i for i, (x, y) in enumerate(zip(ours, ref)) if x != y]
+    diff = [i for i, (x, y) in enumerate(zip(ours, ref, strict=False)) if x != y]
     biggest = max(abs(ours[i] - ref[i]) for i in diff)
     first = diff[0]
     text = f"{len(diff)} of {len(ours)} samples differ (max {biggest}), first at ({first % ow},{first // ow}): ours {ours[first]} libraw {ref[first]}"
@@ -132,7 +132,7 @@ def compare_mosaic(ours_path, ref_path):
     return ("near" if near else "differs"), text
 
 
-def check(path, args, summary):
+def check(path: str, args: argparse.Namespace, summary: dict) -> bool:
     os.makedirs(WORK, exist_ok=True)
     name = os.path.basename(path)
     mosaic_ref, mosaic_own = os.path.join(WORK, "ref.pgm"), os.path.join(WORK, "own.pgm")
@@ -156,7 +156,7 @@ def check(path, args, summary):
                 rawler_mosaic = os.path.join(WORK, "rawler_mosaic.pgm")
                 run([RAWLER_DUMP, path, rawler_mosaic])
                 if os.path.exists(rawler_mosaic) and compare_mosaic(mosaic_own, rawler_mosaic)[0] == "same":
-                    verdict, text = "rawler", text
+                    verdict = "rawler"
             if verdict == "rawler":
                 lines.append(f"mosaic identical to rawler's (LibRaw differs: {text})")
             elif verdict == "differs":
@@ -196,7 +196,7 @@ def check(path, args, summary):
                 run([INSPECT, path, mosaic_own, srgb, "srgb"])
                 _, _, _, theirs = read_pnm(rawler_dev)
                 for label, mine in (("linear", own_dev), ("srgb", srgb)):
-                    w, h, _, m = read_pnm(mine)
+                    _w, _h, _, m = read_pnm(mine)
                     if len(m) == len(theirs):
                         quality, _ = fit_psnr(m, theirs, args.stride)
                         lines.append(f"develop vs rawler ({label}): {quality:.1f} dB")
@@ -210,7 +210,7 @@ def check(path, args, summary):
     return status != "FAIL"
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="+")
     parser.add_argument("--stride", type=int, default=13, help="compare every Nth sample of the developed pictures")
@@ -226,7 +226,7 @@ def main():
         else:
             files.append(p)
     summary = {"libraw_fails": 0, "own_fails": 0, "mosaic_diff": 0, "mosaic_near": 0, "cfa_diff": 0, "psnr": []}
-    ok = all([check(f, args, summary) for f in files])
+    ok = all(check(f, args, summary) for f in files)
     psnr = summary["psnr"]
     print(
         f"\n{len(files)} files: own decoder failed on {summary['own_fails']}, mosaic differs in {summary['mosaic_diff']} (near: {summary['mosaic_near']}), "

@@ -185,15 +185,15 @@ impl BitSink {
         if self.n >= 32 {
             self.n -= 32;
             let word = (self.acc >> self.n) as u32;
-            if !has_ff(word) {
-                self.out.extend_from_slice(&word.to_be_bytes());
-            } else {
+            if has_ff(word) {
                 for byte in word.to_be_bytes() {
                     self.out.push(byte);
                     if byte == 0xFF {
                         self.out.push(0);
                     }
                 }
+            } else {
+                self.out.extend_from_slice(&word.to_be_bytes());
             }
         }
     }

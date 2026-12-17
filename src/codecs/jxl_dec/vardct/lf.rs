@@ -1,4 +1,4 @@
-//! LF global parameters of VarDCT frames (LF dequantisation, quantizer, chroma from luma, HF block context) and the quantised LF image of one LF group.
+//! LF global parameters of `VarDCT` frames (LF dequantisation, quantizer, chroma from luma, HF block context) and the quantised LF image of one LF group.
 
 use crate::{
     Error, Result,

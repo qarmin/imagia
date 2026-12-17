@@ -327,7 +327,7 @@ impl Exif {
         self.add_entry(&parent_table, id, 4, 1, &bytes)
     }
 
-    /// Rewrites the block without the MakerNote, the thumbnail and the holes left by earlier edits.
+    /// Rewrites the block without the `MakerNote`, the thumbnail and the holes left by earlier edits.
     pub fn compact(&mut self) -> Result<()> {
         if self.whole_file {
             return Err(Error::InvalidArgument("a TIFF file cannot be compacted".into()));

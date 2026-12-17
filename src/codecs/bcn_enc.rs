@@ -44,7 +44,7 @@ fn indices(pixels: &[[f32; 3]], alpha: &[bool], palette: &[[f32; 3]; 4], four: b
                 .min_by(|&x, &y| distance(*p, palette[x]).total_cmp(&distance(*p, palette[y])))
                 .unwrap_or(0)
         };
-        if !(index == 3 && !four) {
+        if index != 3 || four {
             error += distance(*p, palette[index]);
         }
         bits |= (index as u32) << (2 * i);
@@ -436,7 +436,7 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
             ColorType::Gray => [s[0], s[0], s[0], 255],
             ColorType::GrayAlpha => [s[0], s[0], s[0], s[1]],
             ColorType::Rgb => [s[0], s[1], s[2], 255],
-            ColorType::Rgba => [s[0], s[1], s[2], s[3]],
+            ColorType::Rgba | ColorType::Cmyk => [s[0], s[1], s[2], s[3]],
         }
     };
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
@@ -513,7 +513,7 @@ pub(crate) fn encode_bc6h_blocks(image: &crate::FloatImage, threads: usize, sign
     encoded.concat()
 }
 
-/// BC6H (all modes, unsigned or with `signed` BC6H_SF16) DDS file with a DX10 header from a linear float picture; alpha is dropped and
+/// BC6H (all modes, unsigned or with `signed` `BC6H_SF16`) DDS file with a DX10 header from a linear float picture; alpha is dropped and
 /// gray becomes RGB. Negative samples become 0 when unsigned, samples above 65504 are clamped.
 pub(crate) fn encode_bc6h(image: &crate::FloatImage, threads: usize, signed: bool) -> Vec<u8> {
     let (w, h) = (image.width() as usize, image.height() as usize);

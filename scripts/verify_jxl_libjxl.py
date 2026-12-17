@@ -56,10 +56,13 @@ SETS = [
 ]
 
 
-def main():
+def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
-        p = lambda n: os.path.join(t, n)
+
+        def p(n: str) -> str:
+            return os.path.join(t, n)
+
         for src in sys.argv[1:]:
             name = os.path.basename(src)
             Image.open(src).convert("RGBA" if "rgba" in name or "alpha" in name else "RGB").save(p("in.png"))
@@ -87,7 +90,7 @@ def main():
                     d = ImageChops.difference(a, b)
                     m = max(e[1] for e in d.getextrema())
                     results.append(
-                        (name, label, "SAME" if m == 0 else "CLOSE max %d mean %.3f" % (m, max(ImageStat.Stat(d).mean)))
+                        (name, label, "SAME" if m == 0 else f"CLOSE max {m} mean {max(ImageStat.Stat(d).mean):.3f}")
                     )
     for r in results:
         print("\t".join(r))

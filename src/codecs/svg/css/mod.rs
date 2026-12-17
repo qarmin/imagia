@@ -1,4 +1,4 @@
-//! A CSS 2.1 subset parser and selector matcher, derived from simplecss 0.2.2 (Apache-2.0 OR MIT, the SimpleCSS Authors), extended with `:last-child`, `:only-child`, `:nth-child`, `:nth-last-child`, `:empty`, `:root` and `:not`.
+//! A CSS 2.1 subset parser and selector matcher, derived from simplecss 0.2.2 (Apache-2.0 OR MIT, the `SimpleCSS` Authors), extended with `:last-child`, `:only-child`, `:nth-child`, `:nth-last-child`, `:empty`, `:root` and `:not`.
 
 use std::fmt;
 
@@ -247,12 +247,11 @@ fn consume_declarations<'a>(s: &mut Stream<'a>) -> Vec<Declaration<'a>> {
     let mut declarations = Vec::new();
 
     while !s.at_end() && s.curr_byte() != Ok(b'}') {
-        match consume_declaration(s) {
-            Ok(declaration) => declarations.push(declaration),
-            Err(_) => {
-                consume_until_block_end(s);
-                break;
-            }
+        if let Ok(declaration) = consume_declaration(s) {
+            declarations.push(declaration);
+        } else {
+            consume_until_block_end(s);
+            break;
         }
     }
 
@@ -280,12 +279,11 @@ impl<'a> Iterator for DeclarationTokenizer<'a> {
             return None;
         }
 
-        match consume_declaration(&mut self.stream) {
-            Ok(v) => Some(v),
-            Err(_) => {
-                self.stream.jump_to_end();
-                None
-            }
+        if let Ok(v) = consume_declaration(&mut self.stream) {
+            Some(v)
+        } else {
+            self.stream.jump_to_end();
+            None
         }
     }
 }

@@ -110,3 +110,48 @@ fn bad_settings_are_refused() {
     };
     image.encode(slow).unwrap_err();
 }
+
+fn read_by_tool(tool: &str, args: &[&str], name: &str, bytes: &[u8]) -> Option<Image> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/avif_external");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (input, output) = (dir.join(format!("{name}.avif")), dir.join(format!("{name}.{tool}.png")));
+    std::fs::write(&input, bytes).unwrap();
+    let Ok(run) = crate::external::command(tool)
+        .args(args)
+        .arg(&input)
+        .arg(&output)
+        .output()
+    else {
+        return None;
+    };
+    assert!(
+        run.status.success(),
+        "{name}: {tool}: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    Some(imagia::decode(&std::fs::read(output).unwrap()).unwrap())
+}
+
+#[test]
+fn libavif_and_libheif_read_the_files() {
+    for (color, bits) in [
+        (ColorType::Rgb, 8),
+        (ColorType::Rgb, 10),
+        (ColorType::Rgba, 10),
+        (ColorType::Gray, 8),
+        (ColorType::Gray, 10),
+    ] {
+        let bytes = gradient(96, 64, color).encode(avif(90, bits)).unwrap();
+        let ours = imagia::decode(&bytes).unwrap();
+        let name = format!("{color:?}{bits}");
+        let readers: [(&str, &[&str]); 2] = [("avifdec", &["-d", "16"]), ("heif-dec", &[])];
+        for (tool, args) in readers {
+            let Some(theirs) = read_by_tool(tool, args, &name, &bytes) else {
+                continue;
+            };
+            assert_eq!((theirs.width(), theirs.height()), (96, 64), "{name} {tool}");
+            let error = mean_abs_error(&ours, &theirs.to_color(ours.color()));
+            assert!(error < 1.0, "{name} {tool}: mean difference {error} of 255");
+        }
+    }
+}

@@ -29,34 +29,33 @@ impl<'a> Builder<'a> {
             Some(data) => self.geometry_path(Some(data), None, scope)?,
             None => None,
         };
-        let (path, author_length) = match from_data {
-            Some(path) => (path, None),
-            None => {
-                let Some(target) = href(node).and_then(|id| self.ids.get(id).copied()) else {
-                    return Ok(None);
-                };
-                let Some(path) = self.geometry_path(None, Some(target), scope)? else {
-                    return Ok(None);
-                };
-                let transform = build::transform_at_origin(
-                    target.attribute("transform"),
-                    target.attribute("transform-origin"),
-                    scope.units(),
-                );
-                let path = if transform == Transform::identity() {
-                    path
-                } else {
-                    match path.transform(transform) {
-                        Some(p) => p,
-                        None => return Ok(None),
-                    }
-                };
-                let author = target
-                    .attribute("pathLength")
-                    .and_then(|v| v.trim().parse::<f32>().ok())
-                    .filter(|l| l.is_finite() && *l >= 0.0);
-                (path, author)
-            }
+        let (path, author_length) = if let Some(path) = from_data {
+            (path, None)
+        } else {
+            let Some(target) = href(node).and_then(|id| self.ids.get(id).copied()) else {
+                return Ok(None);
+            };
+            let Some(path) = self.geometry_path(None, Some(target), scope)? else {
+                return Ok(None);
+            };
+            let transform = build::transform_at_origin(
+                target.attribute("transform"),
+                target.attribute("transform-origin"),
+                scope.units(),
+            );
+            let path = if transform == Transform::identity() {
+                path
+            } else {
+                match path.transform(transform) {
+                    Some(p) => p,
+                    None => return Ok(None),
+                }
+            };
+            let author = target
+                .attribute("pathLength")
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .filter(|l| l.is_finite() && *l >= 0.0);
+            (path, author)
         };
         let length = path.length();
         let offset = match node.attribute("startOffset").and_then(units::parse) {

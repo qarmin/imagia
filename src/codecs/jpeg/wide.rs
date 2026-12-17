@@ -77,15 +77,14 @@ impl Bits<'_> {
             let b = *self.data.get(self.pos).ok_or_else(|| corrupt("truncated scan"))?;
             self.pos += 1;
             if b == 0xFF {
-                match self.data.get(self.pos) {
-                    Some(0) => self.pos += 1,
+                if self.data.get(self.pos) == Some(&0) {
+                    self.pos += 1;
+                } else {
                     // a marker inside the entropy data: feed zeros like libjpeg
-                    _ => {
-                        self.pos -= 1;
-                        self.acc = 0;
-                        self.count = 8;
-                        return Ok(self.bit_from_acc());
-                    }
+                    self.pos -= 1;
+                    self.acc = 0;
+                    self.count = 8;
+                    return Ok(self.bit_from_acc());
                 }
             }
             self.acc = u32::from(b);
@@ -765,7 +764,7 @@ pub(super) fn coefficients_with_transform(
     data: &[u8],
     limits: &Limits,
 ) -> Result<(super::dec::Coefficients, Option<u8>)> {
-    coefficients_of_components(data, limits, false)
+    coefficients_of_components(data, limits, true)
 }
 
 fn coefficients_of_components(
@@ -866,10 +865,10 @@ pub(super) fn hierarchical_image(
     planes_to_image((w, h), precision, &ids, adobe_transform, &planes)
 }
 
-/// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).
-pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Image> {
+/// `size` 1 to 8 decodes at size/8 of the full size with a reduced IDCT (`ceil(side * size / 8)` per side).
+pub(crate) fn decode(data: &[u8], limits: &Limits, size: usize) -> Result<Image> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
-    assemble(&f, &quant, adobe_transform, 8 / factor.clamp(1, 8))
+    assemble(&f, &quant, adobe_transform, size.clamp(1, 8))
 }
 
 /// Width, height and the ink amounts (0 none, 255 full) of a four-component 8-bit stream, interleaved C, M, Y, K.

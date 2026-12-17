@@ -14,6 +14,7 @@ import collections
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import numpy as np
 import pydicom
@@ -68,12 +69,12 @@ for root in sys.argv[3:]:
             worst, fail = 0, None
             for i, frame in enumerate(frames[:4]):
                 fp, op = os.path.join(work, "f.bin"), os.path.join(work, "o.raw")
-                open(fp, "wb").write(frame)
+                Path(fp).write_bytes(frame)
                 r = subprocess.run([binary, ts, *shape, fp, op], capture_output=True, text=True)
                 if r.returncode:
                     fail = (r.stderr.strip().splitlines() or ["?"])[-1][-160:]
                     break
-                ours = np.frombuffer(open(op, "rb").read(), dtype="<u2").astype(np.int64)
+                ours = np.frombuffer(Path(op).read_bytes(), dtype="<u2").astype(np.int64)
                 theirs = ref[i].astype(np.int64)
                 if ds.PixelRepresentation == 1:
                     theirs = theirs & ((1 << int(ds.BitsStored)) - 1)

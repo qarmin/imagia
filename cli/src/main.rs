@@ -1,4 +1,6 @@
 #![allow(clippy::print_stdout, clippy::print_stderr)]
+// clap prints doc comments as the help text, so backticks would show up in `--help`
+#![allow(clippy::doc_markdown)]
 
 mod bench;
 mod compare;
@@ -10,6 +12,7 @@ mod fit;
 mod info;
 mod machine;
 mod process;
+mod repair;
 mod report;
 mod roundtrip;
 mod source;
@@ -35,6 +38,8 @@ struct Cli {
 enum Command {
     /// Decode a file and write it in another format
     Convert(convert::ConvertArgs),
+    /// Read as much of a damaged file as possible and write it back as a valid file
+    Repair(repair::RepairArgs),
     /// Crop, rotate, flip, gray, levels, blur and resize a file
     Process(process::ProcessArgs),
     /// Show format, size, pixel layout and metadata of files
@@ -78,6 +83,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Convert(args) => convert::run(&args).map(|()| true),
+        Command::Repair(args) => repair::run(&args).map(|()| true),
         Command::Process(args) => process::run(&args).map(|()| true),
         Command::Info { files } => Ok(info::run(&files)),
         Command::Formats => {

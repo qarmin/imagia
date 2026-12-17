@@ -18,7 +18,7 @@ BLOCKS = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (200, 200, 50)]
 ALPHA = [255, 192, 128, 64]
 
 
-def blocks_png(path: Path, size: int, colours) -> None:
+def blocks_png(path: Path, size: int, colours: list[tuple[int, int, int]]) -> None:
     img = Image.new("RGB", (size * 2, size * 2))
     for i, colour in enumerate(colours):
         img.paste(colour, ((i % 2) * size, (i // 2) * size, (i % 2 + 1) * size, (i // 2 + 1) * size))

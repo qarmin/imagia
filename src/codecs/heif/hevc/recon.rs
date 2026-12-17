@@ -309,15 +309,6 @@ const fn diagonal_index<const N: usize, const NN: usize>() -> [u8; NN] {
 const DIAGONAL_INDEX_4: [u8; 16] = diagonal_index::<4, 16>();
 const DIAGONAL_INDEX_8: [u8; 64] = diagonal_index::<8, 64>();
 
-/// Reference samples of an intra-predicted block, from
-/// [`Reconstructor::intra_references`].
-#[derive(Debug, Clone)]
-pub struct IntraReferences {
-    samples: [i32; 4 * 32 + 1],
-    c: usize,
-    n: usize,
-}
-
 /// Reconstructs a picture from the blocks emitted by the parser.
 #[derive(Debug)]
 pub struct Reconstructor<'a> {
@@ -408,37 +399,6 @@ impl<'a> Reconstructor<'a> {
         self.frame
     }
 
-    /// The deblocked picture, leaving this one as it is: for encoders that choose SAO parameters
-    /// on it.
-    pub fn deblocked(&self) -> Frame {
-        let mut frame = self.frame.clone();
-        filters::deblock(&mut frame, &self.filter_info, self.sps, self.pps, &self.layout, 1);
-        frame
-    }
-
-    /// Appends the block edge flags of a luma area to `out`, row by row of 4×4 units, to put
-    /// them back with [`restore_edges`](Self::restore_edges): for encoders that try several
-    /// codings of the same area.
-    pub fn save_edges(&self, x: u32, y: u32, w: u32, h: u32, out: &mut Vec<u8>) {
-        let info = &self.filter_info;
-        let (x0, x1) = (x as usize >> 2, ((x + w) as usize).div_ceil(4).min(info.w4));
-        for yy in (y as usize >> 2)..((y + h) as usize).div_ceil(4).min(info.h4) {
-            out.extend_from_slice(&info.edges[yy * info.w4 + x0..yy * info.w4 + x1]);
-        }
-    }
-
-    /// Puts back edge flags saved by [`save_edges`](Self::save_edges) for the same area.
-    pub fn restore_edges(&mut self, x: u32, y: u32, w: u32, h: u32, saved: &[u8]) {
-        let info = &mut self.filter_info;
-        let (x0, x1) = (x as usize >> 2, ((x + w) as usize).div_ceil(4).min(info.w4));
-        let mut k = 0;
-        for yy in (y as usize >> 2)..((y + h) as usize).div_ceil(4).min(info.h4) {
-            let row = &mut info.edges[yy * info.w4 + x0..yy * info.w4 + x1];
-            row.copy_from_slice(&saved[k..k + row.len()]);
-            k += row.len();
-        }
-    }
-
     /// Marks block edges (left and top) for the deblocking filter.
     fn mark_edges(&mut self, x: u32, y: u32, w: u32, h: u32) {
         let info = &mut self.filter_info;
@@ -448,22 +408,6 @@ impl<'a> Reconstructor<'a> {
         }
         for xx in x4..((x + w) as usize).div_ceil(4).min(info.w4) {
             info.edges[y4 * info.w4 + xx] |= 2;
-        }
-    }
-
-    /// Marks a luma area as reconstructed or not, which decides whether intra prediction may
-    /// use its samples. For encoders that try several codings of the same area: before trying
-    /// again, the area must be marked as not reconstructed.
-    pub fn set_reconstructed(&mut self, x: u32, y: u32, w: u32, h: u32, reconstructed: bool) {
-        if reconstructed {
-            self.mark_decoded(x, y, w, h);
-        } else {
-            let h4 = self.decoded.len() / self.w4;
-            for yy in (y as usize >> 2)..((y + h) as usize).div_ceil(4).min(h4) {
-                for xx in (x as usize >> 2)..((x + w) as usize).div_ceil(4).min(self.w4) {
-                    self.decoded[yy * self.w4 + xx] = u32::MAX;
-                }
-            }
         }
     }
 
@@ -492,30 +436,6 @@ impl<'a> Reconstructor<'a> {
         let l = self.sps.log2_ctb_size;
         let w = self.layout.width;
         self.layout.tile_of_rs((yn >> l) * w + (xn >> l)) == self.layout.tile_of_rs((y >> l) * w + (x >> l))
-    }
-
-    /// Intra prediction of an `n`×`n` block of component `c` at (`x0`, `y0`) (in samples of
-    /// that component) with `mode`, from the samples reconstructed so far, into `pred`
-    /// (row-major). Nothing is written to the picture: for encoders comparing modes.
-    pub fn predict_block(&self, c: usize, x0: u32, y0: u32, n: usize, mode: u8, pred: &mut [i32]) {
-        self.predict(c, x0, y0, n, mode, false, pred);
-    }
-
-    /// The reference samples of the intra prediction of a block (see
-    /// [`predict_block`](Self::predict_block)), to predict it with several modes at once with
-    /// [`predict_from`](Self::predict_from).
-    pub fn intra_references(&self, c: usize, x0: u32, y0: u32, n: usize) -> IntraReferences {
-        IntraReferences {
-            samples: self.reference_samples(c, x0, y0, n),
-            c,
-            n,
-        }
-    }
-
-    /// Intra prediction with `mode` from reference samples given by
-    /// [`intra_references`](Self::intra_references), into `pred` (row-major).
-    pub fn predict_from(&self, refs: &IntraReferences, mode: u8, pred: &mut [i32]) {
-        self.predict_with(refs.c, refs.n, mode, false, &refs.samples, pred);
     }
 
     /// Intra prediction of an `n`×`n` block of component `c` at (`x0`, `y0`) (§8.4.4.2).
@@ -902,15 +822,6 @@ impl<'a> Reconstructor<'a> {
             8 => inverse_2d::<8, true>(&DCT8, d, rows, cols, bd_shift2, out),
             16 => inverse_2d::<16, true>(&DCT16, d, rows, cols, bd_shift2, out),
             _ => inverse_2d::<32, true>(&DCT32, d, rows, cols, bd_shift2, out),
-        }
-    }
-
-    /// Like [`Sink::transform_block`], with the intra prediction of the block already
-    /// computed (by [`predict_block`](Self::predict_block) or
-    /// [`predict_from`](Self::predict_from)): for encoders, which predict before coding.
-    pub fn reconstruct(&mut self, tb: &TransformBlock<'_>, prediction: &[i32]) {
-        if self.error.is_none() {
-            self.transform_block_impl(tb, Some(prediction));
         }
     }
 

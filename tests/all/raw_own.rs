@@ -1,5 +1,5 @@
 //! The clean-room raw decoder on DNG files built here (one per sample coding) and on the files our own DNG encoder writes.
-//! Real-camera files are checked against LibRaw and rawler by `scripts/verify_raw_libraw.py`.
+//! Real-camera files are checked against `LibRaw` and rawler by `scripts/verify_raw_libraw.py`.
 #![cfg(feature = "raw")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -576,7 +576,7 @@ fn lossless_jpeg_claiming_a_huge_frame_is_rejected_before_allocating() {
 }
 
 /// A little-endian TIFF with one directory; `prefix` replaces the start of the 8-byte header area (CR2 adds 8 more
-/// bytes), StripOffsets (273) or TileOffsets (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
+/// bytes), `StripOffsets` (273) or `TileOffsets` (324) is pointed at `payload`, and `MakerNote` (37500) bytes are placed as given.
 fn build_tiff(header: &[u8], mut tags: Vec<Tag>, payload: &[u8]) -> Vec<u8> {
     tags.sort_by_key(|t| t.tag);
     let ifd_at = header.len();
@@ -715,7 +715,7 @@ fn sony_arw_sixteen_bit_and_levels() {
 #[test]
 fn sony_compressed_blocks_follow_the_curve() {
     let (w, h) = (32_u32, 2_u32);
-    let mut block: u128 = 1000 | (900 << 11) | (3 << 22) | (5 << 26);
+    let mut block: u128 = 0x3E8 | (0x384 << 11) | (3 << 22) | (5 << 26);
     for k in 0..14_u128 {
         block |= k << (30 + 7 * k);
     }
@@ -1564,4 +1564,15 @@ fn warp_fisheye_resamples_the_developed_picture() {
         develop(2, [1.0, 0.0, 0.0, 0.0]).pixels(),
         develop(2, [0.5, 0.0, 0.0, 0.0]).pixels()
     );
+}
+
+#[cfg(all(feature = "tiff", feature = "metadata"))]
+#[test]
+fn a_scanner_tiff_with_a_raw_makers_name_is_a_plain_picture() {
+    let samples: Vec<u16> = (0..64 * 48).map(|i| (i * 37 % 65521) as u16).collect();
+    let picture = imagia::Image::from_u16(64, 48, 16, imagia::ColorType::Gray, samples).unwrap();
+    let plain = picture.encode(imagia::Encode::Tiff).unwrap();
+    let named = imagia::edit_exif(&plain, |e| e.set("Make", "EPSON")).unwrap();
+    assert_ne!(&*named, &plain[..]);
+    assert_eq!(imagia::decode(&named).unwrap(), picture);
 }

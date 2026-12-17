@@ -8,13 +8,14 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 
 T = sys.argv[1].rstrip("/") + "/"
 pairs = {}
 for f in glob.glob(T + "*.rs"):
-    s = open(f).read()
+    s = Path(f).read_text()
     for m in re.finditer(r'check\(\s*"(\w+)",\s*reference\("(\w+)"\)', s):
         pairs[m.group(1)] = m.group(2)
 TMP = tempfile.TemporaryDirectory(dir="tmp")
@@ -45,4 +46,4 @@ for n, r in sorted(pairs.items()):
             continue
         a = a2
     d = ImageStat.Stat(ImageChops.difference(a, b)).mean
-    print(n, "SAME" if max(d) == 0 else "DIFF %.2f" % max(d))
+    print(n, "SAME" if max(d) == 0 else f"DIFF {max(d):.2f}")

@@ -397,7 +397,7 @@ fn gradient_ts(kind: &Kind, inverse: &Transform, x: i32, y: i32, out: &mut [f32]
                 let inv_radius = 1.0 / radius_delta;
                 for (i, t) in out.iter_mut().enumerate() {
                     let d = origin + step * i as f32 - *focal;
-                    *t = (d.x * d.x + d.y * d.y).sqrt() * inv_radius;
+                    *t = d.x.hypot(d.y) * inv_radius;
                 }
                 return;
             }
@@ -626,9 +626,9 @@ fn sample_tile(
             Filter::Bilinear => {
                 let (fx, fy) = (p.x - 0.5, p.y - 0.5);
                 let (x0, y0) = (floor_i32(fx), floor_i32(fy));
-                let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+                let [tx, ty] = [fx - x0 as f32, fy - y0 as f32];
                 let [a, b, c, d] = view.quad(x0, y0);
-                let (wx, wy) = ([tx, ty].map(|t| (t * BILINEAR_STEPS) as u32)).into();
+                let [wx, wy] = [tx, ty].map(|t| (t * BILINEAR_STEPS) as u32);
                 let weights = [
                     (BILINEAR_STEPS_U32 - wx) * (BILINEAR_STEPS_U32 - wy),
                     wx * (BILINEAR_STEPS_U32 - wy),

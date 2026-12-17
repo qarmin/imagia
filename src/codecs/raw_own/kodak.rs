@@ -1,11 +1,11 @@
-//! Kodak KDC of the EasyShare Z and P series (Z981, Z990, Z1015, P712, P880): TIFF files whose sub-IFD holds the
+//! Kodak KDC of the `EasyShare` Z and P series (Z981, Z990, Z1015, P712, P880): TIFF files whose sub-IFD holds the
 //! sensor data as 12-bit samples packed two in three bytes, most significant bits first, with no `StripOffsets` tag.
 //! Tag `0xFD04` lists the strip offsets and `0xFD06` the byte counts, `0x0116` gives the rows per strip; both lists are
 //! stored 64 bytes after the position their tags point to, and the data of a strip starts 64 bytes after its offset
 //! (the counts are 64 short of 16 rows). The strips follow each other without gaps, so the image is one raster of
 //! `(count + 64) / rows` bytes per row; the last strip is short. No colour pattern is stored: the greens are found
-//! from the data and the phase of red and blue from the embedded JPEG, as for Olympus. Found by locating LibRaw's
-//! first samples in the file and by reading the tag arrays of five files; LibRaw's mosaic is identical.
+//! from the data and the phase of red and blue from the embedded JPEG, as for Olympus. Found by locating `LibRaw`'s
+//! first samples in the file and by reading the tag arrays of five files; `LibRaw`'s mosaic is identical.
 
 use super::{
     RawMosaic,

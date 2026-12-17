@@ -13,7 +13,7 @@ pub(crate) const STYLE_SEGMENTATION: u8 = 0x20;
 pub(crate) const STYLE_TERMINATE_ALL: u8 = 0x04;
 pub(crate) const STYLE_BYPASS: u8 = 0x01;
 pub(crate) const STYLE_PREDICTABLE: u8 = 0x10;
-/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, SigProp and MagRef share the next.
+/// High-throughput block coding (ITU-T T.814): the cleanup pass is one codeword segment, `SigProp` and `MagRef` share the next.
 pub(crate) const STYLE_HT: u8 = 0x40;
 
 /// Codeword segment of coding pass `pass` (counted from the first cleanup pass) and how many passes still fit into it.
@@ -172,6 +172,8 @@ struct Block<'t> {
     last_plane: Vec<u8>,
     /// Coefficients to encode (sign-magnitude source); `None` while decoding.
     truth: Option<&'t [i32]>,
+    /// While encoding with rate-distortion tracking: the squared error left after each pass (the first entry is before any pass).
+    remaining: Option<Vec<f64>>,
     /// Zero coding context for every packed neighbour byte.
     zero_context: [u8; 256],
 }
@@ -194,6 +196,7 @@ impl<'t> Block<'t> {
             magnitude: vec![0; w * h],
             last_plane: vec![0; w * h],
             truth,
+            remaining: None,
             zero_context: std::array::from_fn(|n| {
                 zero_coding_context(orientation, (n & 3) as u8, ((n >> 2) & 3) as u8, (n >> 4) as u8) as u8
             }),
@@ -376,9 +379,31 @@ impl<'t> Block<'t> {
             if self.style & STYLE_RESET != 0 {
                 *states = ContextStates::new();
             }
+            if self.remaining.is_some() {
+                let error = self.squared_error();
+                self.remaining.get_or_insert_with(Vec::new).push(error);
+            }
             io.end_pass();
             kind = (kind + 1) % 3;
         }
+    }
+
+    /// Squared distance of the mid-point reconstruction from the coefficients being encoded.
+    fn squared_error(&self) -> f64 {
+        let Some(truth) = self.truth else { return 0.0 };
+        truth
+            .iter()
+            .zip(&self.magnitude)
+            .zip(&self.last_plane)
+            .map(|((&t, &m), &plane)| {
+                let recon = match (m, plane) {
+                    (0, _) | (_, 0) => f64::from(m),
+                    (_, plane) => f64::from(m) + f64::from(1u32 << (plane - 1)),
+                };
+                let error = f64::from(t.unsigned_abs()) - recon;
+                error * error
+            })
+            .sum()
     }
 
     /// Twice the value with half a unit of the last decoded plane added (the reconstruction mid-point).
@@ -672,13 +697,30 @@ pub(crate) fn encode_block_segments(
     orientation: Orientation,
     style: u8,
 ) -> (Vec<Vec<u8>>, u32, u32, Vec<u32>) {
+    let (segments, numbps, passes, pass_ends, _) = encode_block_measured(coefficients, w, h, orientation, style, false);
+    (segments, numbps, passes, pass_ends)
+}
+
+/// [`encode_block_segments`] that, with `measure`, also returns the squared error left after each pass (the entry before the first pass included, so `passes + 1` values; empty without `measure`).
+pub(crate) fn encode_block_measured(
+    coefficients: &[i32],
+    w: usize,
+    h: usize,
+    orientation: Orientation,
+    style: u8,
+    measure: bool,
+) -> (Vec<Vec<u8>>, u32, u32, Vec<u32>, Vec<f64>) {
     let largest = coefficients.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
     let numbps = 32 - largest.leading_zeros();
     if numbps == 0 {
-        return (Vec::new(), 0, 0, Vec::new());
+        return (Vec::new(), 0, 0, Vec::new(), Vec::new());
     }
     let passes = 3 * numbps - 2;
     let mut block = Block::new(w, h, orientation, style, Some(coefficients));
+    if measure {
+        let start = block.squared_error();
+        block.remaining = Some(vec![start]);
+    }
     let mut states = ContextStates::new();
     let mut encoder = SegmentedEncoder::new(style);
     block.run(&mut encoder, &mut states, numbps, passes);
@@ -701,7 +743,13 @@ pub(crate) fn encode_block_segments(
             pass_ends[pass].clamp(previous, length)
         };
     }
-    (encoder.segments, numbps, passes, pass_ends)
+    (
+        encoder.segments,
+        numbps,
+        passes,
+        pass_ends,
+        block.remaining.unwrap_or_default(),
+    )
 }
 
 #[cfg(test)]

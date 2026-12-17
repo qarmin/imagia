@@ -5,6 +5,7 @@ with the tool's own decode; also decodes our encoder's output with the tool. Too
 
 import os
 import subprocess
+from pathlib import Path
 
 import numpy as np
 
@@ -16,22 +17,22 @@ os.makedirs(W, exist_ok=True)
 rng = np.random.default_rng(1)
 
 
-def picture(w, h, c, bits):
+def picture(w: int, h: int, c: int, bits: int) -> np.ndarray:
     y, x = np.mgrid[0:h, 0:w]
     base = (x * 3 + y * 5)[..., None] + np.arange(c) * 17
     v = base * ((1 << bits) - 1) // (w * 3 + h * 5 + 40) + rng.integers(0, 1 << max(bits - 5, 1), (h, w, c))
     return np.clip(v, 0, (1 << bits) - 1).astype(np.uint16)
 
 
-def write_pnm(path, a, bits):
+def write_pnm(path: str, a: np.ndarray, bits: int) -> None:
     h, w, c = a.shape
     with open(path, "wb") as f:
         f.write(f"P{6 if c == 3 else 5}\n{w} {h}\n{(1 << bits) - 1}\n".encode())
         f.write(a.astype(">u2" if bits > 8 else "u1").tobytes())
 
 
-def read_pnm(path):
-    d = open(path, "rb").read()
+def read_pnm(path: str) -> np.ndarray:
+    d = Path(path).read_bytes()
     parts, at = [], 0
     while len(parts) < 4:
         while d[at : at + 1].isspace():
@@ -50,7 +51,7 @@ def read_pnm(path):
     return np.frombuffer(d[at:], dtype=dt, count=w * h * c).reshape(h, w, c).astype(np.int64)
 
 
-def ours_decode(path, w, h, bits, c, uid):
+def ours_decode(path: str, w: int, h: int, bits: int, c: int, uid: str) -> np.ndarray:
     out = path + ".raw"
     subprocess.run(
         [f"{EX}/dicom_frame", uid, str(w), str(h), str(bits), str(c), "RGB" if c == 3 else "MONOCHROME2", path, out],
@@ -85,7 +86,7 @@ for w, h, c, bits in [
         ("rev_nomct", ["-mct", "0"]),
     ]:
         j = f"{name}_{label}.j2k"
-        r = subprocess.run([f"{B}/opj_compress", "-i", name + ext, "-o", j] + extra, capture_output=True)
+        r = subprocess.run([f"{B}/opj_compress", "-i", name + ext, "-o", j, *extra], capture_output=True)
         if r.returncode:
             rows.append((os.path.basename(j), "opj_compress failed", r.stderr.decode()[-200:]))
             continue

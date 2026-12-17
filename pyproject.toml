@@ -18,87 +18,49 @@ ignore = [
     "COM812",  # conflicts with the formatter
     "ISC001",  # conflicts with the formatter
     "T201",    # print is fine in scripts; use logging in libraries
-    "ANN001",  # 530 sites at adoption, fix gradually (unannotated-parameter)
-    "ANN201",  # 199 sites at adoption, fix gradually (missing-return-annotation-for-public-function)
-    "PLR2004",  # 104 sites at adoption, fix gradually (magic-value-comparison)
-    "S603",  # 88 sites at adoption, fix gradually (subprocess-without-shell-equals-true)
-    "E501",  # 82 sites at adoption, fix gradually (line-too-long)
-    "PLW1510",  # 55 sites at adoption, fix gradually (subprocess-run-without-check)
-    "CPY001",  # 52 sites at adoption, fix gradually (missing-copyright-notice)
-    "S607",  # 45 sites at adoption, fix gradually (start-process-with-partial-path)
-    "PTH123",  # 44 sites at adoption, fix gradually (builtin-open)
-    "ANN202",  # 37 sites at adoption, fix gradually (missing-return-annotation-for-private-function)
-    "ARG001",  # 37 sites at adoption, fix gradually (unused-function-parameter)
-    "PTH110",  # 35 sites at adoption, fix gradually (os-path-exists)
-    "SIM115",  # 32 sites at adoption, fix gradually (open-file-without-context-manager)
-    "PTH118",  # 29 sites at adoption, fix gradually (os-path-join)
-    "INP001",  # 26 sites at adoption, fix gradually (implicit-namespace-package)
-    "PLR0913",  # 22 sites at adoption, fix gradually (too-many-parameters)
-    "PLR0917",  # 22 sites at adoption, fix gradually (too-many-positional-parameters)
-    "PTH119",  # 20 sites at adoption, fix gradually (os-path-basename)
-    "UP031",  # 20 sites at adoption, fix gradually (printf-string-formatting)
-    "C901",  # 17 sites at adoption, fix gradually (complex-structure)
-    "EXE001",  # 17 sites at adoption, fix gradually (non-executable-file-with-shebang)
-    "PTH120",  # 17 sites at adoption, fix gradually (os-path-dirname)
-    "ANN002",  # 15 sites at adoption, fix gradually (unannotated-args)
-    "RUF005",  # 14 sites at adoption, fix gradually (collection-literal-concatenation)
-    "PLR0915",  # 13 sites at adoption, fix gradually (too-many-statements)
-    "FBT003",  # 12 sites at adoption, fix gradually (boolean-positional-value-in-call)
-    "E731",  # 12 sites at adoption, fix gradually (lambda-assignment)
-    "B905",  # 12 sites at adoption, fix gradually (zip-without-explicit-strict)
-    "PLW2901",  # 11 sites at adoption, fix gradually (redefined-for-or-with-target)
-    "PTH100",  # 10 sites at adoption, fix gradually (os-path-abspath)
-    "PLR0912",  # 10 sites at adoption, fix gradually (too-many-branches)
-    "S108",  # 9 sites at adoption, fix gradually (hardcoded-temp-file)
-    "PLC0415",  # 9 sites at adoption, fix gradually (import-outside-top-level)
-    "RUF059",  # 9 sites at adoption, fix gradually (unused-unpacked-variable)
-    "E402",  # 8 sites at adoption, fix gradually (module-import-not-at-top-of-file)
-    "PTH107",  # 8 sites at adoption, fix gradually (os-remove)
-    "BLE001",  # 7 sites at adoption, fix gradually (catch-exception-or-base-exception)
-    "PTH103",  # 7 sites at adoption, fix gradually (os-makedirs)
-    "FBT002",  # 6 sites at adoption, fix gradually (boolean-positional-parameter-default)
-    "F841",  # 6 sites at adoption, fix gradually (unused-variable)
-    "RUF100",  # 6 sites at adoption, fix gradually (unused-suppression-comment)
-    "PERF401",  # 4 sites at adoption, fix gradually (manual-list-comprehension)
-    "ANN204",  # 4 sites at adoption, fix gradually (missing-return-annotation-for-special-method)
-    "TRY003",  # 4 sites at adoption, fix gradually (raise-exception-with-message)
-    "FBT001",  # 3 sites at adoption, fix gradually (boolean-annotated-positional-parameter)
-    "PTH207",  # 3 sites at adoption, fix gradually (glob)
-    "ISC004",  # 3 sites at adoption, fix gradually (implicit-string-concatenation-in-collection-literal)
-    "EM101",  # 3 sites at adoption, fix gradually (string-literal-in-exception)
-    "SIM105",  # 3 sites at adoption, fix gradually (suppressible-exception)
-    "S310",  # 3 sites at adoption, fix gradually (suspicious-url-open-usage)
-    "C408",  # 3 sites at adoption, fix gradually (unnecessary-collection-call)
-    "E741",  # 2 sites at adoption, fix gradually (ambiguous-variable-name)
-    "N803",  # 2 sites at adoption, fix gradually (non-lowercase-parameter-name)
-    "PLR0911",  # 2 sites at adoption, fix gradually (too-many-return-statements)
-    "ANN003",  # 2 sites at adoption, fix gradually (unannotated-kwargs)
-    "SIM102",  # 1 sites at adoption, fix gradually (collapsible-if)
-    "EM102",  # 1 sites at adoption, fix gradually (f-string-in-exception)
-    "B023",  # 1 sites at adoption, fix gradually (function-uses-loop-variable)
-    "S324",  # 1 sites at adoption, fix gradually (hashlib-insecure-hash-function)
-    "SIM108",  # 1 sites at adoption, fix gradually (if-else-assignment-to-same-variable)
-    "RUF034",  # 1 sites at adoption, fix gradually (if-expr-with-identical-branches)
-    "RET503",  # 1 sites at adoption, fix gradually (implicit-return)
-    "PIE810",  # 1 sites at adoption, fix gradually (multiple-starts-ends-with)
-    "B006",  # 1 sites at adoption, fix gradually (mutable-parameter-default)
-    "N802",  # 1 sites at adoption, fix gradually (non-lowercase-function-name)
-    "N806",  # 1 sites at adoption, fix gradually (non-lowercase-variable-in-function)
-    "PTH208",  # 1 sites at adoption, fix gradually (os-listdir)
-    "PTH202",  # 1 sites at adoption, fix gradually (os-path-getsize)
-    "PTH112",  # 1 sites at adoption, fix gradually (os-path-isdir)
-    "PTH105",  # 1 sites at adoption, fix gradually (os-replace)
-    "PLR1714",  # 1 sites at adoption, fix gradually (repeated-equality-comparison)
-    "PLW0127",  # 1 sites at adoption, fix gradually (self-assigning-variable)
-    "S311",  # 1 sites at adoption, fix gradually (suspicious-non-cryptographic-random-usage)
-    "TRY300",  # 1 sites at adoption, fix gradually (try-consider-else)
-    "S112",  # 1 sites at adoption, fix gradually (try-except-continue)
-    "C419",  # 1 sites at adoption, fix gradually (unnecessary-comprehension-in-call)
-    "RUF015",  # 1 sites at adoption, fix gradually (unnecessary-iterable-allocation-for-first-element)
-    "PLW0108",  # 1 sites at adoption, fix gradually (unnecessary-lambda)
-    "C405",  # 1 sites at adoption, fix gradually (unnecessary-literal-set)
-    "ARG005",  # 1 sites at adoption, fix gradually (unused-lambda-parameter)
-    "B007",  # 1 sites at adoption, fix gradually (unused-loop-control-variable)
+    "PLR2004",  # magic values in comparisons of one-off scripts
+    "S603",  # scripts run external tools by design
+    "S607",  # scripts start tools by name from PATH
+    "S108",  # scratch paths below /tmp in scripts
+    "S310",  # scripts download fixtures
+    "S311",  # random numbers of test data, not security
+    "S324",  # hashes identify files, not secrets
+    "E501",  # long strings and tables; the formatter wraps what it can
+    "PLW1510",  # subprocess.run without check where the exit code is read
+    "CPY001",  # no copyright header in scripts
+    "INP001",  # scripts are not a package
+    "EXE001",  # shebang files that are run through the interpreter
+    "PLR0913",  # long argument lists of generator scripts
+    "PLR0917",  # long argument lists of generator scripts
+    "PLR0915",  # long generator functions
+    "PLR0912",  # long generator functions
+    "PLR0911",  # several early returns
+    "C901",  # long generator functions
+    "FBT001",  # boolean flags in script helpers
+    "FBT002",  # boolean flags in script helpers
+    "FBT003",  # boolean flags in script helpers
+    "BLE001",  # scripts report any failure of a tool and go on
+    "PTH100",  # scripts use os.path with strings
+    "PTH103",  # scripts use os.path with strings
+    "PTH105",  # scripts use os.path with strings
+    "PTH107",  # scripts use os.path with strings
+    "PTH110",  # scripts use os.path with strings
+    "PTH112",  # scripts use os.path with strings
+    "PTH118",  # scripts use os.path with strings
+    "PTH119",  # scripts use os.path with strings
+    "PTH120",  # scripts use os.path with strings
+    "PTH123",  # scripts use os.path with strings
+    "PTH202",  # scripts use os.path with strings
+    "PTH207",  # scripts use os.path with strings
+    "PTH208",  # scripts use os.path with strings
+    "E741",  # names of the specifications in the raw scripts (E, U, A, L, O)
+    "N802",  # names of the specifications in the raw scripts
+    "N803",  # names of the specifications in the raw scripts
+    "N806",  # names of the specifications in the raw scripts
+    "S112",  # damaged files are skipped on purpose
+    "E402",  # sys.path is set up before the local imports
+    "PLC0415",  # imports inside functions keep optional tools optional
+    "PLW2901",  # a loop variable is normalised before it is used
 ]
 
 [tool.ruff.lint.per-file-ignores]

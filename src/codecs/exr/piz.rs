@@ -574,16 +574,13 @@ pub(super) fn encode(raw: &[u8], sizes: &[usize], w: usize, h: usize) -> Vec<u8>
     let first = bitmap.iter().position(|&b| b != 0);
     let last = bitmap.iter().rposition(|&b| b != 0);
     let mut out = Vec::new();
-    match (first, last) {
-        (Some(first), Some(last)) => {
-            out.extend_from_slice(&(first as u16).to_le_bytes());
-            out.extend_from_slice(&(last as u16).to_le_bytes());
-            out.extend_from_slice(&bitmap[first..=last]);
-        }
-        _ => {
-            out.extend_from_slice(&((BITMAP_SIZE - 1) as u16).to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-        }
+    if let (Some(first), Some(last)) = (first, last) {
+        out.extend_from_slice(&(first as u16).to_le_bytes());
+        out.extend_from_slice(&(last as u16).to_le_bytes());
+        out.extend_from_slice(&bitmap[first..=last]);
+    } else {
+        out.extend_from_slice(&((BITMAP_SIZE - 1) as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
     }
     out.extend_from_slice(&(huffman.len() as u32).to_le_bytes());
     out.extend_from_slice(&huffman);

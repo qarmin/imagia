@@ -1,11 +1,11 @@
 //! JPEG 2000 code-block styles of `Encode::Jpeg2000With` (bypass, reset, termination, causal, segmentation symbols):
-//! decoded by our own decoder and by OpenJPEG (`opj_decompress`, skipped when it is missing).
+//! decoded by our own decoder and by `OpenJPEG` (`opj_decompress`, skipped when it is missing).
 #![cfg(feature = "jpeg2000")]
 #![allow(clippy::unwrap_used, clippy::print_stderr, clippy::unreachable)]
 
 use std::path::Path;
 
-use imagia::{ColorType, Encode, Image, Pixels, decode};
+use imagia::{ColorType, Encode, Image, Pixels, TilePartSplit, decode};
 
 const STYLES: [u8; 12] = [0x01, 0x02, 0x04, 0x08, 0x20, 0x05, 0x0D, 0x2F, 0x27, 0x10, 0x14, 0x3F];
 
@@ -568,4 +568,121 @@ fn lossy_tile_parts_decode_like_a_single_part() {
         let worst = samples.iter().zip(theirs).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 2, "OpenJPEG tile {tile}: worst difference {worst}");
     }
+}
+
+#[test]
+fn tile_parts_cut_at_resolution_and_layer_boundaries() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    let Pixels::U8(expected) = image.pixels() else {
+        unreachable!()
+    };
+    let sot_count = |stream: &[u8]| stream.windows(2).filter(|w| w == &[0xFF, 0x90]).count();
+    for (tile, layers, order, split, parts) in [
+        (0u32, 1u8, 1u8, TilePartSplit::Resolution, 3usize),
+        (0, 3, 0, TilePartSplit::Layer, 3),
+        (32, 3, 1, TilePartSplit::Layer, 6 * 9),
+        (0, 2, 2, TilePartSplit::Resolution, 3),
+    ] {
+        let how = Encode::Jpeg2000TilePartsAt {
+            resolutions: 3,
+            codeblock: 16,
+            tile,
+            layers,
+            order,
+            split,
+        };
+        let stream = image.encode(how).unwrap();
+        let name = format!("{tile}_{layers}_{order}_{split:?}");
+        assert_eq!(sot_count(&stream), parts, "tile-parts of {name}");
+        assert_eq!(decode(&stream).unwrap(), image, "own decoder {name}");
+        let path = dir.join(format!("split_{name}.j2k"));
+        let out = dir.join(format!("split_{name}.ppm"));
+        std::fs::write(&path, stream).unwrap();
+        let Ok(run) = crate::external::command("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let ppm = std::fs::read(&out).unwrap();
+        assert_eq!(&ppm[ppm.len() - expected.len()..], expected, "OpenJPEG {name}");
+    }
+    let too_many = Encode::Jpeg2000TilePartsAt {
+        resolutions: 3,
+        codeblock: 16,
+        tile: 0,
+        layers: 100,
+        order: 1,
+        split: TilePartSplit::Layer,
+    };
+    image.encode(too_many).unwrap_err();
+}
+
+#[test]
+fn layers_by_distortion_round_trip_and_read_in_openjpeg() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    for (quality, tile, layers, order) in [(None, 0u32, 3u8, 0u8), (None, 32, 4, 2), (Some(85), 0, 3, 1)] {
+        let stream = image
+            .encode(Encode::Jpeg2000Layered {
+                resolutions: 3,
+                codeblock: 16,
+                tile,
+                layers,
+                order,
+                quality,
+            })
+            .unwrap();
+        let name = format!("{tile}_{layers}_{order}_{}", quality.unwrap_or(0));
+        let own = decode(&stream).unwrap();
+        if quality.is_none() {
+            assert_eq!(own, image, "own decoder {name}");
+        }
+        let path = dir.join(format!("rd_{name}.j2k"));
+        let out = dir.join(format!("rd_{name}.ppm"));
+        std::fs::write(&path, &stream).unwrap();
+        let Ok(run) = crate::external::command("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let ppm = std::fs::read(&out).unwrap();
+        let Pixels::U8(expected) = own.pixels() else {
+            unreachable!()
+        };
+        let drift = ppm[ppm.len() - expected.len()..]
+            .iter()
+            .zip(expected)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(
+            drift <= if quality.is_none() { 0 } else { 2 },
+            "OpenJPEG {name} differs by {drift}"
+        );
+    }
+    image
+        .encode(Encode::Jpeg2000Layered {
+            resolutions: 3,
+            codeblock: 16,
+            tile: 0,
+            layers: 3,
+            order: 0,
+            quality: None,
+        })
+        .unwrap();
 }

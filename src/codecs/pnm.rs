@@ -416,7 +416,7 @@ pub(crate) fn encode(image: &Image) -> Vec<u8> {
         ColorType::Gray => format!("P5\n{w} {h}\n{maxval}\n"),
         ColorType::Rgb => format!("P6\n{w} {h}\n{maxval}\n"),
         ColorType::GrayAlpha => pam(2, "GRAYSCALE_ALPHA"),
-        ColorType::Rgba => pam(4, "RGB_ALPHA"),
+        ColorType::Rgba | ColorType::Cmyk => pam(4, "RGB_ALPHA"),
     };
     let mut out = header.into_bytes();
     match image.pixels() {

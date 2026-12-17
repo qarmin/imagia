@@ -1,10 +1,9 @@
 //! One module per format family, each behind its own feature.
 //!
-//! Only `heif`, `avif` and `jpeg` are public: `heif` and `avif` are the pipeline API for callers that need items, grids,
-//! the YUV planes or their own AV1/HEVC backend (`Container`, `Decoder`, `CodecBackend`, `Av1Backend`, the `decode_*`
-//! and `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0, the types in
-//! `heif::container` and `heif::hevc` are implementation detail that happens to be reachable and may change in any
-//! release. Everything else in this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
+//! Only `heif` and `avif` are public: they are the pipeline API for callers that need items, grids, the YUV planes or
+//! their own AV1/HEVC backend (`Container`, `Decoder`, `CodecBackend`, `Av1Backend`, `HevcBackend`, the `decode_*` and
+//! `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0. Everything else in
+//! this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
 #[cfg(feature = "avif")]
 pub mod avif;
@@ -48,7 +47,7 @@ pub(crate) mod j2k;
 #[allow(dead_code, reason = "building blocks of the own JPEG 2000 port, not wired in yet")]
 pub(crate) mod j2k_own;
 #[cfg(feature = "jpeg")]
-pub mod jpeg;
+pub(crate) mod jpeg;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
 mod jpeg_arith;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
@@ -89,6 +88,8 @@ pub mod raw_own;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
 pub(crate) mod strict;
+#[cfg(any(feature = "jpeg2000", feature = "htj2k"))]
+mod target_size;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
@@ -579,6 +580,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::JxlCicp { .. }
             | Encode::Jpeg { .. }
             | Encode::JpegOptimized { .. }
+            | Encode::JpegYcck { .. }
             | Encode::JpegRestart { .. }
             | Encode::JpegProgressive { .. }
             | Encode::JpegProgressiveRestart { .. }
@@ -611,7 +613,26 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         image
     };
     let format = how.format();
+    let rgb;
+    let image = if image.color() == crate::ColorType::Cmyk && format != Format::Jpeg {
+        rgb = image.to_color(crate::ColorType::Rgb);
+        &rgb
+    } else {
+        image
+    };
     guard(format.feature(), || match how {
+        #[cfg(feature = "jpeg")]
+        Encode::Jpeg { quality, subsampling } if image.color() == crate::ColorType::Cmyk => {
+            jpeg::enc_cmyk::encode_image(image, quality, false, subsampling)
+        }
+        #[cfg(feature = "jpeg")]
+        Encode::JpegYcck { quality, subsampling } => {
+            if image.color() == crate::ColorType::Cmyk {
+                jpeg::enc_cmyk::encode_image(image, quality, true, subsampling)
+            } else {
+                jpeg::enc_cmyk::encode_image(&image.to_color(crate::ColorType::Cmyk), quality, true, subsampling)
+            }
+        }
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
@@ -785,6 +806,50 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             },
         ),
         #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000Layered {
+            resolutions,
+            codeblock,
+            tile,
+            layers,
+            order,
+            quality,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            quality,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                rd_layers: true,
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000TilePartsAt {
+            resolutions,
+            codeblock,
+            tile,
+            layers,
+            order,
+            split,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            None,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                tile_split: split,
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
         Encode::Jpeg2000Lossy {
             quality,
             resolutions,
@@ -809,6 +874,44 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
                 ..Default::default()
             },
         ),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000Precincts {
+            resolutions,
+            codeblock,
+            precinct,
+            tile,
+            layers,
+            order,
+            quality,
+        } => j2k::encode_profile(
+            image,
+            resolutions,
+            codeblock,
+            threads,
+            quality,
+            j2k_own::encoder::Profile {
+                tile,
+                layers: u32::from(layers),
+                order,
+                precinct,
+                ..Default::default()
+            },
+        ),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000Size {
+            max_bytes,
+            resolutions,
+            codeblock,
+        } => target_size::fit(max_bytes, |quality| {
+            j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality))
+        }),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kSize {
+            max_bytes,
+            decompositions,
+        } => target_size::fit(max_bytes, |quality| {
+            htj2k::encode(image, decompositions, false, Some(quality), threads)
+        }),
         #[cfg(feature = "htj2k")]
         Encode::Htj2kTiled {
             decompositions,
@@ -817,6 +920,14 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             tile,
             parts,
         } => htj2k::encode_tiled(image, decompositions, rpcl, quality, tile, parts, threads),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kPrecincts {
+            decompositions,
+            precinct,
+            tile,
+            order,
+            quality,
+        } => htj2k::encode_precincts(image, decompositions, precinct, tile, order, quality, threads),
         #[cfg(feature = "htj2k")]
         Encode::Htj2k { decompositions, rpcl } => htj2k::encode(image, decompositions, rpcl, None, threads),
         #[cfg(feature = "htj2k")]
@@ -828,7 +939,12 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Htj2kLossyRefined {
             quality,
             decompositions,
-        } => htj2k::encode_refined(image, decompositions, quality, threads),
+        } => htj2k::encode_refined(image, decompositions, quality, false, threads),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kLossyRefinedLayers {
+            quality,
+            decompositions,
+        } => htj2k::encode_refined(image, decompositions, quality, true, threads),
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
@@ -944,7 +1060,7 @@ pub(crate) fn info(format: Format, bytes: &[u8]) -> Result<Info> {
     })
 }
 
-/// The SOFn segment of any JPEG family stream: precision, height, width, components.
+/// The `SOFn` segment of any JPEG family stream: precision, height, width, components.
 pub(crate) fn jpeg_family_info(format: Format, bytes: &[u8]) -> Result<Info> {
     let mut at = 2;
     while at + 4 <= bytes.len() {
@@ -1027,5 +1143,26 @@ pub(crate) fn inflate_zlib_with_limit(
         out.truncate(produced);
         return Ok(out);
     }
-    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected)
+    inflate_zlib_exact(data, expected)
+}
+
+/// The `miniz_oxide` decompression into a buffer of `expected` bytes; unlike `decompress_to_vec_zlib_with_limit` the output of a damaged stream ends where the data did instead of being padded with zeros.
+#[cfg(any(feature = "png", feature = "tiff", feature = "exr"))]
+fn inflate_zlib_exact(
+    data: &[u8],
+    expected: usize,
+) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+    use miniz_oxide::inflate::{
+        DecompressError, TINFLStatus,
+        core::{DecompressorOxide, decompress, inflate_flags},
+    };
+    let mut out = vec![0u8; expected];
+    let mut state = DecompressorOxide::new();
+    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let (status, _, written) = decompress(&mut state, data, &mut out, 0, flags);
+    out.truncate(written);
+    match status {
+        TINFLStatus::Done => Ok(out),
+        status => Err(DecompressError { status, output: out }),
+    }
 }

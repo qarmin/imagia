@@ -9,7 +9,7 @@ pub enum Kind {
     /// Text comments (JPEG COM, PNG text chunks, GIF comment extensions).
     Comment,
     Icc,
-    /// Vendor blocks (JPEG APPn segments, PNG tIME, JUMBF boxes) that do not influence decoding.
+    /// Vendor blocks (JPEG `APPn` segments, PNG tIME, JUMBF boxes) that do not influence decoding.
     Other,
 }
 

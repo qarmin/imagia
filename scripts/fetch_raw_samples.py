@@ -13,6 +13,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 
 BASE = "https://raw.pixls.us/data/"
@@ -20,7 +21,7 @@ ROW = re.compile(r'<a href="([^"?/][^"]*)">[^<]*</a></td><td[^>]*>[^<]*</td><td[
 UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30}
 
 
-def listing(url):
+def listing(url: str) -> Iterator[tuple[str, int]]:
     with urllib.request.urlopen(url, timeout=60) as response:
         page = response.read().decode("utf-8", "replace")
     for name, size in ROW.findall(page):
@@ -28,11 +29,11 @@ def listing(url):
         yield name, int(float(number.group(1)) * UNITS[number.group(2)]) if number else 0
 
 
-def local_name(make, model, name):
+def local_name(make: str, model: str, name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", f"{make}_{model}") + "__" + re.sub(r"[^A-Za-z0-9._-]+", "_", name)
 
 
-def fetch_urls(urls, out_root):
+def fetch_urls(urls: list[str], out_root: Path) -> None:
     for url in urls:
         make, model, name = (urllib.parse.unquote(p) for p in url.removeprefix(BASE).split("/"))
         out = out_root / name.rsplit(".", 1)[1].lower()
@@ -43,7 +44,7 @@ def fetch_urls(urls, out_root):
             urllib.request.urlretrieve(url, target)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ext", default="dng")
     parser.add_argument("--max-bytes", type=int, default=16_000_000)
