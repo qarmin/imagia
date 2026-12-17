@@ -3,7 +3,7 @@
 
 use imagia::{ColorType, Image, cmyk_to_srgb, to_srgb};
 
-fn xyz(v: [f64; 3]) -> Vec<u8> {
+pub(crate) fn xyz(v: [f64; 3]) -> Vec<u8> {
     let mut d = b"XYZ \0\0\0\0".to_vec();
     for c in v {
         d.extend_from_slice(&((c * 65536.0).round() as i32).to_be_bytes());
@@ -11,7 +11,7 @@ fn xyz(v: [f64; 3]) -> Vec<u8> {
     d
 }
 
-fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
+pub(crate) fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
     let mut v = b"para\0\0\0\0".to_vec();
     v.extend_from_slice(&[0, 3, 0, 0]);
     for p in [g, a, b, c, d] {
@@ -20,7 +20,7 @@ fn para(g: f64, a: f64, b: f64, c: f64, d: f64) -> Vec<u8> {
     v
 }
 
-fn gamma(g: f64) -> Vec<u8> {
+pub(crate) fn gamma(g: f64) -> Vec<u8> {
     let mut v = b"curv\0\0\0\0".to_vec();
     v.extend_from_slice(&1u32.to_be_bytes());
     v.extend_from_slice(&((g * 256.0).round() as u16).to_be_bytes());
@@ -28,7 +28,7 @@ fn gamma(g: f64) -> Vec<u8> {
     v
 }
 
-fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+pub(crate) fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut body = Vec::new();
     let mut table = Vec::new();
     let data_start = 128 + 4 + 12 * tags.len();
@@ -53,11 +53,11 @@ fn profile(space: [u8; 4], tags: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-fn srgb_curve() -> Vec<u8> {
+pub(crate) fn srgb_curve() -> Vec<u8> {
     para(2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045)
 }
 
-fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
+pub(crate) fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
     profile(
         *b"RGB ",
         &[
@@ -71,13 +71,13 @@ fn rgb_profile(r: [f64; 3], g: [f64; 3], b: [f64; 3], trc: &dyn Fn() -> Vec<u8>)
     )
 }
 
-const SRGB: ([f64; 3], [f64; 3], [f64; 3]) = (
+pub(crate) const SRGB: ([f64; 3], [f64; 3], [f64; 3]) = (
     [0.436_074_7, 0.222_504_5, 0.013_932_2],
     [0.385_064_9, 0.716_878_6, 0.097_104_5],
     [0.143_080_4, 0.060_616_9, 0.714_173_3],
 );
 
-fn ramp() -> Image {
+pub(crate) fn ramp() -> Image {
     let data: Vec<u8> = (0..=255u8).flat_map(|v| [v, 255 - v, v / 2]).collect();
     Image::from_u8(256, 1, ColorType::Rgb, data).unwrap()
 }

@@ -127,7 +127,7 @@ pub use format::{Format, FormatGroup};
 pub use gain_map::{GainMapImage, GainMapMetadata, decode_gain_map};
 #[cfg(feature = "jpeg")]
 pub use gain_map::{decode_gain_map_jpeg, encode_ultra_hdr, encode_ultra_hdr_with};
-pub use icc::{ColourSpace, cmyk_to_srgb, colour_space, to_srgb};
+pub use icc::{ColourSpace, cmyk_to_srgb, colour_space, convert_profile, to_srgb};
 pub use image::{ColorType, Image, Pixels, max_value};
 pub use limits::Limits;
 #[cfg(feature = "metadata")]

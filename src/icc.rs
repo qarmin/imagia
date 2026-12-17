@@ -1,15 +1,19 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
 //! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
 //! profiles (`kTRC`); CMYK profiles (a four-channel `A2B0`) convert through [`cmyk_to_srgb`]. The
-//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours.
+//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours. [`convert_profile`]
+//! goes from any of these profiles to another one (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
 
 use lut::Lut;
 
 use crate::{ColorType, Error, Image, Result};
 
+mod b2a;
+mod convert;
 mod lut;
 mod space;
 
+pub use convert::convert_profile;
 pub use space::{ColourSpace, colour_space};
 
 const CODEC: &str = "icc";

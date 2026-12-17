@@ -1,0 +1,199 @@
+//! Profile to profile conversion through D50 XYZ with the relative colorimetric intent (the perceptual `A2B0`/`B2A0` tables
+//! when a profile has them): the source is any profile `to_srgb` reads or a CMYK profile, the target a matrix/TRC RGB
+//! profile, a gray `kTRC` profile or an RGB or CMYK profile with a `B2A` table.
+
+use super::{
+    CODEC, Curve, Profile,
+    b2a::{B2a, MAX_OUTPUTS},
+    curve, parse, tag,
+};
+use crate::{ColorType, Error, Image, Result};
+
+const INVERSE_STEPS: usize = 1 << 14;
+const RGB_OUTPUTS: usize = 3;
+const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
+
+struct InverseCurve(Vec<f64>);
+
+impl InverseCurve {
+    fn new(curve: &Curve) -> Self {
+        let mut top = 0.0f64;
+        Self(
+            (0..=INVERSE_STEPS)
+                .map(|i| {
+                    top = top.max(curve.eval(i as f64 / INVERSE_STEPS as f64).clamp(0.0, 1.0));
+                    top
+                })
+                .collect(),
+        )
+    }
+
+    fn eval(&self, y: f64) -> f64 {
+        let y = y.clamp(0.0, 1.0);
+        let above = self.0.partition_point(|&v| v < y);
+        if above == 0 {
+            return 0.0;
+        }
+        if above > INVERSE_STEPS {
+            return 1.0;
+        }
+        let (lo, hi) = (self.0[above - 1], self.0[above]);
+        let frac = if hi > lo { (y - lo) / (hi - lo) } else { 0.0 };
+        (above as f64 - 1.0 + frac) / INVERSE_STEPS as f64
+    }
+}
+
+fn invert(m: [[f64; 3]; 3]) -> Result<[[f64; 3]; 3]> {
+    let cofactor = |r: usize, c: usize| {
+        let (r1, r2, c1, c2) = ((r + 1) % 3, (r + 2) % 3, (c + 1) % 3, (c + 2) % 3);
+        m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+    };
+    let det: f64 = (0..3).map(|c| m[0][c] * cofactor(0, c)).sum();
+    if det.abs() < 1e-12 {
+        return Err(Error::corrupt(CODEC, "singular colorant matrix"));
+    }
+    Ok(std::array::from_fn(|r| std::array::from_fn(|c| cofactor(c, r) / det)))
+}
+
+enum Target {
+    Gray(InverseCurve),
+    Matrix {
+        inverse: [[f64; 3]; 3],
+        curves: [InverseCurve; 3],
+    },
+    Table(B2a),
+}
+
+impl Target {
+    fn parse(icc: &[u8]) -> Result<Self> {
+        let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
+        match space {
+            b"GRAY" => {
+                let d = tag(icc, *b"kTRC")?.ok_or_else(|| Error::unsupported(CODEC, "gray profile without kTRC"))?;
+                Ok(Self::Gray(InverseCurve::new(&curve(d)?)))
+            }
+            b"RGB " if tag(icc, *b"rXYZ")?.is_some() => {
+                let profile = parse(icc)?;
+                let [r, g, b] = <[Curve; 3]>::try_from(profile.curves)
+                    .map_err(|_| Error::corrupt(CODEC, "RGB profile without three curves"))?;
+                Ok(Self::Matrix {
+                    inverse: invert(profile.matrix)?,
+                    curves: [InverseCurve::new(&r), InverseCurve::new(&g), InverseCurve::new(&b)],
+                })
+            }
+            b"RGB " | b"CMYK" => {
+                let table = B2a::parse(icc)?;
+                let expected = if space == b"CMYK" { MAX_OUTPUTS } else { RGB_OUTPUTS };
+                if table.outputs() != expected {
+                    return Err(Error::corrupt(
+                        CODEC,
+                        "output table channels do not match the colour space",
+                    ));
+                }
+                Ok(Self::Table(table))
+            }
+            _ => Err(Error::unsupported(CODEC, "target profile colour space")),
+        }
+    }
+
+    fn color(&self, alpha: bool) -> Result<ColorType> {
+        Ok(match (self, alpha) {
+            (Self::Gray(_), false) => ColorType::Gray,
+            (Self::Gray(_), true) => ColorType::GrayAlpha,
+            (Self::Table(t), false) if t.outputs() == MAX_OUTPUTS => ColorType::Cmyk,
+            (Self::Table(t), true) if t.outputs() == MAX_OUTPUTS => {
+                return Err(Error::InvalidArgument("a CMYK image has no alpha channel".into()));
+            }
+            (_, false) => ColorType::Rgb,
+            (_, true) => ColorType::Rgba,
+        })
+    }
+
+    fn device_of_xyz(&self, xyz: [f64; 3]) -> [f64; MAX_OUTPUTS] {
+        let mut out = [0.0; MAX_OUTPUTS];
+        match self {
+            Self::Gray(inverse) => out[0] = inverse.eval(xyz[1]),
+            Self::Matrix { inverse, curves } => {
+                for i in 0..3 {
+                    out[i] = curves[i].eval(inverse[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+                }
+            }
+            Self::Table(table) => out = table.device_of_xyz(xyz),
+        }
+        out
+    }
+}
+
+struct Source<'a> {
+    profile: &'a Profile,
+    tables: Vec<Vec<f32>>,
+    max: f64,
+}
+
+impl Source<'_> {
+    fn to_xyz(&self, px: &[u16]) -> [f64; 3] {
+        let profile = self.profile;
+        if let Some(lut) = &profile.lut {
+            let channels = lut.inputs();
+            let mut input = [0.0; 4];
+            for (slot, &v) in input.iter_mut().zip(px).take(channels) {
+                *slot = f64::from(v) / self.max;
+            }
+            lut.to_xyz(&input[..channels])
+        } else if profile.gray {
+            let y = f64::from(self.tables[0][usize::from(px[0])]);
+            D50.map(|w| w * y)
+        } else {
+            let lin = [0, 1, 2].map(|i| f64::from(self.tables[i][usize::from(px[i])]));
+            profile.matrix.map(|row| row.iter().zip(&lin).map(|(a, b)| a * b).sum())
+        }
+    }
+}
+
+/// Converts `image`, described by the ICC profile `from_icc`, to the profile `to_icc`; the bit depth and alpha are kept.
+/// A [`ColorType::Cmyk`] image needs a CMYK source profile and a CMYK target gives a `Cmyk` image of ink amounts.
+pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<Image> {
+    let profile = parse(from_icc)?;
+    let color = image.color();
+    let matches = match color {
+        ColorType::Gray | ColorType::GrayAlpha => profile.gray,
+        ColorType::Cmyk => profile.cmyk,
+        ColorType::Rgb | ColorType::Rgba => !profile.gray && !profile.cmyk,
+    };
+    if !matches {
+        return Err(Error::InvalidArgument(
+            "the profile's colour space does not match the image".into(),
+        ));
+    }
+    let target = Target::parse(to_icc)?;
+    let out_color = target.color(color.has_alpha())?;
+    let max = f64::from(image.max_value());
+    let steps = usize::from(image.max_value()) + 1;
+    let tables = profile
+        .curves
+        .iter()
+        .map(|c| {
+            (0..steps)
+                .map(|v| c.eval(v as f64 / max).clamp(0.0, 1.0) as f32)
+                .collect()
+        })
+        .collect();
+    let source = Source {
+        profile: &profile,
+        tables,
+        max,
+    };
+    let (in_channels, out_channels) = (image.channels(), out_color.channels());
+    let device_in = in_channels - usize::from(color.has_alpha());
+    let samples = image.samples_u16();
+    let mut out = Vec::with_capacity(samples.len() / in_channels * out_channels);
+    for px in samples.chunks_exact(in_channels) {
+        let device = target.device_of_xyz(source.to_xyz(&px[..device_in]));
+        let out_device = out_channels - usize::from(out_color.has_alpha());
+        out.extend(device.iter().take(out_device).map(|&v| (v * max + 0.5) as u16));
+        if color.has_alpha() {
+            out.push(px[device_in]);
+        }
+    }
+    Image::from_samples(image.width(), image.height(), image.bits(), out_color, out)
+}

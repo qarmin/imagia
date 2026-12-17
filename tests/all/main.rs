@@ -66,6 +66,7 @@ mod high_bit_depth;
 #[cfg(feature = "htj2k")]
 mod htj2k_openjph;
 mod icc;
+mod icc_convert;
 #[cfg(feature = "jpeg2000")]
 mod j2k_part2;
 mod j2k_partial;
