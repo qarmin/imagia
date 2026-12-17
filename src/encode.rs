@@ -1,5 +1,17 @@
 use crate::{Format, Image, Result, codecs};
 
+/// Where [`Encode::Jpeg2000TilePartsAt`] ends a tile-part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TilePartSplit {
+    /// The packets are divided evenly (the `parts` of [`Encode::Jpeg2000TileParts`]).
+    #[default]
+    Even,
+    /// A new tile-part starts at every change of resolution in progression order (a resolution is one run with RLCP, RPCL, PCRL and CPRL only when the order keeps it together), so a decoder can stop after the low resolutions.
+    Resolution,
+    /// A new tile-part starts at every change of quality layer in progression order.
+    Layer,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Subsampling {
     S444,
@@ -244,6 +256,15 @@ pub enum Encode {
         order: u8,
         parts: u8,
     },
+    /// [`Self::Jpeg2000TileParts`] with the tile-parts cut at resolution or layer boundaries ([`TilePartSplit`]); fails when that needs more than 255 tile-parts per tile.
+    Jpeg2000TilePartsAt {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        split: TilePartSplit,
+    },
     /// JPEG 2000 with the irreversible 9/7 wavelet, the colour transform for three or more channels and one quality layer; `quality` is 0 to 100.
     Jpeg2000Lossy {
         quality: u8,
@@ -430,7 +451,8 @@ impl Encode {
             | Self::Jpeg2000LossyTiled { .. }
             | Self::Jpeg2000Size { .. }
             | Self::Jpeg2000Precincts { .. }
-            | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
+            | Self::Jpeg2000TileParts { .. }
+            | Self::Jpeg2000TilePartsAt { .. } => Format::Jpeg2000,
             Self::Htj2k { .. }
             | Self::Htj2kLossy { .. }
             | Self::Htj2kLossyRefined { .. }

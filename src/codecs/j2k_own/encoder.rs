@@ -6,10 +6,11 @@ use super::{
     t1::{self, Orientation},
     tile::{ComponentGrid, Rect, ResolutionGrid, volume_order},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, TilePartSplit};
 
 const GUARD_BITS: u32 = 3;
 const MAX_PRECINCT_EXPONENT: u8 = 15;
+const MAX_TILE_PARTS: usize = 255;
 
 struct BitWriter {
     out: Vec<u8>,
@@ -207,6 +208,8 @@ pub(crate) struct Profile {
     pub order: u8,
     /// Tile-parts per tile (0 and 1: one); the packets are divided evenly, at most 255.
     pub tile_parts: u32,
+    /// Where a tile-part ends; `Even` uses `tile_parts`, the others start a new one whenever the resolution or the layer changes in progression order.
+    pub tile_split: TilePartSplit,
     /// Precinct size exponent (1 to 15, every resolution; the code blocks shrink to fit); 0: one precinct per resolution.
     pub precinct: u8,
 }
@@ -762,20 +765,44 @@ pub(crate) fn encode_with(
             .collect();
         let (layer_count, resolution_count, component_count) = (layers as usize, levels + 1, states.len());
         let grids = vec![grid; component_count];
-        let packets: Vec<Vec<u8>> = volume_order(
+        let sequence = volume_order(
             order,
             0..resolution_count,
             0..component_count,
             layer_count,
             tile_rect,
             &grids,
-        )
-        .into_iter()
-        .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
-        .collect();
-        let parts = (profile.tile_parts.clamp(1, 255) as usize).min(packets.len().max(1));
-        let per_part = packets.len().div_ceil(parts).max(1);
-        Ok(packets.chunks(per_part).map(|chunk| chunk.concat()).collect())
+        );
+        let boundary_key = |&(layer, r, _, _): &(usize, usize, usize, usize)| match profile.tile_split {
+            TilePartSplit::Even => 0,
+            TilePartSplit::Resolution => r,
+            TilePartSplit::Layer => layer,
+        };
+        let cuts: Vec<usize> = if profile.tile_split == TilePartSplit::Even {
+            let parts = (profile.tile_parts.clamp(1, 255) as usize).min(sequence.len().max(1));
+            let per_part = sequence.len().div_ceil(parts).max(1);
+            (per_part..sequence.len()).step_by(per_part).collect()
+        } else {
+            (1..sequence.len())
+                .filter(|&i| boundary_key(&sequence[i]) != boundary_key(&sequence[i - 1]))
+                .collect()
+        };
+        if cuts.len() >= MAX_TILE_PARTS {
+            return Err(Error::InvalidArgument(
+                "this progression order and split need more than 255 tile-parts per tile".into(),
+            ));
+        }
+        let packets: Vec<Vec<u8>> = sequence
+            .into_iter()
+            .map(|(layer, r, c, k)| packet(&mut states[c][r][k], layer, if ht { t1::STYLE_HT } else { style }))
+            .collect();
+        let mut parts = Vec::with_capacity(cuts.len() + 1);
+        let mut start = 0;
+        for end in cuts.into_iter().chain(std::iter::once(packets.len())) {
+            parts.push(packets[start..end].concat());
+            start = end;
+        }
+        Ok(parts)
     };
 
     let tile = profile.tile as usize;
