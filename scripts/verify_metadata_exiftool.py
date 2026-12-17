@@ -25,7 +25,7 @@ TAGS = [
 ]
 
 
-def tags(exiftool, path, *options):
+def tags(exiftool, path, *options: str):
     out = subprocess.run(
         [exiftool, "-j", "-G1", "-n", "-a", *options, path], check=True, capture_output=True, text=True
     )

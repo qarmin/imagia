@@ -18,11 +18,11 @@ PHOTO = ROOT / "tmp" / "bench_corpus" / "png" / "src00-2048x1536-explicit-rgb8.p
 JPEG_DIR = ROOT / "tmp" / "bench_corpus" / "jpeg"
 
 
-def run(cmd, **kw):
+def run(cmd, **kw: object):
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
-def magick(*args):
+def magick(*args: str | float | Path):
     r = run(["magick", *map(str, args)])
     if r.returncode:
         sys.exit(f"magick {args}: {r.stderr[:300]}")
@@ -164,7 +164,7 @@ def jxl_cases():
     c = []
     rgb = "rgb600x400.png"
 
-    def add(name, src, *args):
+    def add(name, src, *args: str | float | Path):
         c.append((name, src, list(args)))
 
     for d in (0.3, 0.5, 1, 2, 4, 8, 15, 25):
@@ -361,7 +361,7 @@ def run_jxl_case(case):
 def j2k_cases():
     c = []
 
-    def add(name, src, *args, ext="j2k"):
+    def add(name, src, *args: str | float | Path, ext="j2k"):
         c.append((name, src, [str(a) for a in args], ext))
 
     rgb, gray, rgb16 = "rgb600x400.png", "gray600x400.png", "rgb16-600x400.ppm"
@@ -570,7 +570,7 @@ def jp2_box(kind, payload):
     return (8 + len(payload)).to_bytes(4, "big") + kind + payload
 
 
-def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
+def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes: bytes):
     header = jp2_box(
         b"ihdr",
         height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]),
@@ -584,7 +584,7 @@ def jp2_file(codestream, width, height, components, bpc, enumcs, *extra_boxes):
     )
 
 
-def raw_codestream(png, *args, cache=None):
+def raw_codestream(png, *args: str | float | Path, cache=None):
     """Lossless codestream of `png` made by opj_compress (JP2 wrappers are written by hand around it)."""
     if cache is None:
         cache = []

@@ -12,6 +12,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import IO
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -104,7 +105,7 @@ def list_impls():
 
 
 class Tee:
-    def __init__(self, *streams):
+    def __init__(self, *streams: IO[str]) -> None:
         self.streams = streams
 
     def write(self, text):

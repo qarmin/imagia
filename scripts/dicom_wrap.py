@@ -58,7 +58,7 @@ def fragment(path):
     return d[i + 8 : i + 8 + length]
 
 
-def run(*cmd):
+def run(*cmd: str):
     r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode == 0
 

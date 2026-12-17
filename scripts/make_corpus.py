@@ -61,7 +61,7 @@ def radial_alpha(size) -> Image.Image:
 class Master:
     """One shrunk source photo in every pixel layout the writers need, saved as lossless PNG/PPM files."""
 
-    def __init__(self, source: Path, index: int, size, workdir: Path):
+    def __init__(self, source: Path, index: int, size, workdir: Path) -> None:
         self.size = size
         self.name = f"src{index:02d}"
         rgb = Image.open(source).convert("RGB")
@@ -91,7 +91,7 @@ class Master:
 
 
 class Output:
-    def __init__(self, root: Path, small: bool):
+    def __init__(self, root: Path, small: bool) -> None:
         self.root = root
         self.small = small
         self.rows = []
@@ -196,7 +196,7 @@ def gen_pillow(out: Output, m: Master):
     t = m.tag()
     w, h = m.size
 
-    def save(fmt, name, ext, image, channels, bits=8, **kwargs):
+    def save(fmt, name, ext, image, channels, bits=8, **kwargs: object):
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             image.save(p, **kwargs)
@@ -289,7 +289,7 @@ def gen_magick(out: Output, m: Master):
     t = m.tag()
     w, h = m.size
 
-    def conv(fmt, name, ext, src, channels, bits, *args, prefix=""):
+    def conv(fmt, name, ext, src, channels, bits, *args: str, prefix=""):
         p = out.path(fmt, f"{t}-{name}", ext)
         try:
             run("magick", str(src), *args, f"{prefix}{p}")
@@ -540,7 +540,7 @@ def gen_ffmpeg(out: Output, m: Master):
     w, h = m.size
     src = m.files["rgb"]
 
-    def ff(fmt, name, ext, channels, bits, *args, enc_name=None, source=None, pix=None):
+    def ff(fmt, name, ext, channels, bits, *args: str, enc_name=None, source=None, pix=None):
         if enc_name and not have_encoder(enc_name):
             out.skip(f"{fmt}/{name}", f"ffmpeg has no {enc_name}")
             return
@@ -1434,7 +1434,7 @@ def gen_more(out: Output, m: Master):
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick(fmt, name, ext, src, channels, bits, *args, prefix="", size=None):
+    def magick(fmt, name, ext, src, channels, bits, *args: str, prefix="", size=None):
         tool(fmt, name, ext, "magick", [src, *args, lambda p: f"{prefix}{p}"], channels, bits, size=size)
 
     scans = m.workdir / "scans.txt"
@@ -2072,7 +2072,7 @@ def gen_extra(out: Output, m: Master):
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick_bytes(name, *args):
+    def magick_bytes(name, *args: str):
         p = m.workdir / name
         run("magick", *args[:-1], args[-1] + str(p))
         return p.read_bytes()
@@ -2628,7 +2628,7 @@ def gen_dicom(out: Output, m: Master):
         out.skip("dcmtk variants", "img2dcm failed")
         return
 
-    def enc(fmt, name, ext, bits, tool, *args):
+    def enc(fmt, name, ext, bits, tool, *args: str):
         wrapped = m.workdir / f"{name}.dcm"
         try:
             run(tool, *args, str(base), str(wrapped))

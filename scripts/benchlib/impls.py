@@ -266,7 +266,7 @@ def magick_enc(fmt):
     return build
 
 
-def ffmpeg_enc(*codec_args):
+def ffmpeg_enc(*codec_args: str):
     def build(i, o, t, _ctx):
         return ["ffmpeg", "-v", "error", "-y", "-threads", n(t), "-i", i, *codec_args, o], {}
 
@@ -292,7 +292,7 @@ def b_cwebp(lossy):
     return build
 
 
-def b_cjpeg(*extra):
+def b_cjpeg(*extra: str):
     def build(_i, o, _t, ctx):
         return ["cjpeg", "-quality", "90", "-sample", "2x2", *extra, "-outfile", o, ctx["pnm"]], {}
 

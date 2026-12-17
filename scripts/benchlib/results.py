@@ -77,7 +77,7 @@ def rewrite(path, rows):
 
 
 class Writer:
-    def __init__(self, path):
+    def __init__(self, path) -> None:
         self.path = Path(path)
         self.lock = threading.Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
