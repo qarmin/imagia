@@ -157,7 +157,7 @@ fn decode_applies_the_embedded_profile_on_request() {
     assert_eq!(Decode::new(&png).to_srgb(true).run().unwrap(), image);
 }
 
-/// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants (not compiled yet).
+/// A lut16 `A2B0` with XYZ PCS whose 2x2x2 CLUT is the linear map of the sRGB colorants.
 fn lut16_linear_srgb() -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
     d.extend_from_slice(&[3, 3, 2, 0]);

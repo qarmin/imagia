@@ -1,4 +1,4 @@
-//! Planar YCbCr with chroma subsampling and JPEG-compressed planes (compression 7, one gray JPEG per plane strip), written by hand; not compiled yet.
+//! Planar YCbCr with chroma subsampling and JPEG-compressed planes (compression 7, one gray JPEG per plane strip), written by hand.
 #![cfg(all(feature = "tiff", feature = "jpeg"))]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
