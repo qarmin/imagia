@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use imagia::{Decode, Error, Format, Limits};
+use imagia::{Decode, Error, FillMode, Format, Limits};
 
 const LIMITS: Limits = Limits {
     max_side: 4096,
@@ -95,6 +95,51 @@ fn damaged_corpus_files_never_panic_in_partial_mode() {
         }
     }
     eprintln!("{runs} damaged partial decodes");
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn repaired_damaged_corpus_files_decode_again() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus");
+    let Ok(manifest) = std::fs::read_to_string(dir.join("manifest.tsv")) else {
+        return;
+    };
+    let mut problems = Vec::new();
+    let mut runs = 0;
+    for line in manifest.lines().skip(1) {
+        let path = line.split('\t').next().unwrap();
+        if !path.contains("61x37") && std::fs::metadata(dir.join(path)).is_ok_and(|m| m.len() > 12_000) {
+            continue;
+        }
+        let bytes = std::fs::read(dir.join(path)).unwrap();
+        let Some(format) = Format::detect(&bytes) else {
+            continue;
+        };
+        for (what, data) in damaged(&bytes) {
+            runs += 1;
+            let start = Instant::now();
+            match Decode::new(&data).format(format).limits(LIMITS).repair(FillMode::Gray) {
+                Err(Error::Panic { codec, message }) => {
+                    problems.push(format!("{path} ({what}): {codec} panicked: {message}"));
+                }
+                Ok(fixed) if fixed.encoder.is_some() => {
+                    if let Err(e) = Decode::new(&fixed.bytes).limits(LIMITS).run() {
+                        problems.push(format!("{path} ({what}): the repaired file does not decode: {e}"));
+                    }
+                }
+                _ => {}
+            }
+            if start.elapsed() > SLOW {
+                problems.push(format!("{path} ({what}): took {:?}", start.elapsed()));
+            }
+        }
+    }
+    eprintln!("{runs} repairs");
     assert!(
         problems.is_empty(),
         "{} problems:\n{}",
