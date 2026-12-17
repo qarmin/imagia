@@ -4,7 +4,7 @@
 //! size (otherwise the partial blocks at the edge would end up inside the picture).
 
 use super::{
-    dec::{CoefComp, Coefficients, read_coefficients},
+    dec::{CoefComp, Coefficients, Damage, read_coefficients, read_coefficients_with},
     enc::NATURAL_ORDER,
     exif_patch::{replace_thumbnail, reset_orientation, update_dimensions},
 };
@@ -438,6 +438,17 @@ pub fn transform_jpeg(bytes: &[u8], orientation: Orientation) -> Result<Vec<u8>>
         thumbnail: true,
     };
     write(bytes, &coefficients, Op::of(orientation), edit)
+}
+
+/// Rewrites a damaged 8-bit Huffman file from the coefficients that decoded (the blocks lost to the damage are mid
+/// gray), keeping the `APPn` and COM segments; no pixel is recomputed.
+pub(crate) fn repair_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
+    let coefficients = read_coefficients_with(bytes, &Limits::default(), Damage::Keep)?;
+    let edit = Edit {
+        orientation_reset: false,
+        thumbnail: false,
+    };
+    write(bytes, &coefficients, Op::of(Orientation::Normal), edit)
 }
 
 /// Turns the picture upright according to its EXIF orientation and sets the tag to 1. Files without the tag are

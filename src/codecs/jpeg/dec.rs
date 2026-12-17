@@ -1117,6 +1117,10 @@ pub(super) struct Coefficients {
 /// Entropy-decodes every scan of a Huffman stream (sequential or progressive) into coefficient blocks without the IDCT,
 /// for the lossless transformations.
 pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coefficients> {
+    read_coefficients_with(data, limits, Damage::Tolerate)
+}
+
+pub(super) fn read_coefficients_with(data: &[u8], limits: &Limits, damage: Damage) -> Result<Coefficients> {
     let (frame, mut parser, first) = read_header(data, false, None)?;
     limits.check(frame.width as u32, frame.height as u32, frame.comps.len(), 2)?;
     let gray = frame.comps.len() == 1;
@@ -1135,7 +1139,7 @@ pub(super) fn read_coefficients(data: &[u8], limits: &Limits) -> Result<Coeffici
         mcus_y,
     };
     let zigzag = frame.process == Process::Progressive;
-    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, Damage::Tolerate)?;
+    let (planes, latched, widths) = collect_coefficients(&frame, &geo, &mut parser, first, limits, damage)?;
     let comps = frame
         .comps
         .iter()
@@ -2045,6 +2049,27 @@ struct Walk<'s> {
 }
 
 impl Walk<'_> {
+    /// A partial decode does not take blocks that were read from the zero padding after the end of the data.
+    fn check_overrun(&self, bits: &Bits<'_>) -> Result<()> {
+        if self.partial && bits.overrun() {
+            return Err(corrupt("truncated scan"));
+        }
+        Ok(())
+    }
+
+    fn clear_mcu(&self, coefs: &mut [Plane], mx: usize, my: usize) {
+        for &ci in &self.scan.comps {
+            let (h, v) = self.geo.mcu_blocks(&self.frame.comps[ci]);
+            let stride = self.widths[ci];
+            let plane = &mut coefs[ci];
+            for yy in 0..v {
+                let at = (my * v + yy) * stride + mx * h;
+                plane.blocks[at..at + h].fill([0; 64]);
+                plane.ac_nonzero[at..at + h].fill(0);
+            }
+        }
+    }
+
     fn run<D: ScanBlocks>(&self, d: &mut D, coefs: &mut [Plane], bits: &mut Bits<'_>) -> Result<()> {
         let interval = self.scan.restart_interval;
         let mut resync = Resync::default();
@@ -2099,7 +2124,12 @@ impl Walk<'_> {
                     let Some(index) = enter(bits, d, &mut resync)? else {
                         continue;
                     };
-                    if let Err(e) = d.block(bits, block, nz, 0) {
+                    let step = d.block(bits, block, nz, 0).and_then(|()| self.check_overrun(bits));
+                    if let Err(e) = step {
+                        if self.partial && bits.overrun() {
+                            *block = [0; 64];
+                            *nz = 0;
+                        }
                         damaged(bits, &mut resync, e, index)?;
                     }
                 }
@@ -2126,9 +2156,12 @@ impl Walk<'_> {
                             }
                         }
                     }
-                    Ok(())
+                    self.check_overrun(bits)
                 })();
                 if let Err(e) = mcu {
+                    if self.partial && bits.overrun() {
+                        self.clear_mcu(coefs, mx, my);
+                    }
                     damaged(bits, &mut resync, e, index)?;
                 }
             }

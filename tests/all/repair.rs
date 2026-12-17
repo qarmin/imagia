@@ -99,12 +99,26 @@ fn a_tiff_with_damaged_tiles_is_rewritten_as_a_tiff() {
 
 #[cfg(feature = "jpeg")]
 #[test]
-fn a_cut_jpeg_is_rewritten_lossy() {
+fn a_cut_jpeg_is_rewritten_lossy_with_other_fill_modes() {
     let bytes = picture().encode(Encode::JPEG_DEFAULT).unwrap();
     let fixed = Decode::new(&bytes[..bytes.len() * 3 / 4])
-        .repair(FillMode::Gray)
+        .repair(FillMode::Zeros)
         .unwrap();
     assert!(!fixed.lossless);
+    assert!(fixed.encoder.is_some());
     assert_eq!(Format::detect(&fixed.bytes), Some(Format::Jpeg));
     Decode::new(&fixed.bytes).strict(true).run().unwrap();
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn a_cut_jpeg_keeps_its_coefficients_with_the_gray_fill() {
+    let bytes = picture().encode(Encode::JPEG_DEFAULT).unwrap();
+    let cut = &bytes[..bytes.len() * 3 / 4];
+    let fixed = Decode::new(cut).repair(FillMode::Gray).unwrap();
+    assert!(fixed.lossless);
+    assert!(fixed.encoder.is_none());
+    let recovered = Decode::new(cut).partial(true).run().unwrap();
+    let again = Decode::new(&fixed.bytes).strict(true).run().unwrap();
+    assert_eq!(again.as_u8(), recovered.as_u8());
 }
