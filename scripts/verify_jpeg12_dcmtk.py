@@ -34,7 +34,7 @@ def wrap(
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
 
-    def us(g: int, e: int, v: int):
+    def us(g: int, e: int, v: int) -> bytes:
         return el(g, e, b"US", struct.pack("<H", v))
 
     pi = photometric.encode()
@@ -69,11 +69,11 @@ def wrap(
     Path(path).write_bytes(out + body + px)
 
 
-def native(path: str):
+def native(path: str) -> np.ndarray:
     return pydicom.dcmread(path).pixel_array.astype(np.int64)
 
 
-def ours(frame, w: int, h: int, spp: int, pi: str, ts="1.2.840.10008.1.2.4.51"):
+def ours(frame, w: int, h: int, spp: int, pi: str, ts="1.2.840.10008.1.2.4.51") -> np.ndarray:
     Path(f"{W}/f.jpg").write_bytes(frame)
     subprocess.run(
         [f"{EX}/dicom_frame", ts, str(w), str(h), "12", str(spp), pi, f"{W}/f.jpg", f"{W}/f.raw"], check=True

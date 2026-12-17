@@ -135,7 +135,7 @@ MAGICK_MODULES = {"jxl": "JXL", "avif": "AVIF", "heif": "HEIC", "webp": "WEBP", 
 
 
 @cache
-def magick_modules():
+def magick_modules() -> set[str]:
     if not shutil.which("magick"):
         return set()
     out = subprocess.run(["magick", "-list", "format"], capture_output=True, text=True).stdout
@@ -147,7 +147,7 @@ def find(action: str, impl, fmt, file) -> Rule | None:
     return next((r for r in RULES if r.action == action and r.matches(impl, fmt, file)), None)
 
 
-def no_delegate(impl, fmt):
+def no_delegate(impl, fmt) -> bool:
     module = MAGICK_MODULES.get(fmt)
     return impl == "magick" and module is not None and module not in magick_modules()
 
@@ -162,7 +162,7 @@ def skipped(impl, op: str, fmt, file) -> str | None:
     return rule.reason if rule else None
 
 
-def reclassify(row):
+def reclassify(row) -> dict | None:
     """The row as it counts now: a failed row of a skipped item disappears, a known mismatch becomes `known_diff`."""
     if not ENABLED or row["operation"] != "decode":
         return row

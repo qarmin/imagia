@@ -71,7 +71,7 @@ class Impl:
     def kind_for(self, fmt) -> str:
         return self.kind_by_format.get(fmt, self.kind)
 
-    def available(self):
+    def available(self) -> bool:
         return (not self.tool or shutil.which(self.tool) is not None) and (self.probe is None or self.probe())
 
 
@@ -161,35 +161,35 @@ def tool_threads(t, single=0) -> str:
     return str(single if t == 1 else t)
 
 
-def b_djxl(i, o, t, _ctx):
+def b_djxl(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["djxl", i, o, f"--num_threads={tool_threads(t)}"], {}
 
 
-def b_opj_dec(i, o, t, _ctx):
+def b_opj_dec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["opj_decompress", "-i", i, "-o", o, "-threads", n(t)], {}
 
 
-def b_ojph_dec(i, o, _t, _ctx):
+def b_ojph_dec(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["ojph_expand", "-i", i, "-o", o], {}
 
 
-def b_djpeg(i, o, _t, _ctx):
+def b_djpeg(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["djpeg", "-pnm", "-outfile", o, i], {}
 
 
-def b_dwebp(i, o, t, _ctx):
+def b_dwebp(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["dwebp", "-ppm", "-o", o, i] + ([] if t == 1 else ["-mt"]), {}
 
 
-def b_avifdec(i, o, t, _ctx):
+def b_avifdec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["avifdec", "-j", n(t), i, o], {}
 
 
-def b_heifdec(i, o, t, _ctx):
+def b_heifdec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["heif-dec", "--codec-threads", n(t), i, o], {}
 
 
-def b_ffmpeg_dec(i, o, t, _ctx):
+def b_ffmpeg_dec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     ft = "1" if t == 1 else n(t)
     return [
         "ffmpeg",
@@ -212,14 +212,14 @@ def b_ffmpeg_dec(i, o, t, _ctx):
     ], {}
 
 
-def b_magick_dec(i, o, t, _ctx):
+def b_magick_dec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["magick", "-limit", "thread", n(t), i + "[0]", "-depth", "8", o], {
         "MAGICK_THREAD_LIMIT": n(t),
         "OMP_NUM_THREADS": n(t),
     }
 
 
-def b_oiio_dec(i, o, t, _ctx):
+def b_oiio_dec(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["oiiotool", "--threads", n(t), i, "-o", o], {}
 
 
@@ -252,12 +252,12 @@ ENC_EXT = {
 }
 
 
-def real_format(variant):
+def real_format(variant) -> str:
     return "webp" if variant in ("webp-lossy", "webp-fast") else variant
 
 
-def magick_enc(fmt: str):
-    def build(i, o, t, _ctx):
+def magick_enc(fmt: str) -> BuildFn:
+    def build(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
         return ["magick", "-limit", "thread", n(t), i, "-strip", *MAGICK_ENC_ARGS.get(fmt, []), o], {
             "MAGICK_THREAD_LIMIT": n(t),
             "OMP_NUM_THREADS": n(t),
@@ -266,19 +266,19 @@ def magick_enc(fmt: str):
     return build
 
 
-def ffmpeg_enc(*codec_args: str):
-    def build(i, o, t, _ctx):
+def ffmpeg_enc(*codec_args: str) -> BuildFn:
+    def build(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
         return ["ffmpeg", "-v", "error", "-y", "-threads", n(t), "-i", i, *codec_args, o], {}
 
     return build
 
 
-def b_cjxl(i, o, t, _ctx):
+def b_cjxl(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["cjxl", i, o, "-d", "0", "-e", "3", "--quiet", f"--num_threads={tool_threads(t)}"], {}
 
 
-def b_cwebp(lossy: bool):
-    def build(i, o, t, _ctx):
+def b_cwebp(lossy: bool) -> BuildFn:
+    def build(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
         return [
             "cwebp",
             "-quiet",
@@ -292,51 +292,51 @@ def b_cwebp(lossy: bool):
     return build
 
 
-def b_cjpeg(*extra: str):
-    def build(_i, o, _t, ctx):
+def b_cjpeg(*extra: str) -> BuildFn:
+    def build(_i, o, _t, ctx) -> tuple[list[str], dict[str, str]]:
         return ["cjpeg", "-quality", "90", "-sample", "2x2", *extra, "-outfile", o, ctx["pnm"]], {}
 
     return build
 
 
-def b_opj_enc(_i, o, t, ctx):
+def b_opj_enc(_i, o, t, ctx) -> tuple[list[str], dict[str, str]]:
     return ["opj_compress", "-i", ctx["pnm"], "-o", o, "-threads", n(t)], {}
 
 
-def b_ojph_enc(_i, o, _t, ctx):
+def b_ojph_enc(_i, o, _t, ctx) -> tuple[list[str], dict[str, str]]:
     return ["ojph_compress", "-i", ctx["pnm"], "-o", o, "-reversible", "true"], {}
 
 
-def b_oxipng(i, o, t, _ctx):
+def b_oxipng(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["oxipng", "-o", "2", "--threads", n(t), "--out", o, i], {}
 
 
-def b_cjpegli(i, o, t, _ctx):
+def b_cjpegli(i, o, t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["cjpegli", i, o, "-q", "90", "--num_threads=" + tool_threads(t)], {}
 
 
-def b_piped(tool: str):
+def b_piped(tool: str) -> BuildFn:
     """Netpbm style tool that reads a file and writes the picture to stdout."""
 
-    def build(i, o, _t, ctx):
+    def build(i, o, _t, ctx) -> tuple[list[str], dict[str, str]]:
         return ["sh", "-c", '"$0" "$1" > "$2"', tool, ctx.get("pnm", i), o], {}
 
     return build
 
 
-def b_optipng(i, o, _t, _ctx):
+def b_optipng(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["optipng", "-quiet", "-o2", "-out", o, i], {}
 
 
-def b_pngcrush(i, o, _t, _ctx):
+def b_pngcrush(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return ["pngcrush", "-q", i, o], {}
 
 
-def b_ljt_djpeg(i, o, _t, _ctx):
+def b_ljt_djpeg(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return [str(LJT / "bin" / "djpeg"), "-pnm", "-outfile", o, i], {"LD_LIBRARY_PATH": str(LJT / "lib")}
 
 
-def b_pillow(i, o, _t, _ctx):
+def b_pillow(i, o, _t, _ctx) -> tuple[list[str], dict[str, str]]:
     return [sys.executable, "-I", str(PIL_CONVERT), i, o], {}
 
 
@@ -690,7 +690,7 @@ VERSION_PACKAGES = {
 _versions = {}
 
 
-def crate_versions():
+def crate_versions() -> dict[str, str]:
     text = (ROOT / "Cargo.lock").read_text()
     return dict(re.findall(r'name = "([^"]+)"\nversion = "([^"]+)"', text))
 
@@ -708,7 +708,7 @@ def git_version() -> str:
     return f"0.1.0+src.{sha}{'-dirty' if dirty else ''}"
 
 
-def version_of(impl):
+def version_of(impl) -> str:
     key = impl.tool or impl.rust_id
     if key in _versions:
         return _versions[key]

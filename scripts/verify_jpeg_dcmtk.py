@@ -25,7 +25,7 @@ dicom, fragment, run, png_of = _w.dicom, _w.fragment, _w.run, _w.png_of
 EX = "target/release/examples/"
 
 
-def difference(a, b):
+def difference(a, b) -> tuple | None:
     a, b = a.convert("RGB"), b.convert("RGB")
     if a.size != b.size:
         return None
@@ -47,7 +47,7 @@ def main() -> None:
     results = []
     with tempfile.TemporaryDirectory(dir="tmp") as t:
 
-        def p(n: str):
+        def p(n: str) -> str:
             return os.path.join(t, n)
 
         for src in sys.argv[1:]:

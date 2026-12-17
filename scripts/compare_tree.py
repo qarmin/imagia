@@ -16,7 +16,7 @@ TIMEOUT = 120
 HEIF_PREFIX = Path(__file__).resolve().parent.parent / "tmp/tools/prefix"
 
 
-def run(cmd):
+def run(cmd) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(cmd, capture_output=True, timeout=TIMEOUT)
 
 
@@ -52,7 +52,7 @@ def reference(path, ext, tmp) -> str | None:
     return out if Path(out).exists() else None
 
 
-def measure(a: str, b: str, rgb_only: bool = False):
+def measure(a: str, b: str, rgb_only: bool = False) -> tuple:
     """Largest and mean difference in 1/255 units over colour and alpha, or the size mismatch."""
     sizes = [run(["magick", "identify", "-format", "%wx%h", f + "[0]"]).stdout.decode() for f in (a, b)]
     if sizes[0] != sizes[1]:
@@ -81,7 +81,7 @@ def measure(a: str, b: str, rgb_only: bool = False):
     return worst, sizes
 
 
-def check(path):
+def check(path) -> tuple[str, str, str]:
     ext = path.rsplit(".", 1)[-1].lower()
     try:
         with tempfile.TemporaryDirectory() as tmp:

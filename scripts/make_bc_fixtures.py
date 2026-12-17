@@ -15,7 +15,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "tests/data"
 PER_MODE = int(sys.argv[2]) if len(sys.argv) > 2 else 64
 
 
-def dds(dxgi: int, w: int, h: int, data: bytes):
+def dds(dxgi: int, w: int, h: int, data: bytes) -> bytes:
     hdr = b"DDS " + struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000, h, w, 0, 0, 1) + bytes(44)
     hdr += struct.pack("<8I", 32, 4, 0x30315844, 0, 0, 0, 0, 0)
     hdr += struct.pack("<5I", 0x1000, 0, 0, 0, 0)

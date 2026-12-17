@@ -44,7 +44,7 @@ def wrap(
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
 
-    def us(g: int, e: int, v: int):
+    def us(g: int, e: int, v: int) -> bytes:
         return el(g, e, b"US", struct.pack("<H", v))
 
     pi = photometric.encode()
@@ -82,7 +82,7 @@ def wrap(
 rng = np.random.default_rng(5)
 
 
-def picture(w: int, h: int, spp: int, stored: int, kind: str):
+def picture(w: int, h: int, spp: int, stored: int, kind: str) -> np.ndarray:
     mx = (1 << stored) - 1
     if kind == "noise":
         a = rng.integers(0, mx + 1, (h, w, spp))

@@ -17,7 +17,7 @@ os.makedirs(W, exist_ok=True)
 rng = np.random.default_rng(1)
 
 
-def picture(w: int, h: int, c: int, bits: int):
+def picture(w: int, h: int, c: int, bits: int) -> np.ndarray:
     y, x = np.mgrid[0:h, 0:w]
     base = (x * 3 + y * 5)[..., None] + np.arange(c) * 17
     v = base * ((1 << bits) - 1) // (w * 3 + h * 5 + 40) + rng.integers(0, 1 << max(bits - 5, 1), (h, w, c))
@@ -31,7 +31,7 @@ def write_pnm(path: str, a, bits: int) -> None:
         f.write(a.astype(">u2" if bits > 8 else "u1").tobytes())
 
 
-def read_pnm(path: str):
+def read_pnm(path: str) -> np.ndarray:
     d = Path(path).read_bytes()
     parts, at = [], 0
     while len(parts) < 4:
@@ -48,7 +48,7 @@ def read_pnm(path: str):
     return np.frombuffer(d[at:], dtype=dt, count=w * h * c).reshape(h, w, c).astype(np.int64)
 
 
-def ours_decode(path: str, w: int, h: int, bits: int, c: int, uid: str):
+def ours_decode(path: str, w: int, h: int, bits: int, c: int, uid: str) -> np.ndarray:
     out = path + ".raw"
     subprocess.run(
         [f"{EX}/dicom_frame", uid, str(w), str(h), str(bits), str(c), "RGB" if c == 3 else "MONOCHROME2", path, out],

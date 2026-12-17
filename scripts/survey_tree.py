@@ -51,7 +51,7 @@ WORKERS = 16
 BIN = Path(__file__).resolve().parent.parent / "target/release/examples/survey"
 
 
-def collect(roots):
+def collect(roots) -> list:
     seen = {}
     for root in roots:
         for dirpath, dirs, files in os.walk(root):
@@ -70,7 +70,7 @@ def collect(roots):
     return sorted(seen.values())
 
 
-def spawn():
+def spawn() -> subprocess.Popen:
     return subprocess.Popen([str(BIN)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
 
 

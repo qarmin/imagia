@@ -37,7 +37,7 @@ def predict(plane: bytes, bps) -> bytes:
     return bytes(res)
 
 
-def psd(depth: int, channels: int, mode: int, compression: int):
+def psd(depth: int, channels: int, mode: int, compression: int) -> bytes:
     ps = planes(depth, channels)
     bps = depth // 8
     head = b"8BPS" + struct.pack(">H6xHIIHH", 1, channels, H, W, depth, mode) + struct.pack(">III", 0, 0, 0)

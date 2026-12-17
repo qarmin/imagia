@@ -23,7 +23,7 @@ BLOBS = set()
 APEX = {37377: lambda v: 2**-v, 37378: lambda v: 2 ** (v / 2), 37381: lambda v: 2 ** (v / 2)}
 
 
-def ours(binary, files):
+def ours(binary, files) -> dict:
     out = subprocess.run([binary, *files], capture_output=True, text=True, check=False).stdout
     tags = {}
     for line in out.split("\n"):
@@ -50,7 +50,7 @@ def ours(binary, files):
     return tags
 
 
-def theirs(exiftool, files):
+def theirs(exiftool, files) -> dict:
     out = subprocess.run(
         [exiftool, "-j", "-n", "-D", "-G1", "-u", "-b", *files], capture_output=True, text=True, check=False
     ).stdout
@@ -71,7 +71,7 @@ def theirs(exiftool, files):
     return tags
 
 
-def same(a, b):
+def same(a, b) -> bool:
     if isinstance(b, str) and b.startswith("base64:") and all(x.isdigit() for x in a.split()):
         raw = base64.b64decode(b[7:])
         numbers = [int(x) for x in a.split()]

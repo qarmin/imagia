@@ -31,7 +31,7 @@ class Config:
     machine: str
 
 
-def run_proc(argv, env_extra, core, hard_cap_s: int):
+def run_proc(argv, env_extra, core, hard_cap_s: int) -> tuple:
     """(wall seconds, cpu seconds, exit code, stdout, stderr, timed out); the whole process group dies at the cap."""
     full = (["taskset", "-c", str(core)] if core is not None else []) + argv
     env = {**os.environ, **env_extra}
@@ -65,13 +65,13 @@ def run_proc(argv, env_extra, core, hard_cap_s: int):
         )
 
 
-def last_line(text):
+def last_line(text) -> str:
     lines = [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("> ")]
     errors = [line for line in lines if "error" in line.lower()]
     return (errors or lines or [""])[-1][:200]
 
 
-def base_row(cfg, item):
+def base_row(cfg, item) -> dict:
     impl = item.impl
     return {
         "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -106,7 +106,7 @@ def finish_ratio(row, wall, cpu) -> None:
         row["threads_effective"] = max(1, round(ratio))
 
 
-def decode_ref(fmt):
+def decode_ref(fmt) -> str:
     return DECODE_REF.get(fmt, "imagia")
 
 
@@ -128,7 +128,7 @@ def pnm_source(rel) -> str:
     return str(named)
 
 
-def run_rust(cfg, item, core):
+def run_rust(cfg, item, core) -> dict:
     row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     src = str(TMP / item.file)
@@ -175,7 +175,7 @@ def run_rust(cfg, item, core):
     return row
 
 
-def run_tool(cfg, item, core, slot):
+def run_tool(cfg, item, core, slot) -> dict:
     row = base_row(cfg, item)
     impl, t = item.impl, item.threads
     workdir = WORK / f"slot{slot}"
@@ -249,7 +249,7 @@ def run_tool(cfg, item, core, slot):
     return row
 
 
-def run_item(cfg, item, core, slot):
+def run_item(cfg, item, core, slot) -> dict:
     if not item.impl.available():
         row = base_row(cfg, item)
         row.update(

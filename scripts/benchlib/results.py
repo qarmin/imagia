@@ -36,7 +36,7 @@ COLUMNS = [
 RETRY_STATUSES = {"error", "limit_hit", "timeout", "tool_missing"}
 
 
-def key_of(row):
+def key_of(row) -> tuple:
     return (
         row["mode"],
         row["format"],
@@ -50,13 +50,13 @@ def key_of(row):
     )
 
 
-def slot_of(row):
+def slot_of(row) -> tuple:
     """The key without the version: a rerun replaces the rows of every older version."""
     key = key_of(row)
     return key[:7] + key[8:]
 
 
-def read_rows(path):
+def read_rows(path) -> list[dict]:
     """Rows of a CSV in file order; a later row of the same key replaces an earlier one."""
     path = Path(path)
     if not path.exists():

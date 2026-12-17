@@ -44,7 +44,7 @@ def wrap(
     )
     out = b"\0" * 128 + b"DICM" + el(2, 0, b"UL", struct.pack("<I", len(meta))) + meta
 
-    def us(g: int, e: int, v: int):
+    def us(g: int, e: int, v: int) -> bytes:
         return el(g, e, b"US", struct.pack("<H", v))
 
     pi = photometric.encode()

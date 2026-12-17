@@ -16,26 +16,26 @@ import OpenEXR
 from PIL import Image
 
 
-def read_exr(path):
+def read_exr(path) -> np.ndarray:
     with OpenEXR.File(str(path), separate_channels=True) as f:
         channels = f.channels()
         names = [n for n in ("R", "G", "B", "A") if n in channels]
         return np.stack([channels[n].pixels.astype(np.float32) for n in names], axis=-1)
 
 
-def read_pillow(path):
+def read_pillow(path) -> np.ndarray:
     with Image.open(path) as im:
         return np.asarray(im.convert("RGB") if im.mode == "YCbCr" else im)
 
 
-def read_heif(path):
+def read_heif(path) -> np.ndarray:
     import pillow_heif
 
     heif = pillow_heif.open_heif(str(path), convert_hdr_to_8bit=False)
     return np.asarray(heif)
 
 
-def read_imagecodecs(path):
+def read_imagecodecs(path) -> np.ndarray:
     data = path.read_bytes()
     if path.suffix == ".dds":
         return imagecodecs.dds_decode(data)

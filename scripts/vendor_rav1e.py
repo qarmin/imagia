@@ -29,7 +29,7 @@ def sub_re(path: str, pattern: str, new: str, flags=re.MULTILINE) -> None:
     p.write_text(s)
 
 
-def remove_blocks(text, header_regex):
+def remove_blocks(text, header_regex) -> str:
     out, pos = [], 0
     for m in re.finditer(header_regex, text, flags=re.MULTILINE):
         if m.start() < pos:

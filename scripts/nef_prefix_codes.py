@@ -21,7 +21,7 @@ NPIX = int(sys.argv[3]) if len(sys.argv) > 3 else 4000
 d = Path(f).read_bytes()
 
 
-def tiff_ifds(d):
+def tiff_ifds(d) -> tuple:
     le = d[:2] == b"II"
     E = "<" if le else ">"
     out = []
@@ -96,7 +96,7 @@ pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 
 
-def ref(x, y):
+def ref(x, y) -> int:
     i = 2 * (y * pw + x)
     return px[i] << 8 | px[i + 1]
 

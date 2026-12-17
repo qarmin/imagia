@@ -28,11 +28,11 @@ MODES = {
 }
 
 
-def split(value):
+def split(value) -> list[str] | None:
     return [v for v in value.split(",") if v] if value else None
 
 
-def parse():
+def parse() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command", choices=["run", "status", "list"])
     ap.add_argument("mode", nargs="?", default="slow", choices=list(MODES))
@@ -79,7 +79,7 @@ def parse():
     return ap.parse_args()
 
 
-def cpu_model():
+def cpu_model() -> str:
     """The processor name instead of the host name, so results of equal machines share one key and no host is published."""
     try:
         for line in Path("/proc/cpuinfo").read_text().splitlines():
@@ -118,7 +118,7 @@ class Tee:
             s.flush()
 
 
-def start_log(mode):
+def start_log(mode) -> Path:
     log_dir = plan.TMP / "bench_logs"
     log_dir.mkdir(parents=True, exist_ok=True)
     path = log_dir / f"{mode}-{time.strftime('%Y%m%d-%H%M%S')}.log"
@@ -166,7 +166,7 @@ def main() -> None:
         return None
     by_key = {results.key_of(r): r for r in rows}
 
-    def pending(k):
+    def pending(k) -> bool:
         if a.rerun == "all" or k not in by_key:
             return True
         return a.rerun == "failed" and by_key[k]["status"] in results.RETRY_STATUSES | {"mismatch"}

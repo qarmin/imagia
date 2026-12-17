@@ -19,7 +19,7 @@ class Item:
         self.threads = threads
 
     @property
-    def op(self):
+    def op(self) -> str:
         return self.impl.op
 
     def label(self) -> str:
@@ -27,7 +27,7 @@ class Item:
         return f"{self.format} {self.file} {self.op} {name} {self.threads}t"
 
 
-def corpus_files(roots):
+def corpus_files(roots) -> list[tuple[str, str]]:
     """(format, relative path) of every decodable corpus file, sorted."""
     found = []
     for root in roots:
@@ -61,7 +61,7 @@ def build_plan(
     smoke: bool = False,
     roots=None,
     largest: bool = False,
-):
+) -> list:
     multi = mode != "ultrafast"
     plan = []
 

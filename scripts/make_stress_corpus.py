@@ -18,7 +18,7 @@ PHOTO = ROOT / "tmp" / "bench_corpus" / "png" / "src00-2048x1536-explicit-rgb8.p
 JPEG_DIR = ROOT / "tmp" / "bench_corpus" / "jpeg"
 
 
-def run(cmd, **kw: object):
+def run(cmd, **kw: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
 
 
@@ -160,7 +160,7 @@ def make_sources() -> None:
     (SRC / ".done2").touch()
 
 
-def jxl_cases():
+def jxl_cases() -> list:
     c = []
     rgb = "rgb600x400.png"
 
@@ -347,7 +347,7 @@ def jxl_cases():
     return c
 
 
-def run_jxl_case(case):
+def run_jxl_case(case) -> tuple[str, str | None]:
     name, src, args = case
     out = OUT / "jxl" / f"{name}.jxl"
     path = Path(src) if Path(src).is_absolute() else SRC / src
@@ -358,7 +358,7 @@ def run_jxl_case(case):
     return name, None
 
 
-def j2k_cases():
+def j2k_cases() -> list:
     c = []
 
     def add(name: str, src: str, *args: str | float | Path, ext="j2k") -> None:
@@ -536,7 +536,7 @@ def j2k_cases():
     return c
 
 
-def run_j2k_case(case):
+def run_j2k_case(case) -> tuple[str, str | None]:
     name, src, args, ext = case
     out = OUT / "j2k" / f"{name}.{ext}"
     path = SRC / src
@@ -547,7 +547,7 @@ def run_j2k_case(case):
     return name, None
 
 
-def ffmpeg_j2k_cases():
+def ffmpeg_j2k_cases() -> list:
     out = []
     for name, args in [
         ("ffmpeg-pred0", ["-pred", "0"]),
@@ -566,11 +566,11 @@ def ffmpeg_j2k_cases():
     return out
 
 
-def jp2_box(kind: bytes, payload: bytes):
+def jp2_box(kind: bytes, payload: bytes) -> bytes:
     return (8 + len(payload)).to_bytes(4, "big") + kind + payload
 
 
-def jp2_file(codestream, width: int, height: int, components: int, bpc: int, enumcs: int, *extra_boxes: bytes):
+def jp2_file(codestream, width: int, height: int, components: int, bpc: int, enumcs: int, *extra_boxes: bytes) -> bytes:
     header = jp2_box(
         b"ihdr",
         height.to_bytes(4, "big") + width.to_bytes(4, "big") + components.to_bytes(2, "big") + bytes([bpc, 7, 0, 0]),
@@ -584,7 +584,7 @@ def jp2_file(codestream, width: int, height: int, components: int, bpc: int, enu
     )
 
 
-def raw_codestream(png, *args: str | float | Path, cache=None):
+def raw_codestream(png, *args: str | float | Path, cache=None) -> bytes:
     """Lossless codestream of `png` made by opj_compress (JP2 wrappers are written by hand around it)."""
     if cache is None:
         cache = []
@@ -595,7 +595,7 @@ def raw_codestream(png, *args: str | float | Path, cache=None):
     return out.read_bytes()
 
 
-def palette_boxes(colors, depth: int, columns: int):
+def palette_boxes(colors, depth: int, columns: int) -> tuple[bytes, bytes]:
     """pclr and cmap for `columns` columns of 8-bit (or `depth`-bit) entries; entries are 3 or 4 byte rows."""
     pclr = (
         len(colors).to_bytes(2, "big")

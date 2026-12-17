@@ -1965,7 +1965,7 @@ def gen_more(out: Output, m: Master) -> None:
     ycc = m.rgb.convert("YCbCr")
     y_plane, _cb_plane, _cr_plane = (b.tobytes() for b in ycc.split())
 
-    def half(band):
+    def half(band) -> bytes:
         return band.resize(((w + 1) // 2, (h + 1) // 2), Image.BOX).tobytes()
 
     sub = m.workdir / f"{m.name}_ycc420.raw"
@@ -2033,7 +2033,7 @@ def png_insert(data: bytes, chunks: list[tuple[bytes, bytes]]) -> bytes:
     """Inserts the (type, body) chunks right before the first IDAT."""
     import zlib
 
-    def pack(kind, body):
+    def pack(kind, body) -> bytes:
         return len(body).to_bytes(4, "big") + kind + body + zlib.crc32(kind + body).to_bytes(4, "big")
 
     out, at, done = [data[:8]], 8, False
@@ -2074,7 +2074,7 @@ def gen_extra(out: Output, m: Master) -> None:
         width, height = size or (w, h)
         out.record(fmt, p, width, height, channels, bits)
 
-    def magick_bytes(name: str, *args: str):
+    def magick_bytes(name: str, *args: str) -> bytes:
         p = m.workdir / name
         run("magick", *args[:-1], args[-1] + str(p))
         return p.read_bytes()
@@ -2135,7 +2135,7 @@ def gen_extra(out: Output, m: Master) -> None:
         data[12:14] = (7).to_bytes(2, "little")
         put("ico", "cur-hotspot", "cur", bytes(data), 4, 8, size=side)
 
-    def tga(pixel_type: int, bpp: int, pixels: bytes, descriptor: int, extension: bytes | None = None):
+    def tga(pixel_type: int, bpp: int, pixels: bytes, descriptor: int, extension: bytes | None = None) -> bytes:
         head = (
             bytes([0, 0, pixel_type])
             + bytes(9)
@@ -2156,7 +2156,9 @@ def gen_extra(out: Output, m: Master) -> None:
     put("tga", "rgb-extension-area", "tga", tga(2, 24, bgr, 0x20, extension), 3, 8)
     put("tga", "rgba-extension-alpha", "tga", tga(2, 32, bgra, 0x20 | 8, extension), 4, 8)
 
-    def bmp(header_size: int, bit_count: int, compression: int, pixels: bytes, masks: bytes = b"", height=None):
+    def bmp(
+        header_size: int, bit_count: int, compression: int, pixels: bytes, masks: bytes = b"", height=None
+    ) -> bytes:
         info = (
             struct.pack(
                 "<IiiHHIIiiII",
@@ -2247,7 +2249,7 @@ def gen_extra(out: Output, m: Master) -> None:
         )
         out.record("jpeg", p16, w, h, 3, 8)
 
-    def tiff(samples_per_pixel: int, bits_per_sample: int, photometric: int, data: bytes, extra=()):
+    def tiff(samples_per_pixel: int, bits_per_sample: int, photometric: int, data: bytes, extra=()) -> bytes:
         entries: list[tuple[int, int, int, int | tuple[int, ...]]] = [
             (256, 4, 1, w),
             (257, 4, 1, h),
@@ -2305,7 +2307,7 @@ def gen_extra(out: Output, m: Master) -> None:
         (m.rgb if pf == "BC5" else m.rgba).save(target, pixel_format=pf)
         out.record("dds", target, w, h, 3 if pf == "BC5" else 4, 8)
 
-    def tiff_ycbcr(data: bytes, luma=None, reference=None):
+    def tiff_ycbcr(data: bytes, luma=None, reference=None) -> bytes:
         def rat(vals) -> bytes:
             return b"".join(struct.pack("<II", round(v * 10000), 10000) for v in vals)
 
@@ -2447,7 +2449,9 @@ def gen_closeout(out: Output, m: Master) -> None:
     ppm16 = m.workdir / f"{m.name}_rgb16.ppm"
     icc_png = m.workdir / f"{m.name}_icc.png"
 
-    def tool(fmt: str, name: str, ext: str, exe: str, args, channels: int, bits: int, size=None, stdout=False):
+    def tool(
+        fmt: str, name: str, ext: str, exe: str, args, channels: int, bits: int, size=None, stdout=False
+    ) -> Path | None:
         if not have(exe):
             out.skip(f"{fmt}/{name}", f"{exe} not installed")
             return None

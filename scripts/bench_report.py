@@ -19,7 +19,7 @@ OURS = ("own", "wrapper")
 TIMED = ("ok", "limit_hit", "mismatch", "known_diff")
 
 
-def geomean(values):
+def geomean(values) -> float:
     return math.exp(sum(math.log(max(v, 1e-6)) for v in values) / len(values))
 
 
@@ -27,7 +27,7 @@ def fmt_ms(v) -> str:
     return f"{v:.1f}" if v < 1000 else f"{v:.0f}"
 
 
-def load(paths):
+def load(paths) -> list[dict]:
     """Rows of the CSVs; of several versions of an implementation (rows of older builds stay in the CSV) the last one counts."""
     latest = {}
     for p in paths:
@@ -55,11 +55,11 @@ def check_summary(rs) -> str:
     return ", ".join(parts) or "-"
 
 
-def sizes_of(rs):
+def sizes_of(rs) -> dict[str, float]:
     return {r["file"]: float(r["output_bytes"]) for r in rs if r["output_bytes"] and float(r["output_bytes"]) > 0}
 
 
-def baseline_of(impls):
+def baseline_of(impls) -> tuple:
     """Per-file times of the imagia single-thread row of a section (the 1.00 of the scale)."""
     ours = [
         (len(times), name, times) for (name, kind, _, t), times in impls.items() if kind in OURS and t == 1 and times
@@ -67,7 +67,7 @@ def baseline_of(impls):
     return max(ours, key=lambda o: (o[0], o[1]))[1:] if ours else (None, {})
 
 
-def section(title: str, rows):
+def section(title: str, rows) -> tuple[list[str], list]:
     """Returns (lines, rows without any timed result): those are reported at the end of the document, not here."""
     groups = defaultdict(list)
     for r in rows:
@@ -115,7 +115,7 @@ def section(title: str, rows):
     return [*out, ""], no_result
 
 
-def no_result_section(rows):
+def no_result_section(rows) -> list[str]:
     groups = defaultdict(Counter)
     for r in rows:
         groups[(r["mode"], r["format"], r["operation"], r["implementation"], r["group"], r["threads_requested"])][
@@ -147,7 +147,7 @@ def label_of(key) -> str:
     return f"{fmt} {op}" if group in ("decode", f"{fmt}-default") else f"{group} {op}"
 
 
-def group_ratios(rows):
+def group_ratios(rows) -> dict:
     """{(ours name, threads): {group key: (ratio, winner, files)}}: ours divided by the fastest other implementation per file (geometric mean).
 
     The others are the rows with the same thread count, plus the one-thread rows of implementations that cannot use threads at all; rows with a mismatching output are not references."""
@@ -229,7 +229,7 @@ def summary_lines(rows, mode) -> list[str]:
     return out
 
 
-def problems_section(rows):
+def problems_section(rows) -> list[str]:
     bad = sorted(
         (r for r in rows if r["status"] in results.RETRY_STATUSES | {"mismatch"} and r["status"] != "tool_missing"),
         key=lambda r: (r["mode"], r["status"], r["format"], r["file"], r["implementation"], r["threads_requested"]),
@@ -252,7 +252,7 @@ def problems_section(rows):
     return [*out, ""]
 
 
-def known_section(rows):
+def known_section(rows) -> list[str]:
     shown = Counter(
         (r["implementation"], r["format"], r["note"]) for r in rows if r["status"] in ("known_diff", "unsupported")
     )

@@ -10,7 +10,7 @@ pw, ph = map(int, hdr[1].split())
 px = hdr[3]
 
 
-def ref(x: int, y: int):
+def ref(x: int, y: int) -> int:
     i = 2 * (y * pw + x)
     return px[i] << 8 | px[i + 1]
 

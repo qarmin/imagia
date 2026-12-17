@@ -224,8 +224,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (the permanent exceptions in that list have a reason and are not listed here).
 
 - `ANN001` (unannotated-parameter): 328 sites
-- `ANN201` (missing-return-annotation-for-public-function): 115 sites
-- `ANN202` (missing-return-annotation-for-private-function): 24 sites
 
 ## Python type checking
 

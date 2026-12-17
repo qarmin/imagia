@@ -33,11 +33,11 @@ RAWLER_DUMP = os.path.join(ROOT, "verify/target/release/examples/rawler_dump")
 WORK = os.path.join(ROOT, "tmp/test_out/raw_verify", str(os.getpid()))
 
 
-def run(cmd):
+def run(cmd) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=600)
 
 
-def shifted_grid(own, ref):
+def shifted_grid(own, ref) -> list:
     """Our 6x6 colour grid (origin at our active area) moved to LibRaw's origin (its left and top margins)."""
     grid = own["cfa6"].split()
     try:
@@ -48,7 +48,7 @@ def shifted_grid(own, ref):
     return [grid[((y + dy) % 6) * 6 + (x + dx) % 6] for y in range(6) for x in range(6)]
 
 
-def parse_report(text):
+def parse_report(text) -> dict:
     fields = {}
     for line in text.splitlines():
         if "=" in line:
@@ -57,7 +57,7 @@ def parse_report(text):
     return fields
 
 
-def read_pnm(path):
+def read_pnm(path) -> tuple:
     with open(path, "rb") as f:
         data = f.read()
     parts, pos = [], 0
@@ -79,7 +79,7 @@ def read_pnm(path):
     return w, h, channels, samples
 
 
-def unflip(w: int, h: int, samples, flip: int):
+def unflip(w: int, h: int, samples, flip: int) -> tuple:
     """LibRaw's developed picture (turned by `flip`: 3 half turn, 5 quarter left, 6 quarter right) in sensor orientation."""
     if flip not in (3, 5, 6):
         return w, h, samples
@@ -98,7 +98,7 @@ def unflip(w: int, h: int, samples, flip: int):
     return ow, oh, out
 
 
-def fit_psnr(a, b, stride):
+def fit_psnr(a, b, stride) -> tuple:
     """PSNR of a against b after scaling each of the three channels of a by the least squares gain; also returns the gains."""
     channel_psnr, gains = [], []
     for c in range(3):
@@ -113,7 +113,7 @@ def fit_psnr(a, b, stride):
     return min(channel_psnr), gains
 
 
-def compare_mosaic(ours_path, ref_path):
+def compare_mosaic(ours_path, ref_path) -> tuple[str, str]:
     """Returns (verdict, text); verdict is "same", "near" (rare rounding differences of a DCT decoder) or "differs"."""
     ow, oh, _oc, ours = read_pnm(ours_path)
     rw, rh, _rc, ref = read_pnm(ref_path)
