@@ -10,7 +10,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
 - OpenEXR `Decode::partial` (`exr/mod.rs`: a cut file or a damaged offset table is rebuilt by scanning the chunks, a chunk failing to unpack is left black; scanline and tiled single-part files tested with the corpus, multi-part and deep files only use the table): compare with a file damaged by another tool and OpenEXR's reconstruction (`exrcheck`).
-- JPEG XL `Decode::partial` (skipped groups of truncated modular and VarDCT files; tested with own encoder files only): compare with a truncated `cjxl` file against libjxl's progressive output.
 - DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
 - Kodak DCR white balance (`kodak_dcr.rs`): compare the multipliers of tag `0x0848 + 0x03FC` with LibRaw's.
@@ -110,7 +109,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### JPEG XL
 - Encoder: lossy alpha (modular extra channel next to VarDCT colour), adaptive quantisation (per block `hf_mul`), larger DCT sizes and other transforms, chroma from luma maps, Gaborish and EPF with encoder side compensation, a better quality to distance calibration, threads and speed, effort levels, float and extra-channel encoding, custom primaries and white points, an ICC profile written into the file.
-- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file only skips whole groups (a group with a missing pass is skipped as a whole, a cut in the LF global, LF or HF global section or a single-section frame is an error; progressive passes are not used one by one).
+- Decoder gaps against libjxl: splines against real files, tests for extra channels other than alpha, YCbCr modular frames, noise on modular XYB frames, gamut and tone mapping for HDR to SDR, `Decode::partial` of a truncated file drops a group pass section that is cut as a whole (VarDCT: the passes before it and the LF image are kept) (libjxl uses the part of it that is there), a cut in the LF global, LF or HF global section or a single-section frame is an error, modular groups without data stay empty.
 - Corpus: float lossy, layered animation with blending, extra channels, CICP.
 
 ### PNG

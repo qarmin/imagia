@@ -155,7 +155,7 @@ impl VarDctContext<'_> {
         (sigma, stride)
     }
 
-    /// Decodes one pass group over all passes (`readers[pass]`) and returns its XYB samples; the group sits at `group_origin(group)`.
+    /// Decodes one pass group over the passes `readers[pass]` (a prefix of the frame's passes when the file is cut; none gives the group from the LF image alone) and returns its XYB samples; the group sits at `group_origin(group)`.
     pub(crate) fn decode_pass_group(
         &self,
         lf: &LfGroupData,
@@ -165,7 +165,7 @@ impl VarDctContext<'_> {
     ) -> Result<[SamplePlane; 3]> {
         let h = self.header;
         let hf_global = self.hf_global.ok_or_else(|| bad("HF global section missing"))?;
-        if readers.len() != hf_global.passes.len() {
+        if readers.len() > hf_global.passes.len() {
             return Err(bad("pass reader count"));
         }
         let (bx, by) = self.group_origin(group);

@@ -228,12 +228,11 @@ pub(crate) fn decode_vardct_frame(
             |&group| -> Result<([SamplePlane; 3], Vec<Vec<Piece>>)> {
                 let mut owned = Vec::with_capacity(num_passes as usize);
                 for pass in 0..num_passes {
-                    owned.push(BitReader::new(section_bytes(
-                        data,
-                        start,
-                        &toc,
-                        Section::GroupPass { pass, group },
-                    )?));
+                    match section_bytes(data, start, &toc, Section::GroupPass { pass, group }) {
+                        Ok(bytes) => owned.push(BitReader::new(bytes)),
+                        Err(_) if partial => break,
+                        Err(e) => return Err(e),
+                    }
                 }
                 let mut readers: Vec<&mut BitReader> = owned.iter_mut().collect();
                 decode_group(group, &mut readers)
