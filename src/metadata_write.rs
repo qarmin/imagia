@@ -20,10 +20,36 @@ pub fn embed_metadata(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
         Format::Webp => with_iptc(webp(bytes, meta)?, meta),
         Format::Tiff => with_iptc(tiff(bytes, meta)?, meta),
         Format::Jxl => jxl(bytes, meta),
+        Format::Jpeg2000 | Format::Htj2k => jp2(bytes, meta),
         #[cfg(any(feature = "heif", feature = "avif"))]
         Format::Heif | Format::Avif => crate::codecs::heif::embed::embed(bytes, meta),
         other => Err(Error::unsupported(CODEC, format!("writing into {other:?} files"))),
     }
+}
+
+/// ICC in the `colr` box, EXIF, XMP and IPTC in `uuid` boxes.
+fn jp2(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    let mut out = match &meta.icc {
+        Some(profile) => crate::meta::set_jp2_icc(bytes, profile)?,
+        None => bytes.to_vec(),
+    };
+    if let Some(raw) = &meta.exif {
+        let exif = crate::meta::Exif::parse(raw)?;
+        out = crate::meta::edit_exif(&out, |block| {
+            *block = exif;
+            Ok(())
+        })?
+        .into_owned();
+    }
+    if let Some(raw) = &meta.xmp {
+        let xmp = crate::meta::Xmp::parse(raw)?;
+        out = crate::meta::edit_xmp(&out, |block| {
+            *block = xmp;
+            Ok(())
+        })?
+        .into_owned();
+    }
+    with_iptc(out, meta)
 }
 
 fn corrupt(m: &str) -> Error {

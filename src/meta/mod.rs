@@ -6,6 +6,8 @@ mod exif;
 #[cfg(feature = "gif")]
 mod gif;
 mod iptc;
+mod jp2;
+pub(crate) use jp2::{set_icc as set_jp2_icc, uuids as jp2_uuids};
 #[cfg(any(feature = "heif", feature = "avif"))]
 mod isobmff;
 #[cfg(feature = "jpeg")]
@@ -119,6 +121,7 @@ pub fn inspect(bytes: &[u8]) -> Result<Report> {
             return Err(disabled("heif"));
         }
         Format::Psd => psd::scan(bytes, &mut segments)?,
+        Format::Jpeg2000 | Format::Htj2k => jp2::scan(bytes, &mut segments)?,
         f if has_no_metadata(f) => {}
         f => return Err(Error::unsupported(CODEC, format!("metadata of {f:?} files"))),
     }
@@ -523,6 +526,8 @@ fn frame_raw_iptc(format: Format, datasets: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Ok(webp::frame_iptc(datasets)),
         #[cfg(feature = "png")]
         Format::Png => Ok(png::frame_iptc(datasets)),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_iptc(datasets)
+            .ok_or_else(|| Error::unsupported(CODEC, "an IPTC block of this size in JPEG 2000 files")),
         _ => frame_iptc(format, datasets),
     }
 }
@@ -574,7 +579,10 @@ pub fn edit_iptc(bytes: &[u8], change: impl FnOnce(&mut Iptc) -> Result<()>) -> 
             change,
         );
     }
-    if matches!(Format::detect(bytes), Some(Format::Webp | Format::Png)) {
+    if matches!(
+        Format::detect(bytes),
+        Some(Format::Webp | Format::Png | Format::Jpeg2000 | Format::Htj2k)
+    ) {
         return raw_iptc_editor().run(bytes, change);
     }
     iptc_editor().run(bytes, |block| change(&mut block.iptc))
@@ -939,6 +947,7 @@ fn insert_position(bytes: &[u8], format: Format) -> Result<usize> {
         Format::Jxl => jxl::insert_position(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => gif::insert_position(bytes),
+        Format::Jpeg2000 | Format::Htj2k => jp2::insert_position(bytes),
         _ => None,
     };
     position.ok_or_else(|| Error::unsupported(CODEC, format!("adding EXIF to this {format:?} file")))
@@ -959,6 +968,7 @@ fn frame_exif(format: Format, tiff: &[u8]) -> Result<Vec<u8>> {
         Format::Webp => Some(webp::frame_exif(tiff)),
         #[cfg(feature = "jxl")]
         Format::Jxl => jxl::frame_exif(tiff),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_exif(tiff),
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an EXIF block of this size in {format:?} files")))
@@ -987,6 +997,7 @@ fn frame_xmp(format: Format, xml: &[u8]) -> Result<Vec<u8>> {
         Format::Jxl => jxl::frame_xmp(xml),
         #[cfg(feature = "gif")]
         Format::Gif => Some(gif::frame_xmp(xml)),
+        Format::Jpeg2000 | Format::Htj2k => jp2::frame_xmp(xml),
         _ => None,
     };
     framed.ok_or_else(|| Error::unsupported(CODEC, format!("an XMP packet of this size in {format:?} files")))
