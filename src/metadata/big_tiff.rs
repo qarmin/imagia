@@ -9,6 +9,13 @@ pub(crate) const ENTRY_SIZE: usize = 20;
 pub(crate) const INLINE_SIZE: usize = 8;
 pub(crate) const TAG_ICC: u16 = 34675;
 pub(crate) const TAG_XMP: u16 = 700;
+pub(crate) const TAG_EXIF_IFD: u16 = 0x8769;
+pub(crate) const TAG_GPS_IFD: u16 = 0x8825;
+pub(crate) const TAG_INTEROP_IFD: u16 = 0xA005;
+const TYPE_LONG8: u16 = 16;
+const TYPE_SLONG8: u16 = 17;
+const TYPE_IFD8: u16 = 18;
+const LONG_SIZE: usize = 4;
 const TAG_ORIENTATION: u16 = 0x0112;
 pub(crate) const TYPE_BYTE: u16 = 1;
 const TYPE_ASCII: u16 = 2;
@@ -44,10 +51,13 @@ pub(crate) fn first_directory(bytes: &[u8]) -> Option<usize> {
 }
 
 pub(crate) fn entries(bytes: &[u8]) -> Vec<Entry> {
+    first_directory(bytes)
+        .map(|ifd| entries_at(bytes, ifd))
+        .unwrap_or_default()
+}
+
+pub(crate) fn entries_at(bytes: &[u8], ifd: usize) -> Vec<Entry> {
     let mut out = Vec::new();
-    let Some(ifd) = first_directory(bytes) else {
-        return out;
-    };
     let count = uint(bytes, ifd, COUNT_SIZE).unwrap_or(0);
     for i in 0..usize::try_from(count).unwrap_or(0) {
         let at = ifd + COUNT_SIZE + i * ENTRY_SIZE;
@@ -65,6 +75,29 @@ pub(crate) fn entries(bytes: &[u8]) -> Vec<Entry> {
     out
 }
 
+/// The offset stored in a directory pointer tag (LONG, IFD or the 8-byte variants) of the directory at `ifd`.
+pub(crate) fn pointer(bytes: &[u8], ifd: usize, tag: u16) -> Option<usize> {
+    let entry = entries_at(bytes, ifd).into_iter().find(|e| e.tag == tag)?;
+    let size = if matches!(entry.kind, TYPE_LONG8 | TYPE_SLONG8 | TYPE_IFD8) {
+        INLINE_SIZE
+    } else {
+        LONG_SIZE
+    };
+    usize::try_from(uint(bytes, entry.field, size)?).ok()
+}
+
+pub(crate) const POINTER_KIND: u16 = TYPE_IFD8;
+
+/// The bytes of a value of `size` bytes, inline or at the offset in its field.
+pub(crate) fn value_bytes<'a>(bytes: &'a [u8], entry: &Entry, size: usize) -> Option<&'a [u8]> {
+    if size <= INLINE_SIZE {
+        bytes.get(entry.field..entry.field + size)
+    } else {
+        let offset = usize::try_from(uint(bytes, entry.field, 8)?).ok()?;
+        bytes.get(offset..offset.checked_add(size)?)
+    }
+}
+
 /// The bytes of a byte, ASCII or undefined typed value of the first directory.
 pub(crate) fn raw_value(bytes: &[u8], tag: u16) -> Option<&[u8]> {
     let entry = entries(bytes).into_iter().find(|e| e.tag == tag)?;
@@ -72,12 +105,7 @@ pub(crate) fn raw_value(bytes: &[u8], tag: u16) -> Option<&[u8]> {
         return None;
     }
     let size = usize::try_from(entry.count).ok()?;
-    if size <= INLINE_SIZE {
-        bytes.get(entry.field..entry.field + size)
-    } else {
-        let offset = usize::try_from(uint(bytes, entry.field, 8)?).ok()?;
-        bytes.get(offset..offset.checked_add(size)?)
-    }
+    value_bytes(bytes, &entry, size)
 }
 
 pub(super) fn read(bytes: &[u8]) -> Metadata {

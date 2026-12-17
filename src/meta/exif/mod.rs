@@ -4,6 +4,8 @@
 #![cfg_attr(not(feature = "metadata"), allow(dead_code, reason = "used by the editing code"))]
 
 #[cfg(feature = "metadata")]
+mod big_tiff;
+#[cfg(feature = "metadata")]
 mod edit;
 #[cfg(feature = "metadata")]
 pub(crate) mod tags;

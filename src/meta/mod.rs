@@ -623,6 +623,9 @@ fn on_file(path: &Path, edit: impl FnOnce(&mut Vec<u8>) -> Result<bool>) -> Resu
 /// file is borrowed when nothing changed. Files without EXIF get the block at the container's usual place.
 pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
     if Format::detect(bytes) == Some(Format::Tiff) {
+        if crate::metadata::big_tiff::is_big(bytes) {
+            return edit_big_tiff_exif(bytes, change);
+        }
         return edit_tiff(bytes, |exif| change(exif));
     }
     if matches!(Format::detect(bytes), Some(Format::Heif | Format::Avif)) {
@@ -650,20 +653,23 @@ pub fn edit_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> 
 /// For TIFF files the EXIF block is the file itself: tags of the first directory (the Exif and GPS directories hang off
 /// it) are changed in place, the image data stays where it is.
 fn tiff_exif(bytes: &[u8]) -> Result<Exif> {
-    if !tiff_is_classic(bytes) {
-        return Err(Error::unsupported(CODEC, "reading the tags of a BigTIFF file"));
+    if crate::metadata::big_tiff::is_big(bytes) {
+        return big_tiff_exif(bytes);
     }
     Exif::parse_file(bytes)
 }
 
-#[cfg(feature = "tiff")]
-fn tiff_is_classic(bytes: &[u8]) -> bool {
-    tiff::is_classic(bytes)
+#[cfg(feature = "metadata")]
+fn big_tiff_exif(bytes: &[u8]) -> Result<Exif> {
+    Exif::from_big_tiff(bytes)
 }
 
-#[cfg(not(feature = "tiff"))]
-fn tiff_is_classic(_: &[u8]) -> bool {
-    false
+#[cfg(not(feature = "metadata"))]
+fn big_tiff_exif(_: &[u8]) -> Result<Exif> {
+    Err(Error::FeatureDisabled {
+        what: "reading the tags of a BigTIFF file",
+        feature: "metadata",
+    })
 }
 
 /// HEIF and AVIF: the item is replaced by `embed_metadata` (which rewrites the item tables and offsets), or removed when
@@ -808,6 +814,27 @@ fn edit_tiff_block<T: Clone + PartialEq>(
     })
 }
 
+#[cfg(feature = "metadata")]
+fn edit_big_tiff_exif(bytes: &[u8], change: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    let before = Exif::from_big_tiff(bytes)?;
+    let mut after = before.clone();
+    change(&mut after)?;
+    let changes = after.big_tiff_changes(&before, bytes[0] == b'I');
+    if changes.is_empty() {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    crate::metadata_write::big_tiff::edit_tree(bytes, &changes).map(Cow::Owned)
+}
+
+#[cfg(not(feature = "metadata"))]
+fn edit_big_tiff_exif(_: &[u8], _: impl FnOnce(&mut Exif) -> Result<()>) -> Result<Cow<'_, [u8]>> {
+    Err(Error::FeatureDisabled {
+        what: "changing the tags of a BigTIFF file",
+        feature: "metadata",
+    })
+}
+
+#[cfg(feature = "metadata")]
 fn edit_big_tiff_block<T: Clone + PartialEq>(
     bytes: &[u8],
     id: u16,
@@ -830,14 +857,9 @@ fn edit_big_tiff_block<T: Clone + PartialEq>(
     if block == before {
         return Ok(Cow::Borrowed(bytes));
     }
-    let data = serialize(&block);
     let kind = if id == XMP_TAG { TYPE_BYTE } else { TYPE_UNDEFINED };
-    let change = Change {
-        tag: id,
-        kind,
-        value: (!is_empty(&block)).then_some(data.as_slice()),
-    };
-    edit(bytes, &[change]).map(Cow::Owned)
+    let change = Change::bytes(id, kind, (!is_empty(&block)).then(|| serialize(&block)));
+    edit(bytes, vec![change]).map(Cow::Owned)
 }
 
 /// Like [`edit_exif`] in place; returns whether the file changed.

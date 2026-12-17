@@ -293,8 +293,3 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
     }
     Ok(Some(data))
 }
-
-/// Offset of the directory chain is rewritten by edits, so only classic TIFF can be edited as an EXIF block.
-pub(super) fn is_classic(bytes: &[u8]) -> bool {
-    matches!(bytes.get(..4), Some(b"II*\0" | b"MM\0*"))
-}
