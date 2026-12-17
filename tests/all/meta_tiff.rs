@@ -279,3 +279,60 @@ fn metadata_struct_carries_iptc_of_tiff() {
     assert_eq!(read_iptc(&embedded).unwrap().unwrap().get("Keywords"), ["k1", "k2"]);
     assert_eq!(decode(&embedded).unwrap(), decode(&tiff()).unwrap());
 }
+
+#[test]
+fn icc_and_xmp_are_embedded_in_big_tiff_files() {
+    let image = Image::from_u8(
+        40,
+        24,
+        ColorType::Rgb,
+        (0..40 * 24 * 3).map(|i| (i * 11 % 251) as u8).collect(),
+    )
+    .unwrap();
+    let xmp = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq><rdf:li>Bob</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>"#.to_vec();
+    let icc: Vec<u8> = (0..300).map(|i| (i * 7 % 256) as u8).collect();
+    {
+        let compression = imagia::TiffCompression::None;
+        let plain = image
+            .encode(Encode::BigTiff {
+                compression,
+                tile: None,
+            })
+            .unwrap();
+        let meta = imagia::Metadata {
+            icc: Some(icc.clone()),
+            xmp: Some(xmp.clone()),
+            ..Default::default()
+        };
+        let tagged = imagia::embed_metadata(&plain, &meta).unwrap();
+        assert_eq!(&tagged[2..4], &43u16.to_le_bytes());
+        let back = imagia::metadata(&tagged).unwrap();
+        assert_eq!(back.icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(back.xmp.as_deref(), Some(xmp.as_slice()));
+        assert_eq!(decode(&tagged).unwrap(), decode(&plain).unwrap());
+        let replaced = imagia::embed_metadata(
+            &tagged,
+            &imagia::Metadata {
+                xmp: Some(b"<x/>".to_vec()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let back = imagia::metadata(&replaced).unwrap();
+        assert_eq!(back.icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(back.xmp.as_deref(), Some(b"<x/>".as_slice()));
+        if have("exiftool", "-ver") {
+            let d = dir("big_embed");
+            let path = d.join("tagged.tif");
+            std::fs::write(&path, &tagged).unwrap();
+            let listing = exiftool(&path, &["-a", "-G1", "-s"]);
+            assert!(listing.contains("Bob"), "{listing}");
+            assert!(listing.contains("ICC") || listing.contains("Profile"), "{listing}");
+        }
+        let exif = imagia::Metadata {
+            exif: Some(vec![0; 8]),
+            ..Default::default()
+        };
+        imagia::embed_metadata(&plain, &exif).unwrap_err();
+    }
+}

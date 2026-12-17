@@ -3,6 +3,7 @@
 //! Supported: JPEG, PNG (`png` feature for the ICC profile and compressed XMP), WebP, TIFF and DNG (profile, XMP,
 //! orientation from IFD0), camera raw containers (CR3, MRW: their TIFF block as EXIF; RAF, RW2: the EXIF of the embedded JPEG), GIF (XMP application extension), BMP (embedded ICC profile of V5 headers), JPEG XL containers (EXIF and XMP boxes), PSD image resources, JP2 boxes (ICC and XMP); `comments` come from GIF, JPEG, PNG and TGA. Other formats give an empty result.
 
+mod big_tiff;
 mod resolution;
 
 pub use resolution::{Resolution, ResolutionUnit};
@@ -173,6 +174,9 @@ fn exif_orientation(exif: &[u8]) -> Option<Orientation> {
 }
 
 fn tiff(bytes: &[u8]) -> Metadata {
+    if big_tiff::is_big(bytes) {
+        return big_tiff::read(bytes);
+    }
     let mut meta = Metadata::default();
     let Some(r) = tiff_reader(bytes) else { return meta };
     for (tag, kind, count, field) in ifd0_entries(&r) {

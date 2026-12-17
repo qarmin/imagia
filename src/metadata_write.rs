@@ -1,7 +1,9 @@
-//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (classic TIFF too, and JPEG XL, where the ICC profile is written into the codestream header), without
+//! Writing EXIF, ICC and XMP into finished JPEG, PNG and WebP files (TIFF and `BigTIFF` too, the latter without EXIF and IPTC, and JPEG XL, where the ICC profile is written into the codestream header), without
 //! touching the pixel data. Existing segments of the kinds being written are replaced.
 
 use crate::{Error, Format, Metadata, Result};
+
+mod big_tiff;
 
 const CODEC: &str = "metadata";
 const XMP_JPEG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -197,10 +199,13 @@ fn webp(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
 /// (tag 700) added; the image data stays where it is. An EXIF block is appended with its offsets rebased and its
 /// first directory merged into the first directory of the file (same byte order as the file only).
 fn tiff(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
+    if big_tiff::is_big(bytes) {
+        return big_tiff::embed(bytes, meta);
+    }
     let little = match bytes.get(..4) {
         Some(b"II*\0") => true,
         Some(b"MM\0*") => false,
-        _ => return Err(Error::unsupported(CODEC, "only classic TIFF")),
+        _ => return Err(Error::unsupported(CODEC, "unknown TIFF header")),
     };
     let u16_at = |at: usize| -> Result<u16> {
         let b: [u8; 2] = bytes
@@ -454,12 +459,15 @@ fn push_box(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) -> Result<()> {
 /// bare codestream is wrapped into a container first. The ICC profile of a JPEG XL file is part of its codestream
 /// header, so the codestream is rewritten.
 fn jxl(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
-    let with_icc;
+    let with_icc: Vec<u8>;
     let bytes = match &meta.icc {
+        #[cfg(feature = "jxl")]
         Some(profile) => {
             with_icc = crate::codecs::jxl_dec::embed_icc(bytes, profile)?;
             &with_icc[..]
         }
+        #[cfg(not(feature = "jxl"))]
+        Some(_) => return Err(Error::unsupported(CODEC, "ICC in JPEG XL without the jxl feature")),
         None => bytes,
     };
     let mut boxes: Vec<([u8; 4], &[u8])> = Vec::new();
