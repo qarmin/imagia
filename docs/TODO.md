@@ -10,7 +10,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 
 - WebP lossy `Decode::partial` of multi-partition files (`webp_lossy/mod.rs`: missing or damaged residual partitions are concealed by prediction without residuals; the encoder's multi-partition output only read back by our decoder): compare with a `cwebp`-written multi-partition file (needs the libwebp API) and `dwebp` on a truncated one.
 - OpenEXR `Decode::partial` (`exr/mod.rs`: a cut file or a damaged offset table is rebuilt by scanning the chunks, a chunk failing to unpack is left black; scanline and tiled single-part files tested with the corpus, multi-part and deep files only use the table): compare with a file damaged by another tool and OpenEXR's reconstruction (`exrcheck`).
-- JPEG 2000 `Decode::partial` (`j2k_own/decoder.rs`, `codestream::parse`: tiles after a damaged tile-part are gray, a failing tile is gray, a bad packet ends its tile): tested with own tiled files only; compare with `opj_decompress -allow-partial` on a truncated file.
 - JPEG XL `Decode::partial` (skipped groups of truncated modular and VarDCT files; tested with own encoder files only): compare with a truncated `cjxl` file against libjxl's progressive output.
 - DDS `Decode::frames` (`dds.rs` `decode_pages`): storage order per array slice, cube face and mip level, volume mips per level and depth slice; checked with corpus files and a hand-built volume only, compare with Pillow/texconv on a cube map and a volume with mips.
 - Phase One IIQ (`phase_one.rs`): the Sv2 right shift when `l > n` (floor or truncation), precision codes beyond 12 or below 3, Sv2 field lengths outside 3 to 7, IIQ L/S lengths above 12 bits, the black corrections `0x223`/`0x225` and the developed picture against LibRaw.
@@ -124,7 +123,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: old-style LZW written by libtiff, truncated files.
 
 ### WebP
-- Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), metadata chunks written by the encoder, SIMD.
+- Own VP8 port of libwebp (segments, RD optimisation, filter strength in the encoder), a better VP8L entropy image (tiles are clustered by residual size only), SIMD.
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### JPEG-LS
