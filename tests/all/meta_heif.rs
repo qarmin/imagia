@@ -342,3 +342,88 @@ fn files_without_their_icc_profile_are_read_by_libheif_and_libavif() {
         );
     }
 }
+
+fn boxed(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(body);
+    out
+}
+
+fn infe(id: u16, kind: [u8; 4]) -> Vec<u8> {
+    let mut body = vec![2, 0, 0, 0];
+    body.extend_from_slice(&id.to_be_bytes());
+    body.extend_from_slice(&[0, 0]);
+    body.extend_from_slice(&kind);
+    body.push(0);
+    boxed(*b"infe", &body)
+}
+
+/// Items 1 (primary data in `mdat`), 2 (EXIF) and 3 (kept) with items 2 and 3 stored in `idat`.
+fn idat_file() -> Vec<u8> {
+    const PRIMARY: &[u8] = b"PRIMARY-DATA";
+    const EXIF: &[u8] = b"\0\0\0\0II*\0EXIFDATA";
+    const KEPT: &[u8] = b"KEPT-IN-IDAT";
+    let iloc = |primary_at: u32| {
+        let mut body = vec![1, 0, 0, 0, 0x44, 0, 0, 3];
+        for (id, method, offset, length) in [
+            (1u16, 0u16, primary_at, PRIMARY.len()),
+            (2, 1, 0, EXIF.len()),
+            (3, 1, EXIF.len() as u32, KEPT.len()),
+        ] {
+            body.extend_from_slice(&id.to_be_bytes());
+            body.extend_from_slice(&method.to_be_bytes());
+            body.extend_from_slice(&[0, 0, 0, 1]);
+            body.extend_from_slice(&offset.to_be_bytes());
+            body.extend_from_slice(&(length as u32).to_be_bytes());
+        }
+        boxed(*b"iloc", &body)
+    };
+    let ftyp = boxed(*b"ftyp", b"heic\0\0\0\0heic");
+    let meta = |primary_at: u32| {
+        let mut iinf = vec![0, 0, 0, 0, 0, 3];
+        for (id, kind) in [(1, b"hvc1"), (2, b"Exif"), (3, b"grid")] {
+            iinf.extend_from_slice(&infe(id, *kind));
+        }
+        let mut body = vec![0, 0, 0, 0];
+        body.extend_from_slice(&boxed(*b"iinf", &iinf));
+        body.extend_from_slice(&iloc(primary_at));
+        body.extend_from_slice(&boxed(*b"idat", &[EXIF, KEPT].concat()));
+        boxed(*b"meta", &body)
+    };
+    let primary_at = (ftyp.len() + meta(0).len() + 8) as u32;
+    [ftyp, meta(primary_at), boxed(*b"mdat", PRIMARY)].concat()
+}
+
+fn find_at(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack.windows(needle.len()).position(|w| w == needle).unwrap()
+}
+
+#[test]
+fn items_stored_in_idat_are_cut_out() {
+    let file = idat_file();
+    assert!(inspect(&file).unwrap().kinds().contains(MetadataKinds::EXIF));
+    let stripped = strip_metadata(&file, MetadataKinds::EXIF).unwrap();
+    let exif_len = b"\0\0\0\0II*\0EXIFDATA".len();
+    assert_eq!(stripped.len() + exif_len + infe(2, *b"Exif").len() + 16, file.len());
+    assert!(!stripped.windows(9).any(|w| w == b"EXIFDATA\0" || w == b"II*\0EXIFD"));
+    assert!(inspect(&stripped).unwrap().segments.is_empty());
+
+    let iloc = find_at(&stripped, b"iloc") + 4;
+    let entry = |n: usize| {
+        let at = iloc + 8 + n * 16;
+        let field = |o: usize| u32::from_be_bytes(stripped[at + o..at + o + 4].try_into().unwrap()) as usize;
+        (
+            u16::from_be_bytes([stripped[at], stripped[at + 1]]),
+            field(8),
+            field(12),
+        )
+    };
+    assert_eq!(stripped[iloc + 7], 2);
+    let (id, primary_at, primary_len) = entry(0);
+    assert_eq!(&stripped[primary_at..primary_at + primary_len], b"PRIMARY-DATA");
+    let (id_kept, kept_at, kept_len) = entry(1);
+    assert_eq!((id, id_kept), (1, 3));
+    let idat = find_at(&stripped, b"idat") + 4;
+    assert_eq!(&stripped[idat + kept_at..idat + kept_at + kept_len], b"KEPT-IN-IDAT");
+}
