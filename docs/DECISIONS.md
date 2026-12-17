@@ -124,7 +124,7 @@ The one exception is the own Huffman JPEG decoder: it pads a scan that runs out 
 - `proc` is a feature without dependencies and not part of `all`; it works on `Image` (luminance for analysis, every channel for morphology and warps) and returns masks as 8-bit 0/255 gray images. Algorithms are the plain textbook ones (no SIMD, single thread) and template matching is brute force.
 - TIFF Deflate encoding uses miniz_oxide level 2 with the horizontal predictor: on a 2048x1536 RGB photo it is faster than the tiff crate (61 vs 87 ms) and 31 percent smaller; level 3 was 8 percent smaller still but slower than the tiff crate, level 1 is 20 percent larger than level 2.
 
-- Signed BC6H encoder (`bcn_enc_bc6h.rs`): in delta modes below 16 bits the other endpoints are never written with a negative sum, because Pillow and bcdec decode a wrapped negative sum differently; blocks with mostly negative colours therefore fall back to modes 9, 10 and 13.
+- Signed BC6H: the delta modes wrap the sum of the base and the delta to the endpoint width and sign extend it (as bcdec and the DirectX reference do; our decoder agrees with bcdec on random blocks of every mode, `tests/all/simple_formats.rs`). The encoder (`bcn_enc_bc6h.rs`) never writes a negative sum below 16 bits in a delta mode, because Pillow decodes it differently; blocks with mostly negative colours therefore fall back to modes 9, 10 and 13.
 - TODO decision: text drawing on raster images (`draw_text`, `text_size`, TTF loading; photon and imagekit2 need it). Not planned now; text is handled only inside the SVG renderer (`src/codecs/svg/text/`, which could be reused). If it ever comes: an optional feature, not part of the default build.
 
 ## External programs in tests

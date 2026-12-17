@@ -1,5 +1,8 @@
 #!/usr/bin/env python3 -I
-"""Writes tests/data/bc7.dds, bc7.rgba, bc6h.dds, bc6h.rgb, bc6h_signed.dds and bc6h_signed.rgb: random BC7 and BC6H blocks (PER_MODE per mode) and the Pillow decoding of them."""
+"""Writes tests/data/bc7.dds, bc7.rgba, bc6h.dds, bc6h.rgb, bc6h_signed.dds and bc6h_signed.rgb: random BC7 and BC6H blocks (PER_MODE per mode) and their decoding: Pillow for BC7 and unsigned BC6H, bcdec (imagecodecs) clamped to 8 bits for signed BC6H, because Pillow does not sign extend the wrapped sum of the delta modes.
+
+uv run --no-project --with pillow --with numpy --with imagecodecs python -I scripts/make_bc_fixtures.py
+"""
 
 import io
 import random
@@ -8,10 +11,13 @@ import sys
 import warnings
 from pathlib import Path
 
+import imagecodecs
+import numpy as np
 from PIL import Image
 
 warnings.simplefilter("ignore")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "tests/data"
+DXGI_BC6H_SF16 = 96
 PER_MODE = int(sys.argv[2]) if len(sys.argv) > 2 else 64
 
 
@@ -48,12 +54,17 @@ def main() -> None:
             b[0] = (b[0] & ~mask & 0xFF) | mode
             blocks += bytes(b)
     h = 14 * PER_MODE // 16 * 4
-    for name, dxgi in (("bc6h", 95), ("bc6h_signed", 96)):
+    for name, dxgi in (("bc6h", 95), ("bc6h_signed", DXGI_BC6H_SF16)):
         d = dds(dxgi, w, h, blocks)
         im = Image.open(io.BytesIO(d))
         im.load()
         Path(f"{OUT}/{name}.dds").write_bytes(d)
-        Path(f"{OUT}/{name}.rgb").write_bytes(im.convert("RGB").tobytes())
+        if dxgi == DXGI_BC6H_SF16:
+            samples = np.clip(imagecodecs.dds_decode(d)[..., :3].astype(np.float32), 0, 1)
+            rgb = np.round(samples * 255).astype(np.uint8).tobytes()
+        else:
+            rgb = im.convert("RGB").tobytes()
+        Path(f"{OUT}/{name}.rgb").write_bytes(rgb)
 
 
 main()

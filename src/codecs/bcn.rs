@@ -601,13 +601,8 @@ pub(super) fn bc6h_block(block: &[u8], signed: bool) -> [[u16; 3]; 16] {
                 continue;
             }
             let delta = sign_extend(raw, delta_bits);
-            // not sign-extended again below 16 bits, as in bcdec: only streams with overflowing deltas differ from the specification
             let sum = (values[channel] + delta) & mask;
-            endpoints[e][channel] = if signed && width >= 16 {
-                sign_extend(sum, width)
-            } else {
-                sum
-            };
+            endpoints[e][channel] = if signed { sign_extend(sum, width) } else { sum };
         }
     }
     for e in &mut endpoints {

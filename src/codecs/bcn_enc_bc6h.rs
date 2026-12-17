@@ -118,7 +118,7 @@ fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool) -> 
                 } else {
                     (0, (1i32 << width) - 1)
                 };
-                // a negative sum below 16 bits is read back differently by Pillow and bcdec, so it is never written
+                // Pillow does not sign extend a wrapped negative sum below 16 bits (docs/EXTERNAL_DEPS.md), so it is never written
                 let floor = if signed && width < 16 { 0 } else { floor };
                 let (lower, upper) = (low.max(floor - base), high.min(ceiling - base));
                 if lower > upper {

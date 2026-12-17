@@ -247,6 +247,16 @@ fn main() {
             true,
         );
     }
+    for (colours, range) in [(2, 1.0), (3, 50.0)] {
+        let blocks = hdr_blocks(48, colours, range);
+        let centred: Vec<f32> = blocks.data().iter().map(|v| v - range / 2.0).collect();
+        let signed = FloatImage::new(blocks.width(), blocks.height(), ColorType::Rgb, centred).unwrap();
+        write(
+            &format!("bc6h_signed_c{colours}_r{range}.dds"),
+            signed.encode_threaded(EncodeFloat::DdsBc6hSigned, 4).unwrap(),
+            true,
+        );
+    }
     let big = u8_picture(1900, 1300);
     write("threads4.png", big.encode_threaded(Encode::Png, 4).unwrap(), false);
     let deflate = Encode::TiffWith {

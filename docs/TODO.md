@@ -35,7 +35,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - Own raw decoder: `scripts/verify_raw_libraw.py` in CI; whether our DCT decoder or LibRaw's differs from libjpeg-turbo on the 12-bit DCT DNG files of two Blackmagic cameras; colour error against real chart shots; non-square CFA patterns in `tests/all/raw_own.rs`; a meaningful run of the `raw_own` fuzz target.
 - Layouts written from memory, compare with real files or another reader: TIFF old-style LZW (libtiff-written file in `tests/data/tiff`), HDR XYZE against a real file, MakerNote parsing against camera files.
 - DICOM YBR_PARTIAL_420 (`dicom.rs` `decode_native_subsampled`): the 2x2 block sample order; dcmtk refuses native 420 frames (the photometric is only valid for MPEG), so it needs an MPEG-2/H.264 file or another reader; JPEG-compressed frames with the YBR_PARTIAL photometrics are not converted.
-- Signed BC6H (`EncodeFloat::DdsBc6hSigned`): only a one-region/two-region sample read by Pillow (clamped to 8 bit, matches); compare with bcdec and a DirectX reader on negative values; the BC6H delta mode with 16 bit endpoints (mode code 15) is never emitted on the test pictures.
+- Signed BC6H (`EncodeFloat::DdsBc6hSigned`): files with negative values are read identically by bcdec; no DirectX reader was tried, and the delta mode with 16 bit endpoints (mode code 15) is never emitted on the test pictures.
 - DNG `MapTable`, `DeltaPerRow`, `DeltaPerColumn` (`opcodes.rs`): table index rounding of the normalised value and the delta units against Adobe's reference SDK; only hand-built lists tested.
 - DNG `WarpRectilinear` (`warp.rs`, applied in list order with `TrimBounds`): the coefficient formula, the normalisation radius (farthest corner) and the pixel centre convention against the Adobe SDK; only an identity and a scaling test.
 - DNG `WarpFisheye` (`warp.rs` `warp_fisheye`, opcode 2): the `atan` radius polynomial `atan(r)*(k0+k1 t^2+...)/r` is from memory of the Adobe SDK; only a hand-built list tested.
@@ -130,7 +130,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - DWAA/DWAB encoder, a test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
 
 ### DDS
-- DDS: BC6H files from an independent encoder, settle which of Pillow and bcdec is right on signed BC6H, BC7 mode 4 from an encoder.
+- DDS: BC6H files from an independent encoder, BC7 mode 4 from an encoder.
 - DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
 
 

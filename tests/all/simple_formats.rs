@@ -541,7 +541,7 @@ fn dds_bc6h_matches_pillow() {
 }
 
 #[test]
-fn dds_bc6h_signed_matches_pillow() {
+fn dds_bc6h_signed_matches_bcdec() {
     let bad = bc6h_mismatches(
         include_bytes!("../data/bc6h_signed.dds"),
         include_bytes!("../data/bc6h_signed.rgb"),
