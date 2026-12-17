@@ -42,7 +42,7 @@ mod image;
 mod limits;
 pub mod meta;
 mod metadata;
-mod metadata_write;
+pub(crate) mod metadata_write;
 pub mod ops;
 #[cfg(feature = "proc")]
 pub mod proc;

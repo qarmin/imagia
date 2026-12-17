@@ -771,6 +771,8 @@ fn edit_tiff_block<T>(
     })
 }
 
+const XMP_TAG: u16 = 0x02BC;
+
 /// Changes the block stored in the tag `id` of a TIFF file.
 #[cfg(feature = "metadata")]
 fn edit_tiff_block<T: Clone + PartialEq>(
@@ -782,6 +784,9 @@ fn edit_tiff_block<T: Clone + PartialEq>(
     serialize: fn(&T) -> Vec<u8>,
     change: impl FnOnce(&mut T) -> Result<()>,
 ) -> Result<Cow<'_, [u8]>> {
+    if crate::metadata::big_tiff::is_big(bytes) {
+        return edit_big_tiff_block(bytes, id, parse, empty, is_empty, serialize, change);
+    }
     edit_tiff(bytes, |exif| {
         let tag = Tag { ifd: Ifd::Primary, id };
         let mut block = match exif.raw_value(tag) {
@@ -795,12 +800,44 @@ fn edit_tiff_block<T: Clone + PartialEq>(
         }
         if is_empty(&block) {
             exif.remove(tag).map(drop)
-        } else if id == 0x02BC {
+        } else if id == XMP_TAG {
             exif.set(tag, Value::Byte(serialize(&block)))
         } else {
             exif.set(tag, Value::Undefined(serialize(&block)))
         }
     })
+}
+
+fn edit_big_tiff_block<T: Clone + PartialEq>(
+    bytes: &[u8],
+    id: u16,
+    parse: fn(&[u8]) -> Result<T>,
+    empty: fn() -> T,
+    is_empty: fn(&T) -> bool,
+    serialize: fn(&T) -> Vec<u8>,
+    change: impl FnOnce(&mut T) -> Result<()>,
+) -> Result<Cow<'_, [u8]>> {
+    use crate::{
+        metadata::big_tiff::{TYPE_BYTE, TYPE_UNDEFINED, raw_value},
+        metadata_write::big_tiff::{Change, edit},
+    };
+    let mut block = match raw_value(bytes, id) {
+        Some(raw) => parse(raw)?,
+        None => empty(),
+    };
+    let before = block.clone();
+    change(&mut block)?;
+    if block == before {
+        return Ok(Cow::Borrowed(bytes));
+    }
+    let data = serialize(&block);
+    let kind = if id == XMP_TAG { TYPE_BYTE } else { TYPE_UNDEFINED };
+    let change = Change {
+        tag: id,
+        kind,
+        value: (!is_empty(&block)).then_some(data.as_slice()),
+    };
+    edit(bytes, &[change]).map(Cow::Owned)
 }
 
 /// Like [`edit_exif`] in place; returns whether the file changed.
@@ -818,7 +855,7 @@ pub fn edit_xmp(bytes: &[u8], change: impl FnOnce(&mut Xmp) -> Result<()>) -> Re
     if Format::detect(bytes) == Some(Format::Tiff) {
         return edit_tiff_block(
             bytes,
-            0x02BC,
+            XMP_TAG,
             Xmp::parse,
             Xmp::default,
             |x| x.properties().is_empty(),

@@ -290,6 +290,10 @@ fn icc_and_xmp_are_embedded_in_big_tiff_files() {
     )
     .unwrap();
     let xmp = br#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq><rdf:li>Bob</rdf:li></rdf:Seq></dc:creator></rdf:Description></rdf:RDF></x:xmpmeta>"#.to_vec();
+    let xmp2 = String::from_utf8(xmp.clone())
+        .unwrap()
+        .replace("Bob", "Carol")
+        .into_bytes();
     let icc: Vec<u8> = (0..300).map(|i| (i * 7 % 256) as u8).collect();
     {
         let compression = imagia::TiffCompression::None;
@@ -313,14 +317,34 @@ fn icc_and_xmp_are_embedded_in_big_tiff_files() {
         let replaced = imagia::embed_metadata(
             &tagged,
             &imagia::Metadata {
-                xmp: Some(b"<x/>".to_vec()),
+                xmp: Some(xmp2.clone()),
                 ..Default::default()
             },
         )
         .unwrap();
         let back = imagia::metadata(&replaced).unwrap();
         assert_eq!(back.icc.as_deref(), Some(icc.as_slice()));
-        assert_eq!(back.xmp.as_deref(), Some(b"<x/>".as_slice()));
+        assert_eq!(back.xmp.as_deref(), Some(xmp2.as_slice()));
+        let with_iptc = edit_iptc(&replaced, |i| i.set("Keywords", &["k1", "k2"]))
+            .unwrap()
+            .into_owned();
+        assert_eq!(read_iptc(&with_iptc).unwrap().unwrap().get("Keywords"), ["k1", "k2"]);
+        let cleared = edit_iptc(&with_iptc, |i| {
+            *i = Iptc::default();
+            Ok(())
+        })
+        .unwrap()
+        .into_owned();
+        assert!(read_iptc(&cleared).unwrap().is_none());
+        let no_xmp = edit_xmp(&cleared, |x| {
+            *x = imagia::meta::Xmp::default();
+            Ok(())
+        })
+        .unwrap()
+        .into_owned();
+        assert!(imagia::metadata(&no_xmp).unwrap().xmp.is_none());
+        assert_eq!(imagia::metadata(&no_xmp).unwrap().icc.as_deref(), Some(icc.as_slice()));
+        assert_eq!(decode(&no_xmp).unwrap(), decode(&plain).unwrap());
         if have("exiftool", "-ver") {
             let d = dir("big_embed");
             let path = d.join("tagged.tif");

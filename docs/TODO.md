@@ -210,7 +210,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - `Decode::strict` for the formats not yet covered (QOI end marker, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files; a JPEG scan that runs out of data is caught only by the own 8-bit Huffman decoder, not by the arithmetic, 12-bit, lossless or hierarchical paths).
 
 ## Metadata
-- BigTIFF: setting tags, `edit_xmp` and IPTC (only `embed_metadata` with ICC and XMP is supported; EXIF and IPTC give an error); shrinking a stripped TIFF instead of zeroing removed values.
+- BigTIFF: setting EXIF tags (`edit_exif`, EXIF in `embed_metadata`; ICC, XMP and IPTC work); shrinking a stripped TIFF instead of zeroing removed values.
 - HEIF and AVIF: image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them, shrinking the file when the ICC profile is removed (the `colr` box becomes a zeroed `free` box and the associations are cleared in place).
 - Listing and editing metadata of RAW, DNG, JPEG 2000 and OpenEXR files; writing XMP structures (full RDF model).
 
