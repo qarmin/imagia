@@ -139,7 +139,6 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### Other
 - Corpus: a few DNG and vendor raw files with a clean licence.
-- Float output for integer-only paths (AVIF/HEIF HDR); `Decode::run` still clamps float images to 16 bit.
 - Animation: HEIF (HEVC) sequences; lazy `Decode::frame_iter` for AVIF sequences, more than 8 bits, the repeat count (`elst`).
 - Metadata: MakerNote sub-IFDs and binary arrays of Canon and Nikon, offset bases of the Pentax, Ricoh, Samsung and Leica headers against camera files, Samsung `STMN`; ICC colour management: `B2A` tables, other output spaces, rendering intents.
 - Gain maps: compare `decode_gain_map`/`encode_ultra_hdr` with libultrahdr and Adobe files (tool), Apple HEIC aux gain maps, PQ/HLG base renditions, ICC colour spaces other than sRGB.
