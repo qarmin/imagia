@@ -253,6 +253,17 @@ pub enum Encode {
         tile: u32,
         parts: u8,
     },
+    /// [`Self::Jpeg2000Lossy`] at the highest quality whose file is at most `max_bytes` (bisection over the quality, about seven encodes); `InvalidArgument` when even quality 0 is larger.
+    Jpeg2000Size {
+        max_bytes: u64,
+        resolutions: u8,
+        codeblock: u8,
+    },
+    /// [`Self::Htj2kLossy`] at the highest quality whose file is at most `max_bytes`, as [`Self::Jpeg2000Size`].
+    Htj2kSize {
+        max_bytes: u64,
+        decompositions: u8,
+    },
     Htj2k {
         decompositions: u8,
         rpcl: bool,
@@ -401,10 +412,13 @@ impl Encode {
             | Self::Jpeg2000With { .. }
             | Self::Jpeg2000Lossy { .. }
             | Self::Jpeg2000LossyTiled { .. }
+            | Self::Jpeg2000Size { .. }
             | Self::Jpeg2000TileParts { .. } => Format::Jpeg2000,
-            Self::Htj2k { .. } | Self::Htj2kLossy { .. } | Self::Htj2kLossyRefined { .. } | Self::Htj2kTiled { .. } => {
-                Format::Htj2k
-            }
+            Self::Htj2k { .. }
+            | Self::Htj2kLossy { .. }
+            | Self::Htj2kLossyRefined { .. }
+            | Self::Htj2kSize { .. }
+            | Self::Htj2kTiled { .. } => Format::Htj2k,
             Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,

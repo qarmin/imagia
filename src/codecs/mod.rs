@@ -89,6 +89,8 @@ pub mod raw_own;
 #[cfg(feature = "rle")]
 pub(crate) mod rle;
 pub(crate) mod strict;
+#[cfg(any(feature = "jpeg2000", feature = "htj2k"))]
+mod target_size;
 #[cfg(feature = "tga")]
 mod tga;
 #[cfg(feature = "tiff")]
@@ -809,6 +811,21 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
                 ..Default::default()
             },
         ),
+        #[cfg(feature = "jpeg2000")]
+        Encode::Jpeg2000Size {
+            max_bytes,
+            resolutions,
+            codeblock,
+        } => target_size::fit(max_bytes, |quality| {
+            j2k::encode_quality(image, resolutions, codeblock, threads, Some(quality))
+        }),
+        #[cfg(feature = "htj2k")]
+        Encode::Htj2kSize {
+            max_bytes,
+            decompositions,
+        } => target_size::fit(max_bytes, |quality| {
+            htj2k::encode(image, decompositions, false, Some(quality), threads)
+        }),
         #[cfg(feature = "htj2k")]
         Encode::Htj2kTiled {
             decompositions,
