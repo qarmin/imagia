@@ -1,13 +1,17 @@
 //! Zstandard compression: greedy hash-chain LZ77, sequences coded with predefined, repeated-symbol or fitted FSE tables, literals Huffman
 //! coded (`huff.rs`), stored raw or as one RLE run. One frame with a 128 KiB window, content checksum, no dictionary.
 
-use super::{Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT, huff::Table};
+use super::{
+    Fse, LL_CODES, LL_DEFAULT, MAGIC, MAX_BLOCK, ML_CODES, ML_DEFAULT, OF_DEFAULT, huff::Table, resolve_offset,
+};
 
 const WINDOW_LOG: u32 = 17;
 const WINDOW: usize = 1 << WINDOW_LOG;
 const MIN_MATCH: usize = 4;
 const HASH_BITS: u32 = 16;
 const CHAIN_DEPTH: usize = 24;
+const REPEAT_CODES: usize = 3;
+const INITIAL_REPS: [usize; 3] = [1, 4, 8];
 
 struct Sequence {
     literals: usize,
@@ -186,8 +190,35 @@ struct Stream {
 /// The tables of the last compressed block that was written: literal length, offset and match length.
 type Tables = [Option<Stream>; 3];
 
-/// Sequence tables and the Huffman table that a following block may repeat.
-type State = (Tables, Option<Table>);
+/// Sequence tables, the Huffman table and the offset history that a following block may repeat.
+struct State {
+    tables: Tables,
+    huffman: Option<Table>,
+    reps: [usize; 3],
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            tables: Tables::default(),
+            huffman: None,
+            reps: INITIAL_REPS,
+        }
+    }
+}
+
+/// Offset value of the smallest repeat code that resolves to `offset`, else the offset plus 3; updates the history like the decoder.
+fn offset_value(offset: usize, literals: usize, reps: &mut [usize; 3]) -> usize {
+    for code in 1..=REPEAT_CODES {
+        let mut trial = *reps;
+        if resolve_offset(code, literals, &mut trial) == Ok(offset) {
+            *reps = trial;
+            return code;
+        }
+    }
+    *reps = [offset, reps[0], reps[1]];
+    offset + REPEAT_CODES
+}
 
 fn ceil_log2(n: usize) -> u32 {
     usize::BITS - n.saturating_sub(1).leading_zeros()
@@ -263,7 +294,8 @@ fn choose_stream(
     }
 }
 
-fn encode_sequences(sequences: &[Sequence], previous: &Tables) -> (Vec<u8>, Tables) {
+fn encode_sequences(sequences: &[Sequence], previous: &State) -> (Vec<u8>, Tables, [usize; 3]) {
+    let mut reps = previous.reps;
     let n = sequences.len();
     let mut ll_sym = Vec::with_capacity(n);
     let mut of_sym = Vec::with_capacity(n);
@@ -272,7 +304,7 @@ fn encode_sequences(sequences: &[Sequence], previous: &Tables) -> (Vec<u8>, Tabl
     for s in sequences {
         let (ll, ll_bits, ll_extra) = length_code(s.literals, &LL_CODES, 16, 0);
         let (ml, ml_bits, ml_extra) = length_code(s.length, &ML_CODES, 32, 3);
-        let of_value = s.offset + 3;
+        let of_value = offset_value(s.offset, s.literals, &mut reps);
         let of = (usize::BITS - 1 - of_value.leading_zeros()) as usize;
         ll_sym.push(ll);
         ml_sym.push(ml);
@@ -283,9 +315,9 @@ fn encode_sequences(sequences: &[Sequence], previous: &Tables) -> (Vec<u8>, Tabl
             (of as u32, (of_value - (1 << of)) as u32),
         ));
     }
-    let ll_stream = choose_stream(&ll_sym, 36, &LL_DEFAULT, 6, 9, previous[0].as_ref());
-    let of_stream = choose_stream(&of_sym, 32, &OF_DEFAULT, 5, 8, previous[1].as_ref());
-    let ml_stream = choose_stream(&ml_sym, 53, &ML_DEFAULT, 6, 9, previous[2].as_ref());
+    let ll_stream = choose_stream(&ll_sym, 36, &LL_DEFAULT, 6, 9, previous.tables[0].as_ref());
+    let of_stream = choose_stream(&of_sym, 32, &OF_DEFAULT, 5, 8, previous.tables[1].as_ref());
+    let ml_stream = choose_stream(&ml_sym, 53, &ML_DEFAULT, 6, 9, previous.tables[2].as_ref());
     let ll = Cells::new(&ll_stream.fse, 36).track(&ll_sym, false);
     let of = Cells::new(&of_stream.fse, 32).track(&of_sym, false);
     let ml = Cells::new(&ml_stream.fse, 53).track(&ml_sym, false);
@@ -310,7 +342,7 @@ fn encode_sequences(sequences: &[Sequence], previous: &Tables) -> (Vec<u8>, Tabl
         out.extend_from_slice(&stream.description);
     }
     out.extend_from_slice(&w.finish());
-    (out, [Some(ll_stream), Some(of_stream), Some(ml_stream)])
+    (out, [Some(ll_stream), Some(of_stream), Some(ml_stream)], reps)
 }
 
 fn literals_section(literals: &[u8], previous: Option<&Table>, out: &mut Vec<u8>) -> Option<Table> {
@@ -367,7 +399,7 @@ fn compressed_block(
         return None;
     }
     let mut body = Vec::new();
-    let huffman = literals_section(&literals, previous.1.as_ref(), &mut body);
+    let huffman = literals_section(&literals, previous.huffman.as_ref(), &mut body);
     let n = sequences.len();
     match n {
         0..128 => body.push(n as u8),
@@ -377,9 +409,9 @@ fn compressed_block(
             body.extend_from_slice(&((n - 0x7F00) as u16).to_le_bytes());
         }
     }
-    let (encoded, tables) = encode_sequences(&sequences, &previous.0);
+    let (encoded, tables, reps) = encode_sequences(&sequences, previous);
     body.extend_from_slice(&encoded);
-    Some((body, (tables, huffman)))
+    Some((body, State { tables, huffman, reps }))
 }
 
 pub(crate) fn compress(data: &[u8]) -> Vec<u8> {
@@ -646,6 +678,54 @@ mod tests {
             .arg(&packed)
             .output()
             .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.stdout, data);
+    }
+
+    fn records(n: usize) -> Vec<u8> {
+        let mut state = 99_u32;
+        let template: Vec<u8> = (0..40).map(|i| (i * 7 + 3) as u8).collect();
+        let mut out = Vec::new();
+        for _ in 0..n {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let mut record = template.clone();
+            record[11] = (state >> 16) as u8;
+            record[27] = (state >> 24) as u8;
+            out.extend_from_slice(&record);
+        }
+        out
+    }
+
+    #[test]
+    fn repeated_offsets_use_the_short_codes() {
+        let mut reps = INITIAL_REPS;
+        assert_eq!(offset_value(100, 5, &mut reps), 103);
+        assert_eq!(reps, [100, 1, 4]);
+        assert_eq!(offset_value(100, 2, &mut reps), 1);
+        assert_eq!(offset_value(1, 2, &mut reps), 2);
+        assert_eq!(reps, [1, 100, 4]);
+        assert_eq!(offset_value(4, 3, &mut reps), 3);
+        assert_eq!(reps, [4, 1, 100]);
+        assert_eq!(offset_value(3, 0, &mut reps), 3);
+        assert_eq!(reps, [3, 4, 1]);
+        assert_eq!(offset_value(4, 0, &mut reps), 1);
+        assert_eq!(reps, [4, 3, 1]);
+    }
+
+    #[test]
+    fn records_with_repeated_offsets_round_trip_and_shrink() {
+        let data = records(4000);
+        let packed = compress(&data);
+        assert_eq!(decompress(&packed, data.len()).unwrap(), data);
+        assert!(packed.len() < data.len() / 9, "{} bytes", packed.len());
+        if crate::external::command("zstd").arg("-V").output().is_err() {
+            return;
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/zstd_enc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("records.zst");
+        std::fs::write(&file, &packed).unwrap();
+        let out = crate::external::command("zstd").arg("-dc").arg(&file).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.stdout, data);
     }

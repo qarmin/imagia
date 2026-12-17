@@ -589,6 +589,31 @@ fn table(
     }
 }
 
+/// Turns an offset value (repeat codes 1 to 3, otherwise the offset plus 3) into the offset and updates the history of the last three.
+pub(super) fn resolve_offset(value: usize, lit_len: usize, reps: &mut [usize; 3]) -> Result<usize, &'static str> {
+    if value > 3 {
+        let offset = value - 3;
+        *reps = [offset, reps[0], reps[1]];
+        return Ok(offset);
+    }
+    match value - 1 + usize::from(lit_len == 0) {
+        0 => Ok(reps[0]),
+        1 => {
+            *reps = [reps[1], reps[0], reps[2]];
+            Ok(reps[0])
+        }
+        2 => {
+            *reps = [reps[2], reps[0], reps[1]];
+            Ok(reps[0])
+        }
+        _ => {
+            let offset = reps[0].checked_sub(1).filter(|&o| o > 0).ok_or("zero repeat offset")?;
+            *reps = [offset, reps[0], reps[1]];
+            Ok(offset)
+        }
+    }
+}
+
 fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: &mut Frame) -> Result<(), Fail> {
     let (lit, used) = literals(block, state)?;
     let mut rest = &block[used..];
@@ -652,29 +677,7 @@ fn compressed_block(block: &[u8], out: &mut Vec<u8>, frame_start: usize, state: 
             ml.update(&mut r);
             of.update(&mut r);
         }
-        let offset = if offset_value > 3 {
-            let o = offset_value - 3;
-            *reps = [o, reps[0], reps[1]];
-            o
-        } else {
-            let index = offset_value - 1 + usize::from(lit_len == 0);
-            match index {
-                0 => reps[0],
-                1 => {
-                    *reps = [reps[1], reps[0], reps[2]];
-                    reps[0]
-                }
-                2 => {
-                    *reps = [reps[2], reps[0], reps[1]];
-                    reps[0]
-                }
-                _ => {
-                    let o = reps[0].checked_sub(1).filter(|&o| o > 0).ok_or("zero repeat offset")?;
-                    *reps = [o, reps[0], reps[1]];
-                    o
-                }
-            }
-        };
+        let offset = resolve_offset(offset_value, lit_len, reps)?;
         if out.len() - block_start + lit_len + match_len > MAX_BLOCK {
             return Err("zstd block content too large");
         }
