@@ -792,10 +792,12 @@ fn check_layout_of(frame: &Frame, adobe_transform: Option<u8>) -> Result<()> {
         1 => Ok(()),
         3 => {
             let c = &frame.comps;
-            if c[1..].iter().any(|c| (c.h, c.v) != (1, 1)) || !matches!((c[0].h, c[0].v), (1 | 2, 1) | (2, 2)) {
+            let (max_h, max_v) = (c[0].h, c[0].v);
+            let divides = |c: &Component| max_h.is_multiple_of(c.h) && max_v.is_multiple_of(c.v);
+            if c.iter().any(|c| c.h > max_h || c.v > max_v || !divides(c)) {
                 return Err(unsupported("sampling factors"));
             }
-            if adobe_transform == Some(0) && (c[0].h, c[0].v) != (1, 1) {
+            if adobe_transform == Some(0) && c[1..].iter().any(|c| (c.h, c.v) != (max_h, max_v)) {
                 return Err(unsupported("subsampled RGB JPEG (Adobe transform 0)"));
             }
             Ok(())
@@ -2138,15 +2140,33 @@ fn upsample_row<const AVX2: bool>(
             odd[dw - 1] = ((sums[dw - 1] * 4 + 7) >> 4) as u8;
             interleave(even, odd, out);
         }
-        _ => {
-            let src = row(if ve == 2 { y / 2 } else { y });
-            let tail = out.len() / 2;
-            let (pairs, remainder) = out.as_chunks_mut::<2>();
-            for (pair, &v) in pairs.iter_mut().zip(src) {
-                *pair = [v, v];
+        (1, 2) if do_fancy => {
+            let r = y / 2;
+            let (other, bias) = if y.is_multiple_of(2) {
+                (r.saturating_sub(1), 1)
+            } else {
+                ((r + 1).min(c.height - 1), 2)
+            };
+            let (near, far) = (row(r), row(other));
+            for ((o, &n), &f) in out.iter_mut().zip(near).zip(far) {
+                *o = ((u16::from(n) * 3 + u16::from(f) + bias) >> 2) as u8;
             }
-            if let (Some(last), Some(&v)) = (remainder.first_mut(), src.get(tail)) {
-                *last = v;
+        }
+        _ => {
+            let src = row(y / ve);
+            if he == 2 {
+                let tail = out.len() / 2;
+                let (pairs, remainder) = out.as_chunks_mut::<2>();
+                for (pair, &v) in pairs.iter_mut().zip(src) {
+                    *pair = [v, v];
+                }
+                if let (Some(last), Some(&v)) = (remainder.first_mut(), src.get(tail)) {
+                    *last = v;
+                }
+            } else {
+                for (chunk, &v) in out.chunks_mut(he).zip(src) {
+                    chunk.fill(v);
+                }
             }
         }
     }
