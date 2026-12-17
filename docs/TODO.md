@@ -209,7 +209,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - Content detection beats the extension: a text file named `.jpg` is `UnknownFormat` and a JPEG named `.nef` decodes (differs from `image`; intended, mention in `docs/COMPARISONS.md` when porting guides are written).
 
 ## API
-- Public module layout: whether `codecs::heif::container` and `codecs::heif::hevc` become `pub(crate)` before 1.0, and what `codecs::jpeg` should expose.
 - `Decode::strict` for the formats not yet covered (QOI end marker, PNM raster size, bare JPEG 2000 EOC, the DDS file size and the PSD sections and raw or RLE image data and the TGA pixel data and footer are checked), inside HEIF/AVIF, JPEG XL and JP2 (the box walk covers the top level, the JPEG XL signature, `ftyp` and `jxlc`/`jxlp` structure and the container boxes `meta`, `moov`, `iprp`, `ipco` and the like and `jp2h`, but not the other box contents or the codestreams) and the other formats (TIFF checks the IFD chain, entry values and strip/tile extents, but not sub-IFDs or trailing data), and checksum failures inside entropy data (WebP VP8 partitions; JPEG restart markers are checked for order and count, but not the DRI of lossless or DNL files; a JPEG scan that runs out of data is caught only by the own 8-bit Huffman decoder, not by the arithmetic, 12-bit, lossless or hierarchical paths).
 - Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags; `embed_metadata` only adds.
 

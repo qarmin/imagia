@@ -6,18 +6,18 @@
 
 #![allow(missing_docs, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
 
-pub mod bitreader;
-pub mod cabac;
-pub mod contexts;
-pub mod decoder;
-pub mod filters;
-pub mod nal;
-pub mod params;
-pub mod recon;
-pub mod scan;
-pub mod sei;
-pub mod slice;
-pub mod syntax;
+pub(crate) mod bitreader;
+pub(crate) mod cabac;
+pub(crate) mod contexts;
+pub(crate) mod decoder;
+pub(crate) mod filters;
+pub(crate) mod nal;
+pub(crate) mod params;
+pub(crate) mod recon;
+pub(crate) mod scan;
+pub(crate) mod sei;
+pub(crate) mod slice;
+pub(crate) mod syntax;
 #[cfg(test)]
 mod testutil;
 

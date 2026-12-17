@@ -135,7 +135,7 @@ The gaps most likely to matter in an application (the full list is in `docs/TODO
 - **Resizing** (`Image::resize`) is single-threaded, has no premultiplied alpha and copies bytes in the 16-bit path.
 - **Memory**: decoding allocates the whole picture (no streaming of huge PNG/TIFF, no decoding into caller buffers).
 - **Verification level**: many readers and writers were checked only against own files or hand-built ones, not yet against the reference programs. The `Verify` section of `docs/TODO.md` lists them; treat such paths (rare raw makers, KTX2 writing, BC6H/BC7 modes, partial decoding, DNG opcodes) as less proven than JPEG, PNG, WebP, TIFF and GIF. The CI workflow has not run yet either.
-- **API stability**: the crate is pre-1.0; the module layout of `codecs::*` (for example `codecs::heif::container` and `codecs::jpeg`) may still change.
+- **API stability**: the crate is pre-1.0; only `codecs::heif` and `codecs::avif` are public (the pipeline API); every other module of `codecs::*` is private.
 
 ## Crate structure
 

@@ -1,10 +1,9 @@
 //! One module per format family, each behind its own feature.
 //!
-//! Only `heif`, `avif` and `jpeg` are public: `heif` and `avif` are the pipeline API for callers that need items, grids,
-//! the YUV planes or their own AV1/HEVC backend (`Container`, `Decoder`, `CodecBackend`, `Av1Backend`, the `decode_*`
-//! and `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0, the types in
-//! `heif::container` and `heif::hevc` are implementation detail that happens to be reachable and may change in any
-//! release. Everything else in this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
+//! Only `heif` and `avif` are public: they are the pipeline API for callers that need items, grids, the YUV planes or
+//! their own AV1/HEVC backend (`Container`, `Decoder`, `CodecBackend`, `Av1Backend`, `HevcBackend`, the `decode_*` and
+//! `*_info` functions and the decoding hooks); that surface follows semver once the crate is 1.0. Everything else in
+//! this module is private: use `decode`, `Decode`, `Encode` and `encode_frames`.
 
 #[cfg(feature = "avif")]
 pub mod avif;
@@ -48,7 +47,7 @@ pub(crate) mod j2k;
 #[allow(dead_code, reason = "building blocks of the own JPEG 2000 port, not wired in yet")]
 pub(crate) mod j2k_own;
 #[cfg(feature = "jpeg")]
-pub mod jpeg;
+pub(crate) mod jpeg;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]
 mod jpeg_arith;
 #[cfg(any(feature = "jpeg", feature = "jpeg-lossless"))]

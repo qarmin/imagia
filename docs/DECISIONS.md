@@ -30,6 +30,7 @@
 - `embed_metadata` stays the writer of EXIF, ICC and XMP for finished files of every container that carries them (including HEIF, AVIF and ICC); `edit_exif` and `edit_xmp` of HEIF and AVIF files go through it.
 
 ## Conventions
+- Public module layout: only `codecs::heif` (with `HevcBackend`) and `codecs::avif` are public, as the pipeline API for items, grids, YUV planes and own backends; `codecs::jpeg` and the submodules of `heif::hevc` and `heif::container` are private (the JPEG transforms are re-exported at the crate root). Nothing else in the repository used them.
 - Integration tests are modules of one binary, `tests/all/main.rs` (a file per topic in `tests/all/`, gated there with `#[cfg(feature = ...)]`), because every file directly in `tests/` links the whole crate again; only a test that needs its own process (`tests/corpus_alloc.rs` replaces the global allocator) is a separate file. Run one module with `cargo test --test all <module>::`.
 - Every new codec is behind its own feature (`default = []`), has a corpus folder, a row in `docs/FORMATS.md`, differential tests against the crate or C tool it replaces, fuzz coverage through the `decode` target, and keeps `just check-no-c` green. Ports keep the original licence notice in the file header, in `LICENSE_THIRD_PARTY` and in `LICENSE_THIRD_PARTY` (summary table and "Origin of every format", with the upstream commit; patches under `patches/<name>/`).
 - `vendor/rav1d` is not formatted with rustfmt (`#[rustfmt::skip]` on the module, `scripts/vendor_rav1d.sh`); new vendored trees do the same.
