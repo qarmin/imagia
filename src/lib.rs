@@ -60,6 +60,7 @@ pub mod raw {
     };
 }
 mod recipes;
+mod repair;
 mod report;
 mod save;
 #[cfg(feature = "avif")]
@@ -140,6 +141,7 @@ pub use meta::{
 pub use metadata::{Cicp, Metadata, Resolution, ResolutionUnit, metadata};
 pub use metadata_write::embed_metadata;
 pub use recipes::{Thumbnail, thumbnail, thumbnail_file, thumbnail_image, transcode};
+pub use repair::Repaired;
 pub use report::{DecodeReport, Extent, FillMode, Verdict};
 pub use save::DEFAULT_QUALITY;
 #[cfg(all(feature = "fuzzing", feature = "avif", target_arch = "x86_64"))]

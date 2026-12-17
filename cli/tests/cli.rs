@@ -219,3 +219,23 @@ fn neuquant_option_writes_a_palette_png_and_excludes_max_error() {
     assert!(!both.status.success());
     assert!(String::from_utf8_lossy(&both.stderr).contains("--max-error"));
 }
+
+#[test]
+fn repair_writes_a_cut_png_back_as_a_valid_png() {
+    let dir = out_dir("repair");
+    let input = small_png(&dir);
+    let bytes = std::fs::read(&input).unwrap();
+    let cut = dir.join("cut.png");
+    std::fs::write(&cut, &bytes[..bytes.len() * 3 / 4]).unwrap();
+    let fixed = dir.join("fixed.png");
+    let out = run(&["repair", path(&cut), path(&fixed), "--fill", "zeros"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Partial"));
+    let info = ok(&["info", path(&fixed)]);
+    assert!(info.contains("Png") && info.contains("36x48"), "{info}");
+    assert!(
+        !run(&["repair", path(&dir.join("missing.png")), path(&fixed)])
+            .status
+            .success()
+    );
+}

@@ -147,6 +147,7 @@ mod psd_oiio_files;
 mod raster_damaged_files;
 mod raw_encode;
 mod raw_own;
+mod repair;
 #[cfg(all(
     all(feature = "common", feature = "professional", feature = "raw"),
     feature = "slow-tests"

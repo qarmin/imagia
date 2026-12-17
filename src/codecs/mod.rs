@@ -1143,5 +1143,26 @@ pub(crate) fn inflate_zlib_with_limit(
         out.truncate(produced);
         return Ok(out);
     }
-    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(data, expected)
+    inflate_zlib_exact(data, expected)
+}
+
+/// The `miniz_oxide` decompression into a buffer of `expected` bytes; unlike `decompress_to_vec_zlib_with_limit` the output of a damaged stream ends where the data did instead of being padded with zeros.
+#[cfg(any(feature = "png", feature = "tiff", feature = "exr"))]
+fn inflate_zlib_exact(
+    data: &[u8],
+    expected: usize,
+) -> std::result::Result<Vec<u8>, miniz_oxide::inflate::DecompressError> {
+    use miniz_oxide::inflate::{
+        DecompressError, TINFLStatus,
+        core::{DecompressorOxide, decompress, inflate_flags},
+    };
+    let mut out = vec![0u8; expected];
+    let mut state = DecompressorOxide::new();
+    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let (status, _, written) = decompress(&mut state, data, &mut out, 0, flags);
+    out.truncate(written);
+    match status {
+        TINFLStatus::Done => Ok(out),
+        status => Err(DecompressError { status, output: out }),
+    }
 }

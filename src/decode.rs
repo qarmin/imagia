@@ -317,6 +317,10 @@ impl<'a> Decode<'a> {
         self
     }
 
+    pub(crate) fn input(&self) -> (&'a [u8], Option<Format>) {
+        (self.bytes, self.format)
+    }
+
     /// Skips detection; needed for `Format::Raw`.
     pub fn format(mut self, format: Format) -> Self {
         self.format = Some(format);
