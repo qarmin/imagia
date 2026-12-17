@@ -1175,7 +1175,6 @@ impl<'a> JxlSimpleEncoder<'a> {
             _ => return Err(EncodeError::UnsupportedDepth(depth)),
         };
         prepare_header(&mut frame_state, true, true, None);
-        // TODO: Make this an encode_inner function
         let size = fast_lossless_max_required_output(&frame_state);
 
         let mut writer = ByteSink::default();
@@ -1645,8 +1644,7 @@ fn prepare_header(frame: &mut FrameState, add_image_header: bool, is_last: bool,
             output.put_bits(2, 0); // no extra channel
         }
 
-        // TODO: Support XYB
-        output.put_bits(1, 0); // not xyb
+        output.put_bits(1, 0); // not xyb, the encoder writes no XYB
 
         put_color_encoding(output, colorspace, frame.option.cicp);
         if timing.is_some() {

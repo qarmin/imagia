@@ -224,20 +224,6 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).
 
-## Code comments
-
-Open `TODO` / `FIXME` comments in the sources (resolve them, then remove the comment).
-
-- `src/codecs/jxl_enc/mod.rs:1178` Make this an encode_inner function
-- `src/codecs/jxl_enc/mod.rs:1648` Support XYB
-- `src/codecs/webp_lossy/encoder.rs:42` Consider merging this with the MacroBlock from the decoder
-- `src/codecs/webp_lossy/encoder.rs:221` encode this as per 9.3
-- `src/codecs/webp_lossy/encoder.rs:226` encode this
-- `src/codecs/webp_lossy/encoder.rs:244` work out when we want to update these probabilities
-- `src/codecs/webp_lossy/encoder.rs:261` set segment for macroblock
-- `src/codecs/webp_lossy/encoder.rs:334` change to get index from macroblock
-- `src/codecs/webp_lossy/mod.rs:160` Remove in the next API breaking release
-
 ## Python lints to fix gradually
 
 These ruff rules are in the `ignore` list of `pyproject.toml` because they fire in code that predates the rule set. Fix the sites, then delete the line from the list (counts are from the time of adoption).

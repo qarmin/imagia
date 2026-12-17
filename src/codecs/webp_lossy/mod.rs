@@ -157,7 +157,6 @@ pub struct Frame {
     pub(crate) version: u8,
 
     /// Indicates whether this frame is a keyframe
-    // TODO: Remove in the next API breaking release
     pub keyframe: bool,
 
     /// Indicates whether this frame is intended for display

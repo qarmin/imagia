@@ -39,7 +39,6 @@ struct QuantizationIndices {
     uvac_delta: Option<i8>,
 }
 
-/// TODO: Consider merging this with the MacroBlock from the decoder
 #[derive(Clone, Copy, Default)]
 struct MacroblockInfo {
     luma_mode: LumaMode,
@@ -70,9 +69,7 @@ struct Vp8Encoder<W> {
     /// The encoder for the macroblock headers and the compressed frame header
     encoder: ArithmeticEncoder,
     segments: [Segment; MAX_SEGMENTS],
-    segments_enabled: bool,
 
-    loop_filter_adjustments: bool,
     macroblock_no_skip_coeff: Option<u8>,
     quantization_indices: QuantizationIndices,
 
@@ -110,9 +107,7 @@ impl<W: Write> Vp8Encoder<W> {
             frame: Frame::default(),
             encoder: ArithmeticEncoder::new(),
             segments: [segment; MAX_SEGMENTS],
-            segments_enabled: false,
 
-            loop_filter_adjustments: false,
             macroblock_no_skip_coeff: None,
             quantization_indices: QuantizationIndices::default(),
 
@@ -164,19 +159,15 @@ impl<W: Write> Vp8Encoder<W> {
         // pixel type
         self.encoder.write_literal(1, 0);
 
-        self.encoder.write_flag(self.segments_enabled);
-        if self.segments_enabled {
-            self.encode_segment_updates();
-        }
+        // segmentation is off
+        self.encoder.write_flag(false);
 
         self.encoder.write_flag(self.frame.filter_type);
         self.encoder.write_literal(6, self.frame.filter_level);
         self.encoder.write_literal(3, self.frame.sharpness_level);
 
-        self.encoder.write_flag(self.loop_filter_adjustments);
-        if self.loop_filter_adjustments {
-            self.encode_loop_filter_adjustments();
-        }
+        // no loop filter adjustments
+        self.encoder.write_flag(false);
 
         // partitions length must be 1, 2, 4 or 8, so value will be 0, 1, 2 or 3
         let partitions_value: u8 = self.partitions.len().ilog2().try_into().unwrap();
@@ -217,16 +208,6 @@ impl<W: Write> Vp8Encoder<W> {
         Ok(())
     }
 
-    fn encode_segment_updates(&mut self) {
-        // TODO: encode this as per 9.3
-        todo!();
-    }
-
-    fn encode_loop_filter_adjustments(&mut self) {
-        // TODO: encode this
-        todo!();
-    }
-
     fn encode_quantization_indices(&mut self) {
         self.encoder.write_literal(7, self.quantization_indices.yac_abs);
         self.encoder
@@ -241,13 +222,12 @@ impl<W: Write> Vp8Encoder<W> {
             .write_optional_signed_value(4, self.quantization_indices.uvac_delta);
     }
 
-    // TODO: work out when we want to update these probabilities
+    // the default token probabilities are never updated
     fn encode_updated_token_probabilities(&mut self) {
         for is in COEFF_UPDATE_PROBS.iter() {
             for js in is.iter() {
                 for ks in js.iter() {
                     for prob in ks.iter() {
-                        // currently just not updating these
                         self.encoder.write_bool(false, *prob);
                     }
                 }
@@ -256,13 +236,6 @@ impl<W: Write> Vp8Encoder<W> {
     }
 
     fn write_macroblock_header(&mut self, macroblock_info: &MacroblockInfo, mbx: usize) {
-        if self.segments_enabled {
-            if let Some(_segment_id) = macroblock_info.segment_id {
-                // TODO: set segment for macroblock
-                todo!();
-            }
-        }
-
         if let Some(prob) = self.macroblock_no_skip_coeff {
             self.encoder.write_bool(macroblock_info.coeffs_skipped, prob);
         }
@@ -331,7 +304,6 @@ impl<W: Write> Vp8Encoder<W> {
             Plane::Y2
         };
 
-        // TODO: change to get index from macroblock
         let segment = self.segments[macroblock_info.segment_id.unwrap_or(0)];
 
         // Y2
@@ -712,7 +684,6 @@ impl<W: Write> Vp8Encoder<W> {
         let quant_index: u8 = (127 - u16::from(lossy_quality) * 127 / 100) as u8;
         let quant_index_usize: usize = quant_index as usize;
 
-        self.segments_enabled = false;
         let quantization_indices = QuantizationIndices {
             yac_abs: quant_index,
             ..Default::default()
