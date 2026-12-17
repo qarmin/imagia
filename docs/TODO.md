@@ -59,8 +59,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - `resize_nearest`, `rotate`: the 90/180 degree equality with exact rotations relies on float rounding.
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
-- `bench/src/resize_suite.rs` (`just bench-resize`): build it; check `ResamplingFunction::{CatmullRom, Bilinear}`, the `resize_plane8`/`resize_rgb8` signatures and that `Filter` is exported at the crate root (expect PSNR 99 against `fast_image_resize`).
-- `bench/src/encode_suite.rs` (`just bench-encoders`): build it; check `png::Compression::{Fast, High}`, `TiffEncoder::write_image_with_compression` and `WebPEncoder::encode` signatures, that the JPEG-LS, JPEG 2000 and HTJ2K rows are lossless for 8-bit RGB and the "imagia decodes it" column is bit-exact.
 - `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
 - `png::filter::sse2` (inverse Sub/Average/Paeth, `sub_narrow`, `paeth_forward`): check the intrinsics compile without `unsafe` warnings and measure against the scalar loops on large RGB and grayscale PNGs and the encoder.
 
