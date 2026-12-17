@@ -15,6 +15,7 @@ mod bmp_damaged_files;
 mod bmp_dib;
 mod carve_partial;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
+mod cmyk_image;
 mod codecs;
 #[cfg(all(feature = "common", feature = "professional", feature = "raw"))]
 mod corpus;

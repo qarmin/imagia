@@ -214,6 +214,7 @@ pub struct Decode<'a> {
     strict: bool,
     orient: bool,
     srgb: bool,
+    keep_cmyk: bool,
     raw_preview: bool,
     raw_preview_min_long_edge: u32,
     size_hint: Option<(u32, u32)>,
@@ -239,6 +240,7 @@ impl<'a> Decode<'a> {
             strict: false,
             orient: false,
             srgb: false,
+            keep_cmyk: false,
             raw_preview: false,
             raw_preview_min_long_edge: 0,
             size_hint: None,
@@ -307,6 +309,12 @@ impl<'a> Decode<'a> {
                 self.scale.apply(&image)
             }
         }))
+    }
+
+    /// Returns four-component JPEGs (CMYK and YCCK, 8 and 12 bit) as [`ColorType::Cmyk`] ink amounts instead of converting them to RGB; other images are unaffected. Wins over [`Decode::to_srgb`] for those files; a scale other than `Full` averages the inks afterwards.
+    pub fn keep_cmyk(mut self, on: bool) -> Self {
+        self.keep_cmyk = on;
+        self
     }
 
     /// Skips detection; needed for `Format::Raw`.
@@ -608,11 +616,13 @@ impl<'a> Decode<'a> {
             None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
         };
         let options = self.options();
-        let cmyk = self.cmyk_srgb(format);
-        let converted = cmyk.is_some();
-        let (image, scaled) = match cmyk {
-            Some(image) => (image, true),
-            None => codecs::decode(format, self.bytes, &options)?,
+        let inks = self.cmyk_inks(format);
+        let cmyk = if inks.is_some() { None } else { self.cmyk_srgb(format) };
+        let converted = cmyk.is_some() || inks.is_some();
+        let (image, scaled) = match (inks, cmyk) {
+            (Some(image), _) => (image, false),
+            (None, Some(image)) => (image, true),
+            (None, None) => codecs::decode(format, self.bytes, &options)?,
         };
         let image = if scaled || self.scale == Scale::Full {
             image
@@ -638,6 +648,22 @@ impl<'a> Decode<'a> {
 }
 
 impl Decode<'_> {
+    /// A CMYK or YCCK JPEG as [`ColorType::Cmyk`] ink amounts, when [`Decode::keep_cmyk`] asks for it.
+    #[cfg(feature = "jpeg")]
+    fn cmyk_inks(&self, format: Format) -> Option<Image> {
+        if !self.keep_cmyk || format != Format::Jpeg {
+            return None;
+        }
+        let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
+        Image::from_samples(width, height, bits, crate::ColorType::Cmyk, inks).ok()
+    }
+
+    #[cfg(not(feature = "jpeg"))]
+    #[allow(clippy::unused_self)]
+    fn cmyk_inks(&self, _format: Format) -> Option<Image> {
+        None
+    }
+
     /// A CMYK or YCCK JPEG converted through its embedded CMYK ICC profile, when [`Decode::to_srgb`] asks for it and
     /// the file has a usable profile.
     #[cfg(feature = "jpeg")]

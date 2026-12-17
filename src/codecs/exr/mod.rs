@@ -698,13 +698,13 @@ pub(crate) fn encode_float_tiled(
         ColorType::Gray => &["Y"],
         ColorType::GrayAlpha => &["A", "Y"],
         ColorType::Rgb => &["B", "G", "R"],
-        ColorType::Rgba => &["A", "B", "G", "R"],
+        ColorType::Rgba | ColorType::Cmyk => &["A", "B", "G", "R"],
     };
     let source_slot: Vec<usize> = match image.color() {
         ColorType::Gray => vec![0],
         ColorType::GrayAlpha => vec![1, 0],
         ColorType::Rgb => vec![2, 1, 0],
-        ColorType::Rgba => vec![3, 2, 1, 0],
+        ColorType::Rgba | ColorType::Cmyk => vec![3, 2, 1, 0],
     };
     let channels = image.channels();
     let samples = image.data();

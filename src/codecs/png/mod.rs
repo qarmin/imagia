@@ -1010,7 +1010,7 @@ fn rgba8(color: ColorType, pixels: &Pixels, index: usize) -> [u8; 4] {
         ColorType::Gray => [s(0), s(0), s(0), 255],
         ColorType::GrayAlpha => [s(0), s(0), s(0), s(1)],
         ColorType::Rgb => [s(0), s(1), s(2), 255],
-        ColorType::Rgba => [s(0), s(1), s(2), s(3)],
+        ColorType::Rgba | ColorType::Cmyk => [s(0), s(1), s(2), s(3)],
     }
 }
 
@@ -1558,7 +1558,7 @@ fn palettise(image: &Image) -> Option<Palette> {
             let (indices, colours) = index_colours::<3>(samples)?;
             (indices, colours.as_flattened().to_vec(), Vec::new(), colours.len())
         }
-        ColorType::Rgba => {
+        ColorType::Rgba | ColorType::Cmyk => {
             let (indices, colours) = index_colours::<4>(samples)?;
             let plte = colours.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
             (indices, plte, colours.iter().map(|c| c[3]).collect(), colours.len())
@@ -1709,7 +1709,7 @@ fn header(image: &Image, depth: u8, interlace: u8) -> Vec<u8> {
         ColorType::Gray => 0,
         ColorType::GrayAlpha => 4,
         ColorType::Rgb => 2,
-        ColorType::Rgba => 6,
+        ColorType::Rgba | ColorType::Cmyk => 6,
     };
     let mut header = Vec::with_capacity(13);
     header.extend_from_slice(&image.width().to_be_bytes());

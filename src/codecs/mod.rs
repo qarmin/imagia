@@ -581,6 +581,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::JxlCicp { .. }
             | Encode::Jpeg { .. }
             | Encode::JpegOptimized { .. }
+            | Encode::JpegYcck { .. }
             | Encode::JpegRestart { .. }
             | Encode::JpegProgressive { .. }
             | Encode::JpegProgressiveRestart { .. }
@@ -613,7 +614,20 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         image
     };
     let format = how.format();
+    let rgb;
+    let image = if image.color() == crate::ColorType::Cmyk && format != Format::Jpeg {
+        rgb = image.to_color(crate::ColorType::Rgb);
+        &rgb
+    } else {
+        image
+    };
     guard(format.feature(), || match how {
+        #[cfg(feature = "jpeg")]
+        Encode::Jpeg { quality, subsampling } if image.color() == crate::ColorType::Cmyk => {
+            jpeg::enc_cmyk::encode_image(image, quality, false, subsampling)
+        }
+        #[cfg(feature = "jpeg")]
+        Encode::JpegYcck { quality, subsampling } => jpeg::enc_cmyk::encode_image(image, quality, true, subsampling),
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]

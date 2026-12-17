@@ -79,7 +79,7 @@ fn coded_planes(image: &Image, bits: u8) -> (Vec<Vec<u16>>, Option<Vec<u16>>) {
         ColorType::Gray => (&channels[..1], None),
         ColorType::GrayAlpha => (&channels[..1], Some(&channels[1])),
         ColorType::Rgb => (&channels[..3], None),
-        ColorType::Rgba => (&channels[..3], Some(&channels[3])),
+        ColorType::Rgba | ColorType::Cmyk => (&channels[..3], Some(&channels[3])),
     };
     let alpha = alpha
         .filter(|plane| plane.iter().any(|&v| u32::from(v) != max))

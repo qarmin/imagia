@@ -436,7 +436,7 @@ pub(crate) fn encode_blocks(image: &Image, format: BlockFormat, threads: usize) 
             ColorType::Gray => [s[0], s[0], s[0], 255],
             ColorType::GrayAlpha => [s[0], s[0], s[0], s[1]],
             ColorType::Rgb => [s[0], s[1], s[2], 255],
-            ColorType::Rgba => [s[0], s[1], s[2], s[3]],
+            ColorType::Rgba | ColorType::Cmyk => [s[0], s[1], s[2], s[3]],
         }
     };
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));

@@ -2,7 +2,7 @@
 //! Photoshop writes them. Shares the float DCT and optimal Huffman writer of the 12-bit encoder; YCCK may subsample the chroma planes.
 
 use super::enc12::{Geometry, Plane, Stream, write_stream};
-use crate::{Error, Result, Subsampling};
+use crate::{ColorType, Error, Image, Result, Subsampling};
 
 const CODEC: &str = "jpeg";
 
@@ -17,6 +17,22 @@ pub(crate) fn encode(
 ) -> Result<Vec<u8>> {
     let wide: Vec<u16> = cmyk.iter().map(|&v| u16::from(v)).collect();
     encode_bits(width, height, 8, &wide, quality, ycck, subsampling)
+}
+
+/// A [`ColorType::Cmyk`] image of 8 or 12 bits as plain CMYK or, with `ycck`, YCCK.
+pub(crate) fn encode_image(image: &Image, quality: u8, ycck: bool, subsampling: Subsampling) -> Result<Vec<u8>> {
+    if image.color() != ColorType::Cmyk {
+        return Err(Error::unsupported(CODEC, "YCCK needs a CMYK image"));
+    }
+    encode_bits(
+        image.width(),
+        image.height(),
+        image.bits(),
+        &image.samples_u16(),
+        quality,
+        ycck,
+        subsampling,
+    )
 }
 
 /// `encode` for samples of `bits` (8 or 12) bits, 0 for no ink and `2^bits - 1` for full ink.

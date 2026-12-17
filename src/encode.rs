@@ -116,6 +116,11 @@ pub enum Encode {
         progressive: bool,
     },
     /// 12-bit extended sequential JPEG (SOF1) with optimal Huffman tables; samples of any depth are scaled to 12 bits.
+    /// JPEG of a [`ColorType::Cmyk`] image as YCCK (Adobe transform 2): the inks go through YCbCr plus K, `subsampling` applies to Cb and Cr. Other colour types are refused; plain CMYK is `Encode::Jpeg` of a CMYK image.
+    JpegYcck {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     Jpeg12 {
         quality: u8,
         subsampling: Subsampling,
@@ -400,6 +405,7 @@ impl Encode {
             | Self::JpegArithmeticRestart { .. }
             | Self::JpegArithmeticConditioned { .. }
             | Self::Jpeg12 { .. }
+            | Self::JpegYcck { .. }
             | Self::JpegProgressive { .. }
             | Self::JpegArithmetic { .. }
             | Self::JpegArithmeticProgressive { .. } => Format::Jpeg,

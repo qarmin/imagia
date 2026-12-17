@@ -71,7 +71,7 @@ pub(crate) fn encode_uncompressed(image: &Image) -> Vec<u8> {
         ColorType::Gray => &[MONO],
         ColorType::GrayAlpha => &[MONO, ALPHA],
         ColorType::Rgb => &[RED, GREEN, BLUE],
-        ColorType::Rgba => &[RED, GREEN, BLUE, ALPHA],
+        ColorType::Rgba | ColorType::Cmyk => &[RED, GREEN, BLUE, ALPHA],
     };
     let depth: u8 = if image.bits() <= 8 { 8 } else { 16 };
     let target = (1u32 << depth) - 1;

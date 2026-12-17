@@ -65,11 +65,11 @@ fn pixel_type(color: ColorType, wide: bool) -> PixelType {
         (ColorType::Gray, false) => PixelType::U8,
         (ColorType::GrayAlpha, false) => PixelType::U8x2,
         (ColorType::Rgb, false) => PixelType::U8x3,
-        (ColorType::Rgba, false) => PixelType::U8x4,
+        (ColorType::Rgba | ColorType::Cmyk, false) => PixelType::U8x4,
         (ColorType::Gray, true) => PixelType::U16,
         (ColorType::GrayAlpha, true) => PixelType::U16x2,
         (ColorType::Rgb, true) => PixelType::U16x3,
-        (ColorType::Rgba, true) => PixelType::U16x4,
+        (ColorType::Rgba | ColorType::Cmyk, true) => PixelType::U16x4,
     }
 }
 

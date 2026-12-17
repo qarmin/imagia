@@ -133,6 +133,7 @@ pub(crate) fn encode(image: &Image) -> Result<Vec<u8>> {
         ColorType::Rgb => 50,
         ColorType::Rgba => 51,
         ColorType::GrayAlpha => return Err(Error::unsupported(CODEC, "gray with alpha")),
+        ColorType::Cmyk => return Err(Error::unsupported(CODEC, "CMYK samples")),
     };
     let samples = image.samples_u16();
     let mut out = vec![0u8; HEADER];

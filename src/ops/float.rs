@@ -215,7 +215,7 @@ mod resize {
             ColorType::Gray => PixelType::F32,
             ColorType::GrayAlpha => PixelType::F32x2,
             ColorType::Rgb => PixelType::F32x3,
-            ColorType::Rgba => PixelType::F32x4,
+            ColorType::Rgba | ColorType::Cmyk => PixelType::F32x4,
         }
     }
 

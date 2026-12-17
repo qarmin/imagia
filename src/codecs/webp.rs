@@ -268,7 +268,7 @@ pub(super) fn argb_of(image: &Image) -> Result<(Vec<u32>, bool)> {
             .iter()
             .map(|p| 0xFF00_0000 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
             .collect(),
-        ColorType::Rgba => data
+        ColorType::Rgba | ColorType::Cmyk => data
             .as_chunks::<4>()
             .0
             .iter()
@@ -328,7 +328,7 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result
             Some(data.iter().skip(1).step_by(2).copied().collect::<Vec<_>>()),
         ),
         ColorType::Rgb => (EncoderColor::Rgb8, None),
-        ColorType::Rgba => (
+        ColorType::Rgba | ColorType::Cmyk => (
             EncoderColor::Rgba8,
             Some(data.iter().skip(3).step_by(4).copied().collect()),
         ),

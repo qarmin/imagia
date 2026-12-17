@@ -1,4 +1,7 @@
-use crate::{ColorType, Image, Pixels};
+use crate::{
+    ColorType, Image, Pixels,
+    image::{cmyk_to_rgb, rgb_to_cmyk},
+};
 
 /// Linear VOI window as DICOM defines it (PS3.3 C.11.2.1.2.1): `center` and `width` in stored sample values.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -107,7 +110,7 @@ impl Image {
                 self.write_rgba8(&mut out).ok()?;
                 Some(out)
             }
-            ColorType::GrayAlpha => None,
+            ColorType::GrayAlpha | ColorType::Cmyk => None,
         }
     }
 }
@@ -120,11 +123,21 @@ fn convert_color<T: Copy + Into<u32>>(
     opaque: T,
     narrow: impl Fn(u32) -> T,
 ) -> Vec<T> {
+    let max: u32 = opaque.into();
     let mut out = Vec::with_capacity(samples.len() / from.channels() * to.channels());
     for px in samples.chunks_exact(from.channels()) {
         let (gray, rgb, alpha) = match from {
             ColorType::Gray => (px[0], [px[0]; 3], opaque),
             ColorType::GrayAlpha => (px[0], [px[0]; 3], px[1]),
+            ColorType::Cmyk => {
+                let rgb = cmyk_to_rgb([px[0], px[1], px[2], px[3]].map(Into::into), max);
+                let [r, g, b] = rgb;
+                (
+                    narrow((299 * r + 587 * g + 114 * b + 500) / 1000),
+                    rgb.map(&narrow),
+                    opaque,
+                )
+            }
             ColorType::Rgb | ColorType::Rgba => {
                 let (r, g, b) = (px[0].into(), px[1].into(), px[2].into());
                 (
@@ -139,6 +152,10 @@ fn convert_color<T: Copy + Into<u32>>(
             ColorType::GrayAlpha => out.extend([gray, alpha]),
             ColorType::Rgb => out.extend(rgb),
             ColorType::Rgba => out.extend([rgb[0], rgb[1], rgb[2], alpha]),
+            ColorType::Cmyk => {
+                let ink = rgb_to_cmyk(rgb.map(Into::into), max);
+                out.extend(ink.map(&narrow));
+            }
         }
     }
     out

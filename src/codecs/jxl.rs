@@ -17,7 +17,7 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
         ColorType::Gray => ColorSpace::Luma,
         ColorType::GrayAlpha => ColorSpace::LumaA,
         ColorType::Rgb => ColorSpace::RGB,
-        ColorType::Rgba => ColorSpace::RGBA,
+        ColorType::Rgba | ColorType::Cmyk => ColorSpace::RGBA,
     };
     // 9-16 bit images go in as 16-bit: the stream keeps the values, a reader gets them back unscaled.
     let (depth, data) = match image.pixels() {

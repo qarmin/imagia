@@ -537,7 +537,7 @@ fn encode_levels(image: &Image, mips: bool) -> Result<Vec<u8>> {
         ColorType::Gray => (0x2_0000, 8, [0xFF, 0, 0, 0]),
         ColorType::GrayAlpha => (0x2_0001, 16, [0xFF, 0, 0, 0xFF00]),
         ColorType::Rgb => (0x40, 24, [0xFF_0000, 0xFF00, 0xFF, 0]),
-        ColorType::Rgba => (0x41, 32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
+        ColorType::Rgba | ColorType::Cmyk => (0x41, 32, [0xFF_0000, 0xFF00, 0xFF, 0xFF00_0000]),
     };
     let mut out = b"DDS ".to_vec();
     let mut put = |v: u32| out.extend_from_slice(&v.to_le_bytes());
@@ -564,7 +564,7 @@ fn encode_levels(image: &Image, mips: bool) -> Result<Vec<u8>> {
     for _ in 0..levels {
         match image.color() {
             ColorType::Gray | ColorType::GrayAlpha => out.extend_from_slice(&level.0),
-            ColorType::Rgb | ColorType::Rgba => {
+            ColorType::Rgb | ColorType::Rgba | ColorType::Cmyk => {
                 for p in level.0.chunks_exact(channels) {
                     out.extend([p[2], p[1], p[0]]);
                     out.extend(p.get(3));
