@@ -1141,7 +1141,7 @@ mod tests {
             ..EncodeArgs::default()
         };
         assert!(matches!(
-            build(precinct, Encoder::Jpeg2000Lossy),
+            build(precinct.clone(), Encoder::Jpeg2000Lossy),
             Encode::Jpeg2000Precincts {
                 precinct: 6,
                 quality: Some(70),
