@@ -110,6 +110,9 @@ pub struct ConvertArgs {
     /// Refuse files with any anomaly
     #[arg(long)]
     pub strict: bool,
+    /// Keep the inks of a CMYK or YCCK JPEG instead of converting to RGB (write them with the jpeg or jpeg-ycck encoder)
+    #[arg(long)]
+    pub keep_cmyk: bool,
     /// Decode the embedded preview of camera raw files instead of the sensor data
     #[arg(long)]
     pub raw_preview: bool,
@@ -152,7 +155,8 @@ impl ConvertArgs {
             .partial(self.partial)
             .strict(self.strict)
             .orient(!self.no_orient)
-            .raw_preview(self.raw_preview);
+            .raw_preview(self.raw_preview)
+            .keep_cmyk(self.keep_cmyk);
         #[cfg(feature = "svg")]
         let decoder = match self.input.parent() {
             Some(dir) => decoder.svg_base_dir(if dir.as_os_str().is_empty() {

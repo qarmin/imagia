@@ -91,12 +91,16 @@ fn jpeg_encoders_write_cmyk_and_ycck_images() {
             );
         }
     }
-    let rgb = Image::from_u8(8, 8, ColorType::Rgb, vec![9; 192]).unwrap();
-    rgb.encode(Encode::JpegYcck {
-        quality: 90,
-        subsampling: Subsampling::S444,
-    })
-    .unwrap_err();
+    let rgb = Image::from_u8(8, 8, ColorType::Rgb, vec![90; 192]).unwrap();
+    let ycck = rgb
+        .encode(Encode::JpegYcck {
+            quality: 95,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    let back = Decode::new(&ycck).keep_cmyk(true).run().unwrap();
+    assert_eq!(back.color(), ColorType::Cmyk);
+    assert!(mean_error(&Decode::new(&ycck).run().unwrap(), &rgb) < 3.0);
     inks(16, 16, 8)
         .encode(Encode::JpegOptimized {
             quality: 90,

@@ -627,7 +627,13 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
             jpeg::enc_cmyk::encode_image(image, quality, false, subsampling)
         }
         #[cfg(feature = "jpeg")]
-        Encode::JpegYcck { quality, subsampling } => jpeg::enc_cmyk::encode_image(image, quality, true, subsampling),
+        Encode::JpegYcck { quality, subsampling } => {
+            if image.color() == crate::ColorType::Cmyk {
+                jpeg::enc_cmyk::encode_image(image, quality, true, subsampling)
+            } else {
+                jpeg::enc_cmyk::encode_image(&image.to_color(crate::ColorType::Cmyk), quality, true, subsampling)
+            }
+        }
         #[cfg(feature = "jpeg")]
         Encode::Jpeg { quality, subsampling } => jpeg::enc::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]

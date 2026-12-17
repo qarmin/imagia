@@ -1,7 +1,7 @@
 use std::{cell::Cell, path::Path};
 
 use clap::{Args, ValueEnum};
-use imagia::{BlockFormat, Encode, Format, PngFilter, Quantizer, Subsampling, TiffCompression};
+use imagia::{BlockFormat, Encode, Format, PngFilter, Quantizer, Subsampling, TiffCompression, TilePartSplit};
 
 use crate::error::{CliError, Result};
 
@@ -10,6 +10,7 @@ use crate::error::{CliError, Result};
 pub enum Encoder {
     Jpeg,
     JpegOptimized,
+    JpegYcck,
     JpegProgressive,
     JpegRestart,
     JpegProgressiveRestart,
@@ -71,6 +72,12 @@ pub enum Encoder {
     Dds,
     DdsMips,
     DdsBlock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TileSplitArg {
+    Resolution,
+    Layer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -241,6 +248,18 @@ pub struct EncodeArgs {
     /// JPEG 2000 tile-parts per tile, 1-255 [default: 1]
     #[arg(long)]
     pub tile_parts: Option<u8>,
+    /// JPEG 2000 lossless: start a tile-part at every change of resolution or layer instead of splitting evenly
+    #[arg(long, value_enum)]
+    pub tile_split: Option<TileSplitArg>,
+    /// JPEG 2000 precinct size exponent 1-15 (precincts of 2^N samples)
+    #[arg(long)]
+    pub precinct: Option<u8>,
+    /// JPEG 2000 quality layers (2 or more) chosen by rate-distortion slope instead of by bit plane [default: false]
+    #[arg(long)]
+    pub rd_layers: Option<bool>,
+    /// Lossy JPEG 2000 and HTJ2K: highest quality whose file is at most this many bytes
+    #[arg(long)]
+    pub max_bytes: Option<u64>,
 }
 
 const AVIF_SPEED: u8 = 6;
@@ -284,10 +303,14 @@ enum Param {
     Layers,
     Progression,
     TileParts,
+    TileSplit,
+    Precinct,
+    RdLayers,
+    MaxBytes,
 }
 
 impl Param {
-    const ALL: [Self; 36] = [
+    const ALL: [Self; 40] = [
         Self::Quality,
         Self::Subsampling,
         Self::RestartInterval,
@@ -324,6 +347,10 @@ impl Param {
         Self::Layers,
         Self::Progression,
         Self::TileParts,
+        Self::TileSplit,
+        Self::Precinct,
+        Self::RdLayers,
+        Self::MaxBytes,
     ];
 
     const fn flag(self) -> &'static str {
@@ -364,6 +391,10 @@ impl Param {
             Self::Layers => "--layers",
             Self::Progression => "--progression",
             Self::TileParts => "--tile-parts",
+            Self::TileSplit => "--tile-split",
+            Self::Precinct => "--precinct",
+            Self::RdLayers => "--rd-layers",
+            Self::MaxBytes => "--max-bytes",
         }
     }
 
@@ -411,6 +442,10 @@ impl EncodeArgs {
             Param::Layers => self.layers.is_some(),
             Param::Progression => self.progression.is_some(),
             Param::TileParts => self.tile_parts.is_some(),
+            Param::TileSplit => self.tile_split.is_some(),
+            Param::Precinct => self.precinct.is_some(),
+            Param::RdLayers => self.rd_layers.is_some(),
+            Param::MaxBytes => self.max_bytes.is_some(),
         }
     }
 
@@ -509,6 +544,113 @@ impl Reader<'_> {
         }
     }
 
+    /// Lossless (`quality` is `None`) or lossy JPEG 2000 with whichever of its optional parameters were given.
+    fn jpeg2000(&self, quality: Option<u8>) -> Encode {
+        let a = self.args;
+        let (resolutions, codeblock) = (
+            self.take(Param::Resolutions, a.resolutions, 6),
+            self.take(Param::Codeblock, a.codeblock, 64),
+        );
+        if let (Some(max_bytes), Some(_)) = (a.max_bytes, quality) {
+            return Encode::Jpeg2000Size {
+                max_bytes: self.take(Param::MaxBytes, Some(max_bytes), max_bytes),
+                resolutions,
+                codeblock,
+            };
+        }
+        let tile = u32::from(self.take(Param::Tile, a.tile, 0));
+        let ordered = a.layers.is_some() || a.progression.is_some();
+        if a.rd_layers == Some(true) {
+            self.take(Param::RdLayers, a.rd_layers, true);
+            return Encode::Jpeg2000Layered {
+                resolutions,
+                codeblock,
+                tile,
+                layers: self.take(Param::Layers, a.layers, 3),
+                order: self.take(Param::Progression, a.progression, 0),
+                quality,
+            };
+        }
+        self.take(Param::RdLayers, a.rd_layers, false);
+        let parts = a.tile_parts.is_some();
+        if quality.is_some() {
+            if a.precinct.is_some() || ordered {
+                return Encode::Jpeg2000Precincts {
+                    resolutions,
+                    codeblock,
+                    precinct: self.take(Param::Precinct, a.precinct, 15),
+                    tile,
+                    layers: self.take(Param::Layers, a.layers, 1),
+                    order: self.take(Param::Progression, a.progression, 0),
+                    quality,
+                };
+            }
+            let parts = self.take(Param::TileParts, a.tile_parts, 1);
+            return if tile == 0 && parts <= 1 {
+                Encode::Jpeg2000Lossy {
+                    quality: quality.unwrap_or_default(),
+                    resolutions,
+                    codeblock,
+                }
+            } else {
+                Encode::Jpeg2000LossyTiled {
+                    quality: quality.unwrap_or_default(),
+                    resolutions,
+                    codeblock,
+                    tile,
+                    parts,
+                }
+            };
+        }
+        let layers = self.take(Param::Layers, a.layers, 1);
+        let order = self.take(Param::Progression, a.progression, 0);
+        if let Some(split) = a.tile_split {
+            return Encode::Jpeg2000TilePartsAt {
+                resolutions,
+                codeblock,
+                tile,
+                layers,
+                order,
+                split: match self.take(Param::TileSplit, Some(split), split) {
+                    TileSplitArg::Resolution => TilePartSplit::Resolution,
+                    TileSplitArg::Layer => TilePartSplit::Layer,
+                },
+            };
+        }
+        if let Some(precinct) = a.precinct {
+            return Encode::Jpeg2000Precincts {
+                resolutions,
+                codeblock,
+                precinct: self.take(Param::Precinct, Some(precinct), precinct),
+                tile,
+                layers,
+                order,
+                quality: None,
+            };
+        }
+        if parts {
+            Encode::Jpeg2000TileParts {
+                resolutions,
+                codeblock,
+                tile,
+                layers,
+                order,
+                parts: self.take(Param::TileParts, a.tile_parts, 1),
+            }
+        } else if a.style.is_some() || a.layers.is_some() || tile != 0 || a.progression.is_some() {
+            Encode::Jpeg2000With {
+                resolutions,
+                codeblock,
+                style: self.take(Param::Style, a.style, 0),
+                tile,
+                layers,
+                order,
+            }
+        } else {
+            Encode::Jpeg2000 { resolutions, codeblock }
+        }
+    }
+
     fn build(&self, encoder: Encoder) -> Encode {
         let a = self.args;
         match encoder {
@@ -517,6 +659,10 @@ impl Reader<'_> {
                 subsampling: self.subsampling(),
             },
             Encoder::JpegOptimized => Encode::JpegOptimized {
+                quality: self.quality(),
+                subsampling: self.subsampling(),
+            },
+            Encoder::JpegYcck => Encode::JpegYcck {
                 quality: self.quality(),
                 subsampling: self.subsampling(),
             },
@@ -636,57 +782,8 @@ impl Reader<'_> {
             Encoder::WebpLossy => Encode::WebpLossy {
                 quality: self.quality(),
             },
-            Encoder::Jpeg2000 => {
-                let (resolutions, codeblock) = (
-                    self.take(Param::Resolutions, a.resolutions, 6),
-                    self.take(Param::Codeblock, a.codeblock, 64),
-                );
-                if a.tile_parts.is_some() {
-                    Encode::Jpeg2000TileParts {
-                        resolutions,
-                        codeblock,
-                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
-                        layers: self.take(Param::Layers, a.layers, 1),
-                        order: self.take(Param::Progression, a.progression, 0),
-                        parts: self.take(Param::TileParts, a.tile_parts, 1),
-                    }
-                } else if a.style.is_some() || a.layers.is_some() || a.tile.is_some() || a.progression.is_some() {
-                    Encode::Jpeg2000With {
-                        resolutions,
-                        codeblock,
-                        style: self.take(Param::Style, a.style, 0),
-                        tile: u32::from(self.take(Param::Tile, a.tile, 0)),
-                        layers: self.take(Param::Layers, a.layers, 1),
-                        order: self.take(Param::Progression, a.progression, 0),
-                    }
-                } else {
-                    Encode::Jpeg2000 { resolutions, codeblock }
-                }
-            }
-            Encoder::Jpeg2000Lossy => {
-                let (quality, resolutions, codeblock) = (
-                    self.quality(),
-                    self.take(Param::Resolutions, a.resolutions, 6),
-                    self.take(Param::Codeblock, a.codeblock, 64),
-                );
-                let tile = self.take(Param::Tile, a.tile, 0);
-                let parts = self.take(Param::TileParts, a.tile_parts, 1);
-                if tile == 0 && parts <= 1 {
-                    Encode::Jpeg2000Lossy {
-                        quality,
-                        resolutions,
-                        codeblock,
-                    }
-                } else {
-                    Encode::Jpeg2000LossyTiled {
-                        quality,
-                        resolutions,
-                        codeblock,
-                        tile: u32::from(tile),
-                        parts,
-                    }
-                }
-            }
+            Encoder::Jpeg2000 => self.jpeg2000(None),
+            Encoder::Jpeg2000Lossy => self.jpeg2000(Some(self.quality())),
             Encoder::Htj2k | Encoder::Htj2kLossy => {
                 let lossy = matches!(encoder, Encoder::Htj2kLossy);
                 let decompositions = self.take(Param::Decompositions, a.decompositions, 5);
@@ -696,6 +793,12 @@ impl Reader<'_> {
                 } else {
                     self.take(Param::Rpcl, a.rpcl, true)
                 };
+                if let (Some(max_bytes), true) = (a.max_bytes, lossy) {
+                    return Encode::Htj2kSize {
+                        max_bytes: self.take(Param::MaxBytes, Some(max_bytes), max_bytes),
+                        decompositions,
+                    };
+                }
                 let parts = self.take(Param::TileParts, a.tile_parts, 1);
                 match (self.take(Param::Tile, a.tile, 0), quality) {
                     (0, None) if parts <= 1 => Encode::Htj2k { decompositions, rpcl },
@@ -841,6 +944,7 @@ impl Encoder {
             self,
             Self::Jpeg
                 | Self::JpegOptimized
+                | Self::JpegYcck
                 | Self::JpegProgressive
                 | Self::JpegRestart
                 | Self::JpegProgressiveRestart
@@ -877,6 +981,7 @@ mod tests {
         match how {
             Encode::Jpeg { .. } => Encoder::Jpeg,
             Encode::JpegOptimized { .. } => Encoder::JpegOptimized,
+            Encode::JpegYcck { .. } => Encoder::JpegYcck,
             Encode::JpegRestart { .. } => Encoder::JpegRestart,
             Encode::JpegProgressiveRestart { .. } => Encoder::JpegProgressiveRestart,
             Encode::JpegArithmeticRestart { .. } => Encoder::JpegArithmeticRestart,
@@ -905,13 +1010,21 @@ mod tests {
             Encode::Webp => Encoder::Webp,
             Encode::WebpFast => Encoder::WebpFast,
             Encode::WebpLossy { .. } => Encoder::WebpLossy,
-            Encode::Jpeg2000 { .. } | Encode::Jpeg2000With { .. } | Encode::Jpeg2000TileParts { .. } => {
-                Encoder::Jpeg2000
-            }
-            Encode::Jpeg2000Lossy { .. } | Encode::Jpeg2000LossyTiled { .. } => Encoder::Jpeg2000Lossy,
+            Encode::Jpeg2000 { .. }
+            | Encode::Jpeg2000With { .. }
+            | Encode::Jpeg2000TileParts { .. }
+            | Encode::Jpeg2000TilePartsAt { .. }
+            | Encode::Jpeg2000Precincts { quality: None, .. }
+            | Encode::Jpeg2000Layered { quality: None, .. } => Encoder::Jpeg2000,
+            Encode::Jpeg2000Lossy { .. }
+            | Encode::Jpeg2000LossyTiled { .. }
+            | Encode::Jpeg2000Size { .. }
+            | Encode::Jpeg2000Precincts { quality: Some(_), .. }
+            | Encode::Jpeg2000Layered { quality: Some(_), .. } => Encoder::Jpeg2000Lossy,
             Encode::Htj2k { .. } | Encode::Htj2kTiled { quality: None, .. } => Encoder::Htj2k,
             Encode::Htj2kLossy { .. }
             | Encode::Htj2kLossyRefined { .. }
+            | Encode::Htj2kSize { .. }
             | Encode::Htj2kTiled { quality: Some(_), .. } => Encoder::Htj2kLossy,
             Encode::Jxl => Encoder::Jxl,
             Encode::JxlLossy { .. } => Encoder::JxlLossy,
@@ -959,6 +1072,66 @@ mod tests {
         for &e in Encoder::all() {
             EncodeArgs::default().build(e).unwrap();
         }
+    }
+
+    #[test]
+    fn jpeg2000_options_pick_the_matching_encode() {
+        let build = |args: EncodeArgs, encoder| args.build(encoder).unwrap();
+        let rd = EncodeArgs {
+            rd_layers: Some(true),
+            ..EncodeArgs::default()
+        };
+        assert!(matches!(
+            build(rd, Encoder::Jpeg2000),
+            Encode::Jpeg2000Layered {
+                quality: None,
+                layers: 3,
+                ..
+            }
+        ));
+        let split = EncodeArgs {
+            tile_split: Some(TileSplitArg::Layer),
+            layers: Some(2),
+            ..EncodeArgs::default()
+        };
+        assert!(matches!(
+            build(split, Encoder::Jpeg2000),
+            Encode::Jpeg2000TilePartsAt {
+                split: TilePartSplit::Layer,
+                layers: 2,
+                ..
+            }
+        ));
+        let precinct = EncodeArgs {
+            precinct: Some(6),
+            quality: Some(70),
+            ..EncodeArgs::default()
+        };
+        assert!(matches!(
+            build(precinct, Encoder::Jpeg2000Lossy),
+            Encode::Jpeg2000Precincts {
+                precinct: 6,
+                quality: Some(70),
+                ..
+            }
+        ));
+        let size = EncodeArgs {
+            max_bytes: Some(5000),
+            ..EncodeArgs::default()
+        };
+        assert!(matches!(
+            build(size.clone(), Encoder::Jpeg2000Lossy),
+            Encode::Jpeg2000Size { max_bytes: 5000, .. }
+        ));
+        assert!(matches!(
+            build(size, Encoder::Htj2kLossy),
+            Encode::Htj2kSize { max_bytes: 5000, .. }
+        ));
+        let lossless_size = EncodeArgs {
+            max_bytes: Some(5000),
+            ..EncodeArgs::default()
+        };
+        lossless_size.build(Encoder::Jpeg2000).unwrap_err();
     }
 
     #[test]
