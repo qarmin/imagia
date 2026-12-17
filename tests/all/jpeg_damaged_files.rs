@@ -207,9 +207,9 @@ fn partial_decode_resynchronises_inside_a_damaged_progressive_scan() {
     let sos = bytes.windows(2).position(|w| w == [0xFF, 0xDA]).unwrap();
     let header = usize::from(u16::from_be_bytes([bytes[sos + 2], bytes[sos + 3]]));
     let data = sos + 2 + header;
-    let mut damaged = bytes.clone();
-    for pair in damaged[data + 30..data + 44].chunks_exact_mut(2) {
-        pair.copy_from_slice(&[0xFF, 0x00]);
+    let mut damaged = bytes;
+    for pair in damaged[data + 30..data + 44].as_chunks_mut::<2>().0 {
+        *pair = [0xFF, 0x00];
     }
     let partial = Decode::new(&damaged).partial(true).run().unwrap();
     let (Pixels::U8(got), Pixels::U8(full)) = (partial.pixels(), whole.pixels()) else {
