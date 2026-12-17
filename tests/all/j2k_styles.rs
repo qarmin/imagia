@@ -624,3 +624,65 @@ fn tile_parts_cut_at_resolution_and_layer_boundaries() {
     };
     image.encode(too_many).unwrap_err();
 }
+
+#[test]
+fn layers_by_distortion_round_trip_and_read_in_openjpeg() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/j2k_styles");
+    std::fs::create_dir_all(&dir).unwrap();
+    let image = picture(70, 45, 8, ColorType::Rgb);
+    for (quality, tile, layers, order) in [(None, 0u32, 3u8, 0u8), (None, 32, 4, 2), (Some(85), 0, 3, 1)] {
+        let stream = image
+            .encode(Encode::Jpeg2000Layered {
+                resolutions: 3,
+                codeblock: 16,
+                tile,
+                layers,
+                order,
+                quality,
+            })
+            .unwrap();
+        let name = format!("{tile}_{layers}_{order}_{}", quality.unwrap_or(0));
+        let own = decode(&stream).unwrap();
+        if quality.is_none() {
+            assert_eq!(own, image, "own decoder {name}");
+        }
+        let path = dir.join(format!("rd_{name}.j2k"));
+        let out = dir.join(format!("rd_{name}.ppm"));
+        std::fs::write(&path, &stream).unwrap();
+        let Ok(run) = crate::external::command("opj_decompress")
+            .arg("-i")
+            .arg(&path)
+            .arg("-o")
+            .arg(&out)
+            .output()
+        else {
+            eprintln!("opj_decompress not installed, skipped");
+            return;
+        };
+        assert!(run.status.success(), "{name}: {}", String::from_utf8_lossy(&run.stderr));
+        let ppm = std::fs::read(&out).unwrap();
+        let Pixels::U8(expected) = own.pixels() else {
+            unreachable!()
+        };
+        let drift = ppm[ppm.len() - expected.len()..]
+            .iter()
+            .zip(expected)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        assert!(
+            drift <= if quality.is_none() { 0 } else { 2 },
+            "OpenJPEG {name} differs by {drift}"
+        );
+    }
+    image
+        .encode(Encode::Jpeg2000Layered {
+            resolutions: 3,
+            codeblock: 16,
+            tile: 0,
+            layers: 3,
+            order: 0,
+            quality: None,
+        })
+        .unwrap();
+}

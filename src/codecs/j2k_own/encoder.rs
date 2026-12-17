@@ -8,6 +8,8 @@ use super::{
 };
 use crate::{Error, Result, TilePartSplit};
 
+mod rd;
+
 const GUARD_BITS: u32 = 3;
 const MAX_PRECINCT_EXPONENT: u8 = 15;
 const MAX_TILE_PARTS: usize = 255;
@@ -148,6 +150,8 @@ struct EncodedBlock {
     numbps: u32,
     /// Per pass: bytes of its codeword segment that decode it.
     pass_ends: Vec<u32>,
+    /// Image-domain squared error left before the first pass and after each pass; empty unless the layers are chosen by distortion.
+    remaining: Vec<f64>,
 }
 
 struct BandBlocks {
@@ -210,6 +214,8 @@ pub(crate) struct Profile {
     pub tile_parts: u32,
     /// Where a tile-part ends; `Even` uses `tile_parts`, the others start a new one whenever the resolution or the layer changes in progression order.
     pub tile_split: TilePartSplit,
+    /// Spread the layers by rate-distortion slope instead of by bit plane (MQ coder, more than one layer).
+    pub rd_layers: bool,
     /// Precinct size exponent (1 to 15, every resolution; the code blocks shrink to fit); 0: one precinct per resolution.
     pub precinct: u8,
 }
@@ -225,6 +231,7 @@ fn encode_band(
     cb_h: usize,
     origin: (usize, usize),
     layered: bool,
+    measured_energy: Option<f64>,
     threads: usize,
 ) -> Result<BandBlocks> {
     let ((ox, oy), (bw, bh)) = (origin, (1usize << cb_w, 1usize << cb_h));
@@ -257,6 +264,7 @@ fn encode_band(
         } else {
             None
         };
+        let mut remaining = Vec::new();
         let (segments, numbps, passes, pass_ends) = if let Some((cleanup, refinement)) = refined {
             let numbps = 32
                 - values
@@ -275,6 +283,11 @@ fn encode_band(
             let (data, numbps, passes) = t1::encode_block(&values, w, h, orientation, 0);
             let ends = vec![data.len() as u32; passes as usize];
             (vec![data], numbps, passes, ends)
+        } else if let Some(energy) = measured_energy {
+            let (segments, numbps, passes, pass_ends, errors) =
+                t1::encode_block_measured(&values, w, h, orientation, style, true);
+            remaining = errors.into_iter().map(|e| e * energy).collect();
+            (segments, numbps, passes, pass_ends)
         } else {
             t1::encode_block_segments(&values, w, h, orientation, style)
         };
@@ -296,6 +309,7 @@ fn encode_band(
             zero_planes,
             numbps,
             pass_ends,
+            remaining,
         })
     });
     let blocks = encoded.into_iter().collect::<Result<Vec<_>>>()?;
@@ -377,12 +391,15 @@ fn passes_down_to(numbps: u32, passes: u32, cutoff: i64) -> u32 {
 }
 
 impl BandState {
-    fn new(band: BandBlocks, layers: u32, top_plane: u32) -> Self {
+    fn new(band: BandBlocks, layers: u32, top_plane: u32, style: u8, cutoffs: Option<&[f64]>) -> Self {
         let step = ((i64::from(top_plane) + i64::from(layers) - 1) / i64::from(layers)).max(1);
         let cumulative: Vec<Vec<u32>> = band
             .blocks
             .iter()
             .map(|block| {
+                if let Some(cutoffs) = cutoffs {
+                    return rd::cumulative(block, style, cutoffs);
+                }
                 (0..layers)
                     .map(|layer| {
                         if layer + 1 == layers {
@@ -685,6 +702,20 @@ pub(crate) fn encode_with(
             let (band_x, band_y) = if r == 0 { (ppx, ppy) } else { (ppx - 1, ppy - 1) };
             (cb_exp.min(band_x), cb_exp.min(band_y))
         };
+        let measure = profile.rd_layers && layers > 1 && !ht;
+        let energy_of = |index: usize, level: usize, horizontal: bool, vertical: bool| {
+            measure.then(|| {
+                let delta = if step.is_some() {
+                    let (e, m) = steps[index];
+                    f64::from(
+                        2f32.powi(i32::from(precision) + gains[index] as i32 - e as i32) * (1.0 + m as f32 / 2048.0),
+                    )
+                } else {
+                    1.0
+                };
+                rd::band_energy(level, horizontal, vertical, step.is_none()) * delta * delta
+            })
+        };
         let mut component_packets: Vec<Vec<Vec<BandBlocks>>> = Vec::new();
         for (ll, details) in &decomposed {
             let max_planes = max_planes_of;
@@ -700,6 +731,7 @@ pub(crate) fn encode_with(
                 block_exponents(0).1,
                 level_origin(levels),
                 layers > 1,
+                energy_of(0, levels, false, false),
                 threads,
             )?]);
             for (r, bands) in details.iter().rev().enumerate() {
@@ -718,6 +750,7 @@ pub(crate) fn encode_with(
                         block_exponents(r + 1).1,
                         band_origin(levels - 1 - r, orientations[k]),
                         layers > 1,
+                        energy_of(first + k, levels - r, k != 1, k != 0),
                         threads,
                     )?);
                 }
@@ -744,6 +777,17 @@ pub(crate) fn encode_with(
             .flat_map(|band| band.blocks.iter().map(|b| b.numbps))
             .max()
             .unwrap_or(0);
+        let cutoffs = measure.then(|| {
+            let hulls: Vec<Vec<rd::HullPoint>> = precincts
+                .iter()
+                .flatten()
+                .flatten()
+                .flatten()
+                .flat_map(|band| band.blocks.iter())
+                .map(|block| rd::hull(block, style))
+                .collect();
+            rd::thresholds(&hulls, layers)
+        });
         let mut states: Vec<Vec<Vec<Vec<BandState>>>> = precincts
             .into_iter()
             .map(|resolutions| {
@@ -755,7 +799,7 @@ pub(crate) fn encode_with(
                             .map(|bands| {
                                 bands
                                     .into_iter()
-                                    .map(|b| BandState::new(b, layers, top_plane))
+                                    .map(|b| BandState::new(b, layers, top_plane, style, cutoffs.as_deref()))
                                     .collect()
                             })
                             .collect()

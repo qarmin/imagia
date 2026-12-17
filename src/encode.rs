@@ -256,6 +256,15 @@ pub enum Encode {
         order: u8,
         parts: u8,
     },
+    /// [`Self::Jpeg2000Precincts`] with one precinct per resolution and the quality layers (at least 2) chosen by rate-distortion slope: every layer adds the coding passes that lower the squared error most per byte, so the first layers hold the picture at the best quality their size allows. [`Self::Jpeg2000With`] spreads the passes by bit plane instead.
+    Jpeg2000Layered {
+        resolutions: u8,
+        codeblock: u8,
+        tile: u32,
+        layers: u8,
+        order: u8,
+        quality: Option<u8>,
+    },
     /// [`Self::Jpeg2000TileParts`] with the tile-parts cut at resolution or layer boundaries ([`TilePartSplit`]); fails when that needs more than 255 tile-parts per tile.
     Jpeg2000TilePartsAt {
         resolutions: u8,
@@ -452,7 +461,8 @@ impl Encode {
             | Self::Jpeg2000Size { .. }
             | Self::Jpeg2000Precincts { .. }
             | Self::Jpeg2000TileParts { .. }
-            | Self::Jpeg2000TilePartsAt { .. } => Format::Jpeg2000,
+            | Self::Jpeg2000TilePartsAt { .. }
+            | Self::Jpeg2000Layered { .. } => Format::Jpeg2000,
             Self::Htj2k { .. }
             | Self::Htj2kLossy { .. }
             | Self::Htj2kLossyRefined { .. }
