@@ -73,6 +73,7 @@ mod j2k_styles;
 mod j2k_subsampled;
 #[cfg(all(feature = "jpeg", feature = "png"))]
 mod jpeg_12bit;
+mod jpeg_arithmetic_cmyk;
 mod jpeg_cmyk;
 #[cfg(all(feature = "jpeg", feature = "jpeg-lossless", feature = "jpeg-ls"))]
 mod jpeg_damaged_files;

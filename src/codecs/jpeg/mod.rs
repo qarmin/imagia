@@ -61,9 +61,17 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
 }
 
 fn arithmetic(bytes: &[u8], options: &DecodeOptions, target: dec::Target) -> Result<dec::Decoded> {
-    wide::coefficients_with_transform(bytes, &options.limits).and_then(|(coefficients, adobe)| {
-        dec::decode_coefficients(coefficients, adobe, options.scale, &options.limits, target)
-    })
+    arithmetic_scaled(bytes, options.scale, &options.limits, target)
+}
+
+fn arithmetic_scaled(
+    bytes: &[u8],
+    scale: crate::Scale,
+    limits: &crate::Limits,
+    target: dec::Target,
+) -> Result<dec::Decoded> {
+    wide::coefficients_with_transform(bytes, limits)
+        .and_then(|(coefficients, adobe)| dec::decode_coefficients(coefficients, adobe, scale, limits, target))
 }
 
 /// The own decoder's gray or RGB pixels written into `buffer` (its allocation is reused); `None` when the stream
@@ -206,7 +214,7 @@ pub(crate) fn decode_cmyk(bytes: &[u8], limits: &crate::Limits) -> Result<(usize
 }
 
 fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u8>)> {
-    dec::decode_into(
+    let huffman = dec::decode_into(
         bytes,
         crate::Scale::Full,
         limits,
@@ -215,8 +223,14 @@ fn own_inks(bytes: &[u8], limits: &crate::Limits) -> Result<(usize, usize, Vec<u
         None,
         dec::Target::Cmyk,
         Vec::new(),
-    )
-    .map(|d| (d.width, d.height, d.data))
+    );
+    let decoded = match huffman {
+        Err(Error::Unsupported { .. }) if is_arithmetic(bytes) => {
+            arithmetic_scaled(bytes, crate::Scale::Full, limits, dec::Target::Cmyk)
+        }
+        other => other,
+    }?;
+    Ok((decoded.width, decoded.height, decoded.data))
 }
 
 /// `decode_cmyk` for 8 and 12-bit streams: width, height, precision and the ink amounts.

@@ -97,7 +97,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 ## Formats
 
 ### JPEG
-- A native arithmetic entropy decoder in `dec.rs` instead of the `wide::coefficients` pass.
+- Arithmetic coded JPEG: the entropy engine is ~65% of the decode time and as fast as libjpeg-turbo's; a native streaming path in `dec.rs` instead of the `wide::coefficients` pass would only save the whole-image coefficient buffer (~30%); a faster `jpeg_arith::Engine::decode` is the real lever.
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.

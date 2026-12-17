@@ -765,7 +765,7 @@ pub(super) fn coefficients_with_transform(
     data: &[u8],
     limits: &Limits,
 ) -> Result<(super::dec::Coefficients, Option<u8>)> {
-    coefficients_of_components(data, limits, false)
+    coefficients_of_components(data, limits, true)
 }
 
 fn coefficients_of_components(
