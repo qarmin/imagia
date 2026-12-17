@@ -57,11 +57,11 @@ fn tolerated_files_are_rewritten_and_keep_their_metadata() {
         },
     )
     .unwrap();
-    let mut bytes = source.clone();
+    let mut bytes = source;
     bytes.extend_from_slice(b"trailing junk");
     let fixed = Decode::new(&bytes).repair(FillMode::Zeros).unwrap();
     assert_eq!(fixed.verdict, Verdict::Tolerated);
-    assert!(Decode::new(&fixed.bytes).strict(true).run().is_ok());
+    Decode::new(&fixed.bytes).strict(true).run().unwrap();
     assert!(imagia::metadata(&fixed.bytes).unwrap().xmp.is_some());
 }
 
@@ -72,12 +72,10 @@ fn garbage_has_nothing_to_repair() {
         Err(Error::UnknownFormat)
     ));
     let bytes = picture().encode(Encode::Png).unwrap();
-    assert!(
-        Decode::new(&bytes[..20])
-            .format(Format::Png)
-            .repair(FillMode::Gray)
-            .is_err()
-    );
+    Decode::new(&bytes[..20])
+        .format(Format::Png)
+        .repair(FillMode::Gray)
+        .unwrap_err();
 }
 
 #[cfg(feature = "tiff")]
@@ -96,7 +94,7 @@ fn a_tiff_with_damaged_tiles_is_rewritten_as_a_tiff() {
     let fixed = Decode::new(&damaged).repair(FillMode::Gray).unwrap();
     assert_eq!(fixed.verdict, Verdict::Partial);
     assert_eq!(Format::detect(&fixed.bytes), Some(Format::Tiff));
-    assert!(Decode::new(&fixed.bytes).strict(true).run().is_ok());
+    Decode::new(&fixed.bytes).strict(true).run().unwrap();
 }
 
 #[cfg(feature = "jpeg")]
@@ -108,5 +106,5 @@ fn a_cut_jpeg_is_rewritten_lossy() {
         .unwrap();
     assert!(!fixed.lossless);
     assert_eq!(Format::detect(&fixed.bytes), Some(Format::Jpeg));
-    assert!(Decode::new(&fixed.bytes).strict(true).run().is_ok());
+    Decode::new(&fixed.bytes).strict(true).run().unwrap();
 }
