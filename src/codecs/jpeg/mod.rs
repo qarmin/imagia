@@ -9,6 +9,7 @@ pub(crate) mod enc;
 pub(crate) mod enc12;
 pub(crate) mod enc_cmyk;
 mod hierarchical;
+mod idct_small;
 mod prog;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
@@ -55,7 +56,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<(Image, bo
             Err(e) => return Err(e),
         }
     }
-    let image = wide::decode(bytes, &options.limits, options.scale.factor() as usize)?;
+    let image = wide::decode(bytes, &options.limits, options.scale.numerator() as usize)?;
     Ok((image, true))
 }
 

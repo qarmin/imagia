@@ -20,7 +20,15 @@ use crate::{
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum ScaleArg {
+    #[value(name = "7/8")]
+    SevenEighths,
+    #[value(name = "3/4")]
+    ThreeQuarters,
+    #[value(name = "5/8")]
+    FiveEighths,
     Half,
+    #[value(name = "3/8")]
+    ThreeEighths,
     Quarter,
     Eighth,
 }
@@ -130,7 +138,11 @@ impl ConvertArgs {
     fn decoder<'a>(&self, bytes: &'a [u8]) -> Decode<'a> {
         let scale = match self.scale {
             None => Scale::Full,
+            Some(ScaleArg::SevenEighths) => Scale::SevenEighths,
+            Some(ScaleArg::ThreeQuarters) => Scale::ThreeQuarters,
+            Some(ScaleArg::FiveEighths) => Scale::FiveEighths,
             Some(ScaleArg::Half) => Scale::Half,
+            Some(ScaleArg::ThreeEighths) => Scale::ThreeEighths,
             Some(ScaleArg::Quarter) => Scale::Quarter,
             Some(ScaleArg::Eighth) => Scale::Eighth,
         };

@@ -1,41 +1,111 @@
 use crate::{Error, ErrorKind, Format, Image, Limits, Result, codecs};
 
-/// Shrinking applied while decoding. JPEG does it in the DCT domain (only the needed coefficients are
-/// transformed, much faster than decoding in full); other formats decode in full and are averaged
-/// down by the factor. The result is `ceil(side / factor)`, as libjpeg's scaled decoding.
+/// Shrinking applied while decoding: the image becomes `numerator / 8` of its size, `ceil(side * numerator / 8)` per
+/// side as libjpeg's scaled decoding. JPEG does it in the DCT domain (only the needed coefficients are transformed, much
+/// faster than decoding in full, bit-exact with libjpeg-turbo); other formats decode in full and are averaged down
+/// (`Half`, `Quarter`, `Eighth`) or resampled (the other scales).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Scale {
     #[default]
     Full,
+    SevenEighths,
+    ThreeQuarters,
+    FiveEighths,
     Half,
+    ThreeEighths,
     Quarter,
     Eighth,
 }
 
+const FULL_EIGHTHS: u32 = 8;
+
 impl Scale {
-    pub const fn factor(self) -> u32 {
+    /// Every scale, from the largest output to the smallest.
+    pub const ALL: [Self; 7] = [
+        Self::Full,
+        Self::SevenEighths,
+        Self::ThreeQuarters,
+        Self::FiveEighths,
+        Self::Half,
+        Self::ThreeEighths,
+        Self::Quarter,
+    ];
+
+    /// The `M` of the `M/8` this scale keeps (8 for `Full`, 1 for `Eighth`).
+    pub const fn numerator(self) -> u32 {
         match self {
-            Self::Full => 1,
-            Self::Half => 2,
-            Self::Quarter => 4,
-            Self::Eighth => 8,
+            Self::Full => 8,
+            Self::SevenEighths => 7,
+            Self::ThreeQuarters => 6,
+            Self::FiveEighths => 5,
+            Self::Half => 4,
+            Self::ThreeEighths => 3,
+            Self::Quarter => 2,
+            Self::Eighth => 1,
         }
+    }
+
+    pub fn from_numerator(numerator: u32) -> Option<Self> {
+        [Self::Full, Self::Eighth]
+            .into_iter()
+            .chain(Self::ALL)
+            .find(|s| s.numerator() == numerator)
+    }
+
+    /// The divisor of the scales that average whole blocks (`Full`, `Half`, `Quarter`, `Eighth`).
+    pub const fn integer_factor(self) -> Option<u32> {
+        match self {
+            Self::Full => Some(1),
+            Self::Half => Some(2),
+            Self::Quarter => Some(4),
+            Self::Eighth => Some(8),
+            _ => None,
+        }
+    }
+
+    /// Output size of a side of `side` pixels.
+    pub const fn scaled(self, side: u32) -> u32 {
+        (side as u64 * self.numerator() as u64).div_ceil(FULL_EIGHTHS as u64) as u32
+    }
+
+    /// `numerator / 8`.
+    pub fn ratio(self) -> f32 {
+        self.numerator() as f32 / FULL_EIGHTHS as f32
     }
 
     /// The strongest scale that still leaves an image of at least `target_width` x `target_height`.
     pub fn fitting(width: u32, height: u32, target_width: u32, target_height: u32) -> Self {
-        [Self::Eighth, Self::Quarter, Self::Half]
-            .into_iter()
-            .find(|s| width.div_ceil(s.factor()) >= target_width && height.div_ceil(s.factor()) >= target_height)
-            .unwrap_or(Self::Full)
+        Self::strongest(|s| s.scaled(width) >= target_width && s.scaled(height) >= target_height)
     }
 
     /// The strongest scale that keeps both sides at least `min_side` (`Full` if none does).
     pub fn largest_keeping(width: u32, height: u32, min_side: u32) -> Self {
+        Self::fitting(width, height, min_side, min_side)
+    }
+
+    /// The strongest scale of `Half`, `Quarter` and `Eighth` that still leaves `target_width` x `target_height`; the
+    /// ones every format can do without resampling.
+    pub fn fitting_integer(width: u32, height: u32, target_width: u32, target_height: u32) -> Self {
         [Self::Eighth, Self::Quarter, Self::Half]
             .into_iter()
-            .find(|s| width.div_ceil(s.factor()) >= min_side && height.div_ceil(s.factor()) >= min_side)
+            .find(|s| s.scaled(width) >= target_width && s.scaled(height) >= target_height)
             .unwrap_or(Self::Full)
+    }
+
+    fn strongest(fits: impl Fn(Self) -> bool) -> Self {
+        [Self::Eighth]
+            .into_iter()
+            .chain(Self::ALL.into_iter().rev())
+            .find(|&s| fits(s))
+            .unwrap_or(Self::Full)
+    }
+
+    /// Applies the scale to a decoded full size image.
+    pub(crate) fn apply(self, image: &Image) -> Result<Image> {
+        match self.integer_factor() {
+            Some(factor) => Ok(crate::ops::downscale_box(image, factor)),
+            None => crate::ops::downscale_area(image, self.scaled(image.width()), self.scaled(image.height())),
+        }
     }
 }
 
@@ -231,11 +301,11 @@ impl<'a> Decode<'a> {
                 image.channels(),
                 usize::from(image.bits() > 8) + 1,
             )?;
-            Ok(if self.scale == Scale::Full {
-                image
+            if self.scale == Scale::Full {
+                Ok(image)
             } else {
-                crate::ops::downscale_box(&image, self.scale.factor())
-            })
+                self.scale.apply(&image)
+            }
         }))
     }
 
@@ -547,7 +617,7 @@ impl<'a> Decode<'a> {
         let image = if scaled || self.scale == Scale::Full {
             image
         } else {
-            crate::ops::downscale_box(&image, self.scale.factor())
+            self.scale.apply(&image)?
         };
         let orientation = (self.orient && matches!(format, Format::Jpeg | Format::Png | Format::Webp | Format::Tiff))
             .then(|| crate::metadata(self.bytes).ok().and_then(|m| m.orientation))

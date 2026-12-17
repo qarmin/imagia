@@ -4,12 +4,16 @@ use crate::{
 };
 
 /// JPEG thumbnail whose sides are both at least `min_side` (unless the image is smaller), from any format
-/// imagia decodes. JPEG input shrinks in the DCT domain (1/2, 1/4, 1/8), everything else is averaged
+/// imagia decodes. JPEG input shrinks in the DCT domain (the smallest M/8 that keeps the sides), everything else is averaged
 /// down by the same factors after decoding. Images above 8 bits are windowed to the 0.5-99.5 percentile
 /// range, alpha is dropped.
 pub fn thumbnail(bytes: &[u8], min_side: u32, quality: u8) -> Result<Vec<u8>> {
     let header = info(bytes)?;
-    let scale = Scale::largest_keeping(header.width, header.height, min_side);
+    let scale = if header.format == Format::Jpeg {
+        Scale::largest_keeping(header.width, header.height, min_side)
+    } else {
+        Scale::fitting_integer(header.width, header.height, min_side, min_side)
+    };
     let image = decode_scaled(bytes, scale)?;
     displayable(image).encode(Encode::Jpeg {
         quality,
@@ -96,7 +100,12 @@ fn thumbnail_of(bytes: &[u8], format: Option<Format>, max_width: u32, max_height
         Some(o) if o.swaps_sides() => (header.height, header.width),
         _ => (header.width, header.height),
     };
-    let scale = Scale::fitting(width, height, max_width.min(width), max_height.min(height));
+    let (target_width, target_height) = (max_width.min(width), max_height.min(height));
+    let scale = if format == Some(Format::Jpeg) {
+        Scale::fitting(width, height, target_width, target_height)
+    } else {
+        Scale::fitting_integer(width, height, target_width, target_height)
+    };
     let image = decode.scale(scale).run()?;
     let mut thumbnail = fit(image, max_width, max_height)?;
     thumbnail.original_width = width;

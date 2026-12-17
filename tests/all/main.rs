@@ -82,6 +82,7 @@ mod jpeg_lossless_extended;
 mod jpeg_restart;
 #[cfg(feature = "jpeg")]
 mod jpeg_resync;
+mod jpeg_scale_eighths;
 mod jpeg_transform;
 mod jpeg_wide_scaled;
 mod jpeg_yuv;

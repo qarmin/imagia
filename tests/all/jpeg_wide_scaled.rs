@@ -60,3 +60,25 @@ fn reduced_idct_is_close_to_box_averaging_of_the_full_decode() {
     }
     assert_eq!(checked, 9);
 }
+
+#[test]
+fn every_eighth_has_the_size_of_libjpeg() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/jpeg");
+    for name in [
+        "src00-61x37-cjpeg-arithmetic-420-restart.jpg",
+        "src00-61x37-cjpeg-12bit-422.jpg",
+        "src00-61x37-420-q90.jpg",
+        "src00-61x37-cjpeg-sampling-1x2-440.jpg",
+    ] {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        for numerator in 1..=8 {
+            let scale = Scale::from_numerator(numerator).unwrap();
+            let image = decode_scaled(&bytes, scale).unwrap();
+            assert_eq!(
+                (image.width(), image.height()),
+                (scale.scaled(61), scale.scaled(37)),
+                "{name} {numerator}/8"
+            );
+        }
+    }
+}

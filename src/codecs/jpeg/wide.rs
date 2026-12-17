@@ -866,10 +866,10 @@ pub(super) fn hierarchical_image(
     planes_to_image((w, h), precision, &ids, adobe_transform, &planes)
 }
 
-/// `factor` 1, 2, 4 or 8 decodes at 1/factor of the size with a reduced IDCT (`ceil(side / factor)` per side).
-pub(crate) fn decode(data: &[u8], limits: &Limits, factor: usize) -> Result<Image> {
+/// `size` 1 to 8 decodes at size/8 of the full size with a reduced IDCT (`ceil(side * size / 8)` per side).
+pub(crate) fn decode(data: &[u8], limits: &Limits, size: usize) -> Result<Image> {
     let (f, quant, adobe_transform) = parse(data, limits)?;
-    assemble(&f, &quant, adobe_transform, 8 / factor.clamp(1, 8))
+    assemble(&f, &quant, adobe_transform, size.clamp(1, 8))
 }
 
 /// Width, height and the ink amounts (0 none, 255 full) of a four-component 8-bit stream, interleaved C, M, Y, K.

@@ -101,7 +101,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - CMYK output without RGB conversion in `decode` (`decode_jpeg_cmyk`/`decode_jpeg_cmyk16` are separate functions); 12-bit CMYK with subsampling.
 - Encoder: CMYK/YCCK through `Encode` (only `encode_jpeg_cmyk`/`encode_jpeg_cmyk_with` exist; `Image` has no four-channel type), subsampled plain CMYK.
 - DCT-domain operations (`transform_jpeg`, scaling): scaling for 12-bit, other sampling, recompression, and the EXIF thumbnail; scaling for CMYK.
-- DCT scaling by any M/8 (libjpeg-turbo has 1/8 to 16/8 in steps of 1/8, imagia only 1/2, 1/4, 1/8): `thumbnail` to a minimum side then decodes larger than needed and resizes more; turbojpeg users pick the smallest M/8 that covers the target.
+- DCT scaling above 8/8 (libjpeg-turbo has 9/8 to 16/8, imagia 1/8 to 8/8).
 - Partial decode: resync inside a damaged progressive or multi-scan scan (restart markers of those scans); hierarchical and lossless modes.
 - Corpus: Adobe RGB.
 

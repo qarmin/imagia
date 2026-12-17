@@ -119,8 +119,7 @@ fn output_size(width: f64, height: f64, options: &DecodeOptions) -> (u32, u32) {
             (ceil(width * box_h / height), box_h as u32)
         };
     }
-    let factor = options.scale.factor();
-    (ceil(width).div_ceil(factor), ceil(height).div_ceil(factor))
+    (options.scale.scaled(ceil(width)), options.scale.scaled(ceil(height)))
 }
 
 pub(crate) fn info(bytes: &[u8], options: &DecodeOptions) -> Result<(u32, u32)> {
@@ -141,8 +140,8 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let scale = match options.render_size {
         Some(_) => (width as f32 / tree.width as f32, height as f32 / tree.height as f32),
         None => {
-            let factor = options.scale.factor() as f32;
-            (factor.recip(), factor.recip())
+            let ratio = options.scale.ratio();
+            (ratio, ratio)
         }
     };
     let canvas = render::render(&tree, width, height, scale, options.limits.max_bytes)?;

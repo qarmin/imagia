@@ -61,6 +61,14 @@ pub fn downscale_box(image: &Image, factor: u32) -> Image {
     rebuild(image, ow as u32, oh as u32, out)
 }
 
+/// Resamples to `width` x `height` by area (box filter; bilinear without the `resize` feature), for scales that are not a whole divisor.
+pub(crate) fn downscale_area(image: &Image, width: u32, height: u32) -> crate::Result<Image> {
+    #[cfg(feature = "resize")]
+    return image.resize(width, height, Filter::Box);
+    #[cfg(not(feature = "resize"))]
+    return image.resize_bilinear(width, height);
+}
+
 /// Same bit depth and colour type as `like`, new size and samples (already in range).
 pub(crate) fn rebuild(like: &Image, width: u32, height: u32, samples: Vec<u16>) -> Image {
     let pixels = match like.pixels() {

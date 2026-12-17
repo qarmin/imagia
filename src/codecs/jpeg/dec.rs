@@ -908,7 +908,7 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
     let gray = frame.comps.len() == 1;
     let max_h = frame.comps.iter().map(|c| c.h).max().unwrap_or(1);
     let max_v = frame.comps.iter().map(|c| c.v).max().unwrap_or(1);
-    let min_ss = 8 / scale.factor() as usize;
+    let min_ss = scale.numerator() as usize;
     // jdmaster.c: a component gets a larger scaled DCT when that avoids upsampling it.
     for c in &mut frame.comps {
         let mut ssize = min_ss;
@@ -941,7 +941,7 @@ fn prepare(frame: &mut Frame, scale: Scale, rgb: bool, target: Target, buffer: V
         c.height = (h * c.v * c.ssize).div_ceil(max_v * 8);
     }
 
-    let (out_w, out_h) = (w.div_ceil(scale.factor() as usize), h.div_ceil(scale.factor() as usize));
+    let (out_w, out_h) = (scale.scaled(w as u32) as usize, scale.scaled(h as u32) as usize);
     let widest = frame.comps.iter().map(|c| c.width).max().unwrap_or(0) + 2;
     let expand = std::array::from_fn(|k| {
         frame.comps.get(k).map_or((1, 1), |c| {
@@ -2336,16 +2336,16 @@ fn ycc_to_rgb_per_pixel(y: &[u8], cb: &[u8], cr: &[u8], out: &mut [u8]) {
     }
 }
 
-const CONST_BITS: i32 = 13;
-const PASS1_BITS: i32 = 2;
+pub(super) const CONST_BITS: i32 = 13;
+pub(super) const PASS1_BITS: i32 = 2;
 
 #[inline(always)]
-fn descale(x: i32, n: i32) -> i32 {
+pub(super) fn descale(x: i32, n: i32) -> i32 {
     (x + (1 << (n - 1))) >> n
 }
 
 #[inline(always)]
-fn clamp_sample(x: i32) -> u8 {
+pub(super) fn clamp_sample(x: i32) -> u8 {
     (x + 128).clamp(0, 255) as u8
 }
 
@@ -2384,6 +2384,13 @@ fn idct<const AVX2: bool>(
             }
             idct_4x4(block, q, out, stride);
         }
+        14 => super::idct_small::idct_14x14(block, q, out, stride),
+        12 => super::idct_small::idct_12x12(block, q, out, stride),
+        10 => super::idct_small::idct_10x10(block, q, out, stride),
+        7 => super::idct_small::idct_7x7(block, q, out, stride),
+        6 => super::idct_small::idct_6x6(block, q, out, stride),
+        5 => super::idct_small::idct_5x5(block, q, out, stride),
+        3 => super::idct_small::idct_3x3(block, q, out, stride),
         2 => idct_2x2(block, q, out, stride),
         _ => out[0] = clamp_sample(descale(i32::from(block[0]) * q[0], 3)),
     }
@@ -2643,7 +2650,7 @@ mod tests {
     }
 
     fn check_scales(jpeg: &[u8], what: &str) {
-        for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
+        for scale in Scale::ALL.into_iter().chain([Scale::Eighth]) {
             let fast = decode(jpeg, scale, &Limits::default())
                 .map_err(|e| format!("{what}: {e}"))
                 .unwrap();
@@ -2726,7 +2733,7 @@ mod tests {
                         subsampling: sub,
                     })
                     .unwrap();
-                for scale in [Scale::Full, Scale::Half, Scale::Quarter, Scale::Eighth] {
+                for scale in Scale::ALL.into_iter().chain([Scale::Eighth]) {
                     let fast = decode(&jpeg, scale, &Limits::default()).unwrap();
                     let portable = decode_portable(&jpeg, scale, &Limits::default()).unwrap();
                     assert_eq!(
