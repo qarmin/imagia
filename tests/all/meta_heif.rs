@@ -239,3 +239,92 @@ fn exif_and_xmp_of_heif_and_avif_are_edited() {
         ));
     }
 }
+
+fn icc_files() -> Vec<(&'static str, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/avif");
+    let mut profile: Vec<u8> = (0..128).map(|i| (i * 7 % 251 + 1) as u8).collect();
+    profile[36..40].copy_from_slice(b"acsp");
+    let meta = Metadata {
+        icc: Some(profile),
+        ..Metadata::default()
+    };
+    let heif = image()
+        .encode(Encode::HeifJpeg {
+            quality: 90,
+            subsampling: Subsampling::S444,
+        })
+        .unwrap();
+    vec![
+        (
+            "avifenc",
+            std::fs::read(root.join("src00-61x37-avifenc-icc-profile.avif")).unwrap(),
+        ),
+        ("embedded", embed_metadata(&heif, &meta).unwrap()),
+    ]
+}
+
+#[test]
+fn icc_profiles_are_removed_in_place_and_the_rest_still_decodes() {
+    for (name, file) in icc_files() {
+        let report = inspect(&file).unwrap();
+        let profile = report
+            .segments_of(Kind::Icc)
+            .next()
+            .unwrap_or_else(|| panic!("{name}: no ICC segment"));
+        let original = file[profile.payload.clone()].to_vec();
+        assert!(metadata(&file).unwrap().icc.is_some(), "{name}");
+
+        let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
+        assert_eq!(stripped.len(), file.len(), "{name}: the file keeps its size");
+        assert!(
+            inspect(&stripped).unwrap().segments_of(Kind::Icc).next().is_none(),
+            "{name}"
+        );
+        assert!(metadata(&stripped).unwrap().icc.is_none(), "{name}");
+        assert!(
+            !original.is_empty()
+                && !stripped
+                    .windows(original.len().min(32))
+                    .any(|w| w == &original[..original.len().min(32)]),
+            "{name}: the profile bytes are gone"
+        );
+        assert_eq!(
+            decode(&stripped).unwrap().width(),
+            decode(&file).unwrap().width(),
+            "{name}"
+        );
+        assert!(matches!(
+            strip_metadata(&stripped, MetadataKinds::ICC).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        let kept = strip_metadata(&file, MetadataKinds::privacy()).unwrap();
+        assert!(
+            matches!(kept, std::borrow::Cow::Borrowed(_)),
+            "{name}: privacy keeps the profile"
+        );
+    }
+}
+
+#[test]
+fn files_without_their_icc_profile_are_read_by_libheif_and_libavif() {
+    let dir = dir("icc_strip");
+    for (name, file) in icc_files() {
+        let stripped = strip_metadata(&file, MetadataKinds::ICC).unwrap();
+        let (ext, tool) = if name == "avifenc" {
+            ("avif", "avifdec")
+        } else {
+            ("heic", "heif-dec")
+        };
+        let (input, output) = (dir.join(format!("{name}.{ext}")), dir.join(format!("{name}.png")));
+        std::fs::write(&input, &*stripped).unwrap();
+        let Ok(run) = crate::external::command(tool).arg(&input).arg(&output).output() else {
+            eprintln!("{tool} not installed, skipped");
+            continue;
+        };
+        assert!(
+            run.status.success(),
+            "{name}: {tool}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+    }
+}

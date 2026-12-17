@@ -39,6 +39,7 @@
 - Caller supplied decoders (`src/custom.rs`) are a process-wide list behind an `RwLock` (an atomic flag keeps the empty case free) plus a per-call list; they see the bytes only and answer `Option<Result<Image>>`, so ignoring a file and failing on a claimed one are different. They return full size images (scale and limits are applied by imagia) and have no `Format` value, so `info`, the `*_into` and YUV paths do not consult them. A forced `Decode::format` skips them.
 
 ## Deliberate limitations
+- GIF has no EXIF block (only an XMP application extension), so EXIF cannot be added to a GIF file; `embed_metadata` does not write into GIF at all.
 - TIFF float: 32-bit samples are reduced to 16 bit.
 - TIFF old-style JPEG is decoded by our JPEG decoder with interpolated chroma like libjpeg; libtiff (and Pillow and ImageMagick through it) replicates the chroma samples, so `smallliz.tif` and `zackthecat.tif` of the libtiff test pictures differ by up to 34 at chroma edges (mean 1); the embedded stream of `smallliz.tif` equals libjpeg-turbo exactly.
 - TIFF SGILog (Pixar LogL, 24-bit and 32-bit LogLuv) is returned as float: LogL as linear gray Y, LogLuv as linear RGB converted from CIE XYZ with libtiff's own `XYZtoRGB24` matrix (`src/codecs/tiff/sgilog.rs`); the 8/16-bit `decode` clamps these to 0..1 like other float TIFFs.

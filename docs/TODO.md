@@ -213,11 +213,10 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 - Lossless metadata editing on bytes: `strip_metadata` (remove EXIF, XMP, ICC without re-encoding) and changing single EXIF tags; `embed_metadata` only adds.
 
 ## Metadata
-- Adding EXIF to GIF (the format has no EXIF block; only an XMP extension exists).
 - Setting tags, XMP and IPTC in BigTIFF files; shrinking a stripped TIFF instead of zeroing removed values.
-- HEIF and AVIF: removing the ICC profile (`colr`), image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them.
+- HEIF and AVIF: image sequences (`moov`), cutting out items stored in `idat` instead of zeroing them, shrinking the file when the ICC profile is removed (the `colr` box becomes a zeroed `free` box and the associations are cleared in place).
 - Listing and editing metadata of RAW, DNG, JPEG 2000 and OpenEXR files; writing XMP structures (full RDF model).
-- Removing the ICC profile from JPEG XL (part of the codestream) and HEIF/AVIF (a `colr` property referenced by index).
+- Removing the ICC profile from JPEG XL (part of the codestream).
 
 ## proc
 - SIMD versions of the slow loops (morphology, template matching, Harris).

@@ -1,5 +1,7 @@
 //! HEIF and AVIF files: EXIF and XMP are items of the `meta` box. Removing one deletes its `infe`, `iloc` and `iref`
-//! entries and its bytes in `mdat`; the offsets of the other items are recomputed.
+//! entries and its bytes in `mdat`; the offsets of the other items are recomputed. An ICC profile is a `colr` property
+//! (`prof` or `rICC`) that items refer to by index: removing it turns the box into a zeroed `free` box and clears the
+//! associations in place, so no index or offset changes and the file keeps its size.
 
 use std::ops::Range;
 
@@ -321,8 +323,86 @@ fn classify(bytes: &[u8], p: &Parsed, info: &ItemInfo) -> Option<(Kind, &'static
     }
 }
 
+const ICC_TYPES: [&[u8; 4]; 2] = [b"prof", b"rICC"];
+
+fn is_icc(bytes: &[u8], b: &BoxAt) -> bool {
+    b.kind == *b"colr"
+        && bytes
+            .get(b.body().start..b.body().start + 4)
+            .is_some_and(|t| ICC_TYPES.iter().any(|icc| t == icc.as_slice()))
+}
+
+/// The property boxes of `ipco` and the `ipma` boxes of the `iprp` box of the file.
+fn properties(bytes: &[u8], p: &Parsed) -> Result<(Vec<BoxAt>, Vec<BoxAt>)> {
+    let Some(iprp) = find(&p.children, *b"iprp") else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let inner = boxes(bytes, iprp.body())?;
+    let props = match find(&inner, *b"ipco") {
+        Some(ipco) => boxes(bytes, ipco.body())?,
+        None => Vec::new(),
+    };
+    Ok((props, inner.into_iter().filter(|b| b.kind == *b"ipma").collect()))
+}
+
+/// Clears the association entries of `ipma` that point at one of the 1-based property `indices`.
+fn clear_associations(out: &mut [u8], ipma: &BoxAt, indices: &[usize]) -> Option<()> {
+    let body = ipma.body();
+    let version = *out.get(body.start)?;
+    let wide = out.get(body.start + 3)? & 1 != 0;
+    let count = be(out, body.start + 4, 4)?;
+    let mut at = body.start + 8;
+    for _ in 0..count {
+        at += if version < 1 { 2 } else { 4 };
+        let associations = usize::from(*out.get(at)?);
+        at += 1;
+        for _ in 0..associations {
+            let size = if wide { 2 } else { 1 };
+            let value = be(out, at, size)?;
+            let index = usize::try_from(value & if wide { 0x7FFF } else { 0x7F }).ok()?;
+            if indices.contains(&index) {
+                out.get_mut(at..at + size)?.fill(0);
+            }
+            at += size;
+        }
+    }
+    Some(())
+}
+
+/// The file with its ICC profile properties made `free` boxes; `None` when there is none.
+fn remove_icc(bytes: &[u8], p: &Parsed) -> Result<Option<Vec<u8>>> {
+    let (props, ipmas) = properties(bytes, p)?;
+    let indices: Vec<usize> = props
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| is_icc(bytes, b))
+        .map(|(i, _)| i + 1)
+        .collect();
+    if indices.is_empty() {
+        return Ok(None);
+    }
+    let mut out = bytes.to_vec();
+    for &index in &indices {
+        let b = &props[index - 1];
+        out[b.start + 4..b.start + 8].copy_from_slice(b"free");
+        out[b.body()].fill(0);
+    }
+    for ipma in &ipmas {
+        clear_associations(&mut out, ipma, &indices).ok_or_else(|| corrupt("malformed ipma box"))?;
+    }
+    Ok(Some(out))
+}
+
 pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     let p = parse(bytes)?;
+    for b in properties(bytes, &p)?.0.iter().filter(|b| is_icc(bytes, b)) {
+        out.push(Segment {
+            kind: Kind::Icc,
+            label: "colr",
+            range: b.start..b.end,
+            payload: b.body().start + 4..b.end,
+        });
+    }
     for info in &p.infos {
         let Some((kind, label)) = classify(bytes, &p, info) else {
             continue;
@@ -387,9 +467,15 @@ fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The file without the EXIF and XMP items of `kinds`; `None` when there was nothing to remove.
+/// The file without the EXIF and XMP items and the ICC profile of `kinds`; `None` when there was nothing to remove.
 pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let mut p = parse(bytes)?;
+    let without_icc = if kinds.contains(MetadataKinds::ICC) {
+        remove_icc(bytes, &p)?
+    } else {
+        None
+    };
+    let bytes = without_icc.as_deref().unwrap_or(bytes);
     let removed: Vec<u32> = p
         .infos
         .iter()
@@ -397,7 +483,7 @@ pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>
         .map(|i| i.id)
         .collect();
     if removed.is_empty() {
-        return Ok(None);
+        return Ok(without_icc);
     }
     let mdats: Vec<&BoxAt> = p.top.iter().filter(|b| b.kind == *b"mdat").collect();
     let kept_ranges: Vec<Range<usize>> = p
