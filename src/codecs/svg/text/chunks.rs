@@ -13,6 +13,7 @@ use super::{
     },
     resolve::{Walk, font_of, has_line, length_of, shifts_of},
     source::{Content, ElementKind, TextTree},
+    transform::TextTransform,
 };
 use crate::{
     Result,
@@ -149,7 +150,9 @@ impl<'a> Builder<'a> {
             stroke_first: frame.scope.style.stroke_first(),
             font: font_of(walk, index),
             size,
-            small_caps: walk.find(index, "font-variant") == Some("small-caps"),
+            small_caps: walk.find(index, "font-variant") == Some("small-caps")
+                || walk.find(index, "font-variant-caps") == Some("small-caps"),
+            transform: TextTransform::parse(walk.find(index, "text-transform")),
             features: features::resolve(
                 walk.find(index, "font-variant-numeric"),
                 walk.find(index, "font-feature-settings"),
@@ -369,7 +372,10 @@ impl<'a> Builder<'a> {
             other => other,
         };
         let mut new_span = true;
-        for c in text.chars() {
+        let mut word_start = true;
+        for original in text.chars() {
+            let c = style.transform.apply(original, word_start);
+            word_start = !original.is_alphanumeric();
             let position = positions.get(state.chars).copied().unwrap_or_default();
             let new_chunk = position.x.is_some() || position.y.is_some() || state.split || state.chunks.is_empty();
             state.split = false;

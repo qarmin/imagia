@@ -41,3 +41,14 @@ fn rtl_direction_flips_the_start_and_end_anchors() {
     let end_rtl = render(r#"direction="rtl" text-anchor="end""#, "Ixo");
     assert!(bytes(&end_rtl) == bytes(&render("", "Ixo")));
 }
+
+#[test]
+fn text_transform_changes_case_per_character() {
+    let upper = render(r#"style="text-transform:uppercase""#, "Ixo ab");
+    assert!(bytes(&upper) == bytes(&render("", "IXO AB")));
+    let lower = render(r#"style="text-transform:lowercase""#, "IXo");
+    assert!(bytes(&lower) == bytes(&render("", "ixo")));
+    let capitalized = render(r#"style="text-transform:capitalize""#, "ab cd");
+    assert!(bytes(&capitalized) == bytes(&render("", "Ab Cd")));
+    assert!(bytes(&upper) != bytes(&render("", "Ixo ab")));
+}

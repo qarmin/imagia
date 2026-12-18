@@ -12,6 +12,7 @@ mod resolve;
 mod shape;
 mod source;
 mod spec;
+mod transform;
 
 use std::rc::Rc;
 
