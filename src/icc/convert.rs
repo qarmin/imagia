@@ -156,13 +156,14 @@ impl Profile {
     }
 }
 
-struct Adjust {
+#[derive(PartialEq)]
+pub(super) struct Adjust {
     scale: [f64; 3],
     offset: [f64; 3],
 }
 
 impl Adjust {
-    const NONE: Self = Self {
+    pub(super) const NONE: Self = Self {
         scale: [1.0; 3],
         offset: [0.0; 3],
     };
@@ -179,7 +180,22 @@ impl Adjust {
         adjust
     }
 
-    fn apply(&self, xyz: [f64; 3]) -> [f64; 3] {
+    /// The PCS correction of `intent` from the profile `icc` to sRGB (D50 white, zero black).
+    pub(super) fn to_srgb(profile: &Profile, icc: &[u8], intent: RenderingIntent) -> Result<Self> {
+        Ok(match intent {
+            RenderingIntent::AbsoluteColorimetric => {
+                let from = media_white(icc)?;
+                Self {
+                    scale: [0, 1, 2].map(|i| from[i] / D50[i]),
+                    offset: [0.0; 3],
+                }
+            }
+            RenderingIntent::RelativeColorimetricBlackPoint => Self::black_point(profile.black_xyz(), [0.0; 3]),
+            _ => Self::NONE,
+        })
+    }
+
+    pub(super) fn apply(&self, xyz: [f64; 3]) -> [f64; 3] {
         [0, 1, 2].map(|i| xyz[i] * self.scale[i] + self.offset[i])
     }
 }

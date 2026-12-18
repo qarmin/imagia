@@ -214,6 +214,7 @@ pub struct Decode<'a> {
     strict: bool,
     orient: bool,
     srgb: bool,
+    intent: crate::RenderingIntent,
     keep_cmyk: bool,
     raw_preview: bool,
     raw_preview_min_long_edge: u32,
@@ -240,6 +241,7 @@ impl<'a> Decode<'a> {
             strict: false,
             orient: false,
             srgb: false,
+            intent: crate::RenderingIntent::default(),
             keep_cmyk: false,
             raw_preview: false,
             raw_preview_min_long_edge: 0,
@@ -455,6 +457,12 @@ impl<'a> Decode<'a> {
         self
     }
 
+    /// With [`Decode::to_srgb`]: the rendering intent of the lookup tables of the embedded profile ([`crate::to_srgb_with`]); perceptual by default.
+    pub fn rendering_intent(mut self, intent: crate::RenderingIntent) -> Self {
+        self.intent = intent;
+        self
+    }
+
     /// All frames of an animated GIF, APNG, WebP, AVIF or JPEG XL composed onto the canvas (RGBA, `Scale` is ignored); the pages of TIFF; every mip level, array layer, cube face and depth slice of a DDS texture (level by level, largest first); other formats
     /// give their image as the only frame. The total size is bound by `Limits::max_bytes`.
     pub fn frames(self) -> Result<Vec<crate::Frame>> {
@@ -659,7 +667,7 @@ impl<'a> Decode<'a> {
             return Ok(image);
         }
         let icc = crate::metadata(self.bytes).ok().and_then(|m| m.icc);
-        Ok(match icc.map(|icc| crate::to_srgb(&image, &icc)) {
+        Ok(match icc.map(|icc| crate::to_srgb_with(&image, &icc, self.intent)) {
             Some(Ok(converted)) => converted,
             _ => image,
         })

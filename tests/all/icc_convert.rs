@@ -1,7 +1,10 @@
 //! `convert_profile` between synthetic matrix/TRC, gray and lookup table profiles.
 #![allow(clippy::unwrap_used)]
 
-use imagia::{ColorType, Image, RenderingIntent, convert_profile, convert_profile_with};
+use imagia::{
+    ColorType, Decode, Encode, Image, Metadata, RenderingIntent, convert_profile, convert_profile_with, embed_metadata,
+    to_srgb, to_srgb_with,
+};
 
 use crate::icc::{SRGB, gamma, profile, ramp, rgb_profile, srgb_curve};
 
@@ -245,4 +248,74 @@ fn black_point_compensation_maps_the_source_black_to_the_target_black() {
     )
     .unwrap();
     assert_eq!(matrix, image);
+}
+
+#[test]
+fn to_srgb_with_applies_the_intent_adjustments() {
+    let source = profile(*b"RGB ", &[(b"A2B1", lifted_a2b(0.1))]);
+    let image = Image::from_u8(2, 1, ColorType::Rgb, vec![0, 0, 0, 255, 255, 255]).unwrap();
+    let plain = to_srgb_with(&image, &source, RenderingIntent::RelativeColorimetric).unwrap();
+    assert!(plain.as_u8().unwrap()[..3].iter().all(|&v| v > 40));
+    let compensated = to_srgb_with(&image, &source, RenderingIntent::RelativeColorimetricBlackPoint).unwrap();
+    let px = compensated.as_u8().unwrap();
+    assert!(px[..3].iter().all(|&v| v <= 1), "{px:?}");
+    assert!(px[3..].iter().all(|&v| v >= 254), "{px:?}");
+    assert_eq!(
+        to_srgb(&image, &source).unwrap(),
+        to_srgb_with(&image, &source, RenderingIntent::Perceptual).unwrap()
+    );
+}
+
+#[test]
+fn to_srgb_with_absolute_scales_by_the_media_white() {
+    let warm = profile(
+        *b"RGB ",
+        &[
+            (b"wtpt", crate::icc::xyz([0.9642 * 0.9, 0.9, 0.8249 * 0.9])),
+            (b"rXYZ", crate::icc::xyz(SRGB.0)),
+            (b"gXYZ", crate::icc::xyz(SRGB.1)),
+            (b"bXYZ", crate::icc::xyz(SRGB.2)),
+            (b"rTRC", srgb_curve()),
+            (b"gTRC", srgb_curve()),
+            (b"bTRC", srgb_curve()),
+        ],
+    );
+    let image = Image::from_u8(1, 1, ColorType::Rgb, vec![200, 200, 200]).unwrap();
+    let relative = to_srgb_with(&image, &warm, RenderingIntent::RelativeColorimetric).unwrap();
+    assert_eq!(relative, image);
+    let absolute = to_srgb_with(&image, &warm, RenderingIntent::AbsoluteColorimetric).unwrap();
+    assert!(absolute.as_u8().unwrap().iter().all(|&v| v < 200));
+}
+
+#[test]
+fn decode_takes_the_rendering_intent_for_the_embedded_profile() {
+    let source = profile(*b"RGB ", &[(b"A2B1", lifted_a2b(0.1))]);
+    let png = Image::from_u8(1, 1, ColorType::Rgb, vec![0, 0, 0])
+        .unwrap()
+        .encode(Encode::Png)
+        .unwrap();
+    let tagged = embed_metadata(
+        &png,
+        &Metadata {
+            icc: Some(source),
+            ..Metadata::default()
+        },
+    )
+    .unwrap();
+    let black = |intent| {
+        Decode::new(&tagged)
+            .to_srgb(true)
+            .rendering_intent(intent)
+            .run()
+            .unwrap()
+            .as_u8()
+            .unwrap()
+            .to_vec()
+    };
+    assert!(black(RenderingIntent::RelativeColorimetric).iter().all(|&v| v > 40));
+    assert!(
+        black(RenderingIntent::RelativeColorimetricBlackPoint)
+            .iter()
+            .all(|&v| v <= 1)
+    );
 }

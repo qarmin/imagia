@@ -13,6 +13,7 @@ mod convert;
 mod lut;
 mod space;
 
+use convert::Adjust;
 pub use convert::{convert_profile, convert_profile_with};
 pub use space::{ColourSpace, colour_space};
 
@@ -300,7 +301,14 @@ fn srgb_encode(v: f64) -> f64 {
 
 /// Converts `image` (whose pixels are described by the ICC profile `icc`) to sRGB, keeping the bit depth and alpha.
 pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
-    let profile = parse(icc)?;
+    to_srgb_with(image, icc, RenderingIntent::default())
+}
+
+/// [`to_srgb`] with the lookup tables of `intent`; the absolute intent scales the XYZ by the media white point of the
+/// profile and black point compensation maps its black to zero (sRGB has no lookup tables to choose).
+pub fn to_srgb_with(image: &Image, icc: &[u8], intent: RenderingIntent) -> Result<Image> {
+    let profile = parse_with(icc, intent)?;
+    let adjust = Adjust::to_srgb(&profile, icc, intent)?;
     let color = image.color();
     if profile.cmyk {
         return Err(Error::InvalidArgument(
@@ -337,21 +345,37 @@ pub fn to_srgb(image: &Image, icc: &[u8]) -> Result<Image> {
     let samples = image.samples_u16();
     let mut out = samples.clone();
     let quantise = |v: f64| (srgb_encode(v) * max + 0.5) as u16;
+    let to_rgb = |xyz: [f64; 3], dst: &mut [u16]| {
+        let xyz = adjust.apply(xyz);
+        for (i, d) in dst.iter_mut().take(3).enumerate() {
+            *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+        }
+    };
+    let adjusted = adjust != Adjust::NONE;
     for (src, dst) in samples.chunks_exact(channels).zip(out.chunks_exact_mut(channels)) {
         if let (Some(lut), true) = (&profile.lut, profile.gray) {
             let xyz = lut.to_xyz(&[f64::from(src[0]) / max]);
-            dst[0] = quantise(XYZ_D50_TO_SRGB[1].iter().zip(&xyz).map(|(a, b)| a * b).sum());
-        } else if let Some(lut) = &profile.lut {
-            let xyz = lut.to_xyz(&[0, 1, 2].map(|i| f64::from(src[i]) / max));
-            for (i, d) in dst.iter_mut().take(3).enumerate() {
-                *d = quantise(XYZ_D50_TO_SRGB[i].iter().zip(&xyz).map(|(a, b)| a * b).sum());
+            if adjusted {
+                let adjusted_xyz = adjust.apply(xyz);
+                dst[0] = quantise(adjusted_xyz[1]);
+            } else {
+                dst[0] = quantise(XYZ_D50_TO_SRGB[1].iter().zip(&xyz).map(|(a, b)| a * b).sum());
             }
+        } else if let Some(lut) = &profile.lut {
+            to_rgb(lut.to_xyz(&[0, 1, 2].map(|i| f64::from(src[i]) / max)), dst);
         } else if profile.gray {
             dst[0] = quantise(f64::from(tables[0][usize::from(src[0])]));
         } else {
             let lin = [0, 1, 2].map(|i| f64::from(tables[i][usize::from(src[i])]));
-            for (i, d) in dst.iter_mut().take(3).enumerate() {
-                *d = quantise(m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]);
+            if adjusted {
+                to_rgb(
+                    profile.matrix.map(|row| row.iter().zip(&lin).map(|(a, b)| a * b).sum()),
+                    dst,
+                );
+            } else {
+                for (i, d) in dst.iter_mut().take(3).enumerate() {
+                    *d = quantise(m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]);
+                }
             }
         }
     }
