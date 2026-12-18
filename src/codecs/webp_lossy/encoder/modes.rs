@@ -1,16 +1,18 @@
 //! Rate distortion choice of the prediction modes of a macroblock.
 
 use super::{MacroblockInfo, Vp8Encoder};
+use crate::codecs::webp_lossy::arithmetic_encoder::tree_decisions;
 use crate::codecs::webp_lossy::common::*;
 use crate::codecs::webp_lossy::prediction::*;
 use crate::codecs::webp_lossy::transform;
 use std::io::Write;
 
-const LAMBDA_SCALE: f64 = 0.12;
+const LAMBDA_SCALE: f64 = 0.1;
 const NONZERO_BITS: f64 = 3.0;
 const LEVEL_BITS: f64 = 2.0;
-const SUBBLOCK_MODE_BITS: f64 = 3.5;
-const WHOLE_MODE_BITS: f64 = 2.0;
+const ZERO_BITS: f64 = 0.8;
+const EMPTY_BLOCK_BITS: f64 = 0.4;
+const END_OF_BLOCK_BITS: f64 = 1.0;
 const LUMA_MODES: [LumaMode; 4] = [LumaMode::DC, LumaMode::V, LumaMode::H, LumaMode::TM];
 const CHROMA_MODES: [ChromaMode; 4] = [ChromaMode::DC, ChromaMode::V, ChromaMode::H, ChromaMode::TM];
 const SUBBLOCK_MODES: [IntraMode; 10] = [
@@ -32,11 +34,33 @@ pub(super) fn quantise(coeff: i32, step: i32) -> i32 {
     level * coeff.signum()
 }
 
+/// Bits of the blocks (16 levels each, raster order) in scan order up to the last non-zero level.
 fn rate(levels: &[i32]) -> f64 {
     levels
-        .iter()
-        .filter(|&&l| l != 0)
-        .map(|&l| NONZERO_BITS + LEVEL_BITS * f64::from(l.unsigned_abs().ilog2()))
+        .chunks_exact(16)
+        .map(|block| {
+            let Some(last) = ZIGZAG.iter().rposition(|&at| block[usize::from(at)] != 0) else {
+                return EMPTY_BLOCK_BITS;
+            };
+            ZIGZAG[..=last]
+                .iter()
+                .map(|&at| match block[usize::from(at)].unsigned_abs() {
+                    0 => ZERO_BITS,
+                    level => NONZERO_BITS + LEVEL_BITS * f64::from(level.ilog2()),
+                })
+                .sum::<f64>()
+                + END_OF_BLOCK_BITS
+        })
+        .sum()
+}
+
+fn tree_bits(tree: &[i8], probs: &[u8], value: i8) -> f64 {
+    tree_decisions(tree, value, 0)
+        .into_iter()
+        .map(|(bit, index)| {
+            let p = f64::from(probs[index]) / 256.0;
+            -if bit { 1.0 - p } else { p }.log2()
+        })
         .sum()
 }
 
@@ -56,13 +80,13 @@ impl<W: Write> Vp8Encoder<W> {
         let lambda = self.lambda();
         let (mut luma_mode, mut best) = (LumaMode::DC, f64::MAX);
         for mode in LUMA_MODES {
-            let cost = self.luma16_cost(mode, mbx, mby, lambda) + lambda * WHOLE_MODE_BITS;
+            let cost = self.luma16_cost(mode, mbx, mby, lambda);
             if cost < best {
                 (luma_mode, best) = (mode, cost);
             }
         }
         let (bpred, bcost) = self.choose_subblock_modes(mbx, mby, lambda);
-        let luma_bpred = (bcost < best).then_some(bpred);
+                let luma_bpred = (bcost < best).then_some(bpred);
         if luma_bpred.is_some() {
             luma_mode = LumaMode::B;
         }
@@ -170,7 +194,11 @@ impl<W: Write> Vp8Encoder<W> {
                 for (i, (level, &c)) in levels.iter_mut().zip(&block).enumerate() {
                     *level = quantise(c, i32::from(if i > 0 { segment.yac } else { segment.ydc }));
                 }
-                let bits = rate(&levels) + SUBBLOCK_MODE_BITS;
+                let (sx, sy) = (index % 4, index / 4);
+                let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
+                let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };
+                let bits = rate(&levels)
+                    + tree_bits(&KEYFRAME_BPRED_MODE_TREE, &KEYFRAME_BPRED_MODE_PROBS[top as usize][left as usize], mode as i8);
                 for (i, (c, &l)) in block.iter_mut().zip(&levels).enumerate() {
                     *c = l * i32::from(if i > 0 { segment.yac } else { segment.ydc });
                 }
