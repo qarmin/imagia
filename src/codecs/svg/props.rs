@@ -62,6 +62,7 @@ const PRESENTATION: &[&str] = &[
     "font-variant",
     "font-variant-caps",
     "text-transform",
+    "text-decoration-style",
     "font-variation-settings",
     "font-variant-numeric",
     "font-feature-settings",

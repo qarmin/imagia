@@ -52,3 +52,14 @@ fn text_transform_changes_case_per_character() {
     assert!(bytes(&capitalized) == bytes(&render("", "Ab Cd")));
     assert!(bytes(&upper) != bytes(&render("", "Ixo ab")));
 }
+
+#[test]
+fn text_decoration_style_changes_the_line_shape() {
+    let underline = |style: &str| render(&format!(r#"style="text-decoration:underline{style}""#), "Ixo ab");
+    let solid = underline("");
+    assert!(bytes(&solid) == bytes(&underline(" solid")));
+    for style in [" double", " dotted", " dashed", " wavy", ";text-decoration-style:wavy"] {
+        assert!(bytes(&solid) != bytes(&underline(style)), "{style}");
+    }
+    assert!(bytes(&underline(" wavy")) == bytes(&underline(";text-decoration-style:wavy")));
+}

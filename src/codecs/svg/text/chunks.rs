@@ -43,6 +43,7 @@ impl<'a> Builder<'a> {
             fill,
             stroke,
             stroke_first: frame.scope.style.stroke_first(),
+            line_style: super::decoration::LineStyle::of(&frame.props),
         })
     }
 

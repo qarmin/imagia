@@ -3,6 +3,7 @@
 
 mod chunks;
 mod colr;
+mod decoration;
 mod features;
 mod fonts;
 mod layout;

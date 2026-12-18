@@ -6,6 +6,7 @@ use std::{collections::HashMap, rc::Rc};
 use unicode_script::{Script, UnicodeScript};
 
 use super::{
+    decoration::LineStyle,
     fonts::{FontCache, Metrics, Resolved},
     model::{Anchor, Baseline, Chunk, Flow, Layout, LengthAdjust, Line, Shift, SpanStyle, WritingMode},
     path_flow,
@@ -393,23 +394,33 @@ fn decoration_spans(span_start: usize, span_end: usize, clusters: &[Cluster]) ->
     spans
 }
 
-fn decoration_path(dy: f32, thickness: f32, spans: &[DecorationSpan], transform: Transform) -> Option<Path> {
-    let mut builder = PathBuilder::new();
+fn decoration_path(
+    dy: f32,
+    thickness: f32,
+    line_style: LineStyle,
+    spans: &[DecorationSpan],
+    transform: Transform,
+) -> Option<Path> {
     let mut any = false;
+    let mut builder = PathBuilder::new();
     for span in spans {
         if !(span.width > 0.0 && thickness > 0.0) {
             continue;
         }
-        let Some(rect) = Rect::from_xywh(0.0, -thickness / 2.0, span.width, thickness) else {
+        let mut run = PathBuilder::new();
+        if !line_style.add_run(&mut run, span.width, thickness) {
+            continue;
+        }
+        let Some(path) = run
+            .finish()
+            .and_then(|p| p.transform(span.transform.pre_translate(0.0, dy)))
+        else {
             continue;
         };
-        let ts = span.transform.pre_translate(0.0, dy);
-        if let Some(path) = PathBuilder::from_rect(rect).transform(ts) {
-            for segment in path.segments() {
-                push_segment(&mut builder, segment);
-            }
-            any = true;
+        for segment in path.segments() {
+            push_segment(&mut builder, segment);
         }
+        any = true;
     }
     if !any {
         return None;
@@ -436,7 +447,7 @@ fn decoration(
     spans: &[DecorationSpan],
     span_ts: Transform,
 ) -> Option<Path> {
-    style.decoration(line)?;
+    let line_style = style.decoration(line)?.line_style;
     let size = style.size;
     let offset = match (line, mode) {
         (Line::Underline, WritingMode::LeftToRight) => -metrics.underline_position(size),
@@ -446,7 +457,7 @@ fn decoration(
         (Line::LineThrough, WritingMode::LeftToRight) => -metrics.line_through_position(size),
         (Line::LineThrough, WritingMode::TopToBottom) => 0.0,
     };
-    decoration_path(offset, metrics.underline_thickness(size), spans, span_ts)
+    decoration_path(offset, metrics.underline_thickness(size), line_style, spans, span_ts)
 }
 
 /// The union of the boxes (ascent to descent, advance wide) of the visible clusters of one span, before the span
