@@ -580,6 +580,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::JxlCicp { .. }
             | Encode::Jpeg { .. }
             | Encode::JpegOptimized { .. }
+            | Encode::JpegTrellis { .. }
             | Encode::JpegYcck { .. }
             | Encode::JpegRestart { .. }
             | Encode::JpegProgressive { .. }
@@ -686,6 +687,7 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
+        Encode::JpegTrellis { quality, subsampling } => jpeg::enc::encode_trellis(image, quality, subsampling),
         #[cfg(feature = "jpeg-lossless")]
         Encode::JpegLossless { predictor } => jpeg_lossless::encode(image, predictor),
         #[cfg(feature = "jpeg-ls")]

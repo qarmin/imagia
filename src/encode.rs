@@ -92,6 +92,12 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// Like `JpegOptimized` with rate distortion optimised quantisation (levels that cost many bits for little error
+    /// are lowered or dropped): about 5 to 10 percent smaller files at the same PSNR; slower.
+    JpegTrellis {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Sequential Huffman JPEG with a restart marker (DRI) every `interval` MCUs, optionally with per-image tables;
     /// the same pixels as `Jpeg`.
     JpegRestart {
@@ -443,6 +449,7 @@ impl Encode {
         match self {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
+            | Self::JpegTrellis { .. }
             | Self::JpegRestart { .. }
             | Self::JpegProgressiveRestart { .. }
             | Self::JpegArithmeticRestart { .. }

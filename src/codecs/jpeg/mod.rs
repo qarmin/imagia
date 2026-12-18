@@ -15,6 +15,7 @@ mod prog;
 #[cfg(target_arch = "x86_64")]
 mod simd_x86;
 pub mod transform;
+mod trellis;
 mod wide;
 
 use super::DecodeOptions;
