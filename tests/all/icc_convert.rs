@@ -79,6 +79,49 @@ fn b2a_table_receives_the_encoded_pcs() {
     assert_eq!(&v[3..], [0, 0, 0]);
 }
 
+/// A lut16 `B2A0` with XYZ PCS and one output channel: the encoded Y.
+fn lut16_luminance_b2a() -> Vec<u8> {
+    let mut d = b"mft2\0\0\0\0".to_vec();
+    d.extend_from_slice(&[3, 1, 2, 0]);
+    for i in 0..9 {
+        let v: i32 = if i % 4 == 0 { 65536 } else { 0 };
+        d.extend_from_slice(&v.to_be_bytes());
+    }
+    d.extend_from_slice(&2u16.to_be_bytes());
+    d.extend_from_slice(&2u16.to_be_bytes());
+    for count in [3, 0] {
+        for _ in 0..count {
+            d.extend_from_slice(&0u16.to_be_bytes());
+            d.extend_from_slice(&65535u16.to_be_bytes());
+        }
+    }
+    for corner in 0..8usize {
+        let v: u16 = if corner >> 1 & 1 == 1 { 65535 } else { 0 };
+        d.extend_from_slice(&v.to_be_bytes());
+    }
+    for _ in 0..2 {
+        d.extend_from_slice(&0u16.to_be_bytes());
+        d.extend_from_slice(&65535u16.to_be_bytes());
+    }
+    d
+}
+
+#[test]
+fn a_gray_profile_without_ktrc_converts_through_b2a() {
+    let target = profile(*b"GRAY", &[(b"B2A0", lut16_luminance_b2a())]);
+    let image = Image::from_u8(2, 1, ColorType::Rgba, vec![255, 255, 255, 7, 0, 0, 0, 200]).unwrap();
+    let out = convert_profile(&image, &srgb(), &target).unwrap();
+    assert_eq!(out.color(), ColorType::GrayAlpha);
+    let v = out.as_u8().unwrap();
+    let white = (32768.0 / 65535.0 * 255.0 + 0.5) as u8;
+    assert!(
+        v[0].abs_diff(white) <= 1 && v[1] == 7 && v[2] == 0 && v[3] == 200,
+        "{v:?}"
+    );
+    let rgb_target = profile(*b"RGB ", &[(b"B2A0", lut16_luminance_b2a())]);
+    convert_profile(&image, &srgb(), &rgb_target).unwrap_err();
+}
+
 #[test]
 fn mismatched_spaces_are_refused() {
     let gray = Image::from_u8(1, 1, ColorType::Gray, vec![9]).unwrap();

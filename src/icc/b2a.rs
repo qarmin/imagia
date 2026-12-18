@@ -1,5 +1,5 @@
-//! Output lookup tables: `B2A0` (or `B2A1`) of type `mft1` (lut8), `mft2` (lut16) or `mBA ` (lutBtoA), from D50 XYZ to three (RGB) or
-//! four (CMYK) device channels, evaluated with multilinear interpolation.
+//! Output lookup tables: `B2A0` (or `B2A1`) of type `mft1` (lut8), `mft2` (lut16) or `mBA ` (lutBtoA), from D50 XYZ to one (gray), three
+//! (RGB) or four (CMYK) device channels, evaluated with multilinear interpolation.
 
 use super::{
     CODEC, Curve, be32, fixed,
@@ -41,10 +41,10 @@ impl B2a {
     }
 
     fn check_channels(inputs: usize, outputs: usize) -> Result<()> {
-        if inputs != PCS_INPUTS || !(3..=MAX_OUTPUTS).contains(&outputs) {
+        if inputs != PCS_INPUTS || !(1..=MAX_OUTPUTS).contains(&outputs) {
             return Err(Error::unsupported(
                 CODEC,
-                "output lookup table with other than three input and three or four output channels",
+                "output lookup table with other than three input and one to four output channels",
             ));
         }
         Ok(())
@@ -140,7 +140,7 @@ impl B2a {
         } else {
             return Err(Error::unsupported(
                 CODEC,
-                "lutBtoA without CLUT for four output channels",
+                "lutBtoA without CLUT for one or four output channels",
             ));
         };
         Ok(Self {

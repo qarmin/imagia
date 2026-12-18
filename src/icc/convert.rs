@@ -11,6 +11,7 @@ use crate::{ColorType, Error, Image, Result};
 
 const INVERSE_STEPS: usize = 1 << 14;
 const RGB_OUTPUTS: usize = 3;
+const GRAY_OUTPUTS: usize = 1;
 const D50: [f64; 3] = [0.9642, 1.0, 0.8249];
 
 struct InverseCurve(Vec<f64>);
@@ -70,10 +71,10 @@ impl Target {
             .get(16..20)
             .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
         match space {
-            b"GRAY" => {
-                let d = tag(icc, *b"kTRC")?.ok_or_else(|| Error::unsupported(CODEC, "gray profile without kTRC"))?;
-                Ok(Self::Gray(InverseCurve::new(&curve(d)?)))
-            }
+            b"GRAY" => match tag(icc, *b"kTRC")? {
+                Some(d) => Ok(Self::Gray(InverseCurve::new(&curve(d)?))),
+                None => Self::table(icc, GRAY_OUTPUTS),
+            },
             b"RGB " if tag(icc, *b"rXYZ")?.is_some() => {
                 let profile = parse(icc)?;
                 let [r, g, b] = <[Curve; 3]>::try_from(profile.curves)
@@ -83,25 +84,29 @@ impl Target {
                     curves: [InverseCurve::new(&r), InverseCurve::new(&g), InverseCurve::new(&b)],
                 })
             }
-            b"RGB " | b"CMYK" => {
-                let table = B2a::parse(icc)?;
-                let expected = if space == b"CMYK" { MAX_OUTPUTS } else { RGB_OUTPUTS };
-                if table.outputs() != expected {
-                    return Err(Error::corrupt(
-                        CODEC,
-                        "output table channels do not match the colour space",
-                    ));
-                }
-                Ok(Self::Table(table))
-            }
+            b"RGB " => Self::table(icc, RGB_OUTPUTS),
+            b"CMYK" => Self::table(icc, MAX_OUTPUTS),
             _ => Err(Error::unsupported(CODEC, "target profile colour space")),
         }
+    }
+
+    fn table(icc: &[u8], expected: usize) -> Result<Self> {
+        let table = B2a::parse(icc)?;
+        if table.outputs() != expected {
+            return Err(Error::corrupt(
+                CODEC,
+                "output table channels do not match the colour space",
+            ));
+        }
+        Ok(Self::Table(table))
     }
 
     fn color(&self, alpha: bool) -> Result<ColorType> {
         Ok(match (self, alpha) {
             (Self::Gray(_), false) => ColorType::Gray,
             (Self::Gray(_), true) => ColorType::GrayAlpha,
+            (Self::Table(t), false) if t.outputs() == GRAY_OUTPUTS => ColorType::Gray,
+            (Self::Table(t), true) if t.outputs() == GRAY_OUTPUTS => ColorType::GrayAlpha,
             (Self::Table(t), false) if t.outputs() == MAX_OUTPUTS => ColorType::Cmyk,
             (Self::Table(t), true) if t.outputs() == MAX_OUTPUTS => {
                 return Err(Error::InvalidArgument("a CMYK image has no alpha channel".into()));
