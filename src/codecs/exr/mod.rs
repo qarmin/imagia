@@ -530,6 +530,7 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         1
     };
     let batch = threads.clamp(1, 16) * 4;
+    let mut covered = vec![0usize; if partial { height } else { 0 }];
     for jobs in descriptors.chunks(batch) {
         let unpacked = crate::threading::map_parallel(jobs, threads, |job| {
             let line_bytes: usize = channels.iter().map(|ch| job.bw * ch.size()).sum();
@@ -542,6 +543,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 Err(error) => return Err(error),
             };
             let (bx, by, bw, bh) = (job.bx, job.by, job.bw, job.bh);
+            if partial {
+                covered[by..by + bh].iter_mut().for_each(|c| *c += bw);
+            }
             let line_bytes: usize = channels.iter().map(|ch| bw * ch.size()).sum();
             for line in 0..bh {
                 let offset = line * line_bytes;
@@ -573,6 +577,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
                 }
             }
         }
+    }
+    if partial {
+        crate::report::record_rows(covered.iter().take_while(|&&c| c >= width).count(), height);
     }
     FloatImage::new(width as u32, height as u32, color, out)
 }

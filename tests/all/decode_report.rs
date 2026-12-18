@@ -110,6 +110,14 @@ fn cut_hdr_reports_the_rows_read() {
     assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
 }
 
+#[cfg(feature = "exr")]
+#[test]
+fn cut_exr_reports_the_rows_read() {
+    let extent = extent_of_cut(imagia::Format::Exr, Encode::Exr, |n| n * 3 / 4);
+    assert_eq!(extent.total_rows, 64);
+    assert!(extent.valid_rows > 0 && extent.valid_rows < 64, "{extent:?}");
+}
+
 #[cfg(feature = "tga")]
 #[test]
 fn cut_tga_reports_the_rows_read() {
