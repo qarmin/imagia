@@ -173,10 +173,14 @@ enum HasRelation {
 impl HasRelation {
     fn split(text: &str) -> (Self, &str) {
         let text = text.trim_start();
-        [('>', Self::Child), ('+', Self::AdjacentSibling), ('~', Self::GeneralSibling)]
-            .into_iter()
-            .find_map(|(symbol, relation)| text.strip_prefix(symbol).map(|rest| (relation, rest)))
-            .unwrap_or((Self::Descendant, text))
+        [
+            ('>', Self::Child),
+            ('+', Self::AdjacentSibling),
+            ('~', Self::GeneralSibling),
+        ]
+        .into_iter()
+        .find_map(|(symbol, relation)| text.strip_prefix(symbol).map(|rest| (relation, rest)))
+        .unwrap_or((Self::Descendant, text))
     }
 
     fn matches<E: Element>(self, list: &[SimpleSelector<'_>], element: &E) -> bool {
