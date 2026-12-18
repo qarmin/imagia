@@ -4,6 +4,7 @@ use std::fmt;
 
 mod selector;
 mod stream;
+mod tokenizer;
 
 pub(super) use selector::*;
 use stream::Stream;
