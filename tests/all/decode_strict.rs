@@ -109,6 +109,31 @@ fn tiff_ifd_chain_is_checked() {
     assert!(!strict_ok(&looped));
 }
 
+fn tiff_with_sub_ifd(tag: u16, offset: u32, sub_ifd: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![b'I', b'I', 42, 0, 8, 0, 0, 0, 1, 0];
+    bytes.extend_from_slice(&tag.to_le_bytes());
+    bytes.extend_from_slice(&[4, 0, 1, 0, 0, 0]);
+    bytes.extend_from_slice(&offset.to_le_bytes());
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(sub_ifd);
+    bytes
+}
+
+#[test]
+fn tiff_sub_ifds_are_checked() {
+    const EXIF_IFD: u16 = 34665;
+    const SUB_IFD_AT: u32 = 26;
+    let empty_ifd = [0u8; 6];
+    let fine = tiff_with_sub_ifd(EXIF_IFD, SUB_IFD_AT, &empty_ifd);
+    assert!(Decode::new(&fine).anomalies().unwrap().is_empty());
+    let outside = tiff_with_sub_ifd(EXIF_IFD, 4000, &empty_ifd);
+    assert!(!Decode::new(&outside).anomalies().unwrap().is_empty());
+    let cut_table = tiff_with_sub_ifd(EXIF_IFD, SUB_IFD_AT, &[9, 0]);
+    assert!(!Decode::new(&cut_table).anomalies().unwrap().is_empty());
+    let looped = tiff_with_sub_ifd(EXIF_IFD, 8, &empty_ifd);
+    assert!(!Decode::new(&looped).anomalies().unwrap().is_empty());
+}
+
 #[test]
 fn tiff_strips_and_tiles_must_lie_inside_the_file() {
     let mut checked = 0;

@@ -1,5 +1,8 @@
 //! `Decode::strict`: container checks run before the decoder, for the formats where the decoders tolerate damage that a tool looking for broken files wants reported.
 
+#[cfg(feature = "tiff")]
+mod tiff;
+
 use crate::{Error, Format, Result};
 
 #[allow(dead_code, reason = "only the enabled formats use it")]
@@ -22,7 +25,7 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         #[cfg(feature = "bmp")]
         Format::Bmp => bmp(bytes),
         #[cfg(feature = "tiff")]
-        Format::Tiff => tiff(bytes),
+        Format::Tiff => tiff::check(bytes),
         #[cfg(feature = "qoi")]
         Format::Qoi => qoi(bytes),
         #[cfg(feature = "pnm")]
@@ -48,7 +51,7 @@ pub(crate) fn anomalies(format: Format, bytes: &[u8]) -> Vec<Error> {
         #[cfg(feature = "jpeg")]
         Format::Jpeg => jpeg_anomalies(bytes),
         #[cfg(feature = "tiff")]
-        Format::Tiff => tiff_anomalies(bytes),
+        Format::Tiff => tiff::anomalies(bytes),
         _ => check(format, bytes).err().into_iter().collect(),
     }
 }
@@ -455,141 +458,6 @@ fn bmp(bytes: &[u8]) -> Result<()> {
     } else {
         Err(bad("data after the size given in the header"))
     }
-}
-
-/// The IFD chain stays inside the file and has no loop, every entry's out-of-line value lies inside the file, and so does every strip and tile (offset plus byte count).
-#[cfg(feature = "tiff")]
-fn tiff(bytes: &[u8]) -> Result<()> {
-    tiff_anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
-}
-
-/// Every out-of-line value and every strip or tile list outside the file, then the structural error that ended the walk, if any.
-#[cfg(feature = "tiff")]
-fn tiff_anomalies(bytes: &[u8]) -> Vec<Error> {
-    let mut found = Vec::new();
-    if let Err(error) = tiff_walk(bytes, &mut found) {
-        found.push(error);
-    }
-    found
-}
-
-#[cfg(feature = "tiff")]
-fn tiff_walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
-    let bad = |m: &str| broken("tiff", m);
-    let little = match bytes.get(..2) {
-        Some(b"II") => true,
-        Some(b"MM") => false,
-        _ => return Err(bad("bad byte order mark")),
-    };
-    let u16_at = |at: usize| -> Result<u64> {
-        let b = bytes.get(at..at + 2).ok_or_else(|| bad("truncated IFD"))?;
-        Ok(u64::from(if little {
-            u16::from_le_bytes([b[0], b[1]])
-        } else {
-            u16::from_be_bytes([b[0], b[1]])
-        }))
-    };
-    let u32_at = |at: usize| -> Result<u64> {
-        let b: [u8; 4] = bytes
-            .get(at..at + 4)
-            .ok_or_else(|| bad("truncated IFD"))?
-            .try_into()
-            .unwrap_or_default();
-        Ok(u64::from(if little {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        }))
-    };
-    let u64_at = |at: usize| -> Result<u64> {
-        let b: [u8; 8] = bytes
-            .get(at..at + 8)
-            .ok_or_else(|| bad("truncated IFD"))?
-            .try_into()
-            .unwrap_or_default();
-        Ok(if little {
-            u64::from_le_bytes(b)
-        } else {
-            u64::from_be_bytes(b)
-        })
-    };
-    let big = match u16_at(2)? {
-        42 => false,
-        43 => true,
-        _ => return Err(bad("bad version")),
-    };
-    let (mut next, inline) = if big { (u64_at(8)?, 8) } else { (u32_at(4)?, 4) };
-    let entry_len = if big { 20 } else { 12 };
-    let mut seen = Vec::new();
-    while next != 0 {
-        if seen.contains(&next) {
-            return Err(bad("loop in the IFD chain"));
-        }
-        seen.push(next);
-        let at = usize::try_from(next).map_err(|_| bad("IFD offset out of range"))?;
-        let (count, head) = if big { (u64_at(at)?, 8) } else { (u16_at(at)?, 2) };
-        let entries = at + head;
-        let mut chunks: [Vec<u64>; 4] = Default::default();
-        for i in 0..usize::try_from(count).map_err(|_| bad("too many entries"))? {
-            let entry = entries + i * entry_len;
-            let kind = u16_at(entry + 2)?;
-            let (n, value) = if big {
-                (u64_at(entry + 4)?, entry + 12)
-            } else {
-                (u32_at(entry + 4)?, entry + 8)
-            };
-            let unit = match kind {
-                1 | 2 | 6 | 7 | 16 => 1,
-                3 | 8 => 2,
-                4 | 9 | 11 | 13 => 4,
-                5 | 10 | 12 | 17 | 18 => 8,
-                _ => continue,
-            };
-            let total = n.checked_mul(unit).ok_or_else(|| bad("entry too large"))?;
-            let data = if total > inline {
-                let offset = if big { u64_at(value)? } else { u32_at(value)? };
-                if offset.checked_add(total).is_none_or(|end| end > bytes.len() as u64) {
-                    found.push(bad("entry value outside the file"));
-                    continue;
-                }
-                usize::try_from(offset).map_err(|_| bad("entry offset out of range"))?
-            } else {
-                value
-            };
-            let slot = match u16_at(entry)? {
-                273 => 0,
-                279 => 1,
-                324 => 2,
-                325 => 3,
-                _ => continue,
-            };
-            let width = usize::try_from(unit).unwrap_or(1);
-            if !matches!(kind, 3 | 4 | 16) {
-                continue;
-            }
-            for k in 0..usize::try_from(n).map_err(|_| bad("too many entries"))? {
-                let at = data + k * width;
-                chunks[slot].push(match width {
-                    2 => u16_at(at)?,
-                    4 => u32_at(at)?,
-                    _ => u64_at(at)?,
-                });
-            }
-        }
-        for (offsets, lengths) in [(&chunks[0], &chunks[1]), (&chunks[2], &chunks[3])] {
-            if offsets.len() == lengths.len()
-                && offsets
-                    .iter()
-                    .zip(lengths)
-                    .any(|(&o, &l)| o.checked_add(l).is_none_or(|end| end > bytes.len() as u64))
-            {
-                found.push(bad("strip or tile outside the file"));
-            }
-        }
-        let link = entries + usize::try_from(count).map_err(|_| bad("too many entries"))? * entry_len;
-        next = if big { u64_at(link)? } else { u32_at(link)? };
-    }
-    Ok(())
 }
 
 /// The stream ends with the 8-byte end marker (seven zero bytes and a one) and nothing follows it.
