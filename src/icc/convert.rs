@@ -1,11 +1,11 @@
-//! Profile to profile conversion through D50 XYZ with the relative colorimetric intent (the perceptual `A2B0`/`B2A0` tables
+//! Profile to profile conversion through D50 XYZ (the tables of a `RenderingIntent`, perceptual by default,
 //! when a profile has them): the source is any profile `to_srgb` reads or a CMYK profile, the target a matrix/TRC RGB
 //! profile, a gray `kTRC` profile or an RGB or CMYK profile with a `B2A` table.
 
 use super::{
-    CODEC, Curve, Profile,
+    CODEC, Curve, Profile, RenderingIntent,
     b2a::{B2a, MAX_OUTPUTS},
-    curve, parse, tag,
+    curve, parse_with, tag,
 };
 use crate::{ColorType, Error, Image, Result};
 
@@ -66,17 +66,17 @@ enum Target {
 }
 
 impl Target {
-    fn parse(icc: &[u8]) -> Result<Self> {
+    fn parse(icc: &[u8], intent: RenderingIntent) -> Result<Self> {
         let space = icc
             .get(16..20)
             .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
         match space {
             b"GRAY" => match tag(icc, *b"kTRC")? {
                 Some(d) => Ok(Self::Gray(InverseCurve::new(&curve(d)?))),
-                None => Self::table(icc, GRAY_OUTPUTS),
+                None => Self::table(icc, GRAY_OUTPUTS, intent),
             },
             b"RGB " if tag(icc, *b"rXYZ")?.is_some() => {
-                let profile = parse(icc)?;
+                let profile = parse_with(icc, intent)?;
                 let [r, g, b] = <[Curve; 3]>::try_from(profile.curves)
                     .map_err(|_| Error::corrupt(CODEC, "RGB profile without three curves"))?;
                 Ok(Self::Matrix {
@@ -84,14 +84,14 @@ impl Target {
                     curves: [InverseCurve::new(&r), InverseCurve::new(&g), InverseCurve::new(&b)],
                 })
             }
-            b"RGB " => Self::table(icc, RGB_OUTPUTS),
-            b"CMYK" => Self::table(icc, MAX_OUTPUTS),
+            b"RGB " => Self::table(icc, RGB_OUTPUTS, intent),
+            b"CMYK" => Self::table(icc, MAX_OUTPUTS, intent),
             _ => Err(Error::unsupported(CODEC, "target profile colour space")),
         }
     }
 
-    fn table(icc: &[u8], expected: usize) -> Result<Self> {
-        let table = B2a::parse(icc)?;
+    fn table(icc: &[u8], expected: usize, intent: RenderingIntent) -> Result<Self> {
+        let table = B2a::parse(icc, intent)?;
         if table.outputs() != expected {
             return Err(Error::corrupt(
                 CODEC,
@@ -160,7 +160,12 @@ impl Source<'_> {
 /// Converts `image`, described by the ICC profile `from_icc`, to the profile `to_icc`; the bit depth and alpha are kept.
 /// A [`ColorType::Cmyk`] image needs a CMYK source profile and a CMYK target gives a `Cmyk` image of ink amounts.
 pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<Image> {
-    let profile = parse(from_icc)?;
+    convert_profile_with(image, from_icc, to_icc, RenderingIntent::default())
+}
+
+/// [`convert_profile`] with the lookup tables of `intent` in both profiles (matrix and curve profiles have one rendering).
+pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], intent: RenderingIntent) -> Result<Image> {
+    let profile = parse_with(from_icc, intent)?;
     let color = image.color();
     let matches = match color {
         ColorType::Gray | ColorType::GrayAlpha => profile.gray,
@@ -172,7 +177,7 @@ pub fn convert_profile(image: &Image, from_icc: &[u8], to_icc: &[u8]) -> Result<
             "the profile's colour space does not match the image".into(),
         ));
     }
-    let target = Target::parse(to_icc)?;
+    let target = Target::parse(to_icc, intent)?;
     let out_color = target.color(color.has_alpha())?;
     let max = f64::from(image.max_value());
     let steps = usize::from(image.max_value()) + 1;

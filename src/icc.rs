@@ -1,8 +1,8 @@
 //! Conversion of pixels with an embedded ICC profile to sRGB. Reads matrix/TRC profiles (RGB with `rXYZ`, `gXYZ`,
 //! `bXYZ` and three tone curves), RGB profiles with an `A2B0`/`A2B1` lookup table (lut8, lut16, lutAtoB) and gray
 //! profiles (`kTRC`); CMYK profiles (a four-channel `A2B0`) convert through [`cmyk_to_srgb`]. The
-//! conversion goes through D50 XYZ with relative colorimetric intent and clips out-of-gamut colours. [`convert_profile`]
-//! goes from any of these profiles to another one (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
+//! conversion goes through D50 XYZ with the perceptual tables (relative colorimetric intent for matrix profiles) and clips out-of-gamut colours. [`convert_profile`]
+//! goes from any of these profiles to another one, [`convert_profile_with`] with a [`RenderingIntent`] (matrix/TRC, gray `kTRC`, or an RGB or CMYK `B2A0` table).
 
 use lut::Lut;
 
@@ -13,7 +13,7 @@ mod convert;
 mod lut;
 mod space;
 
-pub use convert::convert_profile;
+pub use convert::{convert_profile, convert_profile_with};
 pub use space::{ColourSpace, colour_space};
 
 const CODEC: &str = "icc";
@@ -175,7 +175,37 @@ fn curve(d: &[u8]) -> Result<Curve> {
     }
 }
 
+/// The table set of a profile used for a conversion: `A2B0`/`B2A0` perceptual, `A2B1`/`B2A1` relative colorimetric, `A2B2`/`B2A2` saturation.
+/// A profile without the chosen table falls back to the perceptual one, then to the relative colorimetric one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RenderingIntent {
+    #[default]
+    Perceptual,
+    RelativeColorimetric,
+    Saturation,
+}
+
+impl RenderingIntent {
+    fn table(self, icc: &[u8], direction: [u8; 3]) -> Result<Option<&[u8]>> {
+        let preferred = match self {
+            Self::Perceptual => b'0',
+            Self::RelativeColorimetric => b'1',
+            Self::Saturation => b'2',
+        };
+        for digit in [preferred, b'0', b'1'] {
+            if let Some(t) = tag(icc, [direction[0], direction[1], direction[2], digit])? {
+                return Ok(Some(t));
+            }
+        }
+        Ok(None)
+    }
+}
+
 fn parse(icc: &[u8]) -> Result<Profile> {
+    parse_with(icc, RenderingIntent::Perceptual)
+}
+
+fn parse_with(icc: &[u8], intent: RenderingIntent) -> Result<Profile> {
     if icc.get(36..40) != Some(b"acsp") {
         return Err(Error::corrupt(CODEC, "not an ICC profile"));
     }
@@ -194,7 +224,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
                     matrix: [[0.0; 3]; 3],
                 })
             } else {
-                let lut = Lut::parse(icc)?;
+                let lut = Lut::parse(icc, intent)?;
                 if lut.inputs() != 1 {
                     return Err(missing());
                 }
@@ -210,7 +240,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
         b"RGB " if tag(icc, *b"rXYZ")?.is_none() => Ok(Profile {
             gray: false,
             cmyk: false,
-            lut: Some(Lut::parse(icc)?),
+            lut: Some(Lut::parse(icc, intent)?),
             curves: Vec::new(),
             matrix: [[0.0; 3]; 3],
         }),
@@ -235,7 +265,7 @@ fn parse(icc: &[u8]) -> Result<Profile> {
             })
         }
         b"CMYK" => {
-            let lut = Lut::parse(icc)?;
+            let lut = Lut::parse(icc, intent)?;
             if lut.inputs() != CMYK_CHANNELS {
                 return Err(Error::unsupported(
                     CODEC,

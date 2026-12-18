@@ -1,7 +1,7 @@
 //! `convert_profile` between synthetic matrix/TRC, gray and lookup table profiles.
 #![allow(clippy::unwrap_used)]
 
-use imagia::{ColorType, Image, convert_profile};
+use imagia::{ColorType, Image, RenderingIntent, convert_profile, convert_profile_with};
 
 use crate::icc::{SRGB, gamma, profile, ramp, rgb_profile, srgb_curve};
 
@@ -81,6 +81,10 @@ fn b2a_table_receives_the_encoded_pcs() {
 
 /// A lut16 `B2A0` with XYZ PCS and one output channel: the encoded Y.
 fn lut16_luminance_b2a() -> Vec<u8> {
+    lut16_luminance_table(false)
+}
+
+fn lut16_luminance_table(inverted: bool) -> Vec<u8> {
     let mut d = b"mft2\0\0\0\0".to_vec();
     d.extend_from_slice(&[3, 1, 2, 0]);
     for i in 0..9 {
@@ -96,7 +100,7 @@ fn lut16_luminance_b2a() -> Vec<u8> {
         }
     }
     for corner in 0..8usize {
-        let v: u16 = if corner >> 1 & 1 == 1 { 65535 } else { 0 };
+        let v: u16 = if (corner >> 1 & 1 == 1) == inverted { 0 } else { 65535 };
         d.extend_from_slice(&v.to_be_bytes());
     }
     for _ in 0..2 {
@@ -129,4 +133,30 @@ fn mismatched_spaces_are_refused() {
     convert_profile(&ramp(), &srgb(), b"not a profile").unwrap_err();
     let cmyk_target = profile(*b"CMYK", &[(b"B2A0", lut16_identity_b2a())]);
     convert_profile(&ramp(), &srgb(), &cmyk_target).unwrap_err();
+}
+
+#[test]
+fn the_rendering_intent_picks_the_table() {
+    let target = profile(
+        *b"GRAY",
+        &[
+            (b"B2A0", lut16_luminance_table(false)),
+            (b"B2A1", lut16_luminance_table(true)),
+        ],
+    );
+    let image = Image::from_u8(1, 1, ColorType::Rgb, vec![255, 255, 255]).unwrap();
+    let gray = |intent| {
+        convert_profile_with(&image, &srgb(), &target, intent)
+            .unwrap()
+            .as_u8()
+            .unwrap()[0]
+    };
+    let white = (32768.0 / 65535.0 * 255.0 + 0.5) as u8;
+    assert!(gray(RenderingIntent::Perceptual).abs_diff(white) <= 1);
+    assert_eq!(gray(RenderingIntent::Saturation), gray(RenderingIntent::Perceptual));
+    assert!(gray(RenderingIntent::RelativeColorimetric).abs_diff(255 - white) <= 1);
+    assert_eq!(
+        convert_profile(&image, &srgb(), &target).unwrap().as_u8().unwrap()[0],
+        gray(RenderingIntent::Perceptual)
+    );
 }

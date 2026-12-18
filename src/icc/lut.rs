@@ -1,7 +1,7 @@
 //! Lookup-table ICC profiles for one-channel (gray), three-channel (RGB) or four-channel (CMYK) input: `A2B0` (or `A2B1`) of type `mft1` (lut8), `mft2` (lut16) or
 //! `mAB ` (lutAtoB), evaluated with multilinear interpolation and decoded from Lab or XYZ PCS to D50 XYZ.
 
-use super::{CODEC, Curve, be32, curve, fixed, tag};
+use super::{CODEC, Curve, be32, curve, fixed};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy)]
@@ -128,12 +128,10 @@ pub(super) fn identity(count: usize) -> Vec<Curve> {
 }
 
 impl Lut {
-    pub(super) fn parse(icc: &[u8]) -> Result<Self> {
-        let d = match tag(icc, *b"A2B0")? {
-            Some(d) => d,
-            None => tag(icc, *b"A2B1")?
-                .ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?,
-        };
+    pub(super) fn parse(icc: &[u8], intent: super::RenderingIntent) -> Result<Self> {
+        let d = intent
+            .table(icc, *b"A2B")?
+            .ok_or_else(|| Error::unsupported(CODEC, "profile without matrix and tone curves or A2B0"))?;
         let pcs_is_lab = match icc.get(20..24) {
             Some(b"Lab ") => true,
             Some(b"XYZ ") => false,

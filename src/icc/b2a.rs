@@ -4,7 +4,6 @@
 use super::{
     CODEC, Curve, be32, fixed,
     lut::{Pcs, identity, interpolate, read_clut, read_curves, short, table_curve},
-    tag,
 };
 use crate::{Error, Result};
 
@@ -23,11 +22,10 @@ pub(super) struct B2a {
 }
 
 impl B2a {
-    pub(super) fn parse(icc: &[u8]) -> Result<Self> {
-        let d = match tag(icc, *b"B2A0")? {
-            Some(d) => d,
-            None => tag(icc, *b"B2A1")?.ok_or_else(|| Error::unsupported(CODEC, "profile without B2A0 or B2A1"))?,
-        };
+    pub(super) fn parse(icc: &[u8], intent: super::RenderingIntent) -> Result<Self> {
+        let d = intent
+            .table(icc, *b"B2A")?
+            .ok_or_else(|| Error::unsupported(CODEC, "profile without B2A0 or B2A1"))?;
         let pcs_is_lab = match icc.get(20..24) {
             Some(b"Lab ") => true,
             Some(b"XYZ ") => false,
