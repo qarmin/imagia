@@ -146,6 +146,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
             break;
         }
     }
+    if options.strict && at < bytes.len() {
+        return Err(corrupt("data after the last scanline"));
+    }
     let scales: [f32; 256] = std::array::from_fn(|e| if e == 0 { 0.0 } else { (e as f32 - 136.0).exp2() });
     let mut out = vec![0f32; width * height * 3];
     for y in 0..height {

@@ -131,3 +131,14 @@ fn dpx_size_field_is_checked() {
     }
     assert!(cut >= 4, "{cut}");
 }
+
+#[cfg(feature = "hdr")]
+#[test]
+fn hdr_trailing_data_is_checked() {
+    for (name, bytes) in corpus("hdr", "hdr") {
+        assert!(strict_ok(&bytes), "{name}");
+        let mut longer = bytes;
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+    }
+}
