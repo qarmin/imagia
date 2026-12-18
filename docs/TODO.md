@@ -194,7 +194,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 
 ## Metadata
 - BigTIFF: the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
-- HEIF and AVIF: image sequences (`moov`).
+- HEIF and AVIF image sequences (`moov`): the metadata of the `meta` box is listed, but removing or embedding it is refused (the `stco`/`co64` sample offsets of the tracks would have to be shifted).
 - Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
 
 ## proc

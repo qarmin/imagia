@@ -67,3 +67,14 @@ fn damaged_sequences_never_panic() {
         }
     }
 }
+
+#[test]
+fn the_metadata_of_a_sequence_is_listed_but_not_stripped() {
+    use imagia::{ErrorKind, MetadataKinds, inspect, strip_metadata};
+    for name in ["anim.avif", "anim-alpha.avif"] {
+        let bytes = std::fs::read(dir().join(name)).unwrap();
+        inspect(&bytes).unwrap();
+        let error = strip_metadata(&bytes, MetadataKinds::all()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported, "{name}");
+    }
+}

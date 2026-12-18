@@ -277,9 +277,6 @@ struct Parsed {
 
 fn parse(bytes: &[u8]) -> Result<Parsed> {
     let top = boxes(bytes, 0..bytes.len())?;
-    if find(&top, *b"moov").is_some() {
-        return Err(Error::unsupported(CODEC, "image sequences"));
-    }
     let meta = find(&top, *b"meta").ok_or_else(|| corrupt("no meta box"))?.clone();
     let body = meta.body();
     let children = boxes(bytes, body.start + 4..body.end)?;
@@ -442,6 +439,9 @@ fn wrap(kind: [u8; 4], body: &[u8]) -> Vec<u8> {
 /// The file without the EXIF and XMP items and the ICC profile of `kinds`; `None` when there was nothing to remove.
 pub(super) fn strip(bytes: &[u8], kinds: MetadataKinds) -> Result<Option<Vec<u8>>> {
     let mut p = parse(bytes)?;
+    if find(&p.top, *b"moov").is_some() {
+        return Err(Error::unsupported(CODEC, "removing metadata from image sequences"));
+    }
     let new_iprp = if kinds.contains(MetadataKinds::ICC) {
         props::iprp_without_icc(bytes, &p)?
     } else {
