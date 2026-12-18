@@ -18,6 +18,8 @@ use super::{
 use crate::Result;
 
 const MAX_HREF_CHAIN: usize = 16;
+/// Patterns inside patterns; deeper ones are left out so the recursion fits a small thread stack (a level takes about 15 KB in a debug build).
+const MAX_PATTERN_NESTING: usize = 32;
 /// Elements examined while looking for pattern cycles; a larger document falls back to the recursion guard.
 const MAX_CYCLE_SCAN: usize = 1 << 16;
 const MASK_MARGIN: f64 = 0.1;
@@ -203,7 +205,7 @@ impl<'a> Builder<'a> {
         if let Some(cached) = self.patterns.get(key) {
             return Ok(cached.clone());
         }
-        if self.resolving.contains(&key) {
+        if self.resolving.contains(&key) || self.resolving.len() >= MAX_PATTERN_NESTING {
             return Ok(None);
         }
         self.resolving.push(key);
