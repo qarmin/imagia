@@ -1366,7 +1366,8 @@ fn encode_palette(
             }
         })
         .collect();
-    let packed_matches = lz77(&packed, packed_width, MAX_CHAIN);
+    let packed_matches =
+        super::vp8l_parse::optimal_matches(&packed, packed_width, &lz77(&packed, packed_width, MAX_CHAIN), 1);
     estimate_best(&[0, 10], |cache_bits| {
         let mut w = BitWriter::default();
         write_header(&mut w, width, height, has_alpha, header);
