@@ -1,4 +1,4 @@
-//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it, the primary item (`pitm`) has a location and the located items are described by `iinf`.
+//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it, the primary item (`pitm`) has a location and the located items are described by `iinf` and the item references name described items.
 
 use super::broken;
 use crate::Result;
@@ -109,6 +109,11 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
         if ids.iter().any(|id| !infos.contains(id)) {
             return Err(bad("located item is not described by iinf"));
         }
+        if let Some(refs) = item_references(meta)
+            && refs.iter().any(|id| !infos.contains(id))
+        {
+            return Err(bad("item reference names an item missing from iinf"));
+        }
     }
     Ok(())
 }
@@ -142,4 +147,28 @@ fn primary_item(meta: &[u8]) -> Option<u64> {
         at: FULL_BOX_HEADER,
     };
     r.uint(if *pitm.first()? == 0 { 2 } else { 4 })
+}
+
+fn item_references(meta: &[u8]) -> Option<Vec<u64>> {
+    let iref = child(meta, *b"iref", 0)?;
+    let id_size = if *iref.first()? == 0 { 2 } else { 4 };
+    let mut at = FULL_BOX_HEADER;
+    let mut ids = Vec::new();
+    while let Some(head) = iref.get(at..at + BOX_HEADER) {
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        if size < BOX_HEADER {
+            return None;
+        }
+        let mut r = Reader {
+            bytes: iref.get(at..at.checked_add(size)?)?,
+            at: BOX_HEADER,
+        };
+        ids.push(r.uint(id_size)?);
+        let count = r.uint(2)?;
+        for _ in 0..count {
+            ids.push(r.uint(id_size)?);
+        }
+        at += size;
+    }
+    Some(ids)
 }

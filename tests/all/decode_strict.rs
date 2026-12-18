@@ -438,6 +438,28 @@ fn located_items_must_be_described() {
 
 #[cfg(any(feature = "avif", feature = "heif"))]
 #[test]
+fn item_references_must_name_described_items() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some(at) = bytes.windows(4).position(|w| w == b"iref") else {
+                continue;
+            };
+            if !strict_ok(&bytes) {
+                continue;
+            }
+            let from = at + 4 + 4 + 8;
+            let mut moved = bytes;
+            moved[from] = 0x7F;
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "{checked}");
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
 fn corpus_pictures_have_the_declared_size() {
     let mut checked = 0;
     for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
