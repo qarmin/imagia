@@ -191,9 +191,14 @@ impl<'a> Stream<'a> {
         if self.curr_byte() == Ok(b'-') {
             self.advance(1);
         }
+        // A custom property name starts with two hyphens.
+        let custom_property = start + 1 == self.pos() && self.curr_byte() == Ok(b'-');
+        if custom_property {
+            self.advance(1);
+        }
 
         let mut iter = self.chars();
-        if let Some(c) = iter.next() {
+        if !custom_property && let Some(c) = iter.next() {
             if c.is_name_start() {
                 self.advance(c.len_utf8());
             } else {

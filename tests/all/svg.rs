@@ -281,6 +281,22 @@ fn css_style_attribute_and_inheritance() {
 }
 
 #[test]
+fn css_custom_properties_inherit_and_fall_back() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="1">
+            <style>:root { --c: red; --d: var(--c) } rect { fill: var(--d) } .f { fill: var(--none, green) }
+            .o { --c: blue }</style>
+            <rect width="1" height="1"/><rect class="f" x="1" width="1" height="1"/>
+            <g class="o"><rect x="2" width="1" height="1"/></g>
+            <rect x="3" width="1" height="1" style="fill: var(--missing)"/></svg>"#,
+    );
+    assert_pixel(&image, 0, 0, RED);
+    assert_pixel(&image, 1, 0, GREEN);
+    assert_pixel(&image, 2, 0, RED);
+    assert_pixel(&image, 3, 0, [0, 0, 0, 255]);
+}
+
+#[test]
 fn css_media_blocks_apply_for_screens_only() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="3" height="1">

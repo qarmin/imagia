@@ -6,6 +6,7 @@ mod attr;
 mod build;
 mod css;
 mod css_media;
+mod css_var;
 mod filter;
 mod font_shorthand;
 mod image;

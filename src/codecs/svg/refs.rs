@@ -40,7 +40,10 @@ impl<'a> Builder<'a> {
 
     /// `color-interpolation` is inherited: the element or its nearest ancestor that sets it.
     pub(super) fn linear_rgb(&self, node: Node<'a, 'a>) -> bool {
-        node.ancestors().find_map(|a| self.props(a).get("color-interpolation")) == Some(LINEAR_RGB)
+        node.ancestors()
+            .find_map(|a| self.props(a).get("color-interpolation").map(str::to_owned))
+            .as_deref()
+            == Some(LINEAR_RGB)
     }
 
     fn href_chain(&self, node: Node<'a, 'a>) -> Vec<Node<'a, 'a>> {
@@ -617,7 +620,10 @@ impl<'a> Builder<'a> {
                     found.push((node.id(), Slot::Filter, target));
                 }
             }
-            let inherited = |name: &str| node.ancestors().find_map(|a| self.props(a).get(name));
+            let inherited = |name: &str| {
+                node.ancestors()
+                    .find_map(|a| self.props(a).get(name).map(str::to_owned))
+            };
             let target_of = |value: Option<&str>, wanted: Tag| {
                 value
                     .and_then(PaintSpec::parse)
@@ -630,13 +636,14 @@ impl<'a> Builder<'a> {
             };
             for slot in [Slot::Fill, Slot::Stroke] {
                 let name = if slot == Slot::Fill { "fill" } else { "stroke" };
-                if let Some(target) = target_of(inherited(name), Tag::Pattern) {
+                if let Some(target) = target_of(inherited(name).as_deref(), Tag::Pattern) {
                     found.push((node.id(), slot, target));
                 }
             }
             if matches!(Tag::of(node), Tag::Shape(_)) {
                 for kind in MarkerKind::ALL {
                     let target = inherited(kind.property())
+                        .as_deref()
                         .and_then(build::func_iri)
                         .and_then(|id| self.ids.get(id).copied())
                         .filter(|t| Tag::of(*t) == Tag::Marker);

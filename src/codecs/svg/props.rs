@@ -1,13 +1,13 @@
 //! Presentation properties of an element: attributes, `<style>` rules and the `style` attribute merged.
 
-use std::collections::HashMap;
+use std::{borrow::Cow, collections::HashMap};
 
 use roxmltree::Node;
 
 use super::{
     build::in_svg_namespace,
     css::{AttributeCase, AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
-    css_media, font_shorthand,
+    css_media, css_var, font_shorthand,
 };
 
 /// The properties that can come from CSS; everything else is read from attributes only.
@@ -96,10 +96,10 @@ const FONT_KERNING_AUTO: &str = "auto";
 const FONT_NORMAL: &str = "normal";
 const MARKER_PROPERTIES: [&str; 3] = ["marker-start", "marker-mid", "marker-end"];
 
-pub(super) struct Props<'a>(HashMap<&'static str, &'a str>);
+pub(super) struct Props<'a>(HashMap<&'static str, Cow<'a, str>>);
 
-impl<'a> Props<'a> {
-    pub(super) fn get(&self, name: &str) -> Option<&'a str> {
+impl Props<'_> {
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(|v| v.trim())
     }
 }
@@ -185,7 +185,7 @@ pub(super) fn parse_stylesheets<'a>(root: Node<'a, 'a>) -> StyleSheet<'a> {
     sheet
 }
 
-fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, value: &'a str) {
+fn insert_declaration<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: &'a str) {
     if name == MARKER_SHORTHAND {
         for property in MARKER_PROPERTIES {
             insert(map, property, value);
@@ -211,10 +211,60 @@ fn insert_declaration<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, 
     }
 }
 
-fn insert<'a>(map: &mut HashMap<&'static str, &'a str>, name: &str, value: &'a str) {
+fn insert<'a>(map: &mut HashMap<&'static str, Cow<'a, str>>, name: &str, value: &'a str) {
     if let Some(key) = PRESENTATION.iter().find(|p| **p == name) {
-        map.insert(key, value);
+        map.insert(key, Cow::Borrowed(value));
     }
+}
+
+/// Declarations that apply to `node` in cascade order (a later one wins): rules, then `style`; `!important` last.
+fn cascade<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>, mut apply: impl FnMut(&'a str, &'a str)) {
+    let element = XmlElement(node);
+    for important in [false, true] {
+        for rule in sheet.rules.iter().filter(|rule| rule.selector.matches(&element)) {
+            for declaration in rule.declarations.iter().filter(|d| d.important == important) {
+                apply(declaration.name, declaration.value);
+            }
+        }
+        if !important && let Some(style) = node.attribute("style") {
+            for declaration in DeclarationTokenizer::from(style) {
+                apply(declaration.name, declaration.value);
+            }
+        }
+    }
+}
+
+/// The inherited value of the custom property `name` as seen from `node`, its references resolved where it is declared.
+fn custom_property(node: Node<'_, '_>, sheet: &StyleSheet<'_>, name: &str, depth: u32) -> Option<String> {
+    if depth > css_var::MAX_DEPTH {
+        return None;
+    }
+    let (owner, raw) = node.ancestors().filter(Node::is_element).find_map(|ancestor| {
+        let mut found = None;
+        cascade(ancestor, sheet, |declared, value| {
+            if declared == name {
+                found = Some(value);
+            }
+        });
+        found.map(|value| (ancestor, value))
+    })?;
+    css_var::substitute(raw, &|inner| custom_property(owner, sheet, inner, depth + 1))
+}
+
+fn resolve_references(node: Node<'_, '_>, sheet: &StyleSheet<'_>, map: &mut HashMap<&'static str, Cow<'_, str>>) {
+    let lookup = |name: &str| custom_property(node, sheet, name, 0);
+    map.retain(|_, value| {
+        if !css_var::contains_reference(value) {
+            return true;
+        }
+        match css_var::substitute(value, &lookup) {
+            Some(resolved) => {
+                *value = Cow::Owned(resolved);
+                true
+            }
+            None => false,
+        }
+    });
 }
 
 pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'a> {
@@ -225,19 +275,11 @@ pub(super) fn collect<'a>(node: Node<'a, 'a>, sheet: &StyleSheet<'a>) -> Props<'
     {
         insert(&mut map, attribute.name(), attribute.value());
     }
-    let element = XmlElement(node);
-    let matching = || sheet.rules.iter().filter(|rule| rule.selector.matches(&element));
-    for important in [false, true] {
-        for rule in matching() {
-            for declaration in rule.declarations.iter().filter(|d| d.important == important) {
-                insert_declaration(&mut map, declaration.name, declaration.value);
-            }
+    cascade(node, sheet, |name, value| {
+        if !css_var::is_custom_property(name) {
+            insert_declaration(&mut map, name, value);
         }
-        if !important && let Some(style) = node.attribute("style") {
-            for declaration in DeclarationTokenizer::from(style) {
-                insert_declaration(&mut map, declaration.name, declaration.value);
-            }
-        }
-    }
+    });
+    resolve_references(node, sheet, &mut map);
     Props(map)
 }

@@ -49,7 +49,7 @@ impl<'a> Walk<'_, 'a> {
             .chain(self.outer.iter())
     }
 
-    pub fn find(&self, index: usize, name: &str) -> Option<&'a str> {
+    pub fn find(&self, index: usize, name: &str) -> Option<&str> {
         self.chain(index).filter_map(|p| p.get(name)).find(|v| *v != INHERIT)
     }
 
