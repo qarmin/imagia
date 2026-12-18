@@ -138,6 +138,7 @@ impl fmt::Display for PseudoClass<'_> {
 pub trait Element: Sized {
     fn parent_element(&self) -> Option<Self>;
     fn prev_sibling_element(&self) -> Option<Self>;
+    fn next_sibling_element(&self) -> Option<Self>;
     fn has_local_name(&self, name: &str) -> bool;
     fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool;
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool;
@@ -154,6 +155,8 @@ enum SubSelector<'a> {
     Attribute(&'a str, AttributeOperator<'a>, AttributeCase),
     PseudoClass(PseudoClass<'a>),
     Match(MatchList, Vec<SimpleSelector<'a>>),
+    /// `:nth-child(an+b of S)` and `:nth-last-child(an+b of S)`: the position counts only the siblings matching S.
+    NthOf(NthKind, Nth, Vec<SimpleSelector<'a>>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -188,6 +191,18 @@ impl SimpleSelector<'_> {
             match sub {
                 SubSelector::Attribute("id", ..) => spec[0] = spec[0].saturating_add(1),
                 SubSelector::Match(MatchList::Where, _) => {}
+                SubSelector::NthOf(_, _, list) => {
+                    spec[1] = spec[1].saturating_add(1);
+                    let mut highest = [0u8; 3];
+                    for inner in list {
+                        let mut own = [0u8; 3];
+                        inner.add_specificity(&mut own);
+                        highest = highest.max(own);
+                    }
+                    for (total, extra) in spec.iter_mut().zip(highest) {
+                        *total = total.saturating_add(extra);
+                    }
+                }
                 SubSelector::Match(_, list) => {
                     let mut highest = [0u8; 3];
                     for inner in list {
@@ -300,6 +315,13 @@ impl Selector<'_> {
     }
 }
 
+fn nth_step<E: Element>(kind: NthKind, element: &E) -> Option<E> {
+    match kind {
+        NthKind::LastChild => element.next_sibling_element(),
+        _ => element.prev_sibling_element(),
+    }
+}
+
 fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> bool {
     if let SimpleSelectorType::Type(ident) = selector.kind
         && !element.has_local_name(ident)
@@ -325,10 +347,32 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
                     return false;
                 }
             }
+            SubSelector::NthOf(kind, nth, list) => {
+                let in_list = |e: &E| list.iter().any(|inner| match_selector(inner, e));
+                if !in_list(element) {
+                    return false;
+                }
+                let mut position = 1i64;
+                let mut sibling = nth_step(*kind, element);
+                while let Some(e) = sibling {
+                    position += i64::from(in_list(&e));
+                    sibling = nth_step(*kind, &e);
+                }
+                if !nth.matches(position) {
+                    return false;
+                }
+            }
         }
     }
 
     true
+}
+
+fn split_of(argument: &str) -> Option<(&str, &str)> {
+    let lower = argument.to_ascii_lowercase();
+    let at = lower.find(" of ")?;
+    let (nth, rest) = argument.split_at_checked(at)?;
+    Some((nth, rest.get(" of ".len()..)?))
 }
 
 pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
@@ -428,6 +472,17 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
                 add_sub(SubSelector::PseudoClass(PseudoClass::Lang(lang)));
             }
             SelectorToken::NthPseudoClass(kind, argument) => {
+                if let Some((nth_text, list_text)) = split_of(argument) {
+                    let nth_kind = match kind {
+                        NthKind::Child | NthKind::LastChild => kind,
+                        NthKind::OfType | NthKind::LastOfType => return (None, tokenizer.stream.pos()),
+                    };
+                    let (Some(nth), Some(list)) = (Nth::parse(nth_text), parse_compound_list(list_text)) else {
+                        return (None, tokenizer.stream.pos());
+                    };
+                    add_sub(SubSelector::NthOf(nth_kind, nth, list));
+                    continue;
+                }
                 let Some(nth) = Nth::parse(argument) else {
                     return (None, tokenizer.stream.pos());
                 };
@@ -545,6 +600,7 @@ impl fmt::Display for Selector<'_> {
                     },
                     SubSelector::PseudoClass(class) => write!(f, ":{class}")?,
                     SubSelector::Match(..) => write!(f, ":is(..)")?,
+                    SubSelector::NthOf(..) => write!(f, ":nth-child(.. of ..)")?,
                 }
             }
         }
@@ -583,6 +639,21 @@ impl<'a> From<&'a str> for SelectorTokenizer<'a> {
             after_combinator: true,
             finished: false,
         }
+    }
+}
+
+impl<'a> SelectorTokenizer<'a> {
+    fn consume_parenthesised(&mut self) -> &'a str {
+        let mut depth = 0u32;
+        self.stream.consume_bytes(|c| {
+            match c {
+                b'(' => depth += 1,
+                b')' if depth == 0 => return false,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            true
+        })
     }
 }
 
@@ -717,16 +788,7 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     _ => None,
                 } {
                     try2!(self.stream.consume_byte(b'('));
-                    let mut depth = 0u32;
-                    let argument = self.stream.consume_bytes(|c| {
-                        match c {
-                            b'(' => depth += 1,
-                            b')' if depth == 0 => return false,
-                            b')' => depth -= 1,
-                            _ => {}
-                        }
-                        true
-                    });
+                    let argument = self.consume_parenthesised();
                     try2!(self.stream.consume_byte(b')'));
                     Some(Ok(SelectorToken::ListPseudoClass(kind, argument)))
                 } else if let Some(kind) = match ident {
@@ -737,7 +799,7 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     _ => None,
                 } {
                     try2!(self.stream.consume_byte(b'('));
-                    let argument = self.stream.consume_bytes(|c| c != b')');
+                    let argument = self.consume_parenthesised();
                     try2!(self.stream.consume_byte(b')'));
                     Some(Ok(SelectorToken::NthPseudoClass(kind, argument)))
                 } else {

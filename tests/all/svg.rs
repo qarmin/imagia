@@ -159,6 +159,24 @@ fn css_attribute_case_flags() {
 }
 
 #[test]
+fn css_nth_child_of_selector() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect { fill: red }
+                :nth-child(2 of .a) { fill: green }
+                :nth-last-child(1 of .a) { fill: #00f }
+            </style>
+            <rect class="a" width="10" height="10"/><rect x="10" width="10" height="10"/>
+            <rect class="a" x="20" width="10" height="10"/><rect class="a" x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, RED);
+    assert_pixel(&image, 15, 5, RED);
+    assert_pixel(&image, 25, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 35, 5, [0, 0, 255, 255]);
+}
+
+#[test]
 fn css_general_sibling_combinator() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">

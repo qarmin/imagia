@@ -107,12 +107,6 @@ impl<'a> Props<'a> {
 #[derive(Clone, Copy)]
 struct XmlElement<'a>(Node<'a, 'a>);
 
-impl XmlElement<'_> {
-    fn next_sibling_element(&self) -> Option<Self> {
-        self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
-    }
-}
-
 impl Element for XmlElement<'_> {
     fn parent_element(&self) -> Option<Self> {
         self.0.parent_element().map(Self)
@@ -120,6 +114,10 @@ impl Element for XmlElement<'_> {
 
     fn prev_sibling_element(&self) -> Option<Self> {
         self.0.prev_siblings().skip(1).find(Node::is_element).map(Self)
+    }
+
+    fn next_sibling_element(&self) -> Option<Self> {
+        self.0.next_siblings().skip(1).find(Node::is_element).map(Self)
     }
 
     fn has_local_name(&self, name: &str) -> bool {
