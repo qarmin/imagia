@@ -142,6 +142,23 @@ fn css_substring_attribute_selectors() {
 }
 
 #[test]
+fn css_attribute_case_flags() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">
+            <style>
+                rect { fill: red }
+                [data-k="foobar" i] { fill: green }
+                [data-k^="FOO" s] { fill: #00f }
+            </style>
+            <rect data-k="FooBar" width="10" height="10"/><rect data-k="foobar" x="10" width="10" height="10"/>
+            <rect data-k="other" x="20" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 15, 5, [0, 128, 0, 255]);
+    assert_pixel(&image, 25, 5, RED);
+}
+
+#[test]
 fn css_general_sibling_combinator() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="10">

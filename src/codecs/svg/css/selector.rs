@@ -16,27 +16,41 @@ pub enum AttributeOperator<'a> {
 }
 
 impl AttributeOperator<'_> {
-    pub fn matches(&self, value: &str) -> bool {
+    pub fn matches(&self, value: &str, case: AttributeCase) -> bool {
+        let fold = |s: &str| -> String {
+            match case {
+                AttributeCase::Sensitive => s.to_owned(),
+                AttributeCase::Insensitive => s.to_ascii_lowercase(),
+            }
+        };
+        let value = fold(value);
+        let value = value.as_str();
         match *self {
             AttributeOperator::Exists => true,
-            AttributeOperator::Matches(v) => value == v,
-            AttributeOperator::Contains(v) => value.split(' ').any(|s| s == v),
-            AttributeOperator::StartsWith(v) => {
-                // exactly `v` or beginning with `v` immediately followed by `-`
-                if value == v {
-                    true
-                } else if value.starts_with(v) {
-                    value.get(v.len()..v.len() + 1) == Some("-")
-                } else {
-                    false
-                }
+            AttributeOperator::Matches(v) => value == fold(v),
+            AttributeOperator::Contains(v) => {
+                let v = fold(v);
+                value.split(' ').any(|s| s == v)
             }
-            AttributeOperator::Prefix(v) => !v.is_empty() && value.starts_with(v),
-            AttributeOperator::Suffix(v) => !v.is_empty() && value.ends_with(v),
-            AttributeOperator::Substring(v) => !v.is_empty() && value.contains(v),
+            AttributeOperator::StartsWith(v) => {
+                let v = fold(v);
+                value == v || value.strip_prefix(v.as_str()).is_some_and(|rest| rest.starts_with('-'))
+            }
+            AttributeOperator::Prefix(v) => !v.is_empty() && value.starts_with(fold(v).as_str()),
+            AttributeOperator::Suffix(v) => !v.is_empty() && value.ends_with(fold(v).as_str()),
+            AttributeOperator::Substring(v) => !v.is_empty() && value.contains(fold(v).as_str()),
         }
     }
 }
+
+/// The `i` and `s` flags of an attribute selector; values are folded ASCII-only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum AttributeCase {
+    #[default]
+    Sensitive,
+    Insensitive,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Nth {
     pub step: i32,
@@ -125,7 +139,7 @@ pub trait Element: Sized {
     fn parent_element(&self) -> Option<Self>;
     fn prev_sibling_element(&self) -> Option<Self>;
     fn has_local_name(&self, name: &str) -> bool;
-    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>) -> bool;
+    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool;
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool;
 }
 
@@ -137,7 +151,7 @@ enum SimpleSelectorType<'a> {
 
 #[derive(Clone, PartialEq, Debug)]
 enum SubSelector<'a> {
-    Attribute(&'a str, AttributeOperator<'a>),
+    Attribute(&'a str, AttributeOperator<'a>, AttributeCase),
     PseudoClass(PseudoClass<'a>),
     Match(MatchList, Vec<SimpleSelector<'a>>),
 }
@@ -172,7 +186,7 @@ impl SimpleSelector<'_> {
 
         for sub in &self.subselectors {
             match sub {
-                SubSelector::Attribute("id", _) => spec[0] = spec[0].saturating_add(1),
+                SubSelector::Attribute("id", ..) => spec[0] = spec[0].saturating_add(1),
                 SubSelector::Match(MatchList::Where, _) => {}
                 SubSelector::Match(_, list) => {
                     let mut highest = [0u8; 3];
@@ -295,8 +309,8 @@ fn match_selector<E: Element>(selector: &SimpleSelector<'_>, element: &E) -> boo
 
     for sub in &selector.subselectors {
         match sub {
-            SubSelector::Attribute(name, operator) => {
-                if !element.attribute_matches(name, *operator) {
+            SubSelector::Attribute(name, operator, case) => {
+                if !element.attribute_matches(name, *operator, *case) {
                     return false;
                 }
             }
@@ -369,13 +383,21 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
                 combinator = Combinator::None;
             }
             SelectorToken::ClassSelector(ident) => {
-                add_sub(SubSelector::Attribute("class", AttributeOperator::Contains(ident)));
+                add_sub(SubSelector::Attribute(
+                    "class",
+                    AttributeOperator::Contains(ident),
+                    AttributeCase::Sensitive,
+                ));
             }
             SelectorToken::IdSelector(id) => {
-                add_sub(SubSelector::Attribute("id", AttributeOperator::Matches(id)));
+                add_sub(SubSelector::Attribute(
+                    "id",
+                    AttributeOperator::Matches(id),
+                    AttributeCase::Sensitive,
+                ));
             }
-            SelectorToken::AttributeSelector(name, op) => {
-                add_sub(SubSelector::Attribute(name, op));
+            SelectorToken::AttributeSelector(name, op, case) => {
+                add_sub(SubSelector::Attribute(name, op, case));
             }
             SelectorToken::PseudoClass(ident) => {
                 let class = match ident {
@@ -498,7 +520,7 @@ impl fmt::Display for Selector<'_> {
 
             for sel in &component.selector.subselectors {
                 match sel {
-                    SubSelector::Attribute(name, operator) => match operator {
+                    SubSelector::Attribute(name, operator, _) => match operator {
                         AttributeOperator::Exists => {
                             write!(f, "[{name}]")?;
                         }
@@ -536,7 +558,7 @@ pub enum SelectorToken<'a> {
     TypeSelector(&'a str),
     ClassSelector(&'a str),
     IdSelector(&'a str),
-    AttributeSelector(&'a str, AttributeOperator<'a>),
+    AttributeSelector(&'a str, AttributeOperator<'a>, AttributeCase),
     PseudoClass(&'a str),
     LangPseudoClass(&'a str),
 
@@ -657,9 +679,20 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     }
                 };
 
+                self.stream.skip_spaces();
+                let mut case = AttributeCase::Sensitive;
+                if let Ok(flag) = self.stream.curr_byte() {
+                    if matches!(flag, b'i' | b'I') {
+                        case = AttributeCase::Insensitive;
+                    }
+                    if matches!(flag, b'i' | b'I' | b's' | b'S') {
+                        self.stream.advance(1);
+                        self.stream.skip_spaces();
+                    }
+                }
                 try2!(self.stream.consume_byte(b']'));
 
-                Some(Ok(SelectorToken::AttributeSelector(ident, op)))
+                Some(Ok(SelectorToken::AttributeSelector(ident, op, case)))
             }
             b':' => {
                 self.after_combinator = false;

@@ -6,7 +6,7 @@ use roxmltree::Node;
 
 use super::{
     build::in_svg_namespace,
-    css::{AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
+    css::{AttributeCase, AttributeOperator, DeclarationTokenizer, Element, PseudoClass, StyleSheet},
     css_media, font_shorthand,
 };
 
@@ -126,8 +126,8 @@ impl Element for XmlElement<'_> {
         self.0.tag_name().name() == name
     }
 
-    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>) -> bool {
-        self.0.attribute(local_name).is_some_and(|v| operator.matches(v))
+    fn attribute_matches(&self, local_name: &str, operator: AttributeOperator<'_>, case: AttributeCase) -> bool {
+        self.0.attribute(local_name).is_some_and(|v| operator.matches(v, case))
     }
 
     fn pseudo_class_matches(&self, class: PseudoClass<'_>) -> bool {
