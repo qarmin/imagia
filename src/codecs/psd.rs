@@ -350,7 +350,10 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
                 match miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes[r.at..], plane_len * channels) {
                     Ok(raw) => raw,
                     Err(e) if options.partial => e.output,
-                    Err(e) => return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))),
+                    Err(e) => {
+                        return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))
+                            .with_kind(crate::codecs::zlib_error_kind(e.status)));
+                    }
                 };
             if raw.len() < plane_len * wanted && !options.partial {
                 return Err(Error::corrupt(CODEC, "short ZIP data").with_kind(crate::ErrorKind::Truncated));

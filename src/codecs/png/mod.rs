@@ -903,7 +903,9 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
         Ok(v) => v,
         Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
         Err(e) if options.partial && !e.output.is_empty() => e.output,
-        Err(e) => return Err(corrupt(format!("zlib: {:?}", e.status))),
+        Err(e) => {
+            return Err(corrupt(format!("zlib: {:?}", e.status)).with_kind(crate::codecs::zlib_error_kind(e.status)));
+        }
     };
     if raw.len() < expected {
         if !options.partial {
