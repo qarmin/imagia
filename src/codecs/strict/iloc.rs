@@ -1,0 +1,90 @@
+//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it.
+
+use super::broken;
+use crate::Result;
+
+const FULL_BOX_HEADER: usize = 4;
+const BOX_HEADER: usize = 8;
+
+fn child(bytes: &[u8], wanted: [u8; 4], skip: usize) -> Option<&[u8]> {
+    let mut at = 0usize;
+    while let Some(head) = bytes.get(at..at + BOX_HEADER) {
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let len = if size == 0 { bytes.len() - at } else { size };
+        if len < BOX_HEADER {
+            return None;
+        }
+        let end = at.checked_add(len)?.min(bytes.len());
+        if head[4..8] == wanted {
+            return bytes.get(at + BOX_HEADER + skip..end);
+        }
+        at = end;
+    }
+    None
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn uint(&mut self, size: usize) -> Option<u64> {
+        let part = self.bytes.get(self.at..self.at + size)?;
+        self.at += size;
+        Some(part.iter().fold(0, |sum, &b| (sum << 8) | u64::from(b)))
+    }
+}
+
+pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
+    let bad = |m: &str| broken(codec, m);
+    let Some(iloc) = child(file, *b"meta", FULL_BOX_HEADER).and_then(|meta| child(meta, *b"iloc", 0)) else {
+        return Ok(());
+    };
+    let truncated = || bad("item location box is truncated");
+    let version = *iloc.first().ok_or_else(truncated)?;
+    if version > 2 {
+        return Ok(());
+    }
+    let mut r = Reader {
+        bytes: iloc,
+        at: FULL_BOX_HEADER,
+    };
+    let sizes = r.uint(2).ok_or_else(truncated)?;
+    let offset_size = usize::from(((sizes >> 12) & 0xF) as u8);
+    let length_size = usize::from(((sizes >> 8) & 0xF) as u8);
+    let base_size = usize::from(((sizes >> 4) & 0xF) as u8);
+    let index_size = if version == 0 {
+        0
+    } else {
+        usize::from((sizes & 0xF) as u8)
+    };
+    let count = r.uint(if version < 2 { 2 } else { 4 }).ok_or_else(truncated)?;
+    let file_len = file.len() as u64;
+    for _ in 0..count {
+        r.uint(if version < 2 { 2 } else { 4 }).ok_or_else(truncated)?;
+        let method = if version == 0 {
+            0
+        } else {
+            r.uint(2).ok_or_else(truncated)? & 0xF
+        };
+        let reference = r.uint(2).ok_or_else(truncated)?;
+        let base = r.uint(base_size).ok_or_else(truncated)?;
+        let extents = r.uint(2).ok_or_else(truncated)?;
+        for _ in 0..extents {
+            if index_size > 0 {
+                r.uint(index_size).ok_or_else(truncated)?;
+            }
+            let offset = r.uint(offset_size).ok_or_else(truncated)?;
+            let length = r.uint(length_size).ok_or_else(truncated)?;
+            if method != 0 || reference != 0 {
+                continue;
+            }
+            let end = base.saturating_add(offset).saturating_add(length);
+            if end > file_len {
+                return Err(bad("item extent lies outside the file"));
+            }
+        }
+    }
+    Ok(())
+}

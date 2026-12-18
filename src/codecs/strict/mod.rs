@@ -1,5 +1,7 @@
 //! `Decode::strict`: container checks run before the decoder, for the formats where the decoders tolerate damage that a tool looking for broken files wants reported.
 
+#[cfg(any(feature = "avif", feature = "heif"))]
+mod iloc;
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "png")]
@@ -74,6 +76,10 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
         };
     }
     walk(format, bytes, true, 0)?;
+    #[cfg(any(feature = "avif", feature = "heif"))]
+    if matches!(format, Format::Avif | Format::Heif) {
+        iloc::check(codec, bytes)?;
+    }
     #[cfg(feature = "jxl")]
     if format == Format::Jxl {
         jxl_container(bytes)?;

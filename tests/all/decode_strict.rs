@@ -331,3 +331,41 @@ fn jpeg_scan_cut_short_before_eoi_is_reported() {
     assert!(missed.is_empty(), "{missed:#?}");
     assert!(checked >= 20, "{checked}");
 }
+
+/// Position and size of the offset field of the first extent in the `iloc` box (versions 0 and 1).
+fn first_extent_offset(bytes: &[u8]) -> Option<(usize, usize)> {
+    let at = bytes.windows(4).position(|w| w == b"iloc")? + 4;
+    let version = bytes[at];
+    let offset_size = usize::from(bytes[at + 4] >> 4);
+    let base_size = usize::from(bytes[at + 5] >> 4);
+    let index_size = if version == 0 {
+        0
+    } else {
+        usize::from(bytes[at + 5] & 0xF)
+    };
+    let item = at + 4 + 2 + 2;
+    let extents = item + 2 + if version == 0 { 0 } else { 2 } + 2 + base_size;
+    (version < 2 && u16::from_be_bytes([bytes[extents], bytes[extents + 1]]) > 0)
+        .then_some((extents + 2 + index_size, offset_size))
+}
+
+#[cfg(any(feature = "avif", feature = "heif"))]
+#[test]
+fn item_extents_must_lie_inside_the_file() {
+    let mut checked = 0;
+    for (dir, extension) in [("avif", "avif"), ("heif", "heic")] {
+        for (name, bytes) in corpus(dir, extension) {
+            let Some((at, size)) = first_extent_offset(&bytes) else {
+                continue;
+            };
+            if size == 0 || !strict_ok(&bytes) {
+                continue;
+            }
+            let mut moved = bytes;
+            moved[at..at + size].fill(0xFF);
+            assert!(!strict_ok(&moved), "{name}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 5, "{checked}");
+}
