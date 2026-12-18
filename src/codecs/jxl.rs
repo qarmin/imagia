@@ -27,7 +27,7 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
     (space, depth, data)
 }
 
-pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode_lossy(image: &Image, quality: u8, threads: usize) -> Result<Vec<u8>> {
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "lossy encoding of CMYK images"));
     }
@@ -40,11 +40,12 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
         image.height() as usize,
         image.bits(),
         quality,
+        threads,
     )
 }
 
 /// Lossless with the weighted predictor and rANS (`jxl_lossy::lossless`): smaller than `encode`, slower.
-pub(crate) fn encode_lossless_wp(image: &Image) -> Result<Vec<u8>> {
+pub(crate) fn encode_lossless_wp(image: &Image, threads: usize) -> Result<Vec<u8>> {
     if image.color() == ColorType::Cmyk {
         return Err(Error::unsupported(CODEC, "CMYK images"));
     }
@@ -56,6 +57,7 @@ pub(crate) fn encode_lossless_wp(image: &Image) -> Result<Vec<u8>> {
         image.width() as usize,
         image.height() as usize,
         image.bits(),
+        threads,
     )
 }
 

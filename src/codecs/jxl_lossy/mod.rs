@@ -92,20 +92,17 @@ struct Planes {
     stride: usize,
 }
 
-fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usize)) -> Planes {
+fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usize), threads: usize) -> Planes {
     let max = (1u32 << bits) - 1;
     let lut: Vec<f32> = (0..=max).map(|v| srgb_to_linear(v as f32 / max as f32)).collect();
     let (stride, rows) = (blocks.0 * 8, blocks.1 * 8);
     let m = invert3(&DEFAULT_OPSIN_INVERSE_MATRIX);
     let bias = DEFAULT_OPSIN_BIASES;
     let cbrt_bias = bias.map(f32::cbrt);
-    let mut out = [
-        vec![0f32; stride * rows],
-        vec![0f32; stride * rows],
-        vec![0f32; stride * rows],
-    ];
-    for y in 0..rows {
+    let row_ids: Vec<usize> = (0..rows).collect();
+    let converted = crate::threading::map_parallel(&row_ids, threads, |&y| {
         let sy = y.min(h - 1);
+        let mut row: [Vec<f32>; 3] = std::array::from_fn(|_| Vec::with_capacity(stride));
         for x in 0..stride {
             let i = sy * w + x.min(w - 1);
             let (r, g, b) = (
@@ -116,13 +113,16 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
             let l = (m[0] * r + m[1] * g + m[2] * b - bias[0]).cbrt() + cbrt_bias[0];
             let mm = (m[3] * r + m[4] * g + m[5] * b - bias[1]).cbrt() + cbrt_bias[1];
             let s = (m[6] * r + m[7] * g + m[8] * b - bias[2]).cbrt() + cbrt_bias[2];
-            let at = y * stride + x;
-            out[0][at] = (l - mm) * 0.5;
-            out[1][at] = l.midpoint(mm);
-            out[2][at] = s;
+            row[0].push((l - mm) * 0.5);
+            row[1].push(l.midpoint(mm));
+            row[2].push(s);
         }
-    }
-    out = out.map(|plane| inverse_gaborish(&plane, stride, rows));
+        row
+    });
+    let joined: [Vec<f32>; 3] =
+        std::array::from_fn(|c| converted.iter().flat_map(|row| row[c].iter().copied()).collect());
+    let filtered = crate::threading::map_parallel(&joined, threads, |plane| inverse_gaborish(plane, stride, rows));
+    let out: [Vec<f32>; 3] = filtered.try_into().unwrap_or_else(|_| unreachable!("three planes"));
     Planes { data: out, stride }
 }
 
@@ -294,6 +294,7 @@ pub(crate) fn encode(
     h: usize,
     bits: u8,
     quality: u8,
+    threads: usize,
 ) -> Result<Vec<u8>> {
     let gray = planes.len() == 1;
     let expanded;
@@ -316,9 +317,9 @@ pub(crate) fn encode(
     let global_scale = (scale / base_mul as f32).round() as u32;
     let dc_quant = DC_QUANT_FACTOR * base_mul;
     let quantiser = Quantiser::new(global_scale, dc_quant)?;
-    let xyb = to_xyb(planes, w, h, bits, blocks);
+    let xyb = to_xyb(planes, w, h, bits, blocks, threads);
     let mul = block_multipliers(&xyb, blocks, base_mul);
-    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &mul);
+    let coeffs = transform_blocks(&xyb, blocks, &quantiser, &mul, threads);
 
     let groups = (w.div_ceil(256), h.div_ceil(256));
     let lf_groups = (w.div_ceil(2048), h.div_ceil(2048));

@@ -156,27 +156,39 @@ fn clipped_best(chooser: &Chooser, x: usize, y: usize, size: usize, out: &mut Ve
     }
 }
 
-/// Splits the image into blocks, keeping them inside 32 by 32 cell regions.
+/// Splits the image into blocks, keeping them inside 32 by 32 cell regions; rows of regions run on `threads` threads.
 fn choose_layout(
     xyb: &Planes,
     cells: (usize, usize),
     q: &Quantiser,
     mul: &[u32],
+    threads: usize,
 ) -> Vec<(usize, usize, TransformType)> {
     let chooser = Chooser { xyb, q, mul, cells };
-    let mut layout = Vec::new();
-    for ry in (0..cells.1).step_by(4) {
+    let rows: Vec<usize> = (0..cells.1).step_by(4).collect();
+    let mut layout: Vec<(usize, usize, TransformType)> = crate::threading::map_parallel(&rows, threads, |&ry| {
+        let mut part = Vec::new();
         for rx in (0..cells.0).step_by(4) {
-            clipped_best(&chooser, rx, ry, 4, &mut layout);
+            clipped_best(&chooser, rx, ry, 4, &mut part);
         }
-    }
+        part
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     layout.sort_by_key(|&(x, y, _)| (y, x));
     layout
 }
 
-pub(super) fn transform_blocks(xyb: &Planes, cells: (usize, usize), q: &Quantiser, mul: &[u32]) -> Coefficients {
+pub(super) fn transform_blocks(
+    xyb: &Planes,
+    cells: (usize, usize),
+    q: &Quantiser,
+    mul: &[u32],
+    threads: usize,
+) -> Coefficients {
     let (bw, bh) = cells;
-    let layout = choose_layout(xyb, cells, q, mul);
+    let layout = choose_layout(xyb, cells, q, mul, threads);
     let mut dc = [vec![0i32; bw * bh], vec![0i32; bw * bh], vec![0i32; bw * bh]];
     let mut owner = vec![0usize; bw * bh];
     let mut blocks = Vec::with_capacity(layout.len());

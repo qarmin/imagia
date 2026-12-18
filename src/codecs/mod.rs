@@ -957,9 +957,9 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         #[cfg(feature = "jxl")]
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
-        Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality),
+        Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality, threads),
         #[cfg(feature = "jxl")]
-        Encode::JxlLosslessWp => jxl::encode_lossless_wp(image),
+        Encode::JxlLosslessWp => jxl::encode_lossless_wp(image, threads),
         #[cfg(feature = "jxl")]
         Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer, threads),
         #[cfg(feature = "rle")]

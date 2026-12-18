@@ -37,7 +37,14 @@ fn ycocg(red: &[i32], green: &[i32], blue: &[i32]) -> [Vec<i32>; 3] {
     [y, co, cg]
 }
 
-pub(crate) fn encode(planes: &[Vec<u16>], alpha: Option<&[u16]>, w: usize, h: usize, bits: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    planes: &[Vec<u16>],
+    alpha: Option<&[u16]>,
+    w: usize,
+    h: usize,
+    bits: u8,
+    threads: usize,
+) -> Result<Vec<u8>> {
     if !matches!(planes.len(), 1 | 3) || w == 0 || h == 0 || !(1..=16).contains(&bits) || w > 1 << 24 || h > 1 << 24 {
         return Err(Error::unsupported(
             "jxl",
@@ -85,31 +92,32 @@ pub(crate) fn encode(planes: &[Vec<u16>], alpha: Option<&[u16]>, w: usize, h: us
     let lf_groups = w.div_ceil(LF_GROUP_PIXELS) * h.div_ceil(LF_GROUP_PIXELS);
     let mut sections: Vec<Vec<u8>> = vec![global.finish()];
     sections.extend((0..=lf_groups).map(|_| Vec::new()));
-    for gy in 0..groups.1 {
-        for gx in 0..groups.0 {
-            let (x0, y0) = (gx * GROUP_PIXELS, gy * GROUP_PIXELS);
-            let (gw, gh) = (GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
-            let rects: Vec<Vec<i32>> = data
-                .iter()
-                .map(|d| {
-                    (0..gh)
-                        .flat_map(|y| d[(y0 + y) * w + x0..(y0 + y) * w + x0 + gw].iter().copied())
-                        .collect()
-                })
-                .collect();
-            let channels: Vec<Channel> = rects
-                .iter()
-                .map(|d| Channel {
-                    width: gw,
-                    height: gh,
-                    data: d,
-                })
-                .collect();
-            let mut sink = BitSink::new();
-            modular::write_adaptive_stream_with(&mut sink, &channels, &tree, false);
-            sections.push(sink.finish());
-        }
-    }
+    let cells: Vec<(usize, usize)> = (0..groups.1)
+        .flat_map(|gy| (0..groups.0).map(move |gx| (gx, gy)))
+        .collect();
+    sections.extend(crate::threading::map_parallel(&cells, threads, |&(gx, gy)| {
+        let (x0, y0) = (gx * GROUP_PIXELS, gy * GROUP_PIXELS);
+        let (gw, gh) = (GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
+        let rects: Vec<Vec<i32>> = data
+            .iter()
+            .map(|d| {
+                (0..gh)
+                    .flat_map(|y| d[(y0 + y) * w + x0..(y0 + y) * w + x0 + gw].iter().copied())
+                    .collect()
+            })
+            .collect();
+        let channels: Vec<Channel> = rects
+            .iter()
+            .map(|d| Channel {
+                width: gw,
+                height: gh,
+                data: d,
+            })
+            .collect();
+        let mut sink = BitSink::new();
+        modular::write_adaptive_stream_with(&mut sink, &channels, &tree, false);
+        sink.finish()
+    }));
     out.extend(modular_frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), has_alpha).finish());
     for s in sections {
         out.extend(s);
