@@ -42,7 +42,7 @@ pub(crate) fn write_leaf_stream(
             Node::Decision { .. } => None,
         })
         .collect();
-    write_tree(out, tree_nodes);
+    write_tree(out, tree_nodes, false);
     let tokens: Vec<(u32, u32)> = if all_zero {
         vec![(0, 0)]
     } else {
@@ -73,10 +73,17 @@ pub(crate) fn write_leaf_stream(
 }
 
 /// Stream header (global tree not used, default weighted predictor parameters, no transforms) and the tree.
-fn write_tree(out: &mut BitSink, tree_nodes: &[Node]) {
+fn write_tree(out: &mut BitSink, tree_nodes: &[Node], rct: bool) {
     out.flag(false);
     out.flag(true);
-    out.put(2, 0);
+    // With `rct`: one transform, RCT from channel 0 of type 6 (YCoCg).
+    out.put(2, u64::from(rct));
+    if rct {
+        out.put(2, 0);
+        out.put(2, 0);
+        out.put(3, 0);
+        out.put(2, 0);
+    }
     let mut tree: Vec<(u32, u32)> = Vec::new();
     for node in tree_nodes {
         match *node {
@@ -166,8 +173,13 @@ pub(crate) const PROPERTY_MAX_ERROR: u32 = 15;
 
 /// Complete stream of `channels` coded with `tree` and the default weighted predictor.
 pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tree: &Tree) {
+    write_adaptive_stream_with(out, channels, tree, false);
+}
+
+/// Like `write_adaptive_stream`; `rct` declares the `YCoCg` transform over the first three channels (which the caller has applied).
+pub(crate) fn write_adaptive_stream_with(out: &mut BitSink, channels: &[Channel], tree: &Tree, rct: bool) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes);
+    write_tree(out, &flat.nodes, rct);
     let mut tokens: Vec<(u32, u32)> = Vec::new();
     for (index, c) in channels.iter().enumerate() {
         let mut weighted = Weighted::new(c.width, WpHeader::default_params());
@@ -207,8 +219,12 @@ pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tre
 
 /// The header, tree and entropy code of a stream without samples (the global stream of a frame whose extra channels all live in group streams).
 pub(crate) fn write_empty_stream(out: &mut BitSink, tree: &Tree) {
+    write_empty_stream_with(out, tree, false);
+}
+
+pub(crate) fn write_empty_stream_with(out: &mut BitSink, tree: &Tree, rct: bool) {
     let flat = flatten(tree);
-    write_tree(out, &flat.nodes);
+    write_tree(out, &flat.nodes, rct);
     let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
     let mut coder = Coder::build_ans(leaves, [&[][..]]);
     coder.write_header(out);

@@ -577,6 +577,7 @@ const fn scales_low_depth(how: Encode) -> bool {
             | Encode::PngInterlaced
             | Encode::Jxl
             | Encode::JxlLossy { .. }
+            | Encode::JxlLosslessWp
             | Encode::JxlCicp { .. }
             | Encode::Jpeg { .. }
             | Encode::JpegOptimized { .. }
@@ -688,7 +689,9 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Jpeg12 { quality, subsampling } => jpeg::enc12::encode(image, quality, subsampling),
         #[cfg(feature = "jpeg")]
         Encode::JpegOptimized { quality, subsampling } => jpeg::enc::encode_optimized(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegTrellis { quality, subsampling } => jpeg::enc::encode_trellis(image, quality, subsampling),
+        #[cfg(feature = "jpeg")]
         Encode::JpegProgressiveTrellis { quality, subsampling } => {
             jpeg::enc::encode_progressive_trellis(image, quality, subsampling)
         }
@@ -955,6 +958,8 @@ pub(crate) fn encode(image: &Image, how: Encode, threads: usize) -> Result<Vec<u
         Encode::Jxl => jxl::encode(image, threads),
         #[cfg(feature = "jxl")]
         Encode::JxlLossy { quality } => jxl::encode_lossy(image, quality),
+        #[cfg(feature = "jxl")]
+        Encode::JxlLosslessWp => jxl::encode_lossless_wp(image),
         #[cfg(feature = "jxl")]
         Encode::JxlCicp { primaries, transfer } => jxl::encode_cicp(image, primaries, transfer, threads),
         #[cfg(feature = "rle")]

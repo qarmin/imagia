@@ -155,6 +155,7 @@ pub enum ExrCompression {
 
 impl ExrCompression {
     /// The DWA quality level, `None` for the other compressions.
+    #[cfg(feature = "exr")]
     pub(crate) fn dwa_level(self) -> Option<f32> {
         const DEFAULT_LEVEL: f32 = 45.0;
         match self {

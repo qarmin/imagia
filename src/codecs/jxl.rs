@@ -43,6 +43,22 @@ pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
     )
 }
 
+/// Lossless with the weighted predictor and rANS (`jxl_lossy::lossless`): smaller than `encode`, slower.
+pub(crate) fn encode_lossless_wp(image: &Image) -> Result<Vec<u8>> {
+    if image.color() == ColorType::Cmyk {
+        return Err(Error::unsupported(CODEC, "CMYK images"));
+    }
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
+    super::jxl_lossy::lossless::encode(
+        &planes,
+        alpha.as_deref(),
+        image.width() as usize,
+        image.height() as usize,
+        image.bits(),
+    )
+}
+
 pub(crate) fn encode(image: &Image, threads: usize) -> Result<Vec<u8>> {
     encode_with_cicp(image, None, threads)
 }

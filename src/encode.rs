@@ -359,6 +359,8 @@ pub enum Encode {
     },
     Jxl,
     /// JPEG XL `VarDCT` (XYB colour, 8x8 to 32x32 transforms, adaptive quantiser, Gaborish and EPF); alpha is stored exactly; `quality` is 0 to 100 as in cjxl.
+    /// Lossless JPEG XL with a `YCoCg` transform, the weighted predictor and rANS: smaller files than `Jxl`, slower.
+    JxlLosslessWp,
     JxlLossy {
         quality: u8,
     },
@@ -497,7 +499,7 @@ impl Encode {
             | Self::Htj2kSize { .. }
             | Self::Htj2kPrecincts { .. }
             | Self::Htj2kTiled { .. } => Format::Htj2k,
-            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } => Format::Jxl,
+            Self::Jxl | Self::JxlCicp { .. } | Self::JxlLossy { .. } | Self::JxlLosslessWp => Format::Jxl,
             Self::Rle => Format::Rle,
             Self::Qoi => Format::Qoi,
             Self::Pnm | Self::PnmAscii | Self::Pfm => Format::Pnm,

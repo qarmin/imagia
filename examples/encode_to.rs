@@ -113,6 +113,8 @@ fn main() {
             near: 0,
             rows: other[4..].parse().unwrap(),
         },
+        "jxl" => Encode::Jxl,
+        "jxlwp" => Encode::JxlLosslessWp,
         "jlss0" => Encode::JpegLsSample { near: 0 },
         "jlss3" => Encode::JpegLsSample { near: 3 },
         "jlsp3" => Encode::JpegLsSeparate { near: 3 },

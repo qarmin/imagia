@@ -195,6 +195,10 @@ pub(super) fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usi
 }
 
 pub(super) fn image_header(w: usize, h: usize, bits: u8, gray: bool, alpha: bool) -> BitSink {
+    image_header_with(w, h, bits, gray, alpha, true)
+}
+
+pub(super) fn image_header_with(w: usize, h: usize, bits: u8, gray: bool, alpha: bool, xyb: bool) -> BitSink {
     let mut out = BitSink::new();
     out.put(16, 0x0AFF);
     out.flag(false);
@@ -229,7 +233,7 @@ pub(super) fn image_header(w: usize, h: usize, bits: u8, gray: bool, alpha: bool
     } else {
         out.put(2, 0);
     }
-    out.flag(true);
+    out.flag(xyb);
     if gray {
         out.flag(false);
         out.flag(false);
@@ -286,4 +290,43 @@ pub(super) fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
     }
     out.pad_to_byte();
     out
+}
+
+/// Header of a modular frame of a non-XYB image: 256 pixel groups, no loop filters; `alpha` adds the extra channel's fields.
+pub(super) fn modular_frame_header(sections: &[usize], alpha: bool) -> BitSink {
+    let mut out = BitSink::new();
+    out.flag(false);
+    out.put(2, 0);
+    out.flag(true);
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.put(2, 1);
+    out.put(2, 0);
+    out.flag(false);
+    out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
+    out.flag(true);
+    out.put(2, 0);
+    out.flag(false);
+    out.flag(false);
+    out.put(2, 0);
+    out.put(2, 0);
+    out.put(2, 0);
+    out.flag(false);
+    out.pad_to_byte();
+    for &size in sections {
+        out.u32_dist(size as u32, [(10, 0), (14, 1024), (22, 17408), (30, 4_211_712)]);
+    }
+    out.pad_to_byte();
+    out
+}
+
+pub(super) fn by_error_tree() -> modular::Tree {
+    by_error()
 }

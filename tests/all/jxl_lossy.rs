@@ -183,3 +183,15 @@ fn djxl_reads_the_alpha_channel() {
         );
     }
 }
+
+#[test]
+fn lossless_wp_roundtrips_single_and_multi_group() {
+    for (w, h) in [(37, 21), (300, 270)] {
+        let image = picture(w, h);
+        let bytes = image.encode(Encode::JxlLosslessWp).unwrap();
+        let back = Decode::new(&bytes).run().unwrap();
+        assert_eq!(back.as_u8(), image.as_u8(), "{w}x{h}");
+        let plain = image.encode(Encode::Jxl).unwrap();
+        assert!(bytes.len() < plain.len(), "{w}x{h}: {} vs {}", bytes.len(), plain.len());
+    }
+}
