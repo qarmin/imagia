@@ -159,6 +159,26 @@ fn css_is_where_and_not_lists() {
 }
 
 #[test]
+fn css_of_type_pseudo_classes() {
+    let image = render(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10">
+            <style>
+                rect, circle { fill: red }
+                rect:first-of-type { fill: green }
+                rect:last-of-type { fill: #00f }
+                circle:only-of-type { fill: #ff0 }
+                rect:nth-of-type(2) { fill: #0ff }
+            </style>
+            <rect width="10" height="10"/><circle cx="15" cy="5" r="5"/>
+            <rect x="20" width="10" height="10"/><rect x="30" width="10" height="10"/></svg>"#,
+    );
+    assert_pixel(&image, 5, 5, GREEN);
+    assert_pixel(&image, 15, 5, [255, 255, 0, 255]);
+    assert_pixel(&image, 25, 5, [0, 255, 255, 255]);
+    assert_pixel(&image, 35, 5, [0, 0, 255, 255]);
+}
+
+#[test]
 fn viewbox_scales_and_centres() {
     let image = render(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 10 10">

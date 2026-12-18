@@ -38,6 +38,8 @@ pub struct Nth {
 }
 
 impl Nth {
+    const FIRST: Self = Self { step: 0, offset: 1 };
+
     pub fn parse(text: &str) -> Option<Self> {
         let text: String = text
             .chars()
@@ -80,6 +82,9 @@ pub enum PseudoClass<'a> {
     Root,
     NthChild(Nth),
     NthLastChild(Nth),
+    NthOfType(Nth),
+    NthLastOfType(Nth),
+    OnlyOfType,
     Link,
     Visited,
     Hover,
@@ -98,6 +103,9 @@ impl fmt::Display for PseudoClass<'_> {
             PseudoClass::Root => write!(f, "root"),
             PseudoClass::NthChild(nth) => write!(f, "nth-child({}n+{})", nth.step, nth.offset),
             PseudoClass::NthLastChild(nth) => write!(f, "nth-last-child({}n+{})", nth.step, nth.offset),
+            PseudoClass::NthOfType(nth) => write!(f, "nth-of-type({}n+{})", nth.step, nth.offset),
+            PseudoClass::NthLastOfType(nth) => write!(f, "nth-last-of-type({}n+{})", nth.step, nth.offset),
+            PseudoClass::OnlyOfType => write!(f, "only-of-type"),
             PseudoClass::Link => write!(f, "link"),
             PseudoClass::Visited => write!(f, "visited"),
             PseudoClass::Hover => write!(f, "hover"),
@@ -126,6 +134,14 @@ enum SubSelector<'a> {
     Attribute(&'a str, AttributeOperator<'a>),
     PseudoClass(PseudoClass<'a>),
     Match(MatchList, Vec<SimpleSelector<'a>>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NthKind {
+    Child,
+    LastChild,
+    OfType,
+    LastOfType,
 }
 
 /// The selector list functions: `:not()` needs none of the compound selectors to match, `:is()` and `:where()` any of them; `:where()` adds no specificity.
@@ -362,6 +378,9 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
                     "only-child" => PseudoClass::OnlyChild,
                     "empty" => PseudoClass::Empty,
                     "root" => PseudoClass::Root,
+                    "first-of-type" => PseudoClass::NthOfType(Nth::FIRST),
+                    "last-of-type" => PseudoClass::NthLastOfType(Nth::FIRST),
+                    "only-of-type" => PseudoClass::OnlyOfType,
                     "link" => PseudoClass::Link,
                     "visited" => PseudoClass::Visited,
                     "hover" => PseudoClass::Hover,
@@ -380,14 +399,15 @@ pub(crate) fn parse(text: &str) -> (Option<Selector<'_>>, usize) {
             SelectorToken::LangPseudoClass(lang) => {
                 add_sub(SubSelector::PseudoClass(PseudoClass::Lang(lang)));
             }
-            SelectorToken::NthPseudoClass(last, argument) => {
+            SelectorToken::NthPseudoClass(kind, argument) => {
                 let Some(nth) = Nth::parse(argument) else {
                     return (None, tokenizer.stream.pos());
                 };
-                add_sub(SubSelector::PseudoClass(if last {
-                    PseudoClass::NthLastChild(nth)
-                } else {
-                    PseudoClass::NthChild(nth)
+                add_sub(SubSelector::PseudoClass(match kind {
+                    NthKind::Child => PseudoClass::NthChild(nth),
+                    NthKind::LastChild => PseudoClass::NthLastChild(nth),
+                    NthKind::OfType => PseudoClass::NthOfType(nth),
+                    NthKind::LastOfType => PseudoClass::NthLastOfType(nth),
                 }));
             }
             SelectorToken::ListPseudoClass(kind, argument) => {
@@ -505,7 +525,7 @@ pub enum SelectorToken<'a> {
     PseudoClass(&'a str),
     LangPseudoClass(&'a str),
 
-    NthPseudoClass(bool, &'a str),
+    NthPseudoClass(NthKind, &'a str),
 
     ListPseudoClass(MatchList, &'a str),
     DescendantCombinator,
@@ -646,11 +666,17 @@ impl<'a> Iterator for SelectorTokenizer<'a> {
                     });
                     try2!(self.stream.consume_byte(b')'));
                     Some(Ok(SelectorToken::ListPseudoClass(kind, argument)))
-                } else if ident == "nth-child" || ident == "nth-last-child" {
+                } else if let Some(kind) = match ident {
+                    "nth-child" => Some(NthKind::Child),
+                    "nth-last-child" => Some(NthKind::LastChild),
+                    "nth-of-type" => Some(NthKind::OfType),
+                    "nth-last-of-type" => Some(NthKind::LastOfType),
+                    _ => None,
+                } {
                     try2!(self.stream.consume_byte(b'('));
                     let argument = self.stream.consume_bytes(|c| c != b')');
                     try2!(self.stream.consume_byte(b')'));
-                    Some(Ok(SelectorToken::NthPseudoClass(ident == "nth-last-child", argument)))
+                    Some(Ok(SelectorToken::NthPseudoClass(kind, argument)))
                 } else {
                     Some(Ok(SelectorToken::PseudoClass(ident)))
                 }

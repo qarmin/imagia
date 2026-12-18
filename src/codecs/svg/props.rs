@@ -130,8 +130,23 @@ impl Element for XmlElement<'_> {
             PseudoClass::NthLastChild(nth) => {
                 nth.matches(self.0.next_siblings().filter(Node::is_element).count() as i64)
             }
+            PseudoClass::NthOfType(nth) => nth.matches(self.same_type_siblings(self.0.prev_siblings())),
+            PseudoClass::NthLastOfType(nth) => nth.matches(self.same_type_siblings(self.0.next_siblings())),
+            PseudoClass::OnlyOfType => {
+                self.same_type_siblings(self.0.prev_siblings()) == 1
+                    && self.same_type_siblings(self.0.next_siblings()) == 1
+            }
             _ => false,
         }
+    }
+}
+
+impl XmlElement<'_> {
+    /// Elements of the same name among `siblings` (which include the node itself), counted as 1-based position.
+    fn same_type_siblings<'n>(&self, siblings: impl Iterator<Item = Node<'n, 'n>>) -> i64 {
+        siblings
+            .filter(|n| n.is_element() && n.tag_name() == self.0.tag_name())
+            .count() as i64
     }
 }
 
