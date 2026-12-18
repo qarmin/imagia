@@ -12,6 +12,7 @@ mod crx;
 mod crx_wavelet;
 mod develop;
 mod dng;
+mod edge_demosaic;
 mod fuji;
 mod generic;
 mod kodak;
