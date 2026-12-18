@@ -158,3 +158,26 @@ fn exr_trailing_data_is_checked() {
     }
     assert!(checked > 5);
 }
+
+#[cfg(feature = "icns")]
+#[test]
+fn icns_lengths_are_checked() {
+    for (name, bytes) in corpus("icns", "icns") {
+        assert!(strict_ok(&bytes), "{name}");
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+    }
+}
+
+#[cfg(feature = "ico")]
+#[test]
+fn ico_image_extents_are_checked() {
+    let mut files = corpus("ico", "ico");
+    files.extend(corpus("ico", "cur"));
+    for (name, bytes) in files {
+        assert!(strict_ok(&bytes), "{name}");
+        assert!(!strict_ok(&bytes[..bytes.len() - 1]), "{name} without the last byte");
+    }
+}

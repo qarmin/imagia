@@ -1,5 +1,7 @@
 //! `Decode::strict`: container checks run before the decoder, for the formats where the decoders tolerate damage that a tool looking for broken files wants reported.
 
+#[cfg(any(feature = "icns", feature = "ico"))]
+mod icon;
 #[cfg(any(feature = "avif", feature = "heif"))]
 mod iloc;
 #[cfg(feature = "jpeg2000")]
@@ -42,6 +44,10 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Dds => dds(bytes),
         #[cfg(feature = "psd")]
         Format::Psd => psd(bytes),
+        #[cfg(feature = "icns")]
+        Format::Icns => icon::icns(bytes),
+        #[cfg(feature = "ico")]
+        Format::Ico => icon::ico(bytes),
         #[cfg(feature = "tga")]
         Format::Tga => super::tga::strict(bytes),
         #[cfg(feature = "dpx")]
