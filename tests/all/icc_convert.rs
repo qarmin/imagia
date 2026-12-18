@@ -191,3 +191,58 @@ fn absolute_colorimetric_scales_by_the_media_white_points() {
     let absolute = out(RenderingIntent::AbsoluteColorimetric);
     assert!(absolute.iter().all(|&v| v < 200), "{absolute:?}");
 }
+
+/// A lut16 `A2B1` whose 2x2x2 CLUT is the linear map of the sRGB colorants plus `lift` on every axis.
+fn lifted_a2b(lift: f64) -> Vec<u8> {
+    let mut d = b"mft2\0\0\0\0".to_vec();
+    d.extend_from_slice(&[3, 3, 2, 0]);
+    for i in 0..9 {
+        let v: i32 = if i % 4 == 0 { 65536 } else { 0 };
+        d.extend_from_slice(&v.to_be_bytes());
+    }
+    d.extend_from_slice(&2u16.to_be_bytes());
+    d.extend_from_slice(&2u16.to_be_bytes());
+    let ramp = |d: &mut Vec<u8>| {
+        for _ in 0..3 {
+            d.extend_from_slice(&0u16.to_be_bytes());
+            d.extend_from_slice(&65535u16.to_be_bytes());
+        }
+    };
+    ramp(&mut d);
+    let columns = <[[f64; 3]; 3]>::from(SRGB);
+    for corner in 0..8usize {
+        let on = [corner >> 2 & 1, corner >> 1 & 1, corner & 1];
+        for axis in 0..3 {
+            let v: f64 = (0..3).map(|c| on[c] as f64 * columns[c][axis]).sum::<f64>() * (1.0 - lift) + lift;
+            d.extend_from_slice(&((v * 32768.0).round().min(65535.0) as u16).to_be_bytes());
+        }
+    }
+    ramp(&mut d);
+    d
+}
+
+#[test]
+fn black_point_compensation_maps_the_source_black_to_the_target_black() {
+    let source = profile(*b"RGB ", &[(b"A2B1", lifted_a2b(0.1))]);
+    let image = Image::from_u8(2, 1, ColorType::Rgb, vec![0, 0, 0, 255, 255, 255]).unwrap();
+    let out = |intent| {
+        convert_profile_with(&image, &source, &srgb(), intent)
+            .unwrap()
+            .as_u8()
+            .unwrap()
+            .to_vec()
+    };
+    let plain = out(RenderingIntent::RelativeColorimetric);
+    assert!(plain[..3].iter().all(|&v| v > 40), "{plain:?}");
+    let compensated = out(RenderingIntent::RelativeColorimetricBlackPoint);
+    assert!(compensated[..3].iter().all(|&v| v <= 1), "{compensated:?}");
+    assert!(compensated[3..].iter().all(|&v| v >= 254), "{compensated:?}");
+    let matrix = convert_profile_with(
+        &image,
+        &srgb(),
+        &srgb(),
+        RenderingIntent::RelativeColorimetricBlackPoint,
+    )
+    .unwrap();
+    assert_eq!(matrix, image);
+}

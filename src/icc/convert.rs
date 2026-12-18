@@ -3,7 +3,7 @@
 //! profile, a gray `kTRC` profile or an RGB or CMYK profile with a `B2A` table.
 
 use super::{
-    CODEC, Curve, Profile, RenderingIntent,
+    CMYK_CHANNELS, CODEC, Curve, Profile, RenderingIntent,
     b2a::{B2a, MAX_OUTPUTS},
     curve, fixed, parse_with, tag,
 };
@@ -142,6 +142,48 @@ fn media_white(icc: &[u8]) -> Result<[f64; 3]> {
     Ok(white)
 }
 
+impl Profile {
+    /// The XYZ of the darkest device colour (K only for CMYK); matrix and curve profiles have none.
+    fn black_xyz(&self) -> [f64; 3] {
+        let Some(lut) = &self.lut else {
+            return [0.0; 3];
+        };
+        let mut input = [0.0; CMYK_CHANNELS];
+        if self.cmyk {
+            input[CMYK_CHANNELS - 1] = 1.0;
+        }
+        lut.to_xyz(&input[..lut.inputs()])
+    }
+}
+
+struct Adjust {
+    scale: [f64; 3],
+    offset: [f64; 3],
+}
+
+impl Adjust {
+    const NONE: Self = Self {
+        scale: [1.0; 3],
+        offset: [0.0; 3],
+    };
+
+    fn black_point(source: [f64; 3], target: [f64; 3]) -> Self {
+        let mut adjust = Self::NONE;
+        for i in 0..3 {
+            let span = D50[i] - source[i];
+            if span > f64::EPSILON {
+                adjust.scale[i] = (D50[i] - target[i]) / span;
+                adjust.offset[i] = -D50[i] * (source[i] - target[i]) / span;
+            }
+        }
+        adjust
+    }
+
+    fn apply(&self, xyz: [f64; 3]) -> [f64; 3] {
+        [0, 1, 2].map(|i| xyz[i] * self.scale[i] + self.offset[i])
+    }
+}
+
 struct Source<'a> {
     profile: &'a Profile,
     tables: Vec<Vec<f32>>,
@@ -201,11 +243,19 @@ pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], inten
                 .collect()
         })
         .collect();
-    let white_scale = if intent == RenderingIntent::AbsoluteColorimetric {
-        let (from, to) = (media_white(from_icc)?, media_white(to_icc)?);
-        [0, 1, 2].map(|i| from[i] / to[i])
-    } else {
-        [1.0; 3]
+    let adjust = match intent {
+        RenderingIntent::AbsoluteColorimetric => {
+            let (from, to) = (media_white(from_icc)?, media_white(to_icc)?);
+            Adjust {
+                scale: [0, 1, 2].map(|i| from[i] / to[i]),
+                offset: [0.0; 3],
+            }
+        }
+        RenderingIntent::RelativeColorimetricBlackPoint => Adjust::black_point(
+            profile.black_xyz(),
+            parse_with(to_icc, intent).map_or([0.0; 3], |target| target.black_xyz()),
+        ),
+        _ => Adjust::NONE,
     };
     let source = Source {
         profile: &profile,
@@ -218,7 +268,7 @@ pub fn convert_profile_with(image: &Image, from_icc: &[u8], to_icc: &[u8], inten
     let mut out = Vec::with_capacity(samples.len() / in_channels * out_channels);
     for px in samples.chunks_exact(in_channels) {
         let xyz = source.to_xyz(&px[..device_in]);
-        let device = target.device_of_xyz([0, 1, 2].map(|i| xyz[i] * white_scale[i]));
+        let device = target.device_of_xyz(adjust.apply(xyz));
         let out_device = out_channels - usize::from(out_color.has_alpha());
         out.extend(device.iter().take(out_device).map(|&v| (v * max + 0.5) as u16));
         if color.has_alpha() {

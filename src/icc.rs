@@ -185,13 +185,16 @@ pub enum RenderingIntent {
     Saturation,
     /// The relative colorimetric tables with the XYZ scaled by the ratio of the media white points (`wtpt`, D50 when absent).
     AbsoluteColorimetric,
+    /// The relative colorimetric tables with black point compensation: the XYZ range between the black of the source and the
+    /// black of the target (the device black seen through the lookup table, zero for matrix profiles) is mapped linearly.
+    RelativeColorimetricBlackPoint,
 }
 
 impl RenderingIntent {
     fn table(self, icc: &[u8], direction: [u8; 3]) -> Result<Option<&[u8]>> {
         let preferred = match self {
             Self::Perceptual => b'0',
-            Self::RelativeColorimetric | Self::AbsoluteColorimetric => b'1',
+            Self::RelativeColorimetric | Self::AbsoluteColorimetric | Self::RelativeColorimetricBlackPoint => b'1',
             Self::Saturation => b'2',
         };
         for digit in [preferred, b'0', b'1'] {
