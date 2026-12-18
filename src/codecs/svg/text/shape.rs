@@ -70,9 +70,7 @@ fn shape_with_font(
     };
     let shaper = ShaperFont::new(hr_font);
     let mut features = Vec::new();
-    if style.small_caps {
-        features.push(Feature::new(Tag::new(b"smcp"), 1, ..));
-    }
+    features.extend(style.caps.tags().iter().map(|tag| Feature::new(Tag::new(tag), 1, ..)));
     if !style.kerning {
         features.push(Feature::new(Tag::new(b"kern"), 0, ..));
     }
@@ -182,7 +180,7 @@ fn shape_text(text: &str, font: &Rc<Resolved>, style: &SpanStyle, fonts: &mut Fo
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ShapeKey {
     font: FontSpec,
-    small_caps: bool,
+    caps: super::transform::FontVariantCaps,
     features: Vec<super::features::FontFeature>,
     kerning: bool,
     bidi: BidiStyle,
@@ -193,7 +191,7 @@ impl ShapeKey {
     fn of(style: &SpanStyle) -> Self {
         Self {
             font: style.font.clone(),
-            small_caps: style.small_caps,
+            caps: style.caps,
             features: style.features.clone(),
             kerning: style.kerning,
             bidi: style.bidi,

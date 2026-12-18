@@ -133,7 +133,7 @@ pub(super) struct SpanStyle {
     pub stroke_first: bool,
     pub font: FontSpec,
     pub size: f32,
-    pub small_caps: bool,
+    pub caps: super::transform::FontVariantCaps,
     pub transform: super::transform::TextTransform,
     pub features: Vec<super::features::FontFeature>,
     pub kerning: bool,

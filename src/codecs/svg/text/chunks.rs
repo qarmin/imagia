@@ -13,7 +13,7 @@ use super::{
     },
     resolve::{Walk, font_of, has_line, length_of, shifts_of},
     source::{Content, ElementKind, TextTree},
-    transform::TextTransform,
+    transform::{FontVariantCaps, TextTransform},
 };
 use crate::{
     Result,
@@ -150,8 +150,10 @@ impl<'a> Builder<'a> {
             stroke_first: frame.scope.style.stroke_first(),
             font: font_of(walk, index),
             size,
-            small_caps: walk.find(index, "font-variant") == Some("small-caps")
-                || walk.find(index, "font-variant-caps") == Some("small-caps"),
+            caps: FontVariantCaps::parse(
+                walk.find(index, "font-variant-caps")
+                    .or_else(|| walk.find(index, "font-variant")),
+            ),
             transform: TextTransform::parse(walk.find(index, "text-transform")),
             features: features::resolve(
                 walk.find(index, "font-variant-numeric"),
