@@ -12,6 +12,8 @@ mod modes;
 const FILTER_BASE: u32 = 8;
 const FILTER_PER_QUANT_PERCENT: u32 = 30;
 const FILTER_MAX: u32 = 63;
+/// Bits the empty blocks of a skipped macroblock cost without the skip flag, measured on photos and flat pictures.
+const SKIPPED_BLOCK_BITS: f64 = 3.0;
 mod tokens;
 use tokens::{TokenStats, put_token};
 
@@ -84,6 +86,10 @@ struct Vp8Encoder<W> {
     token_probs: TokenProbTables,
     /// Set during the counting pass, which writes nothing.
     token_stats: Option<TokenStats>,
+    /// Whether the macroblock being coded has any non zero level.
+    mb_has_coeffs: bool,
+    /// Macroblocks without any non zero level, found in the counting pass.
+    skipped: Vec<bool>,
 
     top_complexity: Vec<Complexity>,
     left_complexity: Complexity,
@@ -123,6 +129,8 @@ impl<W: Write> Vp8Encoder<W> {
 
             token_probs: Default::default(),
             token_stats: None,
+            mb_has_coeffs: false,
+            skipped: Vec::new(),
 
             top_complexity: Vec::new(),
             left_complexity: Complexity::default(),
@@ -554,6 +562,7 @@ impl<W: Write> Vp8Encoder<W> {
             put_token(encoder, &mut self.token_stats, (plane as usize, band, complexity), probabilities, DCT_EOB, 0);
         }
 
+        self.mb_has_coeffs |= end_of_block_index > 0;
         // whether the block has a non zero coefficient
         end_of_block_index > 0
     }
@@ -582,17 +591,22 @@ impl<W: Write> Vp8Encoder<W> {
             self.left_border_v = [129u8; 8 + 1];
 
             for mbx in 0..self.macroblock_width {
-                let macroblock_info = self.choose_macroblock_info(mbx.into(), mby.into());
+                let mut macroblock_info = self.choose_macroblock_info(mbx.into(), mby.into());
+                let index = usize::from(mby) * usize::from(self.macroblock_width) + usize::from(mbx);
+                macroblock_info.coeffs_skipped =
+                    self.macroblock_no_skip_coeff.is_some() && self.skipped.get(index).copied().unwrap_or(false);
 
-                // write macroblock headers
                 self.write_macroblock_header(&macroblock_info, mbx.into());
 
-                if !macroblock_info.coeffs_skipped {
-                    let y_block_data = self.transform_luma_block(mbx.into(), mby.into(), &macroblock_info);
-
-                    let (u_block_data, v_block_data) =
-                        self.transform_chroma_blocks(mbx.into(), mby.into(), macroblock_info.chroma_mode);
-
+                let y_block_data = self.transform_luma_block(mbx.into(), mby.into(), &macroblock_info);
+                let (u_block_data, v_block_data) =
+                    self.transform_chroma_blocks(mbx.into(), mby.into(), macroblock_info.chroma_mode);
+                if macroblock_info.coeffs_skipped {
+                    // the Y2 complexity is kept by the B mode, which has no Y2 block
+                    self.left_complexity.clear(macroblock_info.luma_mode != LumaMode::B);
+                    self.top_complexity[usize::from(mbx)].clear(macroblock_info.luma_mode != LumaMode::B);
+                } else {
+                    self.mb_has_coeffs = false;
                     self.encode_residual_data(
                         &macroblock_info,
                         partition_index,
@@ -601,11 +615,9 @@ impl<W: Write> Vp8Encoder<W> {
                         &u_block_data,
                         &v_block_data,
                     );
-                } else {
-                    // since coeffs are all zero, need to set all complexities to 0
-                    // except if the luma mode is B then won't set Y2
-                    self.left_complexity.clear(macroblock_info.luma_mode != LumaMode::B);
-                    self.top_complexity[usize::from(mbx)].clear(macroblock_info.luma_mode != LumaMode::B);
+                    if self.token_stats.is_some() {
+                        self.skipped.push(!self.mb_has_coeffs);
+                    }
                 }
             }
         }
@@ -646,6 +658,16 @@ impl<W: Write> Vp8Encoder<W> {
         self.encode_macroblocks();
         self.token_probs = self.token_stats.take().map_or(COEFF_PROBS, |stats| stats.fitted());
         self.reset_pass();
+        let total = self.skipped.len();
+        let skipped = self.skipped.iter().filter(|&&s| s).count();
+        let share = skipped as f64 / total.max(1) as f64;
+        let flag_bits = if skipped == 0 || skipped == total {
+            0.0
+        } else {
+            -(share * share.log2() + (1.0 - share) * (1.0 - share).log2()) * total as f64
+        };
+        self.macroblock_no_skip_coeff = (skipped as f64 * SKIPPED_BLOCK_BITS > flag_bits && skipped > 0)
+            .then(|| ((total - skipped) * 256 / total).clamp(1, 255) as u8);
 
         self.encode_compressed_frame_header();
         self.encode_macroblocks();
