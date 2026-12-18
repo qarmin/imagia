@@ -196,5 +196,6 @@ mod tiff_reference_black_white;
 #[cfg(feature = "tiff")]
 mod tiff_variants;
 mod tiff_ycbcr;
+mod webp_lossy_quality;
 #[cfg(feature = "webp")]
 mod webp_resync;
