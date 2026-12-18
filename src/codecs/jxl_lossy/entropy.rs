@@ -241,7 +241,8 @@ impl Coder {
                 }
             }
         }
-        let groups: Vec<(Vec<u64>, Vec<usize>)> = slots.into_iter().flatten().collect();
+        let mut groups: Vec<(Vec<u64>, Vec<usize>)> = slots.into_iter().flatten().collect();
+        groups.sort_by_key(|(_, contexts)| contexts.iter().copied().min());
         let mut map = vec![0u8; num_contexts];
         let mut clusters = Vec::new();
         for (k, (counts, contexts)) in groups.into_iter().enumerate() {
@@ -251,6 +252,14 @@ impl Coder {
             let lengths = code_lengths(&counts, MAX_LEN);
             let codes = canonical(&lengths);
             clusters.push(Cluster { counts, lengths, codes });
+        }
+        let mut previous = 0;
+        for (c, h) in hist.iter().enumerate() {
+            if h.is_empty() {
+                map[c] = previous;
+            } else {
+                previous = map[c];
+            }
         }
         Self {
             map,
@@ -344,13 +353,27 @@ pub(crate) fn write_cluster_map(out: &mut BitSink, map: &[u8], clusters: usize) 
         return;
     }
     out.flag(false);
-    out.flag(false);
-    let tokens: Vec<(u32, u32)> = map.iter().map(|&c| (0, u32::from(c))).collect();
-    let mut inner = Coder::build(1, [&tokens[..]]);
-    inner.write_header(out);
-    for &(ctx, v) in &tokens {
-        inner.put(out, ctx, v);
+    let plain: Vec<(u32, u32)> = map.iter().map(|&c| (0, u32::from(c))).collect();
+    let mut order: Vec<u8> = (0..=u8::MAX).collect();
+    let moved: Vec<(u32, u32)> = map
+        .iter()
+        .map(|&c| {
+            let at = order.iter().position(|&o| o == c).expect("every byte value is listed");
+            order[..=at].rotate_right(1);
+            (0, at as u32)
+        })
+        .collect();
+    let (mut with_mtf, mut without) = (BitSink::new(), BitSink::new());
+    for (sink, tokens) in [(&mut with_mtf, &moved), (&mut without, &plain)] {
+        let mut inner = Coder::build(1, [&tokens[..]]);
+        inner.write_header(sink);
+        for &(ctx, v) in tokens {
+            inner.put(sink, ctx, v);
+        }
     }
+    let use_mtf = with_mtf.bit_len() < without.bit_len();
+    out.flag(use_mtf);
+    out.append_bits(if use_mtf { with_mtf } else { without });
 }
 
 const CL_ORDER: [usize; 18] = [1, 2, 3, 4, 0, 5, 17, 6, 16, 7, 8, 9, 10, 11, 12, 13, 14, 15];
