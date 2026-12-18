@@ -26,30 +26,7 @@ pub(crate) struct Channel<'a> {
     pub data: &'a [i32],
 }
 
-/// Writes a complete stream: header, a tree with one leaf (`predictor`), the code and the residuals of all channels in order.
-/// `all_zero` promises that every residual is 0 (then nothing but the code is written).
-pub(crate) fn write_stream(out: &mut BitSink, channels: &[Channel], predictor: Predictor, all_zero: bool) {
-    write_tree_stream(
-        out,
-        channels,
-        &[Node::Leaf { predictor, offset: 0 }],
-        predictor,
-        all_zero,
-    );
-}
-
-/// Like `write_stream` with an explicit tree; with `all_zero` every leaf must predict the data exactly. `predictor` is the one residuals are taken against when not `all_zero` (a tree with a single leaf).
-pub(crate) fn write_tree_stream(
-    out: &mut BitSink,
-    channels: &[Channel],
-    tree_nodes: &[Node],
-    predictor: Predictor,
-    all_zero: bool,
-) {
-    write_leaf_stream(out, channels, tree_nodes, predictor, all_zero, &|_, _, _| 0);
-}
-
-/// Like `write_tree_stream` where `leaf_of(channel, x, y)` names the leaf (in node order) a sample falls into; its predictor and offset give the residual and its index the context. Without `all_zero` the leaves must be `Zero` or `Gradient`.
+/// Writes a complete stream with an explicit tree (in breadth first node order); `leaf_of(channel, x, y)` names the leaf (in node order) a sample falls into; its predictor and offset give the residual and its index the context. Without `all_zero` the leaves must be `Zero` or `Gradient`.
 pub(crate) fn write_leaf_stream(
     out: &mut BitSink,
     channels: &[Channel],
@@ -135,8 +112,8 @@ pub(crate) enum Tree {
     Split {
         property: u32,
         value: i32,
-        above: Box<Tree>,
-        below: Box<Tree>,
+        above: Box<Self>,
+        below: Box<Self>,
     },
 }
 
@@ -218,7 +195,9 @@ pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tre
                     unreachable!()
                 };
                 let sample = c.data[y * c.width + x];
-                let residual = sample.wrapping_sub(predict(predictor, &nb, Some(&wp))).wrapping_sub(offset);
+                let residual = sample
+                    .wrapping_sub(predict(predictor, &nb, Some(&wp)))
+                    .wrapping_sub(offset);
                 tokens.push((flat.leaf_index[node] as u32, pack_signed(residual)));
                 weighted.record(&wp, sample);
             }
@@ -230,4 +209,12 @@ pub(crate) fn write_adaptive_stream(out: &mut BitSink, channels: &[Channel], tre
     for &(ctx, value) in &tokens {
         coder.put(out, ctx, value);
     }
+}
+
+/// The header, tree and entropy code of a stream without samples (the global stream of a frame whose extra channels all live in group streams).
+pub(crate) fn write_empty_stream(out: &mut BitSink, tree: &Tree) {
+    let flat = flatten(tree);
+    write_tree(out, &flat.nodes);
+    let leaves = flat.leaf_index.iter().filter(|&&l| l != usize::MAX).count();
+    Coder::build(leaves, [&[][..]]).write_header(out);
 }

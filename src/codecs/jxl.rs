@@ -28,11 +28,14 @@ fn raw_samples(image: &Image) -> (ColorSpace, BitDepth, Vec<u8>) {
 }
 
 pub(crate) fn encode_lossy(image: &Image, quality: u8) -> Result<Vec<u8>> {
-    if !matches!(image.color(), ColorType::Rgb | ColorType::Gray) {
-        return Err(Error::unsupported(CODEC, "lossy encoding of images with alpha"));
+    if image.color() == ColorType::Cmyk {
+        return Err(Error::unsupported(CODEC, "lossy encoding of CMYK images"));
     }
+    let mut planes = image.planes();
+    let alpha = image.color().has_alpha().then(|| planes.pop()).flatten();
     super::jxl_lossy::encode(
-        &image.planes(),
+        &planes,
+        alpha.as_deref(),
         image.width() as usize,
         image.height() as usize,
         image.bits(),

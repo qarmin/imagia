@@ -1,4 +1,4 @@
-//! Lossy JPEG XL encoder: `VarDCT` with 8x8 transforms only, XYB colour, one uniform quantiser, chroma from luma fixed at the default, prefix coded.
+//! Lossy JPEG XL encoder: `VarDCT` with 8x8 transforms only, XYB colour, a global quantiser with a multiplier per block, Gaborish (pre-compensated) and EPF, chroma from luma fixed at the default, prefix coded; alpha is a lossless modular extra channel.
 
 mod bits;
 mod entropy;
@@ -22,6 +22,7 @@ use crate::{
 };
 
 const GROUP_BLOCKS: usize = 32;
+const GROUP_PIXELS: usize = GROUP_BLOCKS * 8;
 const LF_GROUP_BLOCKS: usize = 256;
 const CONTEXTS: usize = 495 * 3;
 const COEFF_FREQ_CONTEXT: [u32; 63] = [
@@ -36,8 +37,14 @@ const COEFF_NUM_NONZERO_CONTEXT: [u32; 63] = [
 ];
 const QUANT_SCALE: f32 = 50000.0;
 const MAX_GLOBAL_SCALE: u32 = 60000;
-const X_QM_SCALE: u32 = 3;
-const B_QM_SCALE: u32 = 2;
+const X_QM_SCALE: u32 = 1;
+const B_QM_SCALE: u32 = 1;
+const AQ_STRENGTH: f32 = 0.4;
+const AQ_LEVEL: f32 = 0.12;
+const DC_QUANT_FACTOR: u32 = 4;
+const EPF_SHARPNESS: i32 = 4;
+const LUMA_ZERO_THRESHOLD: f32 = 0.62;
+const CHROMA_ZERO_THRESHOLD: f32 = 0.9;
 
 /// Distance (butteraugli style, 1 is visually lossless) for a quality from 0 to 100, as cjxl maps it.
 fn distance(quality: u8) -> f32 {
@@ -110,9 +117,7 @@ fn to_xyb(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, blocks: (usize, usi
             out[2][at] = s;
         }
     }
-    if std::env::var_os("JXL_NO_GAB").is_none() {
-        out = out.map(|plane| inverse_gaborish(&plane, stride, rows));
-    }
+    out = out.map(|plane| inverse_gaborish(&plane, stride, rows));
     Planes { data: out, stride }
 }
 
@@ -180,8 +185,6 @@ impl Quantiser {
 const BASE_BLOCK_MUL: u32 = 32;
 const MAX_BLOCK_MUL: u32 = 255;
 
-const ZERO_THRESHOLD: f32 = 0.62;
-
 fn dequantise(q: i32, c: usize) -> f32 {
     let bias = DEFAULT_QUANT_BIASES[c];
     let v = q as f32;
@@ -194,7 +197,11 @@ fn dequantise(q: i32, c: usize) -> f32 {
 
 fn quantise(value: f32, step: f32, c: usize) -> i32 {
     let a = value.abs() / step;
-    if a < ZERO_THRESHOLD {
+    if a < if c == 1 {
+        LUMA_ZERO_THRESHOLD
+    } else {
+        CHROMA_ZERO_THRESHOLD
+    } {
         return 0;
     }
     let base = a.round() as i32;
@@ -209,14 +216,10 @@ fn quantise(value: f32, step: f32, c: usize) -> i32 {
     if value < 0.0 { -best } else { best }
 }
 
-fn tuning(name: &str, default: f32) -> f32 {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
-}
-
 /// Quantisation multiplier per block: busy blocks (large AC energy in Y) are quantised coarser, flat ones finer.
 fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32> {
     let (bw, bh) = blocks;
-    let alpha = tuning("JXL_AQ", 0.4);
+    let alpha = AQ_STRENGTH;
     let mut activity = Vec::with_capacity(bw * bh);
     let mut buf = [0f32; 64];
     for by in 0..bh {
@@ -243,7 +246,7 @@ fn block_multipliers(xyb: &Planes, blocks: (usize, usize), base: u32) -> Vec<u32
         })
         .collect();
     let mean_log = smooth.iter().map(|a| a.ln()).sum::<f32>() / smooth.len() as f32;
-    let level = tuning("JXL_AQ_LEVEL", 0.12);
+    let level = AQ_LEVEL;
     smooth
         .iter()
         .map(|a| {
@@ -359,7 +362,7 @@ fn group_tokens(coeffs: &Coefficients, blocks: (usize, usize), gx: usize, gy: us
     tokens
 }
 
-fn lf_global(global_scale: u32, dc_quant: u32) -> BitSink {
+fn lf_global(global_scale: u32, dc_quant: u32, alpha: Option<&AlphaPlane>) -> BitSink {
     let mut out = BitSink::new();
     out.flag(true);
     out.u32_dist(global_scale, [(11, 1), (11, 2049), (12, 4097), (16, 8193)]);
@@ -369,35 +372,76 @@ fn lf_global(global_scale: u32, dc_quant: u32) -> BitSink {
     out.put(4, 0);
     out.put(4, 0);
     out.put(4, 0);
-    let mut map = vec![0u8; 39];
-    map[13] = 1;
-    map[26] = 2;
+    let map: Vec<u8> = (0..39).map(|i| (i / 13) as u8).collect();
     entropy::write_cluster_map(&mut out, &map, 3);
     out.flag(true);
     out.flag(false);
+    if let Some(alpha) = alpha {
+        if alpha.width <= GROUP_PIXELS && alpha.height <= GROUP_PIXELS {
+            alpha.write_rect(&mut out, 0, 0, alpha.width, alpha.height);
+        } else {
+            modular::write_empty_stream(&mut out, &alpha_tree());
+        }
+    }
     out
 }
 
-fn epf_sharpness() -> i32 {
-    tuning("JXL_SHARP", 4.0) as i32
+struct AlphaPlane {
+    width: usize,
+    height: usize,
+    data: Vec<i32>,
+}
+
+impl AlphaPlane {
+    fn new(plane: &[u16], width: usize, height: usize) -> Self {
+        Self {
+            width,
+            height,
+            data: plane.iter().map(|&v| i32::from(v)).collect(),
+        }
+    }
+
+    fn write_rect(&self, out: &mut BitSink, x0: usize, y0: usize, w: usize, h: usize) {
+        let data: Vec<i32> = (0..h)
+            .flat_map(|y| {
+                self.data[(y0 + y) * self.width + x0..(y0 + y) * self.width + x0 + w]
+                    .iter()
+                    .copied()
+            })
+            .collect();
+        let channel = modular::Channel {
+            width: w,
+            height: h,
+            data: &data,
+        };
+        modular::write_adaptive_stream(out, &[channel], &alpha_tree());
+    }
 }
 
 const DC_ERROR_SPLITS: [i32; 5] = [2, 6, 16, 40, 100];
 
+/// Weighted predictor with the leaf chosen by the size of its recent errors.
+fn by_error() -> modular::Tree {
+    use modular::{PROPERTY_MAX_ERROR, Tree};
+    let mut tree = Tree::Leaf(Predictor::SelfCorrecting, 0);
+    for &split in &DC_ERROR_SPLITS {
+        tree = Tree::Split {
+            property: PROPERTY_MAX_ERROR,
+            value: split,
+            above: Box::new(Tree::Leaf(Predictor::SelfCorrecting, 0)),
+            below: Box::new(tree),
+        };
+    }
+    tree
+}
+
+fn alpha_tree() -> modular::Tree {
+    by_error()
+}
+
 fn dc_tree() -> modular::Tree {
-    use modular::{PROPERTY_CHANNEL, PROPERTY_MAX_ERROR, Tree};
-    let by_error = || {
-        let mut tree = Tree::Leaf(Predictor::SelfCorrecting, 0);
-        for &split in &DC_ERROR_SPLITS {
-            tree = Tree::Split {
-                property: PROPERTY_MAX_ERROR,
-                value: split,
-                above: Box::new(Tree::Leaf(Predictor::SelfCorrecting, 0)),
-                below: Box::new(tree),
-            };
-        }
-        tree
-    };
+    use modular::{PROPERTY_CHANNEL, Tree};
+    let by_error = by_error;
     let split_channel = |value: i32, above: Tree, below: Tree| Tree::Split {
         property: PROPERTY_CHANNEL,
         value,
@@ -446,7 +490,7 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
             block_info[w * h + y * w + x] = coeffs.mul[(y0 + y) * bw + x0 + x] as i32 - 1;
         }
     }
-    let sharpness = vec![epf_sharpness(); w * h];
+    let sharpness = vec![EPF_SHARPNESS; w * h];
     let meta = [
         modular::Channel {
             width: cfl_size.0,
@@ -477,7 +521,7 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
         modular::Node::Decision { property: 0, value: 1 },
         modular::Node::Decision { property: 0, value: 2 },
         leaf(0),
-        leaf(epf_sharpness()),
+        leaf(EPF_SHARPNESS),
         modular::Node::Decision { property: 2, value: 0 },
         modular::Node::Leaf {
             predictor: Predictor::Gradient,
@@ -495,7 +539,7 @@ fn lf_group(coeffs: &Coefficients, blocks: (usize, usize), index: usize, per_row
     out
 }
 
-fn image_header(w: usize, h: usize, bits: u8, gray: bool) -> BitSink {
+fn image_header(w: usize, h: usize, bits: u8, gray: bool, alpha: bool) -> BitSink {
     let mut out = BitSink::new();
     out.put(16, 0x0AFF);
     out.flag(false);
@@ -513,7 +557,23 @@ fn image_header(w: usize, h: usize, bits: u8, gray: bool) -> BitSink {
         out.put(6, u64::from(bits - 1));
     }
     out.flag(bits <= 14);
-    out.put(2, 0);
+    if alpha {
+        out.put(2, 1);
+        if bits == 8 {
+            out.flag(true);
+        } else {
+            out.flag(false);
+            out.put(2, 0);
+            out.flag(false);
+            out.put(2, 0b11);
+            out.put(6, u64::from(bits - 1));
+            out.put(2, 0);
+            out.put(2, 0);
+            out.flag(false);
+        }
+    } else {
+        out.put(2, 0);
+    }
     out.flag(true);
     if gray {
         out.flag(false);
@@ -533,18 +593,24 @@ fn image_header(w: usize, h: usize, bits: u8, gray: bool) -> BitSink {
     out
 }
 
-fn frame_header(sections: &[usize]) -> BitSink {
+fn frame_header(sections: &[usize], alpha: bool) -> BitSink {
     let mut out = BitSink::new();
     out.flag(false);
     out.put(2, 0);
     out.flag(false);
     out.put(2, 0);
     out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
     out.put(3, u64::from(X_QM_SCALE));
     out.put(3, u64::from(B_QM_SCALE));
     out.put(2, 0);
     out.flag(false);
     out.put(2, 0);
+    if alpha {
+        out.put(2, 0);
+    }
     out.flag(true);
     out.put(2, 0);
     out.flag(false);
@@ -568,7 +634,14 @@ fn frame_header(sections: &[usize]) -> BitSink {
 }
 
 /// Encodes 8 to 16 bit RGB planes; `quality` is 0 to 100.
-pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn encode(
+    planes: &[Vec<u16>],
+    alpha: Option<&[u16]>,
+    w: usize,
+    h: usize,
+    bits: u8,
+    quality: u8,
+) -> Result<Vec<u8>> {
     let gray = planes.len() == 1;
     let expanded;
     let planes = if gray {
@@ -583,11 +656,12 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
             "lossy encoding needs three colour channels of 8 to 16 bits",
         ));
     }
+    let alpha = alpha.map(|plane| AlphaPlane::new(plane, w, h));
     let blocks = (w.div_ceil(8), h.div_ceil(8));
     let scale = (QUANT_SCALE / distance(quality)).max(1.0);
     let base_mul = (scale / MAX_GLOBAL_SCALE as f32).ceil().max(BASE_BLOCK_MUL as f32) as u32;
     let global_scale = (scale / base_mul as f32).round() as u32;
-    let dc_quant = (tuning("JXL_DCQ", 4.0) * base_mul as f32).round() as u32;
+    let dc_quant = DC_QUANT_FACTOR * base_mul;
     let quantiser = Quantiser::new(global_scale, dc_quant)?;
     let xyb = to_xyb(planes, w, h, bits, blocks);
     let mul = block_multipliers(&xyb, blocks, base_mul);
@@ -608,30 +682,29 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
     coder.write_header(&mut hf_global);
     let group_sections: Vec<BitSink> = streams
         .iter()
-        .map(|tokens| {
+        .enumerate()
+        .map(|(index, tokens)| {
             let mut out = BitSink::new();
             for &(ctx, value) in tokens {
                 coder.put(&mut out, ctx, value);
+            }
+            if let Some(alpha) = alpha
+                .as_ref()
+                .filter(|a| a.width > GROUP_PIXELS || a.height > GROUP_PIXELS)
+            {
+                let (x0, y0) = ((index % groups.0) * GROUP_PIXELS, (index / groups.0) * GROUP_PIXELS);
+                alpha.write_rect(&mut out, x0, y0, GROUP_PIXELS.min(w - x0), GROUP_PIXELS.min(h - y0));
             }
             out
         })
         .collect();
 
-    let global = lf_global(global_scale, dc_quant);
+    let global = lf_global(global_scale, dc_quant, alpha.as_ref());
     let lf_sections: Vec<BitSink> = (0..lf_groups.0 * lf_groups.1)
         .map(|i| lf_group(&coeffs, blocks, i, lf_groups.0))
         .collect();
 
-    if std::env::var_os("JXL_DEBUG").is_some() {
-        eprintln!(
-            "global {} lf {} hf_global {} groups {}",
-            global.len_bytes(),
-            lf_sections.iter().map(BitSink::len_bytes).sum::<usize>(),
-            hf_global.len_bytes(),
-            group_sections.iter().map(BitSink::len_bytes).sum::<usize>()
-        );
-    }
-    let mut out = image_header(w, h, bits, gray).finish();
+    let mut out = image_header(w, h, bits, gray, alpha.is_some()).finish();
     if groups.0 * groups.1 == 1 {
         let mut single = global;
         let mut lf = lf_sections;
@@ -640,7 +713,7 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
         single = join(single, hf_global);
         single = join(single, gs.remove(0));
         let body = single.finish();
-        out.extend(frame_header(&[body.len()]).finish());
+        out.extend(frame_header(&[body.len()], alpha.is_some()).finish());
         out.extend(body);
     } else {
         let sections: Vec<Vec<u8>> = std::iter::once(global)
@@ -649,7 +722,7 @@ pub(crate) fn encode(planes: &[Vec<u16>], w: usize, h: usize, bits: u8, quality:
             .chain(group_sections)
             .map(BitSink::finish)
             .collect();
-        out.extend(frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>()).finish());
+        out.extend(frame_header(&sections.iter().map(Vec::len).collect::<Vec<_>>(), alpha.is_some()).finish());
         for s in sections {
             out.extend(s);
         }

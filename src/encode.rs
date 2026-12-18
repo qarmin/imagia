@@ -346,7 +346,7 @@ pub enum Encode {
         decompositions: u8,
     },
     Jxl,
-    /// JPEG XL `VarDCT` (XYB colour, 8x8 transforms, one global quantiser), RGB only; `quality` is 0 to 100 as in cjxl.
+    /// JPEG XL `VarDCT` (XYB colour, 8x8 transforms, adaptive quantiser, Gaborish and EPF); alpha is stored exactly; `quality` is 0 to 100 as in cjxl.
     JxlLossy {
         quality: u8,
     },
