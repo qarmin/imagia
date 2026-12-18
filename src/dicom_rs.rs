@@ -10,6 +10,9 @@
 //! They are not registered in dicom-rs's transfer syntax registry: two adapters for one UID would make the
 //! choice depend on link order.
 
+#[cfg(feature = "dicom-object")]
+pub mod display;
+
 use dicom_core::{
     Tag,
     ops::{AttributeAction, AttributeOp},
@@ -51,7 +54,7 @@ fn encode_err(message: impl std::fmt::Display) -> EncodeError {
     }
 }
 
-fn shape(src: &dyn PixelDataObject) -> Result<FrameShape, &'static str> {
+pub(crate) fn shape(src: &dyn PixelDataObject) -> Result<FrameShape, &'static str> {
     let width = u32::from(src.cols().ok_or("Columns")?);
     let height = u32::from(src.rows().ok_or("Rows")?);
     let bits_stored = src.bits_stored().ok_or("BitsStored")? as u8;
@@ -69,6 +72,7 @@ fn shape(src: &dyn PixelDataObject) -> Result<FrameShape, &'static str> {
         bits_stored,
         color,
         photometric,
+        planar: false,
     })
 }
 

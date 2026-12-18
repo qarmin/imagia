@@ -28,6 +28,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         bits_stored: bits % 17,
         color,
         photometric: PHOTOMETRIC[usize::from(*pi) % PHOTOMETRIC.len()],
+        planar: spp % 3 == 0,
     };
     let _ = decode_frame(all[usize::from(*ts) % all.len()], frame, shape);
 });

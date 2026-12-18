@@ -1,6 +1,6 @@
 //! Decodes one encapsulated DICOM frame with `imagia::dicom::decode_frame` and writes its samples as little-endian
 //! u16: `dicom_frame <transfer syntax uid> <columns> <rows> <bits stored> <samples per pixel> <photometric> <frame>
-//! <out.raw>`.
+//! <out.raw> [planar configuration 1]`.
 #![allow(clippy::unwrap_used)]
 use imagia::{
     ColorType,
@@ -16,6 +16,7 @@ fn main() {
         bits_stored: a[4].parse().unwrap(),
         color: if a[5] == "3" { ColorType::Rgb } else { ColorType::Gray },
         photometric: Photometric::from_dicom(&a[6]),
+        planar: a.get(9).is_some_and(|p| p == "1"),
     };
     let image = decode_frame(ts, &std::fs::read(&a[7]).unwrap(), shape).unwrap();
     let bytes: Vec<u8> = image.samples_u16().into_iter().flat_map(u16::to_le_bytes).collect();

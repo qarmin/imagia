@@ -45,7 +45,7 @@ The per-variant comparison with other decoders (zune-jpeg, jpeg-decoder, image, 
 
 | UID | syntax | decoded by |
 |---|---|---|
-| 1.2.840.10008.1.2, .1.2.1, .1.2.1.99 | native little endian (also deflated datasets, inflating the dataset is dicom-rs's job) | `decode_frame` (big endian .1.2.2 is refused) |
+| 1.2.840.10008.1.2, .1.2.1, .1.2.1.99 | native little endian (also deflated datasets, inflating the dataset is dicom-rs's job) | `decode_frame` (Planar Configuration 1 interleaved by `FrameShape::planar`; big endian .1.2.2 swapped for 16-bit samples) |
 | 1.2.840.10008.1.2.1.98 | Encapsulated Uncompressed Explicit VR Little Endian | native frame per fragment |
 | 1.2.840.10008.1.2.8.1 | Deflated Image Frame Compression | raw (or zlib) deflate of the native frame, `dicom-rs` feature |
 | 1.2.840.10008.1.2.4.50, .51 | JPEG Baseline, Extended (8 and 12 bit) | `jpeg` |
@@ -64,6 +64,8 @@ Three-sample frames come back as RGB: YBR_FULL and YBR_FULL_422 JPEG by the JPEG
 JPEG 2000 and HTJ2K are also compared with OpenJPEG and OpenJPH on generated streams (`scripts/verify_j2k_openjpeg.py`, `scripts/verify_htj2k_openjph.py`: reversible identical, irreversible within 1, signed HTJ2K included; our lossless and lossy encoders decoded by the tools within 1 of our decoder). `dicom::window::to_8bit` turns a gray frame into 8-bit gray for display: Rescale Slope/Intercept or a Modality LUT table, a VOI LUT table or the LINEAR, LINEAR_EXACT and SIGMOID windows of PS3.3 C.11.2.1.2 (or the frame's own range), MONOCHROME1 inversion; same values as pydicom's `apply_voi` and `apply_windowing`.
 
 ## Not planned for now
+
+`dicom_rs::display` (feature `dicom-object`) takes a parsed dataset: `display_frame` decodes a frame, expands PALETTE COLOR through `dicom::palette::Palette` or windows a gray frame (Modality LUT sequence or Rescale, the first Window or VOI LUT sequence item); `windows`, `display_settings` and `display_frame_with` let a viewer change the window without decoding again.
 
 Whole DICOM files (only the pixel codecs of the transfer syntaxes are handled, `src/dicom.rs`; the corpus takes the JPEG, JPEG-LS and lossless JPEG codestreams that DCMTK produces out of their DICOM wrappers and files them under their own format), 
 JBIG2, JPEG XR, JPEG 2000 Part 2 beyond the array decorrelation and dependency transforms, AVC / VVC inside HEIF, other ImageMagick-only containers.

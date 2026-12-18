@@ -2,8 +2,11 @@
 //! fragments of one encapsulated frame joined) to and from an `Image`. Parsing datasets is dicom-rs's job;
 //! with the `dicom-rs` feature its pixel data codecs can be backed by these (see `dicom_rs`).
 
+use std::borrow::Cow;
+
 use crate::{ColorType, Encode, Error, Format, Image, Result};
 
+pub mod palette;
 pub mod window;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -329,6 +332,9 @@ pub struct FrameShape {
     pub bits_stored: u8,
     pub color: ColorType,
     pub photometric: Photometric,
+    /// Planar Configuration (0028,0006) is 1: a native frame stores each sample plane after the other. Ignored for
+    /// one sample per pixel and for the compressed syntaxes, which carry their own layout.
+    pub planar: bool,
 }
 
 impl FrameShape {
@@ -340,11 +346,12 @@ impl FrameShape {
             bits_stored,
             color,
             photometric: Photometric::default_for(color),
+            planar: false,
         }
     }
 }
 
-/// Decodes one frame. Native frames must be little endian, Planar Configuration 0, Bits Allocated 8 or 16.
+/// Decodes one frame. Native frames must have Bits Allocated 8 or 16; Explicit VR Big Endian samples are swapped.
 /// A stream whose own precision is above Bits Stored (writers often put P = 16) comes back with
 /// `bits_stored` when every sample fits. Signed JPEG 2000 and HTJ2K components come back as two's complement in
 /// Bits Stored bits, as the other codecs store signed data.
@@ -355,9 +362,7 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
         | TransferSyntax::DeflatedExplicitVrLittleEndian
         | TransferSyntax::EncapsulatedUncompressed => return decode_native(frame, shape),
         TransferSyntax::DeflatedImageFrame => return decode_native(&inflate_frame(frame, shape)?, shape),
-        TransferSyntax::ExplicitVrBigEndian => {
-            return Err(Error::unsupported("native", "big endian pixel data"));
-        }
+        TransferSyntax::ExplicitVrBigEndian => return decode_native(&swap_16(frame, shape), shape),
         TransferSyntax::RleLossless => ybr_to_rgb(decode_rle(frame, shape)?, shape)?,
         _ => {
             let format = ts.format().ok_or_else(|| Error::unsupported("dicom", ts.uid()))?;
@@ -397,17 +402,50 @@ pub fn decode_frame(ts: TransferSyntax, frame: &[u8], shape: FrameShape) -> Resu
     Ok(retag(image, shape.bits_stored))
 }
 
+/// Big endian 16-bit samples to little endian; 8-bit frames are unchanged.
+fn swap_16(frame: &[u8], shape: FrameShape) -> Cow<'_, [u8]> {
+    if shape.bits_stored <= 8 {
+        return Cow::Borrowed(frame);
+    }
+    let mut swapped = frame.to_vec();
+    swapped
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .for_each(|pair| pair.reverse());
+    Cow::Owned(swapped)
+}
+
+/// Planar Configuration 1 samples (all of one channel, then the next) as interleaved pixels.
+fn interleave(data: &[u8], channels: usize, bytes: usize) -> Vec<u8> {
+    let plane = data.len() / channels;
+    let mut out = vec![0u8; data.len()];
+    for (channel, samples) in data.chunks_exact(plane).enumerate() {
+        for (pixel, sample) in samples.chunks_exact(bytes).enumerate() {
+            let at = (pixel * channels + channel) * bytes;
+            out[at..at + bytes].copy_from_slice(sample);
+        }
+    }
+    out
+}
+
 fn decode_native(frame: &[u8], shape: FrameShape) -> Result<Image> {
     if shape.color == ColorType::Rgb && shape.photometric.is_subsampled() {
         return decode_native_subsampled(frame, shape);
     }
-    let len = shape.width as usize
-        * shape.height as usize
-        * shape.color.channels()
-        * if shape.bits_stored <= 8 { 1 } else { 2 };
+    let bytes = if shape.bits_stored <= 8 { 1 } else { 2 };
+    let channels = shape.color.channels();
+    let len = shape.width as usize * shape.height as usize * channels * bytes;
     let data = frame
         .get(..len)
         .ok_or_else(|| Error::corrupt("native", format!("{} bytes, {len} expected", frame.len())))?;
+    let planar;
+    let data = if shape.planar && channels > 1 {
+        planar = interleave(data, channels, bytes);
+        &planar
+    } else {
+        data
+    };
     let image = Image::from_le_bytes(
         shape.width,
         shape.height,
@@ -706,6 +744,37 @@ mod tests {
         decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[0; 12], tall).unwrap_err();
         let short = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &[0; 5], shape);
         short.unwrap_err();
+    }
+
+    #[test]
+    fn planar_native_frames_are_interleaved() {
+        let shape = FrameShape {
+            planar: true,
+            ..FrameShape::new(2, 1, 8, ColorType::Rgb)
+        };
+        let frame = [1, 2, 10, 20, 100, 200];
+        let image = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, shape).unwrap();
+        assert_eq!(image.samples_u16(), vec![1, 10, 100, 2, 20, 200]);
+        let wide = FrameShape {
+            planar: true,
+            ..FrameShape::new(1, 2, 16, ColorType::Rgb)
+        };
+        let frame: Vec<u8> = [1u16, 2, 10, 20, 100, 200]
+            .into_iter()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let image = decode_frame(TransferSyntax::ExplicitVrLittleEndian, &frame, wide).unwrap();
+        assert_eq!(image.samples_u16(), vec![1, 10, 100, 2, 20, 200]);
+    }
+
+    #[test]
+    fn big_endian_native_frames_are_swapped() {
+        let shape = FrameShape::new(2, 1, 16, ColorType::Gray);
+        let image = decode_frame(TransferSyntax::ExplicitVrBigEndian, &[0x01, 0x02, 0xFF, 0x00], shape).unwrap();
+        assert_eq!(image.samples_u16(), vec![0x0102, 0xFF00]);
+        let bytes = FrameShape::new(2, 1, 8, ColorType::Gray);
+        let image = decode_frame(TransferSyntax::ExplicitVrBigEndian, &[7, 9], bytes).unwrap();
+        assert_eq!(image.samples_u16(), vec![7, 9]);
     }
 
     #[test]

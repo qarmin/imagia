@@ -102,6 +102,7 @@ professional = ["jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "rle", "dpx", "
 
 # --- adapters (not part of a group) ---
 dicom-rs = ["dep:dicom-encoding", "dep:dicom-core", "dep:miniz_oxide", "jpeg", "jpeg-lossless", "jpeg-ls", "jpeg2000", "htj2k", "jxl", "rle"]
+dicom-object = ["dicom-rs", "dep:dicom-object", "dep:dicom-dictionary-std"]
 
 # --- behaviour ---
 # A panic inside a codec comes back as Error::Panic instead of unwinding into the caller (off by default)
@@ -125,6 +126,9 @@ fast_image_resize = { version = "6", optional = true }
 dicom-encoding = { version = "0.10", optional = true }
 # dicom-rs adapters: `Tag` and the attribute operations used to update the dataset after a frame was re-encoded
 dicom-core = { version = "0.10", optional = true }
+# feature `dicom-object`: reads the Image Pixel, Modality LUT, VOI LUT and palette attributes of a dataset for `dicom_rs::display`
+dicom-object = { version = "0.10", optional = true }
+dicom-dictionary-std = { version = "0.10", optional = true }
 # zlib/deflate compression and decompression with size limits: PNG, TIFF, EXR, PSD, MIFF, NRRD, MAT, HEIF unci, DICOM deflated, metadata
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"], optional = true }
 # fast inflate for the PNG, TIFF and EXR decoders (miniz_oxide is the fallback and the compressor)
