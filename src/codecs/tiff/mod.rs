@@ -863,7 +863,7 @@ fn finish(
     photometric: u64,
     ifd: &Ifd,
     size: (usize, usize),
-    to_srgb: bool,
+    to_srgb: Option<crate::RenderingIntent>,
 ) -> Result<Image> {
     let (w, h) = size;
     let (w32, h32) = (w as u32, h as u32);
@@ -915,10 +915,10 @@ fn finish(
         (5, 4 | 5) => {
             let with_alpha = spp == 5 && ifd.ints(338).and_then(|e| e.first().copied()) == Some(2);
             let color = if with_alpha { ColorType::Rgba } else { ColorType::Rgb };
-            if to_srgb
+            if let Some(intent) = to_srgb
                 && !with_alpha
                 && spp == 4
-                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size)
+                && let Some(image) = cmyk_with_profile(&buf, bits, ifd, size, intent)
             {
                 return Ok(image);
             }
@@ -1013,13 +1013,19 @@ fn append_alpha<T: Copy>(rgb: &[T], source: &[T], spp: usize) -> Vec<T> {
 }
 
 /// The CMYK samples converted through the CMYK ICC profile of the directory (tag 34675), `None` without a usable one.
-fn cmyk_with_profile(buf: &Buf, bits: u8, ifd: &Ifd, (w, h): (usize, usize)) -> Option<Image> {
+fn cmyk_with_profile(
+    buf: &Buf,
+    bits: u8,
+    ifd: &Ifd,
+    (w, h): (usize, usize),
+    intent: crate::RenderingIntent,
+) -> Option<Image> {
     let icc = ifd.bytes(TAG_ICC_PROFILE)?;
     let inks: Vec<u16> = match buf {
         Buf::U8(v) => v.iter().map(|&s| u16::from(s)).collect(),
         Buf::U16(v) => v.clone(),
     };
-    crate::cmyk_to_srgb(w as u32, h as u32, bits, &inks, icc).ok()
+    crate::cmyk_to_srgb_with(w as u32, h as u32, bits, &inks, icc, intent).ok()
 }
 
 fn strip_extra<T: Copy>(v: &[T], spp: usize, keep: usize) -> Vec<T> {
@@ -1466,7 +1472,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
             photometric,
             ifd,
             (width, height),
-            options.to_srgb,
+            options.to_srgb.then_some(options.intent),
         )
         .map(Decoded::Image);
     }
@@ -1481,7 +1487,7 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
             photometric,
             ifd,
             (width, height),
-            options.to_srgb,
+            options.to_srgb.then_some(options.intent),
         )
         .map(Decoded::Image);
     }
@@ -1500,7 +1506,16 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     }
     let (buf, out_bits) = gather(&geometry, &planes)?;
     drop(planes);
-    finish(buf, out_bits, spp, photometric, ifd, (width, height), options.to_srgb).map(Decoded::Image)
+    finish(
+        buf,
+        out_bits,
+        spp,
+        photometric,
+        ifd,
+        (width, height),
+        options.to_srgb.then_some(options.intent),
+    )
+    .map(Decoded::Image)
 }
 
 #[cfg(test)]

@@ -422,7 +422,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
                 .flat_map(|i| (0..4).map(move |c| (c, i)))
                 .map(|(c, i)| (max - raw(c, i)) as u16)
                 .collect();
-            crate::cmyk_to_srgb(w32, h32, depth as u8, &inks, icc).ok()
+            crate::cmyk_to_srgb_with(w32, h32, depth as u8, &inks, icc, options.intent).ok()
         });
     if let Some(image) = profiled {
         return Ok(Decoded::Integer(image));

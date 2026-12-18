@@ -207,10 +207,6 @@ impl RenderingIntent {
     }
 }
 
-fn parse(icc: &[u8]) -> Result<Profile> {
-    parse_with(icc, RenderingIntent::Perceptual)
-}
-
 fn parse_with(icc: &[u8], intent: RenderingIntent) -> Result<Profile> {
     if icc.get(36..40) != Some(b"acsp") {
         return Err(Error::corrupt(CODEC, "not an ICC profile"));
@@ -386,7 +382,21 @@ pub fn to_srgb_with(image: &Image, icc: &[u8], intent: RenderingIntent) -> Resul
 /// `bits` (1 to 16) bits to an RGB sRGB image of the same depth with the CMYK ICC profile `icc` (a four-channel `A2B0`
 /// or `A2B1` lookup table).
 pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8]) -> Result<Image> {
-    let profile = parse(icc)?;
+    cmyk_to_srgb_with(width, height, bits, cmyk, icc, RenderingIntent::default())
+}
+
+/// [`cmyk_to_srgb`] with the lookup table of `intent` (absolute scaling and black point compensation as in
+/// [`to_srgb_with`]).
+pub fn cmyk_to_srgb_with(
+    width: u32,
+    height: u32,
+    bits: u8,
+    cmyk: &[u16],
+    icc: &[u8],
+    intent: RenderingIntent,
+) -> Result<Image> {
+    let profile = parse_with(icc, intent)?;
+    let adjust = Adjust::to_srgb(&profile, icc, intent)?;
     let lut = profile
         .lut
         .as_ref()
@@ -404,7 +414,7 @@ pub fn cmyk_to_srgb(width: u32, height: u32, bits: u8, cmyk: &[u16], icc: &[u8])
     let max = f64::from(crate::image::max_value(bits));
     let mut out = Vec::with_capacity(pixels * 3);
     for src in cmyk.as_chunks::<CMYK_CHANNELS>().0 {
-        let xyz = lut.to_xyz(&[0, 1, 2, 3].map(|i| f64::from(src[i]) / max));
+        let xyz = adjust.apply(lut.to_xyz(&[0, 1, 2, 3].map(|i| f64::from(src[i]) / max)));
         for row in &XYZ_D50_TO_SRGB {
             let linear: f64 = row.iter().zip(&xyz).map(|(a, b)| a * b).sum();
             out.push((srgb_encode(linear) * max + 0.5) as u16);

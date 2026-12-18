@@ -174,6 +174,8 @@ pub(crate) struct DecodeOptions {
     pub orient: bool,
     /// TIFF: convert CMYK samples through the CMYK ICC profile of the file.
     pub to_srgb: bool,
+    /// With `to_srgb`: the rendering intent of the CMYK profile tables.
+    pub intent: crate::RenderingIntent,
     /// Partial decode of JPEG without a frame header: width and height of the picture.
     pub size_hint: Option<(u32, u32)>,
     /// Vector formats: the box the picture is fitted into, keeping the aspect ratio.
@@ -201,6 +203,7 @@ impl Default for DecodeOptions {
             raw_preview_min_long_edge: 0,
             orient: false,
             to_srgb: false,
+            intent: crate::RenderingIntent::default(),
             size_hint: None,
             render_size: None,
             #[cfg(feature = "svg")]

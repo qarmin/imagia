@@ -1,7 +1,7 @@
 //! ICC to sRGB conversion with synthetic matrix/TRC profiles.
 #![allow(clippy::unwrap_used)]
 
-use imagia::{ColorType, Image, cmyk_to_srgb, to_srgb};
+use imagia::{ColorType, Image, RenderingIntent, cmyk_to_srgb, cmyk_to_srgb_with, to_srgb};
 
 pub(crate) fn xyz(v: [f64; 3]) -> Vec<u8> {
     let mut d = b"XYZ \0\0\0\0".to_vec();
@@ -279,6 +279,26 @@ fn cmyk_lookup_table_profile_converts_to_srgb() {
         }
     }
     assert!(got[..3].iter().all(|&v| v >= 65533));
+}
+
+#[test]
+fn cmyk_intent_scales_by_the_media_white_and_perceptual_is_the_default() {
+    let warm = profile(
+        *b"CMYK",
+        &[
+            (b"wtpt", xyz([0.9642 * 0.9, 0.9, 0.8249 * 0.9])),
+            (b"A2B0", lut16_cmyk()),
+        ],
+    );
+    let inks = [0u16; 4];
+    let relative = cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::RelativeColorimetric).unwrap();
+    assert!(relative.samples_u16().iter().all(|&v| v >= 65533));
+    let absolute = cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::AbsoluteColorimetric).unwrap();
+    assert!(absolute.samples_u16().iter().all(|&v| v < 65000));
+    assert_eq!(
+        cmyk_to_srgb(1, 1, 16, &inks, &warm).unwrap(),
+        cmyk_to_srgb_with(1, 1, 16, &inks, &warm, RenderingIntent::Perceptual).unwrap()
+    );
 }
 
 #[test]

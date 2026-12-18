@@ -268,6 +268,7 @@ impl<'a> Decode<'a> {
             raw_preview_min_long_edge: self.raw_preview_min_long_edge,
             orient: self.orient,
             to_srgb: self.srgb,
+            intent: self.intent,
             size_hint: self.size_hint,
             render_size: self.render_size,
             #[cfg(feature = "svg")]
@@ -705,7 +706,7 @@ impl Decode<'_> {
         }
         let icc = crate::metadata(self.bytes).ok()?.icc?;
         let (width, height, bits, inks) = crate::decode_jpeg_cmyk16(self.bytes).ok()?;
-        crate::cmyk_to_srgb(width, height, bits, &inks, &icc).ok()
+        crate::cmyk_to_srgb_with(width, height, bits, &inks, &icc, self.intent).ok()
     }
 
     #[cfg(not(feature = "jpeg"))]
