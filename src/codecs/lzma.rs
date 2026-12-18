@@ -15,7 +15,7 @@ const FULL_DISTANCES: usize = 128;
 const ALIGN_BITS: u32 = 4;
 const LEN_TO_POS_STATES: usize = 4;
 
-type Fail = &'static str;
+use crate::codecs::fail::Fail;
 
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = !0_u32;
@@ -42,7 +42,7 @@ impl<'a> Reader<'a> {
         let s = self
             .data
             .get(self.at..self.at.checked_add(n).ok_or("xz size")?)
-            .ok_or("truncated xz data")?;
+            .ok_or(Fail::truncated("truncated xz data"))?;
         self.at += n;
         Ok(s)
     }
@@ -60,13 +60,13 @@ impl<'a> Reader<'a> {
                 return Ok(v);
             }
         }
-        Err("xz integer too long")
+        Err("xz integer too long".into())
     }
 
     fn align4(&mut self, from: usize) -> Result<(), Fail> {
         let pad = (4 - (self.at - from) % 4) % 4;
         if self.take(pad)?.iter().any(|&b| b != 0) {
-            return Err("xz padding not zero");
+            return Err("xz padding not zero".into());
         }
         Ok(())
     }
@@ -101,12 +101,12 @@ fn check_size(kind: u8) -> usize {
 
 fn stream(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail> {
     if r.take(6)? != MAGIC {
-        return Err("not an xz stream");
+        return Err("not an xz stream".into());
     }
     let flags = r.take(2)?;
     let crc = r.take(4)?;
     if flags[0] != 0 || flags[1] > 0x0F || crc32(flags).to_le_bytes() != crc {
-        return Err("bad xz stream header");
+        return Err("bad xz stream header".into());
     }
     let check = check_size(flags[1]);
     loop {
@@ -120,7 +120,7 @@ fn stream(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fai
         let header = r.take(header_len)?;
         let (body, crc) = header.split_at(header_len - 4);
         if crc32(body).to_le_bytes() != crc {
-            return Err("bad xz block header CRC");
+            return Err(Fail::checksum("bad xz block header CRC"));
         }
         let delta = block_header(&body[1..])?;
         let data_start = r.at;
@@ -145,7 +145,7 @@ fn block_header(body: &[u8]) -> Result<Option<usize>, Fail> {
     let mut h = Reader { data: body, at: 0 };
     let flags = h.byte()?;
     if flags & 0x3C != 0 {
-        return Err("reserved xz block flags");
+        return Err("reserved xz block flags".into());
     }
     if flags & 0x40 != 0 {
         h.vli()?;
@@ -157,17 +157,17 @@ fn block_header(body: &[u8]) -> Result<Option<usize>, Fail> {
         0 => None,
         1 => {
             if h.vli()? != FILTER_DELTA || h.vli()? != 1 {
-                return Err("xz filters other than delta and LZMA2 are not supported");
+                return Err("xz filters other than delta and LZMA2 are not supported".into());
             }
             Some(usize::from(h.byte()?) + 1)
         }
-        _ => return Err("xz filters other than delta and LZMA2 are not supported"),
+        _ => return Err("xz filters other than delta and LZMA2 are not supported".into()),
     };
     if h.vli()? != FILTER_LZMA2 || h.vli()? != 1 {
-        return Err("xz filters other than delta and LZMA2 are not supported");
+        return Err("xz filters other than delta and LZMA2 are not supported".into());
     }
     if h.byte()? > 40 {
-        return Err("bad LZMA2 dictionary size");
+        return Err("bad LZMA2 dictionary size".into());
     }
     Ok(delta)
 }
@@ -181,11 +181,11 @@ fn index_and_footer(r: &mut Reader<'_>, start: usize, flags: &[u8]) -> Result<()
     r.align4(start)?;
     let crc = r.take(4)?;
     if crc32(&r.data[start..r.at - 4]).to_le_bytes() != crc {
-        return Err("bad xz index CRC");
+        return Err(Fail::checksum("bad xz index CRC"));
     }
     let footer = r.take(12)?;
     if footer[10..] != FOOTER_MAGIC || footer[8..10] != *flags {
-        return Err("bad xz stream footer");
+        return Err("bad xz stream footer".into());
     }
     Ok(())
 }
@@ -200,7 +200,7 @@ struct Range<'a> {
 impl<'a> Range<'a> {
     fn new(data: &'a [u8]) -> Result<Self, Fail> {
         if data.len() < 5 || data[0] != 0 {
-            return Err("bad LZMA range coder start");
+            return Err("bad LZMA range coder start".into());
         }
         let code = u32::from_be_bytes([data[1], data[2], data[3], data[4]]);
         Ok(Self {
@@ -312,7 +312,7 @@ impl Props {
     fn parse(b: u8) -> Result<Self, Fail> {
         let b = u32::from(b);
         if b >= 9 * 5 * 5 {
-            return Err("bad LZMA properties");
+            return Err("bad LZMA properties".into());
         }
         let p = Self {
             lc: b % 9,
@@ -320,7 +320,7 @@ impl Props {
             pb: b / 45,
         };
         if p.lc + p.lp > 4 {
-            return Err("bad LZMA2 properties");
+            return Err("bad LZMA2 properties".into());
         }
         Ok(p)
     }
@@ -420,7 +420,7 @@ impl Lzma {
             }
             let len = if rc.bit(&mut self.is_rep[s]) != 0 {
                 if pos == 0 {
-                    return Err("LZMA repeat before any data");
+                    return Err("LZMA repeat before any data".into());
                 }
                 if rc.bit(&mut self.is_rep_g0[s]) == 0 {
                     if rc.bit(&mut self.is_rep0_long[(s << 4) + pos_state]) == 0 {
@@ -454,10 +454,10 @@ impl Lzma {
                 self.state = if s < 7 { 7 } else { 10 };
                 let dist = self.distance(rc, len);
                 if dist == u32::MAX {
-                    return Err("LZMA end marker inside LZMA2");
+                    return Err("LZMA end marker inside LZMA2".into());
                 }
                 if dist as usize >= pos {
-                    return Err("LZMA distance beyond the dictionary");
+                    return Err("LZMA distance beyond the dictionary".into());
                 }
                 self.reps[0] = dist;
                 len
@@ -489,14 +489,14 @@ fn lzma2(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail
         }
         if control < 0x80 {
             if control > 2 {
-                return Err("bad LZMA2 chunk");
+                return Err("bad LZMA2 chunk".into());
             }
             let size = usize::from(u16::from_be_bytes([r.byte()?, r.byte()?])) + 1;
             if control == 1 {
                 dict_start = out.len();
                 need_dict_reset = false;
             } else if need_dict_reset {
-                return Err("LZMA2 data without a dictionary reset");
+                return Err("LZMA2 data without a dictionary reset".into());
             }
             out.extend_from_slice(r.take(size)?);
         } else {
@@ -508,7 +508,7 @@ fn lzma2(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail
                 dict_start = out.len();
                 need_dict_reset = false;
             } else if need_dict_reset {
-                return Err("LZMA2 data without a dictionary reset");
+                return Err("LZMA2 data without a dictionary reset".into());
             }
             if reset >= 2 {
                 lzma = Some(Lzma::new(Props::parse(r.byte()?)?));
@@ -522,7 +522,7 @@ fn lzma2(r: &mut Reader<'_>, out: &mut Vec<u8>, limit: usize) -> Result<(), Fail
             let end = out.len() + unpacked;
             state.run(&mut rc, out, dict_start, end)?;
             if rc.at > chunk.len() {
-                return Err("LZMA2 chunk overruns its packed size");
+                return Err("LZMA2 chunk overruns its packed size".into());
             }
         }
         if out.len() >= limit {

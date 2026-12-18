@@ -27,6 +27,8 @@ mod dng;
 mod dpx;
 #[cfg(feature = "exr")]
 mod exr;
+#[cfg(feature = "tiff")]
+mod fail;
 #[cfg(feature = "gif")]
 mod gif;
 #[cfg(feature = "gif")]

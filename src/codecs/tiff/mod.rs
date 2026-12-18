@@ -303,8 +303,8 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
             Err(_) => return Err(corrupt("bad zlib data")),
         },
         32773 => packbits(data, expected)?,
-        34925 => crate::codecs::lzma::decompress(data, expected).map_err(corrupt)?,
-        50000 => crate::codecs::zstd::decompress(data, expected).map_err(corrupt)?,
+        34925 => crate::codecs::lzma::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
+        50000 => crate::codecs::zstd::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,
         32809 if g.bits == 4 && g.per_chunk == 1 => thunderscan(data, width, rows),
         2..=4 => {
             if g.bits != 1 || g.per_chunk != 1 {
