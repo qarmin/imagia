@@ -1,5 +1,5 @@
 //! BC6H encoder (unsigned or signed) over all 14 modes: one region (modes 10 to 13) or two regions from the 32 partitions (modes 0
-//! to 9). Per region the endpoints are the two farthest pixels, quantised to the mode's width; delta modes store the
+//! to 9). Per region the endpoints are the two farthest pixels, also refined by least squares over the indices they give, quantised to the mode's width; delta modes store the
 //! other endpoints relative to the first one, clamped to the delta width. The candidate with the lowest linear squared
 //! error wins.
 
@@ -31,6 +31,7 @@ const MODE_BITS: [(u32, u32); 14] = [
 const TWO_REGION_MODES: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 const ONE_REGION_MODES: [usize; 4] = [10, 11, 12, 13];
 const PARTITIONS_TRIED: usize = 2;
+const REFINE_ROUNDS: usize = 2;
 
 /// Half-float value as a sign and magnitude integer (negative values only when `signed`).
 fn f32_to_half(v: f32, signed: bool) -> i32 {
@@ -86,22 +87,60 @@ struct Candidate {
     block: [u8; 16],
 }
 
-fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool) -> Candidate {
+/// Least squares endpoints for the indices the pixels get on the line `a`-`b` (`steps` palette entries), repeated `REFINE_ROUNDS` times.
+fn refine_endpoints(pixels: &Pixels, members: &[usize], mut ends: [[f32; 3]; 2], steps: usize) -> [[f32; 3]; 2] {
+    let top = (steps - 1) as f32;
+    for _ in 0..REFINE_ROUNDS {
+        let axis: [f32; 3] = std::array::from_fn(|c| ends[1][c] - ends[0][c]);
+        let length: f32 = axis.iter().map(|v| v * v).sum();
+        if length <= f32::EPSILON {
+            break;
+        }
+        let (mut aa, mut ab, mut bb) = (0.0f32, 0.0f32, 0.0f32);
+        let mut sums = [[0.0f32; 3]; 2];
+        for &i in members {
+            let t = (0..3).map(|c| (pixels[i][c] - ends[0][c]) * axis[c]).sum::<f32>() / length;
+            let w = (t * top).round().clamp(0.0, top) / top;
+            let u = 1.0 - w;
+            aa += u * u;
+            ab += u * w;
+            bb += w * w;
+            for c in 0..3 {
+                sums[0][c] += u * pixels[i][c];
+                sums[1][c] += w * pixels[i][c];
+            }
+        }
+        let det = aa * bb - ab * ab;
+        if det.abs() < 1e-6 {
+            break;
+        }
+        for c in 0..3 {
+            ends[0][c] = (bb * sums[0][c] - ab * sums[1][c]) / det;
+            ends[1][c] = (aa * sums[1][c] - ab * sums[0][c]) / det;
+        }
+    }
+    ends
+}
+
+fn encode_mode(pixels: &Pixels, mode: usize, partition: usize, signed: bool, refine: bool) -> Candidate {
     let two = mode < 10;
     let subsets = if two { 2 } else { 1 };
     let (index_bits, width) = (if two { 3 } else { 4 }, BC6H_WIDTH[mode]);
     let subset = |pixel: usize| if two { subset_of(2, partition, pixel) } else { 0 };
     let anchors = [0, if two { usize::from(ANCHOR_2[partition]) } else { 0 }];
-    let halves: [[i32; 3]; 16] = std::array::from_fn(|i| pixels[i].map(|v| f32_to_half(v, signed)));
 
     let mut ends = [[[0i32; 3]; 2]; 2];
     for s in 0..subsets {
         let members: Vec<usize> = (0..16).filter(|&p| subset(p) == s).collect();
-        let (mut a, mut b, _) = farthest_pair(pixels, &members);
-        if distance(pixels[anchors[s]], pixels[b]) < distance(pixels[anchors[s]], pixels[a]) {
-            std::mem::swap(&mut a, &mut b);
+        let (a, b, _) = farthest_pair(pixels, &members);
+        let mut line = [pixels[a], pixels[b]];
+        if refine {
+            line = refine_endpoints(pixels, &members, line, 1 << index_bits);
         }
-        ends[s] = [a, b].map(|i| halves[i].map(|h| quantise(h, width, signed)));
+        if distance(pixels[anchors[s]], line[1]) < distance(pixels[anchors[s]], line[0]) {
+            line.swap(0, 1);
+        }
+        ends[s] = line.map(|end| end.map(|v| quantise(f32_to_half(v, signed), width, signed)));
     }
 
     let delta_mode = mode != 9 && mode != 10;
@@ -207,7 +246,9 @@ fn best(pixels: &Pixels, modes: &[usize], signed: bool) -> Candidate {
         }
     };
     for &mode in modes.iter().filter(|&&m| m >= 10) {
-        consider(encode_mode(pixels, mode, 0, signed));
+        for refine in [false, true] {
+            consider(encode_mode(pixels, mode, 0, signed, refine));
+        }
     }
     if modes.iter().any(|&m| m < 10) {
         let mut ranked: Vec<(f32, usize)> = (0..32)
@@ -224,11 +265,13 @@ fn best(pixels: &Pixels, modes: &[usize], signed: bool) -> Candidate {
         ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
         for &(_, partition) in ranked.iter().take(PARTITIONS_TRIED) {
             for &mode in modes.iter().filter(|&&m| m < 10) {
-                consider(encode_mode(pixels, mode, partition, signed));
+                for refine in [false, true] {
+                    consider(encode_mode(pixels, mode, partition, signed, refine));
+                }
             }
         }
     }
-    best.unwrap_or_else(|| encode_mode(pixels, 10, 0, signed))
+    best.unwrap_or_else(|| encode_mode(pixels, 10, 0, signed, false))
 }
 
 /// One BC6H block (`BC6H_UF16` or, with `signed`, `BC6H_SF16`) for 16 linear RGB pixels, row-major.
@@ -295,6 +338,18 @@ mod tests {
             wins += usize::from(all < single * 0.5);
         }
         assert!(wins >= 20, "only {wins} blocks improved");
+    }
+
+    #[test]
+    fn refinement_lowers_the_total_error_of_noisy_blocks() {
+        let mut seed = 21;
+        let (mut plain, mut refined) = (0.0f32, 0.0f32);
+        for _ in 0..60 {
+            let pixels = random_pixels(&mut seed, false);
+            plain += encode_mode(&pixels, 12, 0, false, false).error;
+            refined += encode_mode(&pixels, 12, 0, false, true).error;
+        }
+        assert!(refined < plain, "{refined} vs {plain}");
     }
 
     #[test]

@@ -119,7 +119,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 
 ### DDS
 - DDS: BC6H files from an independent encoder, BC7 mode 4 from an encoder.
-- DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair, no refinement).
+- DDS encoders: a rate-distortion mode choice for BC6H (endpoints are the farthest pair or their least squares refinement, tried as two candidates per mode; no search over endpoint rounding).
 
 
 ### AVIF / HEIF
