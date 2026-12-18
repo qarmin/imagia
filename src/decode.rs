@@ -402,6 +402,21 @@ impl<'a> Decode<'a> {
         Ok(codecs::strict::anomalies(format, self.bytes))
     }
 
+    /// A cheap damage check for file finders: [`Decode::strict`] semantics, but the picture is thrown away and a JPEG is decoded at 1/8 size (every entropy-coded block is still read, the inverse DCT and the full-size buffer are not). `Ok` means the file decodes without any anomaly; the error says what is wrong ([`Error::kind`]). [`Decode::scale`] and [`Decode::partial`] are overridden.
+    pub fn check(mut self) -> Result<()> {
+        let format = match self.format {
+            Some(format) => format,
+            None => Format::detect(self.bytes).ok_or(Error::UnknownFormat)?,
+        };
+        self.strict = true;
+        self.partial = false;
+        if format == Format::Jpeg {
+            self.scale = Scale::Eighth;
+        }
+        self.format = Some(format);
+        self.run().map(drop)
+    }
+
     /// For tools that look for damaged files: also fails on what the decoders tolerate by default. PNG: a bad CRC in any chunk, missing IEND, data after IEND. JPEG: a missing EOI, a cut segment, bytes after EOI other than zero padding, a restart marker out of order or count, a Huffman-coded scan that runs out of data before its last block (also when an EOI closes it). GIF: a missing trailer, a cut block, data after the trailer. WebP: a RIFF size that differs from the file size. BMP: a file size field (when set) that differs from the file size. TIFF: an IFD chain that loops or leaves the file, an entry value outside the file. Other formats are as strict as the default decode. Not combined with [`Decode::partial`], which wins when both are set.
     pub fn strict(mut self, strict: bool) -> Self {
         self.strict = strict;

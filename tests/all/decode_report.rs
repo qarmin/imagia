@@ -384,3 +384,31 @@ fn jpeg_anomalies_list_restart_mismatch_and_trailing_data() {
     );
     assert!(messages.iter().any(|m| m.contains("data after EOI")), "{messages:?}");
 }
+
+#[test]
+fn check_accepts_intact_files_and_names_the_damage() {
+    let bytes = encoded();
+    Decode::new(&bytes).check().unwrap();
+    let cut = &bytes[..bytes.len() - 20];
+    let error = Decode::new(cut).check().unwrap_err();
+    assert!(error.kind() != imagia::ErrorKind::Io, "{error}");
+    let mut flipped = bytes.clone();
+    flipped[29] ^= 0xFF;
+    assert_eq!(
+        Decode::new(&flipped).check().unwrap_err().kind(),
+        imagia::ErrorKind::BadChecksum
+    );
+    assert!(Decode::new(b"not an image").check().is_err());
+}
+
+#[cfg(feature = "jpeg")]
+#[test]
+fn check_of_a_jpeg_reads_the_scan_at_eighth_size() {
+    let data: Vec<u8> = (0..64 * 64 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let bytes = Image::from_u8(64, 64, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::JPEG_DEFAULT)
+        .unwrap();
+    Decode::new(&bytes).check().unwrap();
+    assert!(Decode::new(&bytes[..bytes.len() * 2 / 3]).check().is_err());
+}
