@@ -76,3 +76,29 @@ fn trellis_handles_gray_and_odd_sizes() {
         assert_eq!((decoded.width(), decoded.height()), (w as u32, h as u32));
     }
 }
+
+#[test]
+fn progressive_trellis_is_smaller_than_progressive() {
+    let source = picture(192, 160, ColorType::Rgb);
+    let subsampling = Subsampling::S420;
+    let plain = source
+        .encode(Encode::JpegProgressive {
+            quality: 80,
+            subsampling,
+        })
+        .unwrap();
+    let trellis = source
+        .encode(Encode::JpegProgressiveTrellis {
+            quality: 80,
+            subsampling,
+        })
+        .unwrap();
+    assert!(
+        trellis.len() * 100 < plain.len() * 96,
+        "{} against {}",
+        trellis.len(),
+        plain.len()
+    );
+    let decoded = Decode::new(&trellis).run().unwrap();
+    assert!(psnr(&source, &decoded) > 30.0);
+}

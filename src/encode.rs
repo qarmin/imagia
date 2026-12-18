@@ -98,6 +98,11 @@ pub enum Encode {
         quality: u8,
         subsampling: Subsampling,
     },
+    /// `JpegProgressive` with the quantisation of `JpegTrellis`.
+    JpegProgressiveTrellis {
+        quality: u8,
+        subsampling: Subsampling,
+    },
     /// Sequential Huffman JPEG with a restart marker (DRI) every `interval` MCUs, optionally with per-image tables;
     /// the same pixels as `Jpeg`.
     JpegRestart {
@@ -450,6 +455,7 @@ impl Encode {
             Self::Jpeg { .. }
             | Self::JpegOptimized { .. }
             | Self::JpegTrellis { .. }
+            | Self::JpegProgressiveTrellis { .. }
             | Self::JpegRestart { .. }
             | Self::JpegProgressiveRestart { .. }
             | Self::JpegArithmeticRestart { .. }

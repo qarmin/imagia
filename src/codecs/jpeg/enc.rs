@@ -598,6 +598,8 @@ enum Entropy {
     Optimized,
     /// `Optimized` with the levels re-chosen by `trellis::optimise`.
     Trellis,
+    /// `Progressive` with the levels re-chosen like `Trellis`.
+    ProgressiveTrellis,
     Progressive,
     Arithmetic,
     ArithmeticProgressive,
@@ -630,6 +632,11 @@ pub(crate) fn encode_optimized(image: &Image, quality: u8, subsampling: Subsampl
 /// Like `encode_optimized` with rate distortion optimised quantisation: smaller files at a slightly larger error.
 pub(crate) fn encode_trellis(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
     encode_with(image, quality, subsampling, Entropy::Trellis, 0)
+}
+
+/// Progressive scans with rate distortion optimised quantisation.
+pub(crate) fn encode_progressive_trellis(image: &Image, quality: u8, subsampling: Subsampling) -> Result<Vec<u8>> {
+    encode_with(image, quality, subsampling, Entropy::ProgressiveTrellis, 0)
 }
 
 /// Sequential Huffman JPEG with a restart marker every `interval` MCUs (`optimize` picks per-image tables).
@@ -884,6 +891,80 @@ pub(crate) fn encode_portable(image: &Image, quality: u8, subsampling: Subsampli
     encode_impl::<false>(image, quality, subsampling, Entropy::Standard, 0, Cond::DEFAULT)
 }
 
+/// Symbol counts of the DC differences and the AC (run, size) symbols of `stash`.
+fn histograms(stash: &[Stored], restart: usize, blocks_per_interval: usize) -> ([[i64; 256]; 2], [[i64; 256]; 2]) {
+    let mut dc_counts = [[0_i64; 256]; 2];
+    let mut ac_counts = [[0_i64; 256]; 2];
+    let mut last = [0_i32; 3];
+    for (i, b) in stash.iter().enumerate() {
+        if restart > 0 && i % blocks_per_interval == 0 {
+            last = [0; 3];
+        }
+        let (t, ci) = (usize::from(b.table), usize::from(b.comp));
+        let dc_value = i32::from(b.zz[0]);
+        dc_counts[t][nbits(dc_value - last[ci]) as usize] += 1;
+        last[ci] = dc_value;
+        let mut rest = b.nonzero >> 1;
+        let mut at = 0_u32;
+        while rest != 0 {
+            let mut run = rest.trailing_zeros();
+            rest >>= run + 1;
+            at += run + 1;
+            while run > 15 {
+                ac_counts[t][0xF0] += 1;
+                run -= 16;
+            }
+            ac_counts[t][((run << 4) | u32::from(b.sizes[(at & 63) as usize])) as usize] += 1;
+        }
+        if at != 63 {
+            ac_counts[t][0] += 1;
+        }
+    }
+    (dc_counts, ac_counts)
+}
+
+/// Re-chooses the AC levels of every stored block from its unquantised coefficients `raws`, pricing symbols with the
+/// optimal tables of the plain quantisation.
+fn apply_trellis(
+    stash: &mut [Stored],
+    raws: &[[i16; 64]],
+    tables: &[[u16; 64]; 2],
+    tables_used: usize,
+    restart: usize,
+    blocks_per_interval: usize,
+) -> Result<()> {
+    let (_, ac_counts) = histograms(stash, restart, blocks_per_interval);
+    let lens: Vec<[f64; 256]> = (0..tables_used)
+        .map(|t| {
+            let (bits, values) = super::super::jpeg_huffman::optimal_table(&ac_counts[t])?;
+            Ok(super::trellis::code_lengths(&bits, &values))
+        })
+        .collect::<Result<_>>()?;
+    let steps = tables.map(|table| {
+        let mut zz = [0_u16; 64];
+        for (natural, &step) in table.iter().enumerate() {
+            zz[ZIGZAG_OF[natural]] = step;
+        }
+        zz
+    });
+    for (b, raw) in stash.iter_mut().zip(raws) {
+        let t = usize::from(b.table);
+        let mut levels = b.zz;
+        for v in &mut levels[1..] {
+            *v += i16::from(*v < 0);
+        }
+        super::trellis::optimise(&mut levels, raw, &steps[t], &lens[t]);
+        let mut nonzero = b.nonzero & 1;
+        for k in 1..64 {
+            b.sizes[k] = nbits(i32::from(levels[k])) as u8;
+            nonzero |= u64::from(levels[k] != 0) << k;
+            b.zz[k] = levels[k] + (levels[k] >> 15);
+        }
+        b.nonzero = nonzero;
+    }
+    Ok(())
+}
+
 /// `AVX2` is true only when called from `encode_avx2`, i.e. after the CPU check.
 #[inline(always)]
 fn encode_impl<const AVX2: bool>(
@@ -895,9 +976,12 @@ fn encode_impl<const AVX2: bool>(
     cond: Cond,
 ) -> Result<Vec<u8>> {
     let optimize = entropy != Entropy::Standard;
-    let trellis = entropy == Entropy::Trellis;
+    let trellis = matches!(entropy, Entropy::Trellis | Entropy::ProgressiveTrellis);
     let mut raws: Vec<[i16; 64]> = Vec::new();
-    let progressive = matches!(entropy, Entropy::Progressive | Entropy::ArithmeticProgressive);
+    let progressive = matches!(
+        entropy,
+        Entropy::Progressive | Entropy::ProgressiveTrellis | Entropy::ArithmeticProgressive
+    );
     let arithmetic = matches!(entropy, Entropy::ArithmeticProgressive);
     let samples = image.as_u8().filter(|_| image.bits() == 8).ok_or_else(|| {
         Error::unsupported(
@@ -988,7 +1072,7 @@ fn encode_impl<const AVX2: bool>(
     segment(
         &mut out,
         match entropy {
-            Entropy::Progressive => 0xC2,
+            Entropy::Progressive | Entropy::ProgressiveTrellis => 0xC2,
             Entropy::Arithmetic => 0xC9,
             Entropy::ArithmeticProgressive => 0xCA,
             _ => 0xC0,
@@ -1205,6 +1289,18 @@ fn encode_impl<const AVX2: bool>(
             }
         }
     }
+    if trellis {
+        let blocks_per_mcu = if single { 1 } else { ymh * ymv + 2 };
+        let tables_used = if gray { 1 } else { 2 };
+        apply_trellis(
+            &mut stash,
+            &raws,
+            &tables,
+            tables_used,
+            restart,
+            restart * blocks_per_mcu,
+        )?;
+    }
     if entropy == Entropy::Arithmetic {
         let mut out = writer.finish();
         let mut dac = Vec::new();
@@ -1263,71 +1359,7 @@ fn encode_impl<const AVX2: bool>(
     if optimize {
         let blocks_per_mcu = if single { 1 } else { ymh * ymv + 2 };
         let blocks_per_interval = restart * blocks_per_mcu;
-        let histograms = |stash: &[Stored]| {
-            let mut dc_counts = [[0_i64; 256]; 2];
-            let mut ac_counts = [[0_i64; 256]; 2];
-            let mut last = [0_i32; 3];
-            for (i, b) in stash.iter().enumerate() {
-                if restart > 0 && i % blocks_per_interval == 0 {
-                    last = [0; 3];
-                }
-                let (t, ci) = (usize::from(b.table), usize::from(b.comp));
-                let dc_value = i32::from(b.zz[0]);
-                dc_counts[t][nbits(dc_value - last[ci]) as usize] += 1;
-                last[ci] = dc_value;
-                let mut rest = b.nonzero >> 1;
-                let mut at = 0_u32;
-                while rest != 0 {
-                    let mut run = rest.trailing_zeros();
-                    rest >>= run + 1;
-                    at += run + 1;
-                    while run > 15 {
-                        ac_counts[t][0xF0] += 1;
-                        run -= 16;
-                    }
-                    ac_counts[t][((run << 4) | u32::from(b.sizes[(at & 63) as usize])) as usize] += 1;
-                }
-                if at != 63 {
-                    ac_counts[t][0] += 1;
-                }
-            }
-            (dc_counts, ac_counts)
-        };
-        let (mut dc_counts, mut ac_counts) = histograms(&stash);
-        if trellis {
-            let lens: Vec<[f64; 256]> = (0..if gray { 1 } else { 2 })
-                .map(|t| {
-                    let (bits, values) = super::super::jpeg_huffman::optimal_table(&ac_counts[t])?;
-                    Ok(super::trellis::code_lengths(&bits, &values))
-                })
-                .collect::<Result<_>>()?;
-            let steps: Vec<[u16; 64]> = tables
-                .iter()
-                .map(|table| {
-                    let mut zz = [0_u16; 64];
-                    for (natural, &step) in table.iter().enumerate() {
-                        zz[ZIGZAG_OF[natural]] = step;
-                    }
-                    zz
-                })
-                .collect();
-            for (b, raw) in stash.iter_mut().zip(&raws) {
-                let t = usize::from(b.table);
-                let mut levels = b.zz;
-                for v in &mut levels[1..] {
-                    *v += i16::from(*v < 0);
-                }
-                super::trellis::optimise(&mut levels, raw, &steps[t], &lens[t]);
-                let mut nonzero = b.nonzero & 1;
-                for k in 1..64 {
-                    b.sizes[k] = nbits(i32::from(levels[k])) as u8;
-                    nonzero |= u64::from(levels[k] != 0) << k;
-                    b.zz[k] = levels[k] + (levels[k] >> 15);
-                }
-                b.nonzero = nonzero;
-            }
-            (dc_counts, ac_counts) = histograms(&stash);
-        }
+        let (dc_counts, ac_counts) = histograms(&stash, restart, blocks_per_interval);
         let tables_used = if gray { 1 } else { 2 };
         let mut dc_tables = standard_dc;
         let mut ac_tables = standard_ac;
