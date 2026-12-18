@@ -103,3 +103,21 @@ fn a_damaged_zlib_stream_in_an_intact_chunk_is_classified() {
     assert_eq!(kind(&stored_png(&wrong, &raw)), ErrorKind::BadChecksum);
     assert_eq!(kind(&stored_png(&[], &raw)), ErrorKind::Truncated);
 }
+
+#[cfg(feature = "tiff")]
+#[test]
+fn a_damaged_deflate_strip_of_tiff_reports_a_checksum_failure() {
+    let data: Vec<u8> = (0..32 * 32 * 3).map(|i| (i * 7 % 251) as u8).collect();
+    let tiff = Image::from_u8(32, 32, ColorType::Rgb, data)
+        .unwrap()
+        .encode(Encode::Tiff)
+        .unwrap();
+    let kinds: Vec<ErrorKind> = (8..tiff.len())
+        .filter_map(|at| {
+            let mut damaged = tiff.clone();
+            damaged[at] ^= 0x01;
+            Decode::new(&damaged).run().err().map(|e| e.kind())
+        })
+        .collect();
+    assert!(kinds.contains(&ErrorKind::BadChecksum), "{kinds:?}");
+}

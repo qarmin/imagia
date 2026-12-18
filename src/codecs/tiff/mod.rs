@@ -300,7 +300,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
         8 | 32946 => match crate::codecs::inflate_zlib_with_limit(data, expected) {
             Ok(v) => v,
             Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
-            Err(_) => return Err(corrupt("bad zlib data")),
+            Err(e) => return Err(corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status))),
         },
         32773 => packbits(data, expected)?,
         34925 => crate::codecs::lzma::decompress(data, expected).map_err(|f| f.into_error(CODEC))?,

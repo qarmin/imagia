@@ -1141,7 +1141,7 @@ fn jpegls_oversize_dimensions(bytes: &[u8], mut at: usize) -> Option<(u32, u32)>
 }
 
 /// The damage kind of a failed zlib stream: a cut stream is truncated, a wrong Adler-32 is a checksum failure.
-#[cfg(any(feature = "png", feature = "psd"))]
+#[cfg(any(feature = "png", feature = "psd", feature = "tiff", feature = "exr"))]
 pub(crate) fn zlib_error_kind(status: miniz_oxide::inflate::TINFLStatus) -> crate::ErrorKind {
     use miniz_oxide::inflate::TINFLStatus;
     match status {

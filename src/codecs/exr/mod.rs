@@ -166,7 +166,8 @@ fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
 }
 
 fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expected: usize) -> Result<Vec<u8>> {
-    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
+    let raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
+        .map_err(|e| corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status)))?;
     let mut out = Vec::with_capacity(expected);
     let mut at = 0;
     for _ in 0..h {
@@ -211,7 +212,8 @@ fn unpack_block(
         return Ok(packed.to_vec());
     }
     let zip = |packed: &[u8]| -> Result<Vec<u8>> {
-        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected).map_err(|_| corrupt("bad zlib data"))?;
+        let mut raw = crate::codecs::inflate_zlib_with_limit(packed, expected)
+            .map_err(|e| corrupt("bad zlib data").with_kind(crate::codecs::zlib_error_kind(e.status)))?;
         undo_predictor(&mut raw);
         Ok(interleave(&raw))
     };
