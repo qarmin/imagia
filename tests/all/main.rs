@@ -47,6 +47,7 @@ mod exr_dwa;
 mod exr_dwa_encode;
 mod exr_partial;
 mod external;
+mod ffmpeg_writers;
 mod float_images;
 mod format_list;
 mod gain_map_libavif;
