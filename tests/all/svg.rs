@@ -804,6 +804,22 @@ fn transform_box_moves_the_origin_to_the_element_box() {
 }
 
 #[test]
+fn transform_box_applies_to_clip_path_elements() {
+    let svg = |attrs: &str| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><clipPath id="c" transform="rotate(90)" transform-origin="50% 50%" {attrs}><rect width="20" height="10"/></clipPath><rect width="20" height="20" fill="red" clip-path="url(#c)"/></svg>"#
+        )
+    };
+    let view = render(&svg(""));
+    assert_pixel(&view, 17, 5, RED);
+    assert_pixel(&view, 2, 5, CLEAR);
+    let fill = render(&svg(r#"transform-box="fill-box""#));
+    assert_pixel(&fill, 10, 12, RED);
+    assert_pixel(&fill, 2, 12, CLEAR);
+    assert_pixel(&fill, 17, 5, CLEAR);
+}
+
+#[test]
 fn filter_url_to_nothing_draws_the_element_unfiltered() {
     let image = render(
         r#"<svg viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20" fill="red" filter="url(#missing)"/></svg>"#,

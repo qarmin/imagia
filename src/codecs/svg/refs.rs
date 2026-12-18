@@ -356,6 +356,15 @@ impl<'a> Builder<'a> {
         let result = self.children(node, &inner, &mut children.children);
         self.in_clip = saved;
         result?;
+        let transform = super::transform_box::transform_in_box(
+            &children,
+            super::transform_box::TransformBox::parse(props.get("transform-box")),
+            node.attribute("transform"),
+            node.attribute("transform-origin"),
+            scope.units(),
+        )
+        .filter(Transform::is_valid)
+        .unwrap_or(transform);
         let nested = match props.get("clip-path").and_then(func_iri) {
             Some(id) if !self.cycle_cuts().contains(&(node.id(), Slot::Clip)) => self.clip_path(id, scope)?,
             _ => None,
