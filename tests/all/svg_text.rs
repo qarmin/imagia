@@ -1,0 +1,43 @@
+//! SVG text properties that need a font: they compare two renderings instead of pixel positions.
+#![cfg(feature = "svg")]
+
+use imagia::{Decode, Image, Pixels};
+
+fn render(text_attrs: &str, content: &str) -> Image {
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><text x="5" y="30" font-size="28" font-kerning="none" font-family="sans-serif" {text_attrs}>{content}</text></svg>"#
+    );
+    Decode::new(svg.as_bytes()).run().unwrap()
+}
+
+fn bytes(image: &Image) -> &[u8] {
+    let Pixels::U8(data) = image.pixels() else {
+        panic!("not 8-bit")
+    };
+    data
+}
+
+#[test]
+fn bidi_override_with_rtl_direction_reverses_the_text() {
+    let forced = render(r#"direction="rtl" style="unicode-bidi:bidi-override""#, "Ixo");
+    let reversed = render(r#"text-anchor="end""#, "oxI");
+    let plain = render(r#"text-anchor="end""#, "Ixo");
+    assert!(bytes(&forced) == bytes(&reversed));
+    assert!(bytes(&forced) != bytes(&plain));
+}
+
+#[test]
+fn rtl_direction_alone_keeps_latin_text_in_order() {
+    let rtl = render(r#"direction="rtl""#, "Ixo");
+    let plain = render(r#"text-anchor="end""#, "Ixo");
+    assert!(bytes(&rtl) == bytes(&plain));
+}
+
+#[test]
+fn rtl_direction_flips_the_start_and_end_anchors() {
+    let start_rtl = render(r#"direction="rtl""#, "Ixo");
+    let end_ltr = render(r#"text-anchor="end""#, "Ixo");
+    assert!(bytes(&start_rtl) == bytes(&end_ltr));
+    let end_rtl = render(r#"direction="rtl" text-anchor="end""#, "Ixo");
+    assert!(bytes(&end_rtl) == bytes(&render("", "Ixo")));
+}

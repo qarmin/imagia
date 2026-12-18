@@ -171,6 +171,7 @@ mod simple_formats;
 mod svg;
 #[cfg(feature = "svg")]
 mod svg_hostile;
+mod svg_text;
 mod target_size;
 #[cfg(all(feature = "png", feature = "tiff"))]
 mod threading;

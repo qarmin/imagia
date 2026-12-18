@@ -75,6 +75,8 @@ const PRESENTATION: &[&str] = &[
     "dominant-baseline",
     "alignment-baseline",
     "writing-mode",
+    "direction",
+    "unicode-bidi",
     "text-rendering",
 ];
 

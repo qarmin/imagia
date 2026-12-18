@@ -8,7 +8,8 @@ use roxmltree::Node;
 use super::{
     features,
     model::{
-        Anchor, Baseline, Chunk, DecorationStyle, Flow, Frame, Layout, LengthAdjust, Line, SpanStyle, WritingMode,
+        Anchor, Baseline, BidiStyle, Chunk, DecorationStyle, Flow, Frame, Layout, LengthAdjust, Line, SpanStyle,
+        WritingMode,
     },
     resolve::{Walk, font_of, has_line, length_of, shifts_of},
     source::{Content, ElementKind, TextTree},
@@ -154,6 +155,7 @@ impl<'a> Builder<'a> {
                 walk.find(index, "font-feature-settings"),
             ),
             kerning,
+            bidi: BidiStyle::parse(walk.find(index, "direction"), walk.find(index, "unicode-bidi")),
             optical_sizing,
             decoration,
             visible: frame.scope.style.visible,
@@ -352,10 +354,19 @@ impl<'a> Builder<'a> {
             return Ok(());
         };
         let style = Rc::new(style);
+        let vertical = matches!(
+            walk.find(0, "writing-mode"),
+            Some("tb" | "tb-rl" | "vertical-rl" | "vertical-lr")
+        );
         let anchor = match walk.find(parent, "text-anchor") {
             Some("middle") => Anchor::Middle,
             Some("end") => Anchor::End,
             _ => Anchor::Start,
+        };
+        let anchor = match anchor {
+            Anchor::Start if style.bidi.rtl && !vertical => Anchor::End,
+            Anchor::End if style.bidi.rtl && !vertical => Anchor::Start,
+            other => other,
         };
         let mut new_span = true;
         for c in text.chars() {

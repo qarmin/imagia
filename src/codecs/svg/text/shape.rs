@@ -10,7 +10,7 @@ use harfrust::{Buffer, Direction, Feature, ShapeOptions, ShapePlan, ShapePlanKey
 
 use super::{
     fonts::{FontCache, Resolved},
-    model::{Chunk, SpanStyle},
+    model::{BidiStyle, Chunk, SpanStyle},
     spec::{FontSpec, VariationSetting},
 };
 
@@ -56,9 +56,18 @@ fn shape_with_font(
 ) -> Option<Vec<Glyph>> {
     let instance = fonts.instance(font.id, variations)?;
     let (hr_font, plans) = (&instance.font, &mut instance.plans);
-    let bidi = unicode_bidi::BidiInfo::new(text, Some(unicode_bidi::Level::ltr()));
+    let base = if style.bidi.rtl {
+        unicode_bidi::Level::rtl()
+    } else {
+        unicode_bidi::Level::ltr()
+    };
+    let bidi = unicode_bidi::BidiInfo::new(text, Some(base));
     let paragraph = bidi.paragraphs.first()?;
-    let (levels, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
+    let (levels, runs) = if style.bidi.force {
+        (vec![base; text.len()], vec![paragraph.range.clone()])
+    } else {
+        bidi.visual_runs(paragraph, paragraph.range.clone())
+    };
     let shaper = ShaperFont::new(hr_font);
     let mut features = Vec::new();
     if style.small_caps {
@@ -176,6 +185,7 @@ struct ShapeKey {
     small_caps: bool,
     features: Vec<super::features::FontFeature>,
     kerning: bool,
+    bidi: BidiStyle,
     optical_size: Option<u32>,
 }
 
@@ -186,6 +196,7 @@ impl ShapeKey {
             small_caps: style.small_caps,
             features: style.features.clone(),
             kerning: style.kerning,
+            bidi: style.bidi,
             optical_size: style.optical_sizing.then(|| style.size.to_bits()),
         }
     }
