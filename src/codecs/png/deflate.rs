@@ -72,7 +72,7 @@ pub(crate) enum Deflate {
     /// `miniz_oxide` at a level 0 to 10 in parallel blocks, except level 1: fdeflate, a few times faster than miniz's
     /// level 1 and about as small on photos, much larger on drawings and text.
     Level(u8),
-    /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's level 1, else level 4.
+    /// Level 1 when a sample of the data compresses about as well with fdeflate as with miniz's levels 1 and 4, else level 4.
     Auto,
 }
 
@@ -86,7 +86,8 @@ fn fast_is_enough(data: &[u8]) -> bool {
     let sample = &data[data.len() / 2 - SAMPLE / 2..][..SAMPLE];
     let fast = fdeflate::compress_to_vec(sample).len();
     let level1 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 1).len();
-    fast * 100 <= level1 * 105
+    let level4 = miniz_oxide::deflate::compress_to_vec_zlib(sample, 4).len();
+    fast * 100 <= level1 * 105 && fast * 100 <= level4 * 110
 }
 
 pub(super) fn compress_with(data: &[u8], how: Deflate, threads: usize) -> Vec<u8> {
