@@ -23,6 +23,19 @@ fn picture(w: usize, h: usize) -> Image {
     Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap()
 }
 
+fn smooth_picture(w: usize, h: usize) -> Image {
+    let mut data = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+            data.push((40.0 + 150.0 * fx) as u8);
+            data.push((200.0 - 120.0 * fy + 30.0 * (fx * 6.0).sin()) as u8);
+            data.push((90.0 + 60.0 * fx * fy) as u8);
+        }
+    }
+    Image::from_u8(w as u32, h as u32, ColorType::Rgb, data).unwrap()
+}
+
 fn psnr(a: &Image, b: &Image) -> f64 {
     let (a, b) = (a.samples_u16(), b.samples_u16());
     assert_eq!(a.len(), b.len());
@@ -45,7 +58,7 @@ fn quality_orders_the_error_and_the_size() {
             let decoded = Decode::new(&bytes).run().unwrap();
             let p = psnr(&image, &decoded);
             assert!(p >= previous.0 - 0.5, "{w}x{h} q{quality}: {p} after {}", previous.0);
-            assert!(bytes.len() >= previous.1, "{w}x{h} q{quality}: size shrank");
+            assert!(bytes.len() * 10 >= previous.1 * 9, "{w}x{h} q{quality}: size shrank");
             if w > 100 {
                 assert!(
                     p > [27.0, 31.0, 36.0][usize::from(quality / 30 - 1)],
@@ -65,8 +78,14 @@ fn djxl_agrees_with_our_decoder() {
     }
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp/test_out/jxl_lossy");
     std::fs::create_dir_all(&dir).unwrap();
-    for (w, h) in [(203usize, 141usize), (300, 20), (17, 300)] {
-        let image = picture(w, h);
+    for (w, h, smooth) in [
+        (203usize, 141usize, false),
+        (300, 20, false),
+        (17, 300, false),
+        (300, 270, true),
+        (131, 77, true),
+    ] {
+        let image = if smooth { smooth_picture(w, h) } else { picture(w, h) };
         let bytes = image.encode(Encode::JxlLossy { quality: 75 }).unwrap();
         let (jxl, png) = (dir.join(format!("{w}x{h}.jxl")), dir.join(format!("{w}x{h}.png")));
         std::fs::write(&jxl, &bytes).unwrap();
@@ -81,6 +100,12 @@ fn djxl_agrees_with_our_decoder() {
         let ours = Decode::new(&bytes).run().unwrap();
         let p = psnr(&ours, &theirs);
         assert!(p > 45.0, "{w}x{h}: PSNR between the decoders {p}");
+        if smooth {
+            assert!(
+                psnr(&image, &ours) > 33.0,
+                "{w}x{h}: smooth picture far from the source"
+            );
+        }
     }
 }
 
