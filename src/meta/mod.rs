@@ -11,6 +11,8 @@ mod jp2;
 pub(crate) use jp2::{set_icc as set_jp2_icc, uuids as jp2_uuids};
 #[cfg(any(feature = "heif", feature = "avif"))]
 mod isobmff;
+#[cfg(any(feature = "heif", feature = "avif"))]
+pub(crate) use isobmff::shifted_moov;
 #[cfg(feature = "jpeg")]
 mod jpeg;
 #[cfg(feature = "jxl")]

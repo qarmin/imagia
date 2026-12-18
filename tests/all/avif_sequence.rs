@@ -102,3 +102,31 @@ fn stripping_a_profile_from_a_sequence_moves_the_sample_offsets() {
         assert_eq!(a.image.samples_u16(), b.image.samples_u16());
     }
 }
+
+#[test]
+fn embedding_exif_and_xmp_into_a_sequence_moves_the_sample_offsets() {
+    let mut exif = b"II*\0\x08\0\0\0".to_vec();
+    exif.extend_from_slice(&[1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let meta = imagia::Metadata {
+        exif: Some(exif),
+        xmp: Some(b"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"></x:xmpmeta>".to_vec()),
+        ..imagia::Metadata::default()
+    };
+    for name in ["anim.avif", "anim-alpha.avif"] {
+        let bytes = std::fs::read(dir().join(name)).unwrap();
+        let with = imagia::embed_metadata(&bytes, &meta).unwrap();
+        assert!(with.len() > bytes.len(), "{name}");
+        let back = imagia::metadata(&with).unwrap();
+        assert_eq!(back.exif, meta.exif, "{name}");
+        assert_eq!(back.xmp, meta.xmp, "{name}");
+        let before = Decode::new(&bytes).frames().unwrap();
+        let after = Decode::new(&with).frames().unwrap();
+        assert_eq!(before.len(), after.len(), "{name}");
+        for (a, b) in before.iter().zip(&after) {
+            assert_eq!(a.image, b.image, "{name}");
+        }
+        let stripped = imagia::strip_metadata(&with, imagia::MetadataKinds::all()).unwrap();
+        let rest = Decode::new(&stripped).frames().unwrap();
+        assert_eq!(rest.len(), before.len(), "{name}");
+    }
+}

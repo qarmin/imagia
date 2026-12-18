@@ -1,7 +1,9 @@
 //! EXIF and XMP written into finished HEIF and AVIF files: the payloads go into a new `mdat` at the end, `iloc` is
 //! rebuilt (offsets behind `meta` shift by its growth), new items get an `infe` and a `cdsc` reference to the primary
 //! item, and existing `Exif` or XMP items are pointed at the new data. An ICC profile or CICP code points become `colr` properties (`prof`, `nclx`) that
-//! replace the matching association of the primary item. Files with `moov` or `mini` are refused.
+//! replace the matching association of the primary item. Chunk offsets of a `moov` box shift with the data behind `meta`; `mini` files are refused.
+
+use std::ops::Range;
 
 use crate::{Cicp, Error, Metadata, Result};
 
@@ -396,6 +398,7 @@ struct Plan<'a> {
     iprp: Option<&'a [u8]>,
     meta_start: usize,
     meta_end: usize,
+    moov: Vec<Range<usize>>,
     prefix: &'a [u8],
     children: Vec<RawBox<'a>>,
     children_body: &'a [u8],
@@ -409,8 +412,8 @@ struct Plan<'a> {
 
 fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
     let top = read_boxes(bytes)?;
-    if top.iter().any(|b| matches!(&b.kind, b"moov" | b"mini")) {
-        return Err(unsupported("image sequences and mini files"));
+    if top.iter().any(|b| &b.kind == b"mini") {
+        return Err(unsupported("mini files"));
     }
     if top.last().is_some_and(|b| b.open_ended) {
         return Err(unsupported("a last box without a size"));
@@ -425,6 +428,11 @@ fn plan(bytes: &[u8]) -> Result<Plan<'_>> {
         iprp: None,
         meta_start: meta.start,
         meta_end: meta.end,
+        moov: top
+            .iter()
+            .filter(|b| &b.kind == b"moov")
+            .map(|b| b.start..b.end)
+            .collect(),
         prefix,
         children_body,
         infes: Vec::new(),
@@ -665,6 +673,15 @@ pub(crate) fn embed(bytes: &[u8], meta: &Metadata) -> Result<Vec<u8>> {
     out.extend_from_slice(&bytes[..p.meta_start]);
     out.extend_from_slice(&rebuilt.meta_box);
     out.extend_from_slice(&bytes[p.meta_end..]);
+    for moov in &p.moov {
+        let patched = crate::meta::shifted_moov(bytes, moov.start, moov.end, &shift)?;
+        let start = if moov.start < p.meta_start {
+            moov.start
+        } else {
+            usize::try_from(moov.start as i64 + delta).map_err(|_| bad("offset underflow"))?
+        };
+        out[start..start + patched.len()].copy_from_slice(&patched);
+    }
     let payload: Vec<u8> = jobs.iter().flat_map(|(_, d)| d.iter().copied()).collect();
     if !payload.is_empty() {
         push_box(&mut out, *b"mdat", &payload)?;

@@ -194,7 +194,7 @@ Ports of the central code paths compiled and ran against imagia for all of them;
 
 ## Metadata
 - BigTIFF: the thumbnail directory and the `MakerNote` offsets of a BigTIFF are not handled (EXIF tags of the primary, Exif, GPS and interoperability directories are read and edited).
-- HEIF and AVIF image sequences (`moov`): removing metadata shifts the `stco`/`co64` offsets (`isobmff/chunks.rs`, tested with an ICC profile in `anim.avif`; EXIF/XMP items inside `mdat` of a real sequence file are not tested); embedding metadata is not supported for any HEIF/AVIF file.
+- HEIF and AVIF image sequences (`moov`): removing metadata shifts the `stco`/`co64` offsets (`isobmff/chunks.rs`, tested with an ICC profile in `anim.avif`; EXIF/XMP items inside `mdat` of a real sequence file are not tested); embedding EXIF, XMP, ICC and CICP into a sequence shifts the `stco`/`co64` offsets (`anim.avif` only), `mini` files are refused.
 - Listing and editing metadata of camera raw files other than DNG (maker notes and raw data offsets that the TIFF editor does not know; DNG files are TIFF files for the metadata functions) and of OpenEXR files; writing XMP structures (full RDF model).
 
 ## proc

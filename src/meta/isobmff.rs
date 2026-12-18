@@ -74,6 +74,22 @@ fn boxes(bytes: &[u8], range: Range<usize>) -> Result<Vec<BoxAt>> {
     Ok(out)
 }
 
+/// The `moov` box at `start..end` of `bytes` with every chunk offset passed through `shift`.
+pub(crate) fn shifted_moov(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    shift: &dyn Fn(u64) -> Result<u64>,
+) -> Result<Vec<u8>> {
+    let moov = boxes(bytes, start..end)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| corrupt("empty moov box"))?;
+    let mut out = bytes[start..end].to_vec();
+    chunks::shift_chunk_offsets(bytes, &moov, &mut out, start, shift)?;
+    Ok(out)
+}
+
 fn find(list: &[BoxAt], kind: [u8; 4]) -> Option<&BoxAt> {
     list.iter().find(|b| b.kind == kind)
 }
