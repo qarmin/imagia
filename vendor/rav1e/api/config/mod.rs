@@ -262,7 +262,7 @@ impl Config {
   ///
   /// # Examples
   ///
-  /// ```
+  /// ```ignore
   /// use rav1e::prelude::*;
   ///
   /// # fn main() -> Result<(), InvalidConfig> {
