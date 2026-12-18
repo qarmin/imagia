@@ -435,8 +435,12 @@ fn exif_tags_are_edited_in_big_tiff_files() {
         let path = d.join("exif.tif");
         std::fs::write(&path, &edited).unwrap();
         let listing = exiftool(&path, &["-a", "-G1", "-s"]);
-        for expected in ["Imagia Cameras", "2024:05:06 07:08:09", "GPSLatitude"] {
+        for expected in ["Imagia Cameras", "2024:05:06 07:08:09"] {
             assert!(listing.contains(expected), "{expected} in {listing}");
         }
+        // ExifTool 13.50 names tag 2 of a BigTIFF GPS directory InteropVersion (docs/EXTERNAL_DEPS.md)
+        let latitude = listing.contains("GPSLatitude")
+            || listing.contains("[GPSInfo]       InteropVersion                  : 52 13 0");
+        assert!(latitude, "GPS latitude in {listing}");
     }
 }

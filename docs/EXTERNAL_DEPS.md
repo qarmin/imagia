@@ -17,3 +17,8 @@
 - Status: pitfall, probably a bug (not reported, check first with a current Pillow). Delta modes of `DXGI_FORMAT_BC6H_SF16` blocks: when base plus delta wraps below the endpoint width Pillow does not sign extend the sum, bcdec (imagecodecs 2026.11) and our decoder do; random signed blocks differ in about half the samples of every delta mode, modes with raw endpoints agree. Pillow also clamps BC6H to 8-bit RGB.
 - Minimal example: random blocks of a delta mode (`scripts/make_bc_fixtures.py`, `tests/data/bc6h_signed.dds`).
 - Workaround: `tests/data/bc6h_signed.rgb` is the bcdec decoding clamped to 8 bits; the encoder avoids wrapped negative sums.
+
+## ExifTool 13.50 (BigTIFF GPS directory)
+
+- Status: pitfall, probably an ExifTool bug (not reported). In a BigTIFF file the GPS directory (pointer tag 0x8825, type IFD8) is listed with the Interoperability table: tag 2, GPSLatitude as three rationals (52/1 13/1 0/1), comes out as `[GPSInfo] InteropVersion : 52 13 0`. The same directory in a classic TIFF is listed as `GPSLatitude`. The bytes are the ones the specification asks for (`-v3` shows rational64u).
+- Workaround: `exif_tags_are_edited_in_big_tiff_files` in `tests/all/meta_tiff.rs` accepts both listings.
