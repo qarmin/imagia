@@ -61,7 +61,6 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 - CI workflow `.github/workflows/ci.yml` never ran (corpus files must be in the repository); CI jobs `miri` and `fuzz-smoke` and `just miri` (check the filters match unit tests, Miri may reject some intrinsics).
 - `examples/thread_scaling.rs`: run on large files of each format, check speed-ups and that results agree.
 - `just install <ip>` and `just test-perf <ip>` (cli): never run against a real machine over ssh (architecture detection, `scp -O` into `~/.cargo/bin`); `imagia bench` on a real armv7 board (only run under `qemu-arm` so far).
-- `png::filter::sse2` (inverse Sub/Average/Paeth, `sub_narrow`, `paeth_forward`): check the intrinsics compile without `unsafe` warnings and measure against the scalar loops on large RGB and grayscale PNGs and the encoder.
 
 ## Damaged files (recovery for tools like czkawka)
 
