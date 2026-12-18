@@ -142,3 +142,19 @@ fn hdr_trailing_data_is_checked() {
         assert!(!strict_ok(&longer), "{name} with a trailing byte");
     }
 }
+
+#[cfg(feature = "exr")]
+#[test]
+fn exr_trailing_data_is_checked() {
+    let mut checked = 0;
+    for (name, bytes) in corpus("exr", "exr") {
+        if name.contains("multipart") || !strict_ok(&bytes) {
+            continue;
+        }
+        let mut longer = bytes;
+        longer.push(0);
+        assert!(!strict_ok(&longer), "{name} with a trailing byte");
+        checked += 1;
+    }
+    assert!(checked > 5);
+}

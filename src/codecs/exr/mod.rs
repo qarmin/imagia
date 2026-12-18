@@ -499,18 +499,25 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
     };
     let mut descriptors = Vec::with_capacity(blocks.min(1 << 20));
     let mut table_intact = table.len() == table_len;
+    let mut data_end = table_end;
     for entry in table.as_chunks::<8>().0 {
         let at = u64::from_le_bytes(*entry);
         let job = match usize::try_from(at) {
             Ok(at) if at != 0 => parse_chunk(at),
             _ => Err(corrupt("offset table")),
         };
+        if let Ok((job, _)) = &job {
+            data_end = data_end.max(job.packed.as_ptr() as usize - bytes.as_ptr() as usize + job.packed.len());
+        }
         match job {
             Ok((job, true)) => descriptors.push(job),
             Ok(_) | Err(_) if partial => table_intact = false,
             Ok(_) => return Err(corrupt("bad tile coordinates")),
             Err(error) => return Err(error),
         }
+    }
+    if options.strict && !multipart && data_end < bytes.len() {
+        return Err(corrupt("data after the last chunk"));
     }
     if partial && !table_intact && !multipart {
         descriptors.clear();
