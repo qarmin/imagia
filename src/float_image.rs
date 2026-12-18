@@ -143,4 +143,24 @@ pub enum ExrCompression {
     Dwaa,
     /// Like `Dwaa` with 256 lines per block.
     Dwab,
+    /// `Dwaa` with the quality level of `OpenEXR`'s `dwaCompressionLevel` (45 is `Dwaa`; larger is smaller and coarser).
+    DwaaWith {
+        level: u16,
+    },
+    /// `Dwab` with a chosen quality level, see `DwaaWith`.
+    DwabWith {
+        level: u16,
+    },
+}
+
+impl ExrCompression {
+    /// The DWA quality level, `None` for the other compressions.
+    pub(crate) fn dwa_level(self) -> Option<f32> {
+        const DEFAULT_LEVEL: f32 = 45.0;
+        match self {
+            Self::Dwaa | Self::Dwab => Some(DEFAULT_LEVEL),
+            Self::DwaaWith { level } | Self::DwabWith { level } => Some(f32::from(level)),
+            _ => None,
+        }
+    }
 }

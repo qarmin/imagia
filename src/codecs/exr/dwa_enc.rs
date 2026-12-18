@@ -7,7 +7,6 @@ use super::dwa::{END_OF_BLOCK, HEADER_SIZES, LOSSY_DCT, RLE, UNKNOWN, ZIGZAG, cl
 use super::piz::huffman_encode;
 use super::{Channel, f32_to_half, half_to_f32, reorder_and_predict, rle_encode};
 
-const QUALITY_LEVEL: f32 = 45.0;
 const LEVEL_SCALE: f32 = 100_000.0;
 const VERSION: i64 = 2;
 const AC_HUFFMAN: i64 = 0;
@@ -131,11 +130,11 @@ struct Streams {
     dc: Vec<u16>,
 }
 
-fn encode_group(planes: &[&[u16]], w: usize, h: usize, streams: &mut Streams) {
+fn encode_group(planes: &[&[u16]], w: usize, h: usize, level: f32, streams: &mut Streams) {
     let (blocks_x, blocks_y) = (w.div_ceil(BLOCK), h.div_ceil(BLOCK));
     let components = planes.len();
     let matrix = dct_matrix();
-    let base = QUALITY_LEVEL / LEVEL_SCALE;
+    let base = level / LEVEL_SCALE;
     let chroma = chroma_table();
     let first_dc = streams.dc.len();
     streams.dc.resize(first_dc + components * blocks_x * blocks_y, 0);
@@ -198,7 +197,7 @@ fn words_to_bytes(words: &[u16]) -> Vec<u8> {
 }
 
 /// `raw` holds the rows of a block, channel by channel inside a row, `names` sorted as in the file.
-pub(super) fn encode(raw: &[u8], half: bool, names: &[&str], w: usize, h: usize) -> Vec<u8> {
+pub(super) fn encode(raw: &[u8], half: bool, names: &[&str], w: usize, h: usize, level: f32) -> Vec<u8> {
     let size = if half { 2 } else { 4 };
     let channels: Vec<Channel> = names
         .iter()
@@ -253,7 +252,7 @@ pub(super) fn encode(raw: &[u8], half: bool, names: &[&str], w: usize, h: usize)
     };
     for group in lossy_groups(&channels, &classes) {
         let planes: Vec<&[u16]> = group.iter().map(|&i| lossy[i].as_slice()).collect();
-        encode_group(&planes, w, h, &mut streams);
+        encode_group(&planes, w, h, level, &mut streams);
     }
 
     let unknown_packed = deflate(&unknown);

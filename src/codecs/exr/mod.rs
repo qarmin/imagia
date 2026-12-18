@@ -743,14 +743,18 @@ pub(crate) fn encode_float_tiled(
         ExrCompression::Pxr24 => 5,
         ExrCompression::B44 => 6,
         ExrCompression::B44A => 7,
-        ExrCompression::Dwaa => 8,
-        ExrCompression::Dwab => 9,
+        ExrCompression::Dwaa | ExrCompression::DwaaWith { .. } => 8,
+        ExrCompression::Dwab | ExrCompression::DwabWith { .. } => 9,
     };
     let lines_per_block = match compression {
         ExrCompression::None | ExrCompression::Zips | ExrCompression::Rle => 1,
         ExrCompression::Zip | ExrCompression::Pxr24 => 16,
-        ExrCompression::Piz | ExrCompression::B44 | ExrCompression::B44A | ExrCompression::Dwaa => 32,
-        ExrCompression::Dwab => 256,
+        ExrCompression::Piz
+        | ExrCompression::B44
+        | ExrCompression::B44A
+        | ExrCompression::Dwaa
+        | ExrCompression::DwaaWith { .. } => 32,
+        ExrCompression::Dwab | ExrCompression::DwabWith { .. } => 256,
     };
     put_attribute(&mut out, "compression", "compression", &[code]);
     let window: Vec<u8> = [0i32, 0, width as i32 - 1, height as i32 - 1]
@@ -822,8 +826,12 @@ pub(crate) fn encode_float_tiled(
                 let packed = piz::encode(&raw, &vec![if half { 1 } else { 2 }; names.len()], block_width, rows);
                 if packed.len() < raw.len() { packed } else { raw }
             }
-            ExrCompression::Dwaa | ExrCompression::Dwab => {
-                let packed = dwa_enc::encode(&raw, half, names, block_width, rows);
+            ExrCompression::Dwaa
+            | ExrCompression::Dwab
+            | ExrCompression::DwaaWith { .. }
+            | ExrCompression::DwabWith { .. } => {
+                let level = compression.dwa_level().unwrap_or_default();
+                let packed = dwa_enc::encode(&raw, half, names, block_width, rows, level);
                 if packed.len() < raw.len() { packed } else { raw }
             }
             ExrCompression::Pxr24 => {

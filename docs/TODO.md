@@ -115,7 +115,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### OpenEXR
-- DWAA/DWAB encoder: no quality level option, own quantisation (Annex K tables scaled by 45/100000, not OpenEXR's), FLOAT channels not lossy; compare size and PSNR with OpenEXR's encoder. A test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
+- DWAA/DWAB encoder: own quantisation (Annex K tables scaled by level/100000, `ExrCompression::DwaaWith` and `DwabWith`, not OpenEXR's tables, so the same level gives another size and error), FLOAT channels not lossy; compare size and PSNR with OpenEXR's encoder. A test for DWA blocks with deflate coded AC data (`acCompression` 1), more than one run-length channel per block, a bit identical inverse DCT matching OpenEXR's SIMD variants, deep tiles above level 0 (level 0 deep scanline and tile files of `oiiotool` flatten identically). Corpus: deep files from `oiiotool`.
 
 ### DDS
 - DDS: BC6H files from an independent encoder, BC7 mode 4 from an encoder.

@@ -62,3 +62,26 @@ fn dwa_keeps_float_channels_exact() {
         );
     }
 }
+
+#[test]
+fn quality_level_trades_size_for_error() {
+    let image = picture(256, 256, ColorType::Rgb);
+    let reference = decode_float(&encode(&image, true, ExrCompression::None)).unwrap();
+    let measure = |compression| {
+        let packed = encode(&image, true, compression);
+        let decoded = decode_float(&packed).unwrap();
+        let error: f32 = reference
+            .data()
+            .iter()
+            .zip(decoded.data())
+            .map(|(a, b)| (a - b).abs())
+            .sum();
+        (packed.len(), error)
+    };
+    let (fine_size, fine_error) = measure(ExrCompression::DwaaWith { level: 5 });
+    let (default_size, default_error) = measure(ExrCompression::Dwaa);
+    let (coarse_size, coarse_error) = measure(ExrCompression::DwabWith { level: 400 });
+    assert_eq!(default_size, measure(ExrCompression::DwaaWith { level: 45 }).0);
+    assert!(fine_size > default_size && default_size > coarse_size);
+    assert!(fine_error < default_error && default_error < coarse_error);
+}
