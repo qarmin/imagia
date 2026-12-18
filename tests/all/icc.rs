@@ -487,13 +487,16 @@ fn gray_profile_with_lookup_table_gives_the_srgb_curve() {
     );
 }
 
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const ADOBE_RGB: ([f64; 3], [f64; 3], [f64; 3]) = (
     [0.609_74, 0.311_11, 0.019_47],
     [0.205_28, 0.625_67, 0.060_87],
     [0.149_19, 0.063_22, 0.744_57],
 );
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const ADOBE_RGB_GAMMA: f64 = 2.199_218_75;
 /// XYZ (D50) to linear sRGB, Bruce Lindbloom's matrix.
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
     [3.133_856_1, -1.616_866_7, -0.490_614_6],
     [-0.978_768_4, 1.916_141_5, 0.033_454_0],
@@ -501,6 +504,7 @@ const XYZ_D50_TO_SRGB: [[f64; 3]; 3] = [
 ];
 
 /// What an Adobe RGB triple becomes in sRGB, computed from the matrices alone.
+#[cfg(all(feature = "jpeg", feature = "metadata"))]
 fn adobe_rgb_to_srgb_reference(rgb: [u8; 3]) -> [u8; 3] {
     let linear = rgb.map(|v| (f64::from(v) / 255.0).powf(ADOBE_RGB_GAMMA));
     let columns = <[[f64; 3]; 3]>::from(ADOBE_RGB);
