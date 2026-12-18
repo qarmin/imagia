@@ -6,7 +6,7 @@ mod icon;
 mod iloc;
 #[cfg(feature = "jpeg2000")]
 mod jp2;
-#[cfg(feature = "jpeg")]
+#[cfg(any(feature = "jpeg", feature = "jpeg-lossless", feature = "jpeg-ls"))]
 mod jpeg;
 #[cfg(feature = "png")]
 mod png;
@@ -28,6 +28,10 @@ pub(crate) fn check(format: Format, bytes: &[u8]) -> Result<()> {
         Format::Png => png::check(bytes),
         #[cfg(feature = "jpeg")]
         Format::Jpeg => jpeg::check(bytes),
+        #[cfg(feature = "jpeg-lossless")]
+        Format::JpegLossless => jpeg::check(bytes),
+        #[cfg(feature = "jpeg-ls")]
+        Format::JpegLs => jpeg::check_jpeg_ls(bytes),
         #[cfg(feature = "gif")]
         Format::Gif => gif(bytes),
         #[cfg(feature = "webp")]

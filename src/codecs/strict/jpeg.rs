@@ -2,12 +2,31 @@ use super::broken;
 use crate::{Error, Result};
 
 /// Walks the markers: the entropy-coded data of every scan ends at a marker and the last marker is EOI; bytes after EOI are reported.
+#[allow(dead_code, reason = "unused when only JPEG-LS is enabled")]
 pub(super) fn check(bytes: &[u8]) -> Result<()> {
     anomalies(bytes).into_iter().next().map_or(Ok(()), Err)
 }
 
+/// JPEG-LS stuffs a zero bit after `FF` instead of a zero byte, so a byte below `0x80` after `FF` is entropy-coded data.
+#[cfg(feature = "jpeg-ls")]
+pub(super) fn check_jpeg_ls(bytes: &[u8]) -> Result<()> {
+    walk(bytes, Stuffing::Bit).into_iter().next().map_or(Ok(()), Err)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+#[allow(dead_code, reason = "unused when only JPEG-LS is enabled")]
+enum Stuffing {
+    Byte,
+    Bit,
+}
+
 /// A bad restart count of a scan does not stop the walk, so every scan is listed; a structural error or data after EOI ends the list.
+#[allow(dead_code, reason = "unused when only JPEG-LS is enabled")]
 pub(super) fn anomalies(bytes: &[u8]) -> Vec<Error> {
+    walk(bytes, Stuffing::Byte)
+}
+
+fn walk(bytes: &[u8], stuffing: Stuffing) -> Vec<Error> {
     let mut found = Vec::new();
     let bad = |m: &str| broken("jpeg", m);
     if !bytes.starts_with(&[0xFF, 0xD8]) {
@@ -57,7 +76,7 @@ pub(super) fn anomalies(bytes: &[u8]) -> Vec<Error> {
                 }
                 at += len;
                 if marker == 0xDA {
-                    let Some((end, restarts)) = scan_end(bytes, at) else {
+                    let Some((end, restarts)) = scan_end(bytes, at, stuffing) else {
                         found.push(bad("restart markers out of sequence"));
                         return found;
                     };
@@ -118,13 +137,14 @@ impl Frame {
 }
 
 /// End of the entropy-coded data at `at` and its restart marker count; `None` when the markers do not count 0 to 7 in order.
-fn scan_end(bytes: &[u8], mut at: usize) -> Option<(usize, usize)> {
+fn scan_end(bytes: &[u8], mut at: usize, stuffing: Stuffing) -> Option<(usize, usize)> {
     let mut expected = 0u8;
     let mut restarts = 0usize;
     while let Some(&b) = bytes.get(at) {
         if b == 0xFF {
             match bytes.get(at + 1) {
                 Some(0x00) => at += 2,
+                Some(&next) if stuffing == Stuffing::Bit && next < 0x80 => at += 2,
                 Some(&m @ 0xD0..=0xD7) => {
                     if m - 0xD0 != expected {
                         return None;
