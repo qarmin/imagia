@@ -48,3 +48,19 @@ fn higher_quality_lowers_the_error() {
     };
     assert!(error(90) > error(50) + 2.0);
 }
+
+#[test]
+fn odd_sizes_and_alpha_round_trip() {
+    for (w, h) in [(1usize, 1usize), (3, 17), (16, 16), (17, 5), (33, 31), (64, 1)] {
+        for channels in [3usize, 4] {
+            let data: Vec<u8> = (0..w * h * channels)
+                .map(|i| ((i * 37 + (i / w.max(1)) * 11) % 251) as u8)
+                .collect();
+            let color = if channels == 3 { ColorType::Rgb } else { ColorType::Rgba };
+            let source = Image::from_u8(w as u32, h as u32, color, data).unwrap();
+            let file = source.encode(Encode::WebpLossy { quality: 80 }).unwrap();
+            let decoded = Decode::new(&file).run().unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (w as u32, h as u32), "{w}x{h}");
+        }
+    }
+}
