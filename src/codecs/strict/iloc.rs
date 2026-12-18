@@ -1,4 +1,4 @@
-//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it and the primary item (`pitm`) has a location.
+//! HEIF and AVIF item location box: every extent stored in the file (construction method 0, no external data reference) lies inside it, the primary item (`pitm`) has a location and the located items are described by `iinf`.
 
 use super::broken;
 use crate::Result;
@@ -95,7 +95,44 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
     {
         return Err(bad("primary item has no location"));
     }
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    if sorted.windows(2).any(|w| w[0] == w[1]) {
+        return Err(bad("item id is located twice"));
+    }
+    if let Some(infos) = item_infos(meta) {
+        let mut listed = infos.clone();
+        listed.sort_unstable();
+        if listed.windows(2).any(|w| w[0] == w[1]) {
+            return Err(bad("item id is described twice"));
+        }
+        if ids.iter().any(|id| !infos.contains(id)) {
+            return Err(bad("located item is not described by iinf"));
+        }
+    }
     Ok(())
+}
+
+fn item_infos(meta: &[u8]) -> Option<Vec<u64>> {
+    let iinf = child(meta, *b"iinf", 0)?;
+    let version = *iinf.first()?;
+    let skip = FULL_BOX_HEADER + if version == 0 { 2 } else { 4 };
+    let mut at = skip;
+    let mut ids = Vec::new();
+    while let Some(head) = iinf.get(at..at + BOX_HEADER) {
+        let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        if size < BOX_HEADER + FULL_BOX_HEADER || head[4..8] != *b"infe" {
+            return None;
+        }
+        let body = iinf.get(at + BOX_HEADER..at + size)?;
+        let mut r = Reader {
+            bytes: body,
+            at: FULL_BOX_HEADER,
+        };
+        ids.push(r.uint(if *body.first()? >= 3 { 4 } else { 2 })?);
+        at += size;
+    }
+    Some(ids)
 }
 
 fn primary_item(meta: &[u8]) -> Option<u64> {
