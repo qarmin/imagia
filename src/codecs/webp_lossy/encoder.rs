@@ -458,11 +458,10 @@ impl<W: Write> Vp8Encoder<W> {
 
         // convert to zigzag and quantize
         // this is the only lossy part of the encoding
+        let levels = modes::quantise_block(block, i32::from(dc_quant), i32::from(ac_quant), first_coeff);
         let mut zigzag_block = [0i32; 16];
         for i in first_coeff..16 {
-            let zigzag_index = usize::from(ZIGZAG[i]);
-            let quant = if zigzag_index > 0 { ac_quant } else { dc_quant };
-            zigzag_block[i] = modes::quantise(block[zigzag_index], i32::from(quant));
+            zigzag_block[i] = levels[usize::from(ZIGZAG[i])];
         }
 
         // get index of last coefficient that isn't 0
@@ -831,20 +830,17 @@ impl<W: Write> Vp8Encoder<W> {
         let mut coeffs0 = get_coeffs0_from_block(&luma_blocks);
         // wht transform the y2 block and quantize it
         transform::wht4x4(&mut coeffs0);
-        for (index, value) in coeffs0.iter_mut().enumerate() {
-            let quant = if index > 0 { segment.y2ac } else { segment.y2dc };
-            *value = modes::quantise(*value, i32::from(quant));
-        }
+        coeffs0 = modes::quantise_block(&coeffs0, i32::from(segment.y2dc), i32::from(segment.y2ac), 0);
 
         // quantize the y blocks
         for y_block in luma_blocks.chunks_exact_mut(16) {
-            for (index, y_value) in y_block.iter_mut().enumerate() {
-                if index == 0 {
-                    *y_value = 0;
-                } else {
-                    *y_value = modes::quantise(*y_value, i32::from(segment.yac));
-                }
-            }
+            let block: [i32; 16] = (*y_block).try_into().expect("blocks of 16");
+            y_block.copy_from_slice(&modes::quantise_block(
+                &block,
+                i32::from(segment.ydc),
+                i32::from(segment.yac),
+                1,
+            ));
         }
 
         Luma16x16Coeffs {
@@ -985,9 +981,9 @@ impl<W: Write> Vp8Encoder<W> {
                 luma_blocks[block_index..][..16].copy_from_slice(&current_subblock);
 
                 // quantize and de-quantize the subblock
-                for (index, y_value) in current_subblock.iter_mut().enumerate() {
-                    let quant = if index > 0 { segment.yac } else { segment.ydc };
-                    *y_value = modes::quantise(*y_value, i32::from(quant)) * i32::from(quant);
+                let levels = modes::quantise_block(&current_subblock, i32::from(segment.ydc), i32::from(segment.yac), 0);
+                for (index, (y_value, level)) in current_subblock.iter_mut().zip(levels).enumerate() {
+                    *y_value = level * i32::from(if index > 0 { segment.yac } else { segment.ydc });
                 }
                 transform::idct4x4(&mut current_subblock);
                 add_residue(&mut y_with_border, &current_subblock, y0, x0, stride);
@@ -1078,10 +1074,13 @@ impl<W: Write> Vp8Encoder<W> {
         let segment = self.segments[0];
 
         for (block, coeff_block) in chroma_blocks.chunks_exact(16).zip(chroma_coeffs.chunks_exact_mut(16)) {
-            for ((index, &value), coeff) in block.iter().enumerate().zip(coeff_block.iter_mut()) {
-                let quant = if index > 0 { segment.uvac } else { segment.uvdc };
-                *coeff = modes::quantise(value, i32::from(quant));
-            }
+            let block: [i32; 16] = block.try_into().expect("blocks of 16");
+            coeff_block.copy_from_slice(&modes::quantise_block(
+                &block,
+                i32::from(segment.uvdc),
+                i32::from(segment.uvac),
+                0,
+            ));
         }
 
         chroma_coeffs

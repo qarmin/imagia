@@ -9,6 +9,7 @@ use std::io::Write;
 use std::sync::OnceLock;
 
 const LAMBDA_SCALE: f64 = 0.1;
+const QUANT_LAMBDA: f64 = 0.05;
 const NONZERO_BITS: f64 = 3.0;
 const LEVEL_BITS: f64 = 2.0;
 const ZERO_BITS: f64 = 0.8;
@@ -29,13 +30,70 @@ const SUBBLOCK_MODES: [IntraMode; 10] = [
     IntraMode::HU,
 ];
 
-/// Rounds to the nearest level; a dead zone was measured to cost more bytes than it saved at equal PSNR.
-pub(super) fn quantise(coeff: i32, step: i32) -> i32 {
-    let level = (coeff.abs() * 2 + step) / (step * 2);
-    level * coeff.signum()
+/// Levels of a block (natural order, like `block`) chosen by a search over the last non-zero level and the choice
+/// between the rounded level and the one below it, priced with the constant bit estimates of `rate`; scan positions
+/// below `first` stay zero.
+pub(super) fn quantise_block(block: &[i32; 16], dc_step: i32, ac_step: i32, first: usize) -> [i32; 16] {
+    let scan = |p: usize| usize::from(ZIGZAG[p]);
+    let step = |p: usize| f64::from(if scan(p) == 0 { dc_step } else { ac_step });
+    let value = |p: usize| f64::from(block[scan(p)].unsigned_abs()) / step(p);
+    let mut zero_cost = [0.0_f64; 17];
+    for p in first..16 {
+        zero_cost[p + 1] = zero_cost[p] + value(p).powi(2);
+    }
+    // States are scan positions plus one; `first` stands for no non-zero level yet.
+    let mut best = [f64::INFINITY; 17];
+    let mut from = [0_usize; 17];
+    let mut chosen = [0_i32; 17];
+    best[first] = 0.0;
+    for p in first..16 {
+        let x = value(p);
+        let rounded = (x + 0.5).floor() as i32;
+        for level in [rounded, rounded - 1] {
+            if level < 1 {
+                continue;
+            }
+            let bits = NONZERO_BITS + LEVEL_BITS * f64::from(level.unsigned_abs().ilog2());
+            let distortion = (x - f64::from(level)).powi(2);
+            for j in first..=p {
+                if !best[j].is_finite() {
+                    continue;
+                }
+                let cost = best[j]
+                    + (zero_cost[p] - zero_cost[j])
+                    + distortion
+                    + QUANT_LAMBDA * (bits + ZERO_BITS * (p - j) as f64);
+                if cost < best[p + 1] {
+                    best[p + 1] = cost;
+                    from[p + 1] = j;
+                    chosen[p + 1] = level;
+                }
+            }
+        }
+    }
+    let mut last = first;
+    let mut total = f64::INFINITY;
+    for j in first..=16 {
+        if !best[j].is_finite() {
+            continue;
+        }
+        let tail = zero_cost[16] - zero_cost[j];
+        let end = if j == 16 { 0.0 } else { QUANT_LAMBDA * END_OF_BLOCK_BITS };
+        if best[j] + tail + end < total {
+            total = best[j] + tail + end;
+            last = j;
+        }
+    }
+    let mut out = [0_i32; 16];
+    let mut at = last;
+    while at > first {
+        let p = at - 1;
+        out[scan(p)] = chosen[at] * block[scan(p)].signum();
+        at = from[at];
+    }
+    out
 }
 
-/// Bits of the blocks (16 levels each, raster order) in scan order up to the last non-zero level.
 fn rate(levels: &[i32]) -> f64 {
     levels
         .chunks_exact(16)
@@ -205,10 +263,7 @@ impl<W: Write> Vp8Encoder<W> {
                     }
                 }
                 transform::dct4x4(&mut block);
-                let mut levels = [0i32; 16];
-                for (i, (level, &c)) in levels.iter_mut().zip(&block).enumerate() {
-                    *level = quantise(c, i32::from(if i > 0 { segment.yac } else { segment.ydc }));
-                }
+                let levels = quantise_block(&block, i32::from(segment.ydc), i32::from(segment.yac), 0);
                 let (sx, sy) = (index % 4, index / 4);
                 let top = if sy == 0 { self.top_b_pred[mbx * 4 + sx] } else { modes[index - 4] };
                 let left = if sx == 0 { self.left_b_pred[sy] } else { modes[index - 1] };

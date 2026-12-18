@@ -111,7 +111,7 @@ Goal: a file checker and recovery path for czkawka (PR qarmin/czkawka#2130) that
 - Corpus: old-style LZW written by libtiff, truncated files.
 
 ### WebP
-- Lossy encoder (`webp_lossy/encoder.rs`): at equal PSNR the files are about 5 to 15 percent larger than `cwebp -m 4` at 40 dB (`scripts/webp_compare.sh` prints size and PSNR per quality). Missing: segments with their own quantisers, trellis quantisation and a real rate model in `encoder/modes.rs` (a count of non-zero levels stands in for it), the per macroblock and per mode filter strength search, SIMD. A better VP8L entropy image (tiles are clustered by residual size only).
+- Lossy encoder (`webp_lossy/encoder.rs`): at equal PSNR the files are about 5 to 15 percent larger than `cwebp -m 4` at 40 dB (`scripts/webp_compare.sh` prints size and PSNR per quality). Missing: segments with their own quantisers, a rate model that uses the real token probabilities and contexts (`quantise_block` and the mode choice use constant bit estimates) in `encoder/modes.rs` (a count of non-zero levels stands in for it), the per macroblock and per mode filter strength search, SIMD. A better VP8L entropy image (tiles are clustered by residual size only).
 - Corpus: odd `ANMF` combinations of lossy animation with alpha.
 
 ### OpenEXR
