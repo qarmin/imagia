@@ -393,7 +393,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let mut take = |n: usize| -> Result<&[u8]> {
         let part = packed
             .get(at..at.checked_add(n).ok_or_else(|| corrupt("bad DWA size"))?)
-            .ok_or_else(|| corrupt("truncated DWA block"))?;
+            .ok_or_else(|| corrupt("truncated DWA block").with_kind(crate::ErrorKind::Truncated))?;
         at += n;
         Ok(part)
     };

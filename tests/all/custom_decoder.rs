@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use imagia::{ColorType, CustomContext, CustomDecoder, Decode, Error, Image, Result, Scale};
+use imagia::{ColorType, CustomContext, CustomDecoder, Decode, Error, ErrorKind, Image, Result, Scale};
 
 struct Magic {
     name: &'static str,
@@ -38,6 +38,7 @@ impl CustomDecoder for Magic {
             return Some(Err(Error::Corrupt {
                 codec: "magic",
                 message: "claimed and refused".into(),
+                kind: ErrorKind::Corrupt,
             }));
         }
         let side = u32::from(rest[0]);

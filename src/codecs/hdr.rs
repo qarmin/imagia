@@ -24,7 +24,7 @@ fn line<'a>(bytes: &'a [u8], at: &mut usize) -> Option<&'a [u8]> {
 }
 
 fn read_scanline(bytes: &[u8], at: &mut usize, width: usize, out: &mut [[u8; 4]]) -> Result<()> {
-    let truncated = || corrupt("truncated pixel data");
+    let truncated = || corrupt("truncated pixel data").with_kind(crate::ErrorKind::Truncated);
     let head = bytes.get(*at..*at + 4).ok_or_else(truncated)?;
     let new_rle = (8..0x8000).contains(&width) && head[0] == 2 && head[1] == 2 && head[2] & 0x80 == 0;
     if new_rle {
@@ -98,13 +98,14 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_hdr(bytes) {
-        return Err(corrupt("not a Radiance file"));
+        return Err(corrupt("not a Radiance file").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut at = 0;
-    line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
+    line(bytes, &mut at).ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let mut xyze = false;
     loop {
-        let l = line(bytes, &mut at).ok_or_else(|| corrupt("truncated header"))?;
+        let l =
+            line(bytes, &mut at).ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         if l.is_empty() {
             break;
         }

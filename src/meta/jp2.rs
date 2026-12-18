@@ -51,7 +51,7 @@ impl Iterator for Boxes<'_> {
 impl Boxes<'_> {
     fn read(&self) -> Result<Item> {
         let at = self.at;
-        let truncated = || corrupt(CODEC, "truncated box");
+        let truncated = || corrupt(CODEC, "truncated box").with_kind(crate::ErrorKind::Truncated);
         let size = be32(self.bytes, at).ok_or_else(truncated)?;
         let tag: [u8; 4] = self
             .bytes
@@ -172,7 +172,8 @@ pub(crate) fn set_icc(bytes: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
     let mut new_body = body[..colr.start].to_vec();
     new_body.extend_from_slice(&new_colr);
     new_body.extend_from_slice(&body[colr.data.end..]);
-    let size = u32::try_from(new_body.len() + BOX_HEADER).map_err(|_| corrupt(CODEC, "header box too large"))?;
+    let size = u32::try_from(new_body.len() + BOX_HEADER)
+        .map_err(|_| corrupt(CODEC, "header box too large").with_kind(crate::ErrorKind::BadHeader))?;
     let mut out = bytes[..header.start].to_vec();
     out.extend_from_slice(&size.to_be_bytes());
     out.extend_from_slice(b"jp2h");

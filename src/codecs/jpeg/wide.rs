@@ -74,7 +74,10 @@ struct Bits<'a> {
 impl Bits<'_> {
     fn bit(&mut self) -> Result<u32> {
         if self.count == 0 {
-            let b = *self.data.get(self.pos).ok_or_else(|| corrupt("truncated scan"))?;
+            let b = *self
+                .data
+                .get(self.pos)
+                .ok_or_else(|| corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated))?;
             self.pos += 1;
             if b == 0xFF {
                 if self.data.get(self.pos) == Some(&0) {
@@ -123,7 +126,7 @@ impl Bits<'_> {
         let marker = self
             .data
             .get(self.pos..self.pos + 2)
-            .ok_or_else(|| corrupt("truncated scan"))?;
+            .ok_or_else(|| corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated))?;
         if marker[0] != 0xFF || !(0xD0..=0xD7).contains(&marker[1]) {
             return Err(corrupt("missing restart marker"));
         }
@@ -154,7 +157,7 @@ pub(super) struct Frame {
 fn be16(b: &[u8], at: usize) -> Result<usize> {
     b.get(at..at + 2)
         .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
-        .ok_or_else(|| corrupt("truncated segment"))
+        .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
@@ -192,7 +195,9 @@ fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(F
             continue;
         }
         let len = be16(data, at)?;
-        let seg = data.get(at + 2..at + len).ok_or_else(|| corrupt("truncated segment"))?;
+        let seg = data
+            .get(at + 2..at + len)
+            .ok_or_else(|| corrupt("truncated segment").with_kind(crate::ErrorKind::Truncated))?;
         at += len;
         match marker {
             0xDB => {

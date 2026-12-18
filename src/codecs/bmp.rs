@@ -11,13 +11,13 @@ const FILE_HEADER: usize = 14;
 fn le16(b: &[u8], at: usize) -> Result<u32> {
     b.get(at..at + 2)
         .map(|s| u32::from(u16::from_le_bytes([s[0], s[1]])))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated header"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn le32(b: &[u8], at: usize) -> Result<u32> {
     b.get(at..at + 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated header"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))
 }
 
 #[derive(Clone, Copy)]
@@ -74,7 +74,7 @@ struct Info {
 
 fn read_info(bytes: &[u8]) -> Result<Info> {
     if bytes.len() < FILE_HEADER + 12 || &bytes[..2] != b"BM" {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let data = le32(bytes, 10)? as usize;
     let header = le32(bytes, 14)? as usize;
@@ -136,7 +136,7 @@ fn read_info(bytes: &[u8]) -> Result<Info> {
             let at = start + k * entry;
             let e = bytes
                 .get(at..at + 3)
-                .ok_or_else(|| Error::corrupt(CODEC, "truncated palette"))?;
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated palette").with_kind(crate::ErrorKind::Truncated))?;
             palette.push([e[2], e[1], e[0]]);
         }
     }
@@ -176,7 +176,7 @@ fn rle_fill(info: &Info, data: &[u8], out: &mut [u8], row: &mut usize) -> Result
             out[y * w + x] = v;
         }
     };
-    let truncated = || Error::corrupt(CODEC, "truncated RLE data");
+    let truncated = || Error::corrupt(CODEC, "truncated RLE data").with_kind(crate::ErrorKind::Truncated);
     while pos < data.len() {
         *row = y;
         let (count, value) = (
@@ -342,7 +342,7 @@ fn pixel_rows(
         padded.resize(need, 0);
         return Ok(padded.into());
     }
-    Err(Error::corrupt(CODEC, "truncated pixel data"))
+    Err(Error::corrupt(CODEC, "truncated pixel data").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn decode_indexed(info: &Info, data: &[u8], row_of: impl Fn(usize) -> usize, partial: bool) -> Result<Image> {

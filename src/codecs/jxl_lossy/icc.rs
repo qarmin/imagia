@@ -62,7 +62,7 @@ pub(crate) fn embed(codestream: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
     }
     let body = codestream
         .strip_prefix(&SIGNATURE)
-        .ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "missing codestream signature").with_kind(crate::ErrorKind::BadHeader))?;
     let mut reader = BitReader::new(body);
     let header = ImageHeader::parse(&mut reader)?;
     let header_end = reader.bit_position();

@@ -112,7 +112,7 @@ fn boxes(format: Format, bytes: &[u8]) -> Result<()> {
 fn jxl_container(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("jxl", m);
     if !bytes.starts_with(&[0, 0, 0, 12, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A]) {
-        return Err(bad("bad signature box"));
+        return Err(bad("bad signature box").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut at = 12;
     let (mut seen_ftyp, mut whole, mut partial, mut next_index, mut finished) = (false, false, false, 0u32, false);
@@ -123,8 +123,14 @@ fn jxl_container(bytes: &[u8]) -> Result<()> {
         let (header, len) = match size {
             0 => (8, bytes.len() - at),
             1 => {
-                let large = bytes.get(at + 8..at + 16).ok_or_else(|| bad("truncated box header"))?;
-                let len = u64::from_be_bytes(large.try_into().map_err(|_| bad("truncated box header"))?);
+                let large = bytes
+                    .get(at + 8..at + 16)
+                    .ok_or_else(|| bad("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
+                let len = u64::from_be_bytes(
+                    large
+                        .try_into()
+                        .map_err(|_| bad("truncated box header").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 (16, usize::try_from(len).map_err(|_| bad("box too large"))?)
             }
             n => (8, n),
@@ -145,7 +151,9 @@ fn jxl_container(bytes: &[u8]) -> Result<()> {
             if whole || finished {
                 return Err(bad("jxlp after the last codestream box"));
             }
-            let index = payload.get(..4).ok_or_else(|| bad("jxlp box too short"))?;
+            let index = payload
+                .get(..4)
+                .ok_or_else(|| bad("jxlp box too short").with_kind(crate::ErrorKind::Truncated))?;
             let index = u32::from_be_bytes([index[0], index[1], index[2], index[3]]);
             if index & 0x7FFF_FFFF != next_index {
                 return Err(bad("jxlp boxes out of order"));
@@ -166,7 +174,7 @@ fn jxl_container(bytes: &[u8]) -> Result<()> {
         return Err(bad("last jxlp box is not flagged as last"));
     }
     if !stream_start.is_some_and(|s| s.starts_with(&[0xFF, 0x0A])) {
-        return Err(bad("codestream signature missing"));
+        return Err(bad("codestream signature missing").with_kind(crate::ErrorKind::BadHeader));
     }
     Ok(())
 }
@@ -193,7 +201,9 @@ fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
     let mut at = 0usize;
     let mut first = top;
     while at < bytes.len() {
-        let head = bytes.get(at..at + 8).ok_or_else(|| bad("truncated box header"))?;
+        let head = bytes
+            .get(at..at + 8)
+            .ok_or_else(|| bad("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
         let size = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as u64;
         let kind = &head[4..8];
         if first && matches!(format, Format::Avif | Format::Heif) && kind != b"ftyp" {
@@ -203,19 +213,25 @@ fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
         let (len, header) = match size {
             0 => ((bytes.len() - at) as u64, 8),
             1 => {
-                let large = bytes.get(at + 8..at + 16).ok_or_else(|| bad("truncated box header"))?;
+                let large = bytes
+                    .get(at + 8..at + 16)
+                    .ok_or_else(|| bad("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
                 (
-                    u64::from_be_bytes(large.try_into().map_err(|_| bad("truncated box header"))?),
+                    u64::from_be_bytes(
+                        large
+                            .try_into()
+                            .map_err(|_| bad("truncated box header").with_kind(crate::ErrorKind::Truncated))?,
+                    ),
                     16,
                 )
             }
             n => (n, 8),
         };
         if len < header {
-            return Err(bad("box smaller than its header"));
+            return Err(bad("box smaller than its header").with_kind(crate::ErrorKind::BadHeader));
         }
         if len > (bytes.len() - at) as u64 {
-            return Err(bad("box extends past the end of the file"));
+            return Err(bad("box extends past the end of the file").with_kind(crate::ErrorKind::Truncated));
         }
         let end = at + len as usize;
         if let Some(skip) = child_offset(format, kind)
@@ -223,7 +239,7 @@ fn walk(format: Format, bytes: &[u8], top: bool, depth: usize) -> Result<()> {
         {
             let inner = bytes
                 .get(at + header as usize + skip..end)
-                .ok_or_else(|| bad("box too short for its children"))?;
+                .ok_or_else(|| bad("box too short for its children").with_kind(crate::ErrorKind::Truncated))?;
             walk(format, inner, false, depth + 1)?;
         }
         at = end;
@@ -237,18 +253,27 @@ fn gif(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("gif", m);
     let sub_blocks = |mut at: usize| -> Result<usize> {
         loop {
-            let size = usize::from(*bytes.get(at).ok_or_else(|| bad("truncated data block"))?);
+            let size = usize::from(
+                *bytes
+                    .get(at)
+                    .ok_or_else(|| bad("truncated data block").with_kind(crate::ErrorKind::Truncated))?,
+            );
             at += 1 + size;
             if size == 0 {
                 return Ok(at);
             }
         }
     };
-    let flags = *bytes.get(10).ok_or_else(|| bad("truncated header"))?;
+    let flags = *bytes
+        .get(10)
+        .ok_or_else(|| bad("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let table = |flags: u8| if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
     let mut at = 13 + table(flags);
     loop {
-        match *bytes.get(at).ok_or_else(|| bad("missing trailer"))? {
+        match *bytes
+            .get(at)
+            .ok_or_else(|| bad("missing trailer").with_kind(crate::ErrorKind::Truncated))?
+        {
             0x3B => {
                 return if at + 1 == bytes.len() {
                     Ok(())
@@ -258,13 +283,15 @@ fn gif(bytes: &[u8]) -> Result<()> {
             }
             0x21 => at = sub_blocks(at + 2)?,
             0x2C => {
-                let flags = *bytes.get(at + 9).ok_or_else(|| bad("truncated image descriptor"))?;
+                let flags = *bytes
+                    .get(at + 9)
+                    .ok_or_else(|| bad("truncated image descriptor").with_kind(crate::ErrorKind::Truncated))?;
                 at = sub_blocks(at + 11 + table(flags))?;
             }
             _ => return Err(bad("unknown block")),
         }
         if at > bytes.len() {
-            return Err(bad("truncated data block"));
+            return Err(bad("truncated data block").with_kind(crate::ErrorKind::Truncated));
         }
     }
 }
@@ -273,10 +300,12 @@ fn gif(bytes: &[u8]) -> Result<()> {
 #[cfg(feature = "webp")]
 fn webp(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("webp", m);
-    let size = bytes.get(4..8).ok_or_else(|| bad("truncated header"))?;
+    let size = bytes
+        .get(4..8)
+        .ok_or_else(|| bad("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let end = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize + 8;
     if bytes.len() < end {
-        return Err(bad("file is shorter than the RIFF size"));
+        return Err(bad("file is shorter than the RIFF size").with_kind(crate::ErrorKind::Truncated));
     }
     if bytes.len() > end + (end & 1) {
         return Err(bad("data after the RIFF chunk"));
@@ -289,16 +318,18 @@ fn webp(bytes: &[u8]) -> Result<()> {
 fn bmp(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("bmp", m);
     if !bytes.starts_with(b"BM") {
-        return Err(bad("bad signature"));
+        return Err(bad("bad signature").with_kind(crate::ErrorKind::BadHeader));
     }
-    let size = bytes.get(2..6).ok_or_else(|| bad("truncated header"))?;
+    let size = bytes
+        .get(2..6)
+        .ok_or_else(|| bad("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let size = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize;
     if size == 0 || size == bytes.len() {
         Ok(())
     } else if size > bytes.len() {
-        Err(bad("file is shorter than the size field"))
+        Err(bad("file is shorter than the size field").with_kind(crate::ErrorKind::Truncated))
     } else {
-        Err(bad("data after the size given in the header"))
+        Err(bad("data after the size given in the header").with_kind(crate::ErrorKind::BadHeader))
     }
 }
 
@@ -306,7 +337,7 @@ fn bmp(bytes: &[u8]) -> Result<()> {
 #[cfg(feature = "qoi")]
 fn qoi(bytes: &[u8]) -> Result<()> {
     if bytes.len() < 22 || !bytes.ends_with(&[0, 0, 0, 0, 0, 0, 0, 1]) {
-        return Err(broken("qoi", "missing end marker"));
+        return Err(broken("qoi", "missing end marker").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(())
 }
@@ -315,7 +346,9 @@ fn qoi(bytes: &[u8]) -> Result<()> {
 #[cfg(feature = "psd")]
 fn psd(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("psd", m);
-    let head = bytes.get(..26).ok_or_else(|| bad("truncated header"))?;
+    let head = bytes
+        .get(..26)
+        .ok_or_else(|| bad("truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let big = match u16::from_be_bytes([head[4], head[5]]) {
         1 => false,
         2 => true,
@@ -332,7 +365,8 @@ fn psd(bytes: &[u8]) -> Result<()> {
     };
     let mut at = 26_u64;
     for (index, width_of_length) in [(0, 4), (1, 4), (2, if big { 8 } else { 4 })] {
-        let length = be(at as usize, width_of_length).ok_or_else(|| bad("truncated section length"))?;
+        let length = be(at as usize, width_of_length)
+            .ok_or_else(|| bad("truncated section length").with_kind(crate::ErrorKind::Truncated))?;
         at = at.saturating_add(width_of_length as u64).saturating_add(length);
         if at > bytes.len() as u64 {
             return Err(bad(["color mode data", "image resources", "layer and mask info"][index]));
@@ -348,8 +382,8 @@ fn psd(bytes: &[u8]) -> Result<()> {
             let table = channels * height;
             let mut total = body as u64 + table * count_size as u64;
             for row in 0..table {
-                let count =
-                    be(body + (row as usize) * count_size, count_size).ok_or_else(|| bad("truncated row counts"))?;
+                let count = be(body + (row as usize) * count_size, count_size)
+                    .ok_or_else(|| bad("truncated row counts").with_kind(crate::ErrorKind::Truncated))?;
                 total += count;
             }
             total
@@ -357,7 +391,9 @@ fn psd(bytes: &[u8]) -> Result<()> {
         _ => return Ok(()),
     };
     match (bytes.len() as u64).cmp(&expected) {
-        std::cmp::Ordering::Less => Err(bad("file is shorter than the image data")),
+        std::cmp::Ordering::Less => {
+            Err(bad("file is shorter than the image data").with_kind(crate::ErrorKind::Truncated))
+        }
         std::cmp::Ordering::Greater => Err(bad("data after the image data")),
         std::cmp::Ordering::Equal => Ok(()),
     }
@@ -400,8 +436,10 @@ impl<'a> PnmTokens<'a> {
 fn pnm(bytes: &[u8]) -> Result<()> {
     let bad = |m: &str| broken("pnm", m);
     let mut tokens = PnmTokens { bytes, at: 0 };
-    let magic = tokens.token().ok_or_else(|| bad("missing magic"))?;
-    let missing = || bad("truncated header");
+    let magic = tokens
+        .token()
+        .ok_or_else(|| bad("missing magic").with_kind(crate::ErrorKind::BadHeader))?;
+    let missing = || bad("truncated header").with_kind(crate::ErrorKind::Truncated);
     let expected = match magic {
         b"P1" | b"P2" | b"P3" => {
             let width = tokens.number().ok_or_else(missing)?;
@@ -415,8 +453,12 @@ fn pnm(bytes: &[u8]) -> Result<()> {
                 count += if magic == b"P1" { token.len() as u64 } else { 1 };
             }
             return match count.cmp(&(width * height * channels)) {
-                std::cmp::Ordering::Less => Err(bad("fewer samples than the header says")),
-                std::cmp::Ordering::Greater => Err(bad("more samples than the header says")),
+                std::cmp::Ordering::Less => {
+                    Err(bad("fewer samples than the header says").with_kind(crate::ErrorKind::BadHeader))
+                }
+                std::cmp::Ordering::Greater => {
+                    Err(bad("more samples than the header says").with_kind(crate::ErrorKind::BadHeader))
+                }
                 std::cmp::Ordering::Equal => Ok(()),
             };
         }
@@ -461,7 +503,7 @@ fn pnm(bytes: &[u8]) -> Result<()> {
     };
     let data = bytes.len().saturating_sub(tokens.at + 1) as u64;
     match data.cmp(&expected) {
-        std::cmp::Ordering::Less => Err(bad("file is shorter than the raster")),
+        std::cmp::Ordering::Less => Err(bad("file is shorter than the raster").with_kind(crate::ErrorKind::Truncated)),
         std::cmp::Ordering::Greater => Err(bad("data after the raster")),
         std::cmp::Ordering::Equal => Ok(()),
     }
@@ -477,7 +519,8 @@ fn dds(bytes: &[u8]) -> Result<()> {
                 "file is shorter than the mip chain ({} of {expected} bytes)",
                 bytes.len()
             ),
-        )),
+        )
+        .with_kind(crate::ErrorKind::Truncated)),
         Some(expected) if expected < bytes.len() => Err(broken(
             "dds",
             &format!("data after the mip chain ({} of {expected} bytes)", bytes.len()),

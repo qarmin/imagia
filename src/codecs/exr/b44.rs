@@ -53,12 +53,16 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         if channel.is_half() {
             for by in (0..h).step_by(4) {
                 for bx in (0..w).step_by(4) {
-                    let head = packed.get(at..at + 3).ok_or_else(|| corrupt("truncated B44 block"))?;
+                    let head = packed
+                        .get(at..at + 3)
+                        .ok_or_else(|| corrupt("truncated B44 block").with_kind(crate::ErrorKind::Truncated))?;
                     let mut s = if head[2] >= 13 << 2 {
                         at += 3;
                         [from_ordered(u16::from_be_bytes([head[0], head[1]])); 16]
                     } else {
-                        let b = packed.get(at..at + 14).ok_or_else(|| corrupt("truncated B44 block"))?;
+                        let b = packed
+                            .get(at..at + 14)
+                            .ok_or_else(|| corrupt("truncated B44 block").with_kind(crate::ErrorKind::Truncated))?;
                         at += 14;
                         unpack14(b)
                     };
@@ -76,7 +80,9 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
         } else {
             let row = w * channel.size();
             for y in 0..h {
-                let src = packed.get(at..at + row).ok_or_else(|| corrupt("truncated B44 block"))?;
+                let src = packed
+                    .get(at..at + row)
+                    .ok_or_else(|| corrupt("truncated B44 block").with_kind(crate::ErrorKind::Truncated))?;
                 out[y * line_bytes + channel_offset..][..row].copy_from_slice(src);
                 at += row;
             }

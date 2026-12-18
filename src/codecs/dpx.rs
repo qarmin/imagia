@@ -32,12 +32,12 @@ impl Order {
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if bytes.len() < 812 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let o = Order(match &bytes[..4] {
         b"SDPX" => true,
         b"XPDS" => false,
-        _ => return Err(Error::corrupt(CODEC, "missing header")),
+        _ => return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader)),
     });
     let (offset, elements) = (o.u32(bytes, 4), o.u16(bytes, 770));
     let (w, h) = (o.u32(bytes, 772), o.u32(bytes, 776));
@@ -88,7 +88,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     };
     let data = bytes
         .get(start..start + row_stride * h)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))?;
     let mut out: Vec<u16> = Vec::with_capacity(samples_per_row * h);
     for row in data.chunks_exact(row_stride) {
         match (depth, packing) {

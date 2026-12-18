@@ -12,11 +12,12 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
     }
     let mut at = 0;
     while at < bytes.len() {
-        let size = be32(bytes, at).ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+        let size =
+            be32(bytes, at).ok_or_else(|| corrupt(CODEC, "truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let tag: [u8; 4] = bytes
             .get(at + 4..at + 8)
             .and_then(|t| t.try_into().ok())
-            .ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+            .ok_or_else(|| corrupt(CODEC, "truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let (header, total) = match size {
             0 => (8, bytes.len() - at),
             1 => {
@@ -25,7 +26,7 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
                     .and_then(|w| w.try_into().ok())
                     .map(u64::from_be_bytes)
                     .and_then(|w| usize::try_from(w).ok())
-                    .ok_or_else(|| corrupt(CODEC, "truncated box"))?;
+                    .ok_or_else(|| corrupt(CODEC, "truncated box").with_kind(crate::ErrorKind::Truncated))?;
                 (16, wide)
             }
             n => (8, n),

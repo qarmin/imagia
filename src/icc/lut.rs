@@ -30,7 +30,7 @@ pub(super) struct Lut {
 pub(super) fn short(d: &[u8], at: usize) -> Result<u16> {
     d.get(at..at + 2)
         .map(|s| u16::from_be_bytes([s[0], s[1]]))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated lookup table"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated lookup table").with_kind(crate::ErrorKind::Truncated))
 }
 
 pub(super) fn table_curve(values: impl Iterator<Item = f32>) -> Curve {

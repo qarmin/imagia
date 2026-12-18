@@ -319,7 +319,7 @@ impl Decoder {
     /// Checks the ANS final state and that the reader did not run past its data.
     pub(crate) fn finalize(&self, r: &BitReader) -> Result<()> {
         if r.overrun() {
-            return Err(corrupt("truncated entropy coded stream"));
+            return Err(corrupt("truncated entropy coded stream").with_kind(crate::ErrorKind::Truncated));
         }
         if let Code::Ans(_) = *self.code
             && self.ans_state != ANS_FINAL_STATE

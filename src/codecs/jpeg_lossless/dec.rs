@@ -57,9 +57,9 @@ impl Huffman {
             let count = usize::from(bits[len - 1]);
             valoffset[len] = k as i32 - code;
             for _ in 0..count {
-                let symbol = *values
-                    .get(k)
-                    .ok_or_else(|| corrupt("Huffman table shorter than its counts"))?;
+                let symbol = *values.get(k).ok_or_else(|| {
+                    corrupt("Huffman table shorter than its counts").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 if code >= 1 << len {
                     return Err(corrupt("Huffman code overflow"));
                 }
@@ -461,7 +461,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
             if partial && !planes.is_empty() {
                 break;
             }
-            return Err(corrupt("segment past the end"));
+            return Err(corrupt("segment past the end").with_kind(crate::ErrorKind::Truncated));
         };
         match marker {
             0xC3 | 0xCB | 0xC7 | 0xCF if differential_ok || matches!(marker, 0xC3 | 0xCB) => {
@@ -930,7 +930,7 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
         ]));
         let seg = data
             .get(at + 4..at + 2 + len)
-            .ok_or_else(|| corrupt("segment past the end"))?;
+            .ok_or_else(|| corrupt("segment past the end").with_kind(crate::ErrorKind::Truncated))?;
         match marker {
             0xC3 => {
                 if seg.len() < 6 {

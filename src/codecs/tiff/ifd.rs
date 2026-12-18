@@ -105,7 +105,7 @@ impl<'a> Ifd<'a> {
         let b = at
             .checked_add(2)
             .and_then(|end| self.data.get(at..end))
-            .ok_or_else(|| corrupt("truncated file"))?;
+            .ok_or_else(|| corrupt("truncated file").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u16::from_le_bytes([b[0], b[1]])
         } else {
@@ -117,7 +117,7 @@ impl<'a> Ifd<'a> {
         let b = at
             .checked_add(4)
             .and_then(|end| self.data.get(at..end))
-            .ok_or_else(|| corrupt("truncated file"))?;
+            .ok_or_else(|| corrupt("truncated file").with_kind(crate::ErrorKind::Truncated))?;
         let b = [b[0], b[1], b[2], b[3]];
         Ok(if self.little {
             u32::from_le_bytes(b)
@@ -130,7 +130,7 @@ impl<'a> Ifd<'a> {
         let b = at
             .checked_add(8)
             .and_then(|end| self.data.get(at..end))
-            .ok_or_else(|| corrupt("truncated file"))?;
+            .ok_or_else(|| corrupt("truncated file").with_kind(crate::ErrorKind::Truncated))?;
         let b = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
         Ok(if self.little {
             u64::from_le_bytes(b)

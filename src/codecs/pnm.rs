@@ -37,11 +37,13 @@ impl<'a> Tokens<'a> {
     }
 
     fn number(&mut self) -> Result<u32> {
-        let token = self.token().ok_or_else(|| Error::corrupt(CODEC, "truncated header"))?;
+        let token = self
+            .token()
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))?;
         std::str::from_utf8(token)
             .ok()
             .and_then(|t| t.parse().ok())
-            .ok_or_else(|| Error::corrupt(CODEC, "bad number in header"))
+            .ok_or_else(|| Error::corrupt(CODEC, "bad number in header").with_kind(crate::ErrorKind::BadHeader))
     }
 
     fn binary_start(&self) -> usize {
@@ -63,7 +65,9 @@ struct Header {
 fn parse_pam(t: &mut Tokens) -> Result<Header> {
     let (mut width, mut height, mut depth, mut maxval) = (0, 0, 0, 0);
     loop {
-        let key = t.token().ok_or_else(|| Error::corrupt(CODEC, "truncated PAM header"))?;
+        let key = t
+            .token()
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated PAM header").with_kind(crate::ErrorKind::Truncated))?;
         match key {
             b"ENDHDR" => break,
             b"WIDTH" => width = t.number()?,
@@ -76,7 +80,7 @@ fn parse_pam(t: &mut Tokens) -> Result<Header> {
                     t.at += 1;
                 }
             }
-            _ => return Err(Error::corrupt(CODEC, "unknown PAM header field")),
+            _ => return Err(Error::corrupt(CODEC, "unknown PAM header field").with_kind(crate::ErrorKind::BadHeader)),
         }
     }
     let color = match depth {
@@ -127,11 +131,13 @@ fn expand_xv332(index: u8) -> [u8; 3] {
 
 fn parse_header(bytes: &[u8]) -> Result<Header> {
     let mut t = Tokens { bytes, at: 0 };
-    let magic = t.token().ok_or_else(|| Error::corrupt(CODEC, "missing magic"))?;
+    let magic = t
+        .token()
+        .ok_or_else(|| Error::corrupt(CODEC, "missing magic").with_kind(crate::ErrorKind::BadHeader))?;
     let kind = match magic {
         [b'P', k @ b'1'..=b'7'] => *k,
         [b'P', b'F' | b'f'] => return Err(Error::unsupported(CODEC, "float samples (PFM)")),
-        _ => return Err(Error::corrupt(CODEC, "bad magic")),
+        _ => return Err(Error::corrupt(CODEC, "bad magic").with_kind(crate::ErrorKind::BadHeader)),
     };
     if kind == b'7' {
         let after_magic = t.at;
@@ -167,7 +173,9 @@ fn bit_length(maxval: u32) -> u8 {
 
 fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     let mut t = Tokens { bytes, at: 0 };
-    let magic = t.token().ok_or_else(|| Error::corrupt(CODEC, "missing magic"))?;
+    let magic = t
+        .token()
+        .ok_or_else(|| Error::corrupt(CODEC, "missing magic").with_kind(crate::ErrorKind::BadHeader))?;
     let color = if magic == b"PF" {
         ColorType::Rgb
     } else {
@@ -180,7 +188,7 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| Error::corrupt(CODEC, "bad PFM scale"))?;
     if w == 0 || h == 0 || scale == 0.0 || !scale.is_finite() {
-        return Err(Error::corrupt(CODEC, "bad PFM header"));
+        return Err(Error::corrupt(CODEC, "bad PFM header").with_kind(crate::ErrorKind::BadHeader));
     }
     options.limits.check(w, h, color.channels(), 2)?;
     let little = scale < 0.0;
@@ -197,7 +205,7 @@ fn decode_pfm(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
         &padded[..body_len]
     } else {
         data.get(..body_len)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data"))?
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated pixel data").with_kind(crate::ErrorKind::Truncated))?
     };
     let mut out = vec![0f32; row * h];
     for (y, line) in body.chunks_exact(row * 4).enumerate() {
@@ -277,7 +285,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     } else {
         data
     };
-    let truncated = || Error::corrupt(CODEC, "truncated data");
+    let truncated = || Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated);
     if h.xv332 {
         let indices = data.get(..count / 3).ok_or_else(truncated)?;
         let rgb = indices.iter().flat_map(|&i| expand_xv332(i)).collect();

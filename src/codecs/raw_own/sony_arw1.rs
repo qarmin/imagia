@@ -105,7 +105,7 @@ pub(super) fn decode(data: &[u8], width: usize, rows: usize) -> Result<Vec<u16>>
             out[row * width + col] = (sum & 0xFFF) as u16;
         }
         if bits.exhausted() {
-            return Err(corrupt("Sony ARW stream ends early"));
+            return Err(corrupt("Sony ARW stream ends early").with_kind(crate::ErrorKind::Truncated));
         }
     }
     Ok(out)

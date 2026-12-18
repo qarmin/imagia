@@ -80,7 +80,8 @@ pub(super) fn section_bytes<'a>(data: &'a [u8], start: usize, toc: &Toc, section
     let entry = toc.entry(section);
     let begin = start.checked_add(entry.offset).ok_or_else(|| bad("section offset"))?;
     let end = begin.checked_add(entry.size).ok_or_else(|| bad("section size"))?;
-    data.get(begin..end).ok_or_else(|| bad("truncated frame"))
+    data.get(begin..end)
+        .ok_or_else(|| bad("truncated frame").with_kind(crate::ErrorKind::Truncated))
 }
 
 /// Decodes a modular frame starting at byte `at` of `data` (the codestream after the signature and preamble).
@@ -92,7 +93,10 @@ pub(crate) fn decode_modular_frame(
     threads: usize,
     partial: bool,
 ) -> Result<ModularFrame> {
-    let mut head = BitReader::new(data.get(at..).ok_or_else(|| bad("truncated frame"))?);
+    let mut head = BitReader::new(
+        data.get(at..)
+            .ok_or_else(|| bad("truncated frame").with_kind(crate::ErrorKind::Truncated))?,
+    );
     let header = FrameHeader::parse(&mut head, image)?;
     if header.encoding != Encoding::Modular {
         return Err(Error::unsupported(CODEC, "VarDCT frames"));
@@ -107,7 +111,7 @@ pub(crate) fn decode_modular_frame(
     let start = at + head.bit_position() / 8;
     let size = start - at + toc.total_size;
     if start + toc.total_size > data.len() && (!partial || toc.is_single()) {
-        return Err(bad("truncated frame"));
+        return Err(bad("truncated frame").with_kind(crate::ErrorKind::Truncated));
     }
 
     let num_lf = header.num_lf_groups();

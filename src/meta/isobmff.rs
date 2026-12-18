@@ -43,17 +43,20 @@ fn boxes(bytes: &[u8], range: Range<usize>) -> Result<Vec<BoxAt>> {
     let mut out = Vec::new();
     let mut at = range.start;
     while at + 8 <= range.end {
-        let size = be(bytes, at, 4).ok_or_else(|| corrupt("truncated box"))?;
+        let size = be(bytes, at, 4).ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let kind: [u8; 4] = bytes
             .get(at + 4..at + 8)
             .and_then(|k| k.try_into().ok())
-            .ok_or_else(|| corrupt("truncated box"))?;
+            .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let (header, total) = match size {
             0 => (8, range.end - at),
             1 => (
                 16,
-                usize::try_from(be(bytes, at + 8, 8).ok_or_else(|| corrupt("truncated box"))?)
-                    .map_err(|_| corrupt("box too large"))?,
+                usize::try_from(
+                    be(bytes, at + 8, 8)
+                        .ok_or_else(|| corrupt("truncated box").with_kind(crate::ErrorKind::Truncated))?,
+                )
+                .map_err(|_| corrupt("box too large"))?,
             ),
             n => (8, n as usize),
         };
@@ -282,7 +285,9 @@ fn parse(bytes: &[u8]) -> Result<Parsed> {
     let children = boxes(bytes, body.start + 4..body.end)?;
     let iinf = find(&children, *b"iinf").ok_or_else(|| corrupt("no iinf box"))?.clone();
     let iloc = find(&children, *b"iloc").ok_or_else(|| corrupt("no iloc box"))?.clone();
-    let version = *bytes.get(iinf.body().start).ok_or_else(|| corrupt("truncated iinf"))?;
+    let version = *bytes
+        .get(iinf.body().start)
+        .ok_or_else(|| corrupt("truncated iinf").with_kind(crate::ErrorKind::Truncated))?;
     let count_size = if version == 0 { 2 } else { 4 };
     let infos = boxes(bytes, iinf.body().start + 4 + count_size..iinf.end)?
         .iter()
@@ -398,7 +403,8 @@ fn rebuild_iref(bytes: &[u8], b: &BoxAt, removed: &[u32]) -> Result<Vec<u8>> {
     let id_size = if version == 0 { 2 } else { 4 };
     let mut out = bytes[b.body().start..b.body().start + 4].to_vec();
     for reference in boxes(bytes, b.body().start + 4..b.end)? {
-        let from = be(bytes, reference.body().start, id_size).ok_or_else(|| corrupt("truncated iref"))? as u32;
+        let from = be(bytes, reference.body().start, id_size)
+            .ok_or_else(|| corrupt("truncated iref").with_kind(crate::ErrorKind::Truncated))? as u32;
         if !removed.contains(&from) {
             out.extend_from_slice(&bytes[reference.start..reference.end]);
         }

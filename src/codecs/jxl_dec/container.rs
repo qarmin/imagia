@@ -21,9 +21,9 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
         let (header, size) = match size32 {
             0 => (8usize, bytes.len() - at),
             1 => {
-                let large = bytes
-                    .get(at + 8..at + 16)
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated box header"))?;
+                let large = bytes.get(at + 8..at + 16).ok_or_else(|| {
+                    Error::corrupt(CODEC, "truncated box header").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 let size = u64::from_be_bytes(large.try_into().expect("8 bytes"));
                 (
                     16usize,
@@ -39,13 +39,15 @@ pub(crate) fn codestream(bytes: &[u8]) -> Result<Cow<'_, [u8]>> {
         let body = bytes.get(at + header..end.min(bytes.len()));
         match kind {
             b"jxlc" => {
-                let body = body.ok_or_else(|| Error::corrupt(CODEC, "truncated jxlc box"))?;
+                let body = body.ok_or_else(|| {
+                    Error::corrupt(CODEC, "truncated jxlc box").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 return Ok(Cow::Borrowed(body));
             }
             b"jxlp" => {
-                let body = body
-                    .filter(|b| b.len() >= 4)
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated jxlp box"))?;
+                let body = body.filter(|b| b.len() >= 4).ok_or_else(|| {
+                    Error::corrupt(CODEC, "truncated jxlp box").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 joined.extend_from_slice(&body[4..]);
                 parts += 1;
                 if body[0] & 0x80 != 0 {
@@ -80,9 +82,9 @@ pub(crate) fn replace_codestream(bytes: &[u8], codestream: &[u8]) -> Result<Vec<
         let size = match size32 {
             0 => bytes.len() - at,
             1 => {
-                let large = bytes
-                    .get(at + 8..at + 16)
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated box header"))?;
+                let large = bytes.get(at + 8..at + 16).ok_or_else(|| {
+                    Error::corrupt(CODEC, "truncated box header").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 usize::try_from(u64::from_be_bytes(large.try_into().expect("8 bytes")))
                     .map_err(|_| Error::corrupt(CODEC, "box size"))?
             }

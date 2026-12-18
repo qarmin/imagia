@@ -44,8 +44,12 @@ fn boxes(data: &[u8]) -> Result<Vec<([u8; 4], &[u8])>> {
         if length == 1 {
             let large = data
                 .get(pos + 8..pos + 16)
-                .ok_or_else(|| corrupt("truncated box header"))?;
-            length = u64::from_be_bytes(large.try_into().map_err(|_| corrupt("box header"))?) as usize;
+                .ok_or_else(|| corrupt("truncated box header").with_kind(crate::ErrorKind::Truncated))?;
+            length = u64::from_be_bytes(
+                large
+                    .try_into()
+                    .map_err(|_| corrupt("box header").with_kind(crate::ErrorKind::BadHeader))?,
+            ) as usize;
             header = 16;
         } else if length == 0 {
             length = data.len() - pos;

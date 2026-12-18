@@ -540,7 +540,7 @@ impl<'a> BitReader<'a> {
         } else if zeros == escape {
             Ok(self.read(qbpp) + 1)
         } else if self.overrun() {
-            Err(corrupt("truncated scan"))
+            Err(corrupt("truncated scan").with_kind(crate::ErrorKind::Truncated))
         } else {
             Err(corrupt("bad Golomb code"))
         }

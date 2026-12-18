@@ -51,10 +51,12 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
     let components = u16::from_be_bytes([siz[CSIZ_AT], siz[CSIZ_AT + 1]]);
     let bad = |m: &str| broken(codec, m);
     if be32(ihdr, 0) != Some(y.saturating_sub(y0)) || be32(ihdr, 4) != Some(x.saturating_sub(x0)) {
-        return Err(bad("image header size differs from the codestream"));
+        return Err(bad("image header size differs from the codestream").with_kind(crate::ErrorKind::BadHeader));
     }
     if u16::from_be_bytes([ihdr[8], ihdr[9]]) != components {
-        return Err(bad("image header component count differs from the codestream"));
+        return Err(
+            bad("image header component count differs from the codestream").with_kind(crate::ErrorKind::BadHeader)
+        );
     }
     Ok(())
 }

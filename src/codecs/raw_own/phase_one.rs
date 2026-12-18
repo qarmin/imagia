@@ -67,11 +67,12 @@ impl<'a> Directory<'a> {
         let at = at.ok_or_else(|| corrupt("IIQ directory offset"))?;
         let count = dir
             .u32_at(at)
-            .ok_or_else(|| corrupt("IIQ directory outside the file"))? as usize;
+            .ok_or_else(|| corrupt("IIQ directory outside the file").with_kind(crate::ErrorKind::Truncated))?
+            as usize;
         let table = at
             .checked_add(8)
             .and_then(|start| data.get(start..start.checked_add(count.checked_mul(16)?)?))
-            .ok_or_else(|| corrupt("IIQ directory outside the file"))?;
+            .ok_or_else(|| corrupt("IIQ directory outside the file").with_kind(crate::ErrorKind::Truncated))?;
         dir.entries = table
             .as_chunks::<16>()
             .0
@@ -279,7 +280,7 @@ pub(super) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<RawMosaic>
         .map(|c| (dir.word(*c) as usize).saturating_add(data_at))
         .collect();
     if starts.len() < height || starts.iter().any(|&s| s >= bytes.len()) {
-        return Err(corrupt("IIQ row offsets outside the file"));
+        return Err(corrupt("IIQ row offsets outside the file").with_kind(crate::ErrorKind::Truncated));
     }
     let curve: Vec<u16> = match format {
         RawFormat::Large | RawFormat::SmallV2 => Vec::new(),

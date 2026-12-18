@@ -444,7 +444,7 @@ pub(crate) fn decode_channel(
             prev_grad = gradient_property;
         }
         if r.overrun() {
-            return Err(Error::corrupt(CODEC, "truncated modular stream"));
+            return Err(Error::corrupt(CODEC, "truncated modular stream").with_kind(crate::ErrorKind::Truncated));
         }
     }
     Ok(())

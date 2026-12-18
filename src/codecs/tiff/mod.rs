@@ -178,11 +178,16 @@ fn packbits(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         match n {
             0..=127 => {
                 let n = n as usize + 1;
-                out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated PackBits data"))?);
+                out.extend_from_slice(
+                    data.get(at..at + n)
+                        .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 at += n;
             }
             -127..=-1 => {
-                let b = *data.get(at).ok_or_else(|| corrupt("truncated PackBits data"))?;
+                let b = *data
+                    .get(at)
+                    .ok_or_else(|| corrupt("truncated PackBits data").with_kind(crate::ErrorKind::Truncated))?;
                 at += 1;
                 out.resize(out.len() + (1 - i16::from(n)) as usize, b);
             }
@@ -445,7 +450,7 @@ fn chunk_job<'a>(
     let data = offset
         .checked_add(count)
         .and_then(|end| bytes.get(offset..end))
-        .ok_or_else(|| corrupt("strip or tile outside the file"))?;
+        .ok_or_else(|| corrupt("strip or tile outside the file").with_kind(crate::ErrorKind::Truncated))?;
     Ok(ChunkJob {
         plane,
         x0,
@@ -1250,7 +1255,9 @@ fn old_style_jpeg_chunks(
                 .ok()
                 .zip(usize::try_from(count).ok())
                 .and_then(|(start, len)| bytes.get(start..start.checked_add(len)?))
-                .ok_or_else(|| corrupt("old-style JPEG chunk outside the file"))?;
+                .ok_or_else(|| {
+                    corrupt("old-style JPEG chunk outside the file").with_kind(crate::ErrorKind::Truncated)
+                })?;
             let mut stream = old_style_jpeg_header(ifd, bytes, chunk_w, rows)?;
             stream.extend_from_slice(data);
             stream.extend_from_slice(&[0xFF, 0xD9]);
@@ -1421,7 +1428,9 @@ fn decode_ifd(ifd: &Ifd, bytes: &[u8], options: &DecodeOptions, want_float: bool
     if let Some((sh, sv)) = planar_subsampling
         && (size.0 % sh != 0 || size.1 % sv != 0 && (tiled || size.1 < height))
     {
-        return Err(corrupt("chunk size is not a multiple of the chroma subsampling"));
+        return Err(
+            corrupt("chunk size is not a multiple of the chroma subsampling").with_kind(crate::ErrorKind::BadHeader)
+        );
     }
     // Early tiled writers (libtiff's own quad-tile.tif and cramps-tile.tif) kept the tile offsets in the strip tags
     let (offsets, counts) = if tiled && ifd.ints(324).is_some() {

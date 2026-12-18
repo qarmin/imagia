@@ -28,14 +28,21 @@ fn read_boxes(data: &[u8]) -> Result<Vec<RawBox<'_>>> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < data.len() {
-        let head = data.get(at..at + 8).ok_or_else(|| bad("truncated box"))?;
+        let head = data
+            .get(at..at + 8)
+            .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let size32 = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
         let kind = [head[4], head[5], head[6], head[7]];
         let (header, total) = match size32 {
             0 => (8, data.len() - at),
             1 => {
-                let ext = data.get(at + 8..at + 16).ok_or_else(|| bad("truncated box"))?;
-                let big = u64::from_be_bytes(ext.try_into().map_err(|_| bad("truncated box"))?);
+                let ext = data
+                    .get(at + 8..at + 16)
+                    .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
+                let big = u64::from_be_bytes(
+                    ext.try_into()
+                        .map_err(|_| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 (16, usize::try_from(big).map_err(|_| bad("box too large"))?)
             }
             n => (8, n as usize),
@@ -46,7 +53,7 @@ fn read_boxes(data: &[u8]) -> Result<Vec<RawBox<'_>>> {
         let end = at
             .checked_add(total)
             .filter(|&e| e <= data.len())
-            .ok_or_else(|| bad("truncated box"))?;
+            .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         out.push(RawBox {
             kind,
             body: &data[at + header..end],
@@ -70,8 +77,14 @@ impl<'a> Rd<'a> {
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(n).ok_or_else(|| bad("truncated box"))?;
-        let s = self.d.get(self.at..end).ok_or_else(|| bad("truncated box"))?;
+        let end = self
+            .at
+            .checked_add(n)
+            .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
+        let s = self
+            .d
+            .get(self.at..end)
+            .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         self.at = end;
         Ok(s)
     }
@@ -92,18 +105,23 @@ impl<'a> Rd<'a> {
             4 => Ok(u64::from(self.u32()?)),
             8 => {
                 let s = self.take(8)?;
-                Ok(u64::from_be_bytes(s.try_into().map_err(|_| bad("truncated box"))?))
+                Ok(u64::from_be_bytes(s.try_into().map_err(|_| {
+                    bad("truncated box").with_kind(crate::ErrorKind::Truncated)
+                })?))
             }
             _ => Err(unsupported("iloc field size")),
         }
     }
 
     fn cstring(&mut self) -> Result<&'a [u8]> {
-        let rest = self.d.get(self.at..).ok_or_else(|| bad("truncated box"))?;
+        let rest = self
+            .d
+            .get(self.at..)
+            .ok_or_else(|| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
         let n = rest
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| bad("unterminated string"))?;
+            .ok_or_else(|| bad("unterminated string").with_kind(crate::ErrorKind::Truncated))?;
         self.at += n + 1;
         Ok(&rest[..n])
     }
@@ -202,7 +220,10 @@ fn parse_infe<'a>(raw: &'a [u8], body: &'a [u8]) -> Result<Infe<'a>> {
         2 | 3 => {
             let id = if version == 2 { u32::from(r.u16()?) } else { r.u32()? };
             r.u16()?;
-            let kind: [u8; 4] = r.take(4)?.try_into().map_err(|_| bad("truncated box"))?;
+            let kind: [u8; 4] = r
+                .take(4)?
+                .try_into()
+                .map_err(|_| bad("truncated box").with_kind(crate::ErrorKind::Truncated))?;
             r.cstring()?;
             let content_type = if &kind == b"mime" { r.cstring()? } else { &[][..] };
             (id, kind, content_type)

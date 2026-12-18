@@ -26,8 +26,14 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let end = self.at.checked_add(n).ok_or_else(|| corrupt("truncated header"))?;
-        let s = self.b.get(self.at..end).ok_or_else(|| corrupt("truncated header"))?;
+        let end = self
+            .at
+            .checked_add(n)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
+        let s = self
+            .b
+            .get(self.at..end)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         self.at = end;
         Ok(s)
     }
@@ -38,11 +44,14 @@ impl<'a> Reader<'a> {
     }
 
     fn cstring(&mut self) -> Result<&'a [u8]> {
-        let rest = self.b.get(self.at..).ok_or_else(|| corrupt("truncated header"))?;
+        let rest = self
+            .b
+            .get(self.at..)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         let end = rest
             .iter()
             .position(|&b| b == 0)
-            .ok_or_else(|| corrupt("unterminated string"))?;
+            .ok_or_else(|| corrupt("unterminated string").with_kind(crate::ErrorKind::Truncated))?;
         self.at += end + 1;
         Ok(&rest[..end])
     }
@@ -137,10 +146,15 @@ fn rle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>> {
         at += 1;
         if count < 0 {
             let n = (-count) as usize;
-            out.extend_from_slice(data.get(at..at + n).ok_or_else(|| corrupt("truncated RLE data"))?);
+            out.extend_from_slice(
+                data.get(at..at + n)
+                    .ok_or_else(|| corrupt("truncated RLE data").with_kind(crate::ErrorKind::Truncated))?,
+            );
             at += n;
         } else {
-            let value = *data.get(at).ok_or_else(|| corrupt("truncated RLE data"))?;
+            let value = *data
+                .get(at)
+                .ok_or_else(|| corrupt("truncated RLE data").with_kind(crate::ErrorKind::Truncated))?;
             at += 1;
             out.resize(out.len() + count as usize + 1, value);
         }
@@ -353,7 +367,7 @@ fn layout_of(channels: &[Channel]) -> Result<(Vec<usize>, ColorType)> {
 
 pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<FloatImage> {
     if !is_exr(bytes) {
-        return Err(corrupt("bad magic"));
+        return Err(corrupt("bad magic").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut r = Reader { b: bytes, at: 4 };
     let version = r.i32()?;
@@ -376,9 +390,9 @@ pub(crate) fn decode_float(bytes: &[u8], options: &DecodeOptions) -> Result<Floa
         let index = parts.iter().position(|p| !p.deep).unwrap_or(0);
         let mut skipped = 0usize;
         for part in &parts[..index.min(parts.len())] {
-            let count = part
-                .chunk_count
-                .ok_or_else(|| corrupt("multi-part header without chunkCount"))?;
+            let count = part.chunk_count.ok_or_else(|| {
+                corrupt("multi-part header without chunkCount").with_kind(crate::ErrorKind::BadHeader)
+            })?;
             skipped = skipped.checked_add(count).ok_or_else(|| corrupt("bad chunk count"))?;
         }
         let chosen = parts.into_iter().nth(index);

@@ -10,26 +10,26 @@ pub(super) fn check(bytes: &[u8]) -> Result<()> {
 pub(super) fn anomalies(bytes: &[u8]) -> Vec<Error> {
     let bad = |m: &str| broken("png", m);
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return vec![bad("bad signature")];
+        return vec![bad("bad signature").with_kind(crate::ErrorKind::BadHeader)];
     }
     let mut found = Vec::new();
     let mut at = 8;
     loop {
         let Some(head) = bytes.get(at..at + 8) else {
-            found.push(bad("missing IEND chunk"));
+            found.push(bad("missing IEND chunk").with_kind(crate::ErrorKind::Truncated));
             return found;
         };
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = &head[4..8];
         let (Some(body), Some(crc)) = (bytes.get(at + 8..at + 8 + len), bytes.get(at + 8 + len..at + 12 + len)) else {
-            found.push(bad("truncated chunk"));
+            found.push(bad("truncated chunk").with_kind(crate::ErrorKind::Truncated));
             return found;
         };
         if u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != crate::codecs::png::crc32(&[kind, body]) {
-            found.push(bad(&format!(
-                "bad CRC in {} at offset {at}",
-                String::from_utf8_lossy(kind)
-            )));
+            found.push(
+                bad(&format!("bad CRC in {} at offset {at}", String::from_utf8_lossy(kind)))
+                    .with_kind(crate::ErrorKind::BadChecksum),
+            );
         }
         at += 12 + len;
         if kind == b"IEND" {

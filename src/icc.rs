@@ -95,7 +95,7 @@ struct Profile {
 fn be32(d: &[u8], at: usize) -> Result<u32> {
     d.get(at..at + 4)
         .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated profile"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated profile").with_kind(crate::ErrorKind::Truncated))
 }
 
 fn fixed(d: &[u8], at: usize) -> Result<f64> {
@@ -108,7 +108,7 @@ fn tag(icc: &[u8], sig: [u8; 4]) -> Result<Option<&[u8]>> {
         let at = 132 + 12 * i;
         let entry = icc
             .get(at..at + 12)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated tag table"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated tag table").with_kind(crate::ErrorKind::Truncated))?;
         if entry[..4] == sig {
             let offset = be32(icc, at + 4)? as usize;
             let size = be32(icc, at + 8)? as usize;

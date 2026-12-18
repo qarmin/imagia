@@ -21,12 +21,12 @@ pub(super) fn anomalies(bytes: &[u8]) -> Vec<Error> {
             at += 1;
         }
         if bytes.get(at) != Some(&0xFF) || at + 1 >= bytes.len() {
-            let message = if at >= bytes.len() || at + 1 >= bytes.len() {
-                "missing EOI marker"
+            let error = if at >= bytes.len() || at + 1 >= bytes.len() {
+                bad("missing EOI marker").with_kind(crate::ErrorKind::Truncated)
             } else {
-                "garbage between markers"
+                bad("garbage between markers")
             };
-            found.push(bad(message));
+            found.push(error);
             return found;
         }
         let marker = bytes[at + 1];
@@ -41,12 +41,12 @@ pub(super) fn anomalies(bytes: &[u8]) -> Vec<Error> {
             0x01 | 0xD0..=0xD8 => {}
             _ => {
                 let Some(len) = bytes.get(at..at + 2) else {
-                    found.push(bad("truncated segment"));
+                    found.push(bad("truncated segment").with_kind(crate::ErrorKind::Truncated));
                     return found;
                 };
                 let len = usize::from(u16::from_be_bytes([len[0], len[1]]));
                 if len < 2 || at + len > bytes.len() {
-                    found.push(bad("truncated segment"));
+                    found.push(bad("truncated segment").with_kind(crate::ErrorKind::Truncated));
                     return found;
                 }
                 let segment = &bytes[at + 2..at + len];

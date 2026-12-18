@@ -52,7 +52,7 @@ fn craw(data: &[u8], width: usize, height: usize, curve: &[u16]) -> Result<Vec<u
         return Err(unsupported("Sony compressed raw width not a multiple of 32"));
     }
     if data.len() < width * height {
-        return Err(corrupt("Sony compressed raw shorter than its rows"));
+        return Err(corrupt("Sony compressed raw shorter than its rows").with_kind(crate::ErrorKind::Truncated));
     }
     let mut out = vec![0_u16; width * height];
     for (row_in, row_out) in data.chunks_exact(width).zip(out.chunks_exact_mut(width)) {
@@ -182,7 +182,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, options: &DecodeOptions) -> Result<RawMosa
             let data = offset
                 .checked_add(len)
                 .and_then(|end| tiff.data.get(offset..end))
-                .ok_or_else(|| corrupt("strip outside the file"))?;
+                .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
             let pixels = width * height;
             if len >= pixels * 2 {
                 data.as_chunks::<2>().0[..pixels]

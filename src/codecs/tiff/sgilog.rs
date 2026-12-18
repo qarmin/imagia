@@ -337,7 +337,9 @@ pub(super) fn decode(ifd: &Ifd, bytes: &[u8], (width, height): (usize, usize), p
         let end = start
             .saturating_add(usize::try_from(count).unwrap_or(usize::MAX))
             .min(bytes.len());
-        let data = bytes.get(start..end).ok_or_else(|| corrupt("block outside the file"))?;
+        let data = bytes
+            .get(start..end)
+            .ok_or_else(|| corrupt("block outside the file").with_kind(crate::ErrorKind::Truncated))?;
         let rows = if tiled {
             block_height
         } else {

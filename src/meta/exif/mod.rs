@@ -155,7 +155,7 @@ impl Exif {
         let little = match tiff.get(..4) {
             Some(b"II*\0") => true,
             Some(b"MM\0*") => false,
-            _ => return Err(corrupt("not a TIFF header")),
+            _ => return Err(corrupt("not a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
         };
         let exif = Self {
             data: tiff.to_vec(),
@@ -402,7 +402,10 @@ impl Exif {
     /// The directories in the order primary, thumbnail, Exif, GPS, interoperability; broken sub-directories are skipped.
     fn tables(&self) -> Result<Vec<Table>> {
         let e = self.e();
-        let offset = e.u32(&self.data, 4).ok_or_else(|| corrupt("truncated header"))? as usize;
+        let offset = e
+            .u32(&self.data, 4)
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?
+            as usize;
         let primary = self.read_table(Ifd::Primary, offset, 4)?;
         let mut tables = Vec::new();
         let next_field = primary.next_field();

@@ -20,7 +20,7 @@ fn legacy_side(kind: &[u8]) -> Option<usize> {
 
 /// Three channels of `side * side` bytes, run-length coded one after the other (`it32` has four zero bytes first).
 fn unpack_legacy(payload: &[u8], side: usize) -> Result<Vec<u8>> {
-    let truncated = || Error::corrupt(CODEC, "truncated icon data");
+    let truncated = || Error::corrupt(CODEC, "truncated icon data").with_kind(crate::ErrorKind::Truncated);
     let pixels = side * side;
     let mut at = if side == 128 { 4 } else { 0 };
     let mut out = Vec::with_capacity(pixels * 3);
@@ -66,7 +66,7 @@ fn decode_legacy(side: usize, payload: &[u8], mask: Option<&[u8]>) -> Result<Ima
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !bytes.starts_with(b"icns") || bytes.len() < 8 {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut best: Option<&[u8]> = None;
     let mut legacy: Vec<(usize, &[u8])> = Vec::new();
@@ -76,11 +76,11 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     while at + 8 <= bytes.len() {
         let size = u32::from_be_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
         if size < 8 {
-            return Err(Error::corrupt(CODEC, "chunk smaller than its header"));
+            return Err(Error::corrupt(CODEC, "chunk smaller than its header").with_kind(crate::ErrorKind::BadHeader));
         }
         let payload = bytes
             .get(at + 8..at.saturating_add(size).min(bytes.len()))
-            .ok_or_else(|| Error::corrupt(CODEC, "chunk outside the file"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "chunk outside the file").with_kind(crate::ErrorKind::Truncated))?;
         if payload.starts_with(b"\x89PNG") {
             if best.is_none_or(|b| payload.len() > b.len()) {
                 best = Some(payload);

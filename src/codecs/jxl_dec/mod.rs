@@ -66,9 +66,9 @@ pub(crate) fn embed_icc(bytes: &[u8], profile: &[u8]) -> Result<Vec<u8>> {
 /// Preamble of the first codestream in `bytes` (container or bare).
 pub(crate) fn read_header(bytes: &[u8]) -> Result<Preamble> {
     let stream = container::codestream(bytes)?;
-    let body = stream
-        .strip_prefix(&[0xFF, 0x0A])
-        .ok_or_else(|| crate::Error::corrupt("jxl", "missing codestream signature"))?;
+    let body = stream.strip_prefix(&[0xFF, 0x0A]).ok_or_else(|| {
+        crate::Error::corrupt("jxl", "missing codestream signature").with_kind(crate::ErrorKind::BadHeader)
+    })?;
     read_preamble(&mut BitReader::new(body))
 }
 

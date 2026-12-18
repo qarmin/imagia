@@ -35,13 +35,17 @@ pub(super) fn insert_position(bytes: &[u8]) -> Option<usize> {
 /// The end of the sub-block chain starting at `at`, including the terminator.
 fn skip_sub_blocks(bytes: &[u8], mut at: usize) -> Result<usize> {
     loop {
-        let len = usize::from(*bytes.get(at).ok_or_else(|| corrupt(CODEC, "truncated sub-block"))?);
+        let len = usize::from(
+            *bytes
+                .get(at)
+                .ok_or_else(|| corrupt(CODEC, "truncated sub-block").with_kind(crate::ErrorKind::Truncated))?,
+        );
         at += 1 + len;
         if len == 0 {
             return Ok(at);
         }
         if at > bytes.len() {
-            return Err(corrupt(CODEC, "truncated sub-block"));
+            return Err(corrupt(CODEC, "truncated sub-block").with_kind(crate::ErrorKind::Truncated));
         }
     }
 }
@@ -51,13 +55,17 @@ fn color_table(flags: u8) -> usize {
 }
 
 pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
-    let flags = *bytes.get(10).ok_or_else(|| corrupt(CODEC, "truncated header"))?;
+    let flags = *bytes
+        .get(10)
+        .ok_or_else(|| corrupt(CODEC, "truncated header").with_kind(crate::ErrorKind::Truncated))?;
     let mut at = 13 + color_table(flags);
     while let Some(&introducer) = bytes.get(at) {
         match introducer {
             0x3B => return Ok(()),
             0x21 => {
-                let label = *bytes.get(at + 1).ok_or_else(|| corrupt(CODEC, "truncated extension"))?;
+                let label = *bytes
+                    .get(at + 1)
+                    .ok_or_else(|| corrupt(CODEC, "truncated extension").with_kind(crate::ErrorKind::Truncated))?;
                 match label {
                     0xFE => {
                         let end = skip_sub_blocks(bytes, at + 2)?;
@@ -70,15 +78,18 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
                         at = end;
                     }
                     0xFF => {
-                        let id_len =
-                            usize::from(*bytes.get(at + 2).ok_or_else(|| corrupt(CODEC, "truncated extension"))?);
+                        let id_len = usize::from(*bytes.get(at + 2).ok_or_else(|| {
+                            corrupt(CODEC, "truncated extension").with_kind(crate::ErrorKind::Truncated)
+                        })?);
                         let id_end = at + 3 + id_len;
-                        let id = bytes
-                            .get(at + 3..id_end)
-                            .ok_or_else(|| corrupt(CODEC, "truncated extension"))?;
+                        let id = bytes.get(at + 3..id_end).ok_or_else(|| {
+                            corrupt(CODEC, "truncated extension").with_kind(crate::ErrorKind::Truncated)
+                        })?;
                         let (end, payload_end) = if id == XMP_ID {
-                            let trailer = find_trailer(&bytes[id_end..])
-                                .ok_or_else(|| corrupt(CODEC, "XMP block without its magic trailer"))?;
+                            let trailer = find_trailer(&bytes[id_end..]).ok_or_else(|| {
+                                corrupt(CODEC, "XMP block without its magic trailer")
+                                    .with_kind(crate::ErrorKind::BadHeader)
+                            })?;
                             (id_end + trailer + TRAILER_LEN, id_end + trailer)
                         } else {
                             let end = skip_sub_blocks(bytes, id_end)?;
@@ -103,9 +114,9 @@ pub(super) fn scan(bytes: &[u8], out: &mut Vec<Segment>) -> Result<()> {
                 }
             }
             0x2C => {
-                let flags = *bytes
-                    .get(at + 9)
-                    .ok_or_else(|| corrupt(CODEC, "truncated image descriptor"))?;
+                let flags = *bytes.get(at + 9).ok_or_else(|| {
+                    corrupt(CODEC, "truncated image descriptor").with_kind(crate::ErrorKind::Truncated)
+                })?;
                 at = skip_sub_blocks(bytes, at + 11 + color_table(flags))?;
             }
             _ => return Err(corrupt(CODEC, "unknown block")),

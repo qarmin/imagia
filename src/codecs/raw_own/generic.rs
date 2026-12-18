@@ -55,7 +55,7 @@ fn strip_bytes(tiff: &Tiff<'_>, ifd: &Ifd) -> Result<Vec<u8>> {
             .ok()
             .zip(usize::try_from(len).ok())
             .and_then(|(o, l)| tiff.data.get(o..o.checked_add(l)?))
-            .ok_or_else(|| corrupt("strip outside the file"))?;
+            .ok_or_else(|| corrupt("strip outside the file").with_kind(crate::ErrorKind::Truncated))?;
         data.extend_from_slice(strip);
     }
     Ok(data)
@@ -141,7 +141,7 @@ pub(super) fn decode(tiff: &Tiff<'_>, maker: Maker, options: &DecodeOptions) -> 
                 samples::unpack(&packed, 12, false, width, &mut out)?;
             }
             if out.len() != pixels {
-                return Err(corrupt("Epson raw data too short"));
+                return Err(corrupt("Epson raw data too short").with_kind(crate::ErrorKind::Truncated));
             }
             out
         }

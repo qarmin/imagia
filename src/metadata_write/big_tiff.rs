@@ -83,7 +83,8 @@ pub(crate) fn edit(bytes: &[u8], changes: Vec<Change>) -> Result<Vec<u8>> {
 /// pointers updated.
 pub(crate) fn edit_tree(bytes: &[u8], tree: &[(Ifd, Change)]) -> Result<Vec<u8>> {
     let little = bytes[0] == b'I';
-    let primary = first_directory(bytes).ok_or_else(|| corrupt("truncated BigTIFF header"))?;
+    let primary = first_directory(bytes)
+        .ok_or_else(|| corrupt("truncated BigTIFF header").with_kind(crate::ErrorKind::Truncated))?;
     let exif = pointer(bytes, primary, TAG_EXIF_IFD);
     let take = |ifd: Ifd| {
         tree.iter()
@@ -130,7 +131,10 @@ pub(crate) fn edit_tree(bytes: &[u8], tree: &[(Ifd, Change)]) -> Result<Vec<u8>>
 fn rewrite(bytes: &[u8], out: &mut Vec<u8>, ifd: Option<usize>, changes: &[Change]) -> Result<u64> {
     let little = bytes[0] == b'I';
     let put = |v: u64, size: usize| put(little, v, size);
-    let read = |at: usize, size: usize| uint(bytes, at, size).ok_or_else(|| corrupt("truncated BigTIFF directory"));
+    let read = |at: usize, size: usize| {
+        uint(bytes, at, size)
+            .ok_or_else(|| corrupt("truncated BigTIFF directory").with_kind(crate::ErrorKind::Truncated))
+    };
     let to_usize = |v: u64| usize::try_from(v).map_err(|_| corrupt("BigTIFF offset out of range"));
     let (ifd, count, next) = match ifd {
         Some(ifd) => {
@@ -150,7 +154,7 @@ fn rewrite(bytes: &[u8], out: &mut Vec<u8>, ifd: Option<usize>, changes: &[Chang
         if !changes.iter().any(|c| c.tag == tag) {
             let rest = bytes
                 .get(at + 2..at + ENTRY_SIZE)
-                .ok_or_else(|| corrupt("truncated BigTIFF directory"))?;
+                .ok_or_else(|| corrupt("truncated BigTIFF directory").with_kind(crate::ErrorKind::Truncated))?;
             entries.push((tag, rest));
         }
     }

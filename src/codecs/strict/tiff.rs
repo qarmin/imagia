@@ -28,7 +28,9 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
         _ => return Err(bad("bad byte order mark")),
     };
     let u16_at = |at: usize| -> Result<u64> {
-        let b = bytes.get(at..at + 2).ok_or_else(|| bad("truncated IFD"))?;
+        let b = bytes
+            .get(at..at + 2)
+            .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?;
         Ok(u64::from(if little {
             u16::from_le_bytes([b[0], b[1]])
         } else {
@@ -38,7 +40,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
     let u32_at = |at: usize| -> Result<u64> {
         let b: [u8; 4] = bytes
             .get(at..at + 4)
-            .ok_or_else(|| bad("truncated IFD"))?
+            .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
             .unwrap_or_default();
         Ok(u64::from(if little {
@@ -50,7 +52,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
     let u64_at = |at: usize| -> Result<u64> {
         let b: [u8; 8] = bytes
             .get(at..at + 8)
-            .ok_or_else(|| bad("truncated IFD"))?
+            .ok_or_else(|| bad("truncated IFD").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
             .unwrap_or_default();
         Ok(if little {
@@ -99,7 +101,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
             let data = if total > inline {
                 let offset = if big { u64_at(value)? } else { u32_at(value)? };
                 if offset.checked_add(total).is_none_or(|end| end > bytes.len() as u64) {
-                    found.push(bad("entry value outside the file"));
+                    found.push(bad("entry value outside the file").with_kind(crate::ErrorKind::Truncated));
                     continue;
                 }
                 usize::try_from(offset).map_err(|_| bad("entry offset out of range"))?
@@ -143,7 +145,7 @@ fn walk(bytes: &[u8], found: &mut Vec<Error>) -> Result<()> {
                     .zip(lengths)
                     .any(|(&o, &l)| o.checked_add(l).is_none_or(|end| end > bytes.len() as u64))
             {
-                found.push(bad("strip or tile outside the file"));
+                found.push(bad("strip or tile outside the file").with_kind(crate::ErrorKind::Truncated));
             }
         }
         let link = entries + usize::try_from(count).map_err(|_| bad("too many entries"))? * entry_len;

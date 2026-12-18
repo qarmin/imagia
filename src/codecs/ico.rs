@@ -9,19 +9,19 @@ const CODEC: &str = "ico";
 fn le32(b: &[u8], at: usize) -> Result<usize> {
     b.get(at..at + 4)
         .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize)
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))
 }
 
 pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     if !looks_like_ico(bytes) {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let count = usize::from(u16::from_le_bytes([bytes[4], bytes[5]]));
     let mut best: Option<(usize, usize, usize)> = None;
     for k in 0..count {
         let e = bytes
             .get(6 + 16 * k..22 + 16 * k)
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated directory"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated directory").with_kind(crate::ErrorKind::Truncated))?;
         let side = |v: u8| if v == 0 { 256 } else { usize::from(v) };
         let area = side(e[0]) * side(e[1]);
         let (size, offset) = (le32(e, 8)?, le32(e, 12)?);
@@ -32,7 +32,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
     let (_, size, offset) = best.ok_or_else(|| Error::corrupt(CODEC, "no images"))?;
     let payload = bytes
         .get(offset..offset.saturating_add(size).min(bytes.len()))
-        .ok_or_else(|| Error::corrupt(CODEC, "image outside the file"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "image outside the file").with_kind(crate::ErrorKind::Truncated))?;
     if payload.starts_with(b"\x89PNG") {
         return Decode::new(payload).limits(options.limits).format(Format::Png).run();
     }
@@ -49,7 +49,7 @@ fn decode_dib(dib: &[u8], options: &DecodeOptions) -> Result<Image> {
     let bpp = dib
         .get(14..16)
         .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
-        .ok_or_else(|| Error::corrupt(CODEC, "truncated DIB"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "truncated DIB").with_kind(crate::ErrorKind::Truncated))?;
     let (compression, used) = (le32(dib, 16)?, le32(dib, 32)?);
     if width == 0 || height == 0 || width > 4096 {
         return Err(Error::corrupt(CODEC, "bad image size"));

@@ -12,7 +12,8 @@ const FLAG_XMP: u8 = 0x04;
 fn chunks(bytes: &[u8], mut each: impl FnMut(&[u8], usize, usize)) -> Result<()> {
     let mut at = 12;
     while at + 8 <= bytes.len() {
-        let len = le32(bytes, at + 4).ok_or_else(|| corrupt(CODEC, "truncated chunk"))?;
+        let len = le32(bytes, at + 4)
+            .ok_or_else(|| corrupt(CODEC, "truncated chunk").with_kind(crate::ErrorKind::Truncated))?;
         let end = at
             .checked_add(8)
             .and_then(|e| e.checked_add(len))

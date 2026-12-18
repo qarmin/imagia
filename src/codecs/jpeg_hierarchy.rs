@@ -124,10 +124,10 @@ pub(crate) fn split(data: &[u8]) -> Result<(Dhp, Vec<HierFrame>)> {
             .get(at + 2..at + 4)
             .map(|s| usize::from(u16::from_be_bytes([s[0], s[1]])))
             .filter(|&len| len >= 2)
-            .ok_or_else(|| corrupt("truncated marker"))?;
+            .ok_or_else(|| corrupt("truncated marker").with_kind(crate::ErrorKind::Truncated))?;
         let segment = data
             .get(at..at + 2 + len)
-            .ok_or_else(|| corrupt("segment past the end"))?;
+            .ok_or_else(|| corrupt("segment past the end").with_kind(crate::ErrorKind::Truncated))?;
         let body = &segment[4..];
         let mut next = at + 2 + len;
         match marker {

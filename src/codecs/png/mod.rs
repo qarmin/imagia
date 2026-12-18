@@ -163,7 +163,7 @@ pub(crate) struct Chunks<'a> {
 impl<'a> Chunks<'a> {
     pub(crate) fn new(bytes: &'a [u8]) -> Result<Self> {
         if !bytes.starts_with(SIGNATURE) {
-            return Err(corrupt("bad signature"));
+            return Err(corrupt("bad signature").with_kind(crate::ErrorKind::BadHeader));
         }
         Ok(Self {
             bytes,
@@ -245,7 +245,8 @@ impl<'a> Iterator for Chunks<'a> {
         self.at += 12 + len;
         let critical = kind[0] & 0x20 == 0;
         if critical && !self.lenient && u32::from_be_bytes([crc[0], crc[1], crc[2], crc[3]]) != crc32(&[&kind, body]) {
-            return Some(Err(corrupt(format!("bad CRC in {}", String::from_utf8_lossy(&kind)))));
+            return Some(Err(corrupt(format!("bad CRC in {}", String::from_utf8_lossy(&kind)))
+                .with_kind(crate::ErrorKind::BadChecksum)));
         }
         Some(Ok((kind, body)))
     }
@@ -906,7 +907,7 @@ fn decode_pixels(info: &Info, w: u32, h: u32, zdata: &[u8], options: &DecodeOpti
     };
     if raw.len() < expected {
         if !options.partial {
-            return Err(corrupt("image data is truncated"));
+            return Err(corrupt("image data is truncated").with_kind(crate::ErrorKind::Truncated));
         }
         if plan.len() == 1 {
             crate::report::record_rows(raw.len() / (1 + stride_of(wu)), hu);
@@ -1190,7 +1191,7 @@ fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
 /// Puts iCCP, eXIf and an XMP iTXt chunk right after IHDR, replacing chunks of those kinds already in the file.
 pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec<u8>> {
     if !bytes.starts_with(SIGNATURE) {
-        return Err(corrupt("missing signature"));
+        return Err(corrupt("missing signature").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut out = SIGNATURE.to_vec();
     let mut at = 8;
@@ -1198,7 +1199,9 @@ pub(crate) fn embed_metadata(bytes: &[u8], meta: &crate::Metadata) -> Result<Vec
     while let Some(head) = bytes.get(at..at + 8) {
         let len = be32(bytes, at) as usize;
         let end = at + 12 + len;
-        let chunk = bytes.get(at..end).ok_or_else(|| corrupt("truncated chunk"))?;
+        let chunk = bytes
+            .get(at..end)
+            .ok_or_else(|| corrupt("truncated chunk").with_kind(crate::ErrorKind::Truncated))?;
         let kind: [u8; 4] = [head[4], head[5], head[6], head[7]];
         let body = &chunk[8..8 + len];
         let replaced = (meta.icc.is_some() && &kind == b"iCCP")

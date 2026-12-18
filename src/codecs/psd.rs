@@ -23,7 +23,7 @@ impl<'a> Reader<'a> {
                         .checked_add(n)
                         .ok_or_else(|| Error::corrupt(CODEC, "length overflows"))?,
             )
-            .ok_or_else(|| Error::corrupt(CODEC, "truncated data"))?;
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated data").with_kind(crate::ErrorKind::Truncated))?;
         self.at += n;
         Ok(s)
     }
@@ -48,16 +48,21 @@ fn packbits(src: &[u8], out: &mut Vec<u8>, wanted: usize) -> Result<()> {
     let start = out.len();
     let mut at = 0;
     while out.len() - start < wanted {
-        let n = *src.get(at).ok_or_else(|| Error::corrupt(CODEC, "truncated row"))? as i8;
+        let n = *src
+            .get(at)
+            .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?
+            as i8;
         at += 1;
         if n >= 0 {
             let run = src
                 .get(at..at + n as usize + 1)
-                .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?;
             out.extend_from_slice(run);
             at += n as usize + 1;
         } else if n != -128 {
-            let v = *src.get(at).ok_or_else(|| Error::corrupt(CODEC, "truncated row"))?;
+            let v = *src
+                .get(at)
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))?;
             at += 1;
             out.resize(out.len() + (1 - i16::from(n)) as usize, v);
         }
@@ -242,13 +247,13 @@ enum Decoded {
 fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
     let mut r = Reader { b: bytes, at: 0 };
     if r.take(4)? != b"8BPS" {
-        return Err(Error::corrupt(CODEC, "missing header"));
+        return Err(Error::corrupt(CODEC, "missing header").with_kind(crate::ErrorKind::BadHeader));
     }
     let version = r.u16()?;
     r.take(6)?;
     let (channels, h, w, depth, mode) = (r.u16()?, r.u32()?, r.u32()?, r.u16()?, r.u16()?);
     if !(1..=2).contains(&version) || w == 0 || h == 0 || channels == 0 || channels > 56 {
-        return Err(Error::corrupt(CODEC, "bad header"));
+        return Err(Error::corrupt(CODEC, "bad header").with_kind(crate::ErrorKind::BadHeader));
     }
     let mode = match (mode, depth) {
         (0, 1) => Mode::Bitmap,
@@ -320,13 +325,13 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
                 }
             }
             if counts.len() < channels * h && !options.partial {
-                return Err(Error::corrupt(CODEC, "truncated row counts"));
+                return Err(Error::corrupt(CODEC, "truncated row counts").with_kind(crate::ErrorKind::Truncated));
             }
             let mut start = r.at;
             for (n, &count) in counts.iter().enumerate().take(wanted * h) {
                 let packed = bytes
                     .get(start..start.saturating_add(count))
-                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row"))
+                    .ok_or_else(|| Error::corrupt(CODEC, "truncated row").with_kind(crate::ErrorKind::Truncated))
                     .and_then(|row| packbits(row, &mut planes, row_len));
                 match packed {
                     Ok(()) => {}

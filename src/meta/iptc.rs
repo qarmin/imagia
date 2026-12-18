@@ -35,7 +35,7 @@ impl Iptc {
         let mut datasets = Vec::new();
         while !bytes.is_empty() {
             let [marker, record, number, hi, lo, rest @ ..] = bytes else {
-                return Err(Error::corrupt(CODEC, "truncated dataset header"));
+                return Err(Error::corrupt(CODEC, "truncated dataset header").with_kind(crate::ErrorKind::Truncated));
             };
             if *marker != MARKER {
                 return Err(Error::corrupt(CODEC, "dataset marker expected"));
@@ -46,7 +46,7 @@ impl Iptc {
             let len = usize::from(u16::from_be_bytes([*hi, *lo]));
             let (data, rest) = rest
                 .split_at_checked(len)
-                .ok_or_else(|| Error::corrupt(CODEC, "truncated dataset"))?;
+                .ok_or_else(|| Error::corrupt(CODEC, "truncated dataset").with_kind(crate::ErrorKind::Truncated))?;
             datasets.push(Dataset {
                 record: *record,
                 number: *number,

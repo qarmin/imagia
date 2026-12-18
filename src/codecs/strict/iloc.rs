@@ -44,7 +44,7 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
     let Some(iloc) = child(meta, *b"iloc", 0) else {
         return Ok(());
     };
-    let truncated = || bad("item location box is truncated");
+    let truncated = || bad("item location box is truncated").with_kind(crate::ErrorKind::Truncated);
     let version = *iloc.first().ok_or_else(truncated)?;
     if version > 2 {
         return Ok(());
@@ -86,7 +86,7 @@ pub(super) fn check(codec: &'static str, file: &[u8]) -> Result<()> {
             }
             let end = base.saturating_add(offset).saturating_add(length);
             if end > file_len {
-                return Err(bad("item extent lies outside the file"));
+                return Err(bad("item extent lies outside the file").with_kind(crate::ErrorKind::Truncated));
             }
         }
     }

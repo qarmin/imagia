@@ -63,7 +63,7 @@ impl Layout {
         let little = match bytes.get(..2) {
             Some(b"II") => true,
             Some(b"MM") => false,
-            _ => return Err(corrupt("not a TIFF header")),
+            _ => return Err(corrupt("not a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
         };
         let mut layout = Self { little, big: false };
         match layout.uint(bytes, 2, 2) {
@@ -74,7 +74,7 @@ impl Layout {
                 }
                 layout.big = true;
             }
-            _ => return Err(corrupt("not a TIFF header")),
+            _ => return Err(corrupt("not a TIFF header").with_kind(crate::ErrorKind::BadHeader)),
         }
         let first = if layout.big {
             layout.uint(bytes, 8, 8)
@@ -83,7 +83,7 @@ impl Layout {
         };
         let first = first
             .and_then(|f| usize::try_from(f).ok())
-            .ok_or_else(|| corrupt("truncated header"))?;
+            .ok_or_else(|| corrupt("truncated header").with_kind(crate::ErrorKind::Truncated))?;
         Ok((layout, first))
     }
 }
