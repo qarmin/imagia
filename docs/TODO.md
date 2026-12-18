@@ -4,6 +4,7 @@ Only work that is not done yet (rules in `CLAUDE.md`, decisions in `docs/DECISIO
 
 ## Verify (code exists, never built or never compared with a real reader)
 - `Encode::Avif`: check a file in Chrome (libavif and libheif read 8 and 10-bit files, see `docs/results/VERIFICATION.md`).
+- Nightly job `external-tools` (`scripts/build_external_tools_portable.sh`: OpenJPH master, libjpeg-turbo 3 and zstd linked by zig against glibc 2.28, built and run locally only, needs at most GLIBC_2.27) and the download of its archive in `scripts/install_external_tools.sh` (never run on a runner, the release asset does not exist yet): publish it, then check `just external-tests` on CI with it; missing: an aarch64 build, libtiff, libwebp and the other programs of `scripts/check_external_tools.sh` still come from apt.
 - CI job `external-tests` and `scripts/install_external_tools.sh`: never run on a GitHub runner; check the apt package names, that `magick` (ImageMagick 7, the AppImage download) and `avifgainmaputil` (libavif tools) exist there, and that OpenJPH and libjpeg-turbo 3 build in time.
 - `scripts/make_psd_oiio_fixtures.sh`: its steps were run by hand, the script itself was never run end to end.
 - CI jobs `test`, `test-std-threads` and `verify` (nextest): never run on a GitHub runner; check the wall time against the 2 minute target on 2-4 cores and that the filter `test(threading) | test(threads)` of `test-std-threads` matches the thread tests.

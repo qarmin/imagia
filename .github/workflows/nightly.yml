@@ -71,3 +71,35 @@ jobs:
           prerelease: true
           files: dist/*
           token: ${{ secrets.PAT_REPOSITORY }}
+
+  external-tools:
+    name: external_tools_linux_x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Zig
+        run: |
+          curl -fsSL https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz | tar -xJ -C ~/.cargo
+          ln -sf ~/.cargo/zig-x86_64-linux-0.16.0/zig ~/.cargo/bin/zig
+
+      - name: Build OpenJPH, libjpeg-turbo and zstd against glibc 2.28
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake zstd binutils
+          bash scripts/build_external_tools_portable.sh x86_64
+          mkdir dist
+          cp tmp/tools/imagia-external-tools-x86_64.tar.zst dist/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: external_tools_linux_x86_64
+          path: dist/*
+
+      - name: Publish to Nightly
+        if: ${{ env.HAVE_PAT == 'true' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: Nightly
+          prerelease: true
+          files: dist/*
+          token: ${{ secrets.PAT_REPOSITORY }}
