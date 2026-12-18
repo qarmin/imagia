@@ -454,8 +454,12 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
             break;
         }
         let len = usize::from(u16::from_be_bytes([
-            *data.get(at + 2).ok_or_else(|| corrupt("short"))?,
-            *data.get(at + 3).ok_or_else(|| corrupt("short"))?,
+            *data
+                .get(at + 2)
+                .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
+            *data
+                .get(at + 3)
+                .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
         ]));
         let Some(seg) = data.get(at + 4..at + 2 + len) else {
             if partial && !planes.is_empty() {
@@ -469,7 +473,7 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
                     return Err(corrupt("second frame"));
                 }
                 if seg.len() < 6 {
-                    return Err(corrupt("short SOF3"));
+                    return Err(corrupt("short SOF3").with_kind(crate::ErrorKind::Truncated));
                 }
                 arithmetic = marker >= 0xC8;
                 differential = matches!(marker, 0xC7 | 0xCF);
@@ -523,9 +527,11 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
                     let bits: [u8; 16] = seg
                         .get(p + 1..p + 17)
                         .and_then(|b| b.try_into().ok())
-                        .ok_or_else(|| corrupt("short DHT"))?;
+                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                     let n: usize = bits.iter().map(|&b| usize::from(b)).sum();
-                    let values = seg.get(p + 17..p + 17 + n).ok_or_else(|| corrupt("short DHT"))?;
+                    let values = seg
+                        .get(p + 17..p + 17 + n)
+                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                     if class == 0 && slot < 4 {
                         tables[slot] = Some(Huffman::new(&bits, values)?);
                     }
@@ -542,13 +548,16 @@ pub(crate) fn decode_components(data: &[u8], differential_ok: bool, partial: boo
                 if planes.is_empty() {
                     return Err(corrupt("SOS before SOF3"));
                 }
-                let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+                let ns = usize::from(
+                    *seg.first()
+                        .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 if ns == 0 || ns > components.len() {
                     return Err(corrupt("SOS component count"));
                 }
                 let tail = seg
                     .get(1 + 2 * ns..1 + 2 * ns + 3)
-                    .ok_or_else(|| corrupt("short SOS"))?;
+                    .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?;
                 let (predictor, point_transform) = (tail[0], tail[2] & 0x0F);
                 let predictors = if differential { 0..=0 } else { 1..=8 };
                 if !predictors.contains(&predictor) || point_transform >= precision {
@@ -925,8 +934,12 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
             _ => return Err(corrupt("expected a marker")),
         };
         let len = usize::from(u16::from_be_bytes([
-            *data.get(at + 2).ok_or_else(|| corrupt("short"))?,
-            *data.get(at + 3).ok_or_else(|| corrupt("short"))?,
+            *data
+                .get(at + 2)
+                .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
+            *data
+                .get(at + 3)
+                .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
         ]));
         let seg = data
             .get(at + 4..at + 2 + len)
@@ -934,7 +947,7 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
         match marker {
             0xC3 => {
                 if seg.len() < 6 {
-                    return Err(corrupt("short SOF3"));
+                    return Err(corrupt("short SOF3").with_kind(crate::ErrorKind::Truncated));
                 }
                 let precision = seg[0];
                 let height = usize::from(u16::from_be_bytes([seg[1], seg[2]]));
@@ -961,9 +974,11 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
                     let bits: [u8; 16] = seg
                         .get(p + 1..p + 17)
                         .and_then(|b| b.try_into().ok())
-                        .ok_or_else(|| corrupt("short DHT"))?;
+                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                     let n: usize = bits.iter().map(|&b| usize::from(b)).sum();
-                    let values = seg.get(p + 17..p + 17 + n).ok_or_else(|| corrupt("short DHT"))?;
+                    let values = seg
+                        .get(p + 17..p + 17 + n)
+                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                     if class == 0 && slot < 4 {
                         tables[slot] = Some(Huffman::new(&bits, values)?);
                     }
@@ -976,10 +991,13 @@ pub(crate) fn decode_interleaved(data: &[u8]) -> Result<Interleaved> {
             0xDA => {
                 let (precision, width, height, factors) = frame.ok_or_else(|| corrupt("SOS before SOF3"))?;
                 let n = factors.len();
-                let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+                let ns = usize::from(
+                    *seg.first()
+                        .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+                );
                 let tail = seg
                     .get(1 + 2 * ns..1 + 2 * ns + 3)
-                    .ok_or_else(|| corrupt("short SOS"))?;
+                    .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?;
                 if ns != n || tail[0] != 1 || tail[2] & 0x0F != 0 {
                     return Err(unsupported(
                         "scan other than all components, predictor 1, no point transform",

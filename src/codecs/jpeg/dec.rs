@@ -527,8 +527,12 @@ impl Parser<'_> {
                 _ => {}
             }
             let len = usize::from(u16::from_be_bytes([
-                *data.get(self.at + 2).ok_or_else(|| corrupt("short"))?,
-                *data.get(self.at + 3).ok_or_else(|| corrupt("short"))?,
+                *data
+                    .get(self.at + 2)
+                    .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
+                *data
+                    .get(self.at + 3)
+                    .ok_or_else(|| corrupt("short").with_kind(crate::ErrorKind::Truncated))?,
             ]));
             let Some(seg) = data.get(self.at + 4..self.at + 2 + len) else {
                 if self.partial && matches!(marker, 0xE0..=0xEF | 0xFE) {
@@ -555,9 +559,11 @@ impl Parser<'_> {
                         let counts: [u8; 16] = seg
                             .get(p + 1..p + 17)
                             .and_then(|b| b.try_into().ok())
-                            .ok_or_else(|| corrupt("short DHT"))?;
+                            .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                         let n: usize = counts.iter().map(|&b| usize::from(b)).sum();
-                        let values = seg.get(p + 17..p + 17 + n).ok_or_else(|| corrupt("short DHT"))?;
+                        let values = seg
+                            .get(p + 17..p + 17 + n)
+                            .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                         self.stream.huffman.push(HuffSpec {
                             class,
                             slot,
@@ -572,7 +578,9 @@ impl Parser<'_> {
                     while p < seg.len() {
                         let (pq, tq) = (seg[p] >> 4, usize::from(seg[p] & 3));
                         let size = if pq == 0 { 64 } else { 128 };
-                        let body = seg.get(p + 1..p + 1 + size).ok_or_else(|| corrupt("short DQT"))?;
+                        let body = seg
+                            .get(p + 1..p + 1 + size)
+                            .ok_or_else(|| corrupt("short DQT").with_kind(crate::ErrorKind::Truncated))?;
                         for k in 0..64 {
                             self.stream.qt[tq][NATURAL_ORDER[k]] = if pq == 0 {
                                 u16::from(body[k])
@@ -631,13 +639,16 @@ impl Parser<'_> {
     }
 
     fn read_scan(&self, seg: &[u8], frame: &Frame, start: usize) -> Result<Scan> {
-        let ns = usize::from(*seg.first().ok_or_else(|| corrupt("short SOS"))?);
+        let ns = usize::from(
+            *seg.first()
+                .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+        );
         if ns == 0 || ns > MAX_COMPS_IN_SCAN || ns > frame.comps.len() {
             return Err(corrupt("SOS component count"));
         }
         let tail = seg
             .get(1 + 2 * ns..1 + 2 * ns + 3)
-            .ok_or_else(|| corrupt("short SOS"))?;
+            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?;
         let mut comps = Vec::with_capacity(ns);
         let (mut td, mut ta) = ([0; MAX_COMPS_IN_SCAN], [0; MAX_COMPS_IN_SCAN]);
         for k in 0..ns {
@@ -679,7 +690,10 @@ impl Parser<'_> {
 
 /// A baseline frame named by the components of the first SOS, for a stream whose SOF is gone.
 fn assumed_frame(sos: &[u8], width: usize, height: usize, sampling: (usize, usize)) -> Result<Frame> {
-    let ns = usize::from(*sos.first().ok_or_else(|| corrupt("short SOS"))?);
+    let ns = usize::from(
+        *sos.first()
+            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+    );
     if !matches!(ns, 1 | 3) || sos.len() < 1 + 2 * ns {
         return Err(corrupt("SOS component count"));
     }

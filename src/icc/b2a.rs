@@ -52,7 +52,7 @@ impl B2a {
 
     fn parse_mft(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
         if d.len() < 52 {
-            return Err(Error::corrupt(CODEC, "short lookup table"));
+            return Err(Error::corrupt(CODEC, "short lookup table").with_kind(crate::ErrorKind::Truncated));
         }
         let wide = d.starts_with(b"mft2");
         let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
@@ -115,7 +115,7 @@ impl B2a {
         let byte = |at: usize| {
             d.get(at)
                 .map(|&v| usize::from(v))
-                .ok_or_else(|| Error::corrupt(CODEC, "short lutBtoA"))
+                .ok_or_else(|| Error::corrupt(CODEC, "short lutBtoA").with_kind(crate::ErrorKind::Truncated))
         };
         let (inputs, outputs) = (byte(8)?, byte(9)?);
         Self::check_channels(inputs, outputs)?;

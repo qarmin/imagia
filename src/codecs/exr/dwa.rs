@@ -98,7 +98,7 @@ fn read_sizes(packed: &[u8]) -> Result<[usize; HEADER_SIZES]> {
     let mut sizes = [0usize; HEADER_SIZES];
     let head = packed
         .get(..8 * HEADER_SIZES)
-        .ok_or_else(|| corrupt("short DWA block"))?;
+        .ok_or_else(|| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?;
     for (slot, bytes) in sizes.iter_mut().zip(head.as_chunks::<8>().0) {
         let value = i64::from_le_bytes(*bytes);
         *slot = usize::try_from(value).map_err(|_| corrupt("negative DWA size"))?;
@@ -248,10 +248,13 @@ impl Planes<'_> {
                     zigzag[0] = *self
                         .dc
                         .get(dc_at + c * per_component + by * blocks_x + bx)
-                        .ok_or_else(|| corrupt("short DWA DC data"))?;
+                        .ok_or_else(|| corrupt("short DWA DC data").with_kind(crate::ErrorKind::Truncated))?;
                     let mut k = 1;
                     while k < 64 {
-                        let symbol = *self.ac.get(self.ac_at).ok_or_else(|| corrupt("short DWA AC data"))?;
+                        let symbol = *self
+                            .ac
+                            .get(self.ac_at)
+                            .ok_or_else(|| corrupt("short DWA AC data").with_kind(crate::ErrorKind::Truncated))?;
                         self.ac_at += 1;
                         if symbol == END_OF_BLOCK {
                             break;
@@ -380,9 +383,9 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
     let rules_size = usize::from(u16::from_le_bytes(
         packed
             .get(rules_at..rules_at + 2)
-            .ok_or_else(|| corrupt("short DWA block"))?
+            .ok_or_else(|| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?
             .try_into()
-            .map_err(|_| corrupt("short DWA block"))?,
+            .map_err(|_| corrupt("short DWA block").with_kind(crate::ErrorKind::Truncated))?,
     ));
     let rules = parse_rules(
         packed
@@ -457,7 +460,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
             RLE => {
                 let planar = rle
                     .get(rle_at..rle_at + size)
-                    .ok_or_else(|| corrupt("short DWA RLE data"))?;
+                    .ok_or_else(|| corrupt("short DWA RLE data").with_kind(crate::ErrorKind::Truncated))?;
                 put_plane(index, &unplanar(planar, channels[index].size()));
                 rle_at += size;
             }
@@ -466,7 +469,7 @@ pub(super) fn decode(packed: &[u8], channels: &[Channel], w: usize, h: usize) ->
                     index,
                     unknown
                         .get(unknown_at..unknown_at + size)
-                        .ok_or_else(|| corrupt("short DWA raw data"))?,
+                        .ok_or_else(|| corrupt("short DWA raw data").with_kind(crate::ErrorKind::Truncated))?,
                 );
                 unknown_at += size;
             }

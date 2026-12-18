@@ -207,7 +207,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
     let p: Vec<i32> = (0..4)
         .map(|i| word(2 + 2 * i).map(i32::from))
         .collect::<Option<_>>()
-        .ok_or_else(|| corrupt("short NEF linearization tag"))?;
+        .ok_or_else(|| corrupt("short NEF linearization tag").with_kind(crate::ErrorKind::Truncated))?;
     let max = 1_usize << bits;
     let curve_end = 12 + 2 * usize::from(word(10).unwrap_or(0));
     let split = if curve_end <= 562 { word(562).unwrap_or(0) } else { 0 };
@@ -221,7 +221,7 @@ fn linearization(data: &[u8], little: bool, bits: u8) -> Result<Linearization> {
         (0x44, Some(n)) if (2..=1025).contains(&n) => (0..usize::from(n))
             .map(|i| word(12 + 2 * i))
             .collect::<Option<_>>()
-            .ok_or_else(|| corrupt("short NEF curve"))?,
+            .ok_or_else(|| corrupt("short NEF curve").with_kind(crate::ErrorKind::Truncated))?,
         _ => Vec::new(),
     };
     let curve = if points.len() >= 2 {

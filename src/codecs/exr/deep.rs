@@ -54,7 +54,7 @@ fn sample_counts(
         .map(|b| u32::from_le_bytes(*b))
         .collect();
     if values.len() < w * h {
-        return Err(corrupt("short deep sample count table"));
+        return Err(corrupt("short deep sample count table").with_kind(crate::ErrorKind::Truncated));
     }
     let row_counts = || -> Option<(Vec<u32>, usize)> {
         let mut counts = Vec::with_capacity(w * h);

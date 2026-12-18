@@ -331,7 +331,7 @@ fn decompress(codec: &Codec, ifd: &Ifd, g: &Geometry, data: &[u8], width: usize,
     };
     let _ = ifd;
     if raw.len() < expected {
-        return Err(corrupt("short chunk"));
+        return Err(corrupt("short chunk").with_kind(crate::ErrorKind::Truncated));
     }
     raw.truncate(expected);
     if subsampled {

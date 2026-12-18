@@ -115,7 +115,9 @@ fn alpha_plane(chunk: &[u8], width: usize, height: usize, options: &DecodeOption
 
 fn decode_lossy(vp8: &[u8], alpha: Option<&[u8]>, options: &DecodeOptions, rgb_ok: bool) -> Result<Bitstream> {
     // the VP8 decoder allocates from the header sizes, so the limits must be applied before it runs
-    let head = vp8.get(6..10).ok_or_else(|| corrupt("short VP8 chunk"))?;
+    let head = vp8
+        .get(6..10)
+        .ok_or_else(|| corrupt("short VP8 chunk").with_kind(crate::ErrorKind::Truncated))?;
     let (w, h) = (
         u32::from(u16::from_le_bytes([head[0], head[1]]) & 0x3FFF),
         u32::from(u16::from_le_bytes([head[2], head[3]]) & 0x3FFF),
@@ -616,7 +618,7 @@ impl Frames {
             has_alpha = head[0] & 0x10 != 0;
             (width, height) = (u24(&head[4..]) as usize + 1, u24(&head[7..]) as usize + 1);
         } else if !options.partial {
-            return Err(corrupt("short VP8X chunk"));
+            return Err(corrupt("short VP8X chunk").with_kind(crate::ErrorKind::Truncated));
         }
         if options.partial {
             let (bound_w, bound_h) = frame_bounds(&anmf, options);
@@ -654,7 +656,7 @@ impl Frames {
         let bytes = Arc::clone(&self.bytes);
         let body = &bytes[start..end];
         if body.len() < 24 {
-            return Err(corrupt("short ANMF chunk"));
+            return Err(corrupt("short ANMF chunk").with_kind(crate::ErrorKind::Truncated));
         }
         let (width, height) = (self.width, self.height);
         let mut rect = Rect {

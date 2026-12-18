@@ -178,7 +178,7 @@ fn pxr24_decode(packed: &[u8], channels: &[Channel], w: usize, h: usize, expecte
             };
             let line = raw
                 .get(at..at + planes * w)
-                .ok_or_else(|| corrupt("short PXR24 block"))?;
+                .ok_or_else(|| corrupt("short PXR24 block").with_kind(crate::ErrorKind::Truncated))?;
             at += planes * w;
             let mut pixel = 0u32;
             for x in 0..w {
@@ -232,7 +232,7 @@ fn unpack_block(
         _ => b44::decode(packed, channels, w, h)?,
     };
     if data.len() < expected {
-        return Err(corrupt("short block"));
+        return Err(corrupt("short block").with_kind(crate::ErrorKind::Truncated));
     }
     Ok(data)
 }

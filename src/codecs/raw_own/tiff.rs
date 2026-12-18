@@ -98,7 +98,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u16_at(&self, at: usize) -> Result<u16> {
-        let b: [u8; 2] = self.slice(at, 2)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 2] = self
+            .slice(at, 2)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u16::from_le_bytes(b)
         } else {
@@ -107,7 +110,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u32_at(&self, at: usize) -> Result<u32> {
-        let b: [u8; 4] = self.slice(at, 4)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 4] = self
+            .slice(at, 4)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u32::from_le_bytes(b)
         } else {
@@ -116,7 +122,10 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn u64_at(&self, at: usize) -> Result<u64> {
-        let b: [u8; 8] = self.slice(at, 8)?.try_into().map_err(|_| corrupt("short read"))?;
+        let b: [u8; 8] = self
+            .slice(at, 8)?
+            .try_into()
+            .map_err(|_| corrupt("short read").with_kind(crate::ErrorKind::Truncated))?;
         Ok(if self.little {
             u64::from_le_bytes(b)
         } else {

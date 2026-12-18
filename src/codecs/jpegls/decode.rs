@@ -401,7 +401,7 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         reset: be16(body, 9)? as i32,
                     });
                 }
-                Some(1) => return Err(corrupt("short preset segment")),
+                Some(1) => return Err(corrupt("short preset segment").with_kind(crate::ErrorKind::Truncated)),
                 // Type 3 continues the table of type 2 with the same id (T.87 C.2.4.1.3).
                 Some(&kind @ (2 | 3)) if body.len() >= 3 => {
                     let (id, width) = (usize::from(body[1]), body[2]);
@@ -422,18 +422,22 @@ pub(crate) fn decode(bytes: &[u8], options: &DecodeOptions) -> Result<Image> {
                         _ => return Err(corrupt("mapping table continuation without a matching table")),
                     }
                 }
-                Some(2 | 3) => return Err(corrupt("short mapping table segment")),
+                Some(2 | 3) => {
+                    return Err(corrupt("short mapping table segment").with_kind(crate::ErrorKind::Truncated));
+                }
                 // Oversize image dimension (T.87 C.2.4.1.4): the frame header holds zeros when a side exceeds 65535.
                 Some(4) => {
                     let f = frame.as_mut().ok_or_else(|| {
                         corrupt("image dimension segment before the frame header")
                             .with_kind(crate::ErrorKind::BadHeader)
                     })?;
-                    let wxy = usize::from(*body.get(1).ok_or_else(|| corrupt("short image dimension segment"))?);
+                    let wxy = usize::from(*body.get(1).ok_or_else(|| {
+                        corrupt("short image dimension segment").with_kind(crate::ErrorKind::Truncated)
+                    })?);
                     let field = |i: usize| -> Result<usize> {
-                        let b = body
-                            .get(2 + i * wxy..2 + (i + 1) * wxy)
-                            .ok_or_else(|| corrupt("short image dimension segment"))?;
+                        let b = body.get(2 + i * wxy..2 + (i + 1) * wxy).ok_or_else(|| {
+                            corrupt("short image dimension segment").with_kind(crate::ErrorKind::Truncated)
+                        })?;
                         Ok(b.iter().fold(0, |v, &x| (v << 8) | usize::from(x)))
                     };
                     if !(2..=4).contains(&wxy) || !planes.is_empty() {

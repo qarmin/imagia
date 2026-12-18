@@ -133,13 +133,15 @@ fn curve(d: &[u8]) -> Result<Curve> {
             match n {
                 0 => Ok(Curve::Identity),
                 1 => {
-                    let raw = d.get(12..14).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                    let raw = d
+                        .get(12..14)
+                        .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
                     Ok(Curve::Gamma(f64::from(u16::from_be_bytes([raw[0], raw[1]])) / 256.0))
                 }
                 _ => {
                     let raw = d
                         .get(12..12 + 2 * n)
-                        .ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                        .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
                     Ok(Curve::Table(
                         raw.as_chunks::<2>()
                             .0
@@ -154,7 +156,7 @@ fn curve(d: &[u8]) -> Result<Curve> {
             let kind = d
                 .get(8..10)
                 .map(|s| u16::from_be_bytes([s[0], s[1]]))
-                .ok_or_else(|| Error::corrupt(CODEC, "short curve"))?;
+                .ok_or_else(|| Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated))?;
             let count = match kind {
                 0 => 1,
                 1 => 3,
@@ -177,7 +179,9 @@ fn parse(icc: &[u8]) -> Result<Profile> {
     if icc.get(36..40) != Some(b"acsp") {
         return Err(Error::corrupt(CODEC, "not an ICC profile"));
     }
-    let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
+    let space = icc
+        .get(16..20)
+        .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
     let missing = || Error::unsupported(CODEC, "profile without matrix and tone curves");
     match space {
         b"GRAY" => {

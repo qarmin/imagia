@@ -66,7 +66,9 @@ enum Target {
 
 impl Target {
     fn parse(icc: &[u8]) -> Result<Self> {
-        let space = icc.get(16..20).ok_or_else(|| Error::corrupt(CODEC, "short profile"))?;
+        let space = icc
+            .get(16..20)
+            .ok_or_else(|| Error::corrupt(CODEC, "short profile").with_kind(crate::ErrorKind::Truncated))?;
         match space {
             b"GRAY" => {
                 let d = tag(icc, *b"kTRC")?.ok_or_else(|| Error::unsupported(CODEC, "gray profile without kTRC"))?;

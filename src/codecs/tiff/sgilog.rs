@@ -205,10 +205,14 @@ fn decode_row(data: &[u8], pos: &mut usize, codes: &mut [u32], layout: Layout) -
         let shift = plane * 8;
         let mut i = 0;
         while i < codes.len() {
-            let &rc = data.get(*pos).ok_or_else(|| corrupt("short SGILog row"))?;
+            let &rc = data
+                .get(*pos)
+                .ok_or_else(|| corrupt("short SGILog row").with_kind(crate::ErrorKind::Truncated))?;
             *pos += 1;
             if rc >= 128 {
-                let &b = data.get(*pos).ok_or_else(|| corrupt("short SGILog run"))?;
+                let &b = data
+                    .get(*pos)
+                    .ok_or_else(|| corrupt("short SGILog run").with_kind(crate::ErrorKind::Truncated))?;
                 *pos += 1;
                 for code in codes.iter_mut().skip(i).take(usize::from(rc) - 126) {
                     *code |= u32::from(b) << shift;
@@ -218,7 +222,7 @@ fn decode_row(data: &[u8], pos: &mut usize, codes: &mut [u32], layout: Layout) -
                 let n = usize::from(rc).min(codes.len() - i);
                 let literal = data
                     .get(*pos..*pos + n)
-                    .ok_or_else(|| corrupt("short SGILog literal"))?;
+                    .ok_or_else(|| corrupt("short SGILog literal").with_kind(crate::ErrorKind::Truncated))?;
                 *pos += n;
                 for (code, &b) in codes[i..i + n].iter_mut().zip(literal) {
                     *code |= u32::from(b) << shift;
@@ -233,7 +237,7 @@ fn decode_row(data: &[u8], pos: &mut usize, codes: &mut [u32], layout: Layout) -
 fn unpack_row24(data: &[u8], pos: &mut usize, codes: &mut [u32]) -> Result<()> {
     let row = data
         .get(*pos..*pos + 3 * codes.len())
-        .ok_or_else(|| corrupt("short SGILog24 row"))?;
+        .ok_or_else(|| corrupt("short SGILog24 row").with_kind(crate::ErrorKind::Truncated))?;
     *pos += row.len();
     for (code, b) in codes.iter_mut().zip(row.as_chunks::<3>().0) {
         *code = u32::from(b[0]) << 16 | u32::from(b[1]) << 8 | u32::from(b[2]);

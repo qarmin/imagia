@@ -54,9 +54,9 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
             }
             _ => return Err(Error::unsupported(CODEC, "tone curve type")),
         };
-        curves.push(curve(
-            body.get(..len).ok_or_else(|| Error::corrupt(CODEC, "short curve"))?,
-        )?);
+        curves.push(curve(body.get(..len).ok_or_else(|| {
+            Error::corrupt(CODEC, "short curve").with_kind(crate::ErrorKind::Truncated)
+        })?)?);
         at += len.div_ceil(4) * 4;
     }
     Ok(curves)
@@ -66,7 +66,7 @@ pub(super) fn read_curves(d: &[u8], mut at: usize, count: usize) -> Result<Vec<C
 pub(super) fn read_clut(d: &[u8], clut_at: usize, inputs: usize, outputs: usize) -> Result<(Vec<usize>, Vec<f32>)> {
     let points = d
         .get(clut_at..clut_at + 20)
-        .ok_or_else(|| Error::corrupt(CODEC, "short CLUT"))?;
+        .ok_or_else(|| Error::corrupt(CODEC, "short CLUT").with_kind(crate::ErrorKind::Truncated))?;
     let grid: Vec<usize> = points[..inputs].iter().map(|&g| usize::from(g)).collect();
     if grid.iter().any(|&g| g < 2) {
         return Err(Error::corrupt(CODEC, "CLUT grid below two points"));
@@ -148,7 +148,7 @@ impl Lut {
 
     fn parse_mft(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
         if d.len() < 52 {
-            return Err(Error::corrupt(CODEC, "short lookup table"));
+            return Err(Error::corrupt(CODEC, "short lookup table").with_kind(crate::ErrorKind::Truncated));
         }
         let wide = d.starts_with(b"mft2");
         let (inputs, outputs, grid) = (usize::from(d[8]), usize::from(d[9]), usize::from(d[10]));
@@ -215,8 +215,14 @@ impl Lut {
 
     fn parse_mab(d: &[u8], pcs_is_lab: bool) -> Result<Self> {
         let (inputs, outputs) = (
-            usize::from(*d.get(8).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
-            usize::from(*d.get(9).ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB"))?),
+            usize::from(
+                *d.get(8)
+                    .ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB").with_kind(crate::ErrorKind::Truncated))?,
+            ),
+            usize::from(
+                *d.get(9)
+                    .ok_or_else(|| Error::corrupt(CODEC, "short lutAtoB").with_kind(crate::ErrorKind::Truncated))?,
+            ),
         );
         if !SUPPORTED_INPUTS.contains(&inputs) || outputs != 3 {
             return Err(Error::unsupported(

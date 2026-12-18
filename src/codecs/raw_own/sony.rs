@@ -110,7 +110,7 @@ fn decode_a100(tiff: &Tiff<'_>, ifd0: &Ifd, options: &DecodeOptions) -> Result<R
         let b = tiff
             .data
             .get(prd_at + at..prd_at + at + 2)
-            .ok_or_else(|| corrupt("short PRD block"))?;
+            .ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated))?;
         Ok(usize::from(u16::from_le_bytes([b[0], b[1]])))
     };
     let (sensor_height, sensor_width) = (le16(16)?, le16(18)?);

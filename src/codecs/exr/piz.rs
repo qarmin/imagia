@@ -254,7 +254,7 @@ fn wavelet_decode(data: &mut [u16], base: usize, nx: usize, ox: usize, ny: usize
 pub(super) fn decode(packed: &[u8], sizes: &[usize], w: usize, h: usize) -> Result<Vec<u8>> {
     let total: usize = sizes.iter().map(|s| s * w * h).sum();
     if packed.len() < 4 {
-        return Err(corrupt("short PIZ block"));
+        return Err(corrupt("short PIZ block").with_kind(crate::ErrorKind::Truncated));
     }
     let min_non_zero = usize::from(u16::from_le_bytes([packed[0], packed[1]]));
     let max_non_zero = usize::from(u16::from_le_bytes([packed[2], packed[3]]));

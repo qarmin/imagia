@@ -28,8 +28,10 @@ fn be16(b: &[u8], at: usize) -> Option<u16> {
 }
 
 fn parse_prd(b: &[u8]) -> Result<Prd> {
-    let field = |at| be16(b, at).ok_or_else(|| corrupt("short PRD block"));
-    let packing = *b.get(18).ok_or_else(|| corrupt("short PRD block"))?;
+    let field = |at| be16(b, at).ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated));
+    let packing = *b
+        .get(18)
+        .ok_or_else(|| corrupt("short PRD block").with_kind(crate::ErrorKind::Truncated))?;
     let pattern = match field(22)? {
         1 => [RED, GREEN, GREEN, BLUE],
         4 => [GREEN, BLUE, RED, GREEN],

@@ -353,7 +353,7 @@ fn read(bytes: &[u8], options: &DecodeOptions) -> Result<Decoded> {
                     Err(e) => return Err(Error::corrupt(CODEC, format!("zlib: {:?}", e.status))),
                 };
             if raw.len() < plane_len * wanted && !options.partial {
-                return Err(Error::corrupt(CODEC, "short ZIP data"));
+                return Err(Error::corrupt(CODEC, "short ZIP data").with_kind(crate::ErrorKind::Truncated));
             }
             planes.extend_from_slice(&raw[..raw.len().min(plane_len * wanted)]);
             if compression == 3 {

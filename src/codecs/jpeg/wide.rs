@@ -48,7 +48,7 @@ impl Table {
         }
         t.maxcode[17] = i32::MAX;
         if k > values.len() {
-            return Err(corrupt("short Huffman table"));
+            return Err(corrupt("short Huffman table").with_kind(crate::ErrorKind::Truncated));
         }
         Ok(t)
     }
@@ -167,7 +167,7 @@ fn parse(data: &[u8], limits: &Limits) -> Result<(Frame, [[u16; 64]; 4], Option<
 /// `differential_ok` lets the differential frames of a hierarchical file through.
 fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(Frame, [[u16; 64]; 4], Option<u8>)> {
     if !data.starts_with(&[0xFF, 0xD8]) {
-        return Err(corrupt("missing SOI"));
+        return Err(corrupt("missing SOI").with_kind(crate::ErrorKind::BadHeader));
     }
     let mut quant = [[0u16; 64]; 4];
     let mut dc: [Option<Table>; 4] = Default::default();
@@ -205,7 +205,9 @@ fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(F
                 while let Some((&pq_tq, rest)) = s.split_first() {
                     let (wide, id) = (pq_tq >> 4 != 0, usize::from(pq_tq & 15));
                     let n = if wide { 128 } else { 64 };
-                    let body = rest.get(..n).ok_or_else(|| corrupt("short DQT"))?;
+                    let body = rest
+                        .get(..n)
+                        .ok_or_else(|| corrupt("short DQT").with_kind(crate::ErrorKind::Truncated))?;
                     let table = quant.get_mut(id).ok_or_else(|| corrupt("bad DQT id"))?;
                     for k in 0..64 {
                         table[NATURAL_ORDER[k]] = if wide {
@@ -222,7 +224,9 @@ fn parse_frame(data: &[u8], limits: &Limits, differential_ok: bool) -> Result<(F
                 while s.len() >= 17 {
                     let (class, id) = (s[0] >> 4, usize::from(s[0] & 15));
                     let total: usize = s[1..17].iter().map(|&c| usize::from(c)).sum();
-                    let values = s.get(17..17 + total).ok_or_else(|| corrupt("short DHT"))?;
+                    let values = s
+                        .get(17..17 + total)
+                        .ok_or_else(|| corrupt("short DHT").with_kind(crate::ErrorKind::Truncated))?;
                     let table = Table::new(&s[1..17], values)?;
                     let slot = if class == 0 { dc.get_mut(id) } else { ac.get_mut(id) };
                     *slot.ok_or_else(|| corrupt("bad DHT id"))? = Some(table);
@@ -501,7 +505,11 @@ fn decode_scan(
     arithmetic: Option<Conditioning>,
     progressive: bool,
 ) -> Result<usize> {
-    let n = usize::from(*header.first().ok_or_else(|| corrupt("short SOS"))?);
+    let n = usize::from(
+        *header
+            .first()
+            .ok_or_else(|| corrupt("short SOS").with_kind(crate::ErrorKind::Truncated))?,
+    );
     if n == 0 || n > f.comps.len() || header.len() < 4 + 2 * n {
         return Err(corrupt("bad SOS"));
     }
